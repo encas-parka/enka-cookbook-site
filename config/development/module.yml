@@ -1,0 +1,10 @@
+mounts: 
+  - source: layouts
+    target: layouts
+  - source: static
+    target: static
+  - source: assets
+    target: assets
+  - source: data
+    target: data
+

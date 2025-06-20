@@ -19,6 +19,14 @@ ingredients:
       commentaire: "Coupé en cubes de 3cm de côté "
       title: Bourguignon (boeuf)
   legumes:
+    - title: Ail
+      quantite: 1
+      unit: tête·s
+    - title: Gingembre bio
+      quantite: 2
+      unit: unité
+      commentaire: deux bouts de racine pour avoir en quantité de gingembre,
+        l'équivalent d'une tète d'ail.
     - title: Oignon
       quantite: 500
       unit: grammes
@@ -180,6 +188,8 @@ preparation: >-
 
   Une fois cuit, égrainer le riz pour éviter qu'il ne colle. ensuite couvrir et maintenir au bain marie.
 astuces: []
+prepAlt:
+  - recetteAlt: curry-veg_wbyuybfrzyxchoyptn9pj9qdn9fjbgpbtjep
 publishDate: 2025-05-14T10:52:00.000Z
 uuid: sxiutnjx7nnsexar16argepbsmlklvh3d65_
 titleslug: curry-de-boeuf_sxiutnjx7nnsexar16argepbsmlklvh3d65_

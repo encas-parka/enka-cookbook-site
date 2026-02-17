@@ -1,150 +1,150 @@
 {
-  "_AutocompleteInput-B0O3vmWh.js": {
-    "file": "assets/AutocompleteInput-B0O3vmWh.js",
+  "_AutocompleteInput-GnTtCR1n.js": {
+    "file": "assets/AutocompleteInput-GnTtCR1n.js",
     "name": "AutocompleteInput",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "_keyboardNavigation.svelte-nRFSsudT.js",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_BadgeEventStatus-CSD34Vsc.js": {
-    "file": "assets/BadgeEventStatus-CSD34Vsc.js",
+  "_BadgeEventStatus-DZAOJLu2.js": {
+    "file": "assets/BadgeEventStatus-DZAOJLu2.js",
     "name": "BadgeEventStatus",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js"
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_BadgeList-BKGpjlx-.js": {
-    "file": "assets/BadgeList-BKGpjlx-.js",
+  "_BadgeList-C7Tf-16D.js": {
+    "file": "assets/BadgeList-C7Tf-16D.js",
     "name": "BadgeList",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js"
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_BtnGroupCheck-BqEXs9xO.js": {
-    "file": "assets/BtnGroupCheck-BqEXs9xO.js",
+  "_BtnGroupCheck-EsBMLwY6.js": {
+    "file": "assets/BtnGroupCheck-EsBMLwY6.js",
     "name": "BtnGroupCheck",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_CheckboxBadge-CzqCJeBW.js",
-      "_icons-DGAOa3BD.js"
+      "_appwrite-kfG7DdOO.js",
+      "_CheckboxBadge-C_FeJKii.js",
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_CheckboxBadge-CzqCJeBW.js": {
-    "file": "assets/CheckboxBadge-CzqCJeBW.js",
+  "_CheckboxBadge-C_FeJKii.js": {
+    "file": "assets/CheckboxBadge-C_FeJKii.js",
     "name": "CheckboxBadge",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
     ]
   },
-  "_ConfirmModal-b6tPiCwh.js": {
-    "file": "assets/ConfirmModal-b6tPiCwh.js",
+  "_ConfirmModal-CiaX2wzs.js": {
+    "file": "assets/ConfirmModal-CiaX2wzs.js",
     "name": "ConfirmModal",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_CreateTeamModal-BoduT4rv.js": {
-    "file": "assets/CreateTeamModal-BoduT4rv.js",
+  "_CreateTeamModal-BQl6Bdxu.js": {
+    "file": "assets/CreateTeamModal-BQl6Bdxu.js",
     "name": "CreateTeamModal",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_icons-DGAOa3BD.js",
-      "_ConfirmModal-b6tPiCwh.js",
-      "_InfoCollapse-DcRQHddD.js"
+      "_icons-Di_ctluO.js",
+      "_ConfirmModal-CiaX2wzs.js",
+      "_InfoCollapse-GuLbvwZJ.js"
     ]
   },
-  "_DocCard-HW_8B-Al.js": {
-    "file": "assets/DocCard-HW_8B-Al.js",
+  "_DocCard-CcqOAIyR.js": {
+    "file": "assets/DocCard-CcqOAIyR.js",
     "name": "DocCard",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "_date-helpers-BpnnaxRz.js",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_EmailVerificationAlert-DdA6DzWl.js": {
-    "file": "assets/EmailVerificationAlert-DdA6DzWl.js",
+  "_EmailVerificationAlert-D51D2FrL.js": {
+    "file": "assets/EmailVerificationAlert-D51D2FrL.js",
     "name": "EmailVerificationAlert",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ],
     "dynamicImports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
     ]
   },
-  "_EventCard-ChCu1ufE.js": {
-    "file": "assets/EventCard-ChCu1ufE.js",
+  "_EventCard-BxLkwKah.js": {
+    "file": "assets/EventCard-BxLkwKah.js",
     "name": "EventCard",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_products-display-DPvDpKnj.js",
-      "_event-stats-helpers--sXqQrVa.js",
+      "_appwrite-kfG7DdOO.js",
+      "_products-display-CtiAyWgn.js",
+      "_event-stats-helpers-CvEGwq04.js",
       "index.html",
-      "_BadgeEventStatus-CSD34Vsc.js",
-      "_icons-DGAOa3BD.js"
+      "_BadgeEventStatus-DZAOJLu2.js",
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_EventInvitationAlert-De4IcVjm.js": {
-    "file": "assets/EventInvitationAlert-De4IcVjm.js",
+  "_EventInvitationAlert-BgGKC7IT.js": {
+    "file": "assets/EventInvitationAlert-BgGKC7IT.js",
     "name": "EventInvitationAlert",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js"
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_EventMealCard-DFKiL8rg.js": {
-    "file": "assets/EventMealCard-DFKiL8rg.js",
+  "_EventMealCard-Baq92Wqk.js": {
+    "file": "assets/EventMealCard-Baq92Wqk.js",
     "name": "EventMealCard",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "_keyboardNavigation.svelte-nRFSsudT.js",
-      "_icons-DGAOa3BD.js",
-      "_ConfirmModal-b6tPiCwh.js",
-      "_products-display-DPvDpKnj.js",
+      "_icons-Di_ctluO.js",
+      "_ConfirmModal-CiaX2wzs.js",
+      "_products-display-CtiAyWgn.js",
       "_date-helpers-BpnnaxRz.js",
       "_index-CVDXigO3.js"
     ]
   },
-  "_EventStats-Ya8AAD_X.js": {
-    "file": "assets/EventStats-Ya8AAD_X.js",
+  "_EventStats-CgS6zNjN.js": {
+    "file": "assets/EventStats-CgS6zNjN.js",
     "name": "EventStats",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_event-stats-helpers--sXqQrVa.js",
-      "_icons-DGAOa3BD.js"
+      "_appwrite-kfG7DdOO.js",
+      "_event-stats-helpers-CvEGwq04.js",
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_Fieldset-Cq8MHbso.js": {
-    "file": "assets/Fieldset-Cq8MHbso.js",
+  "_Fieldset-BluQuIRR.js": {
+    "file": "assets/Fieldset-BluQuIRR.js",
     "name": "Fieldset",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
     ]
   },
-  "_InfoCollapse-DcRQHddD.js": {
-    "file": "assets/InfoCollapse-DcRQHddD.js",
+  "_InfoCollapse-GuLbvwZJ.js": {
+    "file": "assets/InfoCollapse-GuLbvwZJ.js",
     "name": "InfoCollapse",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js"
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_LeftPanel-BHrroA99.js": {
-    "file": "assets/LeftPanel-BHrroA99.js",
+  "_LeftPanel-CHFIDNrK.js": {
+    "file": "assets/LeftPanel-CHFIDNrK.js",
     "name": "LeftPanel",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "_index-CVDXigO3.js",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ],
     "css": [
       "assets/LeftPanel-bCbhaFYb.css"
@@ -154,14 +154,14 @@
     "file": "assets/LeftPanel-bCbhaFYb.css",
     "src": "_LeftPanel-bCbhaFYb.css"
   },
-  "_MarkdownEditorAdvanced-_SyaRf0B.js": {
-    "file": "assets/MarkdownEditorAdvanced-_SyaRf0B.js",
+  "_MarkdownEditorAdvanced-t1twcFFO.js": {
+    "file": "assets/MarkdownEditorAdvanced-t1twcFFO.js",
     "name": "MarkdownEditorAdvanced",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "_tiptap-UvRQA3uY.js",
       "_tiptap-markdown.es-YOfCxxG3.js",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ],
     "css": [
       "assets/MarkdownEditorAdvanced-zZYdGey1.css"
@@ -171,88 +171,88 @@
     "file": "assets/MarkdownEditorAdvanced-zZYdGey1.css",
     "src": "_MarkdownEditorAdvanced-zZYdGey1.css"
   },
-  "_RecipeDataStore.svelte-ajoUrGNw.js": {
-    "file": "assets/RecipeDataStore.svelte-ajoUrGNw.js",
+  "_RecipeDataStore.svelte-Z8NvW3Gl.js": {
+    "file": "assets/RecipeDataStore.svelte-Z8NvW3Gl.js",
     "name": "RecipeDataStore.svelte",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js"
-    ]
-  },
-  "_RecipeEditPage-B3q-T3d9.js": {
-    "file": "assets/RecipeEditPage-B3q-T3d9.js",
-    "name": "RecipeEditPage",
-    "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js",
-      "_RecipeDataStore.svelte-ajoUrGNw.js",
-      "index.html",
-      "_products-display-DPvDpKnj.js",
-      "_tiptap-UvRQA3uY.js",
-      "_tiptap-markdown.es-YOfCxxG3.js",
-      "_Fieldset-Cq8MHbso.js",
-      "_BtnGroupCheck-BqEXs9xO.js"
-    ],
-    "dynamicImports": [
-      "_appwrite-Cj3Y8Wa9.js"
-    ],
-    "css": [
-      "assets/RecipeEditPage-B51HBXZd.css"
+      "_appwrite-kfG7DdOO.js"
     ]
   },
   "_RecipeEditPage-B51HBXZd.css": {
     "file": "assets/RecipeEditPage-B51HBXZd.css",
     "src": "_RecipeEditPage-B51HBXZd.css"
   },
-  "_RecipeMetadata-DMITRYLB.js": {
-    "file": "assets/RecipeMetadata-DMITRYLB.js",
+  "_RecipeEditPage-BUau6UnD.js": {
+    "file": "assets/RecipeEditPage-BUau6UnD.js",
+    "name": "RecipeEditPage",
+    "imports": [
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js",
+      "_RecipeDataStore.svelte-Z8NvW3Gl.js",
+      "index.html",
+      "_products-display-CtiAyWgn.js",
+      "_tiptap-UvRQA3uY.js",
+      "_tiptap-markdown.es-YOfCxxG3.js",
+      "_Fieldset-BluQuIRR.js",
+      "_BtnGroupCheck-EsBMLwY6.js"
+    ],
+    "dynamicImports": [
+      "_appwrite-kfG7DdOO.js"
+    ],
+    "css": [
+      "assets/RecipeEditPage-B51HBXZd.css"
+    ]
+  },
+  "_RecipeMetadata-DjjSJJvS.js": {
+    "file": "assets/RecipeMetadata-DjjSJJvS.js",
     "name": "RecipeMetadata",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js"
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js"
     ]
   },
-  "_RecipePreparation-lTq6C7iY.js": {
-    "file": "assets/RecipePreparation-lTq6C7iY.js",
+  "_RecipePreparation-DczWJXAv.js": {
+    "file": "assets/RecipePreparation-DczWJXAv.js",
     "name": "RecipePreparation",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_products-display-DPvDpKnj.js",
-      "_Fieldset-Cq8MHbso.js",
-      "_icons-DGAOa3BD.js",
-      "_SvelteMarkdown-CnvxurEv.js"
+      "_appwrite-kfG7DdOO.js",
+      "_products-display-CtiAyWgn.js",
+      "_Fieldset-BluQuIRR.js",
+      "_icons-Di_ctluO.js",
+      "_SvelteMarkdown-Bt4NUSUx.js"
     ]
   },
-  "_RecipeRegimeBadges-XWND2iBG.js": {
-    "file": "assets/RecipeRegimeBadges-XWND2iBG.js",
+  "_RecipeRegimeBadges-DSf7qTN2.js": {
+    "file": "assets/RecipeRegimeBadges-DSf7qTN2.js",
     "name": "RecipeRegimeBadges",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
+    ]
+  },
+  "_SvelteMarkdown-Bt4NUSUx.js": {
+    "file": "assets/SvelteMarkdown-Bt4NUSUx.js",
+    "name": "SvelteMarkdown",
+    "imports": [
+      "_appwrite-kfG7DdOO.js",
+      "_legacy-DfyeOq3Z.js"
+    ],
+    "css": [
+      "assets/SvelteMarkdown-CHEzl60S.css"
     ]
   },
   "_SvelteMarkdown-CHEzl60S.css": {
     "file": "assets/SvelteMarkdown-CHEzl60S.css",
     "src": "_SvelteMarkdown-CHEzl60S.css"
   },
-  "_SvelteMarkdown-CnvxurEv.js": {
-    "file": "assets/SvelteMarkdown-CnvxurEv.js",
-    "name": "SvelteMarkdown",
-    "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_legacy-BpFnLvM8.js"
-    ],
-    "css": [
-      "assets/SvelteMarkdown-CHEzl60S.css"
-    ]
-  },
-  "_UnsavedChangesGuard-2NsIui1H.js": {
-    "file": "assets/UnsavedChangesGuard-2NsIui1H.js",
+  "_UnsavedChangesGuard-CwrNBmLf.js": {
+    "file": "assets/UnsavedChangesGuard-CwrNBmLf.js",
     "name": "UnsavedChangesGuard",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
     ]
   },
-  "_appwrite-Cj3Y8Wa9.js": {
-    "file": "assets/appwrite-Cj3Y8Wa9.js",
+  "_appwrite-kfG7DdOO.js": {
+    "file": "assets/appwrite-kfG7DdOO.js",
     "name": "appwrite",
     "isDynamicEntry": true,
     "dynamicImports": [
@@ -292,18 +292,18 @@
     "file": "assets/date-helpers-BpnnaxRz.js",
     "name": "date-helpers"
   },
-  "_event-stats-helpers--sXqQrVa.js": {
-    "file": "assets/event-stats-helpers--sXqQrVa.js",
+  "_event-stats-helpers-CvEGwq04.js": {
+    "file": "assets/event-stats-helpers-CvEGwq04.js",
     "name": "event-stats-helpers",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
     ]
   },
-  "_icons-DGAOa3BD.js": {
-    "file": "assets/icons-DGAOa3BD.js",
+  "_icons-Di_ctluO.js": {
+    "file": "assets/icons-Di_ctluO.js",
     "name": "icons",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
     ]
   },
   "_index-CVDXigO3.js": {
@@ -314,19 +314,19 @@
     "file": "assets/keyboardNavigation.svelte-nRFSsudT.js",
     "name": "keyboardNavigation.svelte"
   },
-  "_legacy-BpFnLvM8.js": {
-    "file": "assets/legacy-BpFnLvM8.js",
+  "_legacy-DfyeOq3Z.js": {
+    "file": "assets/legacy-DfyeOq3Z.js",
     "name": "legacy",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
     ]
   },
-  "_products-display-DPvDpKnj.js": {
-    "file": "assets/products-display-DPvDpKnj.js",
+  "_products-display-CtiAyWgn.js": {
+    "file": "assets/products-display-CtiAyWgn.js",
     "name": "products-display",
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js"
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js"
     ]
   },
   "_tiptap-UvRQA3uY.js": {
@@ -341,179 +341,179 @@
     ]
   },
   "index.html": {
-    "file": "assets/index-BgCnBE6A.js",
+    "file": "assets/index-CxZ1f8-L.js",
     "name": "index",
     "src": "index.html",
     "isEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js"
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js"
     ],
     "css": [
-      "assets/index-B-DXytfO.css"
+      "assets/index-C7Fsr3h6.css"
     ]
   },
   "src/lib/routes/AcceptInvite.svelte": {
-    "file": "assets/AcceptInvite-Bc1ST-lm.js",
+    "file": "assets/AcceptInvite-DhMZBnKr.js",
     "name": "AcceptInvite",
     "src": "src/lib/routes/AcceptInvite.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ],
     "dynamicImports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
     ]
   },
   "src/lib/routes/CreateDocumentPage.svelte": {
-    "file": "assets/CreateDocumentPage-BUAT6uSj.js",
+    "file": "assets/CreateDocumentPage-DcUwFhtI.js",
     "name": "CreateDocumentPage",
     "src": "src/lib/routes/CreateDocumentPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_MarkdownEditorAdvanced-_SyaRf0B.js",
-      "_BtnGroupCheck-BqEXs9xO.js",
-      "_UnsavedChangesGuard-2NsIui1H.js",
-      "_icons-DGAOa3BD.js",
+      "_MarkdownEditorAdvanced-t1twcFFO.js",
+      "_BtnGroupCheck-EsBMLwY6.js",
+      "_UnsavedChangesGuard-CwrNBmLf.js",
+      "_icons-Di_ctluO.js",
       "_tiptap-UvRQA3uY.js",
       "_tiptap-markdown.es-YOfCxxG3.js",
-      "_CheckboxBadge-CzqCJeBW.js"
+      "_CheckboxBadge-C_FeJKii.js"
     ],
     "css": [
       "assets/CreateDocumentPage-BGRC_JIZ.css"
     ]
   },
   "src/lib/routes/DashboardPage.svelte": {
-    "file": "assets/DashboardPage-Dn6KMT8_.js",
+    "file": "assets/DashboardPage-BodRVV20.js",
     "name": "DashboardPage",
     "src": "src/lib/routes/DashboardPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
       "_date-helpers-BpnnaxRz.js",
-      "_icons-DGAOa3BD.js",
-      "_CreateTeamModal-BoduT4rv.js",
-      "_EventCard-ChCu1ufE.js",
-      "_DocCard-HW_8B-Al.js",
-      "_EmailVerificationAlert-DdA6DzWl.js",
-      "_ConfirmModal-b6tPiCwh.js",
-      "_InfoCollapse-DcRQHddD.js",
-      "_products-display-DPvDpKnj.js",
-      "_event-stats-helpers--sXqQrVa.js",
-      "_BadgeEventStatus-CSD34Vsc.js"
+      "_icons-Di_ctluO.js",
+      "_CreateTeamModal-BQl6Bdxu.js",
+      "_EventCard-BxLkwKah.js",
+      "_DocCard-CcqOAIyR.js",
+      "_EmailVerificationAlert-D51D2FrL.js",
+      "_ConfirmModal-CiaX2wzs.js",
+      "_InfoCollapse-GuLbvwZJ.js",
+      "_products-display-CtiAyWgn.js",
+      "_event-stats-helpers-CvEGwq04.js",
+      "_BadgeEventStatus-DZAOJLu2.js"
     ]
   },
   "src/lib/routes/DocumentListPage.svelte": {
-    "file": "assets/DocumentListPage-Cx-CrYbL.js",
+    "file": "assets/DocumentListPage-DZkFd9-Y.js",
     "name": "DocumentListPage",
     "src": "src/lib/routes/DocumentListPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_DocCard-HW_8B-Al.js",
-      "_icons-DGAOa3BD.js",
+      "_DocCard-CcqOAIyR.js",
+      "_icons-Di_ctluO.js",
       "_date-helpers-BpnnaxRz.js"
     ]
   },
   "src/lib/routes/EditDocumentPage.svelte": {
-    "file": "assets/EditDocumentPage-D0q0Erfy.js",
+    "file": "assets/EditDocumentPage-B5Dvu_2o.js",
     "name": "EditDocumentPage",
     "src": "src/lib/routes/EditDocumentPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_MarkdownEditorAdvanced-_SyaRf0B.js",
-      "_BtnGroupCheck-BqEXs9xO.js",
-      "_UnsavedChangesGuard-2NsIui1H.js",
-      "_SvelteMarkdown-CnvxurEv.js",
-      "_icons-DGAOa3BD.js",
+      "_MarkdownEditorAdvanced-t1twcFFO.js",
+      "_BtnGroupCheck-EsBMLwY6.js",
+      "_UnsavedChangesGuard-CwrNBmLf.js",
+      "_SvelteMarkdown-Bt4NUSUx.js",
+      "_icons-Di_ctluO.js",
       "_tiptap-UvRQA3uY.js",
       "_tiptap-markdown.es-YOfCxxG3.js",
-      "_CheckboxBadge-CzqCJeBW.js",
-      "_legacy-BpFnLvM8.js"
+      "_CheckboxBadge-C_FeJKii.js",
+      "_legacy-DfyeOq3Z.js"
     ],
     "css": [
       "assets/EditDocumentPage-Br3ryovO.css"
     ]
   },
   "src/lib/routes/EventCreatePage.svelte": {
-    "file": "assets/EventCreatePage-DbV9LU2g.js",
+    "file": "assets/EventCreatePage-Bcfr1KzA.js",
     "name": "EventCreatePage",
     "src": "src/lib/routes/EventCreatePage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_EventMealCard-DFKiL8rg.js",
-      "_Fieldset-Cq8MHbso.js",
+      "_appwrite-kfG7DdOO.js",
+      "_EventMealCard-Baq92Wqk.js",
+      "_Fieldset-BluQuIRR.js",
       "index.html",
-      "_icons-DGAOa3BD.js",
+      "_icons-Di_ctluO.js",
       "_keyboardNavigation.svelte-nRFSsudT.js",
-      "_ConfirmModal-b6tPiCwh.js",
-      "_products-display-DPvDpKnj.js",
+      "_ConfirmModal-CiaX2wzs.js",
+      "_products-display-CtiAyWgn.js",
       "_date-helpers-BpnnaxRz.js",
       "_index-CVDXigO3.js"
     ]
   },
   "src/lib/routes/EventEditPage.svelte": {
-    "file": "assets/EventEditPage-DCbrVndx.js",
+    "file": "assets/EventEditPage-CVpD8D7a.js",
     "name": "EventEditPage",
     "src": "src/lib/routes/EventEditPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_EventMealCard-DFKiL8rg.js",
+      "_appwrite-kfG7DdOO.js",
+      "_EventMealCard-Baq92Wqk.js",
       "index.html",
-      "_Fieldset-Cq8MHbso.js",
-      "_icons-DGAOa3BD.js",
-      "_EventInvitationAlert-De4IcVjm.js",
-      "_event-stats-helpers--sXqQrVa.js",
-      "_EventStats-Ya8AAD_X.js",
-      "_CheckboxBadge-CzqCJeBW.js",
-      "_BtnGroupCheck-BqEXs9xO.js",
-      "_UnsavedChangesGuard-2NsIui1H.js",
-      "_ConfirmModal-b6tPiCwh.js",
-      "_BadgeEventStatus-CSD34Vsc.js",
+      "_Fieldset-BluQuIRR.js",
+      "_icons-Di_ctluO.js",
+      "_EventInvitationAlert-BgGKC7IT.js",
+      "_event-stats-helpers-CvEGwq04.js",
+      "_EventStats-CgS6zNjN.js",
+      "_CheckboxBadge-C_FeJKii.js",
+      "_BtnGroupCheck-EsBMLwY6.js",
+      "_UnsavedChangesGuard-CwrNBmLf.js",
+      "_ConfirmModal-CiaX2wzs.js",
+      "_BadgeEventStatus-DZAOJLu2.js",
       "_keyboardNavigation.svelte-nRFSsudT.js",
-      "_products-display-DPvDpKnj.js",
+      "_products-display-CtiAyWgn.js",
       "_date-helpers-BpnnaxRz.js",
       "_index-CVDXigO3.js"
     ]
   },
   "src/lib/routes/EventListPage.svelte": {
-    "file": "assets/EventListPage-Bk84TEvW.js",
+    "file": "assets/EventListPage-DdtDJu8x.js",
     "name": "EventListPage",
     "src": "src/lib/routes/EventListPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_EventCard-ChCu1ufE.js",
-      "_icons-DGAOa3BD.js",
-      "_products-display-DPvDpKnj.js",
-      "_event-stats-helpers--sXqQrVa.js",
-      "_BadgeEventStatus-CSD34Vsc.js"
+      "_EventCard-BxLkwKah.js",
+      "_icons-Di_ctluO.js",
+      "_products-display-CtiAyWgn.js",
+      "_event-stats-helpers-CvEGwq04.js",
+      "_BadgeEventStatus-DZAOJLu2.js"
     ]
   },
   "src/lib/routes/EventPosterPage.svelte": {
-    "file": "assets/EventPosterPage-D_Ohcq1C.js",
+    "file": "assets/EventPosterPage-DkAXIkj2.js",
     "name": "EventPosterPage",
     "src": "src/lib/routes/EventPosterPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_LeftPanel-BHrroA99.js",
-      "_EventInvitationAlert-De4IcVjm.js",
-      "_icons-DGAOa3BD.js",
-      "_Fieldset-Cq8MHbso.js",
-      "_ConfirmModal-b6tPiCwh.js",
+      "_LeftPanel-CHFIDNrK.js",
+      "_EventInvitationAlert-BgGKC7IT.js",
+      "_icons-Di_ctluO.js",
+      "_Fieldset-BluQuIRR.js",
+      "_ConfirmModal-CiaX2wzs.js",
       "_index-CVDXigO3.js"
     ],
     "css": [
@@ -521,26 +521,26 @@
     ]
   },
   "src/lib/routes/EventProductsPage.svelte": {
-    "file": "assets/EventProductsPage-DUDscko7.js",
+    "file": "assets/EventProductsPage-DGmX4Mxn.js",
     "name": "EventProductsPage",
     "src": "src/lib/routes/EventProductsPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_EventInvitationAlert-De4IcVjm.js",
+      "_appwrite-kfG7DdOO.js",
+      "_EventInvitationAlert-BgGKC7IT.js",
       "index.html",
-      "_icons-DGAOa3BD.js",
-      "_InfoCollapse-DcRQHddD.js",
+      "_icons-Di_ctluO.js",
+      "_InfoCollapse-GuLbvwZJ.js",
       "_date-helpers-BpnnaxRz.js",
-      "_BtnGroupCheck-BqEXs9xO.js",
-      "_products-display-DPvDpKnj.js",
-      "_Fieldset-Cq8MHbso.js",
-      "_EventStats-Ya8AAD_X.js",
-      "_ConfirmModal-b6tPiCwh.js",
-      "_LeftPanel-BHrroA99.js",
-      "_BadgeEventStatus-CSD34Vsc.js",
-      "_CheckboxBadge-CzqCJeBW.js",
-      "_event-stats-helpers--sXqQrVa.js",
+      "_BtnGroupCheck-EsBMLwY6.js",
+      "_products-display-CtiAyWgn.js",
+      "_Fieldset-BluQuIRR.js",
+      "_EventStats-CgS6zNjN.js",
+      "_ConfirmModal-CiaX2wzs.js",
+      "_LeftPanel-CHFIDNrK.js",
+      "_BadgeEventStatus-DZAOJLu2.js",
+      "_CheckboxBadge-C_FeJKii.js",
+      "_event-stats-helpers-CvEGwq04.js",
       "_index-CVDXigO3.js"
     ],
     "css": [
@@ -548,25 +548,25 @@
     ]
   },
   "src/lib/routes/EventRecipesPage.svelte": {
-    "file": "assets/EventRecipesPage-COfpYXo-.js",
+    "file": "assets/EventRecipesPage-DOQni2CS.js",
     "name": "EventRecipesPage",
     "src": "src/lib/routes/EventRecipesPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_event-stats-helpers--sXqQrVa.js",
-      "_EventStats-Ya8AAD_X.js",
+      "_appwrite-kfG7DdOO.js",
+      "_event-stats-helpers-CvEGwq04.js",
+      "_EventStats-CgS6zNjN.js",
       "_date-helpers-BpnnaxRz.js",
-      "_RecipePreparation-lTq6C7iY.js",
-      "_RecipeRegimeBadges-XWND2iBG.js",
-      "_icons-DGAOa3BD.js",
-      "_LeftPanel-BHrroA99.js",
-      "_AutocompleteInput-B0O3vmWh.js",
-      "_products-display-DPvDpKnj.js",
+      "_RecipePreparation-DczWJXAv.js",
+      "_RecipeRegimeBadges-DSf7qTN2.js",
+      "_icons-Di_ctluO.js",
+      "_LeftPanel-CHFIDNrK.js",
+      "_AutocompleteInput-GnTtCR1n.js",
+      "_products-display-CtiAyWgn.js",
       "index.html",
-      "_Fieldset-Cq8MHbso.js",
-      "_SvelteMarkdown-CnvxurEv.js",
-      "_legacy-BpFnLvM8.js",
+      "_Fieldset-BluQuIRR.js",
+      "_SvelteMarkdown-Bt4NUSUx.js",
+      "_legacy-DfyeOq3Z.js",
       "_index-CVDXigO3.js",
       "_keyboardNavigation.svelte-nRFSsudT.js"
     ],
@@ -575,212 +575,212 @@
     ]
   },
   "src/lib/routes/HomePage.svelte": {
-    "file": "assets/HomePage-BZQAZDzY.js",
+    "file": "assets/HomePage-nM0SFESy.js",
     "name": "HomePage",
     "src": "src/lib/routes/HomePage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
       "_index-CVDXigO3.js",
-      "_legacy-BpFnLvM8.js",
-      "_EmailVerificationAlert-DdA6DzWl.js",
-      "_icons-DGAOa3BD.js"
+      "_legacy-DfyeOq3Z.js",
+      "_EmailVerificationAlert-D51D2FrL.js",
+      "_icons-Di_ctluO.js"
     ],
     "css": [
       "assets/HomePage-Ba9vevW0.css"
     ]
   },
   "src/lib/routes/LoanReturnPage.svelte": {
-    "file": "assets/LoanReturnPage-Bv_QnWjc.js",
+    "file": "assets/LoanReturnPage-U4oUPNri.js",
     "name": "LoanReturnPage",
     "src": "src/lib/routes/LoanReturnPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
       "_date-helpers-BpnnaxRz.js",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ]
   },
   "src/lib/routes/LoansPage.svelte": {
-    "file": "assets/LoansPage-dGn2NSZM.js",
+    "file": "assets/LoansPage-D6SSk_na.js",
     "name": "LoansPage",
     "src": "src/lib/routes/LoansPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_AutocompleteInput-B0O3vmWh.js",
-      "_BtnGroupCheck-BqEXs9xO.js",
-      "_icons-DGAOa3BD.js",
+      "_AutocompleteInput-GnTtCR1n.js",
+      "_BtnGroupCheck-EsBMLwY6.js",
+      "_icons-Di_ctluO.js",
       "_date-helpers-BpnnaxRz.js",
       "_keyboardNavigation.svelte-nRFSsudT.js",
-      "_CheckboxBadge-CzqCJeBW.js"
+      "_CheckboxBadge-C_FeJKii.js"
     ]
   },
   "src/lib/routes/MaterielPage.svelte": {
-    "file": "assets/MaterielPage-Bz_Uf26F.js",
+    "file": "assets/MaterielPage-dJUTGUgW.js",
     "name": "MaterielPage",
     "src": "src/lib/routes/MaterielPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
       "_date-helpers-BpnnaxRz.js",
-      "_icons-DGAOa3BD.js",
-      "_CheckboxBadge-CzqCJeBW.js",
-      "_BadgeList-BKGpjlx-.js",
-      "_Fieldset-Cq8MHbso.js",
-      "_LeftPanel-BHrroA99.js",
+      "_icons-Di_ctluO.js",
+      "_CheckboxBadge-C_FeJKii.js",
+      "_BadgeList-C7Tf-16D.js",
+      "_Fieldset-BluQuIRR.js",
+      "_LeftPanel-CHFIDNrK.js",
       "_index-CVDXigO3.js"
     ]
   },
   "src/lib/routes/NotFoundPage.svelte": {
-    "file": "assets/NotFoundPage-BWKN49Jm.js",
+    "file": "assets/NotFoundPage-DQw1v9zA.js",
     "name": "NotFoundPage",
     "src": "src/lib/routes/NotFoundPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_legacy-BpFnLvM8.js",
+      "_appwrite-kfG7DdOO.js",
+      "_legacy-DfyeOq3Z.js",
       "index.html",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ]
   },
   "src/lib/routes/RecipeCreatePage.svelte": {
-    "file": "assets/RecipeCreatePage-DdEdF74b.js",
+    "file": "assets/RecipeCreatePage-BAEbUzCv.js",
     "name": "RecipeCreatePage",
     "src": "src/lib/routes/RecipeCreatePage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_RecipeDataStore.svelte-ajoUrGNw.js",
+      "_appwrite-kfG7DdOO.js",
+      "_RecipeDataStore.svelte-Z8NvW3Gl.js",
       "index.html",
-      "_RecipeEditPage-B3q-T3d9.js",
-      "_UnsavedChangesGuard-2NsIui1H.js",
-      "_icons-DGAOa3BD.js",
-      "_products-display-DPvDpKnj.js",
+      "_RecipeEditPage-BUau6UnD.js",
+      "_UnsavedChangesGuard-CwrNBmLf.js",
+      "_icons-Di_ctluO.js",
+      "_products-display-CtiAyWgn.js",
       "_tiptap-UvRQA3uY.js",
       "_tiptap-markdown.es-YOfCxxG3.js",
-      "_Fieldset-Cq8MHbso.js",
-      "_BtnGroupCheck-BqEXs9xO.js",
-      "_CheckboxBadge-CzqCJeBW.js"
+      "_Fieldset-BluQuIRR.js",
+      "_BtnGroupCheck-EsBMLwY6.js",
+      "_CheckboxBadge-C_FeJKii.js"
     ]
   },
   "src/lib/routes/RecipeDetailPage.svelte": {
-    "file": "assets/RecipeDetailPage-C_o9yVlo.js",
+    "file": "assets/RecipeDetailPage-Dh5Pb7d-.js",
     "name": "RecipeDetailPage",
     "src": "src/lib/routes/RecipeDetailPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_RecipeRegimeBadges-XWND2iBG.js",
-      "_RecipePreparation-lTq6C7iY.js",
-      "_icons-DGAOa3BD.js",
-      "_RecipeMetadata-DMITRYLB.js",
+      "_appwrite-kfG7DdOO.js",
+      "_RecipeRegimeBadges-DSf7qTN2.js",
+      "_RecipePreparation-DczWJXAv.js",
+      "_icons-Di_ctluO.js",
+      "_RecipeMetadata-DjjSJJvS.js",
       "index.html",
-      "_products-display-DPvDpKnj.js",
-      "_Fieldset-Cq8MHbso.js",
-      "_SvelteMarkdown-CnvxurEv.js",
-      "_legacy-BpFnLvM8.js"
+      "_products-display-CtiAyWgn.js",
+      "_Fieldset-BluQuIRR.js",
+      "_SvelteMarkdown-Bt4NUSUx.js",
+      "_legacy-DfyeOq3Z.js"
     ]
   },
   "src/lib/routes/RecipeEditPage.svelte": {
-    "file": "assets/RecipeEditPage-BLOvYMNK.js",
+    "file": "assets/RecipeEditPage-C9B8uFAi.js",
     "name": "RecipeEditPage",
     "src": "src/lib/routes/RecipeEditPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_RecipeDataStore.svelte-ajoUrGNw.js",
+      "_appwrite-kfG7DdOO.js",
+      "_RecipeDataStore.svelte-Z8NvW3Gl.js",
       "index.html",
-      "_RecipeEditPage-B3q-T3d9.js",
-      "_AutocompleteInput-B0O3vmWh.js",
-      "_ConfirmModal-b6tPiCwh.js",
-      "_UnsavedChangesGuard-2NsIui1H.js",
-      "_RecipeMetadata-DMITRYLB.js",
-      "_icons-DGAOa3BD.js",
-      "_products-display-DPvDpKnj.js",
+      "_RecipeEditPage-BUau6UnD.js",
+      "_AutocompleteInput-GnTtCR1n.js",
+      "_ConfirmModal-CiaX2wzs.js",
+      "_UnsavedChangesGuard-CwrNBmLf.js",
+      "_RecipeMetadata-DjjSJJvS.js",
+      "_icons-Di_ctluO.js",
+      "_products-display-CtiAyWgn.js",
       "_tiptap-UvRQA3uY.js",
       "_tiptap-markdown.es-YOfCxxG3.js",
-      "_Fieldset-Cq8MHbso.js",
-      "_BtnGroupCheck-BqEXs9xO.js",
-      "_CheckboxBadge-CzqCJeBW.js",
+      "_Fieldset-BluQuIRR.js",
+      "_BtnGroupCheck-EsBMLwY6.js",
+      "_CheckboxBadge-C_FeJKii.js",
       "_keyboardNavigation.svelte-nRFSsudT.js"
     ]
   },
   "src/lib/routes/RecipesListPage.svelte": {
-    "file": "assets/RecipesListPage-D-sWUeqo.js",
+    "file": "assets/RecipesListPage-DMycSq5X.js",
     "name": "RecipesListPage",
     "src": "src/lib/routes/RecipesListPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js",
-      "_Fieldset-Cq8MHbso.js",
-      "_AutocompleteInput-B0O3vmWh.js",
-      "_BadgeList-BKGpjlx-.js",
-      "_CheckboxBadge-CzqCJeBW.js",
-      "_RecipeRegimeBadges-XWND2iBG.js",
-      "_LeftPanel-BHrroA99.js",
-      "_RecipeDataStore.svelte-ajoUrGNw.js",
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js",
+      "_Fieldset-BluQuIRR.js",
+      "_AutocompleteInput-GnTtCR1n.js",
+      "_BadgeList-C7Tf-16D.js",
+      "_CheckboxBadge-C_FeJKii.js",
+      "_RecipeRegimeBadges-DSf7qTN2.js",
+      "_LeftPanel-CHFIDNrK.js",
+      "_RecipeDataStore.svelte-Z8NvW3Gl.js",
       "index.html",
       "_keyboardNavigation.svelte-nRFSsudT.js",
       "_index-CVDXigO3.js"
     ]
   },
   "src/lib/routes/ResetPassword.svelte": {
-    "file": "assets/ResetPassword-BIOsnswd.js",
+    "file": "assets/ResetPassword-DtADSUlg.js",
     "name": "ResetPassword",
     "src": "src/lib/routes/ResetPassword.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ],
     "css": [
       "assets/ResetPassword-D9bLnft0.css"
     ]
   },
   "src/lib/routes/TeamsManagement.svelte": {
-    "file": "assets/TeamsManagement-CjiuDD8y.js",
+    "file": "assets/TeamsManagement-CXuSeqZZ.js",
     "name": "TeamsManagement",
     "src": "src/lib/routes/TeamsManagement.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
-      "_icons-DGAOa3BD.js",
-      "_CreateTeamModal-BoduT4rv.js",
+      "_appwrite-kfG7DdOO.js",
+      "_icons-Di_ctluO.js",
+      "_CreateTeamModal-BQl6Bdxu.js",
       "index.html",
-      "_ConfirmModal-b6tPiCwh.js",
-      "_InfoCollapse-DcRQHddD.js"
+      "_ConfirmModal-CiaX2wzs.js",
+      "_InfoCollapse-GuLbvwZJ.js"
     ]
   },
   "src/lib/routes/UserPage.svelte": {
-    "file": "assets/UserPage-CEzs26S8.js",
+    "file": "assets/UserPage-3BT0hsPY.js",
     "name": "UserPage",
     "src": "src/lib/routes/UserPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ]
   },
   "src/lib/routes/VerifyEmailPage.svelte": {
-    "file": "assets/VerifyEmailPage-DUI8bwg8.js",
+    "file": "assets/VerifyEmailPage-DddNdp4Q.js",
     "name": "VerifyEmailPage",
     "src": "src/lib/routes/VerifyEmailPage.svelte",
     "isDynamicEntry": true,
     "imports": [
-      "_appwrite-Cj3Y8Wa9.js",
+      "_appwrite-kfG7DdOO.js",
       "index.html",
-      "_icons-DGAOa3BD.js"
+      "_icons-Di_ctluO.js"
     ],
     "dynamicImports": [
-      "_appwrite-Cj3Y8Wa9.js"
+      "_appwrite-kfG7DdOO.js"
     ]
   }
 }

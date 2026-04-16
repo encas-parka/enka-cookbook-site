@@ -10,6 +10,7 @@
     source: "header" | "catalog";
     quantity?: number;
     alreadyExists?: boolean;
+    itemId?: string;
   }
 
   interface Props {
@@ -55,16 +56,17 @@
     }
 
     for (const [name, info] of headerNames) {
-      const originalName =
-        eventMaterielStore.headers.find(
-          (h) => (h.name || "").toLowerCase().trim() === name,
-        )?.name || name;
+      const headerItem = eventMaterielStore.headers.find(
+        (h) => (h.name || "").toLowerCase().trim() === name,
+      );
+      const originalName = headerItem?.name || name;
       results.push({
         name: originalName,
         type: info.type,
         source: "header",
         quantity: info.quantity,
         alreadyExists: true,
+        itemId: headerItem?.$id,
       });
       seenNames.add(name);
     }

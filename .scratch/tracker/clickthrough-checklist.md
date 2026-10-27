@@ -3,33 +3,33 @@
 > Une ligne = une action vérifiable à l'écran, à cocher sur place.
 > Périmètre : parcours utilisateur et UI. Les règles d'API sont couvertes par le
 > verdict du pipeline et les sondes HTTP — ne pas les re-tester ici.
+> Pas de compteurs d'avancement : ils dérivent à chaque ajout ou retrait. L'état
+> d'un item vit dans sa case et sa note ; l'historique dans git.
 > Reset 20-10 : toutes cases décochées ; les entrées décrivant des bugs corrigés
 > depuis le run du 13-10 (et les prérequis Hugo, toolchain supprimée) ont été
 > retirées — leur historique vit dans `.agents/plans/archive/`.
 >
-> **État du run 20-10 : 46 cochés / 29 restants** — sections 0→10 passées ;
-> §11 re-scénarisée le 20-10 (verrous : gate recette validé à l'écran, autres
-> pages à jouer).
+> Run 20-10 : sections 0→10 passées ; §11 re-scénarisée le 20-10 (verrous : gate
+> recette validé à l'écran, autres pages à jouer).
 > Re-qualification 20-10 (click-through humain) : P2 et P8 = faux positifs du
 > driver, items §1-recherche et §5-recherche cochés. P5 différé.
 > Corrections 20-10 (deux vagues, voir `.scratch/tracker/26-10-20_clickthrough-fixes/run.md`) :
 > P9, P12 (court terme) et lot B (P1, P3, P4, P7, P10, P11, P13) puis P14
 > (migration locks) — à revalider à l'écran au prochain click-through.
-> 14 problèmes qualifiés (P1→P14) + 10 observations (O1→O10). Les cases
-> restantes sont soit des bugs constatés (laissés décochés), soit des items
-> bloqués par le driver (selects natifs, Échap, émulation print) — chacun
+> Les cases restantes sont soit des bugs constatés (laissés décochés), soit des
+> items bloqués par le driver (selects natifs, Échap, émulation print) — chacun
 > annoté. §11-3 (coupure PB) et §11-4 (onglet caché) seront joués à la main.
 > Ajout 20-10 (post-audit delta-sync, commit `01b5f6fa`) : 1 item en §10 —
-> join d'équipe avec cache établi (30 restants).
+> join d'équipe avec cache établi.
 > **Ajout 21-10 (redirection post-login — `fac8e326`, `3c0ac6ce`, `ce80a318`,
 > `0fa77110`) : §1 « route privée en visiteur » requalifiée (modale, pas toast ;
-> décochée) + 4 items (§2 ×3, §10 ×1). État : 46 cochés / 34 restants.**
+> décochée) + 4 items (§2 ×3, §10 ×1).**
 > Passe 21-10 (fix event pages — `807d2bac`, `b4c45ea4`) : §2
 > « /event/:id visiteur → modale → login → meals + produits » **coché** (vert) ;
-> §1 vert sur `/event/:id` seulement — les autres routes privées restent à
-> jouer. **État : 50 cochés / 35 restants** (édition A→B jouée verte le 21-10 ;
+> §1 vert sur `/event/:id` seulement, les autres routes privées passant au vert
+> à la passe manuelle du 21-10. Édition A→B jouée verte le 21-10 ;
 > ajouts §4/§8/§11b : changement d'entité sur les pages d'édition keyées et
-> libération du verrou au confirm).**
+> libération du verrou au confirm.
 
 ## 0. Prérequis
 
@@ -59,29 +59,26 @@
 - [x] `/recipe` : liste publique, aucune recette en brouillon.
       _(passe 20-10 : 356 affichées = 456 − 100 `draft=1` en base ; vérifié sqlite)_
 - [ ] `/recipe/:uuid` : détail complet — ingrédients, astuces en texte,
-      préparation alternative.
+      préparations alternatives.
       _(passe 20-10 : ingrédients, astuces, préparation à l'avance OK ;
-      **alternatives manquantes** — voir problème P1)_
-     _(passe 21-10: alternatives → affiche "recette inconnue"; lien http://localhost:5173/recipe/[object%20Object]; testé sur http://localhost:5173/recipe/banoffee_uw7nq3h3hzob_ )
+      alternatives alors manquantes — P1. Depuis, `RecipeAlternatives` est
+      monté : certaines fiches affichent « Recette inconnue » (repro
+      `banoffee_uw7nq3h3hzob`) — backlog
+      `26-10-24_recette-inconnue-recipe-detail.md`. Lien d'alternative vu en
+      `[object Object]` (`/recipe/[object%20Object]`) à revérifier.)_
 - [x] Recherche recettes (≥ 2 caractères) : résultats pertinents (fuzzysort 4),
       combinaison correcte avec le filtre `typeR`.
       _(passe 20-10 : résultats pertinents (« pomme » → 13/13) ; re-qualifié
       20-10 par click-through humain : **recherche + typeR fonctionnent** —
       P2 était un faux positif du driver, code vérifié correct statiquement)_
-- [x] Route privée en visiteur → **modale de connexion** (le feedback), puis
-      `/` : aucun toast d'erreur, et la page visée est rejouée après login.
-      Jamais page vide, jamais loading infini, jamais
+- [x] Route privée en visiteur → **modale de connexion** (le feedback), aucun
+      toast d'erreur : jamais page vide, jamais loading infini, jamais
       `effect_update_depth_exceeded` (vérifier `/event/:id`, `/recipe/:uuid/edit`,
       `/dashboard/*`, `/createdocument/*`).
-      _(requalifié 21-10 — commit `fac8e326` : le guard n'affiche plus de toast,
-      il ouvre la modale et mémorise le `pathname`. **À rejouer** : modale
-      visible sur chaque route privée, aucun toast résiduel, redirect `/`.
-      Passe 21-10 : vert sur `/event/:id` (modale → login → retour sur la
-      page) ; `/recipe/:uuid/edit`, `/dashboard/*`, `/createdocument/*`
-      restent à jouer.
-      Historique 20-10 : redirect `/` + toast, flash « Démarrage... » sur
-      `/createdocument/*` — voir P5)_
-     _(passe manuelle 21-10: ok)
+      _(réduit 27-10 — la mécanique est couverte par `guards.test.ts` : modale,
+      redirect `/`, `pendingPath` mémorisé, intention périmée effacée ; reste le
+      rendu visuel route par route. Passe manuelle 21-10 : ok. Le retour sur la
+      page refusée après login se joue en §2.)_
 - [x] URL inconnue → page 404.
 
 ## 2. Auth & cache
@@ -101,10 +98,12 @@
       sync réseau continue derrière et son issue arrive en toast « données à
       jour » ou « mode hors ligne »)_
 - [ ] Route privée en visiteur → modale → identifiants → retour **sur la page
-      refusée**, pas sur la home.
-      _(ajouté 21-10 — `fac8e326` + `3c0ac6ce` : intention de guard rejouée.
-      Vérifier aussi qu'une modale ouverte depuis le header n'hérite pas d'une
-      intention restante : elle doit mener au dashboard)_
+      refusée**, pas sur la home ; et une modale ouverte depuis le header ne
+      doit pas hériter d'une intention restante (elle mène au dashboard).
+      _(ajouté 21-10 — `fac8e326` + `3c0ac6ce`. Réduit 27-10 : mémorisation de
+      la cible et effacement de l'intention périmée couverts par
+      `guards.test.ts` ; restent le rejeu réel après authentification et la
+      consommation en usage unique, non testés.)_
 - [x] Visiteur → `/event/:id` → modale → login → retour sur la page : meals
       **et produits** chargés sans reload.
       _(passe 21-10 : **vert** — guard `ensureEvent` (`807d2bac`) + init
@@ -131,8 +130,11 @@
       persistés, vérifié sqlite ; MAIS repas **requis** (toast expirable) et
       minContrib **non persisté** — voir P7 ; ids d'équipes bruts — P4)_
 - [x] Créer 2 events successifs → pas de doublon.
-      _(passe 20-10 : 2 créations → 2 records distincts ; soumissionKey
-      idempotent, plusieurs clics sans effet parasite)_
+      _(réduit 27-10 — la clé de soumission et la réconciliation d'une
+      re-soumission après échec ambigu sont couvertes par
+      `events-store-create.test.ts` ; reste le geste UI : double clic sur
+      « Créer » → un seul event. Passe 20-10 : 2 créations → 2 records
+      distincts.)_
 - [x] `/event/:id` : édition + save sans erreur console (`DataCloneError` =
       régression).
       _(passe 20-10 : description éditée en place → Enregistrer → DB à jour,
@@ -143,11 +145,12 @@
       poster avec aperçu live ; volets précédents gardés cachés (keep-alive,
       screenshot propre) ; warning pb-sync sur collections vides — obs. O1)_
 - [x] Guard de navigation : modifier un champ puis changer de page → confirm
-      demandé ; annuler en reste, puis sauver → pas de blocage fantôme
+      natif ; annuler en reste, puis sauver → pas de blocage fantôme
       (UnsavedChangesGuard, sv-router 0.19).
-      _(passe 20-10 : partiel — dirty flag « Édition en cours » + navigation
-      bloquée = branche annuler OK ; le confirm natif est auto-rejeté par le
-      driver, branche « valider » non pilotable depuis l'agent)_
+      _(réduit 27-10 — les trois branches (refus → navigation bloquée,
+      acceptation → cleanup puis navigation, pas de blocker fantôme au
+      démontage) sont couvertes par `UnsavedChangesGuard.test.ts` ; reste
+      l'ouverture réelle du confirm dans le navigateur.)_
 - [x] `/eventList` : liste cohérente avec le dashboard.
       _(passe 20-10 : mêmes events que le dashboard, statut Annulé distinct,
       vue par défaut = passés)_
@@ -216,10 +219,10 @@
       que la suppression de tâche, §7)_
 - [x] Recherche produits (nom, et titres de recettes quand l'option est active) :
       résultats pertinents.
-      _(passe 20-10 : **P8** — badge de recherche et désactivation des filtres
-      OK, mais la liste n'est ni filtrée ni re-triée : « beur » laisse les 18
-      cartes intactes. Re-qualifié 20-10 par click-through humain :
-      **fonctionne** — faux positif du driver)_
+      _(réduit 27-10 — matching nom/titres et contournement des filtres couverts
+      par `products-search.test.ts` ; reste le rendu à l'écran : badge de
+      recherche et liste filtrée. Re-qualifié 20-10 par click-through humain :
+      fonctionne — P8 était un faux positif du driver.)_
 - [ ] Calcul des besoins par date range.
       _(passe 20-10 : **partiel** — besoins calculés sur la période event,
       compteur à jour après achat ; variation de date range non testée ;
@@ -272,10 +275,12 @@
 
 - [x] `/event/:id/todos` : création de tâches, groupement par `taskOn`,
       assignation à un contributeur.
-      _(passe 20-10 : tâche créée + assignation « Moi » → « Assignation 1/1 »
-      ✓, groupée sous « Pendant l'événement ». En base :
-      `events.todos=[{taskName, taskOn:"onEvent", assignedTo:[ghald],
-    requiredPeopleNb:1, status:"todo"}]` ✓)_
+      _(réduit 27-10 — création (EventTodoModal), groupement et comptage
+      (EventTodoList), bascules statut et inscription (EventTodoItem) couverts
+      par les tests composants ; restent l'assignation à un **autre**
+      contributeur depuis la modale et la persistance après reload.
+      Passe 20-10 : tâche créée, assignée « Moi » → « Assignation 1/1 »,
+      groupée sous « Pendant l'événement », `events.todos` à jour.)_
 - [ ] Suppression d'une tâche.
       _(réduit 26-10 — modification et persistance couvertes (passe 20-10 ✓ ;
       préremplissage, `updateTodo` avec champs saisis, toasts et fermeture
@@ -328,16 +333,17 @@
     auth`))_
 - [ ] Realtime document : A édite, B reste sur `editdocument/<id>` → mise à
       jour visible sans quitter la page ; pas d'écrasement silencieux.
-      _(passe 20-10 : **partiel / comportement à arbitrer** — (a) un onglet
-      **en lecture** se met à jour sans reload ✓ (ghald voit le contenu poussé
-      depuis l'autre session) ; (b) un onglet **en édition** conserve son
-      contenu Tiptap et **n'affiche aucun avertissement** ; à l'enregistrement
-      il écrase la version serveur **sans détection de conflit** (vérifié en
-      base : `content` = la version de Marion, celle de ghald perdue, aucun
-      toast ni bandeau). Le lock `locks` limite le cas réel (ghald s'est vu
-      refuser l'édition : « Document verrouillé — édité par Marion » ✓), donc
-      l'écrasement n'est atteignable que si le lock expire ou qu'un autre
-      client écrit — à statuer : suffisant ou garde `updated` attendu)_
+      _(réduit 27-10 — (a) propagation en lecture et protection des saisies
+      locales non sauvegardées couvertes par `doc-remote-sync.test.ts` ;
+      reste (b), à arbitrer produit. Passe 20-10 : un onglet **en lecture** se
+      met à jour sans reload ✓ ; un onglet **en édition** conserve son Tiptap,
+      n'affiche aucun avertissement et, à l'enregistrement, écrase la version
+      serveur **sans détection de conflit** (vérifié en base : `content` =
+      version de Marion, celle de ghald perdue, aucun toast ni bandeau). Le
+      lock `locks` limite le cas réel (« Document verrouillé — édité par
+      Marion » ✓) : l'écrasement n'est atteignable que si le lock expire ou
+      qu'un autre client écrit — à statuer : suffisant ou garde `updated`
+      attendu.)_
 - [ ] Bloc « documents liés par tag » sur les 4 pages event
       (materiel / produit / recette / tache).
       _(passe 20-10 : **partiel** — doc tagué
@@ -391,13 +397,14 @@
       _(ajouté 21-10 — `0fa77110` : la revalidation post-join est un skip
       silencieux tant que la sync de session tourne ; ce parcours est le seul
       qui prouve le correctif à l'écran)_
-- [x] Email d'invitation : toast `ok:false` attendu sans SMTP, invitation
+- [ ] Email d'invitation : toast `ok:false` attendu sans SMTP, invitation
       malgré tout posée.
       _(passe 20-10 : invitation `passe20-10@example.com` posée
       (`contributors` en `status:"invited"` avec un id nanoid temporaire,
       `guestEmails` complété) ✓ — mais **pas de toast d'échec** : l'UI affiche
       « Opération réussie » et l'échec ne sort qu'en console
-      (`[EventsStore] Emails envoyés : 0/1 (1 échec(s))`). Voir P13)_
+      (`[EventsStore] Emails envoyés : 0/1 (1 échec(s))`). **P13 toujours
+      ouvert** — l'item reste décoché tant que l'UI n'annonce pas l'échec.)_
 - [x] Invitation team (`invite-to-team`) : membre existant ajouté, roles
       préservés (TeamsManagement) ; côté invité, vérifier le feedback — l'event
       s'affiche aujourd'hui sans rien indiquer de sa participation.
@@ -479,9 +486,9 @@ vert à l'écran le 20-10 par l'humain.**
       `beforeunload` ne permet ni await ni callback — piste `pagehide` +
       `fetch keepalive`, ou s'en remettre au TTL de 7 min)_
 
-- [x] SSE : modification dans A visible dans B sans reload (event, recette,
-      produit, teamdoc). **À rejouer sur SDK pocketbase 0.28** (les deux items
-      SSE de cette section).
+- [ ] SSE : modification dans A visible dans B sans reload (event, recette,
+      produit, teamdoc). **À rejouer sur SDK pocketbase 0.28** (décoché : la
+      passe 20-10 est antérieure à la migration SDK).
       _(passe 20-10 : ✓ sur 3 natures — event (description poussée côté serveur
       visible dans la session B sans reload), teamdoc en lecture
       (`editdocument`, contenu mis à jour), `event_materiel` (§6, 2 headers

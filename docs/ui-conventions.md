@@ -47,7 +47,7 @@ Un composant, posé au-dessus du titre de la page :
   contextuelles (ex. « Annuler la réservation ») restent près de leur
   contexte, dans la page.
 
-À migrer vers cette convention : `LoanReturnPage` et `EventListPage`
+À migrer vers cette convention : `LoanReturnPage`
 (retours ad-hoc à uniformiser ou retirer — `LoanReturnPage` est peut-être
 une route morte, doublon de l'onglet retour du dossier emprunt),
 `RecipeDetailPage` (consultation, secondaire). À trancher : `EventCreatePage`,
@@ -55,7 +55,7 @@ une route morte, doublon de l'onglet retour du dossier emprunt),
 interne → back, sinon chrome d'onglets suffit).
 
 Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
-`CreateDocumentPage`, `EditDocumentPage`.
+`CreateDocumentPage`, `EditDocumentPage`, `EventListPage`.
 
 ## Formulaires d'édition
 

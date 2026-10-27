@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { getEventDates } from "../events.utils";
+import { getEventDates, resolveEventListScope } from "../events.utils";
+import type { EnrichedEvent } from "../../types/events.d";
 
 // La chaîne d'imports d'events.utils (safe-operation) tire le service runes,
 // non compilé par vitest — même mock que productEnrichment.test.ts
@@ -57,5 +58,43 @@ describe("getEventDates", () => {
   it("retourne un tableau vide sans date ni repas", () => {
     expect(getEventDates({ date: null, meals: [] })).toEqual([]);
     expect(getEventDates({})).toEqual([]);
+  });
+});
+
+describe("resolveEventListScope", () => {
+  const makeEvent = (id: string, teams?: string[]): EnrichedEvent =>
+    ({ id, teams }) as unknown as EnrichedEvent;
+  const pastEvents = [
+    makeEvent("e1", ["team-a"]),
+    makeEvent("e2", ["team-b"]),
+    makeEvent("e3", ["team-a", "team-b"]),
+    makeEvent("e4"), // sans teams (invitations individuelles)
+  ];
+
+  it("sans param (null ou vide) : tous les événements, ordre préservé", () => {
+    expect(resolveEventListScope(pastEvents, null, () => true)).toEqual({
+      kind: "all",
+      events: pastEvents,
+    });
+    expect(resolveEventListScope(pastEvents, "", () => false).kind).toBe("all");
+  });
+
+  it("équipe connue : seuls ses événements, ordre du store préservé", () => {
+    const scope = resolveEventListScope(pastEvents, "team-a", () => true);
+    expect(scope).toEqual({
+      kind: "team",
+      teamId: "team-a",
+      events: [pastEvents[0], pastEvents[2]],
+    });
+  });
+
+  it("équipe sans événement passé : périmètre valide, liste vide (pas invalid)", () => {
+    const scope = resolveEventListScope(pastEvents, "team-c", () => true);
+    expect(scope).toEqual({ kind: "team", teamId: "team-c", events: [] });
+  });
+
+  it("équipe inconnue ou non autorisée : invalid (couvre les deux, indiscernables côté client)", () => {
+    const scope = resolveEventListScope(pastEvents, "ghost", () => false);
+    expect(scope).toEqual({ kind: "invalid", teamId: "ghost" });
   });
 });

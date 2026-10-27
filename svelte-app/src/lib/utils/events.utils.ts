@@ -134,3 +134,34 @@ export function getEventDates(event: {
       : (event.meals ?? []).map((m) => m.date).filter(Boolean);
   return [...new Set(dates)].sort();
 }
+
+// =============================================================================
+// Périmètre de la liste des événements passés (EventListPage, ?team=...)
+// =============================================================================
+
+export type EventListScope =
+  | { kind: "all"; events: EnrichedEvent[] }
+  | { kind: "team"; teamId: string; events: EnrichedEvent[] }
+  | { kind: "invalid"; teamId: string };
+
+/**
+ * Résout le périmètre d'affichage de la liste des événements passés depuis le
+ * paramètre URL `?team`. `teamExists` ne connaît que les équipes de
+ * l'utilisateur : un id étranger (non membre, équipe quittée) y répond false
+ * exactement comme un id mort — les deux cas produisent `invalid`, que la page
+ * annonce explicitement plutôt qu'en fallback muet vers « tous ». L'ordre des
+ * événements entrants est préservé (tri déjà établi par le store).
+ */
+export function resolveEventListScope(
+  pastEvents: EnrichedEvent[],
+  teamId: string | null,
+  teamExists: (id: string) => boolean,
+): EventListScope {
+  if (!teamId) return { kind: "all", events: pastEvents };
+  if (!teamExists(teamId)) return { kind: "invalid", teamId };
+  return {
+    kind: "team",
+    teamId,
+    events: pastEvents.filter((event) => event.teams?.includes(teamId)),
+  };
+}

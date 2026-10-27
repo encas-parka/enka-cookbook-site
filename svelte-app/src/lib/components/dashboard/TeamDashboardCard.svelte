@@ -184,7 +184,10 @@
             <h3 class="card-title items-center">
               <Calendar class="text-primary inline size-5" /> Événements
             </h3>
-            <a class="btn btn-link btn-sm" href={p("/eventList")}>
+            <a
+              class="btn btn-link btn-sm"
+              href={`${p("/eventList")}?team=${team.id}`}
+            >
               Voir les événements passés
               <ArrowRight class="ml-2 h-4 w-4" />
             </a>

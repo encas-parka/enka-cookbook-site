@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Calendar, Users } from "@lucide/svelte";
+  import { ArrowRight, Calendar, Plus, Users } from "@lucide/svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
+  import { p } from "$lib/router";
   import ListEventCard from "./ListEventCard.svelte";
   import type { EnrichedEvent } from "$lib/types/events.d";
 
@@ -50,6 +51,16 @@
     return showAllEvents ? [...externalEvents, ...teamEvents] : externalEvents;
   });
 
+  // Sous-titre du header selon l'état vide / le toggle
+  const subtitle = $derived.by(() => {
+    if (currentEvents.length === 0) return "Aucun événement à venir";
+    if (showAllEvents) {
+      const count = displayedEvents.length;
+      return `${count} événement${count > 1 ? "s" : ""} à venir`;
+    }
+    return `${externalEventsCount} événement${externalEventsCount > 1 ? "s" : ""} hors équipe`;
+  });
+
   // Statistiques pour le badge
   const totalEventsCount = $derived.by(
     () => externalEvents.length + teamEvents.length,
@@ -62,63 +73,28 @@
   }
 </script>
 
-{#if currentEvents.length === 0}
-  <!-- Pas d'événements du tout -->
-{:else if externalEvents.length === 0 && !showAllEvents}
-  <!-- Affichage minimaliste : pas d'invitations externes -->
-  <div class="card border-base-200 bg-base-300 border shadow-xl">
-    <div class="card-body">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <Calendar class="text-primary h-6 w-6 stroke-3" />
-          <div>
-            <h2 class="card-title mb-1">Événements</h2>
-            <p class="text-base-content/60 text-sm">
-              Aucune invitation à participer à un événement hors de vos équipes.
-            </p>
-          </div>
+<!-- Carte toujours rendue : les états vides parlent (alertes), les actions
+     restent accessibles (historique, création) quel que soit le contenu. -->
+<div
+  class="card border-base-200 bg-base-100 max-sm:card-sm mb-6 border shadow-md"
+>
+  <div class="card-body">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <Calendar class="text-primary h-6 w-6 stroke-3" />
+        <div>
+          <h2 class="card-title mb-1">
+            {showAllEvents ? "Tous mes événements" : "Invitations externes"}
+          </h2>
+          <p class="text-base-content/60 text-sm">{subtitle}</p>
         </div>
-        {#if teamEvents.length > 0}
-          <button class="btn btn-sm gap-2" onclick={toggleEventsView}>
-            <Users class="h-4 w-4" />
-            Voir tous mes événements
-            <div class="badge badge-xs badge-neutral">{totalEventsCount}</div>
-          </button>
-        {/if}
       </div>
-    </div>
-  </div>
-{:else}
-  <!-- Affichage normal avec événements -->
-  <div
-    class="card border-base-200 bg-base-100 max-sm:card-sm mb-6 border shadow-md"
-  >
-    <div class="card-body">
-      <div class="mb-4 flex flex-wrap items-center justify-between">
-        <div class="flex items-center gap-3">
-          <Calendar class="text-primary h-6 w-6 stroke-3" />
-          <div>
-            <h2 class="card-title mb-1">
-              {showAllEvents ? "Tous mes événements" : "Invitations externes"}
-            </h2>
-            <p class="text-base-content/60 text-sm">
-              {#if showAllEvents}
-                {displayedEvents.length} événement{displayedEvents.length > 1
-                  ? "s"
-                  : ""} à venir
-              {:else}
-                {externalEventsCount} évenement{externalEventsCount > 1
-                  ? "s"
-                  : ""} hors équipe
-              {/if}
-            </p>
-          </div>
-        </div>
 
-        <!-- Bouton toggle -->
+      <!-- Actions : toggle invitations + accès à l'historique + création -->
+      <div class="ms-auto flex flex-wrap items-center gap-1">
         {#if teamEvents.length > 0}
           <button
-            class="btn btn-link btn-secondary btn-sm ms-auto"
+            class="btn btn-link btn-secondary btn-sm"
             onclick={toggleEventsView}
           >
             {#if showAllEvents}
@@ -131,14 +107,44 @@
             {/if}
           </button>
         {/if}
+        <a class="btn btn-link btn-sm" href={p("/eventList")}>
+          Voir les événements passés
+          <ArrowRight class="ml-2 h-4 w-4" />
+        </a>
+        <a
+          class="btn btn-soft btn-primary sm:btn-sm"
+          href={p("/dashboard/eventCreate")}
+        >
+          <Plus class="h-4 w-4" />
+          Créer un événement
+        </a>
       </div>
+    </div>
 
+    {#if !loading && currentEvents.length === 0}
+      <!-- Pas d'événements du tout : alerte + portes de sortie (ci-dessus) -->
+      <div class="alert alert-info" role="status">
+        <Calendar class="size-5 shrink-0" />
+        <span>
+          Aucun événement à venir. Créez-en un pour préparer votre prochaine
+          cantine, ou retrouvez votre historique via « Événements passés ».
+        </span>
+      </div>
+    {:else if !loading && !showAllEvents && externalEvents.length === 0}
+      <!-- Toggle "invitations externes" actif, mais aucune invitation -->
+      <div class="alert alert-info" role="status">
+        <Users class="size-5 shrink-0" />
+        <span>
+          Aucune invitation à participer à un événement hors de vos équipes.
+        </span>
+      </div>
+    {:else}
       <!-- Liste des événements -->
       <ListEventCard
         events={displayedEvents}
         {loading}
         cardClass={showAllEvents ? "" : "border-l-4 border-info"}
       />
-    </div>
+    {/if}
   </div>
-{/if}
+</div>

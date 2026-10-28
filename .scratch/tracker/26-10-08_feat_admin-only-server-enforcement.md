@@ -1,7 +1,9 @@
-# Ticket — need-triage : durcissement serveur des droits admin (rôles d'équipe)
+# Ticket — durcissement serveur des droits admin (rôles d'équipe)
+
+Status: needs-triage
 
 > Créé le 08-10, suite de la décision produit « plan A » (backfill roles +
-> deleteRules team-scopées + createLoan createdBy). Tag backlog : `need-triage`.
+> deleteRules team-scopées + createLoan createdBy).
 
 ## Contexte
 

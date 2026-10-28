@@ -1,6 +1,6 @@
 > Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
 
-Tag: produit · Urgence: conditional · Source: passes click-through 20-10 + run tests composants (lots 4a/6) · Ancre: `eventsStore.deleteTodo()` (`EventsStore.svelte.ts` l.1341, zéro appelant) ; suppression produit : aucun bouton dans l'UI produit (seul l'achat se supprime, soft delete)
+Tag: debt · Urgence: conditional · Source: passes click-through 20-10 + run tests composants (lots 4a/6) · Ancre: `eventsStore.deleteTodo()` (`EventsStore.svelte.ts` l.1341, zéro appelant) ; suppression produit : aucun bouton dans l'UI produit (seul l'achat se supprime, soft delete)
 
 # Suppressions sans UI : tâche d'event et produit
 

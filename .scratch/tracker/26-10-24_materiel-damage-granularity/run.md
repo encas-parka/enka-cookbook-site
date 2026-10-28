@@ -47,7 +47,7 @@
 - **Click-through (tickets 04, 05)** : aucun navigateur piloté dans les sessions
   agents ⇒ critères click-through marqués `[!]` « passe humaine requise » ;
   passe à mener par le mainteneur en clôture (skill `browser-clickthrough`,
-  checklist `.scratch/tracker/clickthrough-checklist.md`).
+  checklist `.scratch/tracker/26-10-13_clickthrough-gate/checklist.md`).
 
 ## Faits localisés
 
@@ -485,7 +485,7 @@ dispo : pure dérivation, rien d'autre à faire.
   l'en-tête n'y est pas épinglé, confirmé) ; grep zone retour zéro occurrence
   (sonde 25) ; click-throughs scénarios 1-4 marqués `[!]` « passe humaine
   requise » — passe de clôture mainteneur (checklist
-  `.scratch/tracker/clickthrough-checklist.md`).
+  `.scratch/tracker/26-10-13_clickthrough-gate/checklist.md`).
 
 ### Review de fin de run — appliquée (24-10, micro-dispatch de clôture)
 

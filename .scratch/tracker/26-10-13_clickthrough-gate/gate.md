@@ -1,7 +1,8 @@
-# 12: Gate — critère de sortie Phase 1
+# Gate — critère de sortie Phase 1
 
 **Définition :** le critère de sortie de Phase 1 est un **click-through vert** —
-la checklist complète (`.scratch/tracker/clickthrough-checklist.md`, source
+la checklist complète
+(`.scratch/tracker/26-10-13_clickthrough-gate/checklist.md`, source
 opérationnelle unique) cochée ou requalifiée case par case. Le verdict pipeline
 86/86 ne couvre que la fidélité d'import, jamais les write paths runtime.
 

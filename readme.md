@@ -22,3 +22,17 @@ Une section permet d'imprime les menus pour un affichage destiné au mangeur•e
 ### License
 
 Ce site est diffusé sous licence [GPL-3.0](https://opensource.org/license/gpl-3-0/). En publiant des recettes sur celui-ci, vous acceptez que celle-ci hérite de cette licence.
+
+## Développement
+
+Prérequis : [Bun](https://bun.sh) **^1.4.4** — le formatage repose sur le formateur natif `bun fmt` (config `bunfig.toml`) et le check sur `svelte-check-native`.
+
+```bash
+bun install
+
+bun run dev:pb    # PocketBase (port 8090)
+bun run dev:app   # app SvelteKit (port 5173)
+bun run dev:all   # les deux en parallèle
+bun run check     # typecheck (racine) — check:app pour le check complet
+bun run format    # formatage (bun fmt)
+```

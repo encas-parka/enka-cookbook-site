@@ -81,6 +81,7 @@ export class EventMaterielStore {
   #isInitialized = $state(false);
   #isRealtimeActive = $state(false);
   #realtimeInitialized = false;
+  #revalidating = false;
   #currentEventId: string | null = null;
 
   // Getters simples
@@ -182,6 +183,40 @@ export class EventMaterielStore {
       console.error("[EventMaterielStore] InitializeForEvent error:", err);
     } finally {
       this.#loading = false;
+    }
+  }
+
+  // =============================================================================
+  // REVALIDATION (resync orchestrateur)
+  // =============================================================================
+
+  /**
+   * Révalidation du scope courant (retour réseau, reconnexion SSE) : delta
+   * pur honnêtant le curseur scopé de l'event actif — rattrape sans reload
+   * les rows manquées pendant la coupure. No-op silencieux sans event actif :
+   * le resync est app-level et l'absence d'event ouvert est l'état normal,
+   * rien à rattraper (skip silencieux aussi si déjà en cours). Rethrow pour
+   * laisser l'orchestrateur décider du signalement.
+   */
+  async syncRevalidate(): Promise<void> {
+    if (!this.#currentEventId || this.#revalidating) return;
+    this.#revalidating = true;
+    this.#error = null;
+
+    try {
+      // Figé avant le fetch : purgeLocal (logout) peut annuler le champ en vol.
+      const eventId = this.#currentEventId;
+      await this.#collection.revalidate({
+        filter: ["eventId = {:eventId}", { eventId }],
+        scopeKey: eventId,
+      });
+    } catch (err) {
+      this.#error =
+        err instanceof Error ? err.message : "Erreur de synchronisation";
+      console.error("[EventMaterielStore] syncRevalidate error:", err);
+      throw err;
+    } finally {
+      this.#revalidating = false;
     }
   }
 

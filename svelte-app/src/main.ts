@@ -4,6 +4,7 @@ import App from "./App.svelte";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
+import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
 import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
 import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
@@ -108,6 +109,8 @@ async function performResync(
         recipesStore.syncRevalidate(),
         eventsStore.syncRevalidate(),
         materielStore.syncRevalidate(),
+        // event_materiel : no-op silencieux hors page event (pas de scope à rattraper)
+        eventMaterielStore.syncRevalidate(),
         teamdocsStore.syncRevalidate(),
         nativeTeamsStore.syncRevalidate(),
       ]

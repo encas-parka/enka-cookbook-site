@@ -186,9 +186,10 @@ class ProductsStore {
   #lastSync = $state<string | null>(null);
   #lastMealsHash = "";
 
-  // Garde revalidation : une seule delta sync en vol (les appels concurrents
-  // skipent silencieusement). Réinitialisé par le finally.
-  #revalidating = false;
+  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
+  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
+  // le finally si la promesse courante est bien la sienne.
+  #revalidatePromise: Promise<void> | null = null;
   #cleanupSyncEffect: (() => void) | null = null;
   #cleanupDateEffect: (() => void) | null = null;
   #cleanupUrlEffect: (() => void) | null = null;
@@ -1752,60 +1753,66 @@ class ProductsStore {
   /**
    * Revalidation silencieuse (delta sync des produits et achats, sans toggle
    * loading — pas de flash UI skeleton). Utilisée par les resync en
-   * arrière-plan (post-visibility/reconnect). Skip silencieux si déjà en
-   * cours.
+   * arrière-plan (post-visibility/reconnect). Un appel concurrent joint la
+   * requête en vol (même promesse).
    *
    * Politique d'échec héritée du durcissement T13 : `Promise.allSettled` —
    * les rejets sont loggés, `#lastSync` n'avance que si TOUT réussit. Pas de
    * rethrow : un échec partiel reste observable via `lastSync` non rafraîchi
-   * (l'orchestrateur peut s'en servir comme signal de fraîcheur).
+   * (le participant du registre convertit ce signal en rejet visible du
+   * resync orchestrateur).
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    */
   async syncRevalidate(): Promise<void> {
-    if (this.#revalidating) return;
-    this.#revalidating = true;
+    if (this.#revalidatePromise) return this.#revalidatePromise;
 
+    const run = this.#runRevalidation();
+    this.#revalidatePromise = run;
     try {
-      if (!this.#currentEventId) {
-        console.warn(
-          "[ProductsStore] syncRevalidate() appelé sans currentEventId",
-        );
-        return;
-      }
-
-      const uid = globalState.userId;
-      const results = await Promise.allSettled([
-        this.#productsCollection.initialFetch({
-          filter: ["eventId = {:eventId}", { eventId: this.#currentEventId }],
-          scopeKey: this.#currentEventId,
-        }),
-        this.#purchasesCollection.initialFetch({
-          filter: ["eventId = {:eventId}", { eventId: this.#currentEventId }],
-          scopeKey: this.#currentEventId,
-        }),
-      ]);
-
-      // Logout en vol : ne pas livrer les données de l'utilisateur précédent
-      // à la cache du suivant — surtout, ne pas marquer la cache fraîche.
-      if (globalState.userId !== uid) return;
-
-      const rejected = results.filter(
-        (r): r is PromiseRejectedResult => r.status === "rejected",
-      );
-      if (rejected.length > 0) {
-        // #lastSync only advances on a fully successful pass — a partial sync
-        // must not look fresh.
-        for (const r of rejected) {
-          console.error("[ProductsStore] syncRevalidate partiel:", r.reason);
-        }
-        return;
-      }
-
-      this.#lastSync = new Date().toISOString();
-      console.log("[ProductsStore] syncRevalidate() terminé");
+      return await run;
     } finally {
-      this.#revalidating = false;
+      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
     }
+  }
+
+  async #runRevalidation(): Promise<void> {
+    if (!this.#currentEventId) {
+      console.warn(
+        "[ProductsStore] syncRevalidate() appelé sans currentEventId",
+      );
+      return;
+    }
+
+    const uid = globalState.userId;
+    const results = await Promise.allSettled([
+      this.#productsCollection.initialFetch({
+        filter: ["eventId = {:eventId}", { eventId: this.#currentEventId }],
+        scopeKey: this.#currentEventId,
+      }),
+      this.#purchasesCollection.initialFetch({
+        filter: ["eventId = {:eventId}", { eventId: this.#currentEventId }],
+        scopeKey: this.#currentEventId,
+      }),
+    ]);
+
+    // Logout en vol : ne pas livrer les données de l'utilisateur précédent
+    // à la cache du suivant — surtout, ne pas marquer la cache fraîche.
+    if (globalState.userId !== uid) return;
+
+    const rejected = results.filter(
+      (r): r is PromiseRejectedResult => r.status === "rejected",
+    );
+    if (rejected.length > 0) {
+      // #lastSync only advances on a fully successful pass — a partial sync
+      // must not look fresh.
+      for (const r of rejected) {
+        console.error("[ProductsStore] syncRevalidate partiel:", r.reason);
+      }
+      return;
+    }
+
+    this.#lastSync = new Date().toISOString();
+    console.log("[ProductsStore] syncRevalidate() terminé");
   }
 
   /**

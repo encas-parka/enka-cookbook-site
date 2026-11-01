@@ -85,10 +85,10 @@ export class EventsStore {
   // le même event en même temps partagent un seul fetch.
   #ensurePromises = new Map<string, Promise<EnrichedEvent | null>>();
 
-  // Garde revalidation : une seule delta sync en vol (les appels concurrents
-  // skipent silencieusement — l'orchestrateur de resync peut déclencher
-  // plusieurs sources la même seconde). Réinitialisé par le finally.
-  #revalidating = false;
+  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
+  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
+  // le finally si la promesse courante est bien la sienne.
+  #revalidatePromise: Promise<void> | null = null;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
@@ -314,16 +314,30 @@ export class EventsStore {
 
   /**
    * Revalidation silencieuse (delta sync, sans toggle loading — pas de flash
-   * UI skeleton). Skip silencieux si déjà en cours. Rethrow pour laisser
-   * l'appelant (orchestrateur de resync) décider du signalement.
+   * UI skeleton). Un appel concurrent joint la requête en vol (même
+   * promesse) : l'appelant attend la fin réelle du fetch, il ne reçoit pas
+   * une résolution prématurée. Rethrow explicite pour laisser l'appelant
+   * (orchestrateur de resync) décider du signalement.
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    * `forceFull` asserte un début de session : full inconditionnel (le filet
-   * TTL des sessions longévives vit dans la collection).
+   * TTL des sessions longévives vit dans la collection). Un full qui survient
+   * pendant un delta joint le fetch en vol — le fetch entamé n'est pas
+   * transformable, et le skip silencieux qu'il remplace laissait la session
+   * sans aucun fetch du tout.
    */
   async syncRevalidate(forceFull = false): Promise<void> {
-    if (this.#revalidating) return;
-    this.#revalidating = true;
+    if (this.#revalidatePromise) return this.#revalidatePromise;
 
+    const run = this.#runRevalidation(forceFull);
+    this.#revalidatePromise = run;
+    try {
+      return await run;
+    } finally {
+      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
+    }
+  }
+
+  async #runRevalidation(forceFull: boolean): Promise<void> {
     console.log("[EventsStore] Synchronisation depuis PocketBase...");
 
     try {
@@ -343,8 +357,6 @@ export class EventsStore {
       this.#error = message;
       console.error("[EventsStore]", message, err);
       throw err;
-    } finally {
-      this.#revalidating = false;
     }
   }
 

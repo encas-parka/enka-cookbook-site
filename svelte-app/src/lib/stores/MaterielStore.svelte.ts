@@ -86,9 +86,10 @@ export class MaterielStore {
   #isRealtimeActive = $state(false);
   #realtimeInitialized = false;
 
-  // Garde revalidation : une seule delta sync en vol (les appels concurrents
-  // skipent silencieusement). Réinitialisé par le finally.
-  #revalidating = false;
+  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
+  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
+  // le finally si la promesse courante est bien la sienne.
+  #revalidatePromise: Promise<void> | null = null;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
@@ -293,15 +294,30 @@ export class MaterielStore {
 
   /**
    * Revalidation silencieuse (delta sync, sans toggle loading — pas de flash
-   * UI skeleton). Skip silencieux si déjà en cours. Rethrow pour laisser
-   * l'appelant (orchestrateur de resync) décider du signalement.
+   * UI skeleton). Un appel concurrent joint la requête en vol (même
+   * promesse) : l'appelant attend la fin réelle du fetch, il ne reçoit pas
+   * une résolution prématurée. Rethrow pour laisser l'appelant (orchestrateur
+   * de resync) décider du signalement.
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    * `forceFull` asserte un début de session : full inconditionnel des deux
-   * collections (le filet TTL des sessions longévives vit dans chacune).
+   * collections (le filet TTL des sessions longévives vit dans chacune). Un
+   * full qui survient pendant un delta joint le fetch en vol — le fetch
+   * entamé n'est pas transformable, et le skip silencieux qu'il remplace
+   * laissait la session sans aucun fetch du tout.
    */
   async syncRevalidate(forceFull = false): Promise<void> {
-    if (this.#revalidating) return;
-    this.#revalidating = true;
+    if (this.#revalidatePromise) return this.#revalidatePromise;
+
+    const run = this.#runRevalidation(forceFull);
+    this.#revalidatePromise = run;
+    try {
+      return await run;
+    } finally {
+      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
+    }
+  }
+
+  async #runRevalidation(forceFull: boolean): Promise<void> {
     this.#error = null;
 
     try {
@@ -326,8 +342,6 @@ export class MaterielStore {
         err instanceof Error ? err.message : "Erreur de synchronisation";
       console.error("[MaterielStore] SyncRevalidate error:", err);
       throw err;
-    } finally {
-      this.#revalidating = false;
     }
   }
 

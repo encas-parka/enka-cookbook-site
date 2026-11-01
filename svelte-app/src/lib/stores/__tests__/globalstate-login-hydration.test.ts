@@ -135,6 +135,7 @@ import { globalState } from "$lib/stores/GlobalState.svelte";
 import { initRealtimeSignals } from "$lib/db-sync/pb-realtime";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
+import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
 import { db, pb } from "$lib/db-sync/pb-sync";
 
@@ -374,5 +375,57 @@ describe("RecipesStore — syncReady ne devance plus le fetch", () => {
 
     expect(initialSettled).toBe(true);
     expect(ready).toBe(true);
+  });
+});
+
+describe("Revalidation en vol généralisée (C5) — joindre au lieu de skipper", () => {
+  /** Transport PB gaté : le fetch ne rend la main qu'au `resolve()` du test. */
+  function gateFetch() {
+    const gate = deferred();
+    const realCollection = pb.collection.bind(pb);
+    vi.spyOn(pb, "collection").mockImplementation(((name: string) => ({
+      getFullList: async (...args: unknown[]) => {
+        await gate.promise;
+        return (
+          realCollection(name) as unknown as {
+            getFullList: (...a: unknown[]) => Promise<unknown>;
+          }
+        ).getFullList(...args);
+      },
+    })) as unknown as typeof pb.collection);
+    return gate;
+  }
+
+  beforeEach(async () => {
+    currentFakePb().reset();
+    authMock.reset();
+    localStorage.clear();
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await waitForTick(1);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+  });
+
+  it("un syncRevalidate concurrent joint la promesse en vol (RecipeDataStore)", async () => {
+    const gate = gateFetch();
+
+    const first = recipeDataStore.syncRevalidate();
+    const second = recipeDataStore.syncRevalidate();
+
+    let secondSettled = false;
+    void second.then(() => {
+      secondSettled = true;
+    });
+
+    await waitForTick(2);
+    // L'ancien booléen skipait l'appel concurrent (résolution prématurée) :
+    // le join attend la fin réelle du fetch.
+    expect(secondSettled).toBe(false);
+
+    gate.resolve();
+    await Promise.all([first, second]);
+    expect(secondSettled).toBe(true);
   });
 });

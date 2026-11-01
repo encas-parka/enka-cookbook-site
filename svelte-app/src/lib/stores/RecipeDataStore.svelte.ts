@@ -95,9 +95,10 @@ class RecipeDataStore {
   #isInitialized = $state(false);
   #initPromise: Promise<void> | null = null;
 
-  // Garde revalidation : une seule delta sync en vol (les appels concurrents
-  // skipent silencieusement). Réinitialisé par le finally.
-  #revalidating = false;
+  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
+  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
+  // le finally si la promesse courante est bien la sienne.
+  #revalidatePromise: Promise<void> | null = null;
 
   /** Ajouts utilisateur (matériel), persistés dans db.catalog */
   #customMateriel = $state<string[]>([]);
@@ -316,14 +317,24 @@ class RecipeDataStore {
 
   /**
    * Revalidation silencieuse (delta sync, sans toggle loading — initialize()
-   * possède la fenêtre de chargement). Skip silencieux si déjà en cours.
-   * Rethrow pour laisser l'appelant (orchestrateur de resync) décider du
-   * signalement.
+   * possède la fenêtre de chargement). Un appel concurrent joint la requête
+   * en vol (même promesse) : l'appelant attend la fin réelle du fetch, il ne
+   * reçoit pas une résolution prématurée. Rethrow pour laisser l'appelant
+   * (orchestrateur de resync) décider du signalement.
    */
   async syncRevalidate(): Promise<void> {
-    if (this.#revalidating) return;
-    this.#revalidating = true;
+    if (this.#revalidatePromise) return this.#revalidatePromise;
 
+    const run = this.#runRevalidation();
+    this.#revalidatePromise = run;
+    try {
+      return await run;
+    } finally {
+      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
+    }
+  }
+
+  async #runRevalidation(): Promise<void> {
     try {
       await Promise.all([
         this.#ingredientsCollection.initialFetch(),
@@ -336,8 +347,6 @@ class RecipeDataStore {
     } catch (err) {
       console.error("[RecipeDataStore] Erreur sync:", err);
       throw err;
-    } finally {
-      this.#revalidating = false;
     }
   }
 

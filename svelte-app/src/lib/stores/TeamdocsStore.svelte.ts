@@ -23,9 +23,10 @@ export class TeamdocsStore {
   #realtimeInitialized = false;
   #initPromise: Promise<void> | null = null;
 
-  // Garde revalidation : une seule delta sync en vol (les appels concurrents
-  // skipent silencieusement). Réinitialisé par le finally.
-  #revalidating = false;
+  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
+  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
+  // le finally si la promesse courante est bien la sienne.
+  #revalidatePromise: Promise<void> | null = null;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
@@ -138,20 +139,32 @@ export class TeamdocsStore {
 
   /**
    * Revalidation silencieuse (delta sync, sans toggle loading — pas de flash
-   * UI skeleton). Skip silencieux si déjà en cours. Rethrow pour laisser
-   * l'appelant (orchestrateur de resync) décider du signalement.
+   * UI skeleton). Un appel concurrent joint la requête en vol (même
+   * promesse) : l'appelant attend la fin réelle du fetch, il ne reçoit pas
+   * une résolution prématurée. Rethrow pour laisser l'appelant (orchestrateur
+   * de resync) décider du signalement.
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    * `forceFull` asserte un début de session : full inconditionnel (le filet
    * TTL des sessions longévives vit dans la collection).
    */
   async syncRevalidate(forceFull = false): Promise<void> {
+    if (this.#revalidatePromise) return this.#revalidatePromise;
+
+    const run = this.#runRevalidation(forceFull);
+    this.#revalidatePromise = run;
+    try {
+      return await run;
+    } finally {
+      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
+    }
+  }
+
+  async #runRevalidation(forceFull: boolean): Promise<void> {
     if (!globalState.userId) {
       console.log("[TeamdocsStore] Pas de userId, skip syncRevalidate");
       return;
     }
 
-    if (this.#revalidating) return;
-    this.#revalidating = true;
     this.#error = null;
 
     try {
@@ -169,8 +182,6 @@ export class TeamdocsStore {
         err instanceof Error ? err.message : "Erreur de synchronisation";
       console.error("[TeamdocsStore] SyncRevalidate error:", err);
       throw err;
-    } finally {
-      this.#revalidating = false;
     }
   }
 

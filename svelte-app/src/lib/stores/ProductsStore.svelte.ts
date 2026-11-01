@@ -55,6 +55,7 @@ import {
   createSyncCollection,
   db,
   pb,
+  syncRegistry,
   RecordNotFoundError,
   type ProductNeedRow,
 } from "$lib/db-sync/pb-sync";
@@ -191,6 +192,26 @@ class ProductsStore {
   #cleanupSyncEffect: (() => void) | null = null;
   #cleanupDateEffect: (() => void) | null = null;
   #cleanupUrlEffect: (() => void) | null = null;
+
+  constructor() {
+    // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
+    // les deux collections (products + purchases) avec les mêmes phases,
+    // la purge passe par softReset. Le realtime est armé dans
+    // initializeForEvent (flux page event) : pas de méthode setupRealtime
+    // wrappable, la capacité n'est pas déclarée et realtimeActive reste
+    // faux tant que la bascule orchestrateur n'a pas tranché le branchement.
+    const store = this;
+    for (const id of ["products", "purchases"] as const) {
+      syncRegistry.register({
+        id,
+        scope: "auth-scoped",
+        syncInitial: () => store.syncInitial(),
+        syncRevalidate: () => store.syncRevalidate(),
+        purgeLocal: () => store.softReset(),
+        realtimeActive: false,
+      });
+    }
+  }
 
   // Filters
   #filters = $state<FiltersState>({

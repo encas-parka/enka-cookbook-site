@@ -48,6 +48,7 @@ import {
   db,
   pb,
   pbDate,
+  syncRegistry,
   type BridgeResult,
   type PbFetchOptions,
 } from "$lib/db-sync/pb-sync";
@@ -88,6 +89,26 @@ export class EventsStore {
   // skipent silencieusement — l'orchestrateur de resync peut déclencher
   // plusieurs sources la même seconde). Réinitialisé par le finally.
   #revalidating = false;
+
+  constructor() {
+    // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
+    // idempotent par id. Le registre coexiste avec les listes d'orchestration
+    // qui continuent de piloter jusqu'à la bascule.
+    const store = this;
+    syncRegistry.register({
+      id: "events",
+      scope: "auth-scoped",
+      loadCache: () => store.loadCache(),
+      syncInitial: () => store.syncInitial(),
+      syncRevalidate: () => store.syncRevalidate(),
+      setupRealtime: () => store.setupRealtime(),
+      purgeLocal: () => store.purgeLocal(),
+      resetCursorAndSync: () => store.resetCursorAndSync(),
+      get realtimeActive() {
+        return store.#realtimeInitialized;
+      },
+    });
+  }
 
   // =============================================================================
   // DERIVED: Enriched events from raw Main data

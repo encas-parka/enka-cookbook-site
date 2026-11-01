@@ -35,6 +35,14 @@ export {
   RecordNotFoundError,
 } from "./pb-collection";
 
+// Sync registry (ADR 0005 — chaque participant déclare ses capacités une fois)
+export {
+  syncRegistry,
+  registeredCollectionNames,
+  type SyncParticipant,
+  type SyncScope,
+} from "./registry";
+
 // Realtime signals (SSE connect/disconnect → StatusBar + resync orchestrateur)
 export {
   initRealtimeSignals,

@@ -16,7 +16,12 @@ import { materielTypeLabels } from "$lib/utils/share-utils";
 import { globalState } from "./GlobalState.svelte";
 import { nativeTeamsStore } from "./NativeTeamsStore.svelte";
 import { eventMaterielStore } from "./EventMaterielStore.svelte";
-import { createSyncCollection, db, pb } from "$lib/db-sync/pb-sync";
+import {
+  createSyncCollection,
+  db,
+  pb,
+  syncRegistry,
+} from "$lib/db-sync/pb-sync";
 
 /**
  * MaterielStore — Gestion du matériel avec Svelte 5 + aw-sync
@@ -84,6 +89,28 @@ export class MaterielStore {
   // Garde revalidation : une seule delta sync en vol (les appels concurrents
   // skipent silencieusement). Réinitialisé par le finally.
   #revalidating = false;
+
+  constructor() {
+    // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
+    // les deux collections (materiel + materiel_loan) avec les mêmes phases,
+    // resetCursorAndSync remet les deux curseurs. Idempotent par id.
+    const store = this;
+    for (const id of ["materiel", "materiel_loan"] as const) {
+      syncRegistry.register({
+        id,
+        scope: "auth-scoped",
+        loadCache: () => store.loadCache(),
+        syncInitial: () => store.syncInitial(),
+        syncRevalidate: () => store.syncRevalidate(),
+        setupRealtime: () => store.setupRealtime(),
+        purgeLocal: () => store.purgeLocal(),
+        resetCursorAndSync: () => store.resetCursorAndSync(),
+        get realtimeActive() {
+          return store.isRealtimeActive;
+        },
+      });
+    }
+  }
 
   // Getters simples
   get loading() {

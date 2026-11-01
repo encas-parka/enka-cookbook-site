@@ -5,6 +5,7 @@ import {
   bridgeToMap,
   db,
   pb,
+  syncRegistry,
 } from "$lib/db-sync/pb-sync";
 
 export class TeamdocsStore {
@@ -25,6 +26,25 @@ export class TeamdocsStore {
   // Garde revalidation : une seule delta sync en vol (les appels concurrents
   // skipent silencieusement). Réinitialisé par le finally.
   #revalidating = false;
+
+  constructor() {
+    // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
+    // idempotent par id.
+    const store = this;
+    syncRegistry.register({
+      id: "teamdocs",
+      scope: "auth-scoped",
+      loadCache: () => store.loadCache(),
+      syncInitial: () => store.syncInitial(),
+      syncRevalidate: () => store.syncRevalidate(),
+      setupRealtime: () => store.setupRealtime(),
+      purgeLocal: () => store.purgeLocal(),
+      resetCursorAndSync: () => store.resetCursorAndSync(),
+      get realtimeActive() {
+        return store.isRealtimeActive;
+      },
+    });
+  }
 
   get loading() {
     return this.#loading;

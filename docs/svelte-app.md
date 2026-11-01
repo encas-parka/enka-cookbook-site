@@ -27,6 +27,8 @@ await store.syncInitial(); // PB → Dexie (toggle #loading) ; variante silencie
 await store.setupRealtime(); // SSE → Dexie
 ```
 
+Chaque store déclare **une fois** ses capacités de sync au registre (`syncRegistry.register(...)` dans son constructeur, wrapping des méthodes ci-dessus — ADR 0005, voir `db-sync/README.md` § Sync registry) ; `createSyncCollection` déclare la collection à sa création et le test d'architecture (`db-sync/__tests__/architecture.test.ts`) rougit sur une collection sans participant. Phase expand : le registre coexiste avec les listes d'orchestration, qui pilotent encore.
+
 `destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. Câblé dans `GlobalState.logout()`.
 
 ## Routing — sv-router

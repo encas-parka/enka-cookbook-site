@@ -34,6 +34,7 @@ import {
   bridgeToMapFiltered,
   db,
   pb,
+  syncRegistry,
   type BridgeResult,
 } from "$lib/db-sync/pb-sync";
 
@@ -83,6 +84,23 @@ export class EventMaterielStore {
   #realtimeInitialized = false;
   #revalidating = false;
   #currentEventId: string | null = null;
+
+  constructor() {
+    // Déclaration SyncManager (ADR 0005) : participant event-scoped —
+    // exclu des phases de session (boot/login), revalidation no-op hors
+    // event actif. Le realtime est armé par initializeForEvent : pas de
+    // méthode setupRealtime wrappable, la capacité n'est pas déclarée.
+    const store = this;
+    syncRegistry.register({
+      id: "event_materiel",
+      scope: "event-scoped",
+      syncRevalidate: () => store.syncRevalidate(),
+      purgeLocal: () => store.purgeLocal(),
+      get realtimeActive() {
+        return store.isRealtimeActive;
+      },
+    });
+  }
 
   // Getters simples
   get loading() {

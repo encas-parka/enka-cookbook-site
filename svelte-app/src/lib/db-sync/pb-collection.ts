@@ -38,6 +38,7 @@ import type { Table, UpdateSpec } from "dexie";
 import type PocketBase from "pocketbase";
 import { SESSION_FULL_SYNC_TTL_MS } from "../constants/sync";
 import { db, type SyncMetaRow } from "./aw-db";
+import { declareSyncedCollection } from "./registry";
 import type {
   PbFetchOptions,
   PbSubscribeOptions,
@@ -326,6 +327,11 @@ export function createSyncCollection<T extends PbDoc>(
   collectionName: PbCollectionName,
   options?: PbSyncOptions<T>,
 ) {
+  // Registre SyncManager : la collection se déclare à sa création — le test
+  // d'architecture de complétude affirme qu'un participant de store la
+  // couvre (une collection sans participant rougit le test, pas le prod).
+  declareSyncedCollection(collectionName);
+
   const mergeStrategies = options?.mergeStrategies;
   const softDelete = options?.softDelete ?? false;
   const onSubscriptionChange = options?.onSubscriptionChange;

@@ -25,6 +25,7 @@ import {
   bridgeToMap,
   db,
   pb,
+  syncRegistry,
   type BridgeResult,
 } from "$lib/db-sync/pb-sync";
 
@@ -66,6 +67,24 @@ class RecipesStore {
   // `syncInitial` résoudrait `syncReady` avant la fin réelle du fetch (index
   // recettes incomplet livré à ProductsStore). Réinitialisé par le finally.
   #revalidatePromise: Promise<void> | null = null;
+
+  constructor() {
+    // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
+    // idempotent par id. Pas de purgeLocal — recettes publiques, jamais
+    // purgées aux transitions d'identité.
+    const store = this;
+    syncRegistry.register({
+      id: "recipes",
+      scope: "public",
+      loadCache: () => store.loadCache(),
+      syncInitial: () => store.syncInitial(),
+      syncRevalidate: () => store.syncRevalidate(),
+      setupRealtime: () => store.setupRealtime(),
+      get realtimeActive() {
+        return store.#realtimeInitialized;
+      },
+    });
+  }
 
   // =============================================================================
   // GETTERS

@@ -34,6 +34,7 @@ import {
   bridgeToMap,
   db,
   pb,
+  syncRegistry,
 } from "$lib/db-sync/pb-sync";
 import {
   DEFAULT_MATERIEL,
@@ -103,6 +104,30 @@ class RecipeDataStore {
 
   /** Ajouts utilisateur (régimes), persistés dans db.catalog */
   #customRegimes = $state<string[]>([]);
+
+  constructor() {
+    // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
+    // les deux collections avec les mêmes phases. Pas de booléen realtime
+    // interne : le flag est porté par le wrapping et partagé, setupRealtime
+    // abonne les deux collections d'un coup. Données publiques : pas de
+    // purge d'identité.
+    const store = this;
+    let realtimeArmed = false;
+    for (const id of ["ingredients", "categories"] as const) {
+      syncRegistry.register({
+        id,
+        scope: "public",
+        syncRevalidate: () => store.syncRevalidate(),
+        setupRealtime: async () => {
+          await store.setupRealtime();
+          realtimeArmed = true;
+        },
+        get realtimeActive() {
+          return realtimeArmed;
+        },
+      });
+    }
+  }
 
   // ===========================================================================
   // VUES DÉRIVÉES

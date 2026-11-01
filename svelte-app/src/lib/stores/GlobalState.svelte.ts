@@ -17,6 +17,7 @@ import { recipesStore } from "./RecipesStore.svelte";
 import {
   db,
   pb,
+  syncRegistry,
   initRealtimeSignals,
   teardownRealtimeSignals,
 } from "$lib/db-sync/pb-sync";
@@ -65,6 +66,28 @@ class GlobalState {
     // refresh de token (même identité) ne purge pas.
     onAuthChange((user) => {
       void this.#ensureCacheForIdentity(user?.id ?? null);
+    });
+
+    // Participants non-collection (ADR 0005) : déclarés, pas re-routés — la
+    // purge des joinLinks et l'abonnement au topic utilisateur restent où
+    // ils sont jusqu'à la bascule orchestrateur.
+    syncRegistry.register({
+      id: "joinLinks-cache",
+      scope: "auth-scoped",
+      purgeLocal: () => db.joinLinks.clear(),
+      realtimeActive: false,
+    });
+    const state = this;
+    syncRegistry.register({
+      id: "user-topics",
+      scope: "auth-scoped",
+      setupRealtime: () => {
+        const uid = state.userId;
+        return uid ? state.#setupUserRealtime(uid) : Promise.resolve();
+      },
+      get realtimeActive() {
+        return state.#userRealtimeUnsub !== null;
+      },
     });
   }
 

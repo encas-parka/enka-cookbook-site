@@ -74,6 +74,40 @@ them — never treat a cursor as identity-independent.
 
 ---
 
+## Sync registry (ADR 0005)
+
+Every sync participant declares **once** — at singleton instantiation — its
+capabilities (`loadCache`, `syncInitial`, `syncRevalidate`, `setupRealtime`,
+`purgeLocal`, `resetCursorAndSync`), its scope (`auth-scoped` / `public` /
+`event-scoped`) and its `realtimeActive` state ("subscription successfully
+established by `setupRealtime`", NOT the live socket state). The registry
+lives in `registry.ts`; the barrel exports `syncRegistry`,
+`registeredCollectionNames()` and the `SyncParticipant` / `SyncScope` types.
+
+- Stores self-register in their constructor, **wrapping their existing
+  methods** — no rewrite. Stores driving two collections register two
+  participants sharing the same methods (`materiel` + `materiel_loan`,
+  `products` + `purchases`, `ingredients` + `categories`). `register` is
+  idempotent by id (re-registering replaces).
+- Non-collection participants are declared from `GlobalState`:
+  `joinLinks-cache` (purgeLocal only) and `user-topics` (setupRealtime only).
+- `teams` is a participant WITHOUT a declared collection: it is synced by
+  hand in `NativeTeamsStore` (no `createSyncCollection`).
+- `createSyncCollection` declares the collection name to the registry at
+  creation (`registeredCollectionNames()`). The architecture tests
+  (`__tests__/architecture.test.ts`) enforce completeness — a new collection
+  without a store participant fails THERE, not in prod — and the dependency
+  rule (no `$lib/stores|services|routes|components` import in `db-sync/**`;
+  single planned exception `pb-realtime.ts`, inverted with the session
+  orchestrator).
+
+**Expand phase**: the registry coexists with the hand-written store lists in
+`App.svelte` / `GlobalState` / `main.ts`, which still drive the lifecycle.
+Nothing reads the registry at runtime yet — wiring it into
+boot/login/resync/purge is the orchestrator's step.
+
+---
+
 ## Create idempotency seam
 
 `create()` passes a client-provided `id` through to PocketBase (`keepId`), and
@@ -294,6 +328,7 @@ sequenceDiagram
 | -------------------------- | -------------------------------------------------------------------------- |
 | `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                     |
 | `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)    |
+| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, `realtimeActive`          |
 | `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)      |
 | `pb-sync.ts`               | Barrel export — single entry point for stores                              |
 | `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`) |
@@ -486,6 +521,12 @@ await store.loadCache(); // Dexie → SvelteMap via bridgeToMap liveQuery
 await store.syncInitial(); // PocketBase → Dexie — full fetch of the session (sessionCursor)
 await store.setupRealtime(); // SSE → Dexie via subscribe()
 ```
+
+Each store also declares its sync capabilities ONCE to the registry, in its
+constructor, by wrapping these existing methods (`syncRegistry.register(...)`
+— see « Sync registry » above). The architecture tests fail on a new
+`createSyncCollection` without a registered participant, so an unregistered
+store cannot slip through.
 
 Logout delegates to the cache-identity path (`purgeLocal()` / `clearLocal()`) —
 see « Cache identity invariant » above.

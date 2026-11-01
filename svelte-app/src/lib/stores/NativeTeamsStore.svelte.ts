@@ -5,7 +5,7 @@ import type {
 } from "$lib/types/aw_native_team.d";
 import { toastService } from "$lib/services/toast.service.svelte";
 import { globalState } from "./GlobalState.svelte";
-import { pb, db } from "$lib/db-sync/pb-sync";
+import { pb, db, syncRegistry } from "$lib/db-sync/pb-sync";
 
 /**
  * Interface pour les préférences d'une équipe.
@@ -71,6 +71,26 @@ export class NativeTeamsStore {
   // Garde revalidation : une seule delta sync en vol (les appels concurrents
   // skipent silencieusement). Réinitialisé par le finally.
   #revalidating = false;
+
+  constructor() {
+    // Déclaration SyncManager (ADR 0005) : participant sans collection
+    // déclarée — teams est syncée à la main (getFullList + subscribe), sans
+    // createSyncCollection. La purge passe par destroy() : seul teardown que
+    // le store expose (désabonnement + vidage table Dexie).
+    const store = this;
+    syncRegistry.register({
+      id: "teams",
+      scope: "auth-scoped",
+      loadCache: () => store.loadCache(),
+      syncInitial: () => store.syncInitial(),
+      syncRevalidate: () => store.syncRevalidate(),
+      setupRealtime: () => store.setupRealtime(),
+      purgeLocal: () => store.destroy(),
+      get realtimeActive() {
+        return store.#realtimeInitialized;
+      },
+    });
+  }
 
   // Getters simples
   get loading() {

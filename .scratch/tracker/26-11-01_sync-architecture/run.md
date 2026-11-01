@@ -1,9 +1,10 @@
 # Run — tickets 07-15 (exécution spec architecture sync)
 
-Base: `76718089` (tree clean au démarrage) · HEAD: `da2b93a8` (08 landé) · Profil: délégué ·
+Base: `76718089` (tree clean au démarrage) · HEAD: `199b1864` (09 landé) · Profil: délégué ·
 Tickets: `.scratch/tracker/26-11-01_sync-architecture/issues/07…15` · Ordre linéaire 07→15.
-Canon de tests : **108 fichiers / 714 tests verts, exit 0**
-(`/tmp/opencode/tests-08-registre.log`, après ticket 08 ; canon ≤ 07 : 106/705).
+Canon de tests : **109 fichiers / 734 tests verts, exit 0**
+(`/tmp/opencode/tests-09-orchestrateur.log`, après ticket 09 ;
+canons précédents : 108/714 au 08, 106/705 ≤ 07).
 Fences: `~/.agents/docs/RUN-CONTRACT.md` en force pour chaque dispatch (lu en premier).
 Sandbox: bubblewrap — pas de substitutions shell, logs tests `/tmp/orchestrate/tests-*.log`,
 commits `GIT_EDITOR=true`, git lecture `--no-pager`.
@@ -54,7 +55,41 @@ Labels : `mesuré` (probe lancée par ce run), `inféré` (dérivé de faits mes
 - Flake hors périmètre au run complet 1 : `CreateIngredientModal.svelte:289` — timer de focus `setTimeout(50ms)` qui tire après le teardown jsdom de son fichier de test (charge-dépendant : vert seul ; run complet 2 vert exit 0). Finding différée : garde `typeof document` côté composant ou flush timers côté test, à arbitrer hors ticket 08. Logs : run 1 `/tmp/opencode/tests-08-registre-run1-flake.log`, run 2 canon `/tmp/opencode/tests-08-registre.log`. `mesuré`
 - Comportement inchangé prouvé par la suite : 705 tests existants verts, 0 modification de test existant, 9 tests nouveaux (registre 6 + architecture 3). `mesuré`
 
-### 09 — orchestrateur unifié
+### 09 — orchestrateur unifié (landé `199b1864` + reprise, faits de la reprise)
+
+- **Reproduction à froid du bloqueur** (log `/tmp/opencode/tests-09-reprise-rouge.log`,
+  exit 1) : 4/4 tests `globalstate-team-join-resync` rouges, registre du
+  fichier sans `materiel`/`materiel_loan`/`event_materiel` — cette fois SANS
+  hang ni erreur : les modules du cycle ne s'évaluent simplement pas
+  (silence du module runner, cohérent avec l'« avalage » du STOP). `mesuré`
+- **Matrice des points d'entrée** (le paramètre qui décide si le cycle
+  MaterielStore ⇄ EventMaterielStore résout) : `architecture.test.ts`
+  (stores d'abord, GlobalState en dernier) → 13 participants complets ;
+  `team-join-resync` (GlobalState d'abord, materielStore ensuite) → cycle
+  mort. `login-hydration` (même forme) vert MAIS aveugle : il n'affirme pas
+  l'inventaire, materiel pouvait manquer sans rougir — exactement le trou
+  que le durcissement 13.2 ferme. `mesuré`
+- Les constructeurs ne se référencent pas mutuellement à l'évaluation
+  (usages croisés uniquement dans les méthodes) : le cycle est bénin en ESM
+  pur, la mort silencieuse est un artefact du module runner — d'où le
+  point d'entrée unique et déterministe comme remède. `mesuré`
+- **Seam d'amorçage (13.1)** : `svelte-app/src/lib/stores/register-sync-stores.ts`
+  — imports side-effect nus des 9 modules de stores dans l'ordre mesuré-vert
+  (GlobalState en dernier), importé en tête par `main.ts` (avant
+  App/GlobalState/mount). Verdis au PREMIER essai : 7/7 (4 team-join + 3
+  architecture), puis 70/70 ciblé (12 fichiers : lib db-sync entière +
+  login-hydration/identity-cache/fullsync/signals), puis suite complète. `mesuré`
+- **Durcissement (13.2)** : `architecture.test.ts` n'importe plus QUE le
+  module d'amorçage + le registre, affirme l'ÉGALITÉ avec la fixture
+  (10 collections + `teams` + `joinLinks-cache` + `user-topics`, les deux
+  tableaux) — un store absent de l'amorçage rougit désormais, pas seulement
+  une collection sans participant. Test de frontière inchangé (et sans
+  exception depuis l'inversion `pb-realtime`). `mesuré`
+- `team-join-resync.test.ts` : import du module d'amorçage AVANT GlobalState
+  (commentaire du pourquoi), imports vestigiaux `eventsStore`/`materielStore`
+  retirés (0 usage — seul `teamdocsStore` sert, à l'espion). `mesuré`
+- `bun fmt` périmètre : 2 fichiers retouchés (`session-orchestrator.ts` +
+  son test — le prédécesseur ne les avait pas fmtés), 14 inchangés. `mesuré`
 
 - Les 11 listes, toutes vérifiées : boot `App.svelte` l.41-46 (loadCache : recipes, events, materiel, teamdocs — sans nativeTeams), l.53-59 (syncInitial : +teams), l.65-71 (setupRealtime), l.93-107 (visiteur : recipes seul) ; login `GlobalState` l.221-225 (loadCache : +nativeTeams), l.262-266 (syncInitial), l.276-280 (setupRealtime) ; resync `main.ts:105-114` (+products, sans recipeData) ; purge `GlobalState` l.421-436 (nativeTeams.destroy, events/materiel/eventMateriel/teamdocs purgeLocal, products.softReset, joinLinks.clear — recipes préservées) ; reset team_joined l.358-360 ; topics l.322-383. `mesuré`
 - Asymétrie boot/login C3 confirmée : boot — échec syncInitial → `.catch` l.61-63 logge puis chaîne continue → setupRealtime **exécuté** (l.64-71) ; login — syncInitial throw → catch global l.283 → `outcome=false`, setupRealtime + `#setupUserRealtime` **sautés**, `#authError` posé. `mesuré`
@@ -244,6 +279,35 @@ Probes (toutes lancées à HEAD `76718089`) :
     (`event-materiel-store-resync.test.ts` : fetch delta scoppé + log
     `[pb-sync] event_materiel:<eventId>` + no-op silencieux sans requête).
     Critère 3 (click-through) → passe humaine `clickthrough.md`.
+13. **09 — seam d'enregistrement eager (arbitrage du STOP 09)** : mort des
+    listes = mort des imports eager des stores ; la self-registration n'est
+    plus garantie avant `startSession` (prod comme tests). Retenu :
+    **module d'amorçage app-side** (imports side-effect nus des modules de
+    stores, importé par `main.ts` en tête de graphe, avant GlobalState/mount)
+    — « 0 liste nommée » respecté (aucune capacité listée, des imports), le
+    cycle MaterielStore ⇄ EventMaterielStore se résout depuis un point
+    d'entrée unique et déterministe. **Durcissement du test de complétude
+    solidaire** : le test n'importe PLUS les modules de stores directement
+    (il se rendait aveugle au trou) mais uniquement le module d'amorçage +
+    le registre, et affirme l'ÉGALITÉ avec un inventaire attendu en fixture
+    (10 noms de collections + `teams` + `joinLinks-cache` + `user-topics`) —
+    un store absent du bootstrap rougit, une collection sans participant
+    aussi. La règle d'authoring « ajouter un store » (docs, tier docs du 09)
+    gagne une ligne : inscrire l'import dans le module d'amorçage.
+    **Deltas conscients du STOP 09 pré-validés par l'orchestrateur** (la
+    review re-confirmera) : products/purchases event-scoped sans loadCache
+    (la méthode n'existe pas — le tableau du dispatch était faux sur ce
+    point) ; RecipeData dé-déclaré setupRealtime (retract de la
+    sur-déclaration 08, canon « syncRevalidate seul ») ; signal productsStale
+    déplacé dans le wrapper du participant (frontière respectée) ;
+    join-in-flight : un forceFull joignant un delta en vol ne force pas le
+    full (nuance documentée, harmless — le full tournera à l'appel suivant) ;
+    toast boot honnête (warning si phase réseau échouée) ; fix isStale
+    (`() => !isCurrentUser()`) confirmé bon.
+    **Interruption de run** : quota provider épuisé (reset 05-11 00:58) —
+    tier 2 on-disk non commité, checkpointé tel quel ; reprise par un
+    dispatch unique qui onboarde ce STOP (seam → 4 tests team-join verts →
+    tier docs → gate complète).
 
 ## Findings différés
 
@@ -258,3 +322,45 @@ Probes (toutes lancées à HEAD `76718089`) :
   `typeof document !== "undefined"` côté composant ou fake timers côté
   test — `CreateIngredientModal` est hors périmètre 08, à arbitrer en
   housekeeping.
+
+## Reprise 09 — bilan (STOP levé, 02-11, session de reprise)
+
+**Audit du tier 2 on-disk** : conforme aux arbitrages (décisions 3, 13) et
+aux deltas pré-validés — appliqué tel quel, 0 réécriture. Unifications
+(a)/(b) consolidées telles que landées : products/purchases event-scoped
+SANS loadCache (la méthode n'existe pas — le tableau du dispatch initial
+était faux sur ce point) ; RecipeDataStore « syncRevalidate seul »
+(setupRealtime dé-déclaré, retract de la sur-déclaration 08) ; signal
+productsStale déplacé dans le wrapper du participant (converti en rejet
+visible du registre, compté au verdict resync) ; toast boot honnête
+(warning si phase réseau incomplète) ; fix isStale `() => !isCurrentUser()`
+confirmé bon.
+
+**Chemin de reprise exécuté** :
+
+1. Seam d'amorçage + durcissement du test de complétude (détail et mesures
+   § 09 ci-dessus) — les 4 tests team-join verdis au PREMIER essai, pas de
+   retry nécessaire.
+2. Tier docs : checklist « ajouter un store » (4 étapes, dont l'inscription
+   de l'import au module d'amorçage) dans `docs/svelte-app.md` § Pattern
+   store + ligne `pb-realtime`/orchestrateur en tête de doc ;
+   `db-sync/README.md` § Sync registry (bascule + amorçage) + section
+   « Session orchestrator (ADR 0005) » + ligne table Modules ;
+   `clickthrough.md` § Ticket 09 (7 items : boot auth/visiteur, login,
+   logout, resync/statut honnête, ensureRealtime live, team join deux
+   navigateurs).
+3. Gate : `bun fmt` périmètre (2 fichiers retouchés), check complet depuis
+   `svelte-app/` — 198 fichiers, 0 erreur, 0 warning
+   (`/tmp/opencode/check-09-orchestrateur.log`), suite complète UNE fois :
+   **109 fichiers / 734 tests, exit 0** — nouveau canon.
+4. Ticket amendé : critères 1/4/5/6 `[x]` (preuves citées inline), critères
+   click-through `[ ]` passe humaine (pointeurs `clickthrough.md`).
+
+**Commits** : `4641b639` (tier 1 join-in-flight, prédécesseur) ·
+`199b1864` (tier 2 : orchestrateur + inversion pb-realtime + bascule
+registre + module d'amorçage + tests durcis, 16 fichiers) · commit
+docs/tracker (ce bilan, checklist, README, clickthrough, ticket).
+
+**Restant** : passe humaine click-through des flux 09 (`clickthrough.md` §
+Ticket 09, deux navigateurs pour le team join) — puis portal de clôture
+comme pour 07/08.

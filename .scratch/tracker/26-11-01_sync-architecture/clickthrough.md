@@ -35,6 +35,38 @@ réseau, sans reload.
 Boot authentifié / boot visiteur / login / logout / resync : comportement
 identique à l'avant-ticket (le registre coexiste, les listes pilotent encore).
 Rien de nouveau à l'écran — passe légère de non-régression si le lot 07-08
-est passé d'un coup.
+est passé d'un coup. *(Repassée sous orchestrateur au 09 ci-dessous.)*
 
-*(les entrées 09-15 s'ajoutent à mesure des portals)*
+## Ticket 09 — orchestrateur de session unifié
+
+**Périmètre** : les 11 listes sont mortes — boot, login, resync, purge et
+reset `team_joined` itèrent le registre via `session-orchestrator`. La passe
+vérifie les six flux à périmètre constant, deux navigateurs pour le team join.
+
+1. **Boot authentifié** (ghald, onglet frais) : dashboards/événements
+   chargés, toast « Données mises à jour » ; StatusBar sans « connexion
+   perdue » stable (> 3 s).
+2. **Boot visiteur** (session vide) : catalogue recettes seul, pas de toast
+   d'erreur, pas de crash console sur les collections privées.
+3. **Login** : navigation au point de coupe (jamais le cache d'un autre
+   compte), toast final selon l'issue réseau. Variante honnête : couper PB
+   avant le login → toast warning « Mode hors ligne », session ouverte, PAS
+   d'erreur d'auth.
+4. **Logout** : retour home visiteur, StatusBar remise à neutre (plus de
+   « connexion perdue »), re-login possible.
+5. **Resync + statut honnête** : couper PB > 30 s, réactiver l'onglet →
+   « Serveur indisponible » pendant la coupure ; relancer PB puis masquer
+   > 30 s / réactiver → statut repasse neutre. Un resync qui réussit pendant
+   que le SSE est mort ne doit JAMAIS afficher « connecté » (couper PB,
+   attendre le toast/latence, observer : le statut reste « indisponible »).
+6. **Login hors-ligne puis retour réseau** (ensureRealtime, critère clé) :
+   couper PB → login (warning hors ligne) → relancer PB → masquer l'onglet
+   30 s et le réactiver (ou attendre `online`) → les données rattrapent ET
+   une écriture distante arrive en direct (variante B : marion modifie un
+   event partagé) — preuve que le SSE s'est ré-armé sans re-login.
+7. **Team join** (deux navigateurs) : ghald logged, marion invite ghald dans
+   une équipe ayant des records ANCIENS (event/doc/matériel/prêt créés avant
+   le join) → l'invitation acceptée, les records de l'équipe apparaissent
+   chez ghald sans reload (reset curseurs + resync via le registre).
+
+*(les entrées 10-15 s'ajoutent à mesure des portals)*

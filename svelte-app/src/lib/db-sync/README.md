@@ -97,14 +97,57 @@ lives in `registry.ts`; the barrel exports `syncRegistry`,
   creation (`registeredCollectionNames()`). The architecture tests
   (`__tests__/architecture.test.ts`) enforce completeness — a new collection
   without a store participant fails THERE, not in prod — and the dependency
-  rule (no `$lib/stores|services|routes|components` import in `db-sync/**`;
-  single planned exception `pb-realtime.ts`, inverted with the session
-  orchestrator).
+  rule (no `$lib/stores|services|routes|components` import in `db-sync/**`,
+  zero exception since the `pb-realtime` callbacks inversion). The
+  completeness test imports ONLY the app-side bootstrap module
+  (`stores/register-sync-stores.ts`) and asserts registry **equality** with
+  the expected inventory: a store missing from the bootstrap is as red as a
+  collection without participant.
 
-**Expand phase**: the registry coexists with the hand-written store lists in
-`App.svelte` / `GlobalState` / `main.ts`, which still drive the lifecycle.
-Nothing reads the registry at runtime yet — wiring it into
-boot/login/resync/purge is the orchestrator's step.
+**Bascule landed**: boot, login, resync, identity purge and the
+`team_joined` cursor reset all iterate registry queries — no named store
+list survives in `App.svelte` / `GlobalState` / `main.ts`. Registration
+must happen BEFORE `startSession`: pages lazy-import the stores, so the app
+evaluates them eagerly from ONE deterministic entry — the bootstrap module
+`stores/register-sync-stores.ts`, imported first by `main.ts` (order
+matters: the MaterielStore ⇄ EventMaterielStore import cycle only resolves
+from this entry point; a graph that evaluates `GlobalState` first silently
+skips both modules).
+
+---
+
+## Session orchestrator (ADR 0005)
+
+`session-orchestrator.ts` drives the session lifecycle from registry
+queries — one code path for boot and login. The lib never learns the
+identity: `isAuthenticated()` and `isStale` come from the wiring
+(`GlobalState`), the status flows out through `onStatus` (the app wires
+display).
+
+- `startSession({ userId }, isStale)` — network phase (`syncInitial` of
+  every non-event-scoped participant; public-only for a visitor), then
+  realtime for ALL of them, **success or failure** of the network phase
+  (C3 symmetry: the SSE armed after a failed fetch will carry the next
+  resync's data). Returns the network outcome (`false` = incomplete
+  session, offline mode — not an auth error). `isStale` discards a session
+  replaced mid-flight without subscribing or writing a status.
+- `resync` — trigger mechanics (`notifyVisibilityChange` /
+  `notifyPageShow` / `notifyOnline` / `notifySseReconnect`, wired in
+  `main.ts`: 500 ms debounce, 30 s threshold, re-entry guard) and
+  `performResync`: `syncRevalidate` of every participant (visitor: public
+  only), then `ensureRealtime` re-arms the participants exposing
+  `setupRealtime` with `realtimeActive === false` — the PB SDK never
+  retries a subscription whose initial attempt failed; it never calls a
+  participant without the capability (subscriptions are not idempotent).
+- `purgeIdentity()` — iterates `withCapability("purgeLocal")`; public
+  participants (recipes, catalogs) never declare it and are never purged.
+
+Status contract (single writers): `unreachable` written by the orchestrator
+on a failed resync or failed session network phase; `connected` ONLY on a
+complete resync AND live SSE (a successful resync with a dead SSE never
+displays "connected"); the SSE signals write `disconnected` (debounced) and
+`null` (teardown) through the `pb-realtime` callbacks. `expired` joins with
+the re-auth work.
 
 ---
 
@@ -329,6 +372,7 @@ sequenceDiagram
 | `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                     |
 | `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)    |
 | `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, `realtimeActive`          |
+| `session-orchestrator.ts`  | Session orchestrator (ADR 0005) — `startSession` / resync / `purgeIdentity` |
 | `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)      |
 | `pb-sync.ts`               | Barrel export — single entry point for stores                              |
 | `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`) |

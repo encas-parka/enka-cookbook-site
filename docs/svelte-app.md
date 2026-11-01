@@ -15,7 +15,7 @@ PocketBase (remote)  ↔  pb-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 
 - Entrée unique : `import { createSyncCollection, bridgeToMap, db, pb } from "$lib/db-sync/pb-sync"`.
 - `pb-collection.ts` : CRUD + delta sync (curseur `updated`) + SSE → Dexie. `aw-bridge.ts` : `bridgeToMap()` / `bridgeToMapFiltered()` (liveQuery Dexie → SvelteMap, granulaire). `use-live-query.svelte.ts` : hook one-shot.
-- `pb-realtime.ts` : signaux SSE globaux (`PB_CONNECT` + resync debouncée) — lifecycle auth géré dans GlobalState.
+- `pb-realtime.ts` : signaux SSE globaux (callbacks `onStatus`/`onReconnect` — la lib signale, l'app affiche ; plus d'import UI). `session-orchestrator.ts` : orchestration de session pilotée par le registre (`startSession` boot = login, resync debouncé, `ensureRealtime`, `purgeIdentity`) — lifecycle auth câblé dans GlobalState.
 - Invariant des curseurs de session (porté par la couche via l'option `sessionCursor` de `createSyncCollection` : full de session à chaque début de session, filet TTL 24 h, plafond anti-horloge, `resetCursor` sur élargissement de grant en session, borne `epochFilter` du fetch complet) : [ADR 0001](adr/0001-delta-sync-cursor-invalidation.md).
 - Détail des flux : `src/lib/db-sync/README.md`.
 
@@ -27,9 +27,16 @@ await store.syncInitial(); // PB → Dexie (toggle #loading) ; variante silencie
 await store.setupRealtime(); // SSE → Dexie
 ```
 
-Chaque store déclare **une fois** ses capacités de sync au registre (`syncRegistry.register(...)` dans son constructeur, wrapping des méthodes ci-dessus — ADR 0005, voir `db-sync/README.md` § Sync registry) ; `createSyncCollection` déclare la collection à sa création et le test d'architecture (`db-sync/__tests__/architecture.test.ts`) rougit sur une collection sans participant. Phase expand : le registre coexiste avec les listes d'orchestration, qui pilotent encore.
+Chaque store déclare **une fois** ses capacités de sync au registre (`syncRegistry.register(...)` dans son constructeur, wrapping des méthodes ci-dessus — ADR 0005, voir `db-sync/README.md` § Sync registry). L'orchestrateur de session (`db-sync/session-orchestrator.ts`, singleton câblé dans `GlobalState`) pilote boot/login/resync/purge par des requêtes du registre — **plus aucune liste nommée de stores** dans `App.svelte`/`GlobalState`/`main.ts` (la classe de bug « liste oubliée » est structurellement morte).
 
-`destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. Câblé dans `GlobalState.logout()`.
+Checklist « ajouter un store » :
+
+1. Créer la collection (`createSyncCollection`) dans le store.
+2. Déclarer ses capacités **une fois** au registre dans le constructeur du singleton (wrapping des méthodes existantes ; `scope: "event-scoped"` si le fetch est scoppé par event — les phases de session l'ignorent, la revalidation y no-op hors scope actif).
+3. **Inscrire l'import du module dans le module d'amorçage** `src/lib/stores/register-sync-stores.ts` (side-effect nu). Sans lui le store n'est pas évalué avant `startSession` — son participant est invisible pour l'orchestrateur ; le cycle MaterielStore ⇄ EventMaterielStore ne résout que depuis ce point d'entrée déterministe (ne pas réordonner le module).
+4. Le test d'architecture (`db-sync/__tests__/architecture.test.ts`) couvre l'oubli : il n'importe QUE le module d'amorçage et affirme l'**égalité** du registre avec l'inventaire attendu (10 collections + `teams` + `joinLinks-cache` + `user-topics`) — un store absent de l'amorçage rougit, une collection sans participant aussi.
+
+`destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. La purge d'identité passe par l'orchestrateur (`withCapability("purgeLocal")`), câblée dans `GlobalState`.
 
 ## Routing — sv-router
 

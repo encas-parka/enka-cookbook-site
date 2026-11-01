@@ -57,16 +57,30 @@ collection non enregistrée fait rougir le test d'architecture du ticket 08).
 
 **Critères d'acceptance :**
 
-- [ ] 0 liste nommée de stores de sync dans `App.svelte` + `GlobalState` +
+- [x] 0 liste nommée de stores de sync dans `App.svelte` + `GlobalState` +
       `main.ts` ; toute nouvelle collection sans participant rougit le test
-      d'architecture
+      d'architecture (égalité stricte avec l'inventaire attendu, importé du
+      seul module d'amorçage `stores/register-sync-stores.ts`). Les imports
+      nommés restants sont des usages domaine, pas des listes d'orchestration :
+      `productsStore.error` (affichage App), `nativeTeamsStore.userTeams`,
+      `eventsStore.forceRefresh` du `team_left` (mécanisme conservé, spec §14).
 - [ ] Boot authentifié / boot visiteur / login / logout / resync /
-      purge : click-through à périmètre constant
-- [ ] Login hors-ligne puis retour réseau → SSE rétabli (ensureRealtime),
-      données rattrapées
-- [ ] `team_joined` → cursors events + teamdocs + materiels **+ materiel_loans**
-      réinitialisés (test épinglé)
-- [ ] Un resync réussi avec SSE mort n'affiche plus « connecté »
-- [ ] `bun run check` + suite complète verts, une fois (log `/tmp/opencode`)
+      purge : click-through à périmètre constant — passe humaine,
+      `clickthrough.md` § Ticket 09 (items 1-5)
+- [ ] Login hors-ligne puis retour réseau → SSE réabli (ensureRealtime),
+      données rattrapées — mécanisme épinglé par
+      `session-orchestrator.test.ts` (« ensureRealtime ne ré-arme que
+      realtimeActive === false »), preuve live à la passe humaine
+      (`clickthrough.md` § Ticket 09, item 6)
+- [x] `team_joined` → cursors events + teamdocs + materiels **+ materiel_loans**
+      réinitialisés (test épinglé : `globalstate-team-join-resync.test.ts`,
+      4 tests verts dont le pin registre `["events", "materiel",
+      "materiel_loan", "teamdocs"]`)
+- [x] Un resync réussi avec SSE mort n'affiche plus « connecté »
+      (`session-orchestrator.test.ts` : « resync complet + SSE bas → jamais
+      "connected" »)
+- [x] `bun run check` + suite complète verts, une fois — canon 09 :
+      **109 fichiers / 734 tests, exit 0**
+      (`/tmp/opencode/tests-09-orchestrateur.log`)
 - [ ] Click-through deux navigateurs des flux touchés (boot, login, logout,
-      team join)
+      team join) — `clickthrough.md` § Ticket 09 (item 7)

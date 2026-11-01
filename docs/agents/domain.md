@@ -40,7 +40,7 @@ Multi-context repo (presence of `CONTEXT-MAP.md` at the root):
 
 Ce repo est **single-context** (pas de signal monorepo : pas de `workspaces`, pas de `packages/*`). Un `docs/svelte-app.md` (référence stack) et `docs/hugo.md` (legacy) complètent la couche domaine ; `CONTEXT.md` naîtra de `/domain-modeling`.
 
-ADRs posés : [0001 — curseurs de session, delta sync](../adr/0001-delta-sync-cursor-invalidation.md) · [0002 — le RSVP porte l'accès côté client](../adr/0002-client-side-rsvp.md) · [0003 — modèle de stock : soldes projetés, manquants définitifs, journal différé](../adr/0003-materiel-stock-model.md).
+ADRs posés : [0001 — curseurs de session, delta sync](../adr/0001-delta-sync-cursor-invalidation.md) · [0002 — le RSVP porte l'accès côté client](../adr/0002-client-side-rsvp.md) · [0003 — modèle de stock : soldes projetés, manquants définitifs, journal différé](../adr/0003-materiel-stock-model.md) · [0004 — tests composants pour les contrats UI](../adr/0004-component-tests-ui-contracts.md) · [0005 — registre SyncManager et orchestrateur de session unifié](../adr/0005-sync-registry-session-orchestrator.md) · [0006 — suppressions : tombstones `deletions` + filet `reconcile`](../adr/0006-delete-semantics-tombstones.md).
 
 ## Use the glossary's vocabulary
 

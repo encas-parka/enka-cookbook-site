@@ -1,11 +1,15 @@
 # Run — tickets 07-15 (exécution spec architecture sync)
 
-Base: `76718089` (tree clean au démarrage) · HEAD: `76718089` · Profil: délégué ·
+Base: `76718089` (tree clean au démarrage) · HEAD: `6acc07fc` · Profil: délégué ·
 Tickets: `.scratch/tracker/26-11-01_sync-architecture/issues/07…15` · Ordre linéaire 07→15.
 Fences: `~/.agents/docs/RUN-CONTRACT.md` en force pour chaque dispatch (lu en premier).
 Sandbox: bubblewrap — pas de substitutions shell, logs tests `/tmp/orchestrate/tests-*.log`,
 commits `GIT_EDITOR=true`, git lecture `--no-pager`.
 WIP étranger: aucun au démarrage (inventaire daté 01-11, `.scratch/wip/` vide).
+**Click-through: passe humaine** (décision auteur 01-11 après les dispatchs annulés) —
+plus d'automatisation navigateur dans les dispatches ; critères click-through laissés
+`[ ]` avec pointeur `clickthrough.md`. Aucun serveur dev ne survit aux sessions
+sous-agents — chaque passe démarre les siens.
 
 ## Faits (ancrages, certitude)
 
@@ -118,6 +122,17 @@ Labels : `mesuré` (probe lancée par ce run), `inféré` (dérivé de faits mes
 - **`$id`/`$createdAt`/`$updatedAt` → `id`/`created`/`updated`** (noms PB natifs) et **`@lucide/svelte`** (pas `lucide-svelte`) : AGENTS.md. `doc`
 - **Champs JSON events (contributors/meals/todos) écrasés entiers par delta/SSE** : tout test concurrent du ticket 14 doit simuler l'écrasement entrant pour être fidèle, pas seulement le push. `mesuré`
 - **Suite de tests = un run, log `/tmp/opencode`** ; questions suivantes par grep/tail sur le log (AGENTS.md). `doc`
+- **Environnement click-through** (constaté au 07, session annulée) : (1) le
+  sandbox shell ne voit pas localhost (curl 8090/5173 → `000`) — toute
+  vérification runtime passe par le panneau navigateur OpenChamber ; (2)
+  **deux users dans un même profil navigateur = impossible** —
+  localStorage/Dexie partagés entre onglets (mono-identité : le login de
+  l'un purge le cache de l'autre), et une écriture d'un onglet repeint le
+  liveQuery de l'autre sans passer par le resync (preuve faussée) ; passes
+  multi-users = deux navigateurs réels côté auteur, ou scénarios mono-user
+  isolés (injection sqlite dans `pb_data/data.db`, PB arrêté) ; (3)
+  snapshots navigateur tronqués (~336 éléments) — préférer `browser.inspect`
+  avec sélecteurs tirés du source. `mesuré`
 
 ## Vérifications empiriques (probe → verdict, commande exacte)
 
@@ -199,5 +214,19 @@ Probes (toutes lancées à HEAD `76718089`) :
     finding différée → entrée backlog à close, mention au rapport final.
     En attendant, ticket 11 ajoute la table `deletions` à `EnkaDB` à son
     emplacement actuel (`aw-db.ts`, version Dexie suivante).
+11. **Click-through = passe humaine** (décision auteur, 01-11) : les deux
+    tentatives d'automatisation navigateur du ticket 07 ont été annulées —
+    trop longues. Dès lors : les implémenteurs prouvent par tests automatisés
+    tout ce qui l'est (le click-through ne porte plus que le non-automatisable,
+    conformément à ADR 0004), les critères click-through des tickets restent
+    `[ ]` avec pointeur `clickthrough.md`, et l'auteur passe les flux en fin
+    de lot (ou de portal).
+12. **07 — règlement du STOP** : tier 1 vert (`6acc07fc`, périmètre exact
+    3 fichiers ; suite 705 verts, log `/tmp/opencode/tests-07-event-materiel.log`
+    — vérifié par l'orchestrateur, la session s'étant annulée avant
+    attestation). Critères 1-2 prouvés par le test unitaire épinglé
+    (`event-materiel-store-resync.test.ts` : fetch delta scoppé + log
+    `[pb-sync] event_materiel:<eventId>` + no-op silencieux sans requête).
+    Critère 3 (click-through) → passe humaine `clickthrough.md`.
 
 ## Findings différés

@@ -24,12 +24,14 @@ autres participants n'apparaissent qu'au changement d'event ou au reload.
 
 **Critères d'acceptance :**
 
-- [ ] Resync déclenché sur page event → fetch delta scoppé de l'event actif
+- [x] Resync déclenché sur page event → fetch delta scoppé de l'event actif
       (log `[pb-sync] event_materiel:<eventId>`), rows manquantes apparaissent
-      sans reload
-- [ ] Resync hors page event (ou avant toute initialisation) → no-op, aucune
-      requête émise
+      sans reload *(prouvé par le test unitaire épinglé `event-materiel-store-resync.test.ts` ;
+      le constat à l'écran reste dans le critère click-through ci-dessous)*
+- [x] Resync hors page event (ou avant toute initialisation) → no-op, aucune
+      requête émise *(test unitaire)*
 - [ ] Click-through : coupure réseau sur page event → retour → rows d'un
-      autre participant visibles
-- [ ] `bun run check` (depuis `svelte-app/`) + suite tests verts, une fois
-      (log `/tmp/opencode`)
+      autre participant visibles *(passe humaine — scénario dans `clickthrough.md`)*
+- [x] `bun run check` (depuis `svelte-app/`) + suite tests verts, une fois
+      (log `/tmp/opencode`) *(check 198 fichiers 0 erreur ; 705 tests verts,
+      log `/tmp/opencode/tests-07-event-materiel.log`)*

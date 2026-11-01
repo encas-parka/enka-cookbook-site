@@ -39,15 +39,18 @@ listes ont **divergé** entre elles (c'est le bug, pas le risque) :
 | Login — `setupRealtime` | `GlobalState.svelte.ts:275-281` | idem boot | |
 | Resync orchestrateur | `main.ts:105-114` | auth : products, recipes, events, materiel, teamdocs, nativeTeams ; visiteur : recipes | **+ products** (absent du boot), **sans recipeData** |
 | Purge d'identité | `GlobalState.svelte.ts:421-437` | nativeTeams (destroy), events, materiel, eventMateriel, teamdocs (purgeLocal), products (softReset), `db.joinLinks.clear()` | recettes volontairement préservées (public) |
-| `team_joined` — `resetCursorAndSync` | `GlobalState.svelte.ts:357-361` | events, teamdocs, materiel | **materiel_loan absent** — sa collection porte pourtant `sessionCursor: true` (`MaterielStore.svelte.ts:61-66`) : les prêts d'une équipe rejointe gardent un curseur muet, exactement le trou d'ADR 0001 sur les autres collections |
+| `team_joined` — `resetCursorAndSync` | `GlobalState.svelte.ts:357-361` | events, teamdocs, materiel | ~~materiel_loan absent~~ **corrigé run 07-15 (réfutation mesurée)** : `MaterielStore.resetCursorAndSync` reset les **deux** curseurs depuis `01b5f6fa` (20-10) — la liste cite des méthodes de stores, pas des collections ; pas de trou ADR 0001 ici. Détail : `run.md` § 09 |
 | Topics custom | `GlobalState.svelte.ts:325-383` | topic `user_${userId}` (team_joined / team_left / team_updated) | |
 
 **Découverte 1** : `RecipeDataStore.syncRevalidate` existe (`RecipeDataStore.svelte.ts:298`)
 mais n'est appelé par **aucun** orchestrateur — `ingredients`/`categories` ne se
 resync jamais au retour de réseau tant que la page recette ne re-demande pas.
 
-**Découverte 2** : `materiel_loan` manquant au reset `team_joined` (tableau
-ci-dessus) — un cas C2 avéré, pas théorique.
+**Découverte 2** (réfutée, corrigé run 07-15) : le « materiel_loan manquant
+au reset `team_joined` » était une erreur de descente d'appel —
+`MaterielStore.resetCursorAndSync` couvre déjà les deux collections
+(`01b5f6fa`, 20-10). Le ticket 09 pinne le reset au registre, il n'en gagne
+rien.
 
 ### 1.2 Asymétrie boot / login (C3)
 

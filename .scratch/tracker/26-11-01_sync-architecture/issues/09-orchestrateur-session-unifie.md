@@ -32,7 +32,8 @@ collection non enregistrée fait rougir le test d'architecture du ticket 08).
 - `purgeIdentity` : `withCapability("purgeLocal")`.
 - **Join-in-flight généralisé** (C5) : le pattern `#revalidatePromise` de
   RecipesStore (`RecipesStore.svelte.ts:165-175`) remplace les booléens
-  `#revalidating` des 5 autres stores.
+  `#revalidating` des 6 autres stores (correction run 07-15 : un 6ᵉ,
+  `NativeTeamsStore`, découvert par l'investigation).
 - **Inversion pb-realtime** : plus d'import `$lib/stores` — callbacks
   `onStatus` / `onReconnect` (`pb-realtime.ts:29` couplage supprimé) ;
   contrat des écrivains (spec §6) : `disconnected` (signaux SSE), `connected`
@@ -41,8 +42,11 @@ collection non enregistrée fait rougir le test d'architecture du ticket 08).
   (teardown). Le type `expired` arrive au ticket 10.
 - **Suppression des listes** : `App.svelte`, `GlobalState`, `main.ts` ne
   citent plus aucun store nommément ; le reset `team_joined` passe par
-  `withCapability("resetCursorAndSync")` et **gagne materiel_loan** (trou
-  ADR 0001, `GlobalState.svelte.ts:357-361`).
+  `withCapability("resetCursorAndSync")` — correction run 07-15 : il ne
+  **gagne** pas materiel_loan, il le **pinne au registre** (déjà couvert
+  depuis `01b5f6fa` : `MaterielStore.resetCursorAndSync` reset les deux
+  curseurs ; le « trou ADR 0001 » du spec §1.1 était une erreur de descente
+  d'appel — la liste cite des méthodes de stores, pas des collections).
 - **Tests épinglés migrés** : `globalstate-login-hydration.test.ts` re-cible
   le contrat `startSession` (coupe navigation avant phase réseau, issue
   exposée, join-in-flight) ; `globalstate-team-join-resync.test.ts` épinglé

@@ -22,15 +22,20 @@ champ JSON gelé, migration one-shot ids conservés.
   La table Dexie `eventTodos` existe depuis v1 (indexée), type dans
   `pb-types`.
 - **Règles PB** : alignement sur le canon des enfants d'event — ajout de la
-  clause créateur manquante (anomalie connue), asymétrie create/update à
-  traiter dans la même migration.
+  clause créateur manquante (anomalie connue, canon `1791800000`).
+  Correction run 07-15 : l'« asymétrie create/update » est **réfutée**
+  (5 règles live strictement identiques, probe sqlite sur `pb_data/data.db`)
+  — la migration ne porte que la clause créateur.
 - **Hook tombstone** : transporteur `event` (le canal du ticket 11).
 - **UI** : page Tâches sur le store, écritures via CRUD de la collection ;
   le champ JSON `events.todos` est **gelé** (ni lu ni écrit dans le code).
 - **Import one-shot** (`scripts_dev/`) : extension du pipeline —
   `events.todos` JSON → rows `event_todos`, **ids conservés**, idempotent
   par id (les 17 records d'archive deviennent des lignes ordinaires) ;
-  exécuté dans la même fenêtre de bascule que l'UI.
+  **mapping des champs requis** (écarts relevés au run 07-15) : `taskName`
+  (JSON) → `task` (colonne collection, requise) ; `assignedTo` selon la
+  forme exacte du JSON (relationnel côté collection). Exécuté dans la même
+  fenêtre de bascule que l'UI.
 - **Drop du champ JSON** : migration PB **ultérieure** (deux releases
   distinctes — gel d'abord, drop ensuite), hors ce ticket.
 - **Gate** : la repasse click-through Phase 1 est requalifiée « repasse

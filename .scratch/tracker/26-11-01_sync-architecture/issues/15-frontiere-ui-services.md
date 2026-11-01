@@ -24,8 +24,10 @@ n'importe plus la lib qu'à travers services et stores.
 
 **Critères d'acceptance :**
 
-- [ ] `grep -r "db-sync" src/lib/routes src/lib/components` → 0 hit direct
-      (0 import de barrel/client/table depuis la couche UI)
+- [ ] `grep -r "db-sync" src/lib/routes src/lib/components` **hors
+      `__tests__`** → 0 hit direct (0 import de barrel/client/table depuis
+      la couche UI ; correction run 07-15 : 8 fixtures de `__tests__`
+      importent pb/db du barrel — la frontière visée est production)
 - [ ] Les 5 flux restent verts au click-through (reset password, vérif email,
       page compte, join, bannière de vérification)
 - [ ] `bun run check` + tests verts, une fois (log `/tmp/opencode`)

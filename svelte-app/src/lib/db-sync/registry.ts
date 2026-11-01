@@ -4,10 +4,9 @@
  * Chaque participant du cycle de synchronisation déclare UNE FOIS ses
  * capacités (`loadCache`, `syncInitial`, `syncRevalidate`, `setupRealtime`,
  * `purgeLocal`, `resetCursorAndSync`), son scope et son état `realtime`.
- * Les listes codées en dur des orchestrateurs (App.svelte, GlobalState,
- * main.ts) deviennent des requêtes sur ce registre — en phase expand, le
- * registre coexiste avec ces listes qui continuent de piloter ; la bascule
- * vers l'orchestrateur est le pas suivant.
+ * Les listes codées en dur des orchestrateurs sont mortes : boot, login,
+ * resync, purge et reset `team_joined` itèrent des requêtes sur ce registre
+ * (`session-orchestrator.ts`).
  *
  * Self-registration : les singletons de stores s'enregistrent à leur
  * instanciation (wrapping des méthodes existantes, idempotent par id), les

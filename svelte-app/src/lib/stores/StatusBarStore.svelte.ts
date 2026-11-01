@@ -3,8 +3,14 @@
  *
  * Sources de statut :
  *   - offline (géré automatiquement par le composant StatusBar)
- *   - serveur inaccessible (déconnecté SSE debouncé via pb-realtime, ou
- *     resync en échec via main.ts)
+ *   - serveur : écrivains uniques (contrat ADR 0005) — les signaux SSE
+ *     écrivent « disconnected » (perte stable, debouncée) et null (teardown)
+ *     via le callback câblé dans GlobalState ; l'orchestrateur de session
+ *     écrit « unreachable » (resync ou phase réseau en échec) et
+ *     « connected » (resync complet ET SSE haut — jamais sur le seul retour
+ *     du SSE) via le callback de son câblage. « expired » (session à
+ *     re-authentifier) sera écrit par la couche auth — priorité d'affichage
+ *     prévue : expired > unreachable > disconnected > connected.
  *   - lock by others / lock by me (poussé par les pages d'édition)
  *
  * La priorité d'affichage est : offline > serveur inaccessible > lock by others > lock by me
@@ -31,8 +37,9 @@ class StatusBarStore {
 
   /**
    * Met à jour le statut du serveur.
-   * Appelé par pb-realtime (SSE déconnecté, debouncé) et main.ts (résultat
-   * global du resync des stores).
+   * Appelé par les deux câblages app des signaux serveur : callback
+   * `onStatus` de pb-realtime et de l'orchestrateur de session (voir
+   * l'entête — écrivains uniques).
    */
   setServerStatus(status: ServerStatus) {
     this.#serverStatus = status;

@@ -1,16 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { productsStore } from "./lib/stores/ProductsStore.svelte";
-  import { eventsStore } from "./lib/stores/EventsStore.svelte";
-  import { nativeTeamsStore as teamsStore } from "./lib/stores/NativeTeamsStore.svelte";
-  import { recipesStore } from "./lib/stores/RecipesStore.svelte";
-  import { materielStore } from "./lib/stores/MaterielStore.svelte";
   import { cleanupLegacyCaches, ensureDbReady } from "$lib/db-sync/pb-sync";
-  import { teamdocsStore } from "./lib/stores/TeamdocsStore.svelte";
   import ErrorAlert from "./lib/components/ui/ErrorAlert.svelte";
   import HeaderNav from "./lib/components/HeaderNav.svelte";
   import Toast from "./lib/components/ui/Toast.svelte";
-  import { globalState } from "./lib/stores/GlobalState.svelte";
+  import {
+    globalState,
+    sessionOrchestrator,
+  } from "./lib/stores/GlobalState.svelte";
   import { toastService } from "./lib/services/toast.service.svelte";
   import { Router, navigateTo, preload, route } from "$lib/router";
 
@@ -38,43 +36,38 @@
       if (globalState.isAuthenticated) {
         const syncToastId = toastService.loading("Chargement des données...");
 
-        Promise.all([
-          recipesStore.loadCache(),
-          eventsStore.loadCache(),
-          materielStore.loadCache(),
-          teamdocsStore.loadCache(),
-        ])
-          .then(async () => {
+        // Le chemin unique du boot et du login (ADR 0005) : phase locale
+        // (cache Dexie, miroir du point de coupe du login) puis orchestrateur
+        // — phase réseau, realtime TOUJOURS armé (succès ou échec réseau),
+        // extensions. L'issue réseau pilote le toast.
+        void globalState
+          .loadLocalCache()
+          .then(() => {
             toastService.update(syncToastId, {
               state: "loading",
               message: "Mise à jour des données en cours...",
             });
-
-            return Promise.all([
-              recipesStore.syncInitial(),
-              eventsStore.syncInitial(),
-              materielStore.syncInitial(),
-              teamsStore.syncInitial(),
-              teamdocsStore.syncInitial(),
-            ]);
+            const userId = globalState.userId;
+            return sessionOrchestrator.startSession(
+              { userId },
+              () => globalState.userId !== userId,
+            );
           })
-          .catch((err) => {
-            console.error("[App] Erreur synchro privée:", err);
-          })
-          .then(async () => {
-            await Promise.all([
-              eventsStore.setupRealtime(),
-              recipesStore.setupRealtime(),
-              materielStore.setupRealtime(),
-              teamsStore.setupRealtime(),
-              teamdocsStore.setupRealtime(),
-            ]);
-
-            toastService.update(syncToastId, {
-              state: "success",
-              message: "Données mises à jour",
-              autoCloseDelay: 2000,
-            });
+          .then((complete) => {
+            toastService.update(
+              syncToastId,
+              complete
+                ? {
+                    state: "success",
+                    message: "Données mises à jour",
+                    autoCloseDelay: 2000,
+                  }
+                : {
+                    state: "warning",
+                    message: "Mode hors ligne : données mises en cache",
+                    autoCloseDelay: 5000,
+                  },
+            );
 
             setTimeout(() => {
               preload("/dashboard");
@@ -82,21 +75,18 @@
             }, 3000);
           })
           .catch((err) => {
-            console.error("[App] Erreur setup realtime:", err);
-            toastService.update(syncToastId, {
-              state: "warning",
-              message: "Mode hors ligne : données mises en cache",
-              autoCloseDelay: 5000,
-            });
+            console.error("[App] Erreur de session:", err);
           });
       } else {
-        recipesStore
-          .loadCache()
-          .then(() => {
-            // Recettes en lecture publique PB (REC-2) : syncInitial câble
-            // syncReady et le loading, comme l'ancienne sync publique dédiée.
-            return recipesStore.syncInitial();
-          })
+        // Visiteur : catalogue recettes public seul (REC-2) — pas de realtime.
+        void globalState
+          .loadLocalCache()
+          .then(() =>
+            sessionOrchestrator.startSession(
+              { userId: null },
+              () => globalState.isAuthenticated,
+            ),
+          )
           .then(() => {
             setTimeout(() => {
               preload("/recipe");

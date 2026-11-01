@@ -9,17 +9,15 @@ import {
 } from "../services/pb-auth";
 import { nativeTeamsStore } from "./NativeTeamsStore.svelte";
 import { eventsStore } from "./EventsStore.svelte";
-import { materielStore } from "./MaterielStore.svelte";
-import { teamdocsStore } from "./TeamdocsStore.svelte";
-import { productsStore } from "./ProductsStore.svelte";
-import { eventMaterielStore } from "./EventMaterielStore.svelte";
-import { recipesStore } from "./RecipesStore.svelte";
+import { statusBarStore } from "./StatusBarStore.svelte";
 import {
   db,
   pb,
   syncRegistry,
   initRealtimeSignals,
   teardownRealtimeSignals,
+  SessionOrchestrator,
+  type RealtimeSignalHandlers,
 } from "$lib/db-sync/pb-sync";
 import { route } from "$lib/router";
 
@@ -31,6 +29,26 @@ import { route } from "$lib/router";
  * les lignes résiduelles (localCount > 0).
  */
 const CACHE_OWNER_KEY = "enka-cache-owner";
+
+/**
+ * Câblage app des signaux SSE : la lib signale, l'affichage écrit ici
+ * (StatusBar). Un seul consommateur — les statuts orchestrateur passent par
+ * le callback du câblage ci-dessous, même écrivain final.
+ */
+const realtimeSignalHandlers: RealtimeSignalHandlers = {
+  onStatus: (status) => statusBarStore.setServerStatus(status),
+};
+
+/**
+ * Orchestrateur de session (ADR 0005) — singleton app-side : la lib est
+ * construite avec ses callbacks (statut, mode de session) et ne connaît ni
+ * StatusBar ni le concept d'identité. main.ts délègue ses déclencheurs
+ * (visibilitychange/pageshow/online/reconnexion SSE) ici.
+ */
+export const sessionOrchestrator = new SessionOrchestrator({
+  onStatus: (status) => statusBarStore.setServerStatus(status),
+  isAuthenticated: () => globalState.isAuthenticated,
+});
 
 class GlobalState {
   private isMobileQuery = new MediaQuery("max-width: 768px");
@@ -68,9 +86,9 @@ class GlobalState {
       void this.#ensureCacheForIdentity(user?.id ?? null);
     });
 
-    // Participants non-collection (ADR 0005) : déclarés, pas re-routés — la
-    // purge des joinLinks et l'abonnement au topic utilisateur restent où
-    // ils sont jusqu'à la bascule orchestrateur.
+    // Participants non-collection (ADR 0005) : déclarés une fois — la purge
+    // des joinLinks et l'abonnement au topic utilisateur sont consommés par
+    // l'orchestrateur via le registre, comme n'importe quel participant.
     syncRegistry.register({
       id: "joinLinks-cache",
       scope: "auth-scoped",
@@ -170,7 +188,7 @@ class GlobalState {
       // phases d'initializeApp (la première connexion SSE est consommée par
       // hasConnectedOnce) ; idempotent, le re-init du login est un no-op.
       if (this.#user) {
-        await initRealtimeSignals();
+        await initRealtimeSignals(realtimeSignalHandlers);
       }
     }
   }
@@ -224,6 +242,22 @@ class GlobalState {
     return this.#hydration ?? Promise.resolve(this.#hydrationOutcome ?? true);
   }
 
+  /**
+   * Phase locale de session : cache IDB des stores → état réactif (requête
+   * registre `loadCache`, hors event-scopés ; en visiteur, le public seul).
+   * Miroir boot/login — le boot l'appelle avant la phase réseau de
+   * `startSession`, le login au point de coupe navigation.
+   */
+  loadLocalCache(): Promise<void> {
+    const authenticated = this.isAuthenticated;
+    const targets = syncRegistry
+      .withCapability("loadCache")
+      .filter((p) =>
+        authenticated ? p.scope !== "event-scoped" : p.scope === "public",
+      );
+    return Promise.all(targets.map((p) => p.loadCache!())).then(() => {});
+  }
+
   #startHydration(user: PBAuthUser): void {
     console.log("[GlobalState] Hydratation de la session...");
     // Une session remplacée en vol (logout, autres identifiants) ne doit ni
@@ -240,13 +274,7 @@ class GlobalState {
         );
 
         // Phase 0: cache IDB des stores — la navigation attend ce point.
-        await Promise.all([
-          eventsStore.loadCache(),
-          recipesStore.loadCache(),
-          materielStore.loadCache(),
-          teamdocsStore.loadCache(),
-          nativeTeamsStore.loadCache(),
-        ]);
+        await this.loadLocalCache();
       } catch (err) {
         // Un cache local indisponible ne doit pas condamner la session :
         // les stores se rempliront par la phase réseau.
@@ -274,37 +302,23 @@ class GlobalState {
         // ici (hasConnectedOnce) — tout PB_CONNECT ultérieur est une
         // reconnexion et déclenche le resync delta. (Au boot avec session
         // existante, initializeAuth les branche de la même façon.)
-        await initRealtimeSignals();
+        await initRealtimeSignals(realtimeSignalHandlers);
         if (!isCurrentUser()) {
           outcome = false;
           return outcome;
         }
 
-        // Phase 1: Sync de TOUS les stores en parallèle
-        await Promise.all([
-          nativeTeamsStore.syncInitial(),
-          eventsStore.syncInitial(),
-          materielStore.syncInitial(),
-          teamdocsStore.syncInitial(),
-          recipesStore.syncInitial(),
-        ]);
-        if (!isCurrentUser()) {
-          outcome = false;
-          return outcome;
-        }
-
-        // Phase 2: Setup realtime pour TOUS les stores
-        // (chaque store gère son propre realtime via pb.collection().subscribe())
-        await Promise.all([
-          nativeTeamsStore.setupRealtime(),
-          eventsStore.setupRealtime(),
-          materielStore.setupRealtime(),
-          teamdocsStore.setupRealtime(),
-          recipesStore.setupRealtime(),
-        ]);
-
-        // Phase 3: Abonnement realtime custom (messages ciblés du backend)
-        await this.#setupUserRealtime(user.id);
+        // Phases réseau + realtime + extensions : le chemin unique du boot
+        // et du login (orchestrateur, requêtes registre). L'issue réseau
+        // (`false` = incomplet) est exposée par `hydration` — une session
+        // incomplète reste ouverte en mode hors ligne ; un échec réseau
+        // n'est pas une erreur d'auth, `#authError` reste réservé à
+        // l'authentification. `isStale` = session remplacée en vol (négatif
+        // du guard d'identité).
+        outcome = await sessionOrchestrator.startSession(
+          { userId: user.id },
+          () => !isCurrentUser(),
+        );
 
         console.log(
           `[GlobalState] Session prête: ${user.name} (${this.userTeams.length} équipes)`,
@@ -375,13 +389,15 @@ class GlobalState {
               // (events, teamdocs, materiel, loans) gardent leur `updated`
               // antérieur au curseur : invisibles au delta comme au SSE.
               // Reset des curseurs AVANT resync — un simple forceRefresh ne
-              // les voit pas. allSettled : un échec de resync n'empêche pas
-              // les autres collections de réparer leur curseur.
-              const results = await Promise.allSettled([
-                eventsStore.resetCursorAndSync(),
-                teamdocsStore.resetCursorAndSync(),
-                materielStore.resetCursorAndSync(),
-              ]);
+              // les voit pas. Requête registre : tout participant déclarant
+              // `resetCursorAndSync` (inclut materiel_loan via le participant
+              // du même store). allSettled : un échec de resync n'empêche
+              // pas les autres collections de réparer leur curseur.
+              const results = await Promise.allSettled(
+                syncRegistry
+                  .withCapability("resetCursorAndSync")
+                  .map((p) => p.resetCursorAndSync!()),
+              );
               for (const result of results) {
                 if (result.status === "rejected") {
                   console.error(
@@ -436,19 +452,14 @@ class GlobalState {
 
   /**
    * Purge unique des caches liés à l'identité — logout délègue ici aussi
-   * (exemplaire unique du destroy list). recipesStore est préservé : données
-   * publiques, non scopées par identité. Le marqueur n'est écrit qu'après
-   * succès : un échec IDB laisse le cache « sans propriétaire », la transition
-   * suivante re-purge.
+   * (exemplaire unique du destroy list). La liste vient du registre
+   * (`withCapability("purgeLocal")` via l'orchestrateur) : les participants
+   * publics (recettes, catalogues) ne déclarent pas la capacité et ne sont
+   * jamais purgés. Le marqueur n'est écrit qu'après succès : un échec IDB
+   * laisse le cache « sans propriétaire », la transition suivante re-purge.
    */
   async #purgePrivateCaches(identity: string | null): Promise<void> {
-    await nativeTeamsStore.destroy();
-    await eventsStore.purgeLocal();
-    await materielStore.purgeLocal();
-    await eventMaterielStore.purgeLocal();
-    await teamdocsStore.purgeLocal();
-    await productsStore.softReset();
-    await db.joinLinks.clear();
+    await sessionOrchestrator.purgeIdentity();
     if (identity === null) {
       localStorage.removeItem(CACHE_OWNER_KEY);
     } else {

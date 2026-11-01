@@ -108,24 +108,20 @@ class RecipeDataStore {
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
-    // les deux collections avec les mêmes phases. Pas de booléen realtime
-    // interne : le flag est porté par le wrapping et partagé, setupRealtime
-    // abonne les deux collections d'un coup. Données publiques : pas de
-    // purge d'identité.
+    // les deux collections. Publics : syncRevalidate seul (le resync les
+    // rattrape) — PAS de loadCache/syncInitial (le boot visiteur chargerait
+    // les catalogues : à périmètre constant, le visiteur = recettes seul) ni
+    // de setupRealtime (aucune session n'y souscrit ; la page recette gère
+    // les siennes). Données publiques : pas de purge d'identité.
     const store = this;
-    let realtimeArmed = false;
     for (const id of ["ingredients", "categories"] as const) {
       syncRegistry.register({
         id,
         scope: "public",
         syncRevalidate: () => store.syncRevalidate(),
-        setupRealtime: async () => {
-          await store.setupRealtime();
-          realtimeArmed = true;
-        },
-        get realtimeActive() {
-          return realtimeArmed;
-        },
+        // Pas de setupRealtime déclaré : faux en constante, ensureRealtime
+        // ignore naturellement ces participants.
+        realtimeActive: false,
       });
     }
   }

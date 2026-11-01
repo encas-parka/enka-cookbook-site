@@ -7,40 +7,55 @@
  *
  * 1. Frontière — la lib n'importe aucune couche applicative
  *    ($lib/stores|services|routes|components). La règle est testée, pas
- *    consignée.
+ *    consignée. L'inversion de `pb-realtime` (callbacks onStatus/onReconnect)
+ *    a supprimé le dernier couplage : le scan couvre la lib entière, sans
+ *    exception.
  * 2. Complétude — toute collection instanciée via `createSyncCollection`
  *    est couverte par un participant du registre : une nouvelle collection
  *    sans participant rougit ICI, pas en prod.
  *
  * Le scan exclut `__tests__` (fixtures : transport mocké — la frontière
- * visée est le code de production) et porte une exception explicite,
- * `pb-realtime.ts`, seul couplage lib → UI restant : son inversion en
- * callbacks (spec §3.2) accompagne la bascule orchestrateur — retirer
- * l'entrée avec elle, le scan doit alors couvrir la lib entière.
+ * visée est le code de production).
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { syncRegistry, registeredCollectionNames } from "$lib/db-sync/pb-sync";
 
-// Tous les modules de stores : l'import déclenche l'instanciation des
-// singletons module-level — les collections se déclarent au registre à
-// leur création, les stores s'y enregistrent à leur construction,
-// GlobalState ajoute ses 2 participants non-collection.
-import "../../stores/EventsStore.svelte";
-import "../../stores/RecipesStore.svelte";
-import "../../stores/MaterielStore.svelte";
-import "../../stores/ProductsStore.svelte";
-import "../../stores/RecipeDataStore.svelte";
-import "../../stores/TeamdocsStore.svelte";
-import "../../stores/EventMaterielStore.svelte";
-import "../../stores/NativeTeamsStore.svelte";
-import "../../stores/GlobalState.svelte";
+// Le module d'amorçage — et LUI SEUL : le test éprouve le seam de prod. Un
+// store absent de l'amorçage manque au registre et fait rougir l'égalité
+// ci-dessous ; importer les modules de stores directement ici rendait le
+// test aveugle au trou (il évaluait lui-même les modules, y compris ceux
+// que prod ne charge pas avant startSession).
+import "$lib/stores/register-sync-stores";
+
+/**
+ * Inventaire attendu — la fixture fait foi (checklist « ajouter un store »,
+ * docs/svelte-app.md). 10 collections via createSyncCollection + teams
+ * (syncée à la main, participant sans collection déclarée) + les 2
+ * participants non-collection de GlobalState.
+ */
+const EXPECTED_COLLECTIONS = [
+  "categories",
+  "event_materiel",
+  "events",
+  "ingredients",
+  "materiel",
+  "materiel_loan",
+  "products",
+  "purchases",
+  "recipes",
+  "teamdocs",
+] as const;
+
+const EXPECTED_PARTICIPANTS = [
+  ...EXPECTED_COLLECTIONS,
+  "joinLinks-cache",
+  "teams",
+  "user-topics",
+] as const;
 
 const FORBIDDEN_IMPORT = /\$lib\/(stores|services|routes|components)/;
-
-/** Couplage lib → UI connu, inversion planifiée avec l'orchestrateur. */
-const PENDING_INVERSION = ["pb-realtime.ts"];
 
 function listSources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -52,17 +67,13 @@ function listSources(dir: string): string[] {
 }
 
 describe("frontière lib db-sync", () => {
-  it("aucun import $lib/stores|services|routes|components dans db-sync/** (hors exception planifiée)", () => {
+  it("aucun import $lib/stores|services|routes|components dans db-sync/**", () => {
     // Résolu depuis le cwd du run canonique (svelte-app/) — import.meta.url
     // n'est pas un chemin fichier sous l'environnement jsdom de vitest.
     const dbSyncDir = join(process.cwd(), "src", "lib", "db-sync");
     const offenders = listSources(dbSyncDir)
       .map((path) => ({ path, content: readFileSync(path, "utf8") }))
-      .filter(
-        ({ path, content }) =>
-          FORBIDDEN_IMPORT.test(content) &&
-          !PENDING_INVERSION.includes(path.split("/").pop() ?? ""),
-      )
+      .filter(({ content }) => FORBIDDEN_IMPORT.test(content))
       .map(({ path }) => path);
 
     expect(offenders).toEqual([]);
@@ -84,41 +95,19 @@ describe("complétude du registre SyncManager", () => {
     expect(unregistered).toEqual([]);
   });
 
-  it("les 10 collections syncées et les participants attendus sont enregistrés", () => {
-    // Comptes attendus : 10 collections via createSyncCollection + teams
-    // syncée à la main (participant sans collection déclarée) + 2
-    // participants non-collection de GlobalState.
+  it("l'inventaire enregistré est EXACTEMENT l'attendu (égalité, pas sous-ensemble)", () => {
+    // Égalité dans les deux sens : un store absent du module d'amorçage
+    // (participant manquant) ROUGIT ici, pas seulement une collection sans
+    // participant — c'est le durcissement qui rend le seam de prod
+    // vérifiable depuis le seul point d'entrée réel.
     const participantIds = syncRegistry
       .withCapability("realtimeActive")
       .map((p) => p.id)
       .sort();
 
-    expect(registeredCollectionNames().sort()).toEqual([
-      "categories",
-      "event_materiel",
-      "events",
-      "ingredients",
-      "materiel",
-      "materiel_loan",
-      "products",
-      "purchases",
-      "recipes",
-      "teamdocs",
-    ]);
-    expect(participantIds).toEqual([
-      "categories",
-      "event_materiel",
-      "events",
-      "ingredients",
-      "joinLinks-cache",
-      "materiel",
-      "materiel_loan",
-      "products",
-      "purchases",
-      "recipes",
-      "teamdocs",
-      "teams",
-      "user-topics",
-    ]);
+    expect(registeredCollectionNames().sort()).toEqual(
+      [...EXPECTED_COLLECTIONS].sort(),
+    );
+    expect(participantIds).toEqual([...EXPECTED_PARTICIPANTS].sort());
   });
 });

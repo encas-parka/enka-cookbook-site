@@ -1,0 +1,462 @@
+/**
+ * SessionOrchestrator — session unifiée boot = login, resync registre-driven
+ * et contrat des écrivains du statut serveur (ADR 0005).
+ *
+ * Unit test pur : registre frais par test (participants stubs), `pb` mocké
+ * (surface `realtime.isConnected` seule), aucun module de store importé.
+ *
+ * Contrats épinglés :
+ *  - statut : « unreachable » sur resync ou phase réseau en échec ;
+ *    « connected » UNIQUEMENT sur resync complet ET SSE haut — un resync
+ *    réussi avec SSE mort n'affiche pas « connecté » (le retour du SSE
+ *    repassera par un resync) ; aucun statut sur un succès sans resync ;
+ *  - C3 : le realtime s'arme TOUJOURS à l'ouverture de session, succès ou
+ *    échec de la phase réseau ; une session remplacée en vol (isStale)
+ *    n'écrit rien et ne souscrit rien ;
+ *  - ensureRealtime : ne ré-arme que les participants déclarant
+ *    `setupRealtime` avec `realtimeActive === false` — jamais un participant
+ *    sans la capability ;
+ *  - périmètres : visiteur = public seul (syncRevalidate comme phases de
+ *    session), sans realtime ; authentifié = tous, y compris les
+ *    event-scopés à la revalidation (no-op hors scope actif) mais exclus
+ *    des phases de session ;
+ *  - mécanique des déclencheurs : debounce 500 ms, seuil 30 s, garde de
+ *    ré-entrée, bfcache (pageshow persisted sans visibilitychange préalable).
+ */
+
+const { realtimeState } = vi.hoisted(() => ({
+  realtimeState: { isConnected: true },
+}));
+
+vi.mock("$lib/db-sync/pb", () => ({ pb: { realtime: realtimeState } }));
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
+import { SyncRegistry } from "$lib/db-sync/registry";
+import type { SyncParticipant, SyncScope } from "$lib/db-sync/registry";
+
+type Capability =
+  | "loadCache"
+  | "syncInitial"
+  | "syncRevalidate"
+  | "setupRealtime"
+  | "purgeLocal"
+  | "resetCursorAndSync";
+
+/** Participant stub : seules les capacités passées existent (spies). */
+function stubParticipant(
+  id: string,
+  options: {
+    scope?: SyncScope;
+    caps?: Partial<Record<Capability, () => Promise<void>>>;
+    realtimeActive?: boolean;
+  } = {},
+): SyncParticipant {
+  const participant: SyncParticipant = {
+    id,
+    scope: options.scope ?? "auth-scoped",
+    realtimeActive: options.realtimeActive ?? false,
+  };
+  for (const [capability, impl] of Object.entries(options.caps ?? {})) {
+    Object.defineProperty(participant, capability, {
+      value:
+        impl ??
+        (() => {
+          return Promise.resolve();
+        }),
+    });
+  }
+  return participant;
+}
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+function makeHarness(isAuthenticated = true) {
+  const registry = new SyncRegistry();
+  const statuses: Array<"connected" | "unreachable"> = [];
+  const orchestrator = new SessionOrchestrator(
+    {
+      onStatus: (status) => statuses.push(status),
+      isAuthenticated: () => isAuthenticated,
+    },
+    registry,
+  );
+  return { registry, statuses, orchestrator };
+}
+
+describe("resync — contrat du statut serveur", () => {
+  it("resync complet + SSE haut → « connected »", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: vi.fn(async () => {}) } }),
+    );
+    registry.register(
+      stubParticipant("b", { caps: { syncRevalidate: vi.fn(async () => {}) } }),
+    );
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(statuses).toEqual(["connected"]);
+  });
+
+  it("resync complet + SSE bas → jamais « connected »", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: vi.fn(async () => {}) } }),
+    );
+    realtimeState.isConnected = false;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(statuses).toEqual([]);
+  });
+
+  it("resync en échec → « unreachable »", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw new Error("serveur indisponible");
+          }),
+        },
+      }),
+    );
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "online");
+
+    expect(statuses).toEqual(["unreachable"]);
+  });
+});
+
+describe("resync — périmètres et ensureRealtime", () => {
+  it("ensureRealtime ne ré-arme que realtimeActive === false, avec la capability", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    const inactive = stubParticipant("inactif", {
+      caps: {
+        syncRevalidate: vi.fn(async () => {}),
+        setupRealtime: vi.fn(async () => {}),
+      },
+      realtimeActive: false,
+    });
+    const active = stubParticipant("actif", {
+      caps: {
+        syncRevalidate: vi.fn(async () => {}),
+        setupRealtime: vi.fn(async () => {}),
+      },
+      realtimeActive: true,
+    });
+    // Products/event_materiel-style : pas de setupRealtime déclaré — le
+    // SSE est armé par le flux page event, ensureRealtime doit l'ignorer.
+    const sansCapability = stubParticipant("sans-capability", {
+      caps: { syncRevalidate: vi.fn(async () => {}) },
+      realtimeActive: false,
+    });
+    registry.register(inactive);
+    registry.register(active);
+    registry.register(sansCapability);
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(inactive.setupRealtime).toHaveBeenCalledTimes(1);
+    expect(active.setupRealtime).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["connected"]);
+  });
+
+  it("visiteur : public seul à la revalidation, jamais de phase realtime", async () => {
+    const { registry, orchestrator } = makeHarness(false);
+    const publik = stubParticipant("public", {
+      scope: "public",
+      caps: {
+        syncRevalidate: vi.fn(async () => {}),
+        setupRealtime: vi.fn(async () => {}),
+      },
+      realtimeActive: false,
+    });
+    const prive = stubParticipant("prive", {
+      caps: { syncRevalidate: vi.fn(async () => {}) },
+    });
+    const scoped = stubParticipant("event-scoped", {
+      scope: "event-scoped",
+      caps: { syncRevalidate: vi.fn(async () => {}) },
+    });
+    registry.register(publik);
+    registry.register(prive);
+    registry.register(scoped);
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "online");
+
+    expect(publik.syncRevalidate).toHaveBeenCalledTimes(1);
+    expect(prive.syncRevalidate).not.toHaveBeenCalled();
+    expect(scoped.syncRevalidate).not.toHaveBeenCalled();
+    // Pas de souscription en visiteur : lecture publique REC-2.
+    expect(publik.setupRealtime).not.toHaveBeenCalled();
+  });
+
+  it("authentifié : les event-scopés revalident (no-op hors scope actif)", async () => {
+    const { registry, orchestrator } = makeHarness(true);
+    const scoped = stubParticipant("event-scoped", {
+      scope: "event-scoped",
+      caps: { syncRevalidate: vi.fn(async () => {}) },
+    });
+    registry.register(scoped);
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(scoped.syncRevalidate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("startSession — le même chemin boot = login", () => {
+  it("échec de la phase réseau → false, « unreachable », realtime quand même armé (C3)", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    const participant = stubParticipant("a", {
+      caps: {
+        syncInitial: vi.fn(async () => {
+          throw new Error("serveur indisponible");
+        }),
+        setupRealtime: vi.fn(async () => {}),
+      },
+    });
+    registry.register(participant);
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe(false);
+    expect(statuses).toEqual(["unreachable"]);
+    expect(participant.setupRealtime).toHaveBeenCalledTimes(1);
+  });
+
+  it("succès → true, aucun statut écrit", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    const participant = stubParticipant("a", {
+      caps: {
+        syncInitial: vi.fn(async () => {}),
+        setupRealtime: vi.fn(async () => {}),
+      },
+    });
+    registry.register(participant);
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe(true);
+    expect(statuses).toEqual([]);
+    expect(participant.setupRealtime).toHaveBeenCalledTimes(1);
+  });
+
+  it("session remplacée en vol (isStale) → false, rien souscrit, rien affiché", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    const participant = stubParticipant("a", {
+      caps: {
+        syncInitial: vi.fn(async () => {
+          throw new Error("serveur indisponible");
+        }),
+        setupRealtime: vi.fn(async () => {}),
+      },
+    });
+    registry.register(participant);
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => true,
+    );
+
+    expect(outcome).toBe(false);
+    // La session n'est plus la bonne : pas de verdict affiché pour elle.
+    expect(statuses).toEqual([]);
+    expect(participant.setupRealtime).not.toHaveBeenCalled();
+  });
+
+  it("visiteur : syncInitial du public seul, jamais de setupRealtime", async () => {
+    const { registry, orchestrator } = makeHarness(true);
+    const publik = stubParticipant("public", {
+      scope: "public",
+      caps: { syncInitial: vi.fn(async () => {}) },
+    });
+    const prive = stubParticipant("prive", {
+      caps: { syncInitial: vi.fn(async () => {}) },
+    });
+    const scoped = stubParticipant("event-scoped", {
+      scope: "event-scoped",
+      caps: { syncInitial: vi.fn(async () => {}) },
+    });
+    registry.register(publik);
+    registry.register(prive);
+    registry.register(scoped);
+
+    const outcome = await orchestrator.startSession(
+      { userId: null },
+      () => false,
+    );
+
+    expect(outcome).toBe(true);
+    expect(publik.syncInitial).toHaveBeenCalledTimes(1);
+    expect(prive.syncInitial).not.toHaveBeenCalled();
+    expect(scoped.syncInitial).not.toHaveBeenCalled();
+    expect(publik.setupRealtime).toBeUndefined();
+  });
+
+  it("visiteur : échec de la phase réseau → « unreachable »", async () => {
+    const { registry, statuses, orchestrator } = makeHarness(true);
+    const publik = stubParticipant("public", {
+      scope: "public",
+      caps: {
+        syncInitial: vi.fn(async () => {
+          throw new Error("réseau coupé");
+        }),
+      },
+    });
+    registry.register(publik);
+
+    const outcome = await orchestrator.startSession(
+      { userId: null },
+      () => false,
+    );
+
+    expect(outcome).toBe(false);
+    expect(statuses).toEqual(["unreachable"]);
+  });
+});
+
+describe("purge d'identité — délégation registre", () => {
+  it("purgeIdentity itère withCapability(purgeLocal), les publics jamais purgés", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const order: string[] = [];
+    const purgableA = stubParticipant("a", {
+      caps: {
+        purgeLocal: vi.fn(async () => {
+          order.push("a");
+        }),
+      },
+    });
+    const purgableB = stubParticipant("b", {
+      caps: {
+        purgeLocal: vi.fn(async () => {
+          order.push("b");
+        }),
+      },
+    });
+    // Recettes/catalogues : publics, pas de capability — jamais purgés.
+    const publicitaire = stubParticipant("public", { scope: "public" });
+    registry.register(purgableA);
+    registry.register(purgableB);
+    registry.register(publicitaire);
+
+    await orchestrator.purgeIdentity();
+
+    expect(order).toEqual(["a", "b"]);
+    expect(publicitaire.purgeLocal).toBeUndefined();
+  });
+});
+
+describe("mécanique des déclencheurs", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("déclencheurs rapprochés fusionnés par le debounce de 500 ms", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+    realtimeState.isConnected = true;
+
+    // Absence assez longue pour passer le seuil de 30 s, puis deux
+    // déclencheurs dans la même fenêtre de debounce.
+    orchestrator.notifyVisibilityChange(true);
+    await vi.advanceTimersByTimeAsync(31_000);
+    orchestrator.notifyVisibilityChange(false);
+    orchestrator.notifySseReconnect();
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(revalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("seuil 30 s : un retour rapide d'onglet ne déclenche pas de resync", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+
+    orchestrator.notifyVisibilityChange(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    orchestrator.notifyVisibilityChange(false);
+    await vi.advanceTimersByTimeAsync(600);
+
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it("garde de ré-entrée : un déclencheur pendant une passe en vol est droppé", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const gate = deferred();
+    const revalidate = vi.fn(() => gate.promise);
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+    realtimeState.isConnected = true;
+
+    orchestrator.notifyOnline();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+
+    // En vol : le déclencheur suivant est droppé (warn), pas empilé.
+    orchestrator.notifyOnline();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+
+    gate.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("bfcache : pageshow persisted sans visibilitychange préalable suppose une longue absence", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+    realtimeState.isConnected = true;
+
+    orchestrator.notifyPageShow(true);
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(revalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("pageshow non persisté (retour normal) : aucun resync", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+
+    orchestrator.notifyPageShow(false);
+    await vi.advanceTimersByTimeAsync(600);
+
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+});

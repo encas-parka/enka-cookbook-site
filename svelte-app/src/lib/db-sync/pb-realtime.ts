@@ -8,7 +8,7 @@
  *  - `PB_CONNECT` : émis par le SDK à chaque (re)connexion établie. La
  *    première est consommée (`hasConnectedOnce` — c'est la connexion
  *    initiale du login) ; toute suivante signale une reconnexion et notifie
- *    les listeners (le resync delta orchestrateur de main.ts).
+ *    les listeners (le resync delta de l'orchestrateur de session).
  *  - `pb.realtime.onDisconnect` : invoqué par le SDK à CHAQUE tentative de
  *    reconnexion (cycle de backoff) — le debounce 3 s est OBLIGATOIRE, sans
  *    lui la StatusBar clignoterait « Connexion perdue » à chaque
@@ -22,11 +22,24 @@
  * vit dans la map de souscriptions du SDK : oubliée au logout, elle
  * maintiendrait l'EventSource ouvert (zombie) et bloquerait l'autoclose.
  *
+ * La lib signale, l'app décide : les statuts sortent par le callback
+ * `onStatus` passé à l'init (« disconnected » debouncé, null au teardown) —
+ * l'app câble l'affichage (StatusBar) ; le « connected » n'est JAMAIS écrit
+ * ici (un PB_CONNECT déclenche le resync orchestrateur qui tranche, spec §6).
+ *
  * @module db-sync/pb-realtime
  */
 
 import { pb } from "./pb";
-import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
+
+export interface RealtimeSignalHandlers {
+  /**
+   * Statut posé par les signaux SSE : « disconnected » (perte stable,
+   * debouncée) ou null (teardown). Rien d'autre — le retour du SSE ne
+   * pose pas de statut, il déclenche le resync qui tranchera.
+   */
+  onStatus: (status: "disconnected" | null) => void;
+}
 
 /**
  * Debounce de l'état « déconnecté ». Doit rester > au backoff interne du SDK
@@ -39,6 +52,7 @@ let hasConnectedOnce = false;
 let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pbConnectUnsub: (() => Promise<void>) | null = null;
 const reconnectListeners = new Set<() => void>();
+let onStatus: ((status: "disconnected" | null) => void) | null = null;
 
 function clearDisconnectTimer(): void {
   if (disconnectTimer !== null) {
@@ -51,15 +65,19 @@ function clearDisconnectTimer(): void {
  * Active les signaux SSE (idempotent). Appelé au boot avec une session
  * existante et au login, AVANT la souscription des stores : la connexion
  * initiale consomme `hasConnectedOnce` ici, de sorte que tout PB_CONNECT
- * ultérieur soit traité comme une reconnexion (resync).
+ * ultérieur soit traité comme une reconnexion (resync). Le câblage `onStatus`
+ * est remplacé à chaque init (même câblage app, dernier gagnant).
  *
  * Résilient : un échec de connexion au moment de l'init (serveur
  * momentanément injoignable — le SDK rejette la 1re tentative) est loggé
  * sans casser le flux d'authentification ; les signaux resteront inactifs
- * jusqu'au prochain login, le resync par visibilitychange/online de main.ts
- * couvre entre-temps.
+ * jusqu'au prochain login, le resync par visibilitychange/online de
+ * l'orchestrateur couvre entre-temps.
  */
-async function initRealtimeSignals(): Promise<void> {
+async function initRealtimeSignals(
+  handlers: RealtimeSignalHandlers,
+): Promise<void> {
+  onStatus = handlers.onStatus;
   if (pbConnectUnsub) return;
 
   hasConnectedOnce = false;
@@ -74,7 +92,7 @@ async function initRealtimeSignals(): Promise<void> {
       console.warn(
         "[pb-realtime] SSE déconnecté de façon stable — serveur injoignable",
       );
-      statusBarStore.setServerStatus("disconnected");
+      onStatus?.("disconnected");
     }, DISCONNECT_DEBOUNCE_MS);
   };
 
@@ -108,10 +126,10 @@ function onRealtimeReconnect(listener: () => void): () => void {
 }
 
 /**
- * Désactive les signaux SSE et remet le statut serveur à zéro. Appelé au
- * logout AVANT la destruction des stores : la souscription PB_CONNECT est
- * retirée en premier, si bien que l'autoclose final du SDK (dernier
- * unsubscribe des stores) se produit sans abonné résiduel.
+ * Désactive les signaux SSE et signale la fin de session (`onStatus(null)`).
+ * Appelé au logout AVANT la destruction des stores : la souscription
+ * PB_CONNECT est retirée en premier, si bien que l'autoclose final du SDK
+ * (dernier unsubscribe des stores) se produit sans abonné résiduel.
  */
 async function teardownRealtimeSignals(): Promise<void> {
   clearDisconnectTimer();
@@ -121,7 +139,7 @@ async function teardownRealtimeSignals(): Promise<void> {
   }
   pb.realtime.onDisconnect = undefined;
   hasConnectedOnce = false;
-  statusBarStore.setServerStatus(null);
+  onStatus?.(null);
 }
 
 export { initRealtimeSignals, onRealtimeReconnect, teardownRealtimeSignals };

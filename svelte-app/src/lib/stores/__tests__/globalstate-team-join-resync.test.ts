@@ -115,10 +115,14 @@ import {
   makeLoanRecord,
   TEST_TEAM_ID,
 } from "./harness/fixtures";
+// Amorçage des stores AVANT GlobalState : point d'entrée déterministe de la
+// self-registration (un graphe qui évalue GlobalState d'abord ne résout pas
+// le cycle MaterielStore ⇄ EventMaterielStore — materiel/materiel_loan
+// n'enregistreraient jamais leurs participants, et startSession les ignorerait).
+import "$lib/stores/register-sync-stores";
 import { globalState } from "$lib/stores/GlobalState.svelte";
-import { eventsStore } from "$lib/stores/EventsStore.svelte";
+import { syncRegistry } from "$lib/db-sync/pb-sync";
 import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
-import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 
 // Données de l'utilisateur : récentes → le curseur monte ici au login
@@ -302,5 +306,17 @@ describe("GlobalState — team_joined : reset curseurs avant resync", () => {
     expect((await db.syncMeta.get("events"))?.lastSync).toBe(T_CACHE);
     expect((await db.syncMeta.get("teamdocs"))?.lastSync).toBe(T_CACHE);
     expect((await db.syncMeta.get("materiel"))?.lastSync).toBe(T_CACHE);
+  });
+
+  it("le reset team_joined passe par le registre : materiel_loan est épinglé", () => {
+    // Le handler n'itère plus une liste de stores : toute participant
+    // déclarant `resetCursorAndSync` est réparé. Le pin garantit que le
+    // participant couvrant materiel_loan reste dans la requête (les deux
+    // curseurs du store materiel sont remis par sa méthode).
+    const ids = syncRegistry
+      .withCapability("resetCursorAndSync")
+      .map((p) => p.id)
+      .sort();
+    expect(ids).toEqual(["events", "materiel", "materiel_loan", "teamdocs"]);
   });
 });

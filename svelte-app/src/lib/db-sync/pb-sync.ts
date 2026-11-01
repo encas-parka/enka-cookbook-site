@@ -43,11 +43,21 @@ export {
   type SyncScope,
 } from "./registry";
 
+// Orchestrateur de session (ADR 0005 — boot = login, resync, purge)
+export {
+  SessionOrchestrator,
+  type OrchestratorStatus,
+  type ResyncReason,
+  type ResyncTrigger,
+  type SessionOrchestratorHandlers,
+} from "./session-orchestrator";
+
 // Realtime signals (SSE connect/disconnect → StatusBar + resync orchestrateur)
 export {
   initRealtimeSignals,
   onRealtimeReconnect,
   teardownRealtimeSignals,
+  type RealtimeSignalHandlers,
 } from "./pb-realtime";
 
 // Bridge (100% backend-agnostic — 0 change)

@@ -196,18 +196,35 @@ class ProductsStore {
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
-    // les deux collections (products + purchases) avec les mêmes phases,
-    // la purge passe par softReset. Le realtime est armé dans
-    // initializeForEvent (flux page event) : pas de méthode setupRealtime
-    // wrappable, la capacité n'est pas déclarée et realtimeActive reste
-    // faux tant que la bascule orchestrateur n'a pas tranché le branchement.
+    // les deux collections (products + purchases) avec les mêmes phases.
+    // Event-scoped : exclu des phases de session (boot/login) — le scope se
+    // charge au flux page event. La purge passe par softReset.
+    //
+    // Pas de setupRealtime déclaré : le SSE est armé par initializeForEvent
+    // (flux page event), aucune méthode wrappable n'existe — realtimeActive
+    // reste faux en constante, ensureRealtime ignore naturellement ces
+    // participants.
+    //
+    // Politique d'échec du durcissement : syncRevalidate ne rethrow pas — un
+    // échec partiel se lit sur lastSync non rafraîchi (null = store sans
+    // event actif, jamais initialisé — pas un signal). Le wrapper convertit
+    // ce signal en rejet visible du registre, que le resync orchestrateur
+    // compte dans son verdict (« unreachable »).
     const store = this;
     for (const id of ["products", "purchases"] as const) {
       syncRegistry.register({
         id,
-        scope: "auth-scoped",
+        scope: "event-scoped",
         syncInitial: () => store.syncInitial(),
-        syncRevalidate: () => store.syncRevalidate(),
+        syncRevalidate: async () => {
+          const lastSyncBefore = store.lastSync;
+          await store.syncRevalidate();
+          if (store.lastSync !== null && store.lastSync === lastSyncBefore) {
+            throw new Error(
+              "[ProductsStore] syncRevalidate partiel — lastSync non rafraîchi",
+            );
+          }
+        },
         purgeLocal: () => store.softReset(),
         realtimeActive: false,
       });

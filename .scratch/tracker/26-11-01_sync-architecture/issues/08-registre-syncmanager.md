@@ -35,13 +35,32 @@ comportement, lot vert. La bascule (contract) est le ticket 09.
 
 **Critères d'acceptance :**
 
-- [ ] Les 9 collections syncées ont leur participant enregistré (inclut
+- [x] Les 9 collections syncées ont leur participant enregistré (inclut
       materiels ET materiel_loans, products ET purchases, ingredients ET
-      categories)
-- [ ] Tests d'architecture verts : un `createSyncCollection` sans
+      categories) *(compte réel mesuré : 10 collections via
+      `createSyncCollection` + `teams` syncée à la main dans
+      `NativeTeamsStore` — participant sans collection déclarée ; le « 9 »
+      était un sous-compte, l'énumération du ticket était juste — 13
+      participants au total avec les 2 non-collection de GlobalState)*
+- [x] Tests d'architecture verts : un `createSyncCollection` sans
       participant fait échouer le test (éprouvé une fois en retirant un
-      enregistrement volontairement)
+      enregistrement volontairement) *(rouge vérifié 2× — complétude :
+      retrait de `event_materiel` → `["event_materiel"]` non couvert, log
+      `/tmp/opencode/tests-08-probe-completude-rouge.log` ; frontière :
+      retrait de l'exception → détection de `pb-realtime.ts`, log
+      `/tmp/opencode/tests-08-probe-frontiere-rouge.log`. Note : le scan
+      frontière porte une exception documentée pour `pb-realtime.ts`
+      (couplage StatusBar connu, run.md §09) — son inversion est le
+      contenu du ticket 09 (spec §3.2/§6), retirer l'entrée avec lui)*
 - [ ] Comportement inchangé : boot / login / visiteur / logout / resync /
       purge passent encore par les listes actuelles, click-through à
-      périmètre constant
-- [ ] `bun run check` + suite complète verts, une fois (log `/tmp/opencode`)
+      périmètre constant *(passe humaine — décision 11 du run ; entrée
+      ticket 08 dans `clickthrough.md` ; la non-régression automatisable
+      est prouvée par la suite : 714 tests verts, 0 modif de test existant)*
+- [x] `bun run check` + suite complète verts, une fois (log `/tmp/opencode`)
+      *(check 198 fichiers 0 erreur ; 714 tests verts — 705 existants + 9
+      nouveaux, exit 0, log `/tmp/opencode/tests-08-registre.log`. Un 1ᵉʳ
+      run avait flaké sur une erreur de teardown hors périmètre
+      (`CreateIngredientModal`, timer de focus 50 ms après teardown jsdom ;
+      vert seul, vert au run complet — log
+      `/tmp/opencode/tests-08-registre-run1-flake.log`, finding différée)*

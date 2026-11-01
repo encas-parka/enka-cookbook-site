@@ -1,7 +1,9 @@
 # Run — tickets 07-15 (exécution spec architecture sync)
 
-Base: `76718089` (tree clean au démarrage) · HEAD: `6acc07fc` · Profil: délégué ·
+Base: `76718089` (tree clean au démarrage) · HEAD: `da2b93a8` (08 landé) · Profil: délégué ·
 Tickets: `.scratch/tracker/26-11-01_sync-architecture/issues/07…15` · Ordre linéaire 07→15.
+Canon de tests : **108 fichiers / 714 tests verts, exit 0**
+(`/tmp/opencode/tests-08-registre.log`, après ticket 08 ; canon ≤ 07 : 106/705).
 Fences: `~/.agents/docs/RUN-CONTRACT.md` en force pour chaque dispatch (lu en premier).
 Sandbox: bubblewrap — pas de substitutions shell, logs tests `/tmp/orchestrate/tests-*.log`,
 commits `GIT_EDITOR=true`, git lecture `--no-pager`.
@@ -40,6 +42,17 @@ Labels : `mesuré` (probe lancée par ce run), `inféré` (dérivé de faits mes
 - Tests db-sync existants (5, `db-sync/__tests__/`) : `merge-keys.test.ts` (mergeByKey : union distante + locale, collision → local gagne, suppression serveur), `pb-collection-upsert.test.ts`, `pb-collection-bulk-chunking.test.ts`, `pb-collection-errors-remove.test.ts`, `aw-db-defensive-open.test.ts`. Harness : `stores/__tests__/harness/stub-pb.ts` (fake transport, filtres PB évalués, relations 400, unique indexes ; contrat « PocketBase 0.37 / js-sdk 0.26 » — serveur réel 0.37.5 mesuré, SDK `pocketbase@^0.28.1`). `mesuré`
 - Tests épinglés `globalstate-*.test.ts` : `login-hydration` épingle (hydratation unique pour logins concurrents ; résolution au point cache local ; purge d'identité terminée à ce point ; échec phase réseau → `hydration=false` session conservée ; verdict survit ; autre compte → hydratation neuve ; logout pendant hydratation → 0 souscription) **+ un bloc RecipesStore `syncReady` join-in-flight** (l.319-350). `team-join-resync` épingle (records de l'équipe rejointe atterrissent malgré `updated` ancien — seed inclut `materiel_loan` l.178-181 ; échec d'une collection n'empêche pas les autres ; team_left/team_updated ne resetent PAS les curseurs). `mesuré`
 - Les 2 participants non-collection (`joinLinks-cache`, `user-topics`) : `db.joinLinks.clear()` vit dans `GlobalState.#purgePrivateCaches` (l.428) ; le topic `user_${userId}` + handlers team_joined/left/updated dans `GlobalState.#setupUserRealtime` (l.322-383). `mesuré`
+
+### 08 — registre SyncManager (landé `da2b93a8`, faits d'implémentation)
+
+- 13 participants enregistrés, 10 collections déclarées : `events`, `recipes`, `materiel`+`materiel_loan` (2 participants, mêmes méthodes — le store pilote les 2 collections), `products`+`purchases` (idem), `teamdocs`, `ingredients`+`categories` (idem), `event_materiel`, `teams` (participant SANS collection déclarée — syncée à la main), + `joinLinks-cache` et `user-topics` (déclarés depuis GlobalState, sans re-routage). Self-registration dans les constructeurs des singletons (idempotent par id), wrapping des méthodes existantes. `mesuré`
+- Contrat `realtimeActive` exposé par le participant, flags internes intacts : getter mappé sur le flag existant (`isRealtimeActive` public de Materiel/Teamdocs/EventMateriel ; closure sur `#realtimeInitialized` privé de Events/Recipes/NativeTeams) ; RecipeDataStore sans flag → flag-in-wrapping partagé par ses 2 participants (`setupRealtime` abonne les 2 collections d'un coup). Sémantique décision 3 respectée (« souscription établie par setupRealtime », pas l'état du socket). `mesuré`
+- **`products`/`purchases` et `event_materiel` ne déclarent PAS `setupRealtime`** : leur SSE est armé par le flux page event (`initializeForEvent`), aucune méthode wrappable n'existe → `realtimeActive: false` constant, commenté. Écart conscient à la décision 3 (« ProductsStore gagne un flag dans le wrapping ») : un flag sans capability `setupRealtime` ne peut jamais passer à vrai — le wrapping minimal honnête est capability absente + faux constant. **Ticket 09** : (a) arbitrer le branchement `ensureRealtime` pour ces 3 participants ; (b) garde-fou — `RecipeDataStore.setupRealtime` est SANS garde interne (double-subscribe si rappelé nu, piège « subscribe non idempotent ») ; (c) retirer l'exception du test de frontière avec l'inversion. `mesuré`
+- NativeTeamsStore : purge = `destroy()` (seul teardown exposé : désabonnement + `db.nativeTeams.clear()`). `mesuré`
+- **Contradiction dispatch ↔ artefacts (test de frontière)** : le dispatch affirmait « la lib n'importe aucun de ces chemins — fait mesuré » ; FAUX : `pb-realtime.ts:29` importe `statusBarStore` depuis `$lib/stores/` (couplage documenté §09, inversion = ticket 09, spec §3.2/§6). Le scan porte donc une exception unique documentée (`PENDING_INVERSION = ["pb-realtime.ts"]`, consigne de retrait au ticket 09) ; tout AUTRE offender rougit. Le STOP conditionnel du dispatch (« si le test échoue sur un import réel ») ne s'appliquait pas : la résolution est déjà dans les artefacts, non-décision nouvelle. `mesuré`
+- Éprouvages « rouge une fois » (enregistrement/exception remis après verdict) : (1) complétude — retrait de l'enregistrement `event_materiel` → les 2 tests de complétude rougent, diff exact `["event_materiel"]` ; commande `bun run test src/lib/db-sync/__tests__/architecture.test.ts` (depuis `svelte-app/`), log `/tmp/opencode/tests-08-probe-completude-rouge.log`, exit 1 ; (2) frontière — retrait de l'exception → rouge sur `pb-realtime.ts`, log `/tmp/opencode/tests-08-probe-frontiere-rouge.log`, exit 1. `mesuré`
+- Flake hors périmètre au run complet 1 : `CreateIngredientModal.svelte:289` — timer de focus `setTimeout(50ms)` qui tire après le teardown jsdom de son fichier de test (charge-dépendant : vert seul ; run complet 2 vert exit 0). Finding différée : garde `typeof document` côté composant ou flush timers côté test, à arbitrer hors ticket 08. Logs : run 1 `/tmp/opencode/tests-08-registre-run1-flake.log`, run 2 canon `/tmp/opencode/tests-08-registre.log`. `mesuré`
+- Comportement inchangé prouvé par la suite : 705 tests existants verts, 0 modification de test existant, 9 tests nouveaux (registre 6 + architecture 3). `mesuré`
 
 ### 09 — orchestrateur unifié
 
@@ -185,7 +198,10 @@ Probes (toutes lancées à HEAD `76718089`) :
    gagne un flag explicite dans le wrapping (actuellement aucun). Les
    participants exposent `realtimeActive` ; `ensureRealtime` ne re-arme que
    `realtimeActive === false` et ne rappelle jamais `subscribe()` nu
-   (piège : subscribe non idempotent).
+   (piège : subscribe non idempotent). *(Amendement à l'implémentation 08 :
+   ProductsStore/purchases et event_materiel n'exposent pas de
+   `setupRealtime` wrappable — `realtimeActive: false` constant, capability
+   absente ; le branchement se décide à la bascule — run.md § 08.)*
 4. **07 no-op** : no-op **silencieux** hors event actif (le texte du ticket ;
    le `console.warn` du modèle ProductsStore n'est pas repris).
 5. **12 reconcile / forceRefresh** : `reconcile()` ne tourne que sur les
@@ -230,3 +246,15 @@ Probes (toutes lancées à HEAD `76718089`) :
     Critère 3 (click-through) → passe humaine `clickthrough.md`.
 
 ## Findings différés
+
+- **Flake suite : timer de focus `CreateIngredientModal` après teardown**
+  (constaté au run complet du ticket 08, run 1) —
+  `CreateIngredientModal.svelte:289` arme `setTimeout(…, 50)` (focus auto)
+  au montage ; si le fichier de test termine avant le feu du timer, il tire
+  hors jsdom → `ReferenceError: document is not defined`, unhandled error,
+  exit 1 (tests pourtant 714/714 verts). Charge-dépendant : vert seul,
+  vert au run 2 (`/tmp/opencode/tests-08-registre-run1-flake.log` vs
+  `/tmp/opencode/tests-08-registre.log`). Fix candidat : garde
+  `typeof document !== "undefined"` côté composant ou fake timers côté
+  test — `CreateIngredientModal` est hors périmètre 08, à arbitrer en
+  housekeeping.

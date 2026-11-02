@@ -24,7 +24,7 @@ repose sur la passe click-through manuelle, dont la checklist accumulée
    - toute écriture déclenchée depuis l'UI (gestes, submit, suppression) ;
    - tout affichage d'état dérivé (badges, libellés conditionnels) ;
    - tout contrat de validation (dirty/save, bornage de saisie).
-   Les composants de présentation pure (layout, style) n'en ont pas besoin.
+     Les composants de présentation pure (layout, style) n'en ont pas besoin.
 2. **Outillage** : montage sans lib de rendu — `mount`/`unmount`/
    `flushSync` de Svelte 5 via le helper `src/lib/test/mount-svelte.ts`,
    requêtes DOM natives ; `@testing-library/user-event` pour les

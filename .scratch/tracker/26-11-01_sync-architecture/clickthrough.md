@@ -107,3 +107,36 @@ DevTools → Application → Local Storage → clé `pocketbase_auth`, champ
    ghald garde une session valide, marion a un token mort → marion voit la
    modale, ghald continue de travailler sans être affecté ; après réauth de
    marion, les deux sessions sont cohérentes.
+
+## Ticket 11 — tombstones `deletions` (deletes multi-users)
+
+**Périmètre** : un delete serveur (racine ou unitaire) pendant une coupure SSE
+se rattrape à la reconnexion sans reload ni fetch complet — la collection
+tombstone `deletions` porte le deuil, le canal lib purge la table locale.
+Deux navigateurs/profils réels distincts (ghald + marion), jamais deux onglets
+du même profil (mono-identité). Serveurs : `bun run dev:pb` (8090) puis, dans
+`svelte-app/`, `bun run dev` (5173).
+
+1. **Delete racine event pendant SSE coupé** — critère clé : ghald ouvre un
+   event avec enfants (products, purchases, event_materiel, teamdocs), note
+   les comptes affichés. Couper PocketBase (`pkill pocketbase`). Pendant la
+   coupure, marion (second navigateur) supprime l'event racine. Relancer PB,
+   attendre la reconnexion SSE (ou masquer l'onglet > 30 s / réactiver) →
+   l'event et **tous ses enfants** disparaissent de la liste de ghald sans
+   reload ; aucun fantôme ne reste.
+2. **Delete unitaire materiel par un autre user** : ghald et marion voient le
+   même materiel d'équipe. ghald coupe PB. marion supprime le materiel. ghald
+   relance, reconnecte → le materiel disparaît localement (tombstone
+   `users`/`teams` visible) sans reload.
+3. **Purge d'identité** : ghald se déconnecte → la table `deletions` locale
+   est vidée (DevTools IndexedDB, base `enka-db`) ; re-login → fetch complet
+   des tombstones visibles, aucune fuite d'un autre compte.
+4. **Règle API** (probe serveur, pas click-through) : une tombstone n'est
+   lisible que par les mêmes gens qui voyaient le record vivant — le probe PB
+   confirme le 400 sur relation pendante et la règle unique (ADR 0006).
+   Horizon 90 j : cron `purge_deletions` côté serveur (batch 500), vérifié par
+   le hook au boot, pas en click-through.
+5. **Gate** : `bun run check` (198 fichiers, 0 erreur, 0 warning) + suite
+   complète UNE fois (111 fichiers / 755 tests, exit 0) — logs
+   `/tmp/opencode/check-11-tombstones.log` et
+   `/tmp/opencode/tests-11-tombstones.log`.

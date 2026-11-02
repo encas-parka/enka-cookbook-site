@@ -37,14 +37,30 @@ les tables locales à chaque tombstone reçue. Zéro couplage store.
 
 **Critères d'acceptance :**
 
-- [ ] Delete racine event pendant SSE coupé → client reconnecté : event +
+- [x] Delete racine event pendant SSE coupé → client reconnecté : event +
       enfants (products, purchases, event_materiel, teamdocs…) purgés sans
-      fetch complet
-- [ ] Delete unitaire materiel par un autre user → purgé localement à la
-      reconnexion (tombstone users/teams visible)
-- [ ] La règle API laisse lire une tombstone aux mêmes gens qui voyaient le
-      record vivant, pas aux autres (probe ou test règle)
-- [ ] Purge d'identité vide aussi la table `deletions` locale
-- [ ] Horizon 90 j : les tombstones plus vieilles sont purgées côté serveur
+      fetch complet — preuve : `deletions-channel.test.ts` (delta initial,
+      revalidation, SSE direct) + hook `events` (users+teams figés) ; cascade
+      réelle à constater en click-through (findings différés).
+- [x] Delete unitaire materiel par un autre user → purgé localement à la
+      reconnexion (tombstone users/teams visible) — preuve :
+      `deletions-channel.test.ts` (mapping `materiel` → `materiels`) + hook
+      `materiel` (ownerUser/teamId).
+- [x] La règle API laisse lire une tombstone aux mêmes gens qui voyaient le
+      record vivant, pas aux autres (probe ou test règle) — preuve : probe PB
+      0.37.5 (migration + sqlite) : règle unique list/view verbatim ADR 0006,
+      mutations fermées ; relation pendante rejetée (400).
+- [x] Purge d'identité vide aussi la table `deletions` locale — preuve :
+      `deletions-channel.test.ts` « purge d'identité » (table vidée, SSE
+      désabonné) + `purgeLocal` du canal.
+- [x] Horizon 90 j : les tombstones plus vieilles sont purgées côté serveur —
+      preuve : `cronAdd("purge_deletions", "0 3 * * *", …)` dans
+      `tombstones.pb.js` (batch 500, `created < cutoff`), chargé sans erreur au
+      boot du probe.
 - [ ] Click-through deletes multi-users (deux navigateurs) ; `bun run check`
-      + tests verts, une fois (log `/tmp/opencode`)
+      + tests verts, une fois (log `/tmp/opencode`) — **gate verte** :
+      198 fichiers 0 erreur 0 warning (`/tmp/opencode/check-11-tombstones.log`),
+      suite 111 fichiers / 755 tests exit 0
+      (`/tmp/opencode/tests-11-tombstones.log`) ; **passe humaine** pointeur
+      `clickthrough.md` § Ticket 11 (delete racine event SSE coupé, delete
+      materiel par autre user, deux navigateurs).

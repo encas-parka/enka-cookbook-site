@@ -1,10 +1,10 @@
 # Run — tickets 07-15 (exécution spec architecture sync)
 
-Base: `76718089` (tree clean au démarrage) · HEAD: `199b1864` (09 landé) · Profil: délégué ·
+Base: `76718089` (tree clean au démarrage) · HEAD: `b7fc33a8` (10 landé) · Profil: délégué ·
 Tickets: `.scratch/tracker/26-11-01_sync-architecture/issues/07…15` · Ordre linéaire 07→15.
-Canon de tests : **109 fichiers / 734 tests verts, exit 0**
-(`/tmp/opencode/tests-09-orchestrateur.log`, après ticket 09 ;
-canons précédents : 108/714 au 08, 106/705 ≤ 07).
+Canon de tests : **111 fichiers / 755 tests verts, exit 0**
+(`/tmp/opencode/tests-11-tombstones.log`, après ticket 11 ;
+canons précédents : 110/747 au 10, 109/734 au 09, 108/714 au 08, 106/705 ≤ 07).
 Fences: `~/.agents/docs/RUN-CONTRACT.md` en force pour chaque dispatch (lu en premier).
 Sandbox: bubblewrap — pas de substitutions shell, logs tests `/tmp/orchestrate/tests-*.log`,
 commits `GIT_EDITOR=true`, git lecture `--no-pager`.
@@ -203,6 +203,7 @@ Probes (toutes lancées à HEAD `76718089`) :
 9. **13** — rows d'archive : sqlite `SELECT COUNT(*) FROM event_todos` → **17** ✓ ; `materiel WHERE deleted=1` → 1 ; `recipes WHERE status='deleted'` → 0.
 10. **15** — périmètre imports : `grep -rn "db-sync" svelte-app/src/lib/routes svelte-app/src/lib/components` → les 5 imports production + **8 fichiers `__tests__`** (liste §15).
 11. **07/09** — liste resync + statuts : lecture `svelte-app/src/main.ts` (l.105-114, l.128, l.131) et `App.svelte`/`GlobalState.svelte.ts` (listes complètes §09).
+12. **11** — collection `deletions` et règle API : probe PB 0.37.5 (copie jetable de `pocketbase/`, migration + hook chargés) — `python3` + sqlite3 sur `pb_data/data.db`, `SELECT fields, listRule, viewRule, createRule, updateRule, deleteRule, indexes FROM _collections WHERE name='deletions'` → 9 champs (`id`, `targetCollection`, `targetId`, `users`, `teams`, `event`, `publicData`, `created`, `updated`), règle unique sur list/view, mutations null, 2 index. Relation pendante → `POST /api/collections/deletions/records` avec `event` d'un record supprimé = 400 `validation_missing_rel_records` (probe `probe.py`) — d'où le fallback sans `event`. `cronAdd` déclaré dans `pb_data/types.d.ts` (signature 3 args) et chargé sans erreur au boot.
 
 ## Décisions par ticket
 
@@ -210,7 +211,7 @@ Probes (toutes lancées à HEAD `76718089`) :
 - **08 — prêt, avec 2 corrections de fait à porter dans le ticket :** (a) le compte réel est **10 collections via `createSyncCollection` + teams syncée à la main** (NativeTeamsStore) — le « 9 » du titre/critère est faux, l'énumération est juste ; le test de complétude `registeredCollectionNames() ⊆ participants` couvrira 10 noms, teams étant un participant sans createSyncCollection ; (b) les tests épinglés `globalstate-*` et le bloc RecipesStore `syncReady` existent et épinglent exactement ce que le spec décrit — pas de surprise. Risque : le test de frontière (scan regex db-sync/**) doit tolérer `constants/sync` (import actuel `pb-collection.ts:39` depuis `../constants/sync` — app-side) ou ce chemin déménage d'abord.
 - **09 — à arbitrer avant dispatch (2 points) :** (a) **le « gain materiel_loan » est déjà en place** (réfutation mesurée, commit `01b5f6fa`) : l'acceptance « cursors … + materiel_loans réinitialisés » est déjà vraie et testée (seed l.178-181) — le ticket doit le **pin au registre** (`withCapability("resetCursorAndSync")` incluant les 4 collections), pas « gagner » quoi que ce soit ; corriger aussi la ligne spec §1.1 sinon les futurs readers cherchent un trou bouché ; (b) **6ᵉ booléen `#revalidating`** (NativeTeamsStore:73) absent du spec C5 — l'inclure au join-in-flight. Risque moyen : le contrat `realtimeActive` (flags actuels = « subscribe posé », pas « SSE vivant » ; ProductsStore n'a aucun flag) demande une micro-décision d'exposition avant d'écrire `ensureRealtime`. Risque faible : migration du test `pb-realtime-signals` vers callbacks (surface étroite, mock déjà en place).
 - **10 — prêt.** Ancres complètes (pb-auth mesuré, token 604800 localisé, convention migrations claire, AuthModal faisable sans toucher ModalContainer). Risque faible-moyen : le contrat `expired` (§6) touche StatusBar + orchestrateur (ticket 09 livré avant) — ordre respecté ; le message générique unique est déjà une décision spec. La modale réutilisée doit préserver le flux `handleLoginSuccess` existant (App.svelte l.123-155, point de coupe + toast hydration) pour la réauth même-compte.
-- **11 — prêt, avec 1 garde d'implémentation :** mapping `targetCollection → table` incomplet par nature (notifications sans table, share_links table morte) → le canal de purge doit no-op-er sur table absente, et la checklist tombstone (12) doit le dire. Risque faible : hook tombstone `onRecordAfterDeleteSuccess` + cascades `onRecordDelete` coexistent (post-commit enfant pendant le pré-commit racine — l'échec d'une tombstone enfant ne rollback pas l'enfant, mais propage et annule le delete racine fail-closed : comportement à tester une fois). Convention migrations et zone de branchement client mesurées.
+- **11 — landé.** Garde d'implémentation tenue : le mapping `targetCollection → table` no-op-e sur cible inconnue (`notifications` sans table, `share_links` table morte) — jamais de throw, delete serveur déjà commité. Décisions d'implémentation : (a) souscription SSE propre au canal (le subscribe générique miroite sans purger) — extension documentée, aucun changement du cœur ; (b) tombstones conservées en table locale (miroir) après purge de la cible, purgées par le cron serveur 90 j et `purgeLocal` — vider la table localement ferait repartir le fallback « delta vide + local vide → full » à chaque revalidation ; (c) Set de déduplication en mémoire pour éviter de re-purger à chaque drain ; (d) fail-open côté hooks (échec tombstone ne rollback pas le delete commité) — filet `reconcile()` en couverture ; (e) tombstone d'événement racine SANS `event` (relation pendante rejetée par PB), avec `users`+`teams` figés. Risque résiduel : la coexistence hook tombstone + cascades `onRecordDelete` (post-commit enfant pendant le pré-commit racine) n'a pas été rejouée en conditions de cascade réelle — couverte par le filet, à constater en click-through.
 - **12 — prêt, avec 1 clarification :** « session full des sessionCursor » et « fetch d'event fenêtré » sont le même fetch pour events (epochFilter = fenêtre de la session full events) ; materiel/materiel_loan/teamdocs full sans fenêtre — l'implémentation `reconcile` doit traiter 2 formes (fenêtrée events / non fenêtrée) et l'exclusion des ids sémantiques products. Risque faible : one-shot materiel sur 1 seule row dev (probe) ; base recipes sans row `status:"deleted"` (probe). Le SSE `team_left` → `forceRefresh` existe (GlobalState l.373) mais forceRefresh = `syncRevalidate()` **delta** (pas full) — la purge au forceRefresh demandée par l'acceptance « team_left → purge au forceRefresh » suppose que reconcile tourne aussi sur delta, ou que forceRefresh passe full : **micro-décision à prendre** (le spec §8.3 dit « fetch complet », l'acceptance dit forceRefresh — aujourd'hui delta). 
 - **13 — à arbitrer avant dispatch (2 points) :** (a) **l'« asymétrie create/update » du ticket est réfutée** (5 règles live strictement identiques, probe sqlite) — la migration du ticket ne porte que l'ajout de la clause créateur sur les 5 règles (canon 1791800000) ; corriger la ligne du ticket (probable confusion avec l'anomalie `categories`, doc l.63-66) ; (b) **écart de schéma non mentionné : `taskName` (JSON) vs `task` (collection, requis)** + `assignedTo` relationnel — l'import one-shot doit mapper les champs, pas seulement conserver les ids. Le reste est prêt : 17 rows confirmées, table Dexie + types en place, page et RMW localisés, ADR 0004 pour le composant test.
 - **14 — prêt, avec 1 caveat à requalifier :** ancres complètes (mergeByKey mesuré + testé, clé `date` mesurée, `respondToInvitation` l.782 confirmé, option `mergeStrategies` existe déjà sur createSyncCollection — pas une option morte dans la lib, seulement non utilisée par les stores). Le caveat « fenêtre résiduelle de millisecondes » du spec sous-estime : mergeStrategies ne protège que le write — une écriture tierce arrivée par SSE pendant l'édition est écrasée localement jusqu'à la prochaine write-side merge (mesuré). Composant test à écrire en conséquence (écrasement entrant simulé). Risque faible.
@@ -322,6 +323,14 @@ Probes (toutes lancées à HEAD `76718089`) :
   `typeof document !== "undefined"` côté composant ou fake timers côté
   test — `CreateIngredientModal` est hors périmètre 08, à arbitrer en
   housekeeping.
+- **Tombstones — cascade réelle non rejouée** (ticket 11) : le hook
+  `onRecordAfterDeleteSuccess` + les cascades `onRecordDelete` coexistent
+  (tombstone enfant post-commit pendant le pré-commit racine). Le canal et le
+  probe couvrent le delete unitaire et le delete racine sans cascade réelle ;
+  le chemin « cascade réelle → tombstone enfant dont `event` est déjà supprimé »
+  a un fallback (réessai sans `event` si grant direct, sinon fail-open + filet
+  `reconcile()`), mais n'a pas été rejoué en conditions de cascade effective.
+  À constater en click-through (delete racine event avec enfants).
 
 ## Reprise 09 — bilan (STOP levé, 02-11, session de reprise)
 
@@ -427,3 +436,69 @@ complète UNE fois : **110 fichiers / 747 tests, exit 0**
 
 **Restant** : passe humaine click-through (`clickthrough.md` § Ticket 10 —
 6 items, deux navigateurs pour le point 6) — puis portal de clôture.
+
+## Ticket 11 — tombstones `deletions` (02-11)
+
+**Livré** :
+
+- **Migration PB** `1793600000_deletions_collection.js` : collection `deletions`
+  (`targetCollection`/`targetId` requis, `users`/`teams` multi-relation,
+  `event` relation, `publicData` bool, autodates explicites, 2 index).
+  Règle API unique verbatim ADR 0006 (`users ~ auth || event.teams.members ~
+  auth || event.guestUsers ~ auth || event.createdBy = auth ||
+  teams.members ~ auth || publicData = true`), auth requise, mutations
+  fermées. Idempotente (relance = no-op), down = delete collection.
+- **Hooks** `pocketbase/pb_hooks/tombstones.pb.js` : `onRecordAfterDeleteSuccess`
+  post-commit par collection syncée, mapping vérifié verbatim contre le schéma
+  réel (`events` → users+teams ; `products`/`purchases`/`event_materiel`/
+  `event_todos` → event ; `teamdocs` → teams et/ou event ; `materiel` →
+  users et/ou teams ; `materiel_loan` → users et/ou teams **sans event** ;
+  `share_links` → users ; `recipes`/`ingredients`/`categories` → publicData).
+  Exclusions respectées (`locks`, `teams`). Fail-open (échec tombstone ne
+  rollback pas le delete commité ; filet `reconcile()` en couverture).
+  Cron `purge_deletions` 90 j (batch 500, `created < cutoff`).
+- **Client — canal lib** `svelte-app/src/lib/db-sync/deletions-channel.ts` :
+  participant `auth-scoped` enregistré au registre ; `createSyncCollection`
+  sur `db.deletions` (`sessionCursor: true` → full à l'ouverture, delta
+  ensuite) ; purge delta via `drain()` (Set de déduplication, rejoue la table
+  entière) et purge SSE via souscription propre au canal (le subscribe
+  générique miroite sans purger) ; `purgeLocal` vide table + Set et désabonne ;
+  `loadCache` rejoue les tombstones locales au boot. Zéro couplage store.
+- **Dexie** : `aw-db.ts` v11 ajoute la table `deletions` + `DeletionRecord` ;
+  unions de noms de collections (`aw-types.ts`, `pb-types.ts`) complétées ;
+  import d'amorçage `register-sync-stores.ts` ajouté (le participant doit être
+  visible avant `startSession`).
+- **Tests** : `deletions-channel.test.ts` (8 contrats — delta initial,
+  revalidation, SSE direct, tolérance cibles inconnues, mapping complet des
+  12 cibles, purge d'identité, SSE delete miroir, `loadCache`) ;
+  `architecture.test.ts` fixture mise à jour (`deletions` collection +
+  participant).
+
+**Découvertes en route** :
+
+- **Relation pendante rejetée à la création** : PB valide les relations au
+  save (`validation_missing_rel_records`). Une tombstone d'événement racine
+  ne peut donc PAS porter `event` (le record est déjà supprimé) — elle porte
+  `users`+`teams` figés, ce qui suffit à la règle. Les tombstones enfants
+  (`products`…, `teamdocs`, `event_materiel`…) portent `event` mais sont
+  réessayées sans si la cascade a déjà supprimé l'événement (grant direct
+  présent → tombstone visible, sinon filet).
+- **Relations nullifiées en `onRecordAfterDeleteSuccess`** : les relations
+  vers le record supprimé sont déjà vides au hook — les transporteurs se
+  lisent sur `e.record` en mémoire (valeurs figées au delete), pas par
+  relecture en base. Mesuré sur le probe.
+- **Autodates explicites acceptées** : PB accepte `created`/`updated`
+  déclarés en `autodate` dans la migration (redondants avec les défauts PB,
+  mais sans doublon ni erreur) — laissés tels quels, le probe les a validés.
+- **`notifications` sans table client** : cible du mapping absente de Dexie
+  (`notifications` n'a jamais eu de table locale) → no-op journalisé, jamais
+  de throw. `share_links` a une table (`shareLinks`, sans usage runtime) :
+  purge harmless. La garde d'implémentation de la décision 11 est donc tenue.
+
+**Gate** : `bun fmt` (2 fichiers retouchés — ADR 0004 et le test canal) ·
+check complet depuis `svelte-app/` — 198 fichiers, 0 erreur, 0 warning
+(`/tmp/opencode/check-11-tombstones.log`) · suite complète UNE fois :
+**111 fichiers / 755 tests, exit 0** (`/tmp/opencode/tests-11-tombstones.log`).
+
+**Restant** : passe humaine click-through (`clickthrough.md` § Ticket 11 —
+deletes multi-users, deux navigateurs) — puis portal de clôture.

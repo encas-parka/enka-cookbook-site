@@ -321,3 +321,11 @@ Toute évolution de schéma passe par une migration dans
 `pocketbase/pb_migrations/` puis `bun run generate-types`. Si ce document
 s'embarrasse (champ resuscité, collection supprimée), le mettre à jour
 dans la même session que la migration.
+
+**Changer le type d'un champ** : un champ s'identifie par son `id`, pas par son
+nom. Retirer puis ré-ajouter un champ sous le même `id` avec un autre type est
+refusé au save (`Field type cannot be changed`) et fait échouer le démarrage du
+serveur — utiliser un `id` neuf (le `down` peut récupérer l'ancien, libre à ce
+moment). **Passer une relation de mono à multi** (`maxSelect > 1`) ne demande
+pas de nouvel id : même type, PocketBase recrée la colonne en `JSON` et convertit
+les valeurs existantes au save.

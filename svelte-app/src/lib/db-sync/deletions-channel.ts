@@ -157,10 +157,10 @@ export function createDeletionsChannel(
         );
       } catch (err) {
         // Un échec de purge locale ne doit jamais remonter : le delete
-        // serveur est déjà commité, le prochain drain réessaiera (le Set
-        // n'a pas été avancé pour cette tombstone en cas d'échec ? — si,
-        // il l'a été : on la marque consommée pour éviter une boucle sur
-        // une ligne corrompue. Le filet `reconcile()` couvre le reste.)
+        // serveur est déjà commité. La tombstone est marquée consommée pour
+        // éviter une boucle sur une ligne corrompue — elle n'est donc pas
+        // rejouée dans la session ; le filet `reconcile()` couvre les rows
+        // fantômes restantes.
         console.debug(
           `[deletions] purge échouée ${row.targetCollection}/${row.targetId}`,
           err,

@@ -211,7 +211,7 @@ export class EventMaterielStore {
 
   /**
    * Révalidation du scope courant (retour réseau, reconnexion SSE) : delta
-   * pur honnêtant le curseur scopé de l'event actif — rattrape sans reload
+   * pur honorant le curseur scopé de l'event actif — rattrape sans reload
    * les rows manquées pendant la coupure. No-op silencieux sans event actif :
    * le resync est app-level et l'absence d'event ouvert est l'état normal,
    * rien à rattraper (skip silencieux aussi si déjà en cours). Rethrow pour

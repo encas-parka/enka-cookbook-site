@@ -250,10 +250,10 @@ gère ses propres purges, la purge par diff ne doit pas s'y appliquer.
 | ------------------ | ---- | ----------------------------------------------------------- |
 | `targetCollection` | text | Collection d'origine du delete (`materiel`, `recipes`, …)   |
 | `targetId`         | text | ID du record supprimé                                       |
-| `users`            | json | Utilisateurs à qui la tombstone doit être notifiée          |
-| `teams`            | json | Équipes concernées (grant de visibilité)                    |
+| `users`            | relation (multi) | Utilisateurs à qui la tombstone doit être notifiée |
+| `teams`            | relation (multi) | Équipes concernées (grant de visibilité)           |
 | `publicData`       | bool | Tombstone visible sans authentification                     |
-| `event`            | text | Relation event (nullable, peut être nullifiée à la cascade) |
+| `event`            | relation | Event d'origine (nullable ; la cascade a pu le supprimer) |
 
 **Règles clés :**
 
@@ -262,8 +262,9 @@ gère ses propres purges, la purge par diff ne doit pas s'y appliquer.
 2. **Lecture :** règle API de visibilité par users/teams/event/publicData —
    les transporteurs sont figés au delete (les relations sont déjà nullifiées
    en `AfterDeleteSuccess`), d'où l'écriture sur `e.record` en mémoire.
-3. **Purge :** le cron serveur `purge_deletions` (90 jours) nettoie les
-   tombstones ; le client ne les purge jamais lui-même.
+3. **Purge :** le cron serveur `purge_deletions` (90 jours) nettoie le journal ;
+   le miroir local est purgé aux transitions d'identité (`purgeLocal`) et sur
+   le `delete` SSE de la tombstone — jamais par `reconcile` (`reconcile: false`).
 4. **Fail-open :** un échec d'écriture de tombstone n'annule pas le delete déjà
    commité ; le filet `reconcile()` couvre les tombstones manquantes.
 
@@ -305,8 +306,8 @@ Toute nouvelle collection synchronisée passe cette liste avant de fusionner
 | `teamdocs`                                               | teams + event             |
 | `materiel`, `materiel_loan`                              | users + teams (PAS event) |
 | `share_links`                                            | users                     |
-| `recipes`                                                | publicData                |
-| `locks`, `ingredients`, `categories`, `teams`            | exclus                    |
+| `recipes`, `ingredients`, `categories`                   | publicData                |
+| `locks`, `teams`                                         | exclus                    |
 
 ### Rappels
 

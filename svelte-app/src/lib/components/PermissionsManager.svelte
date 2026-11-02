@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, onDestroy } from "svelte";
   import {
     Users,
     UserPlus,
@@ -64,6 +64,10 @@
   let showInviteConfirm = $state(false);
   let showRegenerateConfirm = $state(false);
   let editingMinContrib = $state(false);
+  // Focus différé de l'input min. contributeurs : annulé au démontage, sinon
+  // il tire après la disparition du composant (et, en test, de `document`).
+  let minContribFocusTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(minContribFocusTimer));
   let emailInput = $state("");
   let inviteError = $state<string | null>(null);
   let isGenerating = $state(false);
@@ -399,7 +403,8 @@
         class="btn justify-start"
         onclick={() => {
           editingMinContrib = true;
-          setTimeout(() => {
+          clearTimeout(minContribFocusTimer);
+          minContribFocusTimer = setTimeout(() => {
             document.getElementById("min-contrib-input")?.focus();
           }, 50);
         }}

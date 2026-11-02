@@ -274,21 +274,23 @@
     handleClose();
   }
 
-  // Reset du formulaire à l'ouverture du modal
+  // Reset du formulaire à l'ouverture du modal. Le focus différé est annulé
+  // par le cleanup de l'effet : sinon le timer survit au démontage (et, en
+  // test, à la destruction de `document` par jsdom).
   $effect(() => {
-    if (open) {
-      untrack(() => {
-        resetForm();
-        // Appliquer initialName si fourni
-        if (initialName) {
-          formData.name = initialName;
-        }
-      });
-      // Focus automatique
-      setTimeout(() => {
-        document.getElementById("ingredient-name-input")?.focus();
-      }, 50);
-    }
+    if (!open) return;
+    untrack(() => {
+      resetForm();
+      // Appliquer initialName si fourni
+      if (initialName) {
+        formData.name = initialName;
+      }
+    });
+    // Focus automatique
+    const focusTimer = setTimeout(() => {
+      document.getElementById("ingredient-name-input")?.focus();
+    }, 50);
+    return () => clearTimeout(focusTimer);
   });
 </script>
 

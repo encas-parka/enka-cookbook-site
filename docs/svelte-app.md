@@ -58,6 +58,7 @@ Checklist « ajouter un store » :
 - Opérations async post-modal : `toastService.track()` (`$lib/services/toast.service.svelte`).
 - Jamais copier de données store dans un état local — toujours `$derived`. Fichiers en kebab-case, stores en singletons importés directement.
 - Jamais un sync (ni une écriture Dexie) déclenché depuis un `$effect` qui lit aussi ces données : cycle lecture→écriture = boucle de sync (CreateLoanModal, 22-10). Déclencheurs valides : handler, `onMount`, orchestrateur `main.ts` — ou `untrack()` + garde d'ouverture si l'effet est le point d'entrée voulu. La fraîcheur en session vient du SSE et de l'orchestrateur de resync, pas des composants.
+- Timer programmé par un `$effect` (focus différé, debounce visuel) : **retourner son `clearTimeout`** depuis l'effet — sinon il survit au démontage et, en test, tire après la destruction de `document` par jsdom (`ReferenceError` non gérée → run rouge alors que tous les tests passent). Timer armé depuis un handler : id stocké, `clearTimeout` avant ré-armement et `onDestroy`.
 
 ## Typage
 

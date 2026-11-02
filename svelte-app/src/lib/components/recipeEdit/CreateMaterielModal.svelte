@@ -112,13 +112,15 @@
     resetForm();
   }
 
-  // Reset du formulaire à l'ouverture du modal
+  // Reset du formulaire à l'ouverture du modal. Le focus différé est annulé
+  // par le cleanup de l'effet : sinon le timer survit au démontage (et, en
+  // test, à la destruction de `document` par jsdom).
   $effect(() => {
-    if (open) {
-      setTimeout(() => {
-        document.getElementById("materiel-name-input")?.focus();
-      }, 50);
-    }
+    if (!open) return;
+    const focusTimer = setTimeout(() => {
+      document.getElementById("materiel-name-input")?.focus();
+    }, 50);
+    return () => clearTimeout(focusTimer);
   });
 </script>
 

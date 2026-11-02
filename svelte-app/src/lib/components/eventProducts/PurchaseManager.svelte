@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import {
     ShoppingCart,
     SquarePen,
@@ -61,6 +62,11 @@
   // État local pour la checkbox de commande
   let isOrder = $state(false);
 
+  // Scroll + focus différés après le passage en édition : annulés au
+  // démontage, sinon ils tirent après la disparition du composant.
+  let editFocusTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(editFocusTimer));
+
   // ✅ Fonction pour démarrer l'édition en utilisant le formulaire d'ajout
   function startEdit(purchase: Purchases) {
     // Ne rien faire en mode archive
@@ -88,7 +94,8 @@
     modalState.startEditPurchase(purchase);
 
     // Scroll vers le formulaire et focus sur l'input du prix
-    setTimeout(() => {
+    clearTimeout(editFocusTimer);
+    editFocusTimer = setTimeout(() => {
       const formElement = document.querySelector("#purchase-form-card");
       formElement?.scrollIntoView({ behavior: "smooth", block: "center" });
 

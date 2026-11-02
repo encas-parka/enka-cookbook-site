@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import {
     Plus,
     X,
@@ -36,6 +37,10 @@
   let error = $state<string | null>(null);
   let success = $state(false);
   let showErrors = $state(false);
+  // Focus différé du mode « garder ouvert » : annulé au démontage, sinon il
+  // tire après la disparition du composant (et, en test, de `document`).
+  let refocusTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(refocusTimer));
   let validationErrors = $state<{
     productName?: string;
     productType?: string;
@@ -143,7 +148,8 @@
         validationErrors = {};
 
         // Focus on product name input
-        setTimeout(() => {
+        clearTimeout(refocusTimer);
+        refocusTimer = setTimeout(() => {
           const input = document.getElementById("product-name");
           input?.focus();
         }, 100);
@@ -182,12 +188,13 @@
   }
 
   $effect(() => {
-    if (open) {
-      // Petit délai pour s'assurer que le modal est visible
-      setTimeout(() => {
-        document.getElementById("product-name")?.focus();
-      }, 50);
-    }
+    if (!open) return;
+    // Petit délai pour s'assurer que le modal est visible ; le cleanup évite
+    // un timer orphelin après fermeture/démontage.
+    const focusTimer = setTimeout(() => {
+      document.getElementById("product-name")?.focus();
+    }, 50);
+    return () => clearTimeout(focusTimer);
   });
 
   function handleSuggestionClick(

@@ -92,13 +92,7 @@ describe("CreateMaterielModal — persistance", () => {
     await clearDexie();
     await clearCustomCatalog();
   });
-  afterEach(async () => {
-    // Le focus différé de la modale (setTimeout 50 ms, effet d'ouverture) doit
-    // s'exécuter tant que l'environnement jsdom vit : sinon il tombe après le
-    // démontage (« document is not defined ») en erreur non gérée.
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    cleanupSvelte();
-  });
+  afterEach(() => cleanupSvelte());
 
   it("le submit valide persiste, toast le succès, ferme et notifie le parent", async () => {
     const created: string[] = [];

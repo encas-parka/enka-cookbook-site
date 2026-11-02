@@ -56,6 +56,9 @@ export interface ResyncTrigger {
 /** Statuts serveur écrits par l'orchestrateur. */
 export type OrchestratorStatus = "connected" | "unreachable";
 
+/** Verdict d'une phase réseau : complète, refusée par le serveur, incomplète. */
+type NetworkPhaseOutcome = "complete" | "refused" | "incomplete";
+
 export interface SessionOrchestratorHandlers {
   /** Écrivain du statut serveur — l'app câble l'affichage (StatusBar). */
   onStatus: (status: OrchestratorStatus) => void;
@@ -175,33 +178,19 @@ export class SessionOrchestrator {
     const results = await Promise.allSettled(
       initialTargets.map((p) => p.syncInitial!()),
     );
-    const complete = results.every((r) => r.status === "fulfilled");
 
     if (isStale()) {
       console.log("[sync] Session remplacée en vol — abandon sans souscrire");
       return false;
     }
 
-    if (!complete) {
-      const failures = results.filter((r) => r.status === "rejected");
-      // Un 401/400 dans les fetchs de phase = session refusée, pas un
-      // serveur injoignable : on delegue à l'app (expired + modale) sans
-      // écrire d'état mensonger.
-      const refusal = failures.find((r) => this.#isAuthRefusal(r.reason));
-      if (refusal) {
-        console.error(
-          "[sync] Session refusée par le serveur (401/400) — réauth demandée",
-          refusal.reason,
-        );
-        this.#handlers.onAuthError(refusal.reason);
-        return false;
-      }
-      console.error(
-        `[sync] Phase réseau de session incomplète: ${failures.length} participant(s) en échec`,
-        failures,
-      );
-      this.#handlers.onStatus("unreachable");
-    }
+    const outcome = this.#handleNetworkPhase(results, {
+      refusal:
+        "[sync] Session refusée par le serveur (401/400) — réauth demandée",
+      incomplete: (failures) =>
+        `[sync] Phase réseau de session incomplète: ${failures} participant(s) en échec`,
+    });
+    if (outcome === "refused") return false;
 
     // Symétrie C3 : le realtime s'arme TOUJOURS, succès ou échec de la phase
     // réseau. Visiteur : pas de souscription (lecture publique REC-2).
@@ -219,7 +208,7 @@ export class SessionOrchestrator {
       }
     }
 
-    return complete;
+    return outcome === "complete";
   }
 
   // ===========================================================================
@@ -337,24 +326,13 @@ export class SessionOrchestrator {
     const results = await Promise.allSettled(
       participants.map((p) => p.syncRevalidate!()),
     );
-    const failures = results.filter((r) => r.status === "rejected");
-    if (failures.length > 0) {
-      const refusal = failures.find((r) => this.#isAuthRefusal(r.reason));
-      if (refusal) {
-        console.error(
-          "[sync] Resync refusé par le serveur (401/400) — réauth demandée",
-          refusal.reason,
-        );
-        this.#handlers.onAuthError(refusal.reason);
-        return;
-      }
-      console.error(
-        `[sync] Resync incomplet: ${failures.length} participant(s) en échec`,
-        failures,
-      );
-      this.#handlers.onStatus("unreachable");
-      return;
-    }
+    const outcome = this.#handleNetworkPhase(results, {
+      refusal:
+        "[sync] Resync refusé par le serveur (401/400) — réauth demandée",
+      incomplete: (failures) =>
+        `[sync] Resync incomplet: ${failures} participant(s) en échec`,
+    });
+    if (outcome !== "complete") return;
 
     if (authenticated) await this.#ensureRealtime();
 
@@ -420,6 +398,38 @@ export class SessionOrchestrator {
   #isAuthRefusal(err: unknown): boolean {
     const status = (err as { status?: unknown } | null | undefined)?.status;
     return status === 401 || status === 400;
+  }
+
+  /**
+   * Verdict d'une phase réseau à partir de ses résultats `allSettled` :
+   * `complete` sans rejet, `refused` si un 401/400 trahit une session morte
+   * côté serveur (effet `onAuthError` — l'app écrit « expired » et ouvre la
+   * modale ; « unreachable » serait un mensonge), `incomplete` sinon
+   * (`onStatus("unreachable")`). Les libellés de log sont paramétrés pour
+   * que session et resync gardent les leurs.
+   */
+  #handleNetworkPhase(
+    results: PromiseSettledResult<unknown>[],
+    labels: {
+      refusal: string;
+      incomplete: (failures: number) => string;
+    },
+  ): NetworkPhaseOutcome {
+    const failures = results.filter((r) => r.status === "rejected");
+    if (failures.length === 0) return "complete";
+
+    // Un 401/400 dans les fetchs de phase = session refusée, pas un
+    // serveur injoignable : on delegue à l'app sans écrire d'état mensonger.
+    const refusal = failures.find((r) => this.#isAuthRefusal(r.reason));
+    if (refusal) {
+      console.error(labels.refusal, refusal.reason);
+      this.#handlers.onAuthError(refusal.reason);
+      return "refused";
+    }
+
+    console.error(labels.incomplete(failures.length), failures);
+    this.#handlers.onStatus("unreachable");
+    return "incomplete";
   }
 
   /**

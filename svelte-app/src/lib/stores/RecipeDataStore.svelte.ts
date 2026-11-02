@@ -31,6 +31,7 @@ import type {
 } from "../types/pb-generated";
 import {
   createSyncCollection,
+  createRevalidateGate,
   bridgeToMap,
   db,
   pb,
@@ -96,9 +97,8 @@ class RecipeDataStore {
   #initPromise: Promise<void> | null = null;
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
-  // le finally si la promesse courante est bien la sienne.
-  #revalidatePromise: Promise<void> | null = null;
+  // de skipper — l'appelant attend la fin réelle du fetch.
+  #revalidateGate = createRevalidateGate();
 
   /** Ajouts utilisateur (matériel), persistés dans db.catalog */
   #customMateriel = $state<string[]>([]);
@@ -319,15 +319,7 @@ class RecipeDataStore {
    * (orchestrateur de resync) décider du signalement.
    */
   async syncRevalidate(): Promise<void> {
-    if (this.#revalidatePromise) return this.#revalidatePromise;
-
-    const run = this.#runRevalidation();
-    this.#revalidatePromise = run;
-    try {
-      return await run;
-    } finally {
-      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
-    }
+    return this.#revalidateGate.run(() => this.#runRevalidation());
   }
 
   async #runRevalidation(): Promise<void> {

@@ -53,6 +53,7 @@ import { eventsStore } from "./EventsStore.svelte";
 import { recipesStore } from "./RecipesStore.svelte";
 import {
   createSyncCollection,
+  createRevalidateGate,
   db,
   pb,
   syncRegistry,
@@ -199,9 +200,8 @@ class ProductsStore {
   #lastMealsHash = "";
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
-  // le finally si la promesse courante est bien la sienne.
-  #revalidatePromise: Promise<void> | null = null;
+  // de skipper — l'appelant attend la fin réelle du fetch.
+  #revalidateGate = createRevalidateGate();
   #cleanupSyncEffect: (() => void) | null = null;
   #cleanupDateEffect: (() => void) | null = null;
   #cleanupUrlEffect: (() => void) | null = null;
@@ -1793,15 +1793,7 @@ class ProductsStore {
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    */
   async syncRevalidate(): Promise<void> {
-    if (this.#revalidatePromise) return this.#revalidatePromise;
-
-    const run = this.#runRevalidation();
-    this.#revalidatePromise = run;
-    try {
-      return await run;
-    } finally {
-      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
-    }
+    return this.#revalidateGate.run(() => this.#runRevalidation());
   }
 
   async #runRevalidation(): Promise<void> {

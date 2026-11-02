@@ -22,6 +22,7 @@ import fuzzysort from "fuzzysort";
 import { globalState } from "./GlobalState.svelte";
 import {
   createSyncCollection,
+  createRevalidateGate,
   bridgeToMap,
   db,
   pb,
@@ -68,10 +69,10 @@ class RecipesStore {
   #syncResolve: (() => void) | null = null;
 
   // Garde revalidation : une seule delta sync en vol. Les appels concurrents
-  // s'attachent à la promesse en cours au lieu de rendre la main — sinon
-  // `syncInitial` résoudrait `syncReady` avant la fin réelle du fetch (index
-  // recettes incomplet livré à ProductsStore). Réinitialisé par le finally.
-  #revalidatePromise: Promise<void> | null = null;
+  // joignent cette promesse au lieu de skipper — sinon `syncInitial` résoudrait
+  // `syncReady` avant la fin réelle du fetch (index recettes incomplet livré à
+  // ProductsStore).
+  #revalidateGate = createRevalidateGate();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
@@ -187,15 +188,7 @@ class RecipesStore {
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    */
   async syncRevalidate(): Promise<void> {
-    if (this.#revalidatePromise) return this.#revalidatePromise;
-
-    const run = this.#fetchAndMerge();
-    this.#revalidatePromise = run;
-    try {
-      return await run;
-    } finally {
-      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
-    }
+    return this.#revalidateGate.run(() => this.#fetchAndMerge());
   }
 
   async #fetchAndMerge(): Promise<void> {

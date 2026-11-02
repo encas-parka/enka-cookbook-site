@@ -36,6 +36,9 @@ export {
   RecordNotFoundError,
 } from "./pb-collection";
 
+// Gate de revalidation (join in-flight par store)
+export { createRevalidateGate, type RevalidateGate } from "./revalidate-gate";
+
 // Sync registry (ADR 0005 — chaque participant déclare ses capacités une fois)
 export {
   syncRegistry,

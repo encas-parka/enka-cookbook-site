@@ -18,6 +18,7 @@ import { nativeTeamsStore } from "./NativeTeamsStore.svelte";
 import { eventMaterielStore } from "./EventMaterielStore.svelte";
 import {
   createSyncCollection,
+  createRevalidateGate,
   db,
   pb,
   syncRegistry,
@@ -87,9 +88,8 @@ export class MaterielStore {
   #realtimeInitialized = false;
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
-  // le finally si la promesse courante est bien la sienne.
-  #revalidatePromise: Promise<void> | null = null;
+  // de skipper — l'appelant attend la fin réelle du fetch.
+  #revalidateGate = createRevalidateGate();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
@@ -304,15 +304,7 @@ export class MaterielStore {
    * laissait la session sans aucun fetch du tout.
    */
   async syncRevalidate(forceFull = false): Promise<void> {
-    if (this.#revalidatePromise) return this.#revalidatePromise;
-
-    const run = this.#runRevalidation(forceFull);
-    this.#revalidatePromise = run;
-    try {
-      return await run;
-    } finally {
-      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
-    }
+    return this.#revalidateGate.run(() => this.#runRevalidation(forceFull));
   }
 
   async #runRevalidation(forceFull: boolean): Promise<void> {

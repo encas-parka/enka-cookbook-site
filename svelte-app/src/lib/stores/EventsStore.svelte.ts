@@ -46,6 +46,7 @@ import {
 } from "$lib/utils/events.utils";
 import {
   createSyncCollection,
+  createRevalidateGate,
   bridgeToMap,
   db,
   mergeByKey,
@@ -96,9 +97,8 @@ export class EventsStore {
   #ensurePromises = new Map<string, Promise<EnrichedEvent | null>>();
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
-  // le finally si la promesse courante est bien la sienne.
-  #revalidatePromise: Promise<void> | null = null;
+  // de skipper — l'appelant attend la fin réelle du fetch.
+  #revalidateGate = createRevalidateGate();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
@@ -335,15 +335,7 @@ export class EventsStore {
    * sans aucun fetch du tout.
    */
   async syncRevalidate(forceFull = false): Promise<void> {
-    if (this.#revalidatePromise) return this.#revalidatePromise;
-
-    const run = this.#runRevalidation(forceFull);
-    this.#revalidatePromise = run;
-    try {
-      return await run;
-    } finally {
-      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
-    }
+    return this.#revalidateGate.run(() => this.#runRevalidation(forceFull));
   }
 
   async #runRevalidation(forceFull: boolean): Promise<void> {

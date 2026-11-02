@@ -32,6 +32,7 @@ import type { EventTodoRecord } from "$lib/types/pb";
 import type { EventTodo } from "$lib/types/events";
 import {
   createSyncCollection,
+  createRevalidateGate,
   bridgeToMapFiltered,
   db,
   pb,
@@ -113,8 +114,8 @@ export class EventTodosStore {
   #realtimeInitialized = false;
   // Garde revalidation : une seule delta sync en vol. Les appels concurrents
   // joignent cette promesse au lieu de skipper — sinon l'orchestrateur
-  // conclurait `connected` sans fetch réel. Réinitialisée par le finally.
-  #revalidatePromise: Promise<void> | null = null;
+  // conclurait `connected` sans fetch réel.
+  #revalidateGate = createRevalidateGate();
   #currentEventId: string | null = null;
 
   constructor() {
@@ -228,15 +229,7 @@ export class EventTodosStore {
    */
   async syncRevalidate(): Promise<void> {
     if (!this.#currentEventId) return;
-    if (this.#revalidatePromise) return this.#revalidatePromise;
-
-    const run = this.#runRevalidate();
-    this.#revalidatePromise = run;
-    try {
-      return await run;
-    } finally {
-      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
-    }
+    return this.#revalidateGate.run(() => this.#runRevalidate());
   }
 
   async #runRevalidate(): Promise<void> {

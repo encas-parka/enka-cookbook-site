@@ -5,7 +5,12 @@ import type {
 } from "$lib/types/aw_native_team.d";
 import { toastService } from "$lib/services/toast.service.svelte";
 import { globalState } from "./GlobalState.svelte";
-import { pb, db, syncRegistry } from "$lib/db-sync/pb-sync";
+import {
+  pb,
+  db,
+  syncRegistry,
+  createRevalidateGate,
+} from "$lib/db-sync/pb-sync";
 
 /**
  * Interface pour les préférences d'une équipe.
@@ -69,9 +74,8 @@ export class NativeTeamsStore {
   #realtimeUnsubscribe: (() => void) | null = null;
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch. Remise à null par
-  // le finally si la promesse courante est bien la sienne.
-  #revalidatePromise: Promise<void> | null = null;
+  // de skipper — l'appelant attend la fin réelle du fetch.
+  #revalidateGate = createRevalidateGate();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant sans collection
@@ -175,15 +179,7 @@ export class NativeTeamsStore {
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    */
   async syncRevalidate(): Promise<void> {
-    if (this.#revalidatePromise) return this.#revalidatePromise;
-
-    const run = this.#runRevalidation();
-    this.#revalidatePromise = run;
-    try {
-      return await run;
-    } finally {
-      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
-    }
+    return this.#revalidateGate.run(() => this.#runRevalidation());
   }
 
   async #runRevalidation(): Promise<void> {

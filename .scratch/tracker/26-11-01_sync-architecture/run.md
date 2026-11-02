@@ -596,3 +596,52 @@ complète UNE fois : **112 fichiers / 759 tests, exit 0**
 deletes multi-users deux navigateurs, delete materiel owner → autre client après
 reload sans SSE, `team_left` → purge, prêt/retour materiel) — puis portal de
 clôture.
+
+## Ticket 14 — merge strategies `contributors` (02-11)
+
+**Livré** (périmètre amendé après revue — `meals` sort du lot) :
+
+- **Merge write-side `contributors`** : `mergeStrategies: { contributors:
+  mergeByKey("id") }` sur la collection d'`EventsStore`. Union par id au push
+  (getOne serveur), conflit même-id = local fait foi.
+- **Option lib `update(id, data, { merge?: boolean })`** (`PbUpdateOptions`,
+  défaut `true`) : `removeContributor` passe `merge: false` — une union par clé
+  ne sait pas exprimer un retrait. `updateEvent`/`#updateEventData`
+  transmettent l'option.
+- **Garde lock du putaside** : `addRecipeToEvent` lit
+  `locksService.getLock("event_<id>")` ; verrou d'autrui →
+  `ResourceLockedError` (classe dans `services/pb-locks.ts`) ; self lock
+  autorisé ; lecture réseau en échec → écriture autorisée (online-only, le push
+  échouera de lui-même). `AddRecipeToEventModal` spécialise le message via
+  `toastService.track({ error: (err) => … })`.
+- **Nettoyage** : `addMeal`/`updateMeal`/`deleteMeal` supprimées (0 appelant
+  prod et tests — l'édition des repas vit dans le formulaire EventEditPage).
+
+**Décisions de revue** (consignées au ticket) :
+
+- `meals` ne déclare pas de stratégie : tous les flux courants passent par le
+  formulaire sous lock (push tableau entier) et les méthodes granulaires sont
+  mortes — `mergeByKey("date")` ne protégerait aucun flux réel (faux-ami).
+- Découpage des fenêtres : le merge annule l'effet du retard SSE (relecture
+  serveur au push) et laisse ouverte la seule course getOne→push ; le CAS
+  (`updated` comparé au push + retry re-merge, hook serveur) reste le remède de
+  réserve, non implémenté.
+- RPC serveur générique (merge ou opérations par entrée) écartée comme
+  correctif immédiat : route privilégiée → réplication des grants + allowlist,
+  stratégie dupliquée en JSVM non testé. Versée au backlog data-model comme
+  option à instruire face à la bascule rows.
+
+**Docs** : `db-sync/README.md` (write-side + `merge: false`),
+`docs/ui-conventions.md` (règle « écriture hors formulaire respecte le lock »),
+`docs/svelte-app.md` (checklist « ajouter un store », point merge strategies).
+
+**Tests** : `events-store-merge-strategies` (4), `pb-collection-merge-option`
+(2), `events-store-lock-guard` (4).
+
+**Gate** : `bun fmt` (périmètre) · check complet depuis `svelte-app/` — 198
+fichiers, 0 erreur, 0 warning (`/tmp/opencode/check-14.log`) · suite complète
+UNE fois : **118 fichiers / 799 tests, exit 0**
+(`/tmp/opencode/tests-14-merge-strategies.log`).
+
+**Restant** : passe humaine click-through (`clickthrough.md` § Ticket 14) —
+puis portal de clôture.

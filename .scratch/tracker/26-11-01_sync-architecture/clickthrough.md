@@ -195,3 +195,30 @@ par todo) via `EventTodosStore` — plus aucun read-modify-write sur le JSON
    l'auteur, base dev jetable.
 5. **Gate** : `bun run check` complet + suite complète UNE fois — logs
    `/tmp/opencode/tests-13-event-todos.log` (déjà vert au run 13 : 113/773).
+
+## Ticket 14 — merge `contributors` + garde lock du putaside (02-11)
+
+**Périmètre** : le registre RSVP `contributors` déclare un merge write-side
+(union par `id`, local fait foi ; `removeContributor` passe `merge: false`) ;
+le putaside (`addRecipeToEvent`) refuse une écriture quand l'event est
+verrouillé par un autre utilisateur. `meals` reste RMW sous lock (faux-ami
+écarté — backlog data-model). Deux navigateurs réels distincts pour le
+multi-users.
+
+1. **RSVP concurrent** — ghald (navigateur 1) et marion (navigateur 2) sur le
+   même event, aucune entrée au registre. Les deux répondent à ~1 s d'écart
+   (marion depuis une page ouverte avant le SSE). Les deux entrées persistent,
+   aucune perte.
+2. **Conflit même-clé** — ghald modifie le statut de marion (permissions) puis
+   marion re-répond depuis un cache non rafraîchi : la réponse de marion fait
+   foi (local gagne), comportement documenté.
+3. **Putaside pendant édition** — ghald ouvre l'édition de l'event (verrou
+   tenu). marion met une recette de côté vers cet event → message « en cours
+   d'édition par ghald », aucune écriture. ghald sauvegarde → aucun fantôme.
+4. **Putaside hors édition** — sans verrou, la recette est mise de côté (repas
+   sans date), visible chez ghald après reload.
+5. **Retrait de contributeur** — ghald retire marion ; après reload, marion
+   n'apparaît plus dans le registre (pas de résurrection par le merge).
+6. **Gate** : check complet + suite complète UNE fois — logs
+   `/tmp/opencode/check-14.log`, `/tmp/opencode/tests-14-merge-strategies.log`
+   (118 fichiers / 799 tests, exit 0).

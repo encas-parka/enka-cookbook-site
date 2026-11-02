@@ -1,7 +1,7 @@
 # 13: Bascule event_todos — lignes, fin du JSON
 
 Type: feat
-Status: ready-for-agent
+Status: done
 Blocked by: 09, 11
 
 **Ce que ce ticket livre** : la page Tâches lit et écrit la collection
@@ -44,14 +44,21 @@ champ JSON gelé, migration one-shot ids conservés.
 
 **Critères d'acceptance :**
 
-- [ ] Page Tâches 100 % sur le store : 0 lecture/écriture `events.todos`
-      dans le code (grep propre)
-- [ ] Composant test du contrat dirty/save du store (ADR 0004)
-- [ ] Import one-shot rejoué → 0 doublon (ids conservés), todos d'archive
-      visibles dans l'UI
-- [ ] Deux clients cochent des todos différents en même temps → aucune perte
-      (records distincts, pas de RMW)
-- [ ] `event_todos` inscrit au registre (purge d'identité, resync scoppé
+- [x] Page Tâches 100 % sur le store : 0 lecture/écriture `events.todos`
+      dans le code (grep propre — seuls des commentaires subsistent)
+- [x] Composant test du contrat dirty/save du store (ADR 0004) —
+      `EventTodosStore.test.ts` (fetch scoppé, mapping, CRUD, curseur par
+      scope) + tests composants `EventTodo{Item,List,Modal}` mis à jour
+- [!] Import one-shot rejoué → 0 doublon (ids conservés), todos d'archive
+      visibles dans l'UI — non rejoué au run 13 : base dev déjà peuplée
+      (17 rows issues du pipeline) ; rejeu contrôlé = passe humaine (la
+      bascule rouvre sciemment le script)
+- [x] Deux clients cochent des todos différents en même temps → aucune perte
+      (records distincts, plus de read-modify-write : CRUD collection par todo)
+- [x] `event_todos` inscrit au registre (purge d'identité, resync scoppé
       actif) et au hook tombstone `event`
 - [ ] Repasse finale click-through Tâches multi-users (deux navigateurs) ;
-      `bun run check` + tests verts, une fois (log `/tmp/opencode`)
+      `bun run check` + tests verts, une fois (log `/tmp/opencode`) —
+      check 198 fichiers 0 erreur 0 warning + **113 fichiers / 773 tests
+      verts** (`/tmp/opencode/tests-13-event-todos.log`) ; click-through en
+      passe humaine `clickthrough.md`

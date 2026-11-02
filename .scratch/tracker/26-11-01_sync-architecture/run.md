@@ -1,10 +1,11 @@
 # Run — tickets 07-15 (exécution spec architecture sync)
 
-Base: `76718089` (tree clean au démarrage) · HEAD: `1a39e7c4` (11 landé) · Profil: délégué ·
+Base: `76718089` (tree clean au démarrage) · HEAD: `48d47a4f` (13 landé) · Profil: délégué ·
 Tickets: `.scratch/tracker/26-11-01_sync-architecture/issues/07…15` · Ordre linéaire 07→15.
-Canon de tests : **111 fichiers / 755 tests verts, exit 0**
-(`/tmp/opencode/tests-11-tombstones.log`, après ticket 11 ;
-canons précédents : 110/747 au 10, 109/734 au 09, 108/714 au 08, 106/705 ≤ 07).
+Canon de tests : **113 fichiers / 773 tests verts, exit 0**
+(`/tmp/opencode/tests-13-event-todos.log`, après ticket 13 ;
+canons précédents : 112/759 au 12, 111/755 au 11, 110/747 au 10, 109/734 au 09,
+108/714 au 08, 106/705 ≤ 07).
 Fences: `~/.agents/docs/RUN-CONTRACT.md` en force pour chaque dispatch (lu en premier).
 Sandbox: bubblewrap — pas de substitutions shell, logs tests `/tmp/orchestrate/tests-*.log`,
 commits `GIT_EDITOR=true`, git lecture `--no-pager`.
@@ -140,6 +141,8 @@ Labels : `mesuré` (probe lancée par ce run), `inféré` (dérivé de faits mes
 - Règles PB live (probe sqlite sur `pb_data/data.db`) : les **5 règles identiques** `@request.auth.id != "" && (eventId.teams.members ~ ... || eventId.guestUsers ~ ...)` — ni clause créateur (`eventId.createdBy`), ni asymétrie create/update. Anomalie réelle = clause créateur manquante sur les 5 règles vs canon (`event_materiel` l'a reçue via `1791800000`, products/purchases via `1791700000`, events via `1791278800`) ; aucune migration ultérieure ne touche `event_todos` (grep migrations = snapshot seul). La « création d'un organisateur non membre reçoit 400 » documentée pour event_materiel s'applique donc à event_todos aussi. `mesuré` — réfutation de l'« asymétrie » (voir Décisions).
 - Table Dexie `eventTodos` indexée depuis **v1** (`aw-db.ts` v1 : `$id, eventId, status, taskOn, priority` ; évolution v6/v7 : `id, updated, eventId, ...`) ✓. Type dans `pb-generated.ts` ✓. `db.eventTodos` : 0 usage runtime (grep) — dormante. 17 rows en base dev ✓ (le chiffre du ticket confirmé). `mesuré`
 - ADR 0004 : tests composants obligatoires pour tout contrat de données (dirty/save) — `doc` (`docs/adr/0004-component-tests-ui-contracts.md`).
+
+**Livré (13)** : `EventTodosStore.svelte.ts` (participant event-scoped, fetch scoppé `eventId`, curseur par scope, CRUD collection, mapping `task`→`taskName` + relation→array, `locked` non exposé) + inscription registre/amorçage ; migration `1793700000_event_todos_canon_and_taskon.js` (5 règles canon avec clause créateur ; `taskOn` date→select `beforeEvent|onEvent|afterEvent`, données vides donc sans perte) ; page Tâches 100 % store (0 lecture/écriture JSON, méthodes todo d'`EventsStore` supprimées) ; composants `EventTodo{Item,List,Modal}` adaptés ; `architecture.test.ts` inclut `event_todos` ; tests `EventTodosStore.test.ts` + composants. Gate : check 198/0/0, **113 fichiers / 773 tests verts** (`/tmp/opencode/tests-13-event-todos.log`). Restent : import one-shot non rejoué (base dev déjà peuplée, passe humaine) + click-through multi-users (`clickthrough.md`). Le rapport final du sous-agent s'intitulait « Ticket 1 » (coquille) — le contenu livré est bien le ticket 13.
 
 ### 14 — merge strategies contributors/meals
 

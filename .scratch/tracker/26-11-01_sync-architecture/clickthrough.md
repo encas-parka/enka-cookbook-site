@@ -173,3 +173,25 @@ réels distincts pour le multi-users.
 6. **Gate** : `bun run check` complet + suite complète UNE fois — logs
    `/tmp/opencode/check-12-reconcile.log` et
    `/tmp/opencode/tests-12-reconcile.log`.
+
+## Ticket 13 — bascule `event_todos` (lignes, fin du JSON)
+
+**Périmètre** : la page Tâches lit/écrit la collection `event_todos` (un record
+par todo) via `EventTodosStore` — plus aucun read-modify-write sur le JSON
+`events.todos` (gelé, ni lu ni écrit). Curseur scoppé `eventId` comme
+`event_materiel`. Deux navigateurs réels distincts pour le multi-users.
+
+1. **Parcours Tâches multi-users** — ghald (navigateur 1) et marion (navigateur 2)
+   voient le même event. ghald crée une tâche ; marion la voit (SSE ou reload).
+   marion coche une tâche ; ghald voit le statut à jour. ghald supprime une
+   tâche ; elle disparaît chez marion. Aucune perte : records distincts, pas de
+   RMW.
+2. **Coche concurrente** — ghald et marion cochent deux tâches différentes en
+   même temps → les deux statuts persistent (aucun écrasement mutuel).
+3. **Todos d'archive visibles** — les 17 todos issus du pipeline (base dev) sont
+   visibles dans l'UI, groupés par `taskOn` (avant/pendant/après).
+4. **Import one-shot rejoué** — rejeu contrôlé du script d'import (la bascule
+   rouvre sciemment le pipeline) → 0 doublon, ids conservés. À exécuter par
+   l'auteur, base dev jetable.
+5. **Gate** : `bun run check` complet + suite complète UNE fois — logs
+   `/tmp/opencode/tests-13-event-todos.log` (déjà vert au run 13 : 113/773).

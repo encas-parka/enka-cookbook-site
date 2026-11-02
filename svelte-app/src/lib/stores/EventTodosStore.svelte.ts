@@ -22,13 +22,14 @@
  * - `assignedTo` : relation PB multi-valuée (maxSelect 99) alignée sur le type
  *   UI `string[] | null` — mapping direct, sans perte ; `[]` côté PB ↔ `null`
  *   côté UI (aucun assigné).
- * - `taskOn` : select PB (`beforeEvent`/`onEvent`/`afterEvent`) → même string
- *   côté UI, aucun mapping de valeur nécessaire (bascule date → select portée
- *   par la migration 1793700000).
+ * - `taskOn` : select PB (`beforeEvent`/`onEvent`/`afterEvent`) ; toute autre
+ *   valeur (ligne importée à vide, cache local périmé) est ramenée à `onEvent`
+ *   par `normalizeTaskOn` — même défaut que le formulaire, aucune tâche ne sort
+ *   de la vue groupée.
  */
 
 import type { EventTodoRecord } from "$lib/types/pb";
-import type { EventTodo, EventTodoTaskOn } from "$lib/types/events";
+import type { EventTodo } from "$lib/types/events";
 import {
   createSyncCollection,
   bridgeToMapFiltered,
@@ -38,6 +39,7 @@ import {
   type BridgeResult,
 } from "$lib/db-sync/pb-sync";
 import { globalState } from "./GlobalState.svelte";
+import { normalizeTaskOn } from "$lib/utils/event-todo.utils";
 
 /** Convertit une row PB en EventTodo UI. */
 function toUiTodo(row: EventTodoRecord): EventTodo {
@@ -48,7 +50,7 @@ function toUiTodo(row: EventTodoRecord): EventTodo {
     dueDate: row.dueDate ?? null,
     priority: row.priority ?? null,
     status: row.status ?? null,
-    taskOn: (row.taskOn as EventTodoTaskOn | null) ?? null,
+    taskOn: normalizeTaskOn(row.taskOn),
     requiredPeopleNb: row.requiredPeopleNb ?? 1,
     assignedTo: row.assignedTo?.length ? row.assignedTo : null,
   };

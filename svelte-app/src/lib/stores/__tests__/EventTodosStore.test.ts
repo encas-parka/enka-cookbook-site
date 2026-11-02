@@ -150,6 +150,23 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(second.assignedTo).toBeNull();
   });
 
+  it("une row sans moment (taskOn vide) est exposée à onEvent — filet de lecture", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      // Valeur servie par une ligne importée avant la bascule select.
+      makeEventTodoRecord({
+        id: TODO_ID_1,
+        eventId: EVENT_A,
+        taskOn: "",
+      }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+
+    expect(eventTodosStore.todos[0].taskOn).toBe("onEvent");
+  });
+
   it("initializeForEvent sur un event vide laisse todos vide", async () => {
     await eventTodosStore.initializeForEvent(EVENT_A);
     await waitForTick();

@@ -113,6 +113,21 @@ describe("EventTodoList — groupement", () => {
     expect(target.textContent).toContain("Vaisselle");
   });
 
+  it("une tâche sans moment tombe dans « Pendant » au lieu de disparaître", () => {
+    const { target } = mountList([
+      // Valeur possible hors type : ligne importée avant la bascule select.
+      makeEventTodo({
+        id: "todo-sans-moment",
+        taskName: "Sans moment",
+        taskOn: "" as EventTodo["taskOn"],
+      }),
+    ]);
+
+    expect(target.textContent).toContain("Pendant l'événement (1)");
+    expect(target.textContent).toContain("Sans moment");
+    expect(target.textContent).not.toContain("Aucune tâche");
+  });
+
   it("dans un groupe, les échéances passent avant (croissant), sans échéance en dernier", () => {
     const { target } = mountList([
       makeEventTodo({ id: "todo-1", taskName: "Sans date", taskOn: "onEvent" }),

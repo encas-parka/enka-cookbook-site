@@ -1,6 +1,5 @@
 <script lang="ts">
   import { fade } from "svelte/transition";
-  import { SvelteSet } from "svelte/reactivity";
   import { untrack } from "svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
@@ -8,6 +7,7 @@
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { route } from "$lib/router";
   import { getContributors } from "$lib/utils/event-stats-helpers";
+  import { normalizeTaskOn } from "$lib/utils/event-todo.utils";
   import EventTodoList from "$lib/components/eventTodo/EventTodoList.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
   import { ListTodo } from "@lucide/svelte";
@@ -31,14 +31,12 @@
       currentEvent?.status !== "canceled",
   );
 
-  // Unique taskOn types in event todos (depuis le store, plus currentEvent.todos)
-  const uniqueTaskOnTypes = $derived.by(() => {
-    const types = new SvelteSet<string>();
-    eventTodosStore.todos.forEach((todo) => {
-      if (todo.taskOn) types.add(todo.taskOn);
-    });
-    return Array.from(types);
-  });
+  // Nombre de moments distincts présents — même normalisation que la liste,
+  // pour que la largeur suive les colonnes réellement rendues.
+  const momentCount = $derived(
+    new Set(eventTodosStore.todos.map((todo) => normalizeTaskOn(todo.taskOn)))
+      .size,
+  );
 
   // Init keyée sur l'id — « init par id, jamais par montage » : sv-router
   // réutilise le composant entre /event/A et /event/B, l'effet rejoue donc
@@ -73,9 +71,9 @@
 
   // Max-width based on number of types
   const maxWidthClass = $derived(
-    uniqueTaskOnTypes.length >= 3
+    momentCount >= 3
       ? "max-w-5xl"
-      : uniqueTaskOnTypes.length >= 2
+      : momentCount >= 2
         ? "max-w-4xl"
         : "max-w-3xl",
   );

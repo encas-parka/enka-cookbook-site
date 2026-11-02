@@ -1,10 +1,17 @@
 <script lang="ts">
-  import { Plus, Loader2 } from "@lucide/svelte";
-  import { SvelteSet } from "svelte/reactivity";
+  import { Plus } from "@lucide/svelte";
   import EventTodoItem from "./EventTodoItem.svelte";
   import EventTodoModal from "./EventTodoModal.svelte";
-  import type { EventContributor } from "$lib/types/events";
-  import type { EventTodo } from "$lib/types/events";
+  import type {
+    EventContributor,
+    EventTodo,
+    EventTodoTaskOn,
+  } from "$lib/types/events";
+  import {
+    normalizeTaskOn,
+    TASK_ON_LABELS,
+    TASK_ON_ORDER,
+  } from "$lib/utils/event-todo.utils";
 
   interface Props {
     eventId: string;
@@ -15,68 +22,37 @@
 
   let { eventId, todos, contributors = [], disabled = false }: Props = $props();
 
-  // Get unique taskOn types present in todos
-  const uniqueTaskOnTypes = $derived.by(() => {
-    const types = new SvelteSet<string>();
-    todos.forEach((todo) => {
-      if (todo.taskOn) types.add(todo.taskOn);
-    });
-    return Array.from(types);
-  });
+  // Groupement par moment — source unique des colonnes : une tâche comptée est
+  // toujours une tâche rendue (plus de prédicat parallèle pour les colonnes).
+  const columns = $derived.by(() => {
+    const groups = new Map<EventTodoTaskOn, EventTodo[]>();
 
-  // Number of columns based on unique types
-  const numColumns = $derived(
-    uniqueTaskOnTypes.length === 0 ? 1 : Math.min(uniqueTaskOnTypes.length, 3),
-  );
-
-  // Sort weight helper for enum ordering
-  function getTaskOnWeight(value: string): number {
-    const weights = { beforeEvent: 1, onEvent: 2, afterEvent: 3 };
-    return weights[value] ?? 0;
-  }
-
-  // Label for taskOn type
-  function getTaskOnLabel(value: string): string {
-    const labels = {
-      beforeEvent: "Avant l'événement",
-      onEvent: "Pendant l'événement",
-      afterEvent: "Après l'événement",
-    };
-    return labels[value] ?? value;
-  }
-
-  // Group todos by taskOn type
-  const groupedTodos = $derived.by(() => {
-    const groups: Record<string, EventTodo[]> = {};
-
-    // Initialize groups for existing types
-    uniqueTaskOnTypes.forEach((type) => {
-      groups[type] = [];
-    });
-
-    // Sort and distribute todos
     const sortedTodos = [...todos].sort((a, b) => {
-      const aTaskOnWeight = getTaskOnWeight(a.taskOn ?? "");
-      const bTaskOnWeight = getTaskOnWeight(b.taskOn ?? "");
-      const taskOnComparison = aTaskOnWeight - bTaskOnWeight;
-
-      if (taskOnComparison !== 0) {
-        return taskOnComparison;
-      }
+      const weightDiff =
+        TASK_ON_ORDER.indexOf(normalizeTaskOn(a.taskOn)) -
+        TASK_ON_ORDER.indexOf(normalizeTaskOn(b.taskOn));
+      if (weightDiff !== 0) return weightDiff;
 
       const aDueDate = a.dueDate ? new Date(a.dueDate).getTime() : Infinity;
       const bDueDate = b.dueDate ? new Date(b.dueDate).getTime() : Infinity;
       return aDueDate - bDueDate;
     });
 
-    sortedTodos.forEach((todo) => {
-      const type = todo.taskOn ?? "unassigned";
-      if (!groups[type]) groups[type] = [];
-      groups[type].push(todo);
-    });
+    for (const todo of sortedTodos) {
+      const key = normalizeTaskOn(todo.taskOn);
+      const bucket = groups.get(key);
+      if (bucket) bucket.push(todo);
+      else groups.set(key, [todo]);
+    }
 
-    return groups;
+    return TASK_ON_ORDER.filter((key) => groups.has(key)).map((key) => ({
+      key,
+      label: TASK_ON_LABELS[key],
+      todos: groups.get(key) ?? [],
+    }));
   });
+
+  const numColumns = $derived(Math.min(Math.max(columns.length, 1), 3));
 
   // Modal State
   let showModal = $state(false);
@@ -124,20 +100,20 @@
         ? 'grid-cols-1 md:grid-cols-2'
         : 'grid-cols-1'}"
   >
-    {#each uniqueTaskOnTypes as taskOnType (taskOnType)}
+    {#each columns as column (column.key)}
       <div class="flex flex-col gap-3">
         <!-- Column Header -->
         <div
           class="border-base-200 text-base-content/70 border-b pb-2 text-sm font-medium"
         >
-          {getTaskOnLabel(taskOnType)}
+          {column.label}
           <span class="text-base-content/40 ml-1 text-xs"
-            >({groupedTodos[taskOnType]?.length ?? 0})</span
+            >({column.todos.length})</span
           >
         </div>
 
         <!-- Tasks in this column -->
-        {#each groupedTodos[taskOnType] ?? [] as todo (todo.id)}
+        {#each column.todos as todo (todo.id)}
           <EventTodoItem
             {todo}
             {eventId}

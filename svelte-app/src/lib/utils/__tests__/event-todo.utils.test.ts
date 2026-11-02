@@ -6,6 +6,9 @@ import {
   isTodoCompleted,
   isTodoOverdue,
   calculateCompletionPercentage,
+  normalizeTaskOn,
+  TASK_ON_LABELS,
+  TASK_ON_ORDER,
 } from "../event-todo.utils";
 import type { EventTodo } from "$lib/types/events";
 
@@ -112,5 +115,21 @@ describe("calculateCompletionPercentage", () => {
       makeTodo({ id: "c", status: "todo" }),
     ];
     expect(calculateCompletionPercentage(todos)).toBe(67);
+  });
+});
+
+describe("normalizeTaskOn — filet de lecture", () => {
+  it("conserve les trois moments connus", () => {
+    for (const value of TASK_ON_ORDER) {
+      expect(normalizeTaskOn(value)).toBe(value);
+      expect(TASK_ON_LABELS[value]).toBeTruthy();
+    }
+  });
+
+  it("ramène vide, null et valeur inconnue à onEvent", () => {
+    expect(normalizeTaskOn("")).toBe("onEvent");
+    expect(normalizeTaskOn(null)).toBe("onEvent");
+    expect(normalizeTaskOn(undefined)).toBe("onEvent");
+    expect(normalizeTaskOn("legacyMoment")).toBe("onEvent");
   });
 });

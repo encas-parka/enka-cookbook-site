@@ -13,13 +13,45 @@ import type {
   EventTodo,
   EventTodoPriority,
   EventTodoStatus,
+  EventTodoTaskOn,
 } from "$lib/types/events";
 // Valeurs runtime : les enums PB sont générés en `const` dans pb-generated
 // (events.d.ts n'expose que les types — pas de module runtime).
 import {
   EventTodosPriorityOptions,
   EventTodosStatusOptions,
+  EventTodosTaskOnOptions,
 } from "$lib/types/pb-generated";
+
+/** Libellés des moments d'une tâche, dans l'ordre d'affichage des colonnes. */
+export const TASK_ON_LABELS: Record<EventTodoTaskOn, string> = {
+  [EventTodosTaskOnOptions.beforeEvent]: "Avant l'événement",
+  [EventTodosTaskOnOptions.onEvent]: "Pendant l'événement",
+  [EventTodosTaskOnOptions.afterEvent]: "Après l'événement",
+};
+
+/** Ordre canonique des moments (colonnes, tri). */
+export const TASK_ON_ORDER: readonly EventTodoTaskOn[] = [
+  EventTodosTaskOnOptions.beforeEvent,
+  EventTodosTaskOnOptions.onEvent,
+  EventTodosTaskOnOptions.afterEvent,
+];
+
+const KNOWN_TASK_ON: ReadonlySet<string> = new Set(TASK_ON_ORDER);
+
+/**
+ * Ramène toute valeur de `taskOn` sur les 3 moments connus, `onEvent` par
+ * défaut — le même défaut que le formulaire. Filet de lecture : une ligne
+ * importée à vide (ou un cache local périmé) reste affichée au lieu de
+ * disparaître de la vue groupée.
+ */
+export function normalizeTaskOn(
+  value: string | null | undefined,
+): EventTodoTaskOn {
+  return value && KNOWN_TASK_ON.has(value)
+    ? (value as EventTodoTaskOn)
+    : EventTodosTaskOnOptions.onEvent;
+}
 
 /**
  * Parse et valide la priorité d'un todo

@@ -364,3 +364,66 @@ docs/tracker (ce bilan, checklist, README, clickthrough, ticket).
 **Restant** : passe humaine click-through des flux 09 (`clickthrough.md` §
 Ticket 09, deux navigateurs pour le team join) — puis portal de clôture
 comme pour 07/08.
+
+## Ticket 10 — refresh proactif, modale bloquante, statut expiré (02-11)
+
+**Livré** :
+
+- **Migration PB** `1793575405_users_auth_token_30d.js` : `users.authToken
+  .duration` 7 j → 30 j (2 592 000 s), down = retour 7 j. Positionnée après
+  `1792900000_materiel_drop_status.js`.
+- **Refresh proactif** dans `session-orchestrator.ts` : préambule de
+  `startSession` et de `performResync` (`#proactiveAuthRefresh`) — si
+  `isTokenExpired(token, 7 j)` (détection locale, claims JWT, zéro réseau)
+  → `authRefresh()` via le handler `refreshAuthToken` câblé sur `pb-auth`.
+  Rotation → `onAuthChange` même identité → `#ensureCacheForIdentity` sort
+  tôt (no-op mesuré : `GlobalState.svelte.ts:452`). Filet 24 h best-effort :
+  `setInterval` dans `main.ts` → `notifyAuthSafety()`.
+- **Refus serveur 401/400** : `#isAuthRefusal` — vérification
+  **structurelle** (`status`), pas `instanceof ClientResponseError` (les
+  erreurs du transport de test et des proxys sont des objets simples ; une
+  seconde copie du SDK ferait échouer l'identité de classe). Un refus
+  remonté par le refresh ou un fetch de phase → `onAuthError` → statut
+  `expired` + modale bloquante. Échec réseau (status 0) → `unreachable`,
+  jamais de modale.
+- **Modale bloquante** : `AuthModal` prop `expired` + `dismissible` ;
+  `ModalHeader` prop `dismissible` (croix desktop et retour mobile
+  conditionnels) ; backdrop/Escape passent par `onClose` → `closeModal`
+  qui refuse quand `dismissible === false` ; bandeau warning + bouton
+  « Continuer sans compte » (logout propre → purge → `/`).
+- **Boot token expiré** : `getCurrentUser()` retourne le record même quand
+  `authStore.isValid` est false (`pb-auth.ts:53-58` remplacé) — l'identité
+  et le cache sont conservés ; `startSession` voit `userId` non null,
+  tente le refresh, reçoit 401 → modale. Pas de downgrade visiteur muet.
+- **Réauth même compte** : `handleLoginSuccess` détecte `wasExpired` +
+  identité inchangée → ferme la modale, efface le statut `expired`, lance
+  `notifyAuthSafety()` (resync delta en fond) et **ne redirige pas** (reste
+  sur la page). Autre compte : purge + hydratation neuve, invariants
+  inchangés.
+- **Statut `expired`** : ajouté au contrat `ServerStatus`, priorité
+  d'affichage `expired > unreachable > disconnected > connected`.
+
+**Probe SDK 0.28.1 (lecture source, sans réseau)** : `LocalAuthStore`
+conserve `token` et `record` au chargement d'un token expiré (aucun
+discard) ; seul `isValid` (calcul `exp`) passe à false. Hypothèse validée :
+identité et cache restent lisibles au boot.
+
+**Découvertes en route** :
+
+- `FakePocketBase` (harness de test) n'exposait pas `authStore` et les 3
+  tests GlobalState mockaient `pocketbase` sans exports nommés — le
+  préambule (`pb.authStore.token`) levait un `TypeError` avalé, donnant
+  `syncInitial` à 0 appel (10 tests rouges). Corrigé côté production
+  (lecture optionnelle + refus structurel) **et** côté harness
+  (`authStore` ajouté, remis à zéro dans `reset()`).
+- `getExpiredSessionUser` (écrit en première passe) était mort à
+  l'exécution : supprimé, ses tests aussi. Le boot passe par le refresh
+  proactif → 401 → `onAuthError`, pas par une détection dédiée.
+
+**Gate** : `bun fmt` (périmètre) · check complet depuis `svelte-app/` — 198
+fichiers, 0 erreur, 0 warning (`/tmp/opencode/check-10-reauth.log`) · suite
+complète UNE fois : **110 fichiers / 747 tests, exit 0**
+(`/tmp/opencode/tests-10-reauth.log`).
+
+**Restant** : passe humaine click-through (`clickthrough.md` § Ticket 10 —
+6 items, deux navigateurs pour le point 6) — puis portal de clôture.

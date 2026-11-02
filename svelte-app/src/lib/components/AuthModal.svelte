@@ -8,7 +8,14 @@
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
-  import { CircleX, CircleCheck, Mail, Lock, User } from "@lucide/svelte";
+  import {
+    CircleX,
+    CircleCheck,
+    Mail,
+    Lock,
+    User,
+    CircleAlert,
+  } from "@lucide/svelte";
 
   let {
     isOpen = $bindable(),
@@ -16,6 +23,17 @@
     showLogin: initialShowLogin = true,
     /** Email prérempli (retour d'un lien de réinitialisation de mot de passe). */
     defaultEmail = "",
+    /**
+     * Mode « session expirée » (ticket 10) : bandeau dédié, croix/backdrop/
+     * Escape désactivés et échappatoire « Continuer sans compte ». Écrit
+     * uniquement par le callback `onAuthError` de l'orchestrateur (refus
+     * serveur 401/400) — jamais sur un échec réseau.
+     */
+    expired = false,
+    /** `false` = modale bloquante : aucun chemin de fermeture. */
+    dismissible = true,
+    /** Échappatoire : logout propre → purge → home visiteur. */
+    onContinueWithoutAccount = async () => {},
   } = $props();
 
   // États avec runes Svelte 5
@@ -174,6 +192,9 @@
   }
 
   function closeModal() {
+    // Modale bloquante (session expirée) : aucun chemin de fermeture —
+    // l'utilisateur doit choisir « Se connecter » ou « Continuer sans compte ».
+    if (!dismissible) return;
     if (!isLoading) {
       isOpen = false;
     }
@@ -195,11 +216,20 @@
 </script>
 
 <ModalContainer {isOpen} onClose={closeModal} maxWidth="sm">
-  <ModalHeader title={getTitle()} onClose={closeModal} />
+  <ModalHeader title={getTitle()} onClose={closeModal} {dismissible} />
 
   <ModalContent>
     <div class="space-y-4 py-4">
       <!-- Messages -->
+      {#if expired}
+        <div role="alert" class="alert alert-warning max-md:alert-vertical">
+          <CircleAlert class="h-6 w-6 shrink-0 stroke-current" />
+          <span>
+            Votre session n'est plus valide. Reconnectez-vous pour continuer.
+          </span>
+        </div>
+      {/if}
+
       {#if errorMessage}
         <div role="alert" class="alert alert-error max-md:alert-vertical">
           <CircleX class="h-6 w-6 shrink-0 stroke-current" />
@@ -459,6 +489,19 @@
         {:else}
           Créer un compte
         {/if}
+      </button>
+    {/if}
+
+    {#if expired}
+      <button
+        type="button"
+        class="btn btn-block btn-ghost"
+        onclick={() => {
+          void onContinueWithoutAccount();
+        }}
+        disabled={isLoading}
+      >
+        Continuer sans compte
       </button>
     {/if}
   </ModalFooter>

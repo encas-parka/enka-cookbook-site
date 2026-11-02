@@ -70,3 +70,40 @@ vérifie les six flux à périmètre constant, deux navigateurs pour le team joi
    chez ghald sans reload (reset curseurs + resync via le registre).
 
 *(les entrées 10-15 s'ajoutent à mesure des portals)*
+
+## Ticket 10 — refresh proactif, modale bloquante, statut « Session expirée »
+
+**Périmètre** : la session zombie C4 disparaît — refresh silencieux dans la
+marge 7 j (sur 30), modale bloquante sur refus serveur 401/400, statut
+`expired` distinct, boot avec token expiré annoncé (identité et cache
+conservés). Un échec réseau (status 0) ne doit **jamais** produire de modale :
+il reste « Serveur indisponible ».
+
+Préparation : la durée du token `users` passe à 30 j (migration
+`1793575405_users_auth_token_30d`). Pour rejouer l'expiration sans attendre
+30 j, écrire un token mort dans le localStorage du profil visé (ou utiliser
+DevTools → Application → Local Storage → clé `pocketbase_auth`, champ
+`token` remplacé par un JWT expiré), puis recharger.
+
+1. **Refresh silencieux (marge 7 j)** — critère clé : poser un token dont
+   `exp` tombe dans 7 j (< 7 jours restants), recharger → aucun écran
+   d'auth, aucune interruption ; console : « Token rafraîchi
+   proactivement » ; l'onglet reste sur sa page, données à jour.
+2. **Refus serveur → modale bloquante** : poser un token expiré (ou
+   révoqué), recharger → modale « Session expirée » avec bandeau, **croix,
+   backdrop et Escape inopérants** ; StatusBar affiche « Session expirée »
+   (distinct de « Connexion perdue »).
+3. **Échappatoire « Continuer sans compte »** : depuis la modale, cliquer →
+   logout propre, caches privés purgés (recettes publiques préservées),
+   retour home visiteur ; re-login ensuite possible.
+4. **Réauth même compte** : depuis la modale, se reconnecter avec le même
+   compte → la modale se ferme, l'utilisateur **reste sur sa page** (pas de
+   redirection dashboard), resync delta en fond (les données à jour
+   arrivent sans reload) ; statut « Session expirée » disparaît.
+5. **Échec réseau ≠ refus** : couper PocketBase puis recharger avec une
+   session valide → statut « Serveur indisponible », **aucune modale** ;
+   relancer PB puis masquer > 30 s / réactiver → statut repasse neutre.
+6. **Deux navigateurs** (session expirée d'un côté, active de l'autre) :
+   ghald garde une session valide, marion a un token mort → marion voit la
+   modale, ghald continue de travailler sans être affecté ; après réauth de
+   marion, les deux sessions sont cohérentes.

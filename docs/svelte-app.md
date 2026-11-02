@@ -15,7 +15,7 @@ PocketBase (remote)  ↔  pb-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 
 - Entrée unique : `import { createSyncCollection, bridgeToMap, db, pb } from "$lib/db-sync/pb-sync"`.
 - `pb-collection.ts` : CRUD + delta sync (curseur `updated`) + SSE → Dexie. `aw-bridge.ts` : `bridgeToMap()` / `bridgeToMapFiltered()` (liveQuery Dexie → SvelteMap, granulaire). `use-live-query.svelte.ts` : hook one-shot.
-- `pb-realtime.ts` : signaux SSE globaux (callbacks `onStatus`/`onReconnect` — la lib signale, l'app affiche ; plus d'import UI). `session-orchestrator.ts` : orchestration de session pilotée par le registre (`startSession` boot = login, resync debouncé, `ensureRealtime`, `purgeIdentity`) — lifecycle auth câblé dans GlobalState.
+- `pb-realtime.ts` : signaux SSE globaux (callbacks `onStatus`/`onReconnect` — la lib signale, l'app affiche ; plus d'import UI). `session-orchestrator.ts` : orchestration de session pilotée par le registre (`startSession` boot = login, resync debouncé, `ensureRealtime`, `purgeIdentity`) — lifecycle auth câblé dans GlobalState ; préambule de refresh proactif du token (marge 7 j) et refus serveur 401/400 → statut `expired` + modale de réauthentification bloquante via le callback `onAuthError` (jamais sur échec réseau).
 - Invariant des curseurs de session (porté par la couche via l'option `sessionCursor` de `createSyncCollection` : full de session à chaque début de session, filet TTL 24 h, plafond anti-horloge, `resetCursor` sur élargissement de grant en session, borne `epochFilter` du fetch complet) : [ADR 0001](adr/0001-delta-sync-cursor-invalidation.md).
 - Détail des flux : `src/lib/db-sync/README.md`.
 
@@ -91,4 +91,3 @@ Checklist « ajouter un store » :
 ## Pistes
 
 - Pièges PocketBase (JSVM, `?=` cassé en 0.37.5, ids `_pb_users_auth_`) : skill `pocketbase-best-practices` dans `.agents/skills/`
-- Phase 2 (SvelteKit) : `.agents/plans/4_routing-sveltekit.md`.

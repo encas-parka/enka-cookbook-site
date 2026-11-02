@@ -7,6 +7,12 @@
     title: string;
     subtitle?: string;
     showBackButton?: boolean;
+    /**
+     * `false` = modale bloquante (session expirée) : ni croix desktop ni
+     * retour mobile — l'utilisateur doit choisir une issue (réauth ou
+     * « Continuer sans compte ») au lieu de fermer l'écran.
+     */
+    dismissible?: boolean;
     onClose: () => void;
     children?: Snippet;
   }
@@ -15,27 +21,30 @@
     title,
     subtitle,
     showBackButton = true,
+    dismissible = true,
     onClose,
     children,
   }: Props = $props();
 </script>
 
 <div class="border-base-300 min-w-0 flex-none border-b px-4 py-3">
-  <div class="absolute top-2 right-2">
-    {#if !globalState.isMobile}
-      <button
-        class="btn btn-circle btn-ghost btn-sm flex-none"
-        onclick={onClose}
-        aria-label="Retour"
-      >
-        <X class="h-5 w-5" />
-      </button>
-    {/if}
-  </div>
+  {#if dismissible}
+    <div class="absolute top-2 right-2">
+      {#if !globalState.isMobile}
+        <button
+          class="btn btn-circle btn-ghost btn-sm flex-none"
+          onclick={onClose}
+          aria-label="Retour"
+        >
+          <X class="h-5 w-5" />
+        </button>
+      {/if}
+    </div>
+  {/if}
   <div class="flex flex-wrap items-center gap-2">
     <!-- Left side: back button + title (3/4 space minimum) -->
     <div class="flex min-w-0 flex-1 items-center gap-2">
-      {#if showBackButton && globalState.isMobile}
+      {#if dismissible && showBackButton && globalState.isMobile}
         <button
           class="btn btn-circle btn-ghost btn-sm flex-none"
           onclick={onClose}

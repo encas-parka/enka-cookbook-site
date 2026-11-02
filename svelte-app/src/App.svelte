@@ -9,6 +9,7 @@
     globalState,
     sessionOrchestrator,
   } from "./lib/stores/GlobalState.svelte";
+  import { statusBarStore } from "./lib/stores/StatusBarStore.svelte";
   import { toastService } from "./lib/services/toast.service.svelte";
   import { Router, navigateTo, preload, route } from "$lib/router";
 
@@ -54,6 +55,18 @@
             );
           })
           .then((complete) => {
+            // Session expirée : le callback onAuthError a déjà ouvert la
+            // modale bloquante — le toast « Mode hors ligne » serait un
+            // mensonge (le serveur est joignable, il refuse la session).
+            if (globalState.authModal.expired) {
+              toastService.update(syncToastId, {
+                state: "warning",
+                message: "Session expirée",
+                autoCloseDelay: 3000,
+              });
+              return;
+            }
+
             toastService.update(
               syncToastId,
               complete
@@ -110,9 +123,21 @@
 
   let displayError = $derived(initError || productsStore.error);
 
+  async function handleContinueWithoutAccount() {
+    globalState.authModal.isOpen = false;
+    globalState.authModal.expired = false;
+    // Logout propre : clear authStore, purge des caches privés (le participant
+    // du registre s'en charge), recettes publiques préservées.
+    await globalState.logout();
+    navigateTo("/");
+  }
+
   async function handleLoginSuccess() {
+    const wasExpired = globalState.authModal.expired;
+    const previousUserId = globalState.userId;
     const origin = route.pathname;
     globalState.authModal.isOpen = false;
+    globalState.authModal.expired = false;
 
     // Cible : la page qu'un guard avait refusée, sinon le dashboard.
     const target = globalState.consumePendingPath() ?? "/dashboard";
@@ -124,6 +149,25 @@
     // singletons, rien ne l'interrompt).
     await globalState.refreshAuthAfterLogin();
     if (!globalState.isAuthenticated) return;
+
+    // La session est de nouveau valide : efface le statut « expired » (le
+    // resync qui suit tranchera entre « connected » et « unreachable »).
+    if (statusBarStore.serverStatus === "expired") {
+      statusBarStore.setServerStatus(null);
+    }
+
+    // Ré-auth même compte : rester sur sa page (pas de redirection), resync
+    // delta en fond, SSE rétabli. `refreshAuthAfterLogin` relance une
+    // hydratation quand aucune n'est en vol ; le déclencheur de sûreté couvre
+    // le cas où une passe était déjà en cours pour la même identité.
+    if (
+      wasExpired &&
+      previousUserId !== null &&
+      previousUserId === globalState.userId
+    ) {
+      sessionOrchestrator.notifyAuthSafety();
+      return;
+    }
 
     // Feedback différé : la navigation est immédiate, ce toast ne s'affiche
     // qu'une fois les données réellement à jour (ou hors ligne assumé).
@@ -196,6 +240,9 @@
     bind:isOpen={globalState.authModal.isOpen}
     showLogin={globalState.authModal.showLogin}
     defaultEmail={globalState.authModal.prefillEmail ?? ""}
+    expired={globalState.authModal.expired}
+    dismissible={!globalState.authModal.expired}
     onAuth_success={handleLoginSuccess}
+    onContinueWithoutAccount={handleContinueWithoutAccount}
   />
 {/await}

@@ -40,13 +40,24 @@ au lieu d'un downgrade visiteur silencieux.
 
 **Critères d'acceptance :**
 
-- [ ] Token dans la marge 7 j → refresh silencieux au resync, aucune UI
-- [ ] 401/400 → modale bloquante + bandeau ; réseau coupé → « Serveur
-      indisponible », jamais de modale
-- [ ] Boot token expiré → modale, cache conservé ; « Continuer sans compte »
-      → purge + home visiteur ; réauth même compte → reste sur sa page,
-      données à jour
-- [ ] Statut « Session expirée » distinct de « Connexion perdue » dans la
-      StatusBar
+- [x] Token dans la marge 7 j → refresh silencieux au resync, aucune UI
+      — `#proactiveAuthRefresh` (`session-orchestrator.ts`), testé
+      (« token en marge, refresh ok → phases nominales, issue true »).
+- [x] 401/400 → modale bloquante + bandeau ; réseau coupé → « Serveur
+      indisponible », jamais de modale — `#isAuthRefusal` (structurel),
+      `onAuthError` → `expired` + `openAuthModal({ expired: true })` ;
+      échec `status 0` → `unreachable` (testé).
+- [x] Boot token expiré → modale, cache conservé ; « Continuer sans
+      compte » → purge + home visiteur ; réauth même compte → reste sur sa
+      page, données à jour — `getCurrentUser()` rend le record même quand
+      `isValid` false ; `handleContinueWithoutAccount` /
+      `handleLoginSuccess` (`wasExpired` + même identité → `notifyAuthSafety`,
+      pas de redirection).
+- [x] Statut « Session expirée » distinct de « Connexion perdue » dans la
+      StatusBar — `ServerStatus` + priorité `expired > unreachable >
+      disconnected > connected`.
 - [ ] Click-through deux navigateurs (session expirée d'un côté, active de
       l'autre) ; `bun run check` + tests verts, une fois (log `/tmp/opencode`)
+      — check et suite verte le 02-11 (`/tmp/opencode/check-10-reauth.log`,
+      `/tmp/opencode/tests-10-reauth.log`, 110 fichiers / 747 tests) ;
+      **passe humaine restante** (`clickthrough.md` § Ticket 10).

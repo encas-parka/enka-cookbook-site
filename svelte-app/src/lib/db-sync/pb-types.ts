@@ -163,4 +163,5 @@ export type PbCollectionName =
   | "notifications"
   | "share_links"
   | "ingredients"
-  | "categories";
+  | "categories"
+  | "deletions";

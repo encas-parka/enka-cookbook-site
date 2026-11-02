@@ -105,6 +105,32 @@ export interface JoinLinkRow {
 }
 
 // =============================================================================
+// TOMBSTONES (deletions)
+// =============================================================================
+
+/**
+ * Tombstone locale — miroir de la collection serveur `deletions` (ADR 0006,
+ * spec §8.1). Chaque hard delete serveur inscrit une ligne ; le canal
+ * `deletions` purge la ligne cible de sa table locale. Le canal ne fait que
+ * ça : les stores continuent de lire leur table Dexie inchangée. Les
+ * tombstones restent en table (miroir du serveur, purgées par le cron à 90 j
+ * et par `purgeLocal` aux transitions d'identité) — les vider localement
+ * ferait repartir le fallback « delta vide + local vide → full fetch » à
+ * chaque revalidation.
+ */
+export interface DeletionRecord extends PbDoc {
+  /** Collection PocketBase d'origine (`events`, `products`, …). */
+  targetCollection: string;
+  /** Id de la ligne supprimée côté serveur. */
+  targetId: string;
+  /** Transporteurs de grant figés au delete (règle API serveur). */
+  users?: string[];
+  teams?: string[];
+  event?: string;
+  publicData?: boolean;
+}
+
+// =============================================================================
 // ENKA DB
 // =============================================================================
 
@@ -143,6 +169,9 @@ export class EnkaDB extends Dexie {
   // --- Ingredients & Categories (pb-sync, remplace Hugo JSON) ---
   ingredients!: Table<IngredientsRecord, string>;
   categories!: Table<CategoriesRecord, string>;
+
+  // --- Tombstones deletes (ADR 0006, spec §8.1) ---
+  deletions!: Table<DeletionRecord, string>;
 
   constructor() {
     super("EnkaDB");
@@ -266,6 +295,12 @@ export class EnkaDB extends Dexie {
     // performs one full fetch per scope, healing partial caches left behind
     // by the old table-derived cursor.
     this.version(10).stores({});
+
+    // v11: table `deletions` — tombstones deletes serveur (ADR 0006, spec
+    // §8.1). Canal lib-internal : purge des lignes cibles à la réception.
+    this.version(11).stores({
+      deletions: "id, targetCollection, targetId, updated",
+    });
   }
 }
 

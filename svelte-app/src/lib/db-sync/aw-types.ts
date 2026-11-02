@@ -105,4 +105,5 @@ export type PbCollectionName =
   | "materiel_loan"
   | "event_materiel"
   | "teamdocs"
-  | "recipes";
+  | "recipes"
+  | "deletions";

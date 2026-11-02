@@ -39,9 +39,9 @@ le fetch entamé (documenté — harmless, le full tournera à l'appel suivant).
 distincte).
 
 Acceptance :
-- 9 stores migrés, plus aucun `#revalidatePromise` privé ni bloc dupliqué ;
-- test unitaire du gate (joint, nettoie, propage le rejet, réutilisable) ;
-- les suites `globalstate-*`, `events-store-*`, `event-scoped-store-join`,
+- [x] 9 stores migrés, plus aucun `#revalidatePromise` privé ni bloc dupliqué ;
+- [x] test unitaire du gate (joint, nettoie, propage le rejet, réutilisable) ;
+- [x] les suites `globalstate-*`, `events-store-*`, `event-scoped-store-join`,
   `pb-sync-*` restent vertes **sans modification**.
 
 ## 2. Helper de phase réseau dans `session-orchestrator`
@@ -57,8 +57,8 @@ refus ; `performResync` retourne sur refus/incomplet. Les messages de log sont
 paramétrés pour rester identiques.
 
 Acceptance :
-- tests orchestrateur/GlobalState existants verts **sans modification** ;
-- aucun changement de statut observable (table du contrat §6).
+- [x] tests orchestrateur/GlobalState existants verts **sans modification** ;
+- [x] aucun changement de statut observable (table du contrat §6).
 
 ## Gate
 

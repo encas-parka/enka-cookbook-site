@@ -60,7 +60,7 @@ export class MaterielStore {
     pb,
     db.materiels,
     "materiel",
-    { softDelete: true, sessionCursor: true },
+    { sessionCursor: true },
   );
 
   #loanCollection = createSyncCollection<MaterielLoan>(
@@ -134,19 +134,17 @@ export class MaterielStore {
   // ENRICHED DERIVED DATA
   // =============================================================================
 
-  /** All materiels enriched with loan data (soft-deleted excluded) */
+  /** All materiels enriched with loan data (hard delete — plus de flag soft) */
   #enrichedMateriels = $derived.by(() =>
-    this.#raw.materiels
-      .filter((m) => !m.deleted)
-      .map((m) => enrichMateriel(m, this.#liveLoans)),
+    this.#raw.materiels.map((m) => enrichMateriel(m, this.#liveLoans)),
   );
 
   /**
-   * Prêts sans marqueur local de suppression (pb-sync pose deleted:true sur un
-   * 404 d'update — sinon des records fantômes comptent dans la disponibilité).
-   * Ne filtre PAS #enrichedLoans : les vues UI doivent voir le marqueur.
+   * Prêts vivants. Le hard delete (ADR 0006) supprime la row locale (SSE
+   * delete, 404 d'update, remove) : plus de marqueur `deleted` à filtrer.
+   * Ne filtre PAS #enrichedLoans : les vues UI voient le prêt complet.
    */
-  #liveLoans = $derived(this.#raw.loans.filter((l) => !l.deleted));
+  #liveLoans = $derived(this.#raw.loans);
 
   /** All loans enriched with parsed materielItems */
   #enrichedLoans = $derived.by(() =>
@@ -403,9 +401,8 @@ export class MaterielStore {
   }
 
   getLoanById(loanId: string): EnrichedMaterielLoan | undefined {
-    // N'expose pas les prêts marqués deleted (pb-sync pose deleted:true sur
-    // un 404 d'update) — cohérent avec #liveLoans utilisé pour l'enrichment.
-    if (!this.#liveLoans.some((l) => l.id === loanId)) return undefined;
+    // Hard delete : la row locale n'existe plus quand le prêt est supprimé
+    // (SSE delete / remove) — aucune exclusion soft à vérifier.
     return this.#enrichedLoans.find((l) => l.id === loanId);
   }
 
@@ -436,7 +433,6 @@ export class MaterielStore {
         teamId: data.teamId || null,
         ownerUser: globalState.userId,
         createdBy: globalState.userId,
-        deleted: false,
         isStorage: false,
         storeIn: null,
       } as Omit<Materiel, "id" | "created" | "updated">);
@@ -485,9 +481,9 @@ export class MaterielStore {
     this.#error = null;
 
     try {
-      await this.#materielCollection.update(materielId, {
-        deleted: true,
-      } as Partial<Materiel>);
+      // Hard delete (ADR 0006) : le hook tombstone serveur propage le delete
+      // aux autres clients ; plus de flag `deleted` soft côté store.
+      await this.#materielCollection.remove(materielId);
     } catch (err) {
       this.#error =
         err instanceof Error ? err.message : "Erreur de suppression";

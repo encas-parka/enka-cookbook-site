@@ -221,9 +221,9 @@ export type MaterielLoan = PbDoc & {
   returnNotes: string | null;
   eventName: string | null;
   /**
-   * Marqueur local de suppression (pb-sync pose deleted:true sur un 404
-   * d'update) — absent du schéma PB materiel_loan ; un record marqué ne doit
-   * plus compter dans les calculs de disponibilité.
+   * Marqueur local de suppression legacy — pb-sync hard-delete désormais la
+   * row locale sur un 404 d'update (ADR 0006). Le champ reste dans le type
+   * pour compatibilité de données ; il n'est plus posé ni filtré.
    */
   deleted?: boolean;
 };

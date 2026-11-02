@@ -19,8 +19,6 @@
  *  - updateLoan quand event_materiel est rejeté : le prêt reste mis à jour
  *    (source de vérité de la disponibilité), erreur typée EventMaterielSyncError
  *    pour que l'appelant distingue l'échec partiel, erreur globale intacte
- *  - conflits de disponibilité : les prêts portant le marqueur local de
- *    suppression (pb-sync pose deleted:true sur un 404 d'update) ne comptent plus
  *  - fraîcheur : syncRevalidate ramène les prêts créés côté serveur dans le
  *    socle du calcul de conflits (le modal le déclenche à l'ouverture)
  */
@@ -244,30 +242,6 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
 
     // Rien de fuyant vers les pages loan/materiel
     expect(materielStore.error).toBeNull();
-  });
-
-  it("conflits : les prêts portant le marqueur local de suppression ne comptent plus", async () => {
-    await seedAndInitialize();
-
-    const period = { start: "2026-12-18", end: "2026-12-22" };
-
-    // Contrôle positif : un prêt actif de 3 sur un stock de 5 → dispo 2
-    currentFakePb().putRecord("materiel_loan", makeLoanRecord());
-    await materielStore.syncRevalidate();
-    await waitForTick(5);
-    let avail = materielStore
-      .getAvailableMaterielsForPeriod(TEST_TEAM_ID, period.start, period.end)
-      .find((m) => m.id === TEST_MATERIEL_ID);
-    expect(avail?.availableForPeriod).toBe(2);
-
-    // Marqueur local de suppression (pb-sync, 404 d'update) → prêts fantômes
-    const loan = await db.materielLoans.get("t12loan00000001");
-    await db.materielLoans.put({ ...loan!, deleted: true });
-    await waitForTick(5);
-    avail = materielStore
-      .getAvailableMaterielsForPeriod(TEST_TEAM_ID, period.start, period.end)
-      .find((m) => m.id === TEST_MATERIEL_ID);
-    expect(avail?.availableForPeriod).toBe(5);
   });
 
   it("fraîcheur : syncRevalidate ramène les prêts serveur dans le socle des conflits", async () => {

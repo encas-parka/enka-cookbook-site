@@ -548,7 +548,7 @@ export async function deleteRecipe(
   const toastId = toastService.loading("Suppression de la recette...");
 
   try {
-    await recipesStore.softDeleteRecipe(recipeId);
+    await recipesStore.deleteRecipe(recipeId);
 
     // Libérer le verrou si fourni
     if (releaseLockFn) {

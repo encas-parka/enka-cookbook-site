@@ -37,7 +37,12 @@ class RecipesStore {
   );
   #rawRecipes = this.#bridge.map;
 
-  // Unified index: convert bridge's Recettes → RecipeIndexEntry (skip deleted)
+  // Unified index: convert bridge's Recettes → RecipeIndexEntry. Le filtre
+  // `status !== "deleted"` reste en filet documenté le temps que le one-shot
+  // serveur + les tombstones aient drainé les rows `status: "deleted"` des
+  // caches clients ; après, plus aucune row de ce statut n'arrive (le delete
+  // est un hard delete + tombstone, spec §8.4). Le fallback « Recette
+  // inconnue » est équivalent côté UI.
   #recipesIndex = $derived.by(() => {
     const index = new SvelteMap<string, RecipeIndexEntry>();
     for (const recipe of this.#rawRecipes.values()) {
@@ -684,11 +689,14 @@ class RecipesStore {
     return recipe;
   }
 
-  async softDeleteRecipe(uuid: string): Promise<void> {
-    await this.#collection.update(uuid, {
-      status: "deleted",
-    } as Partial<Recettes>);
-    console.log(`[RecipesStore] Recipe soft deleted: ${uuid}`);
+  /**
+   * Suppression d'une recette : hard delete (ADR 0006 — le soft-delete par
+   * `status: "deleted"` meurt ; le hard delete déclenche le hook tombstone
+   * serveur, le canal `deletions` purge les caches des autres clients).
+   */
+  async deleteRecipe(uuid: string): Promise<void> {
+    await this.#collection.remove(uuid);
+    console.log(`[RecipesStore] Recipe deleted: ${uuid}`);
   }
 
   // =============================================================================

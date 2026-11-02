@@ -396,16 +396,17 @@ class GlobalState {
             console.log(
               `[GlobalState] Realtime custom: ${action} — team ${data.teamName || data.teamId}`,
             );
-            if (action === "team_joined") {
-              // Élargissement de périmètre : le join d'équipe modifie
-              // `teams` seulement — les records nouvellement autorisés
-              // (events, teamdocs, materiel, loans) gardent leur `updated`
-              // antérieur au curseur : invisibles au delta comme au SSE.
-              // Reset des curseurs AVANT resync — un simple forceRefresh ne
-              // les voit pas. Requête registre : tout participant déclarant
-              // `resetCursorAndSync` (inclut materiel_loan via le participant
-              // du même store). allSettled : un échec de resync n'empêche
-              // pas les autres collections de réparer leur curseur.
+            if (action === "team_joined" || action === "team_left") {
+              // Élargissement (join) OU rétrécissement (left) de périmètre :
+              // dans les deux cas le delta est aveugle — les records dont le
+              // grant change gardent leur `updated`. Reset des curseurs AVANT
+              // resync : le fetch exhaustif qui suit déclenche le filet
+              // `reconcile()` de la lib, qui purge les rows hors nouveau
+              // périmètre (team_left) ou rattrape les records nouvellement
+              // autorisés (team_joined). Requête registre : tout participant
+              // déclarant `resetCursorAndSync` (inclut materiel_loan via le
+              // participant du même store). allSettled : un échec de resync
+              // n'empêche pas les autres collections de réparer leur curseur.
               const results = await Promise.allSettled(
                 syncRegistry
                   .withCapability("resetCursorAndSync")
@@ -414,14 +415,14 @@ class GlobalState {
               for (const result of results) {
                 if (result.status === "rejected") {
                   console.error(
-                    "[GlobalState] team_joined — resync post-join échoué:",
+                    `[GlobalState] ${action} — resync post-${action === "team_joined" ? "join" : "left"} échoué:`,
                     result.reason,
                   );
                 }
               }
             } else {
-              // team_left (rétrécissement) / team_updated (pas d'impact
-              // visibilité) : le delta suffit
+              // team_updated (renommage) : pas d'impact visibilité, le delta
+              // suffit.
               await eventsStore.forceRefresh();
             }
           }

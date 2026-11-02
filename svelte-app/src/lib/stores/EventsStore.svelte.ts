@@ -402,9 +402,12 @@ export class EventsStore {
   /**
    * Invalide le curseur delta des events puis resynchronise, SANS vider la
    * table locale (pas de fenêtre d'état vide). À appeler quand le périmètre
-   * autorisé s'élargit SANS toucher aux records (join d'équipe :
+   * autorisé CHANGE sans toucher aux records (join/left d'équipe :
    * `teams.members`) : leur `updated` antérieur au curseur est invisible au
-   * delta comme au SSE.
+   * delta comme au SSE. Le fetch exhaustif qui suit déclenche le filet
+   * `reconcile()` de la lib : élargissement → rattrapage des records
+   * nouvellement autorisés ; rétrécissement (team_left) → purge des rows
+   * hors nouveau périmètre.
    */
   async resetCursorAndSync(): Promise<void> {
     await this.#collection.resetCursor();

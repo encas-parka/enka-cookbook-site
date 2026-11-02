@@ -1,6 +1,6 @@
 # Run — tickets 07-15 (exécution spec architecture sync)
 
-Base: `76718089` (tree clean au démarrage) · HEAD: `b7fc33a8` (10 landé) · Profil: délégué ·
+Base: `76718089` (tree clean au démarrage) · HEAD: `1a39e7c4` (11 landé) · Profil: délégué ·
 Tickets: `.scratch/tracker/26-11-01_sync-architecture/issues/07…15` · Ordre linéaire 07→15.
 Canon de tests : **111 fichiers / 755 tests verts, exit 0**
 (`/tmp/opencode/tests-11-tombstones.log`, après ticket 11 ;
@@ -499,6 +499,10 @@ complète UNE fois : **110 fichiers / 747 tests, exit 0**
 check complet depuis `svelte-app/` — 198 fichiers, 0 erreur, 0 warning
 (`/tmp/opencode/check-11-tombstones.log`) · suite complète UNE fois :
 **111 fichiers / 755 tests, exit 0** (`/tmp/opencode/tests-11-tombstones.log`).
+
+**Commits** : `b8d92d38` (migration + hooks serveur) · `c5568df1` (canal
+client + table Dexie + tests) · `1a39e7c4` (docs/tracker : run, clickthrough,
+ticket 11).
 
 **Restant** : passe humaine click-through (`clickthrough.md` § Ticket 11 —
 deletes multi-users, deux navigateurs) — puis portal de clôture.

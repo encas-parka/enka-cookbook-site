@@ -23,6 +23,7 @@ export {
   type CatalogRow,
   type ProductNeedRow,
   type SyncMetaRow,
+  type JoinLinkRow,
 } from "./aw-db";
 
 // Core sync collection

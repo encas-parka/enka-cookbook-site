@@ -3,13 +3,11 @@
   import { fade } from "svelte/transition";
   import { MailCheck } from "@lucide/svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
-  import { pb } from "$lib/db-sync/pb-sync";
+  import { requestVerification } from "$lib/services/pb-auth";
 
   async function resendVerificationEmail() {
     try {
-      await pb
-        .collection("users")
-        .requestVerification(pb.authStore.record!.email);
+      await requestVerification();
 
       toastService.success(
         "Email de vérification envoyé ! Vérifiez votre boîte de réception.",

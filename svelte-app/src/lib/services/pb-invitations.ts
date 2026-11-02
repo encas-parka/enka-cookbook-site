@@ -7,7 +7,7 @@
  *                   registre en statut invité, accès via guestUsers[])
  */
 
-import { pb } from "$lib/db-sync/pb-sync";
+import { db, pb, type JoinLinkRow } from "$lib/db-sync/pb-sync";
 
 /**
  * Génère un share link pour un événement.
@@ -118,4 +118,34 @@ export async function getEventShareLinks(eventId: string): Promise<string[]> {
  */
 export async function deactivateShareLink(linkId: string): Promise<void> {
   await pb.collection("share_links").update(linkId, { isActive: false });
+}
+
+// =============================================================================
+// CACHE LOCAL joinLinks (Dexie — liens déjà rejoints sur cet appareil)
+// =============================================================================
+
+/**
+ * Lit le cache local des liens rejoints — `undefined` si le lien n'a jamais
+ * été utilisé sur cet appareil.
+ */
+export async function getCachedJoinLink(
+  linkId: string,
+): Promise<JoinLinkRow | undefined> {
+  return db.joinLinks.get(linkId);
+}
+
+/**
+ * Marque le lien comme utilisé dans le cache local (après un redeem réussi)
+ * — les visites suivantes du lien court-circuitent le redeem et redirigent
+ * directement vers l'événement.
+ */
+export async function markJoinLinkUsed(
+  linkId: string,
+  eventId: string,
+): Promise<void> {
+  await db.joinLinks.put({
+    linkId,
+    eventId,
+    joinedAt: new Date().toISOString(),
+  });
 }

@@ -3,10 +3,13 @@
   import { fade } from "svelte/transition";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
-  import { redeemShareLink } from "$lib/services/pb-invitations";
+  import {
+    getCachedJoinLink,
+    markJoinLinkUsed,
+    redeemShareLink,
+  } from "$lib/services/pb-invitations";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
-  import { db } from "$lib/db-sync/pb-sync";
   import AuthModal from "$lib/components/AuthModal.svelte";
   import { PartyPopper, TriangleAlert } from "@lucide/svelte";
 
@@ -31,7 +34,7 @@
     }
 
     // Vérifier d'abord le cache local joinLinks
-    const cachedLink = await db.joinLinks.get(linkId);
+    const cachedLink = await getCachedJoinLink(linkId);
     if (cachedLink) {
       // Lien déjà utilisé → redirection directe
       navigate(`/event/${cachedLink.eventId}`);
@@ -82,11 +85,7 @@
       const { eventId } = await redeemShareLink(id, userId);
 
       // Sauvegarder dans le cache pour les prochaines fois
-      await db.joinLinks.put({
-        linkId: id,
-        eventId: eventId,
-        joinedAt: new Date().toISOString(),
-      });
+      await markJoinLinkUsed(id, eventId);
 
       // FORCER la synchronisation avec PocketBase pour obtenir la nouvelle liste des contributeurs (sinon le cache idb est utilisé)
       const { eventsStore } = await import("$lib/stores/EventsStore.svelte");

@@ -6,7 +6,7 @@
   import { MailCheck, XCircle, Loader2 } from "@lucide/svelte";
   import { fade } from "svelte/transition";
   import { navigate, route } from "$lib/router";
-  import { pb } from "$lib/db-sync/pb-sync";
+  import { confirmVerification } from "$lib/services/pb-auth";
 
   let status = $state<"loading" | "success" | "error">("loading");
   let message = $state("");
@@ -23,7 +23,7 @@
     }
 
     try {
-      await pb.collection("users").confirmVerification(token);
+      await confirmVerification(token);
 
       await globalState.refreshAuthAfterLogin();
 

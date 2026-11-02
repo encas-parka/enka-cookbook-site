@@ -24,9 +24,10 @@ const mocks = vi.hoisted(() => ({
 
 // Record de session mutable : les tests « sans session » le passent à null.
 const session = vi.hoisted(() => ({
-  record: { id: "user-1", email: "dev-ghalb@example.org" } as
-    | Record<string, unknown>
-    | null,
+  record: { id: "user-1", email: "dev-ghalb@example.org" } as Record<
+    string,
+    unknown
+  > | null,
 }));
 
 vi.mock("$lib/db-sync/pb-sync", () => ({
@@ -42,7 +43,11 @@ vi.mock("$lib/db-sync/pb-sync", () => ({
       };
     },
     get authStore() {
-      return { get record() { return session.record; } };
+      return {
+        get record() {
+          return session.record;
+        },
+      };
     },
   },
 }));
@@ -65,9 +70,7 @@ describe("requestVerification", () => {
   it("utilise l'email de la session courante", async () => {
     await requestVerification();
 
-    expect(mocks.requestVerification).toHaveBeenCalledWith(
-      "dev-ghalb@example.org",
-    );
+    expect(mocks.requestVerification).toHaveBeenCalledWith("dev-ghalb@example.org");
   });
 });
 

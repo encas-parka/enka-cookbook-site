@@ -2,8 +2,10 @@
   import { onMount } from "svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
-  import { pb } from "$lib/db-sync/pb-sync";
-  import { readResetTokenEmail } from "$lib/services/pb-auth";
+  import {
+    confirmPasswordReset,
+    readResetTokenEmail,
+  } from "$lib/services/pb-auth";
   import { navigate, route } from "$lib/router";
 
   import {
@@ -72,9 +74,7 @@
     errorMessage = "";
 
     try {
-      await pb
-        .collection("users")
-        .confirmPasswordReset(token, newPassword, newPassword);
+      await confirmPasswordReset(token, newPassword);
 
       successMessage = "Mot de passe réinitialisé avec succès !";
 

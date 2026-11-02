@@ -32,7 +32,11 @@ beforeEach(() => {
 
 describe("getCachedJoinLink", () => {
   it("délègue à db.joinLinks.get et retourne la ligne", async () => {
-    const row = { linkId: "link-1", eventId: "event-9", joinedAt: "2026-11-02T10:00:00.000Z" };
+    const row = {
+      linkId: "link-1",
+      eventId: "event-9",
+      joinedAt: "2026-11-02T10:00:00.000Z",
+    };
     mocks.get.mockResolvedValue(row);
 
     const result = await getCachedJoinLink("link-1");

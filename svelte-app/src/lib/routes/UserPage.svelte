@@ -2,7 +2,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { route, navigate, p } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
-  import { pb } from "$lib/db-sync/pb-sync";
+  import { changePassword, updateUserName } from "$lib/services/pb-auth";
   import { onMount } from "svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
 
@@ -71,15 +71,11 @@
     isUpdatingName = true;
 
     try {
-      const userId = pb.authStore.record!.id;
-      await toastService.track(
-        pb.collection("users").update(userId, { name: newName.trim() }),
-        {
-          loading: "Mise à jour du nom d'utilisateur...",
-          success: "Nom d'utilisateur mis à jour avec succès",
-          error: "Erreur lors de la mise à jour du nom d'utilisateur",
-        },
-      );
+      await toastService.track(updateUserName(newName.trim()), {
+        loading: "Mise à jour du nom d'utilisateur...",
+        success: "Nom d'utilisateur mis à jour avec succès",
+        error: "Erreur lors de la mise à jour du nom d'utilisateur",
+      });
 
       // Mettre à jour globalState
       await globalState.refreshAuthAfterLogin();
@@ -98,19 +94,11 @@
     isUpdatingPassword = true;
 
     try {
-      const userId = pb.authStore.record!.id;
-      await toastService.track(
-        pb.collection("users").update(userId, {
-          oldPassword,
-          password: newPassword,
-          passwordConfirm: newPassword,
-        }),
-        {
-          loading: "Mise à jour du mot de passe...",
-          success: "Mot de passe mis à jour avec succès",
-          error: "Erreur lors de la mise à jour du mot de passe",
-        },
-      );
+      await toastService.track(changePassword(oldPassword, newPassword), {
+        loading: "Mise à jour du mot de passe...",
+        success: "Mot de passe mis à jour avec succès",
+        error: "Erreur lors de la mise à jour du mot de passe",
+      });
 
       // Réinitialiser les champs
       oldPassword = "";

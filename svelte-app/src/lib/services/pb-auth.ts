@@ -176,6 +176,77 @@ export function readResetTokenEmail(token: string): string | null {
   }
 }
 
+// =============================================================================
+// COMPTE — vérification email, mot de passe, profil
+// =============================================================================
+
+/**
+ * Identité de session pour les opérations compte. Ces routes n'ont de sens
+ * qu'authentifié : l'invariant est porté ici plutôt que par un `!` côté UI.
+ */
+function requireCurrentUser(): { id: string; email: string } {
+  const record = pb.authStore.record;
+  if (!record?.id || !record.email) {
+    throw new Error("Utilisateur non authentifié");
+  }
+  return { id: record.id, email: record.email };
+}
+
+/**
+ * Renvoie l'email de vérification pour l'utilisateur courant — la session
+ * porte l'identité, l'UI n'a pas à lire l'email du authStore elle-même.
+ */
+export async function requestVerification(): Promise<void> {
+  const { email } = requireCurrentUser();
+  await pb.collection("users").requestVerification(email);
+}
+
+/**
+ * Confirme l'email de l'utilisateur porté par le token reçu par email.
+ */
+export async function confirmVerification(token: string): Promise<void> {
+  await pb.collection("users").confirmVerification(token);
+}
+
+/**
+ * Finalise une réinitialisation de mot de passe (flux « lien oublié »).
+ * PocketBase exige `password` et `passwordConfirm` : le formulaire a déjà
+ * validé l'égalité, le service fige cette duplication.
+ */
+export async function confirmPasswordReset(
+  token: string,
+  newPassword: string,
+): Promise<void> {
+  await pb
+    .collection("users")
+    .confirmPasswordReset(token, newPassword, newPassword);
+}
+
+/**
+ * Changement de mot de passe en session (page compte). La session reste
+ * valide — PocketBase n'invalide pas le token courant sur un update.
+ */
+export async function changePassword(
+  oldPassword: string,
+  newPassword: string,
+): Promise<void> {
+  const { id } = requireCurrentUser();
+  await pb.collection("users").update(id, {
+    oldPassword,
+    password: newPassword,
+    passwordConfirm: newPassword,
+  });
+}
+
+/**
+ * Mise à jour du nom d'utilisateur (page compte). Le nom est normalisé
+ * (trim) par l'appelant.
+ */
+export async function updateUserName(name: string): Promise<void> {
+  const { id } = requireCurrentUser();
+  await pb.collection("users").update(id, { name });
+}
+
 /**
  * Écoute les changements d'authentification (login/logout).
  * Retourne une fonction de désabonnement.

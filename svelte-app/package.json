@@ -12,6 +12,8 @@
     "check": "svelte-check-native --incremental --output machine --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
     "check-for-human": "svelte-check-native --incremental --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
+    "test:cycles": "bun test scripts/check-cycles.test.ts",
+    "check:cycles": "bun x tsc -p scripts/tsconfig.json && bun scripts/check-cycles.ts",
     "test:watch": "vitest",
     "generate-types": "pocketbase-typegen --db ../pocketbase/pb_data/data.db --out src/lib/types/pb-generated.ts"
   },

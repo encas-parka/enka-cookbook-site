@@ -10,6 +10,8 @@
     "build": "cd svelte-app && bun run build",
     "check": "bun check -b svelte-app/tsconfig.json",
     "check:app": "cd svelte-app && bun run check",
+    "check:cycles": "cd svelte-app && bun run check:cycles",
+    "test:cycles": "cd svelte-app && bun run test:cycles",
     "format": "bun fmt .",
     "format:check": "bun fmt --check ."
   },

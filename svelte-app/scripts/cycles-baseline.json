@@ -1,0 +1,44 @@
+{
+  "note": "Cycles runtime tolérés. Ce fichier se RELIT : chaque entrée porte sa justification, et une entrée qui ne correspond plus à un cycle réel est signalée par check-cycles (à supprimer alors). Ne pas régénérer en bloc : un nouveau cycle se casse ou se justifie ici explicitement.",
+  "tolerated": [
+    {
+      "cycle": [
+        "lib/types/events.d.ts",
+        "lib/types/materiel.types.ts",
+        "lib/types/pb.d.ts",
+        "lib/types/recipes.types.ts",
+        "lib/utils/ingredientUtils.ts",
+        "lib/utils/recipeUtils.ts"
+      ],
+      "reason": "Mélange déclaratif et valeur : pb.d.ts et recipes.types.ts n'importent qu'en `import type`, mais recipeUtils.ts importe `parseIngredients` (valeur) depuis ingredientUtils.ts, ce qui rend la composante runtime. Sortie : extraire parseIngredients de la chaîne de types, ou cesser de re-exporter les shapes métier depuis pb.d.ts."
+    },
+    {
+      "cycle": [
+        "lib/router/guards.ts",
+        "lib/router/index.ts",
+        "lib/router/routes.ts",
+        "lib/stores/EventsStore.svelte.ts",
+        "lib/stores/GlobalState.svelte.ts",
+        "lib/stores/NativeTeamsStore.svelte.ts"
+      ],
+      "reason": "Cycle de valeurs router ↔ stores. Toutes les lectures croisées sont différées : guards.ts n'utilise `navigate` que dans le corps des hooks, GlobalState ne lit `route` que dans une fonction. Sûr tant que l'entrée est `router/index.ts`. Point ouvert suivi au ticket 17 (seam d'injection + test d'ordre)."
+    },
+    {
+      "cycle": [
+        "lib/models/ProductModel.svelte.ts",
+        "lib/stores/DateRangeStore.svelte.ts",
+        "lib/types/store.types.ts",
+        "lib/utils/dateRange.ts",
+        "lib/utils/productsUtils.ts"
+      ],
+      "reason": "types/store.types.ts:285 importe `ProductModel` en valeur alors que le reste du fichier est déclaratif ; ProductModel appelle calculateProductStatsForDateRange, qui repasse par productsUtils. Sortie : déplacer l'usage de ProductModel hors de store.types.ts."
+    },
+    {
+      "cycle": [
+        "lib/stores/EventMaterielStore.svelte.ts",
+        "lib/stores/MaterielStore.svelte.ts"
+      ],
+      "reason": "Cycle connu et résolu par ordre d'évaluation déterministe : stores/register-sync-stores.ts importe MaterielStore avant EventMaterielStore. Ne pas réordonner ce module ; l'ordre est la raison pour laquelle la classe de bug « liste oubliée » ne se manifeste pas ici."
+    }
+  ]
+}

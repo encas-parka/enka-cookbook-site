@@ -11,6 +11,7 @@ backups
 # Agent
 docs/audit/
 docs/local/
+docs/graphify-out/
 .scratch/*
 !.scratch/tracker/
 !.scratch/tracker/**

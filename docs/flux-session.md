@@ -1,0 +1,178 @@
+# Flux de démarrage de session
+
+Scope: séquence réelle du démarrage d'une session — boot authentifié, boot
+visiteur, login — puis le rattrapage intra-session (resync), côté app
+(`App.svelte`, `GlobalState`) et côté lib (`db-sync/`). Lire avant de modifier
+le câblage auth/sync ou l'ordre des phases.
+Maintenance: mettre à jour quand l'ordre des phases, un seuil de resync ou le
+contrat de statut change. La référence d'API de la lib reste
+`../svelte-app/src/lib/db-sync/README.md` § Session orchestrator ; ce doc décrit
+**qui appelle l'orchestrateur, dans quel ordre, et ce que l'utilisateur voit à
+chaque échec**.
+
+## Ce que ce doc ajoute
+
+`db-sync/README.md` décrit le contrat de l'orchestrateur (ce que fait
+`startSession`, `performResync`, `purgeIdentity`). Il ne dit pas **qui les
+appelle** ni dans quel ordre relatif aux purges, au cache Dexie et aux signaux
+SSE. Cette partie vit dans `App.svelte` et `GlobalState`, et c'est là que se
+logent les écarts entre boot et login.
+
+## 1. Boot avec session existante (chemin dominant)
+
+Le cas d'usage majoritaire : rechargement de page avec un token valide.
+`appState` passe `BOOTING` → `READY` → le dashboard n'attend que le cache
+local.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as App.svelte
+    participant GS as GlobalState
+    participant Orc as SessionOrchestrator
+    participant Reg as SyncRegistry
+    participant St as participants (stores)
+    participant PB as PocketBase (SSE)
+
+    App->>PB: cleanupLegacyCaches()
+    App->>PB: ensureDbReady()
+    Note over App,PB: open défensif Dexie — base incompatible (version supérieure,<br>upgrade cassé) droppée : le cache n'est pas source de vérité
+    App->>GS: initializeAuth()
+    GS->>GS: getCurrentUser()
+    GS->>GS: ensureCacheForIdentity(userId)
+    Note over GS: purge des caches privés si le marqueur<br>d'identité en localStorage diffère
+    GS->>PB: initRealtimeSignals(handlers)
+    Note over GS,PB: PB_CONNECT + onDisconnect branchés AVANT toute<br>souscription : la 1re connexion est consommée (hasConnectedOnce),<br>toute suivante est une reconnexion → resync
+    App->>GS: loadLocalCache()
+    GS->>Reg: withCapability("loadCache") filtré par scope
+    Reg-->>St: loadCache()
+    Note over App,St: point de coupe : l'UI peut naviguer, elle a le cache
+    App->>Orc: startSession({ userId }, isStale)
+    Orc->>Orc: #proactiveAuthRefresh()
+    alt token dans la marge de 7 j
+        Orc->>App: refreshAuthToken()
+        Note over Orc,App: refus 401/400 → onAuthError (statut expired +<br>modale bloquante), session avortée sans lancer de phase
+    end
+    Orc->>Reg: withCapability("syncInitial") hors event-scoped
+    Reg-->>St: syncInitial() en Promise.allSettled
+    alt phase réseau incomplète
+        Orc->>App: onStatus("unreachable")
+        Note over Orc,App: un refus 401/400 part par onAuthError,<br>jamais par unreachable
+    end
+    Orc->>Orc: isStale() ? abandon sans souscrire
+    Orc->>Reg: withCapability("setupRealtime") hors event-scoped
+    Reg-->>PB: setupRealtime() en allSettled
+    Note over Orc,PB: symétrie C3 — le SSE s'arme même si la phase<br>réseau a échoué : c'est lui qui portera le resync suivant
+    Orc-->>App: complete (issue réseau)
+    App->>App: toast succès / « mode hors ligne » / « session expirée »
+```
+
+Deux garanties à ne pas casser :
+
+- **L'ordre purge → cache → réseau.** La purge d'identité précède les trois
+  phases : un curseur delta hérité d'une autre identité rend la sync muette
+  (curseur étranger, fallback bloqué). Au boot elle est dans
+  `initializeAuth` (`finally`), au login dans `GlobalState.#startHydration`.
+- **Le registre est complet avant l'appel.** `stores/register-sync-stores.ts`
+  doit être évalué en premier (`main.ts`) : les pages important les stores en
+  lazy, un store non évalué est invisible pour l'orchestrateur. Le test
+  d'architecture rougit en cas d'oubli.
+
+## 2. Boot visiteur
+
+Même séquence, filtre inversé : `loadLocalCache` et `syncInitial` ne prennent
+que les participants `scope: "public"` (catalogue recettes, REC-2), et
+`setupRealtime` n'est pas appelé — pas de SSE pour un visiteur. L'issue réseau
+n'est pas affichée en toast (seul un `preload("/recipe")` est différé).
+
+## 3. Login (point de coupe navigation)
+
+Le login ne repasse pas par `initializeApp` : il reprend à la phase locale,
+via `refreshAuthAfterLogin`, et la navigation part dès que le cache local est
+prêt — le réseau continue derrière.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as App.svelte
+    participant GS as GlobalState
+    participant Orc as SessionOrchestrator
+    participant PB as PocketBase (SSE)
+
+    App->>GS: handleLoginSuccess()
+    App->>App: target = consumePendingPath() ?? "/dashboard"
+    App->>PB: preload(target)
+    App->>GS: refreshAuthAfterLogin()
+    Note over GS: #user posé SANS await (le guard lit isAuthenticated<br>dès la navigation qui suit)
+    GS->>GS: ensureCacheForIdentity(userId)
+    GS->>GS: loadLocalCache()
+    Note over App,GS: la promesse résout ici — c'est le point de coupe,<br>la navigation part, le réseau continue
+    GS->>PB: initRealtimeSignals(handlers)
+    GS->>Orc: startSession({ userId }, () => !isCurrentUser())
+    Orc-->>GS: complete
+    Note over GS: #hydrationOutcome publié → globalState.hydration
+    App->>App: toast différé selon hydration
+```
+
+Cas particulier : **ré-authentification du même compte après expiration**. On
+ne redirige pas (l'utilisateur est déjà sur sa page) et on déclenche
+`notifyAuthSafety()` — un resync delta, dont le préambule remet le token à
+jour — au lieu d'une nouvelle hydratation. Le déclencheur de sûreté couvre le
+cas où une passe était déjà en vol pour la même identité.
+
+`refreshAuthAfterLogin` est idempotent par identité : deux appels concurrents
+pour le même compte (modale, magic link, inscription) partagent la même
+hydratation. Un **autre** compte repart d'une hydratation neuve — réutiliser
+celle du précédent laisserait son cache en place, sans purge ni fetch.
+
+## 4. Déclencheurs de resync et seuils
+
+Tous convergent vers `#scheduleResync` : debounce de 500 ms (fusionne les
+déclencheurs rapprochés), **drop avec `warn`** si une passe est déjà en vol (pas
+de file d'attente — les joins in-flight des stores absorbent le chevauchement).
+
+| Déclencheur          | Méthode                                                  | Seuil                                                   | `forceReconnect`      |
+| -------------------- | -------------------------------------------------------- | ------------------------------------------------------- | --------------------- |
+| Retour d'onglet      | `notifyVisibilityChange(false)`                          | masqué ≥ 30 s                                           | oui si masqué > 5 min |
+| Restauration bfcache | `notifyPageShow(persisted)`                              | ≥ 30 s ; durée inconnue → hypothèse 10 min (Safari iOS) | oui si > 5 min        |
+| Retour réseau        | `notifyOnline()`                                         | immédiat                                                | oui                   |
+| Reconnexion SSE      | `notifySseReconnect()`                                   | immédiat (sur `PB_CONNECT`)                             | non                   |
+| Filet de sûreté      | `notifyAuthSafety()` — `setInterval` 24 h dans `main.ts` | 24 h                                                    | non                   |
+
+Justification des seuils : 30 s couvre le throttling budget-based de Firefox
+(`dom.timeout.throttling_delay`) — en dessous, la connexion SSE n'a pas été
+assez retenue pour rater des données. 5 min est le seuil au-delà duquel la
+connexion SSE est supposée zombie (kill iOS, timeout proxy) ; `forceReconnect`
+ne sert qu'au diagnostic, le SDK reconnecte l'EventSource de son côté.
+
+## 5. Contrat de statut
+
+`SessionOrchestrator` n'écrit que deux états (`OrchestratorStatus`) ;
+`expired` n'est **pas** un statut de l'orchestrateur — c'est l'app qui l'écrit
+depuis son câblage de `onAuthError`, et c'est pour ça qu'un refus serveur ne
+produit jamais « Serveur indisponible ».
+
+| Statut         | Écrivain                               | Condition                                                                                                   |
+| -------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `expired`      | app (`onAuthError`)                    | refus serveur 401/400 sur le refresh ou un fetch de phase — **jamais** sur un échec réseau (`status === 0`) |
+| `unreachable`  | orchestrateur                          | phase réseau de session incomplète, ou resync incomplet                                                     |
+| `disconnected` | `pb-realtime` (signaux SSE, débouncés) | perte de connexion SSE                                                                                      |
+| `null`         | teardown                               | logout / démontage                                                                                          |
+| `connected`    | orchestrateur                          | resync complet **et** `pb.realtime.isConnected` — un resync réussi avec SSE mort n'affiche pas « connecté » |
+
+Priorité d'affichage : `expired > unreachable > disconnected > connected`.
+
+Conséquence côté UI : `startSession` renvoie l'issue **réseau** (`false` =
+session incomplète, mode hors ligne — pas une erreur d'authentification). Une
+sync incomplète n'invalide pas la session ; l'utilisateur garde ses données en
+cache.
+
+## 6. Points ouverts de la revue
+
+Trois écarts entre ce flux et le contrat annoncé par l'ADR 0005 sont suivis
+dans le tracker du run de l'effort sync
+(`.scratch/tracker/*_sync-architecture/issues/16-revue-flux-session.md`), qui ne
+vit que le temps du run : ce qui devra survivre est reversé au backlog
+`.scratch/tracker/backlog/` ou acté en ADR. En résumé : le câblage amont du boot
+reste distinct de celui du login, `startSession` renvoie `false` pour trois
+causes que l'app ne distingue pas, et la purge d'identité a deux propriétaires.

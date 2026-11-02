@@ -17,7 +17,7 @@ PocketBase (remote)  ↔  pb-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 - `pb-collection.ts` : CRUD + delta sync (curseur `updated`) + SSE → Dexie. `aw-bridge.ts` : `bridgeToMap()` / `bridgeToMapFiltered()` (liveQuery Dexie → SvelteMap, granulaire). `use-live-query.svelte.ts` : hook one-shot.
 - `pb-realtime.ts` : signaux SSE globaux (callbacks `onStatus`/`onReconnect` — la lib signale, l'app affiche ; plus d'import UI). `session-orchestrator.ts` : orchestration de session pilotée par le registre (`startSession` boot = login, resync debouncé, `ensureRealtime`, `purgeIdentity`) — lifecycle auth câblé dans GlobalState ; préambule de refresh proactif du token (marge 7 j) et refus serveur 401/400 → statut `expired` + modale de réauthentification bloquante via le callback `onAuthError` (jamais sur échec réseau).
 - Invariant des curseurs de session (porté par la couche via l'option `sessionCursor` de `createSyncCollection` : full de session à chaque début de session, filet TTL 24 h, plafond anti-horloge, `resetCursor` sur élargissement de grant en session, borne `epochFilter` du fetch complet) : [ADR 0001](adr/0001-delta-sync-cursor-invalidation.md).
-- Détail des flux : `src/lib/db-sync/README.md`.
+- Détail des flux : `src/lib/db-sync/README.md`. Séquence de démarrage d'une session (boot authentifié, boot visiteur, login), déclencheurs et seuils de resync, contrat de statut : [flux-session.md](flux-session.md).
 
 ## Pattern store (3-phase)
 

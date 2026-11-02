@@ -124,6 +124,11 @@ identity: `isAuthenticated()`, `isStale` and the two auth handlers come
 from the wiring (`GlobalState`), the status flows out through `onStatus`
 (the app wires display).
 
+This section is the lib's API contract. The app-side call order — who purges
+and loads the cache before `startSession`, how boot differs from login, the
+resync thresholds and the status writers — is documented in
+`docs/flux-session.md`.
+
 - `startSession({ userId }, isStale)` — proactive auth preamble
   (`refreshAuthToken` when the token enters the 7-day margin), then network
   phase (`syncInitial` of every non-event-scoped participant; public-only

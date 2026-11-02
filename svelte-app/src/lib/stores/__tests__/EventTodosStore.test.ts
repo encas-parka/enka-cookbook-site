@@ -1,0 +1,468 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * EventTodosStore — store event-scoped de la collection `event_todos`.
+ *
+ * Seam : vrai store + vrai pb-sync + transport PB factice (sans réseau),
+ * fake-indexeddb pour le vrai Dexie. Même machinerie que
+ * events-store-create / teamdocs-store-tags.
+ *
+ * Couvre :
+ *  - fetch scoppé `eventId` (initializeForEvent) + bridge Dexie ;
+ *  - mapping PB → UI : `task` → `taskName`, relation `assignedTo` → tableau,
+ *    `locked` jamais exposé ;
+ *  - création simple (`collection.create`) avec `locked: false` forcé ;
+ *  - création en lot (`collection.createBatch`) ;
+ *  - mise à jour (`collection.update`) et suppression (`collection.remove`) ;
+ *  - curseur par scope : le delta de revalidation ne ramène que les rows
+ *    modifiées après le curseur, et chaque event garde son propre curseur.
+ */
+
+vi.mock("pocketbase", async () => {
+  const { FakePocketBase } = await import("./harness/stub-pb");
+  return { default: FakePocketBase };
+});
+
+vi.mock("$lib/stores/GlobalState.svelte", () => ({
+  globalState: {
+    userName: "test-user",
+    userId: "test-user-0000001",
+    isAuthenticated: true,
+  },
+}));
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { currentFakePb } from "./harness/stub-pb";
+import { waitForTick } from "./harness/wait-for-tick";
+import { clearDexie } from "./harness/seed-dexie";
+import { pbDate } from "./harness/stub-pb";
+import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
+import { db, pb } from "$lib/db-sync/pb-sync";
+import type { EventTodoRecord } from "$lib/types/pb";
+import type { EventTodo } from "$lib/types/events";
+
+const EVENT_A = "t13eventa0000001";
+const EVENT_B = "t13eventb0000001";
+const USER_ID = "t13user000000001";
+const TODO_ID_1 = "t13todo000000001";
+const TODO_ID_2 = "t13todo000000002";
+const TODO_ID_3 = "t13todo000000003";
+
+const T0 = new Date("2026-06-08T10:00:00.000Z");
+const T1 = new Date("2026-06-08T11:30:00.000Z");
+
+/** PB row for the `event_todos` collection. */
+function makeEventTodoRecord(
+  overrides: Partial<EventTodoRecord> = {},
+): EventTodoRecord {
+  return {
+    id: TODO_ID_1,
+    created: pbDate(T0),
+    updated: pbDate(T0),
+    eventId: EVENT_A,
+    task: "Acheter du pain",
+    taskDescription: null,
+    dueDate: null,
+    priority: null,
+    status: "todo",
+    taskOn: "beforeEvent",
+    requiredPeopleNb: 1,
+    assignedTo: null,
+    locked: false,
+    ...overrides,
+  };
+}
+
+/** UI todo used as input to addTodo / addTodos. */
+function makeUiTodo(overrides: Partial<EventTodo> = {}): EventTodo {
+  return {
+    id: "ui-nanoid-ignored",
+    taskName: "Préparer la salle",
+    taskDescription: null,
+    dueDate: null,
+    priority: null,
+    status: "todo",
+    taskOn: "beforeEvent",
+    requiredPeopleNb: 2,
+    assignedTo: null,
+    ...overrides,
+  };
+}
+
+describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await clearDexie();
+    await eventTodosStore.destroy();
+  });
+
+  afterEach(async () => {
+    await eventTodosStore.destroy();
+  });
+
+  // ===========================================================================
+  // FETCH SCOPÉ + MAPPING
+  // ===========================================================================
+
+  it("initializeForEvent charge les rows du seul event demandé et les mappe en UI", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({
+        id: TODO_ID_1,
+        eventId: EVENT_A,
+        task: "Acheter du pain",
+        assignedTo: USER_ID,
+        locked: true,
+      }),
+      makeEventTodoRecord({
+        id: TODO_ID_2,
+        eventId: EVENT_A,
+        task: "Réserver la salle",
+        status: "done",
+      }),
+      // Row d'un autre event — ne doit pas fuiter dans le scope A.
+      makeEventTodoRecord({
+        id: TODO_ID_3,
+        eventId: EVENT_B,
+        task: "Tâche de l'event B",
+      }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+
+    expect(eventTodosStore.isInitialized).toBe(true);
+    expect(eventTodosStore.count).toBe(2);
+    const todos = eventTodosStore.todos;
+    expect(todos.map((t) => t.id).sort()).toEqual([TODO_ID_1, TODO_ID_2]);
+
+    const first = todos.find((t) => t.id === TODO_ID_1)!;
+    expect(first.taskName).toBe("Acheter du pain");
+    // Relation PB mono-valuée → tableau UI.
+    expect(first.assignedTo).toEqual([USER_ID]);
+    // `locked` n'est jamais exposé à l'UI.
+    expect("locked" in first).toBe(false);
+
+    const second = todos.find((t) => t.id === TODO_ID_2)!;
+    expect(second.status).toBe("done");
+    expect(second.assignedTo).toBeNull();
+  });
+
+  it("initializeForEvent sur un event vide laisse todos vide", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+
+    expect(eventTodosStore.isInitialized).toBe(true);
+    expect(eventTodosStore.todos).toEqual([]);
+  });
+
+  it("changer d'event réinitialise le bridge et ne montre que le nouveau scope", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A, task: "A1" }),
+      makeEventTodoRecord({ id: TODO_ID_2, eventId: EVENT_B, task: "B1" }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+    expect(eventTodosStore.todos.map((t) => t.id)).toEqual([TODO_ID_1]);
+
+    await eventTodosStore.initializeForEvent(EVENT_B);
+    await waitForTick();
+    expect(eventTodosStore.todos.map((t) => t.id)).toEqual([TODO_ID_2]);
+  });
+
+  // ===========================================================================
+  // CRÉATION
+  // ===========================================================================
+
+  it("addTodo crée une row PB, force locked=false, ignore l'id UI et mappe le retour", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+
+    const created = await eventTodosStore.addTodo(
+      EVENT_A,
+      makeUiTodo({
+        taskName: "Dresser les tables",
+        assignedTo: [USER_ID],
+      }),
+    );
+    await waitForTick();
+
+    // L'id UI a été ignoré : PB a généré son propre id de row.
+    expect(created.id).not.toBe("ui-nanoid-ignored");
+    expect(created.taskName).toBe("Dresser les tables");
+    expect(created.assignedTo).toEqual([USER_ID]);
+
+    const server = currentFakePb().records("event_todos");
+    expect(server).toHaveLength(1);
+    const row = server[0] as EventTodoRecord;
+    expect(row.id).toBe(created.id);
+    expect(row.eventId).toBe(EVENT_A);
+    expect(row.task).toBe("Dresser les tables");
+    expect(row.assignedTo).toBe(USER_ID);
+    expect(row.locked).toBe(false);
+
+    // Le store expose la nouvelle row via le bridge Dexie.
+    expect(eventTodosStore.todos.map((t) => t.id)).toContain(created.id);
+  });
+
+  it("addTodo écrit locked=false même si le payload UI n'en porte pas", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const created = await eventTodosStore.addTodo(EVENT_A, makeUiTodo());
+    const server = currentFakePb().records("event_todos");
+    expect((server[0] as EventTodoRecord).locked).toBe(false);
+    expect(created).toBeDefined();
+  });
+
+  it("addTodos crée plusieurs rows en un seul batch", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+
+    const created = await eventTodosStore.addTodos(EVENT_A, [
+      makeUiTodo({ taskName: "Tâche 1" }),
+      makeUiTodo({ taskName: "Tâche 2" }),
+      makeUiTodo({ taskName: "Tâche 3" }),
+    ]);
+    await waitForTick();
+
+    expect(created).toHaveLength(3);
+    const server = currentFakePb().records("event_todos");
+    expect(server).toHaveLength(3);
+    expect(server.map((r) => r.task).sort()).toEqual([
+      "Tâche 1",
+      "Tâche 2",
+      "Tâche 3",
+    ]);
+    expect(server.every((r) => r.locked === false)).toBe(true);
+    expect(server.every((r) => r.eventId === EVENT_A)).toBe(true);
+  });
+
+  it("addTodos sur un tableau vide ne touche ni PB ni le store", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const result = await eventTodosStore.addTodos(EVENT_A, []);
+    expect(result).toEqual([]);
+    expect(currentFakePb().records("event_todos")).toHaveLength(0);
+  });
+
+  // ===========================================================================
+  // MISE À JOUR
+  // ===========================================================================
+
+  it("updateTodo patche la row PB (statut) et le store reflète le changement", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A, status: "todo" }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+    expect(eventTodosStore.todos[0].status).toBe("todo");
+
+    await eventTodosStore.updateTodo(EVENT_A, TODO_ID_1, { status: "done" });
+    await waitForTick();
+
+    const server = currentFakePb().records("event_todos");
+    expect((server[0] as EventTodoRecord).status).toBe("done");
+    expect(eventTodosStore.todos[0].status).toBe("done");
+  });
+
+  it("updateTodo mappe assignedTo tableau → relation mono-valuée", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({
+        id: TODO_ID_1,
+        eventId: EVENT_A,
+        assignedTo: null,
+      }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+
+    await eventTodosStore.updateTodo(EVENT_A, TODO_ID_1, {
+      assignedTo: [USER_ID],
+    });
+    await waitForTick();
+
+    const server = currentFakePb().records("event_todos");
+    expect((server[0] as EventTodoRecord).assignedTo).toBe(USER_ID);
+    expect(eventTodosStore.todos[0].assignedTo).toEqual([USER_ID]);
+  });
+
+  it("updateTodo avec assignedTo vide efface la relation", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({
+        id: TODO_ID_1,
+        eventId: EVENT_A,
+        assignedTo: USER_ID,
+      }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+
+    await eventTodosStore.updateTodo(EVENT_A, TODO_ID_1, { assignedTo: null });
+    await waitForTick();
+
+    const server = currentFakePb().records("event_todos");
+    expect((server[0] as EventTodoRecord).assignedTo).toBeNull();
+    expect(eventTodosStore.todos[0].assignedTo).toBeNull();
+  });
+
+  // ===========================================================================
+  // SUPPRESSION
+  // ===========================================================================
+
+  it("deleteTodo supprime la row PB et la retire du store", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A }),
+      makeEventTodoRecord({ id: TODO_ID_2, eventId: EVENT_A }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+    expect(eventTodosStore.todos).toHaveLength(2);
+
+    await eventTodosStore.deleteTodo(EVENT_A, TODO_ID_1);
+    await waitForTick();
+
+    const server = currentFakePb().records("event_todos");
+    expect(server.map((r) => r.id)).toEqual([TODO_ID_2]);
+    expect(eventTodosStore.todos.map((t) => t.id)).toEqual([TODO_ID_2]);
+  });
+
+  // ===========================================================================
+  // CURSEUR PAR SCOPE (delta de revalidation)
+  // ===========================================================================
+
+  it("syncRevalidate ramène les rows modifiées après le curseur du scope actif", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({
+        id: TODO_ID_1,
+        eventId: EVENT_A,
+        task: "Initiale",
+        updated: pbDate(T0),
+      }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+    expect(eventTodosStore.todos.map((t) => t.taskName)).toEqual(["Initiale"]);
+
+    // Mutation serveur hors SSE (autre client) : row mise à jour après T0.
+    fake.seed("event_todos", [
+      makeEventTodoRecord({
+        id: TODO_ID_1,
+        eventId: EVENT_A,
+        task: "Mise à jour distante",
+        updated: pbDate(T1),
+      }),
+      makeEventTodoRecord({
+        id: TODO_ID_2,
+        eventId: EVENT_A,
+        task: "Nouvelle distante",
+        updated: pbDate(T1),
+      }),
+    ]);
+
+    await eventTodosStore.syncRevalidate();
+    await waitForTick();
+
+    expect(eventTodosStore.todos.map((t) => t.taskName).sort()).toEqual([
+      "Mise à jour distante",
+      "Nouvelle distante",
+    ]);
+  });
+
+  it("syncRevalidate sans event actif est un no-op silencieux", async () => {
+    await expect(eventTodosStore.syncRevalidate()).resolves.toBeUndefined();
+  });
+
+  it("le curseur est propre à chaque scope : le delta de B ne ramène pas les rows de A", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({
+        id: TODO_ID_1,
+        eventId: EVENT_A,
+        task: "A initiale",
+        updated: pbDate(T0),
+      }),
+      makeEventTodoRecord({
+        id: TODO_ID_2,
+        eventId: EVENT_B,
+        task: "B initiale",
+        updated: pbDate(T0),
+      }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+    expect(eventTodosStore.todos.map((t) => t.id)).toEqual([TODO_ID_1]);
+
+    // Le scope B est initialisé après : son curseur démarre à T0.
+    await eventTodosStore.initializeForEvent(EVENT_B);
+    await waitForTick();
+    expect(eventTodosStore.todos.map((t) => t.id)).toEqual([TODO_ID_2]);
+
+    // Mutations distantes dans les deux events après T0.
+    fake.seed("event_todos", [
+      makeEventTodoRecord({
+        id: TODO_ID_1,
+        eventId: EVENT_A,
+        task: "A distante",
+        updated: pbDate(T1),
+      }),
+      makeEventTodoRecord({
+        id: TODO_ID_2,
+        eventId: EVENT_B,
+        task: "B distante",
+        updated: pbDate(T1),
+      }),
+      makeEventTodoRecord({
+        id: TODO_ID_3,
+        eventId: EVENT_A,
+        task: "A nouvelle",
+        updated: pbDate(T1),
+      }),
+    ]);
+
+    // Revalidation sur B : le delta ne doit ramener que B.
+    await eventTodosStore.syncRevalidate();
+    await waitForTick();
+    expect(eventTodosStore.todos.map((t) => t.taskName).sort()).toEqual([
+      "B distante",
+    ]);
+
+    // Retour sur A : initializeForEvent recharge le scope A (rows A de T1).
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+    expect(eventTodosStore.todos.map((t) => t.taskName).sort()).toEqual([
+      "A distante",
+      "A nouvelle",
+    ]);
+  });
+
+  // ===========================================================================
+  // NETTOYAGE
+  // ===========================================================================
+
+  it("purgeLocal vide le cache local et réinitialise le scope", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+    expect(eventTodosStore.todos).toHaveLength(1);
+
+    await eventTodosStore.purgeLocal();
+    expect(eventTodosStore.todos).toEqual([]);
+    expect(eventTodosStore.isInitialized).toBe(false);
+    expect(await db.eventTodos.count()).toBe(0);
+  });
+});

@@ -6,10 +6,10 @@
  * EventTodoModal — création, édition en série et édition d'une tâche
  * (ADR 0004, W/V — item checklist §7 « Modification d'une tâche »).
  *
- * Seam : vraie modale montée en jsdom ; `eventsStore` est remplacé par des
- * espions — le contrat du composant est l'appel store (arguments exacts),
+ * Seam : vraie modale montée en jsdom ; `eventTodosStore` est remplacé par
+ * des espions — le contrat du composant est l'appel store (arguments exacts),
  * les toasts et la fermeture ; le write path du store est couvert par les
- * tests store (`events-store-*`).
+ * tests store (`EventTodosStore.test.ts`).
  *
  * Contrats épinglés :
  *  - édition : le formulaire est prérempli de la tâche (échéance tronquée au
@@ -23,14 +23,14 @@
  *    tout décocher → avertissement, zéro write
  */
 
-const eventsStoreMock = vi.hoisted(() => ({
+const eventTodosStoreMock = vi.hoisted(() => ({
   updateTodo: vi.fn(() => Promise.resolve()),
   addTodo: vi.fn(() => Promise.resolve()),
   addTodos: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("$lib/stores/EventsStore.svelte", () => ({
-  eventsStore: eventsStoreMock,
+vi.mock("$lib/stores/EventTodosStore.svelte", () => ({
+  eventTodosStore: eventTodosStoreMock,
 }));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
@@ -93,7 +93,6 @@ function mountModal(
     eventId: TEST_EVENT_ID,
     todoToEdit: props.todoToEdit ?? null,
     contributors: props.contributors ?? [],
-    currentTodos: [],
     onClose,
   });
   // Le test attend que onClose ferme réellement la modale — le patron du
@@ -122,9 +121,9 @@ function titleInput(target: HTMLElement): HTMLInputElement {
 beforeEach(() => {
   vi.restoreAllMocks();
   toastStub.reset();
-  eventsStoreMock.updateTodo.mockClear();
-  eventsStoreMock.addTodo.mockClear();
-  eventsStoreMock.addTodos.mockClear();
+  eventTodosStoreMock.updateTodo.mockClear();
+  eventTodosStoreMock.addTodo.mockClear();
+  eventTodosStoreMock.addTodos.mockClear();
 });
 afterEach(() => cleanupSvelte());
 
@@ -161,8 +160,8 @@ describe("EventTodoModal — édition", () => {
 
     // Fin de chaîne d'abord : la fermeture prouve la résolution du store
     await expectModalClosed(target, "la modale d'édition");
-    expect(eventsStoreMock.updateTodo).toHaveBeenCalledTimes(1);
-    expect(eventsStoreMock.updateTodo).toHaveBeenCalledWith(
+    expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledTimes(1);
+    expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
       TEST_EVENT_ID,
       todo.id,
       expect.objectContaining({
@@ -185,7 +184,7 @@ describe("EventTodoModal — création individuelle", () => {
     expect(toastStub.warning).toHaveBeenCalledWith(
       "Le titre de la tâche est requis",
     );
-    expect(eventsStoreMock.addTodo).not.toHaveBeenCalled();
+    expect(eventTodosStoreMock.addTodo).not.toHaveBeenCalled();
     expect(modalDialog(target)).not.toBeNull();
   });
 
@@ -196,8 +195,8 @@ describe("EventTodoModal — création individuelle", () => {
     getByText(target, "button", "Créer la tâche").click();
 
     await expectModalClosed(target, "la modale de création");
-    expect(eventsStoreMock.addTodo).toHaveBeenCalledTimes(1);
-    expect(eventsStoreMock.addTodo).toHaveBeenCalledWith(
+    expect(eventTodosStoreMock.addTodo).toHaveBeenCalledTimes(1);
+    expect(eventTodosStoreMock.addTodo).toHaveBeenCalledWith(
       TEST_EVENT_ID,
       expect.objectContaining({
         taskName: "Préparer la salle",
@@ -219,7 +218,7 @@ describe("EventTodoModal — création individuelle", () => {
     await vi.waitFor(() => {
       expect(toastStub.success).toHaveBeenCalledWith("Tâche créée");
     });
-    expect(eventsStoreMock.addTodo).toHaveBeenCalledTimes(1);
+    expect(eventTodosStoreMock.addTodo).toHaveBeenCalledTimes(1);
     expect(modalDialog(target)).not.toBeNull();
     expect(titleInput(target).value).toBe("");
   });
@@ -254,8 +253,9 @@ describe("EventTodoModal — listes prédéfinies", () => {
     await vi.waitFor(() => {
       expect(toastStub.success).toHaveBeenCalledWith("9 tâche(s) créée(s)");
     });
-    expect(eventsStoreMock.addTodos).toHaveBeenCalledTimes(1);
-    const created = eventsStoreMock.addTodos.mock.calls[0][1] as EventTodo[];
+    expect(eventTodosStoreMock.addTodos).toHaveBeenCalledTimes(1);
+    const created = eventTodosStoreMock.addTodos.mock
+      .calls[0][1] as EventTodo[];
     expect(created).toHaveLength(9);
     expect(created.every((t) => t.status === "todo")).toBe(true);
     expect(created.some((t) => t.taskOn === "afterEvent")).toBe(false);
@@ -280,6 +280,6 @@ describe("EventTodoModal — listes prédéfinies", () => {
         "Sélectionnez au moins une tâche",
       );
     });
-    expect(eventsStoreMock.addTodos).not.toHaveBeenCalled();
+    expect(eventTodosStoreMock.addTodos).not.toHaveBeenCalled();
   });
 });

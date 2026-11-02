@@ -27,6 +27,7 @@ const CLEARED_TABLES = [
   db.materiels,
   db.materielLoans,
   db.eventMateriels,
+  db.eventTodos,
   db.events,
   db.teamdocs,
   db.locks,

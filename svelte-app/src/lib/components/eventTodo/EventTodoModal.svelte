@@ -10,7 +10,7 @@
     AlignLeft,
     List,
   } from "@lucide/svelte";
-  import { eventsStore } from "$lib/stores/EventsStore.svelte";
+  import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
   import type { EventTodo } from "$lib/types/events";
   import type { EventContributor } from "$lib/types/events";
   import type {
@@ -32,9 +32,7 @@
     eventId: string;
     todoToEdit?: EventTodo | null;
     contributors?: EventContributor[];
-    currentTodos?: EventTodo[];
     onClose: () => void;
-    onSave?: (todos: EventTodo[]) => void;
   }
 
   let {
@@ -42,9 +40,7 @@
     eventId,
     todoToEdit,
     contributors = [],
-    currentTodos = [],
     onClose,
-    onSave,
   }: Props = $props();
 
   // Form State
@@ -159,7 +155,7 @@
           assignedTo: assignedTo.length > 0 ? assignedTo : null,
         };
 
-        await eventsStore.updateTodo(eventId, todoToEdit.id, updates);
+        await eventTodosStore.updateTodo(eventId, todoToEdit.id, updates);
         toastService.success("Tâche mise à jour");
         handleClose();
       } else {
@@ -176,7 +172,7 @@
           status: "todo" as EventTodoStatus,
         };
 
-        await eventsStore.addTodo(eventId, newTodo);
+        await eventTodosStore.addTodo(eventId, newTodo);
         toastService.success("Tâche créée");
 
         if (createAnother) {
@@ -199,13 +195,11 @@
     onClose();
   }
 
-  // Handle assignee toggle from BtnGroupCheck
+  // Handle assignee toggle from BtnGroupCheck. La relation PB `assignedTo`
+  // est mono-valuée (maxSelect 1) : sélectionner une personne remplace
+  // l'assigné courant, décocher la personne assignée libère la tâche.
   function handleToggleAssignee(userId: string) {
-    if (assignedTo.includes(userId)) {
-      assignedTo = assignedTo.filter((id) => id !== userId);
-    } else {
-      assignedTo = [...assignedTo, userId];
-    }
+    assignedTo = assignedTo.includes(userId) ? [] : [userId];
   }
 
   // Bulk task state
@@ -275,7 +269,7 @@
         status: "todo" as EventTodoStatus,
       }));
 
-      await eventsStore.addTodos(eventId, newTodos);
+      await eventTodosStore.addTodos(eventId, newTodos);
       toastService.success(`${newTodos.length} tâche(s) créée(s)`);
       handleClose();
     } catch (e) {

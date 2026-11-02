@@ -83,7 +83,9 @@ export type Main = PbDoc & {
   status: EventsStatusOptions | null;
   guestUsers: string[] | null;
   location: string | null;
-  // JSON fields — shape écrit/parsé par le client (cf. events.d.ts)
+  // JSON fields — shape écrit/parsé par le client (cf. events.d.ts).
+  // `todos` reste dans le schéma serveur mais est gelé depuis le ticket 13 :
+  // l'app ne le lit ni ne l'écrit, les todos vivent dans `event_todos`.
   meals: EventMeal[] | null;
   contributors: EventContributor[] | null;
   todos: EventTodo[] | null;
@@ -266,8 +268,11 @@ export type Locks = PbDoc & {
   userId: string | null;
 };
 
-/** EventTodo (collection: "event_todos") — aligned with EventTodosRecord */
-export type EventTodo = PbDoc & {
+/** EventTodoRecord (collection: "event_todos") — aligned with EventTodosRecord.
+ *  Distinct du type UI `EventTodo` (types/events.d.ts) : la collection porte
+ *  `task` (requis), une relation mono-valuée `assignedTo` et un `taskOn`
+ *  select ; l'UI expose `taskName` et un tableau d'assignés. */
+export type EventTodoRecord = PbDoc & {
   eventId: string;
   task: string;
   taskOn: string | null;

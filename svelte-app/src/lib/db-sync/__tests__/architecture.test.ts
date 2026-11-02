@@ -31,7 +31,7 @@ import "$lib/stores/register-sync-stores";
 
 /**
  * Inventaire attendu — la fixture fait foi (checklist « ajouter un store »,
- * docs/svelte-app.md). 11 collections via createSyncCollection + teams
+ * docs/svelte-app.md). 12 collections via createSyncCollection + teams
  * (syncée à la main, participant sans collection déclarée) + les 2
  * participants non-collection de GlobalState.
  */
@@ -39,6 +39,7 @@ const EXPECTED_COLLECTIONS = [
   "categories",
   "deletions",
   "event_materiel",
+  "event_todos",
   "events",
   "ingredients",
   "materiel",

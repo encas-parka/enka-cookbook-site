@@ -10,7 +10,7 @@ import {
 import type { EventTodo } from "$lib/types/events";
 
 // Les valeurs runtime des enums PB sont la source de vérité côté client
-// (events.todos est un JSON écrit par le client — cf. types/events.d.ts).
+// (les colonnes de `event_todos` sont typées dans pb-generated.ts).
 // Ce fichier charge le module au top-level : si les enums sont importés
 // comme types au lieu de valeurs, PRIORITY_ORDER explose à l'import.
 import {

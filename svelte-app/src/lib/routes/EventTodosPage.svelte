@@ -1,10 +1,11 @@
 <script lang="ts">
   import { fade } from "svelte/transition";
   import { SvelteSet } from "svelte/reactivity";
+  import { untrack } from "svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
+  import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
-  import { toastService } from "$lib/services/toast.service.svelte";
   import { route } from "$lib/router";
   import { getContributors } from "$lib/utils/event-stats-helpers";
   import EventTodoList from "$lib/components/eventTodo/EventTodoList.svelte";
@@ -30,14 +31,44 @@
       currentEvent?.status !== "canceled",
   );
 
-  // Unique taskOn types in event todos
+  // Unique taskOn types in event todos (depuis le store, plus currentEvent.todos)
   const uniqueTaskOnTypes = $derived.by(() => {
-    if (!currentEvent?.todos) return [];
     const types = new SvelteSet<string>();
-    currentEvent.todos.forEach((todo: any) => {
+    eventTodosStore.todos.forEach((todo) => {
       if (todo.taskOn) types.add(todo.taskOn);
     });
     return Array.from(types);
+  });
+
+  // Init keyée sur l'id — « init par id, jamais par montage » : sv-router
+  // réutilise le composant entre /event/A et /event/B, l'effet rejoue donc
+  // l'initialisation au changement d'id (le store reset son bridge seul).
+  let initialisedFor = $state<string | null>(null);
+  // Non réactif : anti-doublon pendant l'init, sans déclencher de re-run.
+  let initInFlightFor: string | null = null;
+
+  $effect(() => {
+    if (!eventId || !currentEvent) return;
+    if (initialisedFor === eventId || initInFlightFor === eventId) return;
+
+    initInFlightFor = eventId;
+    const id = eventId;
+    void untrack(async () => {
+      try {
+        await eventTodosStore.initializeForEvent(id);
+        // Succès seul marque l'init faite : un échec laisse l'id « non fait »
+        // et le prochain re-run de l'effet (changement d'event, arrivée de la
+        // donnée) retente.
+        initialisedFor = id;
+      } catch (error) {
+        console.error(
+          "[EventTodosPage] Erreur lors de l'initialisation:",
+          error,
+        );
+      } finally {
+        if (initInFlightFor === id) initInFlightFor = null;
+      }
+    });
   });
 
   // Max-width based on number of types
@@ -58,19 +89,6 @@
       });
     }
   });
-
-  // Handle todos change from EventTodoList
-  async function handleTodosChange(todos: any[]) {
-    if (!eventId || !currentEvent) return;
-
-    try {
-      await eventsStore.updateEvent(eventId, { todos });
-      toastService.success("Tâches mises à jour");
-    } catch (error) {
-      console.error("[EventTodosPage] Erreur sauvegarde des tâches:", error);
-      toastService.error("Erreur lors de la sauvegarde des tâches");
-    }
-  }
 </script>
 
 {#snippet navActions()}
@@ -98,13 +116,13 @@
       <div class="mb-4 flex items-center gap-4">
         <ListTodo class="text-primary size-5" />
         <h2 class="text-xl font-bold">
-          Tâches ({currentEvent.todos.length}) - {currentEvent.name}
+          Tâches ({eventTodosStore.todos.length}) - {currentEvent.name}
         </h2>
       </div>
       <EventTodoList
-        event={currentEvent}
+        eventId={currentEvent.id}
+        todos={eventTodosStore.todos}
         {contributors}
-        onTodosChange={handleTodosChange}
         disabled={!canEdit}
       />
     </div>

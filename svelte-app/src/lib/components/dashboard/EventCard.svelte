@@ -19,7 +19,6 @@
   import {
     getMealsCount,
     getTotalRecipes,
-    getTodosCount,
   } from "$lib/utils/event-stats-helpers";
   import { slide } from "svelte/transition";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
@@ -173,7 +172,7 @@
         }}
       >
         <ListTodo class="size-4 @max-xs:size-3" />
-        Tâches ({getTodosCount(event)})
+        Tâches
       </button>
 
       <button

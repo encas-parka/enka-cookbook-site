@@ -4,8 +4,8 @@
  * Architecture:
  * - pb-sync: Dexie (db.events) + delta sync + SSE realtime + optimistic writes
  * - bridgeToMap: liveQuery → SvelteMap<Main> (raw PB data)
- * - $derived: EnrichedEvent with parsed meals/contributors/todos
- * - Business logic: CRUD, invitations, meals, todos, poster configs
+ * - $derived: EnrichedEvent with parsed meals/contributors
+ * - Business logic: CRUD, invitations, meals, poster configs
  *
  * Flux de données:
  * Lecture :  Dexie → liveQuery → SvelteMap<Main> → $derived → EnrichedEvent → UI
@@ -26,8 +26,6 @@ import type {
   EventMeal,
   EventMealRecipe,
   EventContributor,
-  EventTodo,
-  EventTodoStatus,
   EventStatus,
 } from "$lib/types/events.d";
 import type { RecettesTypeR } from "$lib/types/recipes.types";
@@ -39,7 +37,6 @@ import { globalState } from "./GlobalState.svelte";
 import {
   parseEventMeals,
   parseEventContributors,
-  parseEventTodos,
   getEventDates,
 } from "$lib/utils/events.utils";
 import {
@@ -116,7 +113,7 @@ export class EventsStore {
 
   /**
    * Transforme un événement brut (Main) en événement enrichi (EnrichedEvent).
-   * Les champs meals/contributors/todos sont parsés en objets typés.
+   * Les champs meals/contributors sont parsés en objets typés.
    * Compatible Appwrite (JSON strings) et PocketBase (objets natifs).
    */
   #enrichEvent(main: Main): EnrichedEvent {
@@ -126,7 +123,6 @@ export class EventsStore {
       teams: main.teams || undefined,
       meals: parseEventMeals(main.meals),
       contributors: parseEventContributors(main.contributors),
-      todos: parseEventTodos(main.todos),
     };
   }
 
@@ -591,7 +587,8 @@ export class EventsStore {
   /**
    * Prépare les données de mise à jour pour PocketBase.
    * PocketBase gère le JSON nativement — pas de stringify nécessaire.
-   * meals/contributors/todos sont envoyés en objets natifs.
+   * meals/contributors sont envoyés en objets natifs ; `events.todos` est
+   * gelé (ticket 13) et n'apparaît plus dans les payloads.
    */
   #serializeUpdateData(data: UpdateEventData): Record<string, unknown> {
     const serialized: Record<string, unknown> = {};
@@ -616,9 +613,6 @@ export class EventsStore {
     }
     if (data.guestUsers !== undefined) {
       serialized.guestUsers = data.guestUsers;
-    }
-    if (data.todos !== undefined) {
-      serialized.todos = data.todos;
     }
 
     return serialized;
@@ -681,7 +675,6 @@ export class EventsStore {
       createdBy: globalState.userId,
       teams: data.teams ?? [],
       contributors: data.contributors ?? [],
-      todos: data.todos ?? [],
       status: data.status || "proposition",
     } as unknown as Omit<Main, "id" | "created" | "updated">;
 
@@ -1243,148 +1236,6 @@ export class EventsStore {
     }
 
     return await this.updateEvent(eventId, { meals });
-  }
-
-  // =============================================================================
-  // PUBLIC API - TODOS
-  // =============================================================================
-
-  /**
-   * Récupère les todos d'un événement
-   */
-  getTodos(eventId: string): EventTodo[] {
-    const event = this.#enrichedMap.get(eventId);
-    if (!event) return [];
-    return event.todos;
-  }
-
-  /**
-   * Ajoute un todo à un événement
-   */
-  async addTodo(eventId: string, todo: EventTodo): Promise<EnrichedEvent> {
-    try {
-      const event = this.#enrichedMap.get(eventId);
-      if (!event) throw new Error("Événement introuvable");
-
-      const todos = [...event.todos, todo];
-      return await this.updateEvent(eventId, { todos });
-    } catch (err) {
-      console.error(`[EventsStore] Erreur ajout todo:`, err);
-      throw err;
-    }
-  }
-
-  /**
-   * Ajoute plusieurs todos à un événement
-   */
-  async addTodos(eventId: string, todos: EventTodo[]): Promise<EnrichedEvent> {
-    try {
-      const event = this.#enrichedMap.get(eventId);
-      if (!event) throw new Error("Événement introuvable");
-
-      const updatedTodos = [...event.todos, ...todos];
-      return await this.updateEvent(eventId, { todos: updatedTodos });
-    } catch (err) {
-      console.error(`[EventsStore] Erreur ajout todos:`, err);
-      throw err;
-    }
-  }
-
-  /**
-   * Met à jour le statut d'un todo via mise à jour directe du record.
-   * Avec PocketBase, plus de Cloud Function nécessaire — update atomique sur le champ todos.
-   */
-  async updateTodoStatus(
-    eventId: string,
-    todoId: string,
-    status: EventTodoStatus,
-  ): Promise<void> {
-    try {
-      const event = this.#enrichedMap.get(eventId);
-      if (!event) throw new Error("Événement introuvable");
-
-      const todos = event.todos.map((t) =>
-        t.id === todoId ? { ...t, status } : t,
-      );
-
-      await this.#collection.update(eventId, { todos } as Partial<Main>);
-    } catch (err) {
-      console.error(`[EventsStore] Erreur updateTodoStatus:`, err);
-      throw err;
-    }
-  }
-
-  /**
-   * Toggle l'assignation d'un todo via mise à jour directe du record.
-   * Avec PocketBase, plus de Cloud Function nécessaire.
-   */
-  async toggleTodoAssignment(eventId: string, todoId: string): Promise<void> {
-    try {
-      const userId = globalState.userId;
-      if (!userId) throw new Error("Utilisateur non connecté");
-
-      const event = this.#enrichedMap.get(eventId);
-      if (!event) throw new Error("Événement introuvable");
-
-      const todos = event.todos.map((t) => {
-        if (t.id !== todoId) return t;
-
-        const assignedTo = t.assignedTo ?? [];
-        const isAssigned = assignedTo.includes(userId);
-
-        return {
-          ...t,
-          assignedTo: isAssigned
-            ? assignedTo.filter((id) => id !== userId)
-            : [...assignedTo, userId],
-        };
-      });
-
-      await this.#collection.update(eventId, { todos } as Partial<Main>);
-    } catch (err) {
-      console.error(`[EventsStore] Erreur toggleTodoAssignment:`, err);
-      throw err;
-    }
-  }
-
-  /**
-   * Met à jour un todo dans un événement (par id)
-   */
-  async updateTodo(
-    eventId: string,
-    todoId: string,
-    updates: Partial<EventTodo>,
-  ): Promise<EnrichedEvent> {
-    try {
-      const event = this.#enrichedMap.get(eventId);
-      if (!event) throw new Error("Événement introuvable");
-
-      const todos = event.todos.map((t) =>
-        t.id === todoId
-          ? { ...t, ...updates, updatedAt: new Date().toISOString() }
-          : t,
-      );
-      return await this.updateEvent(eventId, { todos });
-    } catch (err) {
-      console.error(`[EventsStore] Erreur maj todo:`, err);
-      throw err;
-    }
-  }
-
-  /**
-   * Supprime un todo d'un événement (par id)
-   */
-  async deleteTodo(eventId: string, todoId: string): Promise<EnrichedEvent> {
-    try {
-      const event = this.#enrichedMap.get(eventId);
-      if (!event) throw new Error("Événement introuvable");
-
-      const todos = event.todos.filter((t) => t.id !== todoId);
-      return await this.updateEvent(eventId, { todos });
-    } catch (err) {
-      console.error(`[EventsStore] Erreur suppression todo:`, err);
-      throw err;
-    }
   }
 
   // =============================================================================

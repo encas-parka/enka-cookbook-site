@@ -1,16 +1,12 @@
 /**
  * Utilitaires pour EventTodo
- * Parsing et validation des priorités
+ * Parsing et validation des priorités, statuts et échéances.
  *
- * ÉTAT (documenté 08-10, décision C3 reportée) : ce module n'a plus
- * d'importeur — la page Tâches lit/écrit le champ JSON `events.todos`
- * (embedded), pas la collection `event_todos`. Celle-ci reste en base
- * DORMANTE (17 records d'archive migrés : 2 standalone Appwrite + 15
- * extraits des events) : son schéma relationnel (`assignedTo`) offre une
- * granularité par-tâche que le JSON embedded n'a pas — la conserver
- * facilite une migration vers une collection dédiée si le produit la veut
- * (permissions par todo). Ne pas supprimer sans trancher C3.
- * Contexte : .agents/plans/6_migration-evaluation.md § 5.
+ * Depuis le ticket 13, les todos vivent dans la collection `event_todos`
+ * (un record par tâche, `EventTodosStore` côté client) : le champ JSON
+ * `events.todos` est gelé et n'est plus lu ni écrit. Ce module reste
+ * purement fonctionnel (aucun accès store ni réseau) — les helpers de
+ * priorité/statut servent à l'UI et aux tests.
  */
 
 import type {

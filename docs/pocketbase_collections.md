@@ -23,7 +23,7 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 | `products`       | ProductsStore            | via `eventId.*` ; unique `(eventId, productName)`                                      |
 | `purchases`      | ProductsStore            | via `eventId.*`                                                                        |
 | `event_materiel` | EventMaterielStore       | via `eventId.*`                                                                        |
-| `event_todos`    | **aucun**                | via `eventId.*` (mais sans `eventId.createdBy` — voir anomalies)                       |
+| `event_todos`    | EventTodosStore          | via `eventId.*` (membre/invité/créateur)                                               |
 | `materiel`       | MaterielStore            | owner ou équipe                                                                        |
 | `materiel_loan`  | MaterielStore            | emprunteur / équipe propriétaire ; create = responsable ou équipe                      |
 | `recipes`        | RecipesStore             | **lecture publique** (list/view vides) ; update = créateur ou `permissionWrite ~`      |
@@ -48,18 +48,14 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 - **`notifications`** — aucune référence runtime (`NotificationStore` a été
   supprimé lors de la migration, PB SSE natif l'a remplacée). Les règles
   self-only la rendent inoffensive, mais la collection est morte.
-- **`event_todos`** — la page Tâches lit/écrit le **champ JSON
-  `events.todos`** directement (cf. `lib/utils/event-todo.utils.ts`) ;
-  la collection dédiée n'est jamais adressée. Deux modèles coexistent :
-  le JSON est le seul vivant.
 
 ## Points surprenants / asymétries notables
 
-1. **`event_todos` vs `events.todos`** (le plus surprenant) : une
-   collection entière dédiée existe, avec ses règles et son champ
-   `assignedTo` relationnel, mais l'app fait tout via un JSON non
-   traversable sur `events`. Conséquence : pas de query ni d'index
-   possibles sur les tâches, et double source de vérité dans le schéma.
+1. **`events.todos` gelé** : le champ JSON reste dans le schéma serveur
+   (drop prévu dans une release ultérieure, hors ticket 13) mais l'app ne le
+   lit ni ne l'écrit plus — les todos vivent dans la collection `event_todos`
+   (un record par todo, ids conservés par l'import one-shot). Aucun dual-write :
+   le JSON est figé à l'état de la bascule.
 2. **`categories.updateRule`/`deleteRule` = None** : personne (même
    superuser via API rules) ne peut modifier une catégorie par l'API —
    le create est ouvert à tout authentifié. Asymétrie create vs
@@ -235,8 +231,8 @@ teams (relation) = grant équipe vivant
   entière n'existe nulle part en base — l'UI le dérive à la lecture ; un
   lecteur hors UI (script, export) doit rejouer la même dérivation.
 - **Le registre n'est requêtable par rien** : pas de query ni d'index sur
-  les invitations (json non traversable) — même limite que
-  `events.todos` (cf. asymétrie n° 1).
+  les invitations (json non traversable) — même limite que les JSON
+  `events.meals`/`events.contributors`.
 
 ## Collection `deletions` (tombstones)
 

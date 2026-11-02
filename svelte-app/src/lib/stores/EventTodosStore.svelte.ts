@@ -1,0 +1,389 @@
+/**
+ * EventTodosStore — todos d'un event sur la collection `event_todos`.
+ *
+ * Architecture :
+ * - Dexie table `eventTodos` (persistance offline) — table indexée depuis v1,
+ *   dormante jusqu'ici (0 usage runtime).
+ * - Collection PB `event_todos` : participant event-scoped du registre
+ *   (fetch scoppé `eventId`, curseur par scope comme `event_materiel`).
+ *   Pas de `sessionCursor` : le grant passe par `eventId.*`, le scope du
+ *   curseur aligne déjà le grant. Pas de `resetCursorAndSync` : le join
+ *   d'équipe n'élargit pas event_todos au-delà de la visibilité de l'event,
+ *   réparée par `events`.
+ * - bridgeToMapFiltered scoped par eventId (réactivité fine)
+ * - CRUD via pb-sync (create / createBatch / update / remove).
+ *
+ * Décisions de mapping (documentées) :
+ * - Le store expose le type UI `EventTodo` (types/events.d.ts) pour minimiser
+ *   le churn : `task` PB → `taskName` UI ; relation `assignedTo` mono-valuée
+ *   → tableau UI (`[assignedTo]` ou null).
+ * - `locked` non exposé : champ PB sans consommateur UI ; écrit à false à la
+ *   création, jamais lu par l'app.
+ * - `assignedTo` : la relation PB est mono-valuée (maxSelect 1) alors que le
+ *   type UI porte un tableau — on lit `[assignedTo]`, on écrit le premier
+ *   élément. La perte multi-assignés est assumée (décision ticket 13 :
+ *   « assignedTo array → premier user mappé »).
+ * - `taskOn` : select PB (`beforeEvent`/`onEvent`/`afterEvent`) → même string
+ *   côté UI, aucun mapping de valeur nécessaire (bascule date → select portée
+ *   par la migration 1793700000).
+ */
+
+import type { EventTodoRecord } from "$lib/types/pb";
+import type { EventTodo, EventTodoTaskOn } from "$lib/types/events";
+import {
+  createSyncCollection,
+  bridgeToMapFiltered,
+  db,
+  pb,
+  syncRegistry,
+  type BridgeResult,
+} from "$lib/db-sync/pb-sync";
+import { globalState } from "./GlobalState.svelte";
+
+/** Convertit une row PB en EventTodo UI. */
+function toUiTodo(row: EventTodoRecord): EventTodo {
+  return {
+    id: row.id,
+    taskName: row.task,
+    taskDescription: row.taskDescription ?? null,
+    dueDate: row.dueDate ?? null,
+    priority: row.priority ?? null,
+    status: row.status ?? null,
+    taskOn: (row.taskOn as EventTodoTaskOn | null) ?? null,
+    requiredPeopleNb: row.requiredPeopleNb ?? 1,
+    assignedTo: row.assignedTo ? [row.assignedTo] : null,
+  };
+}
+
+/** Convertit un EventTodo UI en payload PB (sans id ni champs système). */
+function toPbPayload(
+  eventId: string,
+  todo: EventTodo,
+): Omit<EventTodoRecord, "id" | "created" | "updated"> {
+  return {
+    eventId,
+    task: todo.taskName,
+    taskDescription: todo.taskDescription ?? null,
+    dueDate: todo.dueDate ?? null,
+    priority: todo.priority ?? null,
+    status: todo.status ?? null,
+    taskOn: todo.taskOn ?? null,
+    requiredPeopleNb: todo.requiredPeopleNb ?? 1,
+    assignedTo: todo.assignedTo?.[0] ?? null,
+    locked: false,
+  };
+}
+
+/** Convertit un patch UI en patch PB (champs présents seulement). */
+function toPbUpdate(updates: Partial<EventTodo>): Partial<EventTodoRecord> {
+  const pbUpdate: Partial<EventTodoRecord> = {};
+  if (updates.taskName !== undefined) pbUpdate.task = updates.taskName;
+  if (updates.taskDescription !== undefined)
+    pbUpdate.taskDescription = updates.taskDescription;
+  if (updates.dueDate !== undefined) pbUpdate.dueDate = updates.dueDate;
+  if (updates.priority !== undefined) pbUpdate.priority = updates.priority;
+  if (updates.status !== undefined) pbUpdate.status = updates.status;
+  if (updates.taskOn !== undefined) pbUpdate.taskOn = updates.taskOn;
+  if (updates.requiredPeopleNb !== undefined)
+    pbUpdate.requiredPeopleNb = updates.requiredPeopleNb;
+  if (updates.assignedTo !== undefined)
+    pbUpdate.assignedTo = updates.assignedTo?.[0] ?? null;
+  return pbUpdate;
+}
+
+export class EventTodosStore {
+  // pb-sync collection (CRUD + sync)
+  #collection = createSyncCollection<EventTodoRecord>(
+    pb,
+    db.eventTodos,
+    "event_todos",
+    { scopeField: "eventId" },
+  );
+
+  // Bridge scoped dynamiquement par eventId
+  #bridge: BridgeResult<EventTodoRecord> | null = null;
+  #rows = $state<Map<string, EventTodoRecord>>(new Map());
+
+  // État réactif
+  #loading = $state(false);
+  #error = $state<string | null>(null);
+  #isInitialized = $state(false);
+  #isRealtimeActive = $state(false);
+  #realtimeInitialized = false;
+  #revalidating = false;
+  #currentEventId: string | null = null;
+
+  constructor() {
+    // Déclaration SyncManager (ADR 0005) : participant event-scoped —
+    // exclu des phases de session (boot/login), revalidation no-op hors
+    // event actif. Le realtime est armé par initializeForEvent : pas de
+    // méthode setupRealtime wrappable, la capacité n'est pas déclarée.
+    const store = this;
+    syncRegistry.register({
+      id: "event_todos",
+      scope: "event-scoped",
+      syncRevalidate: () => store.syncRevalidate(),
+      purgeLocal: () => store.purgeLocal(),
+      get realtimeActive() {
+        return store.isRealtimeActive;
+      },
+    });
+  }
+
+  // Getters simples
+  get loading() {
+    return this.#loading;
+  }
+  get error() {
+    return this.#error;
+  }
+  get isInitialized() {
+    return this.#isInitialized;
+  }
+  get isRealtimeActive() {
+    return this.#isRealtimeActive;
+  }
+  get count() {
+    return this.#rows.size;
+  }
+
+  // Propriétés réactives ($derived)
+  #rowsList = $derived(Array.from(this.#rows.values()));
+  #todos = $derived(this.#rowsList.map(toUiTodo));
+  get todos() {
+    return this.#todos;
+  }
+
+  // =============================================================================
+  // INITIALISATION PAR EVENT
+  // =============================================================================
+
+  async initializeForEvent(eventId: string): Promise<void> {
+    // Si déjà chargé pour le même event, ne pas recharger
+    if (this.#currentEventId === eventId && this.#isInitialized) {
+      console.log(`[EventTodosStore] Déjà initialisé pour event ${eventId}`);
+      return;
+    }
+
+    // Si on change d'event, détruire le bridge précédent
+    if (this.#bridge) {
+      this.#bridge.subscription.unsubscribe();
+      this.#bridge = null;
+      this.#rows = new Map();
+    }
+
+    this.#loading = true;
+    this.#error = null;
+
+    try {
+      this.#currentEventId = eventId;
+
+      // Phase 1+2: Bridge + Sync via pb-sync
+      this.#bridge = bridgeToMapFiltered(db.eventTodos, (t) =>
+        t.where("eventId").equals(eventId).toArray(),
+      );
+      this.#rows = this.#bridge.map;
+
+      await this.#collection.initialFetch({
+        filter: ["eventId = {:eventId}", { eventId }],
+        scopeKey: eventId,
+      });
+
+      // Phase 3: Realtime
+      if (globalState.isAuthenticated && !this.#realtimeInitialized) {
+        this.#collection.subscribe();
+        this.#isRealtimeActive = true;
+        this.#realtimeInitialized = true;
+      }
+
+      this.#isInitialized = true;
+      console.log(
+        `[EventTodosStore] Initialisé pour event ${eventId}: ${this.#rows.size} items`,
+      );
+    } catch (err) {
+      this.#error =
+        err instanceof Error ? err.message : "Erreur d'initialisation";
+      console.error("[EventTodosStore] InitializeForEvent error:", err);
+    } finally {
+      this.#loading = false;
+    }
+  }
+
+  // =============================================================================
+  // REVALIDATION (resync orchestrateur)
+  // =============================================================================
+
+  /**
+   * Révalidation du scope courant (retour réseau, reconnexion SSE) : delta
+   * pur honnétant le curseur scopé de l'event actif — rattrape sans reload
+   * les rows manquées pendant la coupure. No-op silencieux sans event actif :
+   * le resync est app-level et l'absence d'event ouvert est l'état normal,
+   * rien à rattraper (skip silencieux aussi si déjà en cours). Rethrow pour
+   * laisser l'orchestrateur décider du signalement.
+   */
+  async syncRevalidate(): Promise<void> {
+    if (!this.#currentEventId || this.#revalidating) return;
+    this.#revalidating = true;
+    this.#error = null;
+
+    try {
+      // Figé avant le fetch : purgeLocal (logout) peut annuler le champ en vol.
+      const eventId = this.#currentEventId;
+      await this.#collection.revalidate({
+        filter: ["eventId = {:eventId}", { eventId }],
+        scopeKey: eventId,
+      });
+    } catch (err) {
+      this.#error =
+        err instanceof Error ? err.message : "Erreur de synchronisation";
+      console.error("[EventTodosStore] syncRevalidate error:", err);
+      throw err;
+    } finally {
+      this.#revalidating = false;
+    }
+  }
+
+  // =============================================================================
+  // API PUBLIQUE - CRUD
+  // =============================================================================
+
+  /**
+   * Crée une tâche. L'id UI (nanoid) est ignoré : PB génère l'id de la row.
+   * `locked` est écrit à false (champ PB sans consommateur UI, jamais lu).
+   */
+  async addTodo(eventId: string, todo: EventTodo): Promise<EventTodo> {
+    this.#loading = true;
+    this.#error = null;
+
+    try {
+      const row = await this.#collection.create(toPbPayload(eventId, todo));
+      return toUiTodo(row);
+    } catch (err) {
+      this.#error = err instanceof Error ? err.message : "Erreur de création";
+      throw err;
+    } finally {
+      this.#loading = false;
+    }
+  }
+
+  /**
+   * Crée plusieurs tâches en un seul batch PB (`createBatch`). Les ids UI
+   * (nanoid) sont ignorés : PB génère les ids des rows.
+   */
+  async addTodos(eventId: string, todos: EventTodo[]): Promise<EventTodo[]> {
+    if (todos.length === 0) return [];
+    this.#loading = true;
+    this.#error = null;
+
+    try {
+      const batch = this.#collection.createBatch();
+      for (const todo of todos) {
+        batch.create(toPbPayload(eventId, todo));
+      }
+      const { records } = await batch.send();
+      return records.map(toUiTodo);
+    } catch (err) {
+      this.#error =
+        err instanceof Error ? err.message : "Erreur de création en lot";
+      throw err;
+    } finally {
+      this.#loading = false;
+    }
+  }
+
+  /**
+   * Met à jour une tâche (patch partiel). `eventId` est conservé pour la
+   * symétrie d'appel avec les autres méthodes mais n'est pas utilisé : l'id
+   * de row suffit.
+   */
+  async updateTodo(
+    _eventId: string,
+    todoId: string,
+    updates: Partial<EventTodo>,
+  ): Promise<void> {
+    this.#loading = true;
+    this.#error = null;
+
+    try {
+      await this.#collection.update(todoId, toPbUpdate(updates));
+    } catch (err) {
+      this.#error =
+        err instanceof Error ? err.message : "Erreur de mise à jour";
+      throw err;
+    } finally {
+      this.#loading = false;
+    }
+  }
+
+  /**
+   * Supprime une tâche (remove optimiste + rollback pb-sync).
+   */
+  async deleteTodo(_eventId: string, todoId: string): Promise<void> {
+    this.#loading = true;
+    this.#error = null;
+
+    try {
+      await this.#collection.remove(todoId);
+    } catch (err) {
+      this.#error =
+        err instanceof Error ? err.message : "Erreur de suppression";
+      throw err;
+    } finally {
+      this.#loading = false;
+    }
+  }
+
+  /** Supprime plusieurs tâches en un seul batch PB. */
+  async deleteTodos(_eventId: string, todoIds: string[]): Promise<void> {
+    if (todoIds.length === 0) return;
+    this.#loading = true;
+    this.#error = null;
+
+    try {
+      await this.#collection.bulkDelete(todoIds);
+    } catch (err) {
+      this.#error =
+        err instanceof Error ? err.message : "Erreur de suppression";
+      throw err;
+    } finally {
+      this.#loading = false;
+    }
+  }
+
+  // =============================================================================
+  // CLEANUP
+  // =============================================================================
+
+  async destroy(): Promise<void> {
+    this.#collection.unsubscribeAll();
+    if (this.#bridge) {
+      this.#bridge.subscription.unsubscribe();
+      this.#bridge = null;
+    }
+    // Nettoyer IndexedDB pour éviter les fuites de données entre utilisateurs
+    await this.#collection.clearLocal();
+    this.#rows = new Map();
+    this.#currentEventId = null;
+    this.#isInitialized = false;
+    this.#isRealtimeActive = false;
+    this.#realtimeInitialized = false;
+    this.#loading = false;
+    this.#error = null;
+    console.log("[EventTodosStore] Store détruit");
+  }
+
+  /**
+   * Purge du cache local (table + curseurs scopés) sans toucher aux
+   * abonnements — le store reste utilisable dans la session (re-scope
+   * d'identité) : le prochain initializeForEvent recrée le bridge.
+   */
+  async purgeLocal(): Promise<void> {
+    await this.#collection.clearLocal();
+    this.#rows = new Map();
+    this.#currentEventId = null;
+    this.#isInitialized = false;
+  }
+}
+
+// Singleton
+export const eventTodosStore = new EventTodosStore();

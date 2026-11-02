@@ -21,7 +21,7 @@ import type {
   EventMateriel,
   Teamdocs,
   Locks,
-  EventTodo,
+  EventTodoRecord,
   ShareLinks,
 } from "$lib/types/pb";
 import type { PbDoc } from "./aw-types";
@@ -145,7 +145,7 @@ export class EnkaDB extends Dexie {
   eventMateriels!: Table<EventMateriel, string>;
   teamdocs!: Table<Teamdocs, string>;
   locks!: Table<Locks, string>;
-  eventTodos!: Table<EventTodo, string>;
+  eventTodos!: Table<EventTodoRecord, string>;
   shareLinks!: Table<ShareLinks, string>;
 
   // --- Hugo static data ---

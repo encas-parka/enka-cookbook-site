@@ -11,7 +11,7 @@
   } from "@lucide/svelte";
   import type { EventTodo, EventContributor } from "$lib/types/events";
   import type { EventTodoStatus } from "$lib/types/events";
-  import { eventsStore } from "$lib/stores/EventsStore.svelte";
+  import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import CheckboxBadge from "../ui/CheckboxBadge.svelte";
@@ -97,7 +97,7 @@
 
     isUpdating = true;
     try {
-      await eventsStore.updateTodo(eventId, todo.id, { status: next });
+      await eventTodosStore.updateTodo(eventId, todo.id, { status: next });
     } catch {
       toastService.error("Erreur màj statut");
     } finally {
@@ -108,14 +108,14 @@
   async function handleToggleAssign() {
     if (!globalState.userId || isUpdating) return;
 
-    const newAssigned = isAssigned
-      ? assignedList.filter((id: string) => id !== globalState.userId)
-      : [...assignedList, globalState.userId];
+    // Relation PB mono-valuée (maxSelect 1) : « me porter volontaire »
+    // remplace l'assigné existant plutôt que de s'ajouter à un tableau.
+    const newAssigned = isAssigned ? null : [globalState.userId];
 
     isUpdating = true;
     try {
-      await eventsStore.updateTodo(eventId, todo.id, {
-        assignedTo: newAssigned.length > 0 ? newAssigned : null,
+      await eventTodosStore.updateTodo(eventId, todo.id, {
+        assignedTo: newAssigned,
       });
       toastService.success(
         !isAssigned

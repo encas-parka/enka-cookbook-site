@@ -93,7 +93,6 @@ export function makeEvent(
     location: null,
     meals: [],
     contributors: [],
-    todos: [],
     ...overrides,
   };
 }
@@ -405,7 +404,7 @@ export function makeRecipeRecord(overrides: Partial<Recettes> = {}): Recettes {
   };
 }
 
-/** A todo embedded in `events.todos` JSON (makeEvent({ todos: [...] })). */
+/** A UI todo (collection `event_todos`) for the eventTodo component tests. */
 export function makeEventTodo(overrides: Partial<EventTodo> = {}): EventTodo {
   return {
     id: "todo-t12-000001",

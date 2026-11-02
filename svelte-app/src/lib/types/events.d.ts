@@ -1,8 +1,10 @@
 /**
  * Types spécifiques pour la gestion des événements (collection 'events')
  *
- * Les champs contributors, meals, todos sont stockés en JSON dans PocketBase.
- * Les types ci-dessous décrivent les structures parsées côté client.
+ * Les champs contributors et meals sont stockés en JSON dans PocketBase.
+ * Les todos vivent dans la collection `event_todos` (ticket 13) : le champ
+ * JSON `events.todos` est gelé côté serveur et n'est plus lu ni écrit par
+ * l'app. Les types ci-dessous décrivent les structures parsées côté client.
  */
 
 import type { Main } from "./pb";
@@ -66,7 +68,7 @@ export interface EventMealRecipe {
   locked?: boolean;
 }
 
-/** Todo embarqué dans l'événement (ancien format JSON, avant collection event_todos) */
+/** Todo d'un événement — type UI de la collection `event_todos`. */
 export interface EventTodo {
   id: string;
   taskName: string;
@@ -90,7 +92,6 @@ export interface EnrichedEvent extends Omit<
 > {
   meals: EventMeal[];
   contributors: EventContributor[];
-  todos: EventTodo[];
   teams?: string[];
   status: EventStatus;
 }
@@ -108,7 +109,6 @@ export interface CreateEventData {
   meals?: EventMeal[];
   teams?: string[];
   contributors?: EventContributor[];
-  todos?: EventTodo[];
   status?: EventStatus;
 }
 
@@ -124,6 +124,5 @@ export interface UpdateEventData {
   teams?: string[];
   contributors?: EventContributor[];
   guestUsers?: string[];
-  todos?: EventTodo[];
   status?: EventStatus;
 }

@@ -3,25 +3,17 @@
   import { SvelteSet } from "svelte/reactivity";
   import EventTodoItem from "./EventTodoItem.svelte";
   import EventTodoModal from "./EventTodoModal.svelte";
-  import type { EventContributor, EnrichedEvent } from "$lib/types/events";
+  import type { EventContributor } from "$lib/types/events";
   import type { EventTodo } from "$lib/types/events";
 
   interface Props {
-    event: EnrichedEvent;
+    eventId: string;
+    todos: EventTodo[];
     contributors?: EventContributor[];
-    onTodosChange?: (todos: EventTodo[]) => void;
     disabled?: boolean;
   }
 
-  let {
-    event,
-    contributors = [],
-    onTodosChange,
-    disabled = false,
-  }: Props = $props();
-
-  // Derived todos from event - réactif aux mises à jour realtime
-  const todos = $derived(event.todos ?? []);
+  let { eventId, todos, contributors = [], disabled = false }: Props = $props();
 
   // Get unique taskOn types present in todos
   const uniqueTaskOnTypes = $derived.by(() => {
@@ -99,10 +91,6 @@
     todoToEdit = todo;
     showModal = true;
   }
-
-  function handleTodoSaved(updatedTodos: EventTodo[]) {
-    onTodosChange?.(updatedTodos);
-  }
 </script>
 
 <!-- Header / Actions -->
@@ -152,7 +140,7 @@
         {#each groupedTodos[taskOnType] ?? [] as todo (todo.id)}
           <EventTodoItem
             {todo}
-            eventId={event.id}
+            {eventId}
             onEdit={handleEdit}
             {disabled}
             {contributors}
@@ -166,10 +154,8 @@
 <!-- Modal -->
 <EventTodoModal
   open={showModal}
-  eventId={event.id}
+  {eventId}
   {todoToEdit}
   {contributors}
-  currentTodos={todos}
   onClose={() => (showModal = false)}
-  onSave={handleTodoSaved}
 />

@@ -30,6 +30,7 @@ import "./ProductsStore.svelte";
 import "./RecipeDataStore.svelte";
 import "./TeamdocsStore.svelte";
 import "./EventMaterielStore.svelte";
+import "./EventTodosStore.svelte";
 import "./NativeTeamsStore.svelte";
 import "../db-sync/deletions-channel";
 import "./GlobalState.svelte";

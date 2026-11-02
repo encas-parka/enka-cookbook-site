@@ -134,6 +134,18 @@ function remapTodos(todos: string[], userMap: UserMap): any[] {
   });
 }
 
+/** taskOn est un enum conceptuel dans le JSON (`beforeEvent`/`onEvent`/
+ *  `afterEvent`), pas une date : la collection le déclare désormais en
+ *  select. Toute autre valeur archive est ramenée à null (idempotent). */
+const TASK_ON_VALUES = new Set(["beforeEvent", "onEvent", "afterEvent"]);
+function mapTaskOn(
+  value: unknown,
+): "beforeEvent" | "onEvent" | "afterEvent" | null {
+  return typeof value === "string" && TASK_ON_VALUES.has(value)
+    ? (value as "beforeEvent" | "onEvent" | "afterEvent")
+    : null;
+}
+
 /** Parse string-encoded JSON array items into actual objects */
 function parseJsonArray(items: any[]): any[] {
   return (items || []).map((item) => {
@@ -648,7 +660,7 @@ function main() {
           assignedTo,
           requiredPeopleNb: t.requiredPeopleNb || null,
           dueDate: t.dueDate || null,
-          taskOn: null,
+          taskOn: mapTaskOn(t.taskOn),
           locked: false,
           _refId: todoRefId,
           _source: "embedded",
@@ -1216,7 +1228,7 @@ function main() {
       assignedTo,
       requiredPeopleNb: todo.requiredPeopleNb || null,
       dueDate: todo.dueDate || null,
-      taskOn: todo.taskOn || null,
+      taskOn: mapTaskOn(todo.taskOn),
       locked: todo.locked || false,
       created, // Mapped from $createdAt
       updated, // Mapped from $updatedAt

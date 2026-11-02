@@ -5,7 +5,7 @@
 /**
  * EventTodoItem — la ligne d'une tâche (ADR 0004, W/D).
  *
- * Seam : vrai composant monté en jsdom ; `eventsStore` remplacé par des
+ * Seam : vrai composant monté en jsdom ; `eventTodosStore` remplacé par des
  * espions (le write path store est couvert par les tests store) ;
  * `globalState` fixe l'utilisateur courant.
  *
@@ -14,17 +14,17 @@
  *    noms des contributeurs), compteur N/M pers., « Non assigné »
  *  - tâche faite : titre barré ; assez d'assignés : ombre succès
  *  - bascule de statut (tâches « avant » seulement) : updateTodo status done
- *  - volontariat : « M'inscrire » ajoute l'utilisateur (assignedTo),
- *    « me désinscrire » le retire (assignedTo null quand il était seul)
+ *  - volontariat : « M'inscrire » remplace l'assigné (relation mono-valuée),
+ *    « me désinscrire » passe assignedTo à null quand il était seul
  *  - bouton d'édition : onEdit(todo)
  */
 
-const eventsStoreMock = vi.hoisted(() => ({
+const eventTodosStoreMock = vi.hoisted(() => ({
   updateTodo: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("$lib/stores/EventsStore.svelte", () => ({
-  eventsStore: eventsStoreMock,
+vi.mock("$lib/stores/EventTodosStore.svelte", () => ({
+  eventTodosStore: eventTodosStoreMock,
 }));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
@@ -84,7 +84,7 @@ function mountItem(
   // dérivés (`isAssigned`) restent figés et le toast d'assignation est faux.
   const holder = bindableProps({ todo: makeTodo(todoOverrides) });
   const todo = (holder as { todo: EventTodo }).todo;
-  eventsStoreMock.updateTodo.mockImplementation(
+  eventTodosStoreMock.updateTodo.mockImplementation(
     async (_eventId: string, _id: string, updates: Partial<EventTodo>) => {
       Object.assign(todo, updates);
     },
@@ -111,7 +111,7 @@ function buttonByTitle(target: HTMLElement, title: string): HTMLButtonElement {
 beforeEach(() => {
   vi.restoreAllMocks();
   toastStub.reset();
-  eventsStoreMock.updateTodo.mockClear();
+  eventTodosStoreMock.updateTodo.mockClear();
 });
 afterEach(() => cleanupSvelte());
 
@@ -154,7 +154,7 @@ describe("EventTodoItem — écritures", () => {
 
     buttonByTitle(target, "Marquer fait").click();
     await vi.waitFor(() => {
-      expect(eventsStoreMock.updateTodo).toHaveBeenCalledWith(
+      expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
         TEST_EVENT_ID,
         "todo000000001",
         { status: "done" },
@@ -166,7 +166,7 @@ describe("EventTodoItem — écritures", () => {
     const { target } = mountItem({ taskOn: "onEvent" });
 
     expect(queryByText(target, "button", "Fait ?")).toBeNull();
-    expect(eventsStoreMock.updateTodo).not.toHaveBeenCalled();
+    expect(eventTodosStoreMock.updateTodo).not.toHaveBeenCalled();
   });
 
   it("« M'inscrire » ajoute l'utilisateur courant à assignedTo", async () => {
@@ -178,7 +178,7 @@ describe("EventTodoItem — écritures", () => {
         "Vous avez rejoint la tâche",
       );
     });
-    expect(eventsStoreMock.updateTodo).toHaveBeenCalledWith(
+    expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
       TEST_EVENT_ID,
       "todo000000001",
       { assignedTo: ["user0000000001"] },
@@ -194,7 +194,7 @@ describe("EventTodoItem — écritures", () => {
         "Vous avez quitté la tâche",
       );
     });
-    expect(eventsStoreMock.updateTodo).toHaveBeenCalledWith(
+    expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
       TEST_EVENT_ID,
       "todo000000001",
       { assignedTo: null },
@@ -217,6 +217,6 @@ describe("EventTodoItem — écritures", () => {
     const { target } = mountItem({ taskOn: "beforeEvent" }, { disabled: true });
 
     expect(buttonByTitle(target, "Marquer fait").disabled).toBe(true);
-    expect(eventsStoreMock.updateTodo).not.toHaveBeenCalled();
+    expect(eventTodosStoreMock.updateTodo).not.toHaveBeenCalled();
   });
 });

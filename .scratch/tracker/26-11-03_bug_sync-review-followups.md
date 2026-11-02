@@ -22,8 +22,10 @@ statut `connected` alors que le fetch représenté n'a pas tourné.
 Fix : remplacer le booléen par la promesse partagée des deux stores (les 9
 lignes identiques peuvent devenir un helper commun).
 
-Acceptance : un appel concurrent joint la promesse (test store) ; l'issue du
-resync reflète un fetch réel ; `bun run check` + tests verts.
+Acceptance :
+- [x] un appel concurrent joint la promesse (test store)
+- [x] l'issue du resync reflète un fetch réel
+- [x] `bun run check` + tests verts
 
 ## 2. `drain()` consomme la tombstone avant la purge — un échec n'est jamais rejoué
 
@@ -39,8 +41,10 @@ Fix : n'ajouter au Set qu'après purge réussie (un échec sera rejoué au proch
 drain) ; borner les tentatives pour ne pas boucler sur une cible corrompue de
 façon permanente.
 
-Acceptance : test canal — purge en échec une fois puis rejouée ; pas de boucle
-infinie sur une cible en échec permanent ; `deletions-channel.test.ts` vert.
+Acceptance :
+- [x] test canal — purge en échec une fois puis rejouée
+- [x] pas de boucle infinie sur une cible en échec permanent
+- [x] `deletions-channel.test.ts` vert
 
 ## Gate
 

@@ -437,11 +437,11 @@ interface PbSyncOptions<T> {
 
 #### CRUD
 
-| Method   | Signature                                                                         | Description                                                                                                                                                                                                             |
-| -------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create` | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>` | Creates a record on PocketBase (client id preserved), then mirrors to Dexie.                                                                                                                                            |
-| `update` | `(id: string, data: Partial<T>, options?: { merge?: boolean }) => Promise<T>`       | Optimistic write to Dexie, then PocketBase. On failure, rolls back Dexie. Merge strategies apply write-side by default; `{ merge: false }` skips them for a destructive write (removing a keyed entry). Missing from cache: attaches the server record first; `RecordNotFoundError` when absent from both. |
-| `remove` | `(id: string) => Promise<void>`                                                   | Hard-deletes from Dexie and PocketBase. Rolls back on failure. A 404 from the server is treated as already-deleted (idempotent).                                                                                        |
+| Method   | Signature                                                                         | Description                                                                                                                                                                                                                                                                                                |
+| -------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create` | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>` | Creates a record on PocketBase (client id preserved), then mirrors to Dexie.                                                                                                                                                                                                                               |
+| `update` | `(id: string, data: Partial<T>, options?: { merge?: boolean }) => Promise<T>`     | Optimistic write to Dexie, then PocketBase. On failure, rolls back Dexie. Merge strategies apply write-side by default; `{ merge: false }` skips them for a destructive write (removing a keyed entry). Missing from cache: attaches the server record first; `RecordNotFoundError` when absent from both. |
+| `remove` | `(id: string) => Promise<void>`                                                   | Hard-deletes from Dexie and PocketBase. Rolls back on failure. A 404 from the server is treated as already-deleted (idempotent).                                                                                                                                                                           |
 
 #### Batch & Upsert
 
@@ -605,6 +605,13 @@ sync, session kept in offline mode). Consequence for stores: `syncInitial()`
 must join an in-flight revalidation rather than return early — `syncReady`
 never resolves before the fetch it stands for (`RecipesStore` is the
 exemplar, pinned by `globalstate-login-hydration.test.ts`).
+
+The join mechanism is shared: `createRevalidateGate()` (`revalidate-gate.ts`,
+exported by the barrel) returns the same promise to concurrent callers and frees
+the slot in `finally`. Prerequisite guards (inactive event scope, identity) stay
+in the store before `run`, so a no-op never occupies the slot. A `forceFull`
+that joins an in-flight delta returns the started fetch — the full runs on the
+next call.
 
 ### 2. CRUD via the collection
 

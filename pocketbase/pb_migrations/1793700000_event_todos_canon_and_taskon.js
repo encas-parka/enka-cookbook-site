@@ -1,6 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// event_todos — alignement canon des enfants d'event + bascule taskOn.
+// event_todos — alignement canon des enfants d'event, bascule taskOn et
+// relation assignedTo multi-valuée.
 //
 // 1. Règles : ajout de la clause créateur manquante sur les 5 règles, canon
 //    posé par 1791800000 (event_materiel) et 1791700000 (products/purchases) :
@@ -14,8 +15,14 @@
 //    select avec les 3 options. Les 17 rows de la base dev ont toutes
 //    taskOn='' (mesuré) — bascule sans perte. Idempotent : si le champ est
 //    déjà un select, on ne le recrée pas (rejeu sûr).
+// 3. assignedTo : relation mono-valuée (maxSelect 1) alors que le modèle JSON
+//    portait un tableau d'assignés et que l'UI affiche « Manque N pers. » —
+//    compteur impossible à satisfaire. Bascule en multi (maxSelect 99) ; la
+//    colonne passe de TEXT à JSON, conversion faite par PB
+//    (normalizeSingleVsMultipleFieldChanges), données vides mesurées.
 //
-// Down : règles d'origine sans clause créateur, champ taskOn restauré en date.
+// Down : règles d'origine sans clause créateur, champ taskOn restauré en date,
+// assignedTo ramené en mono-valué.
 
 migrate((app) => {
   const collection = app.findCollectionByNameOrId("event_todos");
@@ -29,7 +36,7 @@ migrate((app) => {
   collection.updateRule = rule;
   collection.deleteRule = rule;
 
-  // 2. taskOn date → select (même nom, même id de métadonnée ; données vides).
+  // 2. taskOn date → select (même nom, id neuf — cf. plus bas ; données vides).
   const taskOnField = collection.fields.getByName("taskOn");
   if (taskOnField && taskOnField.type() !== "select") {
     collection.fields.removeByName("taskOn");
@@ -37,7 +44,10 @@ migrate((app) => {
       new SelectField({
         help: "",
         hidden: false,
-        id: "date1707115695",
+        // Id neuf : PB identifie un champ par son id, pas par son nom — réutiliser
+        // l'id du champ date ferait échouer la validation (« Field type cannot be
+        // changed »). L'id date reste libre, la branche Down le récupère.
+        id: "select1707115695",
         maxSelect: 1,
         name: "taskOn",
         presentable: false,
@@ -47,6 +57,12 @@ migrate((app) => {
         values: ["beforeEvent", "onEvent", "afterEvent"],
       }),
     );
+  }
+
+  // 3. assignedTo : relation mono → multi (tableau d'assignés).
+  const assignedToField = collection.fields.getByName("assignedTo");
+  if (assignedToField && assignedToField.maxSelect === 1) {
+    assignedToField.maxSelect = 99;
   }
 
   app.save(collection);
@@ -78,6 +94,11 @@ migrate((app) => {
         type: "date",
       }),
     );
+  }
+
+  const assignedToField = collection.fields.getByName("assignedTo");
+  if (assignedToField && assignedToField.maxSelect !== 1) {
+    assignedToField.maxSelect = 1;
   }
 
   app.save(collection);

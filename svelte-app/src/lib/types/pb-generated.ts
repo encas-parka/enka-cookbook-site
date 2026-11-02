@@ -12,6 +12,7 @@ export const Collections = {
 	Otps: "_otps",
 	Superusers: "_superusers",
 	Categories: "categories",
+	Deletions: "deletions",
 	EventMateriel: "event_materiel",
 	EventTodos: "event_todos",
 	Events: "events",
@@ -121,6 +122,18 @@ export type CategoriesRecord = {
 	updated: IsoAutoDateString
 }
 
+export type DeletionsRecord = {
+	created: IsoAutoDateString
+	event?: RecordIdString
+	id: string
+	publicData?: boolean
+	targetCollection: string
+	targetId: string
+	teams?: RecordIdString[]
+	updated: IsoAutoDateString
+	users?: RecordIdString[]
+}
+
 export const EventMaterielTypeOptions = {
 	"electronic": "electronic",
 	"manual": "manual",
@@ -175,8 +188,15 @@ export const EventTodosStatusOptions = {
 	"inprogress": "inprogress",
 } as const
 export type EventTodosStatusOptions = typeof EventTodosStatusOptions[keyof typeof EventTodosStatusOptions]
+
+export const EventTodosTaskOnOptions = {
+	"beforeEvent": "beforeEvent",
+	"onEvent": "onEvent",
+	"afterEvent": "afterEvent",
+} as const
+export type EventTodosTaskOnOptions = typeof EventTodosTaskOnOptions[keyof typeof EventTodosTaskOnOptions]
 export type EventTodosRecord = {
-	assignedTo?: RecordIdString
+	assignedTo?: RecordIdString[]
 	created: IsoAutoDateString
 	dueDate?: IsoDateString
 	eventId: RecordIdString
@@ -187,7 +207,7 @@ export type EventTodosRecord = {
 	status?: EventTodosStatusOptions
 	task: string
 	taskDescription?: string
-	taskOn?: IsoDateString
+	taskOn?: EventTodosTaskOnOptions
 	updated: IsoAutoDateString
 }
 
@@ -485,6 +505,7 @@ export type MfasResponse<Texpand = unknown> = Required<MfasRecord> & BaseSystemF
 export type OtpsResponse<Texpand = unknown> = Required<OtpsRecord> & BaseSystemFields<Texpand>
 export type SuperusersResponse<Texpand = unknown> = Required<SuperusersRecord> & AuthSystemFields<Texpand>
 export type CategoriesResponse<Texpand = unknown> = Required<CategoriesRecord> & BaseSystemFields<Texpand>
+export type DeletionsResponse<Texpand = unknown> = Required<DeletionsRecord> & BaseSystemFields<Texpand>
 export type EventMaterielResponse<Tspecs = unknown, Texpand = unknown> = Required<EventMaterielRecord<Tspecs>> & BaseSystemFields<Texpand>
 export type EventTodosResponse<Texpand = unknown> = Required<EventTodosRecord> & BaseSystemFields<Texpand>
 export type EventsResponse<Tcontributors = unknown, Tdate = unknown, Tmeals = unknown, Ttodos = unknown, Texpand = unknown> = Required<EventsRecord<Tcontributors, Tdate, Tmeals, Ttodos>> & BaseSystemFields<Texpand>
@@ -510,6 +531,7 @@ export type CollectionRecords = {
 	_otps: OtpsRecord
 	_superusers: SuperusersRecord
 	categories: CategoriesRecord
+	deletions: DeletionsRecord
 	event_materiel: EventMaterielRecord
 	event_todos: EventTodosRecord
 	events: EventsRecord
@@ -534,6 +556,7 @@ export type CollectionResponses = {
 	_otps: OtpsResponse
 	_superusers: SuperusersResponse
 	categories: CategoriesResponse
+	deletions: DeletionsResponse
 	event_materiel: EventMaterielResponse
 	event_todos: EventTodosResponse
 	events: EventsResponse

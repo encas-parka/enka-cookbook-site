@@ -11,7 +11,7 @@
  *
  * Couvre :
  *  - fetch scoppé `eventId` (initializeForEvent) + bridge Dexie ;
- *  - mapping PB → UI : `task` → `taskName`, relation `assignedTo` → tableau,
+ *  - mapping PB → UI : `task` → `taskName`, relation `assignedTo` multi-valuée,
  *    `locked` jamais exposé ;
  *  - création simple (`collection.create`) avec `locked: false` forcé ;
  *  - création en lot (`collection.createBatch`) ;
@@ -69,7 +69,7 @@ function makeEventTodoRecord(
     status: "todo",
     taskOn: "beforeEvent",
     requiredPeopleNb: 1,
-    assignedTo: null,
+    assignedTo: [],
     locked: false,
     ...overrides,
   };
@@ -113,7 +113,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
         id: TODO_ID_1,
         eventId: EVENT_A,
         task: "Acheter du pain",
-        assignedTo: USER_ID,
+        assignedTo: [USER_ID],
         locked: true,
       }),
       makeEventTodoRecord({
@@ -140,7 +140,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
 
     const first = todos.find((t) => t.id === TODO_ID_1)!;
     expect(first.taskName).toBe("Acheter du pain");
-    // Relation PB mono-valuée → tableau UI.
+    // Relation PB multi-valuée : le tableau est exposé tel quel.
     expect(first.assignedTo).toEqual([USER_ID]);
     // `locked` n'est jamais exposé à l'UI.
     expect("locked" in first).toBe(false);
@@ -201,7 +201,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(row.id).toBe(created.id);
     expect(row.eventId).toBe(EVENT_A);
     expect(row.task).toBe("Dresser les tables");
-    expect(row.assignedTo).toBe(USER_ID);
+    expect(row.assignedTo).toEqual([USER_ID]);
     expect(row.locked).toBe(false);
 
     // Le store expose la nouvelle row via le bridge Dexie.
@@ -267,13 +267,13 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(eventTodosStore.todos[0].status).toBe("done");
   });
 
-  it("updateTodo mappe assignedTo tableau → relation mono-valuée", async () => {
+  it("updateTodo pousse assignedTo en relation multi-valuée", async () => {
     const fake = currentFakePb();
     fake.seed("event_todos", [
       makeEventTodoRecord({
         id: TODO_ID_1,
         eventId: EVENT_A,
-        assignedTo: null,
+        assignedTo: [],
       }),
     ]);
 
@@ -286,7 +286,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     await waitForTick();
 
     const server = currentFakePb().records("event_todos");
-    expect((server[0] as EventTodoRecord).assignedTo).toBe(USER_ID);
+    expect((server[0] as EventTodoRecord).assignedTo).toEqual([USER_ID]);
     expect(eventTodosStore.todos[0].assignedTo).toEqual([USER_ID]);
   });
 
@@ -296,7 +296,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
       makeEventTodoRecord({
         id: TODO_ID_1,
         eventId: EVENT_A,
-        assignedTo: USER_ID,
+        assignedTo: [USER_ID],
       }),
     ]);
 
@@ -307,7 +307,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     await waitForTick();
 
     const server = currentFakePb().records("event_todos");
-    expect((server[0] as EventTodoRecord).assignedTo).toBeNull();
+    expect((server[0] as EventTodoRecord).assignedTo).toEqual([]);
     expect(eventTodosStore.todos[0].assignedTo).toBeNull();
   });
 

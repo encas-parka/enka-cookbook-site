@@ -270,15 +270,15 @@ export type Locks = PbDoc & {
 
 /** EventTodoRecord (collection: "event_todos") — aligned with EventTodosRecord.
  *  Distinct du type UI `EventTodo` (types/events.d.ts) : la collection porte
- *  `task` (requis), une relation mono-valuée `assignedTo` et un `taskOn`
- *  select ; l'UI expose `taskName` et un tableau d'assignés. */
+ *  `task` (requis), une relation multi-valuée `assignedTo` et un `taskOn`
+ *  select ; l'UI expose `taskName` et le même tableau d'assignés. */
 export type EventTodoRecord = PbDoc & {
   eventId: string;
   task: string;
   taskOn: string | null;
   priority: EventTodosPriorityOptions | null;
   status: EventTodosStatusOptions | null;
-  assignedTo: string | null;
+  assignedTo: string[] | null;
   taskDescription: string | null;
   dueDate: string | null;
   requiredPeopleNb: number | null;

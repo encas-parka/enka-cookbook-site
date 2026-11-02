@@ -108,19 +108,21 @@
   async function handleToggleAssign() {
     if (!globalState.userId || isUpdating) return;
 
-    // Relation PB mono-valuée (maxSelect 1) : « me porter volontaire »
-    // remplace l'assigné existant plutôt que de s'ajouter à un tableau.
-    const newAssigned = isAssigned ? null : [globalState.userId];
+    // Relation PB multi-valuée : on ajoute ou retire l'utilisateur courant du
+    // tableau d'assignés. `joining` est figé avant l'await — le message décrit
+    // l'action intentée, pas l'état relu après l'écriture.
+    const joining = !isAssigned;
+    const newAssigned = joining
+      ? [...assignedList, globalState.userId]
+      : assignedList.filter((id: string) => id !== globalState.userId);
 
     isUpdating = true;
     try {
       await eventTodosStore.updateTodo(eventId, todo.id, {
-        assignedTo: newAssigned,
+        assignedTo: newAssigned.length > 0 ? newAssigned : null,
       });
       toastService.success(
-        !isAssigned
-          ? "Vous avez quitté la tâche"
-          : "Vous avez rejoint la tâche",
+        joining ? "Vous avez rejoint la tâche" : "Vous avez quitté la tâche",
       );
     } catch (e) {
       toastService.error("Erreur assignation");

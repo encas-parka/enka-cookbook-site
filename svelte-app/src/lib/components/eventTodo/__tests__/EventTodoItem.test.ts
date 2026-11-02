@@ -14,8 +14,9 @@
  *    noms des contributeurs), compteur N/M pers., « Non assigné »
  *  - tâche faite : titre barré ; assez d'assignés : ombre succès
  *  - bascule de statut (tâches « avant » seulement) : updateTodo status done
- *  - volontariat : « M'inscrire » remplace l'assigné (relation mono-valuée),
- *    « me désinscrire » passe assignedTo à null quand il était seul
+ *  - volontariat (relation multi-valuée) : « M'inscrire » ajoute l'utilisateur
+ *    courant aux assignés sans écraser les autres, « me désinscrire » le retire
+ *    (assignedTo null quand plus personne)
  *  - bouton d'édition : onEdit(todo)
  */
 
@@ -198,6 +199,40 @@ describe("EventTodoItem — écritures", () => {
       TEST_EVENT_ID,
       "todo000000001",
       { assignedTo: null },
+    );
+  });
+
+  it("« M'inscrire » s'ajoute aux assignés existants", async () => {
+    const { target } = mountItem({ assignedTo: ["user0000000002"] });
+
+    buttonByTitle(target, "Me porter volontaire pour cette tâche").click();
+    await vi.waitFor(() => {
+      expect(toastStub.success).toHaveBeenCalledWith(
+        "Vous avez rejoint la tâche",
+      );
+    });
+    expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
+      TEST_EVENT_ID,
+      "todo000000001",
+      { assignedTo: ["user0000000002", "user0000000001"] },
+    );
+  });
+
+  it("« me désinscrire » ne retire que l'utilisateur courant", async () => {
+    const { target } = mountItem({
+      assignedTo: ["user0000000001", "user0000000002"],
+    });
+
+    buttonByTitle(target, "Quitter cette tâche").click();
+    await vi.waitFor(() => {
+      expect(toastStub.success).toHaveBeenCalledWith(
+        "Vous avez quitté la tâche",
+      );
+    });
+    expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
+      TEST_EVENT_ID,
+      "todo000000001",
+      { assignedTo: ["user0000000002"] },
     );
   });
 

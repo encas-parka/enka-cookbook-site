@@ -19,10 +19,9 @@
  *   → tableau UI (`[assignedTo]` ou null).
  * - `locked` non exposé : champ PB sans consommateur UI ; écrit à false à la
  *   création, jamais lu par l'app.
- * - `assignedTo` : la relation PB est mono-valuée (maxSelect 1) alors que le
- *   type UI porte un tableau — on lit `[assignedTo]`, on écrit le premier
- *   élément. La perte multi-assignés est assumée (décision ticket 13 :
- *   « assignedTo array → premier user mappé »).
+ * - `assignedTo` : relation PB multi-valuée (maxSelect 99) alignée sur le type
+ *   UI `string[] | null` — mapping direct, sans perte ; `[]` côté PB ↔ `null`
+ *   côté UI (aucun assigné).
  * - `taskOn` : select PB (`beforeEvent`/`onEvent`/`afterEvent`) → même string
  *   côté UI, aucun mapping de valeur nécessaire (bascule date → select portée
  *   par la migration 1793700000).
@@ -51,7 +50,7 @@ function toUiTodo(row: EventTodoRecord): EventTodo {
     status: row.status ?? null,
     taskOn: (row.taskOn as EventTodoTaskOn | null) ?? null,
     requiredPeopleNb: row.requiredPeopleNb ?? 1,
-    assignedTo: row.assignedTo ? [row.assignedTo] : null,
+    assignedTo: row.assignedTo?.length ? row.assignedTo : null,
   };
 }
 
@@ -69,7 +68,7 @@ function toPbPayload(
     status: todo.status ?? null,
     taskOn: todo.taskOn ?? null,
     requiredPeopleNb: todo.requiredPeopleNb ?? 1,
-    assignedTo: todo.assignedTo?.[0] ?? null,
+    assignedTo: todo.assignedTo ?? [],
     locked: false,
   };
 }
@@ -87,7 +86,7 @@ function toPbUpdate(updates: Partial<EventTodo>): Partial<EventTodoRecord> {
   if (updates.requiredPeopleNb !== undefined)
     pbUpdate.requiredPeopleNb = updates.requiredPeopleNb;
   if (updates.assignedTo !== undefined)
-    pbUpdate.assignedTo = updates.assignedTo?.[0] ?? null;
+    pbUpdate.assignedTo = updates.assignedTo ?? [];
   return pbUpdate;
 }
 

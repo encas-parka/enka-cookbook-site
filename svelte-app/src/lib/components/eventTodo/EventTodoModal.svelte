@@ -196,10 +196,11 @@
   }
 
   // Handle assignee toggle from BtnGroupCheck. La relation PB `assignedTo`
-  // est mono-valuée (maxSelect 1) : sélectionner une personne remplace
-  // l'assigné courant, décocher la personne assignée libère la tâche.
+  // est multi-valuée : chaque personne s'ajoute ou se retire indépendamment.
   function handleToggleAssignee(userId: string) {
-    assignedTo = assignedTo.includes(userId) ? [] : [userId];
+    assignedTo = assignedTo.includes(userId)
+      ? assignedTo.filter((id) => id !== userId)
+      : [...assignedTo, userId];
   }
 
   // Bulk task state

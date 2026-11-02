@@ -213,6 +213,75 @@ describe("canal deletions", () => {
     expect(await rowExists("products", "product00000004")).toBe(true);
   });
 
+  it("purge en échec une fois — la tombstone est rejouée au drain suivant", async () => {
+    await putRow("products", { id: "product00000009" });
+    await db.deletions.put(
+      makeTombstone({
+        targetCollection: "products",
+        targetId: "product00000009",
+      }),
+    );
+
+    const originalDelete = db.products.delete.bind(db.products);
+    let calls = 0;
+    const spy = vi.spyOn(db.products, "delete").mockImplementation((id) => {
+      calls++;
+      if (calls === 1) {
+        return Promise.reject(new Error("dexie boom")) as ReturnType<
+          typeof originalDelete
+        >;
+      }
+      return originalDelete(id);
+    });
+
+    try {
+      await channel.drain();
+      expect(calls).toBe(1);
+      // La cible survit au premier échec : la tombstone n'est pas consommée.
+      expect(await rowExists("products", "product00000009")).toBe(true);
+
+      await channel.drain();
+      expect(calls).toBe(2);
+      expect(await rowExists("products", "product00000009")).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("cible en échec permanent — tentatives bornées, le drain ne boucle pas", async () => {
+    await putRow("products", { id: "product00000010" });
+    await db.deletions.put(
+      makeTombstone({
+        targetCollection: "products",
+        targetId: "product00000010",
+      }),
+    );
+
+    let calls = 0;
+    const spy = vi.spyOn(db.products, "delete").mockImplementation(() => {
+      calls++;
+      return Promise.reject(new Error("cible corrompue")) as ReturnType<
+        typeof db.products.delete
+      >;
+    });
+
+    try {
+      // Chaque drain retente une fois ; après le plafond, la tombstone est
+      // abandonnée pour la session au lieu d'être rejouée indéfiniment.
+      await channel.drain();
+      await channel.drain();
+      await channel.drain();
+      const afterCap = calls;
+      await channel.drain();
+
+      expect(afterCap).toBe(3);
+      expect(calls).toBe(3);
+      expect(await rowExists("products", "product00000010")).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("loadCache — rejoue les tombstones locales au boot", async () => {
     await putRow("events", { id: "event0000000001" });
     await db.deletions.put(

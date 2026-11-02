@@ -20,7 +20,10 @@
  *   vide + local vide → full fetch » à chaque revalidation.
  * - Un Set de tombstones déjà consommées évite de re-purger à chaque drain
  *   (le drain relit la table entière à chaque cycle) ; il est vidé par
- *   `purgeLocal`.
+ *   `purgeLocal`. Une tombstone n'y entre qu'après une purge réussie : un
+ *   échec Dexie transitoire est rejoué au drain suivant, dans la limite d'un
+ *   plafond de tentatives par id (une cible durablement corrompue est
+ *   abandonnée, jamais bouclée).
  *
  * Tolérance : une collection cible inconnue ou sans table client
  * (`notifications`) est un no-op journalisé en debug — jamais de throw, le
@@ -67,8 +70,12 @@ export function createDeletionsChannel(
     { sessionCursor: true, reconcile: false },
   );
 
+  /** Plafond de tentatives de purge par tombstone et par session. */
+  const MAX_PURGE_ATTEMPTS = 3;
   /** Tombstones déjà consommées dans cette session (évite les re-purges). */
   const processed = new Set<string>();
+  /** Tentatives échouées par id — borne le rejeu d'une cible corrompue. */
+  const attempts = new Map<string, number>();
   let realtimeInitialized = false;
   let unsubscribeRealtime: (() => Promise<void>) | null = null;
 
@@ -135,6 +142,43 @@ export function createDeletionsChannel(
   }
 
   /**
+   * Purge une tombstone et ne la marque consommée qu'en cas de succès :
+   * un échec transitoire est rejoué au drain suivant. Au-delà de
+   * `MAX_PURGE_ATTEMPTS`, la tombstone est abandonnée pour la session —
+   * une cible durablement corrompue ne boucle pas. Un échec ne remonte
+   * jamais : le delete serveur est déjà commité.
+   */
+  async function consumeTombstone(
+    record: DeletionRecord,
+    label = "",
+  ): Promise<void> {
+    try {
+      await purgeTarget(record);
+      processed.add(record.id);
+      attempts.delete(record.id);
+      console.log(
+        `[deletions] ${label}purge réussie ${record.targetCollection}/${record.targetId}`,
+      );
+    } catch (err) {
+      const tries = (attempts.get(record.id) ?? 0) + 1;
+      if (tries >= MAX_PURGE_ATTEMPTS) {
+        processed.add(record.id);
+        attempts.delete(record.id);
+        console.warn(
+          `[deletions] ${label}purge abandonnée après ${tries} tentatives ${record.targetCollection}/${record.targetId}`,
+          err,
+        );
+        return;
+      }
+      attempts.set(record.id, tries);
+      console.debug(
+        `[deletions] ${label}purge échouée (tentative ${tries}/${MAX_PURGE_ATTEMPTS}) ${record.targetCollection}/${record.targetId}`,
+        err,
+      );
+    }
+  }
+
+  /**
    * Consomme les tombstones locales : purge chaque cible non encore traitée.
    * Relit la table entière (idempotent, Set de déduplication) — les
    * tombstones ne sont pas retirées de la table (miroir serveur).
@@ -149,23 +193,7 @@ export function createDeletionsChannel(
     }
     for (const row of rows) {
       if (processed.has(row.id)) continue;
-      processed.add(row.id);
-      try {
-        await purgeTarget(row);
-        console.log(
-          `[deletions] purgé ${row.targetCollection}/${row.targetId}`,
-        );
-      } catch (err) {
-        // Un échec de purge locale ne doit jamais remonter : le delete
-        // serveur est déjà commité. La tombstone est marquée consommée pour
-        // éviter une boucle sur une ligne corrompue — elle n'est donc pas
-        // rejouée dans la session ; le filet `reconcile()` couvre les rows
-        // fantômes restantes.
-        console.debug(
-          `[deletions] purge échouée ${row.targetCollection}/${row.targetId}`,
-          err,
-        );
-      }
+      await consumeTombstone(row);
     }
   }
 
@@ -211,18 +239,7 @@ export function createDeletionsChannel(
             }
             return;
           }
-          processed.add(record.id);
-          try {
-            await purgeTarget(record);
-            console.log(
-              `[deletions] SSE purgé ${record.targetCollection}/${record.targetId}`,
-            );
-          } catch (err) {
-            console.debug(
-              `[deletions] SSE purge échouée ${record.targetCollection}/${record.targetId}`,
-              err,
-            );
-          }
+          await consumeTombstone(record, "SSE ");
         });
       unsubscribeRealtime = unsub;
       realtimeInitialized = true;
@@ -237,6 +254,7 @@ export function createDeletionsChannel(
     async purgeLocal() {
       realtimeInitialized = false;
       processed.clear();
+      attempts.clear();
       const unsub = unsubscribeRealtime;
       unsubscribeRealtime = null;
       if (unsub) {

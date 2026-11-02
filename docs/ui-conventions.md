@@ -75,6 +75,12 @@ Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
   En création, `valid` suffit (le formulaire vierge est invalide).
 - **Guard sur toute surface d'édition** : `UnsavedChangesGuard` avec
   `shouldProtect` branché sur le `dirty` de l'onglet actif.
+- **Écriture hors formulaire sur une entité verrouillable** (ex. putaside d'une
+  recette vers un event) : lire le verrou d'édition
+  (`locksService.getLock`) et refuser si un autre utilisateur le détient
+  (`ResourceLockedError`, feedback toast) — sinon le save du formulaire écrase
+  l'écriture. Un verrou illisible (réseau) n'empêche pas l'écriture : elle est
+  online-only et échouera d'elle-même.
 
 ## Actions navbar
 

@@ -35,6 +35,7 @@ Checklist « ajouter un store » :
 2. Déclarer ses capacités **une fois** au registre dans le constructeur du singleton (wrapping des méthodes existantes ; `scope: "event-scoped"` si le fetch est scoppé par event — les phases de session l'ignorent, la revalidation y no-op hors scope actif).
 3. **Inscrire l'import du module dans le module d'amorçage** `src/lib/stores/register-sync-stores.ts` (side-effect nu). Sans lui le store n'est pas évalué avant `startSession` — son participant est invisible pour l'orchestrateur ; le cycle MaterielStore ⇄ EventMaterielStore ne résout que depuis ce point d'entrée déterministe (ne pas réordonner le module).
 4. Le test d'architecture (`db-sync/__tests__/architecture.test.ts`) couvre l'oubli : il n'importe QUE le module d'amorçage et affirme l'**égalité** du registre avec l'inventaire attendu (10 collections + `teams` + `joinLinks-cache` + `user-topics`) — un store absent de l'amorçage rougit, une collection sans participant aussi.
+5. Champ tableau éditable concurremment (JSON d'event) : déclarer sa stratégie de merge (`mergeStrategies`, write-side — `db-sync/README.md` § mergeByKey) **ou** passer la donnée en collection à lignes ; toute écriture destructrice du champ passe `update(…, { merge: false })` (l'union ne sait pas exprimer un retrait).
 
 `destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. La purge d'identité passe par l'orchestrateur (`withCapability("purgeLocal")`), câblée dans `GlobalState`.
 

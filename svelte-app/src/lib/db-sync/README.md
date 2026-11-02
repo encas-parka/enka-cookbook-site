@@ -440,7 +440,7 @@ interface PbSyncOptions<T> {
 | Method   | Signature                                                                         | Description                                                                                                                                                                                                             |
 | -------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `create` | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>` | Creates a record on PocketBase (client id preserved), then mirrors to Dexie.                                                                                                                                            |
-| `update` | `(id: string, data: Partial<T>) => Promise<T>`                                    | Optimistic write to Dexie, then PocketBase. On failure, rolls back Dexie. Applies merge strategies for array fields. Missing from cache: attaches the server record first; `RecordNotFoundError` when absent from both. |
+| `update` | `(id: string, data: Partial<T>, options?: { merge?: boolean }) => Promise<T>`       | Optimistic write to Dexie, then PocketBase. On failure, rolls back Dexie. Merge strategies apply write-side by default; `{ merge: false }` skips them for a destructive write (removing a keyed entry). Missing from cache: attaches the server record first; `RecordNotFoundError` when absent from both. |
 | `remove` | `(id: string) => Promise<void>`                                                   | Hard-deletes from Dexie and PocketBase. Rolls back on failure. A 404 from the server is treated as already-deleted (idempotent).                                                                                        |
 
 #### Batch & Upsert
@@ -505,6 +505,15 @@ mergeStrategies: {
   materiels: mergeByKey<MaterielLine>("materielId");
 }
 ```
+
+Le merge est **write-side** : il ne tourne que dans `update()`, au moment du
+push — `getOne` du record serveur, union par clé, push. Il annule l'effet d'un
+cache local périmé (une écriture tierce commitée mais pas encore livrée par SSE
+survit) et laisse ouverte la seule course getOne→push. Les upserts entrants
+(delta, SSE) écrivent le champ en bloc : aucune fusion côté réception.
+
+Une union par clé ne sait pas exprimer un retrait : toute écriture destructrice
+d'un champ stratégique passe `update(id, data, { merge: false })`.
 
 ---
 

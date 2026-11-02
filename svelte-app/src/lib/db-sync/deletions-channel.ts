@@ -60,7 +60,11 @@ export function createDeletionsChannel(
     "deletions",
     // Session-cursor : un fetch complet à l'ouverture de session (rattrape
     // les tombstones manquées pendant la coupure SSE), delta ensuite.
-    { sessionCursor: true },
+    // `reconcile: false` : le miroir local des tombstones n'est PAS réconcilié
+    // par diff — les tombstones non encore drainées doivent survivre (le canal
+    // les consomme pour purger les cibles ; le cron serveur 90 j purge le
+    // miroir côté serveur, jamais le fetch client).
+    { sessionCursor: true, reconcile: false },
   );
 
   /** Tombstones déjà consommées dans cette session (évite les re-purges). */

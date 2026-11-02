@@ -1,0 +1,271 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * pb-collection — réconciliation par diff (ticket 12, ADR 0006).
+ *
+ * Filet de sécurité sur la primitive `reconcile()` de `runFetch` :
+ * - un fetch EXHAUSTIF purge les rows locales absentes de la réponse ;
+ * - un DELTA ne purge jamais (une row absente du delta peut être hors fenêtre) ;
+ * - une collection event-scoped ne purge que les rows du scope fetché ;
+ * - `reconcileExclude` protège les produits virtuels locaux ;
+ * - `reconcile: false` exclut le miroir tombstone `deletions` ;
+ * - l'échec d'une purge annule la transaction entière (upserts + purge + curseur).
+ */
+
+vi.mock("pocketbase", async () => {
+  const { FakePocketBase } =
+    await import("../../stores/__tests__/harness/stub-pb");
+  return { default: FakePocketBase };
+});
+
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { currentFakePb } from "../../stores/__tests__/harness/stub-pb";
+import { pbDate } from "../../stores/__tests__/harness/stub-pb";
+import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
+import {
+  makeProductRecord,
+  T0,
+  T1,
+} from "../../stores/__tests__/harness/fixtures";
+import { createSyncCollection, db, pb } from "$lib/db-sync/pb-sync";
+import type { Products } from "$lib/types/pb";
+
+const EVENT_A = "eventa000000001";
+const EVENT_B = "eventb000000001";
+
+/** Id PocketBase : exactement 15 caractères [a-z0-9]. */
+const PB_ID_RE = /^[a-z0-9]{15}$/;
+const PB_PRODUCT_ID = "t12product00001";
+const GHOST_PB_ID = "ghost1234567890";
+const VIRTUAL_ID = "virtual_product";
+
+function productsCollection(options?: {
+  sessionCursor?: true;
+  scopeField?: "eventId";
+  reconcile?: boolean;
+  reconcileExclude?: (row: Products) => boolean;
+}) {
+  return createSyncCollection<Products>(pb, db.products, "products", options);
+}
+
+/** Filtre event-scoped standard : `eventId = '...'`. */
+function eventFilter(eventId: string): [string, Record<string, unknown>] {
+  return ["eventId = {:eventId}", { eventId }];
+}
+
+describe("pb-collection — réconciliation par diff", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await clearDexie();
+  });
+
+  it("fetch EXHAUSTIF : purge les rows locales absentes de la réponse", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    ]);
+
+    // Ghost local absent du serveur
+    await db.products.put(
+      makeProductRecord({
+        id: GHOST_PB_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    );
+
+    // sessionCursor: true → initialFetch toujours full (exhaustif)
+    const col = productsCollection({ sessionCursor: true });
+    await col.initialFetch();
+
+    expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
+    expect(await db.products.get(GHOST_PB_ID)).toBeUndefined();
+  });
+
+  it("DELTA : ne purge PAS les rows locales absentes de la réponse", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    ]);
+
+    // Sans sessionCursor, le premier initialFetch est exhaustif, le second delta.
+    const col = productsCollection();
+    await col.initialFetch(); // full — pose le curseur à T0
+
+    await db.products.put(
+      makeProductRecord({
+        id: GHOST_PB_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    );
+
+    // Une mutation serveur postérieure au curseur : le delta renvoie quelque chose.
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T1),
+      }),
+    ]);
+
+    await col.initialFetch(); // delta (meta présent) — exhaustive = false
+
+    expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
+    // Le ghost survit : un delta ne prouve pas son absence serveur.
+    expect(await db.products.get(GHOST_PB_ID)).toBeDefined();
+  });
+
+  it("event-scoped : purge uniquement les rows du scope fetché", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+      makeProductRecord({
+        id: "t12product00002",
+        eventId: EVENT_B,
+        updated: pbDate(T0),
+      }),
+    ]);
+
+    const col = productsCollection({
+      sessionCursor: true,
+      scopeField: "eventId",
+    });
+
+    // Fetch scope A
+    await col.initialFetch({
+      filter: eventFilter(EVENT_A),
+      scopeKey: EVENT_A,
+    });
+    expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
+    expect(await db.products.get("t12product00002")).toBeUndefined();
+
+    // Ghosts locaux pour A et B
+    await db.products.put(
+      makeProductRecord({
+        id: "ghost1234567890",
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    );
+    await db.products.put(
+      makeProductRecord({
+        id: "ghost1234567891",
+        eventId: EVENT_B,
+        updated: pbDate(T0),
+      }),
+    );
+
+    // Re-fetch scope A : le ghost A est purgé, le ghost B survit.
+    await col.initialFetch({
+      filter: eventFilter(EVENT_A),
+      scopeKey: EVENT_A,
+    });
+
+    expect(await db.products.get("ghost1234567890")).toBeUndefined();
+    expect(await db.products.get("ghost1234567891")).toBeDefined();
+  });
+
+  it("reconcileExclude protège les produits virtuels locaux", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    ]);
+
+    await db.products.put(
+      makeProductRecord({
+        id: VIRTUAL_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    );
+
+    const col = productsCollection({
+      sessionCursor: true,
+      reconcileExclude: (row) => !PB_ID_RE.test(row.id),
+    });
+    await col.initialFetch();
+
+    expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
+    expect(await db.products.get(VIRTUAL_ID)).toBeDefined();
+  });
+
+  it("reconcile: false exclut le miroir tombstone deletions", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    ]);
+
+    await db.products.put(
+      makeProductRecord({
+        id: GHOST_PB_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    );
+
+    const col = productsCollection({
+      sessionCursor: true,
+      reconcile: false,
+    });
+    await col.initialFetch();
+
+    expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
+    // Le miroir gère ses propres purges : aucune row n'est supprimée par diff.
+    expect(await db.products.get(GHOST_PB_ID)).toBeDefined();
+  });
+
+  it("échec de purge → transaction annulée (rollback upserts + curseur)", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T1),
+      }),
+    ]);
+
+    await db.products.put(
+      makeProductRecord({
+        id: GHOST_PB_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T0),
+      }),
+    );
+
+    const col = productsCollection({ sessionCursor: true });
+
+    // Le hook Dexie « deleting » fait échouer la purge du ghost.
+    const hook = (primKey: unknown, _obj: unknown, _tx: unknown): void => {
+      if (primKey === GHOST_PB_ID) throw new Error("purge boom");
+    };
+    db.products.hook("deleting", hook);
+
+    try {
+      await expect(col.initialFetch()).rejects.toThrow("purge boom");
+
+      // Transaction annulée : l'upsert du produit serveur est rollbacké, le
+      // ghost est toujours là.
+      expect(await db.products.get(PB_PRODUCT_ID)).toBeUndefined();
+      expect(await db.products.get(GHOST_PB_ID)).toBeDefined();
+    } finally {
+      db.products.hook("deleting").unsubscribe(hook);
+    }
+  });
+});

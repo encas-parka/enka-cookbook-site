@@ -70,6 +70,7 @@ export class EventMaterielStore {
     pb,
     db.eventMateriels,
     "event_materiel",
+    { scopeField: "eventId" },
   );
 
   // Bridge scoped dynamiquement par eventId

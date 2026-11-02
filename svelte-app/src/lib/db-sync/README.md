@@ -293,7 +293,8 @@ typed `RecordNotFoundError`: the caller decides whether to upsert (e.g.
 materialize a virtual record at its stable semantic id in the same write —
 see `ProductsStore.#updateWithUpsert`) or surface the error. A 404 on the push
 itself (record deleted server-side, or update-rule rejection — PB answers 404
-there) still takes the `RecordDeletedError` soft-delete path.
+there) throws `RecordDeletedError` after purging the local row (hard delete —
+ADR 0006).
 
 ```mermaid
 %%{"init": {"theme": "base", "themeVariables": {"background":"#f8f9fa","primaryColor":"#e8f0fe","secondaryColor":"#fef3e2","tertiaryColor":"#e8f5e9","lineColor":"#555","fontSize":"13px"}, "sequence": {"wrap":true,"width":180,"actorMargin":70,"messageMargin":36,"boxMargin":10,"noteMargin":10}}}%%
@@ -413,7 +414,6 @@ interface PbSyncOptions<T> {
     // Per-field merge function: (localValue, remoteValue) => mergedValue
     [K in keyof T]?: (local: T[K], remote: T[K]) => T[K];
   };
-  softDelete?: boolean; // default: false — mark deleted instead of removing
   onSubscriptionChange?: (active: boolean) => void;
 }
 ```
@@ -436,7 +436,7 @@ interface PbSyncOptions<T> {
 | -------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `create` | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>` | Creates a record on PocketBase (client id preserved), then mirrors to Dexie.                                                                                                                                            |
 | `update` | `(id: string, data: Partial<T>) => Promise<T>`                                    | Optimistic write to Dexie, then PocketBase. On failure, rolls back Dexie. Applies merge strategies for array fields. Missing from cache: attaches the server record first; `RecordNotFoundError` when absent from both. |
-| `remove` | `(id: string) => Promise<void>`                                                   | Deletes from Dexie and PocketBase — hard by default, marked `{deleted: true}` when the `softDelete` option is set. Rolls back on failure.                                                                               |
+| `remove` | `(id: string) => Promise<void>`                                                   | Hard-deletes from Dexie and PocketBase. Rolls back on failure. A 404 from the server is treated as already-deleted (idempotent).                                                                                        |
 
 #### Batch & Upsert
 

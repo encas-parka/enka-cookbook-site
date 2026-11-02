@@ -146,6 +146,16 @@ function toProductWriteError(err: unknown): never {
  */
 type OrphanedPurchaseKind = "product-removed" | "need-removed";
 
+/**
+ * Id PocketBase : exactement 15 caractères [a-z0-9] (contrainte serveur).
+ * Un id hors de ce format sur `products` est un id sémantique
+ * (`${productNameSlug}_${eventIdShort}`) d'un produit virtuel matérialisé
+ * localement — pas encore (re)servi par le serveur. Le filet `reconcile()`
+ * doit le laisser survivre même absent de la réponse (spec §8.3).
+ */
+const PB_ID_RE = /^[a-z0-9]{15}$/;
+const isVirtualProductRow = (row: Products) => !PB_ID_RE.test(row.id);
+
 // =============================================================================
 // STORE
 // =============================================================================
@@ -159,11 +169,13 @@ class ProductsStore {
     pb,
     db.products,
     "products",
+    { scopeField: "eventId", reconcileExclude: isVirtualProductRow },
   );
   #purchasesCollection = createSyncCollection<Purchases>(
     pb,
     db.purchases,
     "purchases",
+    { scopeField: "eventId" },
   );
 
   // Map stable de ProductModel — UNIQUE source de vérité pour l'UI

@@ -3,14 +3,14 @@
  */
 
 /**
- * pb-collection — erreurs typées et remove (soft/hard).
+ * pb-collection — erreurs typées et remove.
  *
  * Filet de régression sur des chemins absents des autres fichiers :
  * - attach serveur impossible (id absent du cache ET du serveur) →
  *   RecordNotFoundError (et non l'erreur générique Dexie) ;
  * - record hard-deleted côté serveur pendant qu'il est au cache →
- *   RecordDeletedError + miroir marqué `deleted` ;
- * - remove hard (défaut) / soft / idempotent sur 404 serveur.
+ *   RecordDeletedError + row locale supprimée (hard delete partout, ADR 0006) ;
+ * - remove hard / idempotent sur 404 serveur.
  */
 
 vi.mock("pocketbase", async () => {
@@ -38,7 +38,10 @@ import type { Products } from "$lib/types/pb";
 /** 15 chars, PB-id shaped — id absent du serveur ET du cache. */
 const MISSING_ID = "absent000000001";
 
-function productsCollection(options?: { softDelete?: boolean }) {
+function productsCollection(options?: {
+  scopeField?: "eventId";
+  reconcileExclude?: (row: Products) => boolean;
+}) {
   return createSyncCollection<Products>(pb, db.products, "products", options);
 }
 
@@ -56,7 +59,7 @@ describe("pb-collection — erreurs typées", () => {
     ).rejects.toBeInstanceOf(RecordNotFoundError);
   });
 
-  it("update d'un id hard-deleted côté serveur → RecordDeletedError + miroir marqué deleted", async () => {
+  it("update d'un id hard-deleted côté serveur → RecordDeletedError + row locale supprimée", async () => {
     currentFakePb().seed("products", [makeProductRecord()]);
     const col = productsCollection();
     await col.initialFetch();
@@ -68,8 +71,8 @@ describe("pb-collection — erreurs typées", () => {
       col.update(TEST_PRODUCT_ID, { productName: "X" }),
     ).rejects.toBeInstanceOf(RecordDeletedError);
 
-    const local = await db.products.get(TEST_PRODUCT_ID);
-    expect(local?.deleted).toBe(true);
+    // Hard delete partout (ADR 0006) : le 404 d'update purge la row locale.
+    expect(await db.products.get(TEST_PRODUCT_ID)).toBeUndefined();
   });
 });
 
@@ -88,18 +91,6 @@ describe("pb-collection — remove", () => {
 
     expect(await pb.collection("products").getFullList()).toHaveLength(0);
     expect(await db.products.get(TEST_PRODUCT_ID)).toBeUndefined();
-  });
-
-  it("soft-delete : serveur vidé, miroir local porte deleted", async () => {
-    currentFakePb().seed("products", [makeProductRecord()]);
-    const col = productsCollection({ softDelete: true });
-    await col.initialFetch();
-
-    await col.remove(TEST_PRODUCT_ID);
-
-    expect(await pb.collection("products").getFullList()).toHaveLength(0);
-    const local = await db.products.get(TEST_PRODUCT_ID);
-    expect(local?.deleted).toBe(true);
   });
 
   it("remove d'un id déjà supprimé côté serveur (404) → idempotent", async () => {

@@ -89,6 +89,13 @@ describe("ProductsStore — achats orphelins (sans produit actif)", () => {
   });
 
   async function initializeSeeded() {
+    // Le filet `reconcile()` purge les rows locales absentes d'un fetch
+    // exhaustif. Ces tests seedent Dexie directement (cache déjà peuplé) :
+    // le serveur factice doit porter les mêmes rows, sinon le premier fetch
+    // event-scoped les purge avant que la dérivation des orphelins les voie.
+    const fakePb = currentFakePb();
+    fakePb.seed("products", await db.products.toArray());
+    fakePb.seed("purchases", await db.purchases.toArray());
     await productsStore.initialize(TEST_EVENT_ID);
     await waitForTick(5);
   }

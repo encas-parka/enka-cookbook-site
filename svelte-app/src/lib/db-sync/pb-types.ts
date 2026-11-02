@@ -114,8 +114,6 @@ export interface PbSyncOptions<T extends PbDoc> {
   mergeStrategies?: {
     [K in keyof T]?: MergeStrategy<NonNullable<T[K]>>;
   };
-  /** Mark deleted instead of hard-deleting from Dexie (default: false) */
-  softDelete?: boolean;
   /** Called when realtime subscription becomes active / inactive */
   onSubscriptionChange?: (active: boolean) => void;
   /**
@@ -127,6 +125,26 @@ export interface PbSyncOptions<T extends PbDoc> {
    * (`SESSION_FULL_SYNC_TTL_MS`); `{ ttlMs }` tunes it per collection.
    */
   sessionCursor?: true | { ttlMs?: number };
+  /**
+   * Filet de purge par diff (ADR 0006) : sur un fetch EXHAUSTIF par
+   * construction (meta absent — session full ou premier fetch d'un scope),
+   * purge les rows locales du périmètre absentes de la réponse. Jamais sur
+   * un delta. `false` pour une collection qui gère ses propres purges
+   * (miroir tombstone `deletions`). Défaut : true.
+   */
+  reconcile?: boolean;
+  /**
+   * Champ de scope de la purge : quand un fetch porte un `scopeKey`
+   * (collections event-scoped), seules les rows locales dont ce champ égale
+   * le scopeKey sont éligibles à la purge — jamais une row d'un autre event.
+   */
+  scopeField?: keyof T & string;
+  /**
+   * Prédicat d'exclusion de la purge : true = la row locale survit même
+   * absente de la réponse (produits virtuels matérialisés localement, ids
+   * sémantiques non encore servis — spec §8.3).
+   */
+  reconcileExclude?: (row: T) => boolean;
 }
 
 // =============================================================================

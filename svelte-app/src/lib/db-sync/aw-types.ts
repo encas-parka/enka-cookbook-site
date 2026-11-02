@@ -64,12 +64,6 @@ export interface AwSyncOptions<T extends PbDoc> {
   mergeStrategies?: {
     [K in keyof T]?: MergeStrategy<NonNullable<T[K]>>;
   };
-  /**
-   * Mark deleted instead of removing from Dexie.
-   * Appwrite doesn't have native soft-delete, but the store may want
-   * to keep tombstones locally.
-   */
-  softDelete?: boolean;
   /** Called when realtime subscription becomes active / inactive */
   onSubscriptionChange?: (active: boolean) => void;
 }

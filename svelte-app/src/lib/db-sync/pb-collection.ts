@@ -333,8 +333,10 @@ export function createSyncCollection<T extends PbDoc>(
   declareSyncedCollection(collectionName);
 
   const mergeStrategies = options?.mergeStrategies;
-  const softDelete = options?.softDelete ?? false;
   const onSubscriptionChange = options?.onSubscriptionChange;
+  const reconcileEnabled = options?.reconcile ?? true;
+  const scopeField = options?.scopeField;
+  const reconcileExclude = options?.reconcileExclude;
 
   // Session-cursor policy (ADR 0001): `true` = shared default TTL,
   // `{ ttlMs }` = per-collection tuning. null stamp = no successful full in
@@ -370,6 +372,50 @@ export function createSyncCollection<T extends PbDoc>(
   }
 
   /**
+   * Filet de purge par diff (ADR 0006) — exécuté DANS la transaction des
+   * upserts, sur un fetch exhaustif seulement. Une row locale du périmètre
+   * absente de la réponse n'existe plus côté serveur (delete hors SSE, grant
+   * rétréci, échec post-commit de tombstone, absence > 90 j) : on la purge.
+   *
+   * Périmètre : tout le tableau pour une collection non scopée ; pour une
+   * collection event-scoped (`scopeField` + `scopeKey`), seulement les rows
+   * de cet event — jamais une row d'un autre event.
+   *
+   * Exclusions : `reconcileExclude` (produits virtuels matérialisés
+   * localement — ids sémantiques pas encore servis) ; les collections qui
+   * gèrent leurs propres purges déclarent `reconcile: false`.
+   */
+  async function reconcileLocalRows(
+    records: T[],
+    scopeKey?: string,
+  ): Promise<void> {
+    const freshIds = new Set(records.map((r) => r.id));
+    const field = scopeField;
+    const localRows =
+      field && scopeKey
+        ? await table
+            .filter(
+              (row) =>
+                (row as unknown as Record<string, unknown>)[field] === scopeKey,
+            )
+            .toArray()
+        : await table.toArray();
+
+    let purged = 0;
+    for (const row of localRows) {
+      if (freshIds.has(row.id)) continue;
+      if (reconcileExclude?.(row)) continue;
+      await table.delete(row.id);
+      purged++;
+    }
+    if (purged > 0) {
+      console.log(
+        `[pb-sync] ${collectionName}: reconcile — ${purged} local row(s) purged`,
+      );
+    }
+  }
+
+  /**
    * Fetch engine — one body, two regimes. The persisted cursor (scoped by
    * `scopeKey` when provided, key `${collectionName}:${scopeKey}` in the
    * `syncMeta` table) bounds the fetch UNLESS `sessionFull` asserts a
@@ -389,6 +435,11 @@ export function createSyncCollection<T extends PbDoc>(
     const meta = sessionFull ? undefined : await db.syncMeta.get(syncKey);
     const since = meta?.lastSync ?? "2000-01-01 00:00:00.000Z";
     const localCount = await table.count();
+    // Un fetch sans curseur persisté est EXHAUSTIF par construction : session
+    // full (curseur ignoré) ou premier fetch d'un scope. Seul un exhaustif
+    // peut réconcilier (purger les rows locales absentes de la réponse) ; un
+    // delta purge des lignes vivantes et n'y touche JAMAIS.
+    const exhaustive = !meta?.lastSync;
 
     // 2. Build the delta filter — `>=` replays boundary records (the upsert
     //    is idempotent by id) so same-timestamp mutations are never dropped.
@@ -448,15 +499,15 @@ export function createSyncCollection<T extends PbDoc>(
       });
     }
 
-    // 4. Upsert into Dexie + advance the cursor in ONE transaction — if any
-    //    upsert fails, Dexie rolls back both ("rows written but cursor moved"
-    //    desync is impossible). The upsert is unconditional (no updated-only
-    //    skip): the `>=` boundary replay exists for same-timestamp mutations,
-    //    which an updated-only guard would silently drop.
+    // 4. Upserts + purge de réconciliation + curseur dans UNE transaction —
+    //    si une écriture échoue (y compris la purge), Dexie annule tout :
+    //    ni « rows écrites / curseur avancé » ni « upserts committés / purge
+    //    non exécutée ». La purge ne court que sur un fetch exhaustif.
     const records = freshRecords as unknown as T[];
     const newCursor = capToClientClock(maxUpdated(records));
+    const shouldReconcile = reconcileEnabled && exhaustive;
 
-    if (records.length > 0) {
+    if (records.length > 0 || shouldReconcile) {
       await db.transaction("rw", [table, db.syncMeta], async () => {
         for (const record of records) {
           const existing = await table.get(record.id);
@@ -466,6 +517,11 @@ export function createSyncCollection<T extends PbDoc>(
             await table.put(record);
           }
         }
+
+        if (shouldReconcile) {
+          await reconcileLocalRows(records, fetchOptions?.scopeKey);
+        }
+
         // A usable cursor only exists after records were observed — no
         // write when nothing (or only `updated`-less rows) came back
         if (newCursor) {
@@ -574,14 +630,7 @@ export function createSyncCollection<T extends PbDoc>(
         const record = event.record as unknown as T;
 
         if (event.action === "delete") {
-          if (softDelete) {
-            const existing = await table.get(record.id);
-            if (existing) {
-              await table.put({ ...existing, deleted: true } as unknown as T);
-            }
-          } else {
-            await table.delete(record.id);
-          }
+          await table.delete(record.id);
           console.log(
             `[pb-sync] realtime DELETE ${collectionName}/${record.id}`,
           );
@@ -745,8 +794,9 @@ export function createSyncCollection<T extends PbDoc>(
     } catch (err: any) {
       // 6. Rollback on error
       if (err?.status === 404) {
-        // Record was hard-deleted on server
-        await table.put({ ...current, deleted: true } as unknown as T);
+        // Record was hard-deleted on server — le miroir local n'a plus lieu
+        // d'être (delete = hard partout depuis l'unification).
+        await table.delete(id);
         throw new RecordDeletedError(id, collectionName);
       }
       await table.put(current);
@@ -778,11 +828,7 @@ export function createSyncCollection<T extends PbDoc>(
 
     try {
       // Optimistic delete
-      if (softDelete) {
-        await table.put({ ...snapshot, deleted: true } as unknown as T);
-      } else {
-        await table.delete(id);
-      }
+      await table.delete(id);
 
       // Push to PocketBase
       await pb.collection(collectionName).delete(id);
@@ -791,9 +837,7 @@ export function createSyncCollection<T extends PbDoc>(
     } catch (err: any) {
       if (err?.status === 404) {
         // Already deleted on server — consider it done
-        if (!softDelete) {
-          await table.delete(id);
-        }
+        await table.delete(id);
         return;
       }
       // Rollback

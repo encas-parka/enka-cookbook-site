@@ -83,7 +83,10 @@ export class EventMaterielStore {
   #isInitialized = $state(false);
   #isRealtimeActive = $state(false);
   #realtimeInitialized = false;
-  #revalidating = false;
+  // Garde revalidation : une seule delta sync en vol. Les appels concurrents
+  // joignent cette promesse au lieu de skipper — sinon l'orchestrateur
+  // conclurait `connected` sans fetch réel. Réinitialisée par le finally.
+  #revalidatePromise: Promise<void> | null = null;
   #currentEventId: string | null = null;
 
   constructor() {
@@ -214,17 +217,29 @@ export class EventMaterielStore {
    * pur honorant le curseur scopé de l'event actif — rattrape sans reload
    * les rows manquées pendant la coupure. No-op silencieux sans event actif :
    * le resync est app-level et l'absence d'event ouvert est l'état normal,
-   * rien à rattraper (skip silencieux aussi si déjà en cours). Rethrow pour
-   * laisser l'orchestrateur décider du signalement.
+   * rien à rattraper. Un appel concurrent joint le fetch en vol (même
+   * promesse) : il attend la fin réelle, il ne reçoit pas une résolution
+   * prématurée. Rethrow pour laisser l'orchestrateur décider du signalement.
    */
   async syncRevalidate(): Promise<void> {
-    if (!this.#currentEventId || this.#revalidating) return;
-    this.#revalidating = true;
-    this.#error = null;
+    if (!this.#currentEventId) return;
+    if (this.#revalidatePromise) return this.#revalidatePromise;
 
+    const run = this.#runRevalidate();
+    this.#revalidatePromise = run;
     try {
-      // Figé avant le fetch : purgeLocal (logout) peut annuler le champ en vol.
-      const eventId = this.#currentEventId;
+      return await run;
+    } finally {
+      if (this.#revalidatePromise === run) this.#revalidatePromise = null;
+    }
+  }
+
+  async #runRevalidate(): Promise<void> {
+    this.#error = null;
+    // Figé avant le fetch : purgeLocal (logout) peut annuler le champ en vol.
+    const eventId = this.#currentEventId;
+    if (!eventId) return;
+    try {
       await this.#collection.revalidate({
         filter: ["eventId = {:eventId}", { eventId }],
         scopeKey: eventId,
@@ -234,8 +249,6 @@ export class EventMaterielStore {
         err instanceof Error ? err.message : "Erreur de synchronisation";
       console.error("[EventMaterielStore] syncRevalidate error:", err);
       throw err;
-    } finally {
-      this.#revalidating = false;
     }
   }
 

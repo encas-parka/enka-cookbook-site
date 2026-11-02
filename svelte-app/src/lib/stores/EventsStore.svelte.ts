@@ -32,6 +32,11 @@ import type { RecettesTypeR } from "$lib/types/recipes.types";
 import { nanoid } from "nanoid";
 import { lookupUsersByEmails } from "$lib/services/pb-users";
 import { getOrCreateShareLink } from "$lib/services/pb-invitations";
+import {
+  locksService,
+  ResourceLockedError,
+  type Lock,
+} from "$lib/services/pb-locks";
 import { toastService } from "$lib/services/toast.service.svelte";
 import { globalState } from "./GlobalState.svelte";
 import {
@@ -43,11 +48,13 @@ import {
   createSyncCollection,
   bridgeToMap,
   db,
+  mergeByKey,
   pb,
   pbDate,
   syncRegistry,
   type BridgeResult,
   type PbFetchOptions,
+  type PbUpdateOptions,
 } from "$lib/db-sync/pb-sync";
 import { EVENTS_EPOCH_FLOOR_DAYS } from "$lib/constants/sync";
 
@@ -59,6 +66,12 @@ export class EventsStore {
   // pb-sync collection for events (PocketBase 'events' table)
   #collection = createSyncCollection<Main>(pb, db.events, "events", {
     sessionCursor: true,
+    // Merge write-side du registre RSVP : au push, le payload est unionné par
+    // id avec le record serveur relu à cet instant — une entrée arrivée du
+    // serveur entre-temps n'est pas écrasée par un cache local périmé.
+    // Conflit même id = local fait foi (« mon entrée RSVP fait foi ») ; les
+    // écritures destructrices (removeContributor) passent `merge: false`.
+    mergeStrategies: { contributors: mergeByKey<EventContributor>("id") },
   });
 
   // Bridge: liveQuery on db.events → SvelteMap of raw PB data
@@ -624,9 +637,14 @@ export class EventsStore {
   async #updateEventData(
     eventId: string,
     data: UpdateEventData,
+    options?: PbUpdateOptions,
   ): Promise<Main> {
     const serialized = this.#serializeUpdateData(data);
-    return await this.#collection.update(eventId, serialized as Partial<Main>);
+    return await this.#collection.update(
+      eventId,
+      serialized as Partial<Main>,
+      options,
+    );
   }
 
   /**
@@ -729,8 +747,9 @@ export class EventsStore {
   async updateEvent(
     eventId: string,
     data: UpdateEventData,
+    options?: PbUpdateOptions,
   ): Promise<EnrichedEvent> {
-    const confirmed = await this.#updateEventData(eventId, data);
+    const confirmed = await this.#updateEventData(eventId, data, options);
     console.log(`[EventsStore] Événement mis à jour: ${eventId}`);
     return this.#enrichEvent(confirmed);
   }
@@ -861,7 +880,14 @@ export class EventsStore {
         return event;
       }
 
-      return await this.updateEvent(eventId, { contributors });
+      // Écriture destructrice : l'union par clé du merge referait apparaître
+      // l'entrée encore présente côté serveur. Retrait d'organisateur, action
+      // rare — le RMW classique (dernier écrivain) reste assumé ici.
+      return await this.updateEvent(
+        eventId,
+        { contributors },
+        { merge: false },
+      );
     } catch (err) {
       console.error(`[EventsStore] Erreur suppression contributeur:`, err);
       throw err;
@@ -1120,62 +1146,28 @@ export class EventsStore {
   }
 
   /**
-   * Ajoute un repas à un événement
+   * Refuse une écriture hors formulaire quand l'event est verrouillé par un
+   * autre utilisateur. La surface repas est protégée par le lock d'édition,
+   * pas par un merge : un putaside qui l'ignorerait serait écrasé au save du
+   * formulaire (draft gelé pendant toute la session d'édition).
+   *
+   * Lecture du lock impossible (réseau) → autorisé : les écritures sont
+   * online-only, le push échouera de toute façon ; refuser ici transformerait
+   * une panne réseau en faux « verrouillé ».
    */
-  async addMeal(eventId: string, meal: EventMeal): Promise<EnrichedEvent> {
+  async #assertEventUnlocked(eventId: string): Promise<void> {
+    let lock: Lock | null;
     try {
-      const event = this.#enrichedMap.get(eventId);
-      if (!event) throw new Error("Événement introuvable");
-
-      const meals = [...event.meals, meal];
-      return await this.updateEvent(eventId, { meals });
+      lock = await locksService.getLock(`event_${eventId}`);
     } catch (err) {
-      console.error(`[EventsStore] Erreur ajout meal:`, err);
-      throw err;
+      console.warn(
+        `[EventsStore] Lecture du verrou impossible pour ${eventId} — écriture autorisée:`,
+        err,
+      );
+      return;
     }
-  }
-
-  /**
-   * Met à jour un repas dans un événement
-   */
-  async updateMeal(
-    eventId: string,
-    mealIndex: number,
-    meal: EventMeal,
-  ): Promise<EnrichedEvent> {
-    try {
-      const event = this.#enrichedMap.get(eventId);
-      if (!event) throw new Error("Événement introuvable");
-
-      const meals = [...event.meals];
-      if (mealIndex < 0 || mealIndex >= meals.length)
-        throw new Error("Index invalide");
-
-      meals[mealIndex] = meal;
-      return await this.updateEvent(eventId, { meals });
-    } catch (err) {
-      console.error(`[EventsStore] Erreur maj meal:`, err);
-      throw err;
-    }
-  }
-
-  /**
-   * Supprime un repas d'un événement
-   */
-  async deleteMeal(eventId: string, mealIndex: number): Promise<EnrichedEvent> {
-    try {
-      const event = this.#enrichedMap.get(eventId);
-      if (!event) throw new Error("Événement introuvable");
-
-      const meals = [...event.meals];
-      if (mealIndex < 0 || mealIndex >= meals.length)
-        throw new Error("Index invalide");
-
-      meals.splice(mealIndex, 1);
-      return await this.updateEvent(eventId, { meals });
-    } catch (err) {
-      console.error(`[EventsStore] Erreur suppression meal:`, err);
-      throw err;
+    if (lock && lock.userId !== globalState.userId) {
+      throw new ResourceLockedError(lock.userName || "un autre utilisateur");
     }
   }
 
@@ -1190,6 +1182,8 @@ export class EventsStore {
   ): Promise<EnrichedEvent> {
     const event = this.#enrichedMap.get(eventId);
     if (!event) throw new Error("Événement introuvable");
+
+    await this.#assertEventUnlocked(eventId);
 
     const meals = [...event.meals];
 

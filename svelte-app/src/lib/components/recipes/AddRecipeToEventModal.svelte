@@ -7,6 +7,7 @@
   import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { ResourceLockedError } from "$lib/services/pb-locks";
   import type { EnrichedEvent } from "$lib/types/events.d";
   import type { RecettesTypeR } from "$lib/types/recipes.types";
 
@@ -45,7 +46,10 @@
         {
           loading: "Ajout en cours...",
           success: `Recette ajoutée à ${eventName}`,
-          error: "Erreur lors de l'ajout",
+          error: (err) =>
+            err instanceof ResourceLockedError
+              ? `Événement en cours d'édition par ${err.holderName} — réessayez dans un instant`
+              : "Erreur lors de l'ajout",
         },
       );
       onClose();

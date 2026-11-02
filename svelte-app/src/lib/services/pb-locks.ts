@@ -15,6 +15,25 @@
 import { pb } from "$lib/db-sync/pb-sync";
 
 // ===========================================================================
+//  ERREURS
+// ===========================================================================
+
+/**
+ * Levée par une écriture qui doit respecter un verrou d'édition tenu par un
+ * autre utilisateur (ex. putaside d'une recette pendant l'édition de l'event).
+ * Porte le nom du détenteur pour le feedback utilisateur.
+ */
+export class ResourceLockedError extends Error {
+  readonly holderName: string;
+
+  constructor(holderName: string) {
+    super(`Ressource verrouillée par ${holderName}`);
+    this.name = "ResourceLockedError";
+    this.holderName = holderName;
+  }
+}
+
+// ===========================================================================
 //  TYPES
 // ===========================================================================
 

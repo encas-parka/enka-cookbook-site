@@ -147,6 +147,18 @@ export interface PbSyncOptions<T extends PbDoc> {
   reconcileExclude?: (row: T) => boolean;
 }
 
+/**
+ * Options de `update()` d'une collection sync.
+ */
+export interface PbUpdateOptions {
+  /**
+   * Applique les stratégies de merge (défaut : true). Passer `false` sur une
+   * écriture destructrice : une union par clé ne sait pas exprimer un retrait
+   * d'entrée, elle referait apparaître l'entrée encore présente côté serveur.
+   */
+  merge?: boolean;
+}
+
 // =============================================================================
 // SUBSCRIPTION REF
 // =============================================================================

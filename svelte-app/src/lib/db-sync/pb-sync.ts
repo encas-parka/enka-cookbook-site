@@ -78,6 +78,7 @@ export type {
   PbListOptions,
   PbBulkOptions,
   PbSyncOptions,
+  PbUpdateOptions,
   PbSubscriptionRef,
   PbCollectionName,
   PbDoc,

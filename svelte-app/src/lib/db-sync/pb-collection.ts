@@ -45,6 +45,7 @@ import type {
   PbListOptions,
   PbBulkOptions,
   PbSyncOptions,
+  PbUpdateOptions,
   PbSubscriptionRef,
   PbCollectionName,
 } from "./pb-types";
@@ -727,13 +728,23 @@ export function createSyncCollection<T extends PbDoc>(
 
   /**
    * Optimistic update: writes to Dexie immediately, pushes to PocketBase,
-   * rolls back on failure. Applies merge strategies for array fields if configured.
+   * rolls back on failure. Applies merge strategies for array fields if
+   * configured — write-side: the pushed payload is merged against the server
+   * record read at push time, so a stale local cache cannot drop an entry
+   * that is already committed server-side.
    *
    * @param id - Record id
    * @param data - Partial update data
-   * @returns The confirmed record (normalized to Appwrite format)
+   * @param options.merge - `false` skips the merge strategies; required for a
+   *   destructive write (removing a keyed entry), which a keyed union cannot
+   *   express.
+   * @returns The confirmed record
    */
-  async function update(id: string, data: Partial<T>): Promise<T> {
+  async function update(
+    id: string,
+    data: Partial<T>,
+    options?: PbUpdateOptions,
+  ): Promise<T> {
     // 0. Normalize the payload: dereference $state proxies BEFORE the
     //    optimistic Dexie write (structured clone cannot clone proxies)
     data = toPlain(data);
@@ -766,7 +777,7 @@ export function createSyncCollection<T extends PbDoc>(
     try {
       // 3. Apply merge strategies if needed
       let payload = stripSystemFields(data);
-      if (mergeStrategies) {
+      if (mergeStrategies && options?.merge !== false) {
         const fieldsToMerge = Object.keys(mergeStrategies) as (keyof T)[];
         const hasConflictableField = fieldsToMerge.some((f) => f in data);
         if (hasConflictableField) {

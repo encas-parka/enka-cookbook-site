@@ -1,7 +1,7 @@
 # 14: Merge strategies contributors (C6 restant)
 
 Type: feat
-Status: ready-for-agent
+Status: done
 Blocked by: 08
 
 **Ce que ce ticket livre** : deux participants RSVP à une seconde d'écart ne
@@ -41,18 +41,25 @@ la suppression des méthodes de repas mortes, et la garde lock sur le putaside
 
 **Critères d'acceptance :**
 
-- [ ] Test de contrat (ADR 0004, seam store — forme `EventTodosStore`) :
+- [x] Test de contrat (ADR 0004, seam store — forme `EventTodosStore`) :
       deux écritures concurrentes sur `contributors` → union sans perte ;
       conflit même-clé → local gagne
-- [ ] Écrasement entrant simulé : cache local périmé/clobberé → l'écriture
+      — `events-store-merge-strategies.test.ts` (union, collision),
+      `pb-collection-merge-option.test.ts` (option lib).
+- [x] Écrasement entrant simulé : cache local périmé/clobberé → l'écriture
       suivante préserve l'entrée tierce (relecture serveur du merge)
-- [ ] `removeContributor` non régressé avec la stratégie active
-- [ ] Putaside : lock d'autrui → refus typé sans écriture ; self lock / pas de
-      lock / lock illisible → autorisé
-- [ ] Méthodes de repas mortes supprimées (0 référence)
+      — 3ᵉ test de la suite merge (cache clobberé + entrée tierce).
+- [x] `removeContributor` non régressé avec la stratégie active
+      — 4ᵉ test de la suite merge (`merge: false` effectif).
+- [x] Putaside : lock d'autrui → refus typé sans écriture ; self lock / pas de
+      lock / lock illisible → autorisé — `events-store-lock-guard.test.ts` (4).
+- [x] Méthodes de repas mortes supprimées (0 référence)
+      — `addMeal`/`updateMeal`/`deleteMeal` retirées, check TypeScript vert.
 - [ ] Le flux RSVP existant reste vert (click-through deux navigateurs) —
-      passe humaine, pointeur `clickthrough.md`
-- [ ] `bun run check` + tests verts, une fois (log `/tmp/opencode`)
+      passe humaine, pointeur `clickthrough.md` § Ticket 14.
+- [x] `bun run check` + tests verts, une fois (log `/tmp/opencode`)
+      — check 198 fichiers 0 erreur, suite 118 fichiers / 799 tests
+      (`/tmp/opencode/check-14.log`, `/tmp/opencode/tests-14-merge-strategies.log`).
 
 ## Comments
 

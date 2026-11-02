@@ -645,3 +645,15 @@ UNE fois : **118 fichiers / 799 tests, exit 0**
 
 **Restant** : passe humaine click-through (`clickthrough.md` § Ticket 14) —
 puis portal de clôture.
+
+## Code-review globale (03-11)
+
+Review des 32 commits du run (`76718089...HEAD`) sur deux axes (standards et
+spec). Suites : `issues/18` (join-in-flight event-scoped + retry du drain,
+livré — `cc95e3d3`, `db76b77f`, `c0f40c4d`) ; `issues/19` (refactor gate de
+revalidation partagé + helper de phase réseau). Corrections doc/ révélées par
+la revue : `d7e8f4e1`. Dette antérieure filée : `backlog/26-11-01_debt_enka-db-boundary.md`
+(`ac05b39e`). Constats écartés, consignés pour ne pas rouvrir : primitive
+obsession `targetCollection`/`SyncParticipant.id` (tolérance délibérée aux
+cibles inconnues et aux participants non-collection) ; feature envy du wrapper
+`products` (rôle d'adapter, décision ticket 09).

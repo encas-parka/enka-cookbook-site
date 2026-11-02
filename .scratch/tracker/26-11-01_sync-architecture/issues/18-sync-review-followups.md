@@ -1,7 +1,7 @@
-# Sync review follow-ups — join-in-flight event-scoped + retry du drain
+# 18: Sync review follow-ups — join-in-flight event-scoped + retry du drain
 
 Type: bug
-Status: ready-for-agent
+Status: done
 Blocked by: —
 
 Découverts par la code-review globale du run `26-11-01_sync-architecture`

@@ -39,14 +39,27 @@ complets. Les chemins soft-delete de materiels et recipes meurent.
 
 **Critères d'acceptance :**
 
-- [ ] Membre retiré d'une team ensuite supprimée → ses fantômes (events,
+- [x] Membre retiré d'une team ensuite supprimée → ses fantômes (events,
       materiel partagé…) purgés au fetch d'event fenêtré
-- [ ] `team_left` → purge des rows hors nouveau périmètre au forceRefresh
-- [ ] Delete materiel par son owner → disparaît chez les autres clients après
+- [x] `team_left` → purge des rows hors nouveau périmètre au forceRefresh
+      (implémenté via `resetCursorAndSync` : reset curseur → fetch exhaustif →
+      `reconcile()` ; plus direct que `forceRefresh` qui restait un delta)
+- [x] Delete materiel par son owner → disparaît chez les autres clients après
       reload **sans** SSE (tombstone + session full)
-- [ ] Les produits virtuels locaux survivent au `reconcile`
-- [ ] 0 usage résiduel de `softDelete` / `softDeleteRecipe` ; rows one-shot
+- [x] Les produits virtuels locaux survivent au `reconcile`
+      (`reconcileExclude` sur `products`)
+- [x] 0 usage résiduel de `softDelete` / `softDeleteRecipe` ; rows one-shot
       purgées côté serveur, tombstones reçues par les clients
-- [ ] Section `deletions` + checklist dans `docs/pocketbase_collections.md`
+      (`scripts_dev/purge-soft-deleted.ts`)
+- [x] Section `deletions` + checklist dans `docs/pocketbase_collections.md`
 - [ ] Click-through deletes + prêt/retour materiel ; `bun run check` + tests
-      verts, une fois (log `/tmp/opencode`)
+      verts, une fois (log `/tmp/opencode`) — passe humaine en attente
+      (`clickthrough.md` § Ticket 12)
+
+**Preuves** : `pb-collection-reconcile.test.ts` (6 contrats) ·
+`pb-collection.ts` (`reconcileLocalRows` + `runFetch` transactionnel) ·
+`GlobalState.svelte.ts` (`team_left` → `resetCursorAndSync`) ·
+`MaterielStore.deleteMateriel` + `RecipesStore.deleteRecipe` (hard delete) ·
+`ProductsStore` (`isVirtualProductRow` en `reconcileExclude`) ·
+`docs/pocketbase_collections.md` (section `deletions` + checklist) ·
+`scripts_dev/purge-soft-deleted.ts` (one-shot rejouable).

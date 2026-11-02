@@ -506,3 +506,90 @@ ticket 11).
 
 **Restant** : passe humaine click-through (`clickthrough.md` § Ticket 11 —
 deletes multi-users, deux navigateurs) — puis portal de clôture.
+
+## Ticket 12 — `reconcile` + unification deletes (02-11)
+
+**Livré** :
+
+- **Primitive `reconcile()` lib-internal** dans `pb-collection.ts` : sur chaque
+  fetch EXHAUSTIF par construction (session full des collections
+  `sessionCursor` — events, teamdocs, materiel, materiel_loan — et fetch complet
+  d'event fenêtré `epochFilter`), les rows locales absentes de la réponse sont
+  purgées. Exclusions explicites : `reconcileExclude` (produits virtuels
+  matérialisés localement, ids sémantiques non encore servis) et `reconcile:
+  false` (collections gérant leurs propres purges — miroir `deletions`).
+  Périmètre respecté : une collection event-scoped (`scopeField` + `scopeKey`)
+  ne purge que les rows de l'event fetché. Un delta ne purge JAMAIS (une row
+  absente du delta peut être hors fenêtre).
+- **Atomicité** : upserts + purge de réconciliation + curseur dans UNE
+  transaction Dexie — un échec de purge annule tout (ni rows écrites / curseur
+  avancé, ni upserts committés / purge non exécutée).
+- **`team_left` → purge** : le SSE `team_left` de `GlobalState.svelte.ts`
+  déclenche désormais `resetCursorAndSync` sur tous les participants qui le
+  déclarent (inclut events, materiel, materiel_loan, teamdocs). Reset curseur →
+  fetch exhaustif → `reconcile()` purge les rows hors nouveau périmètre. Un
+  échec de resync n'empêche pas les autres collections de réparer leur curseur
+  (`allSettled`).
+- **Unification materiels** : `MaterielStore.deleteMateriel` passe par
+  `#materielCollection.remove()` (hard delete) — plus de soft-delete. Le hook
+  tombstone serveur propage le delete aux autres clients ; le hard delete est
+  safe (snapshots `materielName` dans les prêts, retour undefined-safe).
+  Option lib `softDelete: true` morte.
+- **Unification recipes** : `RecipesStore.deleteRecipe` passe par
+  `#collection.remove()` (hard delete) — plus de soft-delete. `softDeleteRecipe`
+  mort. Fallback « Recette inconnue » équivalent à une purge.
+- **One-shot** `scripts_dev/purge-soft-deleted.ts` : hard-delete des rows
+  `materiel.deleted = true` et `recipes.status = "deleted"` côté serveur
+  (idempotent, rejouable sans effet ; les tombstones se propagent aux clients).
+- **Tests** : `pb-collection-reconcile.test.ts` (6 contrats — fetch exhaustif
+  purge les absents, delta ne purge pas, event-scoped respecte le scope,
+  `reconcileExclude` protège les produits virtuels, `reconcile: false` exclut le
+  miroir tombstone, échec de purge → rollback transactionnel) ;
+  `pb-collection-errors-remove.test.ts` et
+  `materiel-store-loan-sync.test.ts` alignés sur le hard-delete (plus de chemin
+  soft).
+
+**Décisions / faits mesurés** :
+
+- **Fetch exhaustif = `meta` absent** : le `runFetch` lit le curseur persistant
+  (`syncMeta`) ; s'il est absent (session full ou premier fetch d'un scope), le
+  fetch est exhaustif par construction → reconcile. Un delta (curseur présent)
+  n'est jamais exhaustif → pas de purge. Micro-décision du run §12 tranchée
+  conformément au spec §8.3.
+- **`team_left` et `forceRefresh`** : l'acceptance parlait de « purge au
+  forceRefresh ». La solution retenue est `resetCursorAndSync` (reset curseur +
+  fetch exhaustif) : plus direct que `forceRefresh` (qui était un delta) et
+  couvre le rétrécissement de grant. Le chemin `forceRefresh` de `team_joined`
+  reste un delta (élargissement rattrapé par le reset du même ticket).
+- **Produits virtuels** : `isVirtualProductRow` (id hors 15 chars PB) en
+  `reconcileExclude` sur `products` — les produits virtuels matérialisés
+  localement survivent au reconcile. `productNeeds` (table dérivée locale) est
+  hors sync.
+- **Miroir `deletions`** : `reconcile: false` sur le canal — il gère ses propres
+  purges (drain, purge d'identité). Le reconcile ne doit pas purger le miroir.
+- **Unifications** : les chemins soft-delete de materiel et recipes sont morts
+  côté client ; les options lib correspondantes aussi. `purchases` garde son
+  `status: "deleted"` (état du cycle d'achat) et `products` son flag serveur
+  (filtrage client tel quel).
+- **`team_left` sans SSE** : la purge au reload (sans SSE) est couverte par le
+  fetch exhaustif de session full qui déclenche le reconcile — testé par
+  `pb-collection-reconcile.test.ts` (fetch exhaustif purge les absents).
+- **Nuance forceFull/delta en vol** : un `forceFull` qui survient pendant qu'un
+  delta est en vol joint le fetch entamé (non transformable) — le full ne court
+  pas ce tour-là, mais le prochain `syncRevalidate` repart du curseur reset et
+  redevient exhaustif. Harmless, documenté dans `EventsStore.syncRevalidate`.
+- **Comptage des tests** : la canon T11 (111/755) devient 112/759 — deux tests
+  soft-delete retirés (`pb-collection-errors-remove`, `materiel-store-loan-sync`)
+  et six contrats reconcile ajoutés. Les tests de `products-store-orphans`
+  seedent désormais le serveur factice depuis Dexie (sinon le reconcile purge
+  les rows locales absentes du premier fetch exhaustif).
+
+**Gate** : `bun fmt` (périmètre) · check complet depuis `svelte-app/` — 198
+fichiers, 0 erreur, 0 warning (`/tmp/opencode/check-12-reconcile.log`) · suite
+complète UNE fois : **112 fichiers / 759 tests, exit 0**
+(`/tmp/opencode/tests-12-reconcile.log`).
+
+**Restant** : passe humaine click-through (`clickthrough.md` § Ticket 12 —
+deletes multi-users deux navigateurs, delete materiel owner → autre client après
+reload sans SSE, `team_left` → purge, prêt/retour materiel) — puis portal de
+clôture.

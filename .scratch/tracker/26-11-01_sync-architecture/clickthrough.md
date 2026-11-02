@@ -140,3 +140,36 @@ du même profil (mono-identité). Serveurs : `bun run dev:pb` (8090) puis, dans
    complète UNE fois (111 fichiers / 755 tests, exit 0) — logs
    `/tmp/opencode/check-11-tombstones.log` et
    `/tmp/opencode/tests-11-tombstones.log`.
+
+## Ticket 12 — `reconcile` + unification deletes
+
+**Périmètre** : filet de purge par diff (`reconcile()` lib-internal) exécuté
+sur chaque fetch exhaustif par construction — session full des collections
+`sessionCursor` (events, teamdocs, materiel, materiel_loan) et fetch complet
+d'event fenêtré `epochFilter`. Purge des rows locales absentes de la réponse
+avec exclusions explicites (produits virtuels locaux). `team_left` → purge via
+`resetCursorAndSync` (reset curseur + fetch exhaustif → reconcile). Unification
+hard-delete : `softDelete` materiels et `softDeleteRecipe` morts ; les delete
+materiel et recipes passent par `remove` (hard + tombstone). Deux navigateurs
+réels distincts pour le multi-users.
+
+1. **Deletes multi-users deux navigateurs** — critère clé : ghald (navigateur 1)
+   et marion (navigateur 2) voient le même event / materiel / recette partagé.
+   ghald supprime le record. marion recharge la page (sans SSE) → le record
+   disparaît chez marion.
+2. **Delete materiel owner → autre client après reload sans SSE** : ghald
+   (owner) supprime le materiel. marion recharge → le materiel disparaît sans
+   SSE actif (tombstone + session full).
+3. **`team_left` → purge** : ghald et marion partagent une équipe (events,
+   materiel, prêts). ghald quitte l'équipe. Chez ghald, les rows hors nouveau
+   périmètre sont purgées au resync (`resetCursorAndSync` → fetch exhaustif →
+   reconcile). Chez marion, aucun changement.
+4. **Prêt/retour materiel** : ghald prête du materiel à un event ; marion voit
+   le prêt. ghald enregistre le retour ; marion voit le retour après reload.
+   Les snapshots `materielName` restent lisibles après hard-delete du materiel.
+5. **Produits virtuels survivent** : après un delete d'event ou un team_left, un
+   produit virtuel matérialisé localement (id sémantique) survit au `reconcile`
+   (exclusion `reconcileExclude`) tant qu'il n'est pas (re)servi par le serveur.
+6. **Gate** : `bun run check` complet + suite complète UNE fois — logs
+   `/tmp/opencode/check-12-reconcile.log` et
+   `/tmp/opencode/tests-12-reconcile.log`.

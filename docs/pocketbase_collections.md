@@ -72,9 +72,14 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
    (`CreateTeamModal`), mais **aucune règle ne l'utilise** — une team
    « publique » n'est visible que de ses membres. Le champ promet ce que
    les règles ne tiennent pas.
-5. **Soft-delete en double** : `deleted: bool` sur `materiel`, `products`,
-   `purchases` (filtré côté client), alors que les `deleteRule` autorisent
-   le delete dur. Deux sémantiques de suppression cohabitent.
+5. **Soft-delete unifié** (ticket 12) : `deleted: bool` sur `materiel` et
+   `purchases` survit comme flag serveur, mais le client ne l'utilise plus
+   pour masquer des rows. Les suppressions sont des hard deletes ; les
+   collections suivies émettent une tombstone (`deletions`) que le canal
+   client draine, et le `reconcile()` de la lib purge par diff les rows
+   absentes d'un full fetch. `products` garde son filtrage client sur
+   `deleted` (état du cycle de vie produit) — hors reconcile, les produits
+   virtuels locaux sont exclus de la purge par id sémantique.
 6. **Dénormalisation assumée sur `materiel_loan`** : `ownerName`,
    `responsibleName`, `eventName` (snapshots texte) doublent les
    relations `ownerId`, `responsibleId`, `eventId`. Idem
@@ -232,6 +237,87 @@ teams (relation) = grant équipe vivant
 - **Le registre n'est requêtable par rien** : pas de query ni d'index sur
   les invitations (json non traversable) — même limite que
   `events.todos` (cf. asymétrie n° 1).
+
+## Collection `deletions` (tombstones)
+
+Collection technique alimentée exclusivement par les hooks serveur
+`onRecordAfterDeleteSuccess` (`pocketbase/pb_hooks/tombstones.pb.js`, ticket 11,
+ADR 0006). Chaque hard delete d'une collection suivie émet une tombstone ; le
+canal client (`svelte-app/src/lib/db-sync/deletions-channel.ts`) la draine pour
+purger la row locale correspondante. La table locale `db.deletions` (Dexie)
+n'est qu'un miroir du journal : elle déclare `reconcile: false` — le miroir
+gère ses propres purges, la purge par diff ne doit pas s'y appliquer.
+
+**Champs (schéma PocketBase) :**
+
+| Champ              | Type | Rôle                                                        |
+| ------------------ | ---- | ----------------------------------------------------------- |
+| `targetCollection` | text | Collection d'origine du delete (`materiel`, `recipes`, …)   |
+| `targetId`         | text | ID du record supprimé                                       |
+| `users`            | json | Utilisateurs à qui la tombstone doit être notifiée          |
+| `teams`            | json | Équipes concernées (grant de visibilité)                    |
+| `publicData`       | bool | Tombstone visible sans authentification                     |
+| `event`            | text | Relation event (nullable, peut être nullifiée à la cascade) |
+
+**Règles clés :**
+
+1. **Écriture :** hooks serveur uniquement. Aucune écriture cliente ne doit
+   créer de tombstone (le client consomme, il ne produit pas).
+2. **Lecture :** règle API de visibilité par users/teams/event/publicData —
+   les transporteurs sont figés au delete (les relations sont déjà nullifiées
+   en `AfterDeleteSuccess`), d'où l'écriture sur `e.record` en mémoire.
+3. **Purge :** le cron serveur `purge_deletions` (90 jours) nettoie les
+   tombstones ; le client ne les purge jamais lui-même.
+4. **Fail-open :** un échec d'écriture de tombstone n'annule pas le delete déjà
+   commité ; le filet `reconcile()` couvre les tombstones manquantes.
+
+## Checklist — ajouter une collection au sync
+
+Toute nouvelle collection synchronisée passe cette liste avant de fusionner
+(référence : ADR 0006, spec §8.3) :
+
+1. **Hook + transporteurs de tombstone :** implémenter le hook
+   `onRecordAfterDeleteSuccess` dans `pocketbase/pb_hooks/tombstones.pb.js`
+   (users/teams/event/publicData figés au delete) et remplir les champs de
+   transport correspondants (voir § Mapping hooks ci-dessous).
+2. **Clause de règle à vérifier :** la règle API de visibilité de la collection
+   doit rester cohérente avec les transporteurs émis — une tombstone ne doit
+   pas exposer de données au-delà du périmètre d'origine.
+3. **Inscription registre + module d'amorçage :** enregistrer le store au
+   registre (`syncRegistry.register`) avec les capacités adéquates
+   (`loadCache`, `syncInitial`, `syncRevalidate`, `resetCursorAndSync`,
+   `purgeLocal`) et l'invoquer depuis `stores/register-sync-stores.ts` (ne pas
+   réordonner le module d'amorçage).
+4. **Table `EnkaDB` (version Dexie) :** ajouter la table dans `aw-db.ts` et
+   vérifier la version de schéma (bump de version si nécessaire).
+5. **Mapping `deletions-channel.ts` :** déclarer comment les tombstones de
+   cette collection purgent la table locale (cible, champ de scope).
+6. **Règle d'authoring :** toute édition concurrente passe par des lignes
+   (update/delete ciblés), pas par un JSON global — sinon `reconcile()` ne peut
+   pas distinguer une row absente d'une row légitimement hors fenêtre (leçon
+   ticket 04).
+7. **Exclusion `reconcile` :** si la collection gère ses propres purges (ex.
+   miroir de tombstones `deletions`, produits virtuels locaux), passer
+   `reconcile: false` ou un prédicat d'exclusion dans les options de collection.
+
+### Mapping hooks `onRecordAfterDeleteSuccess` par collection
+
+| Collection cible                                         | Transporteurs             |
+| -------------------------------------------------------- | ------------------------- |
+| `events`                                                 | users + teams             |
+| `products`, `purchases`, `event_materiel`, `event_todos` | event                     |
+| `teamdocs`                                               | teams + event             |
+| `materiel`, `materiel_loan`                              | users + teams (PAS event) |
+| `share_links`                                            | users                     |
+| `recipes`                                                | publicData                |
+| `locks`, `ingredients`, `categories`, `teams`            | exclus                    |
+
+### Rappels
+
+- Les tombstones exigent l'authentification (règle API unique, cf. ADR 0006).
+- Limites couvertes par le filet `reconcile()` : membre parti avant le delete,
+  échec post-commit, absence > 90 jours.
+- Le cron serveur purge le miroir `deletions` à 90 jours.
 
 ## Règle de maintenance
 

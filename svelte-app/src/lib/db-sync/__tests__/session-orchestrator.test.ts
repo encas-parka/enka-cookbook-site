@@ -24,16 +24,48 @@
  *    ré-entrée, bfcache (pageshow persisted sans visibilitychange préalable).
  */
 
-const { realtimeState } = vi.hoisted(() => ({
+const { realtimeState, authState } = vi.hoisted(() => ({
   realtimeState: { isConnected: true },
+  authState: { token: "" as string },
 }));
 
-vi.mock("$lib/db-sync/pb", () => ({ pb: { realtime: realtimeState } }));
+vi.mock("$lib/db-sync/pb", () => ({
+  pb: { realtime: realtimeState, authStore: authState },
+}));
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { ClientResponseError } from "pocketbase";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
 import { SyncRegistry } from "$lib/db-sync/registry";
 import type { SyncParticipant, SyncScope } from "$lib/db-sync/registry";
+
+/** JWT de test : la seule claim qui compte pour `isTokenExpired` est `exp`. */
+function makeAuthToken(expiresInSeconds: number): string {
+  const encode = (value: string) =>
+    Buffer.from(value, "utf8")
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+  const exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
+  return `${encode('{"alg":"HS256"}')}.${encode(JSON.stringify({ id: "user123456789", type: "auth", exp }))}.sig`;
+}
+
+/** Erreur 401/400 façon SDK — refus serveur, pas panne réseau. */
+function authRefusal(status = 401): ClientResponseError {
+  return new ClientResponseError({
+    status,
+    response: {
+      code: status,
+      message: "The request requires valid auth token.",
+    },
+  });
+}
+
+/** Échec réseau façon SDK : status 0, jamais un refus. */
+function networkFailure(): ClientResponseError {
+  return new ClientResponseError(new Error("fetch failed"));
+}
 
 type Capability =
   | "loadCache"
@@ -80,15 +112,26 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 function makeHarness(isAuthenticated = true) {
   const registry = new SyncRegistry();
   const statuses: Array<"connected" | "unreachable"> = [];
+  const refreshAuthToken = vi.fn(async () => {});
+  const onAuthError = vi.fn();
   const orchestrator = new SessionOrchestrator(
     {
       onStatus: (status) => statuses.push(status),
       isAuthenticated: () => isAuthenticated,
+      refreshAuthToken,
+      onAuthError,
     },
     registry,
   );
-  return { registry, statuses, orchestrator };
+  return { registry, statuses, refreshAuthToken, onAuthError, orchestrator };
 }
+
+// Le token du authStore mocké est un état partagé : chaque test repart d'un
+// token vide (les tests qui en ont besoin en posent un explicite).
+beforeEach(() => {
+  authState.token = "";
+  realtimeState.isConnected = true;
+});
 
 describe("resync — contrat du statut serveur", () => {
   it("resync complet + SSE haut → « connected »", async () => {
@@ -458,5 +501,254 @@ describe("mécanique des déclencheurs", () => {
     await vi.advanceTimersByTimeAsync(600);
 
     expect(revalidate).not.toHaveBeenCalled();
+  });
+});
+
+describe("refresh proactif — préambule de session et de resync", () => {
+  it("token frais : aucun refresh, aucune UI — resync nominal", async () => {
+    const { registry, statuses, refreshAuthToken, onAuthError, orchestrator } =
+      makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: vi.fn(async () => {}) } }),
+    );
+    authState.token = makeAuthToken(20 * 24 * 3600);
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(refreshAuthToken).not.toHaveBeenCalled();
+    expect(onAuthError).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["connected"]);
+  });
+
+  it("token dans la marge 7 j : refresh silencieux, aucun statut écrit", async () => {
+    const { registry, statuses, refreshAuthToken, onAuthError, orchestrator } =
+      makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: vi.fn(async () => {}) } }),
+    );
+    // 3 j avant expiration : dans la marge (7 j), pas encore expiré.
+    authState.token = makeAuthToken(3 * 24 * 3600);
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(refreshAuthToken).toHaveBeenCalledTimes(1);
+    // Rotation silencieuse : le resync continue et tranche normalement.
+    expect(onAuthError).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["connected"]);
+  });
+
+  it("refresh refusé (401) : onAuthError, passe abordée, jamais « unreachable »", async () => {
+    const { registry, statuses, refreshAuthToken, onAuthError, orchestrator } =
+      makeHarness();
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+    authState.token = makeAuthToken(-24 * 3600); // expiré depuis 1 j
+    refreshAuthToken.mockRejectedValue(authRefusal(401));
+
+    await orchestrator.performResync(false, "online");
+
+    expect(refreshAuthToken).toHaveBeenCalledTimes(1);
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(onAuthError).toHaveBeenCalledWith(expect.any(ClientResponseError));
+    // La passe s'arrête : aucun fetch inutile avec un token mort, et le
+    // serveur est joignable — « unreachable » serait un mensonge.
+    expect(revalidate).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+  });
+
+  it("refresh refusé (400) : onAuthError aussi — PB ne distingue pas les causes", async () => {
+    const { refreshAuthToken, onAuthError, orchestrator } = makeHarness();
+    authState.token = makeAuthToken(-24 * 3600);
+    refreshAuthToken.mockRejectedValue(authRefusal(400));
+
+    await orchestrator.performResync(false, "online");
+
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+  });
+
+  it("refresh en échec réseau (status 0) : jamais de modale, « unreachable » par les phases", async () => {
+    const { registry, statuses, refreshAuthToken, onAuthError, orchestrator } =
+      makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw networkFailure();
+          }),
+        },
+      }),
+    );
+    authState.token = makeAuthToken(3 * 24 * 3600);
+    refreshAuthToken.mockRejectedValue(networkFailure());
+
+    await orchestrator.performResync(false, "online");
+
+    expect(onAuthError).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["unreachable"]);
+  });
+
+  it("visiteur : aucun refresh même avec un token résiduel en marge", async () => {
+    const { registry, refreshAuthToken, orchestrator } = makeHarness(false);
+    registry.register(
+      stubParticipant("public", {
+        scope: "public",
+        caps: { syncRevalidate: vi.fn(async () => {}) },
+      }),
+    );
+    authState.token = makeAuthToken(3 * 24 * 3600);
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(refreshAuthToken).not.toHaveBeenCalled();
+  });
+
+  it("startSession : refresh refusé → session avortée (false), aucune phase lancée", async () => {
+    const { registry, statuses, refreshAuthToken, onAuthError, orchestrator } =
+      makeHarness();
+    const participant = stubParticipant("a", {
+      caps: {
+        syncInitial: vi.fn(async () => {}),
+        setupRealtime: vi.fn(async () => {}),
+      },
+    });
+    registry.register(participant);
+    authState.token = makeAuthToken(-24 * 3600);
+    refreshAuthToken.mockRejectedValue(authRefusal(401));
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe(false);
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(participant.syncInitial).not.toHaveBeenCalled();
+    expect(participant.setupRealtime).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+  });
+
+  it("startSession : token en marge, refresh ok → phases nominales, issue true", async () => {
+    const { registry, statuses, refreshAuthToken, onAuthError, orchestrator } =
+      makeHarness();
+    const participant = stubParticipant("a", {
+      caps: {
+        syncInitial: vi.fn(async () => {}),
+        setupRealtime: vi.fn(async () => {}),
+      },
+    });
+    registry.register(participant);
+    authState.token = makeAuthToken(2 * 24 * 3600);
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(refreshAuthToken).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe(true);
+    expect(onAuthError).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+    expect(participant.setupRealtime).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("401/400 remontés par les fetchs de phase", () => {
+  it("resync : un participant en 401 → onAuthError, pas de « unreachable »", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw authRefusal(401);
+          }),
+        },
+      }),
+    );
+    registry.register(
+      stubParticipant("b", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw networkFailure();
+          }),
+        },
+      }),
+    );
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(statuses).toEqual([]);
+  });
+
+  it("resync : échecs réseau seulement → « unreachable », pas de modale", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw networkFailure();
+          }),
+        },
+      }),
+    );
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(onAuthError).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["unreachable"]);
+  });
+
+  it("startSession : un syncInitial en 401 → onAuthError, false, realtime non armé", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    const participant = stubParticipant("a", {
+      caps: {
+        syncInitial: vi.fn(async () => {
+          throw authRefusal(401);
+        }),
+        setupRealtime: vi.fn(async () => {}),
+      },
+    });
+    registry.register(participant);
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe(false);
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(participant.setupRealtime).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+  });
+});
+
+describe("timer de sûreté 24 h (filet best-effort)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("notifyAuthSafety déclenche un resync (débouncé) dont le préambule rafraîchit", async () => {
+    const { registry, refreshAuthToken, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: vi.fn(async () => {}) } }),
+    );
+    authState.token = makeAuthToken(3 * 24 * 3600);
+    realtimeState.isConnected = true;
+
+    orchestrator.notifyAuthSafety();
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(refreshAuthToken).toHaveBeenCalledTimes(1);
   });
 });

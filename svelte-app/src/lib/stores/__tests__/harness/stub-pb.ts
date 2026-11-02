@@ -692,6 +692,19 @@ export class FakePocketBase {
     }
   }
 
+  /**
+   * Session PB du client — miroir minimal de `authStore` (token/record/
+   * isValid) : le préambule de refresh de l'orchestrateur lit le token, et
+   * les tests peuvent piloter une expiration en écrivant `authStore.token`.
+   * Vide par défaut (aucune session) ; les tests qui mockent `pb-auth`
+   * n'ont pas besoin de le remplir.
+   */
+  authStore = {
+    token: "",
+    record: null as PbRecord | null,
+    isValid: false,
+  };
+
   /** Garde d'écriture : validation + vue sur le store (ou l'ombre d'un batch). */
   #writeGuard(shadow?: Map<string, PbRecord[]>): WriteGuard {
     return {
@@ -930,6 +943,9 @@ export class FakePocketBase {
     this.#store.clear();
     this.#subs.clear();
     this.#topicSubs.clear();
+    this.authStore.token = "";
+    this.authStore.record = null;
+    this.authStore.isValid = false;
   }
 }
 

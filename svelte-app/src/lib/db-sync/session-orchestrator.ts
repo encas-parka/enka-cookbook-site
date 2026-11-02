@@ -27,15 +27,26 @@
  * mort n'affiche pas « connecté ». Les signaux SSE écrivent `disconnected`
  * (`pb-realtime.ts`) ; la remise à null reste au teardown.
  *
+ * Refresh proactif (spec §7) : préambule de `startSession` et de
+ * `performResync` — token dans la marge d'expiration → rotation silencieuse
+ * par le handler `refreshAuthToken` de l'app. Un refus serveur (401/400,
+ * refresh ou fetch de phase) remonte par `onAuthError` et aborde la passe :
+ * chaque fetch suivant serait un 401 inutile, et « unreachable » serait un
+ * mensonge (le serveur est joignable, il refuse la session). L'écriture du
+ * statut « expired » et la modale appartiennent à l'app ; un échec réseau
+ * (status 0) n'est jamais un refus — les phases tranchent vers
+ * « unreachable ».
+ *
  * @module db-sync/session-orchestrator
  */
 
+import { isTokenExpired } from "pocketbase";
 import { pb } from "./pb";
 import { syncRegistry, type SyncRegistry } from "./registry";
 
 /** Raison d'un resync — un déclencheur par source d'événement. */
 export type ResyncReason =
-  "visibility" | "pageshow" | "sse-reconnect" | "online";
+  "visibility" | "pageshow" | "sse-reconnect" | "online" | "auth-safety";
 
 export interface ResyncTrigger {
   forceReconnect: boolean;
@@ -50,6 +61,19 @@ export interface SessionOrchestratorHandlers {
   onStatus: (status: OrchestratorStatus) => void;
   /** Mode de session au moment du resync — la lib ne connaît pas l'identité. */
   isAuthenticated: () => boolean;
+  /**
+   * Refresh proactif du token (préambule de session/resync quand le token
+   * entre dans la marge d'expiration). Fourni par la couche auth de l'app :
+   * la lib ne connaît ni la collection d'auth ni la modale de réauth.
+   */
+  refreshAuthToken: () => Promise<void>;
+  /**
+   * Refus serveur (401/400) sur le refresh ou un fetch de phase : la
+   * session est morte côté serveur. L'app écrit « expired » et ouvre la
+   * modale de réauth — un échec réseau (status 0) ne passe JAMAIS ici
+   * (c'est « unreachable », pas une session expirée).
+   */
+  onAuthError: (err: unknown) => void;
 }
 
 /**
@@ -76,6 +100,14 @@ const BFCACHE_DEFAULT_HIDDEN_MS = 10 * 60_000;
 
 /** Fusion de déclencheurs rapprochés (visibility + sse-reconnect même tick). */
 const RESYNC_DEBOUNCE_MS = 500;
+
+/**
+ * Marge du refresh proactif : quand `exp` du token passe sous 7 jours (sur
+ * les 30 de la durée de vie serveur), chaque session/resync tente une
+ * rotation silencieuse — détection locale (claims du JWT), zéro réseau
+ * avant l'appel de refresh lui-même.
+ */
+const AUTH_REFRESH_MARGIN_S = 7 * 24 * 60 * 60;
 
 export class SessionOrchestrator {
   #handlers: SessionOrchestratorHandlers;
@@ -125,6 +157,15 @@ export class SessionOrchestrator {
       `[sync] Démarrage de session (${authenticated ? "authentifiée" : "visiteur"})...`,
     );
 
+    // Préambule : rotation silencieuse si le token entre dans la marge. Un
+    // refus serveur aborde la session — l'app a écrit « expired » et ouvert
+    // la modale via onAuthError ; armer le realtime d'un token mort ne
+    // servirait à rien.
+    if ((await this.#proactiveAuthRefresh(authenticated)) === "refused") {
+      return false;
+    }
+    if (isStale()) return false;
+
     // Phase réseau : fetch de début de session, en parallèle.
     const initialTargets = this.#registry
       .withCapability("syncInitial")
@@ -143,6 +184,18 @@ export class SessionOrchestrator {
 
     if (!complete) {
       const failures = results.filter((r) => r.status === "rejected");
+      // Un 401/400 dans les fetchs de phase = session refusée, pas un
+      // serveur injoignable : on delegue à l'app (expired + modale) sans
+      // écrire d'état mensonger.
+      const refusal = failures.find((r) => this.#isAuthRefusal(r.reason));
+      if (refusal) {
+        console.error(
+          "[sync] Session refusée par le serveur (401/400) — réauth demandée",
+          refusal.reason,
+        );
+        this.#handlers.onAuthError(refusal.reason);
+        return false;
+      }
       console.error(
         `[sync] Phase réseau de session incomplète: ${failures.length} participant(s) en échec`,
         failures,
@@ -217,6 +270,17 @@ export class SessionOrchestrator {
   }
 
   /**
+   * Filet de sûreté 24 h (côté app, throttlé par le navigateur pour un
+   * onglet longuement en arrière-plan) : déclenche un resync complet, dont
+   * le préambule rafraîchit le token si la marge est atteinte. Le refresh
+   * proactif vit dans les préambules de session/resync ; ce timer couvre
+   * l'onglet qui ne revoit jamais un déclencheur DOM/SSE.
+   */
+  notifyAuthSafety(): void {
+    this.#scheduleResync({ forceReconnect: false, reason: "auth-safety" });
+  }
+
+  /**
    * Fusionne les déclencheurs rapprochés en un seul resync, droppé (warn) si
    * une passe est déjà en vol. La passe effective est `performResync`.
    */
@@ -258,6 +322,15 @@ export class SessionOrchestrator {
 
     console.log(`[sync] Resyncing active stores (reason=${reason})...`);
     const authenticated = this.#handlers.isAuthenticated();
+
+    // Préambule : rotation silencieuse du token dans la marge. Refus
+    // serveur → la passe s'arrête : « unreachable » serait un mensonge
+    // (l'app écrit « expired » via onAuthError), et chaque fetch de la
+    // passe serait un 401 inutile.
+    if ((await this.#proactiveAuthRefresh(authenticated)) === "refused") {
+      return;
+    }
+
     const participants = this.#registry
       .withCapability("syncRevalidate")
       .filter((p) => authenticated || p.scope === "public");
@@ -266,6 +339,15 @@ export class SessionOrchestrator {
     );
     const failures = results.filter((r) => r.status === "rejected");
     if (failures.length > 0) {
+      const refusal = failures.find((r) => this.#isAuthRefusal(r.reason));
+      if (refusal) {
+        console.error(
+          "[sync] Resync refusé par le serveur (401/400) — réauth demandée",
+          refusal.reason,
+        );
+        this.#handlers.onAuthError(refusal.reason);
+        return;
+      }
       console.error(
         `[sync] Resync incomplet: ${failures.length} participant(s) en échec`,
         failures,
@@ -287,6 +369,57 @@ export class SessionOrchestrator {
         "[sync] Resync complet mais SSE bas — statut « connecté » non posé",
       );
     }
+  }
+
+  // ===========================================================================
+  // REFRESH PROACTIF — préambule de session et de resync (spec §7)
+  // ===========================================================================
+
+  /**
+   * Rotation silencieuse du token quand il entre dans la marge
+   * d'expiration (`isTokenExpired` du SDK, claims locaux, zéro réseau avant
+   * l'appel). Succès : la rotation a déclenché `onAuthChange` même identité
+   * côté app (re-scope du cache no-op). Refus serveur (401/400) :
+   * `onAuthError` — l'app écrit « expired » et ouvre la modale. Échec
+   * réseau (status 0 ou autre) : pas de modale, les phases suivantes
+   * trancheront vers « unreachable » si le réseau est vraiment coupé.
+   */
+  async #proactiveAuthRefresh(
+    authenticated: boolean,
+  ): Promise<"skipped" | "refreshed" | "refused" | "offline"> {
+    if (!authenticated) return "skipped";
+    const token = pb.authStore?.token;
+    if (!token || !isTokenExpired?.(token, AUTH_REFRESH_MARGIN_S)) {
+      return "skipped";
+    }
+    try {
+      await this.#handlers.refreshAuthToken();
+      console.log("[sync] Token rafraîchi proactivement (marge 7 j atteinte)");
+      return "refreshed";
+    } catch (err) {
+      if (this.#isAuthRefusal(err)) {
+        console.error(
+          "[sync] Refresh refusé par le serveur (401/400) — réauth demandée",
+          err,
+        );
+        this.#handlers.onAuthError(err);
+        return "refused";
+      }
+      console.warn(
+        "[sync] Refresh proactif échoué (réseau ?) — les phases suivantes tranchent",
+        err,
+      );
+      return "offline";
+    }
+  }
+
+  /** Refus serveur : 401 (token invalide/expiré) ou 400 — jamais status 0.
+   *  Vérification structurelle (`status`) plutôt que `instanceof` : les
+   *  erreurs du transport de test et des proxys sont des objets simples, et
+   *  une seconde copie du SDK ferait échouer l'identité de classe. */
+  #isAuthRefusal(err: unknown): boolean {
+    const status = (err as { status?: unknown } | null | undefined)?.status;
+    return status === 401 || status === 400;
   }
 
   /**

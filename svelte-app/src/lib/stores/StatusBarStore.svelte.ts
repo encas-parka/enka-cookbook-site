@@ -8,12 +8,14 @@
  *     via le callback câblé dans GlobalState ; l'orchestrateur de session
  *     écrit « unreachable » (resync ou phase réseau en échec) et
  *     « connected » (resync complet ET SSE haut — jamais sur le seul retour
- *     du SSE) via le callback de son câblage. « expired » (session à
- *     re-authentifier) sera écrit par la couche auth — priorité d'affichage
- *     prévue : expired > unreachable > disconnected > connected.
+ *     du SSE) via le callback de son câblage ; « expired » est écrit par le
+ *     câblage app de `onAuthError` (refus serveur 401/400, refresh ou fetch
+ *     de phase — jamais sur un échec réseau status 0). Priorité
+ *     d'affichage : expired > unreachable > disconnected > connected.
  *   - lock by others / lock by me (poussé par les pages d'édition)
  *
- * La priorité d'affichage est : offline > serveur inaccessible > lock by others > lock by me
+ * La priorité d'affichage (composant) est : expired > offline > unreachable >
+ * disconnected > lock by others > lock by me.
  */
 
 export type LockStatus =
@@ -21,7 +23,8 @@ export type LockStatus =
   | { type: "locked-by-other"; userName: string }
   | null;
 
-export type ServerStatus = "connected" | "disconnected" | "unreachable" | null;
+export type ServerStatus =
+  "connected" | "disconnected" | "unreachable" | "expired" | null;
 
 class StatusBarStore {
   #lockStatus = $state<LockStatus>(null);

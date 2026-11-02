@@ -5,6 +5,7 @@ import {
   getCurrentUser,
   logout as pbLogout,
   onAuthChange,
+  refreshAuthToken,
   type PBAuthUser,
 } from "../services/pb-auth";
 import { nativeTeamsStore } from "./NativeTeamsStore.svelte";
@@ -48,6 +49,18 @@ const realtimeSignalHandlers: RealtimeSignalHandlers = {
 export const sessionOrchestrator = new SessionOrchestrator({
   onStatus: (status) => statusBarStore.setServerStatus(status),
   isAuthenticated: () => globalState.isAuthenticated,
+  refreshAuthToken: () => refreshAuthToken(),
+  /**
+   * Refus serveur 401/400 (refresh proactif ou fetch de phase) : la session
+   * est morte côté serveur. L'app écrit « expired » (priorité d'affichage
+   * StatusBar) et ouvre la modale bloquante de réauthentification. Un échec
+   * réseau (status 0) ne passe jamais ici — l'orchestrateur le tranche en
+   * « unreachable » sans modale.
+   */
+  onAuthError: () => {
+    statusBarStore.setServerStatus("expired");
+    globalState.openAuthModal({ expired: true });
+  },
 });
 
 class GlobalState {
@@ -683,6 +696,14 @@ class GlobalState {
     pendingPath: null as string | null,
     /** Email prérempli (lien de réinitialisation de mot de passe). */
     prefillEmail: null as string | null,
+    /**
+     * Mode « session expirée » : bandeau dédié, croix/backdrop/Escape
+     * désactivés (modale bloquante) et échappatoire « Continuer sans
+     * compte » (logout propre → purge → home visiteur). Écrit uniquement
+     * par le callback `onAuthError` de l'orchestrateur (refus serveur
+     * 401/400) — jamais sur un échec réseau.
+     */
+    expired: false,
   });
 
   /**
@@ -690,10 +711,15 @@ class GlobalState {
    * Efface l'intention mémorisée : une cible refusée il y a longtemps ne doit
    * pas ressurgir au login suivant.
    */
-  openAuthModal(opts?: { showLogin?: boolean; prefillEmail?: string }): void {
+  openAuthModal(opts?: {
+    showLogin?: boolean;
+    prefillEmail?: string;
+    expired?: boolean;
+  }): void {
     this.authModal.pendingPath = null;
     this.authModal.prefillEmail = opts?.prefillEmail ?? null;
     this.authModal.showLogin = opts?.showLogin ?? true;
+    this.authModal.expired = opts?.expired ?? false;
     this.authModal.isOpen = true;
   }
 

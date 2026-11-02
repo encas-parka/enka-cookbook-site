@@ -120,25 +120,30 @@ skips both modules).
 
 `session-orchestrator.ts` drives the session lifecycle from registry
 queries — one code path for boot and login. The lib never learns the
-identity: `isAuthenticated()` and `isStale` come from the wiring
-(`GlobalState`), the status flows out through `onStatus` (the app wires
-display).
+identity: `isAuthenticated()`, `isStale` and the two auth handlers come
+from the wiring (`GlobalState`), the status flows out through `onStatus`
+(the app wires display).
 
-- `startSession({ userId }, isStale)` — network phase (`syncInitial` of
-  every non-event-scoped participant; public-only for a visitor), then
-  realtime for ALL of them, **success or failure** of the network phase
-  (C3 symmetry: the SSE armed after a failed fetch will carry the next
-  resync's data). Returns the network outcome (`false` = incomplete
-  session, offline mode — not an auth error). `isStale` discards a session
-  replaced mid-flight without subscribing or writing a status.
+- `startSession({ userId }, isStale)` — proactive auth preamble
+  (`refreshAuthToken` when the token enters the 7-day margin), then network
+  phase (`syncInitial` of every non-event-scoped participant; public-only
+  for a visitor), then realtime for ALL of them, **success or failure** of
+  the network phase (C3 symmetry: the SSE armed after a failed fetch will
+  carry the next resync's data). Returns the network outcome (`false` =
+  incomplete session, offline mode — not an auth error). `isStale` discards
+  a session replaced mid-flight without subscribing or writing a status.
+  A server refusal (401/400) on the refresh or a phase fetch aborts the
+  pass and calls `onAuthError` — the app writes `expired` and opens the
+  blocking re-auth modal; a network failure (`status === 0`) never does.
 - `resync` — trigger mechanics (`notifyVisibilityChange` /
-  `notifyPageShow` / `notifyOnline` / `notifySseReconnect`, wired in
-  `main.ts`: 500 ms debounce, 30 s threshold, re-entry guard) and
-  `performResync`: `syncRevalidate` of every participant (visitor: public
-  only), then `ensureRealtime` re-arms the participants exposing
-  `setupRealtime` with `realtimeActive === false` — the PB SDK never
-  retries a subscription whose initial attempt failed; it never calls a
-  participant without the capability (subscriptions are not idempotent).
+  `notifyPageShow` / `notifyOnline` / `notifySseReconnect` /
+  `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold,
+  re-entry guard) and `performResync`: proactive auth preamble, then
+  `syncRevalidate` of every participant (visitor: public only), then
+  `ensureRealtime` re-arms the participants exposing `setupRealtime` with
+  `realtimeActive === false` — the PB SDK never retries a subscription
+  whose initial attempt failed; it never calls a participant without the
+  capability (subscriptions are not idempotent).
 - `purgeIdentity()` — iterates `withCapability("purgeLocal")`; public
   participants (recipes, catalogs) never declare it and are never purged.
 
@@ -146,8 +151,10 @@ Status contract (single writers): `unreachable` written by the orchestrator
 on a failed resync or failed session network phase; `connected` ONLY on a
 complete resync AND live SSE (a successful resync with a dead SSE never
 displays "connected"); the SSE signals write `disconnected` (debounced) and
-`null` (teardown) through the `pb-realtime` callbacks. `expired` joins with
-the re-auth work.
+`null` (teardown) through the `pb-realtime` callbacks; `expired` is written
+by the app wiring of `onAuthError` on a server refusal (401/400) — never on
+a network failure. Display priority: `expired > unreachable > disconnected >
+connected`.
 
 ---
 
@@ -367,19 +374,19 @@ sequenceDiagram
 
 ## Modules
 
-| File                       | Purpose                                                                    |
-| -------------------------- | -------------------------------------------------------------------------- |
-| `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                     |
-| `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)    |
-| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, `realtimeActive`          |
+| File                       | Purpose                                                                     |
+| -------------------------- | --------------------------------------------------------------------------- |
+| `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                      |
+| `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)     |
+| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, `realtimeActive`           |
 | `session-orchestrator.ts`  | Session orchestrator (ADR 0005) — `startSession` / resync / `purgeIdentity` |
-| `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)      |
-| `pb-sync.ts`               | Barrel export — single entry point for stores                              |
-| `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`) |
-| `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                 |
-| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap    |
-| `aw-types.ts`              | `PbDoc` canonical shape + merge strategies                                 |
-| `use-live-query.svelte.ts` | Svelte 5 reactive wrapper around Dexie `liveQuery`                         |
+| `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)       |
+| `pb-sync.ts`               | Barrel export — single entry point for stores                               |
+| `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`)  |
+| `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                  |
+| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap     |
+| `aw-types.ts`              | `PbDoc` canonical shape + merge strategies                                  |
+| `use-live-query.svelte.ts` | Svelte 5 reactive wrapper around Dexie `liveQuery`                          |
 
 ---
 

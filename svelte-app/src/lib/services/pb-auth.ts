@@ -48,10 +48,17 @@ function normalizeUser(record: Record<string, unknown>): PBAuthUser {
 
 /**
  * Récupère l'utilisateur actuellement authentifié (depuis pb.authStore).
- * Retourne null si non authentifié.
+ * Retourne null si aucun record n'est présent.
+ *
+ * Depuis le ticket 10, un token localement expiré conserve son identité :
+ * le record est retourné même quand `authStore.isValid` est false. C'est ce
+ * qui remplace le downgrade visiteur silencieux de l'ancien `isValid &&
+ * record` — au boot, l'identité et le cache sont conservés, puis le refresh
+ * proactif de l'orchestrateur tranche (refus serveur 401/400 → statut
+ * « expired » + modale de réauth ; échec réseau → « unreachable »).
  */
 export function getCurrentUser(): PBAuthUser | null {
-  if (pb.authStore.isValid && pb.authStore.record) {
+  if (pb.authStore.record) {
     return normalizeUser(pb.authStore.record);
   }
   return null;
@@ -62,6 +69,16 @@ export function getCurrentUser(): PBAuthUser | null {
  */
 export function isAuthenticated(): boolean {
   return pb.authStore.isValid;
+}
+
+/**
+ * Refresh proactif du token : rotation serveur, le SDK sauve la nouvelle
+ * session dans l'authStore (onAuthChange même identité → re-scope no-op).
+ * Rejette avec une ClientResponseError 401/400 si le serveur refuse le
+ * token (expiré/invalidé), status 0 si le réseau est coupé.
+ */
+export async function refreshAuthToken(): Promise<void> {
+  await pb.collection("users").authRefresh();
 }
 
 /**

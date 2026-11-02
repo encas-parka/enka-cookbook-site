@@ -1,6 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { WifiOff, Lock, PencilLine, CloudOff } from "@lucide/svelte";
+  import {
+    WifiOff,
+    Lock,
+    PencilLine,
+    CloudOff,
+    CircleAlert,
+  } from "@lucide/svelte";
   import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
 
   // --- Offline state ---
@@ -29,7 +35,9 @@
   // --- Server state (réactif) ---
   const serverStatus = $derived(statusBarStore.serverStatus);
 
-  // --- Affichage prioritaire : offline > disconnected > serveur inaccessible > lock by other > lock by me ---
+  // --- Affichage prioritaire : expired > offline > disconnected > serveur
+  // inaccessible > lock by other > lock by me (spec §6 : les remèdes
+  // diffèrent — se ré-authentifier ≠ attendre le réseau ≠ réessayer) ---
   type StatusEntry = {
     variant: "warning" | "info";
     icon: typeof WifiOff;
@@ -37,12 +45,16 @@
   };
 
   const activeStatus = $derived.by<StatusEntry | null>(() => {
-    if (showOffline) {
-      return { variant: "warning", icon: WifiOff, label: "Hors ligne" };
+    if (serverStatus === "expired") {
+      return {
+        variant: "warning",
+        icon: CircleAlert,
+        label: "Session expirée",
+      };
     }
 
-    if (serverStatus === "disconnected") {
-      return { variant: "warning", icon: CloudOff, label: "Connexion perdue" };
+    if (showOffline) {
+      return { variant: "warning", icon: WifiOff, label: "Hors ligne" };
     }
 
     if (serverStatus === "unreachable") {
@@ -51,6 +63,10 @@
         icon: CloudOff,
         label: "Serveur indisponible",
       };
+    }
+
+    if (serverStatus === "disconnected") {
+      return { variant: "warning", icon: CloudOff, label: "Connexion perdue" };
     }
 
     const lock = lockStatus;

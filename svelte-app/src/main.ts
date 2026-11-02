@@ -62,6 +62,13 @@ onRealtimeReconnect(() => sessionOrchestrator.notifySseReconnect());
 // perdre le réseau sans changer d'onglet).
 window.addEventListener("online", () => sessionOrchestrator.notifyOnline());
 
+// Filet de sûreté 24 h (refresh proactif, spec §7.2) : best-effort —
+// throttlé par le navigateur pour un onglet en arrière-plan, il ne fait que
+// déclencher un resync dont le préambule rafraîchit le token si la marge
+// (7 j sur 30) est atteinte. Les mécanismes principaux restent les
+// préambules de session/resync sur déclencheurs réels.
+setInterval(() => sessionOrchestrator.notifyAuthSafety(), 24 * 60 * 60 * 1000);
+
 const app = mount(App, {
   target: document.getElementById("app")!,
 });

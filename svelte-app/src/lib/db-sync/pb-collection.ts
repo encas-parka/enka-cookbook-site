@@ -384,6 +384,8 @@ export function createSyncCollection<T extends PbDoc>(
    */
   interface SubscriptionEntry {
     ref: PbSubscriptionRef;
+    /** Topic SDK (`"*"` ou id de record) — clé de l'idempotence de scope. */
+    topic: string;
     unsub: (() => Promise<void>) | null;
     accepted: boolean;
     active: boolean;
@@ -659,11 +661,13 @@ export function createSyncCollection<T extends PbDoc>(
     const ref: PbSubscriptionRef = {
       id: subId,
       collection: collectionName,
+      topic,
       filter: resolvedFilter,
       established,
     };
     const entry: SubscriptionEntry = {
       ref,
+      topic,
       unsub: null,
       accepted: false,
       active: true,
@@ -721,6 +725,19 @@ export function createSyncCollection<T extends PbDoc>(
     subscribePromise.then(
       (unsub) => {
         entry.unsub = unsub;
+        // Désabonnée pendant l'établissement : le handle n'a jamais été
+        // rendu à l'appelant, on le referme ici. Non bloquant — le teardown
+        // ne doit pas attendre une connexion hors-ligne (timeout SDK).
+        if (!entry.active) {
+          void unsub().catch((err) => {
+            console.debug(
+              `[pb-sync] unsubscribe différé ${subId} échoué:`,
+              err,
+            );
+          });
+          settle(false);
+          return;
+        }
         entry.accepted = true;
         subscriptionError = null;
         settle(true);
@@ -758,11 +775,11 @@ export function createSyncCollection<T extends PbDoc>(
 
     entry.active = false;
     subscriptions.delete(subId);
+    // Late-close : si le handle n'est pas encore résolu, le `.then` de
+    // `subscribePromise` le refermera. Attendre `established` bloquerait le
+    // teardown jusqu'au timeout de connexion SDK (login hors-ligne).
     if (entry.unsub) {
       await entry.unsub();
-    } else {
-      // Jamais établie : `established` a déjà consommé le rejet.
-      await entry.ref.established;
     }
     console.log(`[pb-sync] unsubscribe ${subId}`);
     if (subscriptions.size === 0) onSubscriptionChange?.(false);
@@ -779,17 +796,54 @@ export function createSyncCollection<T extends PbDoc>(
     for (const entry of entries) entry.active = false;
     for (const entry of entries) {
       try {
-        if (entry.unsub) {
-          await entry.unsub();
-        } else {
-          await entry.ref.established;
-        }
+        // Un handle non résolu sera refermé par le `.then` de son
+        // `subscribePromise` (late-close) — jamais attendu ici.
+        if (entry.unsub) await entry.unsub();
       } catch {
         // Non-blocking : le teardown ne bloque jamais une transition d'identité.
       }
     }
     onSubscriptionChange?.(false);
     console.log(`[pb-sync] unsubscribeAll ${collectionName}`);
+  }
+
+  /**
+   * Invalide toutes les entrées app-side **sans** appeler les handles SDK.
+   * Réservé à une remise à zéro du transport (`pb.realtime.unsubscribe()`
+   * global) : la map SDK a déjà été vidée, les handles sont morts et les
+   * appeler ne ferait que re-soumettre une map vide. Les données Dexie ne
+   * sont pas touchées — ce n'est pas une purge.
+   */
+  function forgetSubscriptions(): void {
+    if (subscriptions.size === 0) return;
+    for (const entry of subscriptions.values()) entry.active = false;
+    subscriptions.clear();
+    onSubscriptionChange?.(false);
+    console.log(`[pb-sync] forgetSubscriptions ${collectionName}`);
+  }
+
+  /**
+   * Souscrit seulement si le couple **topic + filtre résolu** n'est pas déjà
+   * enregistré. Idempotence de scope consommée par les stores event-scoped :
+   * la représentation du filtre (`pb.filter` / `registeredFilters`) reste
+   * interne à la collection.
+   *
+   * @returns La nouvelle ref, ou `null` quand la déclaration existe déjà.
+   */
+  function ensureSubscribed(
+    subOptions?: PbSubscribeOptions,
+  ): PbSubscriptionRef | null {
+    const resolvedFilter = resolveFilter(pb, subOptions) ?? null;
+    const topic = subOptions?.record ?? "*";
+    for (const entry of subscriptions.values()) {
+      if (
+        entry.topic === topic &&
+        (entry.ref.filter ?? null) === resolvedFilter
+      ) {
+        return null;
+      }
+    }
+    return subscribeToCollection(subOptions);
   }
 
   /**
@@ -1300,8 +1354,10 @@ export function createSyncCollection<T extends PbDoc>(
     initialFetch,
     revalidate,
     subscribe: subscribeToCollection,
+    ensureSubscribed,
     unsubscribe,
     unsubscribeAll,
+    forgetSubscriptions,
     isRegistered,
     isLive,
     lastError,

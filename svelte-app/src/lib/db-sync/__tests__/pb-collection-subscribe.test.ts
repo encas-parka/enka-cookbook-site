@@ -59,11 +59,15 @@ function makeFakePb() {
           options?: Record<string, unknown>,
         ): Promise<() => Promise<void>> => {
           fake.subscriptions.push({ topic, handler, options });
-          return Promise.resolve(async () => {});
+          return Promise.resolve(async () => {
+            fake.handleCalls.count++;
+          });
         },
       ),
     }),
     subscriptions: [] as FakeSubscription[],
+    /** Handles SDK réellement appelés (late-close inclus). */
+    handleCalls: { count: 0 },
   };
   return fake;
 }
@@ -220,6 +224,96 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
     } finally {
       setRealtimeAuthMismatchListener(null);
     }
+  });
+
+  it("ensureSubscribed : idempotent par couple topic + filtre résolu", async () => {
+    const col = eventsCollection(fake);
+
+    const first = col.ensureSubscribed();
+    expect(first).not.toBeNull();
+    await first!.established;
+    expect(fake.subscriptions).toHaveLength(1);
+
+    // Même déclaration : aucune seconde inscription.
+    expect(col.ensureSubscribed()).toBeNull();
+    expect(fake.subscriptions).toHaveLength(1);
+
+    // Même filtre, topic différent : ce n'est pas la même déclaration.
+    const record = col.ensureSubscribed({ record: "t00event0000001" });
+    expect(record).not.toBeNull();
+    await record!.established;
+    expect(fake.subscriptions).toHaveLength(2);
+
+    // Topic `*`, filtre différent : non plus.
+    const filtered = col.ensureSubscribed({
+      filter: ["eventId = {:eventId}", { eventId: "t00event0000001" }],
+    });
+    expect(filtered).not.toBeNull();
+    await filtered!.established;
+    expect(fake.subscriptions).toHaveLength(3);
+
+    // Rejouer la même paire ne crée rien.
+    expect(
+      col.ensureSubscribed({
+        filter: ["eventId = {:eventId}", { eventId: "t00event0000001" }],
+      }),
+    ).toBeNull();
+    expect(fake.subscriptions).toHaveLength(3);
+  });
+
+  it("forgetSubscriptions invalide la map sans appeler les handles SDK", async () => {
+    const col = eventsCollection(fake);
+    const ref = col.subscribe();
+    await ref.established;
+    expect(col.isRegistered()).toBe(true);
+    expect(fake.handleCalls.count).toBe(0);
+
+    col.forgetSubscriptions();
+
+    // Invalidation pure : le handle SDK est mort avec la map du transport
+    // (wipe global) et ne doit pas être rappelé.
+    expect(col.isRegistered()).toBe(false);
+    expect(col.registeredFilters()).toEqual([]);
+    expect(fake.handleCalls.count).toBe(0);
+
+    // Le ré-armement suivant repart d'une map vide.
+    const again = col.ensureSubscribed();
+    expect(again).not.toBeNull();
+    await again!.established;
+    expect(col.isRegistered()).toBe(true);
+    expect(fake.subscriptions).toHaveLength(2);
+  });
+
+  it("unsubscribe pendant l'établissement : late-close, sans bloquer", async () => {
+    let resolveSubscribe!: (unsub: () => Promise<void>) => void;
+    const handle = vi.fn(async () => {});
+    fake.collection = () => ({
+      subscribe: vi.fn(
+        () =>
+          new Promise<() => Promise<void>>((resolve) => {
+            resolveSubscribe = resolve;
+          }),
+      ),
+    });
+
+    const col = eventsCollection(fake);
+    const ref = col.subscribe();
+    expect(col.isRegistered()).toBe(true);
+
+    // Le handle n'est pas encore résolu : le teardown ne doit pas attendre
+    // le timeout de connexion SDK.
+    await col.unsubscribeAll();
+    expect(col.isRegistered()).toBe(false);
+    expect(handle).not.toHaveBeenCalled();
+
+    resolveSubscribe(handle);
+    await waitForTick(1);
+
+    // Le `.then` a refermé le handle tardif une seule fois.
+    expect(handle).toHaveBeenCalledTimes(1);
+    // La souscription n'a pas été retenue : l'indice de setup dit faux.
+    await expect(ref.established).resolves.toBe(false);
+    expect(col.isLive()).toBe(false);
   });
 
   it("registeredFilters expose le filtre serveur de chaque inscription", async () => {

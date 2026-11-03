@@ -181,6 +181,8 @@ export interface PbUpdateOptions {
 export interface PbSubscriptionRef {
   readonly id: string;
   readonly collection: string;
+  /** Topic SDK demandé (`"*"` ou id de record). */
+  readonly topic: string;
   /** Filtre serveur résolu de cette inscription (`undefined` = topic entier). */
   readonly filter?: string;
   readonly established: Promise<boolean>;

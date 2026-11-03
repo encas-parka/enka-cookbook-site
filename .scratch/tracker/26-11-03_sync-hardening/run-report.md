@@ -7,7 +7,7 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `c6f4973e` (ticket 07 atterri, D1 clos ; arbre propre) — `mesuré`.
+- **HEAD** : `eef97392` (ticket 07 + amendement 07b : statut realtime observé, D1 clos) — `mesuré`. Arbre non propre : `docs/ui-conventions.md` est un WIP étranger (voir ligne dédiée), non commité.
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : propre (`git status --short` vide) (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
@@ -31,6 +31,8 @@
 **Canon courant (après 06)** : **122 fichiers / 842 tests verts** (`/tmp/orchestrate/tests-06.log`) ; check 199 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-06.log`) ; cycles **423 fichiers / 1784 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-06.log`).
 
 **Canon courant (après 07)** : **124 fichiers / 870 tests verts** (`/tmp/orchestrate/tests-07.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-07.log`) ; cycles **427 fichiers / 1804 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-07.log`).
+
+**Canon courant (après 07b)** : **124 fichiers / 872 tests verts** (`/tmp/orchestrate/tests-07b.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-07b.log`) ; cycles **427 fichiers / 1804 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-07b.log`).
 
 **Canon courant (après 07b — amendement statut)** : **124 fichiers / 872 tests verts** (`/tmp/orchestrate/tests-07b.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-07b.log`) ; cycles **427 fichiers / 1804 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-07b.log`).
 

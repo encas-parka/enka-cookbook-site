@@ -37,6 +37,7 @@ export class TeamdocsStore {
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
       setupRealtime: () => store.setupRealtime(),
+      resetRealtime: () => store.#collection.forgetSubscriptions(),
       purgeLocal: () => store.purgeLocal(),
       resetCursorAndSync: () => store.resetCursorAndSync(),
       get realtimeActive() {

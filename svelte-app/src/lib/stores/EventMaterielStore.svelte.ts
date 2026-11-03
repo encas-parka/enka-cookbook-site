@@ -87,6 +87,12 @@ export class EventMaterielStore {
   // conclurait `connected` sans fetch réel.
   #revalidateGate = createRevalidateGate();
   #currentEventId: string | null = null;
+  /**
+   * Transition de scope en vol (`initializeForEvent`) : `setupRealtime`
+   * no-op pendant ce temps, sinon un resync peut intercaler une souscription
+   * sur l'ancien event entre `unsubscribeAll()` et l'affectation du nouveau.
+   */
+  #scoping = false;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant event-scoped —
@@ -98,6 +104,8 @@ export class EventMaterielStore {
       id: "event_materiel",
       scope: "event-scoped",
       syncRevalidate: () => store.syncRevalidate(),
+      setupRealtime: () => store.setupRealtime(),
+      resetRealtime: () => store.#collection.forgetSubscriptions(),
       purgeLocal: () => store.purgeLocal(),
       get realtimeActive() {
         return store.isRealtimeActive;
@@ -124,6 +132,10 @@ export class EventMaterielStore {
     return this.#isInitialized;
   }
   get isRealtimeActive() {
+    // « Rien à armer » hors session ou hors event ouvert (ADR 0007 §3).
+    if (!globalState.isAuthenticated || this.#currentEventId === null) {
+      return true;
+    }
     return this.#collection.isRegistered();
   }
   get count() {
@@ -171,6 +183,11 @@ export class EventMaterielStore {
       return;
     }
 
+    // Transition de scope : `setupRealtime` devient no-op jusqu'à la fin,
+    // sinon un resync peut ré-armer l'ancien filtre entre le désabonnement
+    // et l'affectation du nouvel event.
+    this.#scoping = true;
+
     // Changement de périmètre (ADR 0007 §5) : la souscription en place porte
     // le filtre de l'event quitté. La fermer AVANT d'en ouvrir une nouvelle —
     // sinon elle continue d'écrire les mutations de l'ancien event dans le
@@ -203,18 +220,12 @@ export class EventMaterielStore {
 
       // Phase 3: Realtime — même prédicat serveur que `initialFetch`
       // (ADR 0007 §5) : le serveur ne délivre que les mutations de cet event,
-      // celles des autres n'entrent jamais dans le cache. L'état
-      // « enregistrée » porte le périmètre : pas de ré-armement si le filtre
-      // courant est déjà celui de la map.
+      // celles des autres n'entrent jamais dans le cache. L'idempotence
+      // (topic + filtre résolu) reste interne à la collection.
       if (globalState.isAuthenticated) {
-        const filter: [string, Record<string, unknown>] = [
-          "eventId = {:eventId}",
-          { eventId },
-        ];
-        const resolved = pb.filter(filter[0], filter[1]);
-        if (!this.#collection.registeredFilters().includes(resolved)) {
-          this.#collection.subscribe({ filter });
-        }
+        this.#collection.ensureSubscribed({
+          filter: this.#eventFilter(eventId),
+        });
       }
 
       this.#isInitialized = true;
@@ -226,8 +237,27 @@ export class EventMaterielStore {
         err instanceof Error ? err.message : "Erreur d'initialisation";
       console.error("[EventMaterielStore] InitializeForEvent error:", err);
     } finally {
+      this.#scoping = false;
       this.#loading = false;
     }
+  }
+
+  /** Même prédicat serveur que le fetch scoppé (ADR 0007 §5). */
+  #eventFilter(eventId: string): [string, Record<string, unknown>] {
+    return ["eventId = {:eventId}", { eventId }];
+  }
+
+  /**
+   * Ré-arme la souscription du scope courant (capability registre, ADR 0007
+   * §3). No-op hors session, hors event ouvert, ou pendant une transition de
+   * scope ; idempotent si le filtre courant est déjà enregistré.
+   */
+  async setupRealtime(): Promise<void> {
+    if (!globalState.isAuthenticated || this.#currentEventId === null) return;
+    if (this.#scoping) return;
+    this.#collection.ensureSubscribed({
+      filter: this.#eventFilter(this.#currentEventId),
+    });
   }
 
   // =============================================================================

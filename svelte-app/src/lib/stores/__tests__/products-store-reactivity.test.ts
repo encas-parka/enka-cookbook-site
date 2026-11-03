@@ -67,7 +67,37 @@ import {
 } from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-import { db } from "$lib/db-sync/pb-sync";
+import { db, syncRegistry } from "$lib/db-sync/pb-sync";
+
+/**
+ * Fait rejeter la PREMIÈRE souscription SSE d'une collection, puis laisse
+ * passer les suivantes — init hors-ligne dont le submit initial a échoué.
+ */
+function failFirstSubscription(
+  fakePb: ReturnType<typeof currentFakePb>,
+  collectionName: string,
+): { restore(): void } {
+  const originalCollection = fakePb.collection;
+  let failed = false;
+  fakePb.collection = function (name: string) {
+    const collection = originalCollection.call(fakePb, name);
+    if (name !== collectionName) return collection;
+    const originalSubscribe = collection.subscribe.bind(collection);
+    collection.subscribe = (topic, cb, options) => {
+      if (!failed) {
+        failed = true;
+        return Promise.reject(new Error("subscribe failed (offline)"));
+      }
+      return originalSubscribe(topic, cb, options);
+    };
+    return collection;
+  } as typeof fakePb.collection;
+  return {
+    restore: () => {
+      fakePb.collection = originalCollection;
+    },
+  };
+}
 
 describe("ProductsStore — sync initiale + réactivité (pb-sync)", () => {
   beforeEach(async () => {
@@ -102,6 +132,45 @@ describe("ProductsStore — sync initiale + réactivité (pb-sync)", () => {
     // The purchase synced from the fake PB server is attached
     expect(model!.purchases).toHaveLength(1);
     expect(model!.purchases[0].id).toBe("t12purchase0001");
+  });
+
+  it("une souscription products rejetée est ré-armée par setupRealtime (deux collections)", async () => {
+    const fakePb = currentFakePb();
+    fakePb.reset();
+    await productsStore.softReset();
+    await clearDexie();
+    fakePb.seed("products", [makeProductRecord()]);
+    fakePb.seed("purchases", [makePurchaseRecord()]);
+    await seedProductNeeds([makeNeedRow()]);
+
+    const first = failFirstSubscription(fakePb, "products");
+    try {
+      await productsStore.initialize(TEST_EVENT_ID);
+      await waitForTick(5);
+    } finally {
+      first.restore();
+    }
+
+    const productsParticipant = syncRegistry.get("products");
+    const purchasesParticipant = syncRegistry.get("purchases");
+    expect(productsParticipant?.setupRealtime).toBeDefined();
+    expect(productsParticipant?.resetRealtime).toBeDefined();
+    // Seule la souscription products a échoué ; purchases est vivante.
+    expect(productsParticipant!.realtimeActive).toBe(false);
+    expect(purchasesParticipant!.realtimeActive).toBe(true);
+
+    // Le setup du participant ré-arme les deux collections manquantes.
+    await productsParticipant!.setupRealtime!();
+    expect(productsParticipant!.realtimeActive).toBe(true);
+    expect(purchasesParticipant!.realtimeActive).toBe(true);
+
+    // Un wipe global invalide la paire ; le ré-armement la restaure.
+    productsParticipant!.resetRealtime!();
+    expect(productsParticipant!.realtimeActive).toBe(false);
+    expect(purchasesParticipant!.realtimeActive).toBe(false);
+    await productsParticipant!.setupRealtime!();
+    expect(productsParticipant!.realtimeActive).toBe(true);
+    expect(purchasesParticipant!.realtimeActive).toBe(true);
   });
 
   it("écriture Dexie brute → liveQuery → modèle mis à jour (réactivité pure)", async () => {

@@ -3,10 +3,10 @@
  *
  * Chaque participant du cycle de synchronisation déclare UNE FOIS ses
  * capacités (`loadCache`, `syncInitial`, `syncRevalidate`, `setupRealtime`,
- * `purgeLocal`, `resetCursorAndSync`), son scope et son état `realtime`.
- * Les listes codées en dur des orchestrateurs sont mortes : boot, login,
- * resync, purge et reset `team_joined` itèrent des requêtes sur ce registre
- * (`session-orchestrator.ts`).
+ * `resetRealtime`, `purgeLocal`, `resetCursorAndSync`), son scope et son état
+ * `realtime`. Les listes codées en dur des orchestrateurs sont mortes : boot,
+ * login, resync, purge et reset `team_joined` itèrent des requêtes sur ce
+ * registre (`session-orchestrator.ts`).
  *
  * Self-registration : les singletons de stores s'enregistrent à leur
  * instanciation (wrapping des méthodes existantes, idempotent par id), les
@@ -44,21 +44,34 @@ export interface SyncParticipant {
   /** Phase 3 : SSE. Idempotent. */
   setupRealtime?(): Promise<void>;
   /**
-   * État de la **déclaration** realtime, pas celui du transport : `true` dès
-   * qu'une souscription est enregistrée dans la collection (elle sera
-   * soumise au prochain PB_CONNECT) — une coupure réseau ne le repasse jamais
-   * à `false`. La vivacité (socket haute + soumission acceptée) se lit via
-   * `isLive()` de la collection, jamais ici (ADR 0007 § 3).
-   * `ensureRealtime` consomme cet état pour ré-armer ce qui manque.
+   * État de la **déclaration** realtime, pas celui du transport : `true`
+   * quand le participant n'a **rien à armer** — soit une souscription est
+   * enregistrée (elle sera soumise au prochain PB_CONNECT), soit le scope
+   * courant n'a rien à maintenir (event-scoped hors event, visiteur). Une
+   * coupure réseau ne le repasse jamais à `false`. La vivacité (socket haute
+   * + soumission acceptée) se lit via `isLive()` de la collection, jamais ici
+   * (ADR 0007 § 3). `ensureRealtime` appelle `setupRealtime` pour tout
+   * participant à `false`.
    */
   readonly realtimeActive: boolean;
+  /**
+   * Oublie les déclarations realtime après une remise à zéro du transport
+   * (`pb.realtime.unsubscribe()` global) : invalide l'état app-side **sans**
+   * appeler les handles SDK (déjà détruits) et **sans** toucher aux données.
+   * Requis avec `setupRealtime` (assertion d'architecture) : un participant
+   * qui sait armer doit savoir se laisser oublier, sinon la récupération 403
+   * le laisse `realtimeActive = true` sur une souscription morte.
+   */
+  resetRealtime?(): void;
   /**
    * Vivacité du direct (ADR 0007 §3) — getter, lu au moment du verdict de
    * statut. `true` quand ce que le participant a réellement à maintenir est
    * vivant : socket haute et soumissions acceptées. Un participant sans
    * souscription à maintenir (event-scoped hors event ouvert, visiteur) rend
-   * `true` — il ne doit pas dégrader le statut de session. Absent =
-   * participant sans déclaration realtime : le statut l'ignore.
+   * `true` — il ne doit pas dégrader le statut de session. Requis dès que
+   * `setupRealtime` est déclaré : l'omettre ferait dire « connecté » sans
+   * preuve, le test d'architecture le refuse. Absent = participant sans
+   * déclaration realtime : le statut l'ignore.
    */
   readonly realtimeLive?: boolean;
   /** Purge d'identité. Absent = jamais purgé (ex. recipes public). */

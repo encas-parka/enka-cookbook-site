@@ -89,6 +89,11 @@ export class NativeTeamsStore {
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
       setupRealtime: () => store.setupRealtime(),
+      resetRealtime: () => {
+        // Le transport a été vidé : le handle est mort, on l'oublie sans
+        // l'appeler. `setupRealtime` re-souscrira au ré-armement.
+        store.#realtimeUnsubscribe = null;
+      },
       purgeLocal: () => store.destroy(),
       get realtimeActive() {
         return store.#realtimeUnsubscribe !== null;

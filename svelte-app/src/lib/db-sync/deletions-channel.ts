@@ -273,6 +273,12 @@ export function createDeletionsChannel(
       return unsubscribeRealtime !== null;
     },
 
+    resetRealtime(): void {
+      // Wipe global du transport : le handle est mort, on l'oublie sans
+      // l'appeler. `purgeLocal` garde son rôle (désabonnement + purge).
+      unsubscribeRealtime = null;
+    },
+
     get realtimeLive() {
       return unsubscribeRealtime !== null && pbClient.realtime.isConnected;
     },

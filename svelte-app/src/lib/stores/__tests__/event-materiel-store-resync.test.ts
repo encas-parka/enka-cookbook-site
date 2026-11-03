@@ -40,7 +40,7 @@ import {
   TEST_EVENT_ID,
 } from "./harness/fixtures";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
-import { db, pb } from "$lib/db-sync/pb-sync";
+import { db, pb, syncRegistry } from "$lib/db-sync/pb-sync";
 
 /** Second event — scope-leak probe (never opened by the store). */
 const OTHER_EVENT_ID = "t07event0000002";
@@ -77,6 +77,37 @@ function recordSubscriptions(fakePb: FakePocketBase): {
 // Fixed PB datetimes — the delta cursor is the whole contract.
 const T0 = pbDate(new Date("2026-06-08T10:00:00.000Z"));
 const T1 = pbDate(new Date("2026-06-08T11:30:00.000Z"));
+
+/**
+ * Fait rejeter la PREMIÈRE souscription SSE d'une collection, puis laisse
+ * passer les suivantes — simule un login/init hors-ligne dont le submit
+ * initial a échoué (le SDK ne retente jamais tout seul).
+ */
+function failFirstSubscription(
+  fakePb: FakePocketBase,
+  collectionName: string,
+): { restore(): void } {
+  const originalCollection = fakePb.collection;
+  let failed = false;
+  fakePb.collection = function (name: string) {
+    const collection = originalCollection.call(fakePb, name);
+    if (name !== collectionName) return collection;
+    const originalSubscribe = collection.subscribe.bind(collection);
+    collection.subscribe = (topic, cb, options) => {
+      if (!failed) {
+        failed = true;
+        return Promise.reject(new Error("subscribe failed (offline)"));
+      }
+      return originalSubscribe(topic, cb, options);
+    };
+    return collection;
+  } as typeof fakePb.collection;
+  return {
+    restore: () => {
+      fakePb.collection = originalCollection;
+    },
+  };
+}
 
 /**
  * `vi.spyOn(console, …)` ne capture pas les appels émis depuis les modules
@@ -242,6 +273,53 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
 
     expect(await db.eventMateriels.get(OTHER_ROW_ID)).toBeUndefined();
     expect(await db.eventMateriels.get("t07evem00000004")).toBeDefined();
+  });
+
+  it("une souscription rejetée est ré-armée par setupRealtime (capability registre)", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+      }),
+    ]);
+
+    const first = failFirstSubscription(fake, "event_materiel");
+    try {
+      await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+      await waitForTick(2);
+      // Le fetch a réussi, la souscription a été rejetée : rien à maintenir.
+      expect(eventMaterielStore.isRealtimeActive).toBe(false);
+    } finally {
+      first.restore();
+    }
+
+    const participant = syncRegistry.get("event_materiel");
+    expect(participant?.setupRealtime).toBeDefined();
+    expect(participant?.resetRealtime).toBeDefined();
+
+    // L'orchestrateur ré-arme la déclaration au resync suivant.
+    await participant!.setupRealtime!();
+    expect(eventMaterielStore.isRealtimeActive).toBe(true);
+
+    // Preuve de bout en bout : le serveur (stub) délivre le scope courant.
+    fake.emit(
+      "event_materiel",
+      "create",
+      makeEventMaterielRecord({
+        id: "t07evem00000007",
+        eventId: TEST_EVENT_ID,
+        updated: T1,
+      }),
+    );
+    await waitForTick(5);
+    expect(await db.eventMateriels.get("t07evem00000007")).toBeDefined();
+
+    // Un wipe global invalide la déclaration ; le ré-armement la restaure.
+    participant!.resetRealtime!();
+    expect(eventMaterielStore.isRealtimeActive).toBe(false);
+    await participant!.setupRealtime!();
+    expect(eventMaterielStore.isRealtimeActive).toBe(true);
   });
 
   it("changer d'event ferme l'ancien filtre et enregistre le nouveau, sans doublon", async () => {

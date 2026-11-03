@@ -39,7 +39,7 @@ import { waitForTick } from "./harness/wait-for-tick";
 import { clearDexie } from "./harness/seed-dexie";
 import { pbDate } from "./harness/stub-pb";
 import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
-import { db, pb } from "$lib/db-sync/pb-sync";
+import { db, pb, syncRegistry } from "$lib/db-sync/pb-sync";
 import type { EventTodoRecord } from "$lib/types/pb";
 import type { EventTodo } from "$lib/types/events";
 
@@ -72,6 +72,36 @@ function makeEventTodoRecord(
     assignedTo: [],
     locked: false,
     ...overrides,
+  };
+}
+
+/**
+ * Fait rejeter la PREMIÈRE souscription SSE de la collection, puis laisse
+ * passer les suivantes — init hors-ligne dont le submit initial a échoué.
+ */
+function failFirstSubscription(
+  fakePb: ReturnType<typeof currentFakePb>,
+  collectionName: string,
+): { restore(): void } {
+  const originalCollection = fakePb.collection;
+  let failed = false;
+  fakePb.collection = function (name: string) {
+    const collection = originalCollection.call(fakePb, name);
+    if (name !== collectionName) return collection;
+    const originalSubscribe = collection.subscribe.bind(collection);
+    collection.subscribe = (topic, cb, options) => {
+      if (!failed) {
+        failed = true;
+        return Promise.reject(new Error("subscribe failed (offline)"));
+      }
+      return originalSubscribe(topic, cb, options);
+    };
+    return collection;
+  } as typeof fakePb.collection;
+  return {
+    restore: () => {
+      fakePb.collection = originalCollection;
+    },
   };
 }
 
@@ -233,6 +263,45 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
 
     expect(await db.eventTodos.get(TODO_ID_3)).toBeUndefined();
     expect(await db.eventTodos.get(TODO_ID_2)).toBeDefined();
+  });
+
+  it("une souscription rejetée est ré-armée par setupRealtime (capability registre)", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [makeEventTodoRecord({ eventId: EVENT_A })]);
+
+    const first = failFirstSubscription(fake, "event_todos");
+    try {
+      await eventTodosStore.initializeForEvent(EVENT_A);
+      await waitForTick(2);
+      expect(eventTodosStore.isRealtimeActive).toBe(false);
+    } finally {
+      first.restore();
+    }
+
+    const participant = syncRegistry.get("event_todos");
+    expect(participant?.setupRealtime).toBeDefined();
+    expect(participant?.resetRealtime).toBeDefined();
+
+    await participant!.setupRealtime!();
+    expect(eventTodosStore.isRealtimeActive).toBe(true);
+
+    // Le stub délivre le filtre du scope courant.
+    fake.emit(
+      "event_todos",
+      "create",
+      makeEventTodoRecord({
+        id: "t13todo000000099",
+        eventId: EVENT_A,
+        updated: pbDate(T1),
+      }),
+    );
+    await waitForTick(5);
+    expect(await db.eventTodos.get("t13todo000000099")).toBeDefined();
+
+    participant!.resetRealtime!();
+    expect(eventTodosStore.isRealtimeActive).toBe(false);
+    await participant!.setupRealtime!();
+    expect(eventTodosStore.isRealtimeActive).toBe(true);
   });
 
   it("changer d'event réabonne au filtre du nouvel event, sans doublon", async () => {

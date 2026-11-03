@@ -102,6 +102,13 @@ export class MaterielStore {
         syncInitial: () => store.syncInitial(),
         syncRevalidate: () => store.syncRevalidate(),
         setupRealtime: () => store.setupRealtime(),
+        resetRealtime: () => {
+          const collection =
+            id === "materiel"
+              ? store.#materielCollection
+              : store.#loanCollection;
+          collection.forgetSubscriptions();
+        },
         purgeLocal: () => store.purgeLocal(),
         resetCursorAndSync: () => store.resetCursorAndSync(),
         get realtimeActive() {

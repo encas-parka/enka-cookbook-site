@@ -85,6 +85,7 @@ class RecipesStore {
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
       setupRealtime: () => store.setupRealtime(),
+      resetRealtime: () => store.#collection.forgetSubscriptions(),
       get realtimeActive() {
         return store.#collection.isRegistered();
       },

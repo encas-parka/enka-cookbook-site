@@ -205,6 +205,8 @@ class ProductsStore {
   #cleanupSyncEffect: (() => void) | null = null;
   #cleanupDateEffect: (() => void) | null = null;
   #cleanupUrlEffect: (() => void) | null = null;
+  /** Transition de scope en vol (`initialize`) : `setupRealtime` no-op. */
+  #scoping = false;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
@@ -212,10 +214,9 @@ class ProductsStore {
     // Event-scoped : exclu des phases de session (boot/login) — le scope se
     // charge au flux page event. La purge passe par softReset.
     //
-    // Pas de setupRealtime déclaré : le SSE est armé par initializeForEvent
-    // (flux page event), aucune méthode wrappable n'existe — realtimeActive
-    // reste faux en constante, ensureRealtime ignore naturellement ces
-    // participants.
+    // Le SSE est armé par `initialize` (flux page event) et ré-armable par
+    // l'orchestrateur via `setupRealtime` : chaque participant suit sa propre
+    // collection, et `realtimeActive` vaut « rien à armer » hors scope.
     //
     // Politique d'échec du durcissement : syncRevalidate ne rethrow pas — un
     // échec partiel se lit sur lastSync non rafraîchi (null = store sans
@@ -238,7 +239,21 @@ class ProductsStore {
           }
         },
         purgeLocal: () => store.softReset(),
-        realtimeActive: false,
+        setupRealtime: () => store.setupRealtime(),
+        resetRealtime: () => {
+          store.#productsCollection.forgetSubscriptions();
+          store.#purchasesCollection.forgetSubscriptions();
+        },
+        get realtimeActive() {
+          if (!globalState.isAuthenticated || store.#currentEventId === null) {
+            return true;
+          }
+          const collection =
+            id === "products"
+              ? store.#productsCollection
+              : store.#purchasesCollection;
+          return collection.isRegistered();
+        },
         get realtimeLive() {
           // Hors event ouvert ou hors session, le store n'a rien à maintenir :
           // il ne doit pas dégrader le statut de session.
@@ -1121,19 +1136,23 @@ class ProductsStore {
 
     console.log(`[ProductsStore] Initialisation avec eventId: ${eventId}`);
 
-    // Périmètre realtime (ADR 0007 §5) : les souscriptions en place portent
-    // le filtre de l'event quitté. `reset()` les ferme quand il tourne ; un
-    // init précédent en échec a pu les laisser vivantes — les fermer ici
-    // garantit qu'une seule paire de filtres, celui de l'event courant, vit.
-    await this.#productsCollection.unsubscribeAll();
-    await this.#purchasesCollection.unsubscribeAll();
-
     const event = eventsStore.getEventById(eventId);
     if (!event) {
       throw new Error(`Evenement ${eventId} introuvable dans EventsStore`);
     }
 
+    // Transition de scope : `setupRealtime` no-op jusqu'à la fin, sinon un
+    // resync peut ré-armer l'ancien filtre entre le désabonnement et
+    // l'affectation du nouvel event.
+    this.#scoping = true;
     try {
+      // Périmètre realtime (ADR 0007 §5) : les souscriptions en place portent
+      // le filtre de l'event quitté. `reset()` les ferme quand il tourne ; un
+      // init précédent en échec a pu les laisser vivantes — les fermer ici
+      // garantit qu'une seule paire de filtres, celui de l'event courant, vit.
+      await this.#productsCollection.unsubscribeAll();
+      await this.#purchasesCollection.unsubscribeAll();
+
       this.#loading = true;
       this.#currentEventId = event.id;
       this.#currentMainId = event.id;
@@ -1179,21 +1198,12 @@ class ProductsStore {
       // 4. Abonnements realtime (PocketBase SSE → Dexie → liveQuery →
       // reconciler) — même prédicat serveur que les fetch ci-dessus
       // (ADR 0007 §5) : les mutations des autres events n'entrent jamais
-      // dans le cache.
-      const scopeFilter: [string, Record<string, unknown>] = [
-        "eventId = {:eventId}",
-        { eventId: this.#currentEventId! },
-      ];
-      const resolvedScope = pb.filter(scopeFilter[0], scopeFilter[1]);
-      if (
-        !this.#productsCollection.registeredFilters().includes(resolvedScope)
-      ) {
-        this.#productsCollection.subscribe({ filter: scopeFilter });
-      }
-      if (
-        !this.#purchasesCollection.registeredFilters().includes(resolvedScope)
-      ) {
-        this.#purchasesCollection.subscribe({ filter: scopeFilter });
+      // dans le cache. L'idempotence (topic + filtre) est interne à la
+      // collection.
+      if (globalState.isAuthenticated) {
+        const filter = this.#eventFilter(eventId);
+        this.#productsCollection.ensureSubscribed({ filter });
+        this.#purchasesCollection.ensureSubscribed({ filter });
       }
 
       // 5. Setup reactive sync avec EventsStore (meals updates → Dexie → liveQuery)
@@ -1223,7 +1233,27 @@ class ProductsStore {
       this.#loading = false;
       console.error("[ProductsStore]", message, err);
       throw err;
+    } finally {
+      this.#scoping = false;
     }
+  }
+
+  /** Même prédicat serveur que les fetch scoppés (ADR 0007 §5). */
+  #eventFilter(eventId: string): [string, Record<string, unknown>] {
+    return ["eventId = {:eventId}", { eventId }];
+  }
+
+  /**
+   * Ré-arme les deux souscriptions du scope courant (capability registre,
+   * ADR 0007 §3). No-op hors session, hors event ouvert, ou pendant une
+   * transition de scope ; idempotent par collection.
+   */
+  async setupRealtime(): Promise<void> {
+    if (!globalState.isAuthenticated || this.#currentEventId === null) return;
+    if (this.#scoping) return;
+    const filter = this.#eventFilter(this.#currentEventId);
+    this.#productsCollection.ensureSubscribed({ filter });
+    this.#purchasesCollection.ensureSubscribed({ filter });
   }
 
   // ===========================================================================

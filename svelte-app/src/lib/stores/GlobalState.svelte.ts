@@ -175,6 +175,7 @@ class GlobalState {
       // purge via le registre, donc son désabonnement précède l'effacement
       // de l'authentification (ADR 0007 §2).
       purgeLocal: () => state.#teardownUserRealtime(),
+      resetRealtime: () => state.#forgetUserRealtime(),
       get realtimeActive() {
         return state.#userRealtimeUnsub !== null;
       },
@@ -564,6 +565,15 @@ class GlobalState {
     console.log(
       `[GlobalState] Cache local re-scopé : ${identity ?? "visiteur"}`,
     );
+  }
+
+  /**
+   * Oublie le handle du topic après une remise à zéro du transport : le
+   * handle SDK est mort avec la map, l'appeler ne ferait que re-soumettre
+   * une map vide. Aucune donnée n'est touchée (ce n'est pas une purge).
+   */
+  #forgetUserRealtime(): void {
+    this.#userRealtimeUnsub = null;
   }
 
   /**

@@ -95,6 +95,13 @@ class RecipeDataStore {
   #lastSync = $state<string | null>(null);
   #isInitialized = $state(false);
   #initPromise: Promise<void> | null = null;
+  /**
+   * Le SSE de ce store est page-scoped : il ne s'arme qu'après une
+   * initialisation de la page recette, jamais au boot global. Faux = « rien à
+   * armer » pour le registre ; l'orchestrateur peut ré-armer après un wipe
+   * sans souscrire pour un utilisateur qui n'a jamais ouvert la page.
+   */
+  #realtimeWanted = false;
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
   // de skipper — l'appelant attend la fin réelle du fetch.
@@ -110,18 +117,37 @@ class RecipeDataStore {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
     // les deux collections. Publics : syncRevalidate seul (le resync les
     // rattrape) — PAS de loadCache/syncInitial (le boot visiteur chargerait
-    // les catalogues : à périmètre constant, le visiteur = recettes seul) ni
-    // de setupRealtime (aucune session n'y souscrit ; la page recette gère
-    // les siennes). Données publiques : pas de purge d'identité.
+    // les catalogues : à périmètre constant, le visiteur = recettes seul).
+    // Le SSE est page-scoped : `setupRealtime` no-op tant que la page recette
+    // n'a pas initialisé le store (`#realtimeWanted`). Données publiques :
+    // pas de purge d'identité.
     const store = this;
     for (const id of ["ingredients", "categories"] as const) {
       syncRegistry.register({
         id,
         scope: "public",
         syncRevalidate: () => store.syncRevalidate(),
-        // Pas de setupRealtime déclaré : faux en constante, ensureRealtime
-        // ignore naturellement ces participants.
-        realtimeActive: false,
+        setupRealtime: () => store.setupRealtime(),
+        resetRealtime: () => {
+          store.#ingredientsCollection.forgetSubscriptions();
+          store.#categoriesCollection.forgetSubscriptions();
+        },
+        get realtimeActive() {
+          if (!store.#realtimeWanted) return true;
+          const collection =
+            id === "ingredients"
+              ? store.#ingredientsCollection
+              : store.#categoriesCollection;
+          return collection.isRegistered();
+        },
+        get realtimeLive() {
+          if (!store.#realtimeWanted) return true;
+          const collection =
+            id === "ingredients"
+              ? store.#ingredientsCollection
+              : store.#categoriesCollection;
+          return collection.isLive();
+        },
       });
     }
   }
@@ -265,7 +291,8 @@ class RecipeDataStore {
         // Phase 2 : delta sync PocketBase → Dexie
         await this.syncRevalidate();
 
-        // Phase 3 : abonnement SSE temps réel
+        // Phase 3 : abonnement SSE temps réel (page ouverte = scope voulu)
+        this.#realtimeWanted = true;
         await this.setupRealtime();
 
         this.#isInitialized = true;
@@ -339,12 +366,16 @@ class RecipeDataStore {
   }
 
   /**
-   * Abonnement SSE PocketBase temps réel.
+   * Abonnement SSE PocketBase temps réel (page-scoped, idempotent). No-op
+   * tant que la page recette n'a pas initialisé le store : le registre peut
+   * ré-armer après un wipe sans souscrire pour un utilisateur qui n'a jamais
+   * ouvert la page.
    */
   async setupRealtime(): Promise<void> {
+    if (!this.#realtimeWanted) return;
     try {
-      this.#ingredientsCollection.subscribe();
-      this.#categoriesCollection.subscribe();
+      this.#ingredientsCollection.ensureSubscribed();
+      this.#categoriesCollection.ensureSubscribed();
       console.log("[RecipeDataStore] ✓ Realtime configuré");
     } catch (err) {
       console.error("[RecipeDataStore] Erreur configuration realtime:", err);
@@ -611,6 +642,7 @@ class RecipeDataStore {
    * Nettoie toutes les ressources (bridge, SSE, Dexie).
    */
   destroy(): void {
+    this.#realtimeWanted = false;
     this.#ingredientsBridge.subscription.unsubscribe();
     this.#categoriesBridge.subscription.unsubscribe();
     this.#ingredientsCollection.unsubscribeAll();

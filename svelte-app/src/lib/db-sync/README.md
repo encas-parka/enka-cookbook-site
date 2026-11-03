@@ -79,10 +79,11 @@ them — never treat a cursor as identity-independent.
 Every sync participant declares **once** — at singleton instantiation — its
 capabilities (`loadCache`, `syncInitial`, `syncRevalidate`, `setupRealtime`,
 `purgeLocal`, `resetCursorAndSync`), its scope (`auth-scoped` / `public` /
-`event-scoped`) and its `realtimeActive` state ("subscription successfully
-established by `setupRealtime`", NOT the live socket state). The registry
-lives in `registry.ts`; the barrel exports `syncRegistry`,
-`registeredCollectionNames()` and the `SyncParticipant` / `SyncScope` types.
+`event-scoped`) and its `realtimeActive` state (**registered**: the
+subscription lives in the collection map and will be submitted on the next
+`PB_CONNECT` — NOT the live socket state, ADR 0007 §3). The registry lives in
+`registry.ts`; the barrel exports `syncRegistry`, `registeredCollectionNames()`
+and the `SyncParticipant` / `SyncScope` types.
 
 - Stores self-register in their constructor, **wrapping their existing
   methods** — no rewrite. Stores driving two collections register two
@@ -120,9 +121,10 @@ skips both modules).
 
 `session-orchestrator.ts` drives the session lifecycle from registry
 queries — one code path for boot and login. The lib never learns the
-identity: `isAuthenticated()`, `isStale` and the two auth handlers come
-from the wiring (`GlobalState`), the status flows out through `onStatus`
-(the app wires display).
+identity: `isAuthenticated()`, `isStale` and the auth handlers come from the
+wiring (`GlobalState`), the status flows out through `onStatus` (the app
+wires display), and `ensureRealtimeSignals` lets the app arm its SSE
+callbacks without the lib importing `$lib/stores`.
 
 This section is the lib's API contract. The app-side call order — who purges
 and loads the cache before `startSession`, how boot differs from login, the
@@ -130,36 +132,45 @@ resync thresholds and the status writers — is documented in
 `docs/flux-session.md`.
 
 - `startSession({ userId }, isStale)` — proactive auth preamble
-  (`refreshAuthToken` when the token enters the 7-day margin), then network
-  phase (`syncInitial` of every non-event-scoped participant; public-only
-  for a visitor), then realtime for ALL of them, **success or failure** of
-  the network phase (C3 symmetry: the SSE armed after a failed fetch will
-  carry the next resync's data). Returns the network outcome (`false` =
-  incomplete session, offline mode — not an auth error). `isStale` discards
-  a session replaced mid-flight without subscribing or writing a status.
-  A server refusal (401/400) on the refresh or a phase fetch aborts the
-  pass and calls `onAuthError` — the app writes `expired` and opens the
-  blocking re-auth modal; a network failure (`status === 0`) never does.
+  (`refreshAuthToken` when the token enters the 7-day margin), then
+  `ensureRealtimeSignals()` (authenticated sessions only, before any store
+  subscription), then network phase (`syncInitial` of every non-event-scoped
+  participant; public-only for a visitor), then realtime for ALL of them,
+  **success or failure** of the network phase (C3 symmetry: the SSE armed
+  after a failed fetch will carry the next resync's data). Returns the
+  network outcome (`false` = incomplete session, offline mode — not an auth
+  error). `isStale` discards a session replaced mid-flight without
+  subscribing or writing a status. A server refusal (401/400) on the refresh
+  or a phase fetch aborts the pass and calls `onAuthError` — the app writes
+  `expired` and opens the blocking re-auth modal; a network failure
+  (`status === 0`) never does.
+- `endSession()` — the lifecycle is owned here (ADR 0007 §1):
+  `teardownRealtimeSignals()` → `purgeIdentity()` → `pb.realtime.unsubscribe()`.
+  Each `purgeLocal` unsubscribes BEFORE clearing its tables, so a delivery
+  already in flight cannot land in the cache. Auth erasure stays app-side and
+  runs AFTER `endSession`.
 - `resync` — trigger mechanics (`notifyVisibilityChange` /
   `notifyPageShow` / `notifyOnline` / `notifySseReconnect` /
   `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold,
   re-entry guard) and `performResync`: proactive auth preamble, then
   `syncRevalidate` of every participant (visitor: public only), then
   `ensureRealtime` re-arms the participants exposing `setupRealtime` with
-  `realtimeActive === false` — the PB SDK never retries a subscription
-  whose initial attempt failed; it never calls a participant without the
-  capability (subscriptions are not idempotent).
+  `realtimeActive === false`, event-scoped included — the PB SDK never
+  retries a subscription whose initial attempt failed; it never calls a
+  participant without the capability (subscriptions are not idempotent).
 - `purgeIdentity()` — iterates `withCapability("purgeLocal")`; public
   participants (recipes, catalogs) never declare it and are never purged.
 
 Status contract (single writers): `unreachable` written by the orchestrator
-on a failed resync or failed session network phase; `connected` ONLY on a
-complete resync AND live SSE (a successful resync with a dead SSE never
-displays "connected"); the SSE signals write `disconnected` (debounced) and
-`null` (teardown) through the `pb-realtime` callbacks; `expired` is written
-by the app wiring of `onAuthError` on a server refusal (401/400) — never on
-a network failure. Display priority: `expired > unreachable > disconnected >
-connected`.
+on a failed resync or failed session network phase; `realtime-unavailable`
+written by the SSE signals (debounced) AND by the orchestrator when a network
+phase succeeds while `!pb.realtime.isConnected` (HTTP answers, the stream is
+down); `connected` ONLY on a complete resync AND live SSE (a successful
+resync with a dead SSE never displays "connected"); `null` on teardown;
+`expired` is written by the app wiring of `onAuthError` on a server refusal
+(401/400) — never on a network failure. Display priority:
+`expired > offline > unreachable > realtime-unavailable > connected`
+(`connected` stays silent).
 
 ---
 
@@ -380,19 +391,19 @@ sequenceDiagram
 
 ## Modules
 
-| File                       | Purpose                                                                     |
-| -------------------------- | --------------------------------------------------------------------------- |
-| `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                      |
-| `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)     |
-| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, `realtimeActive`           |
-| `session-orchestrator.ts`  | Session orchestrator (ADR 0005) — `startSession` / resync / `purgeIdentity` |
-| `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)       |
-| `pb-sync.ts`               | Barrel export — single entry point for stores                               |
-| `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`)  |
-| `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                  |
-| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap     |
-| `aw-types.ts`              | `PbDoc` canonical shape + merge strategies                                  |
-| `use-live-query.svelte.ts` | Svelte 5 reactive wrapper around Dexie `liveQuery`                          |
+| File                       | Purpose                                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------------------------- |
+| `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                                          |
+| `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)                         |
+| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, `realtimeActive`                               |
+| `session-orchestrator.ts`  | Session orchestrator (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity` |
+| `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)                           |
+| `pb-sync.ts`               | Barrel export — single entry point for stores                                                   |
+| `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`)                      |
+| `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                                      |
+| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap                         |
+| `aw-types.ts`              | `PbDoc` canonical shape + merge strategies                                                      |
+| `use-live-query.svelte.ts` | Svelte 5 reactive wrapper around Dexie `liveQuery`                                              |
 
 ---
 
@@ -431,9 +442,12 @@ interface PbSyncOptions<T> {
 | ---------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `initialFetch`   | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Cursor + upserts written in one transaction.                       |
 | `revalidate`     | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Plain delta without `sessionCursor`. |
-| `subscribe`      | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Opens a PocketBase realtime subscription. Events are applied to Dexie. Returns a `PbSubscriptionRef` for later unsubscription.                                                                                                                                                 |
-| `unsubscribe`    | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Closes a specific realtime subscription.                                                                                                                                                                                                                                       |
-| `unsubscribeAll` | `() => Promise<void>`                                                   | Closes all active realtime subscriptions for this collection.                                                                                                                                                                                                                  |
+| `subscribe`      | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Opens a PocketBase realtime subscription. Events are applied to Dexie. Synchronous, never throws: the entry is registered immediately and `ref.established` resolves `true` when the server accepts the initial submit, `false` on rejection (the entry is then removed).      |
+| `unsubscribe`    | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Closes a specific realtime subscription. No-op for a rejected subscription.                                                                                                                                                                                                    |
+| `unsubscribeAll` | `() => Promise<void>`                                                   | Closes all realtime subscriptions (`active = false` BEFORE the SDK unsubscribe: an already-delivered event no longer writes to Dexie).                                                                                                                                         |
+| `isRegistered`   | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an entry lives in the map and will be submitted on the next `PB_CONNECT`. A network drop never makes it false. This is what `realtimeActive` and `ensureRealtime` consume.                                                               |
+| `isLive`         | `() => boolean`                                                         | The _live_ state: registered, socket up (`pb.realtime.isConnected`) and every initial submit accepted. Used by display, never by re-arming.                                                                                                                                    |
+| `lastError`      | `() => unknown`                                                         | Last establishment error (`null` after a success). A rejection is exposed here and consumed — no unhandled rejection.                                                                                                                                                          |
 
 #### CRUD
 

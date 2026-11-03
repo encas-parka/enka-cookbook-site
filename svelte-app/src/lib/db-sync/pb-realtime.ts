@@ -11,16 +11,17 @@
  *    les listeners (le resync delta de l'orchestrateur de session).
  *  - `pb.realtime.onDisconnect` : invoqué par le SDK à CHAQUE tentative de
  *    reconnexion (cycle de backoff) — le debounce 3 s est OBLIGATOIRE, sans
- *    lui la StatusBar clignoterait « Connexion perdue » à chaque
+ *    lui la StatusBar clignoterait « Temps réel indisponible » à chaque
  *    micro-coupure. Un reconnect dans la fenêtre de debounce annule
  *    l'affichage (micro-coupure guérie avant d'avoir été montrée).
  *
- * Cycle de vie auth : `initRealtimeSignals()` au boot avec une session
- * existante (dans `initializeAuth` — chemin dominant, miroir du login) puis
- * à chaque login ; `teardownRealtimeSignals()` au logout (câblé dans
- * GlobalState, pattern destroy() des stores). La souscription `PB_CONNECT`
- * vit dans la map de souscriptions du SDK : oubliée au logout, elle
- * maintiendrait l'EventSource ouvert (zombie) et bloquerait l'autoclose.
+ * Cycle de vie auth : les signaux appartiennent à la session (ADR 0007 §1).
+ * `initRealtimeSignals()` est appelé par `startSession` via le handler
+ * `ensureRealtimeSignals` de l'app (idempotent : un boot suivi d'un login ne
+ * re-souscrit pas PB_CONNECT) ; `teardownRealtimeSignals()` par `endSession`.
+ * La souscription `PB_CONNECT` vit dans la map de souscriptions du SDK :
+ * oubliée au logout, elle maintiendrait l'EventSource ouvert (zombie) et
+ * bloquerait l'autoclose.
  *
  * La lib signale, l'app décide : les statuts sortent par le callback
  * `onStatus` passé à l'init (« realtime-unavailable » debouncé, null au
@@ -87,7 +88,7 @@ async function initRealtimeSignals(
 
   pb.realtime.onDisconnect = (activeSubscriptions: string[]) => {
     // Débranchement propre (plus aucun abonné — ex. teardown logout) :
-    // ce n'est pas une panne, ne pas afficher « Connexion perdue ».
+    // ce n'est pas une panne, ne pas afficher « Temps réel indisponible ».
     if (activeSubscriptions.length === 0) return;
     clearDisconnectTimer();
     disconnectTimer = setTimeout(() => {

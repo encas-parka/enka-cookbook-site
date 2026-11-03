@@ -7,7 +7,7 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `a747295a` (ticket 15 atterri ; arbre propre) (`mesuré`).
+- **HEAD** : `fe244388` (tiers code du ticket 05 ; le tier docs part avec ce rapport) — `mesuré`.
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : propre (`git status --short` vide) (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
@@ -25,7 +25,7 @@
 | Types + Svelte | `bun run check` (depuis `svelte-app/`) | `/tmp/orchestrate/check-baseline.log` | **199 fichiers, 0 erreur, 0 warning** (`mesuré`) |
 | Cycles | `bun run check:cycles` (racine) | `/tmp/orchestrate/cycles-baseline.log` | **421 fichiers (198 `.svelte`), 1775 arêtes, 4 SCC tolérées, aucun nouveau cycle** (`mesuré`) |
 
-**Canon courant (après 15)** : **121 fichiers / 820 tests verts** (`/tmp/orchestrate/tests-15.log`) ; check 0 erreur / 0 warning ; cycles 422 fichiers / 1776 arêtes, 4 SCC baseline, aucun nouveau.
+**Canon courant (après 05)** : **122 fichiers / 834 tests verts** (`/tmp/orchestrate/tests-05.log`) ; check 199 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-05.log`) ; cycles **423 fichiers / 1783 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-05.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -454,8 +454,18 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 
 - **14** — Migration JS de type relation → texte avec sauvegarde/restauration **SQL** (`_t14_weak_refs`, transaction de migration), `down` récupérant les ids de champ d'origine ; import via `TEXT_REF_FIELDS` plutôt qu'une suppression sèche ; types régénérés depuis une copie migrée ; sonde HTTP `probe-t14-weak-refs.ts` jouée sans hooks (bug préexistant, fait 41).
 - **15** — Injection d'échec FIFO, une par `send()`, à index global (`{ at }`) ou par collection (`{ collection, index }`), enveloppe batch documentée (`400` + `data.requests.N`) ; filtre d'abonnement évalué à l'emit par l'évaluateur des listes ; périmètre A respecté (aucun faux `pb.realtime`) ; contrat épinglé par `harness/stub-pb.test.ts`, limites en tête du stub et canon `docs/svelte-app.md` § Canons de vérification.
+- **05** — Cycle de vie realtime possédé par la session : `startSession` arme les signaux (`ensureRealtimeSignals` app-side) puis `#ensureRealtime` (event-scoped compris), `endSession` = signaux → purge → transport, `logout` = `endSession` → `pbLogout`. Contrat `subscribe` synchrone départage `established` (indice), `isRegistered()` (enregistrée) et `isLive()` (socket haute + submit accepté) ; un rejet retire l'entrée, s'expose par `lastError()` et ne fuit aucune promesse. `purgeLocal` désabonne avant de vider ; les booléens `#realtimeInitialized` disparaissent. Statut `realtime-unavailable` (SSE bas, HTTP joignable) écrit par les signaux et par l'orchestrateur ; `connected` silencieux.
+
+### 05 — faits ancrés à la livraison
+
+- `3d2666c4` (contrat de souscription) puis `fe244388` (cycle de vie + statut) sur `9b81fab0` : `mesuré`. Tests ciblés verts, `bun run check` 0/0 après chaque tier (`/tmp/orchestrate/check-05-tier1.log`, `/tmp/orchestrate/check-05-tier2.log`).
+- Le fake transport n'a **pas** été étendu (décision d'orchestration respectée) : les tests GlobalState posent localement `pb.realtime.unsubscribe` (`Object.assign`) pour observer l'ordre du teardown, et `pb-realtime`/`session-orchestrator` restent prouvés par mocks de module.
+- Le canal `deletions` garde son handler SSE propre (il purge la cible, pas le miroir) : son état « enregistrée » est le handle d'abonnement, pas `collection.isRegistered()` (la collection générique n'est pas souscrite). Écart assumé avec la formulation du pont.
+- Limite documentée : aucun cinquième déclencheur ; un redémarrage serveur sans `PB_CONNECT` ni `online` ne se ré-arme qu'au `visibilitychange` (≥ 30 s) ou au filet 24 h (`docs/flux-session.md` §4).
+- Backlog **réglé par 05** : `.scratch/tracker/backlog/26-10-12_debt_logout-sans-desabonnement-sse.md` (le logout ferme désormais signaux + souscriptions avant l'effacement d'auth). Fichier laissé en place — purge à la clôture par l'orchestrateur.
 
 ## Findings différés
 
 - **`event_materiel.groupId`** (confirmé, `mesuré`, **dette légère**) : `scripts_dev/3-import-pb.ts` le déclare en relation (`RELATION_FIELDS.event_materiel.groupId`) alors que le schéma le type `text` — le remap y produit bien un id PB, donc l'anomalie est de déclaration, pas de valeur. `validate-migration.ts` ne le liste pas. Hors périmètre 14 ; laissé en l'état.
 - **`!` DELETE cassés sur les collections tombstonées** (fait 41, `mesuré`) : `ReferenceError: createTombstone is not defined` sur l'instance dev (2 DELETE `materiel` le 03-11, 11:17–11:18), reproduit en instance neuve sur `event_materiel`. Cause : helper top-level appelé depuis un handler (règle JSVM `ext-jsvm-scope` de la skill PocketBase) ; les autres hooks inlinent leurs helpers. Impacte le ticket 19 (toute sonde de delete mesurera ce 400) **avant** son hook de garde. À traiter avant la sonde 19.
+- **05 — double purge au logout** (mineur, `mesuré`) : `endSession` purge avant `pbLogout`, puis le watcher `onAuthChange` et l'appel explicite `#ensureCacheForIdentity(null)` re-purpent tant que le marqueur de cache porte encore l'identité sortante (ADR 0007 impose l'ordre endSession → pbLogout → marqueur). Les purges sont idempotentes (unsubscribeAll/clearLocal no-op) ; aucun impact fonctionnel, optimisation possible en écrivant le marqueur au début de `endSession`.

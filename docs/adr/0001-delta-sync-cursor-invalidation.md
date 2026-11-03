@@ -127,6 +127,6 @@ par jour), le visibilityChange/reconnect ne déclenche que le delta.
   intégralement peuplé — la même borne `endDate` est l'évolution prévue si
   son volume pèse.
 - Le stale « invisible » n'existe pas en session : SSE connecté = données
-  vivantes, SSE coupé = StatusBar « connexion perdue » + delta au retour ;
+  vivantes, SSE coupé = StatusBar « temps réel indisponible » + delta au retour ;
   les locks gardent l'écrasement d'édition hors d'atteinte (§8/§11b de la
   checklist click-through).

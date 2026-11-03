@@ -41,13 +41,13 @@ sequenceDiagram
     GS->>GS: getCurrentUser()
     GS->>GS: ensureCacheForIdentity(userId)
     Note over GS: purge des caches privés si le marqueur<br>d'identité en localStorage diffère
-    GS->>PB: initRealtimeSignals(handlers)
-    Note over GS,PB: PB_CONNECT + onDisconnect branchés AVANT toute<br>souscription : la 1re connexion est consommée (hasConnectedOnce),<br>toute suivante est une reconnexion → resync
     App->>GS: loadLocalCache()
     GS->>Reg: withCapability("loadCache") filtré par scope
     Reg-->>St: loadCache()
     Note over App,St: point de coupe : l'UI peut naviguer, elle a le cache
     App->>Orc: startSession({ userId }, isStale)
+    Orc->>PB: ensureRealtimeSignals() (handler app)
+    Note over Orc,PB: PB_CONNECT + onDisconnect branchés AVANT toute<br>souscription : la 1re connexion est consommée (hasConnectedOnce),<br>toute suivante est une reconnexion → resync
     Orc->>Orc: #proactiveAuthRefresh()
     alt token dans la marge de 7 j
         Orc->>App: refreshAuthToken()
@@ -107,8 +107,8 @@ sequenceDiagram
     GS->>GS: ensureCacheForIdentity(userId)
     GS->>GS: loadLocalCache()
     Note over App,GS: la promesse résout ici — c'est le point de coupe,<br>la navigation part, le réseau continue
-    GS->>PB: initRealtimeSignals(handlers)
     GS->>Orc: startSession({ userId }, () => !isCurrentUser())
+    Orc->>PB: ensureRealtimeSignals() (handler app)
     Orc-->>GS: complete
     Note over GS: #hydrationOutcome publié → globalState.hydration
     App->>App: toast différé selon hydration
@@ -145,22 +145,36 @@ assez retenue pour rater des données. 5 min est le seuil au-delà duquel la
 connexion SSE est supposée zombie (kill iOS, timeout proxy) ; `forceReconnect`
 ne sert qu'au diagnostic, le SDK reconnecte l'EventSource de son côté.
 
+**Limite assumée — redémarrage serveur sans événement.** Aucun cinquième
+déclencheur n'existe : un redémarrage PocketBase est normalement rattrapé par
+la reconnexion SSE (`PB_CONNECT` → `notifySseReconnect`). Si le transport reste
+bas sans jamais émettre `PB_CONNECT` ni `online` (proxy qui garde la socket
+ouverte, onglet actif), le ré-armement n'arrive qu'au prochain
+`visibilitychange` (retour d'onglet masqué ≥ 30 s) ou au filet de sûreté 24 h.
+L'état affiché reste honnête entre-temps : « Temps réel indisponible »
+(`realtime-unavailable`), pas « Serveur indisponible ».
+
 ## 5. Contrat de statut
 
-`SessionOrchestrator` n'écrit que deux états (`OrchestratorStatus`) ;
-`expired` n'est **pas** un statut de l'orchestrateur — c'est l'app qui l'écrit
-depuis son câblage de `onAuthError`, et c'est pour ça qu'un refus serveur ne
-produit jamais « Serveur indisponible ».
+`SessionOrchestrator` écrit trois états (`OrchestratorStatus`) : `connected`,
+`unreachable`, `realtime-unavailable`. `expired` n'est **pas** un statut de
+l'orchestrateur — c'est l'app qui l'écrit depuis son câblage de `onAuthError`,
+et c'est pour ça qu'un refus serveur ne produit jamais « Serveur
+indisponible ».
 
-| Statut         | Écrivain                               | Condition                                                                                                   |
-| -------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `expired`      | app (`onAuthError`)                    | refus serveur 401/400 sur le refresh ou un fetch de phase — **jamais** sur un échec réseau (`status === 0`) |
-| `unreachable`  | orchestrateur                          | phase réseau de session incomplète, ou resync incomplet                                                     |
-| `disconnected` | `pb-realtime` (signaux SSE, débouncés) | perte de connexion SSE                                                                                      |
-| `null`         | teardown                               | logout / démontage                                                                                          |
-| `connected`    | orchestrateur                          | resync complet **et** `pb.realtime.isConnected` — un resync réussi avec SSE mort n'affiche pas « connecté » |
+| Statut                 | Écrivain                                      | Condition                                                                                                                       |
+| ---------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `expired`              | app (`onAuthError`)                           | refus serveur 401/400 sur le refresh ou un fetch de phase — **jamais** sur un échec réseau (`status === 0`)                     |
+| `unreachable`          | orchestrateur                                 | phase réseau de session incomplète, ou resync incomplet                                                                         |
+| `realtime-unavailable` | `pb-realtime` (débouncé) **et** orchestrateur | perte stable du transport SSE ; ou phase réseau réussie alors que `!pb.realtime.isConnected` — HTTP répond, le direct est coupé |
+| `null`                 | teardown (`endSession`)                       | logout / fermeture de session                                                                                                   |
+| `connected`            | orchestrateur                                 | resync complet **et** `pb.realtime.isConnected` — un resync réussi avec SSE mort n'affiche pas « connecté »                     |
 
-Priorité d'affichage : `expired > unreachable > disconnected > connected`.
+Priorité d'affichage : `expired > offline > unreachable > realtime-unavailable >
+connected` (`connected` est silencieux). Le libellé utilisateur de
+`realtime-unavailable` est « Temps réel indisponible » ; il ne se confond ni
+avec « Hors ligne » (réseau local) ni avec « Serveur indisponible » (HTTP en
+échec).
 
 Conséquence côté UI : `startSession` renvoie l'issue **réseau** (`false` =
 session incomplète, mode hors ligne — pas une erreur d'authentification). Une
@@ -178,10 +192,10 @@ d'un cran : l'union discriminée existe déjà dans la lib, il reste à la remon
 
 ## 6. Points ouverts de la revue
 
-Trois écarts entre ce flux et le contrat annoncé par l'ADR 0005 sont suivis
-dans le tracker du run de l'effort sync
-(`.scratch/tracker/*_sync-architecture/issues/16-revue-flux-session.md`), qui ne
-vit que le temps du run : ce qui devra survivre est reversé au backlog
-`.scratch/tracker/backlog/` ou acté en ADR. En résumé : le câblage amont du boot
-reste distinct de celui du login, `startSession` renvoie `false` pour trois
-causes que l'app ne distingue pas, et la purge d'identité a deux propriétaires.
+L'ordre de fermeture de session, la propriété du cycle de vie realtime et les
+deux états d'une souscription sont désormais actés (ADR 0007, ticket 05) :
+`startSession` ouvre, `endSession` ferme (signaux → purge → transport), et
+`purgeLocal` désabonne avant de vider. Il reste un écart suivi pour le ticket
+de taxonomie d'erreur (07) : `startSession` renvoie encore un booléen qui
+couvre plusieurs causes que l'app ne distingue pas (session remplacée en vol,
+refresh refusé, phase incomplète).

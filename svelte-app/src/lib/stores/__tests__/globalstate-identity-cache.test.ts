@@ -327,6 +327,36 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     expect(await db.events.get(lateId)).toBeUndefined();
     expect(await db.events.count()).toBe(0);
   });
+
+  it("logout puis login B : cache de A purgé, B reçoit le SSE sans rechargement", async () => {
+    seedServerEventsForUserA();
+    authMock.set(authMock.USER_A);
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    expect(await db.events.count()).toBe(2);
+
+    await globalState.logout();
+    await waitForTick(2);
+    // Aucune donnée de A ne survit à la transition.
+    expect(await db.events.count()).toBe(0);
+
+    // Login B sur le même client : nouvelle session, cache purgé, SSE ré-armé.
+    authMock.set(authMock.USER_B);
+    await authMock.loginWithPassword("old@dev.local", "x");
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+
+    const liveId = "eventlive000001";
+    currentFakePb().emit(
+      "events",
+      "create",
+      makeEvent({ id: liveId, createdBy: authMock.USER_B.id }),
+    );
+    await waitForTick(3);
+
+    expect(await db.events.get(liveId)).toBeTruthy();
+    expect(eventsStore.events.map((e) => e.id)).toContain(liveId);
+  });
 });
 
 describe("GlobalState — signaux SSE au boot (alerte perte serveur)", () => {

@@ -19,6 +19,7 @@ Type: task
 
 **Révision review P0 (03-11).** Finding « ré-armement event-scoped absent »
 fermé : `EventMaterielStore`, `EventTodosStore` et `ProductsStore` déclarent
+`EventTodosStore`, `ProductsStore` déclarent
 `setupRealtime` / `resetRealtime`, `realtimeActive` vaut « rien à armer »
 (`true` hors event ouvert) et `initialize*` réutilise `ensureSubscribed`
 (topic + filtre résolu, idempotent). Garde de transition de scope (`#scoping`)
@@ -27,3 +28,16 @@ contre l'intercalage d'un resync sur l'ancien filtre. `RecipeDataStore`
 (ré-armement après un subscribe rejeté, `resetRealtime` puis setup),
 `pb-collection-subscribe` (`ensureSubscribed`, `forgetSubscriptions`),
 architecture.
+
+**Révision review P0.5 (03-11).** La garde de transition devient ré-entrante :
+compteur `#scopeTransitions` + époque par store, `try/finally` couvrant toute
+la transition (un échec la libère), `setupRealtime` no-op tant qu'une
+transition court, et une `initialize*` dépassée par une plus récente abandonne
+avant d'enregistrer son filtre. Deux initialisations entrelacées n'abonnent
+donc plus l'ancien event. `registeredFilters()` est retirée (aucun consommateur
+de production) : l'idempotence est portée par `ensureSubscribed`, dont
+l'identité inclut désormais `query` en plus du topic et du filtre résolu. Le
+README ne décrit plus l'ancien contrat. Preuves : `event-materiel-store-resync`
+(entrelacement + échec libérant la garde), `EventTodosStore` (idem),
+`products-store-scope-guard` (idem), `pb-collection-subscribe`
+(`ensureSubscribed` topic + filtre + query).

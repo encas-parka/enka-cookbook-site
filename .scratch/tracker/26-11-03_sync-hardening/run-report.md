@@ -7,8 +7,9 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `0364e6cd` (révision review P0 + tracker) — `mesuré`.
+- **HEAD** : `4d0a9253` (review P0 ciblée) — base du lot P0.5 ; code livré jusqu'à `b0de218f` (`mesuré`).
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
+- **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : **non propre** — `docs/ui-conventions.md` modifié (WIP étranger, non commité, hors run) ; tout le reste est propre (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
@@ -463,7 +464,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **14** — Migration JS de type relation → texte avec sauvegarde/restauration **SQL** (`_t14_weak_refs`, transaction de migration), `down` récupérant les ids de champ d'origine ; import via `TEXT_REF_FIELDS` plutôt qu'une suppression sèche ; types régénérés depuis une copie migrée ; sonde HTTP `probe-t14-weak-refs.ts` jouée sans hooks (bug préexistant, fait 41).
 - **15** — Injection d'échec FIFO, une par `send()`, à index global (`{ at }`) ou par collection (`{ collection, index }`), enveloppe batch documentée (`400` + `data.requests.N`) ; filtre d'abonnement évalué à l'emit par l'évaluateur des listes ; périmètre A respecté (aucun faux `pb.realtime`) ; contrat épinglé par `harness/stub-pb.test.ts`, limites en tête du stub et canon `docs/svelte-app.md` § Canons de vérification.
 - **05** — Cycle de vie realtime possédé par la session : `startSession` arme les signaux (`ensureRealtimeSignals` app-side) puis `#ensureRealtime` (event-scoped compris), `endSession` = signaux → purge → transport, `logout` = `endSession` → `pbLogout`. Contrat `subscribe` synchrone départage `established` (indice), `isRegistered()` (enregistrée) et `isLive()` (socket haute + submit accepté) ; un rejet retire l'entrée, s'expose par `lastError()` et ne fuit aucune promesse. `purgeLocal` désabonne avant de vider ; les booléens `#realtimeInitialized` disparaissent. Statut `realtime-unavailable` (SSE bas, HTTP joignable) écrit par les signaux et par l'orchestrateur ; `connected` silencieux.
-- **06** — Les souscriptions event-scoped portent le **même prédicat serveur** que leur fetch (`eventId = {:eventId}`) ; au changement d'event, `unsubscribeAll()` **attendu** avant la nouvelle inscription, et la garde de ré-armement lit le périmètre enregistré (`registeredFilters()`) au lieu du seul booléen `isRegistered()` — l'entrée du registre reste la même, elle gagne son filtre.
+- **06** — Les souscriptions event-scoped portent le **même prédicat serveur** que leur fetch (`eventId = {:eventId}`) ; au changement d'event, `unsubscribeAll()` **attendu** avant la nouvelle inscription, et la garde de ré-armement lit le périmètre enregistré (`registeredFilters()`) au lieu du seul booléen `isRegistered()` — l'entrée du registre reste la même, elle gagne son filtre. **P0.5 : `registeredFilters()` a été retirée (aucun consommateur de production) ; l'idempotence est portée par `ensureSubscribed` (topic + filtre résolu + query).**
 - **07** — Taxonomie par opération (`#isAuthRefusal(err, "authRefresh" | "fetch")`), `forbidden` pour 403/404 (log seul, aucun statut, session non interrompue) ; suspension possédée par l'orchestrateur (`suspend()`/`isSuspended`, sans purge) déclenchée par le listener `storage` de `GlobalState` sur autre identité, avec modal dédié non fermable à deux issues ; 403 `isSameAuth` classé `RealtimeAuthMismatchError` dans `pb-collection`, récupération **une fois par session** (transport fermé + ré-armement) puis `realtime-unavailable`. Le `storage` SDK réécrit l'authStore dans l'onglet ; l'action de `onAuthChange` est différée d'un microtask et barrée par le drapeau de transition/gel.
 - **07 (amendement)** — La récupération ne fige plus le statut : `SyncParticipant.realtimeLive` expose la vivacité réelle (`isLive()` des collections, handle établi des topics custom ; `true` quand rien n'est à maintenir). `connected` exige une socket haute **et** toutes les déclarations vivantes — une souscription refusée par une règle laisse « temps réel indisponible ». Le garde `#realtimeAuthRecovered` ne borne que la seconde récupération ; après récupération, l'état observé est écrit (rien si rétabli, dégradé sinon), et le resync suivant repasse à `connected`.
 
@@ -479,9 +480,9 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 ### 06 — faits ancrés à la livraison
 
 - `c909f4eb` (filtres + désabonnement au changement d'event) puis `d3b8af29` (README), puis le commit de clôture (ticket + rapport) sur `ce8c0986` : `mesuré`.
-- `pb-collection` expose `registeredFilters(): ReadonlyArray<string | null>` (une entrée par souscription enregistrée, `null` = non filtrée, `[]` = rien) : `isRegistered()` garde son contrat booléen, le périmètre s'observe à côté. Les stores n'utilisent plus `isRegistered()` comme seule garde mais `registeredFilters().includes(<filtre courant>)` — une souscription déjà au bon scope n'est pas dupliquée, y compris quand `ProductsStore.initialize` reprend après un init en échec.
+- `pb-collection` expose `registeredFilters(): ReadonlyArray<string | null>` (une entrée par souscription enregistrée, `null` = non filtrée, `[]` = rien) : `isRegistered()` garde son contrat booléen, le périmètre s'observe à côté. Les stores n'utilisent plus `isRegistered()` comme seule garde mais `registeredFilters().includes(<filtre courant>)` — une souscription déjà au bon scope n'est pas dupliquée, y compris quand `ProductsStore.initialize` reprend après un init en échec. **P0.5 : `registeredFilters()` retirée (API morte) ; les stores passent par `ensureSubscribed`, dont l'identité est `topic + filtre résolu + query`.**
 - `ProductsStore.initialize` ferme **toujours** les deux souscriptions avant le fetch (pas seulement via `reset()`, qui ne tourne que si `#isInitialized`) : un init précédent en échec laissait sinon la paire de filtres de l'ancien event vivante en plus de la nouvelle.
-- Preuve de bout en bout par le stub (qui évalue `options.filter` à l'`emit`, ticket 15) : `event-materiel-store-resync.test.ts` (2), `EventTodosStore.test.ts` (2), `pb-sync-delta-realtime.test.ts` (2, `products` + `purchases`), `pb-collection-subscribe.test.ts` (1, `registeredFilters` + filtre passé au transport) — 7 tests neufs, aucune attente existante modifiée.
+- Preuve de bout en bout par le stub (qui évalue `options.filter` à l'`emit`, ticket 15) : `event-materiel-store-resync.test.ts` (2), `EventTodosStore.test.ts` (2), `pb-sync-delta-realtime.test.ts` (2, `products` + `purchases`), `pb-collection-subscribe.test.ts` (1, filtre passé au transport ; **P0.5 : assertion re-ciblée sur le filtre + la query, `registeredFilters` retirée**) — 7 tests neufs, aucune attente existante modifiée.
 - `ProductsStore` est **entièrement** event-scoped (participants `products`/`purchases` déclarés `event-scoped`, `initialize(eventId)` seule entrée, `scopeField: "eventId"`) : pas de catalogue global servi par ce store à HEAD, la distinction demandée par le ticket ne s'applique pas. `mesuré` (`grep` des consommateurs des collections `products`/`purchases` → aucune souscription hors `ProductsStore`).
 - Ajout d'arête `check:cycles` (1783 → 1784) : import de `pb` par le test `event-materiel-store-resync` (module déjà chargé par le store) — aucun cycle, aucune arête runtime nouvelle.
 
@@ -578,6 +579,11 @@ Tests neufs : `realtime-recovery.test.ts` (1, faux SDK fidèle), `pb-realtime-si
 
 ## Review P0 ciblée — findings (propositions, non tranchées)
 
+> **Statut après révision P0.5 (03-11)** : tous les findings sont fermés —
+> protocole appliqué à toutes les surfaces, courses fermées, fallback 403 livré.
+> Détail, commits et preuves au § « Révision review P0.5 — appliquée » en fin
+> de fichier.
+
 Review `a8cc48d0..ad3f8927` (Standards + Spec). Le P0 ferme le finding critique, mais laisse deux écarts élevés et des courses réelles.
 
 - **ÉLEVÉ — `RecipeDataStore` se croit vivant après un wipe de logout** : `endSession` ferme le transport sans `resetRealtime()` sur les participants non purgés (`RecipeDataStore` est `public`, sans `purgeLocal`, `#realtimeWanted` reste vrai). Ses entrées app-side restent `registered`, `realtimeActive` vrai, et il n'est jamais ré-armé au login suivant ; le statut peut afficher `connected` sur un direct mort.
@@ -591,3 +597,52 @@ Review `a8cc48d0..ad3f8927` (Standards + Spec). Le P0 ferme le finding critique,
 **Vérifié sain** : le protocole de reset lui-même, la fidélité du faux SDK, le late-close de `pb-collection`, `ensureSubscribed` topic+filtre, les trois stores event-scoped, l'assertion d'architecture, l'absence de scope creep.
 
 **Triage proposé** : P0.5 pour les deux élevés + les trois courses + le fallback 403 ; docs/`query`/`registeredFilters` dans le même lot ; modèle `accepted` profond au superviseur. **À trancher par l'utilisateur.**
+
+## Révision review P0.5 — appliquée (03-11)
+
+Base : `4d0a9253`. Code de la révision : `e128672e` … `b0de218f` (le commit
+tracker qui porte cette section suit).
+
+### Commits
+
+| Commit | Contenu |
+|---|---|
+| `e128672e` | `endSession` invalide **toutes** les déclarations (`resetRealtime` des participants non purgés, `RecipeDataStore` compris) entre la purge et le wipe SDK ; test store ré-armable |
+| `90b62298` | Topics custom late-close par génération (`user-topics`, `teams`, `deletions`) : un subscribe résolu après reset referme son handle ; tests (subscribe différé, reset pendant l'attente) |
+| `489f41b0` | Récupération bornée à la session (`isAuthenticated`, session fermée/génération) ; rejets d'une entrée inactive non signalés ; garde de session autour de l'init des signaux + teardown du PB_CONNECT d'une session morte |
+| `321725ec` | Garde de scope ré-entrante + époque dans `EventMaterielStore`, `EventTodosStore`, `ProductsStore` (`try/finally`, abandon d'une init dépassée) |
+| `641f6269` | Filet des 403 de re-soumission SDK (deux resyncs consécutifs constatent enregistré/non vivant, socket haute → une récupération bornée) + ADR §8, README, `flux-session` |
+| `b0de218f` | `ensureSubscribed` intègre `query` dans l'identité ; `registeredFilters()` retirée ; README ; critère 07 reformulé |
+
+### Devenir des findings
+
+| # | Finding | Statut |
+|---|---|---|
+| 1 | `RecipeDataStore` se croit vivant après un logout | **Fermé** — `endSession` reset toutes les déclarations, y compris sans `purgeLocal` ; `recipe-data-store-realtime`. |
+| 2 | Reset des topics custom non late-close | **Fermé** — génération par surface, fermeture du handle tardif, un seul listener vivant ; `deletions-channel`, `native-teams-store-realtime`, `globalstate-identity-cache`. |
+| 3 | Récupération non bornée à la session | **Fermé** — `entry.active` filtre le report ; `isAuthenticated()` + `#sessionClosed` + génération de session ; tests « 403 tardif » et « rejet inactif ». |
+| 4 | `performResync` ré-arme les signaux sans garde | **Fermé** — garde après chaque await, teardown si l'init a été installée pour une session morte ; test « endSession pendant l'armement ». |
+| 5 | Garde de scope non ré-entrante | **Fermé** — compteur + époque + `try/finally` ; tests entrelacement et échec libérant la garde sur les trois stores. |
+| 6 | 403 des re-soumissions SDK invisible | **Fermé (fallback décidé)** — deux resyncs consécutifs, socket haute, déclaration enregistrée (`realtimeActive`) et non vivante (`realtimeLive === false`) → une récupération bornée ; la passe de constatation tranche. Limite `isConnected` faux documentée (ADR §8). |
+| 7 | Docs, critère, `query`, `registeredFilters` | **Fermé** — identité `topic + filtre résolu + query`, API morte retirée, ADR §3 (« soumission initiale acceptée ») et §8 (fallback + limite SDK), README, `flux-session` §6, critère 07 reformulé. |
+
+### Gates
+
+| Gate | Commande | Log | Verdict |
+|---|---|---|---|
+| Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-p05.log` | **128 fichiers / 905 tests verts**, 112,57 s — +3 fichiers / +17 tests vs canon 888 |
+| Types + Svelte | `bun run check` | `/tmp/orchestrate/check-p05.log` | **200 fichiers, 0 erreur, 0 warning** |
+| Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-p05.log` | **431 fichiers (199 `.svelte`), 1827 arêtes, 4 SCC baseline, aucun nouveau cycle** |
+
+Tests neufs : `recipe-data-store-realtime` (1), `native-teams-store-realtime` (2),
+`products-store-scope-guard` (2), `deletions-channel` (+1), `globalstate-identity-cache`
+(+1), `session-orchestrator` (+4 : reset des participants non purgés, 403 tardif,
+init tuée par la fermeture, fallback ×2, tout vivant), `pb-collection-subscribe`
+(+2 nets : rejet inactif, query ; 1 re-ciblé), `event-materiel-store-resync` (+2),
+`EventTodosStore` (+2).
+
+### Reste hors lot
+
+- **Superviseur realtime unique** : backlog `26-11-03_debt_realtime-supervisor-unique`.
+- **Probe 403 + discrimination `isSameAuth` / règle** : P1.
+- **Modèle `accepted` profond** et reprise si l'EventSource est fermé par un 403 de re-soumission : couverts par le superviseur. Le filet P0.5 ne s'arme que socket haute, par décision produit.

@@ -34,3 +34,17 @@ Preuves : `realtime-recovery.test.ts` (faux SDK fidèle, wipe réel),
 `pb-realtime-signals.test.ts`, `pb-collection-subscribe.test.ts`,
 `architecture.test.ts`. Restent différés : modèle `accepted` profond,
 superviseur unique (backlog), discrimination 403 (P1).
+
+**Révision review P0.5 (03-11).** `endSession` invalide désormais **toutes**
+les déclarations realtime restantes (`resetRealtime()` de chaque participant,
+participants publics/page-scoped sans `purgeLocal` compris) entre la purge
+d'identité et le wipe SDK : `RecipeDataStore` ne se croit plus vivant après un
+logout et `ensureRealtime` le ré-arme au login suivant. Les topics custom
+(`user-topics`, `teams`, `deletions`) sont late-close : un `setupRealtime`
+résolu après un reset/teardown referme son handle au lieu de l'assigner (un
+seul listener vivant, `realtimeActive` reste faux). La récupération 403 est
+bornée à la session : rejets tardifs d'entrées oubliées non signalés, garde
+`isAuthenticated()` + session fermée/génération. Preuves :
+`recipe-data-store-realtime`, `native-teams-store-realtime`,
+`deletions-channel`, `globalstate-identity-cache`, `session-orchestrator`,
+`pb-collection-subscribe`.

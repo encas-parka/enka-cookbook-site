@@ -195,6 +195,17 @@ resync thresholds and the status writers — is documented in
   it fails the architecture test. The guard bounds the recovery, not the
   status — a second mismatch only logs. Same-identity token refreshes never
   produce a 403 (`isSameAuth` compares `Id` + collection).
+- recovery fallback — the SDK re-submits the whole subscription map by itself
+  on every `PB_CONNECT`; a `403 isSameAuth` on that re-submit reaches no app
+  promise. Two CONSECUTIVE resyncs observing a high socket with at least one
+  REGISTERED (`realtimeActive`) but NOT LIVE (`realtimeLive === false`)
+  declaration trigger the same single bounded recovery (the session guard
+  still caps it). It writes no status either: the observation pass in flight
+  decides. A healthy state resets the counter, so a normal establishment is
+  never mistaken for a dead stream. Limit: if the refusal closes the
+  EventSource (`isConnected` false), the net does not arm — the honest
+  `realtime-unavailable` stands and the multi-party supervisor (backlog) owns
+  the recovery.
 - `resync` — trigger mechanics (`notifyVisibilityChange` /
   `notifyPageShow` / `notifyOnline` / `notifySseReconnect` /
   `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold,

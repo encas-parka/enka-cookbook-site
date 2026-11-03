@@ -74,7 +74,10 @@ le serveur répond.
    **rien à armer** : soit une déclaration est enregistrée et sera soumise au prochain
    `PB_CONNECT`, soit le participant n'a rien à maintenir dans son scope courant
    (event-scoped hors event, visiteur). `isLive()` signifie **vivante** : enregistrée,
-   socket haute, dernier submit accepté. Le registre expose la vivacité par participant
+   socket haute, **soumission initiale acceptée**. Le SDK ne ré-expose pas les
+   re-soumissions qu'il exécute seul à chaque `PB_CONNECT` : `accepted` est posé une
+   fois, à l'établissement, et le filet du §8 couvre les refus ultérieurs. Le registre
+   expose la vivacité par participant
    (`realtimeLive` : `isLive()` de la collection, handle établi pour les topics custom) ;
    `ensureRealtime` consomme l'état enregistré, le statut affiché consomme la vivacité.
    `connected` exige que **toutes** les déclarations realtime soient vivantes : une
@@ -131,6 +134,18 @@ connected` ; `connected` reste silencieux.
       boucle. Un second 403 ne récupère plus. `performResync` ré-arme aussi les signaux en
       préambule (idempotent) : un démarrage hors-ligne dont l'init avait échoué se répare au
       premier retour réseau ou d'onglet.
+
+   **Filet de sécurité — re-soumissions SDK invisibles.** Le SDK re-soumet seul toute la
+   map à chaque `PB_CONNECT` ; un `403` `isSameAuth` sur cette re-soumission n'atteint
+   aucune promesse de l'app. Quand **deux resyncs consécutifs** constatent, socket haute,
+   au moins une déclaration **enregistrée** (`realtimeActive === true`) et **non vivante**
+   (`realtimeLive === false`), l'orchestrateur déclenche la **même** récupération bornée,
+   une fois par session (garde `#realtimeAuthRecovered`). La récupération n'écrit toujours
+   aucun statut : la passe de constatation en cours tranche (`connected` si le direct est
+   rétabli, `realtime-unavailable` sinon). Un état sain remet le compteur à zéro — pas de
+   faux positif pendant un établissement normal. Limite assumée : si le refus ferme
+   l'EventSource (`isConnected` faux), le filet ne s'arme pas ; le statut reste honnête et
+   la reprise appartient au superviseur unique (backlog).
 
 ## Alternatives rejetées
 

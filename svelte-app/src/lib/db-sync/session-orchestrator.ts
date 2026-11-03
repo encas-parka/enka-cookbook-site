@@ -211,6 +211,14 @@ export class SessionOrchestrator {
    */
   #recoveryGeneration = 0;
   /**
+   * Resyncs consécutifs qui constatent une déclaration enregistrée mais
+   * non vivante, socket haute. Un 403 de re-soumission du SDK est invisible
+   * à l'app (ADR 0007 §8) : deux constatations de suite valent indice stable,
+   * pas un simple établissement en cours. Remis à zéro par tout état sain,
+   * par une récupération et aux transitions de session.
+   */
+  #degradedRealtimeResyncs = 0;
+  /**
    * Session fermée par `endSession` : plus aucun protocole realtime tardif
    * (récupération 403, préambule de resync, ré-armement des signaux) ne doit
    * réouvrir le transport. `startSession` rouvre la session ; l'état initial
@@ -267,6 +275,7 @@ export class SessionOrchestrator {
     this.#sessionClosed = false;
     this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
+    this.#degradedRealtimeResyncs = 0;
     // Une nouvelle session supersède une récupération encore en vol.
     this.#recoveryGeneration++;
     this.#isRecoveringRealtime = false;
@@ -364,6 +373,7 @@ export class SessionOrchestrator {
     this.#sessionClosed = true;
     this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
+    this.#degradedRealtimeResyncs = 0;
     // Abandonne une récupération en vol : ses awaits ne doivent pas ré-armer
     // le realtime d'une session fermée.
     this.#recoveryGeneration++;
@@ -418,6 +428,7 @@ export class SessionOrchestrator {
     this.#recoveryGeneration++;
     this.#sessionGeneration++;
     this.#isRecoveringRealtime = false;
+    this.#degradedRealtimeResyncs = 0;
     if (this.#resyncTimeout) {
       clearTimeout(this.#resyncTimeout);
       this.#resyncTimeout = null;
@@ -614,6 +625,25 @@ export class SessionOrchestrator {
       // Session fermée/suspendue pendant le ré-armement : le verdict ne doit
       // pas écrire un statut pour une session morte.
       if (staleSession()) return;
+
+      // Filet de sécurité (ADR 0007 §8) : le SDK re-soumet seul la map à
+      // chaque PB_CONNECT, et un 403 `isSameAuth` sur cette re-soumission
+      // n'atteint aucune promesse de l'app. Une déclaration enregistrée mais
+      // morte, socket haute, est l'état qu'il laisse. Deux resyncs
+      // consécutifs font un indice stable (l'établissement normal se résout
+      // avant le premier verdict) ; la récupération reste bornée par session.
+      this.#degradedRealtimeResyncs = this.#hasRegisteredDeadRealtime()
+        ? this.#degradedRealtimeResyncs + 1
+        : 0;
+      if (this.#degradedRealtimeResyncs >= 2 && !this.#realtimeAuthRecovered) {
+        console.warn(
+          "[sync] Déclaration realtime enregistrée mais morte (re-soumission refusée ?) — récupération bornée",
+        );
+        this.#degradedRealtimeResyncs = 0;
+        await this.#recoverRealtimeAuthMismatch(false);
+        if (staleSession()) return;
+      }
+
       // « Connecté » exige un resync complet ET un direct réellement vivant :
       // socket haute ET toutes les déclarations realtime vivantes
       // (`isLive()` — enregistrée + submit accepté, ADR 0007 §3). Un 403 de
@@ -800,6 +830,21 @@ export class SessionOrchestrator {
       }
     }
     if (mismatch && recover) await this.#recoverRealtimeAuthMismatch(false);
+  }
+
+  /**
+   * Vrai quand la socket est haute et qu'au moins une déclaration realtime
+   * **enregistrée** n'est pas vivante. C'est l'état laissé par un 403 de
+   * re-soumission du SDK (invisible à l'app) : la souscription app-side existe
+   * et sera re-soumise, mais le direct est mort. Les participants hors scope
+   * (event-scoped fermé, visiteur, page non ouverte) rendent
+   * `realtimeActive === realtimeLive === true` et ne comptent pas.
+   */
+  #hasRegisteredDeadRealtime(): boolean {
+    if (!pb.realtime.isConnected) return false;
+    return this.#registry
+      .withCapability("setupRealtime")
+      .some((p) => p.realtimeActive === true && p.realtimeLive === false);
   }
 
   /**

@@ -144,6 +144,8 @@ function stubParticipant(
     resetRealtime?: () => void;
     /** Vivacité dynamique — getter lu par le verdict de statut. */
     realtimeLive?: () => boolean;
+    /** État d'enregistrement dynamique — getter lu par le ré-armement. */
+    realtimeActiveGetter?: () => boolean;
   } = {},
 ): SyncParticipant {
   const participant: SyncParticipant = {
@@ -163,6 +165,11 @@ function stubParticipant(
   if (options.resetRealtime) {
     Object.defineProperty(participant, "resetRealtime", {
       value: options.resetRealtime,
+    });
+  }
+  if (options.realtimeActiveGetter) {
+    Object.defineProperty(participant, "realtimeActive", {
+      get: options.realtimeActiveGetter,
     });
   }
   if (options.realtimeLive) {
@@ -1401,6 +1408,65 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     // L'init a installé ses signaux pour une session morte : ils sont
     // refermés au lieu de rester un PB_CONNECT zombie.
     expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
+  });
+
+  it("deux resyncs consécutifs constatent une déclaration enregistrée non vivante → une récupération bornée", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    let registered = true;
+    const setupRealtime = vi.fn(async () => {
+      registered = true;
+    });
+    const resetRealtime = vi.fn(() => {
+      registered = false;
+    });
+    registry.register(
+      stubParticipant("a", {
+        caps: { setupRealtime },
+        realtimeActiveGetter: () => registered,
+        resetRealtime,
+        // La règle serveur refuse toujours la re-soumission : la déclaration
+        // reste enregistrée, le direct reste mort.
+        realtimeLive: () => false,
+      }),
+    );
+    realtimeState.isConnected = true;
+
+    // Premier constat : un établissement normal peut être en cours, on
+    // n'ouvre pas de protocole sur un indice isolé.
+    await orchestrator.performResync(false, "visibility");
+    expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["realtime-unavailable"]);
+
+    // Second constat stable : une récupération, puis le verdict de la passe
+    // de constatation tranche.
+    await orchestrator.performResync(false, "visibility");
+    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(resetRealtime).toHaveBeenCalledTimes(1);
+    expect(setupRealtime).toHaveBeenCalledTimes(1);
+    expect(statuses).toEqual(["realtime-unavailable", "realtime-unavailable"]);
+
+    // Le garde borne la récupération : un troisième constat ne réarme plus.
+    await orchestrator.performResync(false, "visibility");
+    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(setupRealtime).toHaveBeenCalledTimes(1);
+  });
+
+  it("tout vivant : aucune récupération, le statut reste connected", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: { setupRealtime: vi.fn(async () => {}) },
+        realtimeActive: true,
+        realtimeLive: () => true,
+      }),
+    );
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+    await orchestrator.performResync(false, "visibility");
+
+    expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["connected", "connected"]);
   });
 
   it("suspendue, la récupération est ignorée (aucun transport rouvert)", async () => {

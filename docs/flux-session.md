@@ -240,6 +240,15 @@ statut** : un resync de constatation (`realtime-recovery`) écrit `connected`
 ou `realtime-unavailable`. Un second 403 ne récupère plus : log dégradé, pas
 de boucle, pas de rechargement forcé.
 
+Le SDK re-soumet seul toute la map à chaque `PB_CONNECT` ; un `403` `isSameAuth`
+sur cette re-soumission n'atteint aucune promesse de l'app. Filet : **deux
+resyncs consécutifs** qui constatent, socket haute, une déclaration
+**enregistrée** (`realtimeActive`) et **non vivante** (`realtimeLive` faux)
+déclenchent la même récupération bornée (une par session), sans statut propre
+— la passe de constatation tranche. Si le refus ferme l'EventSource
+(`isConnected` faux), le filet ne s'arme pas : le statut reste
+`realtime-unavailable` et la reprise appartient au superviseur unique.
+
 ## 7. Points ouverts de la revue
 
 L'ordre de fermeture de session, la propriété du cycle de vie realtime, les

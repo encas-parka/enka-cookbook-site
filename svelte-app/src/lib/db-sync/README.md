@@ -140,15 +140,32 @@ resync thresholds and the status writers — is documented in
   after a failed fetch will carry the next resync's data). Returns the
   network outcome (`false` = incomplete session, offline mode — not an auth
   error). `isStale` discards a session replaced mid-flight without
-  subscribing or writing a status. A server refusal (401/400) on the refresh
-  or a phase fetch aborts the pass and calls `onAuthError` — the app writes
-  `expired` and opens the blocking re-auth modal; a network failure
-  (`status === 0`) never does.
+  subscribing or writing a status. A server refusal on the refresh or a phase
+  fetch aborts the pass and calls `onAuthError` — the app writes `expired`
+  and opens the blocking re-auth modal. Classification is per operation
+  (ADR 0007 §7): `401` anywhere, `400` only on `authRefresh` (or
+  `response.code === 401`); a `400` validation elsewhere yields `incomplete`,
+  and `403`/`404` yield `forbidden` — no status, no modal, realtime still
+  armed (background sync never interrupts the user); `status === 0` is a
+  network failure, never a refusal.
 - `endSession()` — the lifecycle is owned here (ADR 0007 §1):
   `teardownRealtimeSignals()` → `purgeIdentity()` → `pb.realtime.unsubscribe()`.
   Each `purgeLocal` unsubscribes BEFORE clearing its tables, so a delivery
   already in flight cannot land in the cache. Auth erasure stays app-side and
   runs AFTER `endSession`.
+- `suspend()` / `isSuspended` — freezes a session when another tab changes
+  identity in the same browser profile (ADR 0007 §8): cancels the pending
+  resync, tears down the SSE signals and closes the transport, WITHOUT
+  purging. `startSession`, `performResync`, `#scheduleResync` and
+  `ensureRealtime` become no-ops while suspended, so no fetch leaves with the
+  external token and no external data enters the displayed cache. Idempotent;
+  `endSession` lifts it (the next login starts clean).
+- recovery — a `403` `isSameAuth` reaching `ensureRealtime` (or reported by a
+  collection) triggers **one** recovery per session: close the transport
+  (`pb.realtime.unsubscribe()`), re-arm once, then write
+  `realtime-unavailable`. A second mismatch only logs and keeps the degraded
+  status — no loop, no forced reload. Same-identity token refreshes never
+  produce a 403 (`isSameAuth` compares `Id` + collection).
 - `resync` — trigger mechanics (`notifyVisibilityChange` /
   `notifyPageShow` / `notifyOnline` / `notifySseReconnect` /
   `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold,
@@ -165,10 +182,12 @@ Status contract (single writers): `unreachable` written by the orchestrator
 on a failed resync or failed session network phase; `realtime-unavailable`
 written by the SSE signals (debounced) AND by the orchestrator when a network
 phase succeeds while `!pb.realtime.isConnected` (HTTP answers, the stream is
-down); `connected` ONLY on a complete resync AND live SSE (a successful
-resync with a dead SSE never displays "connected"); `null` on teardown;
-`expired` is written by the app wiring of `onAuthError` on a server refusal
-(401/400) — never on a network failure. Display priority:
+down), or after the single bounded recovery from a realtime auth mismatch;
+`connected` ONLY on a complete resync AND live SSE (a successful resync with
+a dead SSE never displays "connected"); `null` on teardown; `expired` is
+written by the app wiring of `onAuthError` on an auth refusal (401 anywhere,
+400 on `authRefresh`) — never on a network failure or a `403`/`404`
+(`forbidden` writes no status). Display priority:
 `expired > offline > unreachable > realtime-unavailable > connected`
 (`connected` stays silent).
 
@@ -438,17 +457,17 @@ interface PbSyncOptions<T> {
 
 #### Lifecycle
 
-| Method              | Signature                                                               | Description                                                                                                                                                                                                                                                                                |
-| ------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `initialFetch`      | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Cursor + upserts written in one transaction.                                   |
-| `revalidate`        | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Plain delta without `sessionCursor`.             |
-| `subscribe`         | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Opens a PocketBase realtime subscription. Events are applied to Dexie. Synchronous, never throws: the entry is registered immediately and `ref.established` resolves `true` when the server accepts the initial submit, `false` on rejection (the entry is then removed).                  |
-| `unsubscribe`       | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Closes a specific realtime subscription. No-op for a rejected subscription.                                                                                                                                                                                                                |
-| `unsubscribeAll`    | `() => Promise<void>`                                                   | Closes all realtime subscriptions (`active = false` BEFORE the SDK unsubscribe: an already-delivered event no longer writes to Dexie).                                                                                                                                                     |
-| `isRegistered`      | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an entry lives in the map and will be submitted on the next `PB_CONNECT`. A network drop never makes it false. This is what `realtimeActive` and `ensureRealtime` consume.                                                                           |
-| `isLive`            | `() => boolean`                                                         | The _live_ state: registered, socket up (`pb.realtime.isConnected`) and every initial submit accepted. Used by display, never by re-arming.                                                                                                                                                |
-| `lastError`         | `() => unknown`                                                         | Last establishment error (`null` after a success). A rejection is exposed here and consumed — no unhandled rejection.                                                                                                                                                                      |
-| `registeredFilters` | `() => ReadonlyArray<string \| null>`                                   | Server-side filter of each REGISTERED subscription, in insertion order (`null` = unfiltered, `[]` = nothing registered). Completes `isRegistered()` (which only says an entry exists) with the scope: an event-scoped store compares it to the current event's predicate before re-arming. |
+| Method              | Signature                                                               | Description                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialFetch`      | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Cursor + upserts written in one transaction.                                                                                                       |
+| `revalidate`        | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Plain delta without `sessionCursor`.                                                                                 |
+| `subscribe`         | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Opens a PocketBase realtime subscription. Events are applied to Dexie. Synchronous, never throws: the entry is registered immediately and `ref.established` resolves `true` when the server accepts the initial submit, `false` on rejection (the entry is then removed).                                                                                      |
+| `unsubscribe`       | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Closes a specific realtime subscription. No-op for a rejected subscription.                                                                                                                                                                                                                                                                                    |
+| `unsubscribeAll`    | `() => Promise<void>`                                                   | Closes all realtime subscriptions (`active = false` BEFORE the SDK unsubscribe: an already-delivered event no longer writes to Dexie).                                                                                                                                                                                                                         |
+| `isRegistered`      | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an entry lives in the map and will be submitted on the next `PB_CONNECT`. A network drop never makes it false. This is what `realtimeActive` and `ensureRealtime` consume.                                                                                                                                               |
+| `isLive`            | `() => boolean`                                                         | The _live_ state: registered, socket up (`pb.realtime.isConnected`) and every initial submit accepted. Used by display, never by re-arming.                                                                                                                                                                                                                    |
+| `lastError`         | `() => unknown`                                                         | Last establishment error (`null` after a success). A rejection is exposed here and consumed — no unhandled rejection. A `403` (`isSameAuth`: the socket's frozen auth no longer matches the client) is classified as `RealtimeAuthMismatchError` (exported) and reported to the orchestrator, which owns the single bounded recovery (`unsubscribe` + re-arm). |
+| `registeredFilters` | `() => ReadonlyArray<string \| null>`                                   | Server-side filter of each REGISTERED subscription, in insertion order (`null` = unfiltered, `[]` = nothing registered). Completes `isRegistered()` (which only says an entry exists) with the scope: an event-scoped store compares it to the current event's predicate before re-arming.                                                                     |
 
 #### CRUD
 

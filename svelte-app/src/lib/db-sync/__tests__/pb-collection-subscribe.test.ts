@@ -25,7 +25,12 @@
 
 import type PocketBase from "pocketbase";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { createSyncCollection, db } from "$lib/db-sync/pb-sync";
+import {
+  createSyncCollection,
+  db,
+  RealtimeAuthMismatchError,
+} from "$lib/db-sync/pb-sync";
+import { setRealtimeAuthMismatchListener } from "$lib/db-sync/realtime-auth-mismatch";
 import type { Main } from "$lib/types/pb";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import { makeEvent } from "../../stores/__tests__/harness/fixtures";
@@ -159,6 +164,62 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
     await second.established;
     expect(fake.subscriptions).toHaveLength(2);
     expect(col.isRegistered()).toBe(true);
+  });
+
+  it("403 à l'établissement : classé RealtimeAuthMismatchError et signalé une fois", async () => {
+    const listener = vi.fn();
+    setRealtimeAuthMismatchListener(listener);
+    try {
+      const forbidden = Object.assign(new Error("forbidden"), { status: 403 });
+      const col = createSyncCollection<Main>(
+        fake as unknown as PocketBase,
+        db.events,
+        "events",
+      );
+      fake.collection = (_name: string) => ({
+        subscribe: vi.fn(() => Promise.reject(forbidden)),
+      });
+
+      const ref = col.subscribe();
+      await expect(ref.established).resolves.toBe(false);
+      await waitForTick(1);
+
+      // Le refus `isSameAuth` est identifiable par l'appelant (diagnostic)
+      // et signalé une seule fois au consommateur de la récupération bornée.
+      expect(col.lastError()).toBeInstanceOf(RealtimeAuthMismatchError);
+      expect(col.isRegistered()).toBe(false);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0][0]).toBeInstanceOf(
+        RealtimeAuthMismatchError,
+      );
+    } finally {
+      setRealtimeAuthMismatchListener(null);
+    }
+  });
+
+  it("un rejet non-403 reste brut (aucune classification abusive)", async () => {
+    const listener = vi.fn();
+    setRealtimeAuthMismatchListener(listener);
+    try {
+      const error = Object.assign(new Error("server error"), { status: 500 });
+      const col = createSyncCollection<Main>(
+        fake as unknown as PocketBase,
+        db.events,
+        "events",
+      );
+      fake.collection = (_name: string) => ({
+        subscribe: vi.fn(() => Promise.reject(error)),
+      });
+
+      const ref = col.subscribe();
+      await expect(ref.established).resolves.toBe(false);
+      await waitForTick(1);
+
+      expect(col.lastError()).toBe(error);
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      setRealtimeAuthMismatchListener(null);
+    }
   });
 
   it("registeredFilters expose le filtre serveur de chaque inscription", async () => {

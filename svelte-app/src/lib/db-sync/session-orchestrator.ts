@@ -58,6 +58,10 @@
 import { isTokenExpired } from "pocketbase";
 import { pb } from "./pb";
 import { teardownRealtimeSignals } from "./pb-realtime";
+import {
+  isRealtimeAuthMismatch,
+  setRealtimeAuthMismatchListener,
+} from "./realtime-auth-mismatch";
 import { syncRegistry, type SyncRegistry } from "./registry";
 
 /** Raison d'un resync — un déclencheur par source d'événement. */
@@ -164,6 +168,12 @@ export class SessionOrchestrator {
    * cette session doit être coupé sans purger le cache affiché.
    */
   #isSuspended = false;
+  /**
+   * Une seule récupération `isSameAuth` par session (ADR 0007 §8) : au-delà,
+   * le statut dégradé reste affiché et loggué — pas de boucle, pas de
+   * rechargement forcé. Remis à zéro à l'ouverture/fermeture de session.
+   */
+  #realtimeAuthRecovered = false;
 
   constructor(
     handlers: SessionOrchestratorHandlers,
@@ -171,6 +181,12 @@ export class SessionOrchestrator {
   ) {
     this.#handlers = handlers;
     this.#registry = registry;
+    // Un rejet `isSameAuth` (403) signalé par le registre des souscriptions
+    // déclenche la récupération bornée — l'orchestrateur est le seul à
+    // pouvoir fermer le transport et ré-armer toutes les déclarations.
+    setRealtimeAuthMismatchListener(() => {
+      void this.#recoverRealtimeAuthMismatch();
+    });
   }
 
   // ===========================================================================
@@ -197,6 +213,7 @@ export class SessionOrchestrator {
       console.warn("[sync] Session suspendue — démarrage ignoré");
       return false;
     }
+    this.#realtimeAuthRecovered = false;
     const authenticated = identity.userId !== null;
     console.log(
       `[sync] Démarrage de session (${authenticated ? "authentifiée" : "visiteur"})...`,
@@ -262,8 +279,13 @@ export class SessionOrchestrator {
       await this.#ensureRealtime();
       // Un transport SSE bas avec HTTP joignable n'est ni « connecté » ni
       // « serveur indisponible » : statut dédié (ADR 0007 §6). Une phase
-      // incomplète a déjà posé « unreachable » — ne pas le dégrader.
-      if (outcome === "complete" && !pb.realtime.isConnected) {
+      // incomplète a déjà posé « unreachable » — ne pas le dégrader. La
+      // récupération bornée d'un 403 a déjà écrit le statut dégradé.
+      if (
+        outcome === "complete" &&
+        !this.#realtimeAuthRecovered &&
+        !pb.realtime.isConnected
+      ) {
         this.#handlers.onStatus("realtime-unavailable");
       }
     }
@@ -281,6 +303,7 @@ export class SessionOrchestrator {
     // Une session fermée n'a plus d'identité externe à protéger : une
     // prochaine ouverture (login dans cet onglet) repart d'un état neuf.
     this.#isSuspended = false;
+    this.#realtimeAuthRecovered = false;
     console.log("[sync] Fin de session...");
     try {
       await teardownRealtimeSignals();
@@ -464,6 +487,11 @@ export class SessionOrchestrator {
 
     if (authenticated) await this.#ensureRealtime();
 
+    // La récupération bornée d'un 403 realtime a déjà statué « temps réel
+    // dégradé » pour cette session : ne pas la remplacer par « connecté »
+    // dans la même passe (ADR 0007 §8).
+    if (this.#realtimeAuthRecovered) return;
+
     // « Connecté » exige un resync complet ET le SSE haut : un resync
     // réussi avec SSE mort ne doit pas afficher « connecté » — le retour
     // du SSE repassera par un resync (PB_CONNECT) qui tranchera. Le statut
@@ -617,8 +645,13 @@ export class SessionOrchestrator {
    * enregistrée), event-scoped compris (ADR 0007 : leur déclaration est
    * ré-armable, leur revalidation reste no-op hors scope). Jamais
    * `subscribe()` nu — les souscriptions ne sont pas idempotentes.
+   *
+   * Un rejet classé `RealtimeAuthMismatchError` (403 `isSameAuth` remonté
+   * par `pb-collection`) déclenche la récupération bornée ci-dessous. Le
+   * paramètre `recover` coupe ce rebond : la récupération elle-même rappelle
+   * `#ensureRealtime()` sans autoriser une seconde récupération.
    */
-  async #ensureRealtime(): Promise<void> {
+  async #ensureRealtime(recover = true): Promise<void> {
     if (this.#isSuspended) return;
     const stale = this.#registry
       .withCapability("setupRealtime")
@@ -631,11 +664,42 @@ export class SessionOrchestrator {
     const results = await Promise.allSettled(
       stale.map((p) => p.setupRealtime!()),
     );
+    let mismatch = false;
     for (const result of results) {
       if (result.status === "rejected") {
         console.error("[sync] Ré-arme realtime échoué:", result.reason);
+        if (isRealtimeAuthMismatch(result.reason)) mismatch = true;
       }
     }
+    if (mismatch && recover) await this.#recoverRealtimeAuthMismatch();
+  }
+
+  /**
+   * Récupération bornée d'un désaccord d'auth realtime (ADR 0007 §8) :
+   * ferme le transport (qui libère l'auth figée côté serveur) puis ré-arme
+   * une fois. Un second 403 dans la même session ne récupère plus : statut
+   * dégradé loggué, pas de boucle, pas de rechargement forcé.
+   */
+  async #recoverRealtimeAuthMismatch(): Promise<void> {
+    if (this.#isSuspended) return;
+    if (this.#realtimeAuthRecovered) {
+      console.warn(
+        "[sync] 403 d'auth realtime répété — aucune nouvelle récupération, temps réel dégradé",
+      );
+      this.#handlers.onStatus("realtime-unavailable");
+      return;
+    }
+    this.#realtimeAuthRecovered = true;
+    console.warn(
+      "[sync] 403 d'auth realtime — récupération bornée : fermeture du transport puis ré-arme",
+    );
+    try {
+      await pb.realtime.unsubscribe();
+    } catch (err) {
+      console.error("[sync] Fermeture du transport SSE échouée:", err);
+    }
+    await this.#ensureRealtime(false);
+    this.#handlers.onStatus("realtime-unavailable");
   }
 
   // ===========================================================================

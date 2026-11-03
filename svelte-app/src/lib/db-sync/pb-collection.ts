@@ -42,6 +42,11 @@ import type { Table, UpdateSpec } from "dexie";
 import type PocketBase from "pocketbase";
 import { SESSION_FULL_SYNC_TTL_MS } from "../constants/sync";
 import { db, type SyncMetaRow } from "./aw-db";
+import {
+  isForbiddenRealtimeError,
+  RealtimeAuthMismatchError,
+  reportRealtimeAuthMismatch,
+} from "./realtime-auth-mismatch";
 import { declareSyncedCollection } from "./registry";
 import type {
   PbFetchOptions,
@@ -218,6 +223,19 @@ function resolveFilter(
     return pb.filter(params.filter[0], params.filter[1]);
   }
   return params.filter;
+}
+
+/**
+ * Un `403` à l'établissement d'une souscription est le refus `isSameAuth` de
+ * PocketBase (l'auth figée de la socket ne correspond plus à celle du client) :
+ * il est classé et signalé à l'orchestrateur, qui possède la récupération
+ * bornée (ADR 0007 §8). Tout autre rejet reste tel quel.
+ */
+function classifySubscriptionError(err: unknown): unknown {
+  if (!isForbiddenRealtimeError(err)) return err;
+  const mismatch = new RealtimeAuthMismatchError(err);
+  reportRealtimeAuthMismatch(mismatch);
+  return mismatch;
 }
 
 // =============================================================================
@@ -687,7 +705,7 @@ export function createSyncCollection<T extends PbDoc>(
         },
       );
     } catch (err) {
-      subscriptionError = err;
+      subscriptionError = classifySubscriptionError(err);
       settle(false);
       console.error(
         `[pb-sync] subscribe ${subId} échoué (${collectionName}/${topic}):`,
@@ -708,7 +726,7 @@ export function createSyncCollection<T extends PbDoc>(
         settle(true);
       },
       (err) => {
-        subscriptionError = err;
+        subscriptionError = classifySubscriptionError(err);
         // Rejet consommé ici : plus de promesse non gérée. L'entrée quitte
         // le registre — `isRegistered()` redevient faux et le prochain
         // `ensureRealtime` ré-arme la souscription.

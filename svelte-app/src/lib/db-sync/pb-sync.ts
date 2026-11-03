@@ -39,6 +39,12 @@ export {
 // Gate de revalidation (join in-flight par store)
 export { createRevalidateGate, type RevalidateGate } from "./revalidate-gate";
 
+// Refus d'auth du transport realtime (403 `isSameAuth`, récupération bornée)
+export {
+  RealtimeAuthMismatchError,
+  isRealtimeAuthMismatch,
+} from "./realtime-auth-mismatch";
+
 // Sync registry (ADR 0005 — chaque participant déclare ses capacités une fois)
 export {
   syncRegistry,

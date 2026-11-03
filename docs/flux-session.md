@@ -162,13 +162,19 @@ l'orchestrateur — c'est l'app qui l'écrit depuis son câblage de `onAuthError
 et c'est pour ça qu'un refus serveur ne produit jamais « Serveur
 indisponible ».
 
-| Statut                 | Écrivain                                      | Condition                                                                                                                       |
-| ---------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `expired`              | app (`onAuthError`)                           | refus serveur 401/400 sur le refresh ou un fetch de phase — **jamais** sur un échec réseau (`status === 0`)                     |
-| `unreachable`          | orchestrateur                                 | phase réseau de session incomplète, ou resync incomplet                                                                         |
-| `realtime-unavailable` | `pb-realtime` (débouncé) **et** orchestrateur | perte stable du transport SSE ; ou phase réseau réussie alors que `!pb.realtime.isConnected` — HTTP répond, le direct est coupé |
-| `null`                 | teardown (`endSession`)                       | logout / fermeture de session                                                                                                   |
-| `connected`            | orchestrateur                                 | resync complet **et** `pb.realtime.isConnected` — un resync réussi avec SSE mort n'affiche pas « connecté »                     |
+| Statut                 | Écrivain                                      | Condition                                                                                                                                                                                 |
+| ---------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expired`              | app (`onAuthError`)                           | refus d'auth : `401` sur toute opération, `400` seulement sur `authRefresh` (ou `response.code === 401`) — **jamais** sur un échec réseau (`status === 0`) ni sur un `403`/`404`          |
+| `unreachable`          | orchestrateur                                 | phase réseau de session incomplète, ou resync incomplet (réseau, `5xx`, `408`, `429`, `400` de validation)                                                                                |
+| `realtime-unavailable` | `pb-realtime` (débouncé) **et** orchestrateur | perte stable du transport SSE ; ou phase réseau réussie alors que `!pb.realtime.isConnected` — HTTP répond, le direct est coupé ; ou après la récupération bornée d'un `403` `isSameAuth` |
+| `null`                 | teardown (`endSession`)                       | logout / fermeture de session                                                                                                                                                             |
+| `connected`            | orchestrateur                                 | resync complet **et** `pb.realtime.isConnected` — un resync réussi avec SSE mort n'affiche pas « connecté »                                                                               |
+
+Un refus de permission ou un introuvable (`403`/`404`) ne produit **aucun**
+statut : le serveur répond et la session est valide, seule la règle refuse
+(outcome `forbidden`, log seul). La synchronisation d'arrière-plan ne doit
+pas interrompre l'utilisateur ; une action utilisateur qui échoue garde son
+propre retour.
 
 Priorité d'affichage : `expired > offline > unreachable > realtime-unavailable >
 connected` (`connected` est silencieux). Le libellé utilisateur de
@@ -184,18 +190,45 @@ cache.
 Écart connu, suivi au ticket de revue : `false` couvre aujourd'hui **quatre**
 causes — session remplacée en vol (`isStale`), refresh proactif refusé, phase
 réseau incomplète, et l'issue dite « incomplète » du helper
-`#handleNetworkPhase` (`complete | refused | incomplete`). Seul le refus est
-distingué côté app, via `authModal.expired` ; les autres produisent le même
-toast. Le contrat reste celui décrit ci-dessus, le comportement est en retard
-d'un cran : l'union discriminée existe déjà dans la lib, il reste à la remonter
-à la frontière.
+`#handleNetworkPhase` (`complete | refused | forbidden | incomplete`). Seul le
+refus est distingué côté app, via `authModal.expired` ; les autres produisent
+le même toast. Le contrat reste celui décrit ci-dessus, le comportement est en
+retard d'un cran : l'union discriminée existe déjà dans la lib, il reste à la
+remonter à la frontière.
 
-## 6. Points ouverts de la revue
+## 6. Transitions d'identité inter-onglets
 
-L'ordre de fermeture de session, la propriété du cycle de vie realtime et les
-deux états d'une souscription sont désormais actés (ADR 0007, ticket 05) :
-`startSession` ouvre, `endSession` ferme (signaux → purge → transport), et
-`purgeLocal` désabonne avant de vider. Il reste un écart suivi pour le ticket
-de taxonomie d'erreur (07) : `startSession` renvoie encore un booléen qui
-couvre plusieurs causes que l'app ne distingue pas (session remplacée en vol,
-refresh refusé, phase incomplète).
+Le SDK PocketBase persiste la session dans `localStorage` et réécrit son
+`authStore` sur l'événement `storage` — délivré aux **autres** onglets
+seulement. `GlobalState` écoute le même événement et décide de la transition
+(ADR 0007 §8) ; l'action différée de `onAuthChange` est repoussée d'un
+microtask pour que le listener marque la transition comme externe avant toute
+purge.
+
+| Changement externe       | Comportement                                                                                                                                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| même `user.id`           | no-op                                                                                                                                                                                                          |
+| session effacée (`null`) | logout local (`endSession` + purge + `#user = null`), **sans modal**                                                                                                                                           |
+| autre `user.id`          | `sessionOrchestrator.suspend()` (signaux + transport fermés, **sans purge**) + modal impératif non fermable à deux actions : « Recharger » (recharge la page, adopte l'identité externe) et « Se déconnecter » |
+
+Pendant la suspension, `startSession`, `performResync`, les déclencheurs
+(`#scheduleResync`) et le ré-armement realtime sont des no-ops : aucun fetch
+ne part avec le token externe et aucune donnée externe n'entre dans le cache
+affiché. Le cache de l'identité sortante reste visible sans purge —
+l'utilisateur tranche. `endSession` lève la suspension (le login suivant
+repart d'un état neuf).
+
+**403 realtime résiduel** (`isSameAuth`) : `pb-collection` le classe
+`RealtimeAuthMismatchError` et l'orchestrateur fait **une** récupération
+bornée par session — fermeture du transport (`pb.realtime.unsubscribe()`) +
+un ré-armement — puis écrit `realtime-unavailable`. Un second 403 ne récupère
+plus : statut dégradé loggué, pas de boucle, pas de rechargement forcé.
+
+## 7. Points ouverts de la revue
+
+L'ordre de fermeture de session, la propriété du cycle de vie realtime, les
+deux états d'une souscription (ADR 0007, ticket 05), la taxonomie d'erreur et
+les transitions inter-onglets (ticket 07) sont désormais actés. Reste l'écart
+`startSession` → booléen : l'union discriminée existe dans la lib, il reste à
+la remonter à la frontière pour que l'app distingue les quatre causes de
+`false`.

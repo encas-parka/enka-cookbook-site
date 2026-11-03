@@ -52,6 +52,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ClientResponseError } from "pocketbase";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
 import { teardownRealtimeSignals } from "$lib/db-sync/pb-realtime";
+import {
+  RealtimeAuthMismatchError,
+  reportRealtimeAuthMismatch,
+} from "$lib/db-sync/realtime-auth-mismatch";
 import { SyncRegistry } from "$lib/db-sync/registry";
 import type { SyncParticipant, SyncScope } from "$lib/db-sync/registry";
 
@@ -1066,6 +1070,96 @@ describe("400/403/404 — ni session expirée ni serveur injoignable", () => {
     expect(onAuthError).not.toHaveBeenCalled();
     expect(participant.setupRealtime).toHaveBeenCalledTimes(1);
     expect(statuses).toEqual([]);
+  });
+});
+
+describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
+  it("un rejet signalé ferme le transport, ré-arme une fois, puis statut dégradé", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    const setupRealtime = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", {
+        caps: { setupRealtime },
+        realtimeActive: false,
+      }),
+    );
+    expect(orchestrator.isSuspended).toBe(false);
+
+    reportRealtimeAuthMismatch(
+      new RealtimeAuthMismatchError(
+        Object.assign(new Error("403"), { status: 403 }),
+      ),
+    );
+    await vi.waitFor(() => {
+      expect(statuses).toEqual(["realtime-unavailable"]);
+    });
+
+    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(setupRealtime).toHaveBeenCalledTimes(1);
+  });
+
+  it("un second 403 ne récupère plus : aucun second unsubscribe, pas de boucle", async () => {
+    const { registry, statuses } = makeHarness();
+    const setupRealtime = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", {
+        caps: { setupRealtime },
+        realtimeActive: false,
+      }),
+    );
+
+    reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
+    await vi.waitFor(() => {
+      expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
+    await vi.waitFor(() => {
+      expect(statuses).toEqual([
+        "realtime-unavailable",
+        "realtime-unavailable",
+      ]);
+    });
+
+    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(setupRealtime).toHaveBeenCalledTimes(1);
+  });
+
+  it("un setupRealtime qui rejette le mismatch déclenche la même récupération", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    const setupRealtime = vi
+      .fn()
+      .mockRejectedValueOnce(new RealtimeAuthMismatchError(new Error("403")))
+      .mockResolvedValue(undefined);
+    registry.register(
+      stubParticipant("a", {
+        caps: { setupRealtime },
+        realtimeActive: false,
+      }),
+    );
+
+    await orchestrator.performResync(false, "online");
+
+    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(setupRealtime).toHaveBeenCalledTimes(2);
+    expect(statuses).toEqual(["realtime-unavailable"]);
+  });
+
+  it("suspendue, la récupération est ignorée (aucun transport rouvert)", async () => {
+    const { registry, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: { setupRealtime: vi.fn(async () => {}) },
+        realtimeActive: false,
+      }),
+    );
+    await orchestrator.suspend();
+    realtimeState.unsubscribe.mockClear();
+
+    reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
+    await vi.waitFor(() => {
+      expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
+    });
   });
 });
 

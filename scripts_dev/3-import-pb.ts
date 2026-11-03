@@ -44,8 +44,8 @@ const COLLECTION_ORDER = [
   "events",
   "products",
   "purchases",
-  "materiel_loan", // before event_materiel — loanId relation
-  "event_materiel", // references materiel_loan via loanId
+  "materiel_loan", // before event_materiel — loanId holds a PB id
+  "event_materiel", // loanId/sourceMaterielId are weak refs (text)
   "teamdocs",
   "event_todos",
   "share_links",
@@ -70,8 +70,6 @@ const RELATION_FIELDS: Record<string, Record<string, "single" | "multi">> = {
   purchases: { eventId: "single", createdBy: "single", products: "multi" },
   event_materiel: {
     eventId: "single",
-    sourceMaterielId: "single",
-    loanId: "single",
     createdBy: "single",
     groupId: "single",
   },
@@ -124,6 +122,9 @@ const JSON_FIELDS: Record<string, string[]> = {
 // Text fields that contain refIds (not relations but need remapping)
 const TEXT_REF_FIELDS: Record<string, string[]> = {
   share_links: ["target_id"],
+  // Références faibles (ADR 0010) : la projection conserve la provenance, pas
+  // une arête du graphe — la valeur reste l'id PB de la cible, remappé ici.
+  event_materiel: ["sourceMaterielId", "loanId"],
 };
 
 // --- Env loading ---

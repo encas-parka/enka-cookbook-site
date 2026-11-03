@@ -154,10 +154,10 @@ const RELATION_FIELDS: Record<string, Record<string, "single" | "multi">> = {
     ownerId: "single",
     borrowerUser: "single",
   },
+  // sourceMaterielId / loanId sont des références faibles (texte, ADR 0010) :
+  // leur cible peut avoir disparu, une valeur orpheline n'est pas une erreur.
   event_materiel: {
     eventId: "single",
-    sourceMaterielId: "single",
-    loanId: "single",
     createdBy: "single",
   },
   teamdocs: { teamId: "single", eventId: "single" },
@@ -613,8 +613,6 @@ function inferTargetCollection(
     createdBy: "users",
     updatedBy: "users",
     assignedTo: "users",
-    sourceMaterielId: "materiel",
-    loanId: "materiel_loan",
     ownerId: "teams",
     responsibleId: "users",
     borrowerUser: "users",

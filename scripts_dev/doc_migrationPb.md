@@ -140,7 +140,7 @@ Importe TOUTES les données dans PocketBase via HTTP API (pas de SDK).
   5. `products` (eventId, updatedBy → events/users)
   6. `purchases` (eventId, createdBy, products → events/users/products)
   7. `materiel_loan` (eventId, ownerId → events/teams)
-  8. `event_materiel` (eventId, sourceMaterielId, loanId → events/materiel/materiel_loan)
+  8. `event_materiel` (eventId → events ; `sourceMaterielId` / `loanId` sont des références faibles en texte — ids PB remappés depuis les refIds, ADR 0010)
   9. `teamdocs` (teamId, eventId → teams/events)
   10. `event_todos` (eventId, assignedTo → events/users)
   11. `ingredients` (standalone)

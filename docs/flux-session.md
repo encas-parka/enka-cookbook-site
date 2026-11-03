@@ -128,8 +128,10 @@ celle du précédent laisserait son cache en place, sans purge ni fetch.
 ## 4. Déclencheurs de resync et seuils
 
 Tous convergent vers `#scheduleResync` : debounce de 500 ms (fusionne les
-déclencheurs rapprochés), **drop avec `warn`** si une passe est déjà en vol (pas
-de file d'attente — les joins in-flight des stores absorbent le chevauchement).
+déclencheurs rapprochés). Un déclencheur arrivé pendant une passe est
+**mémorisé et rejoué une fois** en fin de passe (raison la plus récente,
+`forceReconnect` en OU) ; celui qui arrive pendant le rejeu est **abandonné
+avec `warn`** — deux passes au maximum, pas de boucle `PB_CONNECT` → resync.
 
 | Déclencheur          | Méthode                                                  | Seuil                                                   | `forceReconnect`      |
 | -------------------- | -------------------------------------------------------- | ------------------------------------------------------- | --------------------- |

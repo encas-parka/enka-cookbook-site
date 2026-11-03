@@ -56,7 +56,11 @@ Deux décisions annexes en dépendent : le curseur est un repère haut qui peut 
 4. **Précédence de la tombstone.** Dans la transaction d'écriture, les tombstones de la
    collection cible sont lues et les upserts de leurs ids sont ignorés. Une tombstone
    écrite après le début de la transaction est appliquée par le drain après le commit
-   (Dexie sérialise).
+   (Dexie sérialise). Le miroir `deletions` est la source : une tombstone reçue en direct
+   y est inscrite **avant** la purge de sa cible, sinon une réponse de fetch en vol ne la
+   verrait pas. Le handler temps réel applique les deux règles sans transaction
+   englobante (le teardown d'identité doit pouvoir s'intercaler) : il relit les tombstones
+   après son écriture et annule la ligne si l'une s'est couchée entre-temps.
 5. **Curseur monotone.** `max(existant, capToClientClock(maxUpdated(records)))`, écrit
    dans la même transaction. Un recul est toujours sûr mais jamais utile. `resetCursor`
    et `clearLocal` restent des **suppressions** de curseur, non concernées.
@@ -102,3 +106,7 @@ Deux décisions annexes en dépendent : le curseur est un repère haut qui peut 
   la sérialisation de deux fetchs d'une même collection (un full lent retarde un delta).
 - `teams` reste une mécanique à part, à répliquer à la main à chaque évolution du
   moteur — dette consignée au backlog.
+- Le curseur monotone ferme le recul par une passe (une réponse de records anciens
+  n'abaisse plus le repère), au prix du cas hérité : un curseur déjà au-dessus de
+  l'horloge courante n'est plus guéri par un full — la garde anti-poison d'ADR 0001 §5
+  agit à l'écriture, pas au rattrapage. `resetCursor` (ou une purge) reste la sortie.

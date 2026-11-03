@@ -69,6 +69,39 @@ TTL — their cursor scope already matches their grant.
 
 ---
 
+## Fetch write invariants (ADR 0008 §3-7)
+
+Every write into a mirror goes through the same rules, in the fetch
+transaction **and** in the realtime handler:
+
+- **Conditional upsert** — a record strictly older than the local copy is
+  skipped (`existing.updated > incoming.updated`). Equality IS written: the
+  `updated >= since` boundary replay stays idempotent, so a mutation at the
+  exact cursor timestamp is never lost.
+- **Tombstone precedence** — the ids of the local `deletions` mirror
+  (`targetCollection === <collection>`) are read at write time and never
+  re-inserted: a response captured before a delete cannot resurrect the row.
+  A live tombstone is mirrored before its target is purged, so an in-flight
+  fetch sees it too; a tombstone committed after the transaction started is
+  applied by the drain after the commit (Dexie serialises).
+- **Monotone cursor** — `max(stored, capToClientClock(maxUpdated(records)))`,
+  computed inside the write transaction with the stored value read there. A
+  pass never lowers the cursor; `resetCursor` and `clearLocal` remain
+  deletions. Consequence: an inherited cursor above the current clock is no
+  longer healed by a fetch — `resetCursor` is the way out.
+- **Reconciliation perimeter** — a differential purge only removes local rows
+  absent from the response **and** authorised by the caller's
+  `reconcileFilter` (and `scopeKey`/`reconcileExclude`). A bounded fetch must
+  declare the same bound as its `epochFilter`: `EventsStore` shares one
+  `floor` between both, so an event outside the 90-day window survives a
+  session pass.
+- **Resync trigger replay** — a trigger arriving during a pass is remembered
+  (latest reason, `forceReconnect` OR-ed) and replayed once when the pass
+  ends; a trigger arriving during the replay is dropped with a log (two
+  passes max, no `PB_CONNECT` loop).
+
+---
+
 ## Cache identity invariant
 
 The local cache (private tables + `syncMeta` cursors) belongs to **exactly one
@@ -227,16 +260,19 @@ resync thresholds and the status writers — is documented in
   the recovery.
 - `resync` — trigger mechanics (`notifyVisibilityChange` /
   `notifyPageShow` / `notifyOnline` / `notifySseReconnect` /
-  `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold,
-  re-entry guard) and `performResync`: proactive auth preamble, then an
-  idempotent `ensureRealtimeSignals()` (a boot/login whose PB_CONNECT
-  subscription failed is repaired by the first network/visibility trigger),
-  then `syncRevalidate` of every participant (visitor: public only), then
+  `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold)
+  and `performResync`: proactive auth preamble, then an idempotent
+  `ensureRealtimeSignals()` (a boot/login whose PB_CONNECT subscription
+  failed is repaired by the first network/visibility trigger), then
+  `syncRevalidate` of every participant (visitor: public only), then
   `ensureRealtime` re-arms the participants exposing `setupRealtime` with
   `realtimeActive === false`, event-scoped and `RecipeDataStore` included —
   the PB SDK never retries a subscription whose initial attempt failed; it
   never calls a participant without the capability (subscriptions are not
-  idempotent).
+  idempotent). A trigger arriving during a pass is remembered and replayed
+  ONCE when the pass ends (latest reason, `forceReconnect` OR-ed); a trigger
+  arriving during the replay is dropped with a log — two passes maximum, no
+  `PB_CONNECT` loop (ADR 0008 §7).
 - `purgeIdentity()` — iterates `withCapability("purgeLocal")`; public
   participants (recipes, catalogs) never declare it and are never purged.
 
@@ -327,6 +363,12 @@ replay; the by-id upsert makes it idempotent). With no cursor yet (first sync of
 scope), `since` is the epoch — a full fetch of the scope, which also heals caches
 left by the old table-derived cursor (Dexie v10 bump).
 
+Inside that transaction the write rules of ADR 0008 apply: tombstoned ids are
+collected first and their upserts skipped, a record older than the local copy is
+skipped (equality is written), the differential purge only touches rows allowed
+by the caller's `reconcileFilter`, and the cursor is `max(stored, observed)` —
+read and written in the same transaction, so it never goes backwards.
+
 ```mermaid
 sequenceDiagram
     participant UI as App
@@ -353,7 +395,8 @@ sequenceDiagram
     alt identity purged meanwhile
         SC-->>UI: abandoned — no row, no cursor
     else generation unchanged
-        SC->>DX: upserts + reconcile + syncMeta.put(cursor)
+        SC->>DX: read tombstoned ids (deletions mirror)
+        SC->>DX: upserts (skip older / tombstoned) + reconcile (reconcileFilter) + syncMeta.put(max(cursor, observed))
     end
 
     SC-->>UI: done
@@ -646,10 +689,15 @@ const query = useLiveQuery(
 All fetches accept `PbFetchOptions`:
 
 ```ts
-interface PbFetchOptions {
+interface PbFetchOptions<T extends PbDoc = PbDoc> {
   filter?: string | [template: string, vars: Record<string, unknown>];
+  epochFilter?: string | [template: string, vars: Record<string, unknown>];
+  // applied ONLY when the delta cursor is absent (bounds the initial population)
   scopeKey?: string; // scopes the syncMeta delta cursor (collection:scope) —
   // required whenever `filter` scopes the fetch (ex. per-event)
+  reconcileFilter?: (row: T) => boolean;
+  // rows eligible for the differential purge — a bounded fetch declares the
+  // same bound as its epochFilter (ADR 0008 §6), so out-of-window rows survive
   expand?: string; // e.g. 'author,team'
   fields?: string; // e.g. 'id,title,updated'
   query?: Record<string, string>; // raw query params
@@ -674,9 +722,10 @@ interface PbListOptions extends PbFetchOptions {
 > rule per store. On an event switch: `unsubscribeAll()` BEFORE the new
 > `subscribe({ filter })`, so the old filter never writes between the two. The
 > registration identity is the `topic + resolved filter + query` triple
-> (`ensureSubscribed`), so a store re-arms idempotently. `scopeKey` and
-> `epochFilter` are fetch-only (cursor scope, initial-window bound) and are
-> ignored by `subscribe`.
+> (`ensureSubscribed`), so a store re-arms idempotently. `scopeKey`,
+> `epochFilter` and `reconcileFilter` are fetch-only (cursor scope,
+> initial-window bound, reconciliation perimeter) and are ignored by
+> `subscribe`.
 
 > **SSE naming (measured on PB 0.37.5, probe T05)** : the SSE event is named
 > after the SUBSCRIBED pattern (`teamdocs/*` or `teamdocs/<id>`), not the

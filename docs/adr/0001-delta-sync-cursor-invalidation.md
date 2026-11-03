@@ -118,6 +118,9 @@ par jour), le visibilityChange/reconnect ne déclenche que le delta.
   `>=` (mutations au `updated` EXACT du curseur) est un contrat épinglé
   (`pb-sync-scoped-cursor.test.ts`) qu'une garde « skip si même `updated` »
   violerait. Le coût est borné par la politique elle-même (full ~2-3×/jour).
+  **Amendé par ADR 0008 §3** : l'upsert saute désormais le **strictement**
+  plus vieux ; l'égalité est toujours écrite, donc le replay frontière
+  reste préservé.
 - Une horloge client fausse (le plafond dépend de l'horloge client en borne
   haute) ne produit que du re-fetch redondant, borné et auto-corrigé —
   jamais un trou. Toute la chaîne reste lexicale sur des chaînes UTC : aucun

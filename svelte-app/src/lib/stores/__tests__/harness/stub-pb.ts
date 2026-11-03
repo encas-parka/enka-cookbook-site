@@ -52,6 +52,10 @@
  *   `getFullList`/`getList` — an event is delivered only to subscribers whose
  *   filter matches it (and whose topic matches `*` or the record id); without
  *   a filter every event of the topic is delivered
+ * - fetch control: `deferFetch(collection)` holds every `getFullList` of that
+ *   collection until `release()`, and `fetchCalls(collection)` logs each
+ *   departure (filter included) — the seam that proves a fetch queue's order
+ *   and the purge ↔ slow-response race
  *
  * Not simulated (do not assert on these in the stub):
  * - network: latency, retries, offline transitions, request cancellation;
@@ -743,6 +747,17 @@ export class FakePocketBase {
     target: FakeBatchFailureTarget;
     options: FakeBatchFailureOptions;
   }> = [];
+  /**
+   * Barrières de fetch (`deferFetch`) : une entrée bloque tous les
+   * `getFullList` de la collection jusqu'à `release()`. Sert à prouver
+   * l'ordre d'une file de fetch et la course purge ↔ réponse lente.
+   */
+  #fetchGates = new Map<
+    string,
+    { promise: Promise<void>; release: () => void }
+  >();
+  /** Journal des `getFullList` servis, dans l'ordre d'appel (filtre inclus). */
+  #fetchCalls = new Map<string, Array<{ filter?: string }>>();
 
   // ===========================================================================
   // CUSTOM-TOPIC REALTIME — `pb.realtime.subscribe(topic, cb)` : topics hors
@@ -863,6 +878,11 @@ export class FakePocketBase {
         expand?: string;
         query?: Record<string, string>;
       }): Promise<PbRecord[]> {
+        const calls = store.#fetchCalls.get(name) ?? [];
+        calls.push({ filter: options?.filter });
+        store.#fetchCalls.set(name, calls);
+        const gate = store.#fetchGates.get(name);
+        if (gate) await gate.promise;
         let records = store.records(name);
         if (options?.filter) {
           records = records.filter((r) => evaluateFilter(options.filter!, r));
@@ -1100,12 +1120,39 @@ export class FakePocketBase {
     this.failNextBatch({ collection, index }, options);
   }
 
+  /**
+   * Bloque les `getFullList` d'une collection jusqu'à `release()`. Le journal
+   * des appels (`fetchCalls`) permet de prouver qu'une seconde requête n'est
+   * pas partie pendant que la première était en vol.
+   */
+  deferFetch(collection: string): { release: () => void } {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.#fetchGates.set(collection, { promise, release });
+    return {
+      release: () => {
+        this.#fetchGates.delete(collection);
+        release();
+      },
+    };
+  }
+
+  /** `getFullList` réellement partis pour cette collection, dans l'ordre. */
+  fetchCalls(collection: string): ReadonlyArray<{ filter?: string }> {
+    return [...(this.#fetchCalls.get(collection) ?? [])];
+  }
+
   /** Wipe all server state, subscriptions and pending batch failures. */
   reset(): void {
     this.#store.clear();
     this.#subs.clear();
     this.#topicSubs.clear();
     this.#batchFailures = [];
+    for (const gate of this.#fetchGates.values()) gate.release();
+    this.#fetchGates.clear();
+    this.#fetchCalls.clear();
     this.authStore.token = "";
     this.authStore.record = null;
     this.authStore.isValid = false;

@@ -20,6 +20,8 @@
  *  - succès → `established === true`, `isLive()` suit la socket ;
  *  - `unsubscribeAll` neutralise le handler AVANT le désabonnement : un
  *    événement déjà délivré n'écrit pas dans Dexie ;
+ *  - une purge d'identité survenue PENDANT le handler invalide sa livraison
+ *    (barrière de génération, ADR 0008 §2) ;
  *  - l'idempotence de ré-armement se lit sur `isRegistered()`.
  */
 
@@ -379,5 +381,37 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
     await whole.established;
     expect(fake.subscriptions[1].options?.filter).toBeUndefined();
     expect(fake.subscriptions[1].options?.query).toBeUndefined();
+  });
+
+  it("purge pendant le handler SSE : la livraison n'écrit plus", async () => {
+    const col = eventsCollection(fake);
+    const ref = col.subscribe();
+    await ref.established;
+    const handler = fake.subscriptions[0].handler;
+
+    // La purge s'intercale entre la lecture locale du handler et son écriture
+    // (la fenêtre qu'une livraison déjà planifiée peut rencontrer).
+    const originalGet = db.events.get.bind(db.events);
+    let purged = false;
+    const spy = vi.spyOn(db.events, "get").mockImplementation(async (id) => {
+      if (!purged) {
+        purged = true;
+        await col.clearLocal();
+      }
+      return originalGet(id);
+    });
+
+    try {
+      await handler({
+        action: "create",
+        record: makeEvent({ id: "t99event00000001" }),
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    await waitForTick(2);
+
+    expect(purged).toBe(true);
+    expect(await db.events.count()).toBe(0);
   });
 });

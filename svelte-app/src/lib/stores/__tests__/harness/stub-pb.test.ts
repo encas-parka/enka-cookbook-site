@@ -3,9 +3,9 @@
  *
  * Ces tests portent sur le harnais lui-même, pas sur le code de production :
  * ils épinglent les garanties sur lesquelles s'appuient les tests d'écriture —
- * atomicité d'un lot, conflit d'id client, fidélité des relations opt-in et
- * évaluation des filtres d'abonnement. Une régression ici rendrait verts des
- * tests d'écriture qui ne prouvent plus rien.
+ * atomicité d'un lot, conflit d'id client, fidélité des relations opt-in,
+ * évaluation des filtres d'abonnement et barrière de fetch pilotable. Une
+ * régression ici rendrait verts des tests d'écriture qui ne prouvent plus rien.
  */
 
 import { describe, it, expect } from "vitest";
@@ -290,6 +290,54 @@ describe("stub-pb — filtres d'abonnement", () => {
 
     expect(all).toEqual(["product00000001", "product00000002"]);
     expect(single).toEqual(["product00000002"]);
+  });
+});
+
+describe("stub-pb — barrière de fetch", () => {
+  it("deferFetch retient les getFullList jusqu'au release et les journalise", async () => {
+    const pb = new FakePocketBase();
+    pb.seed("products", [makeRecord("product00000001")]);
+
+    const gate = pb.deferFetch("products");
+    let settled = false;
+    const pending = pb
+      .collection("products")
+      .getFullList()
+      .then((records) => {
+        settled = true;
+        return records;
+      });
+
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe(false);
+    expect(pb.fetchCalls("products")).toHaveLength(1);
+
+    gate.release();
+    await expect(pending).resolves.toHaveLength(1);
+  });
+
+  it("deferFetch ne retient que sa collection", async () => {
+    const pb = new FakePocketBase();
+    pb.seed("products", [makeRecord("product00000001")]);
+    pb.seed("purchases", [makeRecord("purchase0000001")]);
+    pb.deferFetch("products");
+
+    await expect(
+      pb.collection("purchases").getFullList(),
+    ).resolves.toHaveLength(1);
+    expect(pb.fetchCalls("purchases")).toHaveLength(1);
+  });
+
+  it("reset libère les barrières et vide le journal", async () => {
+    const pb = new FakePocketBase();
+    pb.seed("products", [makeRecord("product00000001")]);
+    pb.deferFetch("products");
+
+    const pending = pb.collection("products").getFullList();
+    pb.reset();
+
+    await expect(pending).resolves.toHaveLength(0);
+    expect(pb.fetchCalls("products")).toHaveLength(0);
   });
 });
 

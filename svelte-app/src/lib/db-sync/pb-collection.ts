@@ -15,6 +15,14 @@
  *   `${collection}:${scopeKey}` — see `scopeKey` in `PbFetchOptions`) and
  *   written atomically with the upserts in a single Dexie transaction:
  *   a failed upsert never advances the cursor.
+ * - **Fetch queue**: one FIFO per collection + scope, covering `initialFetch`,
+ *   `revalidate` and `resetCursor`. A full fetch never joins an in-flight
+ *   delta (each call does its work, in order), and a cursor reset runs after
+ *   the pass it was queued behind (ADR 0008 §1).
+ * - **Identity generation**: `clearLocal()` bumps a collection generation
+ *   synchronously; fetch writes and realtime deliveries re-check it inside
+ *   their Dexie write, so a pass started before an identity purge writes
+ *   nothing — row, reconciliation purge or cursor (ADR 0008 §2).
  * - **Realtime**: PocketBase SSE replaces Appwrite WebSocket. Each collection
  *   owns its subscription registry (`subscribe` / `unsubscribeAll`) and
  *   exposes the two states of ADR 0007: a subscription is *registered* while
@@ -389,6 +397,29 @@ export function createSyncCollection<T extends PbDoc>(
       : SESSION_FULL_SYNC_TTL_MS;
   let lastSessionFullAt: number | null = null;
 
+  /**
+   * Génération d'identité de cette collection (ADR 0008 §2) — incrémentée
+   * SYNCHRONIQUEMENT par `clearLocal()`, avant sa première opération Dexie.
+   * Un fetch capture sa génération avant le réseau et la revérifie DANS la
+   * transaction d'écriture : une purge survenue entre-temps annule toute
+   * écriture — ligne, purge de réconciliation et curseur.
+   *
+   * Elle est distincte de la génération de session de l'orchestrateur
+   * (`#sessionGeneration`, ADR 0007) : celle-ci abandonne les protocoles
+   * realtime d'une session remplacée, avant tout fetch ; celle-là barre le
+   * dernier point d'écriture, y compris les fetchs qu'aucune session ne
+   * possède (initialisation event-scoped, pages) et les livraisons SSE déjà
+   * planifiées. Une passe est légitime si les deux la laissent passer.
+   */
+  let generation = 0;
+  /**
+   * File des fetchs par périmètre (`syncMetaKey`). `initialFetch`,
+   * `revalidate` et `resetCursor` partagent la même entrée : un reset ne peut
+   * plus être annulé par le curseur d'une passe en vol, et un full ne joint
+   * jamais un delta (ADR 0008 §1). FIFO, chaque appel exécute son travail.
+   */
+  const fetchQueues = new Map<string, Promise<void>>();
+
   let subCounter = 0;
   /** Dernière erreur d'établissement — consommée par le diagnostic/UI. */
   let subscriptionError: unknown = null;
@@ -423,6 +454,30 @@ export function createSyncCollection<T extends PbDoc>(
    */
   function syncMetaKey(scopeKey?: string): string {
     return scopeKey ? `${collectionName}:${scopeKey}` : collectionName;
+  }
+
+  /**
+   * Enfile `exec` derrière l'opération courante de ce périmètre. La promesse
+   * rendue porte l'issue de CETTE exécution (rejet compris) ; la queue ne
+   * retient que sa terminaison, pour que l'opération suivante parte dans tous
+   * les cas. FIFO strict : l'entrée est retirée quand elle est la dernière.
+   */
+  function enqueueFetch(
+    scopeKey: string | undefined,
+    exec: () => Promise<void>,
+  ): Promise<void> {
+    const key = syncMetaKey(scopeKey);
+    const previous = fetchQueues.get(key) ?? Promise.resolve();
+    const run = previous.then(exec);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    fetchQueues.set(key, tail);
+    void tail.then(() => {
+      if (fetchQueues.get(key) === tail) fetchQueues.delete(key);
+    });
+    return run;
   }
 
   /**
@@ -483,6 +538,10 @@ export function createSyncCollection<T extends PbDoc>(
     fetchOptions: PbFetchOptions | undefined,
     sessionFull: boolean,
   ): Promise<void> {
+    // Mandat d'identité : capturé avant toute lecture Dexie et tout appel
+    // réseau. La purge le révoque en incrémentant `generation`.
+    const fetchGeneration = generation;
+
     // 1. Read the persisted delta cursor (scoped when scopeKey is provided;
     //    ignored when sessionFull — a session start catches everything)
     const syncKey = syncMetaKey(fetchOptions?.scopeKey);
@@ -557,12 +616,25 @@ export function createSyncCollection<T extends PbDoc>(
     //    si une écriture échoue (y compris la purge), Dexie annule tout :
     //    ni « rows écrites / curseur avancé » ni « upserts committés / purge
     //    non exécutée ». La purge ne court que sur un fetch exhaustif.
+    //
+    //    Mandat d'identité : la purification d'identité peut être survenue
+    //    pendant le réseau. Elle est revérifiée DANS la transaction — point
+    //    où Dexie a sérialisé les deux opérations : le fetch renonce, ou sa
+    //    transaction précède la purge qui effacera ses écritures.
+    if (generation !== fetchGeneration) {
+      console.warn(
+        `[pb-sync] ${collectionName}: fetch abandonné — identité purgée pendant la passe`,
+      );
+      return;
+    }
     const records = freshRecords as unknown as T[];
     const newCursor = capToClientClock(maxUpdated(records));
     const shouldReconcile = reconcileEnabled && exhaustive;
 
     if (records.length > 0 || shouldReconcile) {
       await db.transaction("rw", [table, db.syncMeta], async () => {
+        if (generation !== fetchGeneration) return;
+
         for (const record of records) {
           const existing = await table.get(record.id);
           if (existing) {
@@ -589,8 +661,9 @@ export function createSyncCollection<T extends PbDoc>(
 
     // A successful fetch NOT bounded by a persisted cursor is a completed
     // session catch-up — the TTL fallback restarts from it. A failed fetch
-    // never reaches this line: the next revalidate retries the full.
-    if (sessionMode && !meta?.lastSync) {
+    // never reaches this line: the next revalidate retries the full. La purge
+    // d'identité ne dote pas la session suivante d'un full « déjà fait ».
+    if (sessionMode && !meta?.lastSync && generation === fetchGeneration) {
       lastSessionFullAt = Date.now();
     }
 
@@ -608,7 +681,9 @@ export function createSyncCollection<T extends PbDoc>(
    * initial population, never the incremental catch-up.
    */
   function initialFetch(fetchOptions?: PbFetchOptions): Promise<void> {
-    return runFetch(fetchOptions, sessionMode);
+    return enqueueFetch(fetchOptions?.scopeKey, () =>
+      runFetch(fetchOptions, sessionMode),
+    );
   }
 
   /**
@@ -624,11 +699,16 @@ export function createSyncCollection<T extends PbDoc>(
     fetchOptions?: PbFetchOptions,
     forceFull = false,
   ): Promise<void> {
-    if (!sessionMode) return runFetch(fetchOptions, false);
-    const stale =
-      lastSessionFullAt === null ||
-      Date.now() - lastSessionFullAt > sessionTtlMs;
-    return runFetch(fetchOptions, forceFull || stale);
+    return enqueueFetch(fetchOptions?.scopeKey, () => {
+      if (!sessionMode) return runFetch(fetchOptions, false);
+      // Fraîcheur évaluée À L'EXÉCUTION, pas à l'appel : une opération en
+      // file profite du full de session qu'une opération précédente vient de
+      // terminer, au lieu d'en relancer un d'après un état périmé.
+      const stale =
+        lastSessionFullAt === null ||
+        Date.now() - lastSessionFullAt > sessionTtlMs;
+      return runFetch(fetchOptions, forceFull || stale);
+    });
   }
 
   /**
@@ -646,8 +726,12 @@ export function createSyncCollection<T extends PbDoc>(
    *   c'est le curseur non-scopé de la collection qui est invalidé.
    */
   async function resetCursor(scopeKey?: string): Promise<void> {
-    await db.syncMeta.delete(syncMetaKey(scopeKey));
-    console.log(`[pb-sync] resetCursor ${syncMetaKey(scopeKey)}`);
+    // Même file que les fetchs du périmètre : un curseur écrit par une passe
+    // en vol ne peut plus annuler ce reset (ADR 0008 §1).
+    return enqueueFetch(scopeKey, async () => {
+      await db.syncMeta.delete(syncMetaKey(scopeKey));
+      console.log(`[pb-sync] resetCursor ${syncMetaKey(scopeKey)}`);
+    });
   }
 
   // =====================================================================
@@ -703,9 +787,13 @@ export function createSyncCollection<T extends PbDoc>(
         topic,
         async (event) => {
           if (!entry.active) return;
+          // Mandat d'identité de CETTE livraison : une purge survenue pendant
+          // les awaits ci-dessous l'invalide (ADR 0008 §2).
+          const deliveryGeneration = generation;
           const record = event.record as unknown as T;
 
           if (event.action === "delete") {
+            if (generation !== deliveryGeneration) return;
             await table.delete(record.id);
             console.log(
               `[pb-sync] realtime DELETE ${collectionName}/${record.id}`,
@@ -714,7 +802,7 @@ export function createSyncCollection<T extends PbDoc>(
           }
 
           const existing = await table.get(record.id);
-          if (!entry.active) return;
+          if (!entry.active || generation !== deliveryGeneration) return;
           if (existing) {
             await table.update(record.id, record as unknown as UpdateSpec<T>);
           } else {
@@ -1349,6 +1437,10 @@ export function createSyncCollection<T extends PbDoc>(
    * across users or events — the next sync performs a full fetch.
    */
   async function clearLocal(): Promise<void> {
+    // SYNCHRONE, avant toute opération Dexie : une transaction d'écriture
+    // déjà ouverte par un fetch gagne (sa purge suit), mais toute transaction
+    // qui s'ouvre ensuite voit la nouvelle génération et s'abandonne.
+    generation++;
     await db.transaction("rw", [table, db.syncMeta], async () => {
       await table.clear();
       await db.syncMeta

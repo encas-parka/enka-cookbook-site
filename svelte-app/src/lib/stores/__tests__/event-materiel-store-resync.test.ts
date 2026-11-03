@@ -386,4 +386,92 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     expect(await db.eventMateriels.get("t07evem00000005")).toBeUndefined();
     expect(await db.eventMateriels.get("t07evem00000006")).toBeDefined();
   });
+
+  it("deux initializeForEvent entrelacés : seule la dernière abonne son filtre", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+      }),
+      makeEventMaterielRecord({
+        id: OTHER_ROW_ID,
+        eventId: OTHER_EVENT_ID,
+      }),
+    ]);
+
+    const calls: Array<string | undefined> = [];
+    const originalCollection = fake.collection;
+    let releaseFirst!: () => void;
+    let deferred = true;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name !== "event_materiel") return collection;
+      const originalGetFullList = collection.getFullList.bind(collection);
+      const originalSubscribe = collection.subscribe.bind(collection);
+      collection.getFullList = (options) => {
+        if (deferred && options?.filter?.includes(TEST_EVENT_ID)) {
+          deferred = false;
+          return new Promise((resolve) => {
+            releaseFirst = () => resolve(originalGetFullList(options));
+          });
+        }
+        return originalGetFullList(options);
+      };
+      collection.subscribe = (topic, cb, options) => {
+        calls.push(options?.filter);
+        return originalSubscribe(topic, cb, options);
+      };
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      const first = eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+      await waitForTick(1);
+      const second = eventMaterielStore.initializeForEvent(OTHER_EVENT_ID);
+      await second;
+      expect(calls).toEqual([
+        pb.filter("eventId = {:eventId}", { eventId: OTHER_EVENT_ID }),
+      ]);
+
+      // L'init dépassée se réveille : elle abandonne au lieu de ré-armer
+      // l'ancien event (la garde reste tenue jusqu'à sa sortie).
+      releaseFirst();
+      await first;
+      expect(calls).toEqual([
+        pb.filter("eventId = {:eventId}", { eventId: OTHER_EVENT_ID }),
+      ]);
+    } finally {
+      fake.collection = originalCollection;
+    }
+  });
+
+  it("un échec de transition libère la garde (try/finally)", async () => {
+    const fake = currentFakePb();
+    const originalCollection = fake.collection;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "event_materiel") {
+        const originalGetFullList = collection.getFullList.bind(collection);
+        collection.getFullList = (options) => {
+          if (options?.filter?.includes(TEST_EVENT_ID)) {
+            throw new Error("fetch boom");
+          }
+          return originalGetFullList(options);
+        };
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+      expect(eventMaterielStore.error).toContain("fetch boom");
+    } finally {
+      fake.collection = originalCollection;
+    }
+
+    // Garde libérée : le ré-armement du scope courant aboutit.
+    await syncRegistry.get("event_materiel")!.setupRealtime!();
+    expect(eventMaterielStore.isRealtimeActive).toBe(true);
+  });
 });

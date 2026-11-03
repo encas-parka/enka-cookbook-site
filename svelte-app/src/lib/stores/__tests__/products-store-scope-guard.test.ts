@@ -1,0 +1,164 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * ProductsStore — garde de transition de scope (ré-entrante).
+ *
+ * Deux `initialize` entrelacés ne doivent jamais aboutir à une souscription
+ * sur l'ancien event (le fetch différé de la première se réveille après la
+ * seconde), et un échec de transition libère la garde (`try/finally`) pour
+ * que le ré-armement du scope courant fonctionne.
+ */
+
+vi.mock("$lib/stores/EventsStore.svelte", () => ({
+  eventsStore: {
+    getEventById: vi.fn(),
+    initialize: vi.fn(),
+  },
+}));
+
+vi.mock("$lib/stores/RecipesStore.svelte", () => ({
+  recipesStore: {
+    syncReady: Promise.resolve(),
+    getRecipeUpdatedAt: vi.fn(),
+    getRecipesByUuidsBulk: vi.fn(async () => new Map()),
+    getRecipeByUuid: vi.fn(async () => null),
+  },
+}));
+
+vi.mock("$lib/stores/GlobalState.svelte", () => ({
+  globalState: {
+    userName: "test-user",
+    userId: "test-user",
+    isAuthenticated: true,
+  },
+}));
+
+vi.mock("pocketbase", async () => {
+  const { FakePocketBase } = await import("./harness/stub-pb");
+  return { default: FakePocketBase };
+});
+
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { currentFakePb } from "./harness/stub-pb";
+import { clearDexie } from "./harness/seed-dexie";
+import { waitForTick } from "./harness/wait-for-tick";
+import { makeEvent, TEST_EVENT_ID } from "./harness/fixtures";
+import { productsStore } from "$lib/stores/ProductsStore.svelte";
+import { eventsStore } from "$lib/stores/EventsStore.svelte";
+import { pb, syncRegistry } from "$lib/db-sync/pb-sync";
+
+const OTHER_EVENT_ID = "t12event00000002";
+
+/** Enregistre les filtres réellement passés au transport SSE. */
+function recordSubscriptions(fake: ReturnType<typeof currentFakePb>): {
+  calls: Array<string | undefined>;
+  restore(): void;
+} {
+  const originalCollection = fake.collection;
+  const calls: Array<string | undefined> = [];
+  fake.collection = function (name: string) {
+    const collection = originalCollection.call(fake, name);
+    if (name !== "products" && name !== "purchases") return collection;
+    const originalSubscribe = collection.subscribe.bind(collection);
+    collection.subscribe = (topic, cb, options) => {
+      calls.push(options?.filter);
+      return originalSubscribe(topic, cb, options);
+    };
+    return collection;
+  } as typeof fake.collection;
+  return {
+    calls,
+    restore: () => {
+      fake.collection = originalCollection;
+    },
+  };
+}
+
+describe("ProductsStore — garde de transition de scope", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await productsStore.softReset();
+    await clearDexie();
+    vi.mocked(eventsStore.getEventById).mockImplementation((id: string) =>
+      id === TEST_EVENT_ID
+        ? makeEvent()
+        : id === OTHER_EVENT_ID
+          ? makeEvent({ id: OTHER_EVENT_ID })
+          : null,
+    );
+  });
+
+  it("deux initialize entrelacés : seule la dernière abonne son filtre", async () => {
+    const fake = currentFakePb();
+    const subs = recordSubscriptions(fake);
+    const originalCollection = fake.collection;
+    let releaseFirst!: () => void;
+    let deferred = true;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name !== "products") return collection;
+      const originalGetFullList = collection.getFullList.bind(collection);
+      collection.getFullList = (options) => {
+        if (deferred && options?.filter?.includes(TEST_EVENT_ID)) {
+          deferred = false;
+          return new Promise((resolve) => {
+            releaseFirst = () => resolve(originalGetFullList(options));
+          });
+        }
+        return originalGetFullList(options);
+      };
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      const first = productsStore.initialize(TEST_EVENT_ID);
+      await waitForTick(1);
+      await productsStore.initialize(OTHER_EVENT_ID);
+      const expected = pb.filter("eventId = {:eventId}", {
+        eventId: OTHER_EVENT_ID,
+      });
+      expect(subs.calls).toEqual([expected, expected]);
+
+      // L'init dépassée se réveille : elle abandonne au lieu de ré-armer
+      // l'ancien event.
+      releaseFirst();
+      await first;
+      expect(subs.calls).toEqual([expected, expected]);
+    } finally {
+      fake.collection = originalCollection;
+      subs.restore();
+    }
+  });
+
+  it("un échec de transition libère la garde (try/finally)", async () => {
+    const fake = currentFakePb();
+    const originalCollection = fake.collection;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "products") {
+        const originalGetFullList = collection.getFullList.bind(collection);
+        collection.getFullList = (options) => {
+          if (options?.filter?.includes(TEST_EVENT_ID)) {
+            throw new Error("fetch boom");
+          }
+          return originalGetFullList(options);
+        };
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      await expect(productsStore.initialize(TEST_EVENT_ID)).rejects.toThrow(
+        "fetch boom",
+      );
+      expect(productsStore.error).toContain("fetch boom");
+    } finally {
+      fake.collection = originalCollection;
+    }
+
+    await syncRegistry.get("products")!.setupRealtime!();
+    expect(syncRegistry.get("products")!.realtimeActive).toBe(true);
+  });
+});

@@ -205,8 +205,19 @@ class ProductsStore {
   #cleanupSyncEffect: (() => void) | null = null;
   #cleanupDateEffect: (() => void) | null = null;
   #cleanupUrlEffect: (() => void) | null = null;
-  /** Transition de scope en vol (`initialize`) : `setupRealtime` no-op. */
-  #scoping = false;
+  /**
+   * Transitions de scope en vol (`initialize`) : compteur ré-entrant.
+   * `setupRealtime` est no-op tant qu'au moins une transition court — un
+   * booléen laissait deux initialisations entrelacées se libérer la garde
+   * mutuellement (resync sur l'ancien filtre).
+   */
+  #scopeTransitions = 0;
+  /**
+   * Dernière transition demandée : une initialisation dépassée abandonne ses
+   * écritures (état, bridge, souscription) au lieu de ré-armer l'ancien
+   * event après le fetch.
+   */
+  #scopeEpoch = 0;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
@@ -1141,10 +1152,11 @@ class ProductsStore {
       throw new Error(`Evenement ${eventId} introuvable dans EventsStore`);
     }
 
-    // Transition de scope : `setupRealtime` no-op jusqu'à la fin, sinon un
-    // resync peut ré-armer l'ancien filtre entre le désabonnement et
-    // l'affectation du nouvel event.
-    this.#scoping = true;
+    // Transition de scope : `setupRealtime` no-op jusqu'à la fin, et une
+    // initialisation dépassée par une plus récente abandonne ses écritures
+    // au prochain point d'attente.
+    const epoch = ++this.#scopeEpoch;
+    this.#scopeTransitions++;
     try {
       // Périmètre realtime (ADR 0007 §5) : les souscriptions en place portent
       // le filtre de l'event quitté. `reset()` les ferme quand il tourne ; un
@@ -1152,6 +1164,7 @@ class ProductsStore {
       // garantit qu'une seule paire de filtres, celui de l'event courant, vit.
       await this.#productsCollection.unsubscribeAll();
       await this.#purchasesCollection.unsubscribeAll();
+      if (epoch !== this.#scopeEpoch) return;
 
       this.#loading = true;
       this.#currentEventId = event.id;
@@ -1168,6 +1181,7 @@ class ProductsStore {
         scopeKey: this.#currentEventId!,
       });
       this.#syncing = false;
+      if (epoch !== this.#scopeEpoch) return;
       this.#lastSync = new Date().toISOString();
 
       // 2. Calculate needs if none in Dexie yet
@@ -1179,6 +1193,7 @@ class ProductsStore {
       // doivent être les vrais, sinon le premier run de l'effect verrait un
       // hash différent et déclencherait un recalcul parasite.
       await recipesStore.syncReady;
+      if (epoch !== this.#scopeEpoch) return;
       if (existingNeedsCount === 0) {
         console.log(
           "[ProductsStore] Aucun besoin calculé en cache, calcul depuis event.meals...",
@@ -1191,6 +1206,7 @@ class ProductsStore {
       const recipeTimestamps = this.#collectRecipeTimestamps(event);
       this.#lastMealsHash =
         JSON.stringify(event.meals) + "|" + recipeTimestamps.join("|");
+      if (epoch !== this.#scopeEpoch) return;
 
       // 3. Lancer le liveQuery unique (observe 3 tables → reconciler)
       this.#startDataSubscription(this.#currentEventId!);
@@ -1229,12 +1245,13 @@ class ProductsStore {
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Erreur lors de l'initialisation";
-      this.#error = message;
+      if (epoch === this.#scopeEpoch) this.#error = message;
       this.#loading = false;
       console.error("[ProductsStore]", message, err);
       throw err;
     } finally {
-      this.#scoping = false;
+      this.#scopeTransitions--;
+      if (epoch === this.#scopeEpoch) this.#loading = false;
     }
   }
 
@@ -1250,7 +1267,7 @@ class ProductsStore {
    */
   async setupRealtime(): Promise<void> {
     if (!globalState.isAuthenticated || this.#currentEventId === null) return;
-    if (this.#scoping) return;
+    if (this.#scopeTransitions > 0) return;
     const filter = this.#eventFilter(this.#currentEventId);
     this.#productsCollection.ensureSubscribed({ filter });
     this.#purchasesCollection.ensureSubscribed({ filter });

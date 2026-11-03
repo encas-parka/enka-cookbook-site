@@ -88,17 +88,24 @@ export class EventMaterielStore {
   #revalidateGate = createRevalidateGate();
   #currentEventId: string | null = null;
   /**
-   * Transition de scope en vol (`initializeForEvent`) : `setupRealtime`
-   * no-op pendant ce temps, sinon un resync peut intercaler une souscription
-   * sur l'ancien event entre `unsubscribeAll()` et l'affectation du nouveau.
+   * Transitions de scope en vol (`initializeForEvent`) : compteur ré-entrant.
+   * `setupRealtime` est no-op tant qu'au moins une transition court — un
+   * booléen laissait deux initialisations entrelacées se libérer la garde
+   * mutuellement (resync sur l'ancien filtre).
    */
-  #scoping = false;
+  #scopeTransitions = 0;
+  /**
+   * Dernière transition demandée : une initialisation dépassée abandonne ses
+   * écritures (état, bridge, souscription) au lieu de ré-armer l'ancien
+   * event après le fetch.
+   */
+  #scopeEpoch = 0;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant event-scoped —
     // exclu des phases de session (boot/login), revalidation no-op hors
-    // event actif. Le realtime est armé par initializeForEvent : pas de
-    // méthode setupRealtime wrappable, la capacité n'est pas déclarée.
+    // event actif. Le realtime est armé par initializeForEvent ; la capacité
+    // `setupRealtime` le rend ré-armable par l'orchestrateur.
     const store = this;
     syncRegistry.register({
       id: "event_materiel",
@@ -184,39 +191,47 @@ export class EventMaterielStore {
     }
 
     // Transition de scope : `setupRealtime` devient no-op jusqu'à la fin,
-    // sinon un resync peut ré-armer l'ancien filtre entre le désabonnement
-    // et l'affectation du nouvel event.
-    this.#scoping = true;
-
-    // Changement de périmètre (ADR 0007 §5) : la souscription en place porte
-    // le filtre de l'event quitté. La fermer AVANT d'en ouvrir une nouvelle —
-    // sinon elle continue d'écrire les mutations de l'ancien event dans le
-    // cache pendant que la page affiche le nouveau.
-    await this.#collection.unsubscribeAll();
-
-    // Si on change d'event, détruire le bridge précédent
-    if (this.#bridge) {
-      this.#bridge.subscription.unsubscribe();
-      this.#bridge = null;
-      this.#items = new Map();
-    }
-
-    this.#loading = true;
-    this.#error = null;
+    // et une initialisation dépassée par une plus récente abandonne ses
+    // écritures au prochain point d'attente.
+    const epoch = ++this.#scopeEpoch;
+    this.#scopeTransitions++;
 
     try {
+      // Changement de périmètre (ADR 0007 §5) : la souscription en place
+      // porte le filtre de l'event quitté. La fermer AVANT d'en ouvrir une
+      // nouvelle — sinon elle continue d'écrire les mutations de l'ancien
+      // event dans le cache pendant que la page affiche le nouveau.
+      await this.#collection.unsubscribeAll();
+      if (epoch !== this.#scopeEpoch) return;
+
+      // Si on change d'event, détruire le bridge précédent
+      if (this.#bridge) {
+        this.#bridge.subscription.unsubscribe();
+        this.#bridge = null;
+        this.#items = new Map();
+      }
+
+      this.#loading = true;
+      this.#error = null;
       this.#currentEventId = eventId;
 
       // Phase 1+2: Bridge + Sync via aw-sync
-      this.#bridge = bridgeToMapFiltered(db.eventMateriels, (t) =>
+      const bridge = bridgeToMapFiltered(db.eventMateriels, (t) =>
         t.where("eventId").equals(eventId).toArray(),
       );
-      this.#items = this.#bridge.map;
+      this.#bridge = bridge;
+      this.#items = bridge.map;
 
       await this.#collection.initialFetch({
         filter: ["eventId = {:eventId}", { eventId }],
         scopeKey: eventId,
       });
+      if (epoch !== this.#scopeEpoch) {
+        // Un autre event a pris la main : ne pas ré-armer son périmètre
+        // avec le filtre de celui-ci.
+        bridge.subscription.unsubscribe();
+        return;
+      }
 
       // Phase 3: Realtime — même prédicat serveur que `initialFetch`
       // (ADR 0007 §5) : le serveur ne délivre que les mutations de cet event,
@@ -233,12 +248,14 @@ export class EventMaterielStore {
         `[EventMaterielStore] Initialisé pour event ${eventId}: ${this.#items.size} items`,
       );
     } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur d'initialisation";
+      if (epoch === this.#scopeEpoch) {
+        this.#error =
+          err instanceof Error ? err.message : "Erreur d'initialisation";
+      }
       console.error("[EventMaterielStore] InitializeForEvent error:", err);
     } finally {
-      this.#scoping = false;
-      this.#loading = false;
+      this.#scopeTransitions--;
+      if (epoch === this.#scopeEpoch) this.#loading = false;
     }
   }
 
@@ -254,7 +271,7 @@ export class EventMaterielStore {
    */
   async setupRealtime(): Promise<void> {
     if (!globalState.isAuthenticated || this.#currentEventId === null) return;
-    if (this.#scoping) return;
+    if (this.#scopeTransitions > 0) return;
     this.#collection.ensureSubscribed({
       filter: this.#eventFilter(this.#currentEventId),
     });

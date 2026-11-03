@@ -367,6 +367,85 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(await db.eventTodos.get("t13todo000000004")).toBeDefined();
   });
 
+  it("deux initializeForEvent entrelacés : seule la dernière abonne son filtre", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A }),
+      makeEventTodoRecord({ id: TODO_ID_3, eventId: EVENT_B }),
+    ]);
+
+    const calls: Array<string | undefined> = [];
+    const originalCollection = fake.collection;
+    let releaseFirst!: () => void;
+    let deferred = true;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name !== "event_todos") return collection;
+      const originalGetFullList = collection.getFullList.bind(collection);
+      const originalSubscribe = collection.subscribe.bind(collection);
+      collection.getFullList = (options) => {
+        if (deferred && options?.filter?.includes(EVENT_A)) {
+          deferred = false;
+          return new Promise((resolve) => {
+            releaseFirst = () => resolve(originalGetFullList(options));
+          });
+        }
+        return originalGetFullList(options);
+      };
+      collection.subscribe = (topic, cb, options) => {
+        calls.push(options?.filter);
+        return originalSubscribe(topic, cb, options);
+      };
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      const first = eventTodosStore.initializeForEvent(EVENT_A);
+      await waitForTick(1);
+      const second = eventTodosStore.initializeForEvent(EVENT_B);
+      await second;
+      expect(calls).toEqual([
+        pb.filter("eventId = {:eventId}", { eventId: EVENT_B }),
+      ]);
+
+      releaseFirst();
+      await first;
+      expect(calls).toEqual([
+        pb.filter("eventId = {:eventId}", { eventId: EVENT_B }),
+      ]);
+    } finally {
+      fake.collection = originalCollection;
+    }
+  });
+
+  it("un échec de transition libère la garde (try/finally)", async () => {
+    const fake = currentFakePb();
+    const originalCollection = fake.collection;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "event_todos") {
+        const originalGetFullList = collection.getFullList.bind(collection);
+        collection.getFullList = (options) => {
+          if (options?.filter?.includes(EVENT_A)) {
+            throw new Error("fetch boom");
+          }
+          return originalGetFullList(options);
+        };
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      await eventTodosStore.initializeForEvent(EVENT_A);
+      expect(eventTodosStore.error).toContain("fetch boom");
+    } finally {
+      fake.collection = originalCollection;
+    }
+
+    await syncRegistry.get("event_todos")!.setupRealtime!();
+    expect(eventTodosStore.isRealtimeActive).toBe(true);
+  });
+
   // ===========================================================================
   // CRÉATION
   // ===========================================================================

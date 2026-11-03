@@ -575,3 +575,19 @@ Tests neufs : `realtime-recovery.test.ts` (1, faux SDK fidèle), `pb-realtime-si
 - **Barrière de génération + file de fetch** : ticket 08, y compris `suspend()`.
 - **Import weak-ref** (`2-transform-data` orphelins) : décision de données, backlog.
 - **Modèle `accepted` profond** et fuite SDK sur `subscribe` rejeté : couverts par le superviseur.
+
+## Review P0 ciblée — findings (propositions, non tranchées)
+
+Review `a8cc48d0..ad3f8927` (Standards + Spec). Le P0 ferme le finding critique, mais laisse deux écarts élevés et des courses réelles.
+
+- **ÉLEVÉ — `RecipeDataStore` se croit vivant après un wipe de logout** : `endSession` ferme le transport sans `resetRealtime()` sur les participants non purgés (`RecipeDataStore` est `public`, sans `purgeLocal`, `#realtimeWanted` reste vrai). Ses entrées app-side restent `registered`, `realtimeActive` vrai, et il n'est jamais ré-armé au login suivant ; le statut peut afficher `connected` sur un direct mort.
+- **ÉLEVÉ — `resetRealtime` des topics custom n'est pas late-close** : `user-topics`, `NativeTeamsStore`, `deletions-channel` se contentent de `handle = null`. Un `setupRealtime` en vol peut résoudre après le reset et réassigner un handle mort (voire un second listener) ; le teardown ne ferme plus le listener vivant.
+- **MOYEN — `performResync` ré-arme les signaux sans garde de session** : `ensureRealtimeSignals` peut démarrer après `endSession`/`suspend` et réinstaller un transport pour une session fermée.
+- **MOYEN — garde de scope non ré-entrante** : `#scoping` booléen, posé hors `try/finally` ; deux `initialize*` entrelacés ou un throw d'`unsubscribeAll()` peuvent ré-armer l'ancien filtre ou bloquer la garde.
+- **MOYEN — le 403 des re-soumissions SDK au `PB_CONNECT` est invisible** : `classifySubscriptionError` ne voit que la promesse initiale ; un 403 `isSameAuth` sur `submitSubscriptions` ne déclenche pas le protocole (le statut devient honnête, mais le reset ne tourne pas).
+- **MOYEN — récupération non bornée à la session** : listener module-level ; un 403 tardif d'une entrée oubliée peut relancer le protocole après `endSession` et ré-armer `PB_CONNECT`.
+- **FAIBLE — `ensureSubscribed` ignore `query`** (aucun appelant actuel) ; `registeredFilters()` devenue API morte ; docs/commentaires périmés ; critère 07 « une récupération puis statut dégradé » désaligné de la décision 7 ; ADR §3 « dernier submit accepté » sur-affirme (`accepted` posé une fois).
+
+**Vérifié sain** : le protocole de reset lui-même, la fidélité du faux SDK, le late-close de `pb-collection`, `ensureSubscribed` topic+filtre, les trois stores event-scoped, l'assertion d'architecture, l'absence de scope creep.
+
+**Triage proposé** : P0.5 pour les deux élevés + les trois courses + le fallback 403 ; docs/`query`/`registeredFilters` dans le même lot ; modèle `accepted` profond au superviseur. **À trancher par l'utilisateur.**

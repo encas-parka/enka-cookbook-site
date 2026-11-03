@@ -7,13 +7,14 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `bc6302fb` (P0.5 + tracker) — `mesuré`.
+- **HEAD** : `11ddd6cf` (ticket 08 ; le présent amendement du rapport suit) — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : **non propre** — `docs/ui-conventions.md` modifié (WIP étranger, non commité, hors run) ; tout le reste est propre (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
 - **Parallélisme** : séquentiel (choix utilisateur « au plus simple »).
+- **Déviations non arbitrées** : 08 — `NativeTeamsStore` conserve une file locale `#revalidateChain` (collection `teams` hors moteur, ADR 0008 §8) ; la garantie de sérialisation survit, la sémantique « join » non.
 - **Claim étrangère** : `.scratch/wip/ticket15-ui-frontiere.md` — `status: AWAITING-OK`, mtime 2026-11-02 13:44, périmètre `services/pb-auth.ts`, `pb-invitations.ts`, routes `ResetPassword`/`UserPage`/`VerifyEmailPage`/`JoinPage`, `EmailVerificationAlert.svelte`. **Zones disjointes du ticket 15 de ce lot** (harnais), mais **recouvrement avec le ticket 17** sur `pb-invitations.ts` (voir § Carte des écritures). Ne pas supprimer.
 - **WIP étranger daté (03-11 19:22)** : worktree lié `.scratch/proto-surfaces` sur la branche `proto/ui-surfaces`, posé sur `edc7217e` (ancêtre de HEAD) — travail parallèle de l'utilisateur, hors zones du run ; ne pas toucher.
 - **WIP étranger (amendement 07b, 03-11)** : `docs/ui-conventions.md` modifié dans l'arbre pendant la session (section « Surfaces et profondeur », chantier UI hors run) — non touché, non committé, laissé à son auteur.
@@ -36,7 +37,7 @@
 
 **Canon courant (après 07b)** : **124 fichiers / 872 tests verts** (`/tmp/orchestrate/tests-07b.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-07b.log`) ; cycles **427 fichiers / 1804 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-07b.log`).
 
-**Canon courant (après 08)** : **128 fichiers / 909 tests verts** (`/tmp/orchestrate/tests-08.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-08.log`) ; cycles **430 fichiers / 1831 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-08.log`).
+**Canon courant (après 08)** : **128 fichiers / 909 tests verts** (`/tmp/orchestrate/tests-08.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-08-final.log`) ; cycles **430 fichiers / 1831 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-08.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 

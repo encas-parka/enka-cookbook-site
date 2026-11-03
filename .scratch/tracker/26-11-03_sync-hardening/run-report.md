@@ -7,10 +7,8 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `166f998c` (ticket 07 + amendement 07b + refresh du rapport) — `mesuré`.
-- **HEAD après révision review P0** : `37d4c172` (code) ; canon **125 fichiers /
-  888 tests**, check **200 fichiers 0/0**, cycles **428 fichiers / 1813 arêtes,
-  4 SCC baseline** — voir § « Révision review P0 — appliquée ».
+- **HEAD** : `0364e6cd` (révision review P0 + tracker) — `mesuré`.
+- **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : **non propre** — `docs/ui-conventions.md` modifié (WIP étranger, non commité, hors run) ; tout le reste est propre (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.

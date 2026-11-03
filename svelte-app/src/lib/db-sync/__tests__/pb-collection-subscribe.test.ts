@@ -160,4 +160,31 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
     expect(fake.subscriptions).toHaveLength(2);
     expect(col.isRegistered()).toBe(true);
   });
+
+  it("registeredFilters expose le filtre serveur de chaque inscription", async () => {
+    const col = eventsCollection(fake);
+    expect(col.registeredFilters()).toEqual([]);
+
+    const filtered = col.subscribe({
+      filter: ["eventId = {:eventId}", { eventId: "t00event0000001" }],
+    });
+    await filtered.established;
+
+    // Le filtre résolu est passé au transport ET lisible sur l'état enregistré.
+    expect(col.registeredFilters()).toEqual(["eventId = 't00event0000001'"]);
+    expect(fake.subscriptions[0].options?.filter).toBe(
+      "eventId = 't00event0000001'",
+    );
+
+    // Une souscription non filtrée se lit `null` : l'état dit le périmètre.
+    const whole = col.subscribe();
+    await whole.established;
+    expect(col.registeredFilters()).toEqual([
+      "eventId = 't00event0000001'",
+      null,
+    ]);
+
+    await col.unsubscribeAll();
+    expect(col.registeredFilters()).toEqual([]);
+  });
 });

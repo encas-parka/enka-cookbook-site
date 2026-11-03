@@ -192,6 +192,113 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
   });
 
   // ===========================================================================
+  // PÉRIMÈTRE REALTIME (ADR 0007 §5)
+  // ===========================================================================
+
+  it("une modification d'un autre event n'entre pas dans le cache", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A }),
+      makeEventTodoRecord({ id: TODO_ID_3, eventId: EVENT_B, task: "B" }),
+    ]);
+
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    await waitForTick();
+    expect(eventTodosStore.isRealtimeActive).toBe(true);
+    expect(await db.eventTodos.get(TODO_ID_3)).toBeUndefined();
+
+    // Mutation SSE de l'autre event : le filtre serveur la rejette.
+    fake.emit(
+      "event_todos",
+      "update",
+      makeEventTodoRecord({
+        id: TODO_ID_3,
+        eventId: EVENT_B,
+        task: "B modifiée",
+        updated: pbDate(T1),
+      }),
+    );
+    // Contrôle positif : une mutation du même event est livrée.
+    fake.emit(
+      "event_todos",
+      "create",
+      makeEventTodoRecord({
+        id: TODO_ID_2,
+        eventId: EVENT_A,
+        task: "Nouvelle A",
+        updated: pbDate(T1),
+      }),
+    );
+    await waitForTick(5);
+
+    expect(await db.eventTodos.get(TODO_ID_3)).toBeUndefined();
+    expect(await db.eventTodos.get(TODO_ID_2)).toBeDefined();
+  });
+
+  it("changer d'event réabonne au filtre du nouvel event, sans doublon", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A }),
+      makeEventTodoRecord({ id: TODO_ID_3, eventId: EVENT_B }),
+    ]);
+
+    const calls: Array<string | undefined> = [];
+    const originalCollection = fake.collection;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "event_todos") {
+        const originalSubscribe = collection.subscribe.bind(collection);
+        collection.subscribe = (topic, cb, options) => {
+          calls.push(options?.filter);
+          return originalSubscribe(topic, cb, options);
+        };
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      await eventTodosStore.initializeForEvent(EVENT_A);
+      await waitForTick(5);
+      expect(calls).toEqual([
+        pb.filter("eventId = {:eventId}", { eventId: EVENT_A }),
+      ]);
+
+      await eventTodosStore.initializeForEvent(EVENT_B);
+      await waitForTick(5);
+      expect(calls).toEqual([
+        pb.filter("eventId = {:eventId}", { eventId: EVENT_A }),
+        pb.filter("eventId = {:eventId}", { eventId: EVENT_B }),
+      ]);
+    } finally {
+      fake.collection = originalCollection;
+    }
+
+    // L'ancien scope ne livre plus, le nouveau oui.
+    fake.emit(
+      "event_todos",
+      "create",
+      makeEventTodoRecord({
+        id: TODO_ID_2,
+        eventId: EVENT_A,
+        updated: pbDate(T1),
+      }),
+    );
+    fake.emit(
+      "event_todos",
+      "create",
+      makeEventTodoRecord({
+        id: "t13todo000000004",
+        eventId: EVENT_B,
+        updated: pbDate(T1),
+      }),
+    );
+    await waitForTick(5);
+
+    expect(await db.eventTodos.get(TODO_ID_2)).toBeUndefined();
+    expect(await db.eventTodos.get("t13todo000000004")).toBeDefined();
+  });
+
+  // ===========================================================================
   // CRÉATION
   // ===========================================================================
 

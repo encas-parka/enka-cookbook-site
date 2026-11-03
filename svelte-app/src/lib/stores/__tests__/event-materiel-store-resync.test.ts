@@ -31,6 +31,7 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
+import type { FakePocketBase } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
 import {
@@ -39,10 +40,39 @@ import {
   TEST_EVENT_ID,
 } from "./harness/fixtures";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
-import { db } from "$lib/db-sync/pb-sync";
+import { db, pb } from "$lib/db-sync/pb-sync";
 
 /** Second event — scope-leak probe (never opened by the store). */
 const OTHER_EVENT_ID = "t07event0000002";
+const OTHER_ROW_ID = "t07evem00000003";
+
+/**
+ * Capture les `subscribe()` réellement passés au transport, filtre serveur
+ * inclus — l'état « enregistrée » se lit là avant que le stub n'évalue.
+ */
+function recordSubscriptions(fakePb: FakePocketBase): {
+  calls: Array<{ topic: string; filter?: string }>;
+  restore(): void;
+} {
+  const originalCollection = fakePb.collection;
+  const calls: Array<{ topic: string; filter?: string }> = [];
+  fakePb.collection = function (name: string) {
+    const collection = originalCollection.call(fakePb, name);
+    if (name !== "event_materiel") return collection;
+    const originalSubscribe = collection.subscribe.bind(collection);
+    collection.subscribe = (topic, cb, options) => {
+      calls.push({ topic, filter: options?.filter });
+      return originalSubscribe(topic, cb, options);
+    };
+    return collection;
+  } as typeof fakePb.collection;
+  return {
+    calls,
+    restore: () => {
+      fakePb.collection = originalCollection;
+    },
+  };
+}
 
 // Fixed PB datetimes — the delta cursor is the whole contract.
 const T0 = pbDate(new Date("2026-06-08T10:00:00.000Z"));
@@ -156,5 +186,126 @@ describe("EventMaterielStore.syncRevalidate — event actif", () => {
         ),
       ),
     );
+  });
+});
+
+describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await clearDexie();
+    await eventMaterielStore.destroy();
+  });
+
+  it("une modification d'un autre event n'entre pas dans le cache", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+      }),
+      makeEventMaterielRecord({
+        id: OTHER_ROW_ID,
+        eventId: OTHER_EVENT_ID,
+        name: "Row d'un autre event",
+      }),
+    ]);
+
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+    await waitForTick(5);
+    expect(eventMaterielStore.isRealtimeActive).toBe(true);
+    // Le fetch est scoppé : la row de l'autre event n'est pas dans le cache.
+    expect(await db.eventMateriels.get(OTHER_ROW_ID)).toBeUndefined();
+
+    // Mutation SSE de l'autre event : le filtre serveur la rejette.
+    fake.emit(
+      "event_materiel",
+      "update",
+      makeEventMaterielRecord({
+        id: OTHER_ROW_ID,
+        eventId: OTHER_EVENT_ID,
+        name: "Row d'un autre event modifiée",
+        updated: T1,
+      }),
+    );
+    // Contrôle positif : une mutation du même event est bien livrée.
+    fake.emit(
+      "event_materiel",
+      "create",
+      makeEventMaterielRecord({
+        id: "t07evem00000004",
+        eventId: TEST_EVENT_ID,
+        name: "Row du même event",
+        updated: T1,
+      }),
+    );
+    await waitForTick(5);
+
+    expect(await db.eventMateriels.get(OTHER_ROW_ID)).toBeUndefined();
+    expect(await db.eventMateriels.get("t07evem00000004")).toBeDefined();
+  });
+
+  it("changer d'event ferme l'ancien filtre et enregistre le nouveau, sans doublon", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+      }),
+      makeEventMaterielRecord({
+        id: OTHER_ROW_ID,
+        eventId: OTHER_EVENT_ID,
+        name: "Row B",
+      }),
+    ]);
+    const subs = recordSubscriptions(fake);
+
+    try {
+      await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+      await waitForTick(5);
+      expect(subs.calls).toHaveLength(1);
+      expect(subs.calls[0].filter).toBe(
+        pb.filter("eventId = {:eventId}", { eventId: TEST_EVENT_ID }),
+      );
+
+      // Ré-initialiser le même event ne ré-abonne pas.
+      await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+      expect(subs.calls).toHaveLength(1);
+
+      // Changement d'event : une seule nouvelle inscription, au filtre de B.
+      await eventMaterielStore.initializeForEvent(OTHER_EVENT_ID);
+      await waitForTick(5);
+      expect(subs.calls).toHaveLength(2);
+      expect(subs.calls[1].filter).toBe(
+        pb.filter("eventId = {:eventId}", { eventId: OTHER_EVENT_ID }),
+      );
+    } finally {
+      subs.restore();
+    }
+
+    // L'ancien filtre ne délivre plus ; celui du nouvel event, si.
+    fake.emit(
+      "event_materiel",
+      "create",
+      makeEventMaterielRecord({
+        id: "t07evem00000005",
+        eventId: TEST_EVENT_ID,
+        name: "Mutation A",
+        updated: T1,
+      }),
+    );
+    fake.emit(
+      "event_materiel",
+      "create",
+      makeEventMaterielRecord({
+        id: "t07evem00000006",
+        eventId: OTHER_EVENT_ID,
+        name: "Mutation B",
+        updated: T1,
+      }),
+    );
+    await waitForTick(5);
+
+    expect(await db.eventMateriels.get("t07evem00000005")).toBeUndefined();
+    expect(await db.eventMateriels.get("t07evem00000006")).toBeDefined();
   });
 });

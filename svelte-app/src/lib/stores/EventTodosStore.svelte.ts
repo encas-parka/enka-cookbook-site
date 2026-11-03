@@ -168,6 +168,12 @@ export class EventTodosStore {
       return;
     }
 
+    // Changement de périmètre (ADR 0007 §5) : la souscription en place porte
+    // le filtre de l'event quitté. La fermer AVANT d'en ouvrir une nouvelle —
+    // sinon elle continue d'écrire les mutations de l'ancien event dans le
+    // cache pendant que la page affiche le nouveau.
+    await this.#collection.unsubscribeAll();
+
     // Si on change d'event, détruire le bridge précédent
     if (this.#bridge) {
       this.#bridge.subscription.unsubscribe();
@@ -192,10 +198,20 @@ export class EventTodosStore {
         scopeKey: eventId,
       });
 
-      // Phase 3: Realtime — l'état « enregistrée » de la collection porte
-      // l'idempotence (plus de booléen local à désynchroniser).
-      if (globalState.isAuthenticated && !this.#collection.isRegistered()) {
-        this.#collection.subscribe();
+      // Phase 3: Realtime — même prédicat serveur que `initialFetch`
+      // (ADR 0007 §5) : le serveur ne délivre que les mutations de cet event,
+      // celles des autres n'entrent jamais dans le cache. L'état
+      // « enregistrée » porte le périmètre : pas de ré-armement si le filtre
+      // courant est déjà celui de la map.
+      if (globalState.isAuthenticated) {
+        const filter: [string, Record<string, unknown>] = [
+          "eventId = {:eventId}",
+          { eventId },
+        ];
+        const resolved = pb.filter(filter[0], filter[1]);
+        if (!this.#collection.registeredFilters().includes(resolved)) {
+          this.#collection.subscribe({ filter });
+        }
       }
 
       this.#isInitialized = true;

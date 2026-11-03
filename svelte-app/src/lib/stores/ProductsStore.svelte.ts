@@ -1109,6 +1109,13 @@ class ProductsStore {
 
     console.log(`[ProductsStore] Initialisation avec eventId: ${eventId}`);
 
+    // Périmètre realtime (ADR 0007 §5) : les souscriptions en place portent
+    // le filtre de l'event quitté. `reset()` les ferme quand il tourne ; un
+    // init précédent en échec a pu les laisser vivantes — les fermer ici
+    // garantit qu'une seule paire de filtres, celui de l'event courant, vit.
+    await this.#productsCollection.unsubscribeAll();
+    await this.#purchasesCollection.unsubscribeAll();
+
     const event = eventsStore.getEventById(eventId);
     if (!event) {
       throw new Error(`Evenement ${eventId} introuvable dans EventsStore`);
@@ -1157,9 +1164,25 @@ class ProductsStore {
       // 3. Lancer le liveQuery unique (observe 3 tables → reconciler)
       this.#startDataSubscription(this.#currentEventId!);
 
-      // 4. Abonnements realtime (PocketBase SSE → Dexie → liveQuery → reconciler)
-      this.#productsCollection.subscribe();
-      this.#purchasesCollection.subscribe();
+      // 4. Abonnements realtime (PocketBase SSE → Dexie → liveQuery →
+      // reconciler) — même prédicat serveur que les fetch ci-dessus
+      // (ADR 0007 §5) : les mutations des autres events n'entrent jamais
+      // dans le cache.
+      const scopeFilter: [string, Record<string, unknown>] = [
+        "eventId = {:eventId}",
+        { eventId: this.#currentEventId! },
+      ];
+      const resolvedScope = pb.filter(scopeFilter[0], scopeFilter[1]);
+      if (
+        !this.#productsCollection.registeredFilters().includes(resolvedScope)
+      ) {
+        this.#productsCollection.subscribe({ filter: scopeFilter });
+      }
+      if (
+        !this.#purchasesCollection.registeredFilters().includes(resolvedScope)
+      ) {
+        this.#purchasesCollection.subscribe({ filter: scopeFilter });
+      }
 
       // 5. Setup reactive sync avec EventsStore (meals updates → Dexie → liveQuery)
       this.#setupMealsSyncEffect(eventId);

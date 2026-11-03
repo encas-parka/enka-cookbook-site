@@ -187,6 +187,84 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     expect(await db.purchases.get("t12purchase0003")).not.toBeUndefined();
   });
 
+  it("une modification d'un autre event n'entre pas dans le cache (filtre serveur)", async () => {
+    const otherEventId = "t12event00000002";
+    currentFakePb().emit(
+      "purchases",
+      "create",
+      makePurchaseRecord({
+        id: "t12purchase0009",
+        eventId: otherEventId,
+        updated: pbDate(T1),
+      }),
+    );
+    await waitForTick(5);
+
+    expect(await db.purchases.get("t12purchase0009")).toBeUndefined();
+    expect(
+      productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!.purchases,
+    ).toHaveLength(1);
+  });
+
+  it("changer d'event réabonne les deux collections au filtre du nouvel event", async () => {
+    const otherEventId = "t12event00000002";
+    const otherProductId = "pain_t12test0001";
+    const otherPurchaseId = "t12purchase0002";
+
+    vi.mocked(eventsStore.getEventById).mockImplementation((id: string) =>
+      id === TEST_EVENT_ID
+        ? makeEvent()
+        : id === otherEventId
+          ? makeEvent({ id: otherEventId })
+          : null,
+    );
+    currentFakePb().seed("products", [
+      makeProductRecord(),
+      makeProductRecord({
+        id: otherProductId,
+        eventId: otherEventId,
+        productName: "Pain",
+      }),
+    ]);
+    currentFakePb().seed("purchases", [
+      makePurchaseRecord(),
+      makePurchaseRecord({
+        id: otherPurchaseId,
+        eventId: otherEventId,
+        products: [otherProductId],
+      }),
+    ]);
+
+    await productsStore.initialize(otherEventId);
+    await waitForTick(5);
+
+    // Mutation de l'ancien scope : rejetée par le filtre serveur.
+    currentFakePb().emit(
+      "purchases",
+      "create",
+      makePurchaseRecord({
+        id: "t12purchase0010",
+        eventId: TEST_EVENT_ID,
+        updated: pbDate(T1),
+      }),
+    );
+    // Mutation du scope courant : livrée.
+    currentFakePb().emit(
+      "purchases",
+      "create",
+      makePurchaseRecord({
+        id: "t12purchase0011",
+        eventId: otherEventId,
+        products: [otherProductId],
+        updated: pbDate(T1),
+      }),
+    );
+    await waitForTick(5);
+
+    expect(await db.purchases.get("t12purchase0010")).toBeUndefined();
+    expect(await db.purchases.get("t12purchase0011")).toBeDefined();
+  });
+
   it("createPurchase → create() PB → dates système au format PB + miroir Dexie", async () => {
     await productsStore.createPurchase(TEST_PRODUCT_ID, [{ q: 3, u: "l" }], {});
     await waitForTick(5);

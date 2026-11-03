@@ -60,6 +60,13 @@ export interface PbFetchOptions {
 /**
  * Options for `subscribe()`.
  * Extends PbFetchOptions with realtime-specific options.
+ *
+ * `filter` is applied SERVER-side (ADR 0007 §5): the server delivers only
+ * records matching it, evaluated against the subscription's frozen auth. An
+ * event-scoped subscriber passes the SAME predicate as its fetch
+ * (`['eventId = {:eventId}', { eventId }]`) — a client-side guard would still
+ * receive every event's traffic. `scopeKey` and `epochFilter` are fetch-only
+ * (cursor scope and initial-window bound) and are ignored here.
  */
 export interface PbSubscribeOptions extends PbFetchOptions {
   /** Watch a specific record instead of the whole collection */
@@ -174,6 +181,7 @@ export interface PbUpdateOptions {
 export interface PbSubscriptionRef {
   readonly id: string;
   readonly collection: string;
+  /** Filtre serveur résolu de cette inscription (`undefined` = topic entier). */
   readonly filter?: string;
   readonly established: Promise<boolean>;
 }

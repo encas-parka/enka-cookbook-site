@@ -802,6 +802,18 @@ export function createSyncCollection<T extends PbDoc>(
     return subscriptionError;
   }
 
+  /**
+   * Filtres SERVEUR des souscriptions enregistrées (ADR 0007 §3 et §5) : une
+   * entrée par souscription vivant dans la map, `null` pour une souscription
+   * non filtrée, `[]` quand rien n'est enregistré. `isRegistered()` dit
+   * seulement qu'une entrée existe ; ceci dit son périmètre — un store
+   * event-scoped compare le filtre enregistré à celui de l'event courant
+   * avant de ré-armer, et ne duplique pas une souscription déjà au bon scope.
+   */
+  function registeredFilters(): ReadonlyArray<string | null> {
+    return [...subscriptions.values()].map((entry) => entry.ref.filter ?? null);
+  }
+
   // =====================================================================
   // CRUD — CREATE
   // =====================================================================
@@ -1275,6 +1287,7 @@ export function createSyncCollection<T extends PbDoc>(
     isRegistered,
     isLive,
     lastError,
+    registeredFilters,
 
     // CRUD
     create,

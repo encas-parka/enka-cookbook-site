@@ -66,6 +66,7 @@ export {
 export {
   initRealtimeSignals,
   onRealtimeReconnect,
+  resetRealtimeSignals,
   teardownRealtimeSignals,
   type RealtimeSignalHandlers,
 } from "./pb-realtime";

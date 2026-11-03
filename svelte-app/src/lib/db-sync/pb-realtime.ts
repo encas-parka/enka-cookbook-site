@@ -16,12 +16,20 @@
  *    l'affichage (micro-coupure guérie avant d'avoir été montrée).
  *
  * Cycle de vie auth : les signaux appartiennent à la session (ADR 0007 §1).
- * `initRealtimeSignals()` est appelé par `startSession` via le handler
- * `ensureRealtimeSignals` de l'app (idempotent : un boot suivi d'un login ne
- * re-souscrit pas PB_CONNECT) ; `teardownRealtimeSignals()` par `endSession`.
+ * `initRealtimeSignals()` est appelé par `startSession` et par le préambule
+ * de `performResync` via le handler `ensureRealtimeSignals` de l'app
+ * (idempotent : un boot suivi d'un login ne re-souscrit pas PB_CONNECT ; un
+ * init concurrent partage la même tentative). `teardownRealtimeSignals()` par
+ * `endSession` et `suspend`. `resetRealtimeSignals()` est réservé au protocole
+ * de récupération 403 : le transport a été vidé par un `unsubscribe()` global,
+ * le handle est mort, et le prochain connect doit ré-armer les signaux sans
+ * écrire de statut.
+ *
  * La souscription `PB_CONNECT` vit dans la map de souscriptions du SDK :
  * oubliée au logout, elle maintiendrait l'EventSource ouvert (zombie) et
- * bloquerait l'autoclose.
+ * bloquerait l'autoclose. Un échec d'init la retire par topic (le SDK garde
+ * le listener d'un `subscribe` rejeté). Les init concurrentes et les handles
+ * tardifs sont bornés par une génération interne.
  *
  * La lib signale, l'app décide : les statuts sortent par le callback
  * `onStatus` passé à l'init (« realtime-unavailable » debouncé, null au
@@ -55,6 +63,18 @@ const DISCONNECT_DEBOUNCE_MS = 3_000;
 let hasConnectedOnce = false;
 let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pbConnectUnsub: (() => Promise<void>) | null = null;
+/**
+ * Init en vol (guard de ré-entrée) : `startSession`, un resync et une
+ * récupération peuvent appeler l'init dans le même tick. Sans ce guard, deux
+ * `subscribe("PB_CONNECT")` empileraient deux listeners dans la map SDK.
+ */
+let initPromise: Promise<void> | null = null;
+/**
+ * Génération des signaux : tout reset/teardown l'incrémente. Une init dont
+ * l'établissement se résout après un reset referme son handle tardif au lieu
+ * de le publier (même classe de course que `pb-collection`).
+ */
+let signalsGeneration = 0;
 const reconnectListeners = new Set<() => void>();
 let onStatus: ((status: "realtime-unavailable" | null) => void) | null = null;
 
@@ -83,7 +103,24 @@ async function initRealtimeSignals(
 ): Promise<void> {
   onStatus = handlers.onStatus;
   if (pbConnectUnsub) return;
+  if (initPromise) return initPromise;
 
+  const generation = signalsGeneration;
+  const attempt = armRealtimeSignals(generation);
+  initPromise = attempt;
+  try {
+    await attempt;
+  } finally {
+    if (initPromise === attempt) initPromise = null;
+  }
+}
+
+/**
+ * Corps de l'init, paramétré par la génération courante. Une résolution
+ * survenue après un reset/teardown est jetée : le handle est refermé et ne
+ * remplace pas l'état des signaux d'une session plus récente.
+ */
+async function armRealtimeSignals(generation: number): Promise<void> {
   hasConnectedOnce = false;
 
   pb.realtime.onDisconnect = (activeSubscriptions: string[]) => {
@@ -101,7 +138,7 @@ async function initRealtimeSignals(
   };
 
   try {
-    pbConnectUnsub = await pb.realtime.subscribe("PB_CONNECT", () => {
+    const unsub = await pb.realtime.subscribe("PB_CONNECT", () => {
       // Reconnecté avant l'expiration du debounce : micro-coupure
       // guérie, jamais affichée.
       clearDisconnectTimer();
@@ -113,11 +150,47 @@ async function initRealtimeSignals(
       console.log("[pb-realtime] SSE reconnecté — resync orchestrateur");
       for (const listener of reconnectListeners) listener();
     });
+    if (generation !== signalsGeneration) {
+      // Reset/teardown passé pendant l'établissement : ce handle appartient
+      // à une génération morte, on le referme sans publier.
+      try {
+        await unsub();
+      } catch (err) {
+        console.debug("[pb-realtime] late-close PB_CONNECT échoué:", err);
+      }
+      return;
+    }
+    pbConnectUnsub = unsub;
   } catch (err) {
+    if (generation !== signalsGeneration) return;
     console.error("[pb-realtime] Abonnement PB_CONNECT échoué:", err);
     pb.realtime.onDisconnect = undefined;
     hasConnectedOnce = false;
+    // Le SDK conserve le listener d'un `subscribe` rejeté (il le pousse
+    // avant la soumission) et ne rend aucun handle : on le retire par topic
+    // pour qu'un resync hors-ligne puisse réessayer sans accumuler.
+    try {
+      await pb.realtime.unsubscribe("PB_CONNECT");
+    } catch (cleanupErr) {
+      console.debug("[pb-realtime] Nettoyage PB_CONNECT échoué:", cleanupErr);
+    }
   }
+}
+
+/**
+ * Oublie un handle de signaux devenu mort après une remise à zéro du
+ * transport (`pb.realtime.unsubscribe()` global). N'appelle PAS le handle
+ * (la map SDK est déjà vidée), n'écrit aucun statut : le protocole de
+ * récupération ré-arme ensuite via `initRealtimeSignals`, et c'est le resync
+ * de constatation qui tranche l'affichage.
+ */
+function resetRealtimeSignals(): void {
+  signalsGeneration++;
+  initPromise = null;
+  clearDisconnectTimer();
+  pbConnectUnsub = null;
+  pb.realtime.onDisconnect = undefined;
+  hasConnectedOnce = false;
 }
 
 /**
@@ -136,6 +209,10 @@ function onRealtimeReconnect(listener: () => void): () => void {
  * (dernier unsubscribe des stores) se produit sans abonné résiduel.
  */
 async function teardownRealtimeSignals(): Promise<void> {
+  // Invalide une init en vol : si elle se résout après ce teardown, elle
+  // refermera son handle au lieu de réinstaller un PB_CONNECT zombie.
+  signalsGeneration++;
+  initPromise = null;
   clearDisconnectTimer();
   if (pbConnectUnsub) {
     await pbConnectUnsub();
@@ -146,4 +223,9 @@ async function teardownRealtimeSignals(): Promise<void> {
   onStatus?.(null);
 }
 
-export { initRealtimeSignals, onRealtimeReconnect, teardownRealtimeSignals };
+export {
+  initRealtimeSignals,
+  onRealtimeReconnect,
+  resetRealtimeSignals,
+  teardownRealtimeSignals,
+};

@@ -7,7 +7,7 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `78f4e8d5` (ticket 15 atterri ; arbre propre) (`mesuré`).
+- **HEAD** : `a747295a` (ticket 15 atterri ; arbre propre) (`mesuré`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : propre (`git status --short` vide) (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
@@ -24,6 +24,8 @@
 | Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-baseline.log` | **120 fichiers / 808 tests, tous verts**, 132,32 s (`mesuré`) |
 | Types + Svelte | `bun run check` (depuis `svelte-app/`) | `/tmp/orchestrate/check-baseline.log` | **199 fichiers, 0 erreur, 0 warning** (`mesuré`) |
 | Cycles | `bun run check:cycles` (racine) | `/tmp/orchestrate/cycles-baseline.log` | **421 fichiers (198 `.svelte`), 1775 arêtes, 4 SCC tolérées, aucun nouveau cycle** (`mesuré`) |
+
+**Canon courant (après 15)** : **121 fichiers / 820 tests verts** (`/tmp/orchestrate/tests-15.log`) ; check 0 erreur / 0 warning ; cycles 422 fichiers / 1776 arêtes, 4 SCC baseline, aucun nouveau.
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 

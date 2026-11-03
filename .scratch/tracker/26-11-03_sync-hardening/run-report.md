@@ -7,11 +7,14 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
+- **HEAD** : `b3167488` (ticket 14 atterri ; arbre propre) (`mesuré`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
-- **Arbre** : propre à l'exception de ce fichier (`?? .scratch/tracker/26-11-03_sync-hardening/run-report.md`) (`mesuré`).
+- **Arbre** : propre (`git status --short` vide) (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
 - **Parallélisme** : séquentiel (choix utilisateur « au plus simple »).
 - **Claim étrangère** : `.scratch/wip/ticket15-ui-frontiere.md` — `status: AWAITING-OK`, mtime 2026-11-02 13:44, périmètre `services/pb-auth.ts`, `pb-invitations.ts`, routes `ResetPassword`/`UserPage`/`VerifyEmailPage`/`JoinPage`, `EmailVerificationAlert.svelte`. **Zones disjointes du ticket 15 de ce lot** (harnais), mais **recouvrement avec le ticket 17** sur `pb-invitations.ts` (voir § Carte des écritures). Ne pas supprimer.
+- **WIP étranger daté (03-11 19:22)** : worktree lié `.scratch/proto-surfaces` sur la branche `proto/ui-surfaces`, posé sur `edc7217e` (ancêtre de HEAD) — travail parallèle de l'utilisateur, hors zones du run ; ne pas toucher.
+- **Base de dev PocketBase** : serveur de l'utilisateur sur `8090` (PID 198026) pendant le ticket 14 ; la migration `1793729545_event_materiel_weak_refs.js` **n'est pas encore appliquée en place** — elle le sera au prochain `bun run dev:pb`. Typegen et sonde 14 ont tourné sur une copie `".backup"` (`mesuré`).
 - **Baseline** : les 3 migrations `updated_users.js` (`30 j → 6 j → 10 s → 30 j`) sont dans le commit de baseline. Net no-op (état final `30 j`). Laissées en place ; pas de réécriture d'historique.
 
 ### Canon de tests (une seule exécution)
@@ -443,6 +446,5 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 
 ## Findings différés
 
-- **`event_materiel.groupId`** (confirmé, `mesuré`) : `scripts_dev/3-import-pb.ts` le déclare en relation (`RELATION_FIELDS.event_materiel.groupId`) alors que le schéma le type `text` — le remap y produit bien un id PB, donc l'anomalie est de déclaration, pas de valeur. `validate-migration.ts` ne le liste pas. Poids laissé à l'orchestrateur.
-- **DELETE cassés sur les collections tombstonées** (fait 41, `mesuré`) : `ReferenceError: createTombstone is not defined` sur l'instance dev (2 DELETE `materiel` le 03-11, 11:17–11:18), reproduit en instance neuve sur `event_materiel`. Cause : helper top-level appelé depuis un handler (règle JSVM `ext-jsvm-scope` de la skill PocketBase) ; les autres hooks inlinent leurs helpers. Impacte le ticket 19 (toute sonde de delete mesurera ce 400) **avant** son hook de garde.
-- **Base de dev non migrée en place** (fait 42) : le serveur de dev de l'utilisateur occupait `8090` ; la migration s'appliquera à son prochain démarrage. Si un click-through tourne avant, la sonde 14 doit viser une copie.
+- **`event_materiel.groupId`** (confirmé, `mesuré`, **dette légère**) : `scripts_dev/3-import-pb.ts` le déclare en relation (`RELATION_FIELDS.event_materiel.groupId`) alors que le schéma le type `text` — le remap y produit bien un id PB, donc l'anomalie est de déclaration, pas de valeur. `validate-migration.ts` ne le liste pas. Hors périmètre 14 ; laissé en l'état.
+- **`!` DELETE cassés sur les collections tombstonées** (fait 41, `mesuré`) : `ReferenceError: createTombstone is not defined` sur l'instance dev (2 DELETE `materiel` le 03-11, 11:17–11:18), reproduit en instance neuve sur `event_materiel`. Cause : helper top-level appelé depuis un handler (règle JSVM `ext-jsvm-scope` de la skill PocketBase) ; les autres hooks inlinent leurs helpers. Impacte le ticket 19 (toute sonde de delete mesurera ce 400) **avant** son hook de garde. À traiter avant la sonde 19.

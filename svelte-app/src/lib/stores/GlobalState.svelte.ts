@@ -30,6 +30,33 @@ import { route } from "$lib/router";
  */
 const CACHE_OWNER_KEY = "enka-cache-owner";
 
+/** Clé localStorage où le SDK PocketBase persiste la session (sa valeur par défaut). */
+const PB_AUTH_STORAGE_KEY = "pocketbase_auth";
+
+/**
+ * Identité portée par la valeur `storage` d'un autre onglet.
+ * `null` = session effacée, `undefined` = valeur illisible (pas une transition).
+ */
+function parseExternalIdentity(
+  raw: string | null,
+): { id: string; email: string | null } | null | undefined {
+  if (raw === null || raw === "") return null;
+  try {
+    const parsed = JSON.parse(raw) as {
+      record?: { id?: unknown; email?: unknown } | null;
+      model?: { id?: unknown; email?: unknown } | null;
+    };
+    const record = parsed?.record ?? parsed?.model ?? null;
+    if (!record || typeof record.id !== "string" || !record.id) return null;
+    return {
+      id: record.id,
+      email: typeof record.email === "string" ? record.email : null,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Câblage app des signaux SSE : la lib signale, l'affichage écrit ici
  * (StatusBar). Un seul consommateur — les statuts orchestrateur passent par
@@ -81,6 +108,13 @@ class GlobalState {
   #authError = $state<string | null>(null);
   #authInitialized = $state(false);
   #userRealtimeUnsub: (() => Promise<void>) | null = null;
+  // Transition d'identité venue d'un autre onglet : le listener `storage`
+  // la marque avant que l'action différée de `onAuthChange` ne s'exécute.
+  #externalTransition = false;
+  // Identité gelée : le profil navigateur porte déjà un autre compte et
+  // cette session attend le choix de l'utilisateur (recharger / se
+  // déconnecter). Aucune purge, aucun fetch tant que le conflit dure.
+  #identityFrozen = false;
   // Purge d'identité en vol — sérialise le watcher onAuthChange et les
   // appels explicites (boot, login) vers une seule purge.
   #identityPurge: Promise<void> | null = null;
@@ -102,10 +136,23 @@ class GlobalState {
   constructor() {
     // Consomme onAuthChange : toute transition d'identité (login modal,
     // inscription, magic link) re-scope le cache local. Idempotent — un
-    // refresh de token (même identité) ne purge pas.
+    // refresh de token (même identité) ne purge pas. Différé d'un microtask :
+    // le listener `storage` ci-dessous doit marquer une transition venue d'un
+    // autre onglet AVANT que la purge (ou le logout) ne démarre.
     onAuthChange((user) => {
-      void this.#ensureCacheForIdentity(user?.id ?? null);
+      const identity = user?.id ?? null;
+      queueMicrotask(() => {
+        if (this.#externalTransition || this.#identityFrozen) return;
+        void this.#ensureCacheForIdentity(identity);
+      });
     });
+
+    // Une seule identité par profil navigateur (ADR 0007 §8) : l'événement
+    // `storage` n'est délivré qu'aux autres onglets — c'est la transition
+    // externe, jamais une écriture de cet onglet-ci.
+    if (typeof window !== "undefined") {
+      window.addEventListener("storage", (event) => this.#handleStorage(event));
+    }
 
     // Participants non-collection (ADR 0005) : déclarés une fois — la purge
     // des joinLinks et l'abonnement au topic utilisateur sont consommés par
@@ -164,6 +211,45 @@ class GlobalState {
 
   get authInitialized() {
     return this.#authInitialized;
+  }
+
+  /**
+   * Transition d'identité venue d'un autre onglet (ADR 0007 §8) : même
+   * identité = no-op, session effacée = logout local sans modal, autre
+   * identité = gel de la session + modal impératif (le cache affiché reste
+   * celui de l'identité sortante, sans purge).
+   */
+  #handleStorage(event: StorageEvent): void {
+    if (event.key !== PB_AUTH_STORAGE_KEY) return;
+
+    // L'action différée de `onAuthChange` doit ignorer cette émission : le
+    // SDK a déjà réécrit son authStore dans cet onglet.
+    this.#externalTransition = true;
+    queueMicrotask(() => {
+      this.#externalTransition = false;
+    });
+
+    const external = parseExternalIdentity(event.newValue);
+    if (external === undefined) return;
+    const currentId = this.#user?.id ?? null;
+
+    if (external === null) {
+      if (currentId === null) return;
+      console.log("[GlobalState] Déconnexion dans un autre onglet");
+      void this.logout();
+      return;
+    }
+
+    if (external.id === currentId) return;
+    if (this.#identityFrozen) return;
+
+    console.warn(
+      "[GlobalState] Identité changée dans un autre onglet — session suspendue",
+    );
+    this.#identityFrozen = true;
+    this.sessionConflict.externalEmail = external.email;
+    this.sessionConflict.isOpen = true;
+    void sessionOrchestrator.suspend();
   }
 
   /**
@@ -502,6 +588,10 @@ class GlobalState {
    * détruire.
    */
   async logout(): Promise<void> {
+    // L'utilisateur reprend la main sur le profil : le conflit est résolu.
+    this.#identityFrozen = false;
+    this.sessionConflict.isOpen = false;
+    this.sessionConflict.externalEmail = null;
     this.#endingSession = true;
     try {
       await sessionOrchestrator.endSession();
@@ -694,6 +784,17 @@ class GlobalState {
     isRunning: false,
     name: "",
     progress: 0,
+  });
+
+  /**
+   * Conflit d'identité inter-onglets : un autre onglet a pris un autre compte
+   * dans ce profil navigateur. Le modal est impératif (non fermable, deux
+   * actions) et le cache affiché reste celui de l'identité sortante — aucune
+   * purge tant que l'utilisateur n'a pas choisi.
+   */
+  sessionConflict = $state({
+    isOpen: false,
+    externalEmail: null as string | null,
   });
 
   authModal = $state({

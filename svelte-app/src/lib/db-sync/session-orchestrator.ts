@@ -158,6 +158,12 @@ export class SessionOrchestrator {
    * joins in-flight des stores absorbent le chevauchement login/resync.
    */
   #isResyncing = false;
+  /**
+   * Session suspendue par une transition d'identité externe (ADR 0007 §8) :
+   * le profil navigateur porte déjà un autre compte, tout fetch/resync de
+   * cette session doit être coupé sans purger le cache affiché.
+   */
+  #isSuspended = false;
 
   constructor(
     handlers: SessionOrchestratorHandlers,
@@ -187,6 +193,10 @@ export class SessionOrchestrator {
     identity: { userId: string | null },
     isStale: () => boolean,
   ): Promise<boolean> {
+    if (this.#isSuspended) {
+      console.warn("[sync] Session suspendue — démarrage ignoré");
+      return false;
+    }
     const authenticated = identity.userId !== null;
     console.log(
       `[sync] Démarrage de session (${authenticated ? "authentifiée" : "visiteur"})...`,
@@ -268,6 +278,9 @@ export class SessionOrchestrator {
    * doit être arrêtée avant que l'identité ne disparaisse.
    */
   async endSession(): Promise<void> {
+    // Une session fermée n'a plus d'identité externe à protéger : une
+    // prochaine ouverture (login dans cet onglet) repart d'un état neuf.
+    this.#isSuspended = false;
     console.log("[sync] Fin de session...");
     try {
       await teardownRealtimeSignals();
@@ -281,6 +294,44 @@ export class SessionOrchestrator {
       console.error("[sync] Fermeture du transport SSE échouée:", err);
     }
     console.log("[sync] Session fermée");
+  }
+
+  // ===========================================================================
+  // SUSPENSION — transition d'identité externe (ADR 0007 §8)
+  // ===========================================================================
+
+  /** Vrai quand une transition d'identité externe a gelé cette session. */
+  get isSuspended(): boolean {
+    return this.#isSuspended;
+  }
+
+  /**
+   * Gèle la session sans purger : un autre onglet a changé d'identité dans
+   * le même profil navigateur. La connexion SSE est coupée (sinon un
+   * resync d'arrière-plan fetcherait avec le token externe et écrirait une
+   * autre identité dans le cache affiché) ; l'utilisateur garde ses données
+   * et choisit de recharger ou de se déconnecter. Idempotent.
+   */
+  async suspend(): Promise<void> {
+    if (this.#isSuspended) return;
+    this.#isSuspended = true;
+    if (this.#resyncTimeout) {
+      clearTimeout(this.#resyncTimeout);
+      this.#resyncTimeout = null;
+    }
+    console.warn(
+      "[sync] Session suspendue — identité modifiée dans un autre onglet",
+    );
+    try {
+      await teardownRealtimeSignals();
+    } catch (err) {
+      console.error("[sync] Teardown des signaux SSE échoué:", err);
+    }
+    try {
+      await pb.realtime.unsubscribe();
+    } catch (err) {
+      console.error("[sync] Fermeture du transport SSE échouée:", err);
+    }
   }
 
   // ===========================================================================
@@ -346,6 +397,7 @@ export class SessionOrchestrator {
    * une passe est déjà en vol. La passe effective est `performResync`.
    */
   #scheduleResync(trigger: ResyncTrigger): void {
+    if (this.#isSuspended) return;
     if (this.#isResyncing) {
       console.warn(
         `[sync] Resync already in progress, skipping trigger (reason=${trigger.reason})`,
@@ -375,6 +427,10 @@ export class SessionOrchestrator {
     forceReconnect: boolean,
     reason: ResyncReason,
   ): Promise<void> {
+    if (this.#isSuspended) {
+      console.warn("[sync] Resync ignoré — session suspendue");
+      return;
+    }
     if (forceReconnect && !pb.realtime.isConnected) {
       console.warn(
         "[sync] SSE déconnecté — reconnexion laissée au SDK PocketBase (resync delta en cours)",
@@ -563,6 +619,7 @@ export class SessionOrchestrator {
    * `subscribe()` nu — les souscriptions ne sont pas idempotentes.
    */
   async #ensureRealtime(): Promise<void> {
+    if (this.#isSuspended) return;
     const stale = this.#registry
       .withCapability("setupRealtime")
       .filter((p) => !p.realtimeActive);

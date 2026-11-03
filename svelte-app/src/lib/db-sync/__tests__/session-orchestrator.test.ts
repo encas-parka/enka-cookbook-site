@@ -1069,6 +1069,86 @@ describe("400/403/404 — ni session expirée ni serveur injoignable", () => {
   });
 });
 
+describe("suspension — transition d'identité externe", () => {
+  it("suspend ferme signaux puis transport et gèle session + resync", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    const participant = stubParticipant("a", {
+      caps: {
+        syncInitial: vi.fn(async () => {}),
+        syncRevalidate: vi.fn(async () => {}),
+        setupRealtime: vi.fn(async () => {}),
+      },
+    });
+    registry.register(participant);
+
+    await orchestrator.suspend();
+
+    expect(orchestrator.isSuspended).toBe(true);
+    expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
+    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+    await orchestrator.performResync(false, "online");
+
+    expect(outcome).toBe(false);
+    expect(participant.syncInitial).not.toHaveBeenCalled();
+    expect(participant.syncRevalidate).not.toHaveBeenCalled();
+    expect(participant.setupRealtime).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+  });
+
+  it("suspend est idempotent : une seule fermeture du transport", async () => {
+    const { orchestrator } = makeHarness();
+
+    await orchestrator.suspend();
+    await orchestrator.suspend();
+
+    expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
+    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("un déclencheur pendant la suspension ne programme aucun resync", async () => {
+    vi.useFakeTimers();
+    try {
+      const { registry, orchestrator } = makeHarness();
+      const revalidate = vi.fn(async () => {});
+      registry.register(
+        stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+      );
+      await orchestrator.suspend();
+
+      orchestrator.notifyOnline();
+      await vi.advanceTimersByTimeAsync(600);
+
+      expect(revalidate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("endSession lève la suspension : le login suivant repart d'un état neuf", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const participant = stubParticipant("a", {
+      caps: { syncInitial: vi.fn(async () => {}) },
+    });
+    registry.register(participant);
+
+    await orchestrator.suspend();
+    await orchestrator.endSession();
+
+    expect(orchestrator.isSuspended).toBe(false);
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+    expect(outcome).toBe(true);
+    expect(participant.syncInitial).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("timer de sûreté 24 h (filet best-effort)", () => {
   beforeEach(() => {
     vi.useFakeTimers();

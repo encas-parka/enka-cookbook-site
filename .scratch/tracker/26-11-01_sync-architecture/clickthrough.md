@@ -206,8 +206,12 @@ par todo) via `EventTodosStore` — plus aucun read-modify-write sur le JSON
 2. `[H]` **Coche concurrente** — **P7** : ghald et marion cochent deux tâches
    différentes en même temps → les deux statuts persistent (aucun écrasement
    mutuel).
-3. `[N]` **Todos d'archive visibles** — les 17 todos issus du pipeline (base
-   dev) sont visibles dans l'UI, groupés par `taskOn` (avant/pendant/après).
+3. `[N]` **Todos d'archive visibles** — les todos issus du pipeline (base dev)
+   sont visibles dans l'UI, groupés par `taskOn` (avant/pendant/après).
+   *Compte non figé : le 17 de la première rédaction est périmé (mesuré le
+   03-11 : 11 todos sur l'event « Passe navigateur 20-10 », 5 avant / 6
+   pendant — le regroupement est le critère, pas le total. Ticket validé par
+   la passe du 02-11.)*
 4. `[M]` **Import one-shot rejoué** — rejeu contrôlé du script d'import (la
    bascule rouvre sciemment le pipeline) → 0 doublon, ids conservés. **À
    exécuter par l'auteur**, base dev jetable.

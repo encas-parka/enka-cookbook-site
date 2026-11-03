@@ -230,11 +230,16 @@ function resolveFilter(
  * PocketBase (l'auth figée de la socket ne correspond plus à celle du client) :
  * il est classé et signalé à l'orchestrateur, qui possède la récupération
  * bornée (ADR 0007 §8). Tout autre rejet reste tel quel.
+ *
+ * Un rejet d'entrée **inactive** (désabonnée oubliée pendant l'établissement)
+ * n'est pas signalé : la récupération appartient à la session qui a créé la
+ * déclaration, pas à une session déjà fermée. La classification reste posée
+ * pour `lastError()` et le diagnostic.
  */
-function classifySubscriptionError(err: unknown): unknown {
+function classifySubscriptionError(err: unknown, active: boolean): unknown {
   if (!isForbiddenRealtimeError(err)) return err;
   const mismatch = new RealtimeAuthMismatchError(err);
-  reportRealtimeAuthMismatch(mismatch);
+  if (active) reportRealtimeAuthMismatch(mismatch);
   return mismatch;
 }
 
@@ -709,7 +714,7 @@ export function createSyncCollection<T extends PbDoc>(
         },
       );
     } catch (err) {
-      subscriptionError = classifySubscriptionError(err);
+      subscriptionError = classifySubscriptionError(err, true);
       settle(false);
       console.error(
         `[pb-sync] subscribe ${subId} échoué (${collectionName}/${topic}):`,
@@ -743,7 +748,7 @@ export function createSyncCollection<T extends PbDoc>(
         settle(true);
       },
       (err) => {
-        subscriptionError = classifySubscriptionError(err);
+        subscriptionError = classifySubscriptionError(err, entry.active);
         // Rejet consommé ici : plus de promesse non gérée. L'entrée quitte
         // le registre — `isRegistered()` redevient faux et le prochain
         // `ensureRealtime` ré-arme la souscription.

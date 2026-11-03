@@ -1347,6 +1347,62 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     expect(statuses).toEqual(["realtime-unavailable"]);
   });
 
+  it("endSession puis 403 tardif : aucune récupération, aucun signaux réarmés", async () => {
+    const { registry, orchestrator, ensureRealtimeSignals } = makeHarness();
+    const setupRealtime = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", {
+        caps: { setupRealtime },
+        realtimeActive: false,
+        resetRealtime: () => {},
+      }),
+    );
+    await orchestrator.endSession();
+    // Isole le protocole de récupération du teardown de `endSession`.
+    realtimeState.unsubscribe.mockClear();
+    ensureRealtimeSignals.mockClear();
+    vi.mocked(resetRealtimeSignals).mockClear();
+
+    reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
+    expect(resetRealtimeSignals).not.toHaveBeenCalled();
+    expect(ensureRealtimeSignals).not.toHaveBeenCalled();
+    expect(setupRealtime).not.toHaveBeenCalled();
+  });
+
+  it("endSession pendant l'armement des signaux : teardown tardif, aucun fetch ni statut", async () => {
+    const { registry, statuses, orchestrator, ensureRealtimeSignals } =
+      makeHarness();
+    const gate = deferred();
+    ensureRealtimeSignals.mockImplementation(() => gate.promise);
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+
+    const resync = orchestrator.performResync(false, "online");
+    await vi.waitFor(() =>
+      expect(ensureRealtimeSignals).toHaveBeenCalledTimes(1),
+    );
+
+    await orchestrator.endSession();
+    expect(statuses).toEqual([]);
+    // Le teardown d'endSession est passé avant la résolution de l'init ;
+    // seul le nettoyage de la garde post-await reste à observer.
+    vi.mocked(teardownRealtimeSignals).mockClear();
+
+    gate.resolve();
+    await resync;
+
+    expect(revalidate).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+    // L'init a installé ses signaux pour une session morte : ils sont
+    // refermés au lieu de rester un PB_CONNECT zombie.
+    expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
+  });
+
   it("suspendue, la récupération est ignorée (aucun transport rouvert)", async () => {
     const { registry, orchestrator } = makeHarness();
     registry.register(

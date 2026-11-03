@@ -210,6 +210,21 @@ export class SessionOrchestrator {
    * récupération dont les awaits étaient en vol.
    */
   #recoveryGeneration = 0;
+  /**
+   * Session fermée par `endSession` : plus aucun protocole realtime tardif
+   * (récupération 403, préambule de resync, ré-armement des signaux) ne doit
+   * réouvrir le transport. `startSession` rouvre la session ; l'état initial
+   * est « ouverte » car l'orchestrateur ne connaît pas le boot avant son
+   * premier appel.
+   */
+  #sessionClosed = false;
+  /**
+   * Génération de session : incrémentée à l'ouverture et à la fermeture.
+   * Un resync ou une récupération capture la sienne et abandonne après ses
+   * awaits si une autre session a pris la main (même rôle que le `isStale`
+   * de `startSession`, côté orchestrateur).
+   */
+  #sessionGeneration = 0;
 
   constructor(
     handlers: SessionOrchestratorHandlers,
@@ -249,6 +264,8 @@ export class SessionOrchestrator {
       console.warn("[sync] Session suspendue — démarrage ignoré");
       return false;
     }
+    this.#sessionClosed = false;
+    this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
     // Une nouvelle session supersède une récupération encore en vol.
     this.#recoveryGeneration++;
@@ -344,6 +361,8 @@ export class SessionOrchestrator {
     // Une session fermée n'a plus d'identité externe à protéger : une
     // prochaine ouverture (login dans cet onglet) repart d'un état neuf.
     this.#isSuspended = false;
+    this.#sessionClosed = true;
+    this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
     // Abandonne une récupération en vol : ses awaits ne doivent pas ré-armer
     // le realtime d'une session fermée.
@@ -397,6 +416,7 @@ export class SessionOrchestrator {
     // Abandonne une récupération en vol : aucun ré-armement ne doit suivre
     // le gel de la session.
     this.#recoveryGeneration++;
+    this.#sessionGeneration++;
     this.#isRecoveringRealtime = false;
     if (this.#resyncTimeout) {
       clearTimeout(this.#resyncTimeout);
@@ -481,6 +501,7 @@ export class SessionOrchestrator {
    */
   #scheduleResync(trigger: ResyncTrigger): void {
     if (this.#isSuspended) return;
+    if (this.#sessionClosed) return;
     if (this.#isRecoveringRealtime) {
       console.warn(
         `[sync] Récupération realtime en vol — déclencheur ignoré (reason=${trigger.reason})`,
@@ -520,10 +541,19 @@ export class SessionOrchestrator {
       console.warn("[sync] Resync ignoré — session suspendue");
       return;
     }
+    if (this.#sessionClosed) {
+      console.warn("[sync] Resync ignoré — session fermée");
+      return;
+    }
     if (this.#isRecoveringRealtime) {
       console.warn("[sync] Resync ignoré — récupération realtime en vol");
       return;
     }
+    const sessionGeneration = this.#sessionGeneration;
+    const staleSession = () =>
+      this.#isSuspended ||
+      this.#sessionClosed ||
+      sessionGeneration !== this.#sessionGeneration;
     if (forceReconnect && !pb.realtime.isConnected) {
       console.warn(
         "[sync] SSE déconnecté — reconnexion laissée au SDK PocketBase (resync delta en cours)",
@@ -540,11 +570,26 @@ export class SessionOrchestrator {
     if ((await this.#proactiveAuthRefresh(authenticated)) === "refused") {
       return;
     }
+    // Session fermée/suspendue pendant le refresh : ne pas armer les signaux
+    // d'une session morte (sinon PB_CONNECT démarre après le teardown).
+    if (staleSession()) return;
 
     // Préambule signaux (idempotent) : un boot/login hors-ligne dont l'init
     // PB_CONNECT avait échoué se répare au premier retour réseau/onglet.
     if (authenticated) {
       await this.#handlers.ensureRealtimeSignals();
+      if (this.#isSuspended || this.#sessionClosed) {
+        // L'init s'est résolue après le teardown de la session : refermer
+        // les signaux qu'elle vient d'installer (aucun PB_CONNECT zombie).
+        try {
+          await teardownRealtimeSignals();
+        } catch (err) {
+          console.error("[sync] Teardown des signaux SSE échoué:", err);
+        }
+        return;
+      }
+      // Une nouvelle session a pris la main : elle possède ses signaux.
+      if (sessionGeneration !== this.#sessionGeneration) return;
     }
 
     const participants = this.#registry
@@ -553,6 +598,9 @@ export class SessionOrchestrator {
     const results = await Promise.allSettled(
       participants.map((p) => p.syncRevalidate!()),
     );
+    // Session remplacée pendant les fetchs : aucun statut pour une session
+    // qui n'est plus la courante.
+    if (staleSession()) return;
     const outcome = this.#handleNetworkPhase(results, {
       refusal:
         "[sync] Resync refusé par le serveur (401/400) — réauth demandée",
@@ -563,6 +611,9 @@ export class SessionOrchestrator {
 
     if (authenticated) {
       await this.#ensureRealtime();
+      // Session fermée/suspendue pendant le ré-armement : le verdict ne doit
+      // pas écrire un statut pour une session morte.
+      if (staleSession()) return;
       // « Connecté » exige un resync complet ET un direct réellement vivant :
       // socket haute ET toutes les déclarations realtime vivantes
       // (`isLive()` — enregistrée + submit accepté, ADR 0007 §3). Un 403 de
@@ -783,9 +834,16 @@ export class SessionOrchestrator {
    * concurrent de re-souscrire sur le transport en cours de wipe. Un second
    * 403 ne récupère plus : log (+ resync de constatation sur le chemin
    * listener), pas de boucle, pas de rechargement forcé.
+   *
+   * Bornée à la session : un 403 tardif d'une entrée déjà oubliée (ou reçu
+   * après `endSession`) ne réarme ni les signaux ni les déclarations d'une
+   * session fermée ; un changement de génération de session pendant le
+   * protocole l'abandonne à son prochain await.
    */
   async #recoverRealtimeAuthMismatch(observe: boolean): Promise<void> {
     if (this.#isSuspended) return;
+    if (this.#sessionClosed) return;
+    if (!this.#handlers.isAuthenticated()) return;
     if (this.#isRecoveringRealtime) {
       console.warn("[sync] Récupération realtime déjà en vol — ignorée");
       return;
@@ -805,9 +863,13 @@ export class SessionOrchestrator {
 
     this.#realtimeAuthRecovered = true;
     const generation = ++this.#recoveryGeneration;
+    const sessionGeneration = this.#sessionGeneration;
     this.#isRecoveringRealtime = true;
     const aborted = () =>
-      this.#isSuspended || generation !== this.#recoveryGeneration;
+      this.#isSuspended ||
+      this.#sessionClosed ||
+      generation !== this.#recoveryGeneration ||
+      sessionGeneration !== this.#sessionGeneration;
 
     console.warn(
       "[sync] 403 d'auth realtime — récupération bornée : reset des déclarations, du transport et des signaux",

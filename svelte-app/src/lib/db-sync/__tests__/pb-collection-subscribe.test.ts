@@ -201,6 +201,39 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
     }
   });
 
+  it("rejet tardif d'une entrée inactive : classé mais non signalé (session close)", async () => {
+    const listener = vi.fn();
+    setRealtimeAuthMismatchListener(listener);
+    try {
+      let reject!: (err: unknown) => void;
+      fake.collection = () => ({
+        subscribe: vi.fn(
+          () =>
+            new Promise<() => Promise<void>>((_resolve, r) => {
+              reject = r;
+            }),
+        ),
+      });
+      const col = createSyncCollection<Main>(
+        fake as unknown as PocketBase,
+        db.events,
+        "events",
+      );
+
+      const ref = col.subscribe();
+      await col.unsubscribeAll();
+      // L'entrée est oubliée quand le rejet arrive : il ne doit pas relancer
+      // la récupération d'une session qui l'a déjà abandonnée.
+      reject(Object.assign(new Error("forbidden"), { status: 403 }));
+      await expect(ref.established).resolves.toBe(false);
+
+      expect(col.lastError()).toBeInstanceOf(RealtimeAuthMismatchError);
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      setRealtimeAuthMismatchListener(null);
+    }
+  });
+
   it("un rejet non-403 reste brut (aucune classification abusive)", async () => {
     const listener = vi.fn();
     setRealtimeAuthMismatchListener(listener);

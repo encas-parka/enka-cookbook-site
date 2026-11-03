@@ -40,9 +40,10 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
 }
 
 // Resync intra-session (retour d'onglet, retour réseau, reconnexion SSE) :
-// la mécanique (debounce, seuils, garde ré-entrée, itération registre,
-// verdict de statut) vit dans l'orchestrateur de session (ADR 0005) —
-// main.ts ne garde que le câblage des déclencheurs DOM/SSE.
+// la mécanique (debounce, seuils, rejeu unique d'un déclencheur pendant une
+// passe, itération registre, verdict de statut) vit dans l'orchestrateur de
+// session (ADR 0005) — main.ts ne garde que le câblage des déclencheurs
+// DOM/SSE.
 
 // Retour d'onglet après absence prolongée (prod + dev).
 document.addEventListener("visibilitychange", () => {

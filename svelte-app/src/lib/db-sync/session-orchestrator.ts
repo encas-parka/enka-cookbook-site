@@ -181,11 +181,18 @@ export class SessionOrchestrator {
   /** Timer du debounce de resync. */
   #resyncTimeout: ReturnType<typeof setTimeout> | null = null;
   /**
-   * Garde de ré-entrée : un déclencheur arrivant pendant un resync est
-   * droppé (avec warn) au lieu d'empiler des resyncs concurrents. Les
-   * joins in-flight des stores absorbent le chevauchement login/resync.
+   * Passe de resync en vol. Un déclencheur qui arrive pendant ce temps est
+   * mémorisé (`#pendingTrigger`) et rejoué UNE fois en fin de passe — jamais
+   * perdu jusqu'au déclencheur suivant, jamais boucle (ADR 0008 §7).
    */
   #isResyncing = false;
+  /**
+   * Déclencheur arrivé pendant la passe en vol : raison la plus récente,
+   * `forceReconnect` en OU. Consommé par la passe de rejeu unique.
+   */
+  #pendingTrigger: ResyncTrigger | null = null;
+  /** Vrai pendant la passe de rejeu — un déclencheur y est abandonné. */
+  #isReplaying = false;
   /**
    * Session suspendue par une transition d'identité externe (ADR 0007 §8) :
    * le profil navigateur porte déjà un autre compte, tout fetch/resync de
@@ -276,6 +283,9 @@ export class SessionOrchestrator {
     this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
     this.#degradedRealtimeResyncs = 0;
+    // Un déclencheur hérité d'une session précédente n'a plus de sens.
+    this.#pendingTrigger = null;
+    this.#isReplaying = false;
     // Une nouvelle session supersède une récupération encore en vol.
     this.#recoveryGeneration++;
     this.#isRecoveringRealtime = false;
@@ -374,6 +384,8 @@ export class SessionOrchestrator {
     this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
     this.#degradedRealtimeResyncs = 0;
+    this.#pendingTrigger = null;
+    this.#isReplaying = false;
     // Abandonne une récupération en vol : ses awaits ne doivent pas ré-armer
     // le realtime d'une session fermée.
     this.#recoveryGeneration++;
@@ -429,6 +441,8 @@ export class SessionOrchestrator {
     this.#sessionGeneration++;
     this.#isRecoveringRealtime = false;
     this.#degradedRealtimeResyncs = 0;
+    this.#pendingTrigger = null;
+    this.#isReplaying = false;
     if (this.#resyncTimeout) {
       clearTimeout(this.#resyncTimeout);
       this.#resyncTimeout = null;
@@ -507,8 +521,11 @@ export class SessionOrchestrator {
   }
 
   /**
-   * Fusionne les déclencheurs rapprochés en un seul resync, droppé (warn) si
-   * une passe est déjà en vol. La passe effective est `performResync`.
+   * Fusionne les déclencheurs rapprochés en un seul resync (debounce). Un
+   * déclencheur arrivé pendant une passe est mémorisé et rejoué une fois en
+   * fin de passe ; celui qui arrive pendant le rejeu est abandonné avec log —
+   * borne à deux passes, pas de boucle `PB_CONNECT` → resync → … (ADR 0008
+   * §7).
    */
   #scheduleResync(trigger: ResyncTrigger): void {
     if (this.#isSuspended) return;
@@ -520,21 +537,68 @@ export class SessionOrchestrator {
       return;
     }
     if (this.#isResyncing) {
-      console.warn(
-        `[sync] Resync already in progress, skipping trigger (reason=${trigger.reason})`,
+      if (this.#isReplaying) {
+        console.warn(
+          `[sync] Déclencheur arrivé pendant le rejeu — abandonné (reason=${trigger.reason})`,
+        );
+        return;
+      }
+      this.#pendingTrigger = {
+        reason: trigger.reason,
+        forceReconnect:
+          (this.#pendingTrigger?.forceReconnect ?? false) ||
+          trigger.forceReconnect,
+      };
+      console.log(
+        `[sync] Déclencheur mémorisé pour rejeu (reason=${trigger.reason})`,
       );
       return;
     }
     if (this.#resyncTimeout) clearTimeout(this.#resyncTimeout);
-    this.#resyncTimeout = setTimeout(async () => {
+    this.#resyncTimeout = setTimeout(() => {
       this.#resyncTimeout = null;
-      this.#isResyncing = true;
-      try {
-        await this.performResync(trigger.forceReconnect, trigger.reason);
-      } finally {
-        this.#isResyncing = false;
-      }
+      void this.#runResyncPasses(trigger);
     }, RESYNC_DEBOUNCE_MS);
+  }
+
+  /**
+   * Exécute la passe déclenchée, puis le rejeu mémorisé s'il y en a un. Le
+   * rejeu n'est pas re-rejouable : `#isReplaying` coupe tout déclencheur qui
+   * arriverait pendant lui.
+   */
+  async #runResyncPasses(trigger: ResyncTrigger): Promise<void> {
+    this.#isResyncing = true;
+    try {
+      await this.performResync(trigger.forceReconnect, trigger.reason);
+      const pending = this.#pendingTrigger;
+      this.#pendingTrigger = null;
+      if (!pending) return;
+      if (
+        this.#isSuspended ||
+        this.#sessionClosed ||
+        this.#isRecoveringRealtime
+      ) {
+        console.warn(
+          `[sync] Rejeu abandonné — session indisponible (reason=${pending.reason})`,
+        );
+        return;
+      }
+      this.#isReplaying = true;
+      console.log(
+        `[sync] Rejeu du déclencheur mémorisé (reason=${pending.reason})`,
+      );
+      try {
+        await this.performResync(pending.forceReconnect, pending.reason);
+      } finally {
+        this.#isReplaying = false;
+      }
+    } finally {
+      this.#isResyncing = false;
+      this.#isReplaying = false;
+      // Rien ne survit au rejeu : les déclencheurs ultérieurs repartent d'un
+      // nouvel état, abandonnés pendant le rejeu (log ci-dessus).
+      this.#pendingTrigger = null;
+    }
   }
 
   /**

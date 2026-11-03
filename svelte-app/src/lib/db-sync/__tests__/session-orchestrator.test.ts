@@ -20,8 +20,9 @@
  *    session), sans realtime ; authentifié = tous, y compris les
  *    event-scopés à la revalidation (no-op hors scope actif) mais exclus
  *    des phases de session ;
- *  - mécanique des déclencheurs : debounce 500 ms, seuil 30 s, garde de
- *    ré-entrée, bfcache (pageshow persisted sans visibilitychange préalable) ;
+ *  - mécanique des déclencheurs : debounce 500 ms, seuil 30 s, rejeu unique
+ *    d'un déclencheur arrivé pendant une passe, bfcache (pageshow persisted
+ *    sans visibilitychange préalable) ;
  *  - taxonomie (ADR 0007 §7) : un `400` n'est un refus d'auth que sur
  *    `authRefresh` (ou `response.code === 401`) ; `403`/`404` sont
  *    `forbidden` — ni « expired » ni « unreachable » — et n'interrompent pas
@@ -752,10 +753,11 @@ describe("mécanique des déclencheurs", () => {
     expect(revalidate).not.toHaveBeenCalled();
   });
 
-  it("garde de ré-entrée : un déclencheur pendant une passe en vol est droppé", async () => {
+  it("un déclencheur arrivé pendant une passe est rejoué une fois en fin de passe", async () => {
     const { registry, orchestrator } = makeHarness();
-    const gate = deferred();
-    const revalidate = vi.fn(() => gate.promise);
+    const gates = [deferred(), deferred()];
+    let call = 0;
+    const revalidate = vi.fn(() => gates[call++].promise);
     registry.register(
       stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
     );
@@ -765,13 +767,45 @@ describe("mécanique des déclencheurs", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(revalidate).toHaveBeenCalledTimes(1);
 
-    // En vol : le déclencheur suivant est droppé (warn), pas empilé.
-    orchestrator.notifyOnline();
+    // En vol : le déclencheur est mémorisé, ni perdu ni empilé aussitôt.
+    orchestrator.notifySseReconnect();
     await vi.advanceTimersByTimeAsync(500);
     expect(revalidate).toHaveBeenCalledTimes(1);
 
-    gate.resolve();
+    gates[0].resolve();
     await vi.advanceTimersByTimeAsync(0);
+    // Le rejeu unique part en fin de passe.
+    expect(revalidate).toHaveBeenCalledTimes(2);
+
+    gates[1].resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(revalidate).toHaveBeenCalledTimes(2);
+  });
+
+  it("un déclencheur arrivé pendant le rejeu est abandonné — pas de troisième passe", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const gates = [deferred(), deferred(), deferred()];
+    let call = 0;
+    const revalidate = vi.fn(() => gates[call++].promise);
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+    realtimeState.isConnected = true;
+
+    orchestrator.notifyOnline();
+    await vi.advanceTimersByTimeAsync(500);
+    orchestrator.notifyOnline(); // pendant la passe 1 → mémorisé
+    gates[0].resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(revalidate).toHaveBeenCalledTimes(2); // le rejeu est en vol
+
+    // Pendant le rejeu : abandonné avec warn, aucune boucle.
+    orchestrator.notifyOnline();
+    gates[1].resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(revalidate).toHaveBeenCalledTimes(2);
   });
 
   it("bfcache : pageshow persisted sans visibilitychange préalable suppose une longue absence", async () => {

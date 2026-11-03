@@ -7,15 +7,15 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `eef97392` (ticket 07 + amendement 07b : statut realtime observé, D1 clos) — `mesuré`. Arbre non propre : `docs/ui-conventions.md` est un WIP étranger (voir ligne dédiée), non commité.
+- **HEAD** : `166f998c` (ticket 07 + amendement 07b + refresh du rapport) — `mesuré`.
 - **Périmètre** : tickets `05` … `20` (16 tickets).
-- **Arbre** : propre (`git status --short` vide) (`mesuré`).
+- **Arbre** : **non propre** — `docs/ui-conventions.md` modifié (WIP étranger, non commité, hors run) ; tout le reste est propre (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
 - **Parallélisme** : séquentiel (choix utilisateur « au plus simple »).
 - **Claim étrangère** : `.scratch/wip/ticket15-ui-frontiere.md` — `status: AWAITING-OK`, mtime 2026-11-02 13:44, périmètre `services/pb-auth.ts`, `pb-invitations.ts`, routes `ResetPassword`/`UserPage`/`VerifyEmailPage`/`JoinPage`, `EmailVerificationAlert.svelte`. **Zones disjointes du ticket 15 de ce lot** (harnais), mais **recouvrement avec le ticket 17** sur `pb-invitations.ts` (voir § Carte des écritures). Ne pas supprimer.
 - **WIP étranger daté (03-11 19:22)** : worktree lié `.scratch/proto-surfaces` sur la branche `proto/ui-surfaces`, posé sur `edc7217e` (ancêtre de HEAD) — travail parallèle de l'utilisateur, hors zones du run ; ne pas toucher.
 - **WIP étranger (amendement 07b, 03-11)** : `docs/ui-conventions.md` modifié dans l'arbre pendant la session (section « Surfaces et profondeur », chantier UI hors run) — non touché, non committé, laissé à son auteur.
-- **Base de dev PocketBase** : serveur de l'utilisateur sur `8090` (PID 198026) pendant le ticket 14 ; la migration `1793729545_event_materiel_weak_refs.js` **n'est pas encore appliquée en place** — elle le sera au prochain `bun run dev:pb`. Typegen et sonde 14 ont tourné sur une copie `".backup"` (`mesuré`).
+- **Base de dev PocketBase** : la migration `1793729545_event_materiel_weak_refs.js` **est appliquée en place** (vérifié : `_migrations`, `_collections.fields` = `text/text`, serveur PID 268690) — la note « non appliquée » du ticket 14 est périmée. Typegen et sonde 14 avaient tourné sur une copie `".backup"` (`mesuré`).
 - **Baseline** : les 3 migrations `updated_users.js` (`30 j → 6 j → 10 s → 30 j`) sont dans le commit de baseline. Net no-op (état final `30 j`). Laissées en place ; pas de réécriture d'historique.
 
 ### Canon de tests (une seule exécution)
@@ -33,8 +33,6 @@
 **Canon courant (après 07)** : **124 fichiers / 870 tests verts** (`/tmp/orchestrate/tests-07.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-07.log`) ; cycles **427 fichiers / 1804 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-07.log`).
 
 **Canon courant (après 07b)** : **124 fichiers / 872 tests verts** (`/tmp/orchestrate/tests-07b.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-07b.log`) ; cycles **427 fichiers / 1804 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-07b.log`).
-
-**Canon courant (après 07b — amendement statut)** : **124 fichiers / 872 tests verts** (`/tmp/orchestrate/tests-07b.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-07b.log`) ; cycles **427 fichiers / 1804 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-07b.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -498,6 +496,19 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **Tests** : +28 (842 → 870), puis +2 (872 après l'amendement 07b). `session-orchestrator.test.ts` : 6 cas taxonomie, 4 suspension, 5 récupération bornée ; `pb-collection-subscribe.test.ts` +2 (403 classé/signalé, 500 brut) ; `globalstate-tab-identity.test.ts` (6) ; `IdentityConflictModal.test.ts` (6). Aucun test existant ne pinçait « 400 = expirée » ou « 403 = injoignable » — le `400` testé était celui d'`authRefresh`, conservé.
 - **Cycles** : 1784 → 1804 arêtes (nouveau module importé par `pb-collection` et `session-orchestrator` ; composant + tests dans le graphe). Aucun cycle nouveau.
 - **Limite** : la barrière de génération du moteur de fetch (ticket 08) reste la garde des fetches déclenchés hors orchestrateur (init event-scoped, pages). Ici, la suspension couvre `startSession`/`performResync`/déclencheurs/ré-armement — le périmètre possédé par l'orchestrateur.
+
+## Code review intermédiaire — propositions (non tranchées)
+
+Review `9e89a9b0..166f998c` (axes Standards + Spec). Findings convergents des deux axes ; **aucune application sans décision**.
+
+- **CRITIQUE — la récupération 403 ne ré-arme rien** : `pb.realtime.unsubscribe()` sans topic vide la map SDK (y compris `PB_CONNECT`) ; les entrées app-side restent `accepted`, `realtimeActive` reste vrai, `#ensureRealtime` ne rejoue donc personne. Le statut peut afficher `connected` sur un direct mort. Les tests 07b ne modélisent pas la fermeture SDK, donc ne peuvent pas rougir.
+- **ÉLEVÉ — `unsubscribe` pendant l'établissement fuit la souscription SDK** : `entry.unsub` encore null → on attend `established` sans jamais appeler le handle résolu.
+- **ÉLEVÉ — ré-armement event-scoped absent alors que les docs le revendiquent** (`README`, décision 05, ADR 0007 Conséquences) : `EventMaterielStore` / `EventTodosStore` / `ProductsStore` n'exposent pas `setupRealtime`.
+- **MOYEN — signaux SSE jamais ré-armés après un démarrage hors-ligne** : seul `startSession` appelle `ensureRealtimeSignals`.
+- **MOYEN — tout 403 d'établissement classé `isSameAuth`** : élargissement de fait, à documenter ou discriminer.
+- **MOYEN — la suspension 07 ne couvre pas les fetchs déclenchés par les pages** : la barrière est le ticket 08, la doc sur-affirme.
+- **FAIBLE — docs de statut périmées** (`401/400 → expired` dans `docs/svelte-app.md` / `StatusBarStore`), **ADR 0007 §2** désaligné, **`accepted` ≠ submit accepté**, **`realtimeLive` optionnel sans assertion d'architecture**, **bloc de filtre dupliqué** (3 stores).
+- **LATENT — import weak-ref** : `2-transform-data.ts` passe encore par `resolveRelation` (orphelin → `null` + warn), alors que l'ADR 0010 le rend légitime.
 
 ## Findings différés
 

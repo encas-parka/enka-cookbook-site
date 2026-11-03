@@ -160,11 +160,11 @@ export type EventMaterielRecord<Tspecs = unknown> = {
 	fromTeamName?: string
 	groupId?: string
 	id: string
-	loanId?: RecordIdString
+	loanId?: string
 	name?: string
 	notes?: string
 	quantity?: number
-	sourceMaterielId?: RecordIdString
+	sourceMaterielId?: string
 	specs?: null | Tspecs
 	status?: EventMaterielStatusOptions
 	type?: EventMaterielTypeOptions

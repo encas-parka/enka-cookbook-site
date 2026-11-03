@@ -7,7 +7,7 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `fe244388` (tiers code du ticket 05 ; le tier docs part avec ce rapport) — `mesuré`.
+- **HEAD** : `765e9127` (ticket 05 atterri ; arbre propre) — `mesuré`.
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : propre (`git status --short` vide) (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.

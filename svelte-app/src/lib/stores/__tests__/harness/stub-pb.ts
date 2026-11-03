@@ -31,6 +31,41 @@
  *   of the group), like the real server — SQLite semantics (NULL never
  *   clashes, self excluded on update)
  *
+ * Write guarantees (what a test may rely on):
+ * - a batch executes every sub-request against shadow copies of the touched
+ *   collections and commits only when ALL of them succeed: one failing
+ *   sub-request (404, validation, injected) leaves the server untouched —
+ *   this is the atomicity the write-path tickets assert
+ * - `failNextBatch()` / `failBatchAt()` inject that failure deterministically
+ *   (one queued failure consumed per `send()`, zero-based indices) and answer
+ *   the real wire envelope: `400 "Batch transaction failed."` with the inner
+ *   error under `data.requests.N`
+ * - a create carrying an id that already exists is rejected with 400
+ *   `validation_not_unique` on `id`: a client id behaves as an idempotency
+ *   key, never absorbed as an update (that is what `upsert` is for)
+ * - `defineRelations()` / `defineUniqueIndexes()` are opt-in: a collection
+ *   with no declaration accepts any value, which is how weak references
+ *   (text ids, `event_materiel.sourceMaterielId`) stay writable — the stub
+ *   cannot read the real schema, declaring it is the test's job
+ * - realtime: `collection().subscribe(topic, cb, { filter })` evaluates the
+ *   filter AT EMIT against the record, reusing the lexical evaluator of
+ *   `getFullList`/`getList` — an event is delivered only to subscribers whose
+ *   filter matches it (and whose topic matches `*` or the record id); without
+ *   a filter every event of the topic is delivered
+ *
+ * Not simulated (do not assert on these in the stub):
+ * - network: latency, retries, offline transitions, request cancellation;
+ * - SSE lifecycle: connection state (`pb.realtime.isConnected`),
+ *   `onDisconnect`, automatic reconnection, the ~30min connection cap — tests
+ *   of those mock the realtime modules instead;
+ * - API rules and field-type validation beyond the opt-in relations/uniques
+ *   (store tests simulate a rule by spying on `collection()`);
+ * - the per-request envelope of a NATURAL batch failure: a 404 or validation
+ *   error thrown inside a batch surfaces raw (no `data.requests.N` wrapping);
+ *   injected failures do use the real envelope;
+ * - file uploads, and response shaping (`fields`/`expand` are accepted and
+ *   ignored).
+ *
  * Usage in a test file:
  * ```ts
  * vi.mock("pocketbase", async () => {
@@ -596,19 +631,118 @@ function notUniqueError(fields: string[], verb: string): FakeRequestError {
   return err;
 }
 
+/** Resolve an injected failure to the index of the sub-request it must
+ * abort; a spec that matches nothing is a test bug and throws loudly. */
+function resolveBatchFailureIndex(
+  requests: BatchOp[],
+  target: FakeBatchFailureTarget,
+): number {
+  if ("at" in target) {
+    if (target.at < 0 || target.at >= requests.length) {
+      throw new Error(
+        `[stub-pb] failNextBatch: { at: ${target.at} } is out of range (batch has ${requests.length} sub-request(s))`,
+      );
+    }
+    return target.at;
+  }
+  const indexes = requests.flatMap((req, index) =>
+    req.name === target.collection ? [index] : [],
+  );
+  if (target.index < 0 || target.index >= indexes.length) {
+    throw new Error(
+      `[stub-pb] failNextBatch: "${target.collection}" has no sub-request ${target.index} (${indexes.length} queued)`,
+    );
+  }
+  return indexes[target.index];
+}
+
+/**
+ * Batch failure envelope, as documented by the PB batch API: the outer request
+ * answers 400 and the failing sub-request's error nests under `data.requests.N`
+ * (keys are the zero-based request indices).
+ */
+function batchFailureError(
+  index: number,
+  options: FakeBatchFailureOptions,
+): FakeRequestError {
+  const status = options.status ?? 400;
+  const message = options.message ?? "Failed to process request.";
+  const err = new Error("Batch transaction failed.") as FakeRequestError;
+  err.status = 400;
+  err.response = {
+    code: 400,
+    message: "Batch transaction failed.",
+    data: {
+      requests: {
+        [String(index)]: {
+          code: "batch_request_failed",
+          message: "Batch request failed.",
+          response: { status, message, data: {} },
+        },
+      },
+    },
+  };
+  return err;
+}
+
 /** Realtime payload, as delivered by the PB SSE channel. */
 export interface FakeRealtimeEvent {
   action: "create" | "update" | "delete";
   record: PbRecord;
 }
 
+/** Options accepted by `collection().subscribe()` — `filter` is honored at
+ * emit time, the response-shaping options are accepted and ignored. */
+export interface FakeSubscribeOptions {
+  filter?: string;
+  expand?: string;
+  fields?: string;
+  query?: Record<string, string>;
+}
+
 type SubscribeCallback = (data: FakeRealtimeEvent) => void | Promise<void>;
+
+interface Subscription {
+  topic: string;
+  cb: SubscribeCallback;
+  filter?: string;
+}
+
+/**
+ * Target of an injected batch failure, zero-based:
+ * `{ at }` counts every queued sub-request, `{ collection, index }` counts
+ * only the sub-requests sent to that collection.
+ */
+export type FakeBatchFailureTarget =
+  { at: number } | { collection: string; index: number };
+
+export interface FakeBatchFailureOptions {
+  /** Inner per-request status (the outer batch envelope stays 400). */
+  status?: number;
+  /** Inner per-request message. */
+  message?: string;
+}
+
+type BatchOp =
+  | { kind: "create"; name: string; data: Record<string, unknown> }
+  | {
+      kind: "update";
+      name: string;
+      id: string;
+      data: Record<string, unknown>;
+    }
+  | { kind: "upsert"; name: string; data: Record<string, unknown> }
+  | { kind: "delete"; name: string; id: string };
 
 export class FakePocketBase {
   baseUrl: string;
   #store = new Map<string, PbRecord[]>();
-  #subs = new Map<string, Set<{ topic: string; cb: SubscribeCallback }>>();
+  #subs = new Map<string, Set<Subscription>>();
   #topicSubs = new Map<string, Set<(e: unknown) => void>>();
+  #batchFailures: Array<{
+    target: FakeBatchFailureTarget;
+    options: FakeBatchFailureOptions;
+  }> = [];
 
   // ===========================================================================
   // CUSTOM-TOPIC REALTIME — `pb.realtime.subscribe(topic, cb)` : topics hors
@@ -791,8 +925,9 @@ export class FakePocketBase {
       async subscribe(
         topic: string,
         cb: SubscribeCallback,
+        options?: FakeSubscribeOptions,
       ): Promise<() => Promise<void>> {
-        const entry = { topic, cb };
+        const entry: Subscription = { topic, cb, filter: options?.filter };
         if (!store.#subs.has(name)) store.#subs.set(name, new Set());
         store.#subs.get(name)!.add(entry);
         return async () => {
@@ -812,16 +947,6 @@ export class FakePocketBase {
    */
   createBatch() {
     const store = this;
-    type BatchOp =
-      | { kind: "create"; name: string; data: Record<string, unknown> }
-      | {
-          kind: "update";
-          name: string;
-          id: string;
-          data: Record<string, unknown>;
-        }
-      | { kind: "upsert"; name: string; data: Record<string, unknown> }
-      | { kind: "delete"; name: string; id: string };
     const requests: BatchOp[] = [];
 
     return {
@@ -854,9 +979,17 @@ export class FakePocketBase {
             store.records(batchName).map((r) => ({ ...r })),
           );
         }
+        const injected = store.#batchFailures.shift();
+        const failureIndex = injected
+          ? resolveBatchFailureIndex(requests, injected.target)
+          : -1;
         const results: Array<{ status: number; body: unknown }> = [];
         const guard = store.#writeGuard(shadow);
-        for (const req of requests) {
+        for (let index = 0; index < requests.length; index++) {
+          if (index === failureIndex) {
+            throw batchFailureError(index, injected!.options);
+          }
+          const req = requests[index];
           switch (req.kind) {
             case "create":
               results.push({
@@ -921,7 +1054,11 @@ export class FakePocketBase {
     return copy;
   }
 
-  /** Deliver a realtime event, like the PB SSE channel would. */
+  /**
+   * Deliver a realtime event, like the PB SSE channel would: only subscribers
+   * whose topic matches (`*` or the record id) AND whose server-side filter
+   * matches the record receive it.
+   */
   emit(
     name: string,
     action: FakeRealtimeEvent["action"],
@@ -931,18 +1068,44 @@ export class FakePocketBase {
     const payload: FakeRealtimeEvent = { action, record: { ...pbRecord } };
     const subs = this.#subs.get(name);
     if (!subs) return;
-    for (const entry of subs) {
-      if (entry.topic === "*" || entry.topic === pbRecord.id) {
-        void entry.cb(payload);
-      }
+    for (const entry of [...subs]) {
+      if (entry.topic !== "*" && entry.topic !== pbRecord.id) continue;
+      if (entry.filter && !evaluateFilter(entry.filter, pbRecord)) continue;
+      void entry.cb(payload);
     }
   }
 
-  /** Wipe all server state and subscriptions. */
+  /**
+   * Makes the NEXT `createBatch().send()` fail on one sub-request: the whole
+   * batch is rolled back (nothing committed), like a failed server
+   * transaction. One queued failure is consumed per `send()`; an out-of-range
+   * target throws a harness error at send time rather than passing silently.
+   *
+   * Reachable from every test through `currentFakePb()` — store and component
+   * tests use the same injection as the lib tests.
+   */
+  failNextBatch(
+    target: FakeBatchFailureTarget,
+    options: FakeBatchFailureOptions = {},
+  ): void {
+    this.#batchFailures.push({ target, options });
+  }
+
+  /** Sugar for `failNextBatch({ collection, index })`. */
+  failBatchAt(
+    collection: string,
+    index: number,
+    options: FakeBatchFailureOptions = {},
+  ): void {
+    this.failNextBatch({ collection, index }, options);
+  }
+
+  /** Wipe all server state, subscriptions and pending batch failures. */
   reset(): void {
     this.#store.clear();
     this.#subs.clear();
     this.#topicSubs.clear();
+    this.#batchFailures = [];
     this.authStore.token = "";
     this.authStore.record = null;
     this.authStore.isValid = false;

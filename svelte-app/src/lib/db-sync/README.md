@@ -438,16 +438,17 @@ interface PbSyncOptions<T> {
 
 #### Lifecycle
 
-| Method           | Signature                                                               | Description                                                                                                                                                                                                                                                                    |
-| ---------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `initialFetch`   | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Cursor + upserts written in one transaction.                       |
-| `revalidate`     | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Plain delta without `sessionCursor`. |
-| `subscribe`      | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Opens a PocketBase realtime subscription. Events are applied to Dexie. Synchronous, never throws: the entry is registered immediately and `ref.established` resolves `true` when the server accepts the initial submit, `false` on rejection (the entry is then removed).      |
-| `unsubscribe`    | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Closes a specific realtime subscription. No-op for a rejected subscription.                                                                                                                                                                                                    |
-| `unsubscribeAll` | `() => Promise<void>`                                                   | Closes all realtime subscriptions (`active = false` BEFORE the SDK unsubscribe: an already-delivered event no longer writes to Dexie).                                                                                                                                         |
-| `isRegistered`   | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an entry lives in the map and will be submitted on the next `PB_CONNECT`. A network drop never makes it false. This is what `realtimeActive` and `ensureRealtime` consume.                                                               |
-| `isLive`         | `() => boolean`                                                         | The _live_ state: registered, socket up (`pb.realtime.isConnected`) and every initial submit accepted. Used by display, never by re-arming.                                                                                                                                    |
-| `lastError`      | `() => unknown`                                                         | Last establishment error (`null` after a success). A rejection is exposed here and consumed — no unhandled rejection.                                                                                                                                                          |
+| Method              | Signature                                                               | Description                                                                                                                                                                                                                                                                                |
+| ------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `initialFetch`      | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Cursor + upserts written in one transaction.                                   |
+| `revalidate`        | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Plain delta without `sessionCursor`.             |
+| `subscribe`         | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Opens a PocketBase realtime subscription. Events are applied to Dexie. Synchronous, never throws: the entry is registered immediately and `ref.established` resolves `true` when the server accepts the initial submit, `false` on rejection (the entry is then removed).                  |
+| `unsubscribe`       | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Closes a specific realtime subscription. No-op for a rejected subscription.                                                                                                                                                                                                                |
+| `unsubscribeAll`    | `() => Promise<void>`                                                   | Closes all realtime subscriptions (`active = false` BEFORE the SDK unsubscribe: an already-delivered event no longer writes to Dexie).                                                                                                                                                     |
+| `isRegistered`      | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an entry lives in the map and will be submitted on the next `PB_CONNECT`. A network drop never makes it false. This is what `realtimeActive` and `ensureRealtime` consume.                                                                           |
+| `isLive`            | `() => boolean`                                                         | The _live_ state: registered, socket up (`pb.realtime.isConnected`) and every initial submit accepted. Used by display, never by re-arming.                                                                                                                                                |
+| `lastError`         | `() => unknown`                                                         | Last establishment error (`null` after a success). A rejection is exposed here and consumed — no unhandled rejection.                                                                                                                                                                      |
+| `registeredFilters` | `() => ReadonlyArray<string \| null>`                                   | Server-side filter of each REGISTERED subscription, in insertion order (`null` = unfiltered, `[]` = nothing registered). Completes `isRegistered()` (which only says an entry exists) with the scope: an event-scoped store compares it to the current event's predicate before re-arming. |
 
 #### CRUD
 
@@ -572,6 +573,17 @@ interface PbListOptions extends PbFetchOptions {
   perPage?: number;
 }
 ```
+
+> **Subscription filters are SERVER-side (ADR 0007 §5)** : `filter` is sent to
+> PocketBase, which delivers only the matching records — evaluated against the
+> subscription's frozen auth, not in the client handler. An event-scoped store
+> passes the SAME predicate as its fetch (`['eventId = {:eventId}', { eventId }]`);
+> a client-side guard would still receive every event's traffic and duplicate the
+> rule per store. On an event switch: `unsubscribeAll()` BEFORE the new
+> `subscribe({ filter })`, so the old filter never writes between the two. The
+> registered scope is observable via `registeredFilters()`. `scopeKey` and
+> `epochFilter` are fetch-only (cursor scope, initial-window bound) and are
+> ignored by `subscribe`.
 
 > **SSE naming (measured on PB 0.37.5, probe T05)** : the SSE event is named
 > after the SUBSCRIBED pattern (`teamdocs/*` or `teamdocs/<id>`), not the

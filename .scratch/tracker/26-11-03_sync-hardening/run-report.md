@@ -509,6 +509,7 @@ Review `9e89a9b0..166f998c` (axes Standards + Spec). Findings convergents des de
 - **MOYEN — la suspension 07 ne couvre pas les fetchs déclenchés par les pages** : la barrière est le ticket 08, la doc sur-affirme.
 - **FAIBLE — docs de statut périmées** (`401/400 → expired` dans `docs/svelte-app.md` / `StatusBarStore`), **ADR 0007 §2** désaligné, **`accepted` ≠ submit accepté**, **`realtimeLive` optionnel sans assertion d'architecture**, **bloc de filtre dupliqué** (3 stores).
 - **LATENT — import weak-ref** : `2-transform-data.ts` passe encore par `resolveRelation` (orphelin → `null` + warn), alors que l'ADR 0010 le rend légitime.
+- **Superviseur realtime unique (ADR 0011)** : décision de le différer après le run, mais **tracé maintenant** dans `.scratch/tracker/backlog/26-11-03_debt_realtime-supervisor-unique.md` (urgence `soon`) — pont P0 = protocole de reset, destination = propriétaire unique.
 
 ## Findings différés
 

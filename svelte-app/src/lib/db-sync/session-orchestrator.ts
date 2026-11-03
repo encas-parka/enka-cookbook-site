@@ -31,15 +31,21 @@
  * `realtime-unavailable` (`pb-realtime.ts`) ; la remise à null reste au
  * teardown.
  *
- * Récupération bornée (ADR 0007 §8) : un `403` `isSameAuth` ferme le
- * transport et ré-arme **une fois** par session, puis le statut écrit l'état
- * observé — s'il est rétabli, le prochain resync complet repasse à
- * `connected`. Le garde ne fige pas le statut.
+ * Récupération bornée (ADR 0007 §8) : un `403` `isSameAuth` déclenche **une**
+ * récupération par session, qui est un protocole de reset complet —
+ * `resetRealtime()` des déclarations → `pb.realtime.unsubscribe()` →
+ * `resetRealtimeSignals()` → ré-armement des signaux puis des déclarations.
+ * La récupération n'écrit **aucun** statut : un resync de constatation
+ * (`realtime-recovery`) applique le verdict normal. Le garde ne fige pas le
+ * statut et une récupération en vol bloque les resyncs concurrents
+ * (`#isRecoveringRealtime`).
  *
  * Cycle de vie possédé par l'orchestrateur (ADR 0007 §1) : `startSession`
  * ouvre (signaux SSE puis phases), `endSession` ferme dans l'ordre
  * signaux → purge d'identité → transport. L'effacement de l'authentification
- * reste app-side, après `endSession`.
+ * reste app-side, après `endSession`. `performResync` ré-arme aussi les
+ * signaux en préambule (idempotent) : un boot hors-ligne dont l'init avait
+ * échoué se répare au premier retour réseau ou d'onglet.
  *
  * Suspension (ADR 0007 §8) : `suspend()` gèle la session quand un autre
  * onglet change d'identité dans le même profil — signaux et transport fermés,
@@ -69,7 +75,7 @@
 
 import { isTokenExpired } from "pocketbase";
 import { pb } from "./pb";
-import { teardownRealtimeSignals } from "./pb-realtime";
+import { resetRealtimeSignals, teardownRealtimeSignals } from "./pb-realtime";
 import {
   isRealtimeAuthMismatch,
   setRealtimeAuthMismatchListener,
@@ -78,7 +84,13 @@ import { syncRegistry, type SyncRegistry } from "./registry";
 
 /** Raison d'un resync — un déclencheur par source d'événement. */
 export type ResyncReason =
-  "visibility" | "pageshow" | "sse-reconnect" | "online" | "auth-safety";
+  | "visibility"
+  | "pageshow"
+  | "sse-reconnect"
+  | "online"
+  | "auth-safety"
+  /** Constatation après une récupération 403 : elle seule écrit le statut. */
+  | "realtime-recovery";
 
 export interface ResyncTrigger {
   forceReconnect: boolean;
@@ -186,6 +198,18 @@ export class SessionOrchestrator {
    * transport. Remis à zéro à l'ouverture/fermeture de session.
    */
   #realtimeAuthRecovered = false;
+  /**
+   * Récupération en vol : les resyncs concurrents laissent la place au
+   * protocole (sinon un `setupRealtime` intercalé re-souscrit sur l'ancien
+   * transport, que le wipe suivant efface).
+   */
+  #isRecoveringRealtime = false;
+  /**
+   * Génération de récupération : `endSession`, `suspend` et un nouveau
+   * `startSession` l'incrémentent, ce qui abandonne proprement une
+   * récupération dont les awaits étaient en vol.
+   */
+  #recoveryGeneration = 0;
 
   constructor(
     handlers: SessionOrchestratorHandlers,
@@ -226,6 +250,9 @@ export class SessionOrchestrator {
       return false;
     }
     this.#realtimeAuthRecovered = false;
+    // Une nouvelle session supersède une récupération encore en vol.
+    this.#recoveryGeneration++;
+    this.#isRecoveringRealtime = false;
     const authenticated = identity.userId !== null;
     console.log(
       `[sync] Démarrage de session (${authenticated ? "authentifiée" : "visiteur"})...`,
@@ -312,6 +339,10 @@ export class SessionOrchestrator {
     // prochaine ouverture (login dans cet onglet) repart d'un état neuf.
     this.#isSuspended = false;
     this.#realtimeAuthRecovered = false;
+    // Abandonne une récupération en vol : ses awaits ne doivent pas ré-armer
+    // le realtime d'une session fermée.
+    this.#recoveryGeneration++;
+    this.#isRecoveringRealtime = false;
     console.log("[sync] Fin de session...");
     try {
       await teardownRealtimeSignals();
@@ -346,6 +377,10 @@ export class SessionOrchestrator {
   async suspend(): Promise<void> {
     if (this.#isSuspended) return;
     this.#isSuspended = true;
+    // Abandonne une récupération en vol : aucun ré-armement ne doit suivre
+    // le gel de la session.
+    this.#recoveryGeneration++;
+    this.#isRecoveringRealtime = false;
     if (this.#resyncTimeout) {
       clearTimeout(this.#resyncTimeout);
       this.#resyncTimeout = null;
@@ -429,6 +464,12 @@ export class SessionOrchestrator {
    */
   #scheduleResync(trigger: ResyncTrigger): void {
     if (this.#isSuspended) return;
+    if (this.#isRecoveringRealtime) {
+      console.warn(
+        `[sync] Récupération realtime en vol — déclencheur ignoré (reason=${trigger.reason})`,
+      );
+      return;
+    }
     if (this.#isResyncing) {
       console.warn(
         `[sync] Resync already in progress, skipping trigger (reason=${trigger.reason})`,
@@ -462,6 +503,10 @@ export class SessionOrchestrator {
       console.warn("[sync] Resync ignoré — session suspendue");
       return;
     }
+    if (this.#isRecoveringRealtime) {
+      console.warn("[sync] Resync ignoré — récupération realtime en vol");
+      return;
+    }
     if (forceReconnect && !pb.realtime.isConnected) {
       console.warn(
         "[sync] SSE déconnecté — reconnexion laissée au SDK PocketBase (resync delta en cours)",
@@ -477,6 +522,12 @@ export class SessionOrchestrator {
     // passe serait un 401 inutile.
     if ((await this.#proactiveAuthRefresh(authenticated)) === "refused") {
       return;
+    }
+
+    // Préambule signaux (idempotent) : un boot/login hors-ligne dont l'init
+    // PB_CONNECT avait échoué se répare au premier retour réseau/onglet.
+    if (authenticated) {
+      await this.#handlers.ensureRealtimeSignals();
     }
 
     const participants = this.#registry
@@ -655,10 +706,13 @@ export class SessionOrchestrator {
    * Un rejet classé `RealtimeAuthMismatchError` (403 `isSameAuth` remonté
    * par `pb-collection`) déclenche la récupération bornée ci-dessous. Le
    * paramètre `recover` coupe ce rebond : la récupération elle-même rappelle
-   * `#ensureRealtime()` sans autoriser une seconde récupération.
+   * `#ensureRealtime(false, true)` sans autoriser une seconde récupération.
+   * `force` laisse passer l'appel interne pendant que `#isRecoveringRealtime`
+   * est vrai ; tout appel externe est ignoré le temps du protocole.
    */
-  async #ensureRealtime(recover = true): Promise<void> {
+  async #ensureRealtime(recover = true, force = false): Promise<void> {
     if (this.#isSuspended) return;
+    if (this.#isRecoveringRealtime && !force) return;
     const stale = this.#registry
       .withCapability("setupRealtime")
       .filter((p) => !p.realtimeActive);
@@ -695,47 +749,103 @@ export class SessionOrchestrator {
   }
 
   /**
-   * Récupération bornée d'un désaccord d'auth realtime (ADR 0007 §8) :
-   * ferme le transport (qui libère l'auth figée côté serveur) puis ré-arme
-   * une fois. Le garde `#realtimeAuthRecovered` empêche une **seconde**
-   * récupération dans la même session — il ne fige pas le statut :
-   * - appelée hors phase (listener de `pb-collection`), elle écrit l'état
-   *   **observé** : dégradé seulement si le direct n'est pas rétabli ;
-   * - appelée pendant une phase (`reportStatus = false`), le verdict normal
-   *   de la phase écrit `connected` ou `realtime-unavailable` juste après.
-   * Un second 403 ne récupère plus : log + état observé, pas de boucle, pas
-   * de rechargement forcé.
+   * Récupération bornée d'un désaccord d'auth realtime (ADR 0007 §8). Ce
+   * n'est pas un simple `unsubscribe()` : le wipe global du SDK efface aussi
+   * `PB_CONNECT`, et les trois registres app-side (`pb-realtime`,
+   * collections, topics custom) doivent être réconciliés sous peine de se
+   * croire vivants sur un direct mort.
+   *
+   * Protocole : `resetRealtime()` des déclarations → `pb.realtime.unsubscribe()`
+   * → `resetRealtimeSignals()` → ré-armement des signaux → ré-armement des
+   * déclarations. **Aucun statut n'est écrit ici** : un resync de constatation
+   * (`realtime-recovery`) applique le verdict normal. Appelée depuis une
+   * phase (`observe = false`), c'est le verdict de la phase qui tranche.
+   *
+   * Le garde `#realtimeAuthRecovered` empêche une **seconde** récupération
+   * dans la même session ; `#isRecoveringRealtime` empêche un resync
+   * concurrent de re-souscrire sur le transport en cours de wipe. Un second
+   * 403 ne récupère plus : log (+ resync de constatation sur le chemin
+   * listener), pas de boucle, pas de rechargement forcé.
    */
-  async #recoverRealtimeAuthMismatch(reportStatus: boolean): Promise<void> {
+  async #recoverRealtimeAuthMismatch(observe: boolean): Promise<void> {
     if (this.#isSuspended) return;
+    if (this.#isRecoveringRealtime) {
+      console.warn("[sync] Récupération realtime déjà en vol — ignorée");
+      return;
+    }
     if (this.#realtimeAuthRecovered) {
       console.warn(
         "[sync] 403 d'auth realtime répété — aucune nouvelle récupération",
       );
-      if (reportStatus) this.#writeObservedRealtimeStatus();
+      if (observe) {
+        this.#scheduleResync({
+          forceReconnect: false,
+          reason: "realtime-recovery",
+        });
+      }
       return;
     }
-    this.#realtimeAuthRecovered = true;
-    console.warn(
-      "[sync] 403 d'auth realtime — récupération bornée : fermeture du transport puis ré-arme",
-    );
-    try {
-      await pb.realtime.unsubscribe();
-    } catch (err) {
-      console.error("[sync] Fermeture du transport SSE échouée:", err);
-    }
-    await this.#ensureRealtime(false);
-    if (reportStatus) this.#writeObservedRealtimeStatus();
-  }
 
-  /**
-   * Écrit « temps réel indisponible » seulement si le direct est réellement
-   * dégradé. Quand la récupération a rétabli la vivacité, on n'écrit rien :
-   * le prochain resync complet (PB_CONNECT) tranchera `connected`.
-   */
-  #writeObservedRealtimeStatus(): void {
-    if (this.#realtimeIsLive()) return;
-    this.#handlers.onStatus("realtime-unavailable");
+    this.#realtimeAuthRecovered = true;
+    const generation = ++this.#recoveryGeneration;
+    this.#isRecoveringRealtime = true;
+    const aborted = () =>
+      this.#isSuspended || generation !== this.#recoveryGeneration;
+
+    console.warn(
+      "[sync] 403 d'auth realtime — récupération bornée : reset des déclarations, du transport et des signaux",
+    );
+
+    try {
+      // 1. Invalider les déclarations app-side AVANT le wipe SDK : les
+      // handlers cessent d'écrire et `realtimeActive` redevient faux.
+      for (const participant of this.#registry.withCapability(
+        "resetRealtime",
+      )) {
+        try {
+          participant.resetRealtime!();
+        } catch (err) {
+          console.error(`[sync] resetRealtime ${participant.id} échoué:`, err);
+        }
+      }
+      if (aborted()) return;
+
+      // 2. Wipe SDK (subscriptions = {}, PB_CONNECT compris).
+      try {
+        await pb.realtime.unsubscribe();
+      } catch (err) {
+        console.error("[sync] Fermeture du transport SSE échouée:", err);
+      }
+      if (aborted()) return;
+
+      // 3. Le handle de signaux est mort avec la map : l'oublier sans
+      // l'appeler, puis ré-armer sur une connexion neuve.
+      resetRealtimeSignals();
+      try {
+        await this.#handlers.ensureRealtimeSignals();
+      } catch (err) {
+        console.error("[sync] Ré-armement des signaux SSE échoué:", err);
+      }
+      if (aborted()) return;
+
+      // 4. Toutes les déclarations repartent de zéro.
+      await this.#ensureRealtime(false, true);
+    } finally {
+      if (generation === this.#recoveryGeneration) {
+        this.#isRecoveringRealtime = false;
+      }
+    }
+
+    if (aborted()) return;
+    // 5. Aucun statut ici : le resync de constatation écrit connected ou
+    // realtime-unavailable. Appelée depuis une phase, le verdict de la
+    // phase joue ce rôle (pas de second resync inutile).
+    if (observe) {
+      this.#scheduleResync({
+        forceReconnect: false,
+        reason: "realtime-recovery",
+      });
+    }
   }
 
   // ===========================================================================

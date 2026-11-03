@@ -53,12 +53,18 @@ vi.mock("$lib/db-sync/pb-realtime", () => ({
   teardownRealtimeSignals: vi.fn(async () => {
     signalsState.order.push("signals");
   }),
+  resetRealtimeSignals: vi.fn(() => {
+    signalsState.order.push("signals-reset");
+  }),
 }));
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ClientResponseError } from "pocketbase";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
-import { teardownRealtimeSignals } from "$lib/db-sync/pb-realtime";
+import {
+  resetRealtimeSignals,
+  teardownRealtimeSignals,
+} from "$lib/db-sync/pb-realtime";
 import {
   RealtimeAuthMismatchError,
   reportRealtimeAuthMismatch,
@@ -134,6 +140,8 @@ function stubParticipant(
     scope?: SyncScope;
     caps?: Partial<Record<Capability, () => Promise<void>>>;
     realtimeActive?: boolean;
+    /** Invalidation app-side après un wipe transport (sync). */
+    resetRealtime?: () => void;
     /** Vivacité dynamique — getter lu par le verdict de statut. */
     realtimeLive?: () => boolean;
   } = {},
@@ -150,6 +158,11 @@ function stubParticipant(
         (() => {
           return Promise.resolve();
         }),
+    });
+  }
+  if (options.resetRealtime) {
+    Object.defineProperty(participant, "resetRealtime", {
+      value: options.resetRealtime,
     });
   }
   if (options.realtimeLive) {
@@ -202,6 +215,7 @@ beforeEach(() => {
   realtimeState.isConnected = true;
   realtimeState.unsubscribe.mockReset();
   vi.mocked(teardownRealtimeSignals).mockClear();
+  vi.mocked(resetRealtimeSignals).mockClear();
   signalsState.order.length = 0;
 });
 
@@ -269,8 +283,8 @@ describe("resync — périmètres et ensureRealtime", () => {
       },
       realtimeActive: true,
     });
-    // Products/event_materiel-style : pas de setupRealtime déclaré — le
-    // SSE est armé par le flux page event, ensureRealtime doit l'ignorer.
+    // Opt-out explicite (ex. cache sans surface SSE) : pas de setupRealtime,
+    // ensureRealtime ne l'appelle jamais.
     const sansCapability = stubParticipant("sans-capability", {
       caps: { syncRevalidate: vi.fn(async () => {}) },
       realtimeActive: false,
@@ -285,6 +299,22 @@ describe("resync — périmètres et ensureRealtime", () => {
     expect(inactive.setupRealtime).toHaveBeenCalledTimes(1);
     expect(active.setupRealtime).not.toHaveBeenCalled();
     expect(statuses).toEqual(["connected"]);
+  });
+
+  it("performResync ré-arme les signaux en préambule (session authentifiée)", async () => {
+    const { orchestrator, ensureRealtimeSignals } = makeHarness();
+
+    await orchestrator.performResync(false, "online");
+
+    expect(ensureRealtimeSignals).toHaveBeenCalledTimes(1);
+  });
+
+  it("performResync visiteur : les signaux ne sont jamais armés", async () => {
+    const { orchestrator, ensureRealtimeSignals } = makeHarness(false);
+
+    await orchestrator.performResync(false, "online");
+
+    expect(ensureRealtimeSignals).not.toHaveBeenCalled();
   });
 
   it("ensureRealtime ré-arme aussi un participant event-scoped (sans filtre de scope)", async () => {
@@ -1089,8 +1119,10 @@ describe("400/403/404 — ni session expirée ni serveur injoignable", () => {
 
 describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
   it("une récupération réussie n'écrit pas de dégradé ; le resync suivant passe à connected", async () => {
-    const { registry, statuses, orchestrator } = makeHarness();
+    const { registry, statuses, orchestrator, ensureRealtimeSignals } =
+      makeHarness();
     let live = false;
+    const resetRealtime = vi.fn();
     const setupRealtime = vi.fn(async () => {
       live = true;
     });
@@ -1098,6 +1130,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
       stubParticipant("a", {
         caps: { setupRealtime },
         realtimeActive: false,
+        resetRealtime,
         realtimeLive: () => live,
       }),
     );
@@ -1111,16 +1144,87 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     await vi.waitFor(() => {
       expect(setupRealtime).toHaveBeenCalledTimes(1);
     });
-    // Laisse la récupération finir son verdict observé.
+    // Laisse la récupération finir son protocole.
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(resetRealtime).toHaveBeenCalledTimes(1);
+    expect(resetRealtimeSignals).toHaveBeenCalledTimes(1);
+    expect(ensureRealtimeSignals).toHaveBeenCalled();
     // Direct rétabli : aucun mensonge « temps réel indisponible ».
     expect(statuses).toEqual([]);
 
-    // Le prochain resync complet tranche : connecté.
-    await orchestrator.performResync(false, "sse-reconnect");
+    // Le resync de constatation tranche : connecté.
+    await orchestrator.performResync(false, "realtime-recovery");
     expect(statuses).toEqual(["connected"]);
+  });
+
+  it("le protocole réinitialise déclarations, transport et signaux avant de ré-armer", async () => {
+    const { registry, ensureRealtimeSignals } = makeHarness();
+    const order: string[] = [];
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          setupRealtime: vi.fn(async () => {
+            order.push("arm");
+          }),
+        },
+        realtimeActive: false,
+        resetRealtime: () => order.push("reset"),
+      }),
+    );
+    realtimeState.unsubscribe.mockImplementationOnce(async () => {
+      order.push("unsubscribe");
+    });
+    vi.mocked(resetRealtimeSignals).mockImplementationOnce(() => {
+      order.push("signals-reset");
+    });
+    ensureRealtimeSignals.mockImplementation(async () => {
+      order.push("signals-init");
+    });
+
+    reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
+    await vi.waitFor(() => expect(order).toContain("arm"));
+
+    expect(order).toEqual([
+      "reset",
+      "unsubscribe",
+      "signals-reset",
+      "signals-init",
+      "arm",
+    ]);
+  });
+
+  it("une récupération en vol bloque un resync concurrent", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: revalidate,
+          setupRealtime: vi.fn(async () => {}),
+        },
+        realtimeActive: false,
+      }),
+    );
+    let release!: () => void;
+    realtimeState.unsubscribe.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
+    await vi.waitFor(() => {
+      expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    await orchestrator.performResync(false, "online");
+    expect(revalidate).not.toHaveBeenCalled();
+
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
   it("souscription refusée par règle (socket haute) : realtime-unavailable, jamais connected", async () => {
@@ -1154,29 +1258,29 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     expect(statuses).toEqual(["connected"]);
   });
 
-  it("un second 403 ne récupère plus : log dégradé, une seule fermeture, pas de boucle", async () => {
+  it("un second 403 ne récupère plus : une seule fermeture, aucun statut direct", async () => {
     const { registry, statuses } = makeHarness();
     const setupRealtime = vi.fn(async () => {});
     registry.register(
       stubParticipant("a", {
         caps: { setupRealtime },
         realtimeActive: false,
+        resetRealtime: () => {},
         realtimeLive: () => false,
       }),
     );
 
     reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
     await vi.waitFor(() => {
-      expect(statuses).toEqual(["realtime-unavailable"]);
+      expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
     });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // La récupération n'écrit rien : le resync de constatation le fera.
+    expect(statuses).toEqual([]);
 
     reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
-    await vi.waitFor(() => {
-      expect(statuses).toEqual([
-        "realtime-unavailable",
-        "realtime-unavailable",
-      ]);
-    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(statuses).toEqual([]);
 
     expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
     expect(setupRealtime).toHaveBeenCalledTimes(1);

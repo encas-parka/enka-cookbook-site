@@ -7,7 +7,7 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `765e9127` (ticket 05 atterri ; arbre propre) — `mesuré`.
+- **HEAD** : clôture du ticket 06 (commit `docs(run)` au-dessus de `d3b8af29`) ; 05 et 06 atterris, arbre propre — `mesuré`.
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : propre (`git status --short` vide) (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
@@ -26,6 +26,8 @@
 | Cycles | `bun run check:cycles` (racine) | `/tmp/orchestrate/cycles-baseline.log` | **421 fichiers (198 `.svelte`), 1775 arêtes, 4 SCC tolérées, aucun nouveau cycle** (`mesuré`) |
 
 **Canon courant (après 05)** : **122 fichiers / 835 tests verts** (`/tmp/orchestrate/tests-05.log`) ; check 199 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-05.log`) ; cycles **423 fichiers / 1783 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-05.log`).
+
+**Canon courant (après 06)** : **122 fichiers / 842 tests verts** (`/tmp/orchestrate/tests-06.log`) ; check 199 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-06.log`) ; cycles **423 fichiers / 1784 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-06.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -455,6 +457,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **14** — Migration JS de type relation → texte avec sauvegarde/restauration **SQL** (`_t14_weak_refs`, transaction de migration), `down` récupérant les ids de champ d'origine ; import via `TEXT_REF_FIELDS` plutôt qu'une suppression sèche ; types régénérés depuis une copie migrée ; sonde HTTP `probe-t14-weak-refs.ts` jouée sans hooks (bug préexistant, fait 41).
 - **15** — Injection d'échec FIFO, une par `send()`, à index global (`{ at }`) ou par collection (`{ collection, index }`), enveloppe batch documentée (`400` + `data.requests.N`) ; filtre d'abonnement évalué à l'emit par l'évaluateur des listes ; périmètre A respecté (aucun faux `pb.realtime`) ; contrat épinglé par `harness/stub-pb.test.ts`, limites en tête du stub et canon `docs/svelte-app.md` § Canons de vérification.
 - **05** — Cycle de vie realtime possédé par la session : `startSession` arme les signaux (`ensureRealtimeSignals` app-side) puis `#ensureRealtime` (event-scoped compris), `endSession` = signaux → purge → transport, `logout` = `endSession` → `pbLogout`. Contrat `subscribe` synchrone départage `established` (indice), `isRegistered()` (enregistrée) et `isLive()` (socket haute + submit accepté) ; un rejet retire l'entrée, s'expose par `lastError()` et ne fuit aucune promesse. `purgeLocal` désabonne avant de vider ; les booléens `#realtimeInitialized` disparaissent. Statut `realtime-unavailable` (SSE bas, HTTP joignable) écrit par les signaux et par l'orchestrateur ; `connected` silencieux.
+- **06** — Les souscriptions event-scoped portent le **même prédicat serveur** que leur fetch (`eventId = {:eventId}`) ; au changement d'event, `unsubscribeAll()` **attendu** avant la nouvelle inscription, et la garde de ré-armement lit le périmètre enregistré (`registeredFilters()`) au lieu du seul booléen `isRegistered()` — l'entrée du registre reste la même, elle gagne son filtre.
 
 ### 05 — faits ancrés à la livraison
 
@@ -465,8 +468,18 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - Course fermée : si la session est fermée pendant l'armement des signaux (`ensureRealtimeSignals` en vol), `startSession` referme les signaux et rend `false` — sinon le teardown de `endSession` pouvait passer avant la résolution du `subscribe` PB_CONNECT (test dédié).
 - Backlog **réglé par 05** : `.scratch/tracker/backlog/26-10-12_debt_logout-sans-desabonnement-sse.md` (le logout ferme désormais signaux + souscriptions avant l'effacement d'auth). Fichier laissé en place — purge à la clôture par l'orchestrateur.
 
+### 06 — faits ancrés à la livraison
+
+- `c909f4eb` (filtres + désabonnement au changement d'event) puis `d3b8af29` (README), puis le commit de clôture (ticket + rapport) sur `ce8c0986` : `mesuré`.
+- `pb-collection` expose `registeredFilters(): ReadonlyArray<string | null>` (une entrée par souscription enregistrée, `null` = non filtrée, `[]` = rien) : `isRegistered()` garde son contrat booléen, le périmètre s'observe à côté. Les stores n'utilisent plus `isRegistered()` comme seule garde mais `registeredFilters().includes(<filtre courant>)` — une souscription déjà au bon scope n'est pas dupliquée, y compris quand `ProductsStore.initialize` reprend après un init en échec.
+- `ProductsStore.initialize` ferme **toujours** les deux souscriptions avant le fetch (pas seulement via `reset()`, qui ne tourne que si `#isInitialized`) : un init précédent en échec laissait sinon la paire de filtres de l'ancien event vivante en plus de la nouvelle.
+- Preuve de bout en bout par le stub (qui évalue `options.filter` à l'`emit`, ticket 15) : `event-materiel-store-resync.test.ts` (2), `EventTodosStore.test.ts` (2), `pb-sync-delta-realtime.test.ts` (2, `products` + `purchases`), `pb-collection-subscribe.test.ts` (1, `registeredFilters` + filtre passé au transport) — 7 tests neufs, aucune attente existante modifiée.
+- `ProductsStore` est **entièrement** event-scoped (participants `products`/`purchases` déclarés `event-scoped`, `initialize(eventId)` seule entrée, `scopeField: "eventId"`) : pas de catalogue global servi par ce store à HEAD, la distinction demandée par le ticket ne s'applique pas. `mesuré` (`grep` des consommateurs des collections `products`/`purchases` → aucune souscription hors `ProductsStore`).
+- Ajout d'arête `check:cycles` (1783 → 1784) : import de `pb` par le test `event-materiel-store-resync` (module déjà chargé par le store) — aucun cycle, aucune arête runtime nouvelle.
+
 ## Findings différés
 
+- **06 — souscription event-scoped rejetée jamais ré-armée** (mineur, `mesuré`) : `EventMaterielStore`, `EventTodosStore`, `ProductsStore` n'exposent pas `setupRealtime`, donc `ensureRealtime` ne peut pas ré-armer une souscription event-scoped dont le submit initial a été rejeté (login hors-ligne, 403) ; seule une ré-ouverture de page (`initializeForEvent`/`initialize`) reprend. Préexistant et assumé dans les commentaires de constructeur, hors périmètre 06 — à arbitrer avec la taxonomie 07.
 - **`event_materiel.groupId`** (confirmé, `mesuré`, **dette légère**) : `scripts_dev/3-import-pb.ts` le déclare en relation (`RELATION_FIELDS.event_materiel.groupId`) alors que le schéma le type `text` — le remap y produit bien un id PB, donc l'anomalie est de déclaration, pas de valeur. `validate-migration.ts` ne le liste pas. Hors périmètre 14 ; laissé en l'état.
 - **`!` DELETE cassés sur les collections tombstonées** (fait 41, `mesuré`) : `ReferenceError: createTombstone is not defined` sur l'instance dev (2 DELETE `materiel` le 03-11, 11:17–11:18), reproduit en instance neuve sur `event_materiel`. Cause : helper top-level appelé depuis un handler (règle JSVM `ext-jsvm-scope` de la skill PocketBase) ; les autres hooks inlinent leurs helpers. Impacte le ticket 19 (toute sonde de delete mesurera ce 400) **avant** son hook de garde. À traiter avant la sonde 19.
 - **05 — double purge au logout** (mineur, `mesuré`) : `endSession` purge avant `pbLogout`, puis le watcher `onAuthChange` et l'appel explicite `#ensureCacheForIdentity(null)` re-purpent tant que le marqueur de cache porte encore l'identité sortante (ADR 0007 impose l'ordre endSession → pbLogout → marqueur). Les purges sont idempotentes (unsubscribeAll/clearLocal no-op) ; aucun impact fonctionnel, optimisation possible en écrivant le marqueur au début de `endSession`.

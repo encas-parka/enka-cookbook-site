@@ -6,11 +6,11 @@ Type: task
 
 **Blocked by:** 05 — Temps réel : cycle de vie, ré-armement et statut.
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Surfaces :** souscription, stores d'événement, pages événement.
 
-- [ ] Une modification d'un événement non ouvert n'entre pas dans le cache pendant qu'un autre événement est affiché.
-- [ ] Le filtre est appliqué côté serveur, avec le même prédicat que le fetch de l'événement.
-- [ ] Changer d'événement désabonne l'ancien filtre et enregistre le nouveau ; l'état « enregistrée » reflète l'événement courant.
-- [ ] La ré-souscription au changement d'événement ne produit ni doublon de souscription ni fenêtre de réception hors périmètre.
+- [x] Une modification d'un événement non ouvert n'entre pas dans le cache pendant qu'un autre événement est affiché.
+- [x] Le filtre est appliqué côté serveur, avec le même prédicat que le fetch de l'événement.
+- [x] Changer d'événement désabonne l'ancien filtre et enregistre le nouveau ; l'état « enregistrée » reflète l'événement courant.
+- [x] La ré-souscription au changement d'événement ne produit ni doublon de souscription ni fenêtre de réception hors périmètre.

@@ -6,12 +6,12 @@ Type: task
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Surfaces :** harnais de test (faux transport PocketBase).
 
-- [ ] Le faux transport sait faire échouer la n-ième sous-requête d'un lot : aucune sous-requête du lot n'est committée.
-- [ ] Un identifiant client déjà présent fait échouer le lot entier (conflit atomique), comme le serveur.
-- [ ] La validation de relation reste fidèle pour les champs encore déclarés comme relations.
-- [ ] Les tests existants restent verts ; la fidélité du faux transport est documentée (contrat et limites).
-- [ ] Les nouveaux comportements sont utilisables par les tests de stores et de composants, pas seulement par ceux de la lib.
+- [x] Le faux transport sait faire échouer la n-ième sous-requête d'un lot : aucune sous-requête du lot n'est committée.
+- [x] Un identifiant client déjà présent fait échouer le lot entier (conflit atomique), comme le serveur.
+- [x] La validation de relation reste fidèle pour les champs encore déclarés comme relations.
+- [x] Les tests existants restent verts ; la fidélité du faux transport est documentée (contrat et limites).
+- [x] Les nouveaux comportements sont utilisables par les tests de stores et de composants, pas seulement par ceux de la lib.

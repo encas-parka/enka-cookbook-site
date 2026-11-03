@@ -7,7 +7,7 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `b3167488` (ticket 14 atterri ; arbre propre) (`mesuré`).
+- **HEAD** : `78f4e8d5` (ticket 15 atterri ; arbre propre) (`mesuré`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : propre (`git status --short` vide) (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
@@ -29,7 +29,7 @@
 
 | Pièce | Chemin | Ce qu'elle couvre déjà |
 |---|---|---|
-| Faux transport PB | `svelte-app/src/lib/stores/__tests__/harness/stub-pb.ts` | filtre PB (lexical), `getFullList`/`getList`/`getOne`, CRUD, `subscribe` (topic seulement), `realtime.subscribe` (topics custom), batch **transactionnel multi-collections** (`createBatch` → ombre + commit seulement si tout passe), rejet d'id client dupliqué (`validation_not_unique`), validation relationnelle opt-in (`defineRelations`), index uniques (`defineUniqueIndexes`), actions d'écriture seed/patch |
+| Faux transport PB | `svelte-app/src/lib/stores/__tests__/harness/stub-pb.ts` | filtre PB (lexical), `getFullList`/`getList`/`getOne`, CRUD, `subscribe` (topic **et** filtre évalué à l'emit depuis le ticket 15), `realtime.subscribe` (topics custom), batch **transactionnel multi-collections** (`createBatch` → ombre + commit seulement si tout passe), injection d'échec de sous-requête (`failNextBatch`/`failBatchAt`, enveloppe `data.requests.N`), rejet d'id client dupliqué (`validation_not_unique`), validation relationnelle opt-in (`defineRelations`), index uniques (`defineUniqueIndexes`), actions d'écriture seed/patch ; contrat épinglé par `harness/stub-pb.test.ts` |
 | Seed Dexie | `harness/seed-dexie.ts` | `clearDexie()` sur 15 tables, `seedProductNeeds()` |
 | Fixtures | `harness/fixtures.ts`, `harness/reactive-fixtures.svelte.ts` | records events/products/purchases/materiel/loans/teamdocs/event_materiel |
 | Attentes | `harness/wait-for-tick.ts`, `harness/wait-for-condition.ts` | ticks Dexie/liveQuery, polling conditionnel |
@@ -37,7 +37,7 @@
 | Composants | `$lib/test/mount-svelte.ts`, `toast-stub.ts`, `bindable-props.svelte.ts`, `modal-harness.ts` | ADR 0004 |
 | Config | `svelte-app/vitest.config.ts` | `resolve.conditions: ["browser"]` (réactivité Svelte 5) |
 
-**Trou de harnais constaté (bloquant pour 05/06)** : `stub-pb.collection().subscribe(topic, cb)` **ignore le 3ᵉ argument (`options.filter`)** et `emit()` délivre à tout abonné du topic `*` sans évaluer le filtre serveur (`mesuré`). Aucun `pb.realtime.isConnected` / `onDisconnect` / `unsubscribe` dans le **stub** : les tests SSE réels passent par des mocks de module (`pb-realtime-signals`, `session-orchestrator`).
+**Trou de harnais — fermé par le ticket 15** : `stub-pb.collection().subscribe(topic, cb, options)` ignore désormais le 3ᵉ argument ? **Non** : `options.filter` est évalué à l'`emit` par l'évaluateur lexical des listes, et `emit()` n'atteint que les abonnés du topic (`*` ou id du record) dont le filtre matche (`mesuré`, `harness/stub-pb.test.ts`). L'injection d'échec de lot (`failNextBatch({ at })` / `failBatchAt(collection, index)`) est disponible pour 16/18/20. **Toujours absent** : `pb.realtime.isConnected` / `onDisconnect` / `unsubscribe` (décision de périmètre A : les tests SSE réels passent par des mocks de module, `pb-realtime-signals`, `session-orchestrator`).
 
 ---
 
@@ -111,6 +111,9 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 40 | Base dev : `event_materiel` = 447 lignes, **164** avec `sourceMaterielId` (= `loanId`), **0 orpheline** avant conversion ; les 86 lignes du JSON source portant ces champs ont leurs valeurs **égales** au remap `id-map.json` (id déterministe `hash15(_refId)`) — fait 39 confirmé | `mesuré` | `sqlite3` sur copie ; comparaison JSON ↔ base (0 mismatch / 86) |
 | 41 | **Bug préexistant** : les DELETE des collections tombstonées échouent en `400` sur l'instance dev — `ReferenceError: createTombstone is not defined`. `tombstones.pb.js` est le **seul** hook déclarant un helper top-level appelé depuis un handler (les autres inlinent). 2 occurrences réelles 03-11 11:17–11:18 sur des DELETE `materiel`, reproduites sur une instance neuve (DELETE `event_materiel`) | `mesuré` | `_logs` de `pb_data/auxiliary.db` ; `_logs` de la copie jetable |
 | 42 | Un serveur PocketBase de dev tourne sur `8090` (PID 198026, lancé à 11:02) pendant le ticket : migration, typegen et sonde ont été joués sur une **copie** SQLite (`.backup`) ; le prochain démarrage de `bun run dev:pb` appliquera la migration à la base de dev | `mesuré` | `ss -ltnp` ; `ps aux` ; `sqlite3 … ".backup"` |
+| 43 | Le stub injecte l'échec d'une sous-requête de lot (`failNextBatch({ at })`, `failBatchAt(collection, index)`, un échec consommé par `send()`) et répond l'enveloppe documentée du serveur : `400 Batch transaction failed.` → `data.requests.N` ; l'ombre n'est jamais committée | `mesuré` | `harness/stub-pb.test.ts` (3 cas d'atomicité + hors-bornes) |
+| 44 | `collection().subscribe(topic, cb, { filter })` évalue le filtre **à l'emit** avec l'évaluateur lexical de `getFullList`/`getList` (interpolation `pb.filter()` incluse) ; sans filtre, tout le topic est délivré, un topic id ne vise qu'un record | `mesuré` | `harness/stub-pb.test.ts` (match, non-match, désabonnement, topic id) |
+| 45 | La validation relationnelle reste opt-in : aucune déclaration existante ne vise `event_materiel.sourceMaterielId`/`loanId` ; un id texte libre est accepté, alors qu'un champ déclaré (`products.mergedInto`, `event_materiel.eventId`) rejette une valeur pendante **et annule le lot** | `mesuré` | `grep defineRelations` (products.mergedInto seul) ; `harness/stub-pb.test.ts` § relations |
 
 ---
 
@@ -418,6 +421,11 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 21 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-14.log` | `/tmp/orchestrate/check-14.log` | 199 fichiers, 0 erreur, 0 warning |
 | 22 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-14.log` | `/tmp/orchestrate/tests-14.log` | 120 fichiers / 808 tests verts, 106,13 s |
 | 23 | comparaison import ↔ base (86 lignes JSON ↔ ids déterministes) | — | 0 mismatch : valeur importée = id PB remappé |
+| 24 | `cd svelte-app && bun run test -- src/lib/stores/__tests__/harness/stub-pb.test.ts` | `/tmp/orchestrate/tests-15-targeted.log` | 12 tests verts (atomicité, conflit d'id, filtres, relations) |
+| 25 | `cd svelte-app && bun run test -- src/lib/db-sync/__tests__/pb-collection-bulk-chunking.test.ts src/lib/db-sync/__tests__/pb-collection-upsert.test.ts src/lib/db-sync/__tests__/deletions-channel.test.ts` | `/tmp/orchestrate/tests-15-stub-consumers.log` | 3 fichiers / 19 tests verts, aucune attente modifiée |
+| 26 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-15.log` | `/tmp/orchestrate/check-15.log` | 199 fichiers, 0 erreur, 0 warning |
+| 27 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-15.log` | `/tmp/orchestrate/tests-15.log` | 121 fichiers / 820 tests verts, 103,13 s |
+| 28 | `bun run check:cycles 2>&1 \| tee /tmp/orchestrate/cycles-15.log` | `/tmp/orchestrate/cycles-15.log` | 422 fichiers, 1776 arêtes, 4 SCC baseline, aucun nouveau cycle |
 
 ---
 
@@ -429,7 +437,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 4. **`generate-types` lit la base live** (`pocketbase/pb_data/data.db`) : après migration, il faut une instance migrée ou un équivalent ; `pb-generated.ts` ne se corrige pas à la main.
 5. **Dexie mono-identité** : toute purge passe par `GlobalState` ; `purgeLocal` doit désabonner **avant** de vider (ticket 05) ; un fetch en vol doit être coupé par la génération (ticket 08).
 6. **Boucle de sync depuis `$effect`** : ne jamais déclencher un sync/écriture Dexie depuis un effet qui lit ces données ; utiliser handler/`onMount`/orchestrateur ou `untrack()` + garde.
-7. **Fidélité du faux transport** : `subscribe` ignore le filtre et `emit` délivre tout ; sans extension, un test de filtre event-scoped est décoratif. De même, aucun `pb.realtime.isConnected`/`onDisconnect`/`unsubscribe` : les scénarios SSE réels exigent un fake realtime ou des mocks de module.
+7. **Fidélité du faux transport** : `subscribe` évalue désormais `options.filter` à l'emit (ticket 15) ; restent hors stub le cycle de vie SSE (`pb.realtime.isConnected`/`onDisconnect`) et l'enveloppe `data.requests.N` des échecs **naturels** de lot (un 404/validation y sort brut ; seule l'injection utilise l'enveloppe) — les scénarios SSE réels exigent des mocks de module.
 8. **Svelte 5** : `$props()`, `$derived()`, `$state` relu tard interdit ; un `$bindable` remonté en test exige un proxy `$state` (`bindableProps`) ; en jsdom, `flushSync()`/attente par condition après un clic, jamais un nombre de ticks figé.
 9. **Ordre d'amorçage** : `stores/register-sync-stores.ts` doit rester le premier import de `main.ts` ; ajouter/retirer un participant change `architecture.test.ts` (égalité exacte de l'inventaire).
 10. **`PB_BATCH_MAX_REQUESTS`** : 100 à HEAD ; le défaut PocketBase est 50 et les settings dev/cible prod sont à 100 (`doc`, record 04) ; le ticket 16 fixe le client à 50 et supprime l'alignement S2. Les tests comptent les `createBatch` via spy : vérifier les seuils après passage à 50.
@@ -443,6 +451,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 ## Décisions par ticket
 
 - **14** — Migration JS de type relation → texte avec sauvegarde/restauration **SQL** (`_t14_weak_refs`, transaction de migration), `down` récupérant les ids de champ d'origine ; import via `TEXT_REF_FIELDS` plutôt qu'une suppression sèche ; types régénérés depuis une copie migrée ; sonde HTTP `probe-t14-weak-refs.ts` jouée sans hooks (bug préexistant, fait 41).
+- **15** — Injection d'échec FIFO, une par `send()`, à index global (`{ at }`) ou par collection (`{ collection, index }`), enveloppe batch documentée (`400` + `data.requests.N`) ; filtre d'abonnement évalué à l'emit par l'évaluateur des listes ; périmètre A respecté (aucun faux `pb.realtime`) ; contrat épinglé par `harness/stub-pb.test.ts`, limites en tête du stub et canon `docs/svelte-app.md` § Canons de vérification.
 
 ## Findings différés
 

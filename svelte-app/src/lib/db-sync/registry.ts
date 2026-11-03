@@ -52,6 +52,15 @@ export interface SyncParticipant {
    * `ensureRealtime` consomme cet état pour ré-armer ce qui manque.
    */
   readonly realtimeActive: boolean;
+  /**
+   * Vivacité du direct (ADR 0007 §3) — getter, lu au moment du verdict de
+   * statut. `true` quand ce que le participant a réellement à maintenir est
+   * vivant : socket haute et soumissions acceptées. Un participant sans
+   * souscription à maintenir (event-scoped hors event ouvert, visiteur) rend
+   * `true` — il ne doit pas dégrader le statut de session. Absent =
+   * participant sans déclaration realtime : le statut l'ignore.
+   */
+  readonly realtimeLive?: boolean;
   /** Purge d'identité. Absent = jamais purgé (ex. recipes public). */
   purgeLocal?(): Promise<void>;
   /** Réparation d'élargissement de grant (ADR 0001). */

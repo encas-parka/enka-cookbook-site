@@ -178,6 +178,11 @@ class GlobalState {
       get realtimeActive() {
         return state.#userRealtimeUnsub !== null;
       },
+      get realtimeLive() {
+        // Sans session, le topic n'a rien à maintenir.
+        if (!state.isAuthenticated) return true;
+        return state.#userRealtimeUnsub !== null && pb.realtime.isConnected;
+      },
     });
   }
 

@@ -102,6 +102,14 @@ export class EventMaterielStore {
       get realtimeActive() {
         return store.isRealtimeActive;
       },
+      get realtimeLive() {
+        // Hors event ouvert ou hors session, le store n'a rien à maintenir :
+        // il ne doit pas dégrader le statut de session.
+        if (!globalState.isAuthenticated || store.#currentEventId === null) {
+          return true;
+        }
+        return store.#collection.isLive();
+      },
     });
   }
 

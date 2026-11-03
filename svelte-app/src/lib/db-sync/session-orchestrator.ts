@@ -23,11 +23,18 @@
  *
  * Contrat du statut serveur (écriture via le callback `onStatus`, l'app
  * câble l'affichage) : `unreachable` sur échec de resync ou de phase réseau,
- * `realtime-unavailable` quand une phase réseau réussit alors que le
- * transport SSE est bas (HTTP joignable, direct coupé), `connected` sur
- * resync complet ET SSE haut — un resync réussi avec SSE mort n'affiche pas
- * « connecté ». Les signaux SSE écrivent `realtime-unavailable`
- * (`pb-realtime.ts`) ; la remise à null reste au teardown.
+ * `realtime-unavailable` quand une phase réseau réussit alors que le direct
+ * est dégradé (transport SSE bas OU une déclaration `realtimeLive` fausse —
+ * souscription refusée alors que la socket est haute), `connected` sur
+ * resync complet ET direct vivant (ADR 0007 §3/§6). Un resync réussi avec
+ * SSE mort ne produit pas « connecté ». Les signaux SSE écrivent
+ * `realtime-unavailable` (`pb-realtime.ts`) ; la remise à null reste au
+ * teardown.
+ *
+ * Récupération bornée (ADR 0007 §8) : un `403` `isSameAuth` ferme le
+ * transport et ré-arme **une fois** par session, puis le statut écrit l'état
+ * observé — s'il est rétabli, le prochain resync complet repasse à
+ * `connected`. Le garde ne fige pas le statut.
  *
  * Cycle de vie possédé par l'orchestrateur (ADR 0007 §1) : `startSession`
  * ouvre (signaux SSE puis phases), `endSession` ferme dans l'ordre
@@ -174,9 +181,9 @@ export class SessionOrchestrator {
    */
   #isSuspended = false;
   /**
-   * Une seule récupération `isSameAuth` par session (ADR 0007 §8) : au-delà,
-   * le statut dégradé reste affiché et loggué — pas de boucle, pas de
-   * rechargement forcé. Remis à zéro à l'ouverture/fermeture de session.
+   * Une seule **récupération** `isSameAuth` par session (ADR 0007 §8). Ce
+   * garde ne fige pas le statut : il empêche une seconde fermeture du
+   * transport. Remis à zéro à l'ouverture/fermeture de session.
    */
   #realtimeAuthRecovered = false;
 
@@ -190,7 +197,7 @@ export class SessionOrchestrator {
     // déclenche la récupération bornée — l'orchestrateur est le seul à
     // pouvoir fermer le transport et ré-armer toutes les déclarations.
     setRealtimeAuthMismatchListener(() => {
-      void this.#recoverRealtimeAuthMismatch();
+      void this.#recoverRealtimeAuthMismatch(true);
     });
   }
 
@@ -282,15 +289,11 @@ export class SessionOrchestrator {
     // souscription (lecture publique REC-2).
     if (authenticated) {
       await this.#ensureRealtime();
-      // Un transport SSE bas avec HTTP joignable n'est ni « connecté » ni
-      // « serveur indisponible » : statut dédié (ADR 0007 §6). Une phase
-      // incomplète a déjà posé « unreachable » — ne pas le dégrader. La
-      // récupération bornée d'un 403 a déjà écrit le statut dégradé.
-      if (
-        outcome === "complete" &&
-        !this.#realtimeAuthRecovered &&
-        !pb.realtime.isConnected
-      ) {
+      // Un direct dégradé (SSE bas ou souscription non vivante) avec HTTP
+      // joignable n'est ni « connecté » ni « serveur indisponible » : statut
+      // dédié (ADR 0007 §6). Une phase incomplète a déjà posé
+      // « unreachable » — ne pas le dégrader.
+      if (outcome === "complete" && !this.#realtimeIsLive()) {
         this.#handlers.onStatus("realtime-unavailable");
       }
     }
@@ -490,25 +493,23 @@ export class SessionOrchestrator {
     });
     if (outcome !== "complete") return;
 
-    if (authenticated) await this.#ensureRealtime();
-
-    // La récupération bornée d'un 403 realtime a déjà statué « temps réel
-    // dégradé » pour cette session : ne pas la remplacer par « connecté »
-    // dans la même passe (ADR 0007 §8).
-    if (this.#realtimeAuthRecovered) return;
-
-    // « Connecté » exige un resync complet ET le SSE haut : un resync
-    // réussi avec SSE mort ne doit pas afficher « connecté » — le retour
-    // du SSE repassera par un resync (PB_CONNECT) qui tranchera. Le statut
-    // dédié dit la vérité : HTTP répond, le direct est coupé (ADR 0007 §6).
-    if (pb.realtime.isConnected) {
-      console.log("[sync] All stores resynced successfully");
-      this.#handlers.onStatus("connected");
-    } else {
-      console.warn(
-        "[sync] Resync complet mais SSE bas — « temps réel indisponible »",
-      );
-      this.#handlers.onStatus("realtime-unavailable");
+    if (authenticated) {
+      await this.#ensureRealtime();
+      // « Connecté » exige un resync complet ET un direct réellement vivant :
+      // socket haute ET toutes les déclarations realtime vivantes
+      // (`isLive()` — enregistrée + submit accepté, ADR 0007 §3). Un 403 de
+      // **règle** peut laisser la socket haute avec une souscription refusée :
+      // afficher « connecté » serait un mensonge. Le statut dédié dit la
+      // vérité : HTTP répond, le direct est partiel ou coupé (ADR 0007 §6).
+      if (this.#realtimeIsLive()) {
+        console.log("[sync] All stores resynced successfully");
+        this.#handlers.onStatus("connected");
+      } else {
+        console.warn(
+          "[sync] Resync complet mais direct dégradé — « temps réel indisponible »",
+        );
+        this.#handlers.onStatus("realtime-unavailable");
+      }
     }
   }
 
@@ -676,22 +677,42 @@ export class SessionOrchestrator {
         if (isRealtimeAuthMismatch(result.reason)) mismatch = true;
       }
     }
-    if (mismatch && recover) await this.#recoverRealtimeAuthMismatch();
+    if (mismatch && recover) await this.#recoverRealtimeAuthMismatch(false);
+  }
+
+  /**
+   * État observé du direct (ADR 0007 §3) : socket haute **et** toutes les
+   * déclarations realtime vivantes. Les participants sans souscription à
+   * maintenir (event-scoped hors scope, visiteur) rendent `true` — ils ne
+   * dégradent pas le verdict. Aucun participant déclaré : vrai (rien à
+   * contredire).
+   */
+  #realtimeIsLive(): boolean {
+    if (!pb.realtime.isConnected) return false;
+    return this.#registry
+      .withCapability("realtimeLive")
+      .every((p) => p.realtimeLive === true);
   }
 
   /**
    * Récupération bornée d'un désaccord d'auth realtime (ADR 0007 §8) :
    * ferme le transport (qui libère l'auth figée côté serveur) puis ré-arme
-   * une fois. Un second 403 dans la même session ne récupère plus : statut
-   * dégradé loggué, pas de boucle, pas de rechargement forcé.
+   * une fois. Le garde `#realtimeAuthRecovered` empêche une **seconde**
+   * récupération dans la même session — il ne fige pas le statut :
+   * - appelée hors phase (listener de `pb-collection`), elle écrit l'état
+   *   **observé** : dégradé seulement si le direct n'est pas rétabli ;
+   * - appelée pendant une phase (`reportStatus = false`), le verdict normal
+   *   de la phase écrit `connected` ou `realtime-unavailable` juste après.
+   * Un second 403 ne récupère plus : log + état observé, pas de boucle, pas
+   * de rechargement forcé.
    */
-  async #recoverRealtimeAuthMismatch(): Promise<void> {
+  async #recoverRealtimeAuthMismatch(reportStatus: boolean): Promise<void> {
     if (this.#isSuspended) return;
     if (this.#realtimeAuthRecovered) {
       console.warn(
-        "[sync] 403 d'auth realtime répété — aucune nouvelle récupération, temps réel dégradé",
+        "[sync] 403 d'auth realtime répété — aucune nouvelle récupération",
       );
-      this.#handlers.onStatus("realtime-unavailable");
+      if (reportStatus) this.#writeObservedRealtimeStatus();
       return;
     }
     this.#realtimeAuthRecovered = true;
@@ -704,6 +725,16 @@ export class SessionOrchestrator {
       console.error("[sync] Fermeture du transport SSE échouée:", err);
     }
     await this.#ensureRealtime(false);
+    if (reportStatus) this.#writeObservedRealtimeStatus();
+  }
+
+  /**
+   * Écrit « temps réel indisponible » seulement si le direct est réellement
+   * dégradé. Quand la récupération a rétabli la vivacité, on n'écrit rien :
+   * le prochain resync complet (PB_CONNECT) tranchera `connected`.
+   */
+  #writeObservedRealtimeStatus(): void {
+    if (this.#realtimeIsLive()) return;
     this.#handlers.onStatus("realtime-unavailable");
   }
 

@@ -25,7 +25,14 @@
  *  - taxonomie (ADR 0007 §7) : un `400` n'est un refus d'auth que sur
  *    `authRefresh` (ou `response.code === 401`) ; `403`/`404` sont
  *    `forbidden` — ni « expired » ni « unreachable » — et n'interrompent pas
- *    une session ; un `400` de validation fait une passe incomplète.
+ *    une session ; un `400` de validation fait une passe incomplète ;
+ *  - statut véridique (ADR 0007 §3) : `connected` exige que **toutes** les
+ *    déclarations `realtimeLive` soient vivantes (socket haute + submit
+ *    accepté) — une socket haute avec une souscription refusée reste
+ *    `realtime-unavailable` ;
+ *  - récupération bornée : une seule fermeture du transport par session, mais
+ *    le statut n'est pas figé — une récupération réussie laisse le resync
+ *    suivant écrire `connected`.
  */
 
 const { realtimeState, authState, signalsState } = vi.hoisted(() => ({
@@ -127,6 +134,8 @@ function stubParticipant(
     scope?: SyncScope;
     caps?: Partial<Record<Capability, () => Promise<void>>>;
     realtimeActive?: boolean;
+    /** Vivacité dynamique — getter lu par le verdict de statut. */
+    realtimeLive?: () => boolean;
   } = {},
 ): SyncParticipant {
   const participant: SyncParticipant = {
@@ -141,6 +150,11 @@ function stubParticipant(
         (() => {
           return Promise.resolve();
         }),
+    });
+  }
+  if (options.realtimeLive) {
+    Object.defineProperty(participant, "realtimeLive", {
+      get: options.realtimeLive,
     });
   }
   return participant;
@@ -1074,16 +1088,20 @@ describe("400/403/404 — ni session expirée ni serveur injoignable", () => {
 });
 
 describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
-  it("un rejet signalé ferme le transport, ré-arme une fois, puis statut dégradé", async () => {
+  it("une récupération réussie n'écrit pas de dégradé ; le resync suivant passe à connected", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
-    const setupRealtime = vi.fn(async () => {});
+    let live = false;
+    const setupRealtime = vi.fn(async () => {
+      live = true;
+    });
     registry.register(
       stubParticipant("a", {
         caps: { setupRealtime },
         realtimeActive: false,
+        realtimeLive: () => live,
       }),
     );
-    expect(orchestrator.isSuspended).toBe(false);
+    realtimeState.isConnected = true;
 
     reportRealtimeAuthMismatch(
       new RealtimeAuthMismatchError(
@@ -1091,26 +1109,65 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
       ),
     );
     await vi.waitFor(() => {
-      expect(statuses).toEqual(["realtime-unavailable"]);
+      expect(setupRealtime).toHaveBeenCalledTimes(1);
     });
+    // Laisse la récupération finir son verdict observé.
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
-    expect(setupRealtime).toHaveBeenCalledTimes(1);
+    // Direct rétabli : aucun mensonge « temps réel indisponible ».
+    expect(statuses).toEqual([]);
+
+    // Le prochain resync complet tranche : connecté.
+    await orchestrator.performResync(false, "sse-reconnect");
+    expect(statuses).toEqual(["connected"]);
   });
 
-  it("un second 403 ne récupère plus : aucun second unsubscribe, pas de boucle", async () => {
+  it("souscription refusée par règle (socket haute) : realtime-unavailable, jamais connected", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: { setupRealtime: vi.fn(async () => {}) },
+        realtimeActive: true,
+        realtimeLive: () => false,
+      }),
+    );
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(statuses).toEqual(["realtime-unavailable"]);
+  });
+
+  it("toutes les déclarations vivantes + socket haute : connected", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        realtimeActive: true,
+        realtimeLive: () => true,
+      }),
+    );
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(statuses).toEqual(["connected"]);
+  });
+
+  it("un second 403 ne récupère plus : log dégradé, une seule fermeture, pas de boucle", async () => {
     const { registry, statuses } = makeHarness();
     const setupRealtime = vi.fn(async () => {});
     registry.register(
       stubParticipant("a", {
         caps: { setupRealtime },
         realtimeActive: false,
+        realtimeLive: () => false,
       }),
     );
 
     reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
     await vi.waitFor(() => {
-      expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(statuses).toEqual(["realtime-unavailable"]);
     });
 
     reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
@@ -1125,7 +1182,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     expect(setupRealtime).toHaveBeenCalledTimes(1);
   });
 
-  it("un setupRealtime qui rejette le mismatch déclenche la même récupération", async () => {
+  it("un setupRealtime qui rejette le mismatch déclenche la récupération, la phase statue une seule fois", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const setupRealtime = vi
       .fn()
@@ -1135,13 +1192,17 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
       stubParticipant("a", {
         caps: { setupRealtime },
         realtimeActive: false,
+        realtimeLive: () => false,
       }),
     );
+    realtimeState.isConnected = true;
 
     await orchestrator.performResync(false, "online");
 
     expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
     expect(setupRealtime).toHaveBeenCalledTimes(2);
+    // Pas de doublon : la récupération pendant une phase ne statue pas, le
+    // verdict de la phase écrit l'état observé une fois.
     expect(statuses).toEqual(["realtime-unavailable"]);
   });
 

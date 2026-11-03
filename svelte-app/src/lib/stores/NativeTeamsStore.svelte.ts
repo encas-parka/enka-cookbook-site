@@ -93,6 +93,9 @@ export class NativeTeamsStore {
       get realtimeActive() {
         return store.#realtimeUnsubscribe !== null;
       },
+      get realtimeLive() {
+        return store.#realtimeUnsubscribe !== null && pb.realtime.isConnected;
+      },
     });
   }
 

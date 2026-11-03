@@ -52,7 +52,12 @@ le serveur répond.
 3. **Deux états distincts pour une souscription.** `realtimeActive` (registre) signifie
    **enregistrée** : elle existe dans la map et sera soumise au prochain `PB_CONNECT`.
    `isLive()` signifie **vivante** : enregistrée, socket haute, dernier submit accepté.
-   `ensureRealtime` consomme le premier ; le statut affiché consomme le second. Une perte
+   Le registre expose la vivacité par participant (`realtimeLive` : `isLive()` de la
+   collection, handle établi pour les topics custom) ; `ensureRealtime` consomme
+   l'état enregistré, le statut affiché consomme la vivacité. `connected` exige que
+   **toutes** les déclarations realtime soient vivantes : une socket haute avec une
+   souscription refusée par une règle n'est pas « connecté ». Un participant sans
+   souscription à maintenir (event-scoped hors scope, visiteur) rend `true`. Une perte
    réseau ne rend jamais une souscription « inactive ».
 
 4. **Contrat `subscribe` hybride.** `subscribe()` reste synchrone et ne jette jamais ; il
@@ -71,11 +76,11 @@ le serveur répond.
    `realtime-unavailable` (« Temps réel indisponible »), écrit par les signaux SSE sur
    perte stable **et** par l'orchestrateur quand une phase réseau réussit alors que
    `!pb.realtime.isConnected`. Priorité `expired > unreachable > realtime-unavailable >
-   connected` ; `connected` reste silencieux.
+connected` ; `connected` reste silencieux.
 
 7. **Taxonomie d'erreur par opération, status et forme.** `401` = refus d'auth (toute
    opération). `400` = refus d'auth **seulement** sur `authRefresh` (ou `response.code ===
-   401`), sinon `incomplete` — jamais « Session expirée ». `403`/`404` = interdiction ou
+401`), sinon `incomplete` — jamais « Session expirée ». `403`/`404` = interdiction ou
    introuvable, ni expiration ni panne ; outcome `forbidden`. `0`, réseau et `5xx` =
    `unreachable`. `408`/`429` = transitoire.
 
@@ -86,8 +91,10 @@ le serveur répond.
    fetch avec le token externe et écrit une autre identité dans le cache affiché) et ouvre
    un modal impératif — non fermable, « Recharger » / « Se déconnecter », sans purge. Un
    `403` `isSameAuth` résiduel déclenche **une** récupération bornée (`unsubscribe()` +
-   `ensureRealtime()`), puis `realtime-unavailable` ; jamais de rechargement forcé ni de
-   boucle.
+   `ensureRealtime()`), puis le statut écrit l'état **observé** : `realtime-unavailable` si
+   le direct n'est pas rétabli ; s'il l'est, le prochain resync complet repasse à
+   `connected`. Le garde borne la récupération, pas le statut — jamais de rechargement
+   forcé ni de boucle.
 
 ## Alternatives rejetées
 

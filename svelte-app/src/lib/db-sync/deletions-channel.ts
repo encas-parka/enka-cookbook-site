@@ -273,6 +273,10 @@ export function createDeletionsChannel(
       return unsubscribeRealtime !== null;
     },
 
+    get realtimeLive() {
+      return unsubscribeRealtime !== null && pbClient.realtime.isConnected;
+    },
+
     drain,
   };
 }

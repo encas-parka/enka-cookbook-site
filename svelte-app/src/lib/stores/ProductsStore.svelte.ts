@@ -239,6 +239,18 @@ class ProductsStore {
         },
         purgeLocal: () => store.softReset(),
         realtimeActive: false,
+        get realtimeLive() {
+          // Hors event ouvert ou hors session, le store n'a rien à maintenir :
+          // il ne doit pas dégrader le statut de session.
+          if (!globalState.isAuthenticated || store.#currentEventId === null) {
+            return true;
+          }
+          const collection =
+            id === "products"
+              ? store.#productsCollection
+              : store.#purchasesCollection;
+          return collection.isLive();
+        },
       });
     }
   }

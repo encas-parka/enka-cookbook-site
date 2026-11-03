@@ -162,13 +162,13 @@ l'orchestrateur — c'est l'app qui l'écrit depuis son câblage de `onAuthError
 et c'est pour ça qu'un refus serveur ne produit jamais « Serveur
 indisponible ».
 
-| Statut                 | Écrivain                                      | Condition                                                                                                                                                                                 |
-| ---------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `expired`              | app (`onAuthError`)                           | refus d'auth : `401` sur toute opération, `400` seulement sur `authRefresh` (ou `response.code === 401`) — **jamais** sur un échec réseau (`status === 0`) ni sur un `403`/`404`          |
-| `unreachable`          | orchestrateur                                 | phase réseau de session incomplète, ou resync incomplet (réseau, `5xx`, `408`, `429`, `400` de validation)                                                                                |
-| `realtime-unavailable` | `pb-realtime` (débouncé) **et** orchestrateur | perte stable du transport SSE ; ou phase réseau réussie alors que `!pb.realtime.isConnected` — HTTP répond, le direct est coupé ; ou après la récupération bornée d'un `403` `isSameAuth` |
-| `null`                 | teardown (`endSession`)                       | logout / fermeture de session                                                                                                                                                             |
-| `connected`            | orchestrateur                                 | resync complet **et** `pb.realtime.isConnected` — un resync réussi avec SSE mort n'affiche pas « connecté »                                                                               |
+| Statut                 | Écrivain                                      | Condition                                                                                                                                                                                                                                                                                           |
+| ---------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expired`              | app (`onAuthError`)                           | refus d'auth : `401` sur toute opération, `400` seulement sur `authRefresh` (ou `response.code === 401`) — **jamais** sur un échec réseau (`status === 0`) ni sur un `403`/`404`                                                                                                                    |
+| `unreachable`          | orchestrateur                                 | phase réseau de session incomplète, ou resync incomplet (réseau, `5xx`, `408`, `429`, `400` de validation)                                                                                                                                                                                          |
+| `realtime-unavailable` | `pb-realtime` (débouncé) **et** orchestrateur | perte stable du transport SSE ; ou phase réseau réussie alors que le direct est **dégradé** : `!pb.realtime.isConnected` **ou** une déclaration `realtimeLive` fausse (socket haute, souscription refusée) ; ou après la récupération bornée d'un `403` `isSameAuth` si le direct n'est pas rétabli |
+| `null`                 | teardown (`endSession`)                       | logout / fermeture de session                                                                                                                                                                                                                                                                       |
+| `connected`            | orchestrateur                                 | resync complet **et** direct vivant : socket haute **et** toutes les déclarations `realtimeLive` (ADR 0007 §3) — un resync réussi avec SSE mort ou une souscription refusée n'affiche pas « connecté »                                                                                              |
 
 Un refus de permission ou un introuvable (`403`/`404`) ne produit **aucun**
 statut : le serveur répond et la session est valide, seule la règle refuse
@@ -221,14 +221,17 @@ repart d'un état neuf).
 **403 realtime résiduel** (`isSameAuth`) : `pb-collection` le classe
 `RealtimeAuthMismatchError` et l'orchestrateur fait **une** récupération
 bornée par session — fermeture du transport (`pb.realtime.unsubscribe()`) +
-un ré-armement — puis écrit `realtime-unavailable`. Un second 403 ne récupère
-plus : statut dégradé loggué, pas de boucle, pas de rechargement forcé.
+un ré-armement. Le garde borne la récupération, pas le statut : si le direct
+est rétabli, le prochain resync complet écrit `connected` ; sinon le statut
+observé est `realtime-unavailable`. Un second 403 ne récupère plus : log
+dégradé, pas de boucle, pas de rechargement forcé.
 
 ## 7. Points ouverts de la revue
 
 L'ordre de fermeture de session, la propriété du cycle de vie realtime, les
 deux états d'une souscription (ADR 0007, ticket 05), la taxonomie d'erreur et
-les transitions inter-onglets (ticket 07) sont désormais actés. Reste l'écart
-`startSession` → booléen : l'union discriminée existe dans la lib, il reste à
-la remonter à la frontière pour que l'app distingue les quatre causes de
-`false`.
+les transitions inter-onglets (ticket 07) sont désormais actés. Le statut
+« connecté » consomme la vivacité réelle des déclarations (`realtimeLive`),
+pas la seule socket. Reste l'écart `startSession` → booléen : l'union
+discriminée existe dans la lib, il reste à la remonter à la frontière pour
+que l'app distingue les quatre causes de `false`.

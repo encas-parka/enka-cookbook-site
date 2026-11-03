@@ -42,6 +42,9 @@ export class TeamdocsStore {
       get realtimeActive() {
         return store.isRealtimeActive;
       },
+      get realtimeLive() {
+        return store.#collection.isLive();
+      },
     });
   }
 

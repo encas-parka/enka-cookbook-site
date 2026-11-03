@@ -116,6 +116,9 @@ export class EventsStore {
       get realtimeActive() {
         return store.#collection.isRegistered();
       },
+      get realtimeLive() {
+        return store.#collection.isLive();
+      },
     });
   }
 

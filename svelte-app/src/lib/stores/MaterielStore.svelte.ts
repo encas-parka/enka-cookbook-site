@@ -107,6 +107,13 @@ export class MaterielStore {
         get realtimeActive() {
           return store.isRealtimeActive;
         },
+        get realtimeLive() {
+          const collection =
+            id === "materiel"
+              ? store.#materielCollection
+              : store.#loanCollection;
+          return collection.isLive();
+        },
       });
     }
   }

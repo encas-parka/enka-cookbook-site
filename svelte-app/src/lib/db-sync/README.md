@@ -79,11 +79,15 @@ them — never treat a cursor as identity-independent.
 Every sync participant declares **once** — at singleton instantiation — its
 capabilities (`loadCache`, `syncInitial`, `syncRevalidate`, `setupRealtime`,
 `purgeLocal`, `resetCursorAndSync`), its scope (`auth-scoped` / `public` /
-`event-scoped`) and its `realtimeActive` state (**registered**: the
-subscription lives in the collection map and will be submitted on the next
-`PB_CONNECT` — NOT the live socket state, ADR 0007 §3). The registry lives in
-`registry.ts`; the barrel exports `syncRegistry`, `registeredCollectionNames()`
-and the `SyncParticipant` / `SyncScope` types.
+`event-scoped`), its `realtimeActive` state (**registered**: the subscription
+lives in the collection map and will be submitted on the next `PB_CONNECT` —
+NOT the live socket state) and, when it owns a realtime surface, a
+`realtimeLive` getter (**live**: socket up AND every initial submit accepted,
+ADR 0007 §3). A participant with nothing to maintain (event-scoped store with
+no event open, visitor mode) returns `true`; a participant without any
+realtime declaration omits the capability and the status ignores it. The
+registry lives in `registry.ts`; the barrel exports `syncRegistry`,
+`registeredCollectionNames()` and the `SyncParticipant` / `SyncScope` types.
 
 - Stores self-register in their constructor, **wrapping their existing
   methods** — no rewrite. Stores driving two collections register two
@@ -91,7 +95,9 @@ and the `SyncParticipant` / `SyncScope` types.
   `products` + `purchases`, `ingredients` + `categories`). `register` is
   idempotent by id (re-registering replaces).
 - Non-collection participants are declared from `GlobalState`:
-  `joinLinks-cache` (purgeLocal only) and `user-topics` (setupRealtime only).
+  `joinLinks-cache` (purgeLocal only) and `user-topics` (setupRealtime +
+  liveness via the subscription handle). The lib's `deletions-channel`
+  declares `realtimeLive` from its own SSE handle too.
 - `teams` is a participant WITHOUT a declared collection: it is synced by
   hand in `NativeTeamsStore` (no `createSyncCollection`).
 - `createSyncCollection` declares the collection name to the registry at
@@ -162,8 +168,10 @@ resync thresholds and the status writers — is documented in
   `endSession` lifts it (the next login starts clean).
 - recovery — a `403` `isSameAuth` reaching `ensureRealtime` (or reported by a
   collection) triggers **one** recovery per session: close the transport
-  (`pb.realtime.unsubscribe()`), re-arm once, then write
-  `realtime-unavailable`. A second mismatch only logs and keeps the degraded
+  (`pb.realtime.unsubscribe()`) and re-arm once. The guard bounds the
+  recovery, not the status: if the stream is restored, the next complete
+  resync writes `connected`; otherwise the observed state is
+  `realtime-unavailable`. A second mismatch only logs and keeps the observed
   status — no loop, no forced reload. Same-identity token refreshes never
   produce a 403 (`isSameAuth` compares `Id` + collection).
 - `resync` — trigger mechanics (`notifyVisibilityChange` /
@@ -181,13 +189,15 @@ resync thresholds and the status writers — is documented in
 Status contract (single writers): `unreachable` written by the orchestrator
 on a failed resync or failed session network phase; `realtime-unavailable`
 written by the SSE signals (debounced) AND by the orchestrator when a network
-phase succeeds while `!pb.realtime.isConnected` (HTTP answers, the stream is
-down), or after the single bounded recovery from a realtime auth mismatch;
-`connected` ONLY on a complete resync AND live SSE (a successful resync with
-a dead SSE never displays "connected"); `null` on teardown; `expired` is
-written by the app wiring of `onAuthError` on an auth refusal (401 anywhere,
-400 on `authRefresh`) — never on a network failure or a `403`/`404`
-(`forbidden` writes no status). Display priority:
+phase succeeds while the stream is degraded — transport down OR any declared
+`realtimeLive` false (socket up but a subscription refused) — or after the
+single bounded recovery from a realtime auth mismatch when the stream did not
+come back; `connected` ONLY on a complete resync AND a live stream (socket up
+AND every declared participant live; a successful resync with a dead or
+partially refused stream never displays "connected"); `null` on teardown;
+`expired` is written by the app wiring of `onAuthError` on an auth refusal
+(401 anywhere, 400 on `authRefresh`) — never on a network failure or a
+`403`/`404` (`forbidden` writes no status). Display priority:
 `expired > offline > unreachable > realtime-unavailable > connected`
 (`connected` stays silent).
 

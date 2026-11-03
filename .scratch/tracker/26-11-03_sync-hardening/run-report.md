@@ -105,6 +105,9 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 37 | Aucun hook `beforeDelete` / `onRecordDeleteRequest` sur `materiel` ; PB 0.37.5 expose `onRecordDeleteRequest` (JSVM), pas `onRecordBeforeDelete…` | `mesuré` | `grep -rn "onRecordDeleteRequest" pocketbase/pb_hooks` → 0 ; `pocketbase/pb_data/types.d.ts` |
 | 38 | `materiel_loan.materiels` est un JSON (pas une relation) ; `materiel.storeIn` est une relation | `mesuré` | migration snapshot ; `docs/adr/0010` |
 | 39 | Les IDs d'import de `event_materiel.sourceMaterielId`/`loanId` sont des refIds remappés (`aw_…` dans l'export, ids PB en sortie) : une conversion en texte doit **conserver la valeur remappée**, pas la valeur Appwrite brute | `mesuré` | `scripts_dev/pb-import/event_materiel.json` ; `2-transform-data.ts` :: `resolveRelation` |
+| 40 | Base dev : `event_materiel` = 447 lignes, **164** avec `sourceMaterielId` (= `loanId`), **0 orpheline** avant conversion ; les 86 lignes du JSON source portant ces champs ont leurs valeurs **égales** au remap `id-map.json` (id déterministe `hash15(_refId)`) — fait 39 confirmé | `mesuré` | `sqlite3` sur copie ; comparaison JSON ↔ base (0 mismatch / 86) |
+| 41 | **Bug préexistant** : les DELETE des collections tombstonées échouent en `400` sur l'instance dev — `ReferenceError: createTombstone is not defined`. `tombstones.pb.js` est le **seul** hook déclarant un helper top-level appelé depuis un handler (les autres inlinent). 2 occurrences réelles 03-11 11:17–11:18 sur des DELETE `materiel`, reproduites sur une instance neuve (DELETE `event_materiel`) | `mesuré` | `_logs` de `pb_data/auxiliary.db` ; `_logs` de la copie jetable |
+| 42 | Un serveur PocketBase de dev tourne sur `8090` (PID 198026, lancé à 11:02) pendant le ticket : migration, typegen et sonde ont été joués sur une **copie** SQLite (`.backup`) ; le prochain démarrage de `bun run dev:pb` appliquera la migration à la base de dev | `mesuré` | `ss -ltnp` ; `ps aux` ; `sqlite3 … ".backup"` |
 
 ---
 
@@ -230,6 +233,13 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **Arbitrage à remonter** : la garde « écritures désactivées hors ligne » n'a pas de propriétaire désigné (lib vs UI). Sans décision, risque de disperser la règle dans chaque store.
 
 ### 14 — Schéma : références faibles des projections
+
+> **Implémenté** (voir § Décisions et § Vérifications). Deux écarts au pont :
+> valeurs sauvegardées/restaurées en SQL brut (un save record par record
+> réécrirait les autodates `updated` des 164 lignes et casserait les curseurs
+> delta des clients) ; les deux champs passent par `TEXT_REF_FIELDS` de
+> `3-import-pb.ts` (c'est ce remap qui garantit l'id PB en sortie, jamais le
+> refId `aw_…`). Le typegen a tourné sur une copie migrée (fait 42).
 
 - **Sites** :
   - Nouvelle migration `pocketbase/pb_migrations/<ts>_event_materiel_weak_refs.js` : sauvegarder `sourceMaterielId`/`loanId`, **supprimer** les champs (type change interdit sur le même id — `docs/pocketbase_collections.md` § Règle de maintenance), recréer en `text` avec des **ids neufs**, restaurer les valeurs ; `down` inverse.
@@ -398,6 +408,13 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 14 | `grep -n "shadow\|commit only if ALL" svelte-app/src/lib/stores/__tests__/harness/stub-pb.ts` | — | batch transactionnel déjà implémenté |
 | 15 | `grep -rn "displayError" svelte-app/src/App.svelte` | — | 4 occurrences (erreur globale présente) |
 | 16 | `grep -n "sessionCursor" svelte-app/src/lib/stores/RecipesStore.svelte.ts` | — | aucune (recettes sans sessionCursor) |
+| 17 | `sqlite3 pocketbase/pb_data/data.db ".backup /tmp/orchestrate/pb-t14/pristine/data.db"` puis `pocketbase migrate up --dir=/tmp/orchestrate/pb-t14/up --migrationsDir=pocketbase/pb_migrations` | — | migration appliquée sur copie ; schéma `text`/`text` ; 164 valeurs conservées |
+| 18 | `pocketbase migrate down 1` (copie) puis `migrate up` | — | round-trip exact : champs relation retrouvés (`relation3822674676`, `relation2132912479`), diff `EXCEPT` = 0 sur `(id, sourceMaterielId, loanId, created, updated)` |
+| 19 | `cd svelte-app && bun x pocketbase-typegen --db /tmp/orchestrate/pb-t14/up/data.db --out src/lib/types/pb-generated.ts` | — | diff de 2 lignes (`RecordIdString` → `string`), rien d'autre |
+| 20 | `bash -c 'timeout 60 pocketbase serve --http=127.0.0.1:8091 --dir=…/up --hooksDir=…/nohooks … ; env PB_URL=http://127.0.0.1:8091 bun run scripts_dev/probe-t14-weak-refs.ts'` | — | 5/5 VERDICT ok : schéma texte, cibles existantes acceptées, ids orphelins acceptés ; nettoyage 204 |
+| 21 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-14.log` | `/tmp/orchestrate/check-14.log` | 199 fichiers, 0 erreur, 0 warning |
+| 22 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-14.log` | `/tmp/orchestrate/tests-14.log` | 120 fichiers / 808 tests verts, 106,13 s |
+| 23 | comparaison import ↔ base (86 lignes JSON ↔ ids déterministes) | — | 0 mismatch : valeur importée = id PB remappé |
 
 ---
 
@@ -422,8 +439,10 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 
 ## Décisions par ticket
 
-_(à remplir au fil du run)_
+- **14** — Migration JS de type relation → texte avec sauvegarde/restauration **SQL** (`_t14_weak_refs`, transaction de migration), `down` récupérant les ids de champ d'origine ; import via `TEXT_REF_FIELDS` plutôt qu'une suppression sèche ; types régénérés depuis une copie migrée ; sonde HTTP `probe-t14-weak-refs.ts` jouée sans hooks (bug préexistant, fait 41).
 
 ## Findings différés
 
-_(à remplir au fil du run)_
+- **`event_materiel.groupId`** (confirmé, `mesuré`) : `scripts_dev/3-import-pb.ts` le déclare en relation (`RELATION_FIELDS.event_materiel.groupId`) alors que le schéma le type `text` — le remap y produit bien un id PB, donc l'anomalie est de déclaration, pas de valeur. `validate-migration.ts` ne le liste pas. Poids laissé à l'orchestrateur.
+- **DELETE cassés sur les collections tombstonées** (fait 41, `mesuré`) : `ReferenceError: createTombstone is not defined` sur l'instance dev (2 DELETE `materiel` le 03-11, 11:17–11:18), reproduit en instance neuve sur `event_materiel`. Cause : helper top-level appelé depuis un handler (règle JSVM `ext-jsvm-scope` de la skill PocketBase) ; les autres hooks inlinent leurs helpers. Impacte le ticket 19 (toute sonde de delete mesurera ce 400) **avant** son hook de garde.
+- **Base de dev non migrée en place** (fait 42) : le serveur de dev de l'utilisateur occupait `8090` ; la migration s'appliquera à son prochain démarrage. Si un click-through tourne avant, la sonde 14 doit viser une copie.

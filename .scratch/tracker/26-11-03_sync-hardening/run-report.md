@@ -636,10 +636,11 @@ tracker qui porte cette section suit).
 
 Tests neufs : `recipe-data-store-realtime` (1), `native-teams-store-realtime` (2),
 `products-store-scope-guard` (2), `deletions-channel` (+1), `globalstate-identity-cache`
-(+1), `session-orchestrator` (+4 : reset des participants non purgés, 403 tardif,
+(+1), `session-orchestrator` (+5 : reset des participants non purgés, 403 tardif,
 init tuée par la fermeture, fallback ×2, tout vivant), `pb-collection-subscribe`
-(+2 nets : rejet inactif, query ; 1 re-ciblé), `event-materiel-store-resync` (+2),
-`EventTodosStore` (+2).
+(+1 net : rejet inactif ; 1 re-ciblé : filtre/query passés au transport),
+`event-materiel-store-resync` (+2), `EventTodosStore` (+2) — 17 tests neufs au
+total (888 → 905).
 
 ### Reste hors lot
 

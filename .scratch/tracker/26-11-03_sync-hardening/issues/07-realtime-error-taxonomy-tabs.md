@@ -20,3 +20,30 @@ Type: task
   _Vérifié : `session-orchestrator.test.ts` § « récupération bornée d'un 403 realtime » + `pb-collection-subscribe.test.ts` (classification `RealtimeAuthMismatchError`)._
 - [x] Les tests qui épinglaient l'ancienne classification (400 = session expirée, 403 = injoignable) sont re-ciblés.
   _Aucun test existant n'épinglait ces deux cas (le seul `400` testé était celui d'`authRefresh`, toujours valide) : les comportements neufs sont couverts par des cas ajoutés._
+
+## Commentaires
+
+**Amendement (post-revue) — le statut n'est plus latté.** La première livraison
+bornait la récupération ET figeait le statut : `realtime-unavailable` était
+écrit inconditionnellement après le ré-armement, et `performResync`/le verdict
+de session court-circuitaient dès que `#realtimeAuthRecovered` était vrai —
+« Temps réel indisponible » jusqu'au reload même si le direct était revenu.
+L'ADR 0007 §8 dit « une récupération bornée, **puis** `realtime-unavailable` » :
+c'est le fallback si le rétablissement échoue, pas un latch.
+
+Correctif :
+
+- `SyncParticipant` gagne un getter `realtimeLive` (vivacité réelle : socket
+  haute **et** soumission acceptée). Les participants à collection l'implémentent
+  par `isLive()` ; les topics custom (`user-topics`, `deletions`) par leur handle
+  établi + socket. Les participants event-scoped l'exposent sans `setupRealtime`
+  (le finding de ré-armement reste au backlog) et rendent `true` hors event
+  ouvert / hors session : rien à maintenir, donc rien à dégrader.
+- `connected` ⇔ resync complet **et** toutes les déclarations `realtimeLive`
+  vivantes. Socket haute + souscription refusée par une règle →
+  `realtime-unavailable`, jamais `connected`.
+- `#realtimeAuthRecovered` ne borne plus que la **récupération** : une seule
+  fermeture du transport par session. Après récupération, le statut écrit
+  l'état **observé** — rétabli : rien (le prochain resync complet repasse à
+  `connected`) ; dégradé : `realtime-unavailable`. Un second 403 logue et
+  réécrit l'état observé, sans seconde récupération.

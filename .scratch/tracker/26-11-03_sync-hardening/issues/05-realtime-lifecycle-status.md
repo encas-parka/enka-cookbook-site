@@ -16,3 +16,21 @@ Type: task
 - [x] Le ré-armement est idempotent : une souscription déjà enregistrée n'est jamais re-souscrite ; un retour réseau ou d'onglet rétablit le direct. (`pb-collection-subscribe` ; `ensureRealtime` ne rappelle que `realtimeActive === false`)
 - [x] Le statut « Temps réel indisponible » apparaît quand le transport est bas alors que HTTP fonctionne, et disparaît au rétablissement ; l'état connecté reste silencieux. (`session-orchestrator` + `pb-realtime-signals` ; StatusBar : priorité et libellé)
 - [x] Aucun cinquième déclencheur de resync n'est ajouté ; la limite « redémarrage serveur sans événement » est documentée. (`docs/flux-session.md` § 4)
+
+## Comments
+
+**Révision review P0 (03-11).** Finding critique fermé : la récupération 403
+n'était qu'un `pb.realtime.unsubscribe()` qui vidait la map SDK (`PB_CONNECT`
+compris) sans réconcilier les trois registres app-side. Le protocole est
+désormais : `resetRealtime()` des déclarations → wipe SDK →
+`resetRealtimeSignals()` → ré-armement des signaux → `ensureRealtime(false,
+true)` ; un resync de constatation (`realtime-recovery`) écrit le statut, la
+récupération n'écrit rien. Le resync ré-arme aussi les signaux en préambule
+(finding « démarrage hors-ligne »). Ajouts : `forgetSubscriptions()` +
+late-close non bloquant dans `pb-collection` (findings 2/8), guard in-flight
+et nettoyage `PB_CONNECT` dans `pb-realtime`, capability `resetRealtime` et
+assertion d'architecture `setupRealtime ⇒ realtimeLive + resetRealtime`.
+Preuves : `realtime-recovery.test.ts` (faux SDK fidèle, wipe réel),
+`pb-realtime-signals.test.ts`, `pb-collection-subscribe.test.ts`,
+`architecture.test.ts`. Restent différés : modèle `accepted` profond,
+superviseur unique (backlog), discrimination 403 (P1).

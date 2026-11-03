@@ -8,6 +8,9 @@
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
 - **HEAD** : `166f998c` (ticket 07 + amendement 07b + refresh du rapport) — `mesuré`.
+- **HEAD après révision review P0** : `37d4c172` (code) ; canon **125 fichiers /
+  888 tests**, check **200 fichiers 0/0**, cycles **428 fichiers / 1813 arêtes,
+  4 SCC baseline** — voir § « Révision review P0 — appliquée ».
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : **non propre** — `docs/ui-conventions.md` modifié (WIP étranger, non commité, hors run) ; tout le reste est propre (`mesuré`).
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
@@ -501,6 +504,10 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 
 Review `9e89a9b0..166f998c` (axes Standards + Spec). Findings convergents des deux axes ; **aucune application sans décision**.
 
+> **Statut après révision P0 (03-11)** : voir § « Révision review P0 — appliquée »
+> en fin de fichier. Fermés : 1, 3, 4, 8, 9 ; 2 corrigé par late-close ; 5, 6,
+> 7 et 10 traités selon la décision (P1/documentaire/backlog).
+
 - **CRITIQUE — la récupération 403 ne ré-arme rien** : `pb.realtime.unsubscribe()` sans topic vide la map SDK (y compris `PB_CONNECT`) ; les entrées app-side restent `accepted`, `realtimeActive` reste vrai, `#ensureRealtime` ne rejoue donc personne. Le statut peut afficher `connected` sur un direct mort. Les tests 07b ne modélisent pas la fermeture SDK, donc ne peuvent pas rougir.
 - **ÉLEVÉ — `unsubscribe` pendant l'établissement fuit la souscription SDK** : `entry.unsub` encore null → on attend `established` sans jamais appeler le handle résolu.
 - **ÉLEVÉ — ré-armement event-scoped absent alors que les docs le revendiquent** (`README`, décision 05, ADR 0007 Conséquences) : `EventMaterielStore` / `EventTodosStore` / `ProductsStore` n'exposent pas `setupRealtime`.
@@ -517,3 +524,56 @@ Review `9e89a9b0..166f998c` (axes Standards + Spec). Findings convergents des de
 - **`event_materiel.groupId`** (confirmé, `mesuré`, **dette légère**) : `scripts_dev/3-import-pb.ts` le déclare en relation (`RELATION_FIELDS.event_materiel.groupId`) alors que le schéma le type `text` — le remap y produit bien un id PB, donc l'anomalie est de déclaration, pas de valeur. `validate-migration.ts` ne le liste pas. Hors périmètre 14 ; laissé en l'état.
 - **`!` DELETE cassés sur les collections tombstonées** (fait 41, `mesuré`) : `ReferenceError: createTombstone is not defined` sur l'instance dev (2 DELETE `materiel` le 03-11, 11:17–11:18), reproduit en instance neuve sur `event_materiel`. Cause : helper top-level appelé depuis un handler (règle JSVM `ext-jsvm-scope` de la skill PocketBase) ; les autres hooks inlinent leurs helpers. Impacte le ticket 19 (toute sonde de delete mesurera ce 400) **avant** son hook de garde. À traiter avant la sonde 19.
 - **05 — double purge au logout** (mineur, `mesuré`) : `endSession` purge avant `pbLogout`, puis le watcher `onAuthChange` et l'appel explicite `#ensureCacheForIdentity(null)` re-purpent tant que le marqueur de cache porte encore l'identité sortante (ADR 0007 impose l'ordre endSession → pbLogout → marqueur). Les purges sont idempotentes (unsubscribeAll/clearLocal no-op) ; aucun impact fonctionnel, optimisation possible en écrivant le marqueur au début de `endSession`.
+
+---
+
+## Révision review P0 — appliquée (03-11)
+
+Base du run : `9e89a9b0`. Review : `9e89a9b0..166f998c`. Code de la
+révision : `37d4c172` (le commit tracker qui porte cette section suit).
+
+### Commits
+
+| Commit | Contenu |
+|---|---|
+| `fdc12234` | ADR 0007 (protocole de reset, ordre logout, `realtimeActive`, suspension bornée) + README lib + `flux-session` |
+| `4c184ee8` | `pb-collection` : `ensureSubscribed` (topic + filtre), `forgetSubscriptions`, late-close non bloquant |
+| `3fcfb3df` | `pb-realtime` : `resetRealtimeSignals`, guard d'init concurrent, nettoyage `PB_CONNECT` sur échec, handle tardif |
+| `2a444414` | Registre : capability `resetRealtime` ; stores event-scoped + `RecipeDataStore` : `setupRealtime`, `realtimeActive` « rien à armer », garde de scope |
+| `1cd462a2` | Orchestrateur : protocole de récupération complet, resync `realtime-recovery`, signaux en préambule de `performResync`, guard `#isRecoveringRealtime` + test d'intégration faux SDK fidèle |
+| `37d4c172` | Docs de statut 401/400 + assertion d'architecture `setupRealtime ⇒ realtimeLive + resetRealtime` |
+
+### Devenir des findings
+
+| # | Finding | Statut |
+|---|---|---|
+| 1 | Récupération 403 ne ré-arme rien | **Fermé** — protocole reset déclarations → wipe SDK → signaux → ré-armement ; resync de constatation seul écrivain du statut ; test `realtime-recovery` (wipe réel de la map). |
+| 2 | `unsubscribe` pendant l'établissement fuit le handle | **Fermé** — late-close non bloquant, handle tardif refermé par le `.then`, test dédié. Résidu SDK documenté : un `subscribe` rejeté garde son listener jusqu'au wipe global. |
+| 3 | Ré-armement event-scoped absent | **Fermé** — `EventMaterielStore`, `EventTodosStore`, `ProductsStore` + `RecipeDataStore` déclarent `setupRealtime`/`resetRealtime` ; tests des trois stores. |
+| 4 | Signaux jamais ré-armés après démarrage hors-ligne | **Fermé** — `ensureRealtimeSignals` en préambule de `performResync`, guard in-flight, nettoyage ciblé ; tests. |
+| 5 | Tout 403 classé `isSameAuth` | **Différé P1** — décision : probe serveur puis discrimination ; le protocole traite tout 403 d'établissement comme convenu. |
+| 6 | Suspension ne couvre pas les fetchs de page | **Documentaire** — `flux-session` §6 ne sur-affirme plus ; la barrière de génération reste le ticket 08. |
+| 7 | `accepted` ≠ submit accepté | **Atténué** — le faux vert post-wipe est fermé par l'invalidation des déclarations ; le modèle profond (`accepted`/superviseur) reste au backlog. |
+| 8 | Duplication du bloc de filtre | **Fermé** — `ensureSubscribed` côté collection ; les stores ne manipulent plus `pb.filter`/`registeredFilters`. |
+| 9 | `realtimeLive` optionnel sans assertion | **Fermé** — assertion d'architecture dans les deux sens. |
+| 10 | Docs de statut / ADR §2 / import weak-ref | **Docs fermées** (StatusBarStore, `svelte-app.md`, ADR §2, README cache identity, `flux-session` §6) ; import weak-ref laissé au backlog. |
+
+### Gates
+
+| Gate | Commande | Log | Verdict |
+|---|---|---|---|
+| Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-p0.log` | **125 fichiers / 888 tests verts**, 105,99 s — +1 fichier / +16 tests vs canon 872 |
+| Types + Svelte | `bun run check` | `/tmp/orchestrate/check-p0.log` | **200 fichiers, 0 erreur, 0 warning** |
+| Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-p0.log` | **428 fichiers (199 `.svelte`), 1813 arêtes, 4 SCC baseline, aucun nouveau cycle** |
+
+Tests neufs : `realtime-recovery.test.ts` (1, faux SDK fidèle), `pb-realtime-signals`
+(+3), `pb-collection-subscribe` (+3), `session-orchestrator` (+4), architecture
+(+2), les trois stores event-scoped (+3).
+
+### Reste au backlog / hors lot
+
+- **Superviseur realtime unique** : déjà tracé (`26-11-03_debt_realtime-supervisor-unique`, urgence `soon`).
+- **Probe 403 + discrimination `isSameAuth` / règle** (P1).
+- **Barrière de génération + file de fetch** : ticket 08, y compris `suspend()`.
+- **Import weak-ref** (`2-transform-data` orphelins) : décision de données, backlog.
+- **Modèle `accepted` profond** et fuite SDK sur `subscribe` rejeté : couverts par le superviseur.

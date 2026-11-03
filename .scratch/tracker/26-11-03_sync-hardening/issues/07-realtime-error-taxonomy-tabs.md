@@ -47,3 +47,13 @@ Correctif :
   l'état **observé** — rétabli : rien (le prochain resync complet repasse à
   `connected`) ; dégradé : `realtime-unavailable`. Un second 403 logue et
   réécrit l'état observé, sans seconde récupération.
+
+**Révision review P0 (03-11).** Le finding critique « la récupération 403 ne
+ré-arme rien » est fermé par le protocole de reset complet (déclarations →
+wipe SDK → signaux → ré-armement) ; la récupération n'écrit plus aucun statut
+(décision validée) — le resync de constatation `realtime-recovery` tranche.
+`performResync` ré-arme les signaux en préambule. L'assertion d'architecture
+impose `setupRealtime ⇒ realtimeLive + resetRealtime`. Restent ouverts/différés :
+discrimination des 403 de règle (P1, probe serveur), couverture des fetchs de
+page par la suspension (ticket 08, doc corrigée), modèle `accepted` profond et
+superviseur unique (backlog).

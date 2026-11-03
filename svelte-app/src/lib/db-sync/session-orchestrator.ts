@@ -34,6 +34,11 @@
  * signaux → purge d'identité → transport. L'effacement de l'authentification
  * reste app-side, après `endSession`.
  *
+ * Suspension (ADR 0007 §8) : `suspend()` gèle la session quand un autre
+ * onglet change d'identité dans le même profil — signaux et transport fermés,
+ * AUCUNE purge. Toutes les phases, déclencheurs et le ré-armement realtime
+ * deviennent des no-ops jusqu'à `endSession`.
+ *
  * Refresh proactif (spec §7) : préambule de `startSession` et de
  * `performResync` — token dans la marge d'expiration → rotation silencieuse
  * par le handler `refreshAuthToken` de l'app. Un refus serveur remonte par

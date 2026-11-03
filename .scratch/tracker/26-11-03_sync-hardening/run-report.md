@@ -1,0 +1,429 @@
+# Run report — sync hardening (05–20)
+
+> Journal opératoire du run orchestré. Le cadrage produit reste dans `run.md`.
+> Ce fichier est supprimé à la clôture ; l'archive durable vit dans `docs/`.
+
+## Header — état du monde
+
+- **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
+- **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
+- **Périmètre** : tickets `05` … `20` (16 tickets).
+- **Arbre** : propre à l'exception de ce fichier (`?? .scratch/tracker/26-11-03_sync-hardening/run-report.md`) (`mesuré`).
+- **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
+- **Parallélisme** : séquentiel (choix utilisateur « au plus simple »).
+- **Claim étrangère** : `.scratch/wip/ticket15-ui-frontiere.md` — `status: AWAITING-OK`, mtime 2026-11-02 13:44, périmètre `services/pb-auth.ts`, `pb-invitations.ts`, routes `ResetPassword`/`UserPage`/`VerifyEmailPage`/`JoinPage`, `EmailVerificationAlert.svelte`. **Zones disjointes du ticket 15 de ce lot** (harnais), mais **recouvrement avec le ticket 17** sur `pb-invitations.ts` (voir § Carte des écritures). Ne pas supprimer.
+- **Baseline** : les 3 migrations `updated_users.js` (`30 j → 6 j → 10 s → 30 j`) sont dans le commit de baseline. Net no-op (état final `30 j`). Laissées en place ; pas de réécriture d'historique.
+
+### Canon de tests (une seule exécution)
+
+| Gate | Commande | Log | Verdict |
+|---|---|---|---|
+| Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-baseline.log` | **120 fichiers / 808 tests, tous verts**, 132,32 s (`mesuré`) |
+| Types + Svelte | `bun run check` (depuis `svelte-app/`) | `/tmp/orchestrate/check-baseline.log` | **199 fichiers, 0 erreur, 0 warning** (`mesuré`) |
+| Cycles | `bun run check:cycles` (racine) | `/tmp/orchestrate/cycles-baseline.log` | **421 fichiers (198 `.svelte`), 1775 arêtes, 4 SCC tolérées, aucun nouveau cycle** (`mesuré`) |
+
+### Harnais disponible pour les zones en jeu (`mesuré`)
+
+| Pièce | Chemin | Ce qu'elle couvre déjà |
+|---|---|---|
+| Faux transport PB | `svelte-app/src/lib/stores/__tests__/harness/stub-pb.ts` | filtre PB (lexical), `getFullList`/`getList`/`getOne`, CRUD, `subscribe` (topic seulement), `realtime.subscribe` (topics custom), batch **transactionnel multi-collections** (`createBatch` → ombre + commit seulement si tout passe), rejet d'id client dupliqué (`validation_not_unique`), validation relationnelle opt-in (`defineRelations`), index uniques (`defineUniqueIndexes`), actions d'écriture seed/patch |
+| Seed Dexie | `harness/seed-dexie.ts` | `clearDexie()` sur 15 tables, `seedProductNeeds()` |
+| Fixtures | `harness/fixtures.ts`, `harness/reactive-fixtures.svelte.ts` | records events/products/purchases/materiel/loans/teamdocs/event_materiel |
+| Attentes | `harness/wait-for-tick.ts`, `harness/wait-for-condition.ts` | ticks Dexie/liveQuery, polling conditionnel |
+| Setup jsdom | `harness/setup.ts` | `fake-indexeddb/auto`, `matchMedia`, `scrollIntoView`, `getAnimations`, `IntersectionObserver` |
+| Composants | `$lib/test/mount-svelte.ts`, `toast-stub.ts`, `bindable-props.svelte.ts`, `modal-harness.ts` | ADR 0004 |
+| Config | `svelte-app/vitest.config.ts` | `resolve.conditions: ["browser"]` (réactivité Svelte 5) |
+
+**Trou de harnais constaté (bloquant pour 05/06)** : `stub-pb.collection().subscribe(topic, cb)` **ignore le 3ᵉ argument (`options.filter`)** et `emit()` délivre à tout abonné du topic `*` sans évaluer le filtre serveur (`mesuré`). Aucun `pb.realtime.isConnected` / `onDisconnect` / `unsubscribe` dans le **stub** : les tests SSE réels passent par des mocks de module (`pb-realtime-signals`, `session-orchestrator`).
+
+---
+
+## Faits ancrés
+
+Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = déduction non exécutée ; `doc` = affirmation d'un document.
+
+### Base et périmètre
+
+| # | Fait | Étiquette | Preuve |
+|---|---|---|---|
+| 1 | `9e89a9b0` est HEAD ; le diff `e3db666a..9e89a9b0` ne touche **que** des docs/trackers et 3 migrations `updated_users` | `mesuré` | `git --no-pager log --oneline -n 12` ; `git --no-pager diff --stat e3db666a 9e89a9b0` |
+| 2 | L'audit `e3db666a` décrit donc **le code encore présent** : aucun finding F1–F16 n'a été corrigé entre le snapshot et HEAD | `mesuré` | même diff (aucun fichier `svelte-app/src/**`) |
+| 3 | Le WIP étranger est `AWAITING-OK` (attente de la passe humaine sur son critère 2) : aucune édition en cours, mais les fichiers de son périmètre restent réservés | `mesuré` | `ls -lt .scratch/wip/` ; contenu de `ticket15-ui-frontiere.md` |
+
+### D1 — realtime / identité (05, 06, 07)
+
+| # | Fait | Étiquette | Preuve |
+|---|---|---|---|
+| 4 | `endSession`, `isRegistered`, `isLive`, `lastError`, `established` **n'existent pas** | `mesuré` | `grep -rn "endSession\|isLive\|isRegistered\|lastError" svelte-app/src/lib/db-sync svelte-app/src/lib/stores` → 0 |
+| 5 | `GlobalState.logout()` fait : `#userRealtimeUnsub()` → `teardownRealtimeSignals()` → `pbLogout()` → `#ensureCacheForIdentity(null)`. Aucun `pb.realtime.unsubscribe()`, aucune purge avant `pbLogout()` | `mesuré` | `GlobalState.svelte.ts` :: `logout` |
+| 6 | `startSession` arme le realtime pour tous les participants non event-scoped **après** la phase réseau, mais n'appelle jamais `#ensureRealtime()` ; seule `performResync` le fait, et `#ensureRealtime` **exclut** `event-scoped` | `mesuré` | `session-orchestrator.ts` :: `startSession`, `performResync`, `#ensureRealtime` |
+| 7 | `#isAuthRefusal` classe tout `400` et `401` en refus d'auth ; `403/404` tombent dans `incomplete` → `unreachable` | `mesuré` | `session-orchestrator.ts` :: `#isAuthRefusal`, `#handleNetworkPhase` |
+| 8 | `subscribeToCollection` retourne une ref synchroniquement sans consommer le rejet SDK (pas de `.catch`) et laisse l'entrée dans la map en cas d'échec ; les stores posent leur flag `realtimeActive` immédiatement après l'appel, avant toute résolution | `mesuré` | `pb-collection.ts` :: `subscribeToCollection` ; `setupRealtime` des stores |
+| 9 | Les trois stores event-scoped appellent `subscribe()` **sans filtre** : `EventMaterielStore.initializeForEvent`, `EventTodosStore.initializeForEvent`, `ProductsStore.initialize` | `mesuré` | `grep -n "this.#collection.subscribe()" svelte-app/src/lib/stores` |
+| 10 | Aucun listener `storage` (transition inter-onglets absente) ; `onAuthChange` n'est pas différé | `mesuré` | `grep -rn "addEventListener(\"storage\"" svelte-app/src` → 0 ; `GlobalState` constructeur |
+| 11 | Le statut affiché est `disconnected` (« Connexion perdue ») ; `realtime-unavailable` n'existe pas | `mesuré` | `pb-realtime.ts`, `StatusBarStore.svelte.ts`, `StatusBar.svelte` |
+| 12 | Le fake transport n'évalue pas les filtres d'abonnement (trou de fidélité pour 06) | `mesuré` | `stub-pb.ts` :: `collection().subscribe`, `emit` |
+
+### D2 — moteur de fetch (08, 09, 10)
+
+| # | Fait | Étiquette | Preuve |
+|---|---|---|---|
+| 13 | `runFetch` n'a **aucune génération d'identité** ; le curseur est calculé hors transaction et écrit dedans ; l'upsert est **inconditionnel** ; `exhaustive = !meta?.lastSync` ; la purge lit la table entière (ou le scope) | `mesuré` | `pb-collection.ts` :: `runFetch`, `reconcileLocalRows` |
+| 14 | Aucune file de fetch : les stores joignent via `createRevalidateGate` (9 stores), `initialFetch` et `resetCursor` échappent au gate | `mesuré` | `revalidate-gate.ts` ; `grep -rln createRevalidateGate svelte-app/src/lib/stores/*.svelte.ts` → 9 fichiers |
+| 15 | `reconcileFilter` n'existe pas ; la purge d'un fetch borné (`epochFilter`) peut sortir de la fenêtre | `mesuré` | `grep -rn "reconcileFilter" svelte-app/src` → 0 ; `pb-collection.ts` :: `reconcileLocalRows` |
+| 16 | `#scheduleResync` **droppe** (avec `warn`) tout déclencheur pendant une passe ; aucun `pendingTrigger` | `mesuré` | `session-orchestrator.ts` :: `#scheduleResync` |
+| 17 | `NativeTeamsStore.#loadTeams` supprime les équipes absentes **en mémoire seulement**, pas dans `db.nativeTeams` ; le participant `teams` ne déclare pas `resetCursorAndSync` | `mesuré` | `NativeTeamsStore.svelte.ts` :: `#loadTeams`, constructeur |
+| 18 | `recipes` est créée **sans** `sessionCursor` → après le premier full, seuls des deltas ; une recette supprimée n'est jamais vue par un visiteur | `mesuré` | `RecipesStore.svelte.ts` :: `#collection` ; `grep -n sessionCursor RecipesStore.svelte.ts` → vide |
+| 19 | Le canal `deletions` est `auth-scoped` ; un visiteur ne le lit pas | `mesuré` | `deletions-channel.ts` |
+
+### D3 — lecture / erreurs / optimisme (11, 12, 13)
+
+| # | Fait | Étiquette | Preuve |
+|---|---|---|---|
+| 20 | `MaterielStore.loadCache` ne lit rien et ne démarre rien ; `#startObservation` n'est appelé qu'à la fin de `#runRevalidation` | `mesuré` | `MaterielStore.svelte.ts` :: `loadCache`, `#startObservation`, `#runRevalidation` |
+| 21 | `ProductsStore.initialize` démarre `#startDataSubscription` **après** les deux `initialFetch` ; un échec réseau rejette avant l'observation | `mesuré` | `ProductsStore.svelte.ts` :: `initialize` |
+| 22 | `EventMaterielStore.initializeForEvent` et `EventTodosStore.initializeForEvent` créent le bridge **avant** le fetch (cache-first de fait) mais avalent l'erreur et retournent `void` ; la page marque « initialisé » malgré l'échec | `mesuré` | stores `initializeForEvent` ; `EventMaterielPage` effet d'init |
+| 23 | `EventProductsPage` pose `initializedFor = eventId` **avant** `await productsStore.initialize` | `mesuré` | `EventProductsPage.svelte` effet d'init |
+| 24 | `bridgeToMap` compare `existing.updated !== item.updated` ; le fingerprint de `ProductsStore.#onDataChange` ne contient que des `updated` ; aucun `_rev` n'existe | `mesuré` | `aw-bridge.ts` :: `bridgeToMap` ; `ProductsStore.svelte.ts` :: `#onDataChange` ; `grep -rn "_rev" svelte-app/src` → 0 |
+| 25 | `App.svelte` promeut `initError \|\| productsStore.error` en alerte globale authentifiée ; 8 pages remplacent leur contenu par `alert-error` | `mesuré` | `App.svelte` :: `displayError` ; `grep -rn "\.error}" svelte-app/src/lib/routes` |
+| 26 | Aucune fonction `describeSyncError` ; « Something went wrong. » est le message SDK status 0 | `mesuré` | `grep -rn describeSyncError svelte-app/src` → 0 ; `docs/adr/0009` |
+| 27 | `MaterielStore` affiche l'optimisme (remplace `#raw`), `ProductsStore` ne le voit pas (fingerprint) | `mesuré` | audit F5 ; code |
+
+### D4 — écriture (14, 15, 16, 17, 18, 19, 20)
+
+| # | Fait | Étiquette | Preuve |
+|---|---|---|---|
+| 28 | `event_materiel.sourceMaterielId` et `loanId` sont des **relations** dans la migration de snapshot ; `pb-generated.ts` les type `RecordIdString` | `mesuré` | `1791277647_collections_snapshot.js` (champs `relation…`) ; `grep -n "loanId\|sourceMaterielId" svelte-app/src/lib/types/pb-generated.ts` |
+| 29 | Les deux scripts d'import les déclarent dans `RELATION_FIELDS` (`3-import-pb.ts`, `validate-migration.ts`) ; `2-transform-data.ts` les remappe via `resolveRelation` | `mesuré` | `grep -rn "sourceMaterielId" scripts_dev/*.ts` |
+| 30 | `pb.d.ts` les type déjà `string \| null` (alignement manuel) ; seul `pb-generated.ts` porte le type relation | `mesuré` | `grep -n "sourceMaterielId" svelte-app/src/lib/types/pb.d.ts` |
+| 31 | Le fake transport est **déjà** transactionnel multi-collections, rejette un id client dupliqué et valide les relations opt-in | `mesuré` | `stub-pb.ts` :: `createBatch().send` (ombre + commit global), `opCreate`/`duplicateIdError`, `validateWriteRelations` |
+| 32 | La constante client vaut **100** (`PB_BATCH_MAX_REQUESTS`) ; le README dit « mirrors the deployment setting (checklist S2) » | `mesuré` | `pb-collection.ts` :: `PB_BATCH_MAX_REQUESTS` ; `db-sync/README.md` § Bulk chunking |
+| 33 | Seules `RecordDeletedError` et `RecordNotFoundError` existent ; pas de `createSyncBatch`, `PartialBatchError`, erreurs domaine | `mesuré` | `grep -rn "createSyncBatch\|PartialBatchError\|RecordReferencedError" svelte-app/src` → 0 |
+| 34 | `newPbId()` existe (`utils/pb-id.ts`) mais n'est utilisé que par `EventCreatePage` (via `EventsStore.createEventWithTeams`) | `mesuré` | `grep -rn newPbId svelte-app/src` |
+| 35 | `createGroupPurchase` renvoie `totalProductsCreated: productsData.length` **même en échec** ; les achats sont un `bulkCreate` découpé + une dépense séparée | `mesuré` | `ProductsStore.svelte.ts` :: `createGroupPurchase` ; backlog `26-10-13_debt_t04-total-products-created.md` |
+| 36 | `createLoan` compense déjà un échec de projection (remove loan + remove projections) ; `updateLoan` lève déjà `EventMaterielSyncError` | `mesuré` | `MaterielStore.svelte.ts` :: `createLoan`, `updateLoan` |
+| 37 | Aucun hook `beforeDelete` / `onRecordDeleteRequest` sur `materiel` ; PB 0.37.5 expose `onRecordDeleteRequest` (JSVM), pas `onRecordBeforeDelete…` | `mesuré` | `grep -rn "onRecordDeleteRequest" pocketbase/pb_hooks` → 0 ; `pocketbase/pb_data/types.d.ts` |
+| 38 | `materiel_loan.materiels` est un JSON (pas une relation) ; `materiel.storeIn` est une relation | `mesuré` | migration snapshot ; `docs/adr/0010` |
+| 39 | Les IDs d'import de `event_materiel.sourceMaterielId`/`loanId` sont des refIds remappés (`aw_…` dans l'export, ids PB en sortie) : une conversion en texte doit **conserver la valeur remappée**, pas la valeur Appwrite brute | `mesuré` | `scripts_dev/pb-import/event_materiel.json` ; `2-transform-data.ts` :: `resolveRelation` |
+
+---
+
+## Ponts d'implémentation par ticket
+
+> Les sites sont donnés par symbole. Aucun numéro de ligne.
+
+### 05 — Temps réel : cycle de vie, ré-armement, statut
+
+- **Sites** :
+  - `db-sync/pb-realtime.ts` : union `onStatus` (`"disconnected" | null` → `"realtime-unavailable" | null`), debounce 3 s ; en-tête à réaligner.
+  - `db-sync/pb-collection.ts` : `subscribeToCollection` (ref `established`, `.catch` qui retire l'entrée, `onSubscriptionChange`), `unsubscribe`/`unsubscribeAll`, nouveaux `isRegistered()`, `isLive()`, `lastError()`.
+  - `db-sync/pb-types.ts` : `PbSubscriptionRef` (champ `established`).
+  - `db-sync/registry.ts` : sémantique `realtimeActive` (enregistrée, pas vivante) — commentaire/type.
+  - `db-sync/session-orchestrator.ts` : nouveau `endSession()` (`teardownRealtimeSignals` → `purgeIdentity` → `pb.realtime.unsubscribe`), `ensureRealtimeSignals()`, appel de `#ensureRealtime()` en fin de `startSession` y compris phase incomplète, `#ensureRealtime` **sans** filtre event-scoped, statut `realtime-unavailable` quand phase réseau réussie et `!pb.realtime.isConnected`.
+  - `stores/GlobalState.svelte.ts` : `logout()` → `endSession()` avant `pbLogout()`, purge avant effacement d'auth ; participant `user-topics` à intégrer au teardown.
+  - `stores/StatusBarStore.svelte.ts` + `components/ui/StatusBar.svelte` : état `realtime-unavailable`, libellé « Temps réel indisponible », priorité `expired > unreachable > realtime-unavailable > connected`.
+  - `setupRealtime` de `EventsStore`, `MaterielStore`, `TeamdocsStore`, `NativeTeamsStore`, `RecipesStore`, `deletions-channel` : idempotence par `collection.isRegistered()` (plus de `#realtimeInitialized`).
+- **Tests** :
+  - `__tests__/pb-realtime-signals.test.ts` : renommer le statut attendu ; le test « teardown » doit vérifier `pb.realtime.unsubscribe` si le fake l'expose.
+  - `__tests__/session-orchestrator.test.ts` : nouveaux cas `endSession` (ordre, socket fermée), `ensureRealtime` après phase réseau incomplète, event-scoped ré-armé, `realtime-unavailable` ; le mock `pb` doit gagner `unsubscribe`.
+  - `stores/__tests__/globalstate-identity-cache.test.ts` : ordre logout (unsubscribe → purge → pbLogout), événement A émis pendant la séquence non écrit.
+  - `stores/__tests__/globalstate-login-hydration.test.ts` : logout pendant l'hydratation sans souscription résiduelle.
+  - Nouveau test lib `pb-collection-subscribe.test.ts` : rejet → `isRegistered()` faux, aucun unhandled rejection, ré-armement.
+- **Seam** : mocks de module `$lib/db-sync/pb` (patron `pb-realtime-signals`) ; pour le scénario logout→login B avec livraison réelle, le fake transport doit modéliser `pb.realtime.isConnected/onDisconnect/unsubscribe` et l'auth figée 403 (extension de `stub-pb.ts`, cf. ticket 15).
+- **Docs** : `docs/flux-session.md` §4–6 (ordre logout, statut, limite redémarrage serveur sans `online`), `db-sync/README.md` § Session orchestrator / contrat `subscribe`, conséquence ADR 0005.
+- **Backlog à clore** : `26-10-12_debt_logout-sans-desabonnement-sse.md` (suppression du fichier à la livraison).
+
+### 06 — Temps réel : filtres event-scoped
+
+- **Sites** : `EventMaterielStore.initializeForEvent`, `EventTodosStore.initializeForEvent`, `ProductsStore.initialize` → `subscribe({ filter: ["eventId = {:eventId}", { eventId }] })` ; au changement d'event, `unsubscribeAll()` avant la nouvelle souscription (les stores event-scoped ne le font pas aujourd'hui ; `ProductsStore.reset()` le fait déjà).
+- **Tests** : `event-materiel-store-resync.test.ts`, `event-scoped-store-join.test.ts`, `EventTodosStore.test.ts` ; nouveau test « une modification d'un autre event n'entre pas dans Dexie » + « changement d'event re-souscrit avec le nouveau filtre ».
+- **Seam** : le fake transport doit **évaluer les filtres d'abonnement** à l'`emit` (aujourd'hui ignorés). Sans cette fidélité, le test ne prouve que le handler, pas le filtre serveur.
+- **Docs** : `db-sync/README.md` § Query options (`PbSubscribeOptions.filter` déjà présent) ; éventuellement `docs/flux-session.md`.
+- **Piège** : `EventMaterielStore`/`EventTodosStore` gardent `#realtimeInitialized` et ne se désabonnent jamais au changement d'event ; la garde actuelle empêche la ré-souscription.
+
+### 07 — Temps réel : taxonomie d'erreur et transitions inter-onglets
+
+- **Sites** :
+  - `session-orchestrator.ts` : `#isAuthRefusal` → classification par opération (`authRefresh` seul accepte `400`), `#handleNetworkPhase` → `forbidden` pour 403/404, `NetworkPhaseOutcome` gagne `forbidden` ; `#ensureRealtime` borné sur `RealtimeAuthMismatchError`.
+  - `pb-collection.ts` : classer le 403 `isSameAuth` du handler/abonnement en `RealtimeAuthMismatchError` (nouvelle classe exportée).
+  - `stores/GlobalState.svelte.ts` : watcher `storage` (ou câblage `main.ts`), microtask de report de `onAuthChange`, `suspended` sur l'orchestrateur, modal impératif à deux actions (nouveau composant ou réutilisation du patron `authModal.expired`).
+  - `session-orchestrator.ts` : `suspend()` / garde `isSuspended` court-circuitant `startSession`/`performResync`.
+  - `StatusBarStore` / `StatusBar` : 403/404 ne produisent **ni** `expired` **ni** `unreachable` (aucun statut).
+- **Tests** : `session-orchestrator.test.ts` (400 sur fetch ≠ expired ; 403 → forbidden, pas unreachable ; 404 idem), nouveau test `globalstate-tab-identity.test.ts` (`StorageEvent` autre identité → suspension, aucun fetch, modal ; même identité → no-op ; logout externe → logout local), test `pb-collection` 403 `isSameAuth` → une seule récupération.
+- **Seam** : `StorageEvent` simulé + fake `pb.realtime` 403 ; mock `pb-auth` existant dans les tests GlobalState.
+- **Docs** : `docs/flux-session.md` §5 (tableau des statuts et l'« écart connu » `startSession` → booléen), ADR 0007 (déjà écrit).
+- **Ambiguïté à remonter** : l'outcome `forbidden` reste-t-il un log sans UI (lecture du record) ? Si oui, aucun changement de frontière app ; sinon, il faut exposer l'union discriminée (le doc `flux-session.md` la dit « en retard d'un cran »).
+
+### 08 — Fetch : barrière d'identité et file par collection
+
+- **Sites** :
+  - `pb-collection.ts` : `clearLocal()` incrémente une `generation` **synchroniquement** ; `runFetch` capture la génération avant le réseau et la revérifie **dans** `db.transaction` avant upsert/purge/curseur ; même contrôle dans le handler SSE.
+  - `pb-collection.ts` : file par `collection + scopeKey` couvrant `initialFetch`, `revalidate`, `resetCursor` ; `resetCursor` passe par la file.
+  - `revalidate-gate.ts` : suppression du module et de ses exports ; retrait des 9 `#revalidateGate` de stores (`EventsStore`, `MaterielStore`, `NativeTeamsStore`, `ProductsStore`, `RecipeDataStore`, `RecipesStore`, `TeamdocsStore`, `EventMaterielStore`, `EventTodosStore`).
+  - `pb-sync.ts` : barrel (retrait `createRevalidateGate`).
+- **Tests** : `pb-sync-scoped-cursor.test.ts` (transaction avortée), nouveau `pb-collection-queue.test.ts` (full+deltas sérialisés, reset non annulé, logout pendant fetch), `revalidate-gate.test.ts` supprimé/re-ciblé, `globalstate-login-hydration.test.ts` § « joindre au lieu de skipper » re-ciblé sur la file.
+- **Seam** : `FakePocketBase` avec un `getFullList` différé/pilotable (le stub est synchrone aujourd'hui — un `deferred` sur `collection().getFullList` est nécessaire pour prouver l'ordre).
+- **Docs** : `db-sync/README.md` § Session cursor / Flow 1 ; ADR 0008 (déjà écrit).
+- **Backlog à clore** : `26-10-12_debt_initial-fetch-sans-epoch-abort.md`.
+- **Piège** : la génération doit être incrémentée **avant** toute opération Dexie de `clearLocal`, sinon une transaction déjà ouverte peut gagner ; vérifier la sérialisation Dexie.
+
+### 09 — Fetch : fraîcheur, tombstone, curseur, périmètre, déclencheur
+
+- **Sites** :
+  - `pb-collection.ts` :: `runFetch` : upsert conditionnel (`existing.updated > incoming.updated` → skip, égalité écrite), lecture des tombstones `db.deletions` (`targetCollection === collectionName`) dans la transaction, curseur `max(existant, capToClientClock(maxUpdated))`.
+  - `pb-collection.ts` :: handler SSE : même upsert conditionnel + précédence tombstone.
+  - `pb-types.ts` : `PbFetchOptions.reconcileFilter?: (row: T) => boolean` ; `reconcileLocalRows` reçoit le prédicat.
+  - `EventsStore.#sessionFetchOptions()` : ajouter `reconcileFilter` avec **le même `floor`** que `epochFilter`.
+  - `session-orchestrator.ts` :: `#scheduleResync` : `pendingTrigger` (raison la plus récente, `forceReconnect` en OU), rejeu une seule fois en fin de passe, drop du déclencheur arrivé pendant le rejeu.
+- **Tests** : `pb-collection-reconcile.test.ts` (event J-120 conservé), `pb-sync-session-cursor.test.ts`, `pb-sync-delta-realtime.test.ts` (record plus vieux ignoré / égalité écrite / tombstone gagnante), `session-orchestrator.test.ts` (rejeu une fois, pas de boucle) — le test actuel « droppé » est à inverser.
+- **Seam** : `FakePocketBase.putRecord` avec `updated` explicite ; `db.deletions` seedé directement.
+- **Docs** : ADR 0006 (règle « périmètre réellement interrogé »), ADR 0008 (déjà écrit), `db-sync/README.md` § Query options + Flow 1.
+- **Piège** : le curseur `max()` doit être calculé **dans** la transaction avec l'existant lu dedans (sinon course) ; `meta` est aujourd'hui lu hors transaction.
+
+### 10 — Fetch : équipes fantômes et suppressions publiques
+
+- **Sites** :
+  - `NativeTeamsStore.#loadTeams` : supprimer de `db.nativeTeams` les ids absents de la réponse.
+  - `NativeTeamsStore` constructeur : déclarer `resetCursorAndSync: () => store.syncRevalidate()` (les handlers `team_joined`/`team_left` de `GlobalState.#setupUserRealtime` itèrent déjà cette capacité).
+  - `RecipesStore.#collection` : `createSyncCollection(..., "recipes", { sessionCursor: true })` (TTL 24 h par défaut).
+- **Tests** : `globalstate-team-join-resync.test.ts` (le pin `["events","materiel","materiel_loan","teamdocs"]` gagne `teams` ; séparer `team_left` de `team_updated` — `team_updated` ne doit toujours pas reset), nouveau test équipe fantôme (`db.nativeTeams` absent au boot), nouveau test recette supprimée rattrapée au boot visiteur.
+- **Seam** : `seed-dexie` + `putRecord` ; `recipes` `sessionCursor` se teste via `pb-sync-session-cursor` (patron existant).
+- **Docs** : `db-sync/README.md` § Session cursor (recettes), ADR 0008 conséquence.
+- **Piège** : `#loadTeams` écrit `db.nativeTeams.put` en boucle après la purge ; l'ordre purge-puis-put doit rester.
+
+### 11 — Lecture : cache-first et verdict d'initialisation
+
+- **Sites** :
+  - `MaterielStore.loadCache` : appeler `#startObservation()` (après purge, avant réseau) ; rendre `#startObservation` idempotent ; le retirer de `#runRevalidation`.
+  - `ProductsStore.initialize` : `#startDataSubscription(eventId)` au début (dès le scope posé), avant `initialFetch` ; retourner un verdict `ready | stale | failed` ; `retry(eventId)`.
+  - `EventMaterielStore.initializeForEvent` / `EventTodosStore.initializeForEvent` : retourner le même verdict (le bridge est déjà avant le fetch) ; `failed` si aucun cache et réseau KO.
+  - Pages `EventMaterielPage`, `EventTodosPage`, `EventProductsPage` : marquer `initialisedFor` pour `ready`/`stale`, afficher « Réessayer » sur `failed` sans re-marquer.
+- **Tests** : `stores-session-fullsync.test.ts` (boot hors ligne avec cache Materiel), `event-materiel-store-resync.test.ts`, nouveau test verdict (les trois états), test composant du bouton « Réessayer » (ADR 0004).
+- **Seam** : `FakePocketBase` dont `getFullList` rejette (réseau), Dexie seedé ; montage de page/composant via `mountSvelte`.
+- **Docs** : ADR 0009 (déjà écrit), `docs/svelte-app.md` § Pattern store (contrat verdict), `docs/flux-session.md` §1.
+- **Piège** : les pages keyées par `eventId` doivent lire le verdict sans créer de boucle d'effet (marquage seulement sur `ready`/`stale`).
+
+### 12 — Lecture : visibilité de l'optimisme (`_rev`)
+
+- **Sites** :
+  - `pb-collection.ts` : `SYSTEM_FIELDS`/`stripSystemFields` excluent `_rev` de l'envoi ; `update()` écrit `{ ...data, _rev: (current._rev ?? 0) + 1 }` en optimiste (rollback = `table.put(current)` restitue l'ancien `_rev`) ; `createBatch.send` incrémente aussi `_rev` sur ses écritures optimistes.
+  - `aw-bridge.ts` : comparaison `(updated, _rev)`.
+  - `aw-types.ts` / types app : `_rev?: number` sur `PbDoc` (ou type local).
+  - `ProductsStore.#onDataChange` : fingerprint inclut `raw?._rev` et les `_rev` des purchases.
+- **Tests** : `products-store-reactivity.test.ts`, `pb-sync-fullchain.test.ts`, nouveau test `aw-bridge` (`table.update` sans bump `updated` → map change ; rollback → retour).
+- **Seam** : Dexie direct + bridge (pas de transport nécessaire).
+- **Docs** : ADR 0009 (déjà écrit), `db-sync/README.md` § Flow 3 (optimistic).
+- **Piège** : `_rev` ne doit jamais atteindre PocketBase (un champ inconnu → 400) ; vérifier le strip sur `create`, `update`, `createBatch`, `upsert`.
+
+### 13 — Lecture : canaux d'erreur et bannière de fraîcheur
+
+- **Sites** :
+  - `App.svelte` : `displayError` supprimé (garder `initError` pour l'écran `ERROR`) ; retirer l'`ErrorAlert` globale authentifiée.
+  - Nouveau helper app-side `describeSyncError(err)` (emplacement à trancher : `$lib/services/` ou `$lib/utils/`).
+  - Stores : effacer `#error` au début de chaque passe (`EventsStore.#runRevalidation`, `RecipesStore.#fetchAndMerge`, `ProductsStore.#runRevalidation`, `RecipeDataStore.#runRevalidation`) ; `#error` réservé aux pages non rendables.
+  - Pages : `RecipesListPage`, `DocumentListPage`, `EventDocumentsPage`, `MaterielPage`, `LoansPage`, `DashboardPage`, `TeamsManagement`, `EventMaterielPage` → ne plus remplacer le contenu sur erreur de transport.
+  - Nouvelle bannière de fraîcheur globale (composant + état `lastSyncAt`/verdict de l'orchestrateur) ; écrire `lastSyncAt` en fin de passe complète.
+  - Hors ligne : désactiver les écritures avec toast (emplacement de la garde à trancher).
+- **Tests** : tests composants ADR 0004 (bannière, absence de toast de sync, « Réessayer »), tests stores (erreur collante effacée), `App` non promu global, test helper messages (status 0/401/403/404/400/5xx).
+- **Seam** : `mountSvelte` + `toast-stub` + `wait-for-condition` ; pour la bannière, état d'orchestrateur pilotable.
+- **Docs** : ADR 0009, `docs/ui-conventions.md` (canaux), `docs/flux-session.md` §5-6.
+- **Arbitrage à remonter** : la garde « écritures désactivées hors ligne » n'a pas de propriétaire désigné (lib vs UI). Sans décision, risque de disperser la règle dans chaque store.
+
+### 14 — Schéma : références faibles des projections
+
+- **Sites** :
+  - Nouvelle migration `pocketbase/pb_migrations/<ts>_event_materiel_weak_refs.js` : sauvegarder `sourceMaterielId`/`loanId`, **supprimer** les champs (type change interdit sur le même id — `docs/pocketbase_collections.md` § Règle de maintenance), recréer en `text` avec des **ids neufs**, restaurer les valeurs ; `down` inverse.
+  - `scripts_dev/3-import-pb.ts` :: `RELATION_FIELDS` (retirer les deux champs) ; `-order`/commentaires.
+  - `scripts_dev/validate-migration.ts` :: `RELATION_FIELDS` et `inferTargetCollection` (retirer les deux entrées de validation relationnelle).
+  - `scripts_dev/2-transform-data.ts` :: `resolveRelation` **reste** (il produit l'id PB cible, qui devient la valeur texte).
+  - `svelte-app/src/lib/types/pb-generated.ts` : régénérer (`bun run generate-types`, lit `pocketbase/pb_data/data.db` migrée) ; `pb.d.ts` déjà `string | null`.
+  - `docs/pocketbase_collections.md` : règle « relation ou référence faible » + renvoi ADR 0010.
+- **Tests/probe** : un test d'import ou un probe (`scripts_dev/probe-t12-…`) vérifie qu'une projection avec id orphelin est acceptée et qu'un id existant n'est plus validé relationnellement.
+- **Seam** : probe contre PB de dev (le typegen exige une base migrée) ; sinon test de la fonction de transformation (`2-transform-data`) sans serveur.
+- **Piège** : l'import d'un `event_materiel` référence `sourceMaterielId`/`loanId` **avant** que la conversion ne soit appliquée côté données locales ; vérifier que la valeur `aw_…` du JSON export est bien le refId remappé en id PB (`resolveRelation`), pas la valeur brute.
+- **Finding différé (hors ticket)** : `scripts_dev/3-import-pb.ts` déclare `event_materiel.groupId` comme relation alors que le schéma le type `text` (anomalie préexistante ; ne pas la corriger dans 14 sans décision).
+
+### 15 — Harnais : faux transport transactionnel
+
+- **Sites** : `stores/__tests__/harness/stub-pb.ts`.
+  - **Déjà présent** : batch transactionnel multi-collections (ombre + commit si tout passe), id client dupliqué → échec du lot, validation relationnelle et index uniques.
+  - **À ajouter** : injection d'échec de la n-ième sous-requête (`failBatchAt` / `failNextBatch({ collection, index })`) pour prouver « rien n'est committé » ; `unsubscribeAll`/`isConnected`/`onDisconnect` sur `pb.realtime` (si 05 l'exige) ; **évaluation des filtres d'abonnement** à l'`emit` (si 06 l'exige) ; documenter le contrat et les limites (fichier d'en-tête ou `harness/README`).
+- **Tests** : nouveau `stub-pb.test.ts` (contrat du harnais), `pb-collection-bulk-chunking.test.ts`, `pb-collection-upsert.test.ts`.
+- **Seam** : le harnais est le seam ; les nouveaux comportements doivent être exportés/paramétrables pour les tests de stores et de composants.
+- **Docs** : commentaire de module du stub (fidélité + limites), `docs/svelte-app.md` § Canons de vérification si le contrat change.
+
+### 16 — Écriture : lot multi-collections atomique
+
+- **Sites** :
+  - `pb-collection.ts` : nouvelle primitive `createSyncBatch()` (un seul `pb.createBatch()`, sous-requêtes sur plusieurs collections, transaction serveur, écritures optimistes + rollback **par collection**) ; refactor de `createBatch` mono-collection pour la réutiliser ; `PB_BATCH_MAX_REQUESTS` passe à **50** ; refus explicite au-delà de 50 (jamais de découpage) ; `bulk*` conservent leur découpage et signalent l'échec par lot.
+  - `pb-types.ts` : types des opérations multi-collections.
+  - `pb-sync.ts` : export.
+  - `db-sync/README.md` : nouvelle section « Deployment prerequisites » (activation du batch, `maxRequests`, timeout, conséquence d'un serveur non configuré), JSDoc de la constante, retrait de l'item S2 et mise à jour du § Bulk chunking.
+- **Tests** : `pb-collection-bulk-chunking.test.ts` (les attentes utilisent la constante — elles suivent ; vérifier le commentaire 100), nouveau test multi-collections (échec 2ᵉ collection → aucune des deux committée, cache restauré), test refus > 50.
+- **Seam** : `stub-pb` batch transactionnel (déjà) + injection d'échec (ticket 15).
+- **Piège** : `PB_BATCH_MAX_REQUESTS` sert aussi de borne aux `bulk*` existants ; le passage à 50 change le nombre de requêtes des flux d'achat/todos (tests au spy `createBatch` : vérifier les compteurs).
+
+### 17 — Écriture : ids client et clé d'intention
+
+- **Sites** :
+  - Nouveau module partagé (ex. `svelte-app/src/lib/db-sync/intent-key.ts` ou `$lib/utils/intent-key.ts`) : `newPbId()`, réutilisation, mode mémoire vs `sessionStorage` (clé par écran/formulaire, effacée au succès), réconciliation par relecture (`view(id)`), rejet si la clé est inconnue du serveur.
+  - `pb-collection.create`/`upsert` : déjà `keepId` — pas de changement de primitive.
+  - Sites de création du périmètre : `EventTodosStore.addTodo/addTodos`, `ProductsStore.createPurchase/createGroupPurchase/createExpense/createProduct`, `TeamdocsStore.createDocument/createEventDocument`, `MaterielStore.createMateriel/createLoan`, `RecipesStore.createRecipe`, `RecipeDataStore.addIngredient/addCategory`, `EventMaterielStore.addItem`, `NativeTeamsStore.createTeam` (appel PB direct), `pb-invitations.createShareLink`.
+  - Formulaires des flux coûteux : `LoanForm`, `GroupPurchaseModal`, `AddProductModal`/`PurchaseManager`, invitation (`InviteMembersForm`), référence `EventCreatePage` (déjà en mémoire — anodin).
+- **Tests** : `events-store-create.test.ts` (référence), nouveaux tests « réponse perdue → resoumission même session », « resoumission après rechargement (sessionStorage) », « clé inconnue → erreur d'origine ».
+- **Seam** : `FakePocketBase` (id préservé + rejet dupliqué déjà fidèle) ; `sessionStorage` jsdom.
+- **Docs** : `db-sync/README.md` § Create idempotency seam (généralisation), ADR 0004 si un formulaire change de contrat.
+- **Piège** : les produits virtuels portent un **id sémantique** (`slug_eventId`, underscore) — ne pas leur appliquer `newPbId()` (format `[a-z0-9]{15}`) ; `#ensureSyncedProduct` doit rester maître.
+- **Recouvrement WIP** : `services/pb-invitations.ts` est dans la claim étrangère `AWAITING-OK` ; ne pas éditer ce fichier pour 17 tant que la claim n'est pas levée (ou traiter les invitations hors périmètre de 17).
+
+### 18 — Écriture : échec partiel explicite et compteurs exacts
+
+- **Sites** :
+  - `pb-collection.ts` : `bulkCreate/bulkUpdate/bulkUpsert/bulkDelete` accumulent le committé et lèvent `PartialBatchError { committed, failedAt, cause }` au premier lot en échec.
+  - `ProductsStore.createGroupPurchase` : compteurs exacts (produits **matérialisés**, achats committés, dépense), `success: false` + compteurs réels ; rejeu par **pré-filtrage** des ids déjà présents (pas d'upsert de rejeu).
+  - `ProductsStore.batchUpdateProducts` : conserver `updatedCount` = committé, remonter l'erreur typée.
+  - `EventTodosStore.addTodos` : même sémantique.
+  - `GroupPurchaseModal` : message distinguant lignes enregistrées / manquantes (et non un succès générique).
+- **Tests** : `GroupPurchaseModal.test.ts` (le test épinglé « les achats sont vides » est un bug connu — lire avant de casser), `products-store-create.test.ts`, nouveau test `pb-collection-bulk-partial`.
+- **Seam** : injection d'échec du harnais (ticket 15) + spy `createBatch`.
+- **Docs** : `db-sync/README.md` § Bulk chunking (rollback par lot + erreur typée), backlog `26-10-13_debt_t04-total-products-created.md` à clore.
+- **Arbitrage à remonter** : « compteur exact » pour `totalProductsCreated` = produits **créés** ou **matérialisés (upsert)** ? Le ticket et le backlog ne tranchent pas la sémantique en cas d'upsert sur un produit existant.
+
+### 19 — Écriture : erreurs domaine et suppression de matériel
+
+- **Sites** :
+  - `pb-collection.ts` : classes `RecordReferencedError`, `RecordConflictError`, `RecordForbiddenError`, `RecordValidationError` ; mapping best-effort **par opération + status + forme `response`**, sans texte de message (400 sur `remove` → `RecordReferencedError` ; 400 create/update → `RecordValidationError` ; 409/unicité → `RecordConflictError` ; 403 → `RecordForbiddenError`).
+  - `pb-sync.ts` : exports des classes.
+  - `MaterielStore.deleteMateriel` : laisser remonter l'erreur typée (ne pas la noyer en `#error` global) ; `MaterielModal` affiche le message métier.
+  - Nouveau hook `pocketbase/pb_hooks/` (ex. `materiel-delete-guard.pb.js`) sur **`onRecordDeleteRequest`** (nom JSVM 0.37.5) : refuser si un `materiel_loan` `asked`/`accepted` référence le matériel **via le JSON `materiels`** (scan JSVM, JSON non traversable) ; détacher les enfants `storeIn` (`storeIn → ""`) + log ; laisser passer `completed`/`refused`/`canceled`.
+  - Fonction de décision pure extraite (ES5, `module.exports`, patron `pb_hooks/lib/mailer.js`) pour test vitest.
+  - Probe serveur (patron `probe-t03-loan-eventmateriel.ts`) : delete réel, tombstone produite, refus actif, détachement rangement.
+- **Tests** : `pb-collection-errors-remove.test.ts` (ajouter 400 référence → type), `materiel-store-*` (message, état local cohérent), test pur de la décision du hook, probe.
+- **Seam** : seam 1 pour les classes et la décision ; probe live pour le branchement `onRecordDeleteRequest` + tombstone.
+- **Docs** : `docs/pocketbase_collections.md` (hook + références faibles), ADR 0006/0010 (déjà écrits).
+- **Piège / risque** : un module JS hors de `svelte-app/` importé par un test vitest (`include: src/**`) peut être bloqué par la racine Vite — prévoir le chemin/alias ou un test de la copie TS de la décision (à trancher).
+
+### 20 — Écriture : prêt et projection atomiques
+
+- **Sites** :
+  - `MaterielStore.createLoan` : remplacer `create` + compensation par un `createSyncBatch()` unique (`materiel_loan` create + `event_materiel` créations/mises à jour).
+  - `MaterielStore.updateLoan` : batch `materiel_loan.update` + `event_materiel` (update/delete/create) ; en cas d'échec, `PartialBatchError`/erreur partielle typée — plus de prêt « source de vérité » avec projection divergente.
+  - `MaterielStore.completeLoanWithReturn` : N updates de stock `materiel` + update du prêt dans le même batch.
+  - `EventMaterielStore.addHeaderWithAllocation` : deux créations dans le même batch.
+  - `EventMaterielStore.syncFromLoan` : batch des creates/updates/removes ; `#removeItemAndUpdateLoan` : batch remove + update du prêt ; `deleteLoan`/`refuseLoan`/`cancelLoan` : nettoyage des projections dans le batch.
+- **Tests** : `materiel-store-loan-sync.test.ts` (le test de compensation devient test d'atomicité : aucun prêt fantôme, aucune projection orpheline), `event-materiel-store-resync.test.ts`, nouveau test échec 2ᵉ collection, probe serveur d'atomicité.
+- **Seam** : `stub-pb` batch transactionnel + injection d'échec ; probe live.
+- **Docs** : `db-sync/README.md` § Batch (multi-collections), ADR 0003/0006/0010.
+- **Piège majeur** : récursion `#removeItemAndUpdateLoan` → `materielStore.updateLoan` → `eventMaterielStore.syncFromLoan`/`removeByLoanAndEvent` → `#removeItemAndUpdateLoan`. L'atomicité exige une **voie interne** de mise à jour du prêt qui ne redéclenche pas la projection (sinon boucle ou double écriture dans le batch).
+
+---
+
+## Carte des ensembles d'écriture (séquencement / conflits)
+
+| Ticket | Fichiers / modules touchés | Zones partagées |
+|---|---|---|
+| **05** | `db-sync/pb-realtime.ts`, `pb-collection.ts`, `pb-types.ts`, `registry.ts`, `session-orchestrator.ts`, `pb-sync.ts` ; `stores/GlobalState`, `StatusBarStore`, `EventsStore`, `MaterielStore`, `TeamdocsStore`, `NativeTeamsStore`, `RecipesStore`, `deletions-channel` ; `components/ui/StatusBar.svelte` | **`pb-collection` (hot)**, `session-orchestrator`, `GlobalState`, tous les `setupRealtime` |
+| **06** | `stores/EventMaterielStore`, `EventTodosStore`, `ProductsStore` ; `db-sync/pb-collection.ts` (ref/ref-count) | `pb-collection`, stores event-scoped, `stub-pb` (filtres) |
+| **07** | `db-sync/session-orchestrator.ts`, `pb-collection.ts`, `pb-types.ts` ; `stores/GlobalState`, `StatusBarStore` ; `components/AuthModal` (ou nouveau modal) ; `main.ts` ou `GlobalState` (listener `storage`) | `pb-collection`, `session-orchestrator`, `GlobalState`, StatusBar |
+| **08** | `db-sync/pb-collection.ts`, `pb-types.ts`, `pb-sync.ts` ; `revalidate-gate.ts` (suppression) ; 9 stores (retrait gate) | **`pb-collection` (hot)**, tous les stores |
+| **09** | `db-sync/pb-collection.ts`, `pb-types.ts`, `session-orchestrator.ts` ; `stores/EventsStore` | **`pb-collection` (hot)**, `session-orchestrator`, `EventsStore` |
+| **10** | `stores/NativeTeamsStore`, `RecipesStore` ; `stores/GlobalState` (capacité seulement) | `GlobalState` (07), `RecipesStore` (13, 17) |
+| **11** | `stores/MaterielStore`, `ProductsStore`, `EventMaterielStore`, `EventTodosStore` ; routes `EventMaterielPage`, `EventTodosPage`, `EventProductsPage` ; composants retry | `MaterielStore` (17, 19, 20), `ProductsStore` (06, 12, 13, 17, 18), pages (13) |
+| **12** | `db-sync/aw-bridge.ts`, `pb-collection.ts`, `aw-types.ts` ; `stores/ProductsStore` ; types | **`pb-collection` (hot)**, `ProductsStore` |
+| **13** | `App.svelte` ; 6–8 stores (`#error`) ; 8 routes/pages ; nouveau helper ; nouvelle bannière ; `StatusBar` | `App.svelte` (nouveau), stores, pages, `StatusBar` (05, 07) |
+| **14** | nouvelle migration `pb_migrations` ; `scripts_dev/3-import-pb.ts`, `validate-migration.ts`, `2-transform-data.ts` (lecture) ; `types/pb-generated.ts` ; `docs/pocketbase_collections.md` | `pb-generated.ts` (types partagés), docs schéma |
+| **15** | `stores/__tests__/harness/stub-pb.ts` (+ helpers) | harnais (05, 06, 16, 18, 20) |
+| **16** | `db-sync/pb-collection.ts`, `pb-types.ts`, `pb-sync.ts` ; `db-sync/README.md` | **`pb-collection` (hot)**, README |
+| **17** | nouveau module d'intention ; `utils/pb-id.ts` (réutilisation) ; 8 stores de création ; formulaires (LoanForm, GroupPurchaseModal, AddProductModal, PurchaseManager, invitation) ; `services/pb-invitations.ts` (**claim étrangère**) | stores (11, 12, 13, 18, 19, 20), formulaires (18), `pb-invitations` (WIP) |
+| **18** | `db-sync/pb-collection.ts`, `ProductsStore`, `EventTodosStore`, `GroupPurchaseModal` | **`pb-collection` (hot)**, `ProductsStore`, `EventTodosStore` |
+| **19** | `db-sync/pb-collection.ts`, `pb-sync.ts` ; `MaterielStore` ; `MaterielModal` ; nouveau hook + `pb_hooks/lib` ; probe | **`pb-collection` (hot)**, `MaterielStore` (11, 17, 20), hooks |
+| **20** | `MaterielStore`, `EventMaterielStore`, `db-sync/pb-collection.ts` (primitive) ; probe | **`pb-collection` (hot)**, `MaterielStore`, `EventMaterielStore` |
+
+**Chevauchements structurants** :
+
+1. **`db-sync/pb-collection.ts`** est édité par 05, 07, 08, 09, 12, 16, 18, 19, 20 (et 06 pour la ref) : c'est le point chaud du run. Un seul propriétaire à la fois ; l'ordre proposé ci-dessous le sérialise.
+2. **`session-orchestrator.ts`** : 05, 07, 08 (contrôle), 09. Après 09, plus aucun ticket D4 n'y touche.
+3. **`stores/GlobalState.svelte.ts`** : 05, 07, 10. Finir 10 après 07.
+4. **`ProductsStore.svelte.ts`** : 06, 11, 12, 13, 17, 18 — le plus gros recouvrement de stores ; séquencer 06 → 11 → 12 → 13 → 17 → 18.
+5. **Harnais** : 15 doit précéder les tests de 06 (filtres), 16 (échec du lot), 18 et 20 (échec partiel) ; 05 si le fake realtime est étendu.
+6. **Claim étrangère** : `services/pb-invitations.ts` (ticket 17) et `services/pb-auth.ts` (aucun ticket de ce lot) sont revendiqués `AWAITING-OK` ; ne pas les éditer sans levée de claim.
+
+**Fenêtres réellement disjointes** (si parallélisme souhaité malgré le choix séquentiel) :
+
+- `14` (migrations/scripts/types/docs) ∥ `05` (cœur D1) : aucun fichier commun. La seule dépendance est `pb-generated.ts`, que 14 régénère et que 12 (typage `_rev`) ne touche pas.
+- `15` (harnais) ∥ `14` : disjoints.
+- `15` ∥ `05`/`07` : le harnais est un fichier de test ; les tests de 05/07 utilisent des mocks de module, pas le stub. Dès que 06 arrive, 15 devient un prérequis de **test** (filtres) — donc fenêtre fermée.
+- Aucune autre paire n'est réellement disjointe (stores, pages, `pb-collection`).
+
+### Ordre séquentiel proposé
+
+| Rang | Ticket | Justification de l'ordre |
+|---|---|---|
+| 1 | **14** | Indépendant, requis par la spec avant les écritures D4 ; lead time long (migration + import + typegen) ; aucun conflit de fichier. |
+| 2 | **15** | Indépendant, requis avant 06 (filtres), 16/18/20 (échec du lot) ; ne touche que le harnais. |
+| 3 | **05** | Tête de la chaîne D1 ; possède `pb-realtime`, le contrat `subscribe`, l'orchestrateur et le logout. |
+| 4 | **06** | Dépend de 05 (contrat `subscribe`, ids de souscription) et de 15 (filtres du faux transport). |
+| 5 | **07** | Dépend de 05 ; termine les modifications de l'orchestrateur (taxonomie, suspension, modal). |
+| 6 | **08** | Dépend de 07 ; point chaud `pb-collection` (génération + file), retire les gates des 9 stores. |
+| 7 | **09** | Dépend de 08 ; même `runFetch` ; dernier ticket à modifier `session-orchestrator` (`pendingTrigger`). |
+| 8 | **10** | Dépend de 08 ; stores seulement (`NativeTeamsStore`, `RecipesStore`) — profite de 09 pour ne plus toucher `pb-collection`. |
+| 9 | **11** | Dépend de 10 ; ouvre D3 (cache-first, verdicts, pages). |
+| 10 | **12** | Dépend de 11 ; `aw-bridge` + `pb-collection.update`/`createBatch` + fingerprint `ProductsStore`. |
+| 11 | **13** | Dépend de 11 ; canaux d'erreur, bannière, suppression de `displayError`, pages. Gate d'entrée de 17. |
+| 12 | **16** | Dépend de 12 + 15 ; **et de 09 de fait** (même fichier `pb-collection`) ; passe la constante à 50 et documente le déploiement. |
+| 13 | **17** | Dépend de 13 + 16 ; helper d'intention, ids client, formulaires ; éviter `pb-invitations.ts` (claim). |
+| 14 | **18** | Dépend de 16 + 17 ; `PartialBatchError`, compteurs, pré-filtrage. |
+| 15 | **19** | Dépend de 14 + 16 + 17 ; erreurs domaine, hook `onRecordDeleteRequest`, probe. |
+| 16 | **20** | Dépend de 16 + 17 + 19 ; prêt + projection atomiques, via une voie interne anti-récursion. |
+
+---
+
+## Vérifications empiriques
+
+| # | Commande exacte | Log | Verdict |
+|---|---|---|---|
+| 1 | `mkdir -p /tmp/orchestrate` | — | répertoire créé |
+| 2 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-baseline.log` | `/tmp/orchestrate/tests-baseline.log` | 120 fichiers / 808 tests verts, 132,32 s |
+| 3 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-baseline.log` | `/tmp/orchestrate/check-baseline.log` | 199 fichiers, 0 erreur, 0 warning |
+| 4 | `bun run check:cycles 2>&1 \| tee /tmp/orchestrate/cycles-baseline.log` | `/tmp/orchestrate/cycles-baseline.log` | 421 fichiers, 1775 arêtes, 4 SCC baseline, aucun nouveau |
+| 5 | `git --no-pager log --oneline -n 12 --decorate` | — | HEAD = `9e89a9b0` |
+| 6 | `git --no-pager diff --stat e3db666a 9e89a9b0` | — | docs/trackers + 3 migrations `updated_users` uniquement (aucun code `svelte-app/src`) |
+| 7 | `git --no-optional-locks status --short` | — | seul `run-report.md` non suivi |
+| 8 | `ls -lt .scratch/wip/` + lecture | — | une claim étrangère `AWAITING-OK`, zones listées |
+| 9 | `grep -rn "endSession\|isLive\|isRegistered\|lastError" svelte-app/src/lib/db-sync svelte-app/src/lib/stores` | — | 0 occurrence (non implémenté) |
+| 10 | `grep -rn "reconcileFilter" svelte-app/src` | — | 0 occurrence |
+| 11 | `grep -rn "addEventListener(\"storage\"" svelte-app/src` | — | 0 occurrence |
+| 12 | `grep -rn "onRecordDeleteRequest\|beforeDelete" pocketbase/pb_hooks` | — | 0 occurrence |
+| 13 | `grep -rn "totalProductsCreated: productsData.length" svelte-app/src/lib/stores/ProductsStore.svelte.ts` | — | 2 occurrences (bug de compteur présent) |
+| 14 | `grep -n "shadow\|commit only if ALL" svelte-app/src/lib/stores/__tests__/harness/stub-pb.ts` | — | batch transactionnel déjà implémenté |
+| 15 | `grep -rn "displayError" svelte-app/src/App.svelte` | — | 4 occurrences (erreur globale présente) |
+| 16 | `grep -n "sessionCursor" svelte-app/src/lib/stores/RecipesStore.svelte.ts` | — | aucune (recettes sans sessionCursor) |
+
+---
+
+## Pièges
+
+1. **PocketBase JSVM** : ES5 strict (pas d'arrow, pas de `let`/`const` dans les hooks), `?=` cassé en 0.37.5 (`~` à la place), ids système `_pb_users_auth_`. Le nom du hook de suppression est **`onRecordDeleteRequest`** (vérifié dans `pb_data/types.d.ts`), pas `onRecordBeforeDelete…`.
+2. **JSON non traversable côté serveur** : `materiel_loan.materiels` ne peut pas être filtré par `findRecordsByFilter` ; le hook 19 doit charger les prêts actifs puis tester le JSON en JS.
+3. **Changement de type de champ** : PocketBase interdit de changer le type sur le même `id` (échec au save/au boot) — la migration 14 doit créer des champs neufs et restaurer les valeurs.
+4. **`generate-types` lit la base live** (`pocketbase/pb_data/data.db`) : après migration, il faut une instance migrée ou un équivalent ; `pb-generated.ts` ne se corrige pas à la main.
+5. **Dexie mono-identité** : toute purge passe par `GlobalState` ; `purgeLocal` doit désabonner **avant** de vider (ticket 05) ; un fetch en vol doit être coupé par la génération (ticket 08).
+6. **Boucle de sync depuis `$effect`** : ne jamais déclencher un sync/écriture Dexie depuis un effet qui lit ces données ; utiliser handler/`onMount`/orchestrateur ou `untrack()` + garde.
+7. **Fidélité du faux transport** : `subscribe` ignore le filtre et `emit` délivre tout ; sans extension, un test de filtre event-scoped est décoratif. De même, aucun `pb.realtime.isConnected`/`onDisconnect`/`unsubscribe` : les scénarios SSE réels exigent un fake realtime ou des mocks de module.
+8. **Svelte 5** : `$props()`, `$derived()`, `$state` relu tard interdit ; un `$bindable` remonté en test exige un proxy `$state` (`bindableProps`) ; en jsdom, `flushSync()`/attente par condition après un clic, jamais un nombre de ticks figé.
+9. **Ordre d'amorçage** : `stores/register-sync-stores.ts` doit rester le premier import de `main.ts` ; ajouter/retirer un participant change `architecture.test.ts` (égalité exacte de l'inventaire).
+10. **`PB_BATCH_MAX_REQUESTS`** : 100 à HEAD ; le défaut PocketBase est 50 et les settings dev/cible prod sont à 100 (`doc`, record 04) ; le ticket 16 fixe le client à 50 et supprime l'alignement S2. Les tests comptent les `createBatch` via spy : vérifier les seuils après passage à 50.
+11. **Ids client vs ids sémantiques** : `newPbId()` = 15 chars `[a-z0-9]` ; les produits virtuels utilisent `slug_eventId` (underscore) — ne jamais écraser ces ids par un id client générique.
+12. **Récursion prêt ↔ projection** : `updateLoan` déclenche `syncFromLoan`/`removeByLoanAndEvent`, eux-mêmes appelés par `#removeItemAndUpdateLoan` — l'atomicité du ticket 20 doit passer par une voie interne sans re-déclenchement.
+13. **Formatter/check** : `bun fmt <fichiers du diff>` uniquement ; `bun run check` depuis `svelte-app/` (le builtin `bun check` ne voit pas les `.svelte` depuis ce dossier) ; `check:cycles` après tout refactor d'imports `db-sync`.
+14. **Docs vivantes** : `docs/flux-session.md` §4 (drop du déclencheur) et §5 (statuts) deviennent faux dès 05/09 ; `db-sync/README.md` (S2, statut `disconnected`, contrat `subscribe`) doit être corrigé dans la même session que le code.
+
+---
+
+## Décisions par ticket
+
+_(à remplir au fil du run)_
+
+## Findings différés
+
+_(à remplir au fil du run)_

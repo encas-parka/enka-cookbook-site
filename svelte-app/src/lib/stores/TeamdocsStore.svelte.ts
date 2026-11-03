@@ -20,8 +20,6 @@ export class TeamdocsStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
-  #isRealtimeActive = $state(false);
-  #realtimeInitialized = false;
   #initPromise: Promise<void> | null = null;
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
@@ -57,7 +55,7 @@ export class TeamdocsStore {
     return this.#isInitialized;
   }
   get isRealtimeActive() {
-    return this.#isRealtimeActive;
+    return this.#collection.isRegistered();
   }
   get count() {
     return this.#documents.size;
@@ -203,15 +201,13 @@ export class TeamdocsStore {
       return;
     }
 
-    if (this.#realtimeInitialized) {
+    if (this.#collection.isRegistered()) {
       console.log("[TeamdocsStore] Realtime déjà configuré");
       return;
     }
 
     try {
       this.#collection.subscribe();
-      this.#isRealtimeActive = true;
-      this.#realtimeInitialized = true;
       console.log("[TeamdocsStore] Realtime configuré");
     } catch (err) {
       this.#error =
@@ -329,35 +325,31 @@ export class TeamdocsStore {
     this.#loading = false;
     this.#error = null;
     this.#isInitialized = false;
-    this.#isRealtimeActive = false;
-    this.#realtimeInitialized = false;
     this.#initPromise = null;
     await this.#collection.clearLocal();
   }
 
   /**
-   * Purge du cache local (table + curseurs delta) sans toucher aux
-   * abonnements : contrairement à softReset(), la souscription SSE reste
-   * vivante (#realtimeInitialized inchangé — pas de double-abonnement au
-   * re-login) et le bridge reste branché — re-scope d'identité.
+   * Purge d'identité (ADR 0007) : désabonne AVANT de vider, puis vide table
+   * et curseurs. Le bridge liveQuery reste branché — re-scope d'identité ; le
+   * prochain `setupRealtime` ré-arme la souscription.
    */
   async purgeLocal(): Promise<void> {
     this.#loading = false;
     this.#error = null;
     this.#isInitialized = false;
     this.#initPromise = null;
+    await this.#collection.unsubscribeAll();
     await this.#collection.clearLocal();
   }
 
   async destroy(): Promise<void> {
     // Unsubscribe bridge en premier pour arrêter le liveQuery Dexie
     this.#bridge.subscription.unsubscribe();
-    this.#collection.unsubscribeAll();
+    await this.#collection.unsubscribeAll();
     // Nettoyer IndexedDB pour éviter les fuites de données entre utilisateurs
     await this.#collection.clearLocal();
     this.#isInitialized = false;
-    this.#isRealtimeActive = false;
-    this.#realtimeInitialized = false;
     this.#loading = false;
     this.#error = null;
     this.#initPromise = null;

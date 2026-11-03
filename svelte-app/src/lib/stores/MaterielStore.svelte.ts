@@ -84,8 +84,6 @@ export class MaterielStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
-  #isRealtimeActive = $state(false);
-  #realtimeInitialized = false;
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
   // de skipper — l'appelant attend la fin réelle du fetch.
@@ -124,7 +122,10 @@ export class MaterielStore {
     return this.#isInitialized;
   }
   get isRealtimeActive() {
-    return this.#isRealtimeActive;
+    return (
+      this.#materielCollection.isRegistered() &&
+      this.#loanCollection.isRegistered()
+    );
   }
   get count() {
     return this.#enrichedMateriels.length;
@@ -359,16 +360,19 @@ export class MaterielStore {
 
   async setupRealtime(): Promise<void> {
     if (!globalState.isAuthenticated) return;
-    if (this.#realtimeInitialized) {
+    if (this.isRealtimeActive) {
       console.log("[MaterielStore] Realtime déjà configuré");
       return;
     }
 
     try {
-      this.#materielCollection.subscribe();
-      this.#loanCollection.subscribe();
-      this.#isRealtimeActive = true;
-      this.#realtimeInitialized = true;
+      // Idempotent par collection : une seule des deux peut avoir échoué.
+      if (!this.#materielCollection.isRegistered()) {
+        this.#materielCollection.subscribe();
+      }
+      if (!this.#loanCollection.isRegistered()) {
+        this.#loanCollection.subscribe();
+      }
       console.log("[MaterielStore] Realtime configuré");
     } catch (err) {
       this.#error =
@@ -912,7 +916,6 @@ export class MaterielStore {
 
     // Reset state
     this.#raw = { materiels: [], loans: [] };
-    this.#realtimeInitialized = false;
     this.#isInitialized = false;
     this.#loading = false;
     this.#error = null;
@@ -920,11 +923,16 @@ export class MaterielStore {
   }
 
   /**
-   * Purge du cache local (tables + curseurs delta) sans toucher aux
-   * abonnements : la liveQuery reste vivante et #raw se réconcilie seul —
-   * le store reste utilisable dans la session (re-scope d'identité).
+   * Purge d'identité (ADR 0007) : désabonne AVANT de vider (un événement
+   * déjà délivré n'atterrit pas dans le cache), puis vide tables + curseurs.
+   * La liveQuery reste vivante — le prochain `setupRealtime` ré-arme les
+   * deux souscriptions.
    */
   async purgeLocal(): Promise<void> {
+    await Promise.all([
+      this.#materielCollection.unsubscribeAll(),
+      this.#loanCollection.unsubscribeAll(),
+    ]);
     await Promise.all([
       this.#materielCollection.clearLocal(),
       this.#loanCollection.clearLocal(),

@@ -163,11 +163,19 @@ export interface PbUpdateOptions {
 // SUBSCRIPTION REF
 // =============================================================================
 
-/** Opaque handle returned by `subscribe()`. */
+/**
+ * Opaque handle returned by `subscribe()`.
+ *
+ * `established` est un indice de setup, pas une vérité continue : il résout
+ * `true` quand le serveur a accepté la souscription initiale, `false` quand
+ * elle a été rejetée (l'entrée est alors retirée du registre). Le cycle de
+ * vie vivant de la connexion se lit sur la collection (`isLive()`).
+ */
 export interface PbSubscriptionRef {
   readonly id: string;
   readonly collection: string;
   readonly filter?: string;
+  readonly established: Promise<boolean>;
 }
 
 // =============================================================================

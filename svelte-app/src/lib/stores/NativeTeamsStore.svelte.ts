@@ -70,8 +70,7 @@ export class NativeTeamsStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
-  #realtimeInitialized = false;
-  #realtimeUnsubscribe: (() => void) | null = null;
+  #realtimeUnsubscribe: (() => Promise<void>) | null = null;
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
   // de skipper — l'appelant attend la fin réelle du fetch.
@@ -92,7 +91,7 @@ export class NativeTeamsStore {
       setupRealtime: () => store.setupRealtime(),
       purgeLocal: () => store.destroy(),
       get realtimeActive() {
-        return store.#realtimeInitialized;
+        return store.#realtimeUnsubscribe !== null;
       },
     });
   }
@@ -224,14 +223,13 @@ export class NativeTeamsStore {
       return;
     }
 
-    if (this.#realtimeInitialized) {
+    if (this.#realtimeUnsubscribe) {
       console.log("[NativeTeamsStore] Realtime déjà configuré");
       return;
     }
 
     try {
       await this.#setupRealtimeInternal();
-      this.#realtimeInitialized = true;
       console.log("[NativeTeamsStore] Realtime configuré");
     } catch (err) {
       this.#error =
@@ -296,9 +294,10 @@ export class NativeTeamsStore {
   }
 
   async #setupRealtimeInternal(): Promise<void> {
+    // Garde structurelle : le handle d'abonnement EST l'état « enregistrée ».
     // Nettoyer l'abonnement précédent si nécessaire
     if (this.#realtimeUnsubscribe) {
-      this.#realtimeUnsubscribe();
+      await this.#realtimeUnsubscribe();
       this.#realtimeUnsubscribe = null;
     }
 
@@ -521,13 +520,12 @@ export class NativeTeamsStore {
   async destroy(): Promise<void> {
     // Unsubscribe PB realtime
     if (this.#realtimeUnsubscribe) {
-      this.#realtimeUnsubscribe();
+      await this.#realtimeUnsubscribe();
       this.#realtimeUnsubscribe = null;
     }
     this.#teams.clear();
     await db.nativeTeams.clear();
     this.#isInitialized = false;
-    this.#realtimeInitialized = false;
   }
 }
 

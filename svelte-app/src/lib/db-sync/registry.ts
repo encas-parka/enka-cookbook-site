@@ -44,9 +44,12 @@ export interface SyncParticipant {
   /** Phase 3 : SSE. Idempotent. */
   setupRealtime?(): Promise<void>;
   /**
-   * Souscription établie avec succès par `setupRealtime` — PAS l'état
-   * courant du socket : une chute SSE qui se rétablit passe par
-   * SSE-reconnect → resync, pas par un re-arm ici.
+   * État de la **déclaration** realtime, pas celui du transport : `true` dès
+   * qu'une souscription est enregistrée dans la collection (elle sera
+   * soumise au prochain PB_CONNECT) — une coupure réseau ne le repasse jamais
+   * à `false`. La vivacité (socket haute + soumission acceptée) se lit via
+   * `isLive()` de la collection, jamais ici (ADR 0007 § 3).
+   * `ensureRealtime` consomme cet état pour ré-armer ce qui manque.
    */
   readonly realtimeActive: boolean;
   /** Purge d'identité. Absent = jamais purgé (ex. recipes public). */

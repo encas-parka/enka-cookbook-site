@@ -58,7 +58,6 @@ class RecipesStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
-  #realtimeInitialized = false;
 
   // Dedup loading
   #loadingDetails = new Set<string>();
@@ -87,7 +86,7 @@ class RecipesStore {
       syncRevalidate: () => store.syncRevalidate(),
       setupRealtime: () => store.setupRealtime(),
       get realtimeActive() {
-        return store.#realtimeInitialized;
+        return store.#collection.isRegistered();
       },
     });
   }
@@ -225,7 +224,7 @@ class RecipesStore {
   }
 
   async setupRealtime(): Promise<void> {
-    if (this.#realtimeInitialized) {
+    if (this.#collection.isRegistered()) {
       console.log("[RecipesStore] Realtime déjà configuré");
       return;
     }
@@ -239,7 +238,6 @@ class RecipesStore {
 
     try {
       this.#collection.subscribe();
-      this.#realtimeInitialized = true;
     } catch (err) {
       console.warn("[RecipesStore] Erreur activation realtime:", err);
     }
@@ -749,7 +747,6 @@ class RecipesStore {
     this.#loading = false;
     this.#error = null;
     this.#isInitialized = false;
-    this.#realtimeInitialized = false;
     console.log("[RecipesStore] Reset terminé");
   }
 

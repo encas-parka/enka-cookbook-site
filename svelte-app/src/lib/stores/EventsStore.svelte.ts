@@ -83,7 +83,6 @@ export class EventsStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
-  #realtimeInitialized = false;
 
   // User context — dérivé réactif de globalState pour rester synchronisé
   #userId = $derived(globalState.userId);
@@ -115,7 +114,7 @@ export class EventsStore {
       purgeLocal: () => store.purgeLocal(),
       resetCursorAndSync: () => store.resetCursorAndSync(),
       get realtimeActive() {
-        return store.#realtimeInitialized;
+        return store.#collection.isRegistered();
       },
     });
   }
@@ -416,17 +415,18 @@ export class EventsStore {
   }
 
   /**
-   * Phase 3 : Activer le realtime PocketBase via pb-sync (SSE)
+   * Phase 3 : Activer le realtime PocketBase via pb-sync (SSE).
+   * Idempotence structurelle (ADR 0007) : l'état « enregistrée » de la
+   * collection est la seule vérité — plus de booléen local à désynchroniser.
    */
   async setupRealtime(): Promise<void> {
-    if (this.#realtimeInitialized) {
+    if (this.#collection.isRegistered()) {
       console.log("[EventsStore] Realtime déjà configuré");
       return;
     }
 
     console.log("[EventsStore] Configuration du realtime...");
     this.#collection.subscribe();
-    this.#realtimeInitialized = true;
   }
 
   /**
@@ -1390,17 +1390,17 @@ export class EventsStore {
     await this.#collection.clearLocal();
     this.#rawEvents.clear();
     this.#isInitialized = false;
-    this.#realtimeInitialized = false;
     console.log("[EventsStore] Ressources nettoyées");
   }
 
   /**
-   * Purge du cache local (table + curseurs delta) sans toucher aux
-   * abonnements : contrairement à destroy(), le bridge liveQuery reste vivant
-   * et la map se réconcilie seule au prochain changement de table — le store
-   * reste utilisable dans la session (re-scope d'identité).
+   * Purge d'identité (ADR 0007) : désabonne AVANT de vider (un événement
+   * déjà délivré n'atterrit pas dans le cache), puis vide table + curseurs.
+   * Le bridge liveQuery reste vivant — le store reste utilisable, et le
+   * prochain `setupRealtime` ré-arme la souscription.
    */
   async purgeLocal(): Promise<void> {
+    await this.#collection.unsubscribeAll();
     await this.#collection.clearLocal();
     this.#rawEvents.clear();
     this.#isInitialized = false;

@@ -110,8 +110,6 @@ export class EventTodosStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
-  #isRealtimeActive = $state(false);
-  #realtimeInitialized = false;
   // Garde revalidation : une seule delta sync en vol. Les appels concurrents
   // joignent cette promesse au lieu de skipper — sinon l'orchestrateur
   // conclurait `connected` sans fetch réel.
@@ -146,7 +144,7 @@ export class EventTodosStore {
     return this.#isInitialized;
   }
   get isRealtimeActive() {
-    return this.#isRealtimeActive;
+    return this.#collection.isRegistered();
   }
   get count() {
     return this.#rows.size;
@@ -194,11 +192,10 @@ export class EventTodosStore {
         scopeKey: eventId,
       });
 
-      // Phase 3: Realtime
-      if (globalState.isAuthenticated && !this.#realtimeInitialized) {
+      // Phase 3: Realtime — l'état « enregistrée » de la collection porte
+      // l'idempotence (plus de booléen local à désynchroniser).
+      if (globalState.isAuthenticated && !this.#collection.isRegistered()) {
         this.#collection.subscribe();
-        this.#isRealtimeActive = true;
-        this.#realtimeInitialized = true;
       }
 
       this.#isInitialized = true;
@@ -372,19 +369,18 @@ export class EventTodosStore {
     this.#rows = new Map();
     this.#currentEventId = null;
     this.#isInitialized = false;
-    this.#isRealtimeActive = false;
-    this.#realtimeInitialized = false;
     this.#loading = false;
     this.#error = null;
     console.log("[EventTodosStore] Store détruit");
   }
 
   /**
-   * Purge du cache local (table + curseurs scopés) sans toucher aux
-   * abonnements — le store reste utilisable dans la session (re-scope
-   * d'identité) : le prochain initializeForEvent recrée le bridge.
+   * Purge d'identité (ADR 0007) : désabonne AVANT de vider, puis vide table
+   * et curseurs scopés. Le store reste utilisable — le prochain
+   * `initializeForEvent` ré-arme la souscription.
    */
   async purgeLocal(): Promise<void> {
+    await this.#collection.unsubscribeAll();
     await this.#collection.clearLocal();
     this.#rows = new Map();
     this.#currentEventId = null;

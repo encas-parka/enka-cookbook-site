@@ -76,7 +76,11 @@ export function createDeletionsChannel(
   const processed = new Set<string>();
   /** Tentatives échouées par id — borne le rejeu d'une cible corrompue. */
   const attempts = new Map<string, number>();
-  let realtimeInitialized = false;
+  /**
+   * Handle de la souscription SSE du canal — il EST l'état « enregistrée »
+   * (le canal ne passe pas par le `subscribe` générique de la collection :
+   * son handler purge la cible, pas seulement le miroir).
+   */
   let unsubscribeRealtime: (() => Promise<void>) | null = null;
 
   /**
@@ -221,7 +225,7 @@ export function createDeletionsChannel(
      * miroir local.
      */
     async setupRealtime() {
-      if (realtimeInitialized) {
+      if (unsubscribeRealtime) {
         console.log("[deletions] realtime déjà configuré");
         return;
       }
@@ -242,7 +246,6 @@ export function createDeletionsChannel(
           await consumeTombstone(record, "SSE ");
         });
       unsubscribeRealtime = unsub;
-      realtimeInitialized = true;
       console.log("[deletions] souscription SSE établie");
     },
 
@@ -252,7 +255,6 @@ export function createDeletionsChannel(
      * dépendent du grant). Le prochain login repart d'un fetch complet.
      */
     async purgeLocal() {
-      realtimeInitialized = false;
       processed.clear();
       attempts.clear();
       const unsub = unsubscribeRealtime;
@@ -268,7 +270,7 @@ export function createDeletionsChannel(
     },
 
     get realtimeActive() {
-      return realtimeInitialized;
+      return unsubscribeRealtime !== null;
     },
 
     drain,

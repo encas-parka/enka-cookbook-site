@@ -1,0 +1,163 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * pb-collection — contrat de souscription realtime (ADR 0007 § 4).
+ *
+ * Deux états distincts : « enregistrée » (`isRegistered()`, l'entrée vit dans
+ * la map et sera soumise au prochain PB_CONNECT) et « vivante » (`isLive()`,
+ * enregistrée + socket haute + soumission initiale acceptée). Une perte
+ * réseau ne désenregistre jamais ; un rejet d'établissement, si.
+ *
+ * Seam : vraie `createSyncCollection` + vrai Dexie (fake-indexeddb) +
+ * transport factice dont le `subscribe` est pilotable. Aucun `pb.realtime`
+ * simulé à l'échelle du harnais : la seule surface lue est `isConnected`.
+ *
+ * Contrats épinglés :
+ *  - rejet d'établissement → entrée retirée (`isRegistered()` faux),
+ *    `ref.established === false`, erreur exposée, aucune promesse non gérée ;
+ *  - succès → `established === true`, `isLive()` suit la socket ;
+ *  - `unsubscribeAll` neutralise le handler AVANT le désabonnement : un
+ *    événement déjà délivré n'écrit pas dans Dexie ;
+ *  - l'idempotence de ré-armement se lit sur `isRegistered()`.
+ */
+
+import type PocketBase from "pocketbase";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { createSyncCollection, db } from "$lib/db-sync/pb-sync";
+import type { Main } from "$lib/types/pb";
+import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
+import { makeEvent } from "../../stores/__tests__/harness/fixtures";
+import { waitForTick } from "../../stores/__tests__/harness/wait-for-tick";
+
+interface FakeSubscription {
+  topic: string;
+  handler: (event: { action: string; record: unknown }) => void | Promise<void>;
+  options?: Record<string, unknown>;
+}
+
+/** Transport minimal : seule la surface consommée par subscribe est réelle. */
+function makeFakePb() {
+  const fake = {
+    realtime: { isConnected: true },
+    filter: (template: string, vars: Record<string, unknown>) =>
+      template.replace(/\{:\w+\}/g, (token) => {
+        const key = token.slice(2, -1);
+        return `'${String(vars[key])}'`;
+      }),
+    collection: (_name: string) => ({
+      subscribe: vi.fn(
+        (
+          topic: string,
+          handler: FakeSubscription["handler"],
+          options?: Record<string, unknown>,
+        ): Promise<() => Promise<void>> => {
+          fake.subscriptions.push({ topic, handler, options });
+          return Promise.resolve(async () => {});
+        },
+      ),
+    }),
+    subscriptions: [] as FakeSubscription[],
+  };
+  return fake;
+}
+
+function eventsCollection(fake: ReturnType<typeof makeFakePb>) {
+  return createSyncCollection<Main>(
+    fake as unknown as PocketBase,
+    db.events,
+    "events",
+  );
+}
+
+describe("pb-collection — souscription realtime (enregistrée vs vivante)", () => {
+  let fake: ReturnType<typeof makeFakePb>;
+
+  beforeEach(async () => {
+    fake = makeFakePb();
+    await clearDexie();
+  });
+
+  it("rejet d'établissement : non enregistrée, erreur exposée, pas de rejet non géré", async () => {
+    const error = new Error("realtime refused");
+    const col = eventsCollection(fake);
+    fake.collection = (_name: string) => ({
+      subscribe: vi.fn(() => Promise.reject(error)),
+    });
+
+    const changes: boolean[] = [];
+    const colWithHook = createSyncCollection<Main>(
+      fake as unknown as PocketBase,
+      db.events,
+      "events",
+      { onSubscriptionChange: (active) => changes.push(active) },
+    );
+
+    const ref = colWithHook.subscribe();
+    // Enregistrement synchrone : l'entrée existe avant toute résolution.
+    expect(colWithHook.isRegistered()).toBe(true);
+
+    await expect(ref.established).resolves.toBe(false);
+    // Rejet consommé : plus d'entrée, plus de promesse non gérée.
+    await waitForTick(1);
+    expect(colWithHook.isRegistered()).toBe(false);
+    expect(colWithHook.isLive()).toBe(false);
+    expect(colWithHook.lastError()).toBe(error);
+    expect(changes).toEqual([true, false]);
+    // `col` n'est jamais souscrit : garde-fou de construction.
+    expect(col.isRegistered()).toBe(false);
+  });
+
+  it("établissement accepté : vivante seulement si la socket est haute", async () => {
+    const col = eventsCollection(fake);
+
+    const ref = col.subscribe();
+    await expect(ref.established).resolves.toBe(true);
+    expect(col.isRegistered()).toBe(true);
+    expect(col.isLive()).toBe(true);
+    expect(col.lastError()).toBeNull();
+
+    // Une coupure réseau ne désenregistre pas : elle rend seulement non-live.
+    fake.realtime.isConnected = false;
+    expect(col.isRegistered()).toBe(true);
+    expect(col.isLive()).toBe(false);
+  });
+
+  it("unsubscribeAll : handler neutralisé avant le désabonnement", async () => {
+    const col = eventsCollection(fake);
+    const ref = col.subscribe();
+    await ref.established;
+    const handler = fake.subscriptions[0].handler;
+
+    await col.unsubscribeAll();
+    expect(col.isRegistered()).toBe(false);
+
+    // Événement déjà délivré pendant/après la séquence de teardown : il
+    // n'atterrit pas dans le cache.
+    await handler({ action: "create", record: makeEvent({}) });
+    await waitForTick(2);
+    expect(await db.events.count()).toBe(0);
+  });
+
+  it("ré-armement : une collection désenregistrée se ré-souscrit, pas une vivante", async () => {
+    const col = eventsCollection(fake);
+
+    const first = col.subscribe();
+    await first.established;
+    expect(fake.subscriptions).toHaveLength(1);
+
+    // Garde de store : même collection enregistrée → aucun second subscribe.
+    if (!col.isRegistered()) col.subscribe();
+    expect(fake.subscriptions).toHaveLength(1);
+
+    await col.unsubscribeAll();
+    expect(col.isRegistered()).toBe(false);
+
+    // Le resync suivant ré-arme.
+    const second = col.subscribe();
+    await second.established;
+    expect(fake.subscriptions).toHaveLength(2);
+    expect(col.isRegistered()).toBe(true);
+  });
+});

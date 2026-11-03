@@ -15,8 +15,12 @@
  *   `${collection}:${scopeKey}` — see `scopeKey` in `PbFetchOptions`) and
  *   written atomically with the upserts in a single Dexie transaction:
  *   a failed upsert never advances the cursor.
- * - **Realtime**: PocketBase SSE replaces Appwrite WebSocket. No central registry needed —
- *   each collection subscribes directly via `pb.collection().subscribe()`.
+ * - **Realtime**: PocketBase SSE replaces Appwrite WebSocket. Each collection
+ *   owns its subscription registry (`subscribe` / `unsubscribeAll`) and
+ *   exposes the two states of ADR 0007: a subscription is *registered* while
+ *   it lives in the map, *live* only when the socket is up and its initial
+ *   submit was accepted. A rejected subscription removes itself and is
+ *   exposed through `lastError()` instead of leaking an unhandled rejection.
  * - **Pagination**: Uses `getFullList()` for initial sync (auto-paginates internally).
  * - **Batch**: Uses PocketBase native `pb.createBatch()` for bulk operations,
  *   including the native upsert (update when the body carries an existing id,
@@ -350,14 +354,23 @@ export function createSyncCollection<T extends PbDoc>(
   let lastSessionFullAt: number | null = null;
 
   let subCounter = 0;
-  const subscriptions = new Map<
-    string,
-    {
-      ref: PbSubscriptionRef;
-      unsub: (() => Promise<void>) | null;
-      promise: Promise<() => Promise<void>>;
-    }
-  >();
+  /** Dernière erreur d'établissement — consommée par le diagnostic/UI. */
+  let subscriptionError: unknown = null;
+  /**
+   * Souscriptions enregistrées (ADR 0007) :
+   * - `active` est le garde du handler SSE — passé à `false` AVANT le
+   *   désabonnement, si bien qu'un événement déjà délivré n'écrit plus dans
+   *   Dexie pendant/après la purge d'identité ;
+   * - `accepted` passe à `true` quand le serveur a accepté la soumission
+   *   initiale (ce que `isLive()` exige, en plus de la socket haute).
+   */
+  interface SubscriptionEntry {
+    ref: PbSubscriptionRef;
+    unsub: (() => Promise<void>) | null;
+    accepted: boolean;
+    active: boolean;
+  }
+  const subscriptions = new Map<string, SubscriptionEntry>();
 
   // =====================================================================
   // LIFECYCLE — INITIAL FETCH (DELTA SYNC)
@@ -605,8 +618,11 @@ export function createSyncCollection<T extends PbDoc>(
    * Subscribes to PocketBase SSE realtime events for this collection.
    * Events (create / update / delete) are normalized and applied to Dexie.
    *
-   * PocketBase SSE replaces the Appwrite WebSocket multiplexer.
-   * Each subscription is independent — no central registry needed.
+   * Contrat hybride (ADR 0007) : synchrone et sans throw — la souscription
+   * est enregistrée immédiatement (elle sera soumise au prochain PB_CONNECT),
+   * et son établissement réel s'observe via `ref.established`. Un rejet retire
+   * l'entrée de la map, l'expose par `lastError()` et ne produit aucune
+   * promesse non gérée : le prochain resync ré-arme la souscription.
    *
    * @param subOptions - Optional: scope to a specific record or add filter
    * @returns A PbSubscriptionRef for later unsubscription
@@ -618,25 +634,44 @@ export function createSyncCollection<T extends PbDoc>(
     const resolvedFilter = resolveFilter(pb, subOptions);
     const topic = subOptions?.record ?? "*";
 
+    let settle!: (accepted: boolean) => void;
+    const established = new Promise<boolean>((resolve) => {
+      settle = resolve;
+    });
     const ref: PbSubscriptionRef = {
       id: subId,
       collection: collectionName,
       filter: resolvedFilter,
+      established,
+    };
+    const entry: SubscriptionEntry = {
+      ref,
+      unsub: null,
+      accepted: false,
+      active: true,
     };
 
-    // Handler: applies realtime events to Dexie (with normalization)
-    const subscribePromise = pb.collection(collectionName).subscribe(
-      topic,
-      async (event) => {
-        const record = event.record as unknown as T;
+    let subscribePromise: Promise<() => Promise<void>>;
+    try {
+      // Handler: applies realtime events to Dexie (with normalization).
+      // `active` est vérifié avant ET après l'await : un événement délivré
+      // pendant la séquence de teardown n'atterrit pas dans le cache.
+      subscribePromise = pb.collection(collectionName).subscribe(
+        topic,
+        async (event) => {
+          if (!entry.active) return;
+          const record = event.record as unknown as T;
 
-        if (event.action === "delete") {
-          await table.delete(record.id);
-          console.log(
-            `[pb-sync] realtime DELETE ${collectionName}/${record.id}`,
-          );
-        } else {
+          if (event.action === "delete") {
+            await table.delete(record.id);
+            console.log(
+              `[pb-sync] realtime DELETE ${collectionName}/${record.id}`,
+            );
+            return;
+          }
+
           const existing = await table.get(record.id);
+          if (!entry.active) return;
           if (existing) {
             await table.update(record.id, record as unknown as UpdateSpec<T>);
           } else {
@@ -645,58 +680,126 @@ export function createSyncCollection<T extends PbDoc>(
           console.log(
             `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}`,
           );
-        }
-      },
-      {
-        ...(resolvedFilter ? { filter: resolvedFilter } : {}),
-        ...(subOptions?.query ? { query: subOptions.query } : {}),
-      },
-    );
+        },
+        {
+          ...(resolvedFilter ? { filter: resolvedFilter } : {}),
+          ...(subOptions?.query ? { query: subOptions.query } : {}),
+        },
+      );
+    } catch (err) {
+      subscriptionError = err;
+      settle(false);
+      console.error(
+        `[pb-sync] subscribe ${subId} échoué (${collectionName}/${topic}):`,
+        err,
+      );
+      return ref;
+    }
 
-    subscriptions.set(subId, { ref, unsub: null, promise: subscribePromise });
-    subscribePromise.then((unsub) => {
-      const entry = subscriptions.get(subId);
-      if (entry) entry.unsub = unsub;
-    });
-
+    subscriptions.set(subId, entry);
     onSubscriptionChange?.(true);
     console.log(`[pb-sync] subscribe ${subId} → ${collectionName}/${topic}`);
+
+    subscribePromise.then(
+      (unsub) => {
+        entry.unsub = unsub;
+        entry.accepted = true;
+        subscriptionError = null;
+        settle(true);
+      },
+      (err) => {
+        subscriptionError = err;
+        // Rejet consommé ici : plus de promesse non gérée. L'entrée quitte
+        // le registre — `isRegistered()` redevient faux et le prochain
+        // `ensureRealtime` ré-arme la souscription.
+        if (subscriptions.get(subId) === entry) {
+          subscriptions.delete(subId);
+          if (subscriptions.size === 0) onSubscriptionChange?.(false);
+        }
+        console.error(
+          `[pb-sync] subscribe ${subId} échoué (${collectionName}/${topic}):`,
+          err,
+        );
+        settle(false);
+      },
+    );
 
     return ref;
   }
 
   /**
-   * Closes a specific realtime subscription.
+   * Ferme une souscription spécifique. Une souscription rejetée n'est plus
+   * dans la map : l'appel est un no-op silencieux, jamais un throw.
    */
   async function unsubscribe(
     subRefOrId: PbSubscriptionRef | string,
   ): Promise<void> {
     const subId = typeof subRefOrId === "string" ? subRefOrId : subRefOrId.id;
     const entry = subscriptions.get(subId);
-    if (entry) {
-      const unsub = entry.unsub ?? (await entry.promise);
-      await unsub();
-      subscriptions.delete(subId);
-      console.log(`[pb-sync] unsubscribe ${subId}`);
-      if (subscriptions.size === 0) onSubscriptionChange?.(false);
+    if (!entry) return;
+
+    entry.active = false;
+    subscriptions.delete(subId);
+    if (entry.unsub) {
+      await entry.unsub();
+    } else {
+      // Jamais établie : `established` a déjà consommé le rejet.
+      await entry.ref.established;
     }
+    console.log(`[pb-sync] unsubscribe ${subId}`);
+    if (subscriptions.size === 0) onSubscriptionChange?.(false);
   }
 
   /**
-   * Closes all active realtime subscriptions for this collection.
+   * Ferme toutes les souscriptions de la collection.
+   * `active = false` est posé AVANT le désabonnement SDK : un événement déjà
+   * délivré n'écrit pas dans Dexie pendant la purge d'identité.
    */
   async function unsubscribeAll(): Promise<void> {
-    for (const [, entry] of subscriptions) {
+    const entries = [...subscriptions.values()];
+    subscriptions.clear();
+    for (const entry of entries) entry.active = false;
+    for (const entry of entries) {
       try {
-        const unsub = entry.unsub ?? (await entry.promise);
-        await unsub();
+        if (entry.unsub) {
+          await entry.unsub();
+        } else {
+          await entry.ref.established;
+        }
       } catch {
-        // Non-blocking
+        // Non-blocking : le teardown ne bloque jamais une transition d'identité.
       }
     }
-    subscriptions.clear();
     onSubscriptionChange?.(false);
     console.log(`[pb-sync] unsubscribeAll ${collectionName}`);
+  }
+
+  /**
+   * Une souscription est enregistrée dès qu'une entrée vit dans la map —
+   * même pendant un backoff de reconnexion. C'est la sémantique consommée par
+   * `realtimeActive` du registre et par l'idempotence des `setupRealtime`.
+   */
+  function isRegistered(): boolean {
+    return subscriptions.size > 0;
+  }
+
+  /**
+   * Une souscription est vivante quand elle est enregistrée, que la socket
+   * SSE est haute ET que sa soumission initiale a été acceptée. Une perte
+   * réseau rend `isLive()` faux sans jamais désenregistrer (ADR 0007).
+   */
+  function isLive(): boolean {
+    if (subscriptions.size === 0) return false;
+    if (!pb.realtime.isConnected) return false;
+    for (const entry of subscriptions.values()) {
+      if (!entry.accepted) return false;
+    }
+    return true;
+  }
+
+  /** Dernière erreur d'établissement (null après un succès). */
+  function lastError(): unknown {
+    return subscriptionError;
   }
 
   // =====================================================================
@@ -1169,6 +1272,9 @@ export function createSyncCollection<T extends PbDoc>(
     subscribe: subscribeToCollection,
     unsubscribe,
     unsubscribeAll,
+    isRegistered,
+    isLive,
+    lastError,
 
     // CRUD
     create,

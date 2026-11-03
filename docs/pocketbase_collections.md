@@ -234,6 +234,35 @@ teams (relation) = grant équipe vivant
   les invitations (json non traversable) — même limite que les JSON
   `events.meals`/`events.contributors`.
 
+## Relations vs références faibles
+
+Règle d'authoring ([ADR 0010](adr/0010-weak-references-and-relations.md)) : un id
+stocké est une **relation** seulement si (a) une règle API, un hook, un filtre ou
+un `expand` serveur doit le traverser, ou (b) le serveur doit imposer une
+intégrité d'écriture. Sinon c'est une **référence faible**, en texte (ou dans un
+json quand le groupe est un tout).
+
+| Forme        | Quand                                                                  | Exemples                                                                                                                           |
+| ------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| relation     | traversée serveur (`eventId.*`), `expand`, validation d'existence      | `event_materiel.eventId`, `materiel_loan.eventId`, `purchases.products`, `materiel.storeIn`                                        |
+| texte / json | provenance historique, snapshot d'affichage, contenance non requêtable | `event_materiel.sourceMaterielId` / `loanId`, `materiel_loan.materiels` (json), `recipes.ingredients` (json), `deletions.targetId` |
+
+Conséquences d'une référence faible : la cible n'est **pas** bloquée à la
+suppression (PocketBase refuse le delete d'un record référencé par une relation,
+`cascadeDelete: false`), l'écriture ne valide plus l'existence, et un id orphelin
+est une **information** — la ligne garde son snapshot. Un script de nettoyage ne
+doit pas traiter ces ids comme une corruption.
+
+### `event_materiel.sourceMaterielId` et `loanId`
+
+Passés de relation à texte par la migration
+[`1793729545_event_materiel_weak_refs.js`](../pocketbase/pb_migrations/1793729545_event_materiel_weak_refs.js)
+(valeurs conservées : les ids PB de `materiel` et `materiel_loan`). Ces ids ne
+servent qu'au client : clé d'appariement de `EventMaterielStore.syncFromLoan` et
+filtre de `#removeItemAndUpdateLoan`. Supprimer un matériel ou un prêt ne dépend
+plus des projections passées (le hook de suppression du matériel n'a plus de
+projection à détacher).
+
 ## Collection `deletions` (tombstones)
 
 Collection technique alimentée exclusivement par les hooks serveur
@@ -246,14 +275,14 @@ gère ses propres purges, la purge par diff ne doit pas s'y appliquer.
 
 **Champs (schéma PocketBase) :**
 
-| Champ              | Type | Rôle                                                        |
-| ------------------ | ---- | ----------------------------------------------------------- |
-| `targetCollection` | text | Collection d'origine du delete (`materiel`, `recipes`, …)   |
-| `targetId`         | text | ID du record supprimé                                       |
-| `users`            | relation (multi) | Utilisateurs à qui la tombstone doit être notifiée |
-| `teams`            | relation (multi) | Équipes concernées (grant de visibilité)           |
-| `publicData`       | bool | Tombstone visible sans authentification                     |
-| `event`            | relation | Event d'origine (nullable ; la cascade a pu le supprimer) |
+| Champ              | Type             | Rôle                                                      |
+| ------------------ | ---------------- | --------------------------------------------------------- |
+| `targetCollection` | text             | Collection d'origine du delete (`materiel`, `recipes`, …) |
+| `targetId`         | text             | ID du record supprimé                                     |
+| `users`            | relation (multi) | Utilisateurs à qui la tombstone doit être notifiée        |
+| `teams`            | relation (multi) | Équipes concernées (grant de visibilité)                  |
+| `publicData`       | bool             | Tombstone visible sans authentification                   |
+| `event`            | relation         | Event d'origine (nullable ; la cascade a pu le supprimer) |
 
 **Règles clés :**
 
@@ -327,6 +356,8 @@ dans la même session que la migration.
 nom. Retirer puis ré-ajouter un champ sous le même `id` avec un autre type est
 refusé au save (`Field type cannot be changed`) et fait échouer le démarrage du
 serveur — utiliser un `id` neuf (le `down` peut récupérer l'ancien, libre à ce
-moment). **Passer une relation de mono à multi** (`maxSelect > 1`) ne demande
+moment), et restaurer les valeurs en SQL brut pour ne pas réécrire les autodates
+(patron : `1793729545_event_materiel_weak_refs.js`). **Passer une relation de
+mono à multi** (`maxSelect > 1`) ne demande
 pas de nouvel id : même type, PocketBase recrée la colonne en `JSON` et convertit
 les valeurs existantes au save.

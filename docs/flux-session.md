@@ -223,11 +223,13 @@ Pendant la suspension, `startSession`, `performResync`, les déclencheurs
 (`#scheduleResync`), le ré-armement realtime et la récupération 403 sont des
 no-ops. **La garantie porte sur ce que l'orchestrateur possède** : les fetchs
 déclenchés par une page (`initializeForEvent`, `ProductsStore.initialize`) ou
-déjà en vol ne sont pas filtrés par ce drapeau. Leur barrière est la génération
-d'identité du ticket 08 ; d'ici là, la documentation ne doit pas promettre
-qu'aucun fetch ne part avec le token externe. Le cache de l'identité sortante
-reste visible sans purge — l'utilisateur tranche. `endSession` lève la
-suspension (le login suivant repart d'un état neuf).
+déjà en vol ne sont pas filtrés par ce drapeau — l'un d'eux peut encore partir
+avec le token externe. Il n'écrit plus après une purge en revanche : chaque
+collection porte une génération d'identité (ADR 0008 §2), incrémentée
+synchroniquement par `clearLocal()`, que la transaction d'écriture du fetch et
+le handler SSE revérifient. Le cache de l'identité sortante reste visible sans
+purge — l'utilisateur tranche. `endSession` lève la suspension (le login
+suivant repart d'un état neuf).
 
 **403 realtime résiduel** (`isSameAuth`) : `pb-collection` le classe
 `RealtimeAuthMismatchError` et l'orchestrateur fait **une** récupération

@@ -41,6 +41,25 @@ of `createSyncCollection` (ADR
 - `resetCursor` + `revalidate` (`resetCursorAndSync` on stores) repairs a
   known in-session grant widening (SSE `team_joined`, share-link join).
 
+Every fetch of a collection + scope goes through one FIFO queue (ADR 0008
+§1): `initialFetch`, `revalidate` and `resetCursor` of the same
+`collection + scopeKey` are serialized, each call doing its own work in
+order. A full therefore never joins (and never cancels) an in-flight delta,
+and a cursor reset always runs after the pass it was queued behind — an
+in-flight cursor write cannot undo it. `revalidate` decides full vs delta
+when its turn comes, not when it was queued.
+
+Identity is barred at the write point (ADR 0008 §2): `clearLocal()` bumps a
+collection generation synchronously, before its first Dexie operation. A
+fetch captures the generation before the network and re-checks it inside
+the write transaction; a realtime delivery captures it on entry and
+re-checks before writing. A purge in between means the pass writes nothing —
+no row, no reconciliation purge, no cursor. This is distinct from the
+orchestrator's session generation (ADR 0007), which abandons realtime
+protocols of a superseded session before any fetch: the collection
+generation is the last line, and it covers the fetches no session owns
+(event-scoped initialisation, pages) as well.
+
 The session full fetch of `events` is bounded by `epochFilter`
 (`dateEnd >= now - 90 days`, empty dates included) — a bound that never
 applies to incremental fetches. Cursor-aligned collections
@@ -300,22 +319,24 @@ on the server — the primitive tranches both ways.
 
 `initialFetch()` retrieves only records changed since the persisted cursor of this
 collection — scoped by `scopeKey` when the fetch is filtered (ex. per-event), key
-`collection:scope` in the `syncMeta` table. The cursor is written in the SAME
-Dexie transaction as the upserts: a failed upsert rolls back both. The delta
-filter is `updated >= since` (boundary records replay; the by-id upsert makes it
-idempotent). With no cursor yet (first sync of a scope), `since` is the epoch —
-a full fetch of the scope, which also heals caches left by the old table-derived
-cursor (Dexie v10 bump).
+`collection:scope` in the `syncMeta` table. Fetches of the same collection + scope
+are queued (ADR 0008 §1); the cursor is written in the SAME Dexie transaction as
+the upserts, after re-checking the collection generation captured before the
+network (ADR 0008 §2). The delta filter is `updated >= since` (boundary records
+replay; the by-id upsert makes it idempotent). With no cursor yet (first sync of a
+scope), `since` is the epoch — a full fetch of the scope, which also heals caches
+left by the old table-derived cursor (Dexie v10 bump).
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
 sequenceDiagram
     participant UI as App
+    participant Q as Queue (collection + scope)
     participant SC as Sync
     participant DX as Dexie
     participant PB as PocketBase
 
-    UI->>SC: initialFetch({ scopeKey? })
+    UI->>Q: initialFetch / revalidate ({ scopeKey? })
+    Q->>SC: runs when the previous pass of this scope settles
     SC->>DX: syncMeta.get(collection:scope)
     DX-->>SC: since (epoch when absent)
 
@@ -327,7 +348,13 @@ sequenceDiagram
         PB-->>SC: all records (imports without updated)
     end
 
-    SC->>DX: transaction(upserts + syncMeta.put(cursor = max updated))
+    SC->>DX: write transaction
+    Note over SC,DX: generation captured before the network, re-checked inside the transaction
+    alt identity purged meanwhile
+        SC-->>UI: abandoned — no row, no cursor
+    else generation unchanged
+        SC->>DX: upserts + reconcile + syncMeta.put(cursor)
+    end
 
     SC-->>UI: done
 ```
@@ -504,8 +531,8 @@ interface PbSyncOptions<T> {
 
 | Method             | Signature                                                               | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `initialFetch`     | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Cursor + upserts written in one transaction.                                                                                                                                                                                                                |
-| `revalidate`       | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Plain delta without `sessionCursor`.                                                                                                                                                                                          |
+| `initialFetch`     | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Queued per collection + `scopeKey`; cursor + upserts written in one transaction, after re-checking the collection generation.                                                                                                                               |
+| `revalidate`       | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Freshness is evaluated at execution, not at enqueue. Plain delta without `sessionCursor`. Queued with `initialFetch` and `resetCursor` of the same scope.                                                                     |
 | `subscribe`        | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Opens a PocketBase realtime subscription. Events are applied to Dexie. Synchronous, never throws: the entry is registered immediately and `ref.established` resolves `true` when the server accepts the initial submit, `false` on rejection (the entry is then removed).                                                                                                                                                                                               |
 | `ensureSubscribed` | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef \| null`        | Declares a subscription only when the `topic + resolved filter + query` triple is not already registered; returns `null` otherwise. This is the store-side scope idempotence — no store reads the registry's filters.                                                                                                                                                                                                                                                   |
 | `unsubscribe`      | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Closes a specific realtime subscription. No-op for a rejected subscription.                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -566,11 +593,12 @@ interface CollectionBatch<T> {
 
 #### Utility
 
-| Method           | Signature             | Description                                                                        |
-| ---------------- | --------------------- | ---------------------------------------------------------------------------------- |
-| `getTable`       | `() => Table<T>`      | Returns the underlying Dexie table for direct queries.                             |
-| `collectionName` | getter                | Returns the PocketBase collection name.                                            |
-| `clearLocal`     | `() => Promise<void>` | Clears the Dexie table + this collection's `syncMeta` cursors (logout / identity). |
+| Method           | Signature                              | Description                                                                                                                                                                                                                 |
+| ---------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getTable`       | `() => Table<T>`                       | Returns the underlying Dexie table for direct queries.                                                                                                                                                                      |
+| `collectionName` | getter                                 | Returns the PocketBase collection name.                                                                                                                                                                                     |
+| `clearLocal`     | `() => Promise<void>`                  | Clears the Dexie table + this collection's `syncMeta` cursors (logout / identity). Bumps the identity generation synchronously before touching Dexie: a fetch or realtime delivery started before the purge writes nothing. |
+| `resetCursor`    | `(scopeKey?: string) => Promise<void>` | Deletes this scope's delta cursor without touching local rows; the next fetch restarts from the epoch. Queued with the fetches of that scope, so an in-flight pass cannot overwrite it.                                     |
 
 ---
 

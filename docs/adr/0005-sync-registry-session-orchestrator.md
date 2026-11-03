@@ -63,6 +63,13 @@ bien que l'appelant reçoit une résolution prématurée.
 4. **Join-in-flight généralisé** : le pattern `RecipesStore`
    (`#revalidatePromise`) remplace les gardes booléennes — un appel concurrent
    joint le fetch en vol, il ne le skippe plus.
+
+   > **Remplacé (ticket 08, ADR 0008 §1)** : la jointure de promesses par store
+   > a disparu au profit d'une file par collection + périmètre dans le moteur de
+   > fetch. Un appel concurrent est mis en file et exécute sa propre passe —
+   > rejoindre et mettre en file sont incompatibles, et seule la file empêche un
+   > full d'être annulé par un delta.
+
 5. **Contrat du statut serveur** : écrivains uniques par état —
    `disconnected` (signaux SSE, debouncé — précisé et renommé
    `realtime-unavailable` par l'ADR 0007), `connected` (orchestrateur, resync

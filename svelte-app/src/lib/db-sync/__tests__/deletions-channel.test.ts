@@ -129,8 +129,10 @@ describe("canal deletions", () => {
     await waitForTick(5);
 
     expect(await rowExists("products", "product00000003")).toBe(false);
-    // Pas de miroir local pour une tombstone consommée en direct.
-    expect(await db.deletions.get(stone.id)).toBeUndefined();
+    // Le miroir garde la tombstone : une réponse de fetch en vol la lit dans
+    // sa transaction d'écriture et renonce à réinsérer la cible. Le cron
+    // serveur (SSE delete) ou `purgeLocal` le retirent plus tard.
+    expect(await db.deletions.get(stone.id)).toBeDefined();
   });
 
   it("tolérance — notifications et collection inconnue sont des no-op sans throw", async () => {

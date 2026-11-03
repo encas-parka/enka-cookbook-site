@@ -30,6 +30,7 @@ import {
   T1,
 } from "../../stores/__tests__/harness/fixtures";
 import { createSyncCollection, db, pb } from "$lib/db-sync/pb-sync";
+import type { DeletionRecord } from "$lib/db-sync/aw-db";
 import type { Products } from "$lib/types/pb";
 
 const EVENT_A = "eventa000000001";
@@ -230,6 +231,33 @@ describe("pb-collection — réconciliation par diff", () => {
     expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
     // Le miroir gère ses propres purges : aucune row n'est supprimée par diff.
     expect(await db.products.get(GHOST_PB_ID)).toBeDefined();
+  });
+
+  it("tombstone locale gagnante — un fetch en vol ne réinsère pas la ligne", async () => {
+    const fakePb = currentFakePb();
+    // Réponse capturée AVANT le delete, servie APRÈS : sans la précédence de
+    // la tombstone, l'upsert ressusciterait la ligne purgée par le drain.
+    fakePb.seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(T1),
+      }),
+    ]);
+    const stone: DeletionRecord = {
+      id: "t12tombstone002",
+      created: pbDate(T0),
+      updated: pbDate(T0),
+      targetCollection: "products",
+      targetId: PB_PRODUCT_ID,
+    };
+    await db.deletions.put(stone);
+
+    const col = productsCollection({ sessionCursor: true });
+    await col.initialFetch();
+
+    expect(await db.products.get(PB_PRODUCT_ID)).toBeUndefined();
+    expect(await db.deletions.get(stone.id)).toBeDefined();
   });
 
   it("échec de purge → transaction annulée (rollback upserts + curseur)", async () => {

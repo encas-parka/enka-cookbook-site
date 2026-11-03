@@ -60,8 +60,10 @@ import {
   makePurchaseRecord,
   TEST_EVENT_ID,
   TEST_PRODUCT_ID,
+  T0,
   T1,
 } from "./harness/fixtures";
+import type { DeletionRecord } from "$lib/db-sync/aw-db";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { globalState } from "$lib/stores/GlobalState.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
@@ -149,6 +151,90 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     expect(model!.purchases.map((p) => p.id)).toContain("t12purchase0003");
     // The realtime handler mirrored the record into Dexie
     expect(await db.purchases.get("t12purchase0003")).not.toBeUndefined();
+  });
+
+  it("livraison SSE strictement plus ancienne que le cache → ignorée", async () => {
+    // Réponse capturée avant une écriture confirmée (updated T0 en cache) :
+    // elle arrive après, et ne doit pas faire régresser la ligne.
+    currentFakePb().emit(
+      "products",
+      "update",
+      makeProductRecord({
+        productName: "Périmé",
+        updated: pbDate(new Date("2026-06-08T09:00:00.000Z")),
+      }),
+    );
+    await waitForTick(5);
+
+    expect((await db.products.get(TEST_PRODUCT_ID))!.productName).toBe("Eau");
+  });
+
+  it("réponse de delta plus ancienne que l'écriture locale → ignorée", async () => {
+    // Écriture confirmée localement (T1) ; le serveur renvoie encore la
+    // version T0 du record, que le delta `>= T0` ramène (frontière).
+    await db.products.update(TEST_PRODUCT_ID, {
+      updated: pbDate(T1),
+      productName: "Écriture locale",
+    });
+    currentFakePb().putRecord(
+      "products",
+      makeProductRecord({ productName: "Vieilli", updated: pbDate(T0) }),
+    );
+
+    await productsStore.syncRevalidate();
+    await waitForTick(5);
+
+    expect((await db.products.get(TEST_PRODUCT_ID))!.productName).toBe(
+      "Écriture locale",
+    );
+    expect(
+      productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!.productName,
+    ).toBe("Écriture locale");
+  });
+
+  it("réponse de delta de même `updated` → écrite (rejeu de frontière)", async () => {
+    // Le cache local porte déjà T0 (seed) et le curseur aussi : le delta
+    // ramène le record frontière, dont l'égalité doit être écrite — sinon
+    // une mutation à la même milliseconde serait perdue.
+    currentFakePb().putRecord(
+      "products",
+      makeProductRecord({ productName: "Égalité" }),
+    );
+
+    await productsStore.syncRevalidate();
+    await waitForTick(5);
+
+    expect((await db.products.get(TEST_PRODUCT_ID))!.productName).toBe(
+      "Égalité",
+    );
+  });
+
+  it("tombstone locale gagnante — la réponse en vol ne réinsère pas la ligne", async () => {
+    const stone: DeletionRecord = {
+      id: "t12tombstone001",
+      created: pbDate(T0),
+      updated: pbDate(T0),
+      targetCollection: "products",
+      targetId: TEST_PRODUCT_ID,
+    };
+    // Effet du drain : la cible a été purgée, la tombstone reste en miroir.
+    await db.products.delete(TEST_PRODUCT_ID);
+    await db.deletions.put(stone);
+
+    // Réponse capturée avant la suppression : elle atterrit après elle.
+    currentFakePb().putRecord(
+      "products",
+      makeProductRecord({
+        productName: "Ressuscité",
+        updated: pbDate(T1),
+      }),
+    );
+    await productsStore.syncRevalidate();
+    await waitForTick(5);
+
+    expect(await db.products.get(TEST_PRODUCT_ID)).toBeUndefined();
+    // Le miroir conserve la tombstone : le drain suivant la retrouve.
+    expect(await db.deletions.get(stone.id)).toBeDefined();
   });
 
   it("une modification d'un autre event n'entre pas dans le cache (filtre serveur)", async () => {

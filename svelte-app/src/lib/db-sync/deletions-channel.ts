@@ -17,7 +17,10 @@
  * - Les tombstones restent en table locale (miroir du serveur, purgées par le
  *   cron serveur à 90 j et par `purgeLocal` aux transitions d'identité) :
  *   vider la table localement ferait repartir le fallback générique « delta
- *   vide + local vide → full fetch » à chaque revalidation.
+ *   vide + local vide → full fetch » à chaque revalidation. Une tombstone
+ *   reçue en direct est mirroirée AVANT de purger sa cible : le moteur de
+ *   fetch lit ce miroir dans sa transaction d'écriture, et une réponse
+ *   capturée avant le delete ne peut plus réinsérer la ligne.
  * - Un Set de tombstones déjà consommées évite de re-purger à chaque drain
  *   (le drain relit la table entière à chaque cycle) ; il est vidé par
  *   `purgeLocal`. Une tombstone n'y entre qu'après une purge réussie : un
@@ -250,6 +253,14 @@ export function createDeletionsChannel(
               console.debug("[deletions] purge miroir échouée", err);
             }
             return;
+          }
+          // Miroir AVANT la purge : une réponse de fetch en vol qui atterrit
+          // après ce point lit la tombstone dans sa transaction et renonce
+          // à réinsérer la ligne (ADR 0008 §4).
+          try {
+            await database.deletions.put(record);
+          } catch (err) {
+            console.debug("[deletions] miroir SSE échoué", err);
           }
           await consumeTombstone(record, "SSE ");
         });

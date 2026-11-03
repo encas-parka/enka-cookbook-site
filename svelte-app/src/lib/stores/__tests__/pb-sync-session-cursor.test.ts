@@ -85,15 +85,29 @@ describe("pb-sync sessionCursor — la politique de session vit dans la collecti
     fakePb.seed("events", [makeEvent({ id: "sessframe00001", updated: U1 })]);
     // Curseur hérité d'une session précédente, AU-DESSUS des records : le
     // delta le respecterait (trou), le fetch de session non
-    await db.syncMeta.put({
-      collectionId: "events",
-      lastSync: pbDate(new Date("2027-01-01T00:00:00.000Z")),
-    });
+    const inherited = pbDate(new Date("2027-01-01T00:00:00.000Z"));
+    await db.syncMeta.put({ collectionId: "events", lastSync: inherited });
 
     await sessionEvents.initialFetch();
     expect(await db.events.get("sessframe00001")).toBeTruthy();
-    // Le curseur repart du réel (max updated du fetch), pas du futur hérité
-    expect((await db.syncMeta.get("events"))?.lastSync).toBe(U1);
+    // Curseur monotone (ADR 0008 §5) : le full ne l'abaisse pas. Un curseur
+    // empoisonné se guérit par `resetCursor`, pas par une passe de lecture.
+    expect((await db.syncMeta.get("events"))?.lastSync).toBe(inherited);
+  });
+
+  it("curseur monotone — un full de records anciens ne l'abaisse pas", async () => {
+    const fakePb = currentFakePb();
+    fakePb.seed("events", [makeEvent({ id: "sessframe00008", updated: U2 })]);
+    await sessionEvents.initialFetch();
+    expect((await db.syncMeta.get("events"))?.lastSync).toBe(U2);
+
+    // Le serveur ne renvoie plus qu'un record ancien (réponse périmée,
+    // horloge corrigée) : le curseur garde sa position haute.
+    fakePb.seed("events", [makeEvent({ id: "sessframe00009", updated: U0 })]);
+    await sessionEvents.initialFetch();
+
+    expect(await db.events.get("sessframe00009")).toBeTruthy();
+    expect((await db.syncMeta.get("events"))?.lastSync).toBe(U2);
   });
 
   it("revalidate reste delta quand le full de session est frais", async () => {

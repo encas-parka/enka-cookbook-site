@@ -23,6 +23,12 @@
  *   synchronously; fetch writes and realtime deliveries re-check it inside
  *   their Dexie write, so a pass started before an identity purge writes
  *   nothing — row, reconciliation purge or cursor (ADR 0008 §2).
+ * - **Cache never regresses**: an incoming record strictly older than the
+ *   local copy is skipped (equality is written — the `>=` boundary replay
+ *   stays intact), an id present in the local `deletions` mirror is never
+ *   re-inserted, and the delta cursor is monotone (ADR 0008 §3-5). A
+ *   reconciliation purge only touches rows the caller's `reconcileFilter`
+ *   authorises (ADR 0008 §6).
  * - **Realtime**: PocketBase SSE replaces Appwrite WebSocket. Each collection
  *   owns its subscription registry (`subscribe` / `unsubscribeAll`) and
  *   exposes the two states of ADR 0007: a subscription is *registered* while
@@ -169,6 +175,36 @@ function capToClientClock(cursor: string): string {
   if (!cursor) return cursor;
   const cap = clientClockCap();
   return cursor > cap ? cap : cursor;
+}
+
+/**
+ * Ids tombstonés d'une collection, lus dans le miroir local `deletions`
+ * (ADR 0006). À lire DANS la transaction d'écriture : Dexie sérialise, donc
+ * une tombstone écrite après le début de la transaction est appliquée par
+ * son drain après le commit, jamais perdue entre les deux (ADR 0008 §4).
+ */
+async function readTombstonedIds(collectionName: string): Promise<Set<string>> {
+  const rows = await db.deletions
+    .where("targetCollection")
+    .equals(collectionName)
+    .toArray();
+  return new Set(rows.map((row) => row.targetId));
+}
+
+/**
+ * Vrai si `targetId` figure dans les tombstones locales de la collection.
+ * Sert au handler temps réel, qui n'ouvre pas de transaction englobante.
+ */
+async function isTombstoned(
+  collectionName: string,
+  targetId: string,
+): Promise<boolean> {
+  const row = await db.deletions
+    .where("targetCollection")
+    .equals(collectionName)
+    .and((stone) => stone.targetId === targetId)
+    .first();
+  return row !== undefined;
 }
 
 // =============================================================================
@@ -481,14 +517,53 @@ export function createSyncCollection<T extends PbDoc>(
   }
 
   /**
+   * Upsert conditionnel + précédence de la tombstone (ADR 0008 §3-4).
+   *
+   * - `existing.updated > incoming.updated` → skip : une réponse capturée
+   *   avant une écriture confirmée ne fait pas régresser le cache. L'égalité
+   *   est écrite — le replay frontière `updated >= since` reste idempotent.
+   * - Un id tombstoné n'est jamais réinséré : une suppression reçue survit à
+   *   une réponse en vol.
+   *
+   * `tombstoned` doit provenir de la transaction courante. Retourne `false`
+   * quand l'écriture est abandonnée.
+   */
+  async function applyIfFresh(
+    record: T,
+    tombstoned: ReadonlySet<string>,
+  ): Promise<boolean> {
+    if (tombstoned.has(record.id)) {
+      console.debug(
+        `[pb-sync] ${collectionName}/${record.id}: réinsertion bloquée par une tombstone`,
+      );
+      return false;
+    }
+    const existing = await table.get(record.id);
+    if (existing && existing.updated > record.updated) {
+      console.debug(
+        `[pb-sync] ${collectionName}/${record.id}: réponse périmée ignorée (${record.updated} < ${existing.updated})`,
+      );
+      return false;
+    }
+    if (existing) {
+      await table.update(record.id, record as unknown as UpdateSpec<T>);
+    } else {
+      await table.put(record);
+    }
+    return true;
+  }
+
+  /**
    * Filet de purge par diff (ADR 0006) — exécuté DANS la transaction des
    * upserts, sur un fetch exhaustif seulement. Une row locale du périmètre
    * absente de la réponse n'existe plus côté serveur (delete hors SSE, grant
    * rétréci, échec post-commit de tombstone, absence > 90 j) : on la purge.
    *
-   * Périmètre : tout le tableau pour une collection non scopée ; pour une
-   * collection event-scoped (`scopeField` + `scopeKey`), seulement les rows
-   * de cet event — jamais une row d'un autre event.
+   * Périmètre : `scopeKey` (collections event-scoped) puis `reconcileFilter`
+   * porté par l'appel de fetch (ADR 0008 §6) — on ne purge que dans le
+   * périmètre réellement interrogé. Un fetch borné (`epochFilter`) doit
+   * déclarer la même borne, sinon les rows hors fenêtre, absentes de la
+   * réponse par construction, seraient purgées.
    *
    * Exclusions : `reconcileExclude` (produits virtuels matérialisés
    * localement — ids sémantiques pas encore servis) ; les collections qui
@@ -497,6 +572,7 @@ export function createSyncCollection<T extends PbDoc>(
   async function reconcileLocalRows(
     records: T[],
     scopeKey?: string,
+    reconcileFilter?: (row: T) => boolean,
   ): Promise<void> {
     const freshIds = new Set(records.map((r) => r.id));
     const field = scopeField;
@@ -514,6 +590,7 @@ export function createSyncCollection<T extends PbDoc>(
     for (const row of localRows) {
       if (freshIds.has(row.id)) continue;
       if (reconcileExclude?.(row)) continue;
+      if (reconcileFilter && !reconcileFilter(row)) continue;
       await table.delete(row.id);
       purged++;
     }
@@ -531,8 +608,11 @@ export function createSyncCollection<T extends PbDoc>(
    * session fetch: the cursor is then ignored (read as absent) and the
    * epochFilter applies. The cursor is written in the SAME Dexie
    * transaction as the upserts — if any upsert fails, both roll back, so
-   * the cursor never skips unfetched data. Uses `getFullList()` with
-   * auto-pagination (PocketBase SDK handles this).
+   * the cursor never skips unfetched data — where it can only move forward
+   * (monotone, ADR 0008 §5). Inside the transaction, each record is only
+   * written when it is not older than the local copy and not tombstoned
+   * (§3-4). Uses `getFullList()` with auto-pagination (PocketBase SDK
+   * handles this).
    */
   async function runFetch(
     fetchOptions: PbFetchOptions | undefined,
@@ -628,35 +708,43 @@ export function createSyncCollection<T extends PbDoc>(
       return;
     }
     const records = freshRecords as unknown as T[];
-    const newCursor = capToClientClock(maxUpdated(records));
     const shouldReconcile = reconcileEnabled && exhaustive;
 
     if (records.length > 0 || shouldReconcile) {
-      await db.transaction("rw", [table, db.syncMeta], async () => {
-        if (generation !== fetchGeneration) return;
+      await db.transaction(
+        "rw",
+        [table, db.syncMeta, db.deletions],
+        async () => {
+          if (generation !== fetchGeneration) return;
 
-        for (const record of records) {
-          const existing = await table.get(record.id);
-          if (existing) {
-            await table.update(record.id, record as unknown as UpdateSpec<T>);
-          } else {
-            await table.put(record);
+          // Précédence tombstone : les suppressions visibles localement
+          // bloquent la réinsertion d'une réponse capturée avant elles.
+          const tombstoned = await readTombstonedIds(collectionName);
+          for (const record of records) {
+            await applyIfFresh(record, tombstoned);
           }
-        }
 
-        if (shouldReconcile) {
-          await reconcileLocalRows(records, fetchOptions?.scopeKey);
-        }
+          if (shouldReconcile) {
+            await reconcileLocalRows(records, fetchOptions?.scopeKey);
+          }
 
-        // A usable cursor only exists after records were observed — no
-        // write when nothing (or only `updated`-less rows) came back
-        if (newCursor) {
-          await db.syncMeta.put({
-            collectionId: syncKey,
-            lastSync: newCursor,
-          } satisfies SyncMetaRow);
-        }
-      });
+          // Curseur monotone (ADR 0008 §5) : l'existant est relu DANS la
+          // transaction qui l'écrit — un `max()` calculé hors transaction
+          // pouvait régresser sur une passe concurrente. Un recul serait
+          // sûr, mais n'a plus de cause légitime ; `resetCursor` et
+          // `clearLocal` restent des suppressions, non concernées.
+          const storedCursor = (await db.syncMeta.get(syncKey))?.lastSync ?? "";
+          const observedCursor = capToClientClock(maxUpdated(records));
+          const nextCursor =
+            observedCursor > storedCursor ? observedCursor : storedCursor;
+          if (nextCursor) {
+            await db.syncMeta.put({
+              collectionId: syncKey,
+              lastSync: nextCursor,
+            } satisfies SyncMetaRow);
+          }
+        },
+      );
     }
 
     // A successful fetch NOT bounded by a persisted cursor is a completed
@@ -801,12 +889,41 @@ export function createSyncCollection<T extends PbDoc>(
             return;
           }
 
+          // Même règle que le fetch (ADR 0008 §3-4) : une livraison plus
+          // ancienne que le cache ne régresse pas, un id tombstoné ne
+          // ressuscite pas. Pas de transaction englobante ici (le teardown
+          // d'identité doit pouvoir s'intercaler) : la tombstone committée
+          // pendant l'écriture est rescannée après elle, et celle qui arrive
+          // plus tard est appliquée par son drain.
+          const tombstoned = await readTombstonedIds(collectionName);
+          if (tombstoned.has(record.id)) {
+            console.debug(
+              `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}: tombstone gagnante`,
+            );
+            return;
+          }
           const existing = await table.get(record.id);
           if (!entry.active || generation !== deliveryGeneration) return;
+          if (existing && existing.updated > record.updated) {
+            console.debug(
+              `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}: livraison périmée ignorée`,
+            );
+            return;
+          }
           if (existing) {
             await table.update(record.id, record as unknown as UpdateSpec<T>);
           } else {
             await table.put(record);
+          }
+          // Une tombstone a pu être mirroirée pendant l'écriture : la purge
+          // du drain a alors pu précéder notre put. On la rejoue ici pour
+          // que la suppression reste la dernière écriture.
+          if (await isTombstoned(collectionName, record.id)) {
+            await table.delete(record.id);
+            console.debug(
+              `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}: annulé par une tombstone intercalée`,
+            );
+            return;
           }
           console.log(
             `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}`,

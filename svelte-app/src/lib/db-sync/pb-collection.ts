@@ -617,10 +617,10 @@ export function createSyncCollection<T extends PbDoc>(
     //    ni « rows écrites / curseur avancé » ni « upserts committés / purge
     //    non exécutée ». La purge ne court que sur un fetch exhaustif.
     //
-    //    Mandat d'identité : la purification d'identité peut être survenue
-    //    pendant le réseau. Elle est revérifiée DANS la transaction — point
-    //    où Dexie a sérialisé les deux opérations : le fetch renonce, ou sa
-    //    transaction précède la purge qui effacera ses écritures.
+    //    Mandat d'identité : la purge d'identité peut être survenue pendant
+    //    le réseau. Elle est revérifiée DANS la transaction — point où Dexie a
+    //    sérialisé les deux opérations : le fetch renonce, ou sa transaction
+    //    précède la purge qui effacera ses écritures.
     if (generation !== fetchGeneration) {
       console.warn(
         `[pb-sync] ${collectionName}: fetch abandonné — identité purgée pendant la passe`,

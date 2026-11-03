@@ -10,12 +10,14 @@
  *     « realtime-unavailable » (phase réseau réussie mais SSE bas — HTTP
  *     répond, le direct est coupé) et « connected » (resync complet ET SSE
  *     haut — jamais sur le seul retour du SSE) via le callback de son
- *     câblage ; « expired » est écrit par le câblage app de `onAuthError`
- *     (refus serveur 401/400, refresh ou fetch de phase — jamais sur un échec
- *     réseau status 0). Un refus de permission ou un introuvable (`403`/`404`,
- *     outcome `forbidden`) n'écrit **aucun** statut : ni « Session expirée »
- *     ni « Serveur indisponible ». Priorité d'affichage : expired >
- *     unreachable > realtime-unavailable > connected.
+ *     câblage ; « expired » est écrit par le câblage app de `onAuthError` —
+ *     `401` sur toute opération, `400` seulement sur `authRefresh` (ou
+ *     `response.code === 401`) ; un `400` de validation sur un fetch est une
+ *     passe incomplète, jamais « Session expirée ». Aucun statut sur un échec
+ *     réseau (`status 0`). Un refus de permission ou un introuvable
+ *     (`403`/`404`, outcome `forbidden`) n'écrit **aucun** statut : ni
+ *     « Session expirée » ni « Serveur indisponible ». Priorité d'affichage :
+ *     expired > unreachable > realtime-unavailable > connected.
  *   - lock by others / lock by me (poussé par les pages d'édition)
  *
  * La priorité d'affichage (composant) est : expired > offline > unreachable >

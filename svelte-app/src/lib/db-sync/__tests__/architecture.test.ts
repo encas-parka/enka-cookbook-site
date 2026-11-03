@@ -97,6 +97,28 @@ describe("complétude du registre SyncManager", () => {
     expect(unregistered).toEqual([]);
   });
 
+  it("setupRealtime exige realtimeLive et resetRealtime", () => {
+    // Un participant qui sait armer une déclaration doit savoir la rendre
+    // vivante (statut) et l'oublier (récupération après wipe SDK).
+    const offenders = syncRegistry
+      .withCapability("setupRealtime")
+      .filter(
+        (p) => p.realtimeLive === undefined || p.resetRealtime === undefined,
+      )
+      .map((p) => p.id);
+
+    expect(offenders).toEqual([]);
+  });
+
+  it("realtimeLive sans setupRealtime est une anomalie (opt-out = aucun des deux)", () => {
+    const offenders = syncRegistry
+      .withCapability("realtimeLive")
+      .filter((p) => p.setupRealtime === undefined)
+      .map((p) => p.id);
+
+    expect(offenders).toEqual([]);
+  });
+
   it("l'inventaire enregistré est EXACTEMENT l'attendu (égalité, pas sous-ensemble)", () => {
     // Égalité dans les deux sens : un store absent du module d'amorçage
     // (participant manquant) ROUGIT ici, pas seulement une collection sans

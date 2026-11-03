@@ -154,6 +154,7 @@ beforeEach(() => {
   authState.token = "";
   realtimeState.isConnected = true;
   realtimeState.unsubscribe.mockReset();
+  vi.mocked(teardownRealtimeSignals).mockClear();
   signalsState.order.length = 0;
 });
 
@@ -449,6 +450,28 @@ describe("startSession — le même chemin boot = login", () => {
     await orchestrator.startSession({ userId: null }, () => false);
 
     expect(ensureRealtimeSignals).not.toHaveBeenCalled();
+  });
+
+  it("session fermée pendant l'armement des signaux → teardown, aucune phase", async () => {
+    const { registry, orchestrator, ensureRealtimeSignals } = makeHarness();
+    let stale = false;
+    ensureRealtimeSignals.mockImplementation(async () => {
+      // Le logout concurrent ferme la session pendant l'await.
+      stale = true;
+    });
+    const participant = stubParticipant("a", {
+      caps: { syncInitial: vi.fn(async () => {}) },
+    });
+    registry.register(participant);
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => stale,
+    );
+
+    expect(outcome).toBe(false);
+    expect(participant.syncInitial).not.toHaveBeenCalled();
+    expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
   });
 
   it("phase réseau complète + SSE bas → « temps réel indisponible »", async () => {

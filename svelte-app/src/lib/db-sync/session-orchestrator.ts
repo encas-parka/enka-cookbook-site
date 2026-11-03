@@ -191,6 +191,13 @@ export class SessionOrchestrator {
     // (hasConnectedOnce), les suivantes passent par le resync.
     if (authenticated) {
       await this.#handlers.ensureRealtimeSignals();
+      // Session fermée pendant l'armement (logout concurrent) : refermer les
+      // signaux, sinon le teardown de `endSession` a pu passer avant que le
+      // subscribe PB_CONNECT ne se résolve.
+      if (isStale()) {
+        await teardownRealtimeSignals();
+        return false;
+      }
     }
 
     // Phase réseau : fetch de début de session, en parallèle.

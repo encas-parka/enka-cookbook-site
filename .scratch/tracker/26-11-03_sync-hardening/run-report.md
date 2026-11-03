@@ -25,7 +25,7 @@
 | Types + Svelte | `bun run check` (depuis `svelte-app/`) | `/tmp/orchestrate/check-baseline.log` | **199 fichiers, 0 erreur, 0 warning** (`mesuré`) |
 | Cycles | `bun run check:cycles` (racine) | `/tmp/orchestrate/cycles-baseline.log` | **421 fichiers (198 `.svelte`), 1775 arêtes, 4 SCC tolérées, aucun nouveau cycle** (`mesuré`) |
 
-**Canon courant (après 05)** : **122 fichiers / 834 tests verts** (`/tmp/orchestrate/tests-05.log`) ; check 199 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-05.log`) ; cycles **423 fichiers / 1783 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-05.log`).
+**Canon courant (après 05)** : **122 fichiers / 835 tests verts** (`/tmp/orchestrate/tests-05.log`) ; check 199 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-05.log`) ; cycles **423 fichiers / 1783 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-05.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -462,6 +462,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - Le fake transport n'a **pas** été étendu (décision d'orchestration respectée) : les tests GlobalState posent localement `pb.realtime.unsubscribe` (`Object.assign`) pour observer l'ordre du teardown, et `pb-realtime`/`session-orchestrator` restent prouvés par mocks de module.
 - Le canal `deletions` garde son handler SSE propre (il purge la cible, pas le miroir) : son état « enregistrée » est le handle d'abonnement, pas `collection.isRegistered()` (la collection générique n'est pas souscrite). Écart assumé avec la formulation du pont.
 - Limite documentée : aucun cinquième déclencheur ; un redémarrage serveur sans `PB_CONNECT` ni `online` ne se ré-arme qu'au `visibilitychange` (≥ 30 s) ou au filet 24 h (`docs/flux-session.md` §4).
+- Course fermée : si la session est fermée pendant l'armement des signaux (`ensureRealtimeSignals` en vol), `startSession` referme les signaux et rend `false` — sinon le teardown de `endSession` pouvait passer avant la résolution du `subscribe` PB_CONNECT (test dédié).
 - Backlog **réglé par 05** : `.scratch/tracker/backlog/26-10-12_debt_logout-sans-desabonnement-sse.md` (le logout ferme désormais signaux + souscriptions avant l'effacement d'auth). Fichier laissé en place — purge à la clôture par l'orchestrateur.
 
 ## Findings différés

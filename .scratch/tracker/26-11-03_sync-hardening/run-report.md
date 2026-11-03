@@ -36,6 +36,8 @@
 
 **Canon courant (après 07b)** : **124 fichiers / 872 tests verts** (`/tmp/orchestrate/tests-07b.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-07b.log`) ; cycles **427 fichiers / 1804 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-07b.log`).
 
+**Canon courant (après 08)** : **128 fichiers / 909 tests verts** (`/tmp/orchestrate/tests-08.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-08.log`) ; cycles **430 fichiers / 1831 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-08.log`).
+
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
 | Pièce | Chemin | Ce qu'elle couvre déjà |
@@ -456,6 +458,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 12. **Récursion prêt ↔ projection** : `updateLoan` déclenche `syncFromLoan`/`removeByLoanAndEvent`, eux-mêmes appelés par `#removeItemAndUpdateLoan` — l'atomicité du ticket 20 doit passer par une voie interne sans re-déclenchement.
 13. **Formatter/check** : `bun fmt <fichiers du diff>` uniquement ; `bun run check` depuis `svelte-app/` (le builtin `bun check` ne voit pas les `.svelte` depuis ce dossier) ; `check:cycles` après tout refactor d'imports `db-sync`.
 14. **Docs vivantes** : `docs/flux-session.md` §4 (drop du déclencheur) et §5 (statuts) deviennent faux dès 05/09 ; `db-sync/README.md` (S2, statut `disconnected`, contrat `subscribe`) doit être corrigé dans la même session que le code.
+15. **File + génération (08)** : un fetch lent se pilote par `deferFetch` du stub, jamais par un spy local sur `pb.collection` — un spy laissé en place après une assertion rouge se ré-installe sur lui-même au test suivant (`RangeError: Maximum call stack size exceeded` déguisé en « sync partiel »). Une collection de test sans `scopeField` réconcilie **toute** la table : deux périmètres fetchés en parallèle s'y annulent mutuellement.
 
 ---
 
@@ -498,6 +501,22 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **Tests** : +28 (842 → 870), puis +2 (872 après l'amendement 07b). `session-orchestrator.test.ts` : 6 cas taxonomie, 4 suspension, 5 récupération bornée ; `pb-collection-subscribe.test.ts` +2 (403 classé/signalé, 500 brut) ; `globalstate-tab-identity.test.ts` (6) ; `IdentityConflictModal.test.ts` (6). Aucun test existant ne pinçait « 400 = expirée » ou « 403 = injoignable » — le `400` testé était celui d'`authRefresh`, conservé.
 - **Cycles** : 1784 → 1804 arêtes (nouveau module importé par `pb-collection` et `session-orchestrator` ; composant + tests dans le graphe). Aucun cycle nouveau.
 - **Limite** : la barrière de génération du moteur de fetch (ticket 08) reste la garde des fetches déclenchés hors orchestrateur (init event-scoped, pages). Ici, la suspension couvre `startSession`/`performResync`/déclencheurs/ré-armement — le périmètre possédé par l'orchestrateur.
+
+### 08 — faits ancrés à la livraison
+
+- `7eccef10` (moteur : file + génération), `39352bd6` (retrait des 9 gates + re-ciblage des tests), `901f69f7` (docs + clôture du backlog), puis le commit de clôture (ticket + rapport) : `mesuré`. `bun run check` 0/0 après chaque tier (`/tmp/orchestrate/check-08-tier1.log`, `/tmp/orchestrate/check-08-tier2.log`, `/tmp/orchestrate/check-08.log`).
+- **File** : `enqueueFetch(scopeKey, exec)` dans `createSyncCollection` — une map `syncMetaKey → Promise`, FIFO, chaque appel exécute son travail ; l'entrée est retirée quand elle est la dernière. `initialFetch`, `revalidate` et `resetCursor` la partagent. `revalidate` tranche full/delta **à l'exécution**, pas à l'appel : une passe en file profite du full que la précédente vient de terminer.
+- **Génération** : `generation++` en première ligne de `clearLocal()` ; capture en entrée de `runFetch` (avant toute lecture Dexie), revérifiée DANS `db.transaction` avant upsert/purge/curseur ; handler SSE : capture par livraison, revérifiée avant le delete et après le `get`. Le stamp `lastSessionFullAt` est également gardé : une purge ne dote pas la session suivante d'un full « déjà fait ».
+- **Composition avec P0.5** : la génération de collection est distincte de `#sessionGeneration`, et le rester est délibéré. La seconde abandonne les protocoles realtime d'une session remplacée **avant** tout fetch ; la première barre le dernier point d'écriture, y compris les fetchs qu'aucune session ne possède (init event-scoped, pages) et les livraisons SSE déjà planifiées. Elles sont par collection Dexie pour l'une (elle couvre aussi `deletions` via son `clearLocal`), par session pour l'autre. Documenté en tête de `pb-collection.ts` et dans `db-sync/README.md` § Session cursor.
+- **Gate** : `revalidate-gate.ts` et son test supprimés, export du barrel retiré ; les 9 champs `#revalidateGate` ont disparu. `NativeTeamsStore` garde une **file locale** (`#revalidateChain`) : teams est hors du moteur (ADR 0008 §8) et, sans elle, le retrait du gate supprimait la sérialisation de son full manuel — la garantie survit, la sémantique « join » non.
+- **Seam** : `FakePocketBase.deferFetch(collection)` (retient tous les `getFullList` de la collection jusqu'au `release()`, libéré par `reset()`) + `fetchCalls(collection)` (journal ordonné des départs, filtre inclus). Contrat épinglé par `harness/stub-pb.test.ts` (+3).
+- **Tests** : `pb-collection-queue.test.ts` (5 : full + delta sérialisés avec preuve que le delta lit le curseur du full ; périmètres indépendants ; reset non annulé ; échec qui libère la file ; purge pendant un fetch) ; `pb-collection-subscribe.test.ts` +1 (purge intercalée dans le handler SSE) ; re-ciblés : `event-scoped-store-join.test.ts` (2, deux passes sérialisées au lieu d'une jointe), `pb-sync-delta-realtime.test.ts` (2, concurrence → deux passes ; logout → discard), `globalstate-login-hydration.test.ts` (libellés seulement). Aucune attente de données modifiée ; 905 − 5 (gate) + 9 = 909.
+- **Piège rencontré** : l'ancien helper `gateGetFullList` de `pb-sync-delta-realtime.test.ts` (spy sur `pb.collection`) reste installé quand une assertion rouge court-circuite son `restore()` ; il se spy alors lui-même au test suivant (`RangeError: Maximum call stack size exceeded`, présenté comme un « sync partiel »). Le seam `deferFetch` supprime la classe d'erreur (la barrière est libérée par `reset()`), d'où sa préférence à un spy local.
+- **Piège de test** : une collection créée sans `scopeField` réconcilie **toute** la table ; deux périmètres fetchés en parallèle s'y annulent mutuellement. Le test de file déclare `scopeField: "eventId"`, comme `ProductsStore` ; `pb-sync-scoped-cursor.test.ts` vit avec cette propriété parce que ses fetchs sont séquentiels.
+- **Limite** : la génération est portée par l'instance de collection ; deux instances sur la même table ne partageraient pas la barrière. Aucune n'existe aujourd'hui — le test d'architecture épingle l'inventaire, mais `registeredCollectionNames()` est un Set et ne détecterait pas un doublon.
+- **Coût assumé** : deux `syncRevalidate()` concurrents exécutent désormais deux passes séquentielles au lieu d'une partagée — c'est la sémantique actée par ADR 0008 §1 (« rejoindre et mettre en file sont incompatibles ») ; chaque appelant attend sa propre passe.
+- **Hors périmètre** : `pb-types.ts` n'est pas touché (la file et la génération sont internes à `createSyncCollection`) ; `docs/ui-conventions.md` (WIP étranger) non touché.
+- **Backlog réglé** : `.scratch/tracker/backlog/26-10-12_debt_initial-fetch-sans-epoch-abort.md` — le fix candidat qu'il décrivait (« epoch de purge consulté par la transaction d'écriture de pb-collection ») est exactement la génération livrée. Fichier supprimé dans `901f69f7`.
 
 ## Code review intermédiaire — propositions (non tranchées)
 

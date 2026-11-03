@@ -16,8 +16,8 @@ Type: task
   _Vérifié : `globalstate-tab-identity.test.ts` (6 cas) + `IdentityConflictModal.test.ts` (6 cas, composant ADR 0004)._
 - [x] Pendant la suspension, aucun fetch ne part avec l'identité externe et aucune donnée externe n'entre dans le cache.
   _Vérifié sur les chemins possédés par l'orchestrateur (`startSession`/`performResync`) ; la barrière de génération du moteur de fetch (stores event-scoped, pages) reste le ticket 08._
-- [x] Un 403 de transport résiduel déclenche une seule récupération, puis un statut dégradé loggué — pas de boucle, pas de rechargement forcé.
-  _Vérifié : `session-orchestrator.test.ts` § « récupération bornée d'un 403 realtime » + `pb-collection-subscribe.test.ts` (classification `RealtimeAuthMismatchError`)._
+- [x] Un 403 de transport résiduel déclenche **une seule** récupération bornée par session ; elle n'écrit aucun statut — le resync de constatation tranche (`connected` si rétabli, `realtime-unavailable` sinon). Un second 403 logue sans nouvelle fermeture : pas de boucle, pas de rechargement forcé.
+  _Vérifié : `session-orchestrator.test.ts` § « récupération bornée d'un 403 realtime » (réussie → `connected` au resync suivant ; règle refusée → `realtime-unavailable` ; second 403 → une seule fermeture) + `pb-collection-subscribe.test.ts` (classification `RealtimeAuthMismatchError`). Filet des 403 de re-soumission SDK : deux resyncs consécutifs constatent une déclaration enregistrée non vivante → une récupération._
 - [x] Les tests qui épinglaient l'ancienne classification (400 = session expirée, 403 = injoignable) sont re-ciblés.
   _Aucun test existant n'épinglait ces deux cas (le seul `400` testé était celui d'`authRefresh`, toujours valide) : les comportements neufs sont couverts par des cas ajoutés._
 
@@ -57,3 +57,11 @@ impose `setupRealtime ⇒ realtimeLive + resetRealtime`. Restent ouverts/différ
 discrimination des 403 de règle (P1, probe serveur), couverture des fetchs de
 page par la suspension (ticket 08, doc corrigée), modèle `accepted` profond et
 superviseur unique (backlog).
+
+**Révision review P0.5 (03-11).** Critère du 403 reformulé pour refléter la
+décision P0 : la récupération n'écrit rien, le resync de constatation écrit
+`connected` ou `realtime-unavailable`. Ajouts : récupération bornée à la
+session (`isAuthenticated` + `#sessionClosed` + génération de session, rejets
+tardifs d'entrées oubliées non signalés) et filet des 403 de re-soumission SDK
+(deux resyncs consécutifs constatent une déclaration enregistrée mais non
+vivante, socket haute → même récupération bornée, une par session).

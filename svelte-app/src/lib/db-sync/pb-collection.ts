@@ -226,6 +226,19 @@ function resolveFilter(
 }
 
 /**
+ * Clé stable de `PbSubscribeOptions.query` pour l'identité d'une
+ * déclaration : l'ordre des clés ne doit pas créer une seconde souscription.
+ */
+function queryIdentity(query?: Record<string, string>): string {
+  if (!query) return "";
+  return JSON.stringify(
+    Object.keys(query)
+      .sort()
+      .map((key) => [key, query[key]]),
+  );
+}
+
+/**
  * Un `403` à l'établissement d'une souscription est le refus `isSameAuth` de
  * PocketBase (l'auth figée de la socket ne correspond plus à celle du client) :
  * il est classé et signalé à l'orchestrateur, qui possède la récupération
@@ -391,6 +404,8 @@ export function createSyncCollection<T extends PbDoc>(
     ref: PbSubscriptionRef;
     /** Topic SDK (`"*"` ou id de record) — clé de l'idempotence de scope. */
     topic: string;
+    /** `query` brut normalisé — seconde clé de l'idempotence (`ensureSubscribed`). */
+    queryKey: string;
     unsub: (() => Promise<void>) | null;
     accepted: boolean;
     active: boolean;
@@ -673,6 +688,7 @@ export function createSyncCollection<T extends PbDoc>(
     const entry: SubscriptionEntry = {
       ref,
       topic,
+      queryKey: queryIdentity(subOptions?.query),
       unsub: null,
       accepted: false,
       active: true,
@@ -828,10 +844,10 @@ export function createSyncCollection<T extends PbDoc>(
   }
 
   /**
-   * Souscrit seulement si le couple **topic + filtre résolu** n'est pas déjà
-   * enregistré. Idempotence de scope consommée par les stores event-scoped :
-   * la représentation du filtre (`pb.filter` / `registeredFilters`) reste
-   * interne à la collection.
+   * Souscrit seulement si le triplet **topic + filtre résolu + query** n'est
+   * pas déjà enregistré. Idempotence de scope consommée par les stores
+   * event-scoped : la représentation du filtre (`pb.filter`) reste interne à
+   * la collection.
    *
    * @returns La nouvelle ref, ou `null` quand la déclaration existe déjà.
    */
@@ -840,10 +856,12 @@ export function createSyncCollection<T extends PbDoc>(
   ): PbSubscriptionRef | null {
     const resolvedFilter = resolveFilter(pb, subOptions) ?? null;
     const topic = subOptions?.record ?? "*";
+    const resolvedQuery = queryIdentity(subOptions?.query);
     for (const entry of subscriptions.values()) {
       if (
         entry.topic === topic &&
-        (entry.ref.filter ?? null) === resolvedFilter
+        (entry.ref.filter ?? null) === resolvedFilter &&
+        entry.queryKey === resolvedQuery
       ) {
         return null;
       }
@@ -877,18 +895,6 @@ export function createSyncCollection<T extends PbDoc>(
   /** Dernière erreur d'établissement (null après un succès). */
   function lastError(): unknown {
     return subscriptionError;
-  }
-
-  /**
-   * Filtres SERVEUR des souscriptions enregistrées (ADR 0007 §3 et §5) : une
-   * entrée par souscription vivant dans la map, `null` pour une souscription
-   * non filtrée, `[]` quand rien n'est enregistré. `isRegistered()` dit
-   * seulement qu'une entrée existe ; ceci dit son périmètre — un store
-   * event-scoped compare le filtre enregistré à celui de l'event courant
-   * avant de ré-armer, et ne duplique pas une souscription déjà au bon scope.
-   */
-  function registeredFilters(): ReadonlyArray<string | null> {
-    return [...subscriptions.values()].map((entry) => entry.ref.filter ?? null);
   }
 
   // =====================================================================
@@ -1366,7 +1372,6 @@ export function createSyncCollection<T extends PbDoc>(
     isRegistered,
     isLive,
     lastError,
-    registeredFilters,
 
     // CRUD
     create,

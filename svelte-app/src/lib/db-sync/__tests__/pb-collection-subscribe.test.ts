@@ -292,6 +292,16 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
       }),
     ).toBeNull();
     expect(fake.subscriptions).toHaveLength(3);
+
+    // Même topic + filtre mais `query` différente : déclaration distincte.
+    const queried = col.ensureSubscribed({ query: { expand: "members" } });
+    expect(queried).not.toBeNull();
+    await queried!.established;
+    expect(fake.subscriptions).toHaveLength(4);
+
+    // Même query (ordre de clés indifférent) : aucune seconde inscription.
+    expect(col.ensureSubscribed({ query: { expand: "members" } })).toBeNull();
+    expect(fake.subscriptions).toHaveLength(4);
   });
 
   it("forgetSubscriptions invalide la map sans appeler les handles SDK", async () => {
@@ -306,7 +316,6 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
     // Invalidation pure : le handle SDK est mort avec la map du transport
     // (wipe global) et ne doit pas être rappelé.
     expect(col.isRegistered()).toBe(false);
-    expect(col.registeredFilters()).toEqual([]);
     expect(fake.handleCalls.count).toBe(0);
 
     // Le ré-armement suivant repart d'une map vide.
@@ -349,30 +358,26 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
     expect(col.isLive()).toBe(false);
   });
 
-  it("registeredFilters expose le filtre serveur de chaque inscription", async () => {
+  it("le filtre résolu et la query sont passés au transport", async () => {
     const col = eventsCollection(fake);
-    expect(col.registeredFilters()).toEqual([]);
 
     const filtered = col.subscribe({
       filter: ["eventId = {:eventId}", { eventId: "t00event0000001" }],
+      query: { expand: "members" },
     });
     await filtered.established;
 
-    // Le filtre résolu est passé au transport ET lisible sur l'état enregistré.
-    expect(col.registeredFilters()).toEqual(["eventId = 't00event0000001'"]);
     expect(fake.subscriptions[0].options?.filter).toBe(
       "eventId = 't00event0000001'",
     );
+    expect(fake.subscriptions[0].options?.query).toEqual({
+      expand: "members",
+    });
 
-    // Une souscription non filtrée se lit `null` : l'état dit le périmètre.
+    // Une souscription non filtrée n'envoie ni filtre ni query.
     const whole = col.subscribe();
     await whole.established;
-    expect(col.registeredFilters()).toEqual([
-      "eventId = 't00event0000001'",
-      null,
-    ]);
-
-    await col.unsubscribeAll();
-    expect(col.registeredFilters()).toEqual([]);
+    expect(fake.subscriptions[1].options?.filter).toBeUndefined();
+    expect(fake.subscriptions[1].options?.query).toBeUndefined();
   });
 });

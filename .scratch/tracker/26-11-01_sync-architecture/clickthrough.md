@@ -19,6 +19,13 @@
 > **Jamais deux onglets du même navigateur pour deux identités** (mono-identité :
 > localStorage/Dexie partagés, le login de l'un purge le cache de l'autre). Deux
 > navigateurs, ou un profil + une fenêtre privée.
+>
+> Pendant les passes de session (login, logout, expiration), **un seul onglet
+> par profil, même à identité unique** : un onglet laissé ouvert conserve
+> l'identité en mémoire après la déconnexion faite ailleurs et lève
+> `403 The current and the previous request authorization don't match`
+> (mesuré le 03-11). Fermer les onglets secondaires avant de manœuvrer la
+> session.
 
 ## 1. Primitives
 

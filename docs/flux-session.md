@@ -167,6 +167,15 @@ session incomplète, mode hors ligne — pas une erreur d'authentification). Une
 sync incomplète n'invalide pas la session ; l'utilisateur garde ses données en
 cache.
 
+Écart connu, suivi au ticket de revue : `false` couvre aujourd'hui **quatre**
+causes — session remplacée en vol (`isStale`), refresh proactif refusé, phase
+réseau incomplète, et l'issue dite « incomplète » du helper
+`#handleNetworkPhase` (`complete | refused | incomplete`). Seul le refus est
+distingué côté app, via `authModal.expired` ; les autres produisent le même
+toast. Le contrat reste celui décrit ci-dessus, le comportement est en retard
+d'un cran : l'union discriminée existe déjà dans la lib, il reste à la remonter
+à la frontière.
+
 ## 6. Points ouverts de la revue
 
 Trois écarts entre ce flux et le contrat annoncé par l'ADR 0005 sont suivis

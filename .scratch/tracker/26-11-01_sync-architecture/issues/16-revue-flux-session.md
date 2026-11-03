@@ -53,6 +53,14 @@ Session orchestrator) n'est pas tenu pour le cas stale.
 objet `{ complete, stale }`. Côté app, `stale` ne doit produire aucun toast. Test
 épinglé : trois `startSession` avec trois issues distinctes.
 
+**Mise à jour du 03-11** : `c4f3d039 refactor(sync): share network-phase verdict
+helper` a introduit `NetworkPhaseOutcome = "complete" | "refused" | "incomplete"`
+et le helper `#handleNetworkPhase`. La distinction existe donc désormais **dans
+la lib** ; ce qui manque est son passage à la frontière — `startSession` expose
+toujours `Promise<boolean>`. La reco se réduit à « remonter l'union publique »
+(et à lui ajouter la 4ᵉ valeur `stale`, aujourd'hui absorbée par un `return
+false` avant le helper).
+
 ## 3. La purge d'identité a deux propriétaires
 
 `ensureCacheForIdentity` est appelé depuis `initializeAuth`

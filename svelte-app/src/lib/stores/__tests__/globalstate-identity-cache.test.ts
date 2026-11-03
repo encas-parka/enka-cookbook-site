@@ -142,7 +142,7 @@ import {
 } from "$lib/db-sync/pb-realtime";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
-import { db } from "$lib/db-sync/pb-sync";
+import { db, syncRegistry } from "$lib/db-sync/pb-sync";
 import { pbDate } from "./harness/stub-pb";
 
 const EV_A1 = "eventa0000000001";
@@ -326,6 +326,46 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
 
     expect(await db.events.get(lateId)).toBeUndefined();
     expect(await db.events.count()).toBe(0);
+  });
+
+  it("resetRealtime pendant l'établissement du topic utilisateur referme le handle tardif", async () => {
+    seedServerEventsForUserA();
+    authMock.set(authMock.USER_A);
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+
+    const fake = currentFakePb();
+    const participant = syncRegistry.get("user-topics")!;
+    // Wipe SDK : l'app-side oublie son handle sans l'appeler, puis le
+    // ré-armement suivant repart d'une souscription neuve.
+    participant.resetRealtime!();
+    expect(participant.realtimeActive).toBe(false);
+
+    let release!: (unsub: () => Promise<void>) => void;
+    const handle = vi.fn(async () => {});
+    const originalSubscribe = fake.realtime.subscribe;
+    fake.realtime.subscribe = () =>
+      new Promise<() => Promise<void>>((resolve) => {
+        release = resolve;
+      });
+
+    try {
+      const attempt = participant.setupRealtime!();
+      // Laisse le setup franchir son await de teardown et atteindre le
+      // subscribe différé avant de l'invalider.
+      await waitForTick(1);
+      expect(participant.realtimeActive).toBe(false);
+
+      // Invalidation pendant l'établissement : le handle résolu est mort.
+      participant.resetRealtime!();
+      release(handle);
+      await attempt;
+
+      expect(handle).toHaveBeenCalledTimes(1);
+      expect(participant.realtimeActive).toBe(false);
+    } finally {
+      fake.realtime.subscribe = originalSubscribe;
+    }
   });
 
   it("logout puis login B : cache de A purgé, B reçoit le SSE sans rechargement", async () => {

@@ -184,6 +184,39 @@ describe("canal deletions", () => {
     }
   });
 
+  it("resetRealtime pendant l'établissement referme le handle tardif sans l'assigner", async () => {
+    const fake = currentFakePb();
+    const originalCollection = fake.collection;
+    let release!: (unsub: () => Promise<void>) => void;
+    const handle = vi.fn(async () => {});
+    fake.collection = function (name: string) {
+      if (name !== "deletions") return originalCollection.call(fake, name);
+      return {
+        subscribe: () =>
+          new Promise<() => Promise<void>>((resolve) => {
+            release = resolve;
+          }),
+      } as unknown as ReturnType<typeof originalCollection>;
+    } as typeof fake.collection;
+
+    try {
+      const attempt = channel.setupRealtime();
+      // En vol : rien n'est encore enregistré.
+      expect(channel.realtimeActive).toBe(false);
+
+      // Wipe SDK pendant l'établissement : la déclaration app-side est
+      // invalidée, le handle résolu ne doit pas être publié.
+      channel.resetRealtime!();
+      release(handle);
+      await attempt;
+
+      expect(handle).toHaveBeenCalledTimes(1);
+      expect(channel.realtimeActive).toBe(false);
+    } finally {
+      fake.collection = originalCollection;
+    }
+  });
+
   it("purge d'identité — vide la table deletions, désabonne le SSE", async () => {
     await db.deletions.put(makeTombstone());
     await db.deletions.put(makeTombstone());

@@ -82,6 +82,13 @@ export function createDeletionsChannel(
    * son handler purge la cible, pas seulement le miroir).
    */
   let unsubscribeRealtime: (() => Promise<void>) | null = null;
+  /**
+   * Génération de la souscription : tout reset/teardown l'incrémente. Une
+   * `subscribe` qui se résout après une invalidation referme son handle au
+   * lieu de le publier — sinon le teardown perdrait le listener vivant et
+   * `realtimeActive` mentirait sur un transport mort.
+   */
+  let realtimeGeneration = 0;
 
   /**
    * Purge la cible d'une tombstone dans la table Dexie résolue par
@@ -229,6 +236,7 @@ export function createDeletionsChannel(
         console.log("[deletions] realtime déjà configuré");
         return;
       }
+      const generation = ++realtimeGeneration;
       const unsub = await pbClient
         .collection("deletions")
         .subscribe("*", async (event) => {
@@ -245,6 +253,16 @@ export function createDeletionsChannel(
           }
           await consumeTombstone(record, "SSE ");
         });
+      if (generation !== realtimeGeneration) {
+        // Invalidée pendant l'établissement : le handle n'appartient plus à
+        // la déclaration courante, on le referme sans l'assigner.
+        try {
+          await unsub();
+        } catch (err) {
+          console.debug("[deletions] late-close SSE échoué", err);
+        }
+        return;
+      }
       unsubscribeRealtime = unsub;
       console.log("[deletions] souscription SSE établie");
     },
@@ -257,6 +275,7 @@ export function createDeletionsChannel(
     async purgeLocal() {
       processed.clear();
       attempts.clear();
+      realtimeGeneration++;
       const unsub = unsubscribeRealtime;
       unsubscribeRealtime = null;
       if (unsub) {
@@ -276,6 +295,7 @@ export function createDeletionsChannel(
     resetRealtime(): void {
       // Wipe global du transport : le handle est mort, on l'oublie sans
       // l'appeler. `purgeLocal` garde son rôle (désabonnement + purge).
+      realtimeGeneration++;
       unsubscribeRealtime = null;
     },
 

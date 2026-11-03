@@ -90,8 +90,12 @@ ADR 0007 §3). `realtimeActive` is NOT the live socket state: a network loss
 never makes a declaration "inactive". A participant that exposes
 `setupRealtime` MUST also expose `resetRealtime` (invalidate the app-side
 declaration without calling the dead SDK handles) and `realtimeLive`; the
-architecture test enforces the pair. A participant without any realtime
-declaration omits the capability and the status ignores it. The registry lives
+architecture test enforces the pair. Every declaration is late-close, custom
+topics included: a `setupRealtime` resolving after a reset/teardown closes its
+resolved handle instead of assigning it — a dead SDK handle never re-arms a
+declaration, and a live listener never escapes the teardown. A participant
+without any realtime declaration omits the capability and the status ignores
+it. The registry lives
 in `registry.ts`; the barrel exports `syncRegistry`, `registeredCollectionNames()`
 and the `SyncParticipant` / `SyncScope` types.
 

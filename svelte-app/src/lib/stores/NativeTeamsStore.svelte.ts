@@ -71,6 +71,13 @@ export class NativeTeamsStore {
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
   #realtimeUnsubscribe: (() => Promise<void>) | null = null;
+  /**
+   * Génération de la déclaration realtime : tout reset/destroy l'incrémente.
+   * Une souscription qui se résout après une invalidation referme son handle
+   * au lieu de l'assigner — sinon un reset en vol laisserait un listener
+   * vivant sur une déclaration crue morte (ADR 0007 §1).
+   */
+  #realtimeGeneration = 0;
 
   // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
   // de skipper — l'appelant attend la fin réelle du fetch.
@@ -92,6 +99,7 @@ export class NativeTeamsStore {
       resetRealtime: () => {
         // Le transport a été vidé : le handle est mort, on l'oublie sans
         // l'appeler. `setupRealtime` re-souscrira au ré-armement.
+        store.#realtimeGeneration++;
         store.#realtimeUnsubscribe = null;
       },
       purgeLocal: () => store.destroy(),
@@ -303,27 +311,48 @@ export class NativeTeamsStore {
 
   async #setupRealtimeInternal(): Promise<void> {
     // Garde structurelle : le handle d'abonnement EST l'état « enregistrée ».
-    // Nettoyer l'abonnement précédent si nécessaire
-    if (this.#realtimeUnsubscribe) {
-      await this.#realtimeUnsubscribe();
-      this.#realtimeUnsubscribe = null;
+    // Nettoyer l'abonnement précédent si nécessaire.
+    const generation = ++this.#realtimeGeneration;
+    const previous = this.#realtimeUnsubscribe;
+    this.#realtimeUnsubscribe = null;
+    if (previous) {
+      try {
+        await previous();
+      } catch (err) {
+        console.debug(
+          "[NativeTeamsStore] Désabonnement précédent échoué:",
+          err,
+        );
+      }
     }
+    // Invalidée pendant le teardown de l'ancien handle : ne pas souscrire
+    // pour une déclaration qui n'est plus courante.
+    if (generation !== this.#realtimeGeneration) return;
 
     // S'abonner aux changements sur la collection teams
     // PB SSE : les API rules filtrent déjà les teams visibles
-    this.#realtimeUnsubscribe = await pb
-      .collection("teams")
-      .subscribe("*", async (e) => {
-        console.log(
-          "[NativeTeamsStore] ⚡️ Realtime event:",
-          e.action,
-          e.record?.id,
-        );
+    const unsub = await pb.collection("teams").subscribe("*", async (e) => {
+      console.log(
+        "[NativeTeamsStore] ⚡️ Realtime event:",
+        e.action,
+        e.record?.id,
+      );
 
-        // Refresh complet pour simplifier (les relations members rendent
-        // la mise à jour incrémentale risquée)
-        await this.#loadTeams();
-      });
+      // Refresh complet pour simplifier (les relations members rendent
+      // la mise à jour incrémentale risquée)
+      await this.#loadTeams();
+    });
+    if (generation !== this.#realtimeGeneration) {
+      // Handle tardif d'une déclaration invalidée : on le referme sans
+      // l'assigner, sinon le teardown ne le fermerait plus jamais.
+      try {
+        await unsub();
+      } catch (err) {
+        console.debug("[NativeTeamsStore] late-close SSE échoué:", err);
+      }
+      return;
+    }
+    this.#realtimeUnsubscribe = unsub;
   }
 
   // =============================================================================
@@ -526,10 +555,13 @@ export class NativeTeamsStore {
   }
 
   async destroy(): Promise<void> {
-    // Unsubscribe PB realtime
-    if (this.#realtimeUnsubscribe) {
-      await this.#realtimeUnsubscribe();
-      this.#realtimeUnsubscribe = null;
+    // Invalide une souscription en vol : un handle tardif se refermera au
+    // lieu de repeupler la déclaration après la purge.
+    this.#realtimeGeneration++;
+    const unsub = this.#realtimeUnsubscribe;
+    this.#realtimeUnsubscribe = null;
+    if (unsub) {
+      await unsub();
     }
     this.#teams.clear();
     await db.nativeTeams.clear();

@@ -57,7 +57,11 @@ le serveur répond.
    Le participant qui sait armer une déclaration sait aussi l'oublier : capability
    `resetRealtime()`, qui invalide l'état app-side **sans** appeler les handles SDK
    (déjà détruits). Un participant realtime déclare la paire `setupRealtime` /
-   `resetRealtime`, plus `realtimeLive` — assertion d'architecture.
+   `resetRealtime`, plus `realtimeLive` — assertion d'architecture. Toute
+   déclaration est **late-close** (collections et topics custom) : un
+   `setupRealtime` qui se résout après un reset/teardown referme son handle au lieu
+   de l'assigner — un handle mort ne se réarme jamais et un handle vivant n'échappe
+   jamais au teardown.
 
 2. **Au logout, la livraison s'arrête avant l'effacement de l'auth.** Ordre :
    `endSession()` — `teardownRealtimeSignals()` → `purgeIdentity()` (le topic

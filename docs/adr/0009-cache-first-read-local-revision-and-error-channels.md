@@ -1,0 +1,112 @@
+# ADR 0009 — Lecture cache-first, révision locale `_rev` et modèle d'erreur à canaux
+
+> Statut : accepté (03-11-2026). Complète l'ADR 0008 sur le versant lecture et
+> erreur : l'ADR 0008 rend le cache fiable, cet ADR dit quand l'afficher, comment
+> rendre l'écriture locale visible, et par où passer pour signaler un échec.
+
+## Contexte
+
+L'application est offline-first en intention : Dexie garde les données, la
+navigation du login est coupée après `loadCache`, et l'orchestrateur de session
+expose une issue réseau. Le code ne tient pas cette promesse sur quatre points.
+
+**Le cache n'est pas toujours lu.** `RecipesStore` et `EventsStore` créent leur
+pont `liveQuery` au constructeur ; `MaterielStore` et `ProductsStore` ne le font
+qu'**après** un fetch réussi. Hors ligne, les tables Dexie contiennent les
+données, mais ces deux stores exposent `[]`.
+
+**L'écriture optimiste est invisible.** `update()` écrit immédiatement dans Dexie
+sans modifier `updated` (champ système serveur, retiré du payload). Le pont
+compare `existing.updated !== item.updated` : à valeur égale, il saute la mise à
+jour. L'utilisateur ne voit donc sa saisie qu'à la confirmation serveur, et le
+rollback est invisible aussi. `ProductsStore` a le même angle mort via son
+fingerprint.
+
+**Une init de page event ne se retente pas.** `initializeForEvent` attrape
+l'erreur sans la relancer, et la page marque l'event comme initialisé : une
+panne réseau d'une seconde fige la page jusqu'au rechargement.
+
+**Les erreurs se disputent trois canaux.** `App.svelte` promeut toute erreur de
+`ProductsStore` en alerte globale ; huit pages remplacent leur contenu par une
+alerte ; les stores n'effacent pas leur erreur au succès. Une panne transitoire
+remplace donc les données du cache par un écran mort, et le message générique du
+SDK (`Something went wrong.` pour un status 0) s'affiche tel quel. C'est le
+constat du click-through 09.5b.
+
+## Décision
+
+1. **L'observation Dexie démarre avant le réseau** : dans `loadCache()` pour les
+   stores de session (après la purge d'identité), au début de `initialize()` /
+   `initializeForEvent()` pour les stores event-scoped (dès que le scope est
+   posé). Le démarrage est idempotent et ne dépend jamais d'un fetch réussi. Pas
+   de pont au constructeur pour les stores à identité : il serait vivant avant la
+   purge au boot.
+2. **Contrat d'init d'une page event** : `initializeForEvent` pose le scope et
+   l'observation, exécute le réseau derrière et retourne un verdict `ready`
+   (cache + réseau), `stale` (cache affiché, réseau en échec) ou `failed` (ni
+   cache ni réseau). La page marque l'event sur `ready`/`stale` ; `failed` affiche
+   une action « Réessayer » et la méthode `retry()` relaie. Le resync de
+   l'orchestrateur reste le retry automatique.
+3. **Révision locale `_rev`** : un entier stocké dans Dexie à côté du record,
+   incrémenté à chaque écriture optimiste et restauré au rollback, **jamais
+   envoyé** à PocketBase. Le pont compare le couple `(updated, _rev)` et le
+   fingerprint de `ProductsStore` inclut `_rev`. `updated` n'est pas modifié : il
+   reste la vérité serveur, lue par le curseur et l'upsert conditionnel.
+4. **Un canal par information** :
+   - transport / synchronisation → StatusBar (taxonomie D1) + bannière de
+     fraîcheur ;
+   - action utilisateur → toast ou message inline ;
+   - page non rendable (event introuvable, données incohérentes) → `#error` du
+     store, scopé à la page, effacé au début de chaque passe ;
+   - boot fatal → écran `ERROR` (`initError`).
+   Le contenu est **toujours** rendu depuis Dexie ; une erreur de transport ne le
+   remplace jamais. `displayError` global disparaît.
+5. **Hors ligne en lecture seule** : lecture, navigation, recherche et filtres
+   locaux restent disponibles ; les écritures sont désactivées avec un toast
+   « Connexion requise pour enregistrer ». Une file d'écriture (optimistic +
+   replay) est une feature distincte, différée au backlog.
+6. **Fraîcheur des données** : l'orchestrateur expose `lastSyncAt` (fin de passe
+   complète) et le verdict de la dernière passe. Une bannière globale
+   « Données du cache — dernière synchro à HH:MM » n'apparaît que si les données
+   sont réellement stale (dernière passe en échec, ou SSE bas au-delà d'un seuil
+   sans passe réussie). Elle ne dit pas la connectivité, qui reste le rôle de la
+   StatusBar.
+7. **Messages app-side** : une fonction `describeSyncError(err)` traduit la
+   classification D1 (réseau, 401, 403/404, 400, 5xx, inconnu) en message
+   utilisateur. Le message technique reste dans la console. Jamais
+   `Something went wrong.` ni un message brut de PocketBase. Les erreurs domaine
+   (ADR 0003/0006, écriture) fournissent leur propre message métier.
+
+## Alternatives rejetées
+
+- **Pont au constructeur** : fenêtre d'identité au boot (émission des lignes de
+  l'identité précédente avant la purge) et travail inutile pour un visiteur.
+- **`map.set` systématique** : détruit la stabilité de référence des modèles de
+  `ProductsStore` et provoque des reconstructions d'UI inutiles.
+- **Comparaison de contenu / hash** : exacte, mais sur le chemin chaud de chaque
+  émission `liveQuery`.
+- **Incrémenter `updated` localement** : mélange vérité serveur et intention
+  locale, impose de parser et reformater le format PB, et peut faire passer la
+  confirmation serveur pour périmée face à l'upsert conditionnel de l'ADR 0008.
+- **Erreur globale / remplacement de contenu** : c'est précisément le défaut
+  observé en 09.5b — une panne transitoire efface des données présentes.
+- **Bannière de fraîcheur permanente** : bruit quand tout va bien ; la bannière
+  doit signaler un état, pas occuper l'écran.
+- **File d'écriture hors ligne dans ce lot** : feature à part entière (journal,
+  ids client, conflits), pas une correction d'écran.
+- **Afficher le message du SDK** : technique et faux dans la plupart des cas
+  (le status 0 n'a pas de message métier).
+
+## Conséquences
+
+- Un boot hors ligne affiche le cache des stores qui l'ignoraient ; une panne
+  réseau ne produit plus d'écran mort.
+- L'écriture optimiste et son rollback sont visibles immédiatement, sans
+  attendre la confirmation serveur, sans toucher à `updated`.
+- Une page event échouée reste utilisable (cache) ou propose explicitement de
+  réessayer ; elle ne se fige plus.
+- Chaque information a un seul canal : plus d'alerte globale pour une erreur de
+  transport, plus de toast pour une erreur de synchronisation.
+- Coûts assumés : un champ local `_rev` sur les records, une discipline
+  d'effacement des erreurs au début de chaque passe, `lastSyncAt` à exposer dans
+  l'orchestrateur, et les écritures désactivées hors ligne (choix produit).

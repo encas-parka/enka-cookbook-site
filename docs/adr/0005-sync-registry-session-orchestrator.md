@@ -1,7 +1,9 @@
 # ADR 0005 — Registre SyncManager et orchestrateur de session unifié dans la lib db-sync
 
 > Statut : accepté (01-11-2026). Implémentation séquencée dans le spec de
-> l'effort sync (`26-11-01`), phases E2-E3.
+> l'effort sync (`26-11-01`), phases E2-E3. Complété par l'ADR 0007 pour le
+> cycle de vie realtime, les deux états de souscription et la taxonomie
+> d'erreur.
 
 ## Contexte
 
@@ -62,7 +64,8 @@ bien que l'appelant reçoit une résolution prématurée.
    (`#revalidatePromise`) remplace les gardes booléennes — un appel concurrent
    joint le fetch en vol, il ne le skippe plus.
 5. **Contrat du statut serveur** : écrivains uniques par état —
-   `disconnected` (signaux SSE, debouncé), `connected` (orchestrateur, resync
+   `disconnected` (signaux SSE, debouncé — précisé et renommé
+   `realtime-unavailable` par l'ADR 0007), `connected` (orchestrateur, resync
    complet réussi **et** SSE haut), `unreachable` (orchestrateur, échec),
    `expired` (couche auth, refus serveur), `null` (teardown) ; priorité
    d'affichage `expired > unreachable > disconnected > connected`. Un

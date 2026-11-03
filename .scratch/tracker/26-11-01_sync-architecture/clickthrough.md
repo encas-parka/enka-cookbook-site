@@ -61,22 +61,24 @@ signature : le refresh proactif échouerait en 401 et produirait le chemin
 **Flux** : les rows `event_materiel` de l'event actif se rattrapent au retour
 réseau, sans reload.
 
-1. `[H]` ghald ouvre une page event avec des materiels d'event — noter le
+1. `[x]` ghald ouvre une page event avec des materiels d'event — noter le
    compte affiché.
-2. `[H]` **P3** sur l'onglet ghald, puis reload : le SSE est mort, le HTTP
+2. `[x]` **P3** sur l'onglet ghald, puis reload : le SSE est mort, le HTTP
    continue.
-3. `[H]` Faire apparaître un nouvel apport sur cet event, au choix :
+3. `[x]` Faire apparaître un nouvel apport sur cet event, au choix :
    - **marion** (navigateur 2, P7) ajoute un item depuis le même event ;
    - **admin** dans un onglet séparé du navigateur 1 : cloner une row
      `event_materiel` existante de cet event (nouvel id généré, `updated` frais).
      L'admin n'utilise pas l'identité de l'app : pas de conflit mono-identité.
-4. `[H]` **P4** sur l'onglet ghald (masquer > 30 s, revenir).
+4. `[x]` **P4** sur l'onglet ghald (masquer > 30 s, revenir).
 5. **Attendu sans reload** : la nouvelle ligne apparaît dans la liste.
 
 > Ancienne variante « injecter en sqlite pendant que PocketBase est arrêté » :
 > supprimée. Les ids PocketBase font 15 caractères sur un alphabet dédié, et
 > écrire dans `data.db` à chaud n'apporte rien que P3 + un second acteur ne
 > fassent proprement.
+
+RESULT→ Ok, mais pas de badge indiquant la perte du SSE.
 
 ## Ticket 08 — registre (à périmètre constant)
 
@@ -92,26 +94,29 @@ vérifie les six flux à périmètre constant.
 1. `[N]` **Boot authentifié** (ghald, onglet frais) : dashboards/événements
    chargés, toast « Données mises à jour », StatusBar sans « connexion
    perdue » stable (> 3 s). *Toast éphémère : capturer dans la seconde.*
-2. `[H]` **Boot visiteur** : **P5**, reload → catalogue recettes seul, pas de
+2. `[X]` **Boot visiteur** : **P5**, reload → catalogue recettes seul, pas de
    toast d'erreur, pas de crash console sur les collections privées.
    *(Le logout ne remplace pas P5 : il ne prouve pas le premier boot.)*
 3. `[N]` **Login**, volet en ligne : navigation au point de coupe (jamais le
    cache d'un autre compte), toast final selon l'issue réseau.
-   `[H]` Variante hors ligne : **P1** avant le login → toast warning « Mode hors
+   `[X]` Variante hors ligne : **P1** avant le login → toast warning « Mode hors
    ligne », session ouverte, PAS d'erreur d'auth.
+ RESULT→ "Serveur indiponible"
 4. `[N]` **Logout** : retour home visiteur, StatusBar remise à neutre (plus de
    « connexion perdue »), re-login possible.
-5. `[H]` **Resync + statut honnête**, deux constats distincts :
+5. `[X]` **Resync + statut honnête**, deux constats distincts :
    - a. **P1** (PB arrêté) > 30 s, **P4** → « Serveur indisponible » pendant la
      coupure ; relancer PB, **P4** → statut neutre.
-   - b. **P3** (SSE mort, HTTP debout), **P4** → le resync réussit, mais le
+    - b. **P3** (SSE mort, HTTP debout), **P4** → le resync réussit, mais le
      statut ne doit JAMAIS afficher « connecté » tant que le SSE n'est pas
      ré-armé. Lever P3, **P4** → statut neutre.
+    RESULT → Ok,  mais l'alert error "Erreur : Something went wrong." dans la page repice reste. Les recette n'était et ne sont pas reaffichées. Je ne pense pas que l'affichage des recette aurait du etre bloqué initialement (celles du cache dexies), et l'alert est surement superflue (badge serveur indiponible suffisant), ou alors elle devrait non seulement disparaitre après le resync, ne pas empecher l'affichage, et surtout signaler que d'une façon user friendly (non tech) que c'est servi a partir du cache et donc peut etre stale. Idem dashboard: aucun affichage ormis l'alert "Something went wrong." (la navigation recipe ←→ dashboard ne change rien, toujours que l'alert error affichée → il faut reflechir et décidé ce que permet d'afficher le mode "hors ligne" (que ce soit coupure réseaux ou serveur PB indipo).
 6. `[H]` **Login hors-ligne puis retour réseau** (ensureRealtime, critère clé) :
    **P7** ; **P1** → login ghald (warning hors ligne) → relancer PB → **P4** →
    les données rattrapent ET une écriture distante arrive en direct (marion
    modifie un event partagé) — preuve que le SSE s'est ré-armé sans re-login.
-7. `[H]` **Team join** (**P7**) : ghald logged, marion invite ghald dans une
+ RESULT → non concluant, pour les raisons du point precedents.
+7. `[X]` **Team join** (**P7**) : ghald logged, marion invite ghald dans une
    équipe ayant des records ANCIENS (event/doc/matériel/prêt créés avant le
    join) → l'invitation acceptée, les records de l'équipe apparaissent chez
    ghald sans reload (reset curseurs + resync via le registre).
@@ -126,6 +131,7 @@ il reste « Serveur indisponible ».
 
 Préparation : `P6a` pour le refresh, `P6b` pour le refus. La durée de 30 j est
 déjà en base (migration `1793575405_users_auth_token_30d`).
+30j=2592000
 
 1. `[H]` **Refresh silencieux (marge 7 j)** — **P6a** : durée du token `users`
    à 8 j, re-login ghald, reload → aucun écran d'auth, aucune interruption ;
@@ -149,6 +155,8 @@ déjà en base (migration `1793575405_users_auth_token_30d`).
    travailler sans être affecté ; après réauth de marion, les deux sessions
    sont cohérentes.
 
+**RESULT** → je ne parviens pas à effectuer le test: j'ai modifié le tocken duration à 10s dans la console PB (je ne voyais pas comment faire expirer le token du localStorage), mais rien ne semble bloquer sur l'user test Ghald (pas de 'token' en log, pas de toast ou deconnexion...)
+
 ## Ticket 11 — tombstones `deletions` (deletes multi-users)
 
 **Périmètre** : un delete serveur (racine ou unitaire) pendant une coupure SSE
@@ -163,6 +171,7 @@ tombstone `deletions` porte le deuil, le canal lib purge la table locale.
    un event avec enfants, note les comptes. **P3** sur l'onglet ghald. Marion
    (P7) supprime l'event racine. **P4** sur ghald → l'event et **tous ses
    enfants** disparaissent de la liste sans reload ; aucun fantôme.
+ RESULT → pas d'ui pour la suppression d'event (to-ticket)
 2. `[H]` **Delete unitaire materiel par un autre user** : ghald et marion voient
    le même materiel d'équipe. **P3** sur ghald, marion supprime le materiel,
    **P4** → il disparaît localement (tombstone `users`/`teams`) sans reload.
@@ -170,6 +179,53 @@ tombstone `deletions` porte le deuil, le canal lib purge la table locale.
    locale est vidée (DevTools → IndexedDB, base `enka-db`) ; re-login → fetch
    complet des tombstones visibles, aucune fuite d'un autre compte.
 4. `[M]` **Règle API** : probe serveur, **pas** click-through — voir §3.
+
+RESULT → testé sur la suppression de materiel Teams 'Q-click': probleme annexe: erreur lors de la suppression de materiel →
+`DELETE
+http://localhost:8090/api/collections/materiel/records/l9peip3daznyl2x
+[HTTP/1.1 400 Bad Request 2ms]
+[pb-sync] remove ROLLBACK materiel/l9peip3daznyl2x Failed to delete record. Make sure that the record is not part of a required relation reference. pb-collection.ts:615:12
+Uncaught (in promise) ClientResponseError 400: Failed to delete record. Make sure that the record is not part of a required relation reference.
+    ClientResponseError http://localhost:5173/node_modules/.vite/deps/pocketbase.js?v=daffc6eb:4
+    send http://localhost:5173/node_modules/.vite/deps/pocketbase.js?v=daffc6eb:1209
+    promise callback*send http://localhost:5173/node_modules/.vite/deps/pocketbase.js?v=daffc6eb:1208
+    delete http://localhost:5173/node_modules/.vite/deps/pocketbase.js?v=daffc6eb:575
+    delete http://localhost:5173/node_modules/.vite/deps/pocketbase.js?v=daffc6eb:641
+    remove http://localhost:5173/src/lib/db-sync/pb-collection.ts:605
+    deleteMateriel http://localhost:5173/src/lib/stores/MaterielStore.svelte.ts:405`
+  alert error (plus de liste sur la page materiel: `Record "l9peip3daznyl2x" was deleted from "materiel"`) → mais au relaod, le materiel est bien supprimé de la liste.
+  Pour Ghald P3, apres retablissement du SSE, retour sur l'onglet >30s : le materiel n'est pas supprimé. Console warn: `[pb-sync] deletions: delta filter returned 0, local DB empty — retrying without updated filter`; IDB 'deletions' vide. Log complet au retour sur l'onglet:
+  `[sync] Resyncing active stores (reason=visibility)... session-orchestrator.ts:228:11
+  [EventsStore] Synchronisation depuis PocketBase... EventsStore.svelte.ts:299:11
+  [RecipesStore] Synchronisation depuis PocketBase... RecipesStore.svelte.ts:188:11
+  [ProductsStore] syncRevalidate() appelé sans currentEventId ProductsStore.svelte.ts:1775:12
+  [pb-sync] events: fetching with filter="updated >= "2026-11-03 10:07:34.216Z"" (localCount=6) pb-collection.ts:306:11
+  [pb-sync] recipes: fetching with filter="updated >= "2026-10-22 22:55:04.297Z"" (localCount=458) pb-collection.ts:306:11
+  [pb-sync] event_materiel:p8jgh7zqjc0fw1d: fetching with filter="(eventId = "p8jgh7zqjc0fw1d") && updated >= "2026-11-03 11:15:58.601Z"" (localCount=133) pb-collection.ts:306:11
+  [pb-sync] materiel: fetching with filter="updated >= "2026-11-03 11:17:12.955Z"" (localCount=104) pb-collection.ts:306:11
+  [pb-sync] ingredients: fetching with filter="updated >= "2026-10-20 00:49:53.875Z"" (localCount=845) pb-collection.ts:306:11
+  [pb-sync] categories: fetching with filter="updated >= "2026-10-20 00:49:53.928Z"" (localCount=60) pb-collection.ts:306:11
+  [pb-sync] teamdocs: fetching with filter="updated >= "2026-11-03 11:16:19.458Z"" (localCount=14) pb-collection.ts:306:11
+  [pb-sync] deletions: fetching with filter="updated >= "2000-01-01 00:00:00.000Z"" (localCount=0) pb-collection.ts:306:11
+  [pb-sync] deletions: delta filter returned 0, local DB empty — retrying without updated filter pb-collection.ts:326:12
+  [pb-sync] events: 1 records synced (since: 2026-11-03 10:07:34) pb-collection.ts:368:11
+  [EventsStore] Synchronisation terminée: 6 événements EventsStore.svelte.ts:310:12
+  [pb-sync] recipes: 1 records synced (since: 2026-10-22 22:55:04) pb-collection.ts:368:11
+  [RecipesStore] Synchronisation terminée: 458 recettes RecipesStore.svelte.ts:199:12
+  [NativeTeamsStore] Sync terminé : 3 équipes NativeTeamsStore.svelte.ts:183:12
+  [pb-sync] materiel: 1 records synced (since: 2026-11-03 11:17:12) pb-collection.ts:368:11
+  [pb-sync] event_materiel: 1 records synced (since: 2026-11-03 11:15:58) pb-collection.ts:368:11
+  [pb-sync] categories: 1 records synced (since: 2026-10-20 00:49:53) pb-collection.ts:368:11
+  [pb-sync] ingredients: 2 records synced (since: 2026-10-20 00:49:53) pb-collection.ts:368:11
+  [RecipeDataStore] Sync terminé: 845 ingrédients RecipeDataStore.svelte.ts:289:12
+  [pb-sync] teamdocs: 1 records synced (since: 2026-11-03 11:16:19) pb-collection.ts:368:11
+  [TeamdocsStore] Sync terminé : 14 documents TeamdocsStore.svelte.ts:175:12
+  [pb-sync] materiel_loan: fetching with filter="updated >= "2026-10-24 13:12:32.401Z"" (localCount=5) pb-collection.ts:306:11
+  [pb-sync] deletions: 0 records synced (since: 2000-01-01 00:00:00) pb-collection.ts:368:11
+  [pb-sync] materiel_loan: 1 records synced (since: 2026-10-24 13:12:32) pb-collection.ts:368:11
+  [MaterielStore] Sync terminé : 104 matériels, 5 emprunts MaterielStore.svelte.ts:275:12
+  [sync] All stores resynced successfully`
+
 
 ## Ticket 12 — `reconcile` + unification deletes
 
@@ -210,9 +266,11 @@ par todo) via `EventTodosStore` — plus aucun read-modify-write sur le JSON
    statut à jour. ghald supprime une tâche ; elle disparaît chez marion.
    Aucune perte : records distincts, pas de RMW. *Tranche mono-user
    déléguable en [N].*
+  **RESULT** → pas d'ui de suppression de todo (to-ticket). Ok pour le reste.
 2. `[H]` **Coche concurrente** — **P7** : ghald et marion cochent deux tâches
    différentes en même temps → les deux statuts persistent (aucun écrasement
    mutuel).
+ RESULT → humainement irrealiable / intestable
 3. `[N]` **Todos d'archive visibles** — les todos issus du pipeline (base dev)
    sont visibles dans l'UI, groupés par `taskOn` (avant/pendant/après).
    *Compte non figé : le 17 de la première rédaction est périmé (mesuré le
@@ -238,12 +296,14 @@ verrouillé par un autre utilisateur. `meals` reste RMW sous lock (faux-ami
    statut de marion (permissions) puis marion re-répond depuis son cache non
    rafraîchi → la réponse de marion fait foi (local gagne), comportement
    documenté.
-3. `[H]` **Putaside pendant édition** — **P7** : ghald ouvre l'édition de
+3. `[X]` **Putaside pendant édition** — **P7** : ghald ouvre l'édition de
    l'event (verrou tenu). marion met une recette de côté vers cet event →
    message « en cours d'édition par ghald », aucune écriture. ghald sauvegarde
    → aucun fantôme.
+ → OK
 4. `[N]` **Putaside hors édition** : sans verrou, la recette est mise de côté
    (repas sans date), visible après reload.
+→ OKagent
 5. `[N]` **Retrait de contributeur** : ghald retire marion ; après reload,
    marion n'apparaît plus dans le registre (pas de résurrection par le merge).
 

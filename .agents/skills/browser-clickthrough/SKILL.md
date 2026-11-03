@@ -1,6 +1,6 @@
 ---
 name: browser-clickthrough
-description: Mener une passe de click-through dans un navigateur piloté par agent — établir la checklist de gate depuis le travail livré (diff, spec, tickets), vérifier les parcours réels d'une app web et rendre un rapport de bugs sourcé. Utiliser dès qu'il s'agit de valider une app à l'écran plutôt qu'en tests, et en particulier juste après une session d'implémentation pour monter la passe qui prouve le changement dans l'UI réelle : « passe navigateur », « click-through », « recette manuelle », « gate de sortie », « vérifier les parcours », « rejouer la checklist avant release », « on vient de livrer ça, on vérifie à l'écran ».
+description: "Mener une passe de click-through dans un navigateur piloté par agent — établir la checklist de gate depuis le travail livré (diff, spec, tickets), vérifier les parcours réels d'une app web et rendre un rapport de bugs sourcé. Utiliser dès qu'il s'agit de valider une app à l'écran plutôt qu'en tests, et en particulier juste après une session d'implémentation pour monter la passe qui prouve le changement dans l'UI réelle : « passe navigateur », « click-through », « recette manuelle », « gate de sortie », « vérifier les parcours », « rejouer la checklist avant release », « on vient de livrer ça, on vérifie à l'écran »."
 ---
 
 # Click-through piloté par agent

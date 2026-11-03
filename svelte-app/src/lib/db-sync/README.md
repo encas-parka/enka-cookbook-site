@@ -161,10 +161,14 @@ resync thresholds and the status writers — is documented in
   armed (background sync never interrupts the user); `status === 0` is a
   network failure, never a refusal.
 - `endSession()` — the lifecycle is owned here (ADR 0007 §1):
-  `teardownRealtimeSignals()` → `purgeIdentity()` → `pb.realtime.unsubscribe()`.
-  Each `purgeLocal` unsubscribes BEFORE clearing its tables, so a delivery
-  already in flight cannot land in the cache. Auth erasure stays app-side and
-  runs AFTER `endSession`.
+  `teardownRealtimeSignals()` → `purgeIdentity()` → `resetRealtime()` on
+  EVERY participant declaring it → `pb.realtime.unsubscribe()`. Each
+  `purgeLocal` unsubscribes BEFORE clearing its tables, so a delivery already
+  in flight cannot land in the cache. The trailing reset covers participants
+  WITHOUT `purgeLocal` (public/page-scoped data, e.g. `RecipeDataStore`):
+  their app-side entries would otherwise survive the SDK wipe as registered,
+  and `ensureRealtime` would never re-arm them on the next login. Auth
+  erasure stays app-side and runs AFTER `endSession`.
 - `suspend()` / `isSuspended` — freezes a session when another tab changes
   identity in the same browser profile (ADR 0007 §8): cancels the pending
   resync, tears down the SSE signals and closes the transport, WITHOUT

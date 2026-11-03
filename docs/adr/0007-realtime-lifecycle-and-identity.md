@@ -39,10 +39,14 @@ le serveur répond.
 
 1. **L'orchestrateur possède le cycle de vie de la connexion.** `startSession` ouvre,
    `endSession` ferme. `endSession` = `teardownRealtimeSignals()` → `purgeIdentity()` →
-   `pb.realtime.unsubscribe()`. Les stores possèdent leur **déclaration**
+   `resetRealtime()` de **toutes** les déclarations restantes → `pb.realtime.unsubscribe()`.
+   Les stores possèdent leur **déclaration**
    (`setupRealtime`, `initializeForEvent`), `pb-collection` reste le **registre** des
    souscriptions, le SDK ne possède que la reconnexion de l'EventSource. Le teardown se
    déclare via `purgeLocal` : `unsubscribeAll()` **puis** `clearLocal()`, jamais l'inverse.
+   Le reset final couvre les participants **sans** `purgeLocal` (données publiques,
+   `RecipeDataStore`) : sans lui, leurs entrées app-side survivraient au wipe en se
+   croyant enregistrées et ne seraient jamais ré-armées.
 
    **Trois intentions, pas un seul primitif.** `pb.realtime.unsubscribe()` sans topic
    vide la map du SDK, `PB_CONNECT` compris : il ne peut pas servir à réparer une

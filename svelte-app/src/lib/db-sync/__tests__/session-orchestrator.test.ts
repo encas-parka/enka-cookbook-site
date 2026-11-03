@@ -616,6 +616,43 @@ describe("endSession — fermeture ordonnée", () => {
     expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
   });
 
+  it("invalide aussi les participants non purgés (déclarations page-scoped) avant le transport", async () => {
+    const { registry, orchestrator } = makeHarness();
+    // Même journal que le mock de pb-realtime (vidé par le beforeEach).
+    const order = signalsState.order;
+    registry.register(
+      stubParticipant("purgé", {
+        caps: {
+          purgeLocal: vi.fn(async () => {
+            order.push("purge");
+          }),
+        },
+        resetRealtime: () => order.push("reset-purgé"),
+      }),
+    );
+    // Données publiques / page-scoped : pas de purge, mais une déclaration
+    // realtime à oublier.
+    registry.register(
+      stubParticipant("public", {
+        scope: "public",
+        resetRealtime: () => order.push("reset-public"),
+      }),
+    );
+    realtimeState.unsubscribe.mockImplementation(async () => {
+      order.push("transport");
+    });
+
+    await orchestrator.endSession();
+
+    expect(order).toEqual([
+      "signals",
+      "purge",
+      "reset-purgé",
+      "reset-public",
+      "transport",
+    ]);
+  });
+
   it("purge et fermeture du transport survivent à un teardown de signaux en échec", async () => {
     const { registry, orchestrator } = makeHarness();
     const purge = stubParticipant("a", {

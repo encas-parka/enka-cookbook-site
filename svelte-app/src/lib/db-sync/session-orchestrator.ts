@@ -330,9 +330,15 @@ export class SessionOrchestrator {
 
   /**
    * Ferme la session (ADR 0007 §1-2) : signaux SSE → purge d'identité (chaque
-   * `purgeLocal` désabonne AVANT de vider) → transport. Une étape qui échoue
-   * n'empêche ni la purge ni l'effacement de l'auth côté app : la livraison
-   * doit être arrêtée avant que l'identité ne disparaisse.
+   * `purgeLocal` désabonne AVANT de vider) → invalidation des déclarations
+   * restantes → transport. Une étape qui échoue n'empêche ni la purge ni
+   * l'effacement de l'auth côté app : la livraison doit être arrêtée avant
+   * que l'identité ne disparaisse.
+   *
+   * L'invalidation couvre les participants **sans** `purgeLocal` (données
+   * publiques/page-scoped, ex. `RecipeDataStore`) : sans elle, leurs entrées
+   * app-side survivraient au wipe SDK en se croyant enregistrées et
+   * `ensureRealtime` ne les ré-armerait jamais au login suivant.
    */
   async endSession(): Promise<void> {
     // Une session fermée n'a plus d'identité externe à protéger : une
@@ -350,6 +356,17 @@ export class SessionOrchestrator {
       console.error("[sync] Teardown des signaux SSE échoué:", err);
     }
     await this.purgeIdentity();
+    // Oublie les déclarations que la purge n'a pas touchées (participants
+    // publics ou page-scoped) : les handles SDK sont morts avec le wipe qui
+    // suit, `realtimeActive` redevient faux et le prochain `ensureRealtime`
+    // ré-arme le scope réellement voulu.
+    for (const participant of this.#registry.withCapability("resetRealtime")) {
+      try {
+        participant.resetRealtime!();
+      } catch (err) {
+        console.error(`[sync] resetRealtime ${participant.id} échoué:`, err);
+      }
+    }
     try {
       await pb.realtime.unsubscribe();
     } catch (err) {

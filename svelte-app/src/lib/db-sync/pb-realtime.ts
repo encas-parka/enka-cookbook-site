@@ -23,9 +23,12 @@
  * maintiendrait l'EventSource ouvert (zombie) et bloquerait l'autoclose.
  *
  * La lib signale, l'app décide : les statuts sortent par le callback
- * `onStatus` passé à l'init (« disconnected » debouncé, null au teardown) —
- * l'app câble l'affichage (StatusBar) ; le « connected » n'est JAMAIS écrit
- * ici (un PB_CONNECT déclenche le resync orchestrateur qui tranche, spec §6).
+ * `onStatus` passé à l'init (« realtime-unavailable » debouncé, null au
+ * teardown) — l'app câble l'affichage (StatusBar) ; le « connected » n'est
+ * JAMAIS écrit ici (un PB_CONNECT déclenche le resync orchestrateur qui
+ * tranche, spec §6). Le libellé « Temps réel indisponible » distingue une
+ * perte du direct d'une panne serveur : HTTP peut répondre alors que le SSE
+ * est bas (ADR 0007 §6).
  *
  * @module db-sync/pb-realtime
  */
@@ -34,11 +37,11 @@ import { pb } from "./pb";
 
 export interface RealtimeSignalHandlers {
   /**
-   * Statut posé par les signaux SSE : « disconnected » (perte stable,
-   * debouncée) ou null (teardown). Rien d'autre — le retour du SSE ne
-   * pose pas de statut, il déclenche le resync qui tranchera.
+   * Statut posé par les signaux SSE : « realtime-unavailable » (perte
+   * stable, debouncée) ou null (teardown). Rien d'autre — le retour du SSE
+   * ne pose pas de statut, il déclenche le resync qui tranchera.
    */
-  onStatus: (status: "disconnected" | null) => void;
+  onStatus: (status: "realtime-unavailable" | null) => void;
 }
 
 /**
@@ -52,7 +55,7 @@ let hasConnectedOnce = false;
 let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pbConnectUnsub: (() => Promise<void>) | null = null;
 const reconnectListeners = new Set<() => void>();
-let onStatus: ((status: "disconnected" | null) => void) | null = null;
+let onStatus: ((status: "realtime-unavailable" | null) => void) | null = null;
 
 function clearDisconnectTimer(): void {
   if (disconnectTimer !== null) {
@@ -90,9 +93,9 @@ async function initRealtimeSignals(
     disconnectTimer = setTimeout(() => {
       disconnectTimer = null;
       console.warn(
-        "[pb-realtime] SSE déconnecté de façon stable — serveur injoignable",
+        "[pb-realtime] SSE déconnecté de façon stable — temps réel indisponible",
       );
-      onStatus?.("disconnected");
+      onStatus?.("realtime-unavailable");
     }, DISCONNECT_DEBOUNCE_MS);
   };
 

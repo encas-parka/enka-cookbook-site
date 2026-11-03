@@ -23,9 +23,16 @@
  *
  * Contrat du statut serveur (écriture via le callback `onStatus`, l'app
  * câble l'affichage) : `unreachable` sur échec de resync ou de phase réseau,
- * `connected` sur resync complet ET SSE haut — un resync réussi avec SSE
- * mort n'affiche pas « connecté ». Les signaux SSE écrivent `disconnected`
+ * `realtime-unavailable` quand une phase réseau réussit alors que le
+ * transport SSE est bas (HTTP joignable, direct coupé), `connected` sur
+ * resync complet ET SSE haut — un resync réussi avec SSE mort n'affiche pas
+ * « connecté ». Les signaux SSE écrivent `realtime-unavailable`
  * (`pb-realtime.ts`) ; la remise à null reste au teardown.
+ *
+ * Cycle de vie possédé par l'orchestrateur (ADR 0007 §1) : `startSession`
+ * ouvre (signaux SSE puis phases), `endSession` ferme dans l'ordre
+ * signaux → purge d'identité → transport. L'effacement de l'authentification
+ * reste app-side, après `endSession`.
  *
  * Refresh proactif (spec §7) : préambule de `startSession` et de
  * `performResync` — token dans la marge d'expiration → rotation silencieuse
@@ -42,6 +49,7 @@
 
 import { isTokenExpired } from "pocketbase";
 import { pb } from "./pb";
+import { teardownRealtimeSignals } from "./pb-realtime";
 import { syncRegistry, type SyncRegistry } from "./registry";
 
 /** Raison d'un resync — un déclencheur par source d'événement. */
@@ -54,7 +62,8 @@ export interface ResyncTrigger {
 }
 
 /** Statuts serveur écrits par l'orchestrateur. */
-export type OrchestratorStatus = "connected" | "unreachable";
+export type OrchestratorStatus =
+  "connected" | "unreachable" | "realtime-unavailable";
 
 /** Verdict d'une phase réseau : complète, refusée par le serveur, incomplète. */
 type NetworkPhaseOutcome = "complete" | "refused" | "incomplete";
@@ -62,6 +71,13 @@ type NetworkPhaseOutcome = "complete" | "refused" | "incomplete";
 export interface SessionOrchestratorHandlers {
   /** Écrivain du statut serveur — l'app câble l'affichage (StatusBar). */
   onStatus: (status: OrchestratorStatus) => void;
+  /**
+   * Arme les signaux SSE de session (idempotent). Fourni par l'app : la lib
+   * ne connaît ni l'affichage ni le câblage des callbacks `onStatus` des
+   * signaux. Appelé par `startSession` pour une session authentifiée,
+   * AVANT la phase réseau et donc avant toute souscription des stores.
+   */
+  ensureRealtimeSignals: () => Promise<void>;
   /** Mode de session au moment du resync — la lib ne connaît pas l'identité. */
   isAuthenticated: () => boolean;
   /**
@@ -169,6 +185,14 @@ export class SessionOrchestrator {
     }
     if (isStale()) return false;
 
+    // Signaux SSE : l'orchestrateur ouvre le cycle de vie de la connexion
+    // (ADR 0007 §1). Branchés avant la phase réseau — donc avant toute
+    // souscription des stores : la première connexion est consommée ici
+    // (hasConnectedOnce), les suivantes passent par le resync.
+    if (authenticated) {
+      await this.#handlers.ensureRealtimeSignals();
+    }
+
     // Phase réseau : fetch de début de session, en parallèle.
     const initialTargets = this.#registry
       .withCapability("syncInitial")
@@ -192,23 +216,44 @@ export class SessionOrchestrator {
     });
     if (outcome === "refused") return false;
 
-    // Symétrie C3 : le realtime s'arme TOUJOURS, succès ou échec de la phase
-    // réseau. Visiteur : pas de souscription (lecture publique REC-2).
+    // Phase 3 : realtime. Symétrie C3 — armé TOUJOURS, succès ou échec de la
+    // phase réseau. `#ensureRealtime` couvre aussi les participants
+    // event-scoped déclarant `setupRealtime` (leur souscription existe même
+    // hors scope actif ; la revalidation est no-op). Visiteur : pas de
+    // souscription (lecture publique REC-2).
     if (authenticated) {
-      const realtimeTargets = this.#registry
-        .withCapability("setupRealtime")
-        .filter((p) => p.scope !== "event-scoped");
-      const realtimeResults = await Promise.allSettled(
-        realtimeTargets.map((p) => p.setupRealtime!()),
-      );
-      for (const result of realtimeResults) {
-        if (result.status === "rejected") {
-          console.error("[sync] Setup realtime échoué:", result.reason);
-        }
+      await this.#ensureRealtime();
+      // Un transport SSE bas avec HTTP joignable n'est ni « connecté » ni
+      // « serveur indisponible » : statut dédié (ADR 0007 §6). Une phase
+      // incomplète a déjà posé « unreachable » — ne pas le dégrader.
+      if (outcome === "complete" && !pb.realtime.isConnected) {
+        this.#handlers.onStatus("realtime-unavailable");
       }
     }
 
     return outcome === "complete";
+  }
+
+  /**
+   * Ferme la session (ADR 0007 §1-2) : signaux SSE → purge d'identité (chaque
+   * `purgeLocal` désabonne AVANT de vider) → transport. Une étape qui échoue
+   * n'empêche ni la purge ni l'effacement de l'auth côté app : la livraison
+   * doit être arrêtée avant que l'identité ne disparaisse.
+   */
+  async endSession(): Promise<void> {
+    console.log("[sync] Fin de session...");
+    try {
+      await teardownRealtimeSignals();
+    } catch (err) {
+      console.error("[sync] Teardown des signaux SSE échoué:", err);
+    }
+    await this.purgeIdentity();
+    try {
+      await pb.realtime.unsubscribe();
+    } catch (err) {
+      console.error("[sync] Fermeture du transport SSE échouée:", err);
+    }
+    console.log("[sync] Session fermée");
   }
 
   // ===========================================================================
@@ -338,14 +383,16 @@ export class SessionOrchestrator {
 
     // « Connecté » exige un resync complet ET le SSE haut : un resync
     // réussi avec SSE mort ne doit pas afficher « connecté » — le retour
-    // du SSE repassera par un resync (PB_CONNECT) qui tranchera.
+    // du SSE repassera par un resync (PB_CONNECT) qui tranchera. Le statut
+    // dédié dit la vérité : HTTP répond, le direct est coupé (ADR 0007 §6).
     if (pb.realtime.isConnected) {
       console.log("[sync] All stores resynced successfully");
       this.#handlers.onStatus("connected");
     } else {
       console.warn(
-        "[sync] Resync complet mais SSE bas — statut « connecté » non posé",
+        "[sync] Resync complet mais SSE bas — « temps réel indisponible »",
       );
+      this.#handlers.onStatus("realtime-unavailable");
     }
   }
 
@@ -438,13 +485,14 @@ export class SessionOrchestrator {
    * connexion n'a abouti — sans ceci, un login hors-ligne restait muet
    * pour toujours. Ne rappelle QUE les participants déclarant
    * `setupRealtime` avec `realtimeActive === false` (souscription non
-   * établie), jamais `subscribe()` nu — les souscriptions ne sont pas
-   * idempotentes.
+   * enregistrée), event-scoped compris (ADR 0007 : leur déclaration est
+   * ré-armable, leur revalidation reste no-op hors scope). Jamais
+   * `subscribe()` nu — les souscriptions ne sont pas idempotentes.
    */
   async #ensureRealtime(): Promise<void> {
     const stale = this.#registry
       .withCapability("setupRealtime")
-      .filter((p) => p.scope !== "event-scoped" && !p.realtimeActive);
+      .filter((p) => !p.realtimeActive);
     if (stale.length === 0) return;
 
     console.log(

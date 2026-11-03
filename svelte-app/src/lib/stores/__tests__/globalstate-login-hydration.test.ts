@@ -175,6 +175,11 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     currentFakePb().reset();
     authMock.reset();
     localStorage.clear();
+    // Surface de fermeture du transport absente du fake (décision de
+    // périmètre) : stub local, pour que le teardown de session l'appelle.
+    Object.assign(currentFakePb().realtime, {
+      unsubscribe: vi.fn(async () => {}),
+    });
     await Promise.all(db.tables.map((t) => t.clear()));
     vi.mocked(initRealtimeSignals).mockClear();
     await waitForTick(1);

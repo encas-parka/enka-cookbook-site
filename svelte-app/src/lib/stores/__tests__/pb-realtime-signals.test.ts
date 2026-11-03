@@ -9,13 +9,13 @@
  * `onStatus` passé à l'init. Contrats épinglés :
  *  - la première connexion PB_CONNECT est consommée (hasConnectedOnce),
  *    les suivantes notifient les listeners de reconnexion (resync orchestrateur)
- *  - onDisconnect avec abonnés actifs → « disconnected » APRÈS le debounce
- *    de 3 s (le SDK tire onDisconnect à chaque cycle de backoff ~2 s —
- *    sans debounce, la StatusBar clignoterait)
+ *  - onDisconnect avec abonnés actifs → « realtime-unavailable » APRÈS le
+ *    debounce de 3 s (le SDK tire onDisconnect à chaque cycle de backoff
+ *    ~2 s — sans debounce, la StatusBar clignoterait)
  *  - une reconnexion dans la fenêtre de debounce annule l'affichage
  *    (micro-coupure jamais visible) tout en notifiant le resync
  *  - onDisconnect sans abonné actif (autoclose propre, ex. logout) → jamais
- *    « disconnected »
+ *    « realtime-unavailable »
  *  - le retour du SSE (PB_CONNECT) n'écrit JAMAIS « connected » — il
  *    déclenche le resync qui tranche (contrat des écrivains du statut)
  *  - teardown : unsubscribe PB_CONNECT, hook retiré, callback null reçu,
@@ -70,7 +70,7 @@ import {
 
 let reconnectCallCount = 0;
 let unregisterReconnect: (() => void) | null = null;
-let statuses: Array<"disconnected" | null> = [];
+let statuses: Array<"realtime-unavailable" | null> = [];
 
 /** Câble les signaux vers le journal `statuses` (l'app fait de même). */
 function initSignals(): Promise<void> {
@@ -81,7 +81,7 @@ function initSignals(): Promise<void> {
 }
 
 /** Dernier statut émis (null si aucun — même lecture que l'affichage). */
-function lastStatus(): "disconnected" | null {
+function lastStatus(): "realtime-unavailable" | null {
   return statuses.length > 0 ? statuses[statuses.length - 1] : null;
 }
 
@@ -114,7 +114,7 @@ describe("pb-realtime signals", () => {
     expect(reconnectCallCount).toBe(1);
   });
 
-  it("émet « disconnected » seulement après le debounce de 3 s", async () => {
+  it("émet « realtime-unavailable » seulement après le debounce de 3 s", async () => {
     await initSignals();
     fakeRealtime.emitConnect();
 
@@ -122,7 +122,7 @@ describe("pb-realtime signals", () => {
     vi.advanceTimersByTime(2_999);
     expect(lastStatus()).toBeNull();
     vi.advanceTimersByTime(1);
-    expect(lastStatus()).toBe("disconnected");
+    expect(lastStatus()).toBe("realtime-unavailable");
   });
 
   it("annule l'affichage si une reconnexion survient dans la fenêtre de debounce", async () => {
@@ -163,7 +163,7 @@ describe("pb-realtime signals", () => {
     fakeRealtime.emitConnect();
     fakeRealtime.emitDisconnect(["events"]);
     vi.advanceTimersByTime(3_000);
-    expect(lastStatus()).toBe("disconnected");
+    expect(lastStatus()).toBe("realtime-unavailable");
 
     await teardownRealtimeSignals();
     expect(fakeRealtime.unsubscribeCalls).toBe(1);

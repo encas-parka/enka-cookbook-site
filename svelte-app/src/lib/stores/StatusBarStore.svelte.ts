@@ -3,19 +3,21 @@
  *
  * Sources de statut :
  *   - offline (géré automatiquement par le composant StatusBar)
- *   - serveur : écrivains uniques (contrat ADR 0005) — les signaux SSE
- *     écrivent « disconnected » (perte stable, debouncée) et null (teardown)
- *     via le callback câblé dans GlobalState ; l'orchestrateur de session
- *     écrit « unreachable » (resync ou phase réseau en échec) et
- *     « connected » (resync complet ET SSE haut — jamais sur le seul retour
- *     du SSE) via le callback de son câblage ; « expired » est écrit par le
- *     câblage app de `onAuthError` (refus serveur 401/400, refresh ou fetch
- *     de phase — jamais sur un échec réseau status 0). Priorité
- *     d'affichage : expired > unreachable > disconnected > connected.
+ *   - serveur : écrivains uniques (contrat ADR 0005/0007) — les signaux SSE
+ *     écrivent « realtime-unavailable » (perte stable, debouncée) et null
+ *     (teardown) via le callback câblé dans GlobalState ; l'orchestrateur de
+ *     session écrit « unreachable » (resync ou phase réseau en échec),
+ *     « realtime-unavailable » (phase réseau réussie mais SSE bas — HTTP
+ *     répond, le direct est coupé) et « connected » (resync complet ET SSE
+ *     haut — jamais sur le seul retour du SSE) via le callback de son
+ *     câblage ; « expired » est écrit par le câblage app de `onAuthError`
+ *     (refus serveur 401/400, refresh ou fetch de phase — jamais sur un échec
+ *     réseau status 0). Priorité d'affichage : expired > unreachable >
+ *     realtime-unavailable > connected.
  *   - lock by others / lock by me (poussé par les pages d'édition)
  *
  * La priorité d'affichage (composant) est : expired > offline > unreachable >
- * disconnected > lock by others > lock by me.
+ * realtime-unavailable > lock by others > lock by me.
  */
 
 export type LockStatus =
@@ -24,7 +26,7 @@ export type LockStatus =
   | null;
 
 export type ServerStatus =
-  "connected" | "disconnected" | "unreachable" | "expired" | null;
+  "connected" | "realtime-unavailable" | "unreachable" | "expired" | null;
 
 class StatusBarStore {
   #lockStatus = $state<LockStatus>(null);

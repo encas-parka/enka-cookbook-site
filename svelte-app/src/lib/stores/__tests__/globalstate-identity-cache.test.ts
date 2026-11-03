@@ -132,8 +132,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeEvent, T1 } from "./harness/fixtures";
-import { globalState } from "$lib/stores/GlobalState.svelte";
-import { initRealtimeSignals } from "$lib/db-sync/pb-realtime";
+import {
+  globalState,
+  sessionOrchestrator,
+} from "$lib/stores/GlobalState.svelte";
+import {
+  initRealtimeSignals,
+  teardownRealtimeSignals,
+} from "$lib/db-sync/pb-realtime";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
@@ -177,6 +183,11 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     currentFakePb().reset();
     authMock.reset();
     localStorage.clear();
+    // Surface de fermeture du transport absente du fake (décision de
+    // périmètre) : stub local, pour que le teardown de session l'appelle.
+    Object.assign(currentFakePb().realtime, {
+      unsubscribe: vi.fn(async () => {}),
+    });
     await Promise.all(db.tables.map((t) => t.clear()));
     await waitForTick(1);
   });
@@ -260,6 +271,62 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     // recipes (public) reste disponible pour la session visiteur
     expect(recipesStore.isInitialized).toBe(true);
   });
+
+  it("logout : signaux → purge → fermeture du transport → auth, dans cet ordre", async () => {
+    seedServerEventsForUserA();
+    authMock.set(authMock.USER_A);
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    expect(await db.events.count()).toBe(2);
+
+    const order: string[] = [];
+    vi.mocked(teardownRealtimeSignals).mockImplementationOnce(async () => {
+      order.push("signals");
+    });
+    Object.assign(currentFakePb().realtime, {
+      unsubscribe: vi.fn(async () => {
+        order.push("transport");
+      }),
+    });
+    vi.spyOn(eventsStore, "purgeLocal").mockImplementationOnce(async () => {
+      order.push("purge");
+    });
+    vi.mocked(authMock.logout).mockImplementationOnce(() => {
+      order.push("auth");
+      authMock.reset();
+    });
+
+    await globalState.logout();
+
+    expect(order).toEqual(["signals", "purge", "transport", "auth"]);
+  });
+
+  it("un événement SSE émis pendant le logout n'atterrit pas dans le cache", async () => {
+    seedServerEventsForUserA();
+    authMock.set(authMock.USER_A);
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    expect(await db.events.count()).toBe(2);
+
+    const lateId = "eventlate000001";
+    // Au moment où l'auth est effacée, une livraison de A arrive encore :
+    // les souscriptions ont été retirées AVANT (purge d'endSession), donc
+    // l'événement ne peut plus écrire dans Dexie.
+    vi.mocked(authMock.logout).mockImplementationOnce(() => {
+      currentFakePb().emit(
+        "events",
+        "create",
+        makeEvent({ id: lateId, createdBy: authMock.USER_A.id }),
+      );
+      authMock.reset();
+    });
+
+    await globalState.logout();
+    await waitForTick(3);
+
+    expect(await db.events.get(lateId)).toBeUndefined();
+    expect(await db.events.count()).toBe(0);
+  });
 });
 
 describe("GlobalState — signaux SSE au boot (alerte perte serveur)", () => {
@@ -267,6 +334,9 @@ describe("GlobalState — signaux SSE au boot (alerte perte serveur)", () => {
     currentFakePb().reset();
     authMock.reset();
     localStorage.clear();
+    Object.assign(currentFakePb().realtime, {
+      unsubscribe: vi.fn(async () => {}),
+    });
     await Promise.all(db.tables.map((t) => t.clear()));
     vi.mocked(initRealtimeSignals).mockClear();
     await waitForTick(1);
@@ -276,10 +346,16 @@ describe("GlobalState — signaux SSE au boot (alerte perte serveur)", () => {
     await globalState.logout().catch(() => {});
   });
 
-  it("boot avec session existante : les signaux SSE sont branchés (miroir du login)", async () => {
+  it("boot avec session existante : les signaux SSE sont armés par startSession", async () => {
     authMock.set(authMock.USER_A);
 
     await globalState.initializeAuth();
+    // Le contrat a changé (ADR 0007 §1) : l'orchestrateur ouvre la connexion
+    // dans `startSession`, plus dans `initializeAuth`.
+    await sessionOrchestrator.startSession(
+      { userId: authMock.USER_A.id },
+      () => false,
+    );
 
     expect(initRealtimeSignals).toHaveBeenCalledTimes(1);
   });
@@ -288,6 +364,7 @@ describe("GlobalState — signaux SSE au boot (alerte perte serveur)", () => {
     authMock.set(null);
 
     await globalState.initializeAuth();
+    await sessionOrchestrator.startSession({ userId: null }, () => false);
 
     expect(initRealtimeSignals).not.toHaveBeenCalled();
   });

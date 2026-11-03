@@ -6,6 +6,7 @@
     PencilLine,
     CloudOff,
     CircleAlert,
+    RadioOff,
   } from "@lucide/svelte";
   import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
 
@@ -35,9 +36,10 @@
   // --- Server state (réactif) ---
   const serverStatus = $derived(statusBarStore.serverStatus);
 
-  // --- Affichage prioritaire : expired > offline > disconnected > serveur
-  // inaccessible > lock by other > lock by me (spec §6 : les remèdes
-  // diffèrent — se ré-authentifier ≠ attendre le réseau ≠ réessayer) ---
+  // --- Affichage prioritaire : expired > offline > serveur inaccessible >
+  // temps réel indisponible > lock by other > lock by me (spec §6 : les
+  // remèdes diffèrent — se ré-authentifier ≠ attendre le réseau ≠ réessayer
+  // ≠ recharger le direct). « connected » est silencieux. ---
   type StatusEntry = {
     variant: "warning" | "info";
     icon: typeof WifiOff;
@@ -65,8 +67,12 @@
       };
     }
 
-    if (serverStatus === "disconnected") {
-      return { variant: "warning", icon: CloudOff, label: "Connexion perdue" };
+    if (serverStatus === "realtime-unavailable") {
+      return {
+        variant: "warning",
+        icon: RadioOff,
+        label: "Temps réel indisponible",
+      };
     }
 
     const lock = lockStatus;

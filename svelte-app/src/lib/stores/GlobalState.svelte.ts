@@ -16,7 +16,6 @@ import {
   pb,
   syncRegistry,
   initRealtimeSignals,
-  teardownRealtimeSignals,
   SessionOrchestrator,
   type RealtimeSignalHandlers,
 } from "$lib/db-sync/pb-sync";
@@ -50,6 +49,10 @@ export const sessionOrchestrator = new SessionOrchestrator({
   onStatus: (status) => statusBarStore.setServerStatus(status),
   isAuthenticated: () => globalState.isAuthenticated,
   refreshAuthToken: () => refreshAuthToken(),
+  // Signaux SSE possédés par le cycle de vie de session (ADR 0007 §1) :
+  // `startSession` les ouvre, `endSession` les ferme. Idempotent — un boot
+  // qui précède un login ne re-souscrit pas PB_CONNECT.
+  ensureRealtimeSignals: () => initRealtimeSignals(realtimeSignalHandlers),
   /**
    * Refus serveur 401/400 (refresh proactif ou fetch de phase) : la session
    * est morte côté serveur. L'app écrit « expired » (priorité d'affichage
@@ -76,7 +79,7 @@ class GlobalState {
   #authLoading = $state(false);
   #authError = $state<string | null>(null);
   #authInitialized = $state(false);
-  #userRealtimeUnsub: (() => void) | null = null;
+  #userRealtimeUnsub: (() => Promise<void>) | null = null;
   // Purge d'identité en vol — sérialise le watcher onAuthChange et les
   // appels explicites (boot, login) vers une seule purge.
   #identityPurge: Promise<void> | null = null;
@@ -90,6 +93,10 @@ class GlobalState {
   #localReadyFor: string | null = null;
   #hydration: Promise<boolean> | null = null;
   #hydrationOutcome: boolean | null = null;
+  // Fermeture de session en cours : une hydratation qui atteint sa phase
+  // réseau pendant le teardown est périmée (aucune souscription pour un
+  // compte sortant), même si `#user` n'est pas encore remis à null.
+  #endingSession = false;
 
   constructor() {
     // Consomme onAuthChange : toute transition d'identité (login modal,
@@ -116,6 +123,10 @@ class GlobalState {
         const uid = state.userId;
         return uid ? state.#setupUserRealtime(uid) : Promise.resolve();
       },
+      // Le topic utilisateur fait partie du teardown d'identité : `endSession`
+      // purge via le registre, donc son désabonnement précède l'effacement
+      // de l'authentification (ADR 0007 §2).
+      purgeLocal: () => state.#teardownUserRealtime(),
       get realtimeActive() {
         return state.#userRealtimeUnsub !== null;
       },
@@ -195,14 +206,6 @@ class GlobalState {
       await this.#ensureCacheForIdentity(this.#user?.id ?? null).catch((err) =>
         console.error("[GlobalState] Purge du cache au boot échouée:", err),
       );
-      // Session existante au boot : signaux SSE vivants — c'est le chemin
-      // dominant (reload avec session valide), sans eux « Connexion perdue »
-      // n'apparaît jamais. Miroir du login : branchés ici, donc AVANT les
-      // phases d'initializeApp (la première connexion SSE est consommée par
-      // hasConnectedOnce) ; idempotent, le re-init du login est un no-op.
-      if (this.#user) {
-        await initRealtimeSignals(realtimeSignalHandlers);
-      }
     }
   }
 
@@ -275,7 +278,8 @@ class GlobalState {
     console.log("[GlobalState] Hydratation de la session...");
     // Une session remplacée en vol (logout, autres identifiants) ne doit ni
     // peupler les stores ni souscrire au realtime pour un compte sorti.
-    const isCurrentUser = () => this.#user?.id === user.id;
+    const isCurrentUser = () =>
+      !this.#endingSession && this.#user?.id === user.id;
 
     const local = (async () => {
       try {
@@ -305,17 +309,6 @@ class GlobalState {
       // chargement pendants pour toujours.
       let outcome = true;
       try {
-        if (!isCurrentUser()) {
-          outcome = false;
-          return outcome;
-        }
-
-        // Signaux SSE (StatusBar + resync orchestrateur). Branchés AVANT la
-        // souscription des stores : la première connexion SSE est consommée
-        // ici (hasConnectedOnce) — tout PB_CONNECT ultérieur est une
-        // reconnexion et déclenche le resync delta. (Au boot avec session
-        // existante, initializeAuth les branche de la même façon.)
-        await initRealtimeSignals(realtimeSignalHandlers);
         if (!isCurrentUser()) {
           outcome = false;
           return outcome;
@@ -374,10 +367,7 @@ class GlobalState {
    */
   async #setupUserRealtime(userId: string): Promise<void> {
     // Nettoyer l'abonnement precedent si necessaire
-    if (this.#userRealtimeUnsub) {
-      this.#userRealtimeUnsub();
-      this.#userRealtimeUnsub = null;
-    }
+    await this.#teardownUserRealtime();
 
     const topic = `user_${userId}`;
 
@@ -485,23 +475,35 @@ class GlobalState {
   }
 
   /**
-   * Déconnexion : cleanup PB + stores privés
-   * PocketBase : pas de cache centralisé à détruire ; le realtime (SSE) est
-   * géré par chaque store via unsubscribeAll() lors du purgeLocal().
+   * Désabonne le topic utilisateur. Le handle est retiré AVANT l'await :
+   * `realtimeActive` redevient faux immédiatement, sans fenêtre où une
+   * souscription morte passerait pour enregistrée.
+   */
+  async #teardownUserRealtime(): Promise<void> {
+    const unsub = this.#userRealtimeUnsub;
+    this.#userRealtimeUnsub = null;
+    if (!unsub) return;
+    try {
+      await unsub();
+    } catch (err) {
+      console.error(
+        "[GlobalState] Désabonnement du topic utilisateur échoué:",
+        err,
+      );
+    }
+  }
+
+  /**
+   * Déconnexion : ferme la session puis efface l'authentification.
+   * `endSession` garantit l'ordre signaux → purge → transport (ADR 0007 §2) :
+   * une livraison authentifiée avec l'identité sortante ne peut plus écrire
+   * dans le cache après la purge. PocketBase : pas de cache centralisé à
+   * détruire.
    */
   async logout(): Promise<void> {
+    this.#endingSession = true;
     try {
-      // Cleanup abonnement realtime custom
-      if (this.#userRealtimeUnsub) {
-        this.#userRealtimeUnsub();
-        this.#userRealtimeUnsub = null;
-      }
-
-      // Cleanup signaux SSE — AVANT la destruction des stores : la
-      // souscription PB_CONNECT est retirée en premier, l'autoclose final
-      // du SDK (dernier unsubscribe des stores) se produit sans abonné
-      // résiduel (pas d'EventSource zombie).
-      await teardownRealtimeSignals();
+      await sessionOrchestrator.endSession();
 
       pbLogout();
 
@@ -511,7 +513,8 @@ class GlobalState {
 
       // Même chemin que les autres transitions : purge des caches privés +
       // reset du marqueur d'identité (recipesStore préservé pour les
-      // visiteurs — données publiques).
+      // visiteurs — données publiques). Idempotent après la purge d'endSession :
+      // c'est ici que le marqueur redevient « visiteur ».
       await this.#ensureCacheForIdentity(null);
 
       this.#user = null;
@@ -521,6 +524,8 @@ class GlobalState {
     } catch (error) {
       console.error("[GlobalState] Erreur lors de la déconnexion:", error);
       throw error;
+    } finally {
+      this.#endingSession = false;
     }
   }
 

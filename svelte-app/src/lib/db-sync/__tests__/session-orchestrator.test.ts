@@ -24,18 +24,30 @@
  *    ré-entrée, bfcache (pageshow persisted sans visibilitychange préalable).
  */
 
-const { realtimeState, authState } = vi.hoisted(() => ({
-  realtimeState: { isConnected: true },
+const { realtimeState, authState, signalsState } = vi.hoisted(() => ({
+  realtimeState: {
+    isConnected: true,
+    unsubscribe: vi.fn(async () => {}),
+  },
   authState: { token: "" as string },
+  /** Journal d'ordre observé par le mock de `pb-realtime`. */
+  signalsState: { order: [] as string[] },
 }));
 
 vi.mock("$lib/db-sync/pb", () => ({
   pb: { realtime: realtimeState, authStore: authState },
 }));
 
+vi.mock("$lib/db-sync/pb-realtime", () => ({
+  teardownRealtimeSignals: vi.fn(async () => {
+    signalsState.order.push("signals");
+  }),
+}));
+
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ClientResponseError } from "pocketbase";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
+import { teardownRealtimeSignals } from "$lib/db-sync/pb-realtime";
 import { SyncRegistry } from "$lib/db-sync/registry";
 import type { SyncParticipant, SyncScope } from "$lib/db-sync/registry";
 
@@ -111,19 +123,29 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 function makeHarness(isAuthenticated = true) {
   const registry = new SyncRegistry();
-  const statuses: Array<"connected" | "unreachable"> = [];
+  const statuses: Array<"connected" | "unreachable" | "realtime-unavailable"> =
+    [];
   const refreshAuthToken = vi.fn(async () => {});
   const onAuthError = vi.fn();
+  const ensureRealtimeSignals = vi.fn(async () => {});
   const orchestrator = new SessionOrchestrator(
     {
       onStatus: (status) => statuses.push(status),
       isAuthenticated: () => isAuthenticated,
       refreshAuthToken,
       onAuthError,
+      ensureRealtimeSignals,
     },
     registry,
   );
-  return { registry, statuses, refreshAuthToken, onAuthError, orchestrator };
+  return {
+    registry,
+    statuses,
+    refreshAuthToken,
+    onAuthError,
+    ensureRealtimeSignals,
+    orchestrator,
+  };
 }
 
 // Le token du authStore mocké est un état partagé : chaque test repart d'un
@@ -131,6 +153,8 @@ function makeHarness(isAuthenticated = true) {
 beforeEach(() => {
   authState.token = "";
   realtimeState.isConnected = true;
+  realtimeState.unsubscribe.mockReset();
+  signalsState.order.length = 0;
 });
 
 describe("resync — contrat du statut serveur", () => {
@@ -149,7 +173,7 @@ describe("resync — contrat du statut serveur", () => {
     expect(statuses).toEqual(["connected"]);
   });
 
-  it("resync complet + SSE bas → jamais « connected »", async () => {
+  it("resync complet + SSE bas → « temps réel indisponible », jamais « connected »", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     registry.register(
       stubParticipant("a", { caps: { syncRevalidate: vi.fn(async () => {}) } }),
@@ -158,7 +182,7 @@ describe("resync — contrat du statut serveur", () => {
 
     await orchestrator.performResync(false, "visibility");
 
-    expect(statuses).toEqual([]);
+    expect(statuses).toEqual(["realtime-unavailable"]);
   });
 
   it("resync en échec → « unreachable »", async () => {
@@ -213,6 +237,21 @@ describe("resync — périmètres et ensureRealtime", () => {
     expect(inactive.setupRealtime).toHaveBeenCalledTimes(1);
     expect(active.setupRealtime).not.toHaveBeenCalled();
     expect(statuses).toEqual(["connected"]);
+  });
+
+  it("ensureRealtime ré-arme aussi un participant event-scoped (sans filtre de scope)", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const scoped = stubParticipant("event-scoped", {
+      scope: "event-scoped",
+      caps: { setupRealtime: vi.fn(async () => {}) },
+      realtimeActive: false,
+    });
+    registry.register(scoped);
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(scoped.setupRealtime).toHaveBeenCalledTimes(1);
   });
 
   it("visiteur : public seul à la revalidation, jamais de phase realtime", async () => {
@@ -375,6 +414,122 @@ describe("startSession — le même chemin boot = login", () => {
 
     expect(outcome).toBe(false);
     expect(statuses).toEqual(["unreachable"]);
+  });
+
+  it("signaux SSE armés AVANT la phase réseau (session authentifiée)", async () => {
+    const { registry, orchestrator, ensureRealtimeSignals } = makeHarness();
+    const order: string[] = [];
+    ensureRealtimeSignals.mockImplementation(async () => {
+      order.push("signals");
+    });
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncInitial: vi.fn(async () => {
+            order.push("network");
+          }),
+        },
+      }),
+    );
+
+    await orchestrator.startSession({ userId: "user123456789" }, () => false);
+
+    expect(order).toEqual(["signals", "network"]);
+  });
+
+  it("visiteur : signaux SSE jamais armés", async () => {
+    const { registry, orchestrator, ensureRealtimeSignals } = makeHarness(true);
+    registry.register(
+      stubParticipant("public", {
+        scope: "public",
+        caps: { syncInitial: vi.fn(async () => {}) },
+      }),
+    );
+
+    await orchestrator.startSession({ userId: null }, () => false);
+
+    expect(ensureRealtimeSignals).not.toHaveBeenCalled();
+  });
+
+  it("phase réseau complète + SSE bas → « temps réel indisponible »", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: { syncInitial: vi.fn(async () => {}) },
+      }),
+    );
+    realtimeState.isConnected = false;
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe(true);
+    expect(statuses).toEqual(["realtime-unavailable"]);
+  });
+
+  it("phase réseau incomplète + SSE bas → « unreachable » seul, jamais dégradé", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncInitial: vi.fn(async () => {
+            throw new Error("réseau coupé");
+          }),
+        },
+      }),
+    );
+    realtimeState.isConnected = false;
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe(false);
+    expect(statuses).toEqual(["unreachable"]);
+  });
+});
+
+describe("endSession — fermeture ordonnée", () => {
+  it("signaux → purge → transport, dans cet ordre", async () => {
+    const { registry, orchestrator } = makeHarness();
+    // Même journal que le mock de pb-realtime (vidé par le beforeEach).
+    const order = signalsState.order;
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          purgeLocal: vi.fn(async () => {
+            order.push("purge");
+          }),
+        },
+      }),
+    );
+    realtimeState.unsubscribe.mockImplementation(async () => {
+      order.push("transport");
+    });
+
+    await orchestrator.endSession();
+
+    expect(order).toEqual(["signals", "purge", "transport"]);
+    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("purge et fermeture du transport survivent à un teardown de signaux en échec", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const purge = stubParticipant("a", {
+      caps: { purgeLocal: vi.fn(async () => {}) },
+    });
+    registry.register(purge);
+    vi.mocked(teardownRealtimeSignals).mockRejectedValueOnce(
+      new Error("already closed"),
+    );
+
+    await orchestrator.endSession();
+
+    expect(purge.purgeLocal).toHaveBeenCalledTimes(1);
+    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
   });
 });
 

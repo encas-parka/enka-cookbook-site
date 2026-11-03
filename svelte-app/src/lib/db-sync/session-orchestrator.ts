@@ -36,12 +36,20 @@
  *
  * Refresh proactif (spec §7) : préambule de `startSession` et de
  * `performResync` — token dans la marge d'expiration → rotation silencieuse
- * par le handler `refreshAuthToken` de l'app. Un refus serveur (401/400,
- * refresh ou fetch de phase) remonte par `onAuthError` et aborde la passe :
- * chaque fetch suivant serait un 401 inutile, et « unreachable » serait un
- * mensonge (le serveur est joignable, il refuse la session). L'écriture du
- * statut « expired » et la modale appartiennent à l'app ; un échec réseau
- * (status 0) n'est jamais un refus — les phases tranchent vers
+ * par le handler `refreshAuthToken` de l'app. Un refus serveur remonte par
+ * `onAuthError` et aborde la passe : chaque fetch suivant serait un 401
+ * inutile, et « unreachable » serait un mensonge (le serveur est joignable,
+ * il refuse la session). L'écriture du statut « expired » et la modale
+ * appartiennent à l'app ; un échec réseau (status 0) n'est jamais un refus —
+ * les phases tranchent vers « unreachable ».
+ *
+ * Taxonomie d'erreur par opération, status et forme (ADR 0007 §7) : un `401`
+ * est un refus d'auth quelle que soit l'opération ; un `400` ne l'est que
+ * sur `authRefresh` (ou si `response.code === 401`) — ailleurs c'est une
+ * passe incomplète, jamais « Session expirée ». Un `403`/`404` est un refus
+ * de permission ou un introuvable : outcome `forbidden`, ni expiration ni
+ * panne, aucun statut écrit (la synchronisation d'arrière-plan continue).
+ * `0`, réseau, `5xx`, `408` et `429` restent des passes incomplètes →
  * « unreachable ».
  *
  * @module db-sync/session-orchestrator
@@ -65,8 +73,14 @@ export interface ResyncTrigger {
 export type OrchestratorStatus =
   "connected" | "unreachable" | "realtime-unavailable";
 
-/** Verdict d'une phase réseau : complète, refusée par le serveur, incomplète. */
-type NetworkPhaseOutcome = "complete" | "refused" | "incomplete";
+/**
+ * Verdict d'une phase réseau : complète, refusée par le serveur (session
+ * morte), interdite par les règles (`403`/`404`), ou incomplète (transport).
+ */
+type NetworkPhaseOutcome = "complete" | "refused" | "forbidden" | "incomplete";
+
+/** Opération qui a produit l'erreur — la classification du `400` en dépend. */
+type AuthOperation = "authRefresh" | "fetch";
 
 export interface SessionOrchestratorHandlers {
   /** Écrivain du statut serveur — l'app câble l'affichage (StatusBar). */
@@ -87,10 +101,12 @@ export interface SessionOrchestratorHandlers {
    */
   refreshAuthToken: () => Promise<void>;
   /**
-   * Refus serveur (401/400) sur le refresh ou un fetch de phase : la
-   * session est morte côté serveur. L'app écrit « expired » et ouvre la
-   * modale de réauth — un échec réseau (status 0) ne passe JAMAIS ici
-   * (c'est « unreachable », pas une session expirée).
+   * Refus d'authentification (401 partout ; 400 sur `authRefresh` ou
+   * `response.code === 401`) : la session est morte côté serveur. L'app
+   * écrit « expired » et ouvre la modale de réauth — un échec réseau
+   * (status 0) ou un refus de permission (403/404) ne passe JAMAIS ici
+   * (respectivement « unreachable » et `forbidden`, pas une session
+   * expirée).
    */
   onAuthError: (err: unknown) => void;
 }
@@ -222,6 +238,10 @@ export class SessionOrchestrator {
         `[sync] Phase réseau de session incomplète: ${failures} participant(s) en échec`,
     });
     if (outcome === "refused") return false;
+    // `forbidden` ne coupe pas la session : un refus de permission sur
+    // l'arrière-plan ne doit pas interrompre l'application — le realtime
+    // s'arme quand même et la passe se solde par `false` (session ouverte,
+    // données partielles).
 
     // Phase 3 : realtime. Symétrie C3 — armé TOUJOURS, succès ou échec de la
     // phase réseau. `#ensureRealtime` couvre aussi les participants
@@ -429,7 +449,7 @@ export class SessionOrchestrator {
       console.log("[sync] Token rafraîchi proactivement (marge 7 j atteinte)");
       return "refreshed";
     } catch (err) {
-      if (this.#isAuthRefusal(err)) {
+      if (this.#isAuthRefusal(err, "authRefresh")) {
         console.error(
           "[sync] Refresh refusé par le serveur (401/400) — réauth demandée",
           err,
@@ -445,22 +465,48 @@ export class SessionOrchestrator {
     }
   }
 
-  /** Refus serveur : 401 (token invalide/expiré) ou 400 — jamais status 0.
-   *  Vérification structurelle (`status`) plutôt que `instanceof` : les
-   *  erreurs du transport de test et des proxys sont des objets simples, et
-   *  une seconde copie du SDK ferait échouer l'identité de classe. */
-  #isAuthRefusal(err: unknown): boolean {
+  /**
+   * Refus d'authentification, classé par opération (ADR 0007 §7).
+   * - `401` : refus d'auth partout.
+   * - `400` : refus d'auth **seulement** sur `authRefresh` (PocketBase
+   *   répond 400 à un refresh de token mort) ou quand le corps porte
+   *   `response.code === 401`. Un `400` de validation sur un fetch est une
+   *   passe incomplète — l'afficher « Session expirée » ouvrirait une fausse
+   *   modale bloquante.
+   * - `403`/`404` ne sont jamais des refus d'auth (voir `#isForbidden`).
+   *
+   * Vérification structurelle (`status`, `response.code`) plutôt
+   * qu'`instanceof` : les erreurs du transport de test et des proxys sont des
+   * objets simples, et une seconde copie du SDK ferait échouer l'identité de
+   * classe.
+   */
+  #isAuthRefusal(err: unknown, operation: AuthOperation): boolean {
     const status = (err as { status?: unknown } | null | undefined)?.status;
-    return status === 401 || status === 400;
+    if (status === 401) return true;
+    if (status !== 400) return false;
+    if (operation === "authRefresh") return true;
+    const code = (err as { response?: { code?: unknown } } | null | undefined)
+      ?.response?.code;
+    return code === 401;
+  }
+
+  /**
+   * Refus de permission (`403`) ou record introuvable/masqué par les règles
+   * (`404`) : le serveur répond, il n'y a ni session morte ni panne. */
+  #isForbidden(err: unknown): boolean {
+    const status = (err as { status?: unknown } | null | undefined)?.status;
+    return status === 403 || status === 404;
   }
 
   /**
    * Verdict d'une phase réseau à partir de ses résultats `allSettled` :
-   * `complete` sans rejet, `refused` si un 401/400 trahit une session morte
-   * côté serveur (effet `onAuthError` — l'app écrit « expired » et ouvre la
-   * modale ; « unreachable » serait un mensonge), `incomplete` sinon
-   * (`onStatus("unreachable")`). Les libellés de log sont paramétrés pour
-   * que session et resync gardent les leurs.
+   * `complete` sans rejet ; `refused` si un 401 (ou 400 de refresh) trahit
+   * une session morte côté serveur (effet `onAuthError` — l'app écrit
+   * « expired » et ouvre la modale) ; `forbidden` si **toutes** les erreurs
+   * sont des `403`/`404` (permission/introuvable : log seul, ni expiration
+   * ni panne) ; `incomplete` sinon (`onStatus("unreachable")`, y compris un
+   * `400` de validation et les erreurs de transport). Les libellés de log
+   * sont paramétrés pour que session et resync gardent les leurs.
    */
   #handleNetworkPhase(
     results: PromiseSettledResult<unknown>[],
@@ -472,16 +518,36 @@ export class SessionOrchestrator {
     const failures = results.filter((r) => r.status === "rejected");
     if (failures.length === 0) return "complete";
 
-    // Un 401/400 dans les fetchs de phase = session refusée, pas un
-    // serveur injoignable : on delegue à l'app sans écrire d'état mensonger.
-    const refusal = failures.find((r) => this.#isAuthRefusal(r.reason));
+    // Un 401 dans les fetchs de phase = session refusée, pas un serveur
+    // injoignable : on délègue à l'app sans écrire d'état mensonger.
+    const refusal = failures.find((r) =>
+      this.#isAuthRefusal(r.reason, "fetch"),
+    );
     if (refusal) {
       console.error(labels.refusal, refusal.reason);
       this.#handlers.onAuthError(refusal.reason);
       return "refused";
     }
 
-    console.error(labels.incomplete(failures.length), failures);
+    // Permission refusée / record introuvable : le serveur est joignable et
+    // la session est valide. « Serveur indisponible » serait un mensonge et
+    // « Session expirée » une fausse modale ; aucun statut n'est écrit. Un
+    // échec de transport mélangé reste, lui, une passe incomplète.
+    const transportFailures = failures.filter(
+      (r) => !this.#isForbidden(r.reason),
+    );
+    if (transportFailures.length === 0) {
+      console.warn(
+        `[sync] ${failures.length} participant(s) refusé(s) par les règles (403/404) — aucun statut`,
+        failures,
+      );
+      return "forbidden";
+    }
+
+    console.error(
+      labels.incomplete(transportFailures.length),
+      transportFailures,
+    );
     this.#handlers.onStatus("unreachable");
     return "incomplete";
   }

@@ -12,8 +12,10 @@
  *     haut — jamais sur le seul retour du SSE) via le callback de son
  *     câblage ; « expired » est écrit par le câblage app de `onAuthError`
  *     (refus serveur 401/400, refresh ou fetch de phase — jamais sur un échec
- *     réseau status 0). Priorité d'affichage : expired > unreachable >
- *     realtime-unavailable > connected.
+ *     réseau status 0). Un refus de permission ou un introuvable (`403`/`404`,
+ *     outcome `forbidden`) n'écrit **aucun** statut : ni « Session expirée »
+ *     ni « Serveur indisponible ». Priorité d'affichage : expired >
+ *     unreachable > realtime-unavailable > connected.
  *   - lock by others / lock by me (poussé par les pages d'édition)
  *
  * La priorité d'affichage (composant) est : expired > offline > unreachable >

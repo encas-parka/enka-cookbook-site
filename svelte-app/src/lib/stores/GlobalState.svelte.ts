@@ -54,11 +54,12 @@ export const sessionOrchestrator = new SessionOrchestrator({
   // qui précède un login ne re-souscrit pas PB_CONNECT.
   ensureRealtimeSignals: () => initRealtimeSignals(realtimeSignalHandlers),
   /**
-   * Refus serveur 401/400 (refresh proactif ou fetch de phase) : la session
-   * est morte côté serveur. L'app écrit « expired » (priorité d'affichage
-   * StatusBar) et ouvre la modale bloquante de réauthentification. Un échec
-   * réseau (status 0) ne passe jamais ici — l'orchestrateur le tranche en
-   * « unreachable » sans modale.
+   * Refus d'authentification (401 partout ; 400 sur le seul `authRefresh`) :
+   * la session est morte côté serveur. L'app écrit « expired » (priorité
+   * d'affichage StatusBar) et ouvre la modale bloquante de réauthentification.
+   * Un échec réseau (status 0) ou un refus de permission (403/404) ne passe
+   * jamais ici — l'orchestrateur les tranche respectivement en « unreachable »
+   * et `forbidden` sans modale.
    */
   onAuthError: () => {
     statusBarStore.setServerStatus("expired");

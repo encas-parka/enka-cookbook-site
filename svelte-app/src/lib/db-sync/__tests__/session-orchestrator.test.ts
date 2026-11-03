@@ -21,7 +21,11 @@
  *    event-scopés à la revalidation (no-op hors scope actif) mais exclus
  *    des phases de session ;
  *  - mécanique des déclencheurs : debounce 500 ms, seuil 30 s, garde de
- *    ré-entrée, bfcache (pageshow persisted sans visibilitychange préalable).
+ *    ré-entrée, bfcache (pageshow persisted sans visibilitychange préalable) ;
+ *  - taxonomie (ADR 0007 §7) : un `400` n'est un refus d'auth que sur
+ *    `authRefresh` (ou `response.code === 401`) ; `403`/`404` sont
+ *    `forbidden` — ni « expired » ni « unreachable » — et n'interrompent pas
+ *    une session ; un `400` de validation fait une passe incomplète.
  */
 
 const { realtimeState, authState, signalsState } = vi.hoisted(() => ({
@@ -77,6 +81,31 @@ function authRefusal(status = 401): ClientResponseError {
 /** Échec réseau façon SDK : status 0, jamais un refus. */
 function networkFailure(): ClientResponseError {
   return new ClientResponseError(new Error("fetch failed"));
+}
+
+/** Refus de permission/introuvable façon SDK : le serveur répond, la session est valide. */
+function forbiddenFailure(status: 403 | 404 = 403): ClientResponseError {
+  return new ClientResponseError({
+    status,
+    response: {
+      code: status,
+      message:
+        status === 403
+          ? "You are not allowed to perform this request."
+          : "The requested resource wasn't found.",
+    },
+  });
+}
+
+/**
+ * `400` de validation façon SDK : corps `response.code === 400`, pas un
+ * refus d'auth.
+ */
+function validationFailure(): ClientResponseError {
+  return new ClientResponseError({
+    status: 400,
+    response: { code: 400, message: "Failed to create record.", data: {} },
+  });
 }
 
 type Capability =
@@ -835,7 +864,7 @@ describe("refresh proactif — préambule de session et de resync", () => {
   });
 });
 
-describe("401/400 remontés par les fetchs de phase", () => {
+describe("401 remontés par les fetchs de phase", () => {
   it("resync : un participant en 401 → onAuthError, pas de « unreachable »", async () => {
     const { registry, statuses, onAuthError, orchestrator } = makeHarness();
     registry.register(
@@ -902,6 +931,140 @@ describe("401/400 remontés par les fetchs de phase", () => {
     expect(outcome).toBe(false);
     expect(onAuthError).toHaveBeenCalledTimes(1);
     expect(participant.setupRealtime).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+  });
+});
+
+describe("400/403/404 — ni session expirée ni serveur injoignable", () => {
+  it("400 de validation sur un fetch de phase : passe incomplète, jamais « expired »", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw validationFailure();
+          }),
+        },
+      }),
+    );
+
+    await orchestrator.performResync(false, "visibility");
+
+    // Le `400` de fetch n'est pas un refus d'auth (seul `authRefresh` l'est) :
+    // aucune modale « Session expirée », la passe se solde en incomplète.
+    expect(onAuthError).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["unreachable"]);
+  });
+
+  it("400 de validation : la forme `response.code` prime sur l'opération", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw new ClientResponseError({
+              status: 400,
+              response: { code: 401, message: "missing auth" },
+            });
+          }),
+        },
+      }),
+    );
+
+    await orchestrator.performResync(false, "visibility");
+
+    // `response.code === 401` trahit une auth manquante même sous un status 400.
+    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(statuses).toEqual([]);
+  });
+
+  it("403 sur un fetch de phase : outcome forbidden, aucun statut, aucune modale", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw forbiddenFailure(403);
+          }),
+        },
+      }),
+    );
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(onAuthError).not.toHaveBeenCalled();
+    // Ni « Serveur indisponible » ni « Session expirée » : le serveur répond
+    // et la session est valide, seule la règle refuse.
+    expect(statuses).toEqual([]);
+  });
+
+  it("404 sur un fetch de phase : traité comme 403 (masqué par les règles)", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw forbiddenFailure(404);
+          }),
+        },
+      }),
+    );
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(onAuthError).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+  });
+
+  it("403 mélangé à un échec réseau : la panne reste visible (« unreachable »)", async () => {
+    const { registry, statuses, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw forbiddenFailure(403);
+          }),
+        },
+      }),
+    );
+    registry.register(
+      stubParticipant("b", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            throw networkFailure();
+          }),
+        },
+      }),
+    );
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(statuses).toEqual(["unreachable"]);
+  });
+
+  it("startSession : un 403 n'interrompt pas la session — realtime armé, aucune modale", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    const participant = stubParticipant("a", {
+      caps: {
+        syncInitial: vi.fn(async () => {
+          throw forbiddenFailure(403);
+        }),
+        setupRealtime: vi.fn(async () => {}),
+      },
+    });
+    registry.register(participant);
+    realtimeState.isConnected = true;
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    // Session ouverte mais incomplète — la synchronisation d'arrière-plan ne
+    // doit pas interrompre l'utilisateur.
+    expect(outcome).toBe(false);
+    expect(onAuthError).not.toHaveBeenCalled();
+    expect(participant.setupRealtime).toHaveBeenCalledTimes(1);
     expect(statuses).toEqual([]);
   });
 });

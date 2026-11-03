@@ -70,7 +70,7 @@ migrate((app) => {
   );
   app.save(collection);
 
-  // 3. Restauration des valeurs (`` si la valeur d'origine était vide).
+  // 3. Restauration des valeurs ('' si la valeur d'origine était vide).
   app.db()
     .newQuery(
       "UPDATE event_materiel SET " +

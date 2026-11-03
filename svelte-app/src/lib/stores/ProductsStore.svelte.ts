@@ -53,7 +53,6 @@ import { eventsStore } from "./EventsStore.svelte";
 import { recipesStore } from "./RecipesStore.svelte";
 import {
   createSyncCollection,
-  createRevalidateGate,
   db,
   pb,
   syncRegistry,
@@ -199,9 +198,6 @@ class ProductsStore {
   #lastSync = $state<string | null>(null);
   #lastMealsHash = "";
 
-  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch.
-  #revalidateGate = createRevalidateGate();
   #cleanupSyncEffect: (() => void) | null = null;
   #cleanupDateEffect: (() => void) | null = null;
   #cleanupUrlEffect: (() => void) | null = null;
@@ -1864,8 +1860,9 @@ class ProductsStore {
   /**
    * Revalidation silencieuse (delta sync des produits et achats, sans toggle
    * loading — pas de flash UI skeleton). Utilisée par les resync en
-   * arrière-plan (post-visibility/reconnect). Un appel concurrent joint la
-   * requête en vol (même promesse).
+   * arrière-plan (post-visibility/reconnect). Les appels concurrents sont
+   * sérialisés par la file du moteur (collection + périmètre) : chacun
+   * exécute son fetch, dans l'ordre.
    *
    * Politique d'échec héritée du durcissement T13 : `Promise.allSettled` —
    * les rejets sont loggés, `#lastSync` n'avance que si TOUT réussit. Pas de
@@ -1875,7 +1872,7 @@ class ProductsStore {
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    */
   async syncRevalidate(): Promise<void> {
-    return this.#revalidateGate.run(() => this.#runRevalidation());
+    return this.#runRevalidation();
   }
 
   async #runRevalidation(): Promise<void> {

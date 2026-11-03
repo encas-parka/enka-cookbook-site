@@ -31,7 +31,6 @@ import type {
 } from "../types/pb-generated";
 import {
   createSyncCollection,
-  createRevalidateGate,
   bridgeToMap,
   db,
   pb,
@@ -102,10 +101,6 @@ class RecipeDataStore {
    * sans souscrire pour un utilisateur qui n'a jamais ouvert la page.
    */
   #realtimeWanted = false;
-
-  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch.
-  #revalidateGate = createRevalidateGate();
 
   /** Ajouts utilisateur (matériel), persistés dans db.catalog */
   #customMateriel = $state<string[]>([]);
@@ -340,13 +335,13 @@ class RecipeDataStore {
 
   /**
    * Revalidation silencieuse (delta sync, sans toggle loading — initialize()
-   * possède la fenêtre de chargement). Un appel concurrent joint la requête
-   * en vol (même promesse) : l'appelant attend la fin réelle du fetch, il ne
-   * reçoit pas une résolution prématurée. Rethrow pour laisser l'appelant
-   * (orchestrateur de resync) décider du signalement.
+   * possède la fenêtre de chargement). Les appels concurrents sont sérialisés
+   * par la file du moteur, collection par collection : chacun exécute son
+   * fetch, dans l'ordre. Rethrow pour laisser l'appelant (orchestrateur de
+   * resync) décider du signalement.
    */
   async syncRevalidate(): Promise<void> {
-    return this.#revalidateGate.run(() => this.#runRevalidation());
+    return this.#runRevalidation();
   }
 
   async #runRevalidation(): Promise<void> {

@@ -15,7 +15,9 @@
  * Second contrat : `RecipesStore.syncInitial()` ne doit plus rendre la main
  * quand une revalidation est déjà en vol — la branche visiteur du boot et le
  * login se chevauchent, et `syncReady` trop tôt livrait un index recettes
- * incomplet à ProductsStore.
+ * incomplet à ProductsStore. Depuis la file du moteur (ADR 0008 §1), le
+ * syncInitial concurrent ne joint plus la passe en vol : il en exécute une à
+ * lui, après elle, et `syncReady` attend la sienne.
  *
  * Seam : vrai GlobalState + vrais stores + vrai pb-sync + transport PB factice
  * (FakePocketBase) + fake-indexeddb. `pb-auth` est mocké (identité pilotable).
@@ -364,7 +366,8 @@ describe("RecipesStore — syncReady ne devance plus le fetch", () => {
 
     // Branche visiteur du boot : revalidation lancée, fetch bloqué.
     const revalidation = recipesStore.syncRevalidate();
-    // Login : syncInitial doit rejoindre la requête en vol, pas rendre la main.
+    // Login : syncInitial attend sa propre passe en file, pas une résolution
+    // prématurée de celle qui est en vol.
     const initial = recipesStore.syncInitial();
 
     let initialSettled = false;
@@ -389,7 +392,7 @@ describe("RecipesStore — syncReady ne devance plus le fetch", () => {
   });
 });
 
-describe("Revalidation en vol généralisée (C5) — joindre au lieu de skipper", () => {
+describe("Revalidation en vol généralisée (C5) — chaque appel exécute sa passe", () => {
   /** Transport PB gaté : le fetch ne rend la main qu'au `resolve()` du test. */
   function gateFetch() {
     const gate = deferred();
@@ -419,7 +422,7 @@ describe("Revalidation en vol généralisée (C5) — joindre au lieu de skipper
     vi.restoreAllMocks();
   });
 
-  it("un syncRevalidate concurrent joint la promesse en vol (RecipeDataStore)", async () => {
+  it("un syncRevalidate concurrent part après la passe en vol (RecipeDataStore)", async () => {
     const gate = gateFetch();
 
     const first = recipeDataStore.syncRevalidate();
@@ -431,8 +434,8 @@ describe("Revalidation en vol généralisée (C5) — joindre au lieu de skipper
     });
 
     await waitForTick(2);
-    // L'ancien booléen skipait l'appel concurrent (résolution prématurée) :
-    // le join attend la fin réelle du fetch.
+    // La file sérialise : la seconde passe attend la première et n'a donc pas
+    // rendu la main (aucun appel n'est skippé ni joint).
     expect(secondSettled).toBe(false);
 
     gate.resolve();

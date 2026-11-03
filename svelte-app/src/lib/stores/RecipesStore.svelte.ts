@@ -22,7 +22,6 @@ import fuzzysort from "fuzzysort";
 import { globalState } from "./GlobalState.svelte";
 import {
   createSyncCollection,
-  createRevalidateGate,
   bridgeToMap,
   db,
   pb,
@@ -66,12 +65,6 @@ class RecipesStore {
   // syncReady: resolved when syncInitial() finishes
   #syncPromise: Promise<void> = Promise.resolve();
   #syncResolve: (() => void) | null = null;
-
-  // Garde revalidation : une seule delta sync en vol. Les appels concurrents
-  // joignent cette promesse au lieu de skipper — sinon `syncInitial` résoudrait
-  // `syncReady` avant la fin réelle du fetch (index recettes incomplet livré à
-  // ProductsStore).
-  #revalidateGate = createRevalidateGate();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
@@ -184,14 +177,14 @@ class RecipesStore {
 
   /**
    * Revalidation silencieuse (delta sync, sans toggle loading — pas de flash
-   * UI skeleton). Un appel concurrent rejoint la requête en vol (même
-   * promesse) : l'appelant attend la fin réelle du fetch, il ne reçoit pas
-   * une résolution prématurée. Rethrow explicite pour laisser l'appelant
-   * (orchestrateur de resync) décider du signalement.
+   * UI skeleton). Les appels concurrents sont sérialisés par la file du
+   * moteur : aucun ne rend la main avant un fetch à lui, et `syncInitial`
+   * n'annonce `syncReady` qu'après sa propre passe. Rethrow explicite pour
+   * laisser l'appelant (orchestrateur de resync) décider du signalement.
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    */
   async syncRevalidate(): Promise<void> {
-    return this.#revalidateGate.run(() => this.#fetchAndMerge());
+    return this.#fetchAndMerge();
   }
 
   async #fetchAndMerge(): Promise<void> {

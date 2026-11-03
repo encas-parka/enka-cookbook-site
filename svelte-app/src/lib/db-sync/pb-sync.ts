@@ -36,9 +36,6 @@ export {
   RecordNotFoundError,
 } from "./pb-collection";
 
-// Gate de revalidation (join in-flight par store)
-export { createRevalidateGate, type RevalidateGate } from "./revalidate-gate";
-
 // Refus d'auth du transport realtime (403 `isSameAuth`, récupération bornée)
 export {
   RealtimeAuthMismatchError,

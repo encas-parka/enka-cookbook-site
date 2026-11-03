@@ -5,12 +5,7 @@ import type {
 } from "$lib/types/aw_native_team.d";
 import { toastService } from "$lib/services/toast.service.svelte";
 import { globalState } from "./GlobalState.svelte";
-import {
-  pb,
-  db,
-  syncRegistry,
-  createRevalidateGate,
-} from "$lib/db-sync/pb-sync";
+import { pb, db, syncRegistry } from "$lib/db-sync/pb-sync";
 
 /**
  * Interface pour les préférences d'une équipe.
@@ -79,9 +74,13 @@ export class NativeTeamsStore {
    */
   #realtimeGeneration = 0;
 
-  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch.
-  #revalidateGate = createRevalidateGate();
+  /**
+   * File locale : `teams` est synchronisée à la main (ADR 0008 §8), hors de
+   * la file du moteur de fetch. Ce chaînage FIFO conserve la garantie du gate
+   * retiré — deux passes concurrentes ne se chevauchent jamais — sans
+   * rejoindre : chaque appel exécute son full.
+   */
+  #revalidateChain: Promise<void> = Promise.resolve();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant sans collection
@@ -187,14 +186,19 @@ export class NativeTeamsStore {
 
   /**
    * Revalidation silencieuse (delta sync, sans toggle loading — pas de flash
-   * UI skeleton). Un appel concurrent joint la requête en vol (même
-   * promesse) : l'appelant attend la fin réelle du fetch, il ne reçoit pas
-   * une résolution prématurée. Rethrow pour laisser l'appelant (orchestrateur
-   * de resync) décider du signalement.
+   * UI skeleton). Les appels concurrents sont sérialisés par la file locale :
+   * l'appelant attend la fin réelle du fetch, il ne reçoit pas une résolution
+   * prématurée. Rethrow pour laisser l'appelant (orchestrateur de resync)
+   * décider du signalement.
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    */
   async syncRevalidate(): Promise<void> {
-    return this.#revalidateGate.run(() => this.#runRevalidation());
+    const run = this.#revalidateChain.then(() => this.#runRevalidation());
+    this.#revalidateChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   async #runRevalidation(): Promise<void> {

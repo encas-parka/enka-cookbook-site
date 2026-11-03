@@ -50,9 +50,9 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
-import type { FakePocketBase, PbRecord } from "./harness/stub-pb";
 import { clearDexie, seedProductNeeds } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEvent,
   makeNeedRow,
@@ -74,42 +74,6 @@ const setMockUserId = (id: string) => {
   (globalState as { userId: string }).userId = id;
 };
 import { db } from "$lib/db-sync/pb-sync";
-
-type FakeCollection = ReturnType<FakePocketBase["collection"]>;
-type FullListOptions = Parameters<FakeCollection["getFullList"]>[0];
-
-/**
- * Blocks every `getFullList` behind a manual gate and counts the fetches.
- * Lets a test observe concurrency (revalidate guard) and mid-flight state
- * (loading toggle) deterministically. `restore()` MUST be called before the
- * test ends — the spy would otherwise leak into the other tests of the file.
- */
-function gateGetFullList(fakePb: FakePocketBase) {
-  const realCollection = fakePb.collection.bind(fakePb);
-  let fetchCount = 0;
-  let release: (() => void) | null = null;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const spy = vi
-    .spyOn(fakePb, "collection")
-    .mockImplementation((name: string): FakeCollection => {
-      const coll = realCollection(name);
-      return {
-        ...coll,
-        async getFullList(options?: FullListOptions): Promise<PbRecord[]> {
-          fetchCount += 1;
-          await gate;
-          return coll.getFullList(options);
-        },
-      };
-    });
-  return {
-    count: () => fetchCount,
-    release: () => release?.(),
-    restore: () => spy.mockRestore(),
-  };
-}
 
 describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => {
   beforeEach(async () => {
@@ -329,24 +293,30 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     ).toBe("Avec loading");
   });
 
-  it("syncRevalidate() déjà en cours → skip silencieux (pas de second fetch)", async () => {
+  it("syncRevalidate() concurrent → deux passes sérialisées (aucun fetch annulé)", async () => {
     currentFakePb().putRecord(
       "products",
       makeProductRecord({ productName: "Garde", updated: pbDate(T1) }),
     );
-    const gate = gateGetFullList(currentFakePb());
+    const fakePb = currentFakePb();
+    const gate = fakePb.deferFetch("products");
+    const callsBefore = fakePb.fetchCalls("products").length;
 
     const first = productsStore.syncRevalidate();
-    const second = productsStore.syncRevalidate(); // doit skipper
-    await waitForTick(5); // laisse la 1re passe atteindre getFullList (gated)
-    expect(gate.count()).toBe(2); // products + purchases, une seule passe
+    const second = productsStore.syncRevalidate();
+    await waitForCondition(
+      () => fakePb.fetchCalls("products").length === callsBefore + 1,
+      "la première passe est partie",
+    );
+    await waitForTick(5);
+    // Seule la première passe a interrogé products : la seconde est en file.
+    expect(fakePb.fetchCalls("products")).toHaveLength(callsBefore + 1);
 
     gate.release();
-    await first;
-    await second;
+    await Promise.all([first, second]);
     await waitForTick(5);
-    expect(gate.count()).toBe(2); // toujours une seule passe
-    gate.restore();
+    // Chaque appel exécute sa passe : aucun n'est joint ni annulé.
+    expect(fakePb.fetchCalls("products")).toHaveLength(callsBefore + 2);
 
     expect(
       productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!.productName,
@@ -358,11 +328,16 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
       "products",
       makeProductRecord({ productName: "Discard", updated: pbDate(T1) }),
     );
-    const gate = gateGetFullList(currentFakePb());
+    const fakePb = currentFakePb();
+    const gate = fakePb.deferFetch("products");
     const lastSyncBefore = productsStore.lastSync;
+    const callsBefore = fakePb.fetchCalls("products").length;
 
     const pending = productsStore.syncRevalidate();
-    await waitForTick(5); // laisse la passe atteindre getFullList (gated)
+    await waitForCondition(
+      () => fakePb.fetchCalls("products").length === callsBefore + 1,
+      "la passe est partie",
+    );
 
     // Un autre utilisateur prend le relais pendant que le fetch est en vol.
     setMockUserId("next-user");
@@ -375,13 +350,12 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
       // ne doit pas marquer la cache fraîche (lastSync inchangé).
       expect(productsStore.lastSync).toBe(lastSyncBefore);
 
-      // La garde #revalidating est bien relâchée : une passe suivante marche.
+      // La file est bien relâchée : une passe suivante marche.
       await productsStore.syncRevalidate();
       await waitForTick(5);
       expect(productsStore.lastSync).not.toBe(lastSyncBefore);
     } finally {
       setMockUserId("test-user");
-      gate.restore();
     }
   });
 });

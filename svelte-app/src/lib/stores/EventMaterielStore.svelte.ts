@@ -31,7 +31,6 @@ import { globalState } from "./GlobalState.svelte";
 import { materielStore } from "./MaterielStore.svelte";
 import {
   createSyncCollection,
-  createRevalidateGate,
   bridgeToMapFiltered,
   db,
   pb,
@@ -82,10 +81,6 @@ export class EventMaterielStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
-  // Garde revalidation : une seule delta sync en vol. Les appels concurrents
-  // joignent cette promesse au lieu de skipper — sinon l'orchestrateur
-  // conclurait `connected` sans fetch réel.
-  #revalidateGate = createRevalidateGate();
   #currentEventId: string | null = null;
   /**
    * Transitions de scope en vol (`initializeForEvent`) : compteur ré-entrant.
@@ -286,13 +281,13 @@ export class EventMaterielStore {
    * pur honorant le curseur scopé de l'event actif — rattrape sans reload
    * les rows manquées pendant la coupure. No-op silencieux sans event actif :
    * le resync est app-level et l'absence d'event ouvert est l'état normal,
-   * rien à rattraper. Un appel concurrent joint le fetch en vol (même
-   * promesse) : il attend la fin réelle, il ne reçoit pas une résolution
-   * prématurée. Rethrow pour laisser l'orchestrateur décider du signalement.
+   * rien à rattraper. Les appels concurrents sont sérialisés par la file du
+   * moteur (collection + scope) : chacun exécute son fetch, dans l'ordre.
+   * Rethrow pour laisser l'orchestrateur décider du signalement.
    */
   async syncRevalidate(): Promise<void> {
     if (!this.#currentEventId) return;
-    return this.#revalidateGate.run(() => this.#runRevalidate());
+    return this.#runRevalidate();
   }
 
   async #runRevalidate(): Promise<void> {

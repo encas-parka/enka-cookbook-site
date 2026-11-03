@@ -18,7 +18,6 @@ import { nativeTeamsStore } from "./NativeTeamsStore.svelte";
 import { eventMaterielStore } from "./EventMaterielStore.svelte";
 import {
   createSyncCollection,
-  createRevalidateGate,
   db,
   pb,
   syncRegistry,
@@ -84,10 +83,6 @@ export class MaterielStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
-
-  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch.
-  #revalidateGate = createRevalidateGate();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
@@ -307,19 +302,17 @@ export class MaterielStore {
 
   /**
    * Revalidation silencieuse (delta sync, sans toggle loading — pas de flash
-   * UI skeleton). Un appel concurrent joint la requête en vol (même
-   * promesse) : l'appelant attend la fin réelle du fetch, il ne reçoit pas
-   * une résolution prématurée. Rethrow pour laisser l'appelant (orchestrateur
-   * de resync) décider du signalement.
+   * UI skeleton). Les appels concurrents sont sérialisés par la file du
+   * moteur (collection + périmètre) : chacun exécute son fetch, dans l'ordre.
+   * Rethrow pour laisser l'appelant (orchestrateur de resync) décider du
+   * signalement.
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    * `forceFull` asserte un début de session : full inconditionnel des deux
    * collections (le filet TTL des sessions longévives vit dans chacune). Un
-   * full qui survient pendant un delta joint le fetch en vol — le fetch
-   * entamé n'est pas transformable, et le skip silencieux qu'il remplace
-   * laissait la session sans aucun fetch du tout.
+   * full qui survient pendant un delta part après lui.
    */
   async syncRevalidate(forceFull = false): Promise<void> {
-    return this.#revalidateGate.run(() => this.#runRevalidation(forceFull));
+    return this.#runRevalidation(forceFull);
   }
 
   async #runRevalidation(forceFull: boolean): Promise<void> {

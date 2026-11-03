@@ -3,14 +3,16 @@
  */
 
 /**
- * Stores event-scoped — join-in-flight de `syncRevalidate` (ADR 0005 §4).
+ * Stores event-scoped — sérialisation de `syncRevalidate` par la file du
+ * moteur (ADR 0008 §1, remplace le join-in-flight d'ADR 0005 §4).
  *
- * Un resync concurrent (orchestrateur + page event) doit JOINDRE le fetch en
- * vol, jamais skipper : sinon l'appelant conclut `connected` alors que le
- * fetch qu'il représente n'a pas tourné. Contrats épinglés, par store :
- *  - deux appels concurrents ne déclenchent qu'un seul fetch ;
- *  - aucun appel ne résout avant la fin réelle du fetch ;
- *  - le résultat du resync reflète les rows rapportées par ce fetch.
+ * Un resync concurrent (orchestrateur + page event) ne doit ni skipper son
+ * fetch ni l'annuler : chaque appel exécute sa propre passe, dans l'ordre de
+ * la file. Contrats épinglés, par store :
+ *  - un seul fetch de la collection est parti pendant que la première passe
+ *    est en vol ;
+ *  - aucun appel ne résout avant la fin de sa propre passe ;
+ *  - la row rapportée par la première passe atterrit dans le store.
  */
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
@@ -27,7 +29,7 @@ vi.mock("pocketbase", async () => {
 });
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { currentFakePb, pbDate, type FakePocketBase } from "./harness/stub-pb";
+import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
@@ -64,52 +66,14 @@ function makeEventTodoRecord(
   };
 }
 
-/**
- * Retarde le prochain `getFullList` d'une collection : l'appelant garde la
- * main sur `release()` pour observer l'état « fetch en vol ».
- */
-function gateCollectionFetch(
-  fakePb: FakePocketBase,
-  collectionName: string,
-): { release: () => void; fetches: () => number; restore: () => void } {
-  const originalCollection = fakePb.collection;
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let count = 0;
-
-  // Remplacement direct (pas `vi.spyOn`) : le mock doit appeler la méthode
-  // d'origine, qu'un spy sur la même propriété ré-acheminerait vers lui-même.
-  fakePb.collection = function (name: string) {
-    const collection = originalCollection.call(fakePb, name);
-    if (name !== collectionName) return collection;
-    const originalGetFullList = collection.getFullList.bind(collection);
-    collection.getFullList = async (options) => {
-      count++;
-      await gate;
-      return originalGetFullList(options);
-    };
-    return collection;
-  } as typeof fakePb.collection;
-
-  return {
-    release: () => release(),
-    fetches: () => count,
-    restore: () => {
-      fakePb.collection = originalCollection;
-    },
-  };
-}
-
-describe("EventMaterielStore.syncRevalidate — join-in-flight", () => {
+describe("EventMaterielStore.syncRevalidate — file de fetch", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await clearDexie();
     await eventMaterielStore.destroy();
   });
 
-  it("deux appels concurrents partagent le fetch en vol et résolvent avec lui", async () => {
+  it("deux appels concurrents exécutent deux passes sérialisées", async () => {
     const fakePb = currentFakePb();
     fakePb.seed("event_materiel", [
       makeEventMaterielRecord({
@@ -120,6 +84,7 @@ describe("EventMaterielStore.syncRevalidate — join-in-flight", () => {
     ]);
     await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
     await waitForTick(5);
+    const callsBefore = fakePb.fetchCalls("event_materiel").length;
 
     // Row arrivée pendant la coupure, rapportée seulement par le fetch delta.
     fakePb.putRecord(
@@ -132,43 +97,48 @@ describe("EventMaterielStore.syncRevalidate — join-in-flight", () => {
       }),
     );
 
-    const gate = gateCollectionFetch(fakePb, "event_materiel");
+    const gate = fakePb.deferFetch("event_materiel");
     let settled = 0;
     const first = eventMaterielStore.syncRevalidate().then(() => settled++);
     const second = eventMaterielStore.syncRevalidate().then(() => settled++);
 
+    await waitForCondition(
+      () => fakePb.fetchCalls("event_materiel").length === callsBefore + 1,
+      "la première passe est partie",
+    );
     await waitForTick(5);
-    // Un seul fetch, et aucun appelant n'a reçu de résolution prématurée.
-    expect(gate.fetches()).toBe(1);
+    // La seconde passe attend la première : aucun chevauchement, aucune
+    // résolution prématurée.
+    expect(fakePb.fetchCalls("event_materiel")).toHaveLength(callsBefore + 1);
     expect(settled).toBe(0);
 
     gate.release();
     await Promise.all([first, second]);
 
-    expect(gate.fetches()).toBe(1);
+    expect(fakePb.fetchCalls("event_materiel")).toHaveLength(callsBefore + 2);
     expect(settled).toBe(2);
     await waitForCondition(
       () => eventMaterielStore.items.some((i) => i.id === "t03evem00000002"),
-      "la row rapportée par le fetch joint apparaît dans les items",
+      "la row rapportée par la passe apparaît dans les items",
     );
-    gate.restore();
   });
 });
 
-describe("EventTodosStore.syncRevalidate — join-in-flight", () => {
+describe("EventTodosStore.syncRevalidate — file de fetch", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await clearDexie();
     await eventTodosStore.destroy();
   });
 
-  it("deux appels concurrents partagent le fetch en vol et résolvent avec lui", async () => {
+  it("deux appels concurrents exécutent deux passes sérialisées", async () => {
     const fakePb = currentFakePb();
     fakePb.seed("event_todos", [
       makeEventTodoRecord({ id: "t03todo00000001", updated: T0 }),
     ]);
     await eventTodosStore.initializeForEvent(TEST_EVENT_ID);
     await waitForTick(5);
+    const callsBefore = fakePb.fetchCalls("event_todos").length;
 
     fakePb.putRecord(
       "event_todos",
@@ -179,24 +149,27 @@ describe("EventTodosStore.syncRevalidate — join-in-flight", () => {
       }),
     );
 
-    const gate = gateCollectionFetch(fakePb, "event_todos");
+    const gate = fakePb.deferFetch("event_todos");
     let settled = 0;
     const first = eventTodosStore.syncRevalidate().then(() => settled++);
     const second = eventTodosStore.syncRevalidate().then(() => settled++);
 
+    await waitForCondition(
+      () => fakePb.fetchCalls("event_todos").length === callsBefore + 1,
+      "la première passe est partie",
+    );
     await waitForTick(5);
-    expect(gate.fetches()).toBe(1);
+    expect(fakePb.fetchCalls("event_todos")).toHaveLength(callsBefore + 1);
     expect(settled).toBe(0);
 
     gate.release();
     await Promise.all([first, second]);
 
-    expect(gate.fetches()).toBe(1);
+    expect(fakePb.fetchCalls("event_todos")).toHaveLength(callsBefore + 2);
     expect(settled).toBe(2);
     await waitForCondition(
       () => eventTodosStore.todos.some((t) => t.id === "t03todo00000002"),
-      "la row rapportée par le fetch joint apparaît dans les todos",
+      "la row rapportée par la passe apparaît dans les todos",
     );
-    gate.restore();
   });
 });

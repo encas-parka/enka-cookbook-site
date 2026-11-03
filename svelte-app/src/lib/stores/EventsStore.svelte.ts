@@ -46,7 +46,6 @@ import {
 } from "$lib/utils/events.utils";
 import {
   createSyncCollection,
-  createRevalidateGate,
   bridgeToMap,
   db,
   mergeByKey,
@@ -94,10 +93,6 @@ export class EventsStore {
   // Dedup des matérialisations ciblées : un guard et une page qui demandent
   // le même event en même temps partagent un seul fetch.
   #ensurePromises = new Map<string, Promise<EnrichedEvent | null>>();
-
-  // Revalidation en vol (C5) : un appel concurrent JOINT la promesse au lieu
-  // de skipper — l'appelant attend la fin réelle du fetch.
-  #revalidateGate = createRevalidateGate();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
@@ -326,19 +321,18 @@ export class EventsStore {
 
   /**
    * Revalidation silencieuse (delta sync, sans toggle loading — pas de flash
-   * UI skeleton). Un appel concurrent joint la requête en vol (même
-   * promesse) : l'appelant attend la fin réelle du fetch, il ne reçoit pas
-   * une résolution prématurée. Rethrow explicite pour laisser l'appelant
-   * (orchestrateur de resync) décider du signalement.
+   * UI skeleton). Les appels concurrents sont sérialisés par la file du
+   * moteur (collection + périmètre) : chacun exécute son fetch, dans l'ordre,
+   * et l'appelant attend la fin réelle. Rethrow explicite pour laisser
+   * l'appelant (orchestrateur de resync) décider du signalement.
    * Un changement d'utilisateur en vol (logout) discard le résultat.
    * `forceFull` asserte un début de session : full inconditionnel (le filet
    * TTL des sessions longévives vit dans la collection). Un full qui survient
-   * pendant un delta joint le fetch en vol — le fetch entamé n'est pas
-   * transformable, et le skip silencieux qu'il remplace laissait la session
-   * sans aucun fetch du tout.
+   * pendant un delta part après lui : il ne joint pas le fetch en vol, il le
+   * suit.
    */
   async syncRevalidate(forceFull = false): Promise<void> {
-    return this.#revalidateGate.run(() => this.#runRevalidation(forceFull));
+    return this.#runRevalidation(forceFull);
   }
 
   async #runRevalidation(forceFull: boolean): Promise<void> {

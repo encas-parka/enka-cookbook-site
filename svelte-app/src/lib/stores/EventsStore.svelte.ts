@@ -374,13 +374,18 @@ export class EventsStore {
    * rattrapées par le delta — l'epochFilter ne s'applique qu'au fetch
    * complet. `dateEnd = ''` inclut les events sans date (champ non requis au
    * schéma) : une borne ne doit jamais rendre un record invisible.
+   *
+   * `reconcileFilter` porte la MÊME valeur de borne : sans lui, une passe de
+   * réconciliation bornée purgerait les events locaux hors fenêtre, absents
+   * de la réponse par construction (ADR 0008 §6).
    */
-  #sessionFetchOptions(): PbFetchOptions {
+  #sessionFetchOptions(): PbFetchOptions<Main> {
     const floor = pbDate(
       new Date(Date.now() - EVENTS_EPOCH_FLOOR_DAYS * 24 * 60 * 60 * 1000),
     );
     return {
       epochFilter: ["dateEnd >= {:floor} || dateEnd = ''", { floor }],
+      reconcileFilter: (row) => !row.dateEnd || row.dateEnd >= floor,
     };
   }
 

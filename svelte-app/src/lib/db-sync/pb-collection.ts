@@ -258,9 +258,9 @@ function applyMergeStrategies<T extends PbDoc>(
  * Resolves a PbFetchOptions filter to a PocketBase filter string.
  * Supports both raw strings and parameterized tuples via `pb.filter()`.
  */
-function resolveFilter(
+function resolveFilter<T extends PbDoc>(
   pb: PocketBase,
-  params?: PbFetchOptions,
+  params?: PbFetchOptions<T>,
 ): string | undefined {
   if (!params?.filter) return undefined;
   if (Array.isArray(params.filter)) {
@@ -615,7 +615,7 @@ export function createSyncCollection<T extends PbDoc>(
    * handles this).
    */
   async function runFetch(
-    fetchOptions: PbFetchOptions | undefined,
+    fetchOptions: PbFetchOptions<T> | undefined,
     sessionFull: boolean,
   ): Promise<void> {
     // Mandat d'identité : capturé avant toute lecture Dexie et tout appel
@@ -725,7 +725,11 @@ export function createSyncCollection<T extends PbDoc>(
           }
 
           if (shouldReconcile) {
-            await reconcileLocalRows(records, fetchOptions?.scopeKey);
+            await reconcileLocalRows(
+              records,
+              fetchOptions?.scopeKey,
+              fetchOptions?.reconcileFilter,
+            );
           }
 
           // Curseur monotone (ADR 0008 §5) : l'existant est relu DANS la
@@ -768,7 +772,7 @@ export function createSyncCollection<T extends PbDoc>(
    * epochFilter applies only when the cursor is absent — bounding the
    * initial population, never the incremental catch-up.
    */
-  function initialFetch(fetchOptions?: PbFetchOptions): Promise<void> {
+  function initialFetch(fetchOptions?: PbFetchOptions<T>): Promise<void> {
     return enqueueFetch(fetchOptions?.scopeKey, () =>
       runFetch(fetchOptions, sessionMode),
     );
@@ -784,7 +788,7 @@ export function createSyncCollection<T extends PbDoc>(
    * no policy attached.
    */
   function revalidate(
-    fetchOptions?: PbFetchOptions,
+    fetchOptions?: PbFetchOptions<T>,
     forceFull = false,
   ): Promise<void> {
     return enqueueFetch(fetchOptions?.scopeKey, () => {
@@ -1526,7 +1530,7 @@ export function createSyncCollection<T extends PbDoc>(
   /**
    * Fetch a single record by ID from PocketBase (bypasses Dexie).
    */
-  async function view(id: string, params?: PbFetchOptions): Promise<T> {
+  async function view(id: string, params?: PbFetchOptions<T>): Promise<T> {
     const raw = await pb.collection(collectionName).getOne(id, {
       ...(params?.fields ? { fields: params.fields } : {}),
       ...(params?.expand ? { expand: params.expand } : {}),

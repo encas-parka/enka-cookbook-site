@@ -10,6 +10,9 @@
  * - un DELTA ne purge jamais (une row absente du delta peut être hors fenêtre) ;
  * - une collection event-scoped ne purge que les rows du scope fetché ;
  * - `reconcileExclude` protège les produits virtuels locaux ;
+ * - `reconcileFilter` borne la purge au périmètre réellement interrogé
+ *   (un event local hors fenêtre survit à une passe bornée, ADR 0008 §6) ;
+ * - une tombstone locale bloque la réinsertion d'une réponse en vol ;
  * - `reconcile: false` exclut le miroir tombstone `deletions` ;
  * - l'échec d'une purge annule la transaction entière (upserts + purge + curseur).
  */
@@ -25,13 +28,14 @@ import { currentFakePb } from "../../stores/__tests__/harness/stub-pb";
 import { pbDate } from "../../stores/__tests__/harness/stub-pb";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import {
+  makeEvent,
   makeProductRecord,
   T0,
   T1,
 } from "../../stores/__tests__/harness/fixtures";
 import { createSyncCollection, db, pb } from "$lib/db-sync/pb-sync";
 import type { DeletionRecord } from "$lib/db-sync/aw-db";
-import type { Products } from "$lib/types/pb";
+import type { Main, Products } from "$lib/types/pb";
 
 const EVENT_A = "eventa000000001";
 const EVENT_B = "eventb000000001";
@@ -231,6 +235,62 @@ describe("pb-collection — réconciliation par diff", () => {
     expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
     // Le miroir gère ses propres purges : aucune row n'est supprimée par diff.
     expect(await db.products.get(GHOST_PB_ID)).toBeDefined();
+  });
+
+  it("reconcileFilter borne la purge : un event local hors fenêtre survit", async () => {
+    const fakePb = currentFakePb();
+    const floor = pbDate(new Date("2026-07-01T00:00:00.000Z"));
+    const epochFilter: [string, Record<string, unknown>] = [
+      "dateEnd >= {:floor} || dateEnd = ''",
+      { floor },
+    ];
+
+    fakePb.seed("events", [
+      makeEvent({
+        id: "t12eventwin0001",
+        dateEnd: "2026-12-19",
+        updated: pbDate(T1),
+      }),
+    ]);
+    // Local : un event hors fenêtre (absent de la réponse par construction),
+    // un event sans date et un fantôme DANS la fenêtre (purgeable).
+    await db.events.put(
+      makeEvent({
+        id: "t12oldevent0001",
+        dateEnd: "2026-02-01",
+        updated: pbDate(T0),
+      }),
+    );
+    await db.events.put(
+      makeEvent({
+        id: "t12nodateevent1",
+        dateEnd: null,
+        updated: pbDate(T0),
+      }),
+    );
+    await db.events.put(
+      makeEvent({
+        id: "t12neweight0001",
+        dateEnd: "2026-12-20",
+        updated: pbDate(T0),
+      }),
+    );
+
+    const col = createSyncCollection<Main>(pb, db.events, "events", {
+      sessionCursor: true,
+    });
+    await col.initialFetch({
+      epochFilter,
+      reconcileFilter: (row) => !row.dateEnd || row.dateEnd >= floor,
+    });
+
+    expect(await db.events.get("t12eventwin0001")).toBeDefined();
+    // Hors fenêtre : absent de la réponse, mais hors du périmètre interrogé.
+    expect(await db.events.get("t12oldevent0001")).toBeDefined();
+    // Sans date et dans la fenêtre : le serveur les interroge (`= ''`), donc
+    // absents de la réponse = supprimés côté serveur, purgeables.
+    expect(await db.events.get("t12nodateevent1")).toBeUndefined();
+    expect(await db.events.get("t12neweight0001")).toBeUndefined();
   });
 
   it("tombstone locale gagnante — un fetch en vol ne réinsère pas la ligne", async () => {

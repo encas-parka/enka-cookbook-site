@@ -24,10 +24,13 @@ export type { PbDoc } from "./aw-types";
 // =============================================================================
 
 /**
- * Options for `initialFetch()`.
+ * Options for `initialFetch()`, `revalidate()` and `view()`.
  * Uses PocketBase filter syntax instead of Appwrite Query helpers.
+ *
+ * `T` parameterises `reconcileFilter` only — every other option is
+ * collection-agnostic.
  */
-export interface PbFetchOptions {
+export interface PbFetchOptions<T extends PbDoc = PbDoc> {
   /**
    * PocketBase filter. Two forms:
    * - Raw string: `'active = true'` (use only for static values)
@@ -42,6 +45,14 @@ export interface PbFetchOptions {
    * outside the window, only their initial population.
    */
   epochFilter?: string | [template: string, vars: Record<string, unknown>];
+  /**
+   * Périmètre de la purge de réconciliation (ADR 0008 §6) : seules les rows
+   * qui satisfont ce prédicat sont éligibles à la purge. Un fetch borné par
+   * `epochFilter` déclare ICI la même borne — les rows hors fenêtre,
+   * absentes de la réponse par construction, survivent à la passe. Absent =
+   * tout le périmètre du fetch (scope inclus).
+   */
+  reconcileFilter?: (row: T) => boolean;
   /**
    * Scopes the delta-sync cursor in `syncMeta` (key `${collection}:${scopeKey}`).
    * Required whenever `filter` scopes the fetch (ex. `eventId`) — without it,
@@ -65,8 +76,9 @@ export interface PbFetchOptions {
  * records matching it, evaluated against the subscription's frozen auth. An
  * event-scoped subscriber passes the SAME predicate as its fetch
  * (`['eventId = {:eventId}', { eventId }]`) — a client-side guard would still
- * receive every event's traffic. `scopeKey` and `epochFilter` are fetch-only
- * (cursor scope and initial-window bound) and are ignored here.
+ * receive every event's traffic. `scopeKey`, `epochFilter` and
+ * `reconcileFilter` are fetch-only (cursor scope, initial-window bound,
+ * reconciliation perimeter) and are ignored here.
  */
 export interface PbSubscribeOptions extends PbFetchOptions {
   /** Watch a specific record instead of the whole collection */

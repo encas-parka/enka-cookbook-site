@@ -44,21 +44,36 @@ le serveur répond.
    souscriptions, le SDK ne possède que la reconnexion de l'EventSource. Le teardown se
    déclare via `purgeLocal` : `unsubscribeAll()` **puis** `clearLocal()`, jamais l'inverse.
 
+   **Trois intentions, pas un seul primitif.** `pb.realtime.unsubscribe()` sans topic
+   vide la map du SDK, `PB_CONNECT` compris : il ne peut pas servir à réparer une
+   session vivante sans réconcilier les trois registres app-side (`pb-realtime`,
+   collections, topics custom). La fermeture de session et la suspension l'utilisent
+   comme **fermeture définitive** (purge ou gel suivent) ; la récupération d'un 403
+   l'utilise comme **remise à zéro suivie d'un ré-armement**, via le protocole du §8.
+   Le participant qui sait armer une déclaration sait aussi l'oublier : capability
+   `resetRealtime()`, qui invalide l'état app-side **sans** appeler les handles SDK
+   (déjà détruits). Un participant realtime déclare la paire `setupRealtime` /
+   `resetRealtime`, plus `realtimeLive` — assertion d'architecture.
+
 2. **Au logout, la livraison s'arrête avant l'effacement de l'auth.** Ordre :
-   désabonnement du topic utilisateur → `teardownRealtimeSignals()` → `endSession()` →
-   `pbLogout()` → marqueur de cache. La connexion n'est jamais conservée pour un re-login
-   rapide : le serveur interdit de toute façon la réutilisation d'une auth figée.
+   `endSession()` — `teardownRealtimeSignals()` → `purgeIdentity()` (le topic
+   utilisateur puis les collections se désabonnent avant de vider, le transport se
+   ferme en dernier) — puis `pbLogout()` → marqueur de cache. La connexion n'est jamais
+   conservée pour un re-login rapide : le serveur interdit de toute façon la
+   réutilisation d'une auth figée.
 
 3. **Deux états distincts pour une souscription.** `realtimeActive` (registre) signifie
-   **enregistrée** : elle existe dans la map et sera soumise au prochain `PB_CONNECT`.
-   `isLive()` signifie **vivante** : enregistrée, socket haute, dernier submit accepté.
-   Le registre expose la vivacité par participant (`realtimeLive` : `isLive()` de la
-   collection, handle établi pour les topics custom) ; `ensureRealtime` consomme
-   l'état enregistré, le statut affiché consomme la vivacité. `connected` exige que
-   **toutes** les déclarations realtime soient vivantes : une socket haute avec une
-   souscription refusée par une règle n'est pas « connecté ». Un participant sans
-   souscription à maintenir (event-scoped hors scope, visiteur) rend `true`. Une perte
-   réseau ne rend jamais une souscription « inactive ».
+   **rien à armer** : soit une déclaration est enregistrée et sera soumise au prochain
+   `PB_CONNECT`, soit le participant n'a rien à maintenir dans son scope courant
+   (event-scoped hors event, visiteur). `isLive()` signifie **vivante** : enregistrée,
+   socket haute, dernier submit accepté. Le registre expose la vivacité par participant
+   (`realtimeLive` : `isLive()` de la collection, handle établi pour les topics custom) ;
+   `ensureRealtime` consomme l'état enregistré, le statut affiché consomme la vivacité.
+   `connected` exige que **toutes** les déclarations realtime soient vivantes : une
+   socket haute avec une souscription refusée par une règle n'est pas « connecté ». Un
+   participant sans souscription à maintenir (event-scoped hors scope, visiteur) rend
+   `true` pour les deux getters. Une perte réseau ne rend jamais une souscription
+   « inactive ».
 
 4. **Contrat `subscribe` hybride.** `subscribe()` reste synchrone et ne jette jamais ; il
    expose `established: Promise<boolean>` (indice de setup, pas vérité continue) et la
@@ -89,12 +104,25 @@ connected` ; `connected` reste silencieux.
    **externe** (événement `storage`, délivré aux seuls autres onglets) avec une autre
    identité ferme la connexion, **suspend** l'orchestrateur (sinon un resync d'arrière-plan
    fetch avec le token externe et écrit une autre identité dans le cache affiché) et ouvre
-   un modal impératif — non fermable, « Recharger » / « Se déconnecter », sans purge. Un
-   `403` `isSameAuth` résiduel déclenche **une** récupération bornée (`unsubscribe()` +
-   `ensureRealtime()`), puis le statut écrit l'état **observé** : `realtime-unavailable` si
-   le direct n'est pas rétabli ; s'il l'est, le prochain resync complet repasse à
-   `connected`. Le garde borne la récupération, pas le statut — jamais de rechargement
-   forcé ni de boucle.
+   un modal impératif — non fermable, « Recharger » / « Se déconnecter », sans purge. La
+   suspension ne gèle que ce que l'orchestrateur possède : `startSession`,
+   `performResync`, les déclencheurs et le ré-armement realtime. Les fetchs déclenchés par
+   une page ou déjà en vol relèvent de la barrière de génération du ticket 08 — la
+   documentation ne doit pas promettre plus.
+
+   Un `403` `isSameAuth` résiduel déclenche **une** récupération bornée par session,
+   exécutée par l'orchestrateur :
+   1. `resetRealtime()` sur toutes les déclarations (invalidation app-side, sans handles) ;
+   2. `pb.realtime.unsubscribe()` (wipe SDK, `PB_CONNECT` compris) ;
+   3. `resetRealtimeSignals()` (handle mort oublié, hooks retirés) ;
+   4. ré-armement des signaux (`ensureRealtimeSignals`) puis de toutes les déclarations
+      (`ensureRealtime`) ;
+   5. **aucun statut écrit par la récupération** : un resync de constatation dédié
+      (`realtime-recovery`) tranche `connected` / `realtime-unavailable`.
+      Le garde borne la récupération, pas le statut — jamais de rechargement forcé ni de
+      boucle. Un second 403 ne récupère plus. `performResync` ré-arme aussi les signaux en
+      préambule (idempotent) : un démarrage hors-ligne dont l'init avait échoué se répare au
+      premier retour réseau ou d'onglet.
 
 ## Alternatives rejetées
 
@@ -123,9 +151,16 @@ connected` ; `connected` reste silencieux.
   plutôt qu'une fuite entre comptes.
 - `purgeLocal` change de sens : ce n'est plus seulement « vider mes tables » mais
   « quitter mon périmètre d'identité » (souscriptions comprises). Les stores event-scoped
-  deviennent ré-armables par l'orchestrateur, y compris après un login hors-ligne.
+  et `RecipeDataStore` déclarent `setupRealtime` / `resetRealtime` et sont ré-armables
+  par l'orchestrateur, y compris après un login hors-ligne ou une récupération 403.
+- Une opération de transport globale (logout, suspension, récupération) réconcilie
+  toujours les trois registres app-side ; aucune souscription app-side ne survit à un
+  wipe SDK en se croyant vivante.
 - Le cache Dexie n'est plus réécrit par une livraison authentifiée avec l'identité
   précédente, et une panne de SSE n'est plus confondue avec une panne serveur.
 - Le coût assumé : `endSession` coupe toujours la socket (reconnexion à chaque transition,
   quelques centaines de millisecondes), et un redémarrage serveur sans événement `online`
   ne ré-arme qu'au prochain `visibilitychange` ou au filet de sûreté 24 h.
+- La réconciliation reste répartie entre plusieurs propriétaires (SDK, `pb-realtime`,
+  collections, topics custom) : le superviseur realtime unique, qui supprimerait cette
+  classe de bug par construction, est tracé au backlog (`26-11-03_debt_realtime-supervisor-unique`).

@@ -145,6 +145,14 @@ assez retenue pour rater des données. 5 min est le seuil au-delà duquel la
 connexion SSE est supposée zombie (kill iOS, timeout proxy) ; `forceReconnect`
 ne sert qu'au diagnostic, le SDK reconnecte l'EventSource de son côté.
 
+`performResync` ré-arme aussi les signaux SSE en préambule (idempotent) : un
+boot ou un login dont l'init `PB_CONNECT` avait échoué hors-ligne se répare au
+premier retour réseau ou d'onglet, sans attendre un nouveau login.
+
+Le resync de constatation `realtime-recovery` n'est pas un déclencheur DOM : il
+est programmé par la récupération bornée d'un 403 realtime (§6) et n'écrit que
+ce que le verdict normal écrit.
+
 **Limite assumée — redémarrage serveur sans événement.** Aucun cinquième
 déclencheur n'existe : un redémarrage PocketBase est normalement rattrapé par
 la reconnexion SSE (`PB_CONNECT` → `notifySseReconnect`). Si le transport reste
@@ -162,13 +170,13 @@ l'orchestrateur — c'est l'app qui l'écrit depuis son câblage de `onAuthError
 et c'est pour ça qu'un refus serveur ne produit jamais « Serveur
 indisponible ».
 
-| Statut                 | Écrivain                                      | Condition                                                                                                                                                                                                                                                                                           |
-| ---------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `expired`              | app (`onAuthError`)                           | refus d'auth : `401` sur toute opération, `400` seulement sur `authRefresh` (ou `response.code === 401`) — **jamais** sur un échec réseau (`status === 0`) ni sur un `403`/`404`                                                                                                                    |
-| `unreachable`          | orchestrateur                                 | phase réseau de session incomplète, ou resync incomplet (réseau, `5xx`, `408`, `429`, `400` de validation)                                                                                                                                                                                          |
-| `realtime-unavailable` | `pb-realtime` (débouncé) **et** orchestrateur | perte stable du transport SSE ; ou phase réseau réussie alors que le direct est **dégradé** : `!pb.realtime.isConnected` **ou** une déclaration `realtimeLive` fausse (socket haute, souscription refusée) ; ou après la récupération bornée d'un `403` `isSameAuth` si le direct n'est pas rétabli |
-| `null`                 | teardown (`endSession`)                       | logout / fermeture de session                                                                                                                                                                                                                                                                       |
-| `connected`            | orchestrateur                                 | resync complet **et** direct vivant : socket haute **et** toutes les déclarations `realtimeLive` (ADR 0007 §3) — un resync réussi avec SSE mort ou une souscription refusée n'affiche pas « connecté »                                                                                              |
+| Statut                 | Écrivain                                      | Condition                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expired`              | app (`onAuthError`)                           | refus d'auth : `401` sur toute opération, `400` seulement sur `authRefresh` (ou `response.code === 401`) — **jamais** sur un échec réseau (`status === 0`) ni sur un `403`/`404`                                                                                                                                                                |
+| `unreachable`          | orchestrateur                                 | phase réseau de session incomplète, ou resync incomplet (réseau, `5xx`, `408`, `429`, `400` de validation)                                                                                                                                                                                                                                      |
+| `realtime-unavailable` | `pb-realtime` (débouncé) **et** orchestrateur | perte stable du transport SSE ; ou phase réseau réussie alors que le direct est **dégradé** : `!pb.realtime.isConnected` **ou** une déclaration `realtimeLive` fausse (socket haute, souscription refusée). La récupération bornée d'un `403` `isSameAuth` n'écrit **aucun** statut : le resync de constatation qui la suit applique le verdict |
+| `null`                 | teardown (`endSession`)                       | logout / fermeture de session                                                                                                                                                                                                                                                                                                                   |
+| `connected`            | orchestrateur                                 | resync complet **et** direct vivant : socket haute **et** toutes les déclarations `realtimeLive` (ADR 0007 §3) — un resync réussi avec SSE mort ou une souscription refusée n'affiche pas « connecté »                                                                                                                                          |
 
 Un refus de permission ou un introuvable (`403`/`404`) ne produit **aucun**
 statut : le serveur répond et la session est valide, seule la règle refuse
@@ -212,19 +220,25 @@ purge.
 | autre `user.id`          | `sessionOrchestrator.suspend()` (signaux + transport fermés, **sans purge**) + modal impératif non fermable à deux actions : « Recharger » (recharge la page, adopte l'identité externe) et « Se déconnecter » |
 
 Pendant la suspension, `startSession`, `performResync`, les déclencheurs
-(`#scheduleResync`) et le ré-armement realtime sont des no-ops : aucun fetch
-ne part avec le token externe et aucune donnée externe n'entre dans le cache
-affiché. Le cache de l'identité sortante reste visible sans purge —
-l'utilisateur tranche. `endSession` lève la suspension (le login suivant
-repart d'un état neuf).
+(`#scheduleResync`), le ré-armement realtime et la récupération 403 sont des
+no-ops. **La garantie porte sur ce que l'orchestrateur possède** : les fetchs
+déclenchés par une page (`initializeForEvent`, `ProductsStore.initialize`) ou
+déjà en vol ne sont pas filtrés par ce drapeau. Leur barrière est la génération
+d'identité du ticket 08 ; d'ici là, la documentation ne doit pas promettre
+qu'aucun fetch ne part avec le token externe. Le cache de l'identité sortante
+reste visible sans purge — l'utilisateur tranche. `endSession` lève la
+suspension (le login suivant repart d'un état neuf).
 
 **403 realtime résiduel** (`isSameAuth`) : `pb-collection` le classe
 `RealtimeAuthMismatchError` et l'orchestrateur fait **une** récupération
-bornée par session — fermeture du transport (`pb.realtime.unsubscribe()`) +
-un ré-armement. Le garde borne la récupération, pas le statut : si le direct
-est rétabli, le prochain resync complet écrit `connected` ; sinon le statut
-observé est `realtime-unavailable`. Un second 403 ne récupère plus : log
-dégradé, pas de boucle, pas de rechargement forcé.
+bornée par session. Ce n'est pas un simple `unsubscribe()` : le protocole
+réconcilie les trois registres app-side — `resetRealtime()` des participants
+(invalidation sans handles SDK), `pb.realtime.unsubscribe()`, reset des
+signaux (`pb.realtime.resetRealtimeSignals()`, handle mort oublié), ré-armement
+des signaux puis de toutes les déclarations. La récupération n'écrit **aucun
+statut** : un resync de constatation (`realtime-recovery`) écrit `connected`
+ou `realtime-unavailable`. Un second 403 ne récupère plus : log dégradé, pas
+de boucle, pas de rechargement forcé.
 
 ## 7. Points ouverts de la revue
 

@@ -60,10 +60,12 @@ Every identity transition — boot, login, logout, register — runs
 `GlobalState.#ensureCacheForIdentity` (serialized, idempotent, driven by the
 `onAuthChange` watcher plus explicit boot/login calls): when the observed
 identity differs from the marker, private stores are purged via their
-`purgeLocal()` when available (cache only — subscriptions and live bridges
-stay alive and self-reconcile; `recipes` is public and never purged).
-`ProductsStore` exposes only `softReset()` (no `purgeLocal()`), so it is
-reset via that path instead.
+`purgeLocal()` when available: each participant unsubscribes its realtime
+declarations BEFORE clearing its tables (a delivery already in flight cannot
+land in the cache), then clears table + cursors. The liveQuery bridges stay
+alive — the next `setupRealtime` re-arms the declarations. `recipes` is public
+and never purged. `ProductsStore` exposes only `softReset()` (no
+`purgeLocal()`), so it is reset via that path instead.
 
 Why it matters: a cache inherited from another session (tab closed without
 logout, expired token) leaves a stale delta cursor — the next `syncInitial`
@@ -78,16 +80,20 @@ them — never treat a cursor as identity-independent.
 
 Every sync participant declares **once** — at singleton instantiation — its
 capabilities (`loadCache`, `syncInitial`, `syncRevalidate`, `setupRealtime`,
-`purgeLocal`, `resetCursorAndSync`), its scope (`auth-scoped` / `public` /
-`event-scoped`), its `realtimeActive` state (**registered**: the subscription
-lives in the collection map and will be submitted on the next `PB_CONNECT` —
-NOT the live socket state) and, when it owns a realtime surface, a
-`realtimeLive` getter (**live**: socket up AND every initial submit accepted,
-ADR 0007 §3). A participant with nothing to maintain (event-scoped store with
-no event open, visitor mode) returns `true`; a participant without any
-realtime declaration omits the capability and the status ignores it. The
-registry lives in `registry.ts`; the barrel exports `syncRegistry`,
-`registeredCollectionNames()` and the `SyncParticipant` / `SyncScope` types.
+`resetRealtime`, `purgeLocal`, `resetCursorAndSync`), its scope (`auth-scoped`
+/ `public` / `event-scoped`), its `realtimeActive` state (**nothing to arm**:
+the declaration is registered and will be submitted on the next `PB_CONNECT`,
+OR the participant has nothing to maintain in its current scope — event-scoped
+store with no event open, visitor mode) and, when it owns a realtime surface,
+a `realtimeLive` getter (**live**: socket up AND every initial submit accepted,
+ADR 0007 §3). `realtimeActive` is NOT the live socket state: a network loss
+never makes a declaration "inactive". A participant that exposes
+`setupRealtime` MUST also expose `resetRealtime` (invalidate the app-side
+declaration without calling the dead SDK handles) and `realtimeLive`; the
+architecture test enforces the pair. A participant without any realtime
+declaration omits the capability and the status ignores it. The registry lives
+in `registry.ts`; the barrel exports `syncRegistry`, `registeredCollectionNames()`
+and the `SyncParticipant` / `SyncScope` types.
 
 - Stores self-register in their constructor, **wrapping their existing
   methods** — no rewrite. Stores driving two collections register two
@@ -162,27 +168,37 @@ resync thresholds and the status writers — is documented in
 - `suspend()` / `isSuspended` — freezes a session when another tab changes
   identity in the same browser profile (ADR 0007 §8): cancels the pending
   resync, tears down the SSE signals and closes the transport, WITHOUT
-  purging. `startSession`, `performResync`, `#scheduleResync` and
-  `ensureRealtime` become no-ops while suspended, so no fetch leaves with the
-  external token and no external data enters the displayed cache. Idempotent;
-  `endSession` lifts it (the next login starts clean).
+  purging. `startSession`, `performResync`, `#scheduleResync`,
+  `ensureRealtime` and the recovery listener become no-ops while suspended.
+  The guarantee is scoped to what the orchestrator owns: page-triggered and
+  already in-flight fetches are covered by the fetch generation barrier of
+  ticket 08, not by this flag. Idempotent; `endSession` lifts it (the next
+  login starts clean).
 - recovery — a `403` `isSameAuth` reaching `ensureRealtime` (or reported by a
-  collection) triggers **one** recovery per session: close the transport
-  (`pb.realtime.unsubscribe()`) and re-arm once. The guard bounds the
-  recovery, not the status: if the stream is restored, the next complete
-  resync writes `connected`; otherwise the observed state is
-  `realtime-unavailable`. A second mismatch only logs and keeps the observed
-  status — no loop, no forced reload. Same-identity token refreshes never
+  collection) triggers **one** recovery per session, and it is a **reset
+  protocol**, not a bare `unsubscribe()`: `resetRealtime()` on every realtime
+  participant (invalidate app-side state without touching the wiped SDK map)
+  → `pb.realtime.unsubscribe()` → `resetRealtimeSignals()` → re-arm the
+  signals (`ensureRealtimeSignals`) → `ensureRealtime(false)` to re-arm every
+  declaration. The recovery writes **no status**: a dedicated observation
+  resync (`reason: "realtime-recovery"`) writes `connected` or
+  `realtime-unavailable`. `resetRealtime()` must be a no-op on SDK handles and
+  must not touch data; a participant that exposes `setupRealtime` and omits
+  it fails the architecture test. The guard bounds the recovery, not the
+  status — a second mismatch only logs. Same-identity token refreshes never
   produce a 403 (`isSameAuth` compares `Id` + collection).
 - `resync` — trigger mechanics (`notifyVisibilityChange` /
   `notifyPageShow` / `notifyOnline` / `notifySseReconnect` /
   `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold,
-  re-entry guard) and `performResync`: proactive auth preamble, then
-  `syncRevalidate` of every participant (visitor: public only), then
+  re-entry guard) and `performResync`: proactive auth preamble, then an
+  idempotent `ensureRealtimeSignals()` (a boot/login whose PB_CONNECT
+  subscription failed is repaired by the first network/visibility trigger),
+  then `syncRevalidate` of every participant (visitor: public only), then
   `ensureRealtime` re-arms the participants exposing `setupRealtime` with
-  `realtimeActive === false`, event-scoped included — the PB SDK never
-  retries a subscription whose initial attempt failed; it never calls a
-  participant without the capability (subscriptions are not idempotent).
+  `realtimeActive === false`, event-scoped and `RecipeDataStore` included —
+  the PB SDK never retries a subscription whose initial attempt failed; it
+  never calls a participant without the capability (subscriptions are not
+  idempotent).
 - `purgeIdentity()` — iterates `withCapability("purgeLocal")`; public
   participants (recipes, catalogs) never declare it and are never purged.
 
@@ -190,9 +206,9 @@ Status contract (single writers): `unreachable` written by the orchestrator
 on a failed resync or failed session network phase; `realtime-unavailable`
 written by the SSE signals (debounced) AND by the orchestrator when a network
 phase succeeds while the stream is degraded — transport down OR any declared
-`realtimeLive` false (socket up but a subscription refused) — or after the
-single bounded recovery from a realtime auth mismatch when the stream did not
-come back; `connected` ONLY on a complete resync AND a live stream (socket up
+`realtimeLive` false (socket up but a subscription refused). The bounded
+recovery itself writes **nothing**; its observation resync applies the same
+verdict. `connected` ONLY on a complete resync AND a live stream (socket up
 AND every declared participant live; a successful resync with a dead or
 partially refused stream never displays "connected"); `null` on teardown;
 `expired` is written by the app wiring of `onAuthError` on an auth refusal

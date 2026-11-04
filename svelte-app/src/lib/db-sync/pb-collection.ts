@@ -347,6 +347,153 @@ export class RecordNotFoundError extends Error {
 }
 
 // =============================================================================
+// DOMAIN WRITE ERRORS
+// =============================================================================
+
+/**
+ * Contexte d'un refus d'écriture, conservé pour que l'application décide du
+ * message et pour que les mappings existants (codes de champ PB) continuent
+ * de fonctionner sur l'erreur typée.
+ */
+export interface RecordWriteErrorDetails {
+  collectionId: string;
+  recordId?: string;
+  /** Statut HTTP du serveur (ou `response.code` quand le SDK l'omet). */
+  status?: number;
+  /** Corps d'erreur PocketBase (`response.data` porte les erreurs de champ). */
+  response?: unknown;
+  cause?: unknown;
+}
+
+/** Base commune : statut et corps d'erreur restent lisibles par les appelants. */
+abstract class RecordWriteError extends Error {
+  readonly collectionId: string;
+  readonly recordId: string | null;
+  readonly status: number | undefined;
+  readonly response: unknown;
+
+  protected constructor(
+    name: string,
+    message: string,
+    details: RecordWriteErrorDetails,
+  ) {
+    super(
+      message,
+      details.cause === undefined ? undefined : { cause: details.cause },
+    );
+    this.name = name;
+    this.collectionId = details.collectionId;
+    this.recordId = details.recordId ?? null;
+    this.status = details.status;
+    this.response = details.response;
+  }
+}
+
+/**
+ * Le serveur a refusé de supprimer le record parce qu'il est encore
+ * référencé (400 sur un `remove`) — p. ex. un matériel prêté. Le hook
+ * serveur reste la garantie autoritaire ; ce classement est un best-effort
+ * fondé sur l'opération et le statut, jamais sur le texte du message.
+ */
+export class RecordReferencedError extends RecordWriteError {
+  constructor(details: RecordWriteErrorDetails) {
+    super(
+      "RecordReferencedError",
+      `Record "${details.recordId ?? "(unknown)"}" on "${details.collectionId}" is still referenced (server ${details.status ?? 400})`,
+      details,
+    );
+  }
+}
+
+/**
+ * Conflit d'unicité ou de version (409, ou 400 portant un champ
+ * `validation_not_unique`).
+ */
+export class RecordConflictError extends RecordWriteError {
+  constructor(details: RecordWriteErrorDetails) {
+    super(
+      "RecordConflictError",
+      `Record on "${details.collectionId}" conflicts with an existing record (server ${details.status ?? 400})`,
+      details,
+    );
+  }
+}
+
+/** Refus d'autorisation (403) — l'identité n'a pas le droit de cette écriture. */
+export class RecordForbiddenError extends RecordWriteError {
+  constructor(details: RecordWriteErrorDetails) {
+    super(
+      "RecordForbiddenError",
+      `Write on "${details.collectionId}" is forbidden for this identity (server 403)`,
+      details,
+    );
+  }
+}
+
+/** Rejet de validation du serveur (400 hors suppression et hors unicité). */
+export class RecordValidationError extends RecordWriteError {
+  constructor(details: RecordWriteErrorDetails) {
+    super(
+      "RecordValidationError",
+      `Record on "${details.collectionId}" was rejected by validation (server 400)`,
+      details,
+    );
+  }
+}
+
+type WriteOperation = "create" | "update" | "remove";
+
+/**
+ * Classement best-effort d'un rejet d'écriture PocketBase. Les décisions
+ * reposent sur l'opération, le statut HTTP et la forme des erreurs de champ —
+ * jamais sur le texte du message. Les échecs de lot restent bruts (leur
+ * `PartialBatchError.cause` porte le statut de la sous-requête, pas une
+ * opération unitaire).
+ */
+function toDomainWriteError(
+  err: unknown,
+  operation: WriteOperation,
+  collectionId: string,
+  recordId?: string,
+): unknown {
+  const shape = err as
+    { status?: unknown; response?: { code?: unknown } } | null | undefined;
+  const response = shape?.response;
+  const status =
+    typeof shape?.status === "number"
+      ? shape.status
+      : typeof response?.code === "number"
+        ? response.code
+        : undefined;
+  if (status === undefined) return err;
+
+  const details: RecordWriteErrorDetails = {
+    collectionId,
+    recordId,
+    status,
+    response,
+    cause: err,
+  };
+  if (status === 403) return new RecordForbiddenError(details);
+  if (status === 409) return new RecordConflictError(details);
+  if (status !== 400) return err;
+  if (hasUniqueFieldError(response)) return new RecordConflictError(details);
+  if (operation === "remove") return new RecordReferencedError(details);
+  return new RecordValidationError(details);
+}
+
+/** Un 400 d'unicité porte `validation_not_unique` sur au moins un champ. */
+function hasUniqueFieldError(response: unknown): boolean {
+  const data = (response as { data?: unknown } | null | undefined)?.data;
+  if (!data || typeof data !== "object") return false;
+  return Object.values(data as Record<string, unknown>).some(
+    (field) =>
+      (field as { code?: unknown } | null | undefined)?.code ===
+      "validation_not_unique",
+  );
+}
+
+// =============================================================================
 // BATCH TYPES (module scope — referenced by the public return type)
 // =============================================================================
 
@@ -1458,12 +1605,16 @@ export function createSyncCollection<T extends PbDoc>(
   ): Promise<T> {
     const pbData = stripSystemFields(toPlain(data) as Partial<T>, true);
 
-    const pbResult = await pb.collection(collectionName).create(pbData);
+    try {
+      const pbResult = await pb.collection(collectionName).create(pbData);
 
-    const confirmed = pbResult as unknown as T;
-    await table.put(confirmed);
-    console.log(`[pb-sync] create ${collectionName}/${confirmed.id}`);
-    return confirmed;
+      const confirmed = pbResult as unknown as T;
+      await table.put(confirmed);
+      console.log(`[pb-sync] create ${collectionName}/${confirmed.id}`);
+      return confirmed;
+    } catch (err) {
+      throw toDomainWriteError(err, "create", collectionName, data.id);
+    }
   }
 
   // =====================================================================
@@ -1569,7 +1720,7 @@ export function createSyncCollection<T extends PbDoc>(
         `[pb-sync] update ROLLBACK ${collectionName}/${id}`,
         err.message,
       );
-      throw err;
+      throw toDomainWriteError(err, "update", collectionName, id);
     }
   }
 
@@ -1611,7 +1762,7 @@ export function createSyncCollection<T extends PbDoc>(
         `[pb-sync] remove ROLLBACK ${collectionName}/${id}`,
         err.message,
       );
-      throw err;
+      throw toDomainWriteError(err, "remove", collectionName, id);
     }
   }
 

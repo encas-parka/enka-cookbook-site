@@ -34,8 +34,12 @@ export {
   pbDate,
   PB_BATCH_MAX_REQUESTS,
   PartialBatchError,
+  RecordConflictError,
   RecordDeletedError,
+  RecordForbiddenError,
   RecordNotFoundError,
+  RecordReferencedError,
+  RecordValidationError,
   SyncBatchLimitError,
 } from "./pb-collection";
 

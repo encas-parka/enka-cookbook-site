@@ -67,10 +67,11 @@ constat du click-through 09.5b.
    replay) est une feature distincte, différée au backlog.
 6. **Fraîcheur des données** : l'orchestrateur expose `lastSyncAt` (fin de passe
    complète) et le verdict de la dernière passe. Une bannière globale
-   « Données du cache — dernière synchro à HH:MM » n'apparaît que si les données
-   sont réellement stale (dernière passe en échec, ou SSE bas au-delà d'un seuil
-   sans passe réussie). Elle ne dit pas la connectivité, qui reste le rôle de la
-   StatusBar.
+   « Données du cache — dernière synchro à HH:MM » n'apparaît que si la dernière
+   passe réseau est incomplète et qu'un horodatage existe ; la passe complète
+   suivante la fait disparaître. Une dégradation SSE **sans** passe en échec
+   n'ouvre pas la bannière : ce cas reste porté par la StatusBar. La bannière ne
+   dit pas la connectivité.
 7. **Messages app-side** : une fonction `describeSyncError(err)` traduit la
    classification D1 (réseau, 401, 403/404, 400, 5xx, inconnu) en message
    utilisateur. Le message technique reste dans la console. Jamais

@@ -273,6 +273,11 @@ purger la row locale correspondante. La table locale `db.deletions` (Dexie)
 n'est qu'un miroir du journal : elle déclare `reconcile: false` — le miroir
 gère ses propres purges, la purge par diff ne doit pas s'y appliquer.
 
+Le helper d'écriture vit dans `pocketbase/pb_hooks/lib/tombstones.js` : chaque
+handler le charge par `require(__hooks + "/lib/tombstones.js")` — les handlers
+JSVM sont sérialisés isolément, un helper déclaré au top-level de
+`tombstones.pb.js` y serait indéfini.
+
 **Champs (schéma PocketBase) :**
 
 | Champ              | Type             | Rôle                                                      |

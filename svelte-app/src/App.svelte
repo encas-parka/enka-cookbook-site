@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { productsStore } from "./lib/stores/ProductsStore.svelte";
   import { cleanupLegacyCaches, ensureDbReady } from "$lib/db-sync/pb-sync";
   import ErrorAlert from "./lib/components/ui/ErrorAlert.svelte";
   import HeaderNav from "./lib/components/HeaderNav.svelte";
@@ -11,6 +10,7 @@
   } from "./lib/stores/GlobalState.svelte";
   import { statusBarStore } from "./lib/stores/StatusBarStore.svelte";
   import { toastService } from "./lib/services/toast.service.svelte";
+  import { describeSyncError } from "$lib/utils/sync-error-messages";
   import { Router, navigateTo, preload, route } from "$lib/router";
 
   type AppState = "BOOTING" | "READY" | "ERROR";
@@ -109,9 +109,11 @@
             console.error("[App] Erreur synchro publique:", err);
           });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("[App] Erreur fatale d'initialisation:", err);
-      initError = err.message || "Erreur critique de chargement";
+      // Le boot fatal est le seul canal qui garde un écran d'erreur ; le
+      // détail technique reste en console (ADR 0009 §4).
+      initError = describeSyncError(err);
       appState = "ERROR";
     }
   }
@@ -120,8 +122,6 @@
     initializeApp();
     globalState.initializeScrollDirection();
   });
-
-  let displayError = $derived(initError || productsStore.error);
 
   async function handleContinueWithoutAccount() {
     globalState.authModal.isOpen = false;
@@ -208,7 +208,7 @@
     <HeaderNav />
     {#if appState === "ERROR"}
       <div class="flex h-[50vh] items-center justify-center">
-        <ErrorAlert message={displayError || "Erreur inconnue"} />
+        <ErrorAlert message={initError || "Erreur inconnue"} />
       </div>
     {:else if appState === "BOOTING"}
       <div class="flex h-[80vh] flex-col items-center justify-center gap-4">
@@ -238,9 +238,6 @@
 {/await}
 
 {#if globalState.isAuthenticated}
-  {#if displayError}
-    <ErrorAlert message={displayError} />
-  {/if}
   {#await import("./lib/components/OverrideConflictModal.svelte") then { default: OverrideConflictModal }}
     <OverrideConflictModal />
   {/await}

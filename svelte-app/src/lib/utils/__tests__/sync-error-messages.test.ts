@@ -1,0 +1,63 @@
+/**
+ * describeSyncError — traduction des échecs de synchronisation (ADR 0009 §7).
+ *
+ * Contrat : un statut HTTP choisit le message ; aucune forme d'erreur ne rend
+ * le message technique (`Something went wrong.`) ni un texte brut du SDK.
+ */
+
+import { describe, it, expect } from "vitest";
+import { describeSyncError } from "../sync-error-messages";
+
+describe("describeSyncError — canal de message utilisateur", () => {
+  it("échec réseau (status 0) : serveur injoignable, pas « Something went wrong. »", () => {
+    const message = describeSyncError({ status: 0 });
+
+    expect(message).toBe("Serveur injoignable — données du cache");
+    expect(message).not.toContain("Something went wrong");
+  });
+
+  it("erreur de transport sans statut : même canal réseau", () => {
+    expect(describeSyncError(new TypeError("fetch failed"))).toBe(
+      "Serveur injoignable — données du cache",
+    );
+  });
+
+  it("401 : session expirée", () => {
+    expect(describeSyncError({ status: 401 })).toBe(
+      "Votre session a expiré. Reconnectez-vous.",
+    );
+  });
+
+  it("403 : accès refusé", () => {
+    expect(describeSyncError({ status: 403 })).toBe("Accès refusé");
+  });
+
+  it("404 : élément introuvable", () => {
+    expect(describeSyncError({ status: 404 })).toBe("Élément introuvable");
+  });
+
+  it("400 : requête invalide", () => {
+    expect(describeSyncError({ status: 400 })).toBe("Requête invalide");
+  });
+
+  it("5xx : erreur serveur, y compris 503", () => {
+    expect(describeSyncError({ status: 500 })).toBe(
+      "Erreur serveur — réessayez plus tard",
+    );
+    expect(describeSyncError({ status: 503 })).toBe(
+      "Erreur serveur — réessayez plus tard",
+    );
+  });
+
+  it("statut inconnu ou forme inattendue : repli sans détail technique", () => {
+    expect(describeSyncError({ status: 418 })).toBe(
+      "Une erreur est survenue. Réessayez.",
+    );
+    expect(describeSyncError({ message: "SQLITE_CORRUPT" })).toBe(
+      "Une erreur est survenue. Réessayez.",
+    );
+    expect(describeSyncError(undefined)).toBe(
+      "Une erreur est survenue. Réessayez.",
+    );
+  });
+});

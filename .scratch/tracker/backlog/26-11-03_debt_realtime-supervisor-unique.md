@@ -2,7 +2,7 @@
 
 Tag: `debt` · Urgence: `soon` · Source: code review intermédiaire D1 (26-11-03) · Ancre: `svelte-app/src/lib/db-sync/{pb-collection,pb-realtime,registry,session-orchestrator}.ts`
 
-**Spécifié** : `docs/adr/0011-realtime-supervisor.md` (accepté 04-11) — grilling Q1-Q11. L'entrée reste ouverte jusqu'à implémentation.
+**Spécifié** : `docs/adr/0011-realtime-supervisor.md` (accepté 04-11) — grilling Q1–Q11, puis deux relectures (dont une adversariale). **Séquencement** : les correctifs minimaux (écouteur orphelin, observation du submit, récupération sur `403` observé) sont livrés d'abord et couvrent ~80 % des récits membre ; le superviseur reste la cible, la spec est parkée (`.scratch/tracker/26-11-04_realtime-supervisor/spec.md`, `Status: parked`). L'entrée reste ouverte jusqu'à implémentation.
 
 - Quatre registres de souscriptions coexistent — SDK `RealtimeService`, map `pb-collection`, handles `pb-realtime`, handles custom (`user-topics`, `deletions`, `teams`) — sans propriétaire unique ni réconciliation. Un `pb.realtime.unsubscribe()` global (récupération 403, suspension, logout) vide la map SDK sans invalider les registres app-side : `isRegistered` / `realtimeActive` / `accepted` restent « verts », le ré-armement ne rejoue rien, et le statut peut afficher `connected` sur un direct partiellement mort.
 - Impact : classe de bugs d'identité et de vivacité ; tout nouveau participant doit connaître les quatre registres et les protocoles de reset. Le lot P0 du run introduit un protocole de reset explicite (`resetRealtime` + `ensureSubscribed` + `resetRealtimeSignals`) comme pont, pas comme destination.

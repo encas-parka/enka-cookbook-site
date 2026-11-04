@@ -98,3 +98,126 @@ Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
   pas par la barre.
 - Le dropdown contextuel central (onglets event, section matos) est un
   sélecteur de section, pas un geste de retour.
+
+## Surfaces et profondeur
+
+Repère, pas dogme : les écrans ont été construits au fil de l'eau et plusieurs
+langages de surfaces coexistent. Ce qui suit fixe les **invariants mesurables**
+(une violation se démontre) et une **table de décision** pour le reste. Source
+des arbitrages : prototype jetable, branche `proto/ui-surfaces` (spécimens
+fiche / liste / formulaire / fieldset / accordéon / bloc d'action).
+
+### Vocabulaire
+
+| Niveau | Rôle                          | Recette                                                                       |
+| ------ | ----------------------------- | ----------------------------------------------------------------------------- |
+| N0     | fond de page                  | `bg-base-200`, posé une seule fois (`App.svelte`) ; une page ne le repose pas |
+| N1     | objet autonome (carte, fiche) | `bg-base-100` + `border-line` + `shadow-sm` + `rounded-box`                   |
+| N2     | groupe dans un objet          | `bg-base-200` + `rounded-box`, sans bordure ni ombre                          |
+| N3     | rangée                        | `bg-base-100` + `border-line` + `rounded-lg`, sans ombre                      |
+
+`border-line` est un jeton à créer (`oklch(91% 0.006 38.5)` en clair) :
+≈1.28:1 sur `base-100`, ≈1.18:1 sur `base-200`. `border-base-200` est proscrit
+(1.06:1 sur une carte : invisible).
+
+### Invariants
+
+1. **`btn-soft` hors `base-100`.** DaisyUI compose son fond sur `base-100` en
+   dur (`color-mix(…, var(--color-base-100))`) : sur `base-200` il tombe à
+   1.05:1 et perd sa forme. Utiliser `btn` plein, `btn-outline`, ou
+   `[--btn-soft-bg:var(--color-base-200)]`.
+2. **`base-300` = bloc distinct**, jamais un regroupement. En clair c'est le
+   seul cran teinté du thème (blanc chaud), d'où son intérêt pour un bloc
+   d'action ou un matériau posé sur `base-100` (`bg-base-300/80` type
+   `ProductCard`). En sombre le delta atteint 1.94:1 : à revoir à l'activation
+   du thème sombre.
+3. **Toute bordure ≥ 1.15:1** sur la surface qui la porte.
+4. **`text-xs` / `badge-xs` réservés aux métadonnées** (dates, compteurs) ;
+   jamais un titre de section ni un libellé de champ.
+5. **Toute classe CSS maison vit dans `@layer components`.** Hors couche, elle
+   gagne sur _toutes_ les couches Tailwind, y compris `hover:*` — un
+   `.border-line` non-layeré a rendu un survol inopérant, sans erreur.
+6. **Surfaces `rounded-box`, contrôles `rounded-field`** ; pas de `rounded-lg`
+   ou `rounded-xl` ad hoc sur une surface.
+7. **Un seul niveau d'ombre par écran** ; pas d'ombre sur une rangée en
+   desktop. Exception : rangée sur surface plate en mobile (voir table).
+8. **Élément cliquable** : flèche `→` persistante + `hover:border-accent/60`.
+   Élément non cliquable : ni l'un ni l'autre. Le ring
+   (`hover:ring-2 hover:ring-accent/60`) est réservé aux blocs **sans bordure**
+   (type `ProductCard`).
+
+### Table de décision
+
+| Situation                           | Défaut                                                     | Dévier quand                                                    |
+| ----------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------- |
+| Objet autonome (liste, fiche)       | N1                                                         | contenu très dense → retirer l'ombre                            |
+| Groupe dans une carte, desktop      | N2 `base-200`                                              | mobile → section + filet                                        |
+| Formulaire en modale                | groupes N2                                                 | modale plein écran étroite → sections + filets                  |
+| Formulaire pleine page              | sections + filets                                          | un groupe est une unité de saisie → N2                          |
+| Panneau latéral / drawer de filtres | fieldset **surface** (`bg-base-100`)                       | panneau déjà `base-100` → filet                                 |
+| Fiche de consultation               | fieldset **séparateur** (`bg-inherit` + filet)             | le bloc porte une décision (alerte, 24 h) → surface             |
+| Conteneur d'interaction (accordéon) | bordure franche + fond `base-200`                          | jamais la bordure seule (1.05:1) ; arbitrage mobile non tranché |
+| Rangée sur surface plate (mobile)   | bordure + `shadow-sm` + `space-y-3`                        | —                                                               |
+| Rangée cliquable                    | `border-accent` au survol + flèche                         | —                                                               |
+| Surface en mobile                   | bords retirés (padding réduit, pas de bordure de fieldset) | conserver N2 / N3 lisibles par bordure interne                  |
+
+### Mobile : les bords tombent
+
+Trois mécanismes retirent le bord des surfaces sur petit écran :
+
+- **padding de page réduit** — `DashboardPage` : `px-1 sm:px-4` ;
+- **padding de carte réduit** — `max-sm:card-sm` / `card-xs`
+  (`ExternalEventsCard`, `RecipeHeaderForm`, `RecipePrepaForm`, `LoanForm`,
+  `LoanReturnForm`, `LoanCard`) et `max-sm:px-2` sur le corps de
+  `TeamDashboardCard` ;
+- **bordure retirée** — `Fieldset.svelte:25` : `p-4 md:border`, la bordure
+  n'existe qu'à partir de `md`.
+
+C'est un arbitrage assumé, pas un défaut à corriger : sur une largeur étroite,
+chaque bord coûte du contenu. Le prix est précis : **le fond de page (N0) n'est
+plus visible autour de la carte**, donc l'empilement ne se lit plus par le
+contraste N0 / N1. Un fieldset `bg-base-100` posé sur une carte `bg-base-100`
+devient alors invisible en mobile — ni fond distinct, ni bordure.
+
+Conséquence à respecter : en mobile, la hiérarchie doit être portée par les
+niveaux **internes** (bordure N3, filet de section, titre de groupe,
+`space-y-3`), jamais par le contraste entre N0 et N1. C'est aussi pourquoi le
+`Fieldset` doit choisir explicitement sa variante `surface` ou `séparateur` :
+sa bordure ne prend pas le relais sous `md`.
+
+### Fieldset : deux variantes, pas de défaut
+
+`Fieldset.svelte` ne doit **pas** avoir de `bgClass` par défaut : la bonne
+valeur dépend du fond du parent.
+
+- **surface** (`bg-base-100`) : dans un panneau `base-200` (filtres, sidebar).
+  C'est ce qui sépare le bloc du panneau — effacer ce fond est une régression,
+  pas une simplification (`RecipeFilters`).
+- **séparateur** (`bg-inherit`) : sur une fiche de consultation, où le bloc
+  n'a pas de surface propre et ne doit pas en inventer une.
+
+### Boutons
+
+- `btn-soft` : uniquement sur `base-100`.
+- `btn-outline` / `btn` plein : partout ailleurs.
+- Un seul CTA plein par zone ; les actions secondaires restent `ghost` ou
+  `link`.
+
+### Mesurer un écart
+
+Y ≈ L³ (oklch neutre, `a = b = 0`), ratio = (Y₁ + 0.05) / (Y₂ + 0.05). Un
+écart de surface vaut 1.05 à 1.30 en clair, 1.20 à 1.94 en sombre. Ces valeurs
+ne sont pas des seuils WCAG (elles ne portent pas du texte) : ce sont des
+repères de lisibilité, à confronter à l'écran.
+
+### Dette connue
+
+Cinq dialectes coexistent, à migrer **au contact** plutôt qu'en passe globale :
+
+| Dialecte                                       | Où                                            | Cible              |
+| ---------------------------------------------- | --------------------------------------------- | ------------------ |
+| `card bg-base-100` + `shadow-xl`, sans bordure | `RecipeHeaderForm`, `RecipePrepaForm`         | N1                 |
+| `card` + `border-base-200` + `shadow-sm/xl`    | listes (`LoanCard`, `RecipeCard`, `TeamCard`) | N1 (`border-line`) |
+| creux `base-200/60` + rangées `base-100`       | emprunts, dashboard                           | N2 / N3            |
+| `fieldset bg-base-100/50` + légende pastille   | `EventEditPage`                               | variante explicite |
+| `bg-base-300` en regroupement                  | `RecipeIngredientsEditor` (catégories)        | N2                 |

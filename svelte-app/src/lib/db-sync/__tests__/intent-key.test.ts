@@ -12,6 +12,8 @@ import {
   IntentKey,
   clearPersistedIntentKeys,
   createWithIntent,
+  intentSlot,
+  intentSlots,
   reconcileIntents,
   type IntentCreateTarget,
 } from "$lib/db-sync/intent-key";
@@ -108,6 +110,31 @@ describe("IntentKey — cycle de vie de la clé", () => {
     );
   });
 
+  it("setItem en échec : la clé reste en mémoire puis est réécrite au retour du stockage", () => {
+    const storageKey = `enka:intent:${encodeURIComponent("quota-scope")}:default`;
+    const originalSetItem = Storage.prototype.setItem;
+    const spy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        // Le probe de disponibilité passe ; seule l'écriture de la vraie clé
+        // échoue (quota, mode privé).
+        if (key === storageKey) throw new DOMException("QuotaExceededError");
+        originalSetItem.call(this, key, value);
+      });
+
+    const intent = new IntentKey("quota-scope", { persist: true });
+    const first = intent.key();
+    expect(intent.key()).toBe(first);
+    expect(sessionStorage.getItem(storageKey)).toBeNull();
+
+    // Le stockage recouvre sa capacité : la valeur mémorisée est réécrite et
+    // une nouvelle instance (rechargement) la relit.
+    spy.mockRestore();
+    expect(intent.key()).toBe(first);
+    expect(sessionStorage.getItem(storageKey)).toBe(first);
+    expect(new IntentKey("quota-scope", { persist: true }).key()).toBe(first);
+  });
+
   it("clearPersistedIntentKeys purge tout le namespace d'intention seulement", () => {
     new IntentKey("logout-scope", { persist: true }).key();
     sessionStorage.setItem("unrelated", "keep");
@@ -120,6 +147,30 @@ describe("IntentKey — cycle de vie de la clé", () => {
       ),
     ).toBeNull();
     expect(sessionStorage.getItem("unrelated")).toBe("keep");
+  });
+});
+
+describe("intentSlot — identité de ligne, jamais position", () => {
+  it("un slot suit la cible et l'identité, pas l'ordre de la sélection", () => {
+    const before = intentSlots("event-a", ["p1:kg:1", "p2:kg:2"]);
+    const reordered = intentSlots("event-a", ["p2:kg:2", "p1:kg:1"]);
+
+    expect(reordered[0]).toBe(before[1]);
+    expect(reordered[1]).toBe(before[0]);
+    expect(intentSlots("event-b", ["p1:kg:1", "p2:kg:2"])[0]).not.toBe(
+      before[0],
+    );
+  });
+
+  it("retirer une ligne ne décale pas les suivantes ; une identité répétée a un rang", () => {
+    const full = intentSlots("event-a", ["a", "b", "c"]);
+    const withoutB = intentSlots("event-a", ["a", "c"]);
+    expect(withoutB[1]).toBe(full[2]);
+
+    const duplicates = intentSlots("event-a", ["a", "a"]);
+    expect(duplicates[0]).toBe(intentSlot("event-a", "a", 0));
+    expect(duplicates[1]).toBe(intentSlot("event-a", "a", 1));
+    expect(duplicates[0]).not.toBe(duplicates[1]);
   });
 });
 

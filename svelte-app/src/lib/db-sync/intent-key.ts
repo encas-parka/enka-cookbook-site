@@ -48,9 +48,36 @@ function sessionStorageOrNull(): Storage | null {
 }
 
 /**
+ * Slot d'une ligne d'intention : la cible (événement, écran) et l'identité de
+ * la ligne remplacent sa position dans la sélection. Une sélection réordonnée
+ * ou réduite garde donc les clés de ses lignes ; seul `rank` départage des
+ * lignes strictement identiques (deux quantités du même produit, deux tâches
+ * homonymes) — retirer une autre ligne ne le décale pas.
+ */
+export function intentSlot(target: string, identity: string, rank = 0): string {
+  return `target:${encodeURIComponent(target)}:${encodeURIComponent(identity)}:${rank}`;
+}
+
+/**
+ * Slots alignés sur `identities` : même ordre en entrée, mêmes slots en
+ * sortie. Les identités répétées reçoivent un rang d'occurrence, de sorte
+ * qu'une ligne déplacée ne prenne jamais le slot d'une autre.
+ */
+export function intentSlots(target: string, identities: string[]): string[] {
+  const ranks = new Map<string, number>();
+  return identities.map((identity) => {
+    const rank = ranks.get(identity) ?? 0;
+    ranks.set(identity, rank + 1);
+    return intentSlot(target, identity, rank);
+  });
+}
+
+/**
  * Une intention, un espace de clés. `key()` génère au premier appel puis
  * retourne la même clé pour ce `slot` — plusieurs lignes d'une même
  * intention (lignes d'achat, de tâches) utilisent des slots distincts.
+ * Un slot qui désigne une cible passe par `intentSlot` : deux événements ou
+ * deux sélections ne partagent jamais une clé.
  */
 export class IntentKey {
   readonly scope: string;
@@ -70,13 +97,33 @@ export class IntentKey {
     const storage = this.#storage;
     if (storage) {
       const storageKey = this.#storageKey(slot);
-      const stored = storage.getItem(storageKey);
-      if (stored) return stored;
+      try {
+        const stored = storage.getItem(storageKey);
+        if (stored) return stored;
+      } catch {
+        // Lecture impossible : la mémoire de l'onglet fait foi.
+      }
+
+      // Write-through : si un `setItem` a déjà échoué (quota, mode privé), la
+      // clé générée vit en mémoire. La relire avant de générer évite un second
+      // id pour la même intention, et la réécrire répare le stockage s'il a
+      // recouvré sa capacité.
+      const remembered = this.#memory.get(slot);
+      if (remembered) {
+        try {
+          storage.setItem(storageKey, remembered);
+        } catch {
+          // Le repli mémoire suffit.
+        }
+        return remembered;
+      }
+
       const generated = newPbId();
+      this.#memory.set(slot, generated);
       try {
         storage.setItem(storageKey, generated);
       } catch {
-        this.#memory.set(slot, generated);
+        // Le repli mémoire suffit.
       }
       return generated;
     }

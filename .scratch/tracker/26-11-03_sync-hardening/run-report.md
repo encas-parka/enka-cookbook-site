@@ -52,6 +52,8 @@
 
 **Canon courant (après 13)** : **141 fichiers / 972 tests verts** (`/tmp/orchestrate/tests-13-full-final.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-13-final.log`) ; cycles **453 fichiers / 1969 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-13.log`).
 
+**Canon après révision review 08–13 (04-11)** : **141 fichiers / 974 tests verts** (`/tmp/orchestrate/tests-review-08-13.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-review-08-13.log`) ; cycles **453 fichiers / 1969 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-review-08-13.log`).
+
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
 | Pièce | Chemin | Ce qu'elle couvre déjà |
@@ -984,3 +986,34 @@ total (888 → 905).
 - **Superviseur realtime unique** : backlog `26-11-03_debt_realtime-supervisor-unique`.
 - **Probe 403 + discrimination `isSameAuth` / règle** : P1.
 - **Modèle `accepted` profond** et reprise si l'EventSource est fermé par un 403 de re-soumission : couverts par le superviseur. Le filet P0.5 ne s'arme que socket haute, par décision produit.
+
+## Révision review intermédiaire 08–13 — appliquée (04-11)
+
+Review `79639cbd..HEAD` (08–13), quatre findings bornés dans la zone
+fetch/tombstone livrée par 08–09. Un commit par correctif.
+
+### Commits
+
+| Commit | Contenu |
+|---|---|
+| `38c17921` | Handler SSE branché sur `applyIfFresh` (garde `stillValid` + re-scan post-écriture restent propres au handler) ; le booléen retour est consommé |
+| `b1ae132a` | `applyIfFresh` conserve les champs locaux quand `updated` est égal et `_rev > 0` ; test `pb-collection-local-revision` (curseur avancé par la réponse) |
+| `4b7d25d5` | Canal `deletions` : génération de la souscription capturée à la livraison, revérifiée avant le miroir et avant `consumeTombstone` ; test de livraison tardive pendant `purgeLocal` |
+| `e0fe5241` | README § Store Setup : `createRevalidateGate`/`revalidate-gate.ts` retirés, sémantique « join » remplacée par la file |
+
+### Devenir des findings
+
+| # | Finding | Statut |
+|---|---|---|
+| 1 | `applyIfFresh` ignore `_rev` : un delta frontière réinstalle les champs serveur sur l'optimisme | **Fermé** — skip si `updated` égal et `_rev > 0`, curseur calculé sur la réponse ; vaut pour le fetch **et** le handler (règle partagée). ADR 0008 §3 et README amendés |
+| 2 | Miroir `deletions` sans garde de génération | **Fermé** — token de la souscription capturé avant toute attente, revérifié avant `put` et avant `consumeTombstone` ; une livraison partie après `purgeLocal` diverge aussi (le token est celui de l'armement) |
+| 3 | Règle de fraîcheur recopiée dans le handler | **Fermé** — un seul exemplaire, différence documentée en une ligne (pas de transaction englobante → re-scan post-écriture) |
+| 4 | README périmé (`createRevalidateGate`, contrat de jointure rejeté par ADR 0008 §1) | **Fermé** |
+
+### Gates
+
+| Gate | Commande | Log | Verdict |
+|---|---|---|---|
+| Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-review-08-13.log` | **141 fichiers / 974 tests verts**, +2 vs canon 13 |
+| Types + Svelte | `bun run check` | `/tmp/orchestrate/check-review-08-13.log` | **204 fichiers, 0 erreur, 0 warning** |
+| Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-review-08-13.log` | **453 fichiers / 1969 arêtes, 4 SCC baseline, aucun nouveau** |

@@ -282,4 +282,34 @@ describe("EventTodoModal — listes prédéfinies", () => {
     });
     expect(eventTodosStoreMock.addTodos).not.toHaveBeenCalled();
   });
+
+  it("hors ligne : la création en série est refusée avec le message, sans write", async () => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    window.dispatchEvent(new Event("offline"));
+
+    try {
+      const { target } = mountModal();
+      openBulkTab(target);
+
+      getByText(target, "button", "Créer les tâches sélectionnées").click();
+
+      await vi.waitFor(() => {
+        expect(toastStub.warning).toHaveBeenCalledWith(
+          "Connexion requise pour enregistrer",
+          { autoCloseDelay: 3000 },
+        );
+      });
+      expect(eventTodosStoreMock.addTodos).not.toHaveBeenCalled();
+      expect(modalDialog(target)).not.toBeNull();
+    } finally {
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        value: true,
+      });
+      window.dispatchEvent(new Event("online"));
+    }
+  });
 });

@@ -250,6 +250,7 @@
   });
 
   async function handleBulkSave() {
+    if (!allowWrite()) return;
     const enabledTasks = bulkTasks.filter((t) => t.enabled);
 
     if (enabledTasks.length === 0) {

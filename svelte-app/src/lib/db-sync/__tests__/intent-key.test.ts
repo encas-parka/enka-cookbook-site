@@ -7,7 +7,7 @@
  * réconciliation par relecture. Seam : cibles factices, aucun réseau.
  */
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   IntentKey,
   clearPersistedIntentKeys,
@@ -62,6 +62,10 @@ function makeTarget(seed: Row[] = []) {
 describe("IntentKey — cycle de vie de la clé", () => {
   beforeEach(() => {
     sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("génère un id PocketBase, réutilisé par slot et distinct entre slots", () => {

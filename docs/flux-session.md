@@ -64,7 +64,7 @@ sequenceDiagram
     Reg-->>PB: setupRealtime() en allSettled
     Note over Orc,PB: symétrie C3 — le SSE s'arme même si la phase<br>réseau a échoué : c'est lui qui portera le resync suivant
     Orc-->>App: complete (issue réseau)
-    App->>App: toast succès / « mode hors ligne » / « session expirée »
+    App->>App: toast succès / « mode hors ligne » / « accès refusé » / « session expirée »
 ```
 
 Trois garanties à ne pas casser :
@@ -196,10 +196,11 @@ propre retour.
 passe `complete` avance l'horodatage ; `incomplete` (transport, `5xx`,
 `408`, `429`, `400` de validation) marque les données du cache comme
 périmées. `refused` et `forbidden` ne disent rien de la fraîcheur : la
-session morte et le refus de règle ont leurs propres canaux. La bannière
-globale n'apparaît qu'avec un horodatage existant et une dernière passe
-incomplète, affiche « dernière synchro : HH:MM » et disparaît à la première
-passe complète. `endSession` remet l'état à zéro ; elle ne remplace jamais
+session morte et le refus de règle ont leurs propres canaux. Au premier boot
+hors ligne, l'horodatage est restauré du curseur `syncMeta` de la session
+précédente (lecture seule). La bannière globale n'apparaît qu'avec un
+horodatage existant et une dernière passe incomplète, affiche « dernière
+synchro : HH:MM » et disparaît à la première passe complète. `endSession` remet l'état à zéro ; elle ne remplace jamais
 la StatusBar.
 
 Priorité d'affichage : `expired > offline > unreachable > realtime-unavailable >
@@ -211,16 +212,11 @@ avec « Hors ligne » (réseau local) ni avec « Serveur indisponible » (HTTP e
 Conséquence côté UI : `startSession` renvoie l'issue **réseau** (`false` =
 session incomplète, mode hors ligne — pas une erreur d'authentification). Une
 sync incomplète n'invalide pas la session ; l'utilisateur garde ses données en
-cache.
-
-Écart connu, suivi au ticket de revue : `false` couvre aujourd'hui **quatre**
-causes — session remplacée en vol (`isStale`), refresh proactif refusé, phase
-réseau incomplète, et l'issue dite « incomplète » du helper
-`#handleNetworkPhase` (`complete | refused | forbidden | incomplete`). Seul le
-refus est distingué côté app, via `authModal.expired` ; les autres produisent
-le même toast. Le contrat reste celui décrit ci-dessus, le comportement est en
-retard d'un cran : l'union discriminée existe déjà dans la lib, il reste à la
-remonter à la frontière.
+cache. L'app consulte aussi `lastOutcome` après l'appel : `forbidden` affiche
+un accès refusé (cache conservé), `incomplete` le mode hors ligne, `refused`
+la session expirée. Les sorties anticipées (`isStale`, refresh proactif refusé
+avant la phase réseau) n'ont pas de verdict de phase : la première est un
+abandon de session, la seconde est couverte par `authModal.expired`.
 
 ## 6. Transitions d'identité inter-onglets
 

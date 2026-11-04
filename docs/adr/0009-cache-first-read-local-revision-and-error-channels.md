@@ -90,12 +90,15 @@ constat du click-through 09.5b.
   filtres ne le traversent jamais.
 - **Messages** : `svelte-app/src/lib/utils/sync-error-messages.ts` —
   `describeSyncError(err)` mappe réseau, session, permission, introuvable,
-  validation, serveur et inconnu ; le détail technique reste en console.
+  validation, serveur et inconnu ; les formulaires d'écriture le consultent
+  après leurs résolveurs métier, et le détail technique reste en console.
 - **Fraîcheur** : `SyncFreshnessBanner.svelte`, alimentée par
   `SyncFreshnessStore`, miroir de `onSyncPass` de l'orchestrateur (verdict +
-  `lastSyncAt`). Seule une passe complète avance l'horodatage ; la bannière
-  n'apparaît qu'après une passe incomplète et un horodatage existant, et
-  disparaît au succès suivant. Elle ne dit jamais la connectivité.
+  `lastSyncAt`). Seule une passe complète avance l'horodatage ; au premier boot
+  hors ligne, il est restauré du curseur `syncMeta` de la session précédente
+  (lecture seule). La bannière n'apparaît qu'après une passe incomplète et un
+  horodatage existant, et disparaît au succès suivant. Elle ne dit jamais la
+  connectivité.
 
 ## Alternatives rejetées
 

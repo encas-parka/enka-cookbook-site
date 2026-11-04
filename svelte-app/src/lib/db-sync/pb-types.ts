@@ -103,10 +103,49 @@ export interface PbListOptions extends PbFetchOptions {
 export interface PbBulkOptions {
   /**
    * Sub-requests per batch chunk. Defaults to `PB_BATCH_MAX_REQUESTS`
-   * (mirrors the server `batch.maxRequests` setting); clamped to it —
-   * a larger value would make the server reject the batch.
+   * (conservative client bound — PocketBase's default `batch.maxRequests`);
+   * clamped to it — a larger value would exceed the deployment setting.
    */
   batchSize?: number;
+}
+
+// =============================================================================
+// BATCH OPERATIONS
+// =============================================================================
+
+/**
+ * One collection inside a multi-collection sync batch (`createSyncBatch`).
+ * Operations are queued in call order; payloads are stripped of PocketBase
+ * system fields and of the local `_rev` before they are sent.
+ */
+export interface PbSyncBatchCollection {
+  create(
+    data: Record<string, unknown> & { id?: string },
+  ): PbSyncBatchCollection;
+  /** Create-or-update decided server-side: update when the id exists. */
+  upsert(
+    data: Record<string, unknown> & { id?: string },
+  ): PbSyncBatchCollection;
+  update(id: string, data: Record<string, unknown>): PbSyncBatchCollection;
+  delete(id: string): PbSyncBatchCollection;
+}
+
+/**
+ * Result of a multi-collection batch: server records in operation order.
+ * Delete legs answer no body and are omitted.
+ */
+export interface PbSyncBatchResult {
+  records: PbDoc[];
+}
+
+/**
+ * Batch builder spanning several PocketBase collections. One `send()` = one
+ * `POST /api/batch` = one server transaction. Beyond
+ * `PB_BATCH_MAX_REQUESTS` operations the send is refused, never chunked.
+ */
+export interface PbSyncBatch {
+  collection(name: PbCollectionName): PbSyncBatchCollection;
+  send(): Promise<PbSyncBatchResult>;
 }
 
 // =============================================================================

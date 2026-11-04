@@ -38,7 +38,10 @@
  * - **Pagination**: Uses `getFullList()` for initial sync (auto-paginates internally).
  * - **Batch**: Uses PocketBase native `pb.createBatch()` for bulk operations,
  *   including the native upsert (update when the body carries an existing id,
- *   create otherwise).
+ *   create otherwise). `createSyncBatch()` spans several collections in ONE
+ *   batch — hence one server transaction — with optimistic writes and
+ *   rollback per collection; it refuses more sub-requests than
+ *   `PB_BATCH_MAX_REQUESTS` instead of silently chunking them.
  *
  * Architecture:
  * ```
@@ -71,6 +74,8 @@ import type {
   PbUpdateOptions,
   PbSubscriptionRef,
   PbCollectionName,
+  PbSyncBatch,
+  PbSyncBatchCollection,
 } from "./pb-types";
 import type { PbDoc } from "./aw-types";
 
@@ -384,6 +389,291 @@ function* batchChunks<X>(items: X[], size?: number): Generator<X[]> {
     Math.min(size ?? PB_BATCH_MAX_REQUESTS, PB_BATCH_MAX_REQUESTS),
   );
   for (let i = 0; i < items.length; i += step) yield items.slice(i, i + step);
+}
+
+/**
+ * Lot refusé AVANT toute écriture, locale comme serveur : le nombre de
+ * sous-requêtes dépasse `PB_BATCH_MAX_REQUESTS`. Un lot multi-collections
+ * porte un invariant qui traverse les collections ; le découper en
+ * transactions successives le briserait, donc il est refusé — jamais chunké.
+ */
+export class SyncBatchLimitError extends Error {
+  readonly count: number;
+  readonly limit: number;
+
+  constructor(count: number, limit: number) {
+    super(
+      `Batch of ${count} sub-requests exceeds the ${limit}-request limit (refused, not chunked)`,
+    );
+    this.name = "SyncBatchLimitError";
+    this.count = count;
+    this.limit = limit;
+  }
+}
+
+// =============================================================================
+// ATOMIC BATCH CORE — one server transaction, rollback per collection
+// =============================================================================
+
+type BatchOpKind = "create" | "update" | "upsert" | "delete";
+
+interface BatchOp {
+  kind: BatchOpKind;
+  collection: PbCollectionName;
+  id?: string;
+  data?: Record<string, unknown>;
+}
+
+/**
+ * Dexie mirror per PocketBase collection. A collection absent from this map
+ * (`teams`, `notifications`) has no local mirror: its batch legs are
+ * server-only — nothing to write optimistically, nothing to roll back.
+ */
+const LOCAL_TABLES: Partial<Record<PbCollectionName, Table<PbDoc>>> = {
+  events: db.events as unknown as Table<PbDoc>,
+  products: db.products as unknown as Table<PbDoc>,
+  purchases: db.purchases as unknown as Table<PbDoc>,
+  recipes: db.recipes as unknown as Table<PbDoc>,
+  materiel: db.materiels as unknown as Table<PbDoc>,
+  materiel_loan: db.materielLoans as unknown as Table<PbDoc>,
+  event_materiel: db.eventMateriels as unknown as Table<PbDoc>,
+  event_todos: db.eventTodos as unknown as Table<PbDoc>,
+  teamdocs: db.teamdocs as unknown as Table<PbDoc>,
+  locks: db.locks as unknown as Table<PbDoc>,
+  share_links: db.shareLinks as unknown as Table<PbDoc>,
+  ingredients: db.ingredients as unknown as Table<PbDoc>,
+  categories: db.categories as unknown as Table<PbDoc>,
+  deletions: db.deletions as unknown as Table<PbDoc>,
+};
+
+function localTable(collection: PbCollectionName): Table<PbDoc> | null {
+  return LOCAL_TABLES[collection] ?? null;
+}
+
+/** Rows an operation needs a pre-batch snapshot for (rollback material). */
+function needsSnapshot(op: BatchOp): boolean {
+  return (
+    op.kind === "delete" ||
+    op.kind === "update" ||
+    (op.kind === "upsert" && op.id !== undefined)
+  );
+}
+
+/**
+ * Sends every queued operation through ONE `pb.createBatch()`, so the server
+ * commits them in a single transaction. Each collection with a local mirror
+ * is written optimistically before the call; on failure every collection is
+ * rolled back independently — snapshots restored, rows an optimistic upsert
+ * created removed — so no collection keeps a partial state or an orphan line.
+ *
+ * Shared by the mono-collection `createBatch()` and the multi-collection
+ * `createSyncBatch()`: the transaction boundary and its rollback exist once.
+ * Returns the server bodies in operation order (delete legs have none).
+ *
+ * Operations beyond `PB_BATCH_MAX_REQUESTS` are refused before any write:
+ * the limit is a transaction boundary, never a chunk size.
+ */
+async function sendBatch(
+  pbClient: PocketBase,
+  ops: BatchOp[],
+  tableFor: (collection: PbCollectionName) => Table<PbDoc> | null,
+): Promise<PbDoc[]> {
+  if (ops.length === 0) return [];
+  if (ops.length > PB_BATCH_MAX_REQUESTS) {
+    throw new SyncBatchLimitError(ops.length, PB_BATCH_MAX_REQUESTS);
+  }
+
+  // Snapshots, per collection, before any local write. The map also tells
+  // the rollback which rows existed before the batch (orphan detection).
+  const idsByCollection = new Map<PbCollectionName, string[]>();
+  for (const op of ops) {
+    if (!needsSnapshot(op)) continue;
+    const id = op.id!;
+    const ids = idsByCollection.get(op.collection);
+    if (!ids) idsByCollection.set(op.collection, [id]);
+    else if (!ids.includes(id)) ids.push(id);
+  }
+  const snapshots = new Map<PbCollectionName, Map<string, PbDoc>>();
+  for (const [collection, ids] of idsByCollection) {
+    const table = tableFor(collection);
+    if (!table) continue;
+    const rows = await table.bulkGet(ids);
+    const byId = new Map<string, PbDoc>();
+    rows.forEach((row, index) => {
+      if (row) byId.set(ids[index]!, row);
+    });
+    snapshots.set(collection, byId);
+  }
+
+  // Optimistic local writes, in queue order: a later leg on the same row
+  // must see the previous one's write.
+  for (const op of ops) {
+    const table = tableFor(op.collection);
+    if (!table) continue;
+    switch (op.kind) {
+      case "update": {
+        const current = await table.get(op.id!);
+        if (current) {
+          await table.put({
+            ...current,
+            ...op.data,
+            _rev: (current._rev ?? 0) + 1,
+          } as PbDoc);
+        }
+        break;
+      }
+      case "upsert": {
+        // An id-less upsert stays server-first: PocketBase generates the id
+        // and the confirmation mirrors the created row.
+        if (op.id !== undefined) {
+          const current = await table.get(op.id);
+          await table.put({
+            ...(current ?? {}),
+            ...op.data,
+            _rev: (current?._rev ?? 0) + 1,
+          } as PbDoc);
+        }
+        break;
+      }
+      case "delete":
+        await table.delete(op.id!);
+        break;
+    }
+  }
+
+  try {
+    // One request, one server transaction.
+    const batch = pbClient.createBatch();
+    for (const op of ops) {
+      const sub = batch.collection(op.collection);
+      switch (op.kind) {
+        case "create":
+          sub.create(op.data!);
+          break;
+        case "upsert":
+          sub.upsert(op.data!);
+          break;
+        case "update":
+          sub.update(op.id!, op.data!);
+          break;
+        case "delete":
+          sub.delete(op.id!);
+          break;
+      }
+    }
+
+    const results = await batch.send();
+
+    // Confirm per collection — a mixed batch must never write one
+    // collection's rows into another table — keeping the caller's order.
+    const confirmed = new Map<PbCollectionName, PbDoc[]>();
+    const records: PbDoc[] = [];
+    ops.forEach((op, index) => {
+      const body = results[index]?.body;
+      if (!body) return;
+      const record = body as PbDoc;
+      records.push(record);
+      const rows = confirmed.get(op.collection);
+      if (rows) rows.push(record);
+      else confirmed.set(op.collection, [record]);
+    });
+    for (const [collection, rows] of confirmed) {
+      await tableFor(collection)?.bulkPut(rows);
+    }
+
+    return records;
+  } catch (err) {
+    // Rollback per collection. Restoring the snapshots undoes update/delete
+    // and upserts on existing rows; a row an optimistic upsert CREATED has
+    // no snapshot and is dropped. Creates are never written before the
+    // server confirms, so a failed batch leaves no orphan line anywhere.
+    for (const [collection, byId] of snapshots) {
+      if (byId.size === 0) continue;
+      await tableFor(collection)?.bulkPut([...byId.values()]);
+    }
+    for (const op of ops) {
+      if (
+        op.kind === "upsert" &&
+        op.id !== undefined &&
+        !snapshots.get(op.collection)?.has(op.id)
+      ) {
+        await tableFor(op.collection)?.delete(op.id);
+      }
+    }
+    throw err;
+  }
+}
+
+/**
+ * Creates a batch spanning SEVERAL PocketBase collections. Every queued
+ * operation is sent by ONE `pb.createBatch()`, hence committed in a single
+ * server transaction; the local mirrors of the participating collections are
+ * written optimistically before the call and rolled back together when any
+ * sub-request fails.
+ *
+ * Never chunks: an operation carrying an invariant across collections is
+ * refused (`SyncBatchLimitError`) beyond `PB_BATCH_MAX_REQUESTS`. The `bulk*`
+ * operations remain the tool for independent records of a single collection.
+ *
+ * Collections without a Dexie mirror (`teams`, `notifications`) are
+ * server-only here: the transaction still applies to them, but there is no
+ * local state to write or roll back.
+ *
+ * @example
+ * ```ts
+ * const batch = createSyncBatch(pb);
+ * batch.collection("materiel_loan").create({ ...loan, id: loanId });
+ * batch.collection("event_materiel").create({ ...projection, loanId });
+ * await batch.send();
+ * ```
+ */
+export function createSyncBatch(pbClient: PocketBase): PbSyncBatch {
+  const ops: BatchOp[] = [];
+
+  const batch: PbSyncBatch = {
+    collection(name) {
+      const sub: PbSyncBatchCollection = {
+        create(data) {
+          ops.push({
+            kind: "create",
+            collection: name,
+            data: stripSystemFields(toPlain(data), true),
+          });
+          return sub;
+        },
+        upsert(data) {
+          const stripped = stripSystemFields(toPlain(data), true);
+          ops.push({
+            kind: "upsert",
+            collection: name,
+            id: stripped.id as string | undefined,
+            data: stripped,
+          });
+          return sub;
+        },
+        update(id, data) {
+          ops.push({
+            kind: "update",
+            collection: name,
+            id,
+            data: stripSystemFields(toPlain(data)),
+          });
+          return sub;
+        },
+        delete(id) {
+          ops.push({ kind: "delete", collection: name, id });
+          return sub;
+        },
+      };
+      return sub;
+    },
+
+    async send() {
+      return { records: await sendBatch(pbClient, ops, localTable) };
+    },
+  };
+
+  return batch;
 }
 
 // =============================================================================
@@ -1295,23 +1585,20 @@ export function createSyncCollection<T extends PbDoc>(
   // BATCH OPERATIONS
   // =====================================================================
 
-  interface PendingOp {
-    type: "create" | "update" | "upsert" | "delete";
-    id?: string;
-    data?: Record<string, unknown>;
-  }
-
   /**
-   * Creates a batch builder for atomic multi-operation requests.
-   * Uses PocketBase native `pb.createBatch()`.
+   * Creates a batch builder for this collection, sent through the shared
+   * atomic core: one `pb.createBatch()`, optimistic writes, rollback on
+   * failure. Multi-collection callers use `createSyncBatch()`.
    */
   function createBatch(): CollectionBatch<T> {
-    const ops: PendingOp[] = [];
+    const ops: BatchOp[] = [];
+    const tableFor = () => table as unknown as Table<PbDoc>;
 
     const builder: CollectionBatch<T> = {
       create(data) {
         ops.push({
-          type: "create",
+          kind: "create",
+          collection: collectionName,
           data: stripSystemFields(toPlain(data) as Partial<T>, true),
         });
         return builder;
@@ -1319,7 +1606,8 @@ export function createSyncCollection<T extends PbDoc>(
       upsert(data) {
         const stripped = stripSystemFields(toPlain(data) as Partial<T>, true);
         ops.push({
-          type: "upsert",
+          kind: "upsert",
+          collection: collectionName,
           id: stripped.id as string | undefined,
           data: stripped,
         });
@@ -1327,122 +1615,21 @@ export function createSyncCollection<T extends PbDoc>(
       },
       update(id, data) {
         ops.push({
-          type: "update",
+          kind: "update",
+          collection: collectionName,
           id,
           data: stripSystemFields(toPlain(data)),
         });
         return builder;
       },
       delete(id) {
-        ops.push({ type: "delete", id });
+        ops.push({ kind: "delete", collection: collectionName, id });
         return builder;
       },
 
       async send(): Promise<BatchResult<T>> {
-        if (ops.length === 0) return { records: [] };
-
-        // Snapshot for rollback — update/delete target an existing row;
-        // an upsert carrying an id may too (its pre-batch state, or the
-        // absence of a snapshot, drives the rollback below)
-        const snapshotIds = ops
-          .filter(
-            (op) =>
-              op.type === "update" ||
-              op.type === "delete" ||
-              (op.type === "upsert" && op.id !== undefined),
-          )
-          .map((op) => op.id!);
-        const snapshots =
-          snapshotIds.length > 0 ? await table.bulkGet(snapshotIds) : [];
-
-        // Optimistic local writes
-        for (const op of ops) {
-          switch (op.type) {
-            case "update": {
-              const current = await table.get(op.id!);
-              if (current) {
-                await table.put({
-                  ...current,
-                  ...op.data,
-                  _rev: (current._rev ?? 0) + 1,
-                } as unknown as T);
-              }
-              break;
-            }
-            case "upsert": {
-              // Patch semantics on an existing row, plain put otherwise.
-              // Without an id there is nothing sensible to write yet —
-              // the server generates it and the confirmed bulkPut below
-              // mirrors the created row.
-              if (op.id !== undefined) {
-                const current = await table.get(op.id);
-                await table.put({
-                  ...(current ?? {}),
-                  ...op.data,
-                  _rev: (current?._rev ?? 0) + 1,
-                } as unknown as T);
-              }
-              break;
-            }
-            case "delete":
-              await table.delete(op.id!);
-              break;
-          }
-        }
-
-        try {
-          // PocketBase batch
-          const batch = pb.createBatch();
-
-          for (const op of ops) {
-            switch (op.type) {
-              case "create":
-                batch.collection(collectionName).create(op.data);
-                break;
-              case "upsert":
-                batch.collection(collectionName).upsert(op.data);
-                break;
-              case "update":
-                batch.collection(collectionName).update(op.id!, op.data);
-                break;
-              case "delete":
-                batch.collection(collectionName).delete(op.id!);
-                break;
-            }
-          }
-
-          const results = await batch.send();
-
-          // Confirm
-          const confirmed = results
-            .map((r) => r.body)
-            .filter(Boolean)
-            .map((body) => body as unknown as T);
-
-          if (confirmed.length > 0) {
-            await table.bulkPut(confirmed);
-          }
-
-          return { records: confirmed };
-        } catch (err) {
-          // Rollback: restore snapshots, then drop the rows the optimistic
-          // upserts CREATED locally (no pre-batch snapshot → the record did
-          // not exist; a failed batch leaves no orphan line behind). Creates
-          // are never written locally before send — nothing to undo there.
-          const valid = snapshots.filter(Boolean) as T[];
-          if (valid.length > 0) await table.bulkPut(valid);
-
-          for (const op of ops) {
-            if (op.type === "upsert" && op.id !== undefined) {
-              const wasExisting = snapshots.some(
-                (s) => s && (s as T).id === op.id,
-              );
-              if (!wasExisting) await table.delete(op.id);
-            }
-          }
-
-          throw err;
-        }
+        const records = await sendBatch(pb, ops, tableFor);
+        return { records: records as T[] };
       },
     };
 

@@ -29,11 +29,13 @@ export {
 // Core sync collection
 export {
   createSyncCollection,
+  createSyncBatch,
   mergeByKey,
   pbDate,
   PB_BATCH_MAX_REQUESTS,
   RecordDeletedError,
   RecordNotFoundError,
+  SyncBatchLimitError,
 } from "./pb-collection";
 
 // Refus d'auth du transport realtime (403 `isSameAuth`, récupération bornée)
@@ -88,5 +90,8 @@ export type {
   PbUpdateOptions,
   PbSubscriptionRef,
   PbCollectionName,
+  PbSyncBatch,
+  PbSyncBatchCollection,
+  PbSyncBatchResult,
   PbDoc,
 } from "./pb-types";

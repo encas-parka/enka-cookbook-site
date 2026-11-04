@@ -67,12 +67,16 @@ sequenceDiagram
     App->>App: toast succès / « mode hors ligne » / « session expirée »
 ```
 
-Deux garanties à ne pas casser :
+Trois garanties à ne pas casser :
 
 - **L'ordre purge → cache → réseau.** La purge d'identité précède les trois
   phases : un curseur delta hérité d'une autre identité rend la sync muette
   (curseur étranger, fallback bloqué). Au boot elle est dans
   `initializeAuth` (`finally`), au login dans `GlobalState.#startHydration`.
+- **L'observation démarre au cache.** `loadCache` ouvre le pont liveQuery
+  Dexie (idempotent) avant toute phase réseau : le contenu déjà synchronisé
+  s'affiche même si `startSession` échoue, et les passes suivantes ne
+  relancent pas l'observation (ADR 0009 §1).
 - **Le registre est complet avant l'appel.** `stores/register-sync-stores.ts`
   doit être évalué en premier (`main.ts`) : les pages important les stores en
   lazy, un store non évalué est invisible pour l'orchestrateur. Le test

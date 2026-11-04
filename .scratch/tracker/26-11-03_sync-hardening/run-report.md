@@ -8,6 +8,7 @@
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
 - **HEAD** : `b31e65fa` (ticket 10, code + docs ; le commit de clôture suit) — `mesuré`.
+- **HEAD après 11** : `0bee3ee9` (cache-first `MaterielStore`), `377b6a55` (verdicts stores + observation `ProductsStore`), `f75c4274` (pages + `RetryNotice` + helper + stub jsdom), puis le commit de clôture (docs, ticket, rapport) — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
@@ -42,6 +43,8 @@
 **Canon courant (après 09)** : **128 fichiers / 917 tests verts** (`/tmp/orchestrate/tests-09-full.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-09-final.log`) ; cycles **430 fichiers / 1833 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-09.log`).
 
 **Canon courant (après 10)** : **130 fichiers / 920 tests verts** (`/tmp/orchestrate/tests-10-full.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-10-tierB.log`) ; cycles **432 fichiers / 1843 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-10.log`).
+
+**Canon courant (après 11)** : **134 fichiers / 937 tests verts** (`/tmp/orchestrate/tests-11-full.log`) ; check **202 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-11-tierC-final.log`) ; cycles **440 fichiers / 1887 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-11.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -109,6 +112,8 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 25 | `App.svelte` promeut `initError \|\| productsStore.error` en alerte globale authentifiée ; 8 pages remplacent leur contenu par `alert-error` | `mesuré` | `App.svelte` :: `displayError` ; `grep -rn "\.error}" svelte-app/src/lib/routes` |
 | 26 | Aucune fonction `describeSyncError` ; « Something went wrong. » est le message SDK status 0 | `mesuré` | `grep -rn describeSyncError svelte-app/src` → 0 ; `docs/adr/0009` |
 | 27 | `MaterielStore` affiche l'optimisme (remplace `#raw`), `ProductsStore` ne le voit pas (fingerprint) | `mesuré` | audit F5 ; code |
+
+**État après 11** : les faits 20–23 sont corrigés (voir § 11 — faits ancrés à la livraison) ; 24–27 relèvent de 12 (optimisme) et 13 (canaux d'erreur).
 
 ### D4 — écriture (14, 15, 16, 17, 18, 19, 20)
 
@@ -229,6 +234,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **Seam** : `FakePocketBase` dont `getFullList` rejette (réseau), Dexie seedé ; montage de page/composant via `mountSvelte`.
 - **Docs** : ADR 0009 (déjà écrit), `docs/svelte-app.md` § Pattern store (contrat verdict), `docs/flux-session.md` §1.
 - **Piège** : les pages keyées par `eventId` doivent lire le verdict sans créer de boucle d'effet (marquage seulement sur `ready`/`stale`).
+- **Livré** : voir § 11 — faits ancrés à la livraison. Écarts au pont : le verdict est porté par les stores (type partagé `stores/init-verdict.ts`) et non par les pages ; le marquage vit dans un helper commun `utils/scoped-init.svelte.ts` (les trois pages le consomment) ; le retry UI est un composant `RetryNotice`.
 
 ### 12 — Lecture : visibilité de l'optimisme (`_rev`)
 
@@ -362,7 +368,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | **08** | `db-sync/pb-collection.ts`, `pb-types.ts`, `pb-sync.ts` ; `revalidate-gate.ts` (suppression) ; 9 stores (retrait gate) | **`pb-collection` (hot)**, tous les stores |
 | **09** | `db-sync/pb-collection.ts`, `pb-types.ts`, `session-orchestrator.ts` ; `stores/EventsStore` | **`pb-collection` (hot)**, `session-orchestrator`, `EventsStore` |
 | **10** | `stores/NativeTeamsStore`, `RecipesStore` ; `stores/GlobalState` (capacité seulement) | `GlobalState` (07), `RecipesStore` (13, 17) |
-| **11** | `stores/MaterielStore`, `ProductsStore`, `EventMaterielStore`, `EventTodosStore` ; routes `EventMaterielPage`, `EventTodosPage`, `EventProductsPage` ; composants retry | `MaterielStore` (17, 19, 20), `ProductsStore` (06, 12, 13, 17, 18), pages (13) |
+| **11** | `stores/MaterielStore`, `ProductsStore`, `EventMaterielStore`, `EventTodosStore` ; `stores/init-verdict.ts` ; `utils/scoped-init.svelte.ts` ; routes `EventMaterielPage`, `EventTodosPage`, `EventProductsPage` ; `components/ui/RetryNotice.svelte` ; harnais `setup.ts` (stub `element.animate`) | `MaterielStore` (17, 19, 20), `ProductsStore` (06, 12, 13, 17, 18), pages (13) |
 | **12** | `db-sync/aw-bridge.ts`, `pb-collection.ts`, `aw-types.ts` ; `stores/ProductsStore` ; types | **`pb-collection` (hot)**, `ProductsStore` |
 | **13** | `App.svelte` ; 6–8 stores (`#error`) ; 8 routes/pages ; nouveau helper ; nouvelle bannière ; `StatusBar` | `App.svelte` (nouveau), stores, pages, `StatusBar` (05, 07) |
 | **14** | nouvelle migration `pb_migrations` ; `scripts_dev/3-import-pb.ts`, `validate-migration.ts`, `2-transform-data.ts` (lecture) ; `types/pb-generated.ts` ; `docs/pocketbase_collections.md` | `pb-generated.ts` (types partagés), docs schéma |
@@ -636,6 +642,76 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
   (régularisation complète au backlog `26-11-03_debt_teams-singular-sync.md`) ;
   `session-orchestrator.ts` non touché ; `docs/ui-conventions.md` (WIP étranger)
   non touché, non committé.
+
+### 11 — faits ancrés à la livraison
+
+- `0bee3ee9` (cache-first `MaterielStore`), `377b6a55` (verdicts des stores +
+  observation `ProductsStore`), `f75c4274` (pages + `RetryNotice` + helper
+  `scoped-init` + stub jsdom), puis le commit de clôture : `mesuré`. `bun run
+  check` 0/0 après chaque tier (`/tmp/orchestrate/check-11-tierA.log`,
+  `-tierB.log`, `-tierC-final.log`).
+- **Cache-first session** : `MaterielStore.#startObservation` est idempotent
+  (une souscription vivante n'est pas remplacée) ; `loadCache` l'appelle après
+  le garde d'identité, donc après la purge faite par l'orchestrateur et avant
+  tout fetch ; l'appel en fin de `#runRevalidation` disparaît. Test
+  `stores-session-fullsync.test.ts` § cache-first : boot hors ligne, cache
+  affiché avec **zéro** `getFullList`, puis passe en échec qui laisse le cache
+  rendu.
+- **Verdict** : `stores/init-verdict.ts` (`ready | stale | failed`).
+  `EventMaterielStore` / `EventTodosStore` rendent `ready` après un fetch
+  réussi, sinon `stale` si la table Dexie du scope a au moins une row, `failed`
+  sinon ; `#lastVerdict` rend le même verdict à une ré-initialisation du même
+  event ; `retry(eventId)` relance l'init. `ProductsStore.initialize` porte le
+  même contrat, `#hasCacheForEvent` lisant le snapshot des trois tables
+  (produits, achats, besoins). Contrat `initialize`/`retry` documenté pour les
+  tickets qui partagent `ProductsStore` (12, 13, 17, 18).
+- **ProductsStore — contrat modifié** : le liveQuery est ouvert juste après la
+  pose du scope, **avant** les deux `initialFetch` ; un échec réseau ne jette
+  plus, il rend `failed`/`stale`. `products-store-scope-guard.test.ts` inverse
+  l'ancienne attente (`rejects.toThrow` → verdict `failed`, garde libérée).
+  `#syncing` est remis à `false` dans le catch — il restait vrai après un échec
+  (fuite trouvée en passant, sans consommateur UI). `hasDataFor(eventId)` est
+  ajouté pour que la page produits lève ses squelettes dès que le cache du
+  périmètre est rendu.
+- **Pages** : les trois effects d'init passent par `createScopedInit`
+  (`utils/scoped-init.svelte.ts`) — un essai par id, `doneFor` seulement pour
+  `ready`/`stale`, `failedFor` pour offrir le retry, `inFlightFor` non réactif
+  contre le doublon, abandon si l'id a changé pendant la passe. Le retry
+  (`RetryNotice` → `helper.retry()` → `store.retry(id)`) ne re-marque pas
+  lui-même : le helper marque au succès. `EventMaterielPage` masque son alerte
+  d'erreur historique quand le retry est affiché (pas de double canal ; le
+  reste des canaux appartient à 13).
+- **Écart assumé — retry complet** : `retry` rejoue `initialize` /
+  `initializeForEvent` (pont recréé) au lieu d'une passe fetch seule. Seul
+  `failed` expose le bouton, donc il n'y a pas de contenu caché à faire
+  clignoter ; une reprise réussie rend `ready`.
+- **Preuve page** : `EventTodosPage.init-failure.test.ts` monte la vraie page
+  (route et stores de session doublés, transport factice) : un seul essai
+  réseau après 20 ticks, texte « aucune copie locale », puis clic sur
+  « Réessayer » avec le réseau rétabli → la row apparaît sans navigation.
+  `scoped-init.test.ts` couvre les trois états + changement de périmètre ;
+  `RetryNotice.test.ts` le clic et l'état désactivé.
+- **Harnais** : jsdom n'implémente pas `Element.prototype.animate` ; une
+  transition (`transition:fade`) d'une page montée en test le déclenche. Stub
+  central ajouté à `harness/setup.ts` (à côté de `getAnimations`) et canon
+  `docs/svelte-app.md` § Canons de vérification mis à jour.
+- **Tests** : +17 (920 → 937), fichiers 130 → 134. Détail :
+  `stores-session-fullsync` +1, `EventTodosStore` +3,
+  `event-materiel-store-resync` +3, `products-store-init-verdict` +3 (neuf),
+  `products-store-scope-guard` −1/+1 (inversion), `scoped-init` +4,
+  `RetryNotice` +2, `EventTodosPage.init-failure` +1. Suite complète :
+  134 fichiers / 937 tests (`/tmp/orchestrate/tests-11-full.log`).
+- **Cycles** : 1843 → 1887 arêtes (modules neufs + test de page), 4 SCC
+  baseline, aucun nouveau (`/tmp/orchestrate/cycles-11.log`).
+- **Docs** : `docs/svelte-app.md` § Pattern store (cache-first + contrat de
+  verdict + pointeur helper) et § Canons de vérification (stub `animate`) ;
+  `docs/flux-session.md` §1 (« L'observation démarre au cache »). ADR 0009
+  relu : rien de faux, aucune réécriture. Pointers durables : verdict porté par
+  les stores, marquage par le helper, retry marqué au succès, `failed` seul
+  expose l'action.
+- **Hors périmètre** : `docs/ui-conventions.md` (WIP étranger) non touché, non
+  committé ; les canaux d'erreur de page (suppression des `alert-error`,
+  `describeSyncError`, bannière) restent au ticket 13.
 
 ## Code review intermédiaire — propositions (non tranchées)
 

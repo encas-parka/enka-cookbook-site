@@ -77,7 +77,8 @@ import {
  *   CRUD      → PocketBase → realtime → Dexie → liveQuery → #onDataChange
  *
  * @usage
- * await productsStore.initialize('eventId');
+ * const verdict = await productsStore.initialize('eventId'); // ready | stale | failed
+ * if (verdict === 'failed') await productsStore.retry('eventId');
  * productsStore.setSearchQuery('pâtes');
  * const product = productsStore.getEnrichedProductById('abc');
  */

@@ -16,6 +16,7 @@
    *   ne charge jamais ce parcours.
    */
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import {
@@ -613,6 +614,7 @@
   async function doSubmit(
     materiels: { materielId: string; materielName: string; quantity: number }[],
   ) {
+    if (!allowWrite()) return;
     loading = true;
 
     try {
@@ -702,6 +704,7 @@
   }
 
   async function confirmCancelReservation() {
+    if (!allowWrite()) return;
     if (!loanId) return;
     showCancelConfirm = false;
     loading = true;

@@ -7,6 +7,7 @@
   import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { ResourceLockedError } from "$lib/services/pb-locks";
   import type { EnrichedEvent } from "$lib/types/events.d";
   import type { RecettesTypeR } from "$lib/types/recipes.types";
@@ -34,6 +35,7 @@
   });
 
   async function handleConfirm() {
+    if (!allowWrite()) return;
     if (!selectedEventId) return;
     isSubmitting = true;
 

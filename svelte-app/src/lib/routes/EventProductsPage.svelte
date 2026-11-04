@@ -43,6 +43,7 @@
   import { globalState, hoverHelp } from "$lib/stores/GlobalState.svelte";
   // Services
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { UnitConverter } from "$lib/utils/UnitConverter";
 
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
@@ -264,6 +265,7 @@
 
   // Validation rapide individuelle
   async function handleQuickValidation(product: any, productInDateRange: any) {
+    if (!allowWrite()) return;
     try {
       const missingQuantities = productInDateRange.missingQuantities || [];
       if (missingQuantities.length === 0) {

@@ -3,6 +3,7 @@
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
@@ -54,6 +55,7 @@
   }
 
   async function handleSubmit(data: any) {
+    if (!allowWrite()) return;
     loading = true;
     error = null;
     try {
@@ -85,6 +87,7 @@
   }
 
   async function handleDelete() {
+    if (!allowWrite()) return;
     if (!activeMaterielId) return;
     loading = true;
     try {

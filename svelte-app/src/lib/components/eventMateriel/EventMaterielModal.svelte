@@ -16,6 +16,7 @@
   import EventMaterielForm from "$lib/components/eventMateriel/EventMaterielForm.svelte";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import type {
     UpdateEventMaterielData,
@@ -119,6 +120,7 @@
 
   // ---- Create ----
   async function handleCreate(data: CreateEventMaterielData) {
+    if (!allowWrite()) return;
     error = null;
     try {
       if (
@@ -156,6 +158,7 @@
 
   // ---- Update ----
   async function handleUpdate(data: CreateEventMaterielData) {
+    if (!allowWrite()) return;
     if (!activeItemId) return;
     error = null;
     try {
@@ -200,6 +203,7 @@
 
   // ---- Link / Reattach ----
   async function handleLinkToHeader(headerId: string) {
+    if (!allowWrite()) return;
     if (!activeItemId) return;
     try {
       await toastService.track(
@@ -216,6 +220,7 @@
   }
 
   async function handleReattachSelect() {
+    if (!allowWrite()) return;
     if (!reattachTargetId || !activeItemId) return;
     try {
       const result = await toastService.track(
@@ -239,6 +244,7 @@
 
   // ---- Delete ----
   async function handleDelete() {
+    if (!allowWrite()) return;
     if (!activeItemId) return;
     error = null;
     try {

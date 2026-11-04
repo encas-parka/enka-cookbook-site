@@ -21,6 +21,7 @@
   import RecipesManager from "./RecipesManager.svelte";
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
   import { getProductTypeInfo } from "@/lib/utils/products-display";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
 
   // Modal Components
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
@@ -53,6 +54,7 @@
   }
 
   function saveAllAndClose() {
+    if (!allowWrite()) return;
     modalState?.saveAllChanges().then(() => {
       modalState?.resetForms();
       onClose();

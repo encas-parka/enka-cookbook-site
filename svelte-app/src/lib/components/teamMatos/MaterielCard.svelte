@@ -6,7 +6,7 @@
   } from "$lib/types/materiel.types";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
-  import { online } from "svelte/reactivity/window";
+  import { isOnline } from "$lib/utils/write-guard.svelte";
   import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
   import {
     getMaterielTypeBadgeClass,
@@ -60,7 +60,7 @@
 
   // L'utilisateur peut-il éditer ?
   const canEdit = $derived.by(() => {
-    if (!online.current) return false;
+    if (!isOnline()) return false;
     if (!globalState.userId) return false;
 
     // Owner = user

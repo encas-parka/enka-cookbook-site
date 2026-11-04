@@ -16,6 +16,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
@@ -294,6 +295,7 @@
   }
 
   async function handleDelete() {
+    if (!allowWrite()) return;
     if (!deleteTarget) return;
     try {
       await eventMaterielStore.deleteItem(deleteTarget.id);
@@ -312,6 +314,7 @@
     where: string;
     notes?: string;
   }) {
+    if (!allowWrite()) return;
     if (!allocatingForHeaderId) return;
     const header = eventMaterielStore.items.find(
       (i) => i.id === allocatingForHeaderId,

@@ -3,6 +3,7 @@
   import { route } from "$lib/router";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
 
   /**
    * Bandeau d'invitation RSVP, partagé par toute la branche /event/:id
@@ -20,6 +21,7 @@
   );
 
   async function respond(accept: boolean) {
+    if (!allowWrite()) return;
     if (!eventId) return;
     isBusy = true;
     try {

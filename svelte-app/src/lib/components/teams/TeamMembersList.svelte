@@ -14,6 +14,7 @@
   import ManageMemberModal from "./ManageMemberModal.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
 
   interface Props {
     team: EnrichedTeam;
@@ -69,6 +70,7 @@
 
   // Quitter l'équipe
   async function leaveTeam() {
+    if (!allowWrite()) return;
     if (!currentUserId) return;
 
     const myMembership = team.members.find((m) => m.userId === currentUserId);
@@ -117,6 +119,7 @@
 
   // Renvoyer une invitation à un membre via le store
   async function resendInvite(member: (typeof team.members)[number]) {
+    if (!allowWrite()) return;
     if (!canManageMembers) return;
 
     resendingInvite = member.id;

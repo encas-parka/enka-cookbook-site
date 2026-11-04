@@ -3,6 +3,7 @@
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { navigate } from "$lib/router";
   import { fade } from "svelte/transition";
   import { Save, PlusIcon } from "@lucide/svelte";
@@ -133,6 +134,7 @@
    * Crée le document
    */
   async function handleCreate() {
+    if (!allowWrite()) return;
     if (!isValid || isSaving || !team || !teamId) return;
 
     isSaving = true;

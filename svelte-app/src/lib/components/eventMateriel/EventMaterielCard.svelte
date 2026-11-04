@@ -25,7 +25,7 @@
     Wrench,
     Zap,
   } from "@lucide/svelte";
-  import { online } from "svelte/reactivity/window";
+  import { isOnline } from "$lib/utils/write-guard.svelte";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
 
   interface Props {
@@ -99,7 +99,7 @@
   // Can edit derived
   const canUserEdit = $derived.by(() => {
     if (!canEdit) return false;
-    if (!online.current) return false;
+    if (!isOnline()) return false;
     if (!globalState.isAuthenticated) return false;
     return true;
   });

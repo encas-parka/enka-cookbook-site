@@ -180,3 +180,43 @@ describe("CreateCategoryModal — validation et annulation", () => {
     expect(await serverCategories()).toHaveLength(0);
   });
 });
+
+describe("CreateCategoryModal — garde hors ligne", () => {
+  beforeEach(async () => {
+    await resetState();
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    window.dispatchEvent(new Event("offline"));
+  });
+
+  afterEach(() => {
+    cleanupSvelte();
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: true,
+    });
+    window.dispatchEvent(new Event("online"));
+  });
+
+  it("le submit hors ligne est refusé avec un message, sans écrire ni fermer", async () => {
+    const created: string[] = [];
+    const { target, holder } = mountModal((name) => created.push(name));
+
+    setInputValue(nameInput(target), "Bouchées salées");
+    submit(target);
+    flushSync();
+
+    expect(toastStub.warning).toHaveBeenCalledWith(
+      "Connexion requise pour enregistrer",
+      { autoCloseDelay: 3000 },
+    );
+    expect(toastStub.success).not.toHaveBeenCalled();
+    expect(created).toEqual([]);
+    expect(holder.open).toBe(true);
+    // La lecture reste possible : le formulaire et sa saisie sont intacts.
+    expect(nameInput(target).value).toBe("Bouchées salées");
+    expect(await serverCategories()).toHaveLength(0);
+  });
+});

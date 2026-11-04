@@ -4,6 +4,7 @@
   import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import TeamMembersList from "./TeamMembersList.svelte";
   import TeamFormFields from "./TeamFormFields.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
@@ -76,6 +77,7 @@
 
   // Sauvegarder les modifications
   async function saveSettings() {
+    if (!allowWrite()) return;
     if (!team || !hasChanges) return;
 
     loading = true;
@@ -96,6 +98,7 @@
 
   // Supprimer l'équipe
   async function deleteTeam() {
+    if (!allowWrite()) return;
     if (!team) return;
 
     loading = true;
@@ -120,6 +123,7 @@
 
   // Envoyer les invitations
   async function sendInvitations() {
+    if (!allowWrite()) return;
     if (!team || invitedEmails.length === 0) return;
 
     inviteLoading = true;

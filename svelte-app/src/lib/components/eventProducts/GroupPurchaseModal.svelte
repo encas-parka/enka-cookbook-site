@@ -5,6 +5,7 @@
     resolveProductWriteError,
   } from "$lib/stores/ProductsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import type { EnrichedProduct, DeliveryStatus } from "$lib/types/store.types";
   import { formatDateWdDayMonthShort } from "$lib/utils/date-helpers";
@@ -76,6 +77,7 @@
   });
 
   async function handleSubmit() {
+    if (!allowWrite()) return;
     if (!isFormValid || loading) return;
 
     loading = true;

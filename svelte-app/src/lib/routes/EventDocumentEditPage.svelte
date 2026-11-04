@@ -3,6 +3,7 @@
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite, isOnline } from "$lib/utils/write-guard.svelte";
   import { navigate, route, searchParams } from "$lib/router";
   import { onDestroy, onMount } from "svelte";
   import { fade } from "svelte/transition";
@@ -196,6 +197,9 @@
   const AUTOSAVE_DELAY = 300000; // 5 minutes
 
   async function performAutosave() {
+    // Sauvegarde de fond : hors ligne elle est simplement sautée, sans toast
+    // répété — le save manuel portera le message (ADR 0009 §5).
+    if (!isOnline()) return;
     // 1. Heartbeat : rafraîchir le lock si on le détient (avant le early return)
     if (lockedResourceId && globalState.userId) {
       try {
@@ -394,6 +398,7 @@
   // ============================================================================
 
   async function handleSave() {
+    if (!allowWrite()) return;
     if (!isValid || !storeDoc) return;
     // Si un autosave est en cours, on mémorise la demande pour l'exécuter après
     if (isSaving) {

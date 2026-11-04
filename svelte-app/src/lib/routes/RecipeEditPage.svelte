@@ -3,6 +3,7 @@
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { locksService, type Lock as PbLock } from "$lib/services/pb-locks";
   import { route, navigate } from "$lib/router";
   import { Save, Lock, Copy, Trash2 } from "@lucide/svelte";
@@ -439,6 +440,7 @@
   // ============================================================================
 
   async function save(): Promise<void> {
+    if (!allowWrite()) return;
     if (!recipe || isSaving || !globalState.userId) return;
 
     const isValid = validateRecipe(recipe, validationErrors);
@@ -518,6 +520,7 @@
   }
 
   async function handleDelete(): Promise<void> {
+    if (!allowWrite()) return;
     if (!recipeId) return;
 
     isDeleting = true;

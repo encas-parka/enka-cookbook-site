@@ -3,6 +3,7 @@
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { navigate } from "$lib/router";
   import { onDestroy, onMount } from "svelte";
   import {
@@ -427,6 +428,7 @@
    * Sauvegarde le document
    */
   async function handleSave() {
+    if (!allowWrite()) return;
     if (!isValid || isSaving || !storeDoc || !docId) return;
 
     isSaving = true;

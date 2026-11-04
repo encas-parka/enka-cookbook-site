@@ -20,6 +20,7 @@
   } from "$lib/types/events";
   import { nanoid } from "nanoid";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
@@ -134,6 +135,7 @@
   }
 
   async function handleSave(createAnother = false) {
+    if (!allowWrite()) return;
     if (!taskName.trim()) {
       toastService.warning("Le titre de la tâche est requis");
       return;

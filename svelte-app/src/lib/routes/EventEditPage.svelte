@@ -3,6 +3,7 @@
   import PermissionsManager from "$lib/components/PermissionsManager.svelte";
 
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { getContributors } from "$lib/utils/event-stats-helpers";
@@ -488,6 +489,7 @@
    * Handler pour "Enregistrer et quitter"
    */
   async function handleSaveAndLeave() {
+    if (!allowWrite()) return;
     const success = await saveEventData();
     if (success) {
       // On libère le verrou impérativement après le succès de la sauvegarde
@@ -634,6 +636,7 @@
    * Sauvegarde manuelle avec libération du lock
    */
   async function handleSave() {
+    if (!allowWrite()) return;
     isBusy = true;
 
     const success = await saveEventData();

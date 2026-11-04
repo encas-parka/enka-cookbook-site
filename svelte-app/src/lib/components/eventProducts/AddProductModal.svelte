@@ -15,6 +15,7 @@
     resolveProductWriteError,
   } from "$lib/stores/ProductsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import {
     getProductTypeInfo,
     getProductTypeRawKey,
@@ -97,6 +98,7 @@
   let isArchiveMode = $derived(productsStore.isEventPassed);
 
   async function handleSubmit(keepOpen: boolean = false) {
+    if (!allowWrite()) return;
     if (loading) return;
 
     showErrors = true;

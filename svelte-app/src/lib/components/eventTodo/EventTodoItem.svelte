@@ -14,6 +14,7 @@
   import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import CheckboxBadge from "../ui/CheckboxBadge.svelte";
 
   interface Props {
@@ -87,6 +88,7 @@
   });
 
   async function handleToggleStatus() {
+    if (!allowWrite()) return;
     if (isUpdating || disabled) return;
 
     // Simplified: toggle between todo and done
@@ -106,6 +108,7 @@
   }
 
   async function handleToggleAssign() {
+    if (!allowWrite()) return;
     if (!globalState.userId || isUpdating) return;
 
     // Relation PB multi-valuée : on ajoute ou retire l'utilisateur courant du

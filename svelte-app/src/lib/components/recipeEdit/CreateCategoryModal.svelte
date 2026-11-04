@@ -2,6 +2,7 @@
   import { Plus, TriangleAlert, Tag } from "@lucide/svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
@@ -60,6 +61,7 @@
    * Création de la catégorie
    */
   async function handleSubmit() {
+    if (!allowWrite()) return;
     if (loading) return;
 
     // Afficher les erreurs de validation

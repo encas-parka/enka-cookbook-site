@@ -18,6 +18,7 @@
   import type { EventsStore } from "$lib/stores/EventsStore.svelte";
   import { nanoid } from "nanoid";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import {
     getOrEnsureShareLinks,
     regenerateShareLink,
@@ -262,6 +263,7 @@
 
   // Fonction pour valider et envoyer les invitations
   async function validateInvitations() {
+    if (!allowWrite()) return;
     if (!eventId) {
       toastService.error("ID d'événement manquant");
       return;
@@ -305,6 +307,7 @@
 
   // Fonction de désinscription (change le statut en "declined")
   async function handleUnregister() {
+    if (!allowWrite()) return;
     if (!eventId || !userId) return;
 
     const confirmed = confirm(
@@ -327,6 +330,7 @@
   }
 
   async function handleBack() {
+    if (!allowWrite()) return;
     try {
       await toastService.track(
         eventsStore.updateContributorStatus(eventId, userId, "accepted"),

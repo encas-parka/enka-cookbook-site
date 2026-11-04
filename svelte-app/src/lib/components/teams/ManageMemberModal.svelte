@@ -12,6 +12,7 @@
   } from "$lib/types/aw_native_team.d";
   import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
@@ -69,6 +70,7 @@
 
   // Sauvegarder les modifications
   async function handleSubmit() {
+    if (!allowWrite()) return;
     if (!canSubmit || loading) return;
 
     // Pas de changement - fermer sans opérer

@@ -12,6 +12,7 @@
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import type { FuzzyIngredientResult } from "$lib/types/recipes.types";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import type { Ingredient } from "$lib/types/recipes.types";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
@@ -190,6 +191,7 @@
    * Création de l'ingrédient
    */
   async function handleSubmit() {
+    if (!allowWrite()) return;
     if (loading) return;
 
     // Afficher les erreurs de validation

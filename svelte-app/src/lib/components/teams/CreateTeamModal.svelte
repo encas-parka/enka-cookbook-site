@@ -8,6 +8,7 @@
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import { toastService } from "@/lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
 
   interface Props {
     isOpen: boolean;
@@ -50,6 +51,7 @@
 
   // Créer l'équipe
   async function createTeam() {
+    if (!allowWrite()) return;
     if (!teamName.trim()) {
       error = "Le nom de l'équipe est requis";
       return;
@@ -82,6 +84,7 @@
 
   // Envoyer les invitations
   async function sendInvitations() {
+    if (!allowWrite()) return;
     if (!createdTeamId || invitedEmails.length === 0) return;
 
     // ⚡️ Capturer l'ID et les données AVANT de fermer le modal

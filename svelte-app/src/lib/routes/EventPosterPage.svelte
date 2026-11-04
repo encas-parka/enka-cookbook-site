@@ -8,7 +8,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { navigate, route } from "$lib/router";
   import { AlertCircle, Info, Printer } from "@lucide/svelte";
-  import { online } from "svelte/reactivity/window";
+  import { allowWrite, isOnline } from "$lib/utils/write-guard.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import LeftPanel from "../components/ui/LeftPanel.svelte";
 
@@ -95,7 +95,7 @@
   // Check if user has accepted invitation — même gate que les autres pages
   const canEdit = $derived.by(() => {
     if (!event) return false;
-    if (!online.current) return false;
+    if (!isOnline()) return false;
 
     return eventsStore.canUserEditEvent(eventId, globalState.userId || "");
   });
@@ -192,6 +192,7 @@
   }
 
   async function saveConfig() {
+    if (!allowWrite()) return;
     try {
       await eventsStore.savePosterConfig(eventId, $state.snapshot(config));
       globalState.toast.success("Configuration sauvegardée", {

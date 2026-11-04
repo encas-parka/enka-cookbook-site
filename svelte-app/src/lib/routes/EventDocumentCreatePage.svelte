@@ -3,6 +3,7 @@
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { navigate } from "$lib/router";
   import { fade } from "svelte/transition";
   import { Save } from "@lucide/svelte";
@@ -74,6 +75,7 @@
 
   // Création
   async function handleCreate() {
+    if (!allowWrite()) return;
     if (!isValid || isSaving) return;
     isSaving = true;
     try {

@@ -3,6 +3,7 @@
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { navigate, route } from "$lib/router";
   import { Save } from "@lucide/svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
@@ -163,6 +164,7 @@
   // ============================================================================
 
   async function save(): Promise<void> {
+    if (!allowWrite()) return;
     if (!recipe || isSaving || !globalState.userId) return;
 
     const isValid = validateRecipe(recipe, validationErrors);

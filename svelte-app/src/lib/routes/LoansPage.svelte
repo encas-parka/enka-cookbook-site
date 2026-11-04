@@ -9,6 +9,7 @@
   import LoanCard from "$lib/components/teamMatos/LoanCard.svelte";
   import { route, navigate, navigateTo } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
 
   // État de la page
   let activeTeamId = $state<string | null>(null);
@@ -36,6 +37,7 @@
 
   // Actions sur les emprunts
   async function handleAcceptLoan(loanId: string) {
+    if (!allowWrite()) return;
     try {
       await materielStore.acceptLoan(loanId);
       toastService.success("Emprunt accepté avec succès");
@@ -46,6 +48,7 @@
   }
 
   async function handleCancelLoan(loanId: string) {
+    if (!allowWrite()) return;
     try {
       await materielStore.cancelLoan(loanId);
       toastService.success("Emprunt annulé avec succès");
@@ -56,6 +59,7 @@
   }
 
   async function handleCompleteLoan(loanId: string) {
+    if (!allowWrite()) return;
     try {
       await materielStore.completeLoan(loanId);
       toastService.success("Emprunt terminé avec succès");
@@ -66,6 +70,7 @@
   }
 
   async function handleDeleteLoan(loanId: string) {
+    if (!allowWrite()) return;
     try {
       await materielStore.deleteLoan(loanId);
       toastService.success("Emprunt supprimé avec succès");

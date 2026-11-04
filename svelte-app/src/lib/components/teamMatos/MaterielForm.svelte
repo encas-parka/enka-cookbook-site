@@ -12,6 +12,7 @@
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import TeamMaterielNameSuggest from "./TeamMaterielNameSuggest.svelte";
   import Suggestions from "$lib/components/ui/Suggestions.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
@@ -192,6 +193,7 @@
    * soumet l'état post-geste, jamais celui d'ouverture.
    */
   async function handleRepairGesture(scrap: boolean) {
+    if (!allowWrite()) return;
     if (!initialValues || !isGestureQuantityValid || gestureBusy) return;
     const n = gestureQuantity;
     gestureBusy = true;

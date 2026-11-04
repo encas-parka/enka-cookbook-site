@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { describeSyncError } from "../sync-error-messages";
+import { describeBootError, describeSyncError } from "../sync-error-messages";
 
 describe("describeSyncError — canal de message utilisateur", () => {
   it("échec réseau (status 0) : serveur injoignable, pas « Something went wrong. »", () => {
@@ -59,5 +59,36 @@ describe("describeSyncError — canal de message utilisateur", () => {
     expect(describeSyncError(undefined)).toBe(
       "Une erreur est survenue. Réessayez.",
     );
+  });
+});
+
+describe("describeBootError — écran fatal sans cache", () => {
+  it("réseau : serveur injoignable, action de rechargement, aucune mention du cache", () => {
+    const message = describeBootError({ status: 0 });
+
+    expect(message).toContain("serveur injoignable");
+    expect(message).toContain("rechargez la page");
+    expect(message).not.toContain("cache");
+    expect(message).not.toContain("Something went wrong");
+    expect(describeBootError(new TypeError("fetch failed"))).toBe(message);
+  });
+
+  it("session invalide : porte de reconnexion cohérente", () => {
+    const message = describeBootError({ status: 401 });
+
+    expect(message).toContain("session invalide");
+    expect(message).toContain("reconnecter");
+    expect(message).not.toContain("cache");
+  });
+
+  it("tout autre échec : repli neutre avec rechargement", () => {
+    const message = describeBootError({ status: 500 });
+
+    expect(message).toBe(
+      "L'application n'a pas pu démarrer. Rechargez la page pour réessayer.",
+    );
+    expect(describeBootError({ status: 403 })).toBe(message);
+    expect(describeBootError(undefined)).toBe(message);
+    expect(message).not.toContain("cache");
   });
 });

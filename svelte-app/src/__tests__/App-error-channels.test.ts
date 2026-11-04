@@ -45,9 +45,12 @@ vi.mock("$lib/services/toast.service.svelte", async () => {
   return mockToastService();
 });
 
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { flushSync } from "svelte";
 import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
+import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import { globalState } from "$lib/stores/GlobalState.svelte";
 import App from "../App.svelte";
 
 /** Le store fautif est doublé : la racine ne doit plus le consulter. */
@@ -90,6 +93,11 @@ vi.mock("$lib/stores/GlobalState.svelte", () => {
 });
 
 describe("App — canaux d'erreur", () => {
+  beforeEach(() => {
+    vi.mocked(globalState.initializeAuth).mockReset();
+    vi.mocked(globalState.initializeAuth).mockResolvedValue(undefined);
+  });
+
   afterEach(() => cleanupSvelte());
 
   it("ne promeut plus une erreur de store en alerte globale", async () => {
@@ -100,5 +108,24 @@ describe("App — canaux d'erreur", () => {
 
     expect(target.textContent).not.toContain("internal database failure");
     expect(target.textContent).not.toContain("PocketBase respondit");
+  });
+
+  it("le boot fatal parle du démarrage, jamais d'un cache absent", async () => {
+    vi.mocked(globalState.initializeAuth).mockRejectedValueOnce(
+      new TypeError("fetch failed"),
+    );
+
+    const target = mountSvelte(App);
+    await waitForCondition(
+      () => target.textContent?.includes("n'a pas pu démarrer") === true,
+      "écran ERROR rendu",
+      100,
+      flushSync,
+    );
+
+    expect(target.textContent).toContain("serveur injoignable");
+    expect(target.textContent).toContain("rechargez la page");
+    expect(target.textContent).not.toContain("données du cache");
+    expect(target.textContent).not.toContain("Reconnectez-vous");
   });
 });

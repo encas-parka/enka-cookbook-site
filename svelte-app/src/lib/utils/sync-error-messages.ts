@@ -17,6 +17,23 @@ const VALIDATION_MESSAGE = "Requête invalide";
 const SERVER_MESSAGE = "Erreur serveur — réessayez plus tard";
 const FALLBACK_MESSAGE = "Une erreur est survenue. Réessayez.";
 
+/** Le boot n'a pas de cache à proposer : il ne réutilise pas le canal sync. */
+const BOOT_NETWORK_MESSAGE =
+  "L'application n'a pas pu démarrer : serveur injoignable. Vérifiez votre connexion puis rechargez la page.";
+const BOOT_SESSION_MESSAGE =
+  "L'application n'a pas pu démarrer : session invalide. Rechargez la page pour vous reconnecter.";
+const BOOT_FALLBACK_MESSAGE =
+  "L'application n'a pas pu démarrer. Rechargez la page pour réessayer.";
+
+type SyncErrorKind =
+  | "network"
+  | "session"
+  | "forbidden"
+  | "not-found"
+  | "validation"
+  | "server"
+  | "unknown";
+
 /**
  * Statut HTTP porté par une erreur, ou `undefined` si la forme ne le porte pas
  * (erreurs de transport locales, `TypeError` de `fetch`, objets simples des
@@ -27,6 +44,32 @@ function statusOf(err: unknown): number | undefined {
   return typeof status === "number" ? status : undefined;
 }
 
+function classifySyncError(err: unknown): SyncErrorKind {
+  const status = statusOf(err);
+  if (status === 0) return "network";
+  if (status === undefined) {
+    // `fetch` échoue en `TypeError` sans statut ; toute autre forme sans
+    // statut est inconnue (erreur locale, forme d'un proxy).
+    return err instanceof TypeError ? "network" : "unknown";
+  }
+  if (status === 401) return "session";
+  if (status === 403) return "forbidden";
+  if (status === 404) return "not-found";
+  if (status === 400) return "validation";
+  if (status >= 500) return "server";
+  return "unknown";
+}
+
+const SYNC_MESSAGES: Record<SyncErrorKind, string> = {
+  network: NETWORK_MESSAGE,
+  session: SESSION_MESSAGE,
+  forbidden: FORBIDDEN_MESSAGE,
+  "not-found": NOT_FOUND_MESSAGE,
+  validation: VALIDATION_MESSAGE,
+  server: SERVER_MESSAGE,
+  unknown: FALLBACK_MESSAGE,
+};
+
 /**
  * Message utilisateur correspondant à la nature d'un échec de synchronisation.
  *
@@ -36,17 +79,18 @@ function statusOf(err: unknown): number | undefined {
  * le geste, ce message ne sert qu'en repli.
  */
 export function describeSyncError(err: unknown): string {
-  const status = statusOf(err);
-  if (status === 0) return NETWORK_MESSAGE;
-  if (status === undefined) {
-    // `fetch` échoue en `TypeError` sans statut ; toute autre forme sans
-    // statut est inconnue (erreur locale, forme d'un proxy).
-    return err instanceof TypeError ? NETWORK_MESSAGE : FALLBACK_MESSAGE;
-  }
-  if (status === 401) return SESSION_MESSAGE;
-  if (status === 403) return FORBIDDEN_MESSAGE;
-  if (status === 404) return NOT_FOUND_MESSAGE;
-  if (status === 400) return VALIDATION_MESSAGE;
-  if (status >= 500) return SERVER_MESSAGE;
-  return FALLBACK_MESSAGE;
+  return SYNC_MESSAGES[classifySyncError(err)];
+}
+
+/**
+ * Message de l'écran fatal de démarrage. Aucun cache n'est rendu à ce point :
+ * les formulations de sync (« données du cache », « reconnectez-vous ») y
+ * seraient fausses. Le réseau et la session gardent une action explicite
+ * (recharger) ; tout le reste reste neutre.
+ */
+export function describeBootError(err: unknown): string {
+  const kind = classifySyncError(err);
+  if (kind === "network") return BOOT_NETWORK_MESSAGE;
+  if (kind === "session") return BOOT_SESSION_MESSAGE;
+  return BOOT_FALLBACK_MESSAGE;
 }

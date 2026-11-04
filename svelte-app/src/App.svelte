@@ -11,7 +11,7 @@
   } from "./lib/stores/GlobalState.svelte";
   import { statusBarStore } from "./lib/stores/StatusBarStore.svelte";
   import { toastService } from "./lib/services/toast.service.svelte";
-  import { describeSyncError } from "$lib/utils/sync-error-messages";
+  import { describeBootError } from "$lib/utils/sync-error-messages";
   import { Router, navigateTo, preload, route } from "$lib/router";
 
   type AppState = "BOOTING" | "READY" | "ERROR";
@@ -113,8 +113,9 @@
     } catch (err: unknown) {
       console.error("[App] Erreur fatale d'initialisation:", err);
       // Le boot fatal est le seul canal qui garde un écran d'erreur ; le
-      // détail technique reste en console (ADR 0009 §4).
-      initError = describeSyncError(err);
+      // détail technique reste en console (ADR 0009 §4). Ce chemin n'a pas de
+      // cache à annoncer : message de boot dédié.
+      initError = describeBootError(err);
       appState = "ERROR";
     }
   }

@@ -7,7 +7,7 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `11ddd6cf` (ticket 08 ; le présent amendement du rapport suit) — `mesuré`.
+- **HEAD** : `4d29c303` (ticket 09, docs ; le commit de clôture suit) — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
@@ -38,6 +38,8 @@
 **Canon courant (après 07b)** : **124 fichiers / 872 tests verts** (`/tmp/orchestrate/tests-07b.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-07b.log`) ; cycles **427 fichiers / 1804 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-07b.log`).
 
 **Canon courant (après 08)** : **128 fichiers / 909 tests verts** (`/tmp/orchestrate/tests-08.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-08-final.log`) ; cycles **430 fichiers / 1831 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-08.log`).
+
+**Canon courant (après 09)** : **128 fichiers / 917 tests verts** (`/tmp/orchestrate/tests-09-full.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-09-final.log`) ; cycles **430 fichiers / 1833 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-09.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -518,6 +520,70 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **Coût assumé** : deux `syncRevalidate()` concurrents exécutent désormais deux passes séquentielles au lieu d'une partagée — c'est la sémantique actée par ADR 0008 §1 (« rejoindre et mettre en file sont incompatibles ») ; chaque appelant attend sa propre passe.
 - **Hors périmètre** : `pb-types.ts` n'est pas touché (la file et la génération sont internes à `createSyncCollection`) ; `docs/ui-conventions.md` (WIP étranger) non touché.
 - **Backlog réglé** : `.scratch/tracker/backlog/26-10-12_debt_initial-fetch-sans-epoch-abort.md` — le fix candidat qu'il décrivait (« epoch de purge consulté par la transaction d'écriture de pb-collection ») est exactement la génération livrée. Fichier supprimé dans `901f69f7`.
+
+### 09 — faits ancrés à la livraison
+
+- `c129fd58` (moteur + SSE + tests de fraîcheur/tombstone/curseur), `eb216fda`
+  (`reconcileFilter` + `EventsStore` + test), `70c8cfac` (`pendingTrigger` +
+  tests), `4d29c303` (docs) : `mesuré`.
+- **Upsert conditionnel** : `applyIfFresh` saute le record strictement plus
+  vieux (`existing.updated > incoming.updated`), écrit l'égalité. Appliqué dans
+  la transaction de `runFetch` ET dans le handler SSE. Les deux chemins lisent
+  les tombstones de `targetCollection` : dans la transaction pour le fetch, par
+  lecture + re-scan après écriture pour le handler (qui n'ouvre pas de
+  transaction englobante, le teardown d'identité devant pouvoir s'intercaler).
+- **Miroir tombstone côté canal** (extension hors sites listés, voir
+  Déviation) : une tombstone reçue en SSE est `put` dans `db.deletions` AVANT
+  la purge de sa cible. Sans elle, une réponse de fetch en vol ne voyait pas la
+  suppression et pouvait ressusciter la ligne. `deletions-channel.test.ts`
+  change une attente (« pas de miroir local » → miroir conservé) ; pas d'autre
+  régression : le Set `processed` évite le double-drain, le cron serveur et
+  `purgeLocal` nettoient le miroir.
+- **Curseur monotone** : `max(stored, capToClientClock(maxUpdated(records)))`
+  relu et écrit dans la transaction. Le test « initialFetch ignore un curseur
+  persisté » attendait la guérison d'un curseur futur hérité (U1) ; il vérifie
+  maintenant qu'il n'est PAS abaissé (monotone) et un test dédié (records
+  anciens) couvre le non-recul. Conséquence durable documentée dans ADR 0008
+  Conséquences : `resetCursor` reste la sortie pour un curseur empoisonné.
+- **`reconcileFilter`** : `PbFetchOptions<T extends PbDoc = PbDoc>` porte
+  `(row: T) => boolean` ; true = row dans le périmètre interrogé donc
+  purgeable. `EventsStore.#sessionFetchOptions()` partage le MÊME `floor` que
+  `epochFilter` : `!row.dateEnd || row.dateEnd >= floor` (le null local doit
+  survivre ; l'égalité stricte de la décision aurait purgé les events sans
+  date). Un event sans date reste dans le périmètre serveur (`dateEnd = ''`) :
+  absent de la réponse, il est purgeable — le test l'affirme explicitement.
+- **Déclencheur** : `#pendingTrigger` (raison la plus récente,
+  `forceReconnect` en OU) consommé par `#runResyncPasses` après la passe ;
+  `#isReplaying` abandonne avec log ce qui arrive pendant le rejeu. État
+  remis à zéro par `startSession`/`endSession`/`suspend`. Le test « droppé »
+  est inversé (rejeu), +1 test « pas de troisième passe ».
+- **Tests** : +8 (909 → 917) — `pb-collection-reconcile.test.ts` +2 (event
+  hors fenêtre, tombstone locale), `pb-sync-session-cursor.test.ts` +1
+  (monotone), `pb-sync-delta-realtime.test.ts` +4 (delta plus ancien, égalité,
+  tombstone, SSE plus ancien), `session-orchestrator.test.ts` +1 net (un test
+  inversé + un neuf). `pb-collection-queue.test.ts` et
+  `pb-collection-subscribe.test.ts` inchangés et verts (l'upsert conditionnel
+  n'altère ni la file ni la barrière).
+- **Seam** : `FakePocketBase.putRecord` acceptait déjà un `updated` explicite
+  (aucune extension) ; `db.deletions` seedé directement ; `clearDexie` gagne
+  `db.deletions` (helper de harnais, pas le stub) pour éviter les fuites
+  inter-tests.
+- **Déviation 1 — fenêtre** : le ticket et le dispatch disent « J-120 » ; la
+  constante réelle est `EVENTS_EPOCH_FLOOR_DAYS = 90` (+ README/ADR 0001
+  « 90 j »). Le prédicat utilise la constante, donc J-90 : le critère (hors
+  fenêtre survit) est rempli, le chiffre du ticket était périmé.
+- **Déviation 2 — channel `deletions`** : deux lignes ajoutées hors des
+  surfaces listées pour rendre vraie la précédence tombstone sur une
+  suppression REÇUE (pas seulement rattrapée en delta). Justification et
+  attente de test modifiée ci-dessus ; le périmètre visiteur (fait 19) n'est
+  pas élargi.
+- **Docs** : README `db-sync` § « Fetch write invariants (ADR 0008 §3-7) » +
+  Flow 1 + Query options ; ADR 0006 révision « périmètre réellement
+  interrogé » ; ADR 0008 §4 (miroir source, handler sans transaction) +
+  Conséquences (curseur hérité) ; ADR 0001 conséquence « upsert inconditionnel »
+  amendée ; `docs/flux-session.md` §4 (rejeu unique). Pointers durables :
+  miroir = source de la précédence, tombstone SSE miroirée avant purge,
+  `reconcileFilter` true = purgeable, conséquence du curseur monotone.
 
 ## Code review intermédiaire — propositions (non tranchées)
 

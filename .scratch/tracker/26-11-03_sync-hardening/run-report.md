@@ -8,7 +8,7 @@
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
 - **HEAD** : `b31e65fa` (ticket 10, code + docs ; le commit de clôture suit) — `mesuré`.
-- **HEAD après 11** : `0bee3ee9` (cache-first `MaterielStore`), `377b6a55` (verdicts stores + observation `ProductsStore`), `f75c4274` (pages + `RetryNotice` + helper + stub jsdom), puis le commit de clôture (docs, ticket, rapport) — `mesuré`.
+- **HEAD après 11** : `0bee3ee9` (cache-first `MaterielStore`), `377b6a55` (verdicts stores + observation `ProductsStore`), `f75c4274` (pages + `RetryNotice` + helper + stub jsdom), `efe70b2c` (docs + clôture du ticket), `c74e307b` (reset du scope produits après init en échec) — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).

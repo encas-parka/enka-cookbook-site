@@ -39,7 +39,11 @@ export interface SyncParticipant {
   loadCache?(): Promise<void>;
   /** Phase 2 : fetch de début de session. */
   syncInitial?(): Promise<void>;
-  /** Rattrapage intra-session ; doit JOINDRE un fetch en vol, pas skipper. */
+  /**
+   * Rattrapage intra-session. Chaque appel est mis en file par la lib, par
+   * `collection + scopeKey` (ADR 0008 §1) : il exécute sa propre passe dans
+   * l'ordre, il ne joint jamais un fetch en vol.
+   */
   syncRevalidate?(): Promise<void>;
   /** Phase 3 : SSE. Idempotent. */
   setupRealtime?(): Promise<void>;

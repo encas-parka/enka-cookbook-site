@@ -421,6 +421,8 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await expect(materielStore.deleteLoan(loan.id)).rejects.toBeInstanceOf(
       EventMaterielSyncError,
     );
+    // L'appelant porte le message : `#error` reste hors contrat (ADR 0009 §4).
+    expect(materielStore.error).toBeNull();
     await waitForTick(5);
 
     expect(await serverLoans()).toHaveLength(1);

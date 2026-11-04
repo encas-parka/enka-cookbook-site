@@ -1116,11 +1116,10 @@ export class MaterielStore {
       } catch (err) {
         throw toLoanWriteError(err);
       }
-    } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de suppression";
-      throw err;
     } finally {
+      // Pas d'écriture de #error ici : l'échec typé appartient à l'appelant
+      // (page/modale), comme createLoan et updateLoan — sinon il fuit vers
+      // toutes les pages matériel.
       this.#loading = false;
     }
   }

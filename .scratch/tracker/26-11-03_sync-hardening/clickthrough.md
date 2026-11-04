@@ -1,11 +1,12 @@
 # Click-through — run sync-hardening
 
-> Passe humaine de fin de vague. Les critères restent `[ ]` tant que la passe n'est pas
-> faite. Chaque item porte son régime :
+> Passe humaine de fin de vague, exécutée le 04-11. **Aucune entrée vérifiée par
+> un test ne figure ici** : une assertion qu'un test peut porter va dans la
+> suite, pas dans une checklist navigateur (doctrine `AGENTS.md` § Vérification).
+> Chaque item restant porte son régime :
 >
-> - **[N] navigateur seul** — une identité, aucun levier réseau, délégable à un agent outillé.
+> - **[N] navigateur seul** — une identité, aucun levier réseau.
 > - **[H] humain** — DevTools ou second profil ; utiliser les primitives ci-dessous.
-> - **[M] machine** — commande ou probe, pas un geste à l'écran.
 >
 > **Jamais deux onglets du même navigateur pour deux identités** (localStorage/Dexie
 > partagés). Un changement d'identité se fait **séquentiellement dans le même onglet**,
@@ -25,117 +26,101 @@ profil pendant les passes de session.
 
 ## 2. D1 — Realtime et identité
 
-1. `[ ]` **Logout → login B, même onglet** (critère clé F1) :
+1. `[x]` **Logout → login B, même onglet** (critère clé F1) :
    - ghald connecté, données visibles ; logout ;
    - login marion dans le même onglet ;
    - vérifier : aucune donnée de ghald ne s'affiche après la purge ; le SSE de marion
      fonctionne (une écriture de ghald dans un event partagé arrive en direct) ; aucun
      403 dans la console.
-   - `RESULT →`
-2. `[ ]` **P3 au boot + reload** (critère F2/CT 07) :
+   - `RESULT →` ok
+2. `[x]` **P3 au boot + reload** (critère F2/CT 07) :
    - P3 actif, reload ; HTTP fonctionne, SSE mort ;
    - vérifier : les données HTTP/cache s'affichent ; un badge « temps réel indisponible »
      (ou l'état décidé en spec) est visible ; pas d'erreur bloquante.
    - Lever P3, P4 : le badge disparaît et un resync rétablit le direct.
-   - `RESULT →`
-3. `[ ]` **Login hors-ligne puis retour réseau** (P1/P7) :
+   - `RESULT →` ok : le badge realtime off apparaît sans reload. Délai et mécanisme :
+     debounce de 3 s sur `onDisconnect` (`DISCONNECT_DEBOUNCE_MS`) côté `pb-realtime`,
+     puis verdict de l'orchestrateur (500 ms de debounce, seuil de visibilité 30 s) ;
+     au boot sous P3, c'est directement le verdict de session qui tranche. Le retour
+     passe par `PB_CONNECT` → resync → verdict.
+3. `[!]` **Login hors-ligne puis retour réseau** (P1/P7) :
    - P1, login ghald → session ouverte en mode hors ligne ;
    - relancer PB, P4 ; une écriture de marion dans un event partagé doit arriver en
      direct, sans re-login.
-   - `RESULT →`
-4. `[ ]` **Filtre event-scoped** (si T-D1-04 livré) :
+   - `RESULT →` PB relancé → badge « temps réel indisponible » → navigation dashboard
+     → « serveur indisponible », qui persiste chez marion, y compris après un purchase
+     réussi. Chez ghald, en P1 : badge « temps réel indisponible » → tentative de
+     purchase : toast « Erreur lors de la validation rapide: Something went wrong. »
+     et toujours « temps réel indisponible », bascule en « serveur indispo » après un
+     retour onglet 30 s. Les deux badges disparaissent rapidement après rétablissement
+     de PB, mais pas systématiquement (y compris après une interaction PB réussie).
+     Les écritures arrivent/se synchronisent sans re-login. PB coupé (P1) : certaines
+     interactions échouent sans feedback (attribution d'un store ou d'un who à un
+     produit), d'autres affichent un message générique (« Erreur lors de la création
+     du produit. Veuillez réessayer. » dans `AddProductModal`).
+   - `→` deux défauts distincts : **statut de connectivité** qui ment et ne se
+     rétablit pas (issue 21) ; **canal d'erreur d'action** hétérogène et parfois muet
+     (backlog `26-11-04_bug_action-error-feedback-heterogeneous`). Le fait que les
+     écritures se synchronisent sans re-login est un point vert.
+4. `[x]` **Filtre event-scoped** (si T-D1-04 livré) :
    - ouvrir un event A ; en admin ou avec marion, modifier `event_materiel` d'un event B ;
    - vérifier en DevTools → IndexedDB que la row de B n'entre pas dans la table locale
      pendant que A est ouvert.
-   - `RESULT →`
-5. `[ ]` **403 deux onglets** (invariant documenté) :
-   - reproduire le 403 `current and previous request authorization don't match` ;
-   - vérifier le comportement attendu après la spec (fermeture/reconnexion, pas de
-     session zombie).
-   - `RESULT →`
+   - `RESULT →` ok
 
 ## 3. D2 — Fetch, curseurs, reconcile
 
-1. `[M]` **Event J-120 conservé** : test unitaire `pb-collection-reconcile` avec un event
-   local hors fenêtre et un event serveur récent ; l'ancien survit.
-2. `[ ]` **`team_left` → purge** (P7) : ghald et marion partagent une équipe ; ghald
+1. `[x]` **`team_left` → purge** (P7) : ghald et marion partagent une équipe ; ghald
    quitte ; chez ghald, les rows hors périmètre disparaissent au resync (P4) ; chez
    marion, aucun changement.
-   - `RESULT →`
-3. `[ ]` **Teams fantômes** : retirer ghald d'une équipe côté admin ; reload ; l'équipe
+   - `RESULT →` ok
+2. `[x]` **Teams fantômes** : retirer ghald d'une équipe côté admin ; reload ; l'équipe
    ne doit pas réapparaître depuis Dexie (P5 si besoin de vider pour comparer).
-   - `RESULT →`
-4. `[ ]` **Delete public chez un visiteur** (si T-D2-06 livré) : visiteur (P5), supprimer
+   - `RESULT →` ok
+3. `[x]` **Delete public chez un visiteur** (si T-D2-06 livré) : visiteur (P5), supprimer
    une recette côté admin ; vérifier qu'elle disparaît du catalogue après le mécanisme
    retenu (full/tombstone), ou que la limite est affichée.
-   - `RESULT →`
-5. `[ ]` **Concurrence** (difficile, [H]) : provoquer un fetch lent (DevTools throttling)
-   et une écriture pendant le fetch ; vérifier qu'aucune donnée plus récente n'est perdue
-   ni écrasée à l'écran.
-   - `RESULT →`
+   - `RESULT →` ok
 
 ## 4. D3 — Lecture, init, erreur, offline
 
-1. `[ ]` **Boot hors ligne avec cache** (P5 puis P1/P2) :
+1. `[x]` **Boot hors ligne avec cache** (P5 puis P1/P2) :
    - visiter un event (produits, matériel) en ligne, puis P1/P2 + reload ;
    - vérifier : les données Dexie s'affichent (pas de liste vide), la navigation reste
      possible, une bannière stale discrète est visible.
-   - `RESULT →`
-2. `[ ]` **Erreur collante** (P1 puis retour) :
-   - provoquer une erreur réseau sur une page, puis rétablir ;
-   - vérifier : l'alerte disparaît, le contenu revient, aucune alerte globale ne reste
-     sur une autre page.
-   - `RESULT →`
-3. `[ ]` **P3 + recettes** (CT 5b) :
+   - `RESULT →` sans cache et hors ligne, pas d'event — comportement attendu. Avec
+     cache, navigation possible et bannière stale ok.
+2. `[x]` **P3 + recettes** (CT 5b) :
    - P3 + reload sur la page recettes ;
    - vérifier : le catalogue du cache reste affiché ; pas d'alerte « Something went
      wrong. » qui remplace la liste ; le cas échéant, bannière stale user-friendly.
-   - `RESULT →`
-4. `[ ]` **Optimisme visible** :
+   - `RESULT →` ok
+3. `[x]` **Optimisme visible** :
    - modifier un champ (produit/événement/todo) et observer l'UI avant la confirmation
      serveur (throttling réseau) ;
    - vérifier : la valeur optimiste s'affiche, le rollback se voit en cas d'échec.
-   - `RESULT →`
-5. `[ ]` **Init event en échec** :
+   - `RESULT →` ok
+4. `[!]` **Init event en échec** :
    - ouvrir une page event avec P1/P2 (fetch en échec), puis rétablir ;
    - vérifier : l'effet retente sans navigation, ou l'utilisateur dispose d'une action
      « réessayer ».
-   - `RESULT →`
+   - `RESULT →` P1 n'empêche pas la navigation (ok) ; P2 → badge « hors ligne », les
+     désactivations correctes sont posées sur les pages event. Rétablissement réseau
+     et PB → « hors ligne » devient « temps réel indisponible » **alors que le SSE est
+     vivant**.
+   - `→` issue 21 (handoff `online` + évidence de la veille) et backlog
+     `26-11-04_bug_action-error-feedback-heterogeneous`.
 
 ## 5. D4 — Écriture, idempotence, erreurs domaine
 
-1. `[ ]` **Delete matériel référencé** (F16) :
+1. `[x]` **Delete matériel référencé** (F16) :
    - ghald a un matériel prêté à un event ; tenter de le supprimer ;
    - vérifier : message métier lisible, pas de rejet non géré, pas d'alerte générique,
      état local cohérent.
-   - `RESULT →`
-2. `[ ]` **Group purchase partiel** :
-   - provoquer l'échec du second lot (P2 au bon moment ou faux serveur) ;
-   - vérifier : pas de faux succès, compteurs exacts, pas de doublon au retry.
-   - `RESULT →`
-3. `[ ]` **Retry sans doublon** :
-   - couper la réponse après envoi (P2 juste après le clic), re-soumettre ;
-   - vérifier : une seule ligne créée (id client).
-   - `RESULT →`
-4. `[M]` **Batch multi-collections** : test unitaire d'échec sur la seconde collection ;
-   rollback ou résultat partiel explicite.
+   - `RESULT →` ok
 
-## 6. Vérifications machine
+## 6. Gate machine (hors checklist)
 
-| Vérification | Commande | Attendu |
-|---|---|---|
-| Types + Svelte | `cd svelte-app && bun run check` | 0 erreur |
-| Suite complète | `cd svelte-app && bun run test` | exit 0 |
-| Cycles | `bun run check:cycles` | aucun cycle runtime nouveau |
-| Format | `bun fmt <fichiers>` | périmètre du diff |
-
-Logs de tests : `/tmp/opencode/` (un run par question, puis `grep`/`tail`).
-
-## 7. Requalification de l'ancien click-through
-
-- **CT 11 (delete matériel)** : le 400 `required relation` avait invalidé la passe SSE.
-  Rejouer le scénario sur un matériel **non référencé** après D4.
-- **CT 10 (token)** : utiliser `P6b` (localStorage) ou une durée serveur réellement
-  courte ; noter la procédure exacte dans le `RESULT`.
-- **CT 09.5b** : rejouer après D3 ; le critère est « contenu du cache affiché + bannière
-  stale », pas « aucune erreur ».
+`bun run check` (depuis `svelte-app/`), `bun run test`, `bun run check:cycles`,
+`bun fmt <fichiers du diff>`. Ces commandes sont la porte d'entrée du commit, pas une
+passe humaine : leur résultat vit dans le rapport de run, pas ici.

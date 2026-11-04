@@ -161,9 +161,35 @@ Les identifiants `T-D…` sont pressentis ; `to-ticket` les confirmera ou les d�
 | 03-11 | D4 | Chunking : constante fixe **50** documentée (README « Deployment prerequisites » + JSDoc, item S2 supprimé) ; rejeu d'un lot partiel par **pré-filtrage** des ids ; clé d'intention persistée en `sessionStorage` pour les flux coûteux | 04 | — |
 | 03-11 | backlog | File d'écriture hors ligne différée (`26-11-03_debt_offline-write-queue`) | 03 | — |
 | 04-11 | D2 | Fenêtre de fraîcheur des events : **90 jours** (`EVENTS_EPOCH_FLOOR_DAYS`), pas J-120 — le critère du ticket 09 (rédigé en J-120) est corrigé à sa clôture. Raison : la constante réelle et l'ADR 0001 §6 valent 90 j ; `epochFilter` (borne serveur) et `reconcileFilter` (périmètre de purge) partagent cette valeur. Conséquence assumée : un event terminé depuis plus de 90 j n'est pas re-populé pour un cache neuf, mais un event **local** hors fenêtre n'est jamais purgé par une passe bornée. | 02 | 09 |
+| 04-11 | D1 | Click-through : le badge de connectivité est un **verdict posé**, pas un état observé — il ment dans les deux sens (dégradation maintenue après rétablissement, « temps réel indisponible » sur des souscriptions en vol). Décision : présence **dérivée** d'observations datées, avec réfutation par évidence positive, sonde de santé sous dégradation, et attente d'établissement dans `#ensureRealtime`. Le feedback d'action hétérogène (4 stratégies, `Something went wrong.`, `alert()`, silences) part au backlog ; le bouton « vérifier » est une décision produit séparée. | 01 | 21 |
 | | | | | |
 
-## 9. Liens
+## 9. Réouverture post-click-through (04-11)
+
+La passe humaine est faite (`clickthrough.md`). Elle **valide les parcours produit**
+(identité, purge d'équipe, fantômes, filtre event-scoped, cache hors ligne,
+optimisme, delete matériel) et **invalide l'affichage de la connectivité** :
+
+- **issue 21** — présence dérivée : le statut cesse d'être écrit par le dernier
+  verdict ; `PB_CONNECT` et une réponse 2xx réfutent une dégradation ; sonde
+  `health.check` tant que `unreachable` ; `offline → online` ne révèle plus
+  l'ancien statut ; `#ensureRealtime` n'attribue plus un échec aux souscriptions
+  qu'il vient d'armer.
+- **backlog** — `26-11-04_bug_action-error-feedback-heterogeneous` (seam unique
+  de feedback, bannissement du message brut) et
+  `26-11-04_debt_concurrency-write-during-fetch-test-gap` (seul point de la
+  checklist non couvert par un test).
+- **bouton « vérifier » sur le badge** — non tranché ; candidat à un ticket 22 si
+  le portail le retient.
+
+Doctrine de la checklist appliquée : les entrées qu'un test peut porter ont été
+retirées (`[M]`), la checklist ne garde que le visuel et le parcours.
+
+État au 04-11 : HEAD `c8059dcb`, base `9e89a9b0`, 150 fichiers / 1073 tests verts,
+204 fichiers 0 erreur (`check`), 4 SCC baseline. WIP étranger :
+`docs/ui-conventions.md` (non commité, ne pas toucher).
+
+## 10. Liens
 
 - Audit : `../26-11-01_sync_audit/audit-global.md`
 - Click-through précédent : `../26-11-01_sync-architecture/clickthrough.md`
@@ -174,3 +200,107 @@ Les identifiants `T-D…` sont pressentis ; `to-ticket` les confirmera ou les d�
 - Spec produit : `spec.md` (après `to-spec`)
 - Tickets : `issues/05+` (après `to-ticket`)
 - Click-through du run : `clickthrough.md`
+
+## 11. Journal ticket 21 — présence dérivée (04-11)
+
+### Faits ancrés
+
+- **`db-sync/presence.ts`** (nouveau) — réducteur pur + `PresenceTracker` +
+singleton `presence`. Aucun import, aucun timer, horloge injectable. État
+`{ auth, network, server, realtime, observedAt }` ; `presenceStatus` applique
+`expired > offline > unreachable > realtime-down` (`null` = silence) ;
+`needsServerProbe` ≡ état dérivé `unreachable`. Une observation neutre retourne
+le **même objet** d'état (pas de notification, pas de sonde relancée).
+- **`db-sync/presence-runtime.ts`** (nouveau) —
+`startPresenceRuntime({ isSessionActive, checkHealth?, probeIntervalMs? })` :
+écoute `online`/`offline`, lit `navigator.onLine` au démarrage, sonde
+`pb.health.check()` toutes les 15 s tant que `unreachable`, arrêt au premier
+succès. Aucun timer à l'import ; câblé dans `main.ts` (à côté, pas à la place,
+du déclencheur `notifyOnline`).
+- **`db-sync/pb.ts`** — `pb.afterSend` appelle `presence.recordHttpResponse(status)`
+et retourne les données inchangées. Aucune autre occurrence de `afterSend` dans
+`svelte-app/src` (grep) : le hook était libre.
+- **`db-sync/pb-collection.ts`** — `isLive()` = enregistrée **et** socket haute :
+une soumission en vol est vivante. Le champ `accepted` a disparu (il ne portait
+plus rien) ; un rejet retire l'entrée, l'erreur reste dans `lastError()`, le
+prochain `ensureRealtime` ré-arme.
+- **`db-sync/pb-realtime.ts`** — `RealtimeSignalState = "up" | "down" | null` :
+`up` à **chaque** `PB_CONNECT` (garde de génération ajoutée), `down` après le
+debounce de 3 s, `null` au teardown.
+- **`session-orchestrator.ts`** — aucune logique changée : `#realtimeIsLive()`
+hérite du nouveau `isLive()` (en attente = vivante). Docs d'en-tête et de
+`#realtimeIsLive` mises à jour.
+- **`stores/StatusBarStore.svelte.ts`** — projection : `#status` miroir de
+`presence` via `subscribe` dans le constructeur ; `setServerStatus` et le type
+`ServerStatus` supprimés.
+- **`stores/GlobalState.svelte.ts`** — câblage : signaux `up`/`down`/`null` →
+`recordSseUp`/`recordSseDown`/`recordSessionEnded` ; verdicts
+`connected`/`realtime-unavailable` → `recordRealtime(live)` ; `unreachable` →
+`recordPass("incomplete")` ; `onSyncPass` → `recordPass(outcome)` ;
+`onAuthError` → `recordAuthExpired()`.
+- **`App.svelte`** — login réussi : `presence.recordAuthOk()` (plus aucune
+écriture d'affichage) ; import direct de `$lib/db-sync/presence`.
+- **`components/ui/StatusBar.svelte`** — présentation seule : `statusBarStore.status`
++ lock, libellés et icônes inchangés, `svelte:window`/`navigator` retirés.
+- **Docs** — ADR 0007 §3 (pending)/§6 (réécrit : sources d'évidence, règle de
+réfutation, re-sonde, grâce silencieuse)/§8 (portée du filet) ;
+`docs/flux-session.md` §5 (table d'observations au lieu d'écrivains) ;
+`db-sync/README.md` (modules, contrat de statut, ligne `isLive`).
+
+### Vérifications empiriques
+
+| Preuve | Régime | Log |
+|---|---|---|
+| Table de transitions (`presence.test.ts`, 29 tests) | mesuré | `/tmp/orchestrate/tests-presence.log` |
+| Sonde 15 s / arrêt au succès / hors ligne / sans session (`presence-runtime.test.ts`) | mesuré | run ciblé Tier 2 |
+| Verdict pendant l'établissement (`realtime-establishment.test.ts`, collection Dexie réelle + transport différé) | mesuré | run ciblé Tier 2 |
+| `isLive()` pending vs rejet (`pb-collection-subscribe.test.ts`) | mesuré | idem |
+| `pb-realtime` `up`/`down`/`null` (`pb-realtime-signals.test.ts`) | mesuré | idem |
+| Statut projeté + offline→online silencieux (`components/__tests__/StatusBar.test.ts`, 7 tests) | mesuré | full suite |
+| Suite complète | mesuré | `/tmp/orchestrate/tests-final-ticket21.log` — 154 fichiers / 1120 tests verts |
+| `bun run check` | mesuré | 204 fichiers, 0 erreur |
+| `bun run check:cycles` | mesuré | 468 fichiers / 2085 arêtes, 4 SCC baseline, aucun nouveau |
+| `pb.afterSend` appelé pour toute réponse HTTP reçue, avant le throw, jamais sur échec transport | doc | JSDoc SDK 0.28 + `pocketbase.es.js` (`send`) |
+
+### Pièges
+
+- `pb.afterSend` traverse **aussi** les 4xx/5xx (d'où le no-op explicite pour
+tout sauf 2xx/401) et les POST de souscription realtime — un `2xx` est donc une
+preuve fiable, y compris pour l'établissement d'une souscription.
+- Le verdict `unreachable` de l'orchestrateur est branché **deux fois**
+(`onStatus` + `onSyncPass`) : idempotent, seule la datation bouge. Assumé pour
+que le statut reste correct si l'orchestrateur écrivait hors passe.
+- Le filet `#hasRegisteredDeadRealtime` ne peut plus s'armer sur une collection
+en attente (pending = vivant) : il ne couvre plus que les déclarations dont la
+vivacité n'est jamais établie (topics custom), la re-soumission silencieusement
+refusée restant au superviseur (backlog). Conséquence **inférée** des getters
+`realtimeActive`/`realtimeLive` du registre, notée dans ADR 0007 §8.
+- Test composant : `presence` est un singleton de module → `presence.reset()` en
+`beforeEach` et arrêt du runtime en `afterEach`, sinon les écouteurs et la
+sonde fuient entre les tests.
+- `presence-runtime` est le seul module de la paire autorisé à importer `pb` ;
+`presence.ts` n'importe rien (test d'architecture `architecture.test.ts`).
+
+### Décisions d'une ligne
+
+- Un statut décrit une observation : `unreachable` et `realtime-down` sont deux
+faits indépendants, `PB_CONNECT` les réfute ensemble, un 2xx ne réfute que le
+premier.
+- Une soumission en vol est vivante ; seul un rejet tue la déclaration.
+- La sonde `health.check` ne sert qu'à `unreachable` — jamais à `realtime-down`.
+- `offline → online` invalide l'évidence : silence jusqu'à la première
+observation, pas de réaffichage de l'ancien badge.
+- `StatusBarStore` projette (`#status`), `expired` est un événement d'auth
+(`recordAuthExpired`/`recordAuthOk`), plus aucune écriture d'affichage.
+- Libellés et priorité d'affichage inchangés, `svelte:window` retiré du
+composant (le réseau est observé par le runtime).
+
+### Symptômes visés (clickthrough.md)
+
+- **D1.3** — « hors ligne » → « temps réel indisponible » alors que le SSE est
+vivant : le verdict tombait pendant l'établissement (pending) ; il est
+maintenant non dégradant, et `PB_CONNECT`/2xx réfutent sans resync.
+- **D3.5** — badge « temps réel indisponible » qui persiste après rétablissement,
+y compris après une interaction PB réussie : toute réponse 2xx efface
+`unreachable` ; le retour `online` repart silencieux et laisse la première
+observation trancher.

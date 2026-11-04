@@ -14,14 +14,16 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { flushSync } from "svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import { db } from "$lib/db-sync/pb-sync";
 import { syncFreshnessStore } from "$lib/stores/SyncFreshnessStore.svelte";
 import SyncFreshnessBanner from "../SyncFreshnessBanner.svelte";
 
 const SYNCED_AT = new Date(2026, 10, 3, 12, 34).getTime();
 
 describe("SyncFreshnessBanner — fraîcheur des données", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     syncFreshnessStore.reset();
+    await db.syncMeta.clear();
   });
 
   afterEach(() => cleanupSvelte());
@@ -57,6 +59,29 @@ describe("SyncFreshnessBanner — fraîcheur des données", () => {
     flushSync();
 
     expect(target.textContent?.trim()).toBe("");
+  });
+
+  it("un boot hors ligne restaure l'horodatage depuis le cache", async () => {
+    await db.syncMeta.put({
+      collectionId: "events",
+      lastSync: "2026-11-03 12:34:00.000Z",
+    });
+
+    await syncFreshnessStore.recordPassWithCache("incomplete", null);
+    const target = mountSvelte(SyncFreshnessBanner);
+
+    const parsed = new Date("2026-11-03T12:34:00.000Z");
+    const hh = String(parsed.getHours()).padStart(2, "0");
+    const mm = String(parsed.getMinutes()).padStart(2, "0");
+    expect(target.textContent).toContain(`dernière synchro : ${hh}:${mm}`);
+  });
+
+  it("sans cache datable, une passe incomplète reste silencieuse", async () => {
+    await syncFreshnessStore.recordPassWithCache("incomplete", null);
+
+    const target = mountSvelte(SyncFreshnessBanner);
+    expect(target.textContent?.trim()).toBe("");
+    expect(syncFreshnessStore.isStale).toBe(false);
   });
 
   it("un refus de permission ou d'auth ne fabrique pas une fraîcheur périmée", () => {

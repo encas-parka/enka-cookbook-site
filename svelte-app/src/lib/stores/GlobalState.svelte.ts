@@ -77,8 +77,9 @@ const realtimeSignalHandlers: RealtimeSignalHandlers = {
 export const sessionOrchestrator = new SessionOrchestrator({
   onStatus: (status) => statusBarStore.setServerStatus(status),
   // Fraîcheur : canal distinct de la connectivité (ADR 0009 §6).
-  onSyncPass: (outcome, lastSyncAt) =>
-    syncFreshnessStore.recordPass(outcome, lastSyncAt),
+  onSyncPass: (outcome, lastSyncAt) => {
+    void syncFreshnessStore.recordPassWithCache(outcome, lastSyncAt);
+  },
   isAuthenticated: () => globalState.isAuthenticated,
   refreshAuthToken: () => refreshAuthToken(),
   // Signaux SSE possédés par le cycle de vie de session (ADR 0007 §1) :

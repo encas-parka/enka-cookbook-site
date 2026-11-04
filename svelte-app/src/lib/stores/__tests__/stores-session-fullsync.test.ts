@@ -40,8 +40,10 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
+import type { FakePocketBase } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEvent,
   makeMaterielRecord,
@@ -55,6 +57,34 @@ import { db } from "$lib/db-sync/pb-sync";
 // portent un updated strictement antérieur — invisibles au delta comme au SSE.
 const T_CACHE = pbDate(new Date("2026-06-08T11:30:00.000Z"));
 const T_OLD = pbDate(new Date("2026-01-10T09:00:00.000Z"));
+
+/**
+ * Coupe le réseau des collections visées : chaque `getFullList` rejette et le
+ * compteur journalise les départs — l'absence d'appel prouve le cache-first.
+ */
+function rejectFetches(
+  fakePb: FakePocketBase,
+  collections: string[],
+): { calls(): number; restore(): void } {
+  const originalCollection = fakePb.collection;
+  let calls = 0;
+  fakePb.collection = function (name: string) {
+    const collection = originalCollection.call(fakePb, name);
+    if (collections.includes(name)) {
+      collection.getFullList = () => {
+        calls++;
+        return Promise.reject(new TypeError("réseau indisponible"));
+      };
+    }
+    return collection;
+  } as typeof fakePb.collection;
+  return {
+    calls: () => calls,
+    restore: () => {
+      fakePb.collection = originalCollection;
+    },
+  };
+}
 
 describe("EventsStore — sync de session", () => {
   beforeEach(async () => {
@@ -153,5 +183,46 @@ describe("MaterielStore — sync de session (deux curseurs)", () => {
     await materielStore.syncInitial();
     expect(await db.materiels.get("sessmat00000002")).toBeTruthy();
     expect(await db.materielLoans.get("sessloan0000002")).toBeTruthy();
+  });
+});
+
+describe("MaterielStore — cache-first (ADR 0009 §1)", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await materielStore.destroy();
+    await clearDexie();
+  });
+
+  it("affiche le cache avant tout réseau et le conserve quand la passe échoue", async () => {
+    // Cache d'un boot précédent — aucune donnée côté faux serveur.
+    await db.materiels.bulkPut([makeMaterielRecord({ id: "sessmatcache001" })]);
+    await db.materielLoans.bulkPut([makeLoanRecord({ id: "sessloancache01" })]);
+
+    const fakePb = currentFakePb();
+    const offline = rejectFetches(fakePb, ["materiel", "materiel_loan"]);
+    try {
+      await materielStore.loadCache();
+      await waitForCondition(
+        () =>
+          materielStore.materiels.length === 1 &&
+          materielStore.loans.length === 1,
+        "cache Materiel affiché sans réseau",
+      );
+      // Le point de coupe est le cache : aucun fetch n'est parti.
+      expect(offline.calls()).toBe(0);
+
+      // Passe réseau en échec : l'observation survit et le cache reste rendu.
+      await expect(materielStore.syncRevalidate()).rejects.toThrow(
+        "réseau indisponible",
+      );
+      expect(offline.calls()).toBeGreaterThan(0);
+      expect(materielStore.error).toContain("réseau indisponible");
+      await waitForCondition(
+        () => materielStore.materiels.length === 1,
+        "cache conservé après échec de la passe",
+      );
+    } finally {
+      offline.restore();
+    }
   });
 });

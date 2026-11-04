@@ -242,9 +242,11 @@ export class MaterielStore {
   /**
    * Démarre la souscription liveQuery sur les 2 tables Dexie.
    * Les données sont synchronisées (même transaction Dexie).
+   * Idempotent : une souscription vivante n'est pas remplacée — la relance
+   * depuis `loadCache` (boot, login) ne doit pas produire de second pont.
    */
   #startObservation() {
-    this.#subscription?.unsubscribe();
+    if (this.#subscription) return;
 
     this.#subscription = liveQuery(async () => {
       const [materiels, loans] = await Promise.all([
@@ -277,6 +279,11 @@ export class MaterielStore {
         this.#isInitialized = true;
         return;
       }
+
+      // Cache-first (ADR 0009 §1) : l'observation démarre ici, après la purge
+      // d'identité de l'orchestrateur et avant tout réseau. Le contenu Dexie
+      // s'affiche même si la passe réseau échoue.
+      this.#startObservation();
 
       console.log("[MaterielStore] Cache chargé (Dexie)");
     } catch (err) {
@@ -328,9 +335,6 @@ export class MaterielStore {
       if (globalState.userId !== uid) return;
       await this.#loanCollection.revalidate(undefined, forceFull);
       if (globalState.userId !== uid) return;
-
-      // Start observing Dexie tables after data is populated
-      this.#startObservation();
 
       console.log(
         `[MaterielStore] Sync terminé : ${this.#raw.materiels.length} matériels, ${this.#raw.loans.length} emprunts`,

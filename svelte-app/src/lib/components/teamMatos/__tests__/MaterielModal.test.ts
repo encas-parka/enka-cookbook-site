@@ -49,8 +49,11 @@ import {
   TEST_TEAM_ID,
 } from "$lib/stores/__tests__/harness/fixtures";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
-import { RecordReferencedError } from "$lib/db-sync/pb-sync";
-import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
+import {
+  RecordConflictError,
+  RecordReferencedError,
+} from "$lib/db-sync/pb-sync";
+import { cleanupSvelte, getByText, mountSvelte } from "$lib/test/mount-svelte";
 import { modalDialog } from "$lib/test/__tests__/modal-harness";
 import MaterielModal from "../MaterielModal.svelte";
 
@@ -73,6 +76,57 @@ function mountModal(onClose: () => void): HTMLElement {
     materielId: TEST_MATERIEL_ID,
   });
 }
+
+describe("MaterielModal — enregistrement refusé", () => {
+  beforeEach(async () => {
+    toastStub.reset();
+    vi.restoreAllMocks();
+    await seedAndInit();
+  });
+
+  afterEach(() => {
+    cleanupSvelte();
+  });
+
+  it("affiche le message métier d'un conflit, jamais le texte typé anglais", async () => {
+    const conflict = new RecordConflictError({
+      collectionId: "materiel",
+      recordId: TEST_MATERIEL_ID,
+      status: 409,
+    });
+    const updateSpy = vi
+      .spyOn(materielStore, "updateMateriel")
+      .mockRejectedValue(conflict);
+
+    const target = mountModal(vi.fn());
+    await waitForCondition(
+      () => target.textContent?.includes("Enregistrer") === true,
+      "le formulaire est rendu",
+      100,
+      flushSync,
+    );
+
+    getByText(target, "button", "Enregistrer").click();
+
+    await waitForCondition(
+      () =>
+        target.textContent?.includes("Ce matériel entre en conflit") === true,
+      "le message métier du conflit est rendu",
+      100,
+      flushSync,
+    );
+    expect(target.textContent).toContain(
+      "Ce matériel entre en conflit avec un enregistrement existant.",
+    );
+    expect(target.textContent).not.toContain(
+      "conflicts with an existing record",
+    );
+    expect(updateSpy).toHaveBeenCalledWith(
+      TEST_MATERIEL_ID,
+      expect.objectContaining({ name: expect.any(String) }),
+    );
+  });
+});
 
 describe("MaterielModal — suppression refusée", () => {
   beforeEach(async () => {

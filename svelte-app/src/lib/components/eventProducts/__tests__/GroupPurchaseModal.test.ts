@@ -294,7 +294,7 @@ describe("GroupPurchaseModal — validation du lot", () => {
     expect(purchases.some((p) => p.status === "expense")).toBe(false);
   });
 
-  it("échec partiel : le toast distingue les lignes enregistrées des manquantes", async () => {
+  it("échec partiel : les compteurs sont affichés, jamais le détail technique", async () => {
     await seedAndInit();
     const onClose = vi.fn();
     const target = mountModal(mountedProducts(), { onClose });
@@ -323,13 +323,26 @@ describe("GroupPurchaseModal — validation du lot", () => {
 
     const options = toastStub.track.mock.calls[0][1];
     const resolver = options.error as (err: unknown) => string | undefined;
-    const partial = new Error(
-      "Achat groupé partiel : 1 ligne(s) enregistrée(s), 1 manquante(s) — Batch transaction failed.",
+    const tracked = toastStub.track.mock.results[0].value as Promise<unknown>;
+    let partial: unknown;
+    try {
+      await tracked;
+    } catch (err) {
+      partial = err;
+    }
+
+    expect(partial).toBeInstanceOf(Error);
+    const partialMessage = (partial as Error).message;
+    expect(partialMessage).toContain(
+      "1 ligne(s) enregistrée(s), 1 manquante(s)",
     );
-    expect(resolver(partial)).toBe(partial.message);
-    // Une erreur non partielle garde le libellé générique.
+    // Le détail de `PartialBatchError` reste en console, pas dans le toast.
+    expect(partialMessage).not.toContain("Batch transaction failed.");
+    expect(resolver(partial)).toBe(partialMessage);
+    // Une erreur non partielle passe par le traducteur de sync, jamais par
+    // son texte brut.
     expect(resolver(new Error("boom"))).toBe(
-      "Erreur lors de la création de l'achat groupé",
+      "Une erreur est survenue. Réessayez.",
     );
 
     createSpy.mockRestore();

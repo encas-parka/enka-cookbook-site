@@ -21,8 +21,10 @@ import {
   createSyncCollection,
   db,
   pb,
+  RecordConflictError,
   RecordForbiddenError,
   RecordReferencedError,
+  RecordValidationError,
   syncRegistry,
   SyncBatchLimitError,
   type PbSyncBatch,
@@ -176,6 +178,27 @@ const FORBIDDEN_MATERIEL_MESSAGE =
 export function resolveMaterielDeleteError(err: unknown): string | undefined {
   if (err instanceof RecordReferencedError) return REFERENCED_MATERIEL_MESSAGE;
   if (err instanceof RecordForbiddenError) return FORBIDDEN_MATERIEL_MESSAGE;
+  return undefined;
+}
+
+const CONFLICT_MATERIEL_MESSAGE =
+  "Ce matériel entre en conflit avec un enregistrement existant.";
+const VALIDATION_MATERIEL_MESSAGE =
+  "Les informations du matériel sont invalides.";
+const FORBIDDEN_MATERIEL_WRITE_MESSAGE =
+  "Vous n'avez pas les droits pour modifier ce matériel.";
+
+/**
+ * Message métier d'un refus d'écriture du matériel. Les erreurs non classées
+ * retournent `undefined` : l'appelant choisit son repli (typiquement
+ * `describeSyncError`), jamais le texto serveur.
+ */
+export function resolveMaterielWriteError(err: unknown): string | undefined {
+  if (err instanceof RecordConflictError) return CONFLICT_MATERIEL_MESSAGE;
+  if (err instanceof RecordValidationError) return VALIDATION_MATERIEL_MESSAGE;
+  if (err instanceof RecordForbiddenError) {
+    return FORBIDDEN_MATERIEL_WRITE_MESSAGE;
+  }
   return undefined;
 }
 

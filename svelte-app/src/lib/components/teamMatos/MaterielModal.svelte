@@ -3,7 +3,9 @@
   import {
     materielStore,
     resolveMaterielDeleteError,
+    resolveMaterielWriteError,
   } from "$lib/stores/MaterielStore.svelte";
+  import { describeSyncError } from "$lib/utils/sync-error-messages";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
@@ -81,8 +83,8 @@
         toastService.success("Matériel ajouté avec succès");
       }
       handleClose();
-    } catch (err: any) {
-      error = err.message || "Erreur lors de l'enregistrement";
+    } catch (err) {
+      error = resolveMaterielWriteError(err) ?? describeSyncError(err);
     } finally {
       loading = false;
     }

@@ -4,6 +4,7 @@
     productsStore,
     resolveProductWriteError,
   } from "$lib/stores/ProductsStore.svelte";
+  import { describeSyncError } from "$lib/utils/sync-error-messages";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -102,8 +103,7 @@
           : "dépense non enregistrée",
       );
     }
-    const detail = result.error ? ` — ${result.error}` : "";
-    return `Achat groupé partiel : ${parts.join(", ")}${detail}`;
+    return `Achat groupé partiel : ${parts.join(", ")}`;
   }
 
   async function handleSubmit() {
@@ -221,7 +221,7 @@
             ) {
               return err.message;
             }
-            return "Erreur lors de la création de l'achat groupé";
+            return describeSyncError(err);
           },
         },
       );

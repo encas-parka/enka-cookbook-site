@@ -17,6 +17,7 @@
    */
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { describeSyncError } from "$lib/utils/sync-error-messages";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
@@ -699,11 +700,7 @@
         // le message métier du store le dit et invite à réessayer.
         toastService.error(error.message);
       } else {
-        toastService.error(
-          mode === "create"
-            ? "Erreur lors de la création de la réservation"
-            : "Erreur lors de la modification de la réservation",
-        );
+        toastService.error(describeSyncError(error));
       }
     } finally {
       loading = false;

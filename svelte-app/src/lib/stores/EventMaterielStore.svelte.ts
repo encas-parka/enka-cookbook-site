@@ -38,6 +38,11 @@ import {
   syncRegistry,
   type BridgeResult,
 } from "$lib/db-sync/pb-sync";
+import {
+  createWithIntent,
+  newPbId,
+  type IntentKey,
+} from "$lib/db-sync/intent-key";
 
 /**
  * Formatte un apport inline : "jean x12", "marie (lieu1) x2", "(lieu3) x5"
@@ -350,6 +355,8 @@ export class EventMaterielStore {
   async addItem(
     data: CreateEventMaterielData,
     userId: string,
+    intent?: IntentKey,
+    slot = "default",
   ): Promise<EventMateriel> {
     this.#loading = true;
     this.#error = null;
@@ -361,21 +368,29 @@ export class EventMaterielStore {
           ? "to_check"
           : (data.status as EventMaterielStatus) || "to_find";
 
-      const item = await this.#collection.create({
-        eventId: data.eventId,
-        name: data.name,
-        quantity: data.quantity,
-        type: data.type || "other",
-        who: data.who || null,
-        where: data.where || null,
-        fromTeamName: data.fromTeamName || null,
-        sourceMaterielId: data.sourceMaterielId || null,
-        loanId: data.loanId || null,
-        status,
-        groupId: data.groupId || null,
-        notes: data.notes || null,
-        createdBy: userId,
-      } as Omit<EventMateriel, "id" | "created" | "updated">);
+      const item = await createWithIntent(
+        this.#collection,
+        {
+          eventId: data.eventId,
+          name: data.name,
+          quantity: data.quantity,
+          type: data.type || "other",
+          who: data.who || null,
+          where: data.where || null,
+          fromTeamName: data.fromTeamName || null,
+          sourceMaterielId: data.sourceMaterielId || null,
+          loanId: data.loanId || null,
+          status,
+          groupId: data.groupId || null,
+          notes: data.notes || null,
+          createdBy: userId,
+        } as Omit<EventMateriel, "id" | "created" | "updated">,
+        intent?.key(slot) ?? newPbId(),
+        {
+          accept: (record) =>
+            record.eventId === data.eventId && record.createdBy === userId,
+        },
+      );
 
       return item;
     } catch (err) {
@@ -404,6 +419,7 @@ export class EventMaterielStore {
       notes?: string | null;
     },
     userId: string,
+    intent?: IntentKey,
   ): Promise<{ header: EventMateriel; allocation: EventMateriel }> {
     this.#loading = true;
     this.#error = null;
@@ -421,6 +437,8 @@ export class EventMaterielStore {
           notes: headerData.notes || null,
         },
         userId,
+        intent,
+        "header",
       );
 
       const allocation = await this.addItem(
@@ -439,6 +457,8 @@ export class EventMaterielStore {
           notes: allocationData.notes || null,
         },
         userId,
+        intent,
+        "allocation",
       );
 
       return { header, allocation };

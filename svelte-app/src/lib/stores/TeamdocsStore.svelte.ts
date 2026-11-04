@@ -7,6 +7,11 @@ import {
   pb,
   syncRegistry,
 } from "$lib/db-sync/pb-sync";
+import {
+  createWithIntent,
+  newPbId,
+  type IntentKey,
+} from "$lib/db-sync/intent-key";
 
 export class TeamdocsStore {
   #collection = createSyncCollection<Teamdocs>(pb, db.teamdocs, "teamdocs", {
@@ -285,15 +290,21 @@ export class TeamdocsStore {
   async createDocument(
     data: Partial<Teamdocs>,
     teamId: string,
+    intent?: IntentKey,
   ): Promise<Teamdocs> {
     if (!globalState.userId || !globalState.userName) {
       throw new Error("Utilisateur non connecté");
     }
 
-    const doc = await this.#collection.create({
-      ...data,
-      teamId,
-    } as Omit<Teamdocs, "id" | "created" | "updated">);
+    const doc = await createWithIntent(
+      this.#collection,
+      {
+        ...data,
+        teamId,
+      } as Omit<Teamdocs, "id" | "created" | "updated">,
+      intent?.key() ?? newPbId(),
+      { accept: (record) => record.teamId === teamId },
+    );
 
     console.log(`[TeamdocsStore] Document créé : ${doc.id}`);
     return doc;
@@ -302,16 +313,22 @@ export class TeamdocsStore {
   async createEventDocument(
     data: Partial<Teamdocs>,
     eventId: string,
+    intent?: IntentKey,
   ): Promise<Teamdocs> {
     if (!globalState.userId) {
       throw new Error("Utilisateur non connecté");
     }
 
-    const doc = await this.#collection.create({
-      ...data,
-      eventId,
-      status: "doc",
-    } as Omit<Teamdocs, "id" | "created" | "updated">);
+    const doc = await createWithIntent(
+      this.#collection,
+      {
+        ...data,
+        eventId,
+        status: "doc",
+      } as Omit<Teamdocs, "id" | "created" | "updated">,
+      intent?.key() ?? newPbId(),
+      { accept: (record) => record.eventId === eventId },
+    );
 
     console.log(`[TeamdocsStore] Document événement créé : ${doc.id}`);
     return doc;

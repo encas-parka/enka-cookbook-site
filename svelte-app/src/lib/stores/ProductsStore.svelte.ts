@@ -60,6 +60,12 @@ import {
   RecordNotFoundError,
   type ProductNeedRow,
 } from "$lib/db-sync/pb-sync";
+import {
+  createWithIntent,
+  newPbId,
+  reconcileIntents,
+  type IntentKey,
+} from "$lib/db-sync/intent-key";
 
 /**
  * ProductsStore - Store principal de gestion des produits avec Svelte 5 + pb-sync
@@ -2084,6 +2090,7 @@ class ProductsStore {
       orderDate?: string | null;
       deliveryDate?: string | null;
     },
+    intent?: IntentKey,
   ): Promise<string> {
     const purchaseStatus = options.status || "delivered";
     let deliveryDate = options.deliveryDate || null;
@@ -2097,23 +2104,28 @@ class ProductsStore {
     // la création.
     await this.#ensureSyncedProduct(productId);
 
-    for (const qty of quantities) {
-      await this.#purchasesCollection.create({
-        products: [productId],
-        eventId: this.#currentEventId!,
-        quantity: qty.q,
-        unit: qty.u,
-        status: purchaseStatus,
-        notes: options.notes || "",
-        store: options.store ?? null,
-        who: options.who || globalState.userName,
-        price: options.price || null,
-        orderDate: options.orderDate || null,
-        deliveryDate,
-        createdBy: globalState.userId,
-        invoiceId: options.invoiceId,
-        invoiceTotal: null,
-      } as unknown as Omit<Purchases, "id" | "created" | "updated">);
+    for (const [index, qty] of quantities.entries()) {
+      await createWithIntent(
+        this.#purchasesCollection,
+        {
+          products: [productId],
+          eventId: this.#currentEventId!,
+          quantity: qty.q,
+          unit: qty.u,
+          status: purchaseStatus,
+          notes: options.notes || "",
+          store: options.store ?? null,
+          who: options.who || globalState.userName,
+          price: options.price || null,
+          orderDate: options.orderDate || null,
+          deliveryDate,
+          createdBy: globalState.userId,
+          invoiceId: options.invoiceId,
+          invoiceTotal: null,
+        } as unknown as Omit<Purchases, "id" | "created" | "updated">,
+        intent?.key(`line:${index}`) ?? newPbId(),
+        { accept: (record) => record.eventId === this.#currentEventId },
+      );
     }
 
     return productId;
@@ -2234,19 +2246,22 @@ class ProductsStore {
     );
   }
 
-  async createProduct(productData: {
-    productName: string;
-    productType?: string;
-    pF?: boolean;
-    pS?: boolean;
-    status?: string;
-    who?: string[];
-    store?: string;
-    stockReel?: string;
-    /** Besoin déclaré hors recettes : normalisé en unité de base puis stocké dans specs.quantity — ne crée pas d'achat. */
-    quantity?: number;
-    unit?: string;
-  }): Promise<string> {
+  async createProduct(
+    productData: {
+      productName: string;
+      productType?: string;
+      pF?: boolean;
+      pS?: boolean;
+      status?: string;
+      who?: string[];
+      store?: string;
+      stockReel?: string;
+      /** Besoin déclaré hors recettes : normalisé en unité de base puis stocké dans specs.quantity — ne crée pas d'achat. */
+      quantity?: number;
+      unit?: string;
+    },
+    intent?: IntentKey,
+  ): Promise<string> {
     // Une quantité fournie déclare un besoin (specs.quantity, lu par
     // buildRawProductBase), pas un achat — parité createManualProduct sœur.
     let spec: ManualSpecs = {
@@ -2264,8 +2279,9 @@ class ProductsStore {
       };
     }
 
-    const newProduct = await this.#productsCollection
-      .create({
+    const newProduct = await createWithIntent(
+      this.#productsCollection,
+      {
         ingredientRef: null,
         productName: productData.productName,
         productType: productData.productType || "Autre",
@@ -2283,39 +2299,49 @@ class ProductsStore {
         mergedInto: null,
         totalNeededOverride: null,
         specs: JSON.stringify(spec),
-      } as unknown as Omit<Products, "id" | "created" | "updated">)
-      .catch(toProductWriteError);
+      } as unknown as Omit<Products, "id" | "created" | "updated">,
+      intent?.key() ?? newPbId(),
+      { accept: (record) => record.eventId === this.#currentEventId },
+    ).catch(toProductWriteError);
 
     return newProduct.id;
   }
 
-  async createExpense(data: {
-    invoiceTotal: number;
-    store?: string;
-    notes?: string;
-    who?: string;
-    /** Rattachée à une facture groupée (FACTURE_*) — laisse null sinon. */
-    invoiceId?: string;
-  }): Promise<void> {
+  async createExpense(
+    data: {
+      invoiceTotal: number;
+      store?: string;
+      notes?: string;
+      who?: string;
+      /** Rattachée à une facture groupée (FACTURE_*) — laisse null sinon. */
+      invoiceId?: string;
+    },
+    intent?: IntentKey,
+  ): Promise<void> {
     const eventId = this.#currentEventId;
     if (!eventId) throw new Error("Aucun événement principal actif");
 
-    await this.#purchasesCollection.create({
-      products: [],
-      eventId,
-      quantity: 1,
-      unit: "global",
-      status: "expense",
-      notes: data.notes || "",
-      store: data.store || null,
-      who: data.who || globalState.userName,
-      price: data.invoiceTotal,
-      invoiceId: data.invoiceId ?? null,
-      invoiceTotal: data.invoiceTotal,
-      orderDate: null,
-      deliveryDate: new Date().toISOString(),
-      createdBy: globalState.userId,
-    } as unknown as Omit<Purchases, "id" | "created" | "updated">);
+    await createWithIntent(
+      this.#purchasesCollection,
+      {
+        products: [],
+        eventId,
+        quantity: 1,
+        unit: "global",
+        status: "expense",
+        notes: data.notes || "",
+        store: data.store || null,
+        who: data.who || globalState.userName,
+        price: data.invoiceTotal,
+        invoiceId: data.invoiceId ?? null,
+        invoiceTotal: data.invoiceTotal,
+        orderDate: null,
+        deliveryDate: new Date().toISOString(),
+        createdBy: globalState.userId,
+      } as unknown as Omit<Purchases, "id" | "created" | "updated">,
+      intent?.key() ?? newPbId(),
+      { accept: (record) => record.eventId === eventId },
+    );
   }
 
   /**
@@ -2582,6 +2608,7 @@ class ProductsStore {
       purchaseStatus?: string | null;
       purchaseDeliveryDate?: string | null;
     },
+    intent?: IntentKey,
   ): Promise<{
     success: boolean;
     totalProductsCreated: number;
@@ -2608,6 +2635,9 @@ class ProductsStore {
     const eventId = this.#currentEventId!;
     let totalPurchasesCreated = 0;
     let totalExpensesCreated = 0;
+    const expenseKey = intent?.key("expense") ?? newPbId();
+    let purchaseKeys: string[] = [];
+    let writesStarted = false;
 
     try {
       const allOperations: Array<{
@@ -2627,9 +2657,14 @@ class ProductsStore {
         }
       }
 
+      purchaseKeys = allOperations.map(
+        (_, index) => intent?.key(`line:${index}`) ?? newPbId(),
+      );
+
       // bulkCreate découpe lui-même aux limites batch PB (rollback par lot).
       // Le compteur est posé après le succès : il reflète ce qui est committé.
-      const payloads = allOperations.map((op) => ({
+      const payloads = allOperations.map((op, index) => ({
+        id: purchaseKeys[index],
         products: [op.productId],
         eventId,
         quantity: op.qty.q,
@@ -2646,27 +2681,33 @@ class ProductsStore {
         price: null,
         invoiceTotal: null,
       }));
+      writesStarted = true;
       await this.#purchasesCollection.bulkCreate(payloads);
       totalPurchasesCreated = payloads.length;
 
       // Expense optionnelle
       if (invoiceData.invoiceTotal) {
-        await this.#purchasesCollection.create({
-          products: [],
-          eventId,
-          quantity: 1,
-          unit: "global",
-          status: "expense",
-          notes: invoiceData.notes || "",
-          store: invoiceData.store || null,
-          who: invoiceData.who || globalState.userName,
-          price: invoiceData.invoiceTotal,
-          invoiceId: invoiceData.invoiceId,
-          invoiceTotal: invoiceData.invoiceTotal,
-          orderDate: null,
-          deliveryDate: deliveryDate!,
-          createdBy: globalState.userId,
-        } as unknown as Omit<Purchases, "id" | "created" | "updated">);
+        await createWithIntent(
+          this.#purchasesCollection,
+          {
+            products: [],
+            eventId,
+            quantity: 1,
+            unit: "global",
+            status: "expense",
+            notes: invoiceData.notes || "",
+            store: invoiceData.store || null,
+            who: invoiceData.who || globalState.userName,
+            price: invoiceData.invoiceTotal,
+            invoiceId: invoiceData.invoiceId,
+            invoiceTotal: invoiceData.invoiceTotal,
+            orderDate: null,
+            deliveryDate: deliveryDate!,
+            createdBy: globalState.userId,
+          } as unknown as Omit<Purchases, "id" | "created" | "updated">,
+          expenseKey,
+          { accept: (record) => record.eventId === eventId },
+        );
         totalExpensesCreated = 1;
       }
 
@@ -2680,6 +2721,28 @@ class ProductsStore {
       // Le conflit d'unicité doit garder sa forme typée : le modal le passe
       // au résolveur de toast (message explicite), pas au libellé statique.
       if (err instanceof DuplicateProductNameError) throw err;
+
+      // Réponse perdue d'un lot déjà parti : relire toutes les clés de
+      // l'intention (achats + dépense). Toutes présentes = le lot a été
+      // committé, sinon l'échec est réel et les compteurs restent partiels.
+      const reconciled = writesStarted
+        ? await reconcileIntents(
+            this.#purchasesCollection,
+            invoiceData.invoiceTotal
+              ? [...purchaseKeys, expenseKey]
+              : purchaseKeys,
+            { accept: (record) => record.eventId === eventId },
+          ).catch(() => null)
+        : null;
+      if (reconciled) {
+        return {
+          success: true,
+          totalProductsCreated: productsData.length,
+          totalPurchasesCreated: purchaseKeys.length,
+          totalExpensesCreated: invoiceData.invoiceTotal ? 1 : 0,
+        };
+      }
+
       return {
         success: false,
         totalProductsCreated: productsData.length,

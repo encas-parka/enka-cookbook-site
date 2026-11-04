@@ -37,6 +37,11 @@ import {
   syncRegistry,
 } from "$lib/db-sync/pb-sync";
 import {
+  createWithIntent,
+  newPbId,
+  type IntentKey,
+} from "$lib/db-sync/intent-key";
+import {
   DEFAULT_MATERIEL,
   DEFAULT_REGIMES,
   mergeWithCustom,
@@ -488,14 +493,17 @@ class RecipeDataStore {
    * Ajoute un ingrédient via PocketBase.
    * Utilise les vrais noms de champs PB (ref, name, type, allergens…).
    */
-  async addIngredient(data: {
-    name: string;
-    type: string;
-    allergens: string[];
-    pF: boolean;
-    pS: boolean;
-    saisons?: string[];
-  }): Promise<Ingredient> {
+  async addIngredient(
+    data: {
+      name: string;
+      type: string;
+      allergens: string[];
+      pF: boolean;
+      pS: boolean;
+      saisons?: string[];
+    },
+    intent?: IntentKey,
+  ): Promise<Ingredient> {
     if (!this.#isInitialized) {
       throw new Error("Store non initialisé");
     }
@@ -507,16 +515,21 @@ class RecipeDataStore {
       const ref = nanoid(7);
 
       // Création via pb-sync (écrit PB + Dexie, bridge réactif propage)
-      // PB auto-génère l'id, on fournit le ref métier
-      const record = await this.#ingredientsCollection.create({
-        ref,
-        name: data.name,
-        type: data.type as IngredientsRecord["type"],
-        allergens: data.allergens,
-        pF: data.pF,
-        pS: data.pS,
-        ...(data.saisons ? { saisons: data.saisons } : {}),
-      } as Omit<IngredientsRecord, "created" | "updated">);
+      // La clé d'intention devient l'id client, le ref métier est fourni.
+      const record = await createWithIntent(
+        this.#ingredientsCollection,
+        {
+          ref,
+          name: data.name,
+          type: data.type as IngredientsRecord["type"],
+          allergens: data.allergens,
+          pF: data.pF,
+          pS: data.pS,
+          ...(data.saisons ? { saisons: data.saisons } : {}),
+        } as Omit<IngredientsRecord, "created" | "updated">,
+        intent?.key() ?? newPbId(),
+        { accept: (record) => record.name === data.name },
+      );
 
       const newIngredient = toAppIngredient(record);
 
@@ -539,17 +552,22 @@ class RecipeDataStore {
    * Ajoute une catégorie dans PocketBase (categories, type="category").
    * Le SSE la réplique → Dexie → bridge → vue dérivée.
    */
-  async addCategory(name: string): Promise<void> {
+  async addCategory(name: string, intent?: IntentKey): Promise<void> {
     if (this.#categoriesList.includes(name)) {
       console.warn(`[RecipeDataStore] Catégorie déjà existante: ${name}`);
       return;
     }
 
     try {
-      await this.#categoriesCollection.create({
-        name,
-        type: "category",
-      } as Omit<CategoriesRecord, "created" | "updated">);
+      await createWithIntent(
+        this.#categoriesCollection,
+        {
+          name,
+          type: "category",
+        } as Omit<CategoriesRecord, "created" | "updated">,
+        intent?.key() ?? newPbId(),
+        { accept: (record) => record.name === name },
+      );
 
       console.log(`[RecipeDataStore] ✓ Catégorie ajoutée: ${name}`);
     } catch (err) {

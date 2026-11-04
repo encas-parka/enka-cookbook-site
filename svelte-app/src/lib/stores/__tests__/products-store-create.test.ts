@@ -75,6 +75,7 @@ import {
   DuplicateProductNameError,
   DUPLICATE_PRODUCT_NAME_MESSAGE,
 } from "$lib/stores/ProductsStore.svelte";
+import { IntentKey } from "$lib/db-sync/intent-key";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
 import { db, pb } from "$lib/db-sync/pb-sync";
@@ -281,6 +282,73 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
     // Le produit existait : aucune création implicite côté serveur
     const products = await pb.collection("products").getFullList();
     expect(products).toHaveLength(1);
+  });
+
+  it("createPurchase resoumis avec la même intention : un seul achat", async () => {
+    currentFakePb().seed("products", [makeProductRecord()]);
+    await seedProductNeeds([makeNeedRow()]);
+
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const intent = new IntentKey("t17:purchases:retry");
+    const options = { notes: "rejeu", invoiceId: "FACTURE_T17" };
+
+    await productsStore.createPurchase(
+      TEST_PRODUCT_ID,
+      [{ q: 500, u: "gr." }],
+      options,
+      intent,
+    );
+    await productsStore.createPurchase(
+      TEST_PRODUCT_ID,
+      [{ q: 500, u: "gr." }],
+      options,
+      intent,
+    );
+
+    expect(currentFakePb().records("purchases")).toHaveLength(1);
+  });
+
+  it("createGroupPurchase resoumis avec la même intention : achats et dépense stables", async () => {
+    currentFakePb().seed("products", [makeProductRecord()]);
+    await seedProductNeeds([makeNeedRow()]);
+
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const intent = new IntentKey("t17:group-purchase:retry");
+    const productsData = [
+      {
+        productId: TEST_PRODUCT_ID,
+        isSynced: true,
+        missingQuantities: [{ q: 1, u: "kg" }],
+      },
+    ];
+    const invoiceData = {
+      invoiceId: "FACTURE_T17_GROUP",
+      invoiceTotal: 12,
+    };
+
+    const first = await productsStore.createGroupPurchase(
+      productsData,
+      invoiceData,
+      intent,
+    );
+    const second = await productsStore.createGroupPurchase(
+      productsData,
+      invoiceData,
+      intent,
+    );
+
+    expect(first.success).toBe(true);
+    expect(second.success).toBe(true);
+    expect(second.totalPurchasesCreated).toBe(1);
+    expect(second.totalExpensesCreated).toBe(1);
+
+    const purchases = currentFakePb().records("purchases");
+    expect(purchases).toHaveLength(2);
+    expect(purchases.filter((r) => r.status === "expense")).toHaveLength(1);
   });
 
   it("createPurchase sur produit virtuel → matérialisé à l'id sémantique (pas de re-key), achat dessus", async () => {

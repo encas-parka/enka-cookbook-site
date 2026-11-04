@@ -56,6 +56,7 @@ import {
   type PbFetchOptions,
   type PbUpdateOptions,
 } from "$lib/db-sync/pb-sync";
+import { createWithIntent, newPbId } from "$lib/db-sync/intent-key";
 import { EVENTS_EPOCH_FLOOR_DAYS } from "$lib/constants/sync";
 
 // =============================================================================
@@ -717,49 +718,20 @@ export class EventsStore {
       status: data.status || "proposition",
     } as unknown as Omit<Main, "id" | "created" | "updated">;
 
-    try {
-      const record = await this.#collection.create(
-        submissionKey ? { ...payload, id: submissionKey } : payload,
-      );
-
-      console.log(
-        `[EventsStore] Événement créé avec ${teamIds.length} team(s): ${record.id}`,
-      );
-
-      this.#ensureEventShareLink(record.id);
-
-      return this.#enrichEvent(record);
-    } catch (err) {
-      // Rejet d'un id déjà pris ou réponse à nouveau perdue : la première
-      // tentative a pu aboutir côté serveur — relire sous la clé avant de
-      // laisser l'appelant re-créer. Clé absente ou inconnue serveur →
-      // l'erreur d'origine est la vraie.
-      if (!submissionKey) throw err;
-      const reconciled = await this.#reconcileCreatedEvent(submissionKey).catch(
-        () => null,
-      );
-      if (reconciled) {
-        this.#ensureEventShareLink(reconciled.id);
-        return this.#enrichEvent(reconciled);
-      }
-      throw err;
-    }
-  }
-
-  /**
-   * Relit un event créé côté serveur mais dont la réponse a été perdue.
-   * Retourne null si rien n'existe sous cette clé (l'échec de create était
-   * réel). Le record réconcilié est remiroité en Dexie : le SSE a pu manquer
-   * pendant la panne réseau.
-   */
-  async #reconcileCreatedEvent(submissionKey: string): Promise<Main | null> {
-    const record = await this.#collection.view(submissionKey);
-    if (record.createdBy !== globalState.userId) return null;
-    await this.#collection.getTable().put(record);
-    console.warn(
-      `[EventsStore] Création réconciliée après échec ambigu: ${record.id}`,
+    const record = await createWithIntent(
+      this.#collection,
+      payload,
+      submissionKey ?? newPbId(),
+      { accept: (created) => created.createdBy === globalState.userId },
     );
-    return record;
+
+    console.log(
+      `[EventsStore] Événement créé avec ${teamIds.length} team(s): ${record.id}`,
+    );
+
+    this.#ensureEventShareLink(record.id);
+
+    return this.#enrichEvent(record);
   }
 
   /**

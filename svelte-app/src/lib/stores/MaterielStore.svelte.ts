@@ -22,6 +22,11 @@ import {
   pb,
   syncRegistry,
 } from "$lib/db-sync/pb-sync";
+import {
+  createWithIntent,
+  newPbId,
+  type IntentKey,
+} from "$lib/db-sync/intent-key";
 
 /**
  * MaterielStore — Gestion du matériel avec Svelte 5 + aw-sync
@@ -438,15 +443,18 @@ export class MaterielStore {
     return this.#enrichedLoans.find((l) => l.id === loanId);
   }
 
-  async createMateriel(data: {
-    name: string;
-    description?: string;
-    type?: string;
-    quantity: number;
-    location?: string;
-    shareableWith?: string[];
-    teamId?: string | null;
-  }): Promise<EnrichedMateriel> {
+  async createMateriel(
+    data: {
+      name: string;
+      description?: string;
+      type?: string;
+      quantity: number;
+      location?: string;
+      shareableWith?: string[];
+      teamId?: string | null;
+    },
+    intent?: IntentKey,
+  ): Promise<EnrichedMateriel> {
     this.#loading = true;
     this.#error = null;
 
@@ -455,19 +463,24 @@ export class MaterielStore {
         throw new Error("Utilisateur non connecté");
       }
 
-      const doc = await this.#materielCollection.create({
-        name: data.name,
-        description: data.description || null,
-        type: data.type || null,
-        quantity: data.quantity,
-        location: data.location || null,
-        shareableWith: data.shareableWith || null,
-        teamId: data.teamId || null,
-        ownerUser: globalState.userId,
-        createdBy: globalState.userId,
-        isStorage: false,
-        storeIn: null,
-      } as Omit<Materiel, "id" | "created" | "updated">);
+      const doc = await createWithIntent(
+        this.#materielCollection,
+        {
+          name: data.name,
+          description: data.description || null,
+          type: data.type || null,
+          quantity: data.quantity,
+          location: data.location || null,
+          shareableWith: data.shareableWith || null,
+          teamId: data.teamId || null,
+          ownerUser: globalState.userId,
+          createdBy: globalState.userId,
+          isStorage: false,
+          storeIn: null,
+        } as Omit<Materiel, "id" | "created" | "updated">,
+        intent?.key() ?? newPbId(),
+        { accept: (record) => record.createdBy === globalState.userId },
+      );
 
       // Return enriched (will also update via liveQuery)
       return enrichMateriel(doc, this.#liveLoans);
@@ -588,19 +601,22 @@ export class MaterielStore {
   // API PUBLIQUE - LOANS
   // =============================================================================
 
-  async createLoan(data: {
-    startDate: string;
-    endDate: string;
-    responsibleId: string;
-    responsibleName: string;
-    ownerId: string;
-    ownerName: string;
-    materiels: MaterielLoanItem[];
-    notes?: string;
-    status?: "asked" | "accepted";
-    eventId?: string | null;
-    eventName?: string | null;
-  }): Promise<EnrichedMaterielLoan> {
+  async createLoan(
+    data: {
+      startDate: string;
+      endDate: string;
+      responsibleId: string;
+      responsibleName: string;
+      ownerId: string;
+      ownerName: string;
+      materiels: MaterielLoanItem[];
+      notes?: string;
+      status?: "asked" | "accepted";
+      eventId?: string | null;
+      eventName?: string | null;
+    },
+    intent?: IntentKey,
+  ): Promise<EnrichedMaterielLoan> {
     this.#loading = true;
 
     try {
@@ -608,24 +624,29 @@ export class MaterielStore {
         throw new Error("Utilisateur non connecté");
       }
 
-      const loan = await this.#loanCollection.create({
-        startDate: data.startDate,
-        endDate: data.endDate,
-        responsibleId: data.responsibleId,
-        responsibleName: data.responsibleName,
-        ownerId: data.ownerId,
-        ownerName: data.ownerName,
-        materiels: [...data.materiels],
-        notes: data.notes || null,
-        status: (data.status || "asked") as MaterielLoan["status"],
-        completedAt: null,
-        returnedAt: null,
-        returnNotes: null,
-        eventId: data.eventId || null,
-        eventName: data.eventName || null,
-        borrowerUser: globalState.userId,
-        createdBy: globalState.userId,
-      } as Omit<MaterielLoan, "id" | "created" | "updated">);
+      const loan = await createWithIntent(
+        this.#loanCollection,
+        {
+          startDate: data.startDate,
+          endDate: data.endDate,
+          responsibleId: data.responsibleId,
+          responsibleName: data.responsibleName,
+          ownerId: data.ownerId,
+          ownerName: data.ownerName,
+          materiels: [...data.materiels],
+          notes: data.notes || null,
+          status: (data.status || "asked") as MaterielLoan["status"],
+          completedAt: null,
+          returnedAt: null,
+          returnNotes: null,
+          eventId: data.eventId || null,
+          eventName: data.eventName || null,
+          borrowerUser: globalState.userId,
+          createdBy: globalState.userId,
+        } as Omit<MaterielLoan, "id" | "created" | "updated">,
+        intent?.key() ?? newPbId(),
+        { accept: (record) => record.borrowerUser === globalState.userId },
+      );
 
       const enriched = enrichLoanFromDb(loan);
 

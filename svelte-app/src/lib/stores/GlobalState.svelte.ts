@@ -20,6 +20,7 @@ import {
   SessionOrchestrator,
   type RealtimeSignalHandlers,
 } from "$lib/db-sync/pb-sync";
+import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import { route } from "$lib/router";
 
 /**
@@ -646,6 +647,10 @@ class GlobalState {
       await sessionOrchestrator.endSession();
 
       pbLogout();
+
+      // Une intention persistée appartient à l'identité qui l'a créée : la
+      // rejouer sous un autre compte réconcilierait un record étranger.
+      clearPersistedIntentKeys();
 
       localStorage.removeItem("enka-user-name");
       localStorage.removeItem("enka-user-email");

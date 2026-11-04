@@ -41,6 +41,7 @@ import { waitForCondition } from "./harness/wait-for-condition";
 import { clearDexie } from "./harness/seed-dexie";
 import { pbDate } from "./harness/stub-pb";
 import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
+import { IntentKey } from "$lib/db-sync/intent-key";
 import { db, pb, syncRegistry } from "$lib/db-sync/pb-sync";
 import type { EventTodoRecord } from "$lib/types/pb";
 import type { EventTodo } from "$lib/types/events";
@@ -126,6 +127,8 @@ function makeUiTodo(overrides: Partial<EventTodo> = {}): EventTodo {
 describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
   beforeEach(async () => {
     currentFakePb().reset();
+    vi.restoreAllMocks();
+    sessionStorage.clear();
     await clearDexie();
     await eventTodosStore.destroy();
   });
@@ -517,6 +520,95 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     const result = await eventTodosStore.addTodos(EVENT_A, []);
     expect(result).toEqual([]);
     expect(currentFakePb().records("event_todos")).toHaveLength(0);
+  });
+
+  // ===========================================================================
+  // IDEMPOTENCE — CLÉ D'INTENTION
+  // ===========================================================================
+
+  it("même intention resoumise après une réponse perdue : un seul record, le même id", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const intent = new IntentKey("t17:todos:lost-response");
+    const todo = makeUiTodo({ taskName: "Acheter du pain" });
+
+    const first = await eventTodosStore.addTodo(EVENT_A, todo, intent);
+    // Le SSE et la confirmation n'ont jamais atteint le cache local.
+    await db.eventTodos.clear();
+
+    const second = await eventTodosStore.addTodo(EVENT_A, todo, intent);
+    await waitForTick();
+
+    expect(second.id).toBe(first.id);
+    expect(currentFakePb().records("event_todos")).toHaveLength(1);
+    // Le record relu est remiroité : la vue locale ne reste pas vide.
+    expect(await db.eventTodos.get(first.id)).toBeDefined();
+  });
+
+  it("resoumission après rechargement : la clé persistée ne duplique pas", async () => {
+    const scope = "t17:todos:reload";
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const todo = makeUiTodo({ taskName: "Dresser les tables" });
+
+    const first = await eventTodosStore.addTodo(
+      EVENT_A,
+      todo,
+      new IntentKey(scope, { persist: true }),
+    );
+
+    // Rechargement : la mémoire du composant est perdue, sessionStorage non.
+    await eventTodosStore.destroy();
+    await eventTodosStore.initializeForEvent(EVENT_A);
+
+    const second = await eventTodosStore.addTodo(
+      EVENT_A,
+      todo,
+      new IntentKey(scope, { persist: true }),
+    );
+    await waitForTick();
+
+    expect(second.id).toBe(first.id);
+    expect(currentFakePb().records("event_todos")).toHaveLength(1);
+  });
+
+  it("clé inconnue du serveur : l'erreur d'origine est relancée, rien n'est créé", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const fake = currentFakePb();
+    const originalCollection = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const collection = originalCollection(name);
+      if (name !== "event_todos") return collection;
+      return {
+        ...collection,
+        create: async () => {
+          throw new Error("network unreachable");
+        },
+      };
+    });
+
+    await expect(
+      eventTodosStore.addTodo(
+        EVENT_A,
+        makeUiTodo({ taskName: "Jamais parti" }),
+        new IntentKey("t17:todos:unknown"),
+      ),
+    ).rejects.toThrow("network unreachable");
+
+    expect(currentFakePb().records("event_todos")).toHaveLength(0);
+  });
+
+  it("addTodos resoumis avec la même intention : le lot n'est pas dupliqué", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const intent = new IntentKey("t17:todos:batch");
+    const todos = [
+      makeUiTodo({ taskName: "Tâche 1" }),
+      makeUiTodo({ taskName: "Tâche 2" }),
+    ];
+
+    const first = await eventTodosStore.addTodos(EVENT_A, todos, intent);
+    const second = await eventTodosStore.addTodos(EVENT_A, todos, intent);
+
+    expect(second.map((todo) => todo.id)).toEqual(first.map((todo) => todo.id));
+    expect(currentFakePb().records("event_todos")).toHaveLength(2);
   });
 
   // ===========================================================================

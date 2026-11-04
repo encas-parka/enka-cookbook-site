@@ -6,6 +6,11 @@ import type {
 import { toastService } from "$lib/services/toast.service.svelte";
 import { globalState } from "./GlobalState.svelte";
 import { pb, db, syncRegistry } from "$lib/db-sync/pb-sync";
+import {
+  createWithIntent,
+  newPbId,
+  type IntentKey,
+} from "$lib/db-sync/intent-key";
 
 /**
  * Interface pour les préférences d'une équipe.
@@ -478,19 +483,29 @@ export class NativeTeamsStore {
   async createTeam(
     name: string,
     prefs?: TeamPrefs,
+    intent?: IntentKey,
   ): Promise<EnrichedNativeTeam> {
     const userId = globalState.userId;
     if (!userId) throw new Error("Utilisateur non connecté");
 
-    const rawTeam = await pb.collection("teams").create({
-      name,
-      members: [userId],
-      createdBy: userId,
-      roles: { [userId]: "owner" },
-      description: prefs?.description || "",
-      city: prefs?.city || "",
-      isPublic: prefs?.isPublic || false,
-    });
+    const collection = pb.collection("teams");
+    const rawTeam = await createWithIntent(
+      {
+        create: (data) => collection.create(data),
+        view: (id) => collection.getOne(id),
+      },
+      {
+        name,
+        members: [userId],
+        createdBy: userId,
+        roles: { [userId]: "owner" },
+        description: prefs?.description || "",
+        city: prefs?.city || "",
+        isPublic: prefs?.isPublic || false,
+      },
+      intent?.key() ?? newPbId(),
+      { accept: (record) => (record.members ?? []).includes(userId) },
+    );
 
     // Re-fetch avec expand pour avoir les membres enrichis
     const enriched = await this.fetchTeam(rawTeam.id);

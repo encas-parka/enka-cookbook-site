@@ -41,6 +41,12 @@ import {
 import { globalState } from "./GlobalState.svelte";
 import type { InitVerdict } from "./init-verdict";
 import { normalizeTaskOn } from "$lib/utils/event-todo.utils";
+import {
+  createWithIntent,
+  newPbId,
+  reconcileIntents,
+  type IntentKey,
+} from "$lib/db-sync/intent-key";
 
 /** Convertit une row PB en EventTodo UI. */
 function toUiTodo(row: EventTodoRecord): EventTodo {
@@ -350,15 +356,25 @@ export class EventTodosStore {
   // =============================================================================
 
   /**
-   * Crée une tâche. L'id UI (nanoid) est ignoré : PB génère l'id de la row.
+   * Crée une tâche. L'id UI (nanoid) est ignoré : la clé d'intention devient
+   * l'id client de la row, PB le préserve.
    * `locked` est écrit à false (champ PB sans consommateur UI, jamais lu).
    */
-  async addTodo(eventId: string, todo: EventTodo): Promise<EventTodo> {
+  async addTodo(
+    eventId: string,
+    todo: EventTodo,
+    intent?: IntentKey,
+  ): Promise<EventTodo> {
     this.#loading = true;
     this.#error = null;
 
     try {
-      const row = await this.#collection.create(toPbPayload(eventId, todo));
+      const row = await createWithIntent(
+        this.#collection,
+        toPbPayload(eventId, todo),
+        intent?.key() ?? newPbId(),
+        { accept: (record) => record.eventId === eventId },
+      );
       return toUiTodo(row);
     } catch (err) {
       this.#error = err instanceof Error ? err.message : "Erreur de création";
@@ -369,22 +385,36 @@ export class EventTodosStore {
   }
 
   /**
-   * Crée plusieurs tâches en un seul batch PB (`createBatch`). Les ids UI
-   * (nanoid) sont ignorés : PB génère les ids des rows.
+   * Crée plusieurs tâches en un seul batch PB (`createBatch`). Chaque row
+   * porte sa clé d'intention (slot par index) ; après une réponse perdue,
+   * toutes les clés sont relues — le lot a été committé ou pas du tout.
    */
-  async addTodos(eventId: string, todos: EventTodo[]): Promise<EventTodo[]> {
+  async addTodos(
+    eventId: string,
+    todos: EventTodo[],
+    intent?: IntentKey,
+  ): Promise<EventTodo[]> {
     if (todos.length === 0) return [];
     this.#loading = true;
     this.#error = null;
 
+    const keys = todos.map(
+      (_, index) => intent?.key(`line:${index}`) ?? newPbId(),
+    );
+
     try {
       const batch = this.#collection.createBatch();
-      for (const todo of todos) {
-        batch.create(toPbPayload(eventId, todo));
-      }
+      todos.forEach((todo, index) => {
+        batch.create({ ...toPbPayload(eventId, todo), id: keys[index] });
+      });
       const { records } = await batch.send();
       return records.map(toUiTodo);
     } catch (err) {
+      const reconciled = await reconcileIntents(this.#collection, keys, {
+        accept: (record) => record.eventId === eventId,
+      }).catch(() => null);
+      if (reconciled) return reconciled.map(toUiTodo);
+
       this.#error =
         err instanceof Error ? err.message : "Erreur de création en lot";
       throw err;

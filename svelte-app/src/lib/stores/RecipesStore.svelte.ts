@@ -28,6 +28,11 @@ import {
   syncRegistry,
   type BridgeResult,
 } from "$lib/db-sync/pb-sync";
+import {
+  createWithIntent,
+  newPbId,
+  type IntentKey,
+} from "$lib/db-sync/intent-key";
 
 class RecipesStore {
   // Curseur de session (ADR 0008 §8) : le canal `deletions` est auth-scoped,
@@ -684,8 +689,10 @@ class RecipesStore {
   async createRecipe(
     data: Partial<Recettes>,
     userId: string,
+    intent?: IntentKey,
   ): Promise<Recettes> {
-    // PocketBase génère l'id : le placeholder du formulaire ne doit pas fuiter dans le payload.
+    // Le placeholder d'id du formulaire ne doit pas fuiter : la clé
+    // d'intention devient l'id client de la recette.
     const { id: _formId, ...dataWithoutId } = data;
     const recipeData = {
       ...dataWithoutId,
@@ -693,8 +700,11 @@ class RecipesStore {
       status: data.status || "private",
     };
 
-    const recipe = await this.#collection.create(
+    const recipe = await createWithIntent(
+      this.#collection,
       recipeData as unknown as Omit<Recettes, "created" | "updated">,
+      intent?.key() ?? newPbId(),
+      { accept: (record) => record.createdBy === userId },
     );
 
     console.log(`[RecipesStore] Recipe created: ${recipe.id}`);

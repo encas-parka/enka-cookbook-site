@@ -9,6 +9,7 @@
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
 - **HEAD** : `b31e65fa` (ticket 10, code + docs ; le commit de clôture suit) — `mesuré`.
 - **HEAD après 11** : `0bee3ee9` (cache-first `MaterielStore`), `377b6a55` (verdicts stores + observation `ProductsStore`), `f75c4274` (pages + `RetryNotice` + helper + stub jsdom), `efe70b2c` (docs + clôture du ticket), `c74e307b` (reset du scope produits après init en échec), `cb90548e` (JSDoc du contrat `initialize`/`retry`) — `mesuré`.
+- **HEAD après 12** : `90df2aa9` (révision locale dans le moteur), `b1390a0d` (pont + empreinte `ProductsStore`), `a399dc05` (docs) — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
@@ -45,6 +46,8 @@
 **Canon courant (après 10)** : **130 fichiers / 920 tests verts** (`/tmp/orchestrate/tests-10-full.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-10-tierB.log`) ; cycles **432 fichiers / 1843 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-10.log`).
 
 **Canon courant (après 11)** : **134 fichiers / 937 tests verts** (`/tmp/orchestrate/tests-11-full-final.log`) ; check **202 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-11-final.log`) ; cycles **440 fichiers / 1887 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-11.log`).
+
+**Canon courant (après 12)** : **136 fichiers / 949 tests verts** (`/tmp/orchestrate/tests-12-full.log`) ; check **202 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-12-final.log`) ; cycles **443 fichiers / 1905 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-12.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -113,7 +116,9 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 26 | Aucune fonction `describeSyncError` ; « Something went wrong. » est le message SDK status 0 | `mesuré` | `grep -rn describeSyncError svelte-app/src` → 0 ; `docs/adr/0009` |
 | 27 | `MaterielStore` affiche l'optimisme (remplace `#raw`), `ProductsStore` ne le voit pas (fingerprint) | `mesuré` | audit F5 ; code |
 
-**État après 11** : les faits 20–23 sont corrigés (voir § 11 — faits ancrés à la livraison) ; 24–27 relèvent de 12 (optimisme) et 13 (canaux d'erreur).
+**État après 11** : les faits 20–23 sont corrigés (voir § 11 — faits ancrés à la livraison).
+
+**État après 12** : les faits 24 et 27 sont corrigés (voir § 12 — faits ancrés à la livraison) ; 25–26 relèvent du ticket 13.
 
 ### D4 — écriture (14, 15, 16, 17, 18, 19, 20)
 
@@ -247,6 +252,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **Seam** : Dexie direct + bridge (pas de transport nécessaire).
 - **Docs** : ADR 0009 (déjà écrit), `db-sync/README.md` § Flow 3 (optimistic).
 - **Piège** : `_rev` ne doit jamais atteindre PocketBase (un champ inconnu → 400) ; vérifier le strip sur `create`, `update`, `createBatch`, `upsert`.
+- **Livré** : voir § 12 — faits ancrés à la livraison.
 
 ### 13 — Lecture : canaux d'erreur et bannière de fraîcheur
 
@@ -715,6 +721,55 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **Hors périmètre** : `docs/ui-conventions.md` (WIP étranger) non touché, non
   committé ; les canaux d'erreur de page (suppression des `alert-error`,
   `describeSyncError`, bannière) restent au ticket 13.
+
+### 12 — faits ancrés à la livraison
+
+- `90df2aa9` (moteur : `_rev` typé, strip, écritures optimistes + tests),
+  `b1390a0d` (pont `(updated, _rev)` + empreinte `ProductsStore` + tests),
+  `a399dc05` (docs). `bun run check` 0/0 après les tiers A et B
+  (`/tmp/orchestrate/check-12-tierA.log`, `-tierB.log`, `-final.log`).
+- **`_rev` = révision locale entière** : `PbDoc._rev?: number`. `update()`
+  écrit `{ ...data, _rev: (current._rev ?? 0) + 1 }` et laisse `updated`
+  intact ; le rollback (`table.put(current)`) restitue la valeur **et** la
+  révision. `createBatch.send` incrémente aussi `_rev` sur ses jambes
+  optimistes `update`/`upsert` (la jambe `create` n'écrit rien localement
+  avant confirmation). La confirmation serveur avance `updated` ; la
+  révision locale est monotone et survit à une confirmation unitaire (le
+  `bulkPut` de confirmation d'un lot remplace la ligne — sans effet visible,
+  le couple a déjà changé par `updated`).
+- **Strip systématique** : `SYSTEM_FIELDS` et `SYSTEM_FIELDS_KEEP_ID`
+  contiennent `_rev`, donc `create`, `update`, `upsert` et les charges
+  `create`/`update`/`upsert` de `createBatch` sont couverts (la jambe
+  `delete` n'en porte pas). Preuve : les records du faux transport ne
+  portent jamais `_rev` (`pb-collection-local-revision.test.ts`).
+- **Pont** : `bridgeToMap` compare `existing.updated !== item.updated ||
+  existing._rev !== item._rev` — une écriture optimiste sans bump d'`updated`
+  change la map, un rollback la ramène. Un couple identique ne réapplique
+  rien (stabilité de référence, `aw-bridge.test.ts`).
+- **`ProductsStore.#onDataChange`** : l'empreinte inclut `raw._rev` et, pour
+  chaque achat, `${p.updated}|${p._rev ?? ""}`. Les besoins restent hors
+  empreinte de révision : `ProductNeedRow` est dérivé localement, jamais
+  écrit par le moteur, donc ne porte pas `_rev`.
+- **Preuves** : `aw-bridge.test.ts` (neuf, 4 tests),
+  `pb-collection-local-revision.test.ts` (neuf, 4 tests),
+  `products-store-reactivity` +3, `pb-sync-fullchain` +1. Suite complète :
+  136 fichiers / 949 tests (`/tmp/orchestrate/tests-12-full.log`).
+- **Harnais** : `harness/defer-update.ts` (`deferNextUpdate`) retient la
+  prochaine requête `update` d'une collection du faux transport — fenêtre
+  « écriture Dexie faite, réponse absente » plus inspection de la charge
+  réellement envoyée. Réutilisable par 16/18/20. Piège rencontré : le pont
+  peut observer l'écriture optimiste avant que la continuation JS n'atteigne
+  le transport ; attendre `payload !== undefined` par condition avant
+  d'inspecter ou rejeter, sinon le `finally` restaure le wrapper trop tôt
+  (et le rejet de la barrière remonte en rejet non géré).
+- **Docs** : `db-sync/README.md` § Flow 3 (paragraphe « Local revision »,
+  diagramme `update optimistic (+ _rev)` / `update confirmed`) et § Upsert
+  primitive ; `docs/svelte-app.md` (couple `(updated, _rev)`). ADR 0009 relu :
+  rien de faux, aucune réécriture.
+- **Cycles** : 440 → 443 fichiers, 1887 → 1905 arêtes, 4 SCC baseline, aucun
+  nouveau (`/tmp/orchestrate/cycles-12.log`).
+- **Hors périmètre** : `docs/ui-conventions.md` (WIP étranger) non touché,
+  non committé ; les canaux d'erreur restent au ticket 13.
 
 ## Code review intermédiaire — propositions (non tranchées)
 

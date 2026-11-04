@@ -150,9 +150,8 @@ describe("ProductsStore — garde de transition de scope", () => {
     } as typeof fake.collection;
 
     try {
-      await expect(productsStore.initialize(TEST_EVENT_ID)).rejects.toThrow(
-        "fetch boom",
-      );
+      const verdict = await productsStore.initialize(TEST_EVENT_ID);
+      expect(verdict).toBe("failed");
       expect(productsStore.error).toContain("fetch boom");
     } finally {
       fake.collection = originalCollection;

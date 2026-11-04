@@ -35,7 +35,9 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb } from "./harness/stub-pb";
+import type { FakePocketBase } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import { clearDexie } from "./harness/seed-dexie";
 import { pbDate } from "./harness/stub-pb";
 import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
@@ -736,5 +738,98 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(eventTodosStore.todos).toEqual([]);
     expect(eventTodosStore.isInitialized).toBe(false);
     expect(await db.eventTodos.count()).toBe(0);
+  });
+});
+
+/** Réseau coupé sur `event_todos` : chaque `getFullList` rejette. */
+function rejectFetches(fakePb: FakePocketBase): { restore(): void } {
+  const originalCollection = fakePb.collection;
+  fakePb.collection = function (name: string) {
+    const collection = originalCollection.call(fakePb, name);
+    if (name === "event_todos") {
+      collection.getFullList = () =>
+        Promise.reject(new TypeError("réseau indisponible"));
+    }
+    return collection;
+  } as typeof fakePb.collection;
+  return {
+    restore: () => {
+      fakePb.collection = originalCollection;
+    },
+  };
+}
+
+/**
+ * Verdict d'initialisation (ADR 0009 §2) — le contrat consommé par les pages :
+ * `ready` (réseau), `stale` (cache seul), `failed` (rien), et `retry` qui
+ * rétablit sans navigation.
+ */
+describe("EventTodosStore — verdict d'initialisation (ADR 0009 §2)", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await clearDexie();
+    await eventTodosStore.destroy();
+  });
+
+  afterEach(async () => {
+    await eventTodosStore.destroy();
+  });
+
+  it("ready : le fetch réussi marque le périmètre", async () => {
+    currentFakePb().seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A }),
+    ]);
+
+    await expect(eventTodosStore.initializeForEvent(EVENT_A)).resolves.toBe(
+      "ready",
+    );
+    await waitForTick();
+    expect(eventTodosStore.count).toBe(1);
+    expect(eventTodosStore.isInitialized).toBe(true);
+  });
+
+  it("stale : le cache reste rendu quand le réseau échoue", async () => {
+    await db.eventTodos.bulkPut([
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A }),
+    ]);
+    const offline = rejectFetches(currentFakePb());
+    try {
+      await expect(eventTodosStore.initializeForEvent(EVENT_A)).resolves.toBe(
+        "stale",
+      );
+      await waitForCondition(
+        () => eventTodosStore.count === 1,
+        "cache todos rendu sans réseau",
+      );
+      // Le réseau n'a pas abouti : le marqueur de store reste faux, mais la
+      // page reçoit `stale` et affiche le cache.
+      expect(eventTodosStore.isInitialized).toBe(false);
+    } finally {
+      offline.restore();
+    }
+  });
+
+  it("failed : ni cache ni réseau, puis retry rétablit sans navigation", async () => {
+    const fake = currentFakePb();
+    const offline = rejectFetches(fake);
+    try {
+      await expect(eventTodosStore.initializeForEvent(EVENT_A)).resolves.toBe(
+        "failed",
+      );
+      expect(eventTodosStore.count).toBe(0);
+      expect(eventTodosStore.error).toBeTruthy();
+    } finally {
+      offline.restore();
+    }
+
+    fake.seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A }),
+    ]);
+    await expect(eventTodosStore.retry(EVENT_A)).resolves.toBe("ready");
+    await waitForCondition(
+      () => eventTodosStore.count === 1,
+      "row arrivée au retry",
+    );
+    expect(eventTodosStore.isInitialized).toBe(true);
   });
 });

@@ -29,11 +29,12 @@ vi.mock("pocketbase", async () => {
   return { default: FakePocketBase };
 });
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import type { FakePocketBase } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEventMaterielRecord,
   TEST_EM_HEADER_ID,
@@ -473,5 +474,110 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     // Garde libérée : le ré-armement du scope courant aboutit.
     await syncRegistry.get("event_materiel")!.setupRealtime!();
     expect(eventMaterielStore.isRealtimeActive).toBe(true);
+  });
+});
+
+/** Réseau coupé sur `event_materiel` : chaque `getFullList` rejette. */
+function rejectMaterielFetches(fakePb: FakePocketBase): { restore(): void } {
+  const originalCollection = fakePb.collection;
+  fakePb.collection = function (name: string) {
+    const collection = originalCollection.call(fakePb, name);
+    if (name === "event_materiel") {
+      collection.getFullList = () =>
+        Promise.reject(new TypeError("réseau indisponible"));
+    }
+    return collection;
+  } as typeof fakePb.collection;
+  return {
+    restore: () => {
+      fakePb.collection = originalCollection;
+    },
+  };
+}
+
+/**
+ * Verdict d'initialisation (ADR 0009 §2) : le pont est ouvert avant le fetch,
+ * donc du cache rend `stale` malgré l'échec ; `failed` exige l'absence des
+ * deux, et `retry` rétablit sans navigation.
+ */
+describe("EventMaterielStore — verdict d'initialisation (ADR 0009 §2)", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await eventMaterielStore.destroy();
+    await clearDexie();
+  });
+
+  afterEach(async () => {
+    await eventMaterielStore.destroy();
+  });
+
+  it("ready : le fetch réussi marque le périmètre", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+        updated: T0,
+      }),
+    ]);
+
+    await expect(
+      eventMaterielStore.initializeForEvent(TEST_EVENT_ID),
+    ).resolves.toBe("ready");
+    await waitForTick(5);
+    expect(eventMaterielStore.items).toHaveLength(1);
+    expect(eventMaterielStore.isInitialized).toBe(true);
+  });
+
+  it("stale : le cache reste rendu quand le réseau échoue", async () => {
+    await db.eventMateriels.bulkPut([
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+        updated: T0,
+      }),
+    ]);
+    const offline = rejectMaterielFetches(currentFakePb());
+    try {
+      await expect(
+        eventMaterielStore.initializeForEvent(TEST_EVENT_ID),
+      ).resolves.toBe("stale");
+      await waitForCondition(
+        () => eventMaterielStore.items.length === 1,
+        "cache event_materiel rendu sans réseau",
+      );
+      expect(eventMaterielStore.isInitialized).toBe(false);
+    } finally {
+      offline.restore();
+    }
+  });
+
+  it("failed : ni cache ni réseau, puis retry rétablit sans navigation", async () => {
+    const fake = currentFakePb();
+    const offline = rejectMaterielFetches(fake);
+    try {
+      await expect(
+        eventMaterielStore.initializeForEvent(TEST_EVENT_ID),
+      ).resolves.toBe("failed");
+      expect(eventMaterielStore.items).toHaveLength(0);
+      expect(eventMaterielStore.error).toBeTruthy();
+    } finally {
+      offline.restore();
+    }
+
+    fake.seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+        updated: T0,
+      }),
+    ]);
+    await expect(eventMaterielStore.retry(TEST_EVENT_ID)).resolves.toBe(
+      "ready",
+    );
+    await waitForCondition(
+      () => eventMaterielStore.items.length === 1,
+      "row arrivée au retry",
+    );
+    expect(eventMaterielStore.isInitialized).toBe(true);
   });
 });

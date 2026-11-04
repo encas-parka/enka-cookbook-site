@@ -39,6 +39,7 @@ import {
   type BridgeResult,
 } from "$lib/db-sync/pb-sync";
 import { globalState } from "./GlobalState.svelte";
+import type { InitVerdict } from "./init-verdict";
 import { normalizeTaskOn } from "$lib/utils/event-todo.utils";
 
 /** Convertit une row PB en EventTodo UI. */
@@ -109,6 +110,11 @@ export class EventTodosStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
+  /**
+   * Dernier verdict du périmètre courant (ADR 0009 §2) : rendu tel quel quand
+   * l'initialisation est redemandée pour le même event.
+   */
+  #lastVerdict: InitVerdict | null = null;
   #currentEventId: string | null = null;
   /**
    * Transitions de scope en vol (`initializeForEvent`) : compteur ré-entrant.
@@ -183,11 +189,11 @@ export class EventTodosStore {
   // INITIALISATION PAR EVENT
   // =============================================================================
 
-  async initializeForEvent(eventId: string): Promise<void> {
+  async initializeForEvent(eventId: string): Promise<InitVerdict> {
     // Si déjà chargé pour le même event, ne pas recharger
     if (this.#currentEventId === eventId && this.#isInitialized) {
       console.log(`[EventTodosStore] Déjà initialisé pour event ${eventId}`);
-      return;
+      return this.#lastVerdict ?? "ready";
     }
 
     // Transition de scope : `setupRealtime` devient no-op jusqu'à la fin,
@@ -202,7 +208,7 @@ export class EventTodosStore {
       // nouvelle — sinon elle continue d'écrire les mutations de l'ancien
       // event dans le cache pendant que la page affiche le nouveau.
       await this.#collection.unsubscribeAll();
-      if (epoch !== this.#scopeEpoch) return;
+      if (epoch !== this.#scopeEpoch) return "stale";
 
       // Si on change d'event, détruire le bridge précédent
       if (this.#bridge) {
@@ -214,6 +220,7 @@ export class EventTodosStore {
       this.#loading = true;
       this.#error = null;
       this.#currentEventId = eventId;
+      this.#lastVerdict = null;
 
       // Phase 1+2: Bridge + Sync via pb-sync
       const bridge = bridgeToMapFiltered(db.eventTodos, (t) =>
@@ -230,7 +237,7 @@ export class EventTodosStore {
         // Un autre event a pris la main : ne pas ré-armer son périmètre
         // avec le filtre de celui-ci.
         bridge.subscription.unsubscribe();
-        return;
+        return "stale";
       }
 
       // Phase 3: Realtime — même prédicat serveur que `initialFetch`
@@ -244,19 +251,44 @@ export class EventTodosStore {
       }
 
       this.#isInitialized = true;
+      this.#lastVerdict = "ready";
       console.log(
         `[EventTodosStore] Initialisé pour event ${eventId}: ${this.#rows.size} items`,
       );
+      return "ready";
     } catch (err) {
-      if (epoch === this.#scopeEpoch) {
-        this.#error =
-          err instanceof Error ? err.message : "Erreur d'initialisation";
-      }
+      if (epoch !== this.#scopeEpoch) return "stale";
+
+      // Le pont est déjà ouvert : du cache présent rend le périmètre affichable
+      // (`stale`) ; sans cache ni réseau, la page doit proposer « Réessayer ».
+      const hasCache = await this.#hasCache(eventId);
+      if (epoch !== this.#scopeEpoch) return "stale";
+
+      this.#error =
+        err instanceof Error ? err.message : "Erreur d'initialisation";
       console.error("[EventTodosStore] InitializeForEvent error:", err);
+      const verdict: InitVerdict = hasCache ? "stale" : "failed";
+      this.#lastVerdict = verdict;
+      return verdict;
     } finally {
       this.#scopeTransitions--;
       if (epoch === this.#scopeEpoch) this.#loading = false;
     }
+  }
+
+  /**
+   * Action « Réessayer » d'une page (ADR 0009 §2) : relance l'initialisation
+   * du périmètre. Le cache déjà présent reste rendu par le pont ; une reprise
+   * réussie rend `ready` et arme la souscription.
+   */
+  async retry(eventId: string): Promise<InitVerdict> {
+    return this.initializeForEvent(eventId);
+  }
+
+  /** Une row au moins pour cet event dans le cache Dexie. */
+  async #hasCache(eventId: string): Promise<boolean> {
+    const count = await db.eventTodos.where("eventId").equals(eventId).count();
+    return count > 0;
   }
 
   /** Même prédicat serveur que le fetch scoppé (ADR 0007 §5). */
@@ -435,6 +467,7 @@ export class EventTodosStore {
     this.#rows = new Map();
     this.#currentEventId = null;
     this.#isInitialized = false;
+    this.#lastVerdict = null;
     this.#loading = false;
     this.#error = null;
     console.log("[EventTodosStore] Store détruit");
@@ -451,6 +484,7 @@ export class EventTodosStore {
     this.#rows = new Map();
     this.#currentEventId = null;
     this.#isInitialized = false;
+    this.#lastVerdict = null;
   }
 }
 

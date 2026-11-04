@@ -51,6 +51,7 @@ import { ProductModel } from "../models/ProductModel.svelte";
 import { DateRangeStore } from "./DateRangeStore.svelte";
 import { eventsStore } from "./EventsStore.svelte";
 import { recipesStore } from "./RecipesStore.svelte";
+import type { InitVerdict } from "./init-verdict";
 import {
   createSyncCollection,
   db,
@@ -191,6 +192,11 @@ class ProductsStore {
   #currentMainId = $state<string | null>(null);
   #currentEventId = $state<string | null>(null);
   #isInitialized = $state(false);
+  /**
+   * Dernier verdict du périmètre courant (ADR 0009 §2) : rendu tel quel quand
+   * l'initialisation est redemandée pour le même event.
+   */
+  #lastVerdict: InitVerdict | null = null;
   #loading = $state(false);
   #error = $state<string | null>(null);
   #syncing = $state(false);
@@ -802,6 +808,14 @@ class ProductsStore {
   get error() {
     return this.#error;
   }
+  /**
+   * Le périmètre demandé est déjà rendu depuis Dexie (cache ou réseau) —
+   * l'observation démarre avant le fetch, une page peut donc lever son
+   * squelette sans attendre la passe réseau (ADR 0009 §1).
+   */
+  hasDataFor(eventId: string): boolean {
+    return this.#currentMainId === eventId && this.#productModels.size > 0;
+  }
   get lastSync() {
     return this.#lastSync;
   }
@@ -1124,14 +1138,14 @@ class ProductsStore {
   // INITIALISATION
   // ===========================================================================
 
-  async initialize(eventId: string) {
+  async initialize(eventId: string): Promise<InitVerdict> {
     if (!eventId?.trim()) {
       throw new Error("eventId invalide fourni");
     }
 
     if (this.#isInitialized && this.#currentEventId === eventId) {
       console.log(`[ProductsStore] Deja initialise pour eventId: ${eventId}`);
-      return;
+      return this.#lastVerdict ?? "ready";
     }
 
     if (this.#isInitialized && this.#currentEventId !== eventId) {
@@ -1160,11 +1174,17 @@ class ProductsStore {
       // garantit qu'une seule paire de filtres, celui de l'event courant, vit.
       await this.#productsCollection.unsubscribeAll();
       await this.#purchasesCollection.unsubscribeAll();
-      if (epoch !== this.#scopeEpoch) return;
+      if (epoch !== this.#scopeEpoch) return "stale";
 
       this.#loading = true;
       this.#currentEventId = event.id;
       this.#currentMainId = event.id;
+      this.#lastVerdict = null;
+
+      // Observation cache-first (ADR 0009 §1) : le liveQuery est le point de
+      // coupe — le cache du périmètre s'affiche pendant que le réseau travaille
+      // (ou échoue) ; fetch et besoins le mettent à jour en place.
+      this.#startDataSubscription(event.id);
 
       // 1. Delta sync PocketBase → Dexie (cursor scoped to this event)
       this.#syncing = true;
@@ -1177,7 +1197,7 @@ class ProductsStore {
         scopeKey: this.#currentEventId!,
       });
       this.#syncing = false;
-      if (epoch !== this.#scopeEpoch) return;
+      if (epoch !== this.#scopeEpoch) return "stale";
       this.#lastSync = new Date().toISOString();
 
       // 2. Calculate needs if none in Dexie yet
@@ -1189,7 +1209,7 @@ class ProductsStore {
       // doivent être les vrais, sinon le premier run de l'effect verrait un
       // hash différent et déclencherait un recalcul parasite.
       await recipesStore.syncReady;
-      if (epoch !== this.#scopeEpoch) return;
+      if (epoch !== this.#scopeEpoch) return "stale";
       if (existingNeedsCount === 0) {
         console.log(
           "[ProductsStore] Aucun besoin calculé en cache, calcul depuis event.meals...",
@@ -1202,12 +1222,9 @@ class ProductsStore {
       const recipeTimestamps = this.#collectRecipeTimestamps(event);
       this.#lastMealsHash =
         JSON.stringify(event.meals) + "|" + recipeTimestamps.join("|");
-      if (epoch !== this.#scopeEpoch) return;
+      if (epoch !== this.#scopeEpoch) return "stale";
 
-      // 3. Lancer le liveQuery unique (observe 3 tables → reconciler)
-      this.#startDataSubscription(this.#currentEventId!);
-
-      // 4. Abonnements realtime (PocketBase SSE → Dexie → liveQuery →
+      // 3. Abonnements realtime (PocketBase SSE → Dexie → liveQuery →
       // reconciler) — même prédicat serveur que les fetch ci-dessus
       // (ADR 0007 §5) : les mutations des autres events n'entrent jamais
       // dans le cache. L'idempotence (topic + filtre) est interne à la
@@ -1218,37 +1235,65 @@ class ProductsStore {
         this.#purchasesCollection.ensureSubscribed({ filter });
       }
 
-      // 5. Setup reactive sync avec EventsStore (meals updates → Dexie → liveQuery)
+      // 4. Setup reactive sync avec EventsStore (meals updates → Dexie → liveQuery)
       this.#setupMealsSyncEffect(eventId);
 
-      // 6. Date range
+      // 5. Date range
       this.dateStore.setAvailableDates(getEventDates(event));
       this.dateStore.initializeSmartRange();
 
-      // 7. Date range effect : rebuild groups quand les dates changent
+      // 6. Date range effect : rebuild groups quand les dates changent
       this.#setupDateRangeEffect();
 
-      // 8. URL filters effect : hydrate #filters depuis l'URL (deep-links,
+      // 7. URL filters effect : hydrate #filters depuis l'URL (deep-links,
       // Back/forward) — même motif que les effets ci-dessus
       this.#setupUrlFiltersEffect();
 
       this.#isInitialized = true;
       this.#loading = false;
+      this.#lastVerdict = "ready";
 
       console.log(
         `[ProductsStore] Initialisation terminee: ${this.#productModels.size} produits`,
       );
+      return "ready";
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Erreur lors de l'initialisation";
-      if (epoch === this.#scopeEpoch) this.#error = message;
-      this.#loading = false;
       console.error("[ProductsStore]", message, err);
-      throw err;
+      this.#syncing = false;
+      if (epoch !== this.#scopeEpoch) return "stale";
+
+      // Réseau en échec : le liveQuery déjà ouvert rend le cache du périmètre.
+      // Du contenu → `stale` ; rien → `failed` (action « Réessayer »).
+      const hasCache = await this.#hasCacheForEvent(eventId);
+      if (epoch !== this.#scopeEpoch) return "stale";
+
+      this.#error = message;
+      this.#loading = false;
+      const verdict: InitVerdict = hasCache ? "stale" : "failed";
+      this.#lastVerdict = verdict;
+      return verdict;
     } finally {
       this.#scopeTransitions--;
       if (epoch === this.#scopeEpoch) this.#loading = false;
     }
+  }
+
+  /**
+   * Action « Réessayer » d'une page (ADR 0009 §2) : relance l'initialisation
+   * du périmètre. Le cache déjà présent reste rendu par le liveQuery ; une
+   * reprise réussie rend `ready` et arme les souscriptions.
+   */
+  async retry(eventId: string): Promise<InitVerdict> {
+    return this.initialize(eventId);
+  }
+
+  /** Au moins une row du périmètre (produit, achat, besoin) en cache Dexie. */
+  async #hasCacheForEvent(eventId: string): Promise<boolean> {
+    const { products, purchases, needs } =
+      await this.#readEventSnapshot(eventId);
+    return products.length + purchases.length + needs.length > 0;
   }
 
   /** Même prédicat serveur que les fetch scoppés (ADR 0007 §5). */
@@ -2670,6 +2715,7 @@ class ProductsStore {
     this.#currentMainId = null;
     this.#currentEventId = null;
     this.#isInitialized = false;
+    this.#lastVerdict = null;
     this.#loading = false;
     this.#error = null;
     this.#syncing = false;

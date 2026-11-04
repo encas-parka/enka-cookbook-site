@@ -29,6 +29,7 @@ import {
 } from "$lib/utils/materiel-csv-export";
 import { globalState } from "./GlobalState.svelte";
 import { materielStore } from "./MaterielStore.svelte";
+import type { InitVerdict } from "./init-verdict";
 import {
   createSyncCollection,
   bridgeToMapFiltered,
@@ -81,6 +82,11 @@ export class EventMaterielStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
+  /**
+   * Dernier verdict du périmètre courant (ADR 0009 §2) : rendu tel quel quand
+   * l'initialisation est redemandée pour le même event.
+   */
+  #lastVerdict: InitVerdict | null = null;
   #currentEventId: string | null = null;
   /**
    * Transitions de scope en vol (`initializeForEvent`) : compteur ré-entrant.
@@ -178,11 +184,11 @@ export class EventMaterielStore {
   // INITIALISATION PAR EVENT
   // =============================================================================
 
-  async initializeForEvent(eventId: string): Promise<void> {
+  async initializeForEvent(eventId: string): Promise<InitVerdict> {
     // Si déjà chargé pour le même event, ne pas recharger
     if (this.#currentEventId === eventId && this.#isInitialized) {
       console.log(`[EventMaterielStore] Déjà initialisé pour event ${eventId}`);
-      return;
+      return this.#lastVerdict ?? "ready";
     }
 
     // Transition de scope : `setupRealtime` devient no-op jusqu'à la fin,
@@ -197,7 +203,7 @@ export class EventMaterielStore {
       // nouvelle — sinon elle continue d'écrire les mutations de l'ancien
       // event dans le cache pendant que la page affiche le nouveau.
       await this.#collection.unsubscribeAll();
-      if (epoch !== this.#scopeEpoch) return;
+      if (epoch !== this.#scopeEpoch) return "stale";
 
       // Si on change d'event, détruire le bridge précédent
       if (this.#bridge) {
@@ -209,6 +215,7 @@ export class EventMaterielStore {
       this.#loading = true;
       this.#error = null;
       this.#currentEventId = eventId;
+      this.#lastVerdict = null;
 
       // Phase 1+2: Bridge + Sync via aw-sync
       const bridge = bridgeToMapFiltered(db.eventMateriels, (t) =>
@@ -225,7 +232,7 @@ export class EventMaterielStore {
         // Un autre event a pris la main : ne pas ré-armer son périmètre
         // avec le filtre de celui-ci.
         bridge.subscription.unsubscribe();
-        return;
+        return "stale";
       }
 
       // Phase 3: Realtime — même prédicat serveur que `initialFetch`
@@ -239,19 +246,47 @@ export class EventMaterielStore {
       }
 
       this.#isInitialized = true;
+      this.#lastVerdict = "ready";
       console.log(
         `[EventMaterielStore] Initialisé pour event ${eventId}: ${this.#items.size} items`,
       );
+      return "ready";
     } catch (err) {
-      if (epoch === this.#scopeEpoch) {
-        this.#error =
-          err instanceof Error ? err.message : "Erreur d'initialisation";
-      }
+      if (epoch !== this.#scopeEpoch) return "stale";
+
+      // Le pont est déjà ouvert : du cache présent rend le périmètre affichable
+      // (`stale`) ; sans cache ni réseau, la page doit proposer « Réessayer ».
+      const hasCache = await this.#hasCache(eventId);
+      if (epoch !== this.#scopeEpoch) return "stale";
+
+      this.#error =
+        err instanceof Error ? err.message : "Erreur d'initialisation";
       console.error("[EventMaterielStore] InitializeForEvent error:", err);
+      const verdict: InitVerdict = hasCache ? "stale" : "failed";
+      this.#lastVerdict = verdict;
+      return verdict;
     } finally {
       this.#scopeTransitions--;
       if (epoch === this.#scopeEpoch) this.#loading = false;
     }
+  }
+
+  /**
+   * Action « Réessayer » d'une page (ADR 0009 §2) : relance l'initialisation
+   * du périmètre. Le cache déjà présent reste rendu par le pont ; une reprise
+   * réussie rend `ready` et arme la souscription.
+   */
+  async retry(eventId: string): Promise<InitVerdict> {
+    return this.initializeForEvent(eventId);
+  }
+
+  /** Une row au moins pour cet event dans le cache Dexie. */
+  async #hasCache(eventId: string): Promise<boolean> {
+    const count = await db.eventMateriels
+      .where("eventId")
+      .equals(eventId)
+      .count();
+    return count > 0;
   }
 
   /** Même prédicat serveur que le fetch scoppé (ADR 0007 §5). */
@@ -1089,6 +1124,7 @@ export class EventMaterielStore {
     this.#items = new Map();
     this.#currentEventId = null;
     this.#isInitialized = false;
+    this.#lastVerdict = null;
     this.#loading = false;
     this.#error = null;
     console.log("[EventMaterielStore] Store détruit");
@@ -1105,6 +1141,7 @@ export class EventMaterielStore {
     this.#items = new Map();
     this.#currentEventId = null;
     this.#isInitialized = false;
+    this.#lastVerdict = null;
   }
 }
 

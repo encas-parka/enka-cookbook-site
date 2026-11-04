@@ -4,7 +4,9 @@
  * Connects a Dexie `liveQuery` to a SvelteMap for fine-grained reactivity.
  * When the Dexie table changes, the SvelteMap is updated incrementally.
  *
- * Comparison strategy: uses `updated` (O(1)) instead of JSON.stringify.
+ * Comparison strategy: uses the `(updated, _rev)` pair (O(1)) instead of
+ * JSON.stringify. `updated` is server truth, `_rev` is the local revision an
+ * optimistic write bumps without touching `updated` (ADR 0009 §3).
  *
  * @module aw-sync/bridge
  */
@@ -61,8 +63,14 @@ export function bridgeToMap<T extends PbDoc>(
         currentIds.delete(item.id);
 
         const existing = map.get(item.id);
-        // Fast comparison via updated — avoids JSON.stringify overhead
-        if (!existing || existing.updated !== item.updated) {
+        // Version = couple (updated, _rev). `updated` seul ne suffit pas :
+        // une écriture optimiste laisse la vérité serveur intacte et ne
+        // bouge que la révision locale (ADR 0009 §3).
+        if (
+          !existing ||
+          existing.updated !== item.updated ||
+          existing._rev !== item._rev
+        ) {
           map.set(item.id, item);
         }
       }

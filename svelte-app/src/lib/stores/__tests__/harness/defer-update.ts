@@ -31,6 +31,9 @@ export function deferNextUpdate(
     resolveGate = resolve;
     rejectGate = reject;
   });
+  // Un rejet avant que la requête n'atteigne le transport (test qui échoue
+  // en amont) ne doit pas remonter comme rejet non géré.
+  void gate.catch(() => {});
   let payload: Record<string, unknown> | undefined;
 
   fakePb.collection = function (name: string) {

@@ -425,14 +425,14 @@ class ProductsStore {
       const needRow = needsById.get(id);
       const prods = purchasesByProduct.get(id) ?? [];
 
-      // Fingerprint (tri des purchases pour stabilité)
+      // Version = couple (updated, _rev) par source : `updated` reste la
+      // vérité serveur, `_rev` porte l'écriture optimiste qui ne le bouge pas
+      // (ponts et empreintes, ADR 0009 §3).
       const version = [
         raw?.updated ?? "",
+        raw?._rev ?? "",
         needRow?.updated ?? "",
-        ...prods
-          .map((p) => p.updated)
-          .filter(Boolean)
-          .sort(),
+        ...prods.map((p) => `${p.updated}|${p._rev ?? ""}`).sort(),
       ].join("|");
 
       const existing = this.#productModels.get(id);

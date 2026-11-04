@@ -26,6 +26,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
+import { deferNextUpdate } from "./harness/defer-update";
 import {
   bridgeToMap,
   createSyncCollection,
@@ -143,5 +145,59 @@ describe("Chaîne complète sync → bridge → store (volumes réels)", () => {
     expect(localCount).toBe(INGREDIENT_COUNT);
     expect(bridge.map.size).toBe(INGREDIENT_COUNT);
     bridge.subscription.unsubscribe();
+  });
+
+  it("update optimiste : le pont voit le changement sans bump d'updated, puis le rollback", async () => {
+    const recipesCollection = createSyncCollection<Recettes>(
+      pb,
+      db.recipes,
+      "recipes",
+    );
+    const bridge = bridgeToMap<Recettes>(() => db.recipes.toArray());
+    const held = deferNextUpdate(currentFakePb(), "recipes");
+    try {
+      await recipesCollection.initialFetch();
+      await waitForCondition(
+        () => bridge.map.size === RECIPE_COUNT,
+        "le pont charge les recettes",
+      );
+
+      const id = makeRecipeRecord(0).id;
+      const before = bridge.map.get(id)!;
+      const beforeTitle = before.title;
+
+      const pending = recipesCollection.update(id, {
+        title: "Recette optimiste",
+      });
+      const rejection = expect(pending).rejects.toMatchObject({ status: 403 });
+
+      await waitForCondition(
+        () => bridge.map.get(id)?.title === "Recette optimiste",
+        "le pont voit l'écriture optimiste",
+      );
+      await waitForCondition(
+        () => held.payload !== undefined,
+        "la requête update atteint le transport",
+      );
+
+      const optimistic = bridge.map.get(id)!;
+      expect(optimistic.updated).toBe(before.updated);
+      expect(optimistic._rev).toBe(1);
+      expect(held.payload).not.toHaveProperty("_rev");
+
+      held.reject(Object.assign(new Error("forbidden"), { status: 403 }));
+      await rejection;
+
+      await waitForCondition(
+        () => bridge.map.get(id)?.title === beforeTitle,
+        "le pont voit le rollback",
+      );
+      const restored = bridge.map.get(id)!;
+      expect(restored._rev).toBeUndefined();
+      expect(restored.updated).toBe(before.updated);
+    } finally {
+      held.restore();
+      bridge.subscription.unsubscribe();
+    }
   });
 });

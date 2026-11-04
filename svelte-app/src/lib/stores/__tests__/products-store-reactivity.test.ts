@@ -56,6 +56,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { clearDexie, seedProductNeeds } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
+import { deferNextUpdate } from "./harness/defer-update";
 import {
   makeEvent,
   makeNeedRow,
@@ -63,6 +65,7 @@ import {
   makePurchaseRecord,
   TEST_EVENT_ID,
   TEST_PRODUCT_ID,
+  TEST_PURCHASE_ID,
   T1,
 } from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
@@ -188,5 +191,125 @@ describe("ProductsStore — sync initiale + réactivité (pb-sync)", () => {
     const after = productsStore.getEnrichedProductById(TEST_PRODUCT_ID);
     expect(after!.purchases).toHaveLength(2);
     expect(after!.purchases.map((p) => p.id)).toContain("t12purchase0002");
+  });
+
+  it("un update produit est visible avant la confirmation, sans toucher `updated`", async () => {
+    const fakePb = currentFakePb();
+    const before = productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!;
+    const beforeUpdated = before.updated;
+    const stored = await db.products.get(TEST_PRODUCT_ID);
+
+    const held = deferNextUpdate(fakePb, "products");
+    try {
+      const pending = productsStore.updateProduct(TEST_PRODUCT_ID, {
+        who: ["alice"],
+      });
+      await waitForCondition(
+        () =>
+          productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.who?.[0] ===
+          "alice",
+        "le modèle affiche la valeur optimiste",
+      );
+
+      const optimistic = await db.products.get(TEST_PRODUCT_ID);
+      expect(optimistic?._rev).toBe(1);
+      expect(optimistic?.updated).toBe(stored!.updated);
+      await waitForCondition(
+        () => held.payload !== undefined,
+        "la requête update atteint le transport",
+      );
+      expect(held.payload).not.toHaveProperty("_rev");
+
+      held.release();
+      await expect(pending).resolves.toBe(TEST_PRODUCT_ID);
+    } finally {
+      held.restore();
+    }
+
+    // La confirmation serveur remplace l'état sans perdre la valeur affichée
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.updated !==
+        beforeUpdated,
+      "le modèle reçoit la confirmation serveur",
+    );
+    const confirmed = productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!;
+    expect(confirmed.who).toEqual(["alice"]);
+    expect(confirmed.updated).not.toBe(beforeUpdated);
+  });
+
+  it("un update d'achat est visible avant la confirmation (révision dans l'empreinte)", async () => {
+    const fakePb = currentFakePb();
+    const stored = await db.purchases.get(TEST_PURCHASE_ID);
+
+    const held = deferNextUpdate(fakePb, "purchases");
+    try {
+      const pending = productsStore.updatePurchase(TEST_PURCHASE_ID, {
+        quantity: 9,
+      });
+      await waitForCondition(
+        () =>
+          productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.purchases[0]
+            ?.quantity === 9,
+        "l'achat optimiste est visible dans le modèle",
+      );
+
+      const optimistic = await db.purchases.get(TEST_PURCHASE_ID);
+      expect(optimistic?._rev).toBe(1);
+      expect(optimistic?.updated).toBe(stored!.updated);
+      await waitForCondition(
+        () => held.payload !== undefined,
+        "la requête update atteint le transport",
+      );
+
+      held.release();
+      await pending;
+    } finally {
+      held.restore();
+    }
+
+    expect(
+      productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.purchases[0]
+        ?.quantity,
+    ).toBe(9);
+  });
+
+  it("un rollback ramène le modèle à son état précédent", async () => {
+    const fakePb = currentFakePb();
+    const previousWho =
+      productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!.who;
+
+    const held = deferNextUpdate(fakePb, "products");
+    try {
+      const pending = productsStore.updateProduct(TEST_PRODUCT_ID, {
+        who: ["bob"],
+      });
+      const rejection = expect(pending).rejects.toMatchObject({ status: 403 });
+
+      await waitForCondition(
+        () =>
+          productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.who?.[0] ===
+          "bob",
+        "le modèle affiche la valeur optimiste",
+      );
+      await waitForCondition(
+        () => held.payload !== undefined,
+        "la requête update atteint le transport",
+      );
+
+      held.reject(Object.assign(new Error("forbidden"), { status: 403 }));
+      await rejection;
+    } finally {
+      held.restore();
+    }
+
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.who ===
+        previousWho,
+      "le modèle voit le rollback",
+    );
+    const restored = await db.products.get(TEST_PRODUCT_ID);
+    expect(restored?._rev).toBeUndefined();
   });
 });

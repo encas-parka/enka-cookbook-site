@@ -24,9 +24,10 @@ Offline-first synchronization layer bridging **PocketBase** (remote) and **Dexie
 ## Session cursor invariant
 
 Collections whose authorization grant is **dynamic** (`events`, `teamdocs`,
-`materiel`, `materiel_loan`) do not let their delta cursor survive across
-sessions — the policy lives IN the collection, via the `sessionCursor` option
-of `createSyncCollection` (ADR
+`materiel`, `materiel_loan`) — and the public recipe catalogue, whose
+deletions a visitor cannot read — do not let their delta cursor survive
+across sessions; the policy lives IN the collection, via the `sessionCursor`
+option of `createSyncCollection` (ADR
 `docs/adr/0001-delta-sync-cursor-invalidation.md`):
 
 - `initialFetch` (session start — boot, login, `forceRefresh`) always runs
@@ -62,10 +63,15 @@ generation is the last line, and it covers the fetches no session owns
 
 The session full fetch of `events` is bounded by `epochFilter`
 (`dateEnd >= now - 90 days`, empty dates included) — a bound that never
-applies to incremental fetches. Cursor-aligned collections
-(`recipes`/`ingredients` public, `products`/`purchases`/`event_materiel`
-scoped by `eventId`) keep the plain delta: no `sessionCursor`, no stamp, no
-TTL — their cursor scope already matches their grant.
+applies to incremental fetches. Cursor-aligned collections (`ingredients`
+public, `products`/`purchases`/`event_materiel` scoped by `eventId`) keep
+the plain delta: no `sessionCursor`, no stamp, no TTL — their cursor scope
+already matches their grant. `recipes` is the deliberate exception: its
+grant is public, its **deletions are not** (the `deletions` channel is
+auth-scoped). A visitor therefore never receives a recipe deletion in
+realtime; the session full — boot, then the 24 h TTL — is the catch-up. A
+deletion that happens during a long visitor session stays in cache until
+the TTL expires or the next boot.
 
 ---
 

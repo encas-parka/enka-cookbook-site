@@ -30,7 +30,13 @@ import {
 } from "$lib/db-sync/pb-sync";
 
 class RecipesStore {
-  #collection = createSyncCollection<Recettes>(pb, db.recipes, "recipes");
+  // Curseur de session (ADR 0008 §8) : le canal `deletions` est auth-scoped,
+  // un visiteur n'apprend jamais une suppression de recette en temps réel.
+  // Le full de session (boot) + le filet TTL 24 h sont le rattrapage : la
+  // réconciliation par diff purge les recettes absentes de la réponse.
+  #collection = createSyncCollection<Recettes>(pb, db.recipes, "recipes", {
+    sessionCursor: true,
+  });
 
   #bridge: BridgeResult<Recettes> = bridgeToMap<Recettes>(() =>
     db.recipes.toArray(),
@@ -159,6 +165,8 @@ class RecipesStore {
    * `syncInitial` concurrents (boot visiteur + login) partagent la même
    * promesse, sinon le second écraserait le résolveur du premier et son
    * consommateur resterait bloqué.
+   * `syncInitial` asserte un début de session : full inconditionnel, qui
+   * rattrape aussi les suppressions publiques.
    */
   async syncInitial(): Promise<void> {
     if (!this.#syncResolve) {
@@ -168,7 +176,7 @@ class RecipesStore {
     }
 
     try {
-      return await this.#runWithLoading(() => this.syncRevalidate());
+      return await this.#runWithLoading(() => this.syncRevalidate(true));
     } finally {
       this.#syncResolve?.();
       this.#syncResolve = null;
@@ -182,17 +190,19 @@ class RecipesStore {
    * n'annonce `syncReady` qu'après sa propre passe. Rethrow explicite pour
    * laisser l'appelant (orchestrateur de resync) décider du signalement.
    * Un changement d'utilisateur en vol (logout) discard le résultat.
+   * `forceFull` asserte un début de session ; hors de là, la collection
+   * reste en delta et repasse full au-delà du TTL (24 h par défaut).
    */
-  async syncRevalidate(): Promise<void> {
-    return this.#fetchAndMerge();
+  async syncRevalidate(forceFull = false): Promise<void> {
+    return this.#fetchAndMerge(forceFull);
   }
 
-  async #fetchAndMerge(): Promise<void> {
+  async #fetchAndMerge(forceFull: boolean): Promise<void> {
     console.log("[RecipesStore] Synchronisation depuis PocketBase...");
 
     try {
       const uid = globalState.userId;
-      await this.#collection.initialFetch();
+      await this.#collection.revalidate(undefined, forceFull);
       // Logout en vol : ne pas livrer les données de l'utilisateur précédent
       // à la cache du suivant.
       if (globalState.userId !== uid) return;

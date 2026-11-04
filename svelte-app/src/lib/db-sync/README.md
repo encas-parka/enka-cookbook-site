@@ -341,10 +341,25 @@ record already created is read back under the key (`view()`) and mirrored to
 Dexie, while a key the server has never seen proves the failure was real and
 the original error is rethrown.
 
-Usage: generate the key once per submission intent (`newPbId()` from
-`$lib/utils/pb-id`) and hold it across retries of that intent — reference
-implementation: `EventsStore.createEventWithTeams(data, teamIds,
-submissionKey)`.
+**Shared gesture** (`$lib/db-sync/intent-key`): every create path goes
+through `createWithIntent(target, data, key, { accept? })`. It sends the key
+as the record id, and on failure reads the record back under the key
+(`view`) — returning and mirroring it when it exists, rethrowing the original
+error when the server has never seen the key (404). `accept` guards against a
+key collision returning a foreign record. Batch paths use `reconcileIntents`
+(all keys found or nothing, matching the server transaction).
+
+The key lifecycle belongs to the screen, not the store: `new IntentKey(scope,
+{ persist })`. `key(slot)` generates on first use and reuses afterwards
+(distinct slots for the lines of one intention: purchases, todos);
+`persist: true` stores it in `sessionStorage` so a costly flow (purchases,
+loans) survives a reload, while anodine flows keep it in memory. `clear()`
+wipes the scope on success; `clearPersistedIntentKeys()` runs on logout to
+avoid replaying a previous identity's intention. No automatic replay: the
+user resubmits.
+
+`newPbId()` from `$lib/utils/pb-id` is re-exported by the intent module.
+Reference: `EventsStore.createEventWithTeams(data, teamIds, submissionKey)`.
 
 Why it matters: nothing else protects against duplication on a flaky
 connection — there is no offline replay queue (`create` is server-first:

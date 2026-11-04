@@ -1,0 +1,241 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * Clé d'intention — génération, réutilisation (mémoire / sessionStorage),
+ * réconciliation par relecture. Seam : cibles factices, aucun réseau.
+ */
+
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import {
+  IntentKey,
+  clearPersistedIntentKeys,
+  createWithIntent,
+  reconcileIntents,
+  type IntentCreateTarget,
+} from "$lib/db-sync/intent-key";
+
+const PB_ID = /^[a-z0-9]{15}$/;
+
+interface Row {
+  id: string;
+  name: string;
+  owner?: string;
+}
+
+type Payload = Omit<Row, "id">;
+
+function makeTarget(seed: Row[] = []) {
+  const records = new Map(seed.map((row) => [row.id, row]));
+
+  const create = vi.fn(async (data: Payload & { id: string }) => {
+    if (records.has(data.id)) {
+      throw Object.assign(new Error("duplicate id"), { status: 400 });
+    }
+    const record = { ...data };
+    records.set(data.id, record);
+    return { ...record };
+  });
+
+  const view = vi.fn(async (id: string) => {
+    const record = records.get(id);
+    if (!record) {
+      throw Object.assign(new Error("not found"), { status: 404 });
+    }
+    return { ...record };
+  });
+
+  const put = vi.fn(async () => undefined);
+
+  const target: IntentCreateTarget<Row, Payload> = {
+    create,
+    view,
+    getTable: () => ({ put }),
+  };
+
+  return { target, records, create, view, put };
+}
+
+describe("IntentKey — cycle de vie de la clé", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it("génère un id PocketBase, réutilisé par slot et distinct entre slots", () => {
+    const intent = new IntentKey("test-scope");
+
+    const first = intent.key();
+    const again = intent.key();
+    const other = intent.key("line:1");
+
+    expect(first).toMatch(PB_ID);
+    expect(again).toBe(first);
+    expect(other).toMatch(PB_ID);
+    expect(other).not.toBe(first);
+  });
+
+  it("en mémoire, deux instances du même scope ne partagent rien", () => {
+    const a = new IntentKey("memory-scope");
+    const b = new IntentKey("memory-scope");
+
+    expect(b.key()).not.toBe(a.key());
+  });
+
+  it("persistée, la clé survit à une nouvelle instance (rechargement)", () => {
+    const before = new IntentKey("persisted-scope", { persist: true });
+    const key = before.key();
+
+    // Nouveau composant après reload : mémoire vide, sessionStorage intact.
+    const after = new IntentKey("persisted-scope", { persist: true });
+    expect(after.key()).toBe(key);
+    expect(after.key("line:1")).not.toBe(key);
+  });
+
+  it("clear() efface les clés du scope (succès) et laisse les autres scopes", () => {
+    const intent = new IntentKey("cleared-scope", { persist: true });
+    const other = new IntentKey("other-scope", { persist: true });
+    const key = intent.key();
+    const otherKey = other.key();
+
+    intent.clear();
+
+    expect(new IntentKey("cleared-scope", { persist: true }).key()).not.toBe(
+      key,
+    );
+    expect(new IntentKey("other-scope", { persist: true }).key()).toBe(
+      otherKey,
+    );
+  });
+
+  it("clearPersistedIntentKeys purge tout le namespace d'intention seulement", () => {
+    new IntentKey("logout-scope", { persist: true }).key();
+    sessionStorage.setItem("unrelated", "keep");
+
+    clearPersistedIntentKeys();
+
+    expect(
+      sessionStorage.getItem(
+        `enka:intent:${encodeURIComponent("logout-scope")}:default`,
+      ),
+    ).toBeNull();
+    expect(sessionStorage.getItem("unrelated")).toBe("keep");
+  });
+});
+
+describe("createWithIntent — création idempotente", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it("transmet la clé comme id de création", async () => {
+    const { target, create } = makeTarget();
+
+    const created = await createWithIntent(
+      target,
+      { name: "Riz" },
+      "intentkey000001",
+    );
+
+    expect(created.id).toBe("intentkey000001");
+    expect(create).toHaveBeenCalledWith({
+      name: "Riz",
+      id: "intentkey000001",
+    });
+  });
+
+  it("réponse perdue : relit sous la clé, retourne et miroite le record existant", async () => {
+    const { target, put } = makeTarget([
+      { id: "intentkey000002", name: "Riz" },
+    ]);
+
+    const created = await createWithIntent(
+      target,
+      { name: "Riz" },
+      "intentkey000002",
+    );
+
+    expect(created.id).toBe("intentkey000002");
+    expect(created.name).toBe("Riz");
+    expect(put).toHaveBeenCalledWith({ id: "intentkey000002", name: "Riz" });
+  });
+
+  it("clé inconnue du serveur : l'erreur d'origine est relancée, rien n'est miroité", async () => {
+    const { target, view, put } = makeTarget();
+    const original = Object.assign(new Error("network unreachable"), {
+      status: 0,
+    });
+    target.create = vi.fn(async () => {
+      throw original;
+    });
+
+    await expect(
+      createWithIntent(target, { name: "Riz" }, "intentkey000003"),
+    ).rejects.toBe(original);
+
+    expect(view).toHaveBeenCalledWith("intentkey000003");
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("accept refuse un record étranger : l'erreur d'origine est relancée", async () => {
+    const { target, put } = makeTarget([
+      { id: "intentkey000004", name: "Riz", owner: "someone-else" },
+    ]);
+
+    await expect(
+      createWithIntent(
+        target,
+        { name: "Riz", owner: "me" },
+        "intentkey000004",
+        { accept: (record) => record.owner === "me" },
+      ),
+    ).rejects.toThrow("duplicate id");
+
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("un échec non ambigu sans enregistrement serveur relaie l'erreur réelle", async () => {
+    const { target } = makeTarget();
+    const validation = Object.assign(new Error("Invalid value"), {
+      status: 400,
+    });
+    target.create = vi.fn(async () => {
+      throw validation;
+    });
+
+    await expect(
+      createWithIntent(target, { name: "" }, "intentkey000005"),
+    ).rejects.toBe(validation);
+  });
+});
+
+describe("reconcileIntents — lot tout ou rien", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it("retourne toutes les lignes quand toutes les clés existent", async () => {
+    const { target } = makeTarget([
+      { id: "intentkey000006", name: "A" },
+      { id: "intentkey000007", name: "B" },
+    ]);
+
+    const records = await reconcileIntents(target, [
+      "intentkey000006",
+      "intentkey000007",
+    ]);
+
+    expect(records?.map((record) => record.name)).toEqual(["A", "B"]);
+  });
+
+  it("retourne null dès qu'une clé manque (lot non committé)", async () => {
+    const { target } = makeTarget([{ id: "intentkey000008", name: "A" }]);
+
+    const records = await reconcileIntents(target, [
+      "intentkey000008",
+      "intentkey000009",
+    ]);
+
+    expect(records).toBeNull();
+  });
+});

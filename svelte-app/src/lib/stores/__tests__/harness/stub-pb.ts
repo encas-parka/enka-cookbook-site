@@ -40,6 +40,9 @@
  *   (one queued failure consumed per `send()`, zero-based indices) and answer
  *   the real wire envelope: `400 "Batch transaction failed."` with the inner
  *   error under `data.requests.N`
+ * - `loseNextBatchResponse()` commits the batch then rejects like a dropped
+ *   response (`status: 0`): the client cannot know whether the write landed
+ *   and must re-read the server — the seam for lost-response reconciliation
  * - a create carrying an id that already exists is rejected with 400
  *   `validation_not_unique` on `id`: a client id behaves as an idempotency
  *   key, never absorbed as an update (that is what `upsert` is for)
@@ -748,6 +751,11 @@ export class FakePocketBase {
     options: FakeBatchFailureOptions;
   }> = [];
   /**
+   * Lots dont la réponse doit être « perdue » : le lot committe côté serveur
+   * puis `send()` rejette, comme une coupure réseau après le commit.
+   */
+  #lostBatchResponses = 0;
+  /**
    * Barrières de fetch (`deferFetch`) : une entrée bloque tous les
    * `getFullList` de la collection jusqu'à `release()`. Sert à prouver
    * l'ordre d'une file de fetch et la course purge ↔ réponse lente.
@@ -1038,6 +1046,15 @@ export class FakePocketBase {
         }
         // Commit (seed() deep-copies — live arrays swap atomically per collection)
         for (const [batchName, arr] of shadow) store.seed(batchName, arr);
+        if (store.#lostBatchResponses > 0) {
+          store.#lostBatchResponses--;
+          const err = new Error(
+            "Failed to connect to the PocketBase server.",
+          ) as FakeRequestError;
+          err.status = 0;
+          err.response = { code: 0, message: err.message };
+          throw err;
+        }
         return results;
       },
     };
@@ -1121,6 +1138,16 @@ export class FakePocketBase {
   }
 
   /**
+   * Le prochain `createBatch().send()` **committe** toutes ses sous-requêtes
+   * puis rejette comme une réponse perdue (coupure après le commit serveur).
+   * Le client ignore donc si l'écriture a eu lieu et doit relire le serveur.
+   * Une perte est consommée par `send()`.
+   */
+  loseNextBatchResponse(): void {
+    this.#lostBatchResponses++;
+  }
+
+  /**
    * Bloque les `getFullList` d'une collection jusqu'à `release()`. Le journal
    * des appels (`fetchCalls`) permet de prouver qu'une seconde requête n'est
    * pas partie pendant que la première était en vol.
@@ -1150,6 +1177,7 @@ export class FakePocketBase {
     this.#subs.clear();
     this.#topicSubs.clear();
     this.#batchFailures = [];
+    this.#lostBatchResponses = 0;
     for (const gate of this.#fetchGates.values()) gate.release();
     this.#fetchGates.clear();
     this.#fetchCalls.clear();

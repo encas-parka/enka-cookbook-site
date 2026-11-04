@@ -66,6 +66,8 @@ export class EventMaterielSyncError extends Error {
 
 const LOAN_SYNC_FAILED_MESSAGE =
   "L'opération sur la réservation et la liste du matériel de l'événement a échoué. Aucune modification n'a été appliquée.";
+const LOAN_APPLIED_REPAIR_FAILED_MESSAGE =
+  "La réservation a été enregistrée, mais l'affichage local n'a pas pu être rafraîchi. Rechargez la page.";
 
 /** Champs modifiables d'un prêt — partagé par la voie publique et la voie interne. */
 interface LoanUpdateInput {
@@ -78,6 +80,75 @@ interface LoanUpdateInput {
   returnNotes?: string;
   eventId?: string | null;
   eventName?: string | null;
+}
+
+/**
+ * Un échec de `send()` ne prouve pas que le lot n'a pas committé : seule une
+ * réponse serveur 4xx (transaction annulée) ou le refus client de la limite
+ * le prouvent. Réseau, timeout, statut absent ou 5xx laissent le doute, et
+ * l'appelant doit relire le serveur avant de conclure.
+ */
+function isDefinitelyNotCommitted(err: unknown): boolean {
+  const status = (err as { status?: unknown }).status;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
+/** Erreur métier d'une écriture de prêt. */
+function toLoanWriteError(err: unknown): EventMaterielSyncError {
+  return new EventMaterielSyncError(LOAN_SYNC_FAILED_MESSAGE, { cause: err });
+}
+
+const LOAN_DATE_FIELDS = new Set(["startDate", "endDate", "returnedAt"]);
+
+/** Égalité sémantique des lignes d'un prêt (les ids sont la clé). */
+function loanItemsMatch(server: unknown, expected: unknown): boolean {
+  if (!Array.isArray(server) || !Array.isArray(expected)) return false;
+  if (server.length !== expected.length) return false;
+  return expected.every((item, index) => {
+    const actual = server[index] as MaterielLoanItem | undefined;
+    const wanted = item as MaterielLoanItem;
+    return (
+      actual?.materielId === wanted.materielId &&
+      (actual?.materielName ?? "") === (wanted.materielName ?? "") &&
+      actual?.quantity === wanted.quantity &&
+      (actual?.lostQuantity ?? 0) === (wanted.lostQuantity ?? 0) &&
+      (actual?.brokenQuantity ?? 0) === (wanted.brokenQuantity ?? 0)
+    );
+  });
+}
+
+/**
+ * Un champ serveur porte-t-il la valeur demandée ? Les champs texte vides et
+ * `null` sont équivalents (PocketBase renvoie `""`), les dates sont comparées
+ * en instants (le serveur normalise le format ISO).
+ */
+function loanFieldMatches(
+  field: string,
+  server: unknown,
+  expected: unknown,
+): boolean {
+  if (field === "materiels") return loanItemsMatch(server, expected);
+  if (expected == null) return server == null || server === "";
+  if (LOAN_DATE_FIELDS.has(field)) {
+    if (typeof server !== "string" || typeof expected !== "string") {
+      return false;
+    }
+    const left = Date.parse(server);
+    const right = Date.parse(expected);
+    return !Number.isNaN(left) && !Number.isNaN(right) && left === right;
+  }
+  return server === expected;
+}
+
+/** Le record serveur reflète-t-il toute la mise à jour demandée ? */
+function loanUpdateApplied(
+  server: MaterielLoan,
+  expected: Record<string, unknown>,
+): boolean {
+  const record = server as unknown as Record<string, unknown>;
+  return Object.entries(expected).every(([field, value]) =>
+    loanFieldMatches(field, record[field], value),
+  );
 }
 
 /**
@@ -692,14 +763,20 @@ export class MaterielStore {
         createdBy: userId,
       });
       if (projectsToEvent) {
-        await eventMaterielStore.stageLoanProjection(batch, {
-          loanId: loanKey,
-          eventId: eventId!,
-          materiels: data.materiels,
-          responsibleName: data.responsibleName,
-          ownerName: data.ownerName,
-          userId,
-        });
+        await eventMaterielStore.stageLoanProjection(
+          batch,
+          {
+            loanId: loanKey,
+            eventId: eventId!,
+            materiels: data.materiels,
+            responsibleName: data.responsibleName,
+            ownerName: data.ownerName,
+            userId,
+          },
+          // Le prêt n'existe pas encore côté serveur : aucune projection
+          // antérieure à relire, la planification reste purement locale.
+          { reconcileServer: false },
+        );
       }
 
       try {
@@ -717,20 +794,17 @@ export class MaterielStore {
           },
         );
         if (!reconciled) {
-          if (projectsToEvent) {
-            throw new EventMaterielSyncError(LOAN_SYNC_FAILED_MESSAGE, {
-              cause: err,
-            });
-          }
+          if (projectsToEvent) throw toLoanWriteError(err);
           throw err;
         }
         if (projectsToEvent) {
           try {
             await eventMaterielStore.repairLoanProjection(loanKey);
           } catch (repairErr) {
-            throw new EventMaterielSyncError(LOAN_SYNC_FAILED_MESSAGE, {
-              cause: repairErr,
-            });
+            throw new EventMaterielSyncError(
+              LOAN_APPLIED_REPAIR_FAILED_MESSAGE,
+              { cause: repairErr },
+            );
           }
         }
         return enrichLoanFromDb(reconciled);
@@ -821,6 +895,37 @@ export class MaterielStore {
     }
   }
 
+  /**
+   * Après un échec de `send()` dont l'issue est inconnue, relit le prêt côté
+   * serveur : si le lot a committé, le record porte toute la mise à jour
+   * demandée. Le miroir local (prêt + projections) est alors réconcilié et
+   * l'appelant peut rendre le succès au lieu de mentir sur un « rien n'a été
+   * appliqué ». Retourne `false` quand le serveur ne reflète pas la demande.
+   */
+  async #reconcileLostLoanUpdate(
+    loanId: string,
+    expected: Record<string, unknown>,
+  ): Promise<boolean> {
+    let server: MaterielLoan;
+    try {
+      server = await this.#loanCollection.view(loanId);
+    } catch {
+      return false;
+    }
+    if (!loanUpdateApplied(server, expected)) return false;
+
+    try {
+      await this.#loanCollection.getTable().put(server);
+      await eventMaterielStore.repairLoanProjection(loanId);
+      return true;
+    } catch (repairErr) {
+      // Le serveur a bien la modification : le message doit le dire.
+      throw new EventMaterielSyncError(LOAN_APPLIED_REPAIR_FAILED_MESSAGE, {
+        cause: repairErr,
+      });
+    }
+  }
+
   async updateLoan(loanId: string, data: LoanUpdateInput): Promise<void> {
     this.#loading = true;
 
@@ -840,14 +945,21 @@ export class MaterielStore {
 
       // Prêt et projection dans UN lot : plus de prêt « source de vérité »
       // avec une projection divergente.
+      const updateData = this.#buildLoanUpdate(data);
       const batch = createSyncBatch(pb);
       await this.#stageLoanWrite(batch, loanId, data);
       try {
         await batch.send();
       } catch (err) {
-        throw new EventMaterielSyncError(LOAN_SYNC_FAILED_MESSAGE, {
-          cause: err,
-        });
+        // Une réponse perdue n'est pas un échec : seule une réponse 4xx (ou
+        // le refus client de la limite) prouve que le lot n'a pas committé.
+        if (
+          !isDefinitelyNotCommitted(err) &&
+          (await this.#reconcileLostLoanUpdate(loanId, updateData))
+        ) {
+          return;
+        }
+        throw toLoanWriteError(err);
       }
     } finally {
       // Pas d'écriture de #error ici : voir createLoan.
@@ -888,9 +1000,7 @@ export class MaterielStore {
     try {
       await batch.send();
     } catch (err) {
-      throw new EventMaterielSyncError(LOAN_SYNC_FAILED_MESSAGE, {
-        cause: err,
-      });
+      throw toLoanWriteError(err);
     }
   }
 
@@ -939,9 +1049,7 @@ export class MaterielStore {
     try {
       await batch.send();
     } catch (err) {
-      throw new EventMaterielSyncError(LOAN_SYNC_FAILED_MESSAGE, {
-        cause: err,
-      });
+      throw toLoanWriteError(err);
     }
   }
 
@@ -969,9 +1077,7 @@ export class MaterielStore {
       try {
         await batch.send();
       } catch (err) {
-        throw new EventMaterielSyncError(LOAN_SYNC_FAILED_MESSAGE, {
-          cause: err,
-        });
+        throw toLoanWriteError(err);
       }
     } catch (err) {
       this.#error =

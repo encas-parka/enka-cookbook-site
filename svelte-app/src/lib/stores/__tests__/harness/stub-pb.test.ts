@@ -100,6 +100,29 @@ describe("stub-pb — batch transactionnel", () => {
     ]);
   });
 
+  it("réponse perdue : le lot committe puis send() rejette sans statut", async () => {
+    const pb = new FakePocketBase();
+    pb.loseNextBatchResponse();
+
+    const batch = pb.createBatch();
+    batch.collection("products").create({ id: "product00000001" });
+    batch.collection("purchases").create({ id: "purchase0000001" });
+
+    await expect(batch.send()).rejects.toMatchObject({ status: 0 });
+    // Le serveur a bien committé les deux collections.
+    expect(pb.records("products").map((r) => r.id)).toEqual([
+      "product00000001",
+    ]);
+    expect(pb.records("purchases").map((r) => r.id)).toEqual([
+      "purchase0000001",
+    ]);
+
+    // La perte est consommée : le send suivant réussit normalement.
+    const next = pb.createBatch();
+    next.collection("products").create({ id: "product00000002" });
+    await expect(next.send()).resolves.toHaveLength(1);
+  });
+
   it("une cible hors bornes est une erreur de test explicite, sans rien committer", async () => {
     const pb = new FakePocketBase();
     pb.failNextBatch({ at: 3 });

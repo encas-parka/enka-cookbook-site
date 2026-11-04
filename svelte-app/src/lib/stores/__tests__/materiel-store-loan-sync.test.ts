@@ -260,6 +260,70 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     expect(materielStore.error).toBeNull();
   });
 
+  it("updateLoan : réponse perdue committée → miroir réconcilié, succès rendu", async () => {
+    await seedAndInitialize();
+
+    const loan = await materielStore.createLoan(loanPayload());
+    await waitForTick(5);
+
+    // Le prochain lot committe côté serveur mais sa réponse est perdue :
+    // le client ne sait pas si l'écriture a eu lieu.
+    currentFakePb().loseNextBatchResponse();
+
+    await expect(
+      materielStore.updateLoan(loan.id, {
+        materiels: [{ ...LOAN_ITEM, quantity: 3 }],
+      }),
+    ).resolves.toBeUndefined();
+
+    // Le serveur porte la modification ET le miroir la relit (pas de rollback
+    // mensonger) ; la projection est réconciliée dans la même foulée.
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    expect(server.materiels).toEqual([{ ...LOAN_ITEM, quantity: 3 }]);
+    const local = await db.materielLoans.get(loan.id);
+    expect((local?.materiels as MaterielLoanItem[])[0].quantity).toBe(3);
+
+    const items = await serverItems();
+    expect(items).toHaveLength(2);
+    expect(items.find((i) => i.groupId)?.quantity).toBe(3);
+    await waitForTick(5);
+    expect(eventMaterielStore.items.find((i) => i.groupId)?.quantity).toBe(3);
+    expect(await db.eventMateriels.toArray()).toHaveLength(2);
+    expect(materielStore.error).toBeNull();
+  });
+
+  it("updateLoan : réponse perdue sur changement d'event → anciennes projections purgées du miroir", async () => {
+    const otherEventId = "t12event0000002";
+    await seedAndInitialize();
+
+    const loan = await materielStore.createLoan(loanPayload());
+    await waitForTick(5);
+
+    currentFakePb().loseNextBatchResponse();
+
+    await expect(
+      materielStore.updateLoan(loan.id, {
+        eventId: otherEventId,
+        eventName: "Other event",
+        materiels: [LOAN_ITEM],
+      }),
+    ).resolves.toBeUndefined();
+    await waitForTick(5);
+
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    expect(server.eventId).toBe(otherEventId);
+
+    const items = await pb.collection("event_materiel").getFullList();
+    expect(items.filter((i) => i.eventId === TEST_EVENT_ID)).toHaveLength(0);
+    expect(items.filter((i) => i.eventId === otherEventId)).toHaveLength(2);
+
+    // Le miroir suit la vérité serveur : les lignes de l'ancien event,
+    // restaurées par le rollback, sont purgées par la réconciliation.
+    const local = await db.eventMateriels.toArray();
+    expect(local).toHaveLength(2);
+    expect(local.every((i) => i.eventId === otherEventId)).toBe(true);
+  });
+
   it("completeLoanWithReturn : stock, prêt et projection dans le même lot", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());

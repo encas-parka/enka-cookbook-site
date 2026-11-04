@@ -17,13 +17,14 @@
 - **HEAD après 18** : `b66edee2` (`PartialBatchError` + `bulk*` + test), `38952ec1` (compteurs/pré-filtrage `ProductsStore` + `EventTodosStore` + tests), `50bdcaf5` (modal + README + backlog clos), `fc5b033c` (contrat de signe des manques), puis le commit de clôture — `mesuré`.
 - **HEAD après 19** : `2a98599c` (helper tombstone chargé dans les handlers — prérequis), `ebbebe3e` (erreurs domaine + mapping + tests), `a4f20993` (décision pure + hook + test + probe), `c74a6b66` (`MaterielStore`/`MaterielModal` + tests composant + docs), puis le commit de clôture — `mesuré`.
 - **HEAD après 20** : `c40bed3d` (id dérivé + tests), `7537d9ed` (écriture prêt + projection en un lot + tests), `e146b2ea` (probe serveur), `d044c781` (docs), `dd6e06b8` (clôture tracker), `5f80a982` (liste de matériels vidée → projection retirée) — `mesuré`.
+- **HEAD après review finale 20** : `76a508b4` (réconciliation d'une réponse perdue sur `updateLoan` + harnais), `6cb73cf4` (appariement à cache froid), `bc8ab7a1` (plafond de lot par opération + message métier), puis le commit de clôture — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
 - **Arbre** : **non propre** — `docs/ui-conventions.md` modifié (WIP étranger, non commité, hors run) ; tout le reste est propre (`mesuré`). Pendant 19 : copie de hooks de debug supprimée, instance jetable arrêtée, aucune trace dans l'arbre.
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
 - **Parallélisme** : séquentiel (choix utilisateur « au plus simple »).
-- **Déviations non arbitrées** : 08 — `NativeTeamsStore` conserve une file locale `#revalidateChain` (collection `teams` hors moteur, ADR 0008 §8) ; la garantie de sérialisation survit, la sémantique « join » non. 20 — plafond de **24 matériels par prêt** (`SyncBatchLimitError`, jamais découpé) ; les projections créées avant les ids dérivés (id aléatoire) restent théoriquement exposées à un doublon après réponse perdue.
+- **Déviations non arbitrées** : 08 — `NativeTeamsStore` conserve une file locale `#revalidateChain` (collection `teams` hors moteur, ADR 0008 §8) ; la garantie de sérialisation survit, la sémantique « join » non.
 - **Claim étrangère** : `.scratch/wip/ticket15-ui-frontiere.md` — `status: AWAITING-OK`, mtime 2026-11-02 13:44, périmètre `services/pb-auth.ts`, `pb-invitations.ts`, routes `ResetPassword`/`UserPage`/`VerifyEmailPage`/`JoinPage`, `EmailVerificationAlert.svelte`. **Zones disjointes du ticket 15 de ce lot** (harnais), mais **recouvrement avec le ticket 17** sur `pb-invitations.ts` (voir § Carte des écritures). Ne pas supprimer.
 - **WIP étranger daté (03-11 19:22)** : worktree lié `.scratch/proto-surfaces` sur la branche `proto/ui-surfaces`, posé sur `edc7217e` (ancêtre de HEAD) — travail parallèle de l'utilisateur, hors zones du run ; ne pas toucher.
 - **WIP étranger (amendement 07b, 03-11)** : `docs/ui-conventions.md` modifié dans l'arbre pendant la session (section « Surfaces et profondeur », chantier UI hors run) — non touché, non committé, laissé à son auteur.
@@ -71,6 +72,8 @@
 **Canon courant (après 19)** : **149 fichiers / 1037 tests verts** (`/tmp/orchestrate/tests-t19-full-final.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-t19-tierC.log`) ; cycles **462 fichiers / 2059 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-t19.log`). Probe serveur 19 verte sur copie jetable (`/tmp/orchestrate/probe-t19-realhooks.log`).
 
 **Canon courant (après 20)** : **150 fichiers / 1052 tests verts** (`/tmp/orchestrate/tests-t20-full-final.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-t20-final.log`) ; cycles **463 fichiers / 2061 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-t20.log`). Probe serveur 20 verte sur copie jetable (`/tmp/orchestrate/probe-t20-realhooks.log`, port 8092, hooks et règles réels) — 8/8 verdicts : lot prêt+projection 200, lot invalide 400, prêt/projection absents, lot suivant sain.
+
+**Canon après review finale 20** : **150 fichiers / 1068 tests verts** (`/tmp/orchestrate/tests-t20-rf-full.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-t20-c3.log`) ; cycles **463 fichiers / 2063 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-t20-rf.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -1208,3 +1211,39 @@ Finding **critique** de la review finale : `IntentKey` dérivait ses slots de la
 
 - WIP étranger `docs/ui-conventions.md` non touché, non stagé ; claim `ticket15-ui-frontiere.md` (`AWAITING-OK`) hors périmètre, fichiers intacts.
 - Les clés écrites sous l'ancien schéma (`line:<index>`, `expense`) restent inertes : elles ne sont plus lues, et `clear()`/`clearPersistedIntentKeys()` les purgent avec le reste du scope. Aucune migration de `sessionStorage` n'est nécessaire.
+
+## Révision review finale — prêts (points 1–3) — appliquée (04-11)
+
+Trois findings bornés sur la zone du ticket 20 : mensonge après une réponse perdue sur `updateLoan`, duplication des projections legacy à cache froid, plafond de lot sous-estimé et opaque côté UI. Un commit par correctif ; `MaterielStore.svelte.ts` porte les points 1 et 3, le découpage est fait par comportement (le helper d'erreur naît générique au commit 1, étendu au cas limite au commit 3).
+
+### Commits
+
+| Commit | Contenu |
+|---|---|
+| `76a508b4` | `updateLoan` : après un échec de `send()`, relecture serveur du prêt ; si le record porte toute la mise à jour, miroir réconcilié (prêt + projections) et succès rendu. Seules une réponse 4xx ou le refus client de limite prouvent l'absence de commit. Harnais : `loseNextBatchResponse()` (commit puis rejet `status: 0`) + test de contrat |
+| `6cb73cf4` | `stageLoanProjection`/`stageLoanRemoval` : relecture serveur ciblée par `loanId` quand le cache ne permet pas l'appariement (best effort), miroir additif ; `repairLoanProjection` devient un reconcile complet (purge des lignes locales absentes du serveur). Test cache froid + projection legacy, docs |
+| `bc8ab7a1` | Plafond par opération documenté (README § Batch) ; `SyncBatchLimitError` mappé vers un message métier actionnable (`toLoanWriteError`), appliqué à création/mise à jour/retour/refus/annulation/suppression ; test de refus à 25 matériels, jamais découpé |
+
+### Devenir des findings
+
+| # | Finding | Statut |
+|---|---|---|
+| 1 | `updateLoan` mensonger après réponse perdue | **Fermé** — `#reconcileLostLoanUpdate` relit le prêt, compare les champs demandés (`loanUpdateApplied` : texte vide ≡ null, dates comparées en instants, lignes de prêt par identité) et réconcilie prêt + projections. Deux tests : même event (quantité) et changement d'event (anciennes projections purgées du miroir). Un échec réel (400/limite) reste l'erreur typée « rien n'a été appliqué ». |
+| 2 | Projections legacy dupliquées à cache froid | **Fermé** — lecture serveur par `loanId` avant planification quand un matériel n'a pas de correspondance locale ; la ligne legacy (id aléatoire) est mise à jour, pas dupliquée. Le même mécanisme remplit le retrait à cache froid. Test : cache event_materiel vide, allocation legacy, `updateLoan` → 2 lignes, id legacy conservé, id dérivé absent. La règle vit dans `db-sync/README.md` § Batch et `docs/pocketbase_collections.md` ; aucun changement de schéma ni migration. |
+| 3 | Plafond de 24 sous-estimé/opaque | **Fermé** — table par opération dans le README (création 24, update même event 16, changement d'event 12, retour 24, delete/refus/annulation 24) ; `SyncBatchLimitError` mappé en message métier (« trop de matériels… réduisez… ») sur tous les chemins de prêt ; test de refus à 25 matériels (aucun envoi, aucun record). La règle « jamais découpé » est inchangée. |
+
+### Gates
+
+| Gate | Commande | Log | Verdict |
+|---|---|---|---|
+| Tests ciblés perdus | `bun x vitest run` (`materiel-store-loan-sync`, `stub-pb`) | `/tmp/orchestrate/tests-t20-rf2.log` | 2 fichiers / 32 tests verts |
+| Tests ciblés cache froid | `bun x vitest run` (`event-materiel-store-resync`) | `/tmp/orchestrate/tests-t20-c2.log` | 1 fichier / 14 tests verts |
+| Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-t20-rf-full.log` | **150 fichiers / 1068 tests verts** |
+| Types + Svelte | `bun run check` | `/tmp/orchestrate/check-t20-c3.log` | **204 fichiers, 0 erreur, 0 warning** |
+| Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-t20-rf.log` | **463 fichiers / 2063 arêtes, 4 SCC baseline, aucun nouveau** |
+
+### Notes
+
+- WIP étranger `docs/ui-conventions.md` non touché, non stagé ; claim `ticket15-ui-frontiere.md` (`AWAITING-OK`) hors périmètre.
+- Limite résiduelle assumée : `completeLoanWithReturn`, `refuseLoan`/`cancelLoan` et `deleteLoan` gardent leur enveloppe typée sans relecture après réponse perdue — hors demande bornée (le point 1 visait `updateLoan`) ; une réponse perdue y est résolue au prochain delta. À reprendre si la review suivante étend l'exigence.
+- La probe serveur 20 n'a pas été rejouée : les correctifs sont client (réconciliation, appariement, mapping d'erreur) et ne changent aucune écriture serveur.

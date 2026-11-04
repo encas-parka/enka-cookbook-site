@@ -652,6 +652,16 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
   complète : 130 fichiers / 920 tests (`/tmp/orchestrate/tests-10-full.log`).
 - **Cycles** : 1833 → 1843 arêtes (deux fichiers de test neufs), 4 SCC
   baseline, aucun nouveau (`/tmp/orchestrate/cycles-10.log`).
+- **Amendement review (04-11) — barrière d'identité** : `destroy()` incrémente
+  désormais `#identityGeneration` **synchroniquement, avant sa première
+  opération Dexie** ; `#loadTeams` capture génération + `userId` avant le réseau
+  et les revérifie avant chaque purge mémoire, purge Dexie et `put` ; une
+  réponse tardive est abandonnée au lieu de repeupler la table ou la carte de
+  l'identité sortante. `loadCache` ne restaure pas non plus un instantané lu
+  avant une purge. Test : full différé → `destroy()` → libération → 0 ligne et
+  carte vide (`native-teams-store-ghost.test.ts` § barrière). `19fe1b8e`.
+  `#revalidateChain` conservée : la régularisation complète de `teams` reste au
+  backlog `26-11-03_debt_teams-singular-sync.md`.
 - **Hors périmètre** : `#revalidateChain` de `NativeTeamsStore` reste en place
   (régularisation complète au backlog `26-11-03_debt_teams-singular-sync.md`) ;
   `session-orchestrator.ts` non touché ; `docs/ui-conventions.md` (WIP étranger)
@@ -989,8 +999,8 @@ total (888 → 905).
 
 ## Révision review intermédiaire 08–13 — appliquée (04-11)
 
-Review `79639cbd..HEAD` (08–13), quatre findings bornés dans la zone
-fetch/tombstone livrée par 08–09. Un commit par correctif.
+Review `79639cbd..HEAD` (08–13), cinq findings bornés dans les zones
+fetch/tombstone (08–09) et équipes (10). Un commit par correctif.
 
 ### Commits
 
@@ -1000,6 +1010,7 @@ fetch/tombstone livrée par 08–09. Un commit par correctif.
 | `b1ae132a` | `applyIfFresh` conserve les champs locaux quand `updated` est égal et `_rev > 0` ; test `pb-collection-local-revision` (curseur avancé par la réponse) |
 | `4b7d25d5` | Canal `deletions` : génération de la souscription capturée à la livraison, revérifiée avant le miroir et avant `consumeTombstone` ; test de livraison tardive pendant `purgeLocal` |
 | `e0fe5241` | README § Store Setup : `createRevalidateGate`/`revalidate-gate.ts` retirés, sémantique « join » remplacée par la file |
+| `19fe1b8e` | `NativeTeamsStore` : génération d'identité incrémentée par `destroy()` avant toute opération Dexie, revérifiée avant chaque écriture de la passe ; test logout pendant un full en vol |
 
 ### Devenir des findings
 
@@ -1009,6 +1020,7 @@ fetch/tombstone livrée par 08–09. Un commit par correctif.
 | 2 | Miroir `deletions` sans garde de génération | **Fermé** — token de la souscription capturé avant toute attente, revérifié avant `put` et avant `consumeTombstone` ; une livraison partie après `purgeLocal` diverge aussi (le token est celui de l'armement) |
 | 3 | Règle de fraîcheur recopiée dans le handler | **Fermé** — un seul exemplaire, différence documentée en une ligne (pas de transaction englobante → re-scan post-écriture) |
 | 4 | README périmé (`createRevalidateGate`, contrat de jointure rejeté par ADR 0008 §1) | **Fermé** |
+| 5 | `teams` échappe à la barrière d'identité du 08 : `#loadTeams` écrit `db.nativeTeams.put` après ses awaits sans revérifier l'identité, `destroy()` ne barre que le realtime | **Fermé** — `#identityGeneration` incrémentée synchroniquement par `destroy()` ; `#loadTeams` capture génération + `userId` avant le réseau et les revérifie avant chaque purge mémoire, purge Dexie et `put` ; `loadCache` refuse un instantané lu avant une purge. Test : full différé → `destroy()` → libération → 0 ligne Dexie, carte vide. `#revalidateChain` conservée, régularisation au backlog `26-11-03_debt_teams-singular-sync.md` |
 
 ### Gates
 
@@ -1017,3 +1029,6 @@ fetch/tombstone livrée par 08–09. Un commit par correctif.
 | Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-review-08-13.log` | **141 fichiers / 974 tests verts**, +2 vs canon 13 |
 | Types + Svelte | `bun run check` | `/tmp/orchestrate/check-review-08-13.log` | **204 fichiers, 0 erreur, 0 warning** |
 | Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-review-08-13.log` | **453 fichiers / 1969 arêtes, 4 SCC baseline, aucun nouveau** |
+| Tests (barrière équipes) | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-10b-full.log` | **141 fichiers / 975 tests verts**, +1 vs révision 08–13 |
+| Types + Svelte (barrière équipes) | `bun run check` | `/tmp/orchestrate/check-10b.log` | **204 fichiers, 0 erreur, 0 warning** |
+| Cycles (barrière équipes) | `bun run check:cycles` | `/tmp/orchestrate/cycles-10b.log` | **453 fichiers / 1970 arêtes, 4 SCC baseline, aucun nouveau** |

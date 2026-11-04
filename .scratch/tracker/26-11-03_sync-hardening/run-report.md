@@ -12,6 +12,7 @@
 - **HEAD après 12** : `90df2aa9` (révision locale dans le moteur), `b1390a0d` (pont + empreinte `ProductsStore`), `a399dc05` (docs) — `mesuré`.
 - **HEAD après 13** : `c4cebdc8` (messages), `0ed8426b` (contenu conservé), `bc230798` (bannière), `bf59febd` (garde hors ligne), `7d342b87` (formulaires restants), `87624b8b` (création en série hors ligne), `11ec376e` (cartes/éditeur), `418ed313` + `03db8106` (docs), puis le commit de clôture — `mesuré`.
 - **HEAD après review 13** : `6c51ed70` (vide vérifié vs non chargé), `2634b5a4` (message de boot), `baae1993` (`#error` hors contrat), `c4aa63bd` + `a8a5c2d0` (docs), puis le commit de clôture — `mesuré`.
+- **HEAD après review finale 13** : `3149f4bc` (messages d'écriture), `8a2ba210` (deleteLoan sans `#error`), `be1469f0` (bannière datée du cache), `e842ade6` (toast de boot discriminé), `5557c369` (docs), puis le commit de clôture — `mesuré`.
 - **HEAD après 16** : `0f426e9a` (primitive `createSyncBatch` + refactor mono + types + export + tests), `b72bb7b8` (limite 50 + JSDoc + découpage bulk), `26fe0d08` (README), puis le commit de clôture — `mesuré`.
 - **HEAD après 17** : `60a783c6` (helper `intent-key` + 12 tests unitaires + README), `bf0483a8` (stores de création + tests todos/produits), `38118b06` (formulaires coûteux et anodins + tests), puis le commit de clôture — `mesuré`.
 - **HEAD après 18** : `b66edee2` (`PartialBatchError` + `bulk*` + test), `38952ec1` (compteurs/pré-filtrage `ProductsStore` + `EventTodosStore` + tests), `50bdcaf5` (modal + README + backlog clos), `fc5b033c` (contrat de signe des manques), puis le commit de clôture — `mesuré`.
@@ -60,6 +61,8 @@
 **Canon courant (après 13)** : **141 fichiers / 972 tests verts** (`/tmp/orchestrate/tests-13-full-final.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-13-final.log`) ; cycles **453 fichiers / 1969 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-13.log`).
 
 **Canon courant (après review 13)** : **143 fichiers / 981 tests verts** (`/tmp/orchestrate/tests-13-review-full.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-13-review.log`) ; cycles **455 fichiers / 1998 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-13-review.log`).
+
+**Canon après review finale 13** : **150 fichiers / 1072 tests verts** (`/tmp/orchestrate/tests-final-review-13-full.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-final-review-13.log`) ; cycles **463 fichiers / 2069 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-final-review-13.log`).
 
 **Canon après révision review 08–13 (04-11)** : **141 fichiers / 974 tests verts** (`/tmp/orchestrate/tests-review-08-13.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-review-08-13.log`) ; cycles **453 fichiers / 1969 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-review-08-13.log`).
 
@@ -509,6 +512,10 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 33 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-13-review-full.log` | `/tmp/orchestrate/tests-13-review-full.log` | 143 fichiers / 981 tests verts, 118,27 s |
 | 34 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-13-review.log` | `/tmp/orchestrate/check-13-review.log` | 204 fichiers, 0 erreur, 0 warning |
 | 35 | `bun run check:cycles 2>&1 \| tee /tmp/orchestrate/cycles-13-review.log` | `/tmp/orchestrate/cycles-13-review.log` | 455 fichiers (203 `.svelte`), 1998 arêtes, 4 SCC baseline, aucun nouveau cycle |
+| 36 | `cd svelte-app && bun run test <6 suites ciblées> 2>&1 \| tee /tmp/orchestrate/tests-final-review-13-targeted.log` | `/tmp/orchestrate/tests-final-review-13-targeted.log` | 6 fichiers / 43 tests verts |
+| 37 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-final-review-13-full.log` | `/tmp/orchestrate/tests-final-review-13-full.log` | 150 fichiers / 1072 tests verts, 164,28 s |
+| 38 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-final-review-13.log` | `/tmp/orchestrate/check-final-review-13.log` | 204 fichiers, 0 erreur, 0 warning |
+| 39 | `bun run check:cycles 2>&1 \| tee /tmp/orchestrate/cycles-final-review-13.log` | `/tmp/orchestrate/cycles-final-review-13.log` | 463 fichiers (203 `.svelte`), 2069 arêtes, 4 SCC baseline, aucun nouveau cycle |
 
 ---
 
@@ -1247,3 +1254,36 @@ Trois findings bornés sur la zone du ticket 20 : mensonge après une réponse p
 - WIP étranger `docs/ui-conventions.md` non touché, non stagé ; claim `ticket15-ui-frontiere.md` (`AWAITING-OK`) hors périmètre.
 - Limite résiduelle assumée : `completeLoanWithReturn`, `refuseLoan`/`cancelLoan` et `deleteLoan` gardent leur enveloppe typée sans relecture après réponse perdue — hors demande bornée (le point 1 visait `updateLoan`) ; une réponse perdue y est résolue au prochain delta. À reprendre si la review suivante étend l'exigence.
 - La probe serveur 20 n'a pas été rejouée : les correctifs sont client (réconciliation, appariement, mapping d'erreur) et ne changent aucune écriture serveur.
+
+## Révision review finale — ticket 13 — appliquée (04-11)
+
+Review finale de la zone du ticket 13, quatre findings bornés. Un commit par
+correctif.
+
+### Commits
+
+| Commit | Contenu |
+|---|---|
+| `3149f4bc` | Résolveurs métier (`resolveMaterielWriteError`, `describeSyncError`) branchés sur `MaterielModal`, `GroupPurchaseModal` et `LoanForm` ; le détail de `PartialBatchError` ne sort plus du message partiel ; tests conflit + échec partiel |
+| `8a2ba210` | `MaterielStore.deleteLoan` ne réécrit plus `#error` ; l'appelant porte le message ; test d'échec |
+| `be1469f0` | Bannière : au premier boot hors ligne, `SyncFreshnessStore` restaure le dernier curseur `syncMeta` (lecture seule, génération anti-course) ; tests avec et sans cache datable |
+| `e842ade6` | Toast de boot : `App.svelte` consomme `lastOutcome` ; `forbidden` → « Accès refusé », `refused` → session, `incomplete` → hors ligne ; test App |
+| `5557c369` | ADR 0009 (messages, fraîcheur cache) + `flux-session` (cache, outcomes de boot) |
+
+### Devenir des findings
+
+| # | Finding | Statut |
+|---|---|---|
+| 1 | `describeSyncError` mort, messages techniques bruts | **Fermé** — utilisé par `MaterielModal` (après `resolveMaterielWriteError`), `GroupPurchaseModal` et `LoanForm` ; `describePartialFailure` n'ajoute plus `result.error` ; tests `MaterielModal` (conflit) et `GroupPurchaseModal` (échec partiel) |
+| 2 | Bannière absente au boot hors ligne avec cache | **Fermé** — `recordPassWithCache` lit `syncMeta.lastSync` (max, lecture seule) quand la passe est `incomplete` et `lastSyncAt` nul ; génération pour ne pas écraser une passe plus récente ; tests bannière avec cache et sans cache |
+| 3 | Toast de boot « Mode hors ligne » sur `forbidden` | **Fermé** — `App.svelte` lit `lastOutcome` ; permission → « Accès refusé : données mises en cache », session → « Session expirée », sinon hors ligne ; test App |
+| 4 | `deleteLoan` écrit `#error` | **Fermé** — affectation retirée ; `MaterielStore` laisse l'appelant porter le message ; assertion dans `materiel-store-loan-sync` |
+
+### Gates
+
+| Gate | Commande | Log | Verdict |
+|---|---|---|---|
+| Tests ciblés | 6 suites | `/tmp/orchestrate/tests-final-review-13-targeted.log` | 6 fichiers / 43 tests verts |
+| Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-final-review-13-full.log` | **150 fichiers / 1072 tests verts** |
+| Types + Svelte | `bun run check` | `/tmp/orchestrate/check-final-review-13.log` | **204 fichiers, 0 erreur, 0 warning** |
+| Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-final-review-13.log` | **463 fichiers / 2069 arêtes, 4 SCC baseline, aucun nouveau** |

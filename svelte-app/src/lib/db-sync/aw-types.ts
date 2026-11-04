@@ -19,6 +19,14 @@ export interface PbDoc {
   id: string;
   created: string;
   updated: string;
+  /**
+   * Révision **locale**, entière : incrémentée à chaque écriture optimiste et
+   * restaurée au rollback, jamais envoyée à PocketBase (filtrée par
+   * `stripSystemFields`). C'est le signal qui rend une modification visible
+   * avant la confirmation serveur — `updated` reste la vérité serveur et
+   * n'est pas touché par l'écriture optimiste (ADR 0009 §3).
+   */
+  _rev?: number;
 }
 
 // =============================================================================

@@ -78,8 +78,13 @@ import type { PbDoc } from "./aw-types";
 // SYSTEM FIELD HELPERS
 // =============================================================================
 
-const SYSTEM_FIELDS = new Set(["id", "created", "updated"]);
-const SYSTEM_FIELDS_KEEP_ID = new Set(["created", "updated"]);
+/**
+ * Champs système PocketBase + révision locale : jamais envoyés à l'API.
+ * `_rev` n'existe que dans Dexie (ponts réactifs et empreintes, ADR 0009 §3) ;
+ * un champ inconnu côté PocketBase ferait rejeter la charge en 400.
+ */
+const SYSTEM_FIELDS = new Set(["id", "created", "updated", "_rev"]);
+const SYSTEM_FIELDS_KEEP_ID = new Set(["created", "updated", "_rev"]);
 
 function stripSystemFields<T extends Record<string, unknown>>(
   data: Partial<T>,
@@ -1140,6 +1145,10 @@ export function createSyncCollection<T extends PbDoc>(
    * record read at push time, so a stale local cache cannot drop an entry
    * that is already committed server-side.
    *
+   * The optimistic write bumps the local `_rev` and leaves `updated` alone;
+   * the snapshot restored on failure carries the previous revision, so both
+   * the edit and its rollback stay visible to the bridges (ADR 0009 §3).
+   *
    * @param id - Record id
    * @param data - Partial update data
    * @param options.merge - `false` skips the merge strategies; required for a
@@ -1178,8 +1187,14 @@ export function createSyncCollection<T extends PbDoc>(
       await table.put(current);
     }
 
-    // 2. Optimistic write to Dexie
-    await table.update(id, data as unknown as UpdateSpec<T>);
+    // 2. Optimistic write to Dexie — `updated` is server truth and stays
+    //    untouched; the local revision bump is what reactive bridges and
+    //    derivation fingerprints can see before the server confirms.
+    const nextRev = (current._rev ?? 0) + 1;
+    await table.update(id, {
+      ...data,
+      _rev: nextRev,
+    } as unknown as UpdateSpec<T>);
 
     try {
       // 3. Apply merge strategies if needed
@@ -1338,7 +1353,11 @@ export function createSyncCollection<T extends PbDoc>(
             case "update": {
               const current = await table.get(op.id!);
               if (current) {
-                await table.put({ ...current, ...op.data } as unknown as T);
+                await table.put({
+                  ...current,
+                  ...op.data,
+                  _rev: (current._rev ?? 0) + 1,
+                } as unknown as T);
               }
               break;
             }
@@ -1352,6 +1371,7 @@ export function createSyncCollection<T extends PbDoc>(
                 await table.put({
                   ...(current ?? {}),
                   ...op.data,
+                  _rev: (current?._rev ?? 0) + 1,
                 } as unknown as T);
               }
               break;

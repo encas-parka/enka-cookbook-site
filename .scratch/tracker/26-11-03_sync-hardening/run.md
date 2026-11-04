@@ -160,6 +160,7 @@ Les identifiants `T-D…` sont pressentis ; `to-ticket` les confirmera ou les d�
 | 03-11 | D4 | `createSyncBatch` multi-collections atomique ; ids client générés au point d'intention (`submissionKey` partagé, pas de rejeu auto) ; échec partiel explicite (`PartialBatchError`, compteurs exacts, pas de compensation) ; erreurs domaine typées dans la lib, message app-side, 400 mappé best-effort ; hard delete + hook `beforeDelete` (prêt actif refusé, `storeIn` détaché, prêt complété non bloquant) ; `event_materiel.sourceMaterielId`/`loanId` convertis en **texte** (références faibles, migration avant D4) | 04 | — |
 | 03-11 | D4 | Chunking : constante fixe **50** documentée (README « Deployment prerequisites » + JSDoc, item S2 supprimé) ; rejeu d'un lot partiel par **pré-filtrage** des ids ; clé d'intention persistée en `sessionStorage` pour les flux coûteux | 04 | — |
 | 03-11 | backlog | File d'écriture hors ligne différée (`26-11-03_debt_offline-write-queue`) | 03 | — |
+| 04-11 | D2 | Fenêtre de fraîcheur des events : **90 jours** (`EVENTS_EPOCH_FLOOR_DAYS`), pas J-120 — le critère du ticket 09 (rédigé en J-120) est corrigé à sa clôture. Raison : la constante réelle et l'ADR 0001 §6 valent 90 j ; `epochFilter` (borne serveur) et `reconcileFilter` (périmètre de purge) partagent cette valeur. Conséquence assumée : un event terminé depuis plus de 90 j n'est pas re-populé pour un cache neuf, mais un event **local** hors fenêtre n'est jamais purgé par une passe bornée. | 02 | 09 |
 | | | | | |
 
 ## 9. Liens

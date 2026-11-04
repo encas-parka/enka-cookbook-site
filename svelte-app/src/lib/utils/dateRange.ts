@@ -43,7 +43,7 @@ export interface ProductStatsForDateRange {
   // Résultats de stock
   stockBalance: NumericQuantity[]; // Équilibre stock - besoins (positif/négatif)
   availableStockQuantities: NumericQuantity[]; // Stock disponible (positif seulement)
-  missingStockQuantities: NumericQuantity[]; // Stock manquant (positif seulement)
+  missingStockQuantities: NumericQuantity[]; // Stock manquant (solde négatif ; le formatage affiche la valeur absolue)
   availableStockFormatted: string; // Format d'affichage du stock disponible
   missingStockFormatted: string; // Format d'affichage du stock manquant
 

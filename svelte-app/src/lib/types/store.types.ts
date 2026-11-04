@@ -60,7 +60,7 @@ export interface ProductRangeStats {
   stockResult: NumericQuantity[];
   /** Quantités disponibles (uniquement positifs) */
   availableQuantities: NumericQuantity[];
-  /** Quantités manquantes (valeurs absolues des négatifs) */
+  /** Quantités manquantes (solde négatif ; le formatage affiche la valeur absolue) */
   missingQuantities: NumericQuantity[];
 
   formattedMissingQuantities: string;

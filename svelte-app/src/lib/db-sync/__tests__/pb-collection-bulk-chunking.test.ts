@@ -6,7 +6,7 @@
  * pb-collection — bulk* découpés à la limite batch PocketBase.
  *
  * Le serveur rejette un batch portant plus de sous-requêtes que son setting
- * `batch.maxRequests` (défaut 100). Les bulk* de pb-sync découpent donc en
+ * `batch.maxRequests` (défaut 50). Les bulk* de pb-sync découpent donc en
  * lots — transparent pour l'appelant — et le rollback optimiste reste PAR
  * LOT : les lots déjà envoyés avant un lot qui échoue restent committés
  * (côté serveur comme au miroir Dexie).
@@ -71,7 +71,7 @@ describe("pb-collection — bulk* découpés à la limite batch PB", () => {
 
     const records = await col.bulkCreate(items);
 
-    expect(spy).toHaveBeenCalledTimes(2); // 100 + 5
+    expect(spy).toHaveBeenCalledTimes(2); // 50 + 5
     expect(records).toHaveLength(PB_BATCH_MAX_REQUESTS + 5);
     expect((await pb.collection("products").getFullList()).length).toBe(
       PB_BATCH_MAX_REQUESTS + 5,
@@ -133,7 +133,7 @@ describe("pb-collection — bulk* découpés à la limite batch PB", () => {
       id: bulkId(i),
     }));
     const records = await col.bulkUpsert(items);
-    expect(spy).toHaveBeenCalledTimes(3); // 100 + 100 + 1
+    expect(spy).toHaveBeenCalledTimes(3); // 50 + 50 + 1
     expect(records).toHaveLength(total);
 
     await col.bulkDelete(items.map((item) => item.id));

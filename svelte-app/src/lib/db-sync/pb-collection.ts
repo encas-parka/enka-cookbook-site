@@ -374,11 +374,20 @@ export interface CollectionBatch<T extends PbDoc> {
 }
 
 /**
- * Sub-requests per batch chunk — mirrors the server `batch.maxRequests`
- * setting (default 100). The server rejects a batch carrying more than
- * that; keep the two in sync at deployment time (checklist S2).
+ * Nombre maximal de sous-requêtes par lot — borne client **fixe**, alignée sur
+ * le défaut PocketBase (`batch.maxRequests = 50`). Elle est volontairement
+ * conservatrice et n'est jamais négociée avec le serveur (l'API settings est
+ * réservée aux superusers) : un déploiement plus permissif est sans effet,
+ * un déploiement plus strict impose de baisser cette constante au build.
+ *
+ * `createSyncBatch()` refuse au-delà (`SyncBatchLimitError`) plutôt que de
+ * découper : la limite est une frontière de transaction. Les `bulk*`, dont
+ * les lots sont indépendants, découpent à cette taille.
+ *
+ * Prérequis serveur (activation, `maxRequests`, `timeout`) :
+ * `db-sync/README.md` § Deployment prerequisites.
  */
-export const PB_BATCH_MAX_REQUESTS = 100;
+export const PB_BATCH_MAX_REQUESTS = 50;
 
 /**
  * Splits items into batch-sized chunks, clamped to PB_BATCH_MAX_REQUESTS.

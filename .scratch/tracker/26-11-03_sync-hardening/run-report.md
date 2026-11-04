@@ -1181,6 +1181,7 @@ Finding **critique** de la review finale : `IntentKey` dérivait ses slots de la
 | `ba36b9d6` | Helper `intentSlot`/`intentSlots` (cible + identité de ligne + rang d'occurrence) ; repli mémoire write-through de `IntentKey.key()` ; 3 tests unitaires (échec `setItem`, identité/ordre/rang) |
 | `a3973a7c` | `createPurchase`/`createGroupPurchase` et `addTodo`/`addTodos` : clés dérivées de l'événement et de l'identité de ligne ; pré-filtre Dexie avec le prédicat `accept` (achats + dépense) ; scopes de modale portant l'événement (achat groupé, todo, matériel) ou la cible (dépense globale) ; README et docs app |
 | `345fe14f` | 8 tests de non-régression : autre événement, sélection réduite/réordonnée, row étrangère sous la clé, réponse perdue — achats groupés et tâches |
+| `ad68d3d7` | Hygiène du test de quota : `afterEach` restaure les mocks `Storage.prototype` même en cas d'échec d'assertion |
 
 ### Devenir des findings
 
@@ -1196,7 +1197,7 @@ Finding **critique** de la review finale : `IntentKey` dérivait ses slots de la
 
 | Gate | Commande | Log | Verdict |
 |---|---|---|---|
-| Tests ciblés helper | `bun x vitest run src/lib/db-sync/__tests__/intent-key.test.ts` | `/tmp/orchestrate/tests-intent-key-fix.log` | 1 fichier / 15 tests verts |
+| Tests ciblés helper | `bun x vitest run src/lib/db-sync/__tests__/intent-key.test.ts` | `/tmp/orchestrate/tests-intent-key-fix-2.log` | 1 fichier / 15 tests verts |
 | Tests ciblés stores + modales | `bun x vitest run` (5 suites 17/18 + modales) | `/tmp/orchestrate/tests-intent-stores.log` | 5 fichiers / 65 tests verts |
 | Tests ciblés correctif | `bun x vitest run` (`products-store-create`, `EventTodosStore`) | `/tmp/orchestrate/tests-intent-tiers-2.log` | 2 fichiers / 50 tests verts |
 | Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-intent-full.log` | **150 fichiers / 1063 tests verts** |

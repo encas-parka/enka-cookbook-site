@@ -243,6 +243,13 @@ export function createDeletionsChannel(
       const unsub = await pbClient
         .collection("deletions")
         .subscribe("*", async (event) => {
+          // Mandat de livraison : la génération de la souscription qui a
+          // livré l'événement, capturée à l'armement (donc avant toute
+          // attente). `purgeLocal`/`resetRealtime` l'incrémentent : une
+          // livraison tardive — y compris une qui démarre après la purge —
+          // voit diverger le token et ne touche ni au miroir ni à une cible.
+          const deliveryGeneration = generation;
+          if (deliveryGeneration !== realtimeGeneration) return;
           const record = event.record as unknown as DeletionRecord;
           if (event.action === "delete") {
             // Le cron serveur purge une vieille tombstone : nettoyer le
@@ -262,6 +269,9 @@ export function createDeletionsChannel(
           } catch (err) {
             console.debug("[deletions] miroir SSE échoué", err);
           }
+          // Purge intercalée pendant le miroir : ne pas purger une cible de
+          // la nouvelle identité avec une tombstone de la sortante.
+          if (deliveryGeneration !== realtimeGeneration) return;
           await consumeTombstone(record, "SSE ");
         });
       if (generation !== realtimeGeneration) {

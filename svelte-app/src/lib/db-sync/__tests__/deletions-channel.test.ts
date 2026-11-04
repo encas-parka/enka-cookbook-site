@@ -135,6 +135,37 @@ describe("canal deletions", () => {
     expect(await db.deletions.get(stone.id)).toBeDefined();
   });
 
+  it("livraison tardive pendant purgeLocal — ni miroir ni purge de la cible", async () => {
+    await putRow("products", { id: "product00000011" });
+    const stone = makeTombstone({
+      targetCollection: "products",
+      targetId: "product00000011",
+    });
+
+    // La purge d'identité s'intercale entre le miroir et la consommation.
+    const originalPut = db.deletions.put.bind(db.deletions);
+    const spy = vi
+      .spyOn(db.deletions, "put")
+      .mockImplementation(async (row) => {
+        const key = await originalPut(row);
+        await channel.purgeLocal();
+        return key;
+      });
+
+    try {
+      await channel.setupRealtime();
+      currentFakePb().emit("deletions", "create", stone);
+      await waitForTick(5);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // La seconde vérification coupe la livraison : la cible de l'identité
+    // sortante n'est pas purgée, et le miroir reste vide après la purge.
+    expect(await rowExists("products", "product00000011")).toBe(true);
+    expect(await db.deletions.get(stone.id)).toBeUndefined();
+  });
+
   it("tolérance — notifications et collection inconnue sont des no-op sans throw", async () => {
     const notifStone = makeTombstone({
       targetCollection: "notifications",

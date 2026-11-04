@@ -13,6 +13,20 @@
 // PocketBase client
 export { pb } from "./pb";
 
+// Présence dérivée — le statut de connectivité est une projection
+// d'observations datées, pas un verdict posé par la dernière passe.
+export {
+  presence,
+  PresenceTracker,
+  presenceStatus,
+  needsServerProbe,
+  INITIAL_PRESENCE,
+  type PresenceEvent,
+  type PresencePassOutcome,
+  type PresenceState,
+  type PresenceStatus,
+} from "./presence";
+
 // Dexie database (unchanged — same EnkaDB, same id PK)
 export {
   db,

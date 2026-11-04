@@ -8,6 +8,8 @@
 
 import PocketBase from "pocketbase";
 
+import { presence } from "./presence";
+
 // =============================================================================
 // CONFIGURATION
 // =============================================================================
@@ -31,5 +33,21 @@ const PB_URL = import.meta.env.VITE_POCKETBASE_URL ?? "http://localhost:8090";
  * by per-request instances in `hooks.server.ts`.
  */
 export const pb = new PocketBase(PB_URL);
+
+/**
+ * Seam des réponses HTTP : le SDK l'appelle pour **toute** réponse reçue
+ * (2xx comme 4xx/5xx), avant de jeter sur `status >= 400`, et pas du tout
+ * sur un échec de transport. Une réponse 2xx est donc la preuve positive que
+ * le serveur est joignable ; le hook retourne les données inchangées (il est
+ * dans la chaîne de `send`).
+ *
+ * Seul "2xx / 401" intéresse la présence : `403`/`404` et les réponses
+ * annulées ne changent rien, et une panne de transport se constate aux
+ * classements de phase (`pb-collection`, orchestrateur), jamais ici.
+ */
+pb.afterSend = (response: Response, data: unknown): unknown => {
+  presence.recordHttpResponse(response.status);
+  return data;
+};
 
 console.log(`[pb] PocketBase client initialized → ${PB_URL}`);

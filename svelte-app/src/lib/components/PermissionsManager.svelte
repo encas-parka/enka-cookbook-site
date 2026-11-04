@@ -18,6 +18,7 @@
   import type { EventsStore } from "$lib/stores/EventsStore.svelte";
   import { nanoid } from "nanoid";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import {
     getOrEnsureShareLinks,
@@ -284,7 +285,6 @@
         eventsStore.inviteParticipants(eventId, payload),
         {
           loading: "Envoi des invitations en cours...",
-          error: "Erreur lors de l'envoi des invitations",
         },
       );
 
@@ -321,7 +321,6 @@
         {
           loading: "Désinscription en cours...",
           success: "Vous avez été désinscrit de l'événement",
-          error: "Erreur lors de la désinscription",
         },
       );
     } catch (error) {
@@ -337,7 +336,6 @@
         {
           loading: "Inscription en cours...",
           success: "Vous participez à l'événement",
-          error: "Erreur lors de l'inscription",
         },
       );
     } catch (error) {
@@ -346,6 +344,7 @@
   }
 
   async function handleRegenerateLink() {
+    if (!allowWrite()) return;
     if (!userId || !eventId) return;
     try {
       isGenerating = true;
@@ -354,8 +353,10 @@
       await regenerateShareLink(eventId, userId);
       toastService.success("Nouveau lien généré — l'ancien est désactivé");
       await loadShareLinks();
-    } catch (e: any) {
-      toastService.error(e.message || "Erreur lors de la régénération du lien");
+    } catch (e) {
+      reportActionError(e, {
+        context: "PermissionsManager.regenerateLink",
+      });
     } finally {
       isGenerating = false;
     }

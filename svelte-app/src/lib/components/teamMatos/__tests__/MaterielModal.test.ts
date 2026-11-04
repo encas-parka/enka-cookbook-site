@@ -181,9 +181,9 @@ describe("MaterielModal — suppression refusée", () => {
     const resolver = options.error as (err: unknown) => string | undefined;
     expect(deleteSpy).toHaveBeenCalledWith(TEST_MATERIEL_ID);
     expect(resolver(rejection)).toContain("encore prêté");
-    expect(resolver(new Error("boom"))).toBe(
-      "Erreur lors de la suppression du matériel",
-    );
+    // Une cause que le domaine ne reconnaît pas retourne undefined : le
+    // service applique alors sa traduction d'action (`describeActionError`).
+    expect(resolver(new Error("boom"))).toBeUndefined();
 
     // Refus : la modale reste ouverte pour que l'utilisateur corrige.
     expect(onClose).not.toHaveBeenCalled();

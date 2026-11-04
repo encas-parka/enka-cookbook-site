@@ -15,6 +15,7 @@
     resolveProductWriteError,
   } from "$lib/stores/ProductsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import {
@@ -172,13 +173,12 @@
         handleClose();
       }
     } catch (err) {
-      console.error("Error creating product:", err);
-      // Conflit d'unicité (event, nom) : message métier explicite, pas
-      // l'erreur brute du serveur.
-      error =
-        resolveProductWriteError(err) ??
-        "Erreur lors de la création du produit. Veuillez réessayer.";
-      toastService.error(error);
+      // Le produit en conflit (même nom dans l'événement) garde son message
+      // métier ; le reste passe la classification d'action.
+      error = reportActionError(err, {
+        resolveDomainMessage: resolveProductWriteError,
+        context: "AddProductModal.create",
+      });
     } finally {
       loading = false;
     }

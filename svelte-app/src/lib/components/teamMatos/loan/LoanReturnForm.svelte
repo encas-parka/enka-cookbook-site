@@ -29,6 +29,7 @@
    */
   import { untrack } from "svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import type {
@@ -353,8 +354,7 @@
       toastService.success("Retour enregistré avec succès");
       onCompleted?.();
     } catch (error) {
-      console.error("[LoanReturnForm] Erreur enregistrement retour:", error);
-      toastService.error("Erreur lors de l'enregistrement du retour");
+      reportActionError(error, { context: "LoanReturnForm.complete" });
     } finally {
       saving = false;
     }

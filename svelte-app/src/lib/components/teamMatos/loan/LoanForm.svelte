@@ -17,13 +17,13 @@
    */
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { describeSyncError } from "$lib/utils/sync-error-messages";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import {
     materielStore,
-    EventMaterielSyncError,
+    resolveMaterielWriteError,
   } from "$lib/stores/MaterielStore.svelte";
   import type {
     EnrichedMateriel,
@@ -689,19 +689,10 @@
       baseline = currentSignature();
       onSaved?.();
     } catch (error) {
-      console.error(
-        mode === "create"
-          ? "Erreur création emprunt:"
-          : "Erreur mise à jour emprunt:",
-        error,
-      );
-      if (error instanceof EventMaterielSyncError) {
-        // Lot prêt + projection annulé en bloc : rien n'a été enregistré,
-        // le message métier du store le dit et invite à réessayer.
-        toastService.error(error.message);
-      } else {
-        toastService.error(describeSyncError(error));
-      }
+      reportActionError(error, {
+        resolveDomainMessage: resolveMaterielWriteError,
+        context: "LoanForm.save",
+      });
     } finally {
       loading = false;
     }
@@ -724,8 +715,8 @@
       // navigation demanderait confirmation pour une navigation voulue.
       baseline = currentSignature();
       onCancelled?.();
-    } catch {
-      toastService.error("Erreur lors de l'annulation de la réservation");
+    } catch (error) {
+      reportActionError(error, { context: "LoanForm.cancel" });
     } finally {
       loading = false;
     }

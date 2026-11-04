@@ -16,6 +16,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
@@ -305,8 +306,7 @@
       await eventMaterielStore.deleteItem(deleteTarget.id);
       toastService.success("Item supprimé");
     } catch (err) {
-      console.error("[EventMaterielPage] Delete error:", err);
-      toastService.error("Erreur lors de la suppression");
+      reportActionError(err, { context: "EventMaterielPage.delete" });
     }
     deleteTarget = null;
   }
@@ -347,8 +347,7 @@
       allocationIntent.clear();
       toastService.success("Allocation ajoutée");
     } catch (err) {
-      console.error("[EventMaterielPage] Allocation error:", err);
-      toastService.error("Erreur lors de l'ajout de l'allocation");
+      reportActionError(err, { context: "EventMaterielPage.allocate" });
     }
     allocatingForHeaderId = null;
     allocationPresetStatus = undefined;

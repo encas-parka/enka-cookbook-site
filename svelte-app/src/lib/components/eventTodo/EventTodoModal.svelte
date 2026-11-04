@@ -20,6 +20,7 @@
   } from "$lib/types/events";
   import { nanoid } from "nanoid";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -193,8 +194,7 @@
         }
       }
     } catch (e) {
-      toastService.error("Erreur lors de la sauvegarde");
-      console.error(e);
+      reportActionError(e, { context: "EventTodoModal.save" });
     } finally {
       isSaving = false;
     }
@@ -286,8 +286,7 @@
       toastService.success(`${newTodos.length} tâche(s) créée(s)`);
       handleClose();
     } catch (e) {
-      toastService.error("Erreur lors de la création");
-      console.error(e);
+      reportActionError(e, { context: "EventTodoModal.createMany" });
     } finally {
       isSaving = false;
     }

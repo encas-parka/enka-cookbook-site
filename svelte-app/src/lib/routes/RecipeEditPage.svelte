@@ -3,6 +3,7 @@
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { locksService, type Lock as PbLock } from "$lib/services/pb-locks";
   import { route, navigate } from "$lib/router";
@@ -194,8 +195,7 @@
           }
         })
         .catch((error) => {
-          console.error("Erreur chargement:", error);
-          toastService.error("Erreur lors du chargement");
+          reportActionError(error, { context: "RecipeEditPage.load" });
           navigate("/recipe");
         })
         .finally(() => {

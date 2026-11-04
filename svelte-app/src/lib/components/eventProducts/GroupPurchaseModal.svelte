@@ -3,8 +3,9 @@
   import {
     productsStore,
     resolveProductWriteError,
+    PartialGroupPurchaseError,
   } from "$lib/stores/ProductsStore.svelte";
-  import { describeSyncError } from "$lib/utils/sync-error-messages";
+  import { describeActionError } from "$lib/utils/sync-error-messages";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -186,7 +187,7 @@
             );
 
             if (!batchResult.success) {
-              throw new Error(
+              throw new PartialGroupPurchaseError(
                 describePartialFailure(
                   batchResult,
                   plannedLines,
@@ -208,21 +209,10 @@
         {
           loading: `Création de l'achat groupé en cours...`,
           success: "Achat groupé créé avec succès",
-          // Conflit d'unicité (event, nom) sur la matérialisation d'un
-          // produit : message métier explicite à la place du libellé statique.
-          // L'échec partiel porte son propre message (lignes enregistrées vs
-          // manquantes) ; les autres erreurs gardent le libellé générique.
-          error: (err) => {
-            const productMessage = resolveProductWriteError(err);
-            if (productMessage) return productMessage;
-            if (
-              err instanceof Error &&
-              err.message.startsWith("Achat groupé partiel")
-            ) {
-              return err.message;
-            }
-            return describeSyncError(err);
-          },
+          // Conflit d'unicité (event, nom) et échec partiel portent leur
+          // message métier ; les autres erreurs passent la classification.
+          error: (err) =>
+            resolveProductWriteError(err) ?? describeActionError(err),
         },
       );
     } catch (error) {

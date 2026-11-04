@@ -10,6 +10,7 @@
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { route, navigate, navigateTo } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
 
   // État de la page
@@ -43,8 +44,7 @@
       await materielStore.acceptLoan(loanId);
       toastService.success("Emprunt accepté avec succès");
     } catch (error) {
-      console.error("[LoansPage] Erreur acceptation emprunt:", error);
-      toastService.error("Erreur lors de l'acceptation de l'emprunt");
+      reportActionError(error, { context: "LoansPage.accept" });
     }
   }
 
@@ -54,8 +54,7 @@
       await materielStore.cancelLoan(loanId);
       toastService.success("Emprunt annulé avec succès");
     } catch (error) {
-      console.error("[LoansPage] Erreur annulation emprunt:", error);
-      toastService.error("Erreur lors de l'annulation de l'emprunt");
+      reportActionError(error, { context: "LoansPage.cancel" });
     }
   }
 
@@ -65,8 +64,7 @@
       await materielStore.completeLoan(loanId);
       toastService.success("Emprunt terminé avec succès");
     } catch (error) {
-      console.error("[LoansPage] Erreur terminaison emprunt:", error);
-      toastService.error("Erreur lors de la terminaison de l'emprunt");
+      reportActionError(error, { context: "LoansPage.complete" });
     }
   }
 
@@ -76,8 +74,7 @@
       await materielStore.deleteLoan(loanId);
       toastService.success("Emprunt supprimé avec succès");
     } catch (error) {
-      console.error("[LoansPage] Erreur suppression emprunt:", error);
-      toastService.error("Erreur lors de la suppression de l'emprunt");
+      reportActionError(error, { context: "LoansPage.delete" });
     }
   }
 

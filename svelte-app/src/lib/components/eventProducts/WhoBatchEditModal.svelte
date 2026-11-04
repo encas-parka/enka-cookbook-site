@@ -1,6 +1,10 @@
 <script lang="ts">
   import { User, UserPlus, X, Check, TriangleAlert } from "@lucide/svelte";
-  import { productsStore } from "$lib/stores/ProductsStore.svelte";
+  import {
+    productsStore,
+    BatchUpdateFailedError,
+    resolveProductWriteError,
+  } from "$lib/stores/ProductsStore.svelte";
   import type { BatchUpdateResult } from "$lib/types/store.types";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
@@ -114,7 +118,9 @@
             );
 
             if (!result.success) {
-              throw new Error(result.error || "Erreur lors de la mise à jour");
+              throw new BatchUpdateFailedError(
+                result.error || "Erreur lors de la mise à jour",
+              );
             }
 
             // Clear sync status on success (fallback in case notification doesn't arrive)
@@ -127,7 +133,7 @@
         {
           loading: `Mise à jour des mandatés pour ${selectedProductIds.length} produits...`,
           success: "Mise à jour effectué",
-          error: "Erreur lors de la mise à jour des volontaires",
+          error: (err) => resolveProductWriteError(err),
         },
       );
     } catch (error) {

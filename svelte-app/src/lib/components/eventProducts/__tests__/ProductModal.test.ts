@@ -117,15 +117,6 @@ async function seedAndInit() {
   await waitForTick(5);
 }
 
-/** Toasts de ProductModalState : CustomEvent `toast` sur window, pas le service. */
-function collectStateToasts(): Array<{ type: string; message: string }> {
-  const received: Array<{ type: string; message: string }> = [];
-  window.addEventListener("toast", ((event: CustomEvent) => {
-    received.push(event.detail);
-  }) as EventListener);
-  return received;
-}
-
 /**
  * Monte la modale sur le produit seedé et attend le chargement du model
  * (header « Chargement... » tant que ProductModalState n'a pas résolu).
@@ -217,7 +208,6 @@ describe("ProductModal — enregistrement et fermeture", () => {
 
   it("une modification de magasin arme « Tout enregistrer », persiste puis ferme", async () => {
     await seedAndInit();
-    const toasts = collectStateToasts();
     const onClose = vi.fn();
     const target = mountModal({ onClose });
     await waitForLoaded(target);
@@ -252,8 +242,14 @@ describe("ProductModal — enregistrement et fermeture", () => {
       100,
       flushSync,
     );
-    expect(toasts.some((t) => t.message === "Modifications enregistrées")).toBe(
-      true,
+    await waitForCondition(
+      () =>
+        toastStub.success.mock.calls.some(
+          ([message]) => message === "Modifications enregistrées",
+        ),
+      "le toast de succès du state confirme la fin de la chaîne",
+      100,
+      flushSync,
     );
 
     const [record] = await pb.collection("products").getFullList({});

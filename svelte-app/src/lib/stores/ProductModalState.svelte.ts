@@ -14,7 +14,12 @@ import {
 } from "../utils/QuantityFormatter";
 import { UnitConverter } from "../utils/UnitConverter";
 import { globalState } from "./GlobalState.svelte";
-import { productsStore } from "./ProductsStore.svelte";
+import {
+  productsStore,
+  resolveProductWriteError,
+} from "./ProductsStore.svelte";
+import { toastService } from "../services/toast.service.svelte";
+import { reportActionError } from "../utils/report-action-error";
 
 /**
  * ProductModalState - Responsabilités UNIQUEMENT :
@@ -508,26 +513,20 @@ export class ProductModalState implements ProductModalStateType {
     try {
       const result = await operation();
       if (successMessage) {
-        this.showToast("success", successMessage);
+        toastService.success(successMessage);
       }
       return result;
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Une erreur est survenue";
-      this.error = message;
-      this.showToast("error", message);
-      console.error("[ProductModalState]", err);
+      // Le message reste aussi inline (bandeau de la modale) : une seule
+      // résolution, deux surfaces.
+      this.error = reportActionError(err, {
+        resolveDomainMessage: resolveProductWriteError,
+        context: "ProductModalState",
+      });
       return null;
     } finally {
       this.loading = false;
     }
-  }
-
-  private showToast(type: "success" | "error", message: string) {
-    const event = new CustomEvent("toast", {
-      detail: { type, message },
-    });
-    window.dispatchEvent(event);
   }
 
   // Utilitaires exposés

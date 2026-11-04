@@ -2,6 +2,7 @@
   import { Plus, TriangleAlert, Wrench } from "@lucide/svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
@@ -94,9 +95,7 @@
       resetForm();
       open = false;
     } catch (err) {
-      serverError =
-        err instanceof Error ? err.message : "Erreur lors de la création";
-      toastService.error(serverError);
+      serverError = reportActionError(err, { context: "CreateMaterielModal" });
     } finally {
       loading = false;
     }

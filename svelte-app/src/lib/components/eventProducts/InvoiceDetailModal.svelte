@@ -39,6 +39,7 @@
   import QuantityInput from "$lib/components/ui/QuantityInput.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { describeActionError } from "$lib/utils/sync-error-messages";
   import { IntentKey } from "$lib/db-sync/intent-key";
 
   interface Props {
@@ -205,13 +206,12 @@
             success: shouldDetach
               ? "Achat modifié et détaché du groupe"
               : "Achat modifié",
-            error: (e) => (e as Error).message,
           },
         );
         editingPurchaseId = null;
         onSuccess?.();
-      } catch (e: any) {
-        error = e.message;
+      } catch (e) {
+        error = describeActionError(e);
       } finally {
         loading = false;
       }
@@ -290,13 +290,12 @@
         {
           loading: "Mise à jour de l'achat groupé…",
           success: "Achat groupé mis à jour",
-          error: (e) => (e as Error).message,
         },
       );
 
       onSuccess?.();
-    } catch (e: any) {
-      error = e.message;
+    } catch (e) {
+      error = describeActionError(e);
     } finally {
       loading = false;
     }
@@ -318,13 +317,12 @@
           {
             loading: "Annulation de l'achat groupé…",
             success: "Achat groupé annulé",
-            error: (e) => (e as Error).message,
           },
         );
         onClose();
         onSuccess?.();
-      } catch (e: any) {
-        error = e.message;
+      } catch (e) {
+        error = describeActionError(e);
       } finally {
         loading = false;
       }
@@ -353,12 +351,11 @@
           {
             loading: "Suppression de l'achat…",
             success: "Achat supprimé",
-            error: (e) => (e as Error).message,
           },
         );
         onSuccess?.();
-      } catch (e: any) {
-        error = e.message;
+      } catch (e) {
+        error = describeActionError(e);
       } finally {
         loading = false;
       }

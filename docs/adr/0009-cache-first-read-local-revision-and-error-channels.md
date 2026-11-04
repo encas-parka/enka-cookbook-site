@@ -75,11 +75,22 @@ constat du click-through 09.5b.
    suivante la fait disparaître. Une dégradation SSE **sans** passe en échec
    n'ouvre pas la bannière : ce cas reste porté par la StatusBar. La bannière ne
    dit pas la connectivité.
-7. **Messages app-side** : une fonction `describeSyncError(err)` traduit la
-   classification D1 (réseau, 401, 403/404, 400, 5xx, inconnu) en message
-   utilisateur. Le message technique reste dans la console. Jamais
-   `Something went wrong.` ni un message brut de PocketBase. Les erreurs domaine
-   (ADR 0003/0006, écriture) fournissent leur propre message métier.
+7. **Messages app-side** : une classification unique (réseau, 401, 403/404,
+   400, 409, 5xx, inconnu) porte deux vocabulaires. Le canal de
+   synchronisation parle de ce qui est *affiché* (`describeSyncError`) ; le
+   canal d'action parle de ce qui a été *écrit* (`describeActionError`). Un
+   échec d'écriture n'est jamais traduit par le vocabulaire du cache : il
+   affirmerait le contraire de ce qui s'est passé. Un point d'entrée unique,
+   `reportActionError(err, { resolveDomainMessage, context })`, ordonne la
+   résolution — message métier du domaine, puis classification, puis repli
+   « L'opération n'a pas abouti. Réessayez. » — et affiche un toast en laissant
+   le détail technique en console. Le texto d'une erreur n'atteint jamais
+   l'écran : ni `Something went wrong.`, ni un message brut de PocketBase, ni
+   une concaténation. Les refus de validation locale ne passent pas par le
+   seam : leur message est l'information, pas un repli. `toastService.track`
+   applique la traduction d'action par défaut, un résolveur métier restant
+   prioritaire. `alert()` et l'ouverture d'un canal de toast parallèle sont
+   interdits par un test structurel (`src/__tests__/error-feedback-boundary`).
 
 ## Mise en œuvre
 
@@ -92,9 +103,13 @@ constat du click-through 09.5b.
   les tests écrivent sans navigateur). Lecture, navigation, recherche et
   filtres ne le traversent jamais.
 - **Messages** : `svelte-app/src/lib/utils/sync-error-messages.ts` —
-  `describeSyncError(err)` mappe réseau, session, permission, introuvable,
-  validation, serveur et inconnu ; les formulaires d'écriture le consultent
-  après leurs résolveurs métier, et le détail technique reste en console.
+  `describeSyncError(err)` (canal de lecture) et `describeActionError(err)`
+  (canal d'écriture) partagent la classification ; le statut 409 (`conflict`)
+  n'est plus classé « inconnu ». `svelte-app/src/lib/utils/report-action-error.ts`
+  — `reportActionError(err, options)` : résolveur métier → classification →
+  repli action, un toast, détail en console, message rendu pour l'affichage
+  inline. Les formulaires d'écriture l'appellent dans leur `catch` ;
+  `toastService.track` l'utilise comme traduction par défaut.
 - **Fraîcheur** : `SyncFreshnessBanner.svelte`, alimentée par
   `SyncFreshnessStore`, miroir de `onSyncPass` de l'orchestrateur (verdict +
   `lastSyncAt`). Seule une passe complète avance l'horodatage ; au premier boot

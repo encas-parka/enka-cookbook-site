@@ -4,6 +4,7 @@
   import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import TeamMembersList from "./TeamMembersList.svelte";
   import TeamFormFields from "./TeamFormFields.svelte";
@@ -88,9 +89,8 @@
         city: editCity.trim() || undefined,
       });
       hasChanges = false;
-    } catch (err: any) {
-      console.error("[TeamDetailModal] Erreur sauvegarde:", err);
-      alert("Erreur lors de la sauvegarde");
+    } catch (err) {
+      reportActionError(err, { context: "TeamDetailModal.saveSettings" });
     } finally {
       loading = false;
     }
@@ -106,9 +106,8 @@
       await teamsStore.deleteTeam(team.id);
       confirmDeleteTeam = false;
       onClose();
-    } catch (err: any) {
-      console.error("[TeamDetailModal] Erreur suppression:", err);
-      alert("Erreur lors de la suppression de l'équipe");
+    } catch (err) {
+      reportActionError(err, { context: "TeamDetailModal.deleteTeam" });
     } finally {
       loading = false;
     }
@@ -137,7 +136,6 @@
         ),
         {
           loading: "Envoi des invitations en cours...",
-          error: "Erreur lors de l'envoi des invitations",
         },
       );
 

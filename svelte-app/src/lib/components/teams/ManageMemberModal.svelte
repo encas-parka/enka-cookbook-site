@@ -94,7 +94,6 @@
       await toastService.track(teamsStore.removeMember(teamId, memberId), {
         loading: `Suppression de ${memberName} de l'équipe...`,
         success: `${memberName} a été retiré de l'équipe`,
-        error: "Erreur lors de la suppression du membre",
       });
     } else {
       // Changer le rôle (owner ↔ member)
@@ -103,7 +102,6 @@
         {
           loading: `Mise à jour du rôle de ${memberName}...`,
           success: `Rôle de ${memberName} mis à jour avec succès`,
-          error: "Erreur lors de la mise à jour du rôle",
         },
       );
     }

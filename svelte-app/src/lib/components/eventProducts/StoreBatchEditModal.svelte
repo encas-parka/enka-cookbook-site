@@ -1,6 +1,10 @@
 <script lang="ts">
   import { Store, X, Check, TriangleAlert } from "@lucide/svelte";
-  import { productsStore } from "$lib/stores/ProductsStore.svelte";
+  import {
+    productsStore,
+    BatchUpdateFailedError,
+    resolveProductWriteError,
+  } from "$lib/stores/ProductsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -140,7 +144,9 @@
 
             // Vérifier le succès et gérer les erreurs
             if (!result.success) {
-              throw new Error(result.error || "Erreur lors de la mise à jour");
+              throw new BatchUpdateFailedError(
+                result.error || "Erreur lors de la mise à jour",
+              );
             }
 
             return result;
@@ -149,7 +155,7 @@
           // FIXIT : pas ces message: juste un success "batchupdate ..."
           loading: `Mise à jour du magasin pour ${selectedProductIds.length} produits...`,
           success: "Magasin mis à jour avec succès",
-          error: "Erreur lors de la mise à jour du magasin",
+          error: (err) => resolveProductWriteError(err),
         },
       );
 

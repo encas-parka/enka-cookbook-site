@@ -3,6 +3,7 @@
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite, isOnline } from "$lib/utils/write-guard.svelte";
   import { navigate, route, searchParams } from "$lib/router";
   import { onDestroy, onMount } from "svelte";
@@ -311,8 +312,7 @@
       // Le lock est acquis réactivement via le $effect ci-dessous,
       // uniquement si le mode initial est "edit"
     } catch (error) {
-      console.error("[EventDocumentEditPage] Erreur chargement:", error);
-      toastService.error("Erreur lors du chargement du document");
+      reportActionError(error, { context: "EventDocumentEditPage.load" });
     } finally {
       isLoading = false;
     }
@@ -426,8 +426,7 @@
 
       toastService.success("Document enregistré");
     } catch (error) {
-      console.error("[EventDocumentEditPage] Erreur sauvegarde:", error);
-      toastService.error("Erreur lors de la sauvegarde");
+      reportActionError(error, { context: "EventDocumentEditPage.save" });
     } finally {
       isSaving = false;
     }

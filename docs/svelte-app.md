@@ -63,6 +63,13 @@ Checklist « ajouter un store » :
 - Icônes : `@lucide/svelte`, tailles `size-3` (12px) à `size-6` (24px).
 - Types de matériel : source unique `getMaterielTypeConfig` (label, badge, couleurs, **icône**) + `MATERIEL_TYPE_ORDER` — jamais de mapping local. Regroupement par type : `MaterielTypeGroup` (en-tête compact desktop statique / accordéon mobile à état `openType` possédé par le parent) ; rangées de lecture d'emprunt : `LoanItemReadRow`. Vocabulaire des libellés encore double côté emprunt (`loanTypeLabel`) — backlog libellés.
 - Opérations async post-modal : `toastService.track()` (`$lib/services/toast.service.svelte`).
+- Échec d'action (écriture) : `reportActionError(err, { resolveDomainMessage, context })`
+  (`$lib/utils/report-action-error`) — résolveur métier → `describeActionError`
+  → repli unique, un toast, détail en console, message rendu pour l'inline.
+  Jamais `err.message` dans un toast ni d'`alert()` (test structurel
+  `src/__tests__/error-feedback-boundary.test.ts`). Les refus de validation
+  locale restent des `toastService.error("…")` littéraux : leur message est
+  l'information, pas un repli.
 - Création idempotente : tout `create` d'écran porte une clé d'intention (`IntentKey`, `$lib/db-sync/intent-key`) passée au store ; la primitive `createWithIntent` en fait l'id client et relit sous la clé après un échec ambigu. La clé appartient à l'écran (`clear()` au succès), en mémoire pour les flux anodins, en `sessionStorage` pour les flux coûteux — le scope porte la cible (événement, équipe, facture), le slot l'identité de ligne (`intentSlot`), jamais sa position. Détail : `db-sync/README.md` § Create idempotency seam.
 - Jamais copier de données store dans un état local — toujours `$derived`. Fichiers en kebab-case, stores en singletons importés directement.
 - Jamais un sync (ni une écriture Dexie) déclenché depuis un `$effect` qui lit aussi ces données : cycle lecture→écriture = boucle de sync (CreateLoanModal, 22-10). Déclencheurs valides : handler, `onMount`, orchestrateur `main.ts` — ou `untrack()` + garde d'ouverture si l'effet est le point d'entrée voulu. La fraîcheur en session vient du SSE et de l'orchestrateur de resync, pas des composants.

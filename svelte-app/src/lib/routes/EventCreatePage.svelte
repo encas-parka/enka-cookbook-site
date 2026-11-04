@@ -2,6 +2,7 @@
   import EventMealCard from "$lib/components/eventEdit/EventMealCard.svelte";
   import Fieldset from "$lib/components/ui/Fieldset.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -202,8 +203,7 @@
       navigate(`/event/${savedEvent.id}`);
       return true;
     } catch (error) {
-      console.error("Erreur sauvegarde:", error);
-      toastService.error("Erreur lors de la création");
+      reportActionError(error, { context: "EventCreatePage.create" });
       return false;
     }
   }

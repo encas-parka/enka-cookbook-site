@@ -8,6 +8,7 @@
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { describeActionError } from "$lib/utils/sync-error-messages";
   import { ResourceLockedError } from "$lib/services/pb-locks";
   import type { EnrichedEvent } from "$lib/types/events.d";
   import type { RecettesTypeR } from "$lib/types/recipes.types";
@@ -51,7 +52,7 @@
           error: (err) =>
             err instanceof ResourceLockedError
               ? `Événement en cours d'édition par ${err.holderName} — réessayez dans un instant`
-              : "Erreur lors de l'ajout",
+              : describeActionError(err),
         },
       );
       onClose();

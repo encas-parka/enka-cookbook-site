@@ -5,7 +5,7 @@
     resolveMaterielDeleteError,
     resolveMaterielWriteError,
   } from "$lib/stores/MaterielStore.svelte";
-  import { describeSyncError } from "$lib/utils/sync-error-messages";
+  import { describeActionError } from "$lib/utils/sync-error-messages";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
@@ -84,7 +84,7 @@
       }
       handleClose();
     } catch (err) {
-      error = resolveMaterielWriteError(err) ?? describeSyncError(err);
+      error = resolveMaterielWriteError(err) ?? describeActionError(err);
     } finally {
       loading = false;
     }
@@ -104,9 +104,7 @@
       await toastService.track(materielStore.deleteMateriel(activeMaterielId), {
         loading: "Suppression en cours...",
         success: "Matériel supprimé avec succès",
-        error: (err) =>
-          resolveMaterielDeleteError(err) ??
-          "Erreur lors de la suppression du matériel",
+        error: (err) => resolveMaterielDeleteError(err),
       });
       handleClose();
     } catch {

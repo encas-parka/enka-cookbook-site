@@ -74,7 +74,6 @@
       await toastService.track(updateUserName(newName.trim()), {
         loading: "Mise à jour du nom d'utilisateur...",
         success: "Nom d'utilisateur mis à jour avec succès",
-        error: "Erreur lors de la mise à jour du nom d'utilisateur",
       });
 
       // Mettre à jour globalState
@@ -97,7 +96,6 @@
       await toastService.track(changePassword(oldPassword, newPassword), {
         loading: "Mise à jour du mot de passe...",
         success: "Mot de passe mis à jour avec succès",
-        error: "Erreur lors de la mise à jour du mot de passe",
       });
 
       // Réinitialiser les champs

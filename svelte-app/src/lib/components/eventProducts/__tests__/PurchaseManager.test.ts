@@ -91,27 +91,18 @@ import {
 /** Date de service future — l'event ne doit PAS basculer en mode consultation. */
 const EVENT_DATE = "2026-12-19T18:00:00.000Z";
 
-/** Toasts de ProductModalState : CustomEvent `toast` sur window, pas le service. */
-function collectStateToasts(): Array<{ type: string; message: string }> {
-  const received: Array<{ type: string; message: string }> = [];
-  window.addEventListener("toast", ((event: CustomEvent) => {
-    received.push(event.detail);
-  }) as EventListener);
-  return received;
-}
-
 /**
  * Symptôme terminal d'un geste d'achat : le toast du state (succès OU
  * erreur). L'écriture Dexie est optimiste — la table peut afficher la
  * valeur AVANT la confirmation serveur ; tout assert serveur passe
  * derrière cette barrière.
  */
-async function waitForStateToast(
-  message: string,
-  toasts: Array<{ type: string; message: string }>,
-): Promise<void> {
+async function waitForStateToast(message: string): Promise<void> {
   await waitForCondition(
-    () => toasts.some((t) => t.message === message),
+    () =>
+      [...toastStub.success.mock.calls, ...toastStub.error.mock.calls].some(
+        ([emitted]) => emitted === message,
+      ),
     `le toast « ${message} » confirme la fin de la chaîne`,
     100,
     flushSync,
@@ -188,7 +179,6 @@ describe("PurchaseManager — création d'achat", () => {
 
   it("l'ajout crée l'achat : quantité en unité de base, who prérempli, deliveryDate par défaut sur « Acheté »", async () => {
     await seedAndInit();
-    const toasts = collectStateToasts();
     const { target } = mountManager();
 
     // Sans besoin seedé, le formulaire démarre vide : saisie complète
@@ -196,7 +186,7 @@ describe("PurchaseManager — création d'achat", () => {
     setSelectValue(unitSelect(target), "gr.");
     getByText(target, "button", "Ajouter l'achat").click();
 
-    await waitForStateToast("Achat ajouté avec succès", toasts);
+    await waitForStateToast("Achat ajouté avec succès");
     await waitForCondition(
       () => queryByText(target, "td", "500 gr.") !== null,
       "l'achat apparaît dans la table",
@@ -214,7 +204,6 @@ describe("PurchaseManager — création d'achat", () => {
 
   it("statut « Commandé » sans date : orderDate = aujourd'hui, pas de deliveryDate", async () => {
     await seedAndInit();
-    const toasts = collectStateToasts();
     const { target } = mountManager();
 
     setInputValue(quantityInput(target), "3");
@@ -225,7 +214,7 @@ describe("PurchaseManager — création d'achat", () => {
     expect(target.querySelector('input[type="date"]')).toBeTruthy();
 
     getByText(target, "button", "Ajouter l'achat").click();
-    await waitForStateToast("Achat ajouté avec succès", toasts);
+    await waitForStateToast("Achat ajouté avec succès");
     await waitForCondition(
       () => queryByText(target, "td", "Commandé") !== null,
       "l'achat commandé apparaît dans la table",
@@ -259,7 +248,6 @@ describe("PurchaseManager — édition et suppression", () => {
     await seedAndInit([
       makePurchaseRecord({ quantity: 6, unit: "l.", store: "Carrefour" }),
     ]);
-    const toasts = collectStateToasts();
     const { target } = mountManager();
     await waitForCondition(
       () => queryByText(target, "td", "Carrefour") !== null,
@@ -281,7 +269,7 @@ describe("PurchaseManager — édition et suppression", () => {
     setSelectValue(unitSelect(target), "gr.");
     getByText(target, "button", "Enregistrer les modifications").click();
 
-    await waitForStateToast("Achat modifié avec succès", toasts);
+    await waitForStateToast("Achat modifié avec succès");
     await waitForCondition(
       () => queryByText(target, "td", "500 gr.") !== null,
       "la modification est affichée",
@@ -303,7 +291,6 @@ describe("PurchaseManager — édition et suppression", () => {
         unit: "l.",
       }),
     ]);
-    const toasts = collectStateToasts();
     const { target } = mountManager();
     await waitForCondition(
       () => queryByText(target, "td", "6 l.") !== null,
@@ -318,7 +305,7 @@ describe("PurchaseManager — édition et suppression", () => {
     )!;
     deleteButton.click();
 
-    await waitForStateToast("Achat supprimé avec succès", toasts);
+    await waitForStateToast("Achat supprimé avec succès");
     // Symptôme terminal de la chaîne : la ligne disparaît de la table
     await waitForCondition(
       () => queryByText(target, "td", "6 l.") === null,

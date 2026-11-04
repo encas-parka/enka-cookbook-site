@@ -14,6 +14,7 @@
   import ManageMemberModal from "./ManageMemberModal.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
 
   interface Props {
@@ -83,7 +84,7 @@
       );
 
       if (otherOwners.length === 0) {
-        alert(
+        toastService.error(
           "Vous ne pouvez pas quitter l'équipe car vous êtes le dernier administrateur. Désignez un autre administrateur avant de quitter.",
         );
         confirmLeaveTeam = false;
@@ -96,9 +97,8 @@
       await teamsStore.removeMember(team.id, myMembership.id);
       confirmLeaveTeam = false;
       onMemberRemoved?.();
-    } catch (err: any) {
-      console.error("[TeamMembersList] Erreur désinscription:", err);
-      alert("Erreur lors de la désinscription");
+    } catch (err) {
+      reportActionError(err, { context: "TeamMembersList.leaveTeam" });
     } finally {
       loading = false;
     }
@@ -125,11 +125,8 @@
     resendingInvite = member.id;
     try {
       await teamsStore.inviteTeamMember(team.id, [member.userEmail]);
-    } catch (err: any) {
-      console.error("[TeamMembersList] Erreur renvoi invitation:", err);
-      toastService.error(
-        "Erreur lors du renvoi de l'invitation : " + (err.message || err),
-      );
+    } catch (err) {
+      reportActionError(err, { context: "TeamMembersList.resendInvite" });
     } finally {
       resendingInvite = null;
     }

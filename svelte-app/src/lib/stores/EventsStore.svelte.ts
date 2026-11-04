@@ -38,6 +38,7 @@ import {
   type Lock,
 } from "$lib/services/pb-locks";
 import { toastService } from "$lib/services/toast.service.svelte";
+import { reportActionError } from "$lib/utils/report-action-error";
 import { globalState } from "./GlobalState.svelte";
 import {
   parseEventMeals,
@@ -1093,8 +1094,7 @@ export class EventsStore {
           }
         })
         .catch((err) => {
-          console.error("[EventsStore] Erreur d'envoi des emails:", err);
-          toastService.error("Échec de l'envoi des emails d'invitation");
+          reportActionError(err, { context: "EventsStore.sendInvitations" });
         });
 
       console.log(

@@ -76,6 +76,7 @@ import {
 } from "$lib/stores/__tests__/harness/fixtures";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
+import { ACTION_FALLBACK_MESSAGE } from "$lib/utils/sync-error-messages";
 import type { EnrichedProduct } from "$lib/types/store.types";
 import { pb } from "$lib/db-sync/pb-sync";
 import GroupPurchaseModal from "../GroupPurchaseModal.svelte";
@@ -339,11 +340,9 @@ describe("GroupPurchaseModal — validation du lot", () => {
     // Le détail de `PartialBatchError` reste en console, pas dans le toast.
     expect(partialMessage).not.toContain("Batch transaction failed.");
     expect(resolver(partial)).toBe(partialMessage);
-    // Une erreur non partielle passe par le traducteur de sync, jamais par
+    // Une erreur non partielle passe par le traducteur d'action, jamais par
     // son texte brut.
-    expect(resolver(new Error("boom"))).toBe(
-      "Une erreur est survenue. Réessayez.",
-    );
+    expect(resolver(new Error("boom"))).toBe(ACTION_FALLBACK_MESSAGE);
 
     createSpy.mockRestore();
   });

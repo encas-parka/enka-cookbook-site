@@ -15,6 +15,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import CheckboxBadge from "../ui/CheckboxBadge.svelte";
 
   interface Props {
@@ -100,8 +101,8 @@
     isUpdating = true;
     try {
       await eventTodosStore.updateTodo(eventId, todo.id, { status: next });
-    } catch {
-      toastService.error("Erreur màj statut");
+    } catch (err) {
+      reportActionError(err, { context: "EventTodoItem.toggleStatus" });
     } finally {
       isUpdating = false;
     }
@@ -128,7 +129,7 @@
         joining ? "Vous avez rejoint la tâche" : "Vous avez quitté la tâche",
       );
     } catch (e) {
-      toastService.error("Erreur assignation");
+      reportActionError(e, { context: "EventTodoItem.toggleAssign" });
     } finally {
       isUpdating = false;
     }

@@ -25,6 +25,7 @@
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import type { CreateEventMaterielData } from "$lib/types/event-materiel.types";
   import { IntentKey } from "$lib/db-sync/intent-key";
@@ -221,9 +222,7 @@
       createIntent.clear();
       handleClose();
     } catch (err) {
-      toastService.error(
-        err instanceof Error ? err.message : "Erreur lors de l'enregistrement",
-      );
+      reportActionError(err, { context: "QuickAddEventCatalogModal" });
     } finally {
       loading = false;
     }

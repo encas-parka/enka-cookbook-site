@@ -3,6 +3,7 @@
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { navigate } from "$lib/router";
   import { onDestroy, onMount } from "svelte";
@@ -303,8 +304,7 @@
       // Le lock est acquis réactivement via le $effect ci-dessous,
       // uniquement si le mode initial est "edit"
     } catch (error) {
-      console.error("[EditDocumentPage] Erreur chargement document:", error);
-      toastService.error("Erreur lors du chargement du document");
+      reportActionError(error, { context: "EditDocumentPage.load" });
     } finally {
       isLoading = false;
     }
@@ -454,8 +454,7 @@
 
       toastService.success("Document enregistré avec succès");
     } catch (error) {
-      console.error("[EditDocumentPage] Erreur sauvegarde:", error);
-      toastService.error("Erreur lors de la sauvegarde du document");
+      reportActionError(error, { context: "EditDocumentPage.save" });
     } finally {
       isSaving = false;
     }

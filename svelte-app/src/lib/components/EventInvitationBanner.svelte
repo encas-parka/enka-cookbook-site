@@ -32,7 +32,6 @@
           success: accept
             ? "Vous participez à cet événement"
             : "Réponse enregistrée — vous pourrez changer d'avis",
-          error: "Erreur lors de l'enregistrement de votre réponse",
         },
       );
     } catch {

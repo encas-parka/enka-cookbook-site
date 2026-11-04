@@ -6,7 +6,12 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { describeBootError, describeSyncError } from "../sync-error-messages";
+import {
+  ACTION_FALLBACK_MESSAGE,
+  describeActionError,
+  describeBootError,
+  describeSyncError,
+} from "../sync-error-messages";
 
 describe("describeSyncError — canal de message utilisateur", () => {
   it("échec réseau (status 0) : serveur injoignable, pas « Something went wrong. »", () => {
@@ -58,6 +63,45 @@ describe("describeSyncError — canal de message utilisateur", () => {
     );
     expect(describeSyncError(undefined)).toBe(
       "Une erreur est survenue. Réessayez.",
+    );
+  });
+
+  it("409 : conflit de données, plus « inconnu »", () => {
+    expect(describeSyncError({ status: 409 })).toBe(
+      "Conflit de données — réessayez plus tard",
+    );
+  });
+});
+
+describe("describeActionError — canal d'action", () => {
+  it("un échec réseau parle de l'écriture, jamais du cache", () => {
+    const message = describeActionError({ status: 0 });
+
+    expect(message).toBe("Serveur injoignable — rien n'a été enregistré.");
+    expect(message).not.toContain("cache");
+    expect(describeActionError(new TypeError("fetch failed"))).toBe(message);
+  });
+
+  it("aucun message d'action ne réutilise le vocabulaire du canal de sync", () => {
+    const statuses = [0, 401, 403, 404, 400, 409, 500, 418, undefined];
+
+    for (const status of statuses) {
+      expect(describeActionError({ status })).not.toContain("cache");
+    }
+  });
+
+  it("409 : conflit avec une donnée existante", () => {
+    expect(describeActionError({ status: 409 })).toBe(
+      "Conflit avec une donnée existante.",
+    );
+  });
+
+  it("cause inconnue : repli action, jamais le texto brut", () => {
+    expect(describeActionError(new Error("Something went wrong."))).toBe(
+      ACTION_FALLBACK_MESSAGE,
+    );
+    expect(ACTION_FALLBACK_MESSAGE).toBe(
+      "L'opération n'a pas abouti. Réessayez.",
     );
   });
 });

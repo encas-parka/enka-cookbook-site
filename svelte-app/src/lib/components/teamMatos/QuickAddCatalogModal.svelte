@@ -11,6 +11,7 @@
   } from "$lib/constants/materiel-catalog";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import type { CatalogType } from "$lib/constants/materiel-catalog";
@@ -140,9 +141,7 @@
       createIntent.clear();
       handleClose();
     } catch (err) {
-      toastService.error(
-        err instanceof Error ? err.message : "Erreur lors de l'enregistrement",
-      );
+      reportActionError(err, { context: "QuickAddCatalogModal" });
     } finally {
       loading = false;
     }

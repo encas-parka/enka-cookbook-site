@@ -3,6 +3,7 @@
   import { fade } from "svelte/transition";
   import { MailCheck } from "@lucide/svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { requestVerification } from "$lib/services/pb-auth";
 
   async function resendVerificationEmail() {
@@ -13,15 +14,7 @@
         "Email de vérification envoyé ! Vérifiez votre boîte de réception.",
       );
     } catch (error) {
-      console.error(
-        "Erreur lors de l'envoi de l'email de vérification:",
-        error,
-      );
-      toastService.error(
-        error instanceof Error
-          ? error.message
-          : "Impossible d'envoyer l'email de vérification",
-      );
+      reportActionError(error, { context: "EmailVerificationAlert" });
     }
   }
 

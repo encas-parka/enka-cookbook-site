@@ -3,6 +3,7 @@
   import PermissionsManager from "$lib/components/PermissionsManager.svelte";
 
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
@@ -585,8 +586,7 @@
 
       return true;
     } catch (error) {
-      console.error("Erreur sauvegarde:", error);
-      toastService.error("Erreur lors de la sauvegarde");
+      reportActionError(error, { context: "EventEditPage.save" });
       return false;
     }
   }

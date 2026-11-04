@@ -191,9 +191,10 @@ const FORBIDDEN_MATERIEL_WRITE_MESSAGE =
 /**
  * Message métier d'un refus d'écriture du matériel. Les erreurs non classées
  * retournent `undefined` : l'appelant choisit son repli (typiquement
- * `describeSyncError`), jamais le texto serveur.
+ * `describeActionError`), jamais le texto serveur.
  */
 export function resolveMaterielWriteError(err: unknown): string | undefined {
+  if (err instanceof EventMaterielSyncError) return err.message;
   if (err instanceof RecordConflictError) return CONFLICT_MATERIEL_MESSAGE;
   if (err instanceof RecordValidationError) return VALIDATION_MATERIEL_MESSAGE;
   if (err instanceof RecordForbiddenError) {

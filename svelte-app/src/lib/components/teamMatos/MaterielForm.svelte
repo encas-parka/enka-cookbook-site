@@ -207,7 +207,6 @@
           success: scrap
             ? `${n} exemplaire${n > 1 ? "s" : ""} réformé${n > 1 ? "s" : ""} — retiré${n > 1 ? "s" : ""} du stock`
             : `${n} exemplaire${n > 1 ? "s" : ""} remis${n > 1 ? "s" : ""} en service`,
-          error: (err) => (err instanceof Error ? err.message : undefined),
         },
       );
       // Resync sur la vérité du store : le geste a réécrit quantity et

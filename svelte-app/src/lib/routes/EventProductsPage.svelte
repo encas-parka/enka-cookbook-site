@@ -42,7 +42,7 @@
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { globalState, hoverHelp } from "$lib/stores/GlobalState.svelte";
   // Services
-  import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { UnitConverter } from "$lib/utils/UnitConverter";
@@ -309,10 +309,9 @@
         `[ProductsTable] Validation rapide créée pour ${product.productName}`,
       );
     } catch (error) {
-      console.error("[ProductsTable] Erreur validation rapide:", error);
-      toastService.error(
-        "Erreur lors de la validation rapide: " + (error as Error).message,
-      );
+      reportActionError(error, {
+        context: "EventProductsPage.quickValidation",
+      });
     }
   }
 

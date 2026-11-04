@@ -3,6 +3,7 @@
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { navigate } from "$lib/router";
@@ -98,8 +99,7 @@
       toastService.success("Document créé avec succès");
       navigate(`/event/${eventId}/document/${doc.id}/edit`);
     } catch (error) {
-      console.error("[EventDocumentCreatePage] Erreur:", error);
-      toastService.error("Erreur lors de la création du document");
+      reportActionError(error, { context: "EventDocumentCreatePage.create" });
     } finally {
       isSaving = false;
     }

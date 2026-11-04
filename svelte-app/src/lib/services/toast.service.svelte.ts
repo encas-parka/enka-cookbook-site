@@ -1,3 +1,5 @@
+import { describeActionError } from "../utils/sync-error-messages";
+
 /**
  * Types d'états des toasts
  */
@@ -86,8 +88,9 @@ export interface ToastTrackOptions {
   /** Message en cas de succès */
   success?: string;
   /**
-   * Message en cas d'erreur — statique, ou résolveur consulté au rejet
-   * (retourne le message à afficher, ou undefined pour le libellé par défaut).
+   * Message d'échec : statique, ou résolveur consulté au rejet. Omis, le
+   * service applique la traduction d'erreur d'action (`describeActionError`) —
+   * le libellé du geste vient déjà du toast de chargement qu'il remplace.
    */
   error?: string | ((error: unknown) => string | undefined);
   /** ID personnalisé du toast */
@@ -217,6 +220,9 @@ export class ToastService {
 
       return result;
     } catch (error) {
+      // Le détail technique reste en console : le toast ne le porte jamais.
+      console.error("[toast.track] Échec de l'opération:", error);
+
       // Erreur — le résolveur (si fourni) peut spécialiser le message
       const resolvedError =
         typeof options.error === "function"
@@ -224,7 +230,7 @@ export class ToastService {
           : options.error;
       this.update(toastId, {
         state: "error",
-        message: resolvedError || "Erreur lors de l'opération",
+        message: resolvedError || describeActionError(error),
         autoCloseDelay: options.errorDelay,
       });
 

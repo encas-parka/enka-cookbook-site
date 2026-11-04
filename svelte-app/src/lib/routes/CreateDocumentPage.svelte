@@ -3,6 +3,7 @@
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { navigate } from "$lib/router";
@@ -163,8 +164,7 @@
       // Rediriger vers la page d'édition
       navigate(`/editdocument/${teamId}/${doc.id}`);
     } catch (error) {
-      console.error("[CreateDocumentPage] Erreur création document:", error);
-      toastService.error("Erreur lors de la création du document");
+      reportActionError(error, { context: "CreateDocumentPage.create" });
     } finally {
       isSaving = false;
     }

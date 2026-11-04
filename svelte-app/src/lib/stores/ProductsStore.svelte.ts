@@ -35,6 +35,7 @@ import {
 } from "../utils/product-markdown-export";
 import { exportProductsToCsv } from "../utils/product-csv-export";
 import { UnitConverter } from "../utils/UnitConverter";
+import { describeActionError } from "../utils/sync-error-messages";
 import type {
   EnrichedProduct,
   StoreInfo,
@@ -115,12 +116,39 @@ export class DuplicateProductNameError extends Error {
 }
 
 /**
+ * Échec partiel d'un achat groupé : des lignes sont enregistrées, d'autres
+ * manquent. Le message porte le décompte ; un libellé générique masquerait les
+ * lignes non écrites et ferait rejouer l'achat en double.
+ */
+export class PartialGroupPurchaseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PartialGroupPurchaseError";
+  }
+}
+
+/**
+ * Échec d'une mise à jour groupée : le store a déjà traduit la cause au
+ * moment où il la connaissait, le message est donc affichable tel quel.
+ */
+export class BatchUpdateFailedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BatchUpdateFailedError";
+  }
+}
+
+/**
  * Résout le message du toast d'erreur pour un échec d'écriture produit :
- * le message explicite sur conflit d'unicité, undefined sinon (le toast
- * garde alors son libellé statique par défaut).
+ * conflit d'unicité, échec partiel d'achat groupé et échec de mise à jour
+ * groupée, `undefined` sinon (l'appelant applique alors la classification de
+ * transport).
  */
 export function resolveProductWriteError(err: unknown): string | undefined {
-  return err instanceof DuplicateProductNameError ? err.message : undefined;
+  if (err instanceof DuplicateProductNameError) return err.message;
+  if (err instanceof PartialGroupPurchaseError) return err.message;
+  if (err instanceof BatchUpdateFailedError) return err.message;
+  return undefined;
 }
 
 /**
@@ -2487,7 +2515,7 @@ class ProductsStore {
           confirmedCount +
           (err instanceof PartialBatchError ? err.committed.length : 0),
         updateType,
-        error: err instanceof Error ? err.message : "Erreur inconnue",
+        error: describeActionError(err),
         timestamp: new Date().toISOString(),
       };
     }
@@ -2547,9 +2575,8 @@ class ProductsStore {
         loading: "Fusion en cours…",
         success: `"${sourceModel.data.productName}" fusionné vers "${targetModel.data.productName}"`,
         // La matérialisation de la cible peut heurter l'unicité (event, nom) :
-        // message métier explicite à la place du libellé statique.
-        error: (err) =>
-          resolveProductWriteError(err) ?? "Erreur lors de la fusion",
+        // message métier explicite à la place de la classification.
+        error: (err) => resolveProductWriteError(err),
       },
     );
   }
@@ -2573,7 +2600,6 @@ class ProductsStore {
       {
         loading: "Annulation de la fusion…",
         success: "Fusion annulée — le produit redevient visible",
-        error: "Erreur lors de l'annulation de la fusion",
       },
     );
     const targetModel = this.#productModels.get(targetId);

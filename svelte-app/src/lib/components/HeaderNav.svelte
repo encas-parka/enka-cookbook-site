@@ -1,6 +1,8 @@
 <script lang="ts">
   import { navigate, p, route } from "$lib/router";
   import { refreshAllStores } from "$lib/utils/storesReload";
+  import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { globalState } from "../stores/GlobalState.svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { recipesStore } from "../stores/RecipesStore.svelte";
@@ -255,8 +257,7 @@
       await recipesStore.forceReloadAllRecipes();
       closeDropdown();
     } catch (error) {
-      console.error("Erreur lors du rechargement des recettes:", error);
-      alert("Erreur lors du rechargement des recettes");
+      reportActionError(error, { context: "HeaderNav.reloadRecipes" });
     } finally {
       isReloading = false;
     }
@@ -279,13 +280,10 @@
           "[HeaderNav] Erreur lors du rechargement des stores:",
           result.results,
         );
-        alert(
-          "Erreur lors du rechargement de certains stores. Vérifiez la console pour plus de détails.",
-        );
+        toastService.error("Le rechargement de certains stores a échoué.");
       }
     } catch (error) {
-      console.error("Erreur lors du rechargement des stores:", error);
-      alert("Erreur lors du rechargement des stores");
+      reportActionError(error, { context: "HeaderNav.refreshAllStores" });
     } finally {
       isRefreshingAll = false;
     }

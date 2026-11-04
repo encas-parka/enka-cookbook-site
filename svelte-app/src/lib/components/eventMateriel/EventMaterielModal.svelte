@@ -17,6 +17,8 @@
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { describeActionError } from "$lib/utils/sync-error-messages";
+  import { resolveMaterielWriteError } from "$lib/stores/MaterielStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import type {
@@ -165,9 +167,8 @@
       }
       createIntent.clear();
       handleClose();
-    } catch (err: any) {
-      error = err.message || "Erreur lors de l'ajout";
-      console.error("[EventMaterielModal] Create error:", err);
+    } catch (err) {
+      error = resolveMaterielWriteError(err) ?? describeActionError(err);
     }
   }
 
@@ -192,13 +193,11 @@
         {
           loading: "Mise à jour en cours...",
           success: "Matériel mis à jour avec succès",
-          error: "Erreur lors de la mise à jour du matériel",
         },
       );
       handleClose();
-    } catch (err: any) {
-      error = err.message || "Erreur lors de la mise à jour";
-      console.error("[EventMaterielModal] Update error:", err);
+    } catch (err) {
+      error = resolveMaterielWriteError(err) ?? describeActionError(err);
     }
   }
 
@@ -226,11 +225,10 @@
         {
           loading: "Liaison en cours...",
           success: "Allocation rattachée au besoin",
-          error: "Erreur lors de la liaison",
         },
       );
-    } catch (err: any) {
-      error = err.message || "Erreur lors de la liaison";
+    } catch (err) {
+      error = resolveMaterielWriteError(err) ?? describeActionError(err);
     }
   }
 
@@ -243,7 +241,6 @@
         {
           loading: "Rattachement en cours...",
           success: "Réservation rattachée au besoin",
-          error: "Erreur lors du rattachement",
         },
       );
       reattachTargetId = "";
@@ -252,8 +249,8 @@
           `Besoin "${result.orphanName}" supprimé (plus aucune réservation)`,
         );
       }
-    } catch (err: any) {
-      error = err.message || "Erreur lors du rattachement";
+    } catch (err) {
+      error = resolveMaterielWriteError(err) ?? describeActionError(err);
     }
   }
 
@@ -268,13 +265,11 @@
         {
           loading: "Suppression en cours...",
           success: "Matériel supprimé avec succès",
-          error: "Erreur lors de la suppression du matériel",
         },
       );
       handleClose();
-    } catch (err: any) {
-      error = err.message || "Erreur lors de la suppression";
-      console.error("[EventMaterielModal] Delete error:", err);
+    } catch (err) {
+      error = resolveMaterielWriteError(err) ?? describeActionError(err);
     }
   }
 

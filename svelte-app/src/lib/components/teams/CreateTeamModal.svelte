@@ -110,7 +110,6 @@
         teamsStore.inviteTeamMember(teamId, emails, message),
         {
           loading: "Envoi des invitations en cours...",
-          error: "Erreur lors de l'envoi des invitations",
         },
       );
 

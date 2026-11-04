@@ -50,7 +50,11 @@ import { flushSync } from "svelte";
 import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
-import { globalState } from "$lib/stores/GlobalState.svelte";
+import { toastStub } from "$lib/test/toast-stub";
+import {
+  globalState,
+  sessionOrchestrator,
+} from "$lib/stores/GlobalState.svelte";
 import App from "../App.svelte";
 
 /** Le store fautif est doublé : la racine ne doit plus le consulter. */
@@ -86,6 +90,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => {
     globalState,
     sessionOrchestrator: {
       startSession: vi.fn(async () => true),
+      lastOutcome: "complete",
       notifyAuthSafety: vi.fn(),
       suspend: vi.fn(),
     },
@@ -96,6 +101,11 @@ describe("App — canaux d'erreur", () => {
   beforeEach(() => {
     vi.mocked(globalState.initializeAuth).mockReset();
     vi.mocked(globalState.initializeAuth).mockResolvedValue(undefined);
+    vi.mocked(sessionOrchestrator.startSession).mockReset();
+    vi.mocked(sessionOrchestrator.startSession).mockResolvedValue(true);
+    (sessionOrchestrator as unknown as { lastOutcome: string }).lastOutcome =
+      "complete";
+    toastStub.reset();
   });
 
   afterEach(() => cleanupSvelte());
@@ -108,6 +118,31 @@ describe("App — canaux d'erreur", () => {
 
     expect(target.textContent).not.toContain("internal database failure");
     expect(target.textContent).not.toContain("PocketBase respondit");
+  });
+
+  it("un refus de permission au boot n'est pas présenté comme une panne réseau", async () => {
+    vi.mocked(sessionOrchestrator.startSession).mockResolvedValueOnce(false);
+    (sessionOrchestrator as unknown as { lastOutcome: string }).lastOutcome =
+      "forbidden";
+
+    mountSvelte(App);
+    await waitForCondition(
+      () =>
+        toastStub.update.mock.calls.some(
+          ([, updates]) =>
+            (updates as { message?: string }).message ===
+            "Accès refusé : données mises en cache",
+        ),
+      "toast permission rendu",
+      100,
+      flushSync,
+    );
+
+    const messages = toastStub.update.mock.calls.map(
+      ([, updates]) => (updates as { message?: string }).message,
+    );
+    expect(messages).toContain("Accès refusé : données mises en cache");
+    expect(messages).not.toContain("Mode hors ligne : données mises en cache");
   });
 
   it("le boot fatal parle du démarrage, jamais d'un cache absent", async () => {

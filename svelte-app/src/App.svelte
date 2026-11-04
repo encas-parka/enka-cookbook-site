@@ -68,20 +68,34 @@
               return;
             }
 
-            toastService.update(
-              syncToastId,
-              complete
-                ? {
-                    state: "success",
-                    message: "Données mises à jour",
-                    autoCloseDelay: 2000,
-                  }
-                : {
-                    state: "warning",
-                    message: "Mode hors ligne : données mises en cache",
-                    autoCloseDelay: 5000,
-                  },
-            );
+            const outcome = sessionOrchestrator.lastOutcome;
+            if (complete) {
+              toastService.update(syncToastId, {
+                state: "success",
+                message: "Données mises à jour",
+                autoCloseDelay: 2000,
+              });
+            } else if (outcome === "forbidden") {
+              // Permission/introuvable : le serveur répond, ce n'est pas une
+              // panne réseau. Le cache reste affiché.
+              toastService.update(syncToastId, {
+                state: "warning",
+                message: "Accès refusé : données mises en cache",
+                autoCloseDelay: 5000,
+              });
+            } else if (outcome === "refused") {
+              toastService.update(syncToastId, {
+                state: "warning",
+                message: "Session expirée",
+                autoCloseDelay: 3000,
+              });
+            } else {
+              toastService.update(syncToastId, {
+                state: "warning",
+                message: "Mode hors ligne : données mises en cache",
+                autoCloseDelay: 5000,
+              });
+            }
 
             setTimeout(() => {
               preload("/dashboard");

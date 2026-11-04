@@ -52,7 +52,10 @@ Deux décisions annexes en dépendent : le curseur est un repère haut qui peut 
    comme garantie.
 3. **Upsert conditionnel.** Un record **strictement** plus vieux que la copie locale est
    ignoré (`existing.updated > incoming.updated`). L'égalité passe : le replay frontière
-   `>=` de l'ADR 0001 est préservé, une mutation à la même milliseconde est écrite.
+   `>=` de l'ADR 0001 est préservé, une mutation à la même milliseconde est écrite — sauf
+   quand la copie locale porte une révision locale (`_rev > 0`) : elle affiche une écriture
+   optimiste non confirmée, que le replay frontière écraserait avec les champs serveur
+   (ADR 0009 §3). Le curseur avance quand même, il se calcule sur la réponse.
 4. **Précédence de la tombstone.** Dans la transaction d'écriture, les tombstones de la
    collection cible sont lues et les upserts de leurs ids sont ignorés. Une tombstone
    écrite après le début de la transaction est appliquée par le drain après le commit

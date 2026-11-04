@@ -83,7 +83,10 @@ transaction **and** in the realtime handler:
 - **Conditional upsert** — a record strictly older than the local copy is
   skipped (`existing.updated > incoming.updated`). Equality IS written: the
   `updated >= since` boundary replay stays idempotent, so a mutation at the
-  exact cursor timestamp is never lost.
+  exact cursor timestamp is never lost. Exception: a local `_rev` marks an
+  optimistic write the server has not confirmed yet — an equal-`updated`
+  response keeps the local fields instead of restoring the server ones, while
+  the cursor still advances (ADR 0009 §3).
 - **Tombstone precedence** — the ids of the local `deletions` mirror
   (`targetCollection === <collection>`) are read at write time and never
   re-inserted: a response captured before a delete cannot resurrect the row.

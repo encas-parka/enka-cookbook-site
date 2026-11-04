@@ -59,8 +59,8 @@ constat du click-through 09.5b.
    - page non rendable (event introuvable, données incohérentes) → `#error` du
      store, scopé à la page, effacé au début de chaque passe ;
    - boot fatal → écran `ERROR` (`initError`).
-   Le contenu est **toujours** rendu depuis Dexie ; une erreur de transport ne le
-   remplace jamais. `displayError` global disparaît.
+     Le contenu est **toujours** rendu depuis Dexie ; une erreur de transport ne le
+     remplace jamais. `displayError` global disparaît.
 5. **Hors ligne en lecture seule** : lecture, navigation, recherche et filtres
    locaux restent disponibles ; les écritures sont désactivées avec un toast
    « Connexion requise pour enregistrer ». Une file d'écriture (optimistic +
@@ -76,6 +76,25 @@ constat du click-through 09.5b.
    utilisateur. Le message technique reste dans la console. Jamais
    `Something went wrong.` ni un message brut de PocketBase. Les erreurs domaine
    (ADR 0003/0006, écriture) fournissent leur propre message métier.
+
+## Mise en œuvre
+
+- **Garde hors ligne** : `svelte-app/src/lib/utils/write-guard.svelte.ts` —
+  `isOnline()` lit le signal réactif `online` de `svelte/reactivity/window`
+  (source unique : `navigator.onLine` + événements du navigateur) et
+  `allowWrite()` refuse un geste avec le toast « Connexion requise pour
+  enregistrer ». Les formulaires et boutons d'action l'appellent en tête de
+  handler ; le moteur `pb-collection` n'en dépend pas (les passes de sync et
+  les tests écrivent sans navigateur). Lecture, navigation, recherche et
+  filtres ne le traversent jamais.
+- **Messages** : `svelte-app/src/lib/utils/sync-error-messages.ts` —
+  `describeSyncError(err)` mappe réseau, session, permission, introuvable,
+  validation, serveur et inconnu ; le détail technique reste en console.
+- **Fraîcheur** : `SyncFreshnessBanner.svelte`, alimentée par
+  `SyncFreshnessStore`, miroir de `onSyncPass` de l'orchestrateur (verdict +
+  `lastSyncAt`). Seule une passe complète avance l'horodatage ; la bannière
+  n'apparaît qu'après une passe incomplète et un horodatage existant, et
+  disparaît au succès suivant. Elle ne dit jamais la connectivité.
 
 ## Alternatives rejetées
 

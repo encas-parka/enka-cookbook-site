@@ -813,7 +813,10 @@ export class MaterielStore {
         ownerName: currentLoan?.ownerName || "",
         userId: globalState.userId || "",
       });
-    } else if (!newEventId && oldEventId) {
+    } else if (newEventId) {
+      // Liste de matériels vidée : la projection de l'event n'a plus de ligne.
+      await eventMaterielStore.stageLoanRemoval(batch, loanId, newEventId);
+    } else if (oldEventId) {
       await eventMaterielStore.stageLoanRemoval(batch, loanId);
     }
   }

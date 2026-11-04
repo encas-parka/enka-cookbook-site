@@ -203,6 +203,22 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     expect(allocation?.quantity).toBe(3);
   });
 
+  it("updateLoan : liste de matériels vidée → projection retirée", async () => {
+    await seedAndInitialize();
+
+    const loan = await materielStore.createLoan(loanPayload());
+    await waitForTick(5);
+    expect(await serverItems()).toHaveLength(2);
+
+    await materielStore.updateLoan(loan.id, { materiels: [] });
+    await waitForTick(5);
+
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    expect(server.materiels).toEqual([]);
+    expect(await serverItems()).toHaveLength(0);
+    expect(await db.eventMateriels.toArray()).toHaveLength(0);
+  });
+
   it("updateLoan : échec de projection → prêt annulé, erreur typée, pas de pollution globale", async () => {
     await seedAndInitialize();
 

@@ -589,9 +589,14 @@ app-side) and nothing was written. Projection rows created by a loan carry a
 `(loan, material, role)`: a replay rewrites the same row instead of adding a
 second one, and the auto-created header carries the loan's `loanId` as
 provenance. Removal keeps a header that a non-loan allocation still
-references, detaching it (`loanId: null`). Size follows from the limit: one
-loan with its projection costs `1 + 2N` sub-requests, so **24 materials is the
-practical ceiling** of a loan write (refused beyond, never split).
+references, detaching it (`loanId: null`).
+
+**Cold cache.** Before planning a projection, a material with no match in the
+Dexie cache triggers a targeted server read of the loan's projections
+(`loanId`, best effort) and mirrors them: a row created by an older build
+(random id, absent from the cache) is updated instead of duplicated. The same
+read fills the removal set when the cache has no row for the loan. A failed
+read falls back to the cache and never blocks the write.
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%

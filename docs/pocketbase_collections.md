@@ -271,6 +271,10 @@ saisi à la main reste sans `loanId`. Retirer un prêt supprime ses projections 
 un header encore référencé par un apport non lié survit, détaché
 (`loanId: null`).
 
+À cache froid, les projections du prêt sont relues côté serveur (`loanId`,
+meilleur effort) avant planification : une ligne créée par une version
+antérieure (id aléatoire) est mise à jour, jamais dupliquée.
+
 ### Suppression d'un matériel
 
 Le hook

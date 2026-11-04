@@ -37,6 +37,8 @@ import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEventMaterielRecord,
+  makeLoanRecord,
+  makeMaterielRecord,
   TEST_EM_ALLOC_ID,
   TEST_EM_HEADER_ID,
   TEST_EVENT_ID,
@@ -44,7 +46,9 @@ import {
   TEST_MATERIEL_ID,
 } from "./harness/fixtures";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
+import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import { db, pb, syncRegistry } from "$lib/db-sync/pb-sync";
+import { derivePbId } from "$lib/utils/pb-id";
 
 /** Second event — scope-leak probe (never opened by the store). */
 const OTHER_EVENT_ID = "t07event0000002";
@@ -746,5 +750,83 @@ describe("EventMaterielStore — projections de prêt atomiques", () => {
     const items = await pb.collection("event_materiel").getFullList();
     expect(items).toHaveLength(2);
     expect(items.some((i) => i.name === "Chaise")).toBe(false);
+  });
+});
+
+/**
+ * Cache froid : la projection d'un prêt n'est pas dans Dexie (événement jamais
+ * ouvert) et une version antérieure a créé ses lignes avec des ids aléatoires.
+ * La lecture serveur ciblée par `loanId` doit les apparier avant de planifier,
+ * sinon la mise à jour créerait un doublon.
+ */
+describe("EventMaterielStore — projection de prêt à cache froid", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await materielStore.destroy();
+    await eventMaterielStore.destroy();
+    await clearDexie();
+  });
+
+  afterEach(async () => {
+    await materielStore.destroy();
+    await eventMaterielStore.destroy();
+  });
+
+  it("apparie la projection legacy par relecture serveur, sans doublon", async () => {
+    const legacyAllocationId = "legacyalloc0001";
+    const loanItem = {
+      materielId: TEST_MATERIEL_ID,
+      materielName: "Gastro 1/1",
+      quantity: 1,
+    };
+    currentFakePb().seed("materiel", [makeMaterielRecord()]);
+    currentFakePb().seed("materiel_loan", [
+      makeLoanRecord({
+        id: TEST_LOAN_ID,
+        borrowerUser: "test-user",
+        eventId: TEST_EVENT_ID,
+        materiels: [loanItem],
+      }),
+    ]);
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+        name: loanItem.materielName,
+        quantity: 1,
+      }),
+      makeEventMaterielRecord({
+        id: legacyAllocationId,
+        eventId: TEST_EVENT_ID,
+        name: loanItem.materielName,
+        quantity: 1,
+        status: "confirmed",
+        groupId: TEST_EM_HEADER_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
+        loanId: TEST_LOAN_ID,
+      }),
+    ]);
+
+    // Prêt + matériels chargés, mais aucune ligne event_materiel en cache.
+    await materielStore.initialize();
+    await waitForTick(5);
+    expect(await db.eventMateriels.toArray()).toHaveLength(0);
+
+    await materielStore.updateLoan(TEST_LOAN_ID, {
+      materiels: [{ ...loanItem, quantity: 3 }],
+    });
+    await waitForTick(5);
+
+    const items = await pb.collection("event_materiel").getFullList();
+    expect(items).toHaveLength(2);
+    const allocation = items.find((i) => i.groupId);
+    expect(allocation?.id).toBe(legacyAllocationId);
+    expect(allocation?.quantity).toBe(3);
+
+    const derivedId = derivePbId(
+      `loan-allocation:${TEST_LOAN_ID}:${TEST_MATERIEL_ID}`,
+    );
+    expect(items.some((i) => i.id === derivedId)).toBe(false);
+    expect(await db.eventMateriels.toArray()).toHaveLength(2);
   });
 });

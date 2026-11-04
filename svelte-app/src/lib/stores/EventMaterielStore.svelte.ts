@@ -876,9 +876,12 @@ export class EventMaterielStore {
    * (prêt + projection) et le committe en une transaction.
    *
    * Appariement stable par `sourceMaterielId`, lu dans Dexie pour le **seul**
-   * event cible (pas dans le bridge de l'event ouvert). Les lignes créées
-   * reçoivent un id dérivé de `(prêt, matériel)` : un rejeu réécrit la même
-   * ligne (`upsert`) au lieu d'en dupliquer une seconde.
+   * event cible (pas dans le bridge de l'event ouvert). Si un matériel demandé
+   * n'a pas de correspondance locale, les projections du prêt sont relues
+   * côté serveur (best effort) et miroitées avant la planification : une ligne
+   * créée par une version antérieure (id aléatoire, absente du cache) est
+   * mise à jour, jamais dupliquée. Les lignes créées reçoivent un id dérivé de
+   * `(prêt, matériel)` : un rejeu réécrit la même ligne (`upsert`).
    *
    * @returns Nombre d'écritures enregistrées (0 = rien à faire).
    */
@@ -892,19 +895,22 @@ export class EventMaterielStore {
       ownerName: string;
       userId: string;
     },
+    options: { reconcileServer?: boolean } = {},
   ): Promise<number> {
-    const table = this.#collection.getTable();
-    const rows = await table.where("eventId").equals(input.eventId).toArray();
-    const existingItems = rows.filter((row) => row.loanId === input.loanId);
-    const existingByMaterielId = new Map<string, EventMateriel>();
-    for (const item of existingItems) {
-      // Les headers auto-créés portent `loanId` (provenance) mais n'apparient
-      // aucun matériel : le matching se fait sur les allocations.
-      if (item.sourceMaterielId) {
-        existingByMaterielId.set(item.sourceMaterielId, item);
+    let rows = await this.#projectionRows(input.eventId);
+    let state = this.#projectionState(rows, input.loanId);
+
+    const unmatched = input.materiels.some(
+      (materiel) => !state.existingByMaterielId.has(materiel.materielId),
+    );
+    if (options.reconcileServer !== false && unmatched) {
+      if (await this.#hydrateLoanProjection(input.loanId)) {
+        rows = await this.#projectionRows(input.eventId);
+        state = this.#projectionState(rows, input.loanId);
       }
     }
 
+    const { existingItems, existingByMaterielId } = state;
     const headers = rows.filter((row) => !row.groupId);
     const plannedHeaders = new Map<string, EventMateriel>();
     const usedHeaderIds = new Set<string>();
@@ -1023,11 +1029,16 @@ export class EventMaterielStore {
     loanId: string,
     eventId?: string,
   ): Promise<number> {
-    const table = this.#collection.getTable();
-    const rows = eventId
-      ? await table.where("eventId").equals(eventId).toArray()
-      : await table.toArray();
-    const toDelete = rows.filter((row) => row.loanId === loanId);
+    let rows = await this.#projectionRows(eventId);
+    let toDelete = rows.filter((row) => row.loanId === loanId);
+    if (toDelete.length === 0) {
+      // Cache froid : le prêt peut avoir des projections côté serveur.
+      // Relecture ciblée best effort, puis état local reconstruit.
+      if (await this.#hydrateLoanProjection(loanId)) {
+        rows = await this.#projectionRows(eventId);
+        toDelete = rows.filter((row) => row.loanId === loanId);
+      }
+    }
     const deletedIds = new Set(toDelete.map((row) => row.id));
     let written = 0;
     for (const row of toDelete) {
@@ -1049,29 +1060,54 @@ export class EventMaterielStore {
     return written;
   }
 
+  /** Lignes d'un event lues dans Dexie (pas dans le bridge de l'event ouvert). */
+  async #projectionRows(eventId?: string): Promise<EventMateriel[]> {
+    const table = this.#collection.getTable();
+    return eventId
+      ? table.where("eventId").equals(eventId).toArray()
+      : table.toArray();
+  }
+
   /**
-   * Répare le miroir local d'une projection après une réponse perdue : relit
-   * les lignes serveur du prêt (et leurs headers) et les réécrit dans Dexie,
-   * sans réémettre d'écriture. Utilisé par `MaterielStore.createLoan` quand
-   * la clé d'intention prouve que le lot avait committé.
+   * État d'appariement d'un prêt dans un jeu de lignes. Les headers
+   * auto-créés portent `loanId` (provenance) mais n'apparient aucun matériel :
+   * le matching des allocations se fait sur `sourceMaterielId`.
    */
-  async repairLoanProjection(loanId: string): Promise<void> {
+  #projectionState(
+    rows: EventMateriel[],
+    loanId: string,
+  ): {
+    existingItems: EventMateriel[];
+    existingByMaterielId: Map<string, EventMateriel>;
+  } {
+    const existingItems = rows.filter((row) => row.loanId === loanId);
+    const existingByMaterielId = new Map<string, EventMateriel>();
+    for (const item of existingItems) {
+      if (item.sourceMaterielId) {
+        existingByMaterielId.set(item.sourceMaterielId, item);
+      }
+    }
+    return { existingItems, existingByMaterielId };
+  }
+
+  /**
+   * Relit côté serveur les lignes d'un prêt (allocations + leurs headers),
+   * sans toucher au miroir. Les headers partagés ne portent pas `loanId` :
+   * ils sont retrouvés via le `groupId` des allocations.
+   */
+  async #fetchLoanProjection(loanId: string): Promise<EventMateriel[]> {
     const result = await this.#collection.list({
       filter: ["loanId = {:loanId}", { loanId }],
       perPage: 200,
     });
     const rows = result.items as unknown as EventMateriel[];
     const allocations = rows.filter((row) => row.groupId);
-    const ownedHeaders = rows.filter((row) => !row.groupId);
-    const headerIds = [
-      ...new Set(
-        allocations
-          .map((row) => row.groupId)
-          .filter((id): id is string => Boolean(id)),
-      ),
-    ];
-    const headers: EventMateriel[] = [...ownedHeaders];
-    for (const headerId of headerIds) {
+    const headers: EventMateriel[] = rows.filter((row) => !row.groupId);
+    for (const headerId of new Set(
+      allocations
+        .map((row) => row.groupId)
+        .filter((id): id is string => Boolean(id)),
+    )) {
       if (headers.some((header) => header.id === headerId)) continue;
       try {
         headers.push(await this.#collection.view(headerId));
@@ -1079,7 +1115,47 @@ export class EventMaterielStore {
         // Header supprimé entre-temps : la référence faible reste légitime.
       }
     }
-    await this.#collection.getTable().bulkPut([...headers, ...allocations]);
+    return [...headers, ...allocations];
+  }
+
+  /**
+   * Miroir additif **best effort** des projections serveur d'un prêt. Sert à
+   * apparier une projection absente du cache ; un échec réseau laisse la
+   * planification sur le cache (les écritures sont de toute façon refusées
+   * hors ligne) et ne bloque jamais l'opération.
+   *
+   * @returns `true` quand la lecture serveur a abouti.
+   */
+  async #hydrateLoanProjection(loanId: string): Promise<boolean> {
+    try {
+      const rows = await this.#fetchLoanProjection(loanId);
+      if (rows.length > 0) {
+        await this.#collection.getTable().bulkPut(rows);
+      }
+      return true;
+    } catch (err) {
+      console.debug("[EventMaterielStore] hydrate projection failed:", err);
+      return false;
+    }
+  }
+
+  /**
+   * Réconcilie le miroir local avec les projections **serveur** d'un prêt :
+   * les lignes serveur sont miroitées et les lignes locales du prêt absentes
+   * du serveur sont purgées. Utilisé après une réponse perdue, où le lot a pu
+   * committer (les suppressions serveur doivent aussi disparaître du cache).
+   */
+  async repairLoanProjection(loanId: string): Promise<void> {
+    const rows = await this.#fetchLoanProjection(loanId);
+    const serverIds = new Set(rows.map((row) => row.id));
+    const table = this.#collection.getTable();
+    const staleIds = (
+      await table.filter((row) => row.loanId === loanId).toArray()
+    )
+      .filter((row) => !serverIds.has(row.id))
+      .map((row) => row.id);
+    if (staleIds.length > 0) await table.bulkDelete(staleIds);
+    if (rows.length > 0) await table.bulkPut(rows);
   }
 
   async syncFromLoan(

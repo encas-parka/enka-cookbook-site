@@ -33,6 +33,7 @@ export {
   mergeByKey,
   pbDate,
   PB_BATCH_MAX_REQUESTS,
+  PartialBatchError,
   RecordDeletedError,
   RecordNotFoundError,
   SyncBatchLimitError,

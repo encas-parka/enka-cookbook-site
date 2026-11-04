@@ -420,6 +420,31 @@ export class SyncBatchLimitError extends Error {
   }
 }
 
+/**
+ * Échec d'un lot **après** que des lots précédents ont été committés :
+ * `committed` porte ce que le serveur (et le miroir Dexie) garde réellement
+ * — records pour create/update/upsert, ids pour delete — `failedAt` l'index
+ * du premier item du lot en échec dans l'entrée d'origine, `cause` l'erreur
+ * PB (404, 400, refus de transaction…). Aucune compensation n'est tentée :
+ * les lots committés restent committés. Le rejeu pré-filtre les ids déjà
+ * présents plutôt que de renvoyer un lot entier.
+ */
+export class PartialBatchError<C = unknown> extends Error {
+  readonly committed: C;
+  readonly failedAt: number;
+
+  constructor(committed: C, failedAt: number, cause: unknown) {
+    const count = Array.isArray(committed) ? committed.length : 0;
+    super(
+      `Bulk operation failed at item ${failedAt} after ${count} committed record(s)`,
+      { cause },
+    );
+    this.name = "PartialBatchError";
+    this.committed = committed;
+    this.failedAt = failedAt;
+  }
+}
+
 // =============================================================================
 // ATOMIC BATCH CORE — one server transaction, rollback per collection
 // =============================================================================
@@ -1646,40 +1671,62 @@ export function createSyncCollection<T extends PbDoc>(
   }
 
   /**
-   * Bulk create multiple records in batched requests. Chunks automatically
-   * at `options.batchSize` (default `PB_BATCH_MAX_REQUESTS`). Rollback is
-   * per chunk — chunks already sent before a failing one stay committed.
+   * Runs `send` chunk by chunk, accumulating what each successful chunk
+   * confirmed. The first failing chunk throws `PartialBatchError` carrying
+   * the previous chunks' confirmations — no compensation, they stay
+   * committed server-side and in the Dexie mirror.
    */
-  async function bulkCreate(
-    items: Omit<T, "id" | "created" | "updated">[],
-    options?: PbBulkOptions,
-  ): Promise<T[]> {
-    const out: T[] = [];
+  async function chunked<I, R>(
+    items: I[],
+    options: PbBulkOptions | undefined,
+    send: (chunk: I[]) => Promise<R[]>,
+  ): Promise<R[]> {
+    const out: R[] = [];
+    let offset = 0;
     for (const chunk of batchChunks(items, options?.batchSize)) {
-      const b = createBatch();
-      for (const item of chunk) b.create(item);
-      const { records } = await b.send();
-      out.push(...records);
+      try {
+        out.push(...(await send(chunk)));
+      } catch (cause) {
+        throw new PartialBatchError(out, offset, cause);
+      }
+      offset += chunk.length;
     }
     return out;
   }
 
   /**
+   * Bulk create multiple records in batched requests. Chunks automatically
+   * at `options.batchSize` (default `PB_BATCH_MAX_REQUESTS`). Rollback is
+   * per chunk — chunks already sent before a failing one stay committed and
+   * are reported through `PartialBatchError.committed`.
+   *
+   * A client id in an item is preserved (same keepId seam as `create`), so
+   * a replayed bulk can carry its intent keys.
+   */
+  async function bulkCreate(
+    items: (Omit<T, "id" | "created" | "updated"> & { id?: string })[],
+    options?: PbBulkOptions,
+  ): Promise<T[]> {
+    return chunked(items, options, async (chunk) => {
+      const b = createBatch();
+      for (const item of chunk) b.create(item);
+      return (await b.send()).records;
+    });
+  }
+
+  /**
    * Bulk update multiple records in batched requests. Same chunking and
-   * per-chunk rollback semantics as `bulkCreate`.
+   * partial-commit semantics as `bulkCreate`.
    */
   async function bulkUpdate(
     items: { id: string; data: Partial<T> }[],
     options?: PbBulkOptions,
   ): Promise<T[]> {
-    const out: T[] = [];
-    for (const chunk of batchChunks(items, options?.batchSize)) {
+    return chunked(items, options, async (chunk) => {
       const b = createBatch();
       for (const item of chunk) b.update(item.id, item.data);
-      const { records } = await b.send();
-      out.push(...records);
-    }
-    return out;
+      return (await b.send()).records;
+    });
   }
 
   /**
@@ -1699,35 +1746,34 @@ export function createSyncCollection<T extends PbDoc>(
 
   /**
    * Bulk upsert multiple records in batched requests. Same chunking and
-   * per-chunk rollback semantics as `bulkCreate`.
+   * partial-commit semantics as `bulkCreate`.
    */
   async function bulkUpsert(
     items: (Omit<T, "id" | "created" | "updated"> & { id?: string })[],
     options?: PbBulkOptions,
   ): Promise<T[]> {
-    const out: T[] = [];
-    for (const chunk of batchChunks(items, options?.batchSize)) {
+    return chunked(items, options, async (chunk) => {
       const b = createBatch();
       for (const item of chunk) b.upsert(item);
-      const { records } = await b.send();
-      out.push(...records);
-    }
-    return out;
+      return (await b.send()).records;
+    });
   }
 
   /**
    * Bulk delete multiple records in batched requests. Same chunking and
-   * per-chunk rollback semantics as `bulkCreate`.
+   * partial-commit semantics as `bulkCreate`; on failure `committed` carries
+   * the ids of the chunks already deleted.
    */
   async function bulkDelete(
     ids: string[],
     options?: PbBulkOptions,
   ): Promise<void> {
-    for (const chunk of batchChunks(ids, options?.batchSize)) {
+    await chunked(ids, options, async (chunk) => {
       const b = createBatch();
       for (const id of chunk) b.delete(id);
       await b.send();
-    }
+      return chunk;
+    });
   }
 
   // =====================================================================

@@ -29,6 +29,7 @@ import {
   createSyncCollection,
   db,
   pb,
+  PartialBatchError,
   PB_BATCH_MAX_REQUESTS,
 } from "$lib/db-sync/pb-sync";
 import type { Products } from "$lib/types/pb";
@@ -105,9 +106,19 @@ describe("pb-collection — bulk* découpés à la limite batch PB", () => {
       { id: "absent000000001", data: { productName: "X" } },
     ];
 
-    await expect(col.bulkUpdate(items, { batchSize: 2 })).rejects.toMatchObject(
-      { status: 404 },
+    const error = await col
+      .bulkUpdate(items, { batchSize: 2 })
+      .catch((err: unknown) => err);
+
+    // L'erreur typée porte le committé du lot précédent et la position de
+    // l'échec (index du premier item du lot fautif dans l'entrée).
+    expect(error).toBeInstanceOf(PartialBatchError);
+    const partial = error as PartialBatchError;
+    expect(partial.committed.map((r) => r.id).sort()).toEqual(
+      [TEST_PRODUCT_ID, bulkId(1)].sort(),
     );
+    expect(partial.failedAt).toBe(2);
+    expect(partial.cause).toMatchObject({ status: 404 });
 
     // Lot 1 committé des deux côtés ; lot 2 absent des deux côtés
     const server = await pb.collection("products").getFullList();

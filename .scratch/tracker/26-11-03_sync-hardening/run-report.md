@@ -1169,3 +1169,41 @@ Un commit par correctif.
 | Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-13-review-full.log` | **143 fichiers / 981 tests verts** |
 | Types + Svelte | `bun run check` | `/tmp/orchestrate/check-13-review.log` | **204 fichiers, 0 erreur, 0 warning** |
 | Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-13-review.log` | **455 fichiers / 1998 arêtes, 4 SCC baseline, aucun nouveau** |
+
+## Révision review finale — findings 17/18 (clé d'intention et rejeu) — appliquée (04-11)
+
+Finding **critique** de la review finale : `IntentKey` dérivait ses slots de la position (`line:${index}`) et les modales d'achat groupé, de todo et de matériel gardaient un scope sans événement ; le pré-filtre de rejeu de `createGroupPurchase` et `addTodos` comptait toute row Dexie présente sans appliquer `accept`. Après un échec partiel, une resoumission depuis un autre événement ou avec une sélection/ordre modifiés retrouvait les lignes de l'ancienne cible, les comptait comme committées et rendait `success: true` sans écrire les nouvelles (perte silencieuse). Défaut secondaire : `key()` ne relisait pas `#memory` quand `#storage` existait mais que `setItem` avait échoué (quota, mode privé) — un nouvel id était généré au lieu de relire la mémoire.
+
+### Commits
+
+| Commit | Contenu |
+|---|---|
+| `ba36b9d6` | Helper `intentSlot`/`intentSlots` (cible + identité de ligne + rang d'occurrence) ; repli mémoire write-through de `IntentKey.key()` ; 3 tests unitaires (échec `setItem`, identité/ordre/rang) |
+| `a3973a7c` | `createPurchase`/`createGroupPurchase` et `addTodo`/`addTodos` : clés dérivées de l'événement et de l'identité de ligne ; pré-filtre Dexie avec le prédicat `accept` (achats + dépense) ; scopes de modale portant l'événement (achat groupé, todo, matériel) ou la cible (dépense globale) ; README et docs app |
+| `345fe14f` | 8 tests de non-régression : autre événement, sélection réduite/réordonnée, row étrangère sous la clé, réponse perdue — achats groupés et tâches |
+
+### Devenir des findings
+
+| # | Finding | Statut |
+|---|---|---|
+| 1 | Scope de l'intention sans cible | **Fermé** — `group-purchase:<eventId>`, `event-todo:modal:<eventId>`, `event-materiel:modal:<eventId>`, `expense:global-purchases:<eventId>` ; en plus, le store compose la cible dans le slot (défense en profondeur : un appelant qui garde un scope générique ne peut pas relire les clés d'un autre événement). |
+| 2 | Slots dérivés de la position | **Fermé** — `intentSlots(target, identities)` : achats sur `(productId, unité, quantité)`, tâches sur `(moment, intitulé)`, rang d'occurrence pour les identités strictement égales. Réordonner ou retirer d'autres lignes ne déplace plus aucune clé. |
+| 3 | Pré-filtre contournant `accept` | **Fermé** — le même prédicat (`record.eventId === eventId`) filtre Dexie et la réconciliation ; une row étrangère n'est ni committée ni réutilisée, elle est réenvoyée sous la clé (et échoue bruyamment si le serveur la connaît). Compteurs reconstruits sur les rows acceptées, plus sur `keys.length - sent.length`. |
+| 4 | Repli mémoire non relu | **Fermé** — `key()` consulte `#memory` quand le stockage est présent mais vide/illisible, réécrit la valeur mémorisée si `setItem` recouvre sa capacité, et n'oublie plus la mémoire en cas de succès. |
+| 5 | Couverture | **Fermé** — `intent-key.test.ts` 15 (dont échec `setItem` + slots), `products-store-create.test.ts` 17 (autre événement, sélection/ordre, row étrangère, réponse perdue), `EventTodosStore.test.ts` +4 (mêmes cas). Les tests 18 (compteurs exacts) et 17 (contrat `IntentKey`) restent verts sans modification. |
+
+### Gates
+
+| Gate | Commande | Log | Verdict |
+|---|---|---|---|
+| Tests ciblés helper | `bun x vitest run src/lib/db-sync/__tests__/intent-key.test.ts` | `/tmp/orchestrate/tests-intent-key-fix.log` | 1 fichier / 15 tests verts |
+| Tests ciblés stores + modales | `bun x vitest run` (5 suites 17/18 + modales) | `/tmp/orchestrate/tests-intent-stores.log` | 5 fichiers / 65 tests verts |
+| Tests ciblés correctif | `bun x vitest run` (`products-store-create`, `EventTodosStore`) | `/tmp/orchestrate/tests-intent-tiers-2.log` | 2 fichiers / 50 tests verts |
+| Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-intent-full.log` | **150 fichiers / 1063 tests verts** |
+| Types + Svelte | `bun run check` | `/tmp/orchestrate/check-intent-tests.log` | **204 fichiers, 0 erreur, 0 warning** |
+| Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-intent.log` | **463 fichiers / 2061 arêtes, 4 SCC baseline, aucun nouveau** |
+
+### Notes
+
+- WIP étranger `docs/ui-conventions.md` non touché, non stagé ; claim `ticket15-ui-frontiere.md` (`AWAITING-OK`) hors périmètre, fichiers intacts.
+- Les clés écrites sous l'ancien schéma (`line:<index>`, `expense`) restent inertes : elles ne sont plus lues, et `clear()`/`clearPersistedIntentKeys()` les purgent avec le reste du scope. Aucune migration de `sessionStorage` n'est nécessaire.

@@ -62,6 +62,7 @@ vi.mock("$lib/db-sync/pb-realtime", () => ({
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ClientResponseError } from "pocketbase";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
+import type { NetworkPhaseOutcome } from "$lib/db-sync/session-orchestrator";
 import {
   resetRealtimeSignals,
   teardownRealtimeSignals,
@@ -193,12 +194,17 @@ function makeHarness(isAuthenticated = true) {
   const registry = new SyncRegistry();
   const statuses: Array<"connected" | "unreachable" | "realtime-unavailable"> =
     [];
+  const passes: Array<{
+    outcome: NetworkPhaseOutcome;
+    lastSyncAt: number | null;
+  }> = [];
   const refreshAuthToken = vi.fn(async () => {});
   const onAuthError = vi.fn();
   const ensureRealtimeSignals = vi.fn(async () => {});
   const orchestrator = new SessionOrchestrator(
     {
       onStatus: (status) => statuses.push(status),
+      onSyncPass: (outcome, lastSyncAt) => passes.push({ outcome, lastSyncAt }),
       isAuthenticated: () => isAuthenticated,
       refreshAuthToken,
       onAuthError,
@@ -209,6 +215,7 @@ function makeHarness(isAuthenticated = true) {
   return {
     registry,
     statuses,
+    passes,
     refreshAuthToken,
     onAuthError,
     ensureRealtimeSignals,
@@ -1623,5 +1630,62 @@ describe("timer de sûreté 24 h (filet best-effort)", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(refreshAuthToken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("fraîcheur — lastSyncAt et verdict de passe", () => {
+  it("une passe complète avance lastSyncAt et notifie l'app", async () => {
+    const { registry, passes, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: vi.fn(async () => {}) } }),
+    );
+    realtimeState.isConnected = true;
+
+    await orchestrator.performResync(false, "online");
+
+    expect(orchestrator.lastOutcome).toBe("complete");
+    expect(orchestrator.lastSyncAt).toEqual(expect.any(Number));
+    expect(passes).toEqual([
+      { outcome: "complete", lastSyncAt: orchestrator.lastSyncAt },
+    ]);
+  });
+
+  it("une passe incomplète ne rafraîchit pas lastSyncAt", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { registry, passes, orchestrator } = makeHarness();
+      registry.register(
+        stubParticipant("a", {
+          caps: { syncRevalidate: vi.fn(async () => {}) },
+        }),
+      );
+      realtimeState.isConnected = true;
+
+      vi.setSystemTime(new Date("2026-11-03T10:00:00.000Z"));
+      await orchestrator.performResync(false, "online");
+      const freshAt = orchestrator.lastSyncAt;
+      expect(freshAt).not.toBeNull();
+
+      registry.register(
+        stubParticipant("b", {
+          caps: {
+            syncRevalidate: vi.fn(async () => {
+              throw new TypeError("réseau indisponible");
+            }),
+          },
+        }),
+      );
+      vi.setSystemTime(new Date("2026-11-03T11:00:00.000Z"));
+      await orchestrator.performResync(false, "visibility");
+
+      expect(orchestrator.lastOutcome).toBe("incomplete");
+      expect(orchestrator.lastSyncAt).toBe(freshAt);
+      expect(passes.at(-1)).toEqual({
+        outcome: "incomplete",
+        lastSyncAt: freshAt,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

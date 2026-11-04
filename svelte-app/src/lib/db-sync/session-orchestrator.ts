@@ -105,7 +105,8 @@ export type OrchestratorStatus =
  * Verdict d'une phase réseau : complète, refusée par le serveur (session
  * morte), interdite par les règles (`403`/`404`), ou incomplète (transport).
  */
-type NetworkPhaseOutcome = "complete" | "refused" | "forbidden" | "incomplete";
+export type NetworkPhaseOutcome =
+  "complete" | "refused" | "forbidden" | "incomplete";
 
 /** Opération qui a produit l'erreur — la classification du `400` en dépend. */
 type AuthOperation = "authRefresh" | "fetch";
@@ -137,6 +138,15 @@ export interface SessionOrchestratorHandlers {
    * expirée).
    */
   onAuthError: (err: unknown) => void;
+  /**
+   * Passe réseau terminée (session ou resync) : verdict + horodatage de la
+   * dernière passe complète. L'orchestrateur garde la vérité (`lastSyncAt`,
+   * `lastOutcome`) ; l'app décide du canal d'affichage (bannière de fraîcheur).
+   */
+  onSyncPass?: (
+    outcome: NetworkPhaseOutcome,
+    lastSyncAt: number | null,
+  ) => void;
 }
 
 /**
@@ -225,6 +235,10 @@ export class SessionOrchestrator {
    * par une récupération et aux transitions de session.
    */
   #degradedRealtimeResyncs = 0;
+  /** Horodatage de la dernière passe réseau complète (ms) — fraîcheur. */
+  #lastSyncAt: number | null = null;
+  /** Verdict de la dernière passe réseau exécutée. */
+  #lastOutcome: NetworkPhaseOutcome | null = null;
   /**
    * Session fermée par `endSession` : plus aucun protocole realtime tardif
    * (récupération 403, préambule de resync, ré-armement des signaux) ne doit
@@ -339,6 +353,7 @@ export class SessionOrchestrator {
       incomplete: (failures) =>
         `[sync] Phase réseau de session incomplète: ${failures} participant(s) en échec`,
     });
+    this.#recordPass(outcome);
     if (outcome === "refused") return false;
     // `forbidden` ne coupe pas la session : un refus de permission sur
     // l'arrière-plan ne doit pas interrompre l'application — le realtime
@@ -386,6 +401,10 @@ export class SessionOrchestrator {
     this.#degradedRealtimeResyncs = 0;
     this.#pendingTrigger = null;
     this.#isReplaying = false;
+    // La fraîcheur appartient à la session : une nouvelle ouverture ne doit
+    // pas hériter de l'horodatage de l'identité précédente.
+    this.#lastSyncAt = null;
+    this.#lastOutcome = null;
     // Abandonne une récupération en vol : ses awaits ne doivent pas ré-armer
     // le realtime d'une session fermée.
     this.#recoveryGeneration++;
@@ -423,6 +442,28 @@ export class SessionOrchestrator {
   /** Vrai quand une transition d'identité externe a gelé cette session. */
   get isSuspended(): boolean {
     return this.#isSuspended;
+  }
+
+  /** Horodatage (ms) de la dernière passe réseau complète, ou null. */
+  get lastSyncAt(): number | null {
+    return this.#lastSyncAt;
+  }
+
+  /** Verdict de la dernière passe réseau exécutée, ou null. */
+  get lastOutcome(): NetworkPhaseOutcome | null {
+    return this.#lastOutcome;
+  }
+
+  /**
+   * Enregistre le verdict d'une passe : seul `complete` avance `lastSyncAt`
+   * (une passe partielle ne doit jamais paraître fraîche). L'app reçoit le
+   * verdict pour son canal d'affichage ; les refus d'auth et de permission
+   * n'écrivent pas de fraîcheur (la session / les règles portent le geste).
+   */
+  #recordPass(outcome: NetworkPhaseOutcome): void {
+    this.#lastOutcome = outcome;
+    if (outcome === "complete") this.#lastSyncAt = Date.now();
+    this.#handlers.onSyncPass?.(outcome, this.#lastSyncAt);
   }
 
   /**
@@ -682,6 +723,7 @@ export class SessionOrchestrator {
       incomplete: (failures) =>
         `[sync] Resync incomplet: ${failures} participant(s) en échec`,
     });
+    this.#recordPass(outcome);
     if (outcome !== "complete") return;
 
     if (authenticated) {

@@ -11,6 +11,7 @@ import {
 import { nativeTeamsStore } from "./NativeTeamsStore.svelte";
 import { eventsStore } from "./EventsStore.svelte";
 import { statusBarStore } from "./StatusBarStore.svelte";
+import { syncFreshnessStore } from "./SyncFreshnessStore.svelte";
 import {
   db,
   pb,
@@ -74,6 +75,9 @@ const realtimeSignalHandlers: RealtimeSignalHandlers = {
  */
 export const sessionOrchestrator = new SessionOrchestrator({
   onStatus: (status) => statusBarStore.setServerStatus(status),
+  // Fraîcheur : canal distinct de la connectivité (ADR 0009 §6).
+  onSyncPass: (outcome, lastSyncAt) =>
+    syncFreshnessStore.recordPass(outcome, lastSyncAt),
   isAuthenticated: () => globalState.isAuthenticated,
   refreshAuthToken: () => refreshAuthToken(),
   // Signaux SSE possédés par le cycle de vie de session (ADR 0007 §1) :
@@ -655,6 +659,7 @@ class GlobalState {
 
       this.#user = null;
       this.#authInitialized = false;
+      syncFreshnessStore.reset();
 
       console.log("[GlobalState] Déconnexion réussie");
     } catch (error) {

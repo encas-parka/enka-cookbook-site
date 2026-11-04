@@ -3,6 +3,7 @@
   import { cleanupLegacyCaches, ensureDbReady } from "$lib/db-sync/pb-sync";
   import ErrorAlert from "./lib/components/ui/ErrorAlert.svelte";
   import HeaderNav from "./lib/components/HeaderNav.svelte";
+  import SyncFreshnessBanner from "./lib/components/ui/SyncFreshnessBanner.svelte";
   import Toast from "./lib/components/ui/Toast.svelte";
   import {
     globalState,
@@ -206,6 +207,7 @@
 <div class="flex min-h-dvh flex-col">
   <div class="bg-base-200 flex-1">
     <HeaderNav />
+    <SyncFreshnessBanner />
     {#if appState === "ERROR"}
       <div class="flex h-[50vh] items-center justify-center">
         <ErrorAlert message={initError || "Erreur inconnue"} />

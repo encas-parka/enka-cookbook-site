@@ -1,6 +1,9 @@
 <script lang="ts">
   import { Users } from "@lucide/svelte";
-  import { materielStore } from "$lib/stores/MaterielStore.svelte";
+  import {
+    materielStore,
+    resolveMaterielDeleteError,
+  } from "$lib/stores/MaterielStore.svelte";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
@@ -99,9 +102,14 @@
       await toastService.track(materielStore.deleteMateriel(activeMaterielId), {
         loading: "Suppression en cours...",
         success: "Matériel supprimé avec succès",
-        error: "Erreur lors de la suppression du matériel",
+        error: (err) =>
+          resolveMaterielDeleteError(err) ??
+          "Erreur lors de la suppression du matériel",
       });
       handleClose();
+    } catch {
+      // Le toast porte le message métier ; la modale reste ouverte pour que
+      // l'utilisateur corrige (terminer le prêt) sans re-ouvrir l'écran.
     } finally {
       loading = false;
     }

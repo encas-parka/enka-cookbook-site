@@ -20,6 +20,8 @@ import {
   createSyncCollection,
   db,
   pb,
+  RecordForbiddenError,
+  RecordReferencedError,
   syncRegistry,
 } from "$lib/db-sync/pb-sync";
 import {
@@ -57,6 +59,25 @@ export class EventMaterielSyncError extends Error {
     super(message, options);
     this.name = "EventMaterielSyncError";
   }
+}
+
+/**
+ * Message métier d'un refus de suppression : le hook serveur est la garantie,
+ * l'application seule décide de la formulation (aucun texte serveur affiché).
+ */
+const REFERENCED_MATERIEL_MESSAGE =
+  "Ce matériel est encore prêté : terminez ou annulez l'emprunt en cours avant de le supprimer.";
+const FORBIDDEN_MATERIEL_MESSAGE =
+  "Vous n'avez pas les droits pour supprimer ce matériel.";
+
+/**
+ * Traduit le rejet typé d'une suppression en message utilisateur. Les erreurs
+ * non classées retournent `undefined` : l'appelant garde son libellé générique.
+ */
+export function resolveMaterielDeleteError(err: unknown): string | undefined {
+  if (err instanceof RecordReferencedError) return REFERENCED_MATERIEL_MESSAGE;
+  if (err instanceof RecordForbiddenError) return FORBIDDEN_MATERIEL_MESSAGE;
+  return undefined;
 }
 
 export class MaterielStore {
@@ -530,11 +551,10 @@ export class MaterielStore {
       // Hard delete (ADR 0006) : le hook tombstone serveur propage le delete
       // aux autres clients ; plus de flag `deleted` soft côté store.
       await this.#materielCollection.remove(materielId);
-    } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de suppression";
-      throw err;
     } finally {
+      // Pas d'écriture de #error ici : l'échec typé appartient à l'appelant
+      // (modale), qui décide du message métier — sinon il fuit vers toutes
+      // les pages matériel.
       this.#loading = false;
     }
   }

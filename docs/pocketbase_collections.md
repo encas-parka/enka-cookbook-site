@@ -263,6 +263,34 @@ filtre de `#removeItemAndUpdateLoan`. Supprimer un matériel ou un prêt ne dép
 plus des projections passées (le hook de suppression du matériel n'a plus de
 projection à détacher).
 
+### Suppression d'un matériel
+
+Le hook
+[`materiel-delete-guard.pb.js`](../pocketbase/pb_hooks/materiel-delete-guard.pb.js)
+s'exécute sur `onRecordDeleteRequest`, **avant** le delete :
+
+1. un prêt `asked`/`accepted` dont le JSON `materiels` contient l'id → `400`
+   métier, delete annulé, aucune tombstone produite ;
+2. des enfants `materiel.storeIn` → détachés (`storeIn` vidé) + log, tant que
+   la feature rangement n'existe pas ;
+3. un prêt `completed`/`refused`/`canceled` (ou tout autre statut non actif)
+   ne bloque pas : la trace reste dans le JSON du prêt et la projection
+   `event_materiel` garde son snapshot (`sourceMaterielId` texte).
+
+La décision pure vit dans
+[`lib/materiel-delete-guard.js`](../pocketbase/pb_hooks/lib/materiel-delete-guard.js)
+(testée par `materiel-delete-guard.test.ts`) ; le handler la charge par
+`require()` pour survivre à la sérialisation JSVM. Côté app, le `400` est
+classé au mieux en `RecordReferencedError` et le message métier vit dans
+`MaterielStore`/`MaterielModal` — le hook reste la garantie autoritaire.
+
+**Piège JSVM mesuré** : un champ JSON lu par `record.get("materiels")` arrive
+comme un `[]uint8` (les octets de la chaîne JSON), pas comme un objet JS. La
+fonction de décision décode les deux formes ; le probe
+[`probe-t19-materiel-delete.ts`](../scripts_dev/probe-t19-materiel-delete.ts)
+vérifie le branchement réel (refus, tombstone, détachement, projection
+conservée).
+
 ## Collection `deletions` (tombstones)
 
 Collection technique alimentée exclusivement par les hooks serveur

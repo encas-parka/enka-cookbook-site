@@ -52,7 +52,7 @@ import {
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
 import { IntentKey } from "$lib/db-sync/intent-key";
-import { db, pb } from "$lib/db-sync/pb-sync";
+import { db, pb, RecordValidationError } from "$lib/db-sync/pb-sync";
 import type { MaterielLoanItem } from "$lib/types/materiel.types";
 
 const USER_ID = "testuser12345678";
@@ -204,7 +204,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
         eventId: TEST_EVENT_ID,
         eventName: "T12 Harness Event",
       }),
-    ).rejects.toThrow("Failed to create record.");
+    ).rejects.toBeInstanceOf(RecordValidationError);
 
     await waitForTick(5);
 

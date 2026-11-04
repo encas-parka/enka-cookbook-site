@@ -295,10 +295,9 @@ class RecipeDataStore {
           `[RecipeDataStore] ✓ ${this.#ingredientsMap.size} ingrédients, ${this.#categoriesList.length} catégories`,
         );
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Erreur initialisation";
-        this.#error = message;
-        console.error("[RecipeDataStore]", message, err);
+        // Une initialisation en échec laisse `isInitialized` à false ; ce
+        // n'est pas un état de page (ADR 0009 §4).
+        console.error("[RecipeDataStore] Initialisation échouée:", err);
         throw err;
       } finally {
         this.#loading = false;

@@ -71,13 +71,16 @@ describe("RecipeDataStore — déclaration realtime ré-armable", () => {
     expect(participant!.realtimeActive).toBe(true);
   });
 
-  it("une passe réussie efface l'erreur d'initialisation collante", async () => {
+  it("une initialisation en échec laisse le store non initialisé, sans erreur de page", async () => {
     const offline = rejectCollectionFetches(currentFakePb(), "ingredients");
     try {
       await expect(recipeDataStore.initialize()).rejects.toThrow(
         "réseau indisponible",
       );
-      expect(recipeDataStore.error).toBeTruthy();
+      // L'état « non chargé » est porté par `isInitialized`, pas par `#error`
+      // (ADR 0009 §4).
+      expect(recipeDataStore.isInitialized).toBe(false);
+      expect(recipeDataStore.error).toBeNull();
     } finally {
       offline.restore();
     }

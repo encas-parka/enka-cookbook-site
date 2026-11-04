@@ -114,7 +114,8 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
         "cache produits rendu sans réseau",
       );
       expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(true);
-      expect(productsStore.error).toBeTruthy();
+      // L'échec de transport n'est pas un état de page (ADR 0009 §4).
+      expect(productsStore.error).toBeNull();
       expect(productsStore.loading).toBe(false);
     } finally {
       offline.restore();
@@ -132,7 +133,8 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
       expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(false);
       expect(productsStore.loading).toBe(false);
       expect(productsStore.syncing).toBe(false);
-      expect(productsStore.error).toBeTruthy();
+      // Le verdict `failed` porte l'échec, pas `#error`.
+      expect(productsStore.error).toBeNull();
     } finally {
       offline.restore();
     }
@@ -146,7 +148,7 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
       "produit arrivé au retry",
     );
     expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(true);
-    // Une reprise réussie efface l'erreur collante sans rechargement.
+    // Le verdict est le seul canal ; `#error` reste hors contrat.
     expect(productsStore.error).toBeNull();
   });
 });

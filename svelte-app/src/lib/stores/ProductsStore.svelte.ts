@@ -1275,7 +1275,8 @@ class ProductsStore {
       const hasCache = await this.#hasCacheForEvent(eventId);
       if (epoch !== this.#scopeEpoch) return "stale";
 
-      this.#error = message;
+      // Une init en échec est un verdict (`failed`/`stale`), pas un état de
+      // page : `#error` reste réservé aux pages non rendables (ADR 0009 §4).
       this.#loading = false;
       const verdict: InitVerdict = hasCache ? "stale" : "failed";
       this.#lastVerdict = verdict;

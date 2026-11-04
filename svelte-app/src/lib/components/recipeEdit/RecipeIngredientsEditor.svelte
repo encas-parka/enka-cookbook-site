@@ -158,7 +158,11 @@
   }
 
   function openDropdown(showAll = false) {
-    if (!disabled && !recipeDataStore.loading && !recipeDataStore.error) {
+    if (
+      !disabled &&
+      !recipeDataStore.loading &&
+      recipeDataStore.isInitialized
+    ) {
       showAllIngredients = showAll;
       isOpen = true;
       selectedIndex = 0;
@@ -287,14 +291,19 @@
         </div>
       </div>
     </div>
-  {:else if recipeDataStore.error && recipeDataStore.count === 0}
+  {:else if !recipeDataStore.isInitialized && !recipeDataStore.loading}
     <div class="card border-error/20 bg-error/10 border shadow-sm">
       <div class="card-body p-4">
         <div class="text-error flex items-center gap-3">
           <TriangleAlert class="h-4 w-4" />
-          <span class="text-sm"
-            >Impossible de charger les ingrédients. Réessayez.</span
+          <span class="text-sm">Impossible de charger les ingrédients.</span>
+          <button
+            type="button"
+            class="btn btn-xs ms-auto"
+            onclick={() => void recipeDataStore.initialize().catch(() => {})}
           >
+            Réessayer
+          </button>
         </div>
       </div>
     </div>

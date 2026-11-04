@@ -152,7 +152,9 @@ describe("ProductsStore — garde de transition de scope", () => {
     try {
       const verdict = await productsStore.initialize(TEST_EVENT_ID);
       expect(verdict).toBe("failed");
-      expect(productsStore.error).toContain("fetch boom");
+      // Le verdict porte l'échec ; `#error` reste réservé aux pages non
+      // rendables (ADR 0009 §4).
+      expect(productsStore.error).toBeNull();
     } finally {
       fake.collection = originalCollection;
     }

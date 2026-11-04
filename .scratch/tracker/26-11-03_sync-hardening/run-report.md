@@ -78,6 +78,8 @@
 
 **Canon après review finale 20** : **150 fichiers / 1068 tests verts** (`/tmp/orchestrate/tests-t20-rf-full.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-t20-c3.log`) ; cycles **463 fichiers / 2063 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-t20-rf.log`).
 
+**Canon après review finale moteur (04-11)** : **150 fichiers / 1073 tests verts** (`/tmp/orchestrate/tests-final-review.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-final-review.log`) ; cycles **463 fichiers / 2069 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-final-review.log`).
+
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
 | Pièce | Chemin | Ce qu'elle couvre déjà |
@@ -1287,3 +1289,35 @@ correctif.
 | Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-final-review-13-full.log` | **150 fichiers / 1072 tests verts** |
 | Types + Svelte | `bun run check` | `/tmp/orchestrate/check-final-review-13.log` | **204 fichiers, 0 erreur, 0 warning** |
 | Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-final-review-13.log` | **463 fichiers / 2069 arêtes, 4 SCC baseline, aucun nouveau** |
+
+## Révision review finale — moteur de fetch et contrats (04-11)
+
+Cinq findings bornés dans la zone moteur/contrats, un commit par correctif.
+
+### Commits
+
+| Commit | Contenu |
+|---|---|
+| `9c3cc694` | `registry.ts` :: `syncRevalidate` documente la file (`collection + scope`, ADR 0008 §1), plus la jointure |
+| `c23c2924` | `localTableFor(name)` exporté par le moteur, utilisé par `purgeTarget` : un seul mapping collection → table Dexie |
+| `529ad1c4` | La confirmation d'`update()` remplace la ligne (`put`) : `_rev` disparaît, il ne marque que l'écriture en attente ; égalité frontière rejouée après confirmation (test) |
+| `d33f0628` | `run.md` § Journal : arbitrage daté **J-90** (pas J-120), raison et conséquence |
+| `f5c5aa37` | ADR 0008 + README : `resetCursor` cadré à sa surface réelle (`events`, `teamdocs`, `materiel`/`materiel_loan`, full `teams`) ; pas de reset ciblé pour `products`, `purchases`, `recipes`, event-scoped |
+
+### Devenir des findings
+
+| # | Finding | Statut |
+|---|---|---|
+| 1 | Commentaire `syncRevalidate` contradictoire (« doit joindre ») | **Fermé** — file, pas jointure |
+| 2 | Mapping collection → table dupliqué (LOCAL_TABLES vs switch `purgeTarget`) | **Fermé** — `localTableFor` source unique ; no-op journalisé pour `teams`/`notifications`/inconnue |
+| 3 | Contrat `_rev` imprécis (survit à la confirmation) | **Fermé par la mesure** — `table.put(confirmed)` efface `_rev` (aligné `create`/`bulkPut`) ; test de confirmation + égalité frontière rejouée ; ADR 0009 §3, README et JSDoc alignés |
+| 4 | Arbitrage J-90/J-120 absent du cadrage produit | **Fermé** — ligne datée dans `run.md` § Journal (écart, raison, conséquence) |
+| 5 | `resetCursor` promis comme recours universel | **Fermé (reformulation)** — l'ADR nomme la primitive et les 4 surfaces store ; dette assumée d'un reset générique absent (pas de nouvelle API) |
+
+### Gates
+
+| Gate | Commande | Log | Verdict |
+|---|---|---|---|
+| Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-final-review.log` | **150 fichiers / 1073 tests verts** (+1 test, aucun ré-ciblage) |
+| Types + Svelte | `bun run check` | `/tmp/orchestrate/check-final-review.log` | **204 fichiers, 0 erreur, 0 warning** |
+| Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-final-review.log` | **463 fichiers / 2069 arêtes, 4 SCC baseline, aucun nouveau** |

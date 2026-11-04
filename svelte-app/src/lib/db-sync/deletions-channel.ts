@@ -39,7 +39,7 @@
 import type PocketBase from "pocketbase";
 import { pb } from "./pb";
 import { db, type EnkaDB, type DeletionRecord } from "./aw-db";
-import { createSyncCollection } from "./pb-collection";
+import { createSyncCollection, localTableFor } from "./pb-collection";
 import { syncRegistry, type SyncParticipant } from "./registry";
 
 /**
@@ -95,64 +95,24 @@ export function createDeletionsChannel(
 
   /**
    * Purge la cible d'une tombstone dans la table Dexie résolue par
-   * `targetCollection`. No-op journalisé pour les cibles inconnues ou sans
-   * table client — jamais de throw.
+   * `targetCollection` — le mapping vient de `localTableFor`, source unique
+   * du moteur. No-op journalisé quand la collection n'a pas de miroir local
+   * (`teams`, `notifications`, cible inconnue) — jamais de throw.
    */
   async function purgeTarget(record: DeletionRecord): Promise<void> {
     const { targetCollection, targetId } = record;
-    switch (targetCollection) {
-      case "events":
-        await database.events.delete(targetId);
-        break;
-      case "materiel":
-        await database.materiels.delete(targetId);
-        break;
-      case "materiel_loan":
-        await database.materielLoans.delete(targetId);
-        break;
-      case "products":
-        await database.products.delete(targetId);
-        break;
-      case "purchases":
-        await database.purchases.delete(targetId);
-        break;
-      case "recipes":
-        await database.recipes.delete(targetId);
-        break;
-      case "teamdocs":
-        await database.teamdocs.delete(targetId);
-        break;
-      case "event_materiel":
-        await database.eventMateriels.delete(targetId);
-        break;
-      case "event_todos":
-        await database.eventTodos.delete(targetId);
-        break;
-      case "ingredients":
-        await database.ingredients.delete(targetId);
-        break;
-      case "categories":
-        await database.categories.delete(targetId);
-        break;
-      case "share_links":
-        // Table présente, aucun usage runtime — purge harmless.
-        await database.shareLinks.delete(targetId);
-        break;
-      case "notifications":
-        // Aucune table client : le serveur gère les notifications.
-        console.debug(
-          "[deletions] tombstone notifications ignorée (pas de table client)",
-          targetId,
-        );
-        break;
-      default:
-        console.debug(
-          "[deletions] targetCollection inconnue ignorée",
-          targetCollection,
-          targetId,
-        );
-        break;
+    const target = localTableFor(targetCollection);
+    if (!target) {
+      console.debug(
+        targetCollection === "notifications"
+          ? "[deletions] tombstone notifications ignorée (pas de table client)"
+          : "[deletions] targetCollection sans miroir local ignorée",
+        targetCollection,
+        targetId,
+      );
+      return;
     }
+    await target.delete(targetId);
   }
 
   /**

@@ -627,8 +627,17 @@ const LOCAL_TABLES: Partial<Record<PbCollectionName, Table<PbDoc>>> = {
   deletions: db.deletions as unknown as Table<PbDoc>,
 };
 
-function localTable(collection: PbCollectionName): Table<PbDoc> | null {
-  return LOCAL_TABLES[collection] ?? null;
+/**
+ * Table Dexie d'une collection PocketBase, ou `null` quand elle n'a pas de
+ * miroir local (`teams`, `notifications`, collection inconnue). Source
+ * UNIQUE du mapping : le lot (`sendBatch`) et le canal `deletions`
+ * (`purgeTarget`) la partagent — une collection synchronisée s'ajoute ici et
+ * nulle part ailleurs.
+ */
+export function localTableFor(collection: string): Table<PbDoc> | null {
+  return (
+    (LOCAL_TABLES as Partial<Record<string, Table<PbDoc>>>)[collection] ?? null
+  );
 }
 
 /** Rows an operation needs a pre-batch snapshot for (rollback material). */
@@ -850,7 +859,7 @@ export function createSyncBatch(pbClient: PocketBase): PbSyncBatch {
     },
 
     async send() {
-      return { records: await sendBatch(pbClient, ops, localTable) };
+      return { records: await sendBatch(pbClient, ops, localTableFor) };
     },
   };
 

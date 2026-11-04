@@ -75,6 +75,16 @@ export class NativeTeamsStore {
   #realtimeGeneration = 0;
 
   /**
+   * Génération d'identité du cache équipes : `destroy()` l'incrémente
+   * SYNCHRONIQUEMENT, avant sa première opération Dexie. Une passe de
+   * chargement capture la génération et l'utilisateur avant le réseau, puis
+   * les revérifie avant chaque écriture — même barrière que la génération
+   * de `pb-collection` (ADR 0008 §2). Une réponse tardive est abandonnée au
+   * lieu de repeupler la carte ou la table de l'identité sortante.
+   */
+  #identityGeneration = 0;
+
+  /**
    * File locale : `teams` est synchronisée à la main (ADR 0008 §8), hors de
    * la file du moteur de fetch. Ce chaînage FIFO conserve la garantie du gate
    * retiré — deux passes concurrentes ne se chevauchent jamais — sans
@@ -166,13 +176,23 @@ export class NativeTeamsStore {
   async loadCache(): Promise<void> {
     if (this.#isInitialized) return;
 
-    if (!globalState.userId) {
+    const userId = globalState.userId;
+    if (!userId) {
       this.#isInitialized = true;
       return;
     }
 
+    const generation = this.#identityGeneration;
     // Lire depuis Dexie
     const cached = await db.nativeTeams.toArray();
+    // Purge survenue pendant la lecture : la table appartient désormais à une
+    // autre identité — ne pas restaurer l'instantané dans la carte.
+    if (
+      this.#identityGeneration !== generation ||
+      globalState.userId !== userId
+    ) {
+      return;
+    }
     for (const team of cached) {
       this.#teams.set(team.id, team);
     }
@@ -294,6 +314,13 @@ export class NativeTeamsStore {
   async #loadTeams(): Promise<void> {
     const userId = globalState.userId;
     if (!userId) return;
+    // Mandat d'identité : capturé AVANT le réseau et revérifié avant chaque
+    // écriture (purge mémoire, purge Dexie, put). `destroy()` incrémente la
+    // génération avant toute opération Dexie ; une réponse tardive ne livre
+    // donc rien à l'identité suivante.
+    const generation = this.#identityGeneration;
+    const isCurrent = () =>
+      this.#identityGeneration === generation && globalState.userId === userId;
 
     // Récupérer toutes les teams dont l'utilisateur est membre
     // Note: utilise ~ au lieu de ?= (cassé dans PB v0.37.5)
@@ -301,6 +328,12 @@ export class NativeTeamsStore {
       expand: "members,createdBy",
       filter: pb.filter("members ~ {:userId}", { userId }),
     });
+    if (!isCurrent()) {
+      console.warn(
+        "[NativeTeamsStore] full abandonné — identité purgée pendant la passe",
+      );
+      return;
+    }
 
     // Vider les teams obsolètes — MÉMOIRE ET TABLE. La purge mémoire seule
     // laissait la row Dexie réapparaître au boot suivant (`loadCache` la relit
@@ -313,9 +346,11 @@ export class NativeTeamsStore {
       }
     }
     const cachedIds = await db.nativeTeams.toCollection().primaryKeys();
+    if (!isCurrent()) return;
     const ghostIds = cachedIds.filter((id) => !currentIds.has(id));
     if (ghostIds.length > 0) {
       await db.nativeTeams.bulkDelete(ghostIds);
+      if (!isCurrent()) return;
       console.log(
         `[NativeTeamsStore] ${ghostIds.length} équipe(s) fantôme(s) purgée(s)`,
       );
@@ -323,6 +358,7 @@ export class NativeTeamsStore {
 
     // Enrichir et stocker
     for (const rawTeam of teams) {
+      if (!isCurrent()) return;
       const enriched = enrichTeamFromPB(rawTeam);
       this.#teams.set(rawTeam.id, enriched);
       await db.nativeTeams.put(enriched);
@@ -575,6 +611,10 @@ export class NativeTeamsStore {
   }
 
   async destroy(): Promise<void> {
+    // Invalide les passes de chargement en vol AVANT toute opération Dexie :
+    // une réponse tardive ne doit ni repeupler la carte ni la table de
+    // l'identité sortante.
+    this.#identityGeneration++;
     // Invalide une souscription en vol : un handle tardif se refermera au
     // lieu de repeupler la déclaration après la purge.
     this.#realtimeGeneration++;

@@ -7,6 +7,10 @@
  * serveur ne doit pas survivre dans `db.nativeTeams`. La purge mémoire seule
  * laissait la row Dexie réapparaître au boot suivant : `loadCache` la relit
  * avant le fetch.
+ *
+ * Second contrat : la barrière d'identité — une passe de chargement partie
+ * avec une identité ne doit rien livrer après la purge (table Dexie comme
+ * carte mémoire), même si sa réponse arrive après `destroy()`.
  */
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
@@ -24,6 +28,7 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
+import { waitForTick } from "./harness/wait-for-tick";
 import { makeTeam, T0, T1 } from "./harness/fixtures";
 import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
@@ -67,5 +72,44 @@ describe("NativeTeamsStore — équipe fantôme purgée du cache", () => {
     expect(await db.nativeTeams.get(GHOST_TEAM_ID)).toBeUndefined();
     expect(await db.nativeTeams.get(LIVE_TEAM_ID)).toBeTruthy();
     expect(nativeTeamsStore.teams.map((t) => t.id)).toEqual([LIVE_TEAM_ID]);
+  });
+});
+
+describe("NativeTeamsStore — barrière d'identité du chargement", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await nativeTeamsStore.destroy();
+  });
+
+  it("un logout pendant un full en vol ne repeuple ni la table ni la carte", async () => {
+    const fake = currentFakePb();
+    fake.seed("teams", [
+      {
+        id: LIVE_TEAM_ID,
+        name: "Live",
+        members: [USER_ID],
+        created: pbDate(T0),
+        updated: pbDate(T1),
+      },
+    ]);
+    const gate = fake.deferFetch("teams");
+
+    const pass = nativeTeamsStore.syncRevalidate();
+    // Attendre que la passe soit réellement partie dans `getFullList`.
+    for (let i = 0; i < 50 && fake.fetchCalls("teams").length === 0; i++) {
+      await waitForTick(1);
+    }
+    expect(fake.fetchCalls("teams")).toHaveLength(1);
+
+    // Logout : la purge d'identité vide la table pendant que la réponse est
+    // en vol.
+    await nativeTeamsStore.destroy();
+
+    gate.release();
+    await pass;
+
+    // La réponse tardive est abandonnée : ni ligne Dexie, ni carte mémoire.
+    expect(await db.nativeTeams.count()).toBe(0);
+    expect(nativeTeamsStore.teams).toEqual([]);
   });
 });

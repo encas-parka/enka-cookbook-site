@@ -2,6 +2,7 @@
   import { GitMerge, Search, Unlink, ChevronRight, Info } from "@lucide/svelte";
   import type { ProductModalStateType } from "$lib/types/store.types.js";
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { fade } from "svelte/transition";
 
   interface Props {
@@ -46,6 +47,7 @@
   const showMergeSection = $derived(!isArchiveMode);
 
   async function handleMerge(targetId: string) {
+    if (!allowWrite()) return;
     if (!product) return;
     await productsStore.mergeProducts(product.id, targetId);
     searchQuery = "";
@@ -55,11 +57,13 @@
   }
 
   function handleUnmergeFromSource(sourceId: string) {
+    if (!allowWrite()) return;
     if (!product) return;
     productsStore.unmergeProduct(sourceId, product.id);
   }
 
   function handleUnmergeFromTarget() {
+    if (!allowWrite()) return;
     if (!product || !mergedIntoId) return;
     productsStore.unmergeProduct(product.id, mergedIntoId);
   }

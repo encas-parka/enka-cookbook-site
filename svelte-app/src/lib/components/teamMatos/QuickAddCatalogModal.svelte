@@ -11,6 +11,7 @@
   } from "$lib/constants/materiel-catalog";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import type { CatalogType } from "$lib/constants/materiel-catalog";
 
   interface Props {
@@ -91,6 +92,7 @@
   });
 
   async function handleSubmit() {
+    if (!allowWrite()) return;
     if (!hasChanges || loading) return;
 
     loading = true;

@@ -207,6 +207,7 @@
   }
 
   async function createVersion() {
+    if (!allowWrite()) return;
     try {
       const now = new Date();
       const formattedDate = new Intl.DateTimeFormat("fr-FR", {
@@ -240,6 +241,7 @@
   }
 
   async function deleteVersion(versionId: string) {
+    if (!allowWrite()) return;
     try {
       await eventsStore.deletePosterVersion(eventId, versionId);
 

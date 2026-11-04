@@ -2,6 +2,7 @@
   import { Store, X, Check, TriangleAlert } from "@lucide/svelte";
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import BtnGroupCheck from "../ui/BtnGroupCheck.svelte";
   import StoreInput from "../ui/StoreInput.svelte";
@@ -91,6 +92,7 @@
 
   // Actions
   async function handleSubmit() {
+    if (!allowWrite()) return;
     if (!isFormValid || loading) return;
 
     error = null;

@@ -3,6 +3,7 @@
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
   import type { BatchUpdateResult } from "$lib/types/store.types";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import BtnGroupCheck from "../ui/BtnGroupCheck.svelte";
   import WhoInput from "../ui/WhoInput.svelte";
@@ -81,6 +82,7 @@
   });
 
   async function handleSubmit() {
+    if (!allowWrite()) return;
     if (!isFormValid || loading) return;
 
     error = null;

@@ -29,6 +29,7 @@
    */
   import { untrack } from "svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import type {
     EnrichedMaterielLoan,
@@ -313,6 +314,7 @@
   // --- Validation du retour ---
 
   function handleSubmit() {
+    if (!allowWrite()) return;
     if (!isValid || saving) return;
 
     // Vérifier si le retour est effectué avant la endDate
@@ -329,6 +331,7 @@
   }
   // Confirmer et envoyer le retour
   async function confirmSubmit() {
+    if (!allowWrite()) return;
     showEarlyReturnModal = false;
     saving = true;
 

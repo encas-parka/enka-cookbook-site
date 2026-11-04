@@ -38,6 +38,7 @@
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import QuantityInput from "$lib/components/ui/QuantityInput.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
 
   interface Props {
     invoiceId: string | null;
@@ -170,6 +171,7 @@
   }
 
   async function savePurchaseEdit(purchase: Purchases) {
+    if (!allowWrite()) return;
     loading = true;
     error = null;
 
@@ -229,6 +231,7 @@
   // ─── Actions globales ─────────────────────────────────────
 
   async function saveGlobal() {
+    if (!allowWrite()) return;
     if (!invoice) return;
     loading = true;
     error = null;
@@ -291,6 +294,7 @@
   }
 
   function confirmDeleteGroup() {
+    if (!allowWrite()) return;
     if (!invoice) return;
     confirmTitle = "Annuler cet achat groupé";
     confirmMessage =
@@ -322,6 +326,7 @@
   // ─── Suppression individuelle ─────────────────────────────
 
   function confirmDeletePurchase(purchase: Purchases) {
+    if (!allowWrite()) return;
     if (!invoice) return;
     const productName = productsStore.getProductNameForPurchase(purchase);
     const qty = formatSingleQuantity(purchase.quantity, purchase.unit);

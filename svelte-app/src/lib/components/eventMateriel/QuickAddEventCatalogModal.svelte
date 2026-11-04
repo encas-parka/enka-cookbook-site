@@ -25,6 +25,7 @@
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import type { CreateEventMaterielData } from "$lib/types/event-materiel.types";
 
   interface Props {
@@ -134,6 +135,7 @@
   });
 
   async function handleSubmit() {
+    if (!allowWrite()) return;
     if (!hasChanges || loading) return;
 
     console.log("[QuickAdd] Start submit. Quantities:", quantities);

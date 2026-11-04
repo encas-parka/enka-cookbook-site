@@ -3,6 +3,7 @@ Modal de récapitulatif des dépenses
 -->
 <script lang="ts">
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import type { Purchases } from "$lib/types/appwrite";
   import {
@@ -102,6 +103,7 @@ Modal de récapitulatif des dépenses
   }
 
   async function handleAddOrUpdateExpense() {
+    if (!allowWrite()) return;
     if (!newExpense.invoiceTotal || newExpense.invoiceTotal <= 0) {
       error = "Le montant doit être supérieur à 0";
       return;

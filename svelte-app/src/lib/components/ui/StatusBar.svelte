@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import {
     WifiOff,
     Lock,
@@ -10,36 +9,17 @@
   } from "@lucide/svelte";
   import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
 
-  // --- Offline state ---
-  let showOffline = $state(false);
-  let hideTimer: ReturnType<typeof setTimeout> | null = null;
-
-  onMount(() => {
-    showOffline = !navigator.onLine;
-  });
-
-  function handleOffline() {
-    if (hideTimer) clearTimeout(hideTimer);
-    hideTimer = null;
-    showOffline = true;
-  }
-
-  function handleOnline() {
-    hideTimer = setTimeout(() => {
-      showOffline = false;
-    }, 2000);
-  }
-
   // --- Lock state (réactif) ---
   const lockStatus = $derived(statusBarStore.lockStatus);
 
-  // --- Server state (réactif) ---
-  const serverStatus = $derived(statusBarStore.serverStatus);
+  // --- Connectivité (réactive) : projection de `presence`, qui possède
+  // l'évidence (SSE, réponses HTTP, verdicts de passe, sonde). ---
+  const status = $derived(statusBarStore.status);
 
   // --- Affichage prioritaire : expired > offline > serveur inaccessible >
-  // temps réel indisponible > lock by other > lock by me (spec §6 : les
-  // remèdes diffèrent — se ré-authentifier ≠ attendre le réseau ≠ réessayer
-  // ≠ recharger le direct). « connected » est silencieux. ---
+  // temps réel indisponible > lock by other > lock by me (les remèdes
+  // diffèrent — se ré-authentifier ≠ attendre le réseau ≠ réessayer ≠
+  // recharger le direct). « connected » est silencieux. ---
   type StatusEntry = {
     variant: "warning" | "info";
     icon: typeof WifiOff;
@@ -47,7 +27,7 @@
   };
 
   const activeStatus = $derived.by<StatusEntry | null>(() => {
-    if (serverStatus === "expired") {
+    if (status === "expired") {
       return {
         variant: "warning",
         icon: CircleAlert,
@@ -55,11 +35,11 @@
       };
     }
 
-    if (showOffline) {
+    if (status === "offline") {
       return { variant: "warning", icon: WifiOff, label: "Hors ligne" };
     }
 
-    if (serverStatus === "unreachable") {
+    if (status === "unreachable") {
       return {
         variant: "warning",
         icon: CloudOff,
@@ -67,7 +47,7 @@
       };
     }
 
-    if (serverStatus === "realtime-unavailable") {
+    if (status === "realtime-down") {
       return {
         variant: "warning",
         icon: RadioOff,
@@ -103,8 +83,6 @@
       : "bg-info/80 text-info-content",
   );
 </script>
-
-<svelte:window onoffline={handleOffline} ononline={handleOnline} />
 
 {#if activeStatus}
   <div

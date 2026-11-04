@@ -6,8 +6,12 @@ import "./app.css";
 // l'enregistrement au hasard des lazy-imports.
 import "$lib/stores/register-sync-stores";
 import App from "./App.svelte";
-import { sessionOrchestrator } from "$lib/stores/GlobalState.svelte";
+import {
+  globalState,
+  sessionOrchestrator,
+} from "$lib/stores/GlobalState.svelte";
 import { onRealtimeReconnect } from "$lib/db-sync/pb-sync";
+import { startPresenceRuntime } from "$lib/db-sync/presence-runtime";
 
 // Enregistrer le Service Worker en production uniquement.
 // NOTE: bloc volontairement brut (pré-juin) — la robustesse SW/PWA
@@ -62,6 +66,11 @@ onRealtimeReconnect(() => sessionOrchestrator.notifySseReconnect());
 // Retour de connexion réseau (indépendamment du lastHiddenAt : le user peut
 // perdre le réseau sans changer d'onglet).
 window.addEventListener("online", () => sessionOrchestrator.notifyOnline());
+
+// Présence : écoute `online`/`offline` du navigateur et sonde de santé tant que
+// le serveur reste injoignable (jamais hors ligne, jamais sans session).
+// Distinct du déclencheur de resync ci-dessus : l'un observe, l'autre rattrape.
+startPresenceRuntime({ isSessionActive: () => globalState.isAuthenticated });
 
 // Filet de sûreté 24 h (refresh proactif, spec §7.2) : best-effort —
 // throttlé par le navigateur pour un onglet en arrière-plan, il ne fait que

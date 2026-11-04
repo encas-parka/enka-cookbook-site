@@ -31,26 +31,30 @@
  * le listener d'un `subscribe` rejeté). Les init concurrentes et les handles
  * tardifs sont bornés par une génération interne.
  *
- * La lib signale, l'app décide : les statuts sortent par le callback
- * `onStatus` passé à l'init (« realtime-unavailable » debouncé, null au
- * teardown) — l'app câble l'affichage (StatusBar) ; le « connected » n'est
- * JAMAIS écrit ici (un PB_CONNECT déclenche le resync orchestrateur qui
- * tranche, spec §6). Le libellé « Temps réel indisponible » distingue une
- * perte du direct d'une panne serveur : HTTP peut répondre alors que le SSE
- * est bas (ADR 0007 §6).
+ * La lib signale, l'app décide : l'état du transport sort par le callback
+ * `onStatus` passé à l'init — `"up"` à **chaque** `PB_CONNECT` (la première
+ * comprise), `"down"` après le debounce de perte, `null` au teardown. L'app
+ * en fait une observation de présence (serveur joignable + transport haut) :
+ * `"up"` ne veut pas dire « connecté », seulement « le serveur émet sur le
+ * flux ». Le libellé « Temps réel indisponible » distingue une perte du direct
+ * d'une panne serveur : HTTP peut répondre alors que le SSE est bas
+ * (ADR 0007 §6).
  *
  * @module db-sync/pb-realtime
  */
 
 import { pb } from "./pb";
 
+export type RealtimeSignalState = "up" | "down" | null;
+
 export interface RealtimeSignalHandlers {
   /**
-   * Statut posé par les signaux SSE : « realtime-unavailable » (perte
-   * stable, debouncée) ou null (teardown). Rien d'autre — le retour du SSE
-   * ne pose pas de statut, il déclenche le resync qui tranchera.
+   * État du transport SSE, pas un verdict d'affichage : `"up"` à chaque
+   * `PB_CONNECT` (preuve : le serveur émet sur le flux), `"down"` après le
+   * debounce de perte stable, `null` au teardown. Le retour du SSE n'écrit
+   * pas « connecté » ; c'est une observation que l'app projette.
    */
-  onStatus: (status: "realtime-unavailable" | null) => void;
+  onStatus: (state: RealtimeSignalState) => void;
 }
 
 /**
@@ -76,7 +80,7 @@ let initPromise: Promise<void> | null = null;
  */
 let signalsGeneration = 0;
 const reconnectListeners = new Set<() => void>();
-let onStatus: ((status: "realtime-unavailable" | null) => void) | null = null;
+let onStatus: ((state: RealtimeSignalState) => void) | null = null;
 
 function clearDisconnectTimer(): void {
   if (disconnectTimer !== null) {
@@ -133,15 +137,21 @@ async function armRealtimeSignals(generation: number): Promise<void> {
       console.warn(
         "[pb-realtime] SSE déconnecté de façon stable — temps réel indisponible",
       );
-      onStatus?.("realtime-unavailable");
+      onStatus?.("down");
     }, DISCONNECT_DEBOUNCE_MS);
   };
 
   try {
     const unsub = await pb.realtime.subscribe("PB_CONNECT", () => {
+      if (generation !== signalsGeneration) return;
       // Reconnecté avant l'expiration du debounce : micro-coupure
       // guérie, jamais affichée.
       clearDisconnectTimer();
+      // Preuve positive à CHAQUE connexion, la première comprise : le
+      // serveur vient d'émettre sur le flux (serveur joignable + transport
+      // haut). Ce n'est pas « connecté » — les souscriptions ont leur
+      // propre verdict.
+      onStatus?.("up");
       if (!hasConnectedOnce) {
         hasConnectedOnce = true;
         console.log("[pb-realtime] SSE connecté (première connexion)");

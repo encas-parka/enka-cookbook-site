@@ -317,20 +317,29 @@ resync thresholds and the status writers — is documented in
 - `purgeIdentity()` — iterates `withCapability("purgeLocal")`; public
   participants (recipes, catalogs) never declare it and are never purged.
 
-Status contract (single writers): `unreachable` written by the orchestrator
-on a failed resync or failed session network phase; `realtime-unavailable`
-written by the SSE signals (debounced) AND by the orchestrator when a network
-phase succeeds while the stream is degraded — transport down OR any declared
-`realtimeLive` false (socket up but a subscription refused). The bounded
-recovery itself writes **nothing**; its observation resync applies the same
-verdict. `connected` ONLY on a complete resync AND a live stream (socket up
-AND every declared participant live; a successful resync with a dead or
-partially refused stream never displays "connected"); `null` on teardown;
-`expired` is written by the app wiring of `onAuthError` on an auth refusal
-(401 anywhere, 400 on `authRefresh`) — never on a network failure or a
-`403`/`404` (`forbidden` writes no status). Display priority:
-`expired > offline > unreachable > realtime-unavailable > connected`
-(`connected` stays silent).
+Status contract — the lib reports **observations**, `presence.ts` owns the
+display state and `StatusBarStore` only projects it. The orchestrator reports
+`unreachable` on a failed resync or session network phase, `realtime-unavailable`
+when a network phase succeeds while the stream is degraded (transport down OR
+any declared `realtimeLive` false), and `connected` ONLY on a complete resync
+AND a live stream; `forbidden` (`403`/`404`) reports nothing. The SSE signals
+report the transport itself: `up` on every `PB_CONNECT` (including the first),
+`down` after the 3 s loss debounce, `null` on teardown. `expired` comes from the
+app wiring of `onAuthError` (401 anywhere, 400 on `authRefresh`) and from any
+401 response.
+
+The derived display status follows `expired > offline > unreachable >
+realtime-down`, and "connected" stays silent. A positive proof refutes the
+degradation it contradicts: `PB_CONNECT` clears `unreachable` AND
+`realtime-down`, a 2xx response clears `unreachable` alone; `403`/`404`,
+`5xx` and aborted requests change nothing. While `unreachable`, the app runtime
+probes `pb.health.check()` every 15 s (never offline, never without a session,
+stopped as soon as an observation refutes it); `realtime-down` is never probed —
+SSE reconnection belongs to the SDK. The `online` handoff invalidates the
+pre-outage HTTP/SSE evidence: the previous status is not redisplayed, the state
+stays silent until the first new observation. `isLive()` treats an in-flight
+initial submit as live (pending, not dead); only a rejection removes the entry
+from the map and makes the declaration dead.
 
 ---
 
@@ -659,6 +668,8 @@ sequenceDiagram
 | `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)                           |
 | `pb-sync.ts`               | Barrel export — single entry point for stores                                                   |
 | `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`)                      |
+| `presence.ts`              | Derived connectivity — pure reducer over dated observations (no imports, no timers)             |
+| `presence-runtime.ts`      | Browser `online`/`offline` wiring + health probe while the server is unreachable                |
 | `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                                      |
 | `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap                         |
 | `aw-types.ts`              | `PbDoc` canonical shape + merge strategies                                                      |
@@ -706,7 +717,7 @@ interface PbSyncOptions<T> {
 | `unsubscribe`      | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Closes a specific realtime subscription. No-op for a rejected subscription.                                                                                                                                                                                                                                                                                                                                                                                             |
 | `unsubscribeAll`   | `() => Promise<void>`                                                   | Closes all realtime subscriptions (`active = false` BEFORE the SDK unsubscribe: an already-delivered event no longer writes to Dexie).                                                                                                                                                                                                                                                                                                                                  |
 | `isRegistered`     | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an entry lives in the map and will be submitted on the next `PB_CONNECT`. A network drop never makes it false. This is what `realtimeActive` and `ensureRealtime` consume.                                                                                                                                                                                                                                                        |
-| `isLive`           | `() => boolean`                                                         | The _live_ state: registered, socket up (`pb.realtime.isConnected`) and every initial submit accepted (later SDK re-submits are invisible; the orchestrator's fallback covers their 403). Used by display, never by re-arming.                                                                                                                                                                                                                                          |
+| `isLive`           | `() => boolean`                                                         | The _live_ state: registered and socket up (`pb.realtime.isConnected`). An in-flight initial submit is **pending, not dead** — a status verdict taken during establishment does not degrade. A rejection removes the entry (`isRegistered()` / `isLive()` false, error in `lastError()`, next `ensureRealtime` re-arms). Used by display, never by re-arming.                                                                                                           |
 | `lastError`        | `() => unknown`                                                         | Last establishment error (`null` after a success). A rejection is exposed here and consumed — no unhandled rejection. A `403` (`isSameAuth`: the socket's frozen auth no longer matches the client) is classified as `RealtimeAuthMismatchError` (exported) and reported to the orchestrator, which owns the single bounded reset protocol (declarations → SDK wipe → signals → re-arm). A late rejection of an entry already forgotten is classified but NOT reported. |
 
 #### CRUD

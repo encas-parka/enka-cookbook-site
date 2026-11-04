@@ -32,8 +32,8 @@
  * - **Realtime**: PocketBase SSE replaces Appwrite WebSocket. Each collection
  *   owns its subscription registry (`subscribe` / `unsubscribeAll`) and
  *   exposes the two states of ADR 0007: a subscription is *registered* while
- *   it lives in the map, *live* only when the socket is up and its initial
- *   submit was accepted. A rejected subscription removes itself and is
+ *   it lives in the map, *live* while the socket is up — an in-flight initial
+ *   submit is pending, not dead. A rejected subscription removes itself and is
  *   exposed through `lastError()` instead of leaking an unhandled rejection.
  * - **Pagination**: Uses `getFullList()` for initial sync (auto-paginates internally).
  * - **Batch**: Uses PocketBase native `pb.createBatch()` for bulk operations,
@@ -948,9 +948,7 @@ export function createSyncCollection<T extends PbDoc>(
    * Souscriptions enregistrées (ADR 0007) :
    * - `active` est le garde du handler SSE — passé à `false` AVANT le
    *   désabonnement, si bien qu'un événement déjà délivré n'écrit plus dans
-   *   Dexie pendant/après la purge d'identité ;
-   * - `accepted` passe à `true` quand le serveur a accepté la soumission
-   *   initiale (ce que `isLive()` exige, en plus de la socket haute).
+   *   Dexie pendant/après la purge d'identité.
    */
   interface SubscriptionEntry {
     ref: PbSubscriptionRef;
@@ -959,7 +957,6 @@ export function createSyncCollection<T extends PbDoc>(
     /** `query` brut normalisé — seconde clé de l'idempotence (`ensureSubscribed`). */
     queryKey: string;
     unsub: (() => Promise<void>) | null;
-    accepted: boolean;
     active: boolean;
   }
   const subscriptions = new Map<string, SubscriptionEntry>();
@@ -1374,7 +1371,6 @@ export function createSyncCollection<T extends PbDoc>(
       topic,
       queryKey: queryIdentity(subOptions?.query),
       unsub: null,
-      accepted: false,
       active: true,
     };
 
@@ -1461,7 +1457,6 @@ export function createSyncCollection<T extends PbDoc>(
           settle(false);
           return;
         }
-        entry.accepted = true;
         subscriptionError = null;
         settle(true);
       },
@@ -1581,17 +1576,18 @@ export function createSyncCollection<T extends PbDoc>(
   }
 
   /**
-   * Une souscription est vivante quand elle est enregistrée, que la socket
-   * SSE est haute ET que sa soumission initiale a été acceptée. Une perte
-   * réseau rend `isLive()` faux sans jamais désenregistrer (ADR 0007).
+   * Une souscription est vivante quand elle est **enregistrée** et que la
+   * socket SSE est haute (ADR 0007). Une soumission en attente n'est pas une
+   * souscription morte : un verdict de statut qui tombe pendant
+   * l'établissement ne dégrade donc pas l'affichage. Seul un **rejet** la
+   * rend morte — l'entrée quitte la map (`isRegistered()` faux, `isLive()`
+   * faux, prochain `ensureRealtime` qui ré-arme), l'erreur restant lisible
+   * par `lastError()`. Une perte réseau rend `isLive()` faux sans jamais
+   * désenregistrer.
    */
   function isLive(): boolean {
     if (subscriptions.size === 0) return false;
-    if (!pb.realtime.isConnected) return false;
-    for (const entry of subscriptions.values()) {
-      if (!entry.accepted) return false;
-    }
-    return true;
+    return pb.realtime.isConnected;
   }
 
   /** Dernière erreur d'établissement (null après un succès). */

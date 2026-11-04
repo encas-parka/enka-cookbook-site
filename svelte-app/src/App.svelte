@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { cleanupLegacyCaches, ensureDbReady } from "$lib/db-sync/pb-sync";
+  import { presence } from "$lib/db-sync/presence";
   import ErrorAlert from "./lib/components/ui/ErrorAlert.svelte";
   import HeaderNav from "./lib/components/HeaderNav.svelte";
   import SyncFreshnessBanner from "./lib/components/ui/SyncFreshnessBanner.svelte";
@@ -9,7 +10,6 @@
     globalState,
     sessionOrchestrator,
   } from "./lib/stores/GlobalState.svelte";
-  import { statusBarStore } from "./lib/stores/StatusBarStore.svelte";
   import { toastService } from "./lib/services/toast.service.svelte";
   import { describeBootError } from "$lib/utils/sync-error-messages";
   import { Router, navigateTo, preload, route } from "$lib/router";
@@ -177,11 +177,10 @@
     await globalState.refreshAuthAfterLogin();
     if (!globalState.isAuthenticated) return;
 
-    // La session est de nouveau valide : efface le statut « expired » (le
-    // resync qui suit tranchera entre « connected » et « unreachable »).
-    if (statusBarStore.serverStatus === "expired") {
-      statusBarStore.setServerStatus(null);
-    }
+    // La session est de nouveau valide : seule l'évidence d'expiration est
+    // effacée. Le statut de connectivité repart de zéro et ce sont les
+    // observations suivantes (resync, SSE) qui tranchent.
+    presence.recordAuthOk();
 
     // Ré-auth même compte : rester sur sa page (pas de redirection), resync
     // delta en fond, SSE rétabli. `refreshAuthAfterLogin` relance une

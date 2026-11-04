@@ -5,19 +5,20 @@
 /**
  * pb-realtime — signaux SSE (connect/disconnect) et cycle de vie auth.
  *
- * La lib signale, l'app décide : les statuts sortent par le callback
+ * La lib signale, l'app décide : l'état du transport sort par le callback
  * `onStatus` passé à l'init. Contrats épinglés :
- *  - la première connexion PB_CONNECT est consommée (hasConnectedOnce),
- *    les suivantes notifient les listeners de reconnexion (resync orchestrateur)
- *  - onDisconnect avec abonnés actifs → « realtime-unavailable » APRÈS le
- *    debounce de 3 s (le SDK tire onDisconnect à chaque cycle de backoff
- *    ~2 s — sans debounce, la StatusBar clignoterait)
- *  - une reconnexion dans la fenêtre de debounce annule l'affichage
- *    (micro-coupure jamais visible) tout en notifiant le resync
+ *  - `"up"` à CHAQUE `PB_CONNECT`, la première comprise (preuve : le serveur
+ *    émet sur le flux) ; la première n'en notifie pas moins un resync
+ *    (hasConnectedOnce : seule la suivante est une reconnexion)
+ *  - onDisconnect avec abonnés actifs → `"down"` APRÈS le debounce de 3 s (le
+ *    SDK tire onDisconnect à chaque cycle de backoff ~2 s — sans debounce, la
+ *    StatusBar clignoterait)
+ *  - une reconnexion dans la fenêtre de debounce annule le `down`
+ *    (micro-coupure jamais affichée) tout en notifiant le resync
  *  - onDisconnect sans abonné actif (autoclose propre, ex. logout) → jamais
- *    « realtime-unavailable »
- *  - le retour du SSE (PB_CONNECT) n'écrit JAMAIS « connected » — il
- *    déclenche le resync qui tranche (contrat des écrivains du statut)
+ *    `"down"`
+ *  - le retour du SSE n'écrit JAMAIS « connecté » — il déclenche le resync
+ *    qui tranche (contrat des écrivains du statut)
  *  - teardown : unsubscribe PB_CONNECT, hook retiré, callback null reçu,
  *    hasConnectedOnce réinitialisé (re-login = première connexion re-consommée)
  *  - échec d'abonnement au login (serveur injoignable) : résilient, sans crash
@@ -102,7 +103,7 @@ import {
 
 let reconnectCallCount = 0;
 let unregisterReconnect: (() => void) | null = null;
-let statuses: Array<"realtime-unavailable" | null> = [];
+let statuses: Array<"up" | "down" | null> = [];
 
 /** Câble les signaux vers le journal `statuses` (l'app fait de même). */
 function initSignals(): Promise<void> {
@@ -112,8 +113,8 @@ function initSignals(): Promise<void> {
   return initRealtimeSignals(handlers);
 }
 
-/** Dernier statut émis (null si aucun — même lecture que l'affichage). */
-function lastStatus(): "realtime-unavailable" | null {
+/** Dernier état émis (null si aucun — même lecture que l'affichage). */
+function lastStatus(): "up" | "down" | null {
   return statuses.length > 0 ? statuses[statuses.length - 1] : null;
 }
 
@@ -143,21 +144,23 @@ describe("pb-realtime signals", () => {
 
     fakeRealtime.emitConnect();
     expect(reconnectCallCount).toBe(0);
-    expect(lastStatus()).toBeNull();
+    // La première connexion est déjà une preuve de transport.
+    expect(lastStatus()).toBe("up");
 
     fakeRealtime.emitConnect();
     expect(reconnectCallCount).toBe(1);
+    expect(lastStatus()).toBe("up");
   });
 
-  it("émet « realtime-unavailable » seulement après le debounce de 3 s", async () => {
+  it("émet « down » seulement après le debounce de 3 s", async () => {
     await initSignals();
     fakeRealtime.emitConnect();
 
     fakeRealtime.emitDisconnect(["events"]);
     vi.advanceTimersByTime(2_999);
-    expect(lastStatus()).toBeNull();
+    expect(lastStatus()).toBe("up");
     vi.advanceTimersByTime(1);
-    expect(lastStatus()).toBe("realtime-unavailable");
+    expect(lastStatus()).toBe("down");
   });
 
   it("annule l'affichage si une reconnexion survient dans la fenêtre de debounce", async () => {
@@ -167,7 +170,7 @@ describe("pb-realtime signals", () => {
     fakeRealtime.emitDisconnect(["events"]);
     fakeRealtime.emitConnect();
     vi.advanceTimersByTime(5_000);
-    expect(lastStatus()).toBeNull();
+    expect(statuses).not.toContain("down");
     // la reconnexion notifie quand même le resync orchestrateur
     expect(reconnectCallCount).toBe(1);
   });
@@ -178,18 +181,18 @@ describe("pb-realtime signals", () => {
 
     fakeRealtime.emitDisconnect([]);
     vi.advanceTimersByTime(10_000);
-    expect(lastStatus()).toBeNull();
+    expect(statuses).toEqual(["up"]);
   });
 
   it("PB_CONNECT (retour du SSE) n'écrit jamais « connected » — le resync tranche", async () => {
     await initSignals();
     fakeRealtime.emitConnect();
 
-    // Reconnexions en série : aucun statut émis, seulement des resyncs.
+    // Reconnexions en série : seules des preuves de transport, aucun verdict.
     fakeRealtime.emitConnect();
     fakeRealtime.emitConnect();
     vi.advanceTimersByTime(10_000);
-    expect(statuses).toEqual([]);
+    expect(statuses).toEqual(["up", "up", "up"]);
     expect(reconnectCallCount).toBe(2);
   });
 
@@ -198,7 +201,7 @@ describe("pb-realtime signals", () => {
     fakeRealtime.emitConnect();
     fakeRealtime.emitDisconnect(["events"]);
     vi.advanceTimersByTime(3_000);
-    expect(lastStatus()).toBe("realtime-unavailable");
+    expect(lastStatus()).toBe("down");
 
     await teardownRealtimeSignals();
     expect(fakeRealtime.unsubscribeCalls).toBe(1);

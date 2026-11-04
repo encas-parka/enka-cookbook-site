@@ -1,57 +1,45 @@
 /**
- * StatusBarStore — état centralisé pour le composant StatusBar.
+ * StatusBarStore — projection de la connectivité pour le composant StatusBar.
  *
- * Sources de statut :
- *   - offline (géré automatiquement par le composant StatusBar)
- *   - serveur : écrivains uniques (contrat ADR 0005/0007) — les signaux SSE
- *     écrivent « realtime-unavailable » (perte stable, debouncée) et null
- *     (teardown) via le callback câblé dans GlobalState ; l'orchestrateur de
- *     session écrit « unreachable » (resync ou phase réseau en échec),
- *     « realtime-unavailable » (phase réseau réussie mais SSE bas — HTTP
- *     répond, le direct est coupé) et « connected » (resync complet ET SSE
- *     haut — jamais sur le seul retour du SSE) via le callback de son
- *     câblage ; « expired » est écrit par le câblage app de `onAuthError` —
- *     `401` sur toute opération, `400` seulement sur `authRefresh` (ou
- *     `response.code === 401`) ; un `400` de validation sur un fetch est une
- *     passe incomplète, jamais « Session expirée ». Aucun statut sur un échec
- *     réseau (`status 0`). Un refus de permission ou un introuvable
- *     (`403`/`404`, outcome `forbidden`) n'écrit **aucun** statut : ni
- *     « Session expirée » ni « Serveur indisponible ». Priorité d'affichage :
- *     expired > unreachable > realtime-unavailable > connected.
- *   - lock by others / lock by me (poussé par les pages d'édition)
+ * Le statut serveur n'est plus **écrit** ici : il est projeté depuis
+ * `presence` (`$lib/db-sync/presence`), seul propriétaire de l'évidence
+ * (réponses HTTP 2xx, `PB_CONNECT`, verdicts de passe, sonde de santé, réseau
+ * local). Ce store ne garde en propre que le lock d'édition, qui est un état
+ * de page.
  *
- * La priorité d'affichage (composant) est : expired > offline > unreachable >
- * realtime-unavailable > lock by others > lock by me.
+ * Priorité d'affichage (composant) : expired > offline > unreachable >
+ * realtime-down > lock by others > lock by me ; « connecté » est silencieux.
  */
+
+import { presence, type PresenceStatus } from "$lib/db-sync/presence";
 
 export type LockStatus =
   | { type: "locked-by-me" }
   | { type: "locked-by-other"; userName: string }
   | null;
 
-export type ServerStatus =
-  "connected" | "realtime-unavailable" | "unreachable" | "expired" | null;
-
 class StatusBarStore {
   #lockStatus = $state<LockStatus>(null);
-  #serverStatus = $state<ServerStatus>(null);
+  /** Miroir réactif de la présence — jamais écrit par un tiers. */
+  #status = $state<PresenceStatus | null>(presence.status);
 
-  get lockStatus(): LockStatus {
-    return this.#lockStatus;
-  }
-
-  get serverStatus(): ServerStatus {
-    return this.#serverStatus;
+  constructor() {
+    presence.subscribe(() => {
+      this.#status = presence.status;
+    });
   }
 
   /**
-   * Met à jour le statut du serveur.
-   * Appelé par les deux câblages app des signaux serveur : callback
-   * `onStatus` de pb-realtime et de l'orchestrateur de session (voir
-   * l'entête — écrivains uniques).
+   * État de connectivité affichable (`null` = rien à signaler). Dérivé de
+   * `presence` : une preuve positive levée par `PB_CONNECT` ou une réponse
+   * 2xx disparaît sans attendre le prochain resync.
    */
-  setServerStatus(status: ServerStatus) {
-    this.#serverStatus = status;
+  get status(): PresenceStatus | null {
+    return this.#status;
+  }
+
+  get lockStatus(): LockStatus {
+    return this.#lockStatus;
   }
 
   /**

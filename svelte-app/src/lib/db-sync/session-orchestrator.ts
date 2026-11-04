@@ -21,15 +21,17 @@
  * les souscriptions manquantes (`ensureRealtime`) : le SDK PocketBase ne
  * retente pas une souscription dont la tentative initiale a échoué.
  *
- * Contrat du statut serveur (écriture via le callback `onStatus`, l'app
- * câble l'affichage) : `unreachable` sur échec de resync ou de phase réseau,
- * `realtime-unavailable` quand une phase réseau réussit alors que le direct
- * est dégradé (transport SSE bas OU une déclaration `realtimeLive` fausse —
- * souscription refusée alors que la socket est haute), `connected` sur
- * resync complet ET direct vivant (ADR 0007 §3/§6). Un resync réussi avec
- * SSE mort ne produit pas « connecté ». Les signaux SSE écrivent
- * `realtime-unavailable` (`pb-realtime.ts`) ; la remise à null reste au
- * teardown.
+ * Contrat du statut serveur (écriture via le callback `onStatus`, l'app en
+ * fait une observation de présence — `presence.ts` en dérive l'affichage) :
+ * `unreachable` sur échec de resync ou de phase réseau, `realtime-unavailable`
+ * quand une phase réseau réussit alors que le direct est dégradé (transport
+ * SSE bas OU une déclaration `realtimeLive` fausse — souscription refusée
+ * alors que la socket est haute), `connected` sur resync complet ET direct
+ * vivant (ADR 0007 §3/§6). Un resync réussi avec SSE mort ne produit pas
+ * « connecté ». Les signaux SSE signalent l'état du transport (`up`/`down`) ;
+ * la remise à `null` reste au teardown. Une souscription **en attente** n'est
+ * pas dégradée (`isLive()`), sinon un verdict tombé pendant l'établissement
+ * afficherait un faux « temps réel indisponible ».
  *
  * Récupération bornée (ADR 0007 §8) : un `403` `isSameAuth` déclenche **une**
  * récupération par session, qui est un protocole de reset complet —
@@ -955,10 +957,11 @@ export class SessionOrchestrator {
 
   /**
    * État observé du direct (ADR 0007 §3) : socket haute **et** toutes les
-   * déclarations realtime vivantes. Les participants sans souscription à
-   * maintenir (event-scoped hors scope, visiteur) rendent `true` — ils ne
-   * dégradent pas le verdict. Aucun participant déclaré : vrai (rien à
-   * contredire).
+   * déclarations realtime vivantes — une soumission en attente compte comme
+   * vivante, seul un rejet retire la déclaration. Les participants sans
+   * souscription à maintenir (event-scoped hors scope, visiteur) rendent
+   * `true` — ils ne dégradent pas le verdict. Aucun participant déclaré :
+   * vrai (rien à contredire).
    */
   #realtimeIsLive(): boolean {
     if (!pb.realtime.isConnected) return false;

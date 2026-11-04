@@ -7,8 +7,10 @@
  *
  * Deux états distincts : « enregistrée » (`isRegistered()`, l'entrée vit dans
  * la map et sera soumise au prochain PB_CONNECT) et « vivante » (`isLive()`,
- * enregistrée + socket haute + soumission initiale acceptée). Une perte
- * réseau ne désenregistre jamais ; un rejet d'établissement, si.
+ * enregistrée + socket haute). Une soumission **en attente** est vivante : le
+ * verdict de statut qui tombe pendant l'établissement ne dégrade pas
+ * l'affichage. Une perte réseau ne désenregistre jamais ; un rejet
+ * d'établissement, si — il retire l'entrée et rend la souscription morte.
  *
  * Seam : vraie `createSyncCollection` + vrai Dexie (fake-indexeddb) +
  * transport factice dont le `subscribe` est pilotable. Aucun `pb.realtime`
@@ -17,6 +19,7 @@
  * Contrats épinglés :
  *  - rejet d'établissement → entrée retirée (`isRegistered()` faux),
  *    `ref.established === false`, erreur exposée, aucune promesse non gérée ;
+ *  - soumission en attente → `isLive()` vraie (en attente n'est pas morte) ;
  *  - succès → `established === true`, `isLive()` suit la socket ;
  *  - `unsubscribeAll` neutralise le handler AVANT le désabonnement : un
  *    événement déjà délivré n'écrit pas dans Dexie ;
@@ -118,6 +121,42 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
     expect(changes).toEqual([true, false]);
     // `col` n'est jamais souscrit : garde-fou de construction.
     expect(col.isRegistered()).toBe(false);
+  });
+
+  it("soumission en attente : vivante ; un rejet la rend morte", async () => {
+    let resolveSubscribe!: (unsub: () => Promise<void>) => void;
+    let rejectSubscribe!: (err: unknown) => void;
+    fake.collection = () => ({
+      subscribe: vi.fn(
+        () =>
+          new Promise<() => Promise<void>>((resolve, reject) => {
+            resolveSubscribe = resolve;
+            rejectSubscribe = reject;
+          }),
+      ),
+    });
+    const col = eventsCollection(fake);
+
+    const ref = col.subscribe();
+    // Soumission non réglée, socket haute : la déclaration est en attente,
+    // pas morte — un verdict de resync tombé ici ne dégrade pas le statut.
+    expect(col.isRegistered()).toBe(true);
+    expect(col.isLive()).toBe(true);
+
+    rejectSubscribe(new Error("realtime refused"));
+    await expect(ref.established).resolves.toBe(false);
+
+    // Le rejet retire l'entrée : plus enregistrée, plus vivante, observable.
+    expect(col.isRegistered()).toBe(false);
+    expect(col.isLive()).toBe(false);
+    expect(col.lastError()).toBeInstanceOf(Error);
+
+    // La ré-inscription repart d'une entrée en attente, donc vivante.
+    const again = col.subscribe();
+    expect(col.isLive()).toBe(true);
+    resolveSubscribe(async () => {});
+    await expect(again.established).resolves.toBe(true);
+    expect(col.isLive()).toBe(true);
   });
 
   it("établissement accepté : vivante seulement si la socket est haute", async () => {

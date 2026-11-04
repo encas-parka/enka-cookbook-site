@@ -10,11 +10,11 @@ import {
 } from "../services/pb-auth";
 import { nativeTeamsStore } from "./NativeTeamsStore.svelte";
 import { eventsStore } from "./EventsStore.svelte";
-import { statusBarStore } from "./StatusBarStore.svelte";
 import { syncFreshnessStore } from "./SyncFreshnessStore.svelte";
 import {
   db,
   pb,
+  presence,
   syncRegistry,
   initRealtimeSignals,
   SessionOrchestrator,
@@ -60,12 +60,17 @@ function parseExternalIdentity(
 }
 
 /**
- * Câblage app des signaux SSE : la lib signale, l'affichage écrit ici
- * (StatusBar). Un seul consommateur — les statuts orchestrateur passent par
- * le callback du câblage ci-dessous, même écrivain final.
+ * Câblage app des signaux SSE : la lib signale l'état du transport, l'app en
+ * fait une **observation** de présence. `"up"` (chaque `PB_CONNECT`) prouve
+ * le serveur joignable et le transport haut ; `"down"` (perte stable
+ * débouncée) le dégrade ; `null` clos la session.
  */
 const realtimeSignalHandlers: RealtimeSignalHandlers = {
-  onStatus: (status) => statusBarStore.setServerStatus(status),
+  onStatus: (state) => {
+    if (state === "up") presence.recordSseUp();
+    else if (state === "down") presence.recordSseDown();
+    else presence.recordSessionEnded();
+  },
 };
 
 /**
@@ -75,9 +80,15 @@ const realtimeSignalHandlers: RealtimeSignalHandlers = {
  * (visibilitychange/pageshow/online/reconnexion SSE) ici.
  */
 export const sessionOrchestrator = new SessionOrchestrator({
-  onStatus: (status) => statusBarStore.setServerStatus(status),
+  // Le verdict de direct est une observation : la présence en dérive
+  // l'affichage, et une preuve positive ultérieure la réfute.
+  onStatus: (status) => {
+    if (status === "unreachable") presence.recordPass("incomplete");
+    else presence.recordRealtime(status === "connected");
+  },
   // Fraîcheur : canal distinct de la connectivité (ADR 0009 §6).
   onSyncPass: (outcome, lastSyncAt) => {
+    presence.recordPass(outcome);
     void syncFreshnessStore.recordPassWithCache(outcome, lastSyncAt);
   },
   isAuthenticated: () => globalState.isAuthenticated,
@@ -95,7 +106,7 @@ export const sessionOrchestrator = new SessionOrchestrator({
    * et `forbidden` sans modale.
    */
   onAuthError: () => {
-    statusBarStore.setServerStatus("expired");
+    presence.recordAuthExpired();
     globalState.openAuthModal({ expired: true });
   },
 });

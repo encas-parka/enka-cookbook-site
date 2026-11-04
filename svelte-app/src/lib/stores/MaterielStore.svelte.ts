@@ -24,6 +24,7 @@ import {
   RecordForbiddenError,
   RecordReferencedError,
   syncRegistry,
+  SyncBatchLimitError,
   type PbSyncBatch,
 } from "$lib/db-sync/pb-sync";
 import {
@@ -66,6 +67,8 @@ export class EventMaterielSyncError extends Error {
 
 const LOAN_SYNC_FAILED_MESSAGE =
   "L'opération sur la réservation et la liste du matériel de l'événement a échoué. Aucune modification n'a été appliquée.";
+const LOAN_BATCH_TOO_LARGE_MESSAGE =
+  "Cette réservation contient trop de matériels pour être enregistrée en une seule transaction. Réduisez le nombre de lignes puis réessayez.";
 const LOAN_APPLIED_REPAIR_FAILED_MESSAGE =
   "La réservation a été enregistrée, mais l'affichage local n'a pas pu être rafraîchi. Rechargez la page.";
 
@@ -89,13 +92,19 @@ interface LoanUpdateInput {
  * l'appelant doit relire le serveur avant de conclure.
  */
 function isDefinitelyNotCommitted(err: unknown): boolean {
+  if (err instanceof SyncBatchLimitError) return true;
   const status = (err as { status?: unknown }).status;
   return typeof status === "number" && status >= 400 && status < 500;
 }
 
-/** Erreur métier d'une écriture de prêt. */
+/** Erreur métier d'une écriture de prêt, du cas le plus actionnable au générique. */
 function toLoanWriteError(err: unknown): EventMaterielSyncError {
-  return new EventMaterielSyncError(LOAN_SYNC_FAILED_MESSAGE, { cause: err });
+  return new EventMaterielSyncError(
+    err instanceof SyncBatchLimitError
+      ? LOAN_BATCH_TOO_LARGE_MESSAGE
+      : LOAN_SYNC_FAILED_MESSAGE,
+    { cause: err },
+  );
 }
 
 const LOAN_DATE_FIELDS = new Set(["startDate", "endDate", "returnedAt"]);
@@ -783,6 +792,11 @@ export class MaterielStore {
         const { records } = await batch.send();
         return enrichLoanFromDb(records[0] as unknown as MaterielLoan);
       } catch (err) {
+        if (err instanceof SyncBatchLimitError) {
+          // Refus client AVANT tout envoi : rien n'a pu committer.
+          if (projectsToEvent) throw toLoanWriteError(err);
+          throw err;
+        }
         // Réponse perdue : le lot a pu committer (prêt ET projection, même
         // transaction). La clé d'intention retrouve le prêt ; la projection
         // est réparée par relecture serveur, sans réécrire ni dupliquer.

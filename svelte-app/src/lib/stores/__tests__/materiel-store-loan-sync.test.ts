@@ -324,6 +324,35 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     expect(local.every((i) => i.eventId === otherEventId)).toBe(true);
   });
 
+  it("createLoan trop volumineux : message métier actionnable, aucun envoi", async () => {
+    await seedAndInitialize();
+    const materiels: MaterielLoanItem[] = Array.from(
+      { length: 25 },
+      (_, index) => ({
+        materielId: `t12bulk${String(index).padStart(8, "0")}`,
+        materielName: `Bulk-${String(index).padStart(2, "0")}`,
+        quantity: 1,
+      }),
+    );
+
+    let thrown: unknown = null;
+    try {
+      await materielStore.createLoan(loanPayload(materiels));
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(EventMaterielSyncError);
+    expect((thrown as Error).message).toContain("trop de matériels");
+    expect(((thrown as Error).cause as Error)?.name).toBe(
+      "SyncBatchLimitError",
+    );
+    // Refusé AVANT l'envoi : jamais découpé, rien de committé.
+    expect(await serverLoans()).toHaveLength(0);
+    expect(await serverItems()).toHaveLength(0);
+    expect(await db.materielLoans.toArray()).toHaveLength(0);
+  });
+
   it("completeLoanWithReturn : stock, prêt et projection dans le même lot", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());

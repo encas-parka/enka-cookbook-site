@@ -598,6 +598,20 @@ Dexie cache triggers a targeted server read of the loan's projections
 read fills the removal set when the cache has no row for the loan. A failed
 read falls back to the cache and never blocks the write.
 
+**Size ceiling, per operation** (N = loan lines; past the ceiling
+`SyncBatchLimitError` is thrown unchanged — never split):
+
+| Operation                              | Sub-requests                                              | Max N |
+| -------------------------------------- | --------------------------------------------------------- | ----- |
+| create (new projection)                | `1 + 2N`                                                  | 24    |
+| update, same event                     | up to `1 + 3N` (updates, creations, removals)             | 16    |
+| update, event change                   | up to `1 + 4N` (old-event removals + new-event creations) | 12    |
+| return (`materiel` stock + projection) | up to `1 + 2N`                                            | 24    |
+| delete / refuse / cancel               | up to `1 + 2N`                                            | 24    |
+
+The app maps the limit to an actionable message (reduce the loan lines); the
+loan is refused as a whole, never saved in successive transactions.
+
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
 sequenceDiagram

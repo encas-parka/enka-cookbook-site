@@ -339,9 +339,9 @@ on the server — the primitive tranches both ways.
 - `created`/`updated` are stripped from the body (`keepId=true` strip) — the
   server owns the timestamps on both legs.
 - Local mirror: rows with an id are written optimistically (patch on an
-  existing row, plain put otherwise); the confirmed `bulkPut` after `send()`
-  replaces them with the server state. Id-less upserts mirror only from the
-  confirmation.
+  existing row, plain put otherwise), bumping their local `_rev` too; the
+  confirmed `bulkPut` after `send()` replaces them with the server state.
+  Id-less upserts mirror only from the confirmation.
 - Rollback on batch failure: snapshots of pre-existing rows are restored, and
   the rows an optimistic upsert **created** (no pre-batch snapshot) are
   deleted — a failed batch leaves no orphan line behind.
@@ -452,6 +452,18 @@ itself (record deleted server-side, or update-rule rejection — PB answers 404
 there) throws `RecordDeletedError` after purging the local row (hard delete —
 ADR 0006).
 
+**Local revision `_rev`.** `updated` is server truth and is never faked to make
+an optimistic write visible. The optimistic write bumps an integer `_rev` stored
+beside the record (`{ ...data, _rev: (current._rev ?? 0) + 1 }`) and leaves
+`updated` untouched; the rollback restores the whole snapshot, previous revision
+included. `_rev` is not a PocketBase field: `stripSystemFields()` removes it from
+every outbound payload (`create`, `update`, upsert and batch legs alike — an
+unknown field is a 400 server-side). Reactive bridges compare the pair
+`(updated, _rev)` and derivation fingerprints (`ProductsStore`) include it, so an
+edit and its rollback are visible before the server confirms. On success the
+server record replaces the optimistic state and the new `updated` becomes the
+visible signal.
+
 ```mermaid
 %%{"init": {"theme": "base", "themeVariables": {"background":"#f8f9fa","primaryColor":"#e8f0fe","secondaryColor":"#fef3e2","tertiaryColor":"#e8f5e9","lineColor":"#555","fontSize":"13px"}, "sequence": {"wrap":true,"width":180,"actorMargin":70,"messageMargin":36,"boxMargin":10,"noteMargin":10}}}%%
 sequenceDiagram
@@ -474,7 +486,7 @@ sequenceDiagram
         end
     end
 
-    SC->>DX: put optimistic
+    SC->>DX: update optimistic (+ _rev)
 
     alt merge strategies
         SC->>PB: getOne(id)
@@ -486,7 +498,7 @@ sequenceDiagram
 
     alt success
         PB-->>SC: confirmed
-        SC->>DX: put confirmed
+        SC->>DX: update confirmed (updated advances)
         SC-->>UI: return result
     else failure
         PB-->>SC: error
@@ -513,7 +525,7 @@ sequenceDiagram
     end
 
     UI->>B: .send()
-    B->>DX: snapshot + optimistic apply
+    B->>DX: snapshot + optimistic apply (+ _rev)
     B->>PB: batch.send()
 
     alt all succeed
@@ -592,11 +604,11 @@ interface PbSyncOptions<T> {
 
 #### CRUD
 
-| Method   | Signature                                                                         | Description                                                                                                                                                                                                                                                                                                |
-| -------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create` | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>` | Creates a record on PocketBase (client id preserved), then mirrors to Dexie.                                                                                                                                                                                                                               |
-| `update` | `(id: string, data: Partial<T>, options?: { merge?: boolean }) => Promise<T>`     | Optimistic write to Dexie, then PocketBase. On failure, rolls back Dexie. Merge strategies apply write-side by default; `{ merge: false }` skips them for a destructive write (removing a keyed entry). Missing from cache: attaches the server record first; `RecordNotFoundError` when absent from both. |
-| `remove` | `(id: string) => Promise<void>`                                                   | Hard-deletes from Dexie and PocketBase. Rolls back on failure. A 404 from the server is treated as already-deleted (idempotent).                                                                                                                                                                           |
+| Method   | Signature                                                                         | Description                                                                                                                                                                                                                                                                                                                                                                        |
+| -------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create` | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>` | Creates a record on PocketBase (client id preserved), then mirrors to Dexie.                                                                                                                                                                                                                                                                                                       |
+| `update` | `(id: string, data: Partial<T>, options?: { merge?: boolean }) => Promise<T>`     | Optimistic write to Dexie (bumps the local `_rev`, never sent), then PocketBase. On failure, rolls back Dexie to the previous state and revision. Merge strategies apply write-side by default; `{ merge: false }` skips them for a destructive write (removing a keyed entry). Missing from cache: attaches the server record first; `RecordNotFoundError` when absent from both. |
+| `remove` | `(id: string) => Promise<void>`                                                   | Hard-deletes from Dexie and PocketBase. Rolls back on failure. A 404 from the server is treated as already-deleted (idempotent).                                                                                                                                                                                                                                                   |
 
 #### Batch & Upsert
 

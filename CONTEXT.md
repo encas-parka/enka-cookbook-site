@@ -94,3 +94,47 @@ _Avoid_: rupture, stock mort
 **Fiche de retour**:
 L'export Markdown de l'état de retour, reflétant la saisie en cours (déclarations non encore enregistrées) autant que l'état persisté.
 _Avoid_: bon de retour, inventaire de retour
+
+## Connectivité et synchronisation
+
+**Badge de connectivité**:
+Pastille persistante, en bas à droite, qui décrit l'état de la connexion au
+serveur. Jamais un retour d'action : un geste utilisateur s'acquitte par un
+toast.
+_Avoid_: toast réseau, notification de connexion
+
+**Temps réel indisponible**:
+Le serveur répond, mais les changements des autres utilisateurs n'arrivent plus
+en direct ; la prochaine synchronisation les rattrapera. Le remède est
+d'attendre le rétablissement du direct, pas de recharger.
+_Avoid_: hors ligne (le réseau peut être intact), SSE coupé
+
+**Serveur indisponible**:
+Aucune requête n'aboutit ; l'écran continue d'afficher les données du cache.
+Se distingue d'un refus d'accès (le serveur répond) et d'une session expirée
+(le serveur répond mais refuse l'identité).
+_Avoid_: erreur réseau, serveur mort
+
+**Hors ligne**:
+Le navigateur n'a plus de réseau. Se distingue de « Serveur indisponible », où
+le réseau fonctionne mais le serveur ne répond pas.
+_Avoid_: déconnecté (réservé à la session)
+
+**Session expirée**:
+Le serveur répond mais refuse l'identité présentée ; le seul remède est de se
+reconnecter.
+_Avoid_: déconnecté, hors ligne
+
+**État serein**:
+Absence de badge. C'est l'état normal : la connectivité ne s'annonce que
+lorsqu'elle est dégradée.
+
+**Fraîcheur**:
+Bannière discrète indiquant l'âge de la dernière synchronisation complète. Ne
+dit jamais la connectivité, et la connectivité ne dit jamais la fraîcheur.
+_Avoid_: bannière hors ligne, bannière de connexion
+
+**Toast**:
+Retour transitoire d'une action utilisateur (succès, échec, avertissement). Ne
+porte jamais un état de connexion.
+_Avoid_: notification, popup

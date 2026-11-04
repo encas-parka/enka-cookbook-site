@@ -40,6 +40,20 @@ if (typeof Element !== "undefined" && !Element.prototype.getAnimations) {
   Element.prototype.getAnimations = () => [];
 }
 
+// jsdom n'implémente pas non plus Web Animations : une transition Svelte
+// (`transition:fade` d'une page) appelle `element.animate`. Stub minimal —
+// la transition ne porte aucun contrat testé (le visuel reste du ressort du
+// click-through, ADR 0004).
+if (typeof Element !== "undefined" && !Element.prototype.animate) {
+  Element.prototype.animate = function () {
+    return {
+      finished: Promise.resolve(),
+      cancel() {},
+      onfinish: null,
+    } as unknown as Animation;
+  };
+}
+
 // jsdom n'implémente pas IntersectionObserver — sv-router (createRouter →
 // preloadOnHover) le construit à l'IMPORT du module $lib/router : tout
 // composant qui importe navigate/p fait tomber le montage sans ce stub.

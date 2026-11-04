@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import {
     Plus,
     LoaderCircle,
@@ -31,6 +30,7 @@
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
@@ -53,6 +53,7 @@
     downloadFile,
     toSlug,
   } from "$lib/utils/share-utils";
+  import { createScopedInit } from "$lib/utils/scoped-init.svelte";
   import {
     getMaterielTypeConfig,
     getEventMaterielStatusConfig,
@@ -390,34 +391,18 @@
   }
 
   // Init keyée sur l'id — « init par id, jamais par montage » : sv-router
-  // réutilise le composant entre /event/A et /event/B, l'effet rejoue donc
-  // l'initialisation au changement d'id (le store reset son bridge seul).
-  let initialisedFor = $state<string | null>(null);
-  // Non réactif : anti-doublon pendant l'init, sans déclencher de re-run.
-  let initInFlightFor: string | null = null;
-
-  $effect(() => {
-    if (!eventId || !currentEvent) return;
-    if (initialisedFor === eventId || initInFlightFor === eventId) return;
-
-    initInFlightFor = eventId;
-    const id = eventId;
-    void untrack(async () => {
-      try {
-        await eventMaterielStore.initializeForEvent(id);
-        // Succès seul marque l'init faite : un échec laisse l'id « non fait »
-        // et le prochain re-run de l'effet (changement d'event, arrivée de la
-        // donnée) retente.
-        initialisedFor = id;
-      } catch (error) {
-        console.error(
-          "[EventMaterielPage] Erreur lors de l'initialisation:",
-          error,
-        );
-      } finally {
-        if (initInFlightFor === id) initInFlightFor = null;
-      }
-    });
+  // réutilise le composant entre /event/A et /event/B. Le verdict décide du
+  // marquage : ready/stale seulement ; failed ouvre « Réessayer » sans
+  // marquer (ADR 0009 §2).
+  const eventInit = createScopedInit({
+    key: () => (eventId && currentEvent ? eventId : null),
+    init: (id) => eventMaterielStore.initializeForEvent(id),
+    retry: (id) => eventMaterielStore.retry(id),
+    onError: (error) =>
+      console.error(
+        "[EventMaterielPage] Erreur lors de l'initialisation:",
+        error,
+      ),
   });
 </script>
 
@@ -535,6 +520,16 @@
           Matériel ({eventMaterielStore?.count})- {currentEvent?.name}
         </h2>
       </div>
+
+      {#if eventInit.failedFor === eventId && eventMaterielStore.count === 0}
+        <div class="mb-4">
+          <RetryNotice
+            message="Impossible de charger le matériel et aucune copie locale n'est disponible."
+            retrying={eventInit.retrying}
+            onRetry={() => eventInit.retry()}
+          />
+        </div>
+      {/if}
 
       <!-- Bloc Documents attachés -->
       <EventDocumentsBloc
@@ -712,7 +707,7 @@
         </div>
       {/if}
 
-      {#if eventMaterielStore.error}
+      {#if eventMaterielStore.error && eventInit.failedFor !== eventId}
         <div class="alert alert-error mt-4">
           {eventMaterielStore.error}
         </div>

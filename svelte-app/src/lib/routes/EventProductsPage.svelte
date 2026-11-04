@@ -39,6 +39,7 @@
   import EventStats from "$lib/components/EventStats.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { globalState, hoverHelp } from "$lib/stores/GlobalState.svelte";
   // Services
   import { toastService } from "$lib/services/toast.service.svelte";
@@ -47,7 +48,6 @@
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
 
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
-  import { untrack } from "svelte";
   import { fade } from "svelte/transition";
 
   import { route } from "$lib/router";
@@ -63,6 +63,7 @@
     downloadFile,
     toSlug,
   } from "$lib/utils/share-utils";
+  import { createScopedInit } from "$lib/utils/scoped-init.svelte";
 
   // Mapping des icônes pour les statuts d'achat
   const statusIcons = {
@@ -168,28 +169,22 @@
   // ProductsStore se matérialise à l'ARRIVÉE de l'event : le guard
   // (`ensureEvent`) garantit la cible au montage, cet effet couvre le reste
   // (cache froid, changement d'event sans remontage du composant).
-  // Idempotent par eventId — une mutation de l'event ne rejoue jamais
-  // l'initialisation (le work n'est pas une dépendance).
-  let initializedFor = $state<string | null>(null);
-
-  $effect(() => {
-    if (!eventId || !currentEvent) return;
-    if (initializedFor === eventId) return;
-
-    initializedFor = eventId;
-    isLoading = true;
-    void untrack(async () => {
-      try {
-        await productsStore.initialize(eventId);
-      } catch (error) {
-        console.error(
-          "[EventProductsPage] Erreur lors de l'initialisation:",
-          error,
-        );
-      } finally {
+  // Le verdict décide du marquage : ready/stale seulement ; failed ouvre
+  // « Réessayer » sans marquer (ADR 0009 §2).
+  const eventInit = createScopedInit({
+    key: () => (eventId && currentEvent ? eventId : null),
+    init: (id) => {
+      isLoading = true;
+      return productsStore.initialize(id).finally(() => {
         isLoading = false;
-      }
-    });
+      });
+    },
+    retry: (id) => productsStore.retry(id),
+    onError: (error) =>
+      console.error(
+        "[EventProductsPage] Erreur lors de l'initialisation:",
+        error,
+      ),
   });
 
   // Fonctions pour contrôler l'ouverture/fermeture
@@ -385,8 +380,9 @@
     'ml-96 print:ml-0'} "
   transition:fade
 >
-  {#if isLoading}
-    <!-- Skeletons pendant le chargement -->
+  {#if isLoading && !(eventId && productsStore.hasDataFor(eventId))}
+    <!-- Skeletons pendant le chargement — levés dès que le cache du périmètre
+         est rendu (cache-first), sans attendre la fin de la passe réseau. -->
     <div class="space-y-6">
       <!-- Skeleton header -->
       <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
@@ -440,6 +436,15 @@
     </div>
   {:else}
     <!-- Contenu une fois chargé -->
+    {#if eventInit.failedFor === eventId && !(eventId && productsStore.hasDataFor(eventId))}
+      <div class="mb-4">
+        <RetryNotice
+          message="Impossible de charger les produits et aucune copie locale n'est disponible."
+          retrying={eventInit.retrying}
+          onRetry={() => eventInit.retry()}
+        />
+      </div>
+    {/if}
     <div
       class="rounded-box border-base-300 bg-base-100 flex flex-wrap items-baseline justify-between gap-4 border-2 p-4 print:hidden"
     >

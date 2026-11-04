@@ -1,6 +1,5 @@
 <script lang="ts">
   import { fade } from "svelte/transition";
-  import { untrack } from "svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -8,8 +7,10 @@
   import { route } from "$lib/router";
   import { getContributors } from "$lib/utils/event-stats-helpers";
   import { normalizeTaskOn } from "$lib/utils/event-todo.utils";
+  import { createScopedInit } from "$lib/utils/scoped-init.svelte";
   import EventTodoList from "$lib/components/eventTodo/EventTodoList.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { ListTodo } from "@lucide/svelte";
   import { online } from "svelte/reactivity/window";
 
@@ -39,34 +40,15 @@
   );
 
   // Init keyée sur l'id — « init par id, jamais par montage » : sv-router
-  // réutilise le composant entre /event/A et /event/B, l'effet rejoue donc
-  // l'initialisation au changement d'id (le store reset son bridge seul).
-  let initialisedFor = $state<string | null>(null);
-  // Non réactif : anti-doublon pendant l'init, sans déclencher de re-run.
-  let initInFlightFor: string | null = null;
-
-  $effect(() => {
-    if (!eventId || !currentEvent) return;
-    if (initialisedFor === eventId || initInFlightFor === eventId) return;
-
-    initInFlightFor = eventId;
-    const id = eventId;
-    void untrack(async () => {
-      try {
-        await eventTodosStore.initializeForEvent(id);
-        // Succès seul marque l'init faite : un échec laisse l'id « non fait »
-        // et le prochain re-run de l'effet (changement d'event, arrivée de la
-        // donnée) retente.
-        initialisedFor = id;
-      } catch (error) {
-        console.error(
-          "[EventTodosPage] Erreur lors de l'initialisation:",
-          error,
-        );
-      } finally {
-        if (initInFlightFor === id) initInFlightFor = null;
-      }
-    });
+  // réutilise le composant entre /event/A et /event/B. Le verdict décide du
+  // marquage : ready/stale seulement ; failed ouvre « Réessayer » sans
+  // marquer (ADR 0009 §2).
+  const eventInit = createScopedInit({
+    key: () => (eventId && currentEvent ? eventId : null),
+    init: (id) => eventTodosStore.initializeForEvent(id),
+    retry: (id) => eventTodosStore.retry(id),
+    onError: (error) =>
+      console.error("[EventTodosPage] Erreur lors de l'initialisation:", error),
   });
 
   // Max-width based on number of types
@@ -117,6 +99,15 @@
           Tâches ({eventTodosStore.todos.length}) - {currentEvent.name}
         </h2>
       </div>
+      {#if eventInit.failedFor === eventId && eventTodosStore.todos.length === 0}
+        <div class="mb-4">
+          <RetryNotice
+            message="Impossible de charger les tâches et aucune copie locale n'est disponible."
+            retrying={eventInit.retrying}
+            onRetry={() => eventInit.retry()}
+          />
+        </div>
+      {/if}
       <EventTodoList
         eventId={currentEvent.id}
         todos={eventTodosStore.todos}

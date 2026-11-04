@@ -530,23 +530,32 @@ export function createSyncCollection<T extends PbDoc>(
    * - Un id tombstoné n'est jamais réinséré : une suppression reçue survit à
    *   une réponse en vol.
    *
-   * `tombstoned` doit provenir de la transaction courante. Retourne `false`
-   * quand l'écriture est abandonnée.
+   * `tombstoned` doit provenir de la transaction courante. `stillValid` est
+   * la garde du handler temps réel, revérifiée après la lecture locale (une
+   * livraison désabonnée n'écrit pas). Retourne `false` quand l'écriture est
+   * abandonnée — le handler s'en sert pour éviter un re-scan inutile.
    */
   async function applyIfFresh(
     record: T,
     tombstoned: ReadonlySet<string>,
+    options: {
+      stillValid?: () => boolean;
+      /** Étiquette de log — `fetch` par défaut. */
+      origin?: string;
+    } = {},
   ): Promise<boolean> {
+    const origin = options.origin ?? "fetch";
     if (tombstoned.has(record.id)) {
       console.debug(
-        `[pb-sync] ${collectionName}/${record.id}: réinsertion bloquée par une tombstone`,
+        `[pb-sync] ${origin} ${collectionName}/${record.id}: réinsertion bloquée par une tombstone`,
       );
       return false;
     }
     const existing = await table.get(record.id);
+    if (options.stillValid && !options.stillValid()) return false;
     if (existing && existing.updated > record.updated) {
       console.debug(
-        `[pb-sync] ${collectionName}/${record.id}: réponse périmée ignorée (${record.updated} < ${existing.updated})`,
+        `[pb-sync] ${origin} ${collectionName}/${record.id}: réponse périmée ignorée (${record.updated} < ${existing.updated})`,
       );
       return false;
     }
@@ -898,32 +907,17 @@ export function createSyncCollection<T extends PbDoc>(
             return;
           }
 
-          // Même règle que le fetch (ADR 0008 §3-4) : une livraison plus
-          // ancienne que le cache ne régresse pas, un id tombstoné ne
-          // ressuscite pas. Pas de transaction englobante ici (le teardown
-          // d'identité doit pouvoir s'intercaler) : la tombstone committée
-          // pendant l'écriture est rescannée après elle, et celle qui arrive
-          // plus tard est appliquée par son drain.
+          // Même règle que le fetch, partagée avec `applyIfFresh` (ADR
+          // 0008 §3-4). Le handler garde deux choses propres : la garde de
+          // livraison (`stillValid`) et le re-scan post-écriture, parce qu'il
+          // n'ouvre pas de transaction englobante — le fetch obtient cet
+          // ordre du drain (Dexie sérialise, §4).
           const tombstoned = await readTombstonedIds(collectionName);
-          if (tombstoned.has(record.id)) {
-            console.debug(
-              `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}: tombstone gagnante`,
-            );
-            return;
-          }
-          const existing = await table.get(record.id);
-          if (!entry.active || generation !== deliveryGeneration) return;
-          if (existing && existing.updated > record.updated) {
-            console.debug(
-              `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}: livraison périmée ignorée`,
-            );
-            return;
-          }
-          if (existing) {
-            await table.update(record.id, record as unknown as UpdateSpec<T>);
-          } else {
-            await table.put(record);
-          }
+          const written = await applyIfFresh(record, tombstoned, {
+            origin: `realtime ${event.action.toUpperCase()}`,
+            stillValid: () => entry.active && generation === deliveryGeneration,
+          });
+          if (!written) return;
           // Une tombstone a pu être mirroirée pendant l'écriture : la purge
           // du drain a alors pu précéder notre put. On la rejoue ici pour
           // que la suppression reste la dernière écriture.

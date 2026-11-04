@@ -51,6 +51,7 @@ import {
 } from "./harness/fixtures";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
+import { IntentKey } from "$lib/db-sync/intent-key";
 import { db, pb } from "$lib/db-sync/pb-sync";
 import type { MaterielLoanItem } from "$lib/types/materiel.types";
 
@@ -149,6 +150,36 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     expect(alloc?.loanId).toBe(loan.id);
 
     expect(materielStore.error).toBeNull();
+  });
+
+  it("createLoan resoumis avec la même intention : un seul prêt", async () => {
+    await seedAndInitialize();
+
+    const data = {
+      ...LOAN_PERIOD,
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      ownerId: TEST_TEAM_ID,
+      ownerName: "Team One",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: "Gastro 1/1",
+          quantity: 2,
+        },
+      ],
+      status: "accepted" as const,
+      eventId: TEST_EVENT_ID,
+      eventName: "T12 Harness Event",
+    };
+    const intent = new IntentKey("t17:loan:retry");
+
+    const first = await materielStore.createLoan(data, intent);
+    const second = await materielStore.createLoan(data, intent);
+
+    expect(second.id).toBe(first.id);
+    const serverLoans = await pb.collection("materiel_loan").getFullList();
+    expect(serverLoans).toHaveLength(1);
   });
 
   it("createLoan : rejet event_materiel → prêt compensé (pas de fantôme), échec sans pollution globale", async () => {

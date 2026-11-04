@@ -16,6 +16,7 @@
   } from "$lib/stores/ProductsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import {
     getProductTypeInfo,
     getProductTypeRawKey,
@@ -123,17 +124,28 @@
         ? JSON.stringify({ storeName: formData.store.trim() })
         : undefined;
 
-      await productsStore.createProduct({
-        productName,
-        productType: getProductTypeRawKey(formData.productType.trim()),
-        store: storeValue,
-        who: formData.who.trim() ? [formData.who.trim()] : undefined,
-        pF: formData.pF,
-        pS: formData.pS,
-        // Besoin déclaré (hors recettes) : normalisé et stocké en specs par le store
-        quantity: formData.quantity ?? undefined,
-        unit: formData.unit,
-      });
+      // Création de produit : clé persistée, effacée au succès (le mode
+      // « ajouter et créer un nouveau » repart d'une nouvelle intention).
+      const intent = new IntentKey(
+        `add-product:${productsStore.currentMainId ?? "none"}`,
+        { persist: true },
+      );
+
+      await productsStore.createProduct(
+        {
+          productName,
+          productType: getProductTypeRawKey(formData.productType.trim()),
+          store: storeValue,
+          who: formData.who.trim() ? [formData.who.trim()] : undefined,
+          pF: formData.pF,
+          pS: formData.pS,
+          // Besoin déclaré (hors recettes) : normalisé et stocké en specs par le store
+          quantity: formData.quantity ?? undefined,
+          unit: formData.unit,
+        },
+        intent,
+      );
+      intent.clear();
 
       success = true;
       toastService.success(`Produit "${productName}" ajouté`);

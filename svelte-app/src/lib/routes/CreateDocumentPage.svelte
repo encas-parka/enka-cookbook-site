@@ -4,6 +4,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import { navigate } from "$lib/router";
   import { fade } from "svelte/transition";
   import { Save, PlusIcon } from "@lucide/svelte";
@@ -21,6 +22,11 @@
   import { route } from "$lib/router";
 
   let teamId = $derived(route.params.teamId);
+
+  /** Vie de la page : une création resoumise garde son id. */
+  const createIntent = $derived(
+    new IntentKey(`team-document:create:${teamId}`),
+  );
 
   // ============================================================================
   // ÉTAT LOCAL
@@ -148,7 +154,9 @@
           status: "doc",
         },
         teamId,
+        createIntent,
       );
+      createIntent.clear();
 
       toastService.success("Document créé avec succès");
 

@@ -454,6 +454,7 @@ export class MaterielStore {
       teamId?: string | null;
     },
     intent?: IntentKey,
+    slot = "default",
   ): Promise<EnrichedMateriel> {
     this.#loading = true;
     this.#error = null;
@@ -478,7 +479,7 @@ export class MaterielStore {
           isStorage: false,
           storeIn: null,
         } as Omit<Materiel, "id" | "created" | "updated">,
-        intent?.key() ?? newPbId(),
+        intent?.key(slot) ?? newPbId(),
         { accept: (record) => record.createdBy === globalState.userId },
       );
 

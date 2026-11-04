@@ -12,6 +12,7 @@
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import type { CatalogType } from "$lib/constants/materiel-catalog";
 
   interface Props {
@@ -26,6 +27,9 @@
   let searchQuery = $state("");
   let quantities = $state<Record<string, number>>({});
   let loading = $state(false);
+
+  /** Slots par nom catalogue : un rejeu dans la session garde les ids. */
+  const createIntent = $derived(new IntentKey(`materiel:quick-add:${teamId}`));
 
   const existingByCatalogName = $derived.by(() => {
     const result: Record<string, { id: string; quantity: number }> = {};
@@ -106,12 +110,16 @@
         const existing = existingByCatalogName[item.name];
 
         if (!existing && newQty > 0) {
-          await materielStore.createMateriel({
-            name: item.name,
-            type: item.type,
-            quantity: newQty,
-            teamId,
-          });
+          await materielStore.createMateriel(
+            {
+              name: item.name,
+              type: item.type,
+              quantity: newQty,
+              teamId,
+            },
+            createIntent,
+            `catalog:${item.name}`,
+          );
           created++;
         } else if (existing && newQty !== existing.quantity) {
           if (newQty > 0) {
@@ -129,6 +137,7 @@
       if (parts.length > 0) {
         toastService.success(`Matériel : ${parts.join(", ")}`);
       }
+      createIntent.clear();
       handleClose();
     } catch (err) {
       toastService.error(

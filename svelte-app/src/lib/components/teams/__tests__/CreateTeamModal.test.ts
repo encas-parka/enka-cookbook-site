@@ -131,6 +131,7 @@ describe("CreateTeamModal — création", () => {
     expect(teamsStoreMock.createTeam).toHaveBeenCalledWith(
       "Équipe Test",
       expect.objectContaining({ isPublic: false }),
+      expect.anything(),
     );
     expect(modalDialog(target)).not.toBeNull();
   });

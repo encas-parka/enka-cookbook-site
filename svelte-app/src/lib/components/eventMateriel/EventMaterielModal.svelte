@@ -18,6 +18,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import type {
     UpdateEventMaterielData,
     CreateEventMaterielData,
@@ -122,6 +123,7 @@
   async function handleCreate(data: CreateEventMaterielData) {
     if (!allowWrite()) return;
     error = null;
+    const intent = new IntentKey("event-materiel:modal");
     try {
       if (
         data.status &&
@@ -143,12 +145,18 @@
             notes: null,
           },
           globalState.userId || "",
+          intent,
         );
         toastService.success("Besoin et allocation ajoutés");
       } else {
-        await eventMaterielStore.addItem(data, globalState.userId || "");
+        await eventMaterielStore.addItem(
+          data,
+          globalState.userId || "",
+          intent,
+        );
         toastService.success("Item ajouté");
       }
+      intent.clear();
       handleClose();
     } catch (err: any) {
       error = err.message || "Erreur lors de l'ajout";

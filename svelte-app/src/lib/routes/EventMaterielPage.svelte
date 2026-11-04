@@ -18,6 +18,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { route } from "$lib/router";
@@ -85,6 +86,9 @@
   let allocationPresetStatus = $state<EventMaterielStatus | undefined>(
     undefined,
   );
+
+  /** Slots par header : une allocation resoumise garde son id. */
+  const allocationIntent = new IntentKey("event-materiel:page");
 
   // Allocation modal form state
   let allocFormRef: any = $state(null);
@@ -333,7 +337,14 @@
         where: allocationData.where || null,
         notes: allocationData.notes || null,
       };
-      await eventMaterielStore.addItem(data, globalState.userId || "");
+      // Slot par header : rejouer la même allocation réutilise son id.
+      await eventMaterielStore.addItem(
+        data,
+        globalState.userId || "",
+        allocationIntent,
+        `allocation:${allocatingForHeaderId}`,
+      );
+      allocationIntent.clear();
       toastService.success("Allocation ajoutée");
     } catch (err) {
       console.error("[EventMaterielPage] Allocation error:", err);

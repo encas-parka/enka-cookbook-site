@@ -44,6 +44,7 @@
   // Services
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import { UnitConverter } from "$lib/utils/UnitConverter";
 
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
@@ -285,12 +286,24 @@
           return { q: normalized.quantity, u: normalized.unit };
         });
 
-      // Utiliser ProductsStore qui a déjà le guard intégré
-      await productsStore.createPurchase(product.id, normalizedQuantities, {
-        store: product.storeInfo?.storeName ?? null,
-        notes: "",
-        invoiceId: `VALID_${Date.now()}`,
-      });
+      // Utiliser ProductsStore qui a déjà le guard intégré. L'intention est
+      // propre au couple (event, produit) : un rejeu après rechargement
+      // retrouve le même achat, une autre validation repart d'une clé neuve.
+      const intent = new IntentKey(
+        `quick-purchase:${eventId ?? "none"}:${product.id}`,
+        { persist: true },
+      );
+      await productsStore.createPurchase(
+        product.id,
+        normalizedQuantities,
+        {
+          store: product.storeInfo?.storeName ?? null,
+          notes: "",
+          invoiceId: `VALID_${intent.key("invoice")}`,
+        },
+        intent,
+      );
+      intent.clear();
 
       console.log(
         `[ProductsTable] Validation rapide créée pour ${product.productName}`,

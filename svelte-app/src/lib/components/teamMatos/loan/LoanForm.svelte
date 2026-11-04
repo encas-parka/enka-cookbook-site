@@ -19,6 +19,7 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import {
     materielStore,
     EventMaterielSyncError,
@@ -632,19 +633,30 @@
           ? availableEvents.find((e) => e.id === selectedEventId)
           : null;
 
-        const created = await materielStore.createLoan({
-          startDate,
-          endDate,
-          responsibleId,
-          responsibleName,
-          ownerId,
-          ownerName,
-          materiels: materielItems,
-          notes: notes.trim() || undefined,
-          status: loanStatus,
-          eventId: selectedEventId,
-          eventName: evt?.name || null,
-        });
+        // Clé d'intention persistée : une réservation coûteuse resoumise
+        // après un rechargement garde son id, sans doublon serveur.
+        const intent = new IntentKey(
+          `loan:create:${selectedEventId ?? "none"}`,
+          { persist: true },
+        );
+
+        const created = await materielStore.createLoan(
+          {
+            startDate,
+            endDate,
+            responsibleId,
+            responsibleName,
+            ownerId,
+            ownerName,
+            materiels: materielItems,
+            notes: notes.trim() || undefined,
+            status: loanStatus,
+            eventId: selectedEventId,
+            eventName: evt?.name || null,
+          },
+          intent,
+        );
+        intent.clear();
 
         toastService.success("Réservation créée avec succès");
         resetForm();

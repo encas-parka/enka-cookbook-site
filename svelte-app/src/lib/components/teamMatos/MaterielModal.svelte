@@ -4,6 +4,7 @@
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
@@ -30,6 +31,9 @@
   let activeMaterielId = $state<string | null>(null);
   let loading = $state(false);
   let error = $state<string | null>(null);
+
+  /** Vie de la modale : une création resoumise garde son id. */
+  const createIntent = $derived(new IntentKey(`materiel:modal:${teamId}`));
 
   // Sync internal state with prop on open
   $effect(() => {
@@ -69,7 +73,8 @@
         });
         toastService.success("Matériel mis à jour");
       } else {
-        await materielStore.createMateriel(data);
+        await materielStore.createMateriel(data, createIntent);
+        createIntent.clear();
         toastService.success("Matériel ajouté avec succès");
       }
       handleClose();

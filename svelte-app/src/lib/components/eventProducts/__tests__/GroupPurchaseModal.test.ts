@@ -91,6 +91,7 @@ const EVENT_DATE = "2026-12-19T18:00:00.000Z";
 async function resetState() {
   currentFakePb().reset();
   vi.restoreAllMocks();
+  sessionStorage.clear();
   toastStub.reset();
   await productsStore.softReset();
   await clearDexie();

@@ -4,6 +4,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import { navigate } from "$lib/router";
   import { fade } from "svelte/transition";
   import { Save } from "@lucide/svelte";
@@ -13,6 +14,11 @@
   import { route, searchParams } from "$lib/router";
 
   let eventId = $derived(route.params.id || "");
+
+  /** Vie de la page : une création resoumise garde son id. */
+  const createIntent = $derived(
+    new IntentKey(`event-document:create:${eventId}`),
+  );
 
   // État local
   let title = $state("");
@@ -86,7 +92,9 @@
           tags: [...selectedTags],
         },
         eventId,
+        createIntent,
       );
+      createIntent.clear();
       toastService.success("Document créé avec succès");
       navigate(`/event/${eventId}/document/${doc.id}/edit`);
     } catch (error) {

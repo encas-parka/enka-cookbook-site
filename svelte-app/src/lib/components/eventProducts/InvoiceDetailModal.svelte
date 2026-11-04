@@ -39,6 +39,7 @@
   import QuantityInput from "$lib/components/ui/QuantityInput.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
 
   interface Props {
     invoiceId: string | null;
@@ -269,12 +270,20 @@
           if (!expensePurchase && globalInvoiceTotal !== "") {
             const newTotal = Number(globalInvoiceTotal);
             if (!isNaN(newTotal)) {
-              await productsStore.createExpense({
-                invoiceTotal: newTotal,
-                store: globalStore || undefined,
-                who: globalWho || undefined,
-                invoiceId: invoice.invoiceId,
-              });
+              const intent = new IntentKey(
+                `expense:invoice:${invoice.invoiceId}`,
+                { persist: true },
+              );
+              await productsStore.createExpense(
+                {
+                  invoiceTotal: newTotal,
+                  store: globalStore || undefined,
+                  who: globalWho || undefined,
+                  invoiceId: invoice.invoiceId,
+                },
+                intent,
+              );
+              intent.clear();
             }
           }
         })(),

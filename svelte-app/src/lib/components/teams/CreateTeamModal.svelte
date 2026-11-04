@@ -9,6 +9,10 @@
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import { toastService } from "@/lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
+
+  /** Vie de la modale : une création resoumise garde son id. */
+  const createIntent = new IntentKey("team:create");
 
   interface Props {
     isOpen: boolean;
@@ -68,7 +72,12 @@
         isPublic: teamIsPublic,
       };
 
-      const team = await teamsStore.createTeam(teamName.trim(), prefs);
+      const team = await teamsStore.createTeam(
+        teamName.trim(),
+        prefs,
+        createIntent,
+      );
+      createIntent.clear();
 
       createdTeamId = team.id;
 

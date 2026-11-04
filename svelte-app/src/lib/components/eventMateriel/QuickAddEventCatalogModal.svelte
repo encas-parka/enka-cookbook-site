@@ -27,6 +27,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import type { CreateEventMaterielData } from "$lib/types/event-materiel.types";
+  import { IntentKey } from "$lib/db-sync/intent-key";
 
   interface Props {
     isOpen: boolean;
@@ -39,6 +40,11 @@
   let searchQuery = $state("");
   let quantities = $state<Record<string, number>>({});
   let loading = $state(false);
+
+  /** Slots par nom catalogue : un rejeu dans la session garde les ids. */
+  const createIntent = $derived(
+    new IntentKey(`event-materiel:quick-add:${eventId}`),
+  );
 
   const unsourcedByCatalogName = $derived.by(() => {
     const result: Record<string, { quantity: number; ids: string[] }> = {};
@@ -167,7 +173,12 @@
             quantity: newQty,
             status: "to_find",
           };
-          await eventMaterielStore.addItem(data, globalState.userId || "");
+          await eventMaterielStore.addItem(
+            data,
+            globalState.userId || "",
+            createIntent,
+            `catalog:${item.name}`,
+          );
           created++;
         } else if (unsourced) {
           const oldQty = unsourced.quantity;
@@ -207,6 +218,7 @@
       if (parts.length > 0) {
         toastService.success(`Besoins : ${parts.join(", ")}`);
       }
+      createIntent.clear();
       handleClose();
     } catch (err) {
       toastService.error(

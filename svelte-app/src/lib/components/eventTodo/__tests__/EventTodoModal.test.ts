@@ -204,6 +204,7 @@ describe("EventTodoModal — création individuelle", () => {
         requiredPeopleNb: 1,
         status: "todo",
       }),
+      expect.anything(),
     );
     expect(toastStub.success).toHaveBeenCalledWith("Tâche créée");
   });

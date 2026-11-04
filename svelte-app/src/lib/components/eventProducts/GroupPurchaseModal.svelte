@@ -7,6 +7,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import type { EnrichedProduct, DeliveryStatus } from "$lib/types/store.types";
   import { formatDateWdDayMonthShort } from "$lib/utils/date-helpers";
   import BtnGroupCheck from "../ui/BtnGroupCheck.svelte";
@@ -83,7 +84,11 @@
     loading = true;
     error = null;
 
-    const invoiceId = `FACTURE_${Date.now()}`;
+    // Un achat groupé est un flux coûteux : la clé survit au rechargement
+    // (sessionStorage) et s'efface seulement au succès. L'id de facture
+    // dérive de la même intention — un rejeu reste rattaché à la même facture.
+    const intent = new IntentKey("group-purchase", { persist: true });
+    const invoiceId = `FACTURE_${intent.key("invoice")}`;
     const productIds = activeProducts.map((p) => p.id);
     productsStore.setSyncStatus(productIds, true);
 
@@ -132,7 +137,7 @@
     try {
       await toastService.track(
         productsStore
-          .createGroupPurchase(productsData, invoiceData)
+          .createGroupPurchase(productsData, invoiceData, intent)
           .then((batchResult) => {
             console.log(
               `[GroupPurchaseModal] Achat groupé créé: ${batchResult.success ? "succès" : "échec"}, ${batchResult.totalProductsCreated} produits synchronisés, ${batchResult.totalPurchasesCreated} achats créés, ${batchResult.totalExpensesCreated} dépenses globales`,
@@ -147,6 +152,7 @@
 
             // Clear sync status on success (fallback in case notification doesn't arrive)
             productsStore.clearSyncStatus();
+            intent.clear();
             console.log(
               "[GroupPurchaseModal] ✅ Sync status cleared on success",
             );

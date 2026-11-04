@@ -21,12 +21,16 @@
   import { nanoid } from "nanoid";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import BtnGroupCheck from "$lib/components/ui/BtnGroupCheck.svelte";
+
+  /** Vie de la modale : une soumission échouée puis rejouée garde ses ids. */
+  const intent = new IntentKey("event-todo:modal");
 
   interface Props {
     open: boolean;
@@ -174,7 +178,8 @@
           status: "todo" as EventTodoStatus,
         };
 
-        await eventTodosStore.addTodo(eventId, newTodo);
+        await eventTodosStore.addTodo(eventId, newTodo, intent);
+        intent.clear();
         toastService.success("Tâche créée");
 
         if (createAnother) {
@@ -273,7 +278,8 @@
         status: "todo" as EventTodoStatus,
       }));
 
-      await eventTodosStore.addTodos(eventId, newTodos);
+      await eventTodosStore.addTodos(eventId, newTodos, intent);
+      intent.clear();
       toastService.success(`${newTodos.length} tâche(s) créée(s)`);
       handleClose();
     } catch (e) {

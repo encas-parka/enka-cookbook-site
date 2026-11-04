@@ -4,6 +4,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import { navigate, route } from "$lib/router";
   import { Save } from "@lucide/svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
@@ -33,6 +34,9 @@
   // ============================================================================
 
   let recipe = $state<RecipeFormState | null>(null);
+
+  /** Vie de la page : une création resoumise garde son id. */
+  const createIntent = new IntentKey("recipe:create");
   let loaded = $state(false);
   let isSaving = $state(false);
   let initialRecipeSnapshot = $state<string | null>(null);
@@ -176,11 +180,14 @@
     const toastId = toastService.loading("Sauvegarde en cours...");
 
     try {
-      // L'id est généré par PocketBase (15 alphanum) — ne jamais en poser côté client.
+      // La clé d'intention devient l'id client ; une resoumission après une
+      // réponse perdue relit la recette existante au lieu de la dupliquer.
       const created = await recipesStore.createRecipe(
         recipe as any,
         globalState.userId,
+        createIntent,
       );
+      createIntent.clear();
       toastService.update(toastId, {
         state: "success",
         message: "Recette créée avec succès !",

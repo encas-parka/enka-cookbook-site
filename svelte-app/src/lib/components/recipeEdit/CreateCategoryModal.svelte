@@ -3,6 +3,10 @@
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
+
+  /** Vie de la modale : une création resoumise garde son id. */
+  const createIntent = new IntentKey("category:create");
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
@@ -80,7 +84,8 @@
       const categoryName = formData.name.trim();
 
       // Appeler le store
-      await recipeDataStore.addCategory(categoryName);
+      await recipeDataStore.addCategory(categoryName, createIntent);
+      createIntent.clear();
 
       // Success
       toastService.success(`Catégorie "${categoryName}" créée avec succès`);

@@ -64,6 +64,7 @@ import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import {
   makeEvent,
+  makeProductRecord,
   TEST_EVENT_ID,
 } from "$lib/stores/__tests__/harness/fixtures";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
@@ -90,6 +91,7 @@ async function resetState() {
     products: [["eventId", "productName"]],
   });
   vi.restoreAllMocks();
+  sessionStorage.clear();
   toastStub.reset();
   await productsStore.softReset();
   await clearDexie();
@@ -197,6 +199,40 @@ describe("AddProductModal — création", () => {
     expect(toastStub.success).toHaveBeenCalledWith(
       'Produit "Huile d\'olive" ajouté',
     );
+  });
+
+  it("resoumission après rechargement : la clé persistée réconcilie au lieu de dupliquer", async () => {
+    await initStore();
+
+    // Première tentative aboutie côté serveur, réponse perdue : la clé est
+    // restée en sessionStorage et le record existe sous son id.
+    const key = "t17product00001";
+    const scope = `add-product:${TEST_EVENT_ID}`;
+    sessionStorage.setItem(
+      `enka:intent:${encodeURIComponent(scope)}:default`,
+      key,
+    );
+    currentFakePb().seed("products", [
+      makeProductRecord({ id: key, productName: "Huile d'olive" }),
+    ]);
+
+    const { target } = mountModal();
+    setInputValue(nameInput(target), "Huile d'olive");
+    setInputValue(typeInput(target), "épicerie");
+    submitForm(target);
+
+    await waitForCondition(
+      () => modalDialog(target) === null,
+      "la modale se ferme après réconciliation",
+      100,
+      flushSync,
+    );
+
+    const records = await serverProducts();
+    expect(records).toHaveLength(1);
+    expect(records[0].id).toBe(key);
+    // Succès : l'intention est effacée, la prochaine création repart d'une clé neuve.
+    expect(sessionStorage.length).toBe(0);
   });
 
   it("le submit à vide toaste l'erreur de validation, affiche les messages et n'écrit rien", async () => {

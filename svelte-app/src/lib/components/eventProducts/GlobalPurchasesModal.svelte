@@ -5,6 +5,7 @@ Modal de récapitulatif des dépenses
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
   import type { Purchases } from "$lib/types/appwrite";
   import {
     BadgeEuro,
@@ -126,13 +127,21 @@ Modal de récapitulatif des dépenses
           who: newExpense.who,
         });
       } else {
-        // Mode Création
-        await productsStore.createExpense({
-          invoiceTotal: newExpense.invoiceTotal,
-          store: newExpense.store,
-          notes: newExpense.notes,
-          who: newExpense.who,
+        // Mode Création — la dépense est une écriture d'argent : la clé
+        // survit au rechargement et s'efface au succès.
+        const intent = new IntentKey("expense:global-purchases", {
+          persist: true,
         });
+        await productsStore.createExpense(
+          {
+            invoiceTotal: newExpense.invoiceTotal,
+            store: newExpense.store,
+            notes: newExpense.notes,
+            who: newExpense.who,
+          },
+          intent,
+        );
+        intent.clear();
       }
 
       // Reset form

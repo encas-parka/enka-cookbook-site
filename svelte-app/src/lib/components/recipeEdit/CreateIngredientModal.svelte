@@ -13,6 +13,10 @@
   import type { FuzzyIngredientResult } from "$lib/types/recipes.types";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
+
+  /** Vie de la modale : une création resoumise garde son id. */
+  const createIntent = new IntentKey("ingredient:create");
   import type { Ingredient } from "$lib/types/recipes.types";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
@@ -220,7 +224,11 @@
       };
 
       // Appeler le store
-      const newIngredient = await recipeDataStore.addIngredient(ingredientData);
+      const newIngredient = await recipeDataStore.addIngredient(
+        ingredientData,
+        createIntent,
+      );
+      createIntent.clear();
 
       // Success
       toastService.success(

@@ -66,7 +66,7 @@ vi.mock("pocketbase", async () => {
   return { default: FakePocketBase };
 });
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb } from "./harness/stub-pb";
 import { clearDexie, seedProductNeeds } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
@@ -79,7 +79,7 @@ import {
 } from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-import { db, pb } from "$lib/db-sync/pb-sync";
+import { db, pb, PB_BATCH_MAX_REQUESTS } from "$lib/db-sync/pb-sync";
 
 /** Produit virtuel echo de l'évidence click-through (`cannelle_qq9ziy9kpw`). */
 const VIRTUAL_ID = "cannelle_qq9ziy9kpw";
@@ -89,6 +89,25 @@ const VIRTUAL_NEED = makeNeedRow({
   productName: "Cannelle",
   productType: "épices",
 });
+
+/** Arme l'injection d'échec du harnais sur le `nth` (1-based) batch. */
+function failNthBatch(nth: number, collection: string, index: number) {
+  const fake = currentFakePb();
+  const original = fake.createBatch.bind(fake);
+  let calls = 0;
+  return vi.spyOn(fake, "createBatch").mockImplementation(() => {
+    calls += 1;
+    const batch = original();
+    if (calls === nth) {
+      const send = batch.send.bind(batch);
+      batch.send = async () => {
+        fake.failBatchAt(collection, index);
+        return send();
+      };
+    }
+    return batch;
+  });
+}
 
 describe("ProductsStore — update produit (contrat identité stable, upsert même id)", () => {
   beforeEach(async () => {
@@ -101,6 +120,8 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
       id === TEST_EVENT_ID ? makeEvent() : null,
     );
   });
+
+  afterEach(() => vi.restoreAllMocks());
 
   it("updateProductBatch sur produit virtuel pur → upsert à l'id sémantique (pas de re-key), json natif rendu", async () => {
     await seedProductNeeds([VIRTUAL_NEED]);
@@ -197,6 +218,37 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
     const products = await pb.collection("products").getFullList();
     expect(products).toHaveLength(1);
     expect(products[0].id).toBe(TEST_PRODUCT_ID);
+  });
+
+  it("batchUpdateProducts partiel : updatedCount = committé réel, success false", async () => {
+    const records = Array.from({ length: PB_BATCH_MAX_REQUESTS + 1 }, (_, i) =>
+      makeProductRecord({
+        id: `update${String(i).padStart(9, "0")}`,
+        productName: `Produit ${i}`,
+      }),
+    );
+    currentFakePb().seed("products", records);
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const batchSpy = failNthBatch(2, "products", 0);
+    const result = await productsStore.batchUpdateProducts(
+      records.map((r) => r.id),
+      [],
+      "who",
+      { names: ["Geo"] },
+    );
+    batchSpy.mockRestore();
+
+    // Le premier lot (50) est committé, le second (1) a échoué : le compteur
+    // porte le committé, pas la taille de la sélection (51).
+    expect(result.success).toBe(false);
+    expect(result.updatedCount).toBe(PB_BATCH_MAX_REQUESTS);
+
+    const server = await pb.collection("products").getFullList();
+    expect(
+      server.filter((p) => JSON.stringify(p.who) === JSON.stringify(["Geo"])),
+    ).toHaveLength(PB_BATCH_MAX_REQUESTS);
   });
 
   it("updateProductBatch convertit storeInfo → champ json natif store (produit synchronisé)", async () => {

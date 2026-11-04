@@ -58,6 +58,7 @@ import {
   pb,
   syncRegistry,
   RecordNotFoundError,
+  PartialBatchError,
   type ProductNeedRow,
 } from "$lib/db-sync/pb-sync";
 import {
@@ -2059,12 +2060,19 @@ class ProductsStore {
    * miroité (ou inconnu — peut-être un record pas encore synchronisé) passe
    * tel quel : dans le pire cas l'écriture de l'appelant échouera avec
    * l'erreur du serveur.
+   *
+   * @returns `true` quand cette tentative a réellement écrit le produit
+   * (matérialisation), `false` quand la ligne existait déjà ou que le besoin
+   * est inconnu — support du compteur exact d'un achat groupé.
    */
-  async #ensureSyncedProduct(productId: string): Promise<void> {
-    if (await db.products.get(productId)) return;
+  async #ensureSyncedProduct(productId: string): Promise<boolean> {
+    // Pré-filtrage du rejeu : un produit déjà miroité est déjà matérialisé,
+    // on ne renvoie pas d'upsert qui écraserait une modification
+    // survenue entre-temps.
+    if (await db.products.get(productId)) return false;
 
     const enriched = this.getEnrichedProductById(productId);
-    if (!enriched) return;
+    if (!enriched) return false;
 
     // La matérialisation d'un virtuel peut heurter l'unicité (event, nom) :
     // un produit réel du même nom a pu être créé entre-temps (besoin calculé
@@ -2075,6 +2083,7 @@ class ProductsStore {
         ...this.#virtualProductPayload(enriched),
       })
       .catch(toProductWriteError);
+    return true;
   }
 
   async createPurchase(
@@ -2462,8 +2471,11 @@ class ProductsStore {
     } catch (err) {
       return {
         success: false,
-        // Confirmations acquises avant l'échec (lots déjà committés)
-        updatedCount: confirmedCount,
+        // Confirmations acquises avant l'échec : les lots déjà committés
+        // d'un `PartialBatchError`, plus les lots entièrement réussis.
+        updatedCount:
+          confirmedCount +
+          (err instanceof PartialBatchError ? err.committed.length : 0),
         updateType,
         error: err instanceof Error ? err.message : "Erreur inconnue",
         timestamp: new Date().toISOString(),
@@ -2591,7 +2603,18 @@ class ProductsStore {
   }
 
   /**
-   * Résultat d'un achat groupé (inline — remplace GroupPurchaseBatchResult d'Appwrite).
+   * Achat groupé : matérialise les produits virtuels, crée un achat par
+   * quantité manquante, puis la dépense optionnelle.
+   *
+   * Les compteurs décrivent ce qui est **réellement enregistré** : produits
+   * effectivement matérialisés par un upsert, achats committés (y compris le
+   * committé partiel d'un lot déjà passé), dépense créée. En échec partiel,
+   * `success` reste faux et les compteurs portent le committé réel — jamais
+   * une taille de sélection.
+   *
+   * Un rejeu (mêmes clés d'intention) pré-filtre les ids déjà miroités et
+   * n'envoie que les manquants : aucun upsert de rejeu n'écrase une ligne
+   * modifiée entre-temps.
    */
   async createGroupPurchase(
     productsData: Array<{
@@ -2633,6 +2656,8 @@ class ProductsStore {
     }
 
     const eventId = this.#currentEventId!;
+    const hasExpense = Boolean(invoiceData.invoiceTotal);
+    let totalProductsCreated = 0;
     let totalPurchasesCreated = 0;
     let totalExpensesCreated = 0;
     const expenseKey = intent?.key("expense") ?? newPbId();
@@ -2646,11 +2671,11 @@ class ProductsStore {
       }> = [];
 
       for (const p of productsData) {
-        if (!p.isSynced) {
-          // Même matérialisation que le chemin achat (#ensureSyncedProduct) :
-          // upsert à l'id sémantique, les achats créés ci-dessous référencent
-          // cet id → relation products valide dès la création.
-          await this.#ensureSyncedProduct(p.productId);
+        // Même matérialisation que le chemin achat (#ensureSyncedProduct) :
+        // upsert à l'id sémantique, les achats créés ci-dessous référencent
+        // cet id → relation products valide dès la création.
+        if (!p.isSynced && (await this.#ensureSyncedProduct(p.productId))) {
+          totalProductsCreated += 1;
         }
         for (const qty of p.missingQuantities) {
           allOperations.push({ productId: p.productId, qty });
@@ -2661,32 +2686,55 @@ class ProductsStore {
         (_, index) => intent?.key(`line:${index}`) ?? newPbId(),
       );
 
-      // bulkCreate découpe lui-même aux limites batch PB (rollback par lot).
-      // Le compteur est posé après le succès : il reflète ce qui est committé.
-      const payloads = allOperations.map((op, index) => ({
-        id: purchaseKeys[index],
-        products: [op.productId],
-        eventId,
-        quantity: op.qty.q,
-        unit: op.qty.u,
-        status: purchaseStatus,
-        notes: invoiceData.notes || "",
-        store: invoiceData.store || null,
-        who: invoiceData.who || globalState.userName,
-        orderDate: null,
-        deliveryDate,
-        createdBy: globalState.userId,
-        invoiceId: invoiceData.invoiceId,
-        deleted: false,
-        price: null,
-        invoiceTotal: null,
-      }));
-      writesStarted = true;
-      await this.#purchasesCollection.bulkCreate(payloads);
-      totalPurchasesCreated = payloads.length;
+      // Rejeu : chaque lot confirmé est déjà miroité par sendBatch, donc un
+      // id présent dans Dexie est un id committé. On ne renvoie que les
+      // manquants — le committé est compté, jamais réécrit.
+      const alreadyCommitted = await db.purchases.bulkGet(purchaseKeys);
+      const payloads = allOperations
+        .map((op, index) => ({
+          id: purchaseKeys[index],
+          products: [op.productId],
+          eventId,
+          quantity: op.qty.q,
+          unit: op.qty.u,
+          status: purchaseStatus,
+          notes: invoiceData.notes || "",
+          store: invoiceData.store || null,
+          who: invoiceData.who || globalState.userName,
+          orderDate: null,
+          deliveryDate,
+          createdBy: globalState.userId,
+          invoiceId: invoiceData.invoiceId,
+          deleted: false,
+          price: null,
+          invoiceTotal: null,
+        }))
+        .filter((_, index) => alreadyCommitted[index] === undefined);
+      totalPurchasesCreated = purchaseKeys.length - payloads.length;
 
-      // Expense optionnelle
-      if (invoiceData.invoiceTotal) {
+      const expenseAlreadyCommitted = hasExpense
+        ? (await db.purchases.get(expenseKey)) !== undefined
+        : false;
+      totalExpensesCreated = expenseAlreadyCommitted ? 1 : 0;
+
+      if (payloads.length > 0) {
+        writesStarted = true;
+        try {
+          // bulkCreate découpe lui-même aux limites batch PB. Le committé
+          // partiel d'un lot précédent est compté, jamais annulé.
+          await this.#purchasesCollection.bulkCreate(payloads);
+          totalPurchasesCreated += payloads.length;
+        } catch (err) {
+          if (err instanceof PartialBatchError) {
+            totalPurchasesCreated += err.committed.length;
+          }
+          throw err;
+        }
+      }
+
+      // Expense optionnelle — jamais renvoyée si déjà committée.
+      if (hasExpense && !expenseAlreadyCommitted) {
+        writesStarted = true;
         await createWithIntent(
           this.#purchasesCollection,
           {
@@ -2713,7 +2761,7 @@ class ProductsStore {
 
       return {
         success: true,
-        totalProductsCreated: productsData.length,
+        totalProductsCreated,
         totalPurchasesCreated,
         totalExpensesCreated,
       };
@@ -2728,24 +2776,22 @@ class ProductsStore {
       const reconciled = writesStarted
         ? await reconcileIntents(
             this.#purchasesCollection,
-            invoiceData.invoiceTotal
-              ? [...purchaseKeys, expenseKey]
-              : purchaseKeys,
+            hasExpense ? [...purchaseKeys, expenseKey] : purchaseKeys,
             { accept: (record) => record.eventId === eventId },
           ).catch(() => null)
         : null;
       if (reconciled) {
         return {
           success: true,
-          totalProductsCreated: productsData.length,
+          totalProductsCreated,
           totalPurchasesCreated: purchaseKeys.length,
-          totalExpensesCreated: invoiceData.invoiceTotal ? 1 : 0,
+          totalExpensesCreated: hasExpense ? 1 : 0,
         };
       }
 
       return {
         success: false,
-        totalProductsCreated: productsData.length,
+        totalProductsCreated,
         totalPurchasesCreated,
         totalExpensesCreated,
         error: err instanceof Error ? err.message : "Erreur inconnue",

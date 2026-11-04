@@ -20,9 +20,12 @@
  *    référençant ce même id (relation valide dès la création), ligne needs
  *    intacte, fusion needs↔produits (égalité d'id dans #onDataChange) sur
  *    une seule entrée, synchronisée
- *  - recalcul des besoins : chaque ligne est clé sur l'id du produit
+ *  - recalcul des besoins : chaque ligne est clée sur l'id du produit
  *    synchronisé correspondant (match par ingredientRef, sinon productName) —
  *    les ids PB remappés à l'import ne cassent plus la fusion
+ *  - achat groupé volumineux : échec partiel (2ᵉ lot) → `success: false` et
+ *    compteurs égaux au committé ; rejeu de la même intention pré-filtré
+ *    (seuls les manquants partent, aucune ligne committée n'est écrasée)
  */
 
 // Mocks MUST be declared before importing the store under test
@@ -78,7 +81,7 @@ import {
 import { IntentKey } from "$lib/db-sync/intent-key";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
-import { db, pb } from "$lib/db-sync/pb-sync";
+import { db, pb, PB_BATCH_MAX_REQUESTS } from "$lib/db-sync/pb-sync";
 import type { RecipeData } from "$lib/types/recipes.types";
 
 /** Produit virtuel echo de l'évidence click-through (`cannelle_qq9ziy9kpw`). */
@@ -89,6 +92,28 @@ const VIRTUAL_NEED = makeNeedRow({
   productName: "Cannelle",
   productType: "épices",
 });
+
+/**
+ * Arme l'injection d'échec du harnais sur le `nth` (1-based)
+ * `createBatch().send()` — même câblage que `pb-collection-bulk-partial`.
+ */
+function failNthBatch(nth: number, collection: string, index: number) {
+  const fake = currentFakePb();
+  const original = fake.createBatch.bind(fake);
+  let calls = 0;
+  return vi.spyOn(fake, "createBatch").mockImplementation(() => {
+    calls += 1;
+    const batch = original();
+    if (calls === nth) {
+      const send = batch.send.bind(batch);
+      batch.send = async () => {
+        fake.failBatchAt(collection, index);
+        return send();
+      };
+    }
+    return batch;
+  });
+}
 
 describe("ProductsStore — création produit & achat (write paths)", () => {
   beforeEach(async () => {
@@ -437,6 +462,80 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
     const merged = productsStore.getEnrichedProductById(VIRTUAL_ID);
     expect(merged).not.toBeNull();
     expect(merged!.isSynced).toBe(true);
+  });
+
+  it("createGroupPurchase partiel : success false, compteurs = committé ; rejeu pré-filtré sans écraser", async () => {
+    currentFakePb().seed("products", [makeProductRecord()]);
+    await seedProductNeeds([makeNeedRow()]);
+
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const intent = new IntentKey("t18:group-purchase:partial");
+    // 55 lignes d'achat → deux lots (50 + 5) : l'échec du second laisse le
+    // premier committé.
+    const lines = Array.from({ length: PB_BATCH_MAX_REQUESTS + 5 }, () => ({
+      q: 1,
+      u: "kg",
+    }));
+    const productsData = [
+      {
+        productId: TEST_PRODUCT_ID,
+        isSynced: true,
+        missingQuantities: lines,
+      },
+    ];
+    const invoiceData = { invoiceId: "FACTURE_T18_GROUP", invoiceTotal: 9 };
+
+    const batchSpy = failNthBatch(2, "purchases", 0);
+
+    const first = await productsStore.createGroupPurchase(
+      productsData,
+      invoiceData,
+      intent,
+    );
+
+    expect(first.success).toBe(false);
+    expect(first.totalProductsCreated).toBe(0);
+    expect(first.totalPurchasesCreated).toBe(PB_BATCH_MAX_REQUESTS);
+    expect(first.totalExpensesCreated).toBe(0);
+    expect(
+      currentFakePb()
+        .records("purchases")
+        .filter((p) => p.status !== "expense"),
+    ).toHaveLength(PB_BATCH_MAX_REQUESTS);
+
+    // Une ligne committée modifiée entre-temps : le rejeu ne la renvoie pas.
+    const committed = currentFakePb()
+      .records("purchases")
+      .filter((p) => p.status !== "expense");
+    const changedId = committed[0].id as string;
+    committed[0].quantity = 42;
+
+    // Rejeu de la même intention (l'injection est consommée).
+    batchSpy.mockRestore();
+    const second = await productsStore.createGroupPurchase(
+      productsData,
+      invoiceData,
+      intent,
+    );
+
+    expect(second.success).toBe(true);
+    // 50 déjà committés + 5 manquants envoyés — compteur du réel enregistré.
+    expect(second.totalPurchasesCreated).toBe(lines.length);
+    expect(second.totalExpensesCreated).toBe(1);
+
+    const purchases = currentFakePb()
+      .records("purchases")
+      .filter((p) => p.status !== "expense");
+    expect(purchases).toHaveLength(lines.length);
+    // Aucun upsert de rejeu : la ligne modifiée entre-temps est intacte.
+    expect(purchases.find((p) => p.id === changedId)?.quantity).toBe(42);
+    expect(
+      currentFakePb()
+        .records("purchases")
+        .filter((p) => p.status === "expense"),
+    ).toHaveLength(1);
   });
 
   it("recalcul des besoins : les lignes sont clées sur le produit synchronisé correspondant (match par nom)", async () => {

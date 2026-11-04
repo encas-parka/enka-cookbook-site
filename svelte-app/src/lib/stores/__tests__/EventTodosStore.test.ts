@@ -42,7 +42,13 @@ import { clearDexie } from "./harness/seed-dexie";
 import { pbDate } from "./harness/stub-pb";
 import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
 import { IntentKey } from "$lib/db-sync/intent-key";
-import { db, pb, syncRegistry } from "$lib/db-sync/pb-sync";
+import {
+  db,
+  pb,
+  syncRegistry,
+  PB_BATCH_MAX_REQUESTS,
+  PartialBatchError,
+} from "$lib/db-sync/pb-sync";
 import type { EventTodoRecord } from "$lib/types/pb";
 import type { EventTodo } from "$lib/types/events";
 
@@ -106,6 +112,28 @@ function failFirstSubscription(
       fakePb.collection = originalCollection;
     },
   };
+}
+
+/**
+ * Arme l'injection d'échec du harnais sur le `nth` (1-based)
+ * `createBatch().send()` — ciblage d'un lot précis du découpage.
+ */
+function failNthBatch(nth: number, collection: string, index: number) {
+  const fake = currentFakePb();
+  const original = fake.createBatch.bind(fake);
+  let calls = 0;
+  return vi.spyOn(fake, "createBatch").mockImplementation(() => {
+    calls += 1;
+    const batch = original();
+    if (calls === nth) {
+      const send = batch.send.bind(batch);
+      batch.send = async () => {
+        fake.failBatchAt(collection, index);
+        return send();
+      };
+    }
+    return batch;
+  });
 }
 
 /** UI todo used as input to addTodo / addTodos. */
@@ -513,6 +541,36 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
     expect(server.every((r) => r.locked === false)).toBe(true);
     expect(server.every((r) => r.eventId === EVENT_A)).toBe(true);
+  });
+
+  it("addTodos partiel : l'erreur porte le committé, le rejeu n'envoie que les manquants", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const intent = new IntentKey("t18:todos:partial");
+    const todos = Array.from({ length: PB_BATCH_MAX_REQUESTS + 5 }, (_, i) =>
+      makeUiTodo({ taskName: `Tâche ${i}` }),
+    );
+
+    const batchSpy = failNthBatch(2, "event_todos", 0);
+    const error = await eventTodosStore
+      .addTodos(EVENT_A, todos, intent)
+      .catch((err: unknown) => err);
+    batchSpy.mockRestore();
+
+    expect(error).toBeInstanceOf(PartialBatchError);
+    expect(
+      (error as PartialBatchError<EventTodoRecord[]>).committed,
+    ).toHaveLength(PB_BATCH_MAX_REQUESTS);
+    expect(currentFakePb().records("event_todos")).toHaveLength(
+      PB_BATCH_MAX_REQUESTS,
+    );
+
+    // Rejeu : seuls les 5 manquants sont envoyés, les 50 committés restent
+    // tels quels.
+    const retry = await eventTodosStore.addTodos(EVENT_A, todos, intent);
+    expect(retry).toHaveLength(PB_BATCH_MAX_REQUESTS + 5);
+    expect(currentFakePb().records("event_todos")).toHaveLength(
+      PB_BATCH_MAX_REQUESTS + 5,
+    );
   });
 
   it("addTodos sur un tableau vide ne touche ni PB ni le store", async () => {

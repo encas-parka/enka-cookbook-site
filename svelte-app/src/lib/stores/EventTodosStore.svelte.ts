@@ -385,9 +385,13 @@ export class EventTodosStore {
   }
 
   /**
-   * Crée plusieurs tâches en un seul batch PB (`createBatch`). Chaque row
+   * Crée plusieurs tâches en lots PB (`bulkCreate`, découpe à 50). Chaque row
    * porte sa clé d'intention (slot par index) ; après une réponse perdue,
    * toutes les clés sont relues — le lot a été committé ou pas du tout.
+   *
+   * Un rejeu pré-filtre les ids déjà miroités : seuls les manquants partent,
+   * aucun overwrite de rejeu. Un échec au-delà du premier lot remonte
+   * `PartialBatchError` avec le committé réel.
    */
   async addTodos(
     eventId: string,
@@ -403,12 +407,19 @@ export class EventTodosStore {
     );
 
     try {
-      const batch = this.#collection.createBatch();
-      todos.forEach((todo, index) => {
-        batch.create({ ...toPbPayload(eventId, todo), id: keys[index] });
-      });
-      const { records } = await batch.send();
-      return records.map(toUiTodo);
+      const committed = await db.eventTodos.bulkGet(keys);
+      const payloads = todos
+        .map((todo, index) => ({
+          ...toPbPayload(eventId, todo),
+          id: keys[index],
+        }))
+        .filter((_, index) => committed[index] === undefined);
+      const created =
+        payloads.length > 0 ? await this.#collection.bulkCreate(payloads) : [];
+      const createdById = new Map(created.map((row) => [row.id, row]));
+      return keys.map((key, index) =>
+        toUiTodo(committed[index] ?? createdById.get(key)!),
+      );
     } catch (err) {
       const reconciled = await reconcileIntents(this.#collection, keys, {
         accept: (record) => record.eventId === eventId,

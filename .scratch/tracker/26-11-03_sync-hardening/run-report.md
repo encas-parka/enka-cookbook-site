@@ -14,6 +14,7 @@
 - **HEAD après review 13** : `6c51ed70` (vide vérifié vs non chargé), `2634b5a4` (message de boot), `baae1993` (`#error` hors contrat), `c4aa63bd` + `a8a5c2d0` (docs), puis le commit de clôture — `mesuré`.
 - **HEAD après 16** : `0f426e9a` (primitive `createSyncBatch` + refactor mono + types + export + tests), `b72bb7b8` (limite 50 + JSDoc + découpage bulk), `26fe0d08` (README), puis le commit de clôture — `mesuré`.
 - **HEAD après 17** : `60a783c6` (helper `intent-key` + 12 tests unitaires + README), `bf0483a8` (stores de création + tests todos/produits), `38118b06` (formulaires coûteux et anodins + tests), puis le commit de clôture — `mesuré`.
+- **HEAD après 18** : `b66edee2` (`PartialBatchError` + `bulk*` + test), `38952ec1` (compteurs/pré-filtrage `ProductsStore` + `EventTodosStore` + tests), `50bdcaf5` (modal + README + backlog clos), `fc5b033c` (contrat de signe des manques), puis le commit de clôture — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
@@ -62,6 +63,8 @@
 **Canon courant (après 16)** : **144 fichiers / 987 tests verts** (`/tmp/orchestrate/tests-16-full.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-16-final.log`) ; cycles **456 fichiers / 2003 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-16.log`).
 
 **Canon courant (après 17)** : **145 fichiers / 1007 tests verts** (`/tmp/orchestrate/tests-17-full.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-17-final.log`) ; cycles **458 fichiers / 2036 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-17.log`).
+
+**Canon courant (après 18)** : **146 fichiers / 1015 tests verts** (`/tmp/orchestrate/tests-18-full.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-18-tierC.log`) ; cycles **459 fichiers / 2041 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-18.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -145,7 +148,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 32 | La constante client vaut **100** (`PB_BATCH_MAX_REQUESTS`) ; le README dit « mirrors the deployment setting (checklist S2) » — **périmé par le ticket 16** : constante à 50, alignement S2 retiré | `mesuré` | `pb-collection.ts` :: `PB_BATCH_MAX_REQUESTS` ; `db-sync/README.md` § Bulk chunking |
 | 33 | Seules `RecordDeletedError` et `RecordNotFoundError` existent ; pas de `createSyncBatch`, `PartialBatchError`, erreurs domaine | `mesuré` | `grep -rn "createSyncBatch\|PartialBatchError\|RecordReferencedError" svelte-app/src` → 0 |
 | 34 | `newPbId()` existe (`utils/pb-id.ts`) mais n'est utilisé que par `EventCreatePage` (via `EventsStore.createEventWithTeams`) | `mesuré` | `grep -rn newPbId svelte-app/src` |
-| 35 | `createGroupPurchase` renvoie `totalProductsCreated: productsData.length` **même en échec** ; les achats sont un `bulkCreate` découpé + une dépense séparée | `mesuré` | `ProductsStore.svelte.ts` :: `createGroupPurchase` ; backlog `26-10-13_debt_t04-total-products-created.md` |
+| 35 | `createGroupPurchase` renvoie `totalProductsCreated: productsData.length` **même en échec** ; les achats sont un `bulkCreate` découpé + une dépense séparée | `mesuré` | `ProductsStore.svelte.ts` :: `createGroupPurchase` ; backlog `26-10-13_debt_t04-total-products-created.md` (supprimé au ticket 18) |
 | 36 | `createLoan` compense déjà un échec de projection (remove loan + remove projections) ; `updateLoan` lève déjà `EventMaterielSyncError` | `mesuré` | `MaterielStore.svelte.ts` :: `createLoan`, `updateLoan` |
 | 37 | Aucun hook `beforeDelete` / `onRecordDeleteRequest` sur `materiel` ; PB 0.37.5 expose `onRecordDeleteRequest` (JSVM), pas `onRecordBeforeDelete…` | `mesuré` | `grep -rn "onRecordDeleteRequest" pocketbase/pb_hooks` → 0 ; `pocketbase/pb_data/types.d.ts` |
 | 38 | `materiel_loan.materiels` est un JSON (pas une relation) ; `materiel.storeIn` est une relation | `mesuré` | migration snapshot ; `docs/adr/0010` |
@@ -348,8 +351,8 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
   - `GroupPurchaseModal` : message distinguant lignes enregistrées / manquantes (et non un succès générique).
 - **Tests** : `GroupPurchaseModal.test.ts` (le test épinglé « les achats sont vides » est un bug connu — lire avant de casser), `products-store-create.test.ts`, nouveau test `pb-collection-bulk-partial`.
 - **Seam** : injection d'échec du harnais (ticket 15) + spy `createBatch`.
-- **Docs** : `db-sync/README.md` § Bulk chunking (rollback par lot + erreur typée), backlog `26-10-13_debt_t04-total-products-created.md` à clore.
-- **Arbitrage à remonter** : « compteur exact » pour `totalProductsCreated` = produits **créés** ou **matérialisés (upsert)** ? Le ticket et le backlog ne tranchent pas la sémantique en cas d'upsert sur un produit existant.
+- **Docs** : `db-sync/README.md` § Bulk chunking (rollback par lot + erreur typée), backlog `26-10-13_debt_t04-total-products-created.md` clos (fichier supprimé au ticket 18).
+- **Arbitrage tranché** : `totalProductsCreated` compte les **upserts réellement matérialisés** (pas `productsData.length`) ; `totalPurchasesCreated` compte les lignes **présentes** (pré-existantes miroitées + lots committés de la tentative), ce qui rend le rejeu idempotent sans gonfler le compteur ; `totalExpensesCreated` reste 0/1. Le test épinglé « les achats sont vides » avait pour cause la date de service du fixture (jour vs ISO), pas le filtre `q < 0` — le filtre est neutralisé en `q !== 0` + valeur absolue.
 
 ### 19 — Écriture : erreurs domaine et suppression de matériel
 
@@ -397,7 +400,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | **15** | `stores/__tests__/harness/stub-pb.ts` (+ helpers) | harnais (05, 06, 16, 18, 20) |
 | **16** | `db-sync/pb-collection.ts`, `pb-types.ts`, `pb-sync.ts` ; `db-sync/README.md` | **`pb-collection` (hot)**, README |
 | **17** | `db-sync/intent-key.ts` (nouveau) ; 8 stores de création (`EventsStore`, `EventTodosStore`, `ProductsStore`, `TeamdocsStore`, `MaterielStore`, `RecipesStore`, `RecipeDataStore`, `EventMaterielStore`, `NativeTeamsStore`) ; formulaires `LoanForm`, `GroupPurchaseModal`, `AddProductModal`, `EventProductsPage`, `GlobalPurchasesModal`, `InvoiceDetailModal`, todos, matériel, équipes, ingrédients, catégories, documents, recettes ; `GlobalState` (purge au logout) ; `docs/svelte-app.md` | stores (11, 12, 13, 18, 19, 20), formulaires (18), **`services/pb-invitations.ts` exclu** (claim étrangère `AWAITING-OK`) |
-| **18** | `db-sync/pb-collection.ts`, `ProductsStore`, `EventTodosStore`, `GroupPurchaseModal` | **`pb-collection` (hot)**, `ProductsStore`, `EventTodosStore` |
+| **18** | `db-sync/pb-collection.ts`, `ProductsStore`, `EventTodosStore`, `GroupPurchaseModal`, `db-sync/README.md`, backlog T04 | **`pb-collection` (hot)**, `ProductsStore`, `EventTodosStore` |
 | **19** | `db-sync/pb-collection.ts`, `pb-sync.ts` ; `MaterielStore` ; `MaterielModal` ; nouveau hook + `pb_hooks/lib` ; probe | **`pb-collection` (hot)**, `MaterielStore` (11, 17, 20), hooks |
 | **20** | `MaterielStore`, `EventMaterielStore`, `db-sync/pb-collection.ts` (primitive) ; probe | **`pb-collection` (hot)**, `MaterielStore`, `EventMaterielStore` |
 
@@ -886,6 +889,16 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **Tests** : `intent-key.test.ts` (12 — génération/slots, mémoire vs session, clear, purge logout, clé inconnue, accept refusé, lot tout ou rien) ; `EventTodosStore.test.ts` +4 (réponse perdue, rechargement, clé inconnue, lot resoumis) ; `products-store-create.test.ts` +2 (achat et achat groupé resoumis) ; `materiel-store-loan-sync.test.ts` +1 (prêt resoumis) ; `AddProductModal.test.ts` +1 (rechargement simulé par `sessionStorage` pré-rempli + record serveur sous la clé). Suite : 145 fichiers / 1007 tests.
 - **Docs** : `db-sync/README.md` § Create idempotency seam généralisé (helper, `IntentKey`, purge logout, aucun rejeu) ; `docs/svelte-app.md` ajoute la règle de création idempotente. ADR 0004 relu : aucun formulaire ne change de contrat de données, pas d'amendement.
 - **Hors périmètre / limites** : `services/pb-invitations.ts` (claim `AWAITING-OK`) non modifié — `createShareLink` garde son comportement ; la resoumission d'un `createLoan` rejoue `syncFromLoan` (le prêt est unique, la projection sera atomique au ticket 20) ; la resoumission d'un achat groupé partiel reste au ticket 18 ; `docs/ui-conventions.md` (WIP étranger) non touché.
+
+### 18 — faits ancrés à la livraison
+
+- `b66edee2` (primitive + tests), `38952ec1` (stores + tests), `50bdcaf5` (modal + README + backlog clos), `fc5b033c` (contrat de signe des manques), puis le commit de clôture — `mesuré`.
+- **Primitive** : `PartialBatchError<C> { committed, failedAt, cause }` (cause portée par `Error.cause`), levée par un cœur `chunked()` commun aux quatre `bulk*`. `committed` = ce que les lots précédents ont réellement écrit (records pour create/update/upsert, ids pour delete), `failedAt` = offset du premier item du lot fautif dans l'entrée. Aucune compensation : les lots committés restent (serveur + miroir), le lot fautif est rollbacké par `sendBatch`. `bulkCreate` accepte désormais un `id` client optionnel (clé d'intention portée par le lot).
+- **Stores** : `#ensureSyncedProduct` retourne `true` seulement quand il matérialise (un produit déjà miroité n'est pas réécrit — pré-filtre du rejeu) ; `createGroupPurchase` compte les upserts matérialisés, les achats présents/committés (dont `PartialBatchError.committed`) et la dépense, pré-filtre les clés d'achat/dépense déjà dans Dexie et laisse `success: false` en échec partiel ; `batchUpdateProducts` ajoute le committé partiel à `updatedCount` ; `addTodos` passe de `createBatch` (atomique, refus > 50) à `bulkCreate` découpé + pré-filtrage, même sémantique de committé/échec.
+- **Modal** : filtre des manques neutralisé (`q !== 0` + valeur absolue — `stats.missingQuantities` porte le solde **négatif**, seul le formatage est absolu) ; message d'échec « N ligne(s) enregistrée(s), M manquante(s) » + état de la dépense. **Le test épinglé « les achats sont vides » n'était pas un bug du filtre** : la date de service du fixture (`2026-12-19T18:00:00.000Z`) ne correspondait pas à la clé `byDate` (`2026-12-19`), donc la plage excluait le besoin. Fixture aligné (jour seul) ; le test vérifie désormais un achat par manque.
+- **Tests** : `pb-collection-bulk-partial.test.ts` (4 — update/create/upsert/delete, injection du harnais sur le 2ᵉ `createBatch`) ; `GroupPurchaseModal.test.ts` (6, dont échec partiel du message) ; `products-store-create.test.ts` +1 (55 lignes, échec du 2ᵉ lot, rejeu pré-filtré et ligne committée modifiée intacte) ; `products-store-update-upsert.test.ts` +1 (51 produits, `updatedCount` 50) ; `EventTodosStore.test.ts` +1 (55 todos, rejeu 50+5). Suite : 146 fichiers / 1015 tests.
+- **Docs / dettes** : `db-sync/README.md` § Bulk chunking réécrit (committé, `failedAt`, `cause`, pré-filtrage obligatoire au rejeu) + `PartialBatchError` dans § Error Handling ; contrat de signe des manques corrigé dans `store.types.ts` et `dateRange.ts` ; backlog `26-10-13_debt_t04-total-products-created.md` **supprimé** (compteur réglé), trace au commit `50bdcaf5`.
+- **Limites** : le pré-filtrage de rejeu s'appuie sur le miroir Dexie (chaque lot confirmé y est écrit avant le suivant) — un miroir purgé entre deux tentatives renverrait le lot complet, ids stables à l'appui, sans doublon ; `createGroupPurchase` n'expose pas `batchSize` (la constante 50 gouverne) ; `docs/ui-conventions.md` (WIP étranger) non touché, non committé.
 
 ## Code review intermédiaire — propositions (non tranchées)
 

@@ -41,7 +41,7 @@ import { waitForCondition } from "./harness/wait-for-condition";
 import { clearDexie } from "./harness/seed-dexie";
 import { pbDate } from "./harness/stub-pb";
 import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
-import { IntentKey } from "$lib/db-sync/intent-key";
+import { IntentKey, intentSlots } from "$lib/db-sync/intent-key";
 import {
   db,
   pb,
@@ -571,6 +571,120 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(currentFakePb().records("event_todos")).toHaveLength(
       PB_BATCH_MAX_REQUESTS + 5,
     );
+  });
+
+  it("échec partiel puis rejeu depuis un autre événement : les clés ne sont pas réutilisées", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const intent = new IntentKey("t18:todos:cross-event");
+    const todos = Array.from({ length: PB_BATCH_MAX_REQUESTS + 5 }, (_, i) =>
+      makeUiTodo({ taskName: `Tâche ${i}` }),
+    );
+
+    const batchSpy = failNthBatch(2, "event_todos", 0);
+    const error = await eventTodosStore
+      .addTodos(EVENT_A, todos, intent)
+      .catch((err: unknown) => err);
+    batchSpy.mockRestore();
+
+    expect(error).toBeInstanceOf(PartialBatchError);
+    expect(currentFakePb().records("event_todos")).toHaveLength(
+      PB_BATCH_MAX_REQUESTS,
+    );
+
+    await eventTodosStore.initializeForEvent(EVENT_B);
+    const second = await eventTodosStore.addTodos(EVENT_B, todos, intent);
+
+    expect(second).toHaveLength(todos.length);
+    const rows = currentFakePb().records("event_todos");
+    expect(rows.filter((r) => r.eventId === EVENT_A)).toHaveLength(
+      PB_BATCH_MAX_REQUESTS,
+    );
+    expect(rows.filter((r) => r.eventId === EVENT_B)).toHaveLength(
+      todos.length,
+    );
+  });
+
+  it("échec partiel puis rejeu d'une sélection réduite ou réordonnée : les clés suivent la tâche", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const intent = new IntentKey("t18:todos:selection");
+    const todos = Array.from({ length: PB_BATCH_MAX_REQUESTS + 2 }, (_, i) =>
+      makeUiTodo({ taskName: `Tâche ${i}` }),
+    );
+
+    const batchSpy = failNthBatch(2, "event_todos", 0);
+    await eventTodosStore.addTodos(EVENT_A, todos, intent).catch(() => null);
+    batchSpy.mockRestore();
+
+    expect(currentFakePb().records("event_todos")).toHaveLength(
+      PB_BATCH_MAX_REQUESTS,
+    );
+
+    // Seules les deux tâches manquantes, dans l'ordre inverse : elles ne
+    // prennent pas la clé des tâches déjà committées.
+    const retry = await eventTodosStore.addTodos(
+      EVENT_A,
+      [todos[PB_BATCH_MAX_REQUESTS + 1], todos[PB_BATCH_MAX_REQUESTS]],
+      intent,
+    );
+    expect(retry).toHaveLength(2);
+    expect(currentFakePb().records("event_todos")).toHaveLength(
+      PB_BATCH_MAX_REQUESTS + 2,
+    );
+
+    // Rejeu complet réordonné : chaque clé retrouve sa row committée.
+    const full = await eventTodosStore.addTodos(
+      EVENT_A,
+      [...todos].reverse(),
+      intent,
+    );
+    expect(full).toHaveLength(todos.length);
+    expect(currentFakePb().records("event_todos")).toHaveLength(
+      PB_BATCH_MAX_REQUESTS + 2,
+    );
+  });
+
+  it("pré-filtre de rejeu : une row étrangère sous la clé est réécrite, pas comptée", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const intent = new IntentKey("t18:todos:foreign");
+    const todo = makeUiTodo({ taskName: "Tâche étrangère" });
+    const [slot] = intentSlots(EVENT_A, [
+      JSON.stringify([todo.taskOn, todo.taskName]),
+    ]);
+    const key = intent.key(slot);
+
+    await db.eventTodos.put(
+      makeEventTodoRecord({
+        id: key,
+        eventId: EVENT_B,
+        task: todo.taskName,
+      }),
+    );
+
+    const created = await eventTodosStore.addTodos(EVENT_A, [todo], intent);
+
+    expect(created).toHaveLength(1);
+    const rows = currentFakePb().records("event_todos");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe(key);
+    expect(rows[0].eventId).toBe(EVENT_A);
+  });
+
+  it("réponse perdue d'un lot de tâches : la relecture rétablit les rows sans doublon", async () => {
+    await eventTodosStore.initializeForEvent(EVENT_A);
+    const intent = new IntentKey("t18:todos:lost-response");
+    const todos = [
+      makeUiTodo({ taskName: "Tâche A" }),
+      makeUiTodo({ taskName: "Tâche B" }),
+    ];
+
+    const first = await eventTodosStore.addTodos(EVENT_A, todos, intent);
+    // Le miroir local est perdu ; le serveur a committé le lot.
+    await db.eventTodos.clear();
+
+    const second = await eventTodosStore.addTodos(EVENT_A, todos, intent);
+
+    expect(second.map((todo) => todo.id)).toEqual(first.map((todo) => todo.id));
+    expect(currentFakePb().records("event_todos")).toHaveLength(2);
   });
 
   it("addTodos sur un tableau vide ne touche ni PB ni le store", async () => {

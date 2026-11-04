@@ -72,13 +72,14 @@ import {
   makePurchaseRecord,
   TEST_EVENT_ID,
   TEST_PRODUCT_ID,
+  TEST_PRODUCT2_ID,
 } from "./harness/fixtures";
 import {
   productsStore,
   DuplicateProductNameError,
   DUPLICATE_PRODUCT_NAME_MESSAGE,
 } from "$lib/stores/ProductsStore.svelte";
-import { IntentKey } from "$lib/db-sync/intent-key";
+import { IntentKey, intentSlots } from "$lib/db-sync/intent-key";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
 import { db, pb, PB_BATCH_MAX_REQUESTS } from "$lib/db-sync/pb-sync";
@@ -536,6 +537,228 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
         .records("purchases")
         .filter((p) => p.status === "expense"),
     ).toHaveLength(1);
+  });
+
+  it("rejeu après échec partiel depuis un autre événement : les clés ne sont pas réutilisées", async () => {
+    const EVENT_B = "t18eventb0000001";
+    currentFakePb().seed("products", [makeProductRecord()]);
+    await seedProductNeeds([makeNeedRow()]);
+
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const intent = new IntentKey("t18:group-purchase:cross-event");
+    const lines = Array.from({ length: PB_BATCH_MAX_REQUESTS + 5 }, () => ({
+      q: 1,
+      u: "kg",
+    }));
+    const productsData = [
+      {
+        productId: TEST_PRODUCT_ID,
+        isSynced: true,
+        missingQuantities: lines,
+      },
+    ];
+    const invoiceData = { invoiceId: "FACTURE_T18_EVENTS" };
+
+    const batchSpy = failNthBatch(2, "purchases", 0);
+    const first = await productsStore.createGroupPurchase(
+      productsData,
+      invoiceData,
+      intent,
+    );
+    batchSpy.mockRestore();
+
+    expect(first.success).toBe(false);
+    expect(first.totalPurchasesCreated).toBe(PB_BATCH_MAX_REQUESTS);
+
+    // Autre cible : les clés de l'événement quitté ne doivent jamais être
+    // relues comme committées pour celui-ci.
+    vi.mocked(eventsStore.getEventById).mockImplementation((id: string) =>
+      id === TEST_EVENT_ID
+        ? makeEvent()
+        : id === EVENT_B
+          ? makeEvent({ id: EVENT_B, name: "Event B" })
+          : null,
+    );
+    await productsStore.initialize(EVENT_B);
+    await waitForTick(5);
+
+    const second = await productsStore.createGroupPurchase(
+      [
+        {
+          productId: TEST_PRODUCT2_ID,
+          isSynced: true,
+          missingQuantities: lines,
+        },
+      ],
+      invoiceData,
+      intent,
+    );
+
+    expect(second.success).toBe(true);
+    expect(second.totalPurchasesCreated).toBe(lines.length);
+    const rows = currentFakePb().records("purchases");
+    expect(rows.filter((p) => p.eventId === TEST_EVENT_ID)).toHaveLength(
+      PB_BATCH_MAX_REQUESTS,
+    );
+    expect(rows.filter((p) => p.eventId === EVENT_B)).toHaveLength(
+      lines.length,
+    );
+  });
+
+  it("rejeu après échec partiel : une sélection réduite ou réordonnée garde les clés des lignes", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord(),
+      makeProductRecord({ id: TEST_PRODUCT2_ID, productName: "Riz" }),
+    ]);
+    await seedProductNeeds([makeNeedRow()]);
+
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const intent = new IntentKey("t18:group-purchase:selection");
+    const productA = {
+      productId: TEST_PRODUCT_ID,
+      isSynced: true,
+      missingQuantities: Array.from({ length: PB_BATCH_MAX_REQUESTS }, () => ({
+        q: 1,
+        u: "kg",
+      })),
+    };
+    const productB = {
+      productId: TEST_PRODUCT2_ID,
+      isSynced: true,
+      missingQuantities: [
+        { q: 2, u: "kg" },
+        { q: 3, u: "kg" },
+      ],
+    };
+    const invoiceData = { invoiceId: "FACTURE_T18_SELECTION" };
+
+    const batchSpy = failNthBatch(2, "purchases", 0);
+    const first = await productsStore.createGroupPurchase(
+      [productA, productB],
+      invoiceData,
+      intent,
+    );
+    batchSpy.mockRestore();
+
+    expect(first.success).toBe(false);
+    expect(first.totalPurchasesCreated).toBe(PB_BATCH_MAX_REQUESTS);
+    expect(currentFakePb().records("purchases")).toHaveLength(
+      PB_BATCH_MAX_REQUESTS,
+    );
+
+    // Sélection réduite au produit B : ses clés ne retombent pas sur celles
+    // (committées) du produit A.
+    const reduced = await productsStore.createGroupPurchase(
+      [productB],
+      invoiceData,
+      intent,
+    );
+    expect(reduced.success).toBe(true);
+    expect(reduced.totalPurchasesCreated).toBe(2);
+    expect(currentFakePb().records("purchases")).toHaveLength(
+      PB_BATCH_MAX_REQUESTS + 2,
+    );
+    expect(
+      currentFakePb()
+        .records("purchases")
+        .filter((p) => (p.products as string[])[0] === TEST_PRODUCT2_ID),
+    ).toHaveLength(2);
+
+    // Rejeu complet réordonné : chaque clé retrouve sa ligne committée.
+    const reordered = await productsStore.createGroupPurchase(
+      [productB, productA],
+      invoiceData,
+      intent,
+    );
+    expect(reordered.success).toBe(true);
+    expect(reordered.totalPurchasesCreated).toBe(PB_BATCH_MAX_REQUESTS + 2);
+    expect(currentFakePb().records("purchases")).toHaveLength(
+      PB_BATCH_MAX_REQUESTS + 2,
+    );
+  });
+
+  it("pré-filtre de rejeu : une ligne étrangère sous la clé n'est ni committée ni réutilisée", async () => {
+    currentFakePb().seed("products", [makeProductRecord()]);
+    await seedProductNeeds([makeNeedRow()]);
+
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const intent = new IntentKey("t18:group-purchase:foreign");
+    const [slot] = intentSlots(TEST_EVENT_ID, [
+      JSON.stringify([TEST_PRODUCT_ID, "kg", 4]),
+    ]);
+    const key = intent.key(slot);
+
+    // Ligne d'un autre événement dans le cache, sous la clé de cette ligne.
+    await db.purchases.put(
+      makePurchaseRecord({ id: key, eventId: "t18otherevent01" }),
+    );
+
+    const result = await productsStore.createGroupPurchase(
+      [
+        {
+          productId: TEST_PRODUCT_ID,
+          isSynced: true,
+          missingQuantities: [{ q: 4, u: "kg" }],
+        },
+      ],
+      { invoiceId: "FACTURE_T18_FOREIGN" },
+      intent,
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.totalPurchasesCreated).toBe(1);
+    const rows = currentFakePb().records("purchases");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe(key);
+    expect(rows[0].eventId).toBe(TEST_EVENT_ID);
+  });
+
+  it("réponse perdue d'un achat groupé : la relecture rend le committé exact, sans doublon", async () => {
+    currentFakePb().seed("products", [makeProductRecord()]);
+    await seedProductNeeds([makeNeedRow()]);
+
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const intent = new IntentKey("t18:group-purchase:lost-response");
+    const productsData = [
+      {
+        productId: TEST_PRODUCT_ID,
+        isSynced: true,
+        missingQuantities: [
+          { q: 1, u: "kg" },
+          { q: 2, u: "kg" },
+        ],
+      },
+    ];
+    const invoiceData = { invoiceId: "FACTURE_T18_LOST", invoiceTotal: 5 };
+
+    const first = await productsStore.createGroupPurchase(
+      productsData,
+      invoiceData,
+      intent,
+    );
+    expect(first.success).toBe(true);
+    expect(first.totalPurchasesCreated).toBe(2);
+
+    // Miroir local perdu : le serveur, lui, a committé.
+    await db.purchases.clear();
+
+    const second = await productsStore.createGroupPurchase(
+      productsData,
+      invoiceData,
+      intent,
+    );
+    expect(second.success).toBe(true);
+    expect(second.totalPurchasesCreated).toBe(2);
+    expect(second.totalExpensesCreated).toBe(1);
+    expect(currentFakePb().records("purchases")).toHaveLength(3);
   });
 
   it("recalcul des besoins : les lignes sont clées sur le produit synchronisé correspondant (match par nom)", async () => {

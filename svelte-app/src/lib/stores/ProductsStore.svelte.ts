@@ -1169,6 +1169,7 @@ class ProductsStore {
     // Transition de scope : `setupRealtime` no-op jusqu'à la fin, et une
     // initialisation dépassée par une plus récente abandonne ses écritures
     // au prochain point d'attente.
+    this.#error = null;
     const epoch = ++this.#scopeEpoch;
     this.#scopeTransitions++;
     try {
@@ -1256,6 +1257,7 @@ class ProductsStore {
       this.#isInitialized = true;
       this.#loading = false;
       this.#lastVerdict = "ready";
+      this.#error = null;
 
       console.log(
         `[ProductsStore] Initialisation terminee: ${this.#productModels.size} produits`,
@@ -1932,6 +1934,9 @@ class ProductsStore {
       return;
     }
 
+    // Une passe n'est pas un état de page : l'erreur est effacée au départ et
+    // un échec de transport ne la réécrit pas (ADR 0009 §4).
+    this.#error = null;
     const uid = globalState.userId;
     const results = await Promise.allSettled([
       this.#productsCollection.initialFetch({
@@ -1960,6 +1965,7 @@ class ProductsStore {
       return;
     }
 
+    this.#error = null;
     this.#lastSync = new Date().toISOString();
     console.log("[ProductsStore] syncRevalidate() terminé");
   }

@@ -293,7 +293,7 @@
         <div class="text-error flex items-center gap-3">
           <TriangleAlert class="h-4 w-4" />
           <span class="text-sm"
-            >Erreur lors du chargement: {recipeDataStore.error}</span
+            >Impossible de charger les ingrédients. Réessayez.</span
           >
         </div>
       </div>

@@ -336,12 +336,12 @@ export class MaterielStore {
       await this.#loanCollection.revalidate(undefined, forceFull);
       if (globalState.userId !== uid) return;
 
+      this.#error = null;
       console.log(
         `[MaterielStore] Sync terminé : ${this.#raw.materiels.length} matériels, ${this.#raw.loans.length} emprunts`,
       );
     } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de synchronisation";
+      // Échec de transport : StatusBar / bannière, pas l'état de page.
       console.error("[MaterielStore] SyncRevalidate error:", err);
       throw err;
     }

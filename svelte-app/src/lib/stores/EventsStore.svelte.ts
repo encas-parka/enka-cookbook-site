@@ -336,6 +336,10 @@ export class EventsStore {
   }
 
   async #runRevalidation(forceFull: boolean): Promise<void> {
+    // Une passe de synchronisation n'est pas un état de page : elle efface
+    // l'erreur au départ et ne la réécrit jamais en échec (le canal est la
+    // StatusBar / la bannière, ADR 0009 §4).
+    this.#error = null;
     console.log("[EventsStore] Synchronisation depuis PocketBase...");
 
     try {
@@ -344,16 +348,12 @@ export class EventsStore {
       // Logout en vol : ne pas livrer les données de l'utilisateur précédent
       // à la cache du suivant.
       if (globalState.userId !== uid) return;
+      this.#error = null;
       console.log(
         `[EventsStore] Synchronisation terminée: ${this.#rawEvents.size} événements`,
       );
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Erreur lors de la synchronisation";
-      this.#error = message;
-      console.error("[EventsStore]", message, err);
+      console.error("[EventsStore] Synchronisation échouée:", err);
       throw err;
     }
   }

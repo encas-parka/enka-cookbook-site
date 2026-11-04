@@ -398,11 +398,7 @@
     </div>
 
     <!-- Liste des recettes -->
-    {#if recipesStore.error}
-      <div class="alert alert-error">
-        <span>Erreur : {recipesStore.error}</span>
-      </div>
-    {:else if !recipesStore.isInitialized && !recipesStore.loading}
+    {#if !recipesStore.isInitialized && !recipesStore.loading}
       <!-- État initial : Skeleton loader -->
       <div class="my-8 space-y-10">
         {#each Array(5) as _, i (i)}

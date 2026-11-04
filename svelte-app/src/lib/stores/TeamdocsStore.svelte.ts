@@ -163,12 +163,12 @@ export class TeamdocsStore {
       // à la cache du suivant.
       if (globalState.userId !== uid) return;
 
+      this.#error = null;
       console.log(
         `[TeamdocsStore] Sync terminé : ${this.#documents.size} documents`,
       );
     } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de synchronisation";
+      // Échec de transport : StatusBar / bannière, pas l'état de page.
       console.error("[TeamdocsStore] SyncRevalidate error:", err);
       throw err;
     }

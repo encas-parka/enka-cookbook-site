@@ -198,6 +198,9 @@ class RecipesStore {
   }
 
   async #fetchAndMerge(forceFull: boolean): Promise<void> {
+    // Une passe n'est pas un état de page : erreur effacée au départ, jamais
+    // réécrite en échec de transport (ADR 0009 §4).
+    this.#error = null;
     console.log("[RecipesStore] Synchronisation depuis PocketBase...");
 
     try {
@@ -206,17 +209,13 @@ class RecipesStore {
       // Logout en vol : ne pas livrer les données de l'utilisateur précédent
       // à la cache du suivant.
       if (globalState.userId !== uid) return;
+      this.#error = null;
 
       console.log(
         `[RecipesStore] Synchronisation terminée: ${this.#recipesIndex.size} recettes`,
       );
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Erreur lors de la synchronisation";
-      this.#error = message;
-      console.error("[RecipesStore]", message, err);
+      console.error("[RecipesStore] Synchronisation échouée:", err);
       throw err;
     }
   }

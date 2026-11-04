@@ -335,9 +335,9 @@ export class EventMaterielStore {
         filter: ["eventId = {:eventId}", { eventId }],
         scopeKey: eventId,
       });
+      this.#error = null;
     } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de synchronisation";
+      // Échec de transport : StatusBar / bannière, pas l'état de page.
       console.error("[EventMaterielStore] syncRevalidate error:", err);
       throw err;
     }

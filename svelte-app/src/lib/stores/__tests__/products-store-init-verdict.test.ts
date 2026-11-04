@@ -132,6 +132,7 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
       expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(false);
       expect(productsStore.loading).toBe(false);
       expect(productsStore.syncing).toBe(false);
+      expect(productsStore.error).toBeTruthy();
     } finally {
       offline.restore();
     }
@@ -145,5 +146,7 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
       "produit arrivé au retry",
     );
     expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(true);
+    // Une reprise réussie efface l'erreur collante sans rechargement.
+    expect(productsStore.error).toBeNull();
   });
 });

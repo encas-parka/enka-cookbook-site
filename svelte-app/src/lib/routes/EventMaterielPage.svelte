@@ -706,12 +706,6 @@
           {/each}
         </div>
       {/if}
-
-      {#if eventMaterielStore.error && eventInit.failedFor !== eventId}
-        <div class="alert alert-error mt-4">
-          {eventMaterielStore.error}
-        </div>
-      {/if}
     </div>
   </div>
 </div>

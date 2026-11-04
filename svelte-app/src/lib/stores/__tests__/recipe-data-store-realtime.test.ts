@@ -21,9 +21,31 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb } from "./harness/stub-pb";
+import type { FakePocketBase } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
 import { syncRegistry } from "$lib/db-sync/pb-sync";
+
+/** Coupe les fetchs d'une collection : chaque `getFullList` rejette. */
+function rejectCollectionFetches(
+  fakePb: FakePocketBase,
+  collectionName: string,
+): { restore(): void } {
+  const originalCollection = fakePb.collection;
+  fakePb.collection = function (name: string) {
+    const collection = originalCollection.call(fakePb, name);
+    if (name === collectionName) {
+      collection.getFullList = () =>
+        Promise.reject(new TypeError("réseau indisponible"));
+    }
+    return collection;
+  } as typeof fakePb.collection;
+  return {
+    restore: () => {
+      fakePb.collection = originalCollection;
+    },
+  };
+}
 
 describe("RecipeDataStore — déclaration realtime ré-armable", () => {
   beforeEach(async () => {
@@ -47,5 +69,21 @@ describe("RecipeDataStore — déclaration realtime ré-armable", () => {
     // Le login suivant ré-arme : la déclaration redevient enregistrée.
     await participant!.setupRealtime!();
     expect(participant!.realtimeActive).toBe(true);
+  });
+
+  it("une passe réussie efface l'erreur d'initialisation collante", async () => {
+    const offline = rejectCollectionFetches(currentFakePb(), "ingredients");
+    try {
+      await expect(recipeDataStore.initialize()).rejects.toThrow(
+        "réseau indisponible",
+      );
+      expect(recipeDataStore.error).toBeTruthy();
+    } finally {
+      offline.restore();
+    }
+
+    await recipeDataStore.syncRevalidate();
+
+    expect(recipeDataStore.error).toBeNull();
   });
 });

@@ -337,9 +337,9 @@ export class EventTodosStore {
         filter: ["eventId = {:eventId}", { eventId }],
         scopeKey: eventId,
       });
+      this.#error = null;
     } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de synchronisation";
+      // Échec de transport : StatusBar / bannière, pas l'état de page.
       console.error("[EventTodosStore] syncRevalidate error:", err);
       throw err;
     }

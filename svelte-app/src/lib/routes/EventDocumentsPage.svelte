@@ -138,41 +138,35 @@
       />
     </div>
 
-    {#if teamdocsStore.error}
-      <div class="alert alert-error">
-        <span>Erreur : {teamdocsStore.error}</span>
-      </div>
-    {:else}
-      <div class="my-4 space-y-3">
-        {#each paginatedDocs as doc (doc.id)}
-          <DocCard {doc} {eventId} bgClass="bg-base-100" />
-        {/each}
-      </div>
+    <div class="my-4 space-y-3">
+      {#each paginatedDocs as doc (doc.id)}
+        <DocCard {doc} {eventId} bgClass="bg-base-100" />
+      {/each}
+    </div>
 
-      {#if paginatedDocs.length < filteredDocs.length}
-        <div bind:this={sentinel} class="py-8 text-center">
-          <span class="loading loading-md loading-spinner"></span>
-        </div>
-      {/if}
+    {#if paginatedDocs.length < filteredDocs.length}
+      <div bind:this={sentinel} class="py-8 text-center">
+        <span class="loading loading-md loading-spinner"></span>
+      </div>
+    {/if}
 
-      {#if filteredDocs.length === 0 && !teamdocsStore.loading}
-        <div class="py-12 text-center">
-          <p class="text-base-content/60 text-lg">
-            {searchQuery.length >= 2
-              ? "Aucun document ne correspond à la recherche"
-              : "Aucun document pour cet événement"}
-          </p>
-          {#if canEdit && searchQuery.length < 2}
-            <button
-              class="btn btn-primary mt-4"
-              onclick={() => navigate(`/event/${eventId}/document/create`)}
-            >
-              <PlusIcon size={18} />
-              Créer le premier document
-            </button>
-          {/if}
-        </div>
-      {/if}
+    {#if filteredDocs.length === 0 && !teamdocsStore.loading}
+      <div class="py-12 text-center">
+        <p class="text-base-content/60 text-lg">
+          {searchQuery.length >= 2
+            ? "Aucun document ne correspond à la recherche"
+            : "Aucun document pour cet événement"}
+        </p>
+        {#if canEdit && searchQuery.length < 2}
+          <button
+            class="btn btn-primary mt-4"
+            onclick={() => navigate(`/event/${eventId}/document/create`)}
+          >
+            <PlusIcon size={18} />
+            Créer le premier document
+          </button>
+        {/if}
+      </div>
     {/if}
   </div>
 </div>

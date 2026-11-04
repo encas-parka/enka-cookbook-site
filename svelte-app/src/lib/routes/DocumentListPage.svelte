@@ -232,53 +232,47 @@
     </div>
 
     <!-- Liste des documents -->
-    {#if teamdocsStore.error}
-      <div class="alert alert-error">
-        <span>Erreur : {teamdocsStore.error}</span>
+    <div class="my-8 space-y-3">
+      {#each paginatedDocs as doc (doc.id)}
+        <DocCard
+          {doc}
+          {teamId}
+          highlightedTags={filters.tags}
+          bgClass="bg-base-100"
+        />
+      {/each}
+    </div>
+
+    <!-- Sentinelle pour lazy loading -->
+    {#if paginatedDocs.length < filteredDocs.length}
+      <div bind:this={sentinel} class="py-8 text-center">
+        <span class="loading loading-md loading-spinner"></span>
       </div>
-    {:else}
-      <div class="my-8 space-y-3">
-        {#each paginatedDocs as doc (doc.id)}
-          <DocCard
-            {doc}
-            {teamId}
-            highlightedTags={filters.tags}
-            bgClass="bg-base-100"
-          />
-        {/each}
+    {/if}
+
+    <!-- Message si aucun résultat -->
+    {#if filteredDocs.length === 0}
+      <div class="py-12 text-center">
+        <p class="text-base-content/60 text-lg">
+          Aucun document ne correspond aux critères...
+        </p>
       </div>
+    {/if}
 
-      <!-- Sentinelle pour lazy loading -->
-      {#if paginatedDocs.length < filteredDocs.length}
-        <div bind:this={sentinel} class="py-8 text-center">
-          <span class="loading loading-md loading-spinner"></span>
-        </div>
-      {/if}
-
-      <!-- Message si aucun résultat -->
-      {#if filteredDocs.length === 0}
-        <div class="py-12 text-center">
-          <p class="text-base-content/60 text-lg">
-            Aucun document ne correspond aux critères...
-          </p>
-        </div>
-      {/if}
-
-      <!-- Message si aucun document dans l'équipe -->
-      {#if allDocs.length === 0 && !teamdocsStore.loading}
-        <div class="py-12 text-center">
-          <p class="text-base-content/60 mb-4 text-lg">
-            Aucun document dans cette équipe
-          </p>
-          <button
-            class="btn btn-primary"
-            onclick={() => navigate(`/createdocument/${teamId}/new`)}
-          >
-            <PlusIcon size={18} />
-            Créer le premier document
-          </button>
-        </div>
-      {/if}
+    <!-- Message si aucun document dans l'équipe -->
+    {#if allDocs.length === 0 && !teamdocsStore.loading}
+      <div class="py-12 text-center">
+        <p class="text-base-content/60 mb-4 text-lg">
+          Aucun document dans cette équipe
+        </p>
+        <button
+          class="btn btn-primary"
+          onclick={() => navigate(`/createdocument/${teamId}/new`)}
+        >
+          <PlusIcon size={18} />
+          Créer le premier document
+        </button>
+      </div>
     {/if}
   </div>
 </div>

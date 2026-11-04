@@ -220,12 +220,12 @@ export class NativeTeamsStore {
       // à la cache du suivant.
       if (globalState.userId !== uid) return;
 
+      this.#error = null;
       console.log(
         `[NativeTeamsStore] Sync terminé : ${this.#teams.size} équipes`,
       );
     } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de synchronisation";
+      // Échec de transport : StatusBar / bannière, pas l'état de page.
       console.error("[NativeTeamsStore] SyncRevalidate error:", err);
       throw err;
     }

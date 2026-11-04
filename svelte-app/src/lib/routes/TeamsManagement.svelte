@@ -60,10 +60,6 @@
     <div class="alert alert-warning">
       <span>Vous devez être connecté pour voir vos équipes</span>
     </div>
-  {:else if teamsStore.error}
-    <div class="alert alert-error shadow-lg">
-      <span>{teamsStore.error}</span>
-    </div>
   {:else if teamsStore.count === 0}
     <!-- Empty state -->
     <div

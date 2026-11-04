@@ -216,7 +216,9 @@ describe("MaterielStore — cache-first (ADR 0009 §1)", () => {
         "réseau indisponible",
       );
       expect(offline.calls()).toBeGreaterThan(0);
-      expect(materielStore.error).toContain("réseau indisponible");
+      // L'échec de transport n'est plus un état de page : il part par la
+      // StatusBar / la bannière, et le cache reste affiché.
+      expect(materielStore.error).toBeNull();
       await waitForCondition(
         () => materielStore.materiels.length === 1,
         "cache conservé après échec de la passe",

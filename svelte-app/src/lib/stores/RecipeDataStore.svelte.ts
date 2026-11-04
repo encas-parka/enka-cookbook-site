@@ -345,11 +345,15 @@ class RecipeDataStore {
   }
 
   async #runRevalidation(): Promise<void> {
+    // Une passe n'est pas un état de page : erreur effacée au départ, jamais
+    // réécrite en échec de transport (ADR 0009 §4).
+    this.#error = null;
     try {
       await Promise.all([
         this.#ingredientsCollection.initialFetch(),
         this.#categoriesCollection.initialFetch(),
       ]);
+      this.#error = null;
       this.#lastSync = new Date().toISOString();
       console.log(
         `[RecipeDataStore] Sync terminé: ${this.#ingredientsMap.size} ingrédients`,

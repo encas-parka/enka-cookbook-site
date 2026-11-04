@@ -89,15 +89,6 @@
           Se connecter
         </button>
       </div>
-    {:else if eventsStore.error || teamsStore.error}
-      <!-- État d'erreur -->
-      <div class="alert alert-error shadow-lg">
-        <span
-          >{eventsStore.error ||
-            teamsStore.error ||
-            "Une erreur est survenue"}</span
-        >
-      </div>
     {:else}
       <!-- Tableau de bord -->
 

@@ -192,10 +192,6 @@
       <div class="alert alert-warning">
         <span>Vous devez être connecté pour voir les emprunts.</span>
       </div>
-    {:else if materielStore.error}
-      <div class="alert alert-error shadow-lg">
-        <span>{materielStore.error}</span>
-      </div>
     {:else if !activeTeamId}
       <div class="alert alert-info">
         <span>Sélectionnez une équipe pour voir ses emprunts.</span>

@@ -6,7 +6,6 @@
     ArrowRight,
     Users,
     ArrowBigRight,
-    AlertTriangle,
   } from "@lucide/svelte";
   import { formatDateRelative } from "$lib/utils/date-helpers";
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
@@ -135,22 +134,7 @@
   </button>
 </div>
 
-{#if recipesStore.error}
-  <div class="py-6 text-center">
-    <div class="text-error mb-2">
-      <AlertTriangle class="mx-auto h-8 w-8" />
-    </div>
-    <p class="text-base-content/60 text-sm">
-      Erreur de chargement des recettes
-    </p>
-    <button
-      class="btn btn-ghost btn-xs mt-2"
-      onclick={() => window.location.reload()}
-    >
-      Réessayer
-    </button>
-  </div>
-{:else if isLoading}
+{#if isLoading}
   <!-- Skeleton loader -->
   <div class="space-y-3 py-4">
     <div class="skeleton h-32 w-full rounded-lg"></div>

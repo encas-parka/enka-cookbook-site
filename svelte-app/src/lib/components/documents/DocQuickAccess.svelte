@@ -7,7 +7,6 @@
     ArrowBigRight,
     Plus,
     FilePlus,
-    AlertTriangle,
     ArrowRight,
   } from "@lucide/svelte";
   import DocCard from "./DocCard.svelte";
@@ -63,15 +62,6 @@
       <div class="py-6 text-center">
         <span class="loading loading-md loading-spinner text-primary"></span>
         <p class="text-base-content/60 mt-2 text-sm">Chargement...</p>
-      </div>
-    {:else if teamdocsStore.error}
-      <div class="py-6 text-center">
-        <div class="text-error mb-2">
-          <AlertTriangle class="mx-auto h-8 w-8" />
-        </div>
-        <p class="text-base-content/60 text-sm">
-          Erreur de chargement des documents
-        </p>
       </div>
     {:else if latestDocs.length === 0}
       <div class="py-6 text-center">

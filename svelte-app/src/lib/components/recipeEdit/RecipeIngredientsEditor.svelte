@@ -287,7 +287,7 @@
         </div>
       </div>
     </div>
-  {:else if recipeDataStore.error}
+  {:else if recipeDataStore.error && recipeDataStore.count === 0}
     <div class="card border-error/20 bg-error/10 border shadow-sm">
       <div class="card-body p-4">
         <div class="text-error flex items-center gap-3">

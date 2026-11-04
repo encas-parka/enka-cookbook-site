@@ -21,6 +21,26 @@ Offline-first synchronization layer bridging **PocketBase** (remote) and **Dexie
 
 ---
 
+## Deployment prerequisites
+
+The write paths run on PocketBase's **batch API** (`POST /api/batch`): one
+HTTP request, one server transaction. A deployment must satisfy three settings
+(_Dashboard > Settings > Application_, or the equivalent settings import),
+otherwise the multi-record surface fails as a whole:
+
+| Setting             | PocketBase default | Requirement                                                                                                                                                                                                                                        |
+| ------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `batch.enabled`     | `false`            | Must be `true`. Disabled, the endpoint answers `403 Batch requests are not allowed.` — group purchases, invoice-group updates, todo series and everything routed through `createSyncBatch()` fail, with **no fallback** to single-record requests. |
+| `batch.maxRequests` | `50`               | The client never exceeds `PB_BATCH_MAX_REQUESTS = 50` (`createSyncBatch` refuses a larger operation, `bulk*` split their chunks). A more permissive server is harmless; a server set **below** 50 requires lowering the constant at build time.    |
+| `batch.timeout`     | `3` (seconds)      | The whole transaction — every sub-request and every hook it triggers — must finish within it. A timed-out batch rolls back entirely. Keep batches small and avoid slow hooks inside them.                                                          |
+
+`batch.maxBodySize` also applies (≈128 MB fallback when unset); the sync layer
+never sends files through a batch. There is no runtime probe: the settings API
+is superuser-only, so the request bound is a compile-time constant, not a
+negotiation with the server.
+
+---
+
 ## Session cursor invariant
 
 Collections whose authorization grant is **dynamic** (`events`, `teamdocs`,
@@ -519,7 +539,15 @@ sequenceDiagram
 
 ### 4. Batch Operations — Atomic Multi-Record
 
-`createBatch()` chains operations into a single PocketBase batch request with full rollback.
+`createBatch()` chains operations on ONE collection; `createSyncBatch(pb)`
+spans several. Both run through the same core: one `pb.createBatch()`, hence
+one server transaction, optimistic Dexie writes before the call and rollback
+on failure. The multi-collection form rolls back **per collection** — each
+collection restores its own snapshots, and the rows an optimistic upsert
+created are dropped — so a failed operation leaves no orphan line and no
+half-applied mirror. Neither form chunks: past `PB_BATCH_MAX_REQUESTS` the
+send is refused (`SyncBatchLimitError`). The `bulk*` operations are the
+chunking tool, for independent records of a single collection.
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
@@ -529,7 +557,7 @@ sequenceDiagram
     participant DX as Dexie
     participant PB as PocketBase
 
-    UI->>B: createBatch()
+    UI->>B: createBatch() / createSyncBatch(pb)
     loop chain
         UI->>B: .create() .upsert() .update() .delete()
     end
@@ -624,7 +652,7 @@ interface PbSyncOptions<T> {
 
 | Method        | Signature                                                                                                         | Description                                                                                |
 | ------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `createBatch` | `() => CollectionBatch<T>`                                                                                        | Returns a chainable batch builder.                                                         |
+| `createBatch` | `() => CollectionBatch<T>`                                                                                        | Returns a chainable batch builder for this collection (one transaction).                   |
 | `upsert`      | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>`                                 | Sugar: one-operation batch upsert (update if the id exists server-side, create otherwise). |
 | `bulkCreate`  | `(items: Omit<T, 'id' \| 'created' \| 'updated'>[], options?: PbBulkOptions) => Promise<T[]>`                     | Shorthand: create multiple records.                                                        |
 | `bulkUpdate`  | `(items: { id, data: Partial<T> }[], options?: PbBulkOptions) => Promise<T[]>`                                    | Shorthand: update multiple records.                                                        |
@@ -632,12 +660,14 @@ interface PbSyncOptions<T> {
 | `bulkDelete`  | `(ids: string[], options?: PbBulkOptions) => Promise<void>`                                                       | Shorthand: delete multiple records.                                                        |
 
 **Bulk chunking** — the `bulk*` operations split their items into batch-sized
-chunks so no request ever exceeds the server's `batch.maxRequests` (the client
-constant `PB_BATCH_MAX_REQUESTS`, default 100, mirrors the deployment setting —
-keep them in sync, checklist S2). `options.batchSize` forces a finer split.
-Rollback is **per chunk**: a chunk that fails rolls back its own Dexie mirror,
-but chunks already sent before it stay committed server-side — pass fewer
-items or a smaller `batchSize` when atomicity matters more than size.
+chunks so no request ever exceeds `PB_BATCH_MAX_REQUESTS` (50, PocketBase's
+default `batch.maxRequests`; the client is deliberately conservative and does
+not follow a more permissive server setting). `options.batchSize` forces a
+finer split. Rollback is **per chunk**: a chunk that fails rolls back its own
+Dexie mirror, but chunks already sent before it stay committed server-side —
+pass fewer items or a smaller `batchSize` when atomicity matters more than
+size, or use `createSyncBatch()` (which never splits: it refuses past the
+limit).
 
 `CollectionBatch<T>` — chainable, terminates with `send(): Promise<{ records: T[] }>`:
 
@@ -670,6 +700,34 @@ interface CollectionBatch<T> {
 | `collectionName` | getter                                 | Returns the PocketBase collection name.                                                                                                                                                                                     |
 | `clearLocal`     | `() => Promise<void>`                  | Clears the Dexie table + this collection's `syncMeta` cursors (logout / identity). Bumps the identity generation synchronously before touching Dexie: a fetch or realtime delivery started before the purge writes nothing. |
 | `resetCursor`    | `(scopeKey?: string) => Promise<void>` | Deletes this scope's delta cursor without touching local rows; the next fetch restarts from the epoch. Queued with the fetches of that scope, so an in-flight pass cannot overwrite it.                                     |
+
+---
+
+### `createSyncBatch(pb: PocketBase)`
+
+One atomic transaction across several collections. Every queued operation is
+sent by a single `pb.createBatch()`; if the server rejects any sub-request the
+whole batch rolls back — server-side and locally.
+
+```ts
+const batch = createSyncBatch(pb);
+batch.collection("materiel_loan").create({ ...loan, id: loanId });
+batch.collection("event_materiel").create({ ...projection, loanId });
+const { records } = await batch.send();
+```
+
+- `collection(name)` returns a chainable builder: `create`, `upsert`,
+  `update(id, data)`, `delete(id)`. Operations keep their call order.
+- Local mirrors are written optimistically before the call, collection by
+  collection. On failure each collection restores its snapshots and drops the
+  rows an optimistic upsert created — no orphan line anywhere. Collections
+  without a Dexie mirror (`teams`, `notifications`) are server-only.
+- Payloads are stripped of `id`/`created`/`updated` (create and upsert keep a
+  client id) and of the local `_rev`, exactly like the mono-collection batch.
+- Over `PB_BATCH_MAX_REQUESTS` (50) operations, `send()` throws
+  `SyncBatchLimitError` before any write — never a silent split.
+- `send()` returns `{ records }`: the server bodies in operation order, delete
+  legs omitted.
 
 ---
 

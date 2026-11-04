@@ -5,9 +5,9 @@
 
 ## Header — état du monde
 
-- **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
+- **Profil** : mode chaîne depuis le 04-11 (décision utilisateur) — pas de portail entre tickets ; seuls les arbitrages hors enveloppe remontent.
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `b31e65fa` (ticket 10, code + docs ; le commit de clôture suit) — `mesuré`.
+- **HEAD** : `36898bfa` (ticket 20, dernier ticket du run ; le présent amendement du rapport suit) — `mesuré`.
 - **HEAD après 11** : `0bee3ee9` (cache-first `MaterielStore`), `377b6a55` (verdicts stores + observation `ProductsStore`), `f75c4274` (pages + `RetryNotice` + helper + stub jsdom), `efe70b2c` (docs + clôture du ticket), `c74e307b` (reset du scope produits après init en échec), `cb90548e` (JSDoc du contrat `initialize`/`retry`) — `mesuré`.
 - **HEAD après 12** : `90df2aa9` (révision locale dans le moteur), `b1390a0d` (pont + empreinte `ProductsStore`), `a399dc05` (docs) — `mesuré`.
 - **HEAD après 13** : `c4cebdc8` (messages), `0ed8426b` (contenu conservé), `bc230798` (bannière), `bf59febd` (garde hors ligne), `7d342b87` (formulaires restants), `87624b8b` (création en série hors ligne), `11ec376e` (cartes/éditeur), `418ed313` + `03db8106` (docs), puis le commit de clôture — `mesuré`.
@@ -23,7 +23,7 @@
 - **Arbre** : **non propre** — `docs/ui-conventions.md` modifié (WIP étranger, non commité, hors run) ; tout le reste est propre (`mesuré`). Pendant 19 : copie de hooks de debug supprimée, instance jetable arrêtée, aucune trace dans l'arbre.
 - **Fences** : RUN-CONTRACT.md + COORDINATION.md en vigueur ; pas de push, pas de deploy, pas d'op destructive sur WIP étranger.
 - **Parallélisme** : séquentiel (choix utilisateur « au plus simple »).
-- **Déviations non arbitrées** : 08 — `NativeTeamsStore` conserve une file locale `#revalidateChain` (collection `teams` hors moteur, ADR 0008 §8) ; la garantie de sérialisation survit, la sémantique « join » non.
+- **Déviations non arbitrées** : 08 — `NativeTeamsStore` conserve une file locale `#revalidateChain` (collection `teams` hors moteur, ADR 0008 §8) ; la garantie de sérialisation survit, la sémantique « join » non. 20 — plafond de **24 matériels par prêt** (`SyncBatchLimitError`, jamais découpé) ; les projections créées avant les ids dérivés (id aléatoire) restent théoriquement exposées à un doublon après réponse perdue.
 - **Claim étrangère** : `.scratch/wip/ticket15-ui-frontiere.md` — `status: AWAITING-OK`, mtime 2026-11-02 13:44, périmètre `services/pb-auth.ts`, `pb-invitations.ts`, routes `ResetPassword`/`UserPage`/`VerifyEmailPage`/`JoinPage`, `EmailVerificationAlert.svelte`. **Zones disjointes du ticket 15 de ce lot** (harnais), mais **recouvrement avec le ticket 17** sur `pb-invitations.ts` (voir § Carte des écritures). Ne pas supprimer.
 - **WIP étranger daté (03-11 19:22)** : worktree lié `.scratch/proto-surfaces` sur la branche `proto/ui-surfaces`, posé sur `edc7217e` (ancêtre de HEAD) — travail parallèle de l'utilisateur, hors zones du run ; ne pas toucher.
 - **WIP étranger (amendement 07b, 03-11)** : `docs/ui-conventions.md` modifié dans l'arbre pendant la session (section « Surfaces et profondeur », chantier UI hors run) — non touché, non committé, laissé à son auteur.

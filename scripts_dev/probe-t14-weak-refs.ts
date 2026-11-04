@@ -13,10 +13,10 @@
  *
  * Les deux projections de contrôle sont supprimées en fin de passe (bloc
  * finally) : sur une instance saine la sonde laisse la base dans son état
- * d'origine et rejoue sans effet de bord. Le DELETE passe par l'API : si les
- * hooks de tombstone de l'instance échouent (`createTombstone is not defined`),
- * la suppression des collections syncées répond 400 — viser une instance
- * jetable (`--hooksDir` vide) ; à défaut, deux lignes « T14 probe … » restent.
+ * d'origine et rejoue sans effet de bord. Le DELETE passe par l'API : une
+ * instance dont les hooks de tombstone échouent répond 400 sur les collections
+ * syncées — viser une instance jetable (`--hooksDir` vide) reste la règle ; à
+ * défaut, deux lignes « T14 probe … » restent.
  *
  * Credentials: `scripts_dev/.env.local` (PB_URL, PB_ADMIN_EMAIL,
  * PB_ADMIN_PASSWORD). `PB_URL` dans l'environnement prend le pas — pratique

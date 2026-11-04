@@ -63,6 +63,8 @@ class RecipesStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
+  /** Dernière passe réseau : null avant la première, true si échouée. */
+  #syncFailed = $state<boolean | null>(null);
 
   // Dedup loading
   #loadingDetails = new Set<string>();
@@ -106,6 +108,14 @@ class RecipesStore {
   }
   get isInitialized() {
     return this.#isInitialized;
+  }
+  /**
+   * Verdict de la dernière passe réseau. Distingue « vide » (false) de
+   * « non chargé » (true) et de « pas encore de verdict » (null) sans
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   */
+  get syncFailed(): boolean | null {
+    return this.#syncFailed;
   }
   get syncReady(): Promise<void> {
     return this.#syncPromise;
@@ -197,6 +207,19 @@ class RecipesStore {
     return this.#fetchAndMerge(forceFull);
   }
 
+  /**
+   * Action « Réessayer » d'une page dont les données n'ont jamais pu être
+   * lues : relance la passe initiale et absorbe le rejet. Le verdict
+   * `syncFailed` et la console portent l'échec, pas le bouton.
+   */
+  async retry(): Promise<void> {
+    try {
+      await this.syncInitial();
+    } catch {
+      // L'état et le log de la passe documentent l'échec.
+    }
+  }
+
   async #fetchAndMerge(forceFull: boolean): Promise<void> {
     // Une passe n'est pas un état de page : erreur effacée au départ, jamais
     // réécrite en échec de transport (ADR 0009 §4).
@@ -210,11 +233,13 @@ class RecipesStore {
       // à la cache du suivant.
       if (globalState.userId !== uid) return;
       this.#error = null;
+      this.#syncFailed = false;
 
       console.log(
         `[RecipesStore] Synchronisation terminée: ${this.#recipesIndex.size} recettes`,
       );
     } catch (err) {
+      this.#syncFailed = true;
       console.error("[RecipesStore] Synchronisation échouée:", err);
       throw err;
     }
@@ -753,6 +778,7 @@ class RecipesStore {
     this.#loading = false;
     this.#error = null;
     this.#isInitialized = false;
+    this.#syncFailed = null;
     console.log("[RecipesStore] Reset terminé");
   }
 

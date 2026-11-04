@@ -7,6 +7,7 @@
   import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import LoanCard from "$lib/components/teamMatos/LoanCard.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { route, navigate, navigateTo } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
@@ -203,7 +204,22 @@
       </div>
     {:else}
       <!-- Liste des emprunts -->
-      {#if teamLoans.length === 0}
+      {#if teamLoans.length === 0 && materielStore.syncFailed === null}
+        <div class="flex justify-center py-12">
+          <div class="text-center">
+            <div class="loading loading-lg loading-spinner text-primary"></div>
+            <p class="text-base-content/60 mt-4 text-sm">
+              Chargement des réservations...
+            </p>
+          </div>
+        </div>
+      {:else if teamLoans.length === 0 && materielStore.syncFailed === true}
+        <RetryNotice
+          message="Impossible de charger les réservations."
+          retrying={materielStore.loading}
+          onRetry={() => materielStore.retry()}
+        />
+      {:else if teamLoans.length === 0}
         <!-- Empty state -->
         <div
           class="rounded-box border-base-200 bg-base-200 border-2 border-dashed py-20 text-center"

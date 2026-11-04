@@ -9,6 +9,7 @@
   import DocCard from "$lib/components/documents/DocCard.svelte";
   import DocumentSearchBar from "$lib/components/documents/DocumentSearchBar.svelte";
   import DocumentSortControls from "$lib/components/documents/DocumentSortControls.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
 
   // ============================================================================
   // PROPS & ROUTE
@@ -47,11 +48,10 @@
     return nativeTeamsStore.myTeams.find((t) => t.id === teamId);
   });
 
-  // Récupérer tous les documents de l'équipe depuis le store
+  // Récupérer tous les documents de l'équipe depuis le store. Le bridge
+  // Dexie porte le cache : ne pas le masquer derrière `isInitialized`.
   const allDocs = $derived.by(() => {
-    if (!teamdocsStore.isInitialized || !teamId) {
-      return [];
-    }
+    if (!teamId) return [];
     return teamdocsStore.getTeamDocuments(teamId);
   });
 
@@ -183,7 +183,11 @@
     // Note: teamdocsStore est déjà initialisé via App.svelte
     // Mais on s'assure qu'il est bien chargé
     if (!teamdocsStore.isInitialized) {
-      await teamdocsStore.initialize();
+      try {
+        await teamdocsStore.initialize();
+      } catch {
+        // `syncFailed` porte l'état ; la page affiche la relance.
+      }
     }
 
     // Vérifier que l'équipe existe
@@ -231,48 +235,65 @@
       />
     </div>
 
-    <!-- Liste des documents -->
-    <div class="my-8 space-y-3">
-      {#each paginatedDocs as doc (doc.id)}
-        <DocCard
-          {doc}
-          {teamId}
-          highlightedTags={filters.tags}
-          bgClass="bg-base-100"
-        />
-      {/each}
-    </div>
-
-    <!-- Sentinelle pour lazy loading -->
-    {#if paginatedDocs.length < filteredDocs.length}
-      <div bind:this={sentinel} class="py-8 text-center">
-        <span class="loading loading-md loading-spinner"></span>
+    {#if allDocs.length === 0 && teamdocsStore.syncFailed === null}
+      <div class="flex justify-center py-12">
+        <div class="text-center">
+          <div class="loading loading-lg loading-spinner text-primary"></div>
+          <p class="text-base-content/60 mt-4 text-sm">
+            Chargement des documents...
+          </p>
+        </div>
       </div>
-    {/if}
-
-    <!-- Message si aucun résultat -->
-    {#if filteredDocs.length === 0}
-      <div class="py-12 text-center">
-        <p class="text-base-content/60 text-lg">
-          Aucun document ne correspond aux critères...
-        </p>
+    {:else if allDocs.length === 0 && teamdocsStore.syncFailed === true}
+      <RetryNotice
+        message="Impossible de charger les documents."
+        retrying={teamdocsStore.loading}
+        onRetry={() => teamdocsStore.retry()}
+      />
+    {:else}
+      <!-- Liste des documents -->
+      <div class="my-8 space-y-3">
+        {#each paginatedDocs as doc (doc.id)}
+          <DocCard
+            {doc}
+            {teamId}
+            highlightedTags={filters.tags}
+            bgClass="bg-base-100"
+          />
+        {/each}
       </div>
-    {/if}
 
-    <!-- Message si aucun document dans l'équipe -->
-    {#if allDocs.length === 0 && !teamdocsStore.loading}
-      <div class="py-12 text-center">
-        <p class="text-base-content/60 mb-4 text-lg">
-          Aucun document dans cette équipe
-        </p>
-        <button
-          class="btn btn-primary"
-          onclick={() => navigate(`/createdocument/${teamId}/new`)}
-        >
-          <PlusIcon size={18} />
-          Créer le premier document
-        </button>
-      </div>
+      <!-- Sentinelle pour lazy loading -->
+      {#if paginatedDocs.length < filteredDocs.length}
+        <div bind:this={sentinel} class="py-8 text-center">
+          <span class="loading loading-md loading-spinner"></span>
+        </div>
+      {/if}
+
+      <!-- Message si aucun résultat dans une liste non vide -->
+      {#if allDocs.length > 0 && filteredDocs.length === 0}
+        <div class="py-12 text-center">
+          <p class="text-base-content/60 text-lg">
+            Aucun document ne correspond aux critères...
+          </p>
+        </div>
+      {/if}
+
+      <!-- Vide vérifié : la dernière passe a réussi. -->
+      {#if allDocs.length === 0 && !teamdocsStore.loading}
+        <div class="py-12 text-center">
+          <p class="text-base-content/60 mb-4 text-lg">
+            Aucun document dans cette équipe
+          </p>
+          <button
+            class="btn btn-primary"
+            onclick={() => navigate(`/createdocument/${teamId}/new`)}
+          >
+            <PlusIcon size={18} />
+            Créer le premier document
+          </button>
+        </div>
+      {/if}
     {/if}
   </div>
 </div>

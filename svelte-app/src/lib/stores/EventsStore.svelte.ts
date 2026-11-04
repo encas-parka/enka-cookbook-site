@@ -82,6 +82,8 @@ export class EventsStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
+  /** Dernière passe réseau : null avant la première, true si échouée. */
+  #syncFailed = $state<boolean | null>(null);
 
   // User context — dérivé réactif de globalState pour rester synchronisé
   #userId = $derived(globalState.userId);
@@ -210,6 +212,15 @@ export class EventsStore {
   }
 
   /**
+   * Verdict de la dernière passe réseau. Distingue « vide » (false) de
+   * « non chargé » (true) et de « pas encore de verdict » (null) sans
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   */
+  get syncFailed(): boolean | null {
+    return this.#syncFailed;
+  }
+
+  /**
    * Liste réactive de tous les événements accessibles
    */
   get events() {
@@ -335,6 +346,19 @@ export class EventsStore {
     return this.#runRevalidation(forceFull);
   }
 
+  /**
+   * Action « Réessayer » d'une page dont les événements n'ont jamais pu être
+   * lus : relance la passe initiale et absorbe le rejet. Le verdict
+   * `syncFailed` et la console portent l'échec, pas le bouton.
+   */
+  async retry(): Promise<void> {
+    try {
+      await this.syncInitial();
+    } catch {
+      // L'état et le log de la passe documentent l'échec.
+    }
+  }
+
   async #runRevalidation(forceFull: boolean): Promise<void> {
     // Une passe de synchronisation n'est pas un état de page : elle efface
     // l'erreur au départ et ne la réécrit jamais en échec (le canal est la
@@ -349,10 +373,12 @@ export class EventsStore {
       // à la cache du suivant.
       if (globalState.userId !== uid) return;
       this.#error = null;
+      this.#syncFailed = false;
       console.log(
         `[EventsStore] Synchronisation terminée: ${this.#rawEvents.size} événements`,
       );
     } catch (err) {
+      this.#syncFailed = true;
       console.error("[EventsStore] Synchronisation échouée:", err);
       throw err;
     }
@@ -1393,6 +1419,7 @@ export class EventsStore {
     await this.#collection.clearLocal();
     this.#rawEvents.clear();
     this.#isInitialized = false;
+    this.#syncFailed = null;
     console.log("[EventsStore] Ressources nettoyées");
   }
 
@@ -1407,6 +1434,7 @@ export class EventsStore {
     await this.#collection.clearLocal();
     this.#rawEvents.clear();
     this.#isInitialized = false;
+    this.#syncFailed = null;
   }
 }
 

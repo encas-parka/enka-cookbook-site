@@ -65,6 +65,8 @@ export class NativeTeamsStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
+  /** Dernière passe réseau : null avant la première, true si échouée. */
+  #syncFailed = $state<boolean | null>(null);
   #realtimeUnsubscribe: (() => Promise<void>) | null = null;
   /**
    * Génération de la déclaration realtime : tout reset/destroy l'incrémente.
@@ -135,6 +137,14 @@ export class NativeTeamsStore {
   }
   get isInitialized() {
     return this.#isInitialized;
+  }
+  /**
+   * Verdict de la dernière passe réseau. Distingue « vide » (false) de
+   * « non chargé » (true) et de « pas encore de verdict » (null) sans
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   */
+  get syncFailed(): boolean | null {
+    return this.#syncFailed;
   }
   get count() {
     return this.#teams.size;
@@ -226,6 +236,19 @@ export class NativeTeamsStore {
     return run;
   }
 
+  /**
+   * Action « Réessayer » d'une page dont les équipes n'ont jamais pu être
+   * lues : relance la passe initiale et absorbe le rejet. Le verdict
+   * `syncFailed` et la console portent l'échec, pas le bouton.
+   */
+  async retry(): Promise<void> {
+    try {
+      await this.syncInitial();
+    } catch {
+      // L'état et le log de la passe documentent l'échec.
+    }
+  }
+
   async #runRevalidation(): Promise<void> {
     this.#error = null;
 
@@ -241,11 +264,13 @@ export class NativeTeamsStore {
       if (globalState.userId !== uid) return;
 
       this.#error = null;
+      this.#syncFailed = false;
       console.log(
         `[NativeTeamsStore] Sync terminé : ${this.#teams.size} équipes`,
       );
     } catch (err) {
       // Échec de transport : StatusBar / bannière, pas l'état de page.
+      this.#syncFailed = true;
       console.error("[NativeTeamsStore] SyncRevalidate error:", err);
       throw err;
     }
@@ -277,8 +302,7 @@ export class NativeTeamsStore {
       await this.#setupRealtimeInternal();
       console.log("[NativeTeamsStore] Realtime configuré");
     } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de configuration realtime";
+      // Un échec realtime n'est pas un état de page : StatusBar / bannière.
       console.error("[NativeTeamsStore] SetupRealtime error:", err);
       throw err;
     }
@@ -301,6 +325,7 @@ export class NativeTeamsStore {
 
     this.#teams.clear();
     this.#isInitialized = false;
+    this.#syncFailed = null;
 
     await this.initialize();
 
@@ -626,6 +651,7 @@ export class NativeTeamsStore {
     this.#teams.clear();
     await db.nativeTeams.clear();
     this.#isInitialized = false;
+    this.#syncFailed = null;
   }
 }
 

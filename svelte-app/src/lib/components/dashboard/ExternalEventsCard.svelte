@@ -4,6 +4,7 @@
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { p } from "$lib/router";
   import ListEventCard from "./ListEventCard.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import type { EnrichedEvent } from "$lib/types/events.d";
 
   interface Props {
@@ -122,14 +123,31 @@
     </div>
 
     {#if !loading && currentEvents.length === 0}
-      <!-- Pas d'événements du tout : alerte + portes de sortie (ci-dessus) -->
-      <div class="alert alert-info" role="status">
-        <Calendar class="size-5 shrink-0" />
-        <span>
-          Aucun événement à venir. Créez-en un pour préparer votre prochaine
-          cantine, ou retrouvez votre historique via « Événements passés ».
-        </span>
-      </div>
+      {#if eventsStore.count === 0 && eventsStore.syncFailed === null}
+        <div class="flex justify-center py-6">
+          <div class="text-center">
+            <div class="loading loading-lg loading-spinner text-primary"></div>
+            <p class="text-base-content/60 mt-4 text-sm">
+              Chargement des événements...
+            </p>
+          </div>
+        </div>
+      {:else if eventsStore.count === 0 && eventsStore.syncFailed === true}
+        <RetryNotice
+          message="Impossible de charger les événements."
+          retrying={eventsStore.loading}
+          onRetry={() => eventsStore.retry()}
+        />
+      {:else}
+        <!-- Pas d'événements du tout : alerte + portes de sortie (ci-dessus) -->
+        <div class="alert alert-info" role="status">
+          <Calendar class="size-5 shrink-0" />
+          <span>
+            Aucun événement à venir. Créez-en un pour préparer votre prochaine
+            cantine, ou retrouvez votre historique via « Événements passés ».
+          </span>
+        </div>
+      {/if}
     {:else if !loading && !showAllEvents && externalEvents.length === 0}
       <!-- Toggle "invitations externes" actif, mais aucune invitation -->
       <div class="alert alert-info" role="status">

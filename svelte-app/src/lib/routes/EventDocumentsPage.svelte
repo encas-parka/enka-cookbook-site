@@ -9,6 +9,7 @@
   import { PlusIcon } from "@lucide/svelte";
   import DocCard from "$lib/components/documents/DocCard.svelte";
   import DocumentSearchBar from "$lib/components/documents/DocumentSearchBar.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { online } from "svelte/reactivity/window";
 
   import { route } from "$lib/router";
@@ -30,10 +31,9 @@
       : false,
   );
 
-  // Documents de l'événement
-  const allDocs = $derived(
-    teamdocsStore.isInitialized ? teamdocsStore.getEventDocuments(eventId) : [],
-  );
+  // Documents de l'événement. Le bridge Dexie porte le cache : ne pas le
+  // masquer derrière `isInitialized`.
+  const allDocs = $derived(teamdocsStore.getEventDocuments(eventId));
 
   // Filtrage par recherche
   const filteredDocs = $derived.by(() => {
@@ -103,7 +103,11 @@
 
   onMount(async () => {
     if (!teamdocsStore.isInitialized) {
-      await teamdocsStore.initialize();
+      try {
+        await teamdocsStore.initialize();
+      } catch {
+        // `syncFailed` porte l'état ; la page affiche la relance.
+      }
     }
   });
 </script>
@@ -138,35 +142,52 @@
       />
     </div>
 
-    <div class="my-4 space-y-3">
-      {#each paginatedDocs as doc (doc.id)}
-        <DocCard {doc} {eventId} bgClass="bg-base-100" />
-      {/each}
-    </div>
-
-    {#if paginatedDocs.length < filteredDocs.length}
-      <div bind:this={sentinel} class="py-8 text-center">
-        <span class="loading loading-md loading-spinner"></span>
+    {#if allDocs.length === 0 && teamdocsStore.syncFailed === null}
+      <div class="flex justify-center py-12">
+        <div class="text-center">
+          <div class="loading loading-lg loading-spinner text-primary"></div>
+          <p class="text-base-content/60 mt-4 text-sm">
+            Chargement des documents...
+          </p>
+        </div>
       </div>
-    {/if}
-
-    {#if filteredDocs.length === 0 && !teamdocsStore.loading}
-      <div class="py-12 text-center">
-        <p class="text-base-content/60 text-lg">
-          {searchQuery.length >= 2
-            ? "Aucun document ne correspond à la recherche"
-            : "Aucun document pour cet événement"}
-        </p>
-        {#if canEdit && searchQuery.length < 2}
-          <button
-            class="btn btn-primary mt-4"
-            onclick={() => navigate(`/event/${eventId}/document/create`)}
-          >
-            <PlusIcon size={18} />
-            Créer le premier document
-          </button>
-        {/if}
+    {:else if allDocs.length === 0 && teamdocsStore.syncFailed === true}
+      <RetryNotice
+        message="Impossible de charger les documents."
+        retrying={teamdocsStore.loading}
+        onRetry={() => teamdocsStore.retry()}
+      />
+    {:else}
+      <div class="my-4 space-y-3">
+        {#each paginatedDocs as doc (doc.id)}
+          <DocCard {doc} {eventId} bgClass="bg-base-100" />
+        {/each}
       </div>
+
+      {#if paginatedDocs.length < filteredDocs.length}
+        <div bind:this={sentinel} class="py-8 text-center">
+          <span class="loading loading-md loading-spinner"></span>
+        </div>
+      {/if}
+
+      {#if filteredDocs.length === 0 && !teamdocsStore.loading}
+        <div class="py-12 text-center">
+          <p class="text-base-content/60 text-lg">
+            {searchQuery.length >= 2
+              ? "Aucun document ne correspond à la recherche"
+              : "Aucun document pour cet événement"}
+          </p>
+          {#if canEdit && searchQuery.length < 2}
+            <button
+              class="btn btn-primary mt-4"
+              onclick={() => navigate(`/event/${eventId}/document/create`)}
+            >
+              <PlusIcon size={18} />
+              Créer le premier document
+            </button>
+          {/if}
+        </div>
+      {/if}
     {/if}
   </div>
 </div>

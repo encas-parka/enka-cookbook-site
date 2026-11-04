@@ -7,6 +7,7 @@
   import MaterielModal from "$lib/components/teamMatos/MaterielModal.svelte";
   import QuickAddCatalogModal from "$lib/components/teamMatos/QuickAddCatalogModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
@@ -234,7 +235,22 @@
       </div>
     {:else}
       <!-- Liste du matériel -->
-      {#if filteredMateriels.length === 0}
+      {#if teamMateriels.length === 0 && materielStore.syncFailed === null}
+        <div class="flex justify-center py-12">
+          <div class="text-center">
+            <div class="loading loading-lg loading-spinner text-primary"></div>
+            <p class="text-base-content/60 mt-4 text-sm">
+              Chargement du matériel...
+            </p>
+          </div>
+        </div>
+      {:else if teamMateriels.length === 0 && materielStore.syncFailed === true}
+        <RetryNotice
+          message="Impossible de charger le matériel."
+          retrying={materielStore.loading}
+          onRetry={() => materielStore.retry()}
+        />
+      {:else if filteredMateriels.length === 0}
         <!-- Vérifier si c'est à cause des filtres ou vraiment vide -->
         {#if filters.types.length > 0 || filters.locations.length > 0 || filters.statuses.length > 0}
           <!-- Aucun résultat avec les filtres -->

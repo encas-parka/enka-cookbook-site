@@ -12,6 +12,7 @@
   import { navigate } from "$lib/router";
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
   import { getTypeDisplay } from "$lib/utils/recipeUtils";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
 
   // Récupérer les dernières recettes créées par l'utilisateur
@@ -54,11 +55,6 @@
   function getRecipeIcon(recipe: RecipeIndexEntry) {
     return getTypeDisplay(recipe.typeR, recipe.categories ?? undefined);
   }
-
-  // État de chargement combiné
-  const isLoading = $derived(
-    !recipesStore.isInitialized && !recipesStore.loading,
-  );
 
   function viewRecipe(uuid: string) {
     navigate(`/recipe/${uuid}`);
@@ -134,13 +130,19 @@
   </button>
 </div>
 
-{#if isLoading}
-  <!-- Skeleton loader -->
+{#if recipesStore.count === 0 && recipesStore.syncFailed === null}
+  <!-- Première passe pas encore tranchée : pas de « vide » affirmé. -->
   <div class="space-y-3 py-4">
     <div class="skeleton h-32 w-full rounded-lg"></div>
     <div class="skeleton h-32 w-full rounded-lg"></div>
     <div class="skeleton h-32 w-full rounded-lg"></div>
   </div>
+{:else if recipesStore.count === 0 && recipesStore.syncFailed === true}
+  <RetryNotice
+    message="Impossible de charger les recettes."
+    retrying={recipesStore.loading}
+    onRetry={() => recipesStore.retry()}
+  />
 {:else if myLatestRecipes.length === 0}
   <div class="py-6 text-center">
     <ChefHat class="mx-auto mb-3 h-12 w-12 opacity-20" />

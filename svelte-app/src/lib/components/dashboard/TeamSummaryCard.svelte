@@ -5,6 +5,7 @@
   import TeamDetailModal from "$lib/components/teams/TeamDetailModal.svelte";
   import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import CreateTeamModal from "../teams/CreateTeamModal.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
 
   interface Team {
     id: string;
@@ -78,13 +79,32 @@
         <div class="skeleton h-24 w-full rounded-lg"></div>
       </div>
     {:else if teams.length === 0 && invitations.length === 0}
-      <div class="py-6 text-center">
-        <Users class="mx-auto mb-3 h-12 w-12 opacity-20" />
-        <p class="text-base-content/60 text-sm">Aucune équipe ou invitation</p>
-        <a class="btn btn-primary btn-sm mt-3" href={p("/dashboard/teams")}>
-          Créer une équipe
-        </a>
-      </div>
+      {#if teamsStore.count === 0 && teamsStore.syncFailed === null}
+        <div class="flex justify-center py-6">
+          <div class="text-center">
+            <div class="loading loading-lg loading-spinner text-primary"></div>
+            <p class="text-base-content/60 mt-4 text-sm">
+              Chargement des équipes...
+            </p>
+          </div>
+        </div>
+      {:else if teamsStore.count === 0 && teamsStore.syncFailed === true}
+        <RetryNotice
+          message="Impossible de charger les équipes."
+          retrying={teamsStore.loading}
+          onRetry={() => teamsStore.retry()}
+        />
+      {:else}
+        <div class="py-6 text-center">
+          <Users class="mx-auto mb-3 h-12 w-12 opacity-20" />
+          <p class="text-base-content/60 text-sm">
+            Aucune équipe ou invitation
+          </p>
+          <a class="btn btn-primary btn-sm mt-3" href={p("/dashboard/teams")}>
+            Créer une équipe
+          </a>
+        </div>
+      {/if}
     {:else}
       <div class="space-y-4">
         <!-- Équipes -->

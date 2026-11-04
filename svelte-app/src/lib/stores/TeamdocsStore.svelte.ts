@@ -19,6 +19,8 @@ export class TeamdocsStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
+  /** Dernière passe réseau : null avant la première, true si échouée. */
+  #syncFailed = $state<boolean | null>(null);
   #initPromise: Promise<void> | null = null;
 
   constructor() {
@@ -52,6 +54,14 @@ export class TeamdocsStore {
   }
   get isInitialized() {
     return this.#isInitialized;
+  }
+  /**
+   * Verdict de la dernière passe réseau. Distingue « vide » (false) de
+   * « non chargé » (true) et de « pas encore de verdict » (null) sans
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   */
+  get syncFailed(): boolean | null {
+    return this.#syncFailed;
   }
   get isRealtimeActive() {
     return this.#collection.isRegistered();
@@ -148,6 +158,19 @@ export class TeamdocsStore {
     return this.#runRevalidation(forceFull);
   }
 
+  /**
+   * Action « Réessayer » d'une page dont les documents n'ont jamais pu être
+   * lus : relance la passe initiale et absorbe le rejet. Le verdict
+   * `syncFailed` et la console portent l'échec, pas le bouton.
+   */
+  async retry(): Promise<void> {
+    try {
+      await this.syncInitial();
+    } catch {
+      // L'état et le log de la passe documentent l'échec.
+    }
+  }
+
   async #runRevalidation(forceFull: boolean): Promise<void> {
     if (!globalState.userId) {
       console.log("[TeamdocsStore] Pas de userId, skip syncRevalidate");
@@ -164,11 +187,13 @@ export class TeamdocsStore {
       if (globalState.userId !== uid) return;
 
       this.#error = null;
+      this.#syncFailed = false;
       console.log(
         `[TeamdocsStore] Sync terminé : ${this.#documents.size} documents`,
       );
     } catch (err) {
       // Échec de transport : StatusBar / bannière, pas l'état de page.
+      this.#syncFailed = true;
       console.error("[TeamdocsStore] SyncRevalidate error:", err);
       throw err;
     }
@@ -209,8 +234,7 @@ export class TeamdocsStore {
       this.#collection.subscribe();
       console.log("[TeamdocsStore] Realtime configuré");
     } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de configuration realtime";
+      // Un échec realtime n'est pas un état de page : StatusBar / bannière.
       console.error("[TeamdocsStore] SetupRealtime error:", err);
       throw err;
     }
@@ -324,6 +348,7 @@ export class TeamdocsStore {
     this.#loading = false;
     this.#error = null;
     this.#isInitialized = false;
+    this.#syncFailed = null;
     this.#initPromise = null;
     await this.#collection.clearLocal();
   }
@@ -337,6 +362,7 @@ export class TeamdocsStore {
     this.#loading = false;
     this.#error = null;
     this.#isInitialized = false;
+    this.#syncFailed = null;
     this.#initPromise = null;
     await this.#collection.unsubscribeAll();
     await this.#collection.clearLocal();
@@ -351,6 +377,7 @@ export class TeamdocsStore {
     this.#isInitialized = false;
     this.#loading = false;
     this.#error = null;
+    this.#syncFailed = null;
     this.#initPromise = null;
     console.log("[TeamdocsStore] Store détruit");
   }

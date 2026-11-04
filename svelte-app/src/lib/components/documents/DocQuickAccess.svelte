@@ -10,6 +10,7 @@
     ArrowRight,
   } from "@lucide/svelte";
   import DocCard from "./DocCard.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
 
   interface Props {
     teamId: string;
@@ -17,12 +18,9 @@
 
   let { teamId }: Props = $props();
 
-  // Récupérer les 5 derniers documents triés par updatedAt
+  // Récupérer les 5 derniers documents triés par updatedAt. Le bridge Dexie
+  // porte le cache : ne pas le masquer derrière `isInitialized`.
   const latestDocs = $derived.by(() => {
-    if (!teamdocsStore.isInitialized) {
-      return [];
-    }
-
     return teamdocsStore
       .getTeamDocuments(teamId)
       .sort((a, b) => {
@@ -36,7 +34,11 @@
   // Initialiser le store si nécessaire
   onMount(async () => {
     if (!teamdocsStore.isInitialized) {
-      await teamdocsStore.initialize();
+      try {
+        await teamdocsStore.initialize();
+      } catch {
+        // `syncFailed` porte l'état ; la carte affiche la relance.
+      }
     }
   });
 </script>
@@ -58,11 +60,17 @@
       </a>
     </div>
 
-    {#if teamdocsStore.loading}
+    {#if latestDocs.length === 0 && teamdocsStore.syncFailed === null}
       <div class="py-6 text-center">
         <span class="loading loading-md loading-spinner text-primary"></span>
         <p class="text-base-content/60 mt-2 text-sm">Chargement...</p>
       </div>
+    {:else if latestDocs.length === 0 && teamdocsStore.syncFailed === true}
+      <RetryNotice
+        message="Impossible de charger les documents."
+        retrying={teamdocsStore.loading}
+        onRetry={() => teamdocsStore.retry()}
+      />
     {:else if latestDocs.length === 0}
       <div class="py-6 text-center">
         <FilePlus size={32} class="text-base-content/20 mx-auto mb-3" />

@@ -83,6 +83,8 @@ export class MaterielStore {
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
+  /** Dernière passe réseau : null avant la première, true si échouée. */
+  #syncFailed = $state<boolean | null>(null);
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
@@ -129,6 +131,14 @@ export class MaterielStore {
   }
   get isInitialized() {
     return this.#isInitialized;
+  }
+  /**
+   * Verdict de la dernière passe réseau. Distingue « vide » (false) de
+   * « non chargé » (true) et de « pas encore de verdict » (null) sans
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   */
+  get syncFailed(): boolean | null {
+    return this.#syncFailed;
   }
   get isRealtimeActive() {
     return (
@@ -322,6 +332,19 @@ export class MaterielStore {
     return this.#runRevalidation(forceFull);
   }
 
+  /**
+   * Action « Réessayer » d'une page dont les données n'ont jamais pu être
+   * lues : relance la passe initiale et absorbe le rejet. Le verdict
+   * `syncFailed` et la console portent l'échec, pas le bouton.
+   */
+  async retry(): Promise<void> {
+    try {
+      await this.syncInitial();
+    } catch {
+      // L'état et le log de la passe documentent l'échec.
+    }
+  }
+
   async #runRevalidation(forceFull: boolean): Promise<void> {
     this.#error = null;
 
@@ -337,11 +360,13 @@ export class MaterielStore {
       if (globalState.userId !== uid) return;
 
       this.#error = null;
+      this.#syncFailed = false;
       console.log(
         `[MaterielStore] Sync terminé : ${this.#raw.materiels.length} matériels, ${this.#raw.loans.length} emprunts`,
       );
     } catch (err) {
       // Échec de transport : StatusBar / bannière, pas l'état de page.
+      this.#syncFailed = true;
       console.error("[MaterielStore] SyncRevalidate error:", err);
       throw err;
     }
@@ -930,6 +955,7 @@ export class MaterielStore {
     this.#isInitialized = false;
     this.#loading = false;
     this.#error = null;
+    this.#syncFailed = null;
     console.log("[MaterielStore] Store détruit");
   }
 
@@ -950,6 +976,7 @@ export class MaterielStore {
     ]);
     this.#raw = { materiels: [], loans: [] };
     this.#isInitialized = false;
+    this.#syncFailed = null;
   }
 }
 

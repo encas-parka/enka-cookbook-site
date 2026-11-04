@@ -79,6 +79,7 @@ describe("Stores de session — erreur effacée par une passe réussie", () => {
         "réseau indisponible",
       );
       expect(eventsStore.error).toBeTruthy();
+      expect(eventsStore.syncFailed).toBe(true);
     } finally {
       offline.restore();
     }
@@ -86,6 +87,7 @@ describe("Stores de session — erreur effacée par une passe réussie", () => {
     await eventsStore.syncRevalidate();
 
     expect(eventsStore.error).toBeNull();
+    expect(eventsStore.syncFailed).toBe(false);
   });
 
   it("RecipesStore : l'erreur d'init disparaît à la revalidation suivante", async () => {
@@ -95,6 +97,7 @@ describe("Stores de session — erreur effacée par une passe réussie", () => {
         "réseau indisponible",
       );
       expect(recipesStore.error).toBeTruthy();
+      expect(recipesStore.syncFailed).toBe(true);
     } finally {
       offline.restore();
     }
@@ -102,6 +105,7 @@ describe("Stores de session — erreur effacée par une passe réussie", () => {
     await recipesStore.syncRevalidate();
 
     expect(recipesStore.error).toBeNull();
+    expect(recipesStore.syncFailed).toBe(false);
   });
 
   it("aucun toast pour un échec de synchronisation", async () => {

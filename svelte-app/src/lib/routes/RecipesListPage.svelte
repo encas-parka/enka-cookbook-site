@@ -8,6 +8,7 @@
   import RecipeCard from "$lib/components/recipes/RecipeCard.svelte";
   import RecipeSortControls from "$lib/components/recipes/RecipeSortControls.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { filterRecipesForViewer } from "$lib/utils/recipeUtils";
   import { navBarStore } from "../stores/NavBarStore.svelte";
@@ -398,13 +399,19 @@
     </div>
 
     <!-- Liste des recettes -->
-    {#if !recipesStore.isInitialized && !recipesStore.loading}
-      <!-- État initial : Skeleton loader -->
+    {#if recipesStore.count === 0 && recipesStore.syncFailed === null}
+      <!-- Première passe pas encore tranchée : pas de « vide » affirmé. -->
       <div class="my-8 space-y-10">
         {#each Array(5) as _, i (i)}
           <div class="skeleton h-40 w-full rounded-lg"></div>
         {/each}
       </div>
+    {:else if recipesStore.count === 0 && recipesStore.syncFailed === true}
+      <RetryNotice
+        message="Impossible de charger les recettes."
+        retrying={recipesStore.loading}
+        onRetry={() => recipesStore.retry()}
+      />
     {:else if recipesStore.loading && paginatedRecipes.length === 0}
       <!-- Chargement en cours (après initialisation) -->
       <div class="flex justify-center py-12">

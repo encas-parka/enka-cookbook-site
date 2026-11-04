@@ -170,25 +170,41 @@ L'état affiché reste honnête entre-temps : « Temps réel indisponible »
 
 ## 5. Contrat de statut
 
-`SessionOrchestrator` écrit trois états (`OrchestratorStatus`) : `connected`,
-`unreachable`, `realtime-unavailable`. `expired` n'est **pas** un statut de
-l'orchestrateur — c'est l'app qui l'écrit depuis son câblage de `onAuthError`,
-et c'est pour ça qu'un refus serveur ne produit jamais « Serveur
-indisponible ».
+La connectivité affichée n'est plus un verdict écrit par la dernière passe :
+c'est une **projection d'observations datées**, possédée par
+`db-sync/presence.ts` (ADR 0007 §6). `StatusBarStore` projette ; `expired`
+reste un événement d'auth (`recordAuthExpired` / `recordAuthOk`), jamais une
+écriture directe de l'affichage.
 
-| Statut                 | Écrivain                                      | Condition                                                                                                                                                                                                                                                                                                                                       |
-| ---------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `expired`              | app (`onAuthError`)                           | refus d'auth : `401` sur toute opération, `400` seulement sur `authRefresh` (ou `response.code === 401`) — **jamais** sur un échec réseau (`status === 0`) ni sur un `403`/`404`                                                                                                                                                                |
-| `unreachable`          | orchestrateur                                 | phase réseau de session incomplète, ou resync incomplet (réseau, `5xx`, `408`, `429`, `400` de validation)                                                                                                                                                                                                                                      |
-| `realtime-unavailable` | `pb-realtime` (débouncé) **et** orchestrateur | perte stable du transport SSE ; ou phase réseau réussie alors que le direct est **dégradé** : `!pb.realtime.isConnected` **ou** une déclaration `realtimeLive` fausse (socket haute, souscription refusée). La récupération bornée d'un `403` `isSameAuth` n'écrit **aucun** statut : le resync de constatation qui la suit applique le verdict |
-| `null`                 | teardown (`endSession`)                       | logout / fermeture de session                                                                                                                                                                                                                                                                                                                   |
-| `connected`            | orchestrateur                                 | resync complet **et** direct vivant : socket haute **et** toutes les déclarations `realtimeLive` (ADR 0007 §3) — un resync réussi avec SSE mort ou une souscription refusée n'affiche pas « connecté »                                                                                                                                          |
+`SessionOrchestrator` rapporte trois verdicts (`OrchestratorStatus`) :
+`connected`, `unreachable`, `realtime-unavailable`. `pb-realtime` rapporte
+l'état du transport : `up` à chaque `PB_CONNECT` (la première comprise),
+`down` après le debounce de 3 s, `null` au teardown. Une réponse HTTP reçue
+par le client (`pb.afterSend`) est une observation : `2xx` prouve le serveur
+joignable, `401` expire la session, tout le reste ne change rien.
 
-Un refus de permission ou un introuvable (`403`/`404`) ne produit **aucun**
+| Statut affiché         | Observations qui le posent                                                                                      | Observations qui le lèvent                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `expired`              | `401` (aprèsSend ou phase), refus d'auth de l'orchestrateur (`400` sur `authRefresh`), câblage `onAuthError`    | `recordAuthOk` (login réussi)                                                      |
+| `offline`              | `offline` du navigateur                                                                                         | `online` — l'évidence HTTP/SSE d'avant-coupure est invalidée, rien n'est réaffiché |
+| `unreachable`          | phase réseau incomplète (transport, `5xx`, `408`, `429`, `400` de validation)                                   | `PB_CONNECT`, réponse 2xx, sonde `health.check` réussie                            |
+| `realtime-unavailable` | perte SSE stable (debounce 3 s), verdict de direct faux (`realtimeLive` : socket basse ou souscription refusée) | `PB_CONNECT` (transport haut **et** serveur joignable)                             |
+| `null` (silencieux)    | aucune dégradation courante ; teardown de session                                                               | —                                                                                  |
+
+Un refus de permission ou un introuvable (`403`/`404`) ne pose **aucun**
 statut : le serveur répond et la session est valide, seule la règle refuse
-(outcome `forbidden`, log seul). La synchronisation d'arrière-plan ne doit
-pas interrompre l'utilisateur ; une action utilisateur qui échoue garde son
-propre retour.
+(outcome `forbidden`, log seul). Les requêtes annulées (`isAbort`, auto-cancel)
+non plus. Une dégradation `unreachable` se re-sonde (`pb.health.check()`)
+toutes les 15 s jusqu'au premier succès — jamais hors ligne, jamais sans
+session ; `realtime-unavailable` n'est pas sondé (la reconnexion SSE appartient
+au SDK). Une preuve positive réfute sans attendre la passe suivante : un
+transport qui se rétablit n'attend pas le resync pour effacer le badge.
+
+Priorité d'affichage : `expired > offline > unreachable > realtime-unavailable >
+lock` (`connected` est silencieux). Le libellé utilisateur de
+`realtime-unavailable` est « Temps réel indisponible » ; il ne se confond ni
+avec « Hors ligne » (réseau local) ni avec « Serveur indisponible » (HTTP en
+échec).
 
 **Fraîcheur — canal distinct de la connectivité.** L'orchestrateur expose
 `lastSyncAt` (horodatage de la dernière passe **complète**) et `lastOutcome`
@@ -202,12 +218,6 @@ précédente (lecture seule). La bannière globale n'apparaît qu'avec un
 horodatage existant et une dernière passe incomplète, affiche « dernière
 synchro : HH:MM » et disparaît à la première passe complète. `endSession` remet l'état à zéro ; elle ne remplace jamais
 la StatusBar.
-
-Priorité d'affichage : `expired > offline > unreachable > realtime-unavailable >
-connected` (`connected` est silencieux). Le libellé utilisateur de
-`realtime-unavailable` est « Temps réel indisponible » ; il ne se confond ni
-avec « Hors ligne » (réseau local) ni avec « Serveur indisponible » (HTTP en
-échec).
 
 Conséquence côté UI : `startSession` renvoie l'issue **réseau** (`false` =
 session incomplète, mode hors ligne — pas une erreur d'authentification). Une

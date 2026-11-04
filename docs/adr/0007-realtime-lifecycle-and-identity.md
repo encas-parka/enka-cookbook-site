@@ -74,9 +74,10 @@ le serveur répond.
    **rien à armer** : soit une déclaration est enregistrée et sera soumise au prochain
    `PB_CONNECT`, soit le participant n'a rien à maintenir dans son scope courant
    (event-scoped hors event, visiteur). `isLive()` signifie **vivante** : enregistrée,
-   socket haute, **soumission initiale acceptée**. Le SDK ne ré-expose pas les
-   re-soumissions qu'il exécute seul à chaque `PB_CONNECT` : `accepted` est posé une
-   fois, à l'établissement, et le filet du §8 couvre les refus ultérieurs. Le registre
+   socket haute (amendé 04-11 : une soumission initiale **en vol** est vivante —
+   _pending_, pas morte ; seul un rejet retire l'entrée, §6). Le SDK ne ré-expose pas les
+   re-soumissions qu'il exécute seul à chaque `PB_CONNECT` : `ref.established` est
+   l'indice de setup rendu une fois, et le filet du §8 couvre les refus ultérieurs. Le registre
    expose la vivacité par participant
    (`realtimeLive` : `isLive()` de la collection, handle établi pour les topics custom) ;
    `ensureRealtime` consomme l'état enregistré, le statut affiché consomme la vivacité.
@@ -98,11 +99,46 @@ le serveur répond.
    l'auth figée du client. Au changement d'event : `unsubscribeAll()` puis `subscribe`
    filtré.
 
-6. **Un statut honnête quand HTTP marche et le SSE non.** Nouvel état
-   `realtime-unavailable` (« Temps réel indisponible »), écrit par les signaux SSE sur
-   perte stable **et** par l'orchestrateur quand une phase réseau réussit alors que
-   `!pb.realtime.isConnected`. Priorité `expired > unreachable > realtime-unavailable >
-connected` ; `connected` reste silencieux.
+6. **Un statut honnête quand HTTP marche et le SSE non — et un statut observé,
+   pas posé (amendé 04-11).** Le statut affiché est une **projection
+   d'observations datées** possédée par `db-sync/presence.ts` ; il n'est plus
+   écrit par la dernière passe de resync. Deux dégradations indépendantes :
+   serveur injoignable (`unreachable`) et transport bas (`realtime-unavailable`,
+   libellé « Temps réel indisponible »). Priorité d'affichage `expired >
+offline > unreachable > realtime-unavailable > connected` ; `connected`
+   reste silencieux.
+
+   **Sources d'évidence.** Réponse HTTP 2xx (`pb.afterSend`, appelé pour toute
+   réponse reçue, jamais sur un échec de transport) ; `PB_CONNECT` (le serveur
+   vient d'émettre sur le flux) ; perte stable du SSE après le debounce de 3 s ;
+   verdicts de passe de l'orchestrateur (`complete` / `incomplete` / `refused` —
+   `forbidden` n'apprend rien) ; verdict de direct (`realtimeLive`) ; sonde
+   `pb.health.check()` sous dégradation ; `online`/`offline` du navigateur ;
+   `401` pour l'expiration de session.
+
+   **Règle de réfutation.** Une preuve positive lève la dégradation qu'elle
+   contredit, sans attendre la passe suivante : `PB_CONNECT` réfute
+   `unreachable` **et** `realtime-unavailable` ; une réponse 2xx réfute
+   `unreachable` seule (le transport garde son observation). `403`/`404`, `5xx`
+   et requêtes annulées (`isAbort`, auto-cancel) ne dégradent rien ; `401`
+   expire la session.
+
+   **Re-vérification.** Tant que l'état dérivé est `unreachable`, l'app sonde
+   `pb.health.check()` toutes les 15 s et s'arrête au premier succès — jamais
+   hors ligne, jamais sans session. `realtime-unavailable` n'est pas sondé : la
+   reconnexion SSE appartient au SDK.
+
+   **Pas de révélation périmée.** `offline` (navigator) reste prioritaire ; au
+   retour `online`, l'évidence HTTP/SSE d'avant-coupure est invalidée : l'ancien
+   statut n'est pas réaffiché, on attend la première observation (grâce
+   silencieuse).
+
+   **En attente n'est pas morte.** `isLive()` d'une collection est vrai dès que
+   l'entrée est enregistrée et la socket haute — une soumission initiale en vol
+   est _pending_, pas morte, donc un verdict de resync tombé pendant
+   l'établissement ne dégrade pas l'affichage. Seul un rejet retire l'entrée
+   (non enregistrée, erreur lisible par `lastError()`, ré-armement au prochain
+   `ensureRealtime`).
 
 7. **Taxonomie d'erreur par opération, status et forme.** `401` = refus d'auth (toute
    opération). `400` = refus d'auth **seulement** sur `authRefresh` (ou `response.code ===
@@ -145,7 +181,11 @@ connected` ; `connected` reste silencieux.
    rétabli, `realtime-unavailable` sinon). Un état sain remet le compteur à zéro — pas de
    faux positif pendant un établissement normal. Limite assumée : si le refus ferme
    l'EventSource (`isConnected` faux), le filet ne s'arme pas ; le statut reste honnête et
-   la reprise appartient au superviseur unique (backlog).
+   la reprise appartient au superviseur unique (backlog). Depuis l'amendement du §3, une
+   entrée simplement **en attente** compte comme vivante : le filet ne couvre donc plus que
+   les déclarations dont la vivacité n'est jamais établie (topics custom, ré-armement
+   refusé) — la re-soumission silencieusement refusée d'une souscription déjà acceptée
+   reste, elle, invisible à l'app et relève du même superviseur.
 
 ## Alternatives rejetées
 

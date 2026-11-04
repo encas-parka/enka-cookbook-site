@@ -1148,10 +1148,13 @@ class ProductsStore {
       return this.#lastVerdict ?? "ready";
     }
 
-    if (this.#isInitialized && this.#currentEventId !== eventId) {
+    if (this.#currentEventId !== null && this.#currentEventId !== eventId) {
       console.log(
         `[ProductsStore] Changement d'evenement: ${this.#currentEventId} → ${eventId}, reset...`,
       );
+      // Reset aussi après un init en échec : sinon les modèles du périmètre
+      // quitté resteraient affichés (et `hasDataFor` les prendrait pour ceux
+      // du nouveau).
       this.reset();
     }
 

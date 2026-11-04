@@ -44,7 +44,7 @@
 
 **Canon courant (après 10)** : **130 fichiers / 920 tests verts** (`/tmp/orchestrate/tests-10-full.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-10-tierB.log`) ; cycles **432 fichiers / 1843 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-10.log`).
 
-**Canon courant (après 11)** : **134 fichiers / 937 tests verts** (`/tmp/orchestrate/tests-11-full.log`) ; check **202 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-11-tierC-final.log`) ; cycles **440 fichiers / 1887 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-11.log`).
+**Canon courant (après 11)** : **134 fichiers / 937 tests verts** (`/tmp/orchestrate/tests-11-full-final.log`) ; check **202 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-11-final.log`) ; cycles **440 fichiers / 1887 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-11.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -672,7 +672,10 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
   `#syncing` est remis à `false` dans le catch — il restait vrai après un échec
   (fuite trouvée en passant, sans consommateur UI). `hasDataFor(eventId)` est
   ajouté pour que la page produits lève ses squelettes dès que le cache du
-  périmètre est rendu.
+  périmètre est rendu. Le changement d'event resette désormais aussi un
+  périmètre **non** initialisé (`#currentEventId` posé) : sans cela les modèles
+  de l'event quitté restaient affichés et `hasDataFor` les attribuait au
+  nouveau.
 - **Pages** : les trois effects d'init passent par `createScopedInit`
   (`utils/scoped-init.svelte.ts`) — un essai par id, `doneFor` seulement pour
   `ready`/`stale`, `failedFor` pour offrir le retry, `inFlightFor` non réactif
@@ -700,7 +703,7 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
   `event-materiel-store-resync` +3, `products-store-init-verdict` +3 (neuf),
   `products-store-scope-guard` −1/+1 (inversion), `scoped-init` +4,
   `RetryNotice` +2, `EventTodosPage.init-failure` +1. Suite complète :
-  134 fichiers / 937 tests (`/tmp/orchestrate/tests-11-full.log`).
+  134 fichiers / 937 tests (`/tmp/orchestrate/tests-11-full-final.log`).
 - **Cycles** : 1843 → 1887 arêtes (modules neufs + test de page), 4 SCC
   baseline, aucun nouveau (`/tmp/orchestrate/cycles-11.log`).
 - **Docs** : `docs/svelte-app.md` § Pattern store (cache-first + contrat de

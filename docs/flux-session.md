@@ -190,6 +190,18 @@ statut : le serveur répond et la session est valide, seule la règle refuse
 pas interrompre l'utilisateur ; une action utilisateur qui échoue garde son
 propre retour.
 
+**Fraîcheur — canal distinct de la connectivité.** L'orchestrateur expose
+`lastSyncAt` (horodatage de la dernière passe **complète**) et `lastOutcome`
+(verdict de la dernière passe), et notifie l'app par `onSyncPass`. Seule une
+passe `complete` avance l'horodatage ; `incomplete` (transport, `5xx`,
+`408`, `429`, `400` de validation) marque les données du cache comme
+périmées. `refused` et `forbidden` ne disent rien de la fraîcheur : la
+session morte et le refus de règle ont leurs propres canaux. La bannière
+globale n'apparaît qu'avec un horodatage existant et une dernière passe
+incomplète, affiche « dernière synchro : HH:MM » et disparaît à la première
+passe complète. `endSession` remet l'état à zéro ; elle ne remplace jamais
+la StatusBar.
+
 Priorité d'affichage : `expired > offline > unreachable > realtime-unavailable >
 connected` (`connected` est silencieux). Le libellé utilisateur de
 `realtime-unavailable` est « Temps réel indisponible » ; il ne se confond ni

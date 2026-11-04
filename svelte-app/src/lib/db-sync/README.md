@@ -200,6 +200,13 @@ wiring (`GlobalState`), the status flows out through `onStatus` (the app
 wires display), and `ensureRealtimeSignals` lets the app arm its SSE
 callbacks without the lib importing `$lib/stores`.
 
+The orchestrator also owns freshness: `lastSyncAt` holds the timestamp of
+the last COMPLETE network pass and `lastOutcome` its verdict. `onSyncPass`
+reports both to the app (`SyncFreshnessStore` → `SyncFreshnessBanner`); an
+`incomplete` pass marks the cache stale without replacing content, while
+`refused` and `forbidden` leave freshness untouched (the re-auth modal and
+the status bar carry those). `endSession` clears both.
+
 This section is the lib's API contract. The app-side call order — who purges
 and loads the cache before `startSession`, how boot differs from login, the
 resync thresholds and the status writers — is documented in

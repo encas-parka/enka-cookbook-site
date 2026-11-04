@@ -37,8 +37,11 @@ import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEventMaterielRecord,
+  TEST_EM_ALLOC_ID,
   TEST_EM_HEADER_ID,
   TEST_EVENT_ID,
+  TEST_LOAN_ID,
+  TEST_MATERIEL_ID,
 } from "./harness/fixtures";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
 import { db, pb, syncRegistry } from "$lib/db-sync/pb-sync";
@@ -579,5 +582,169 @@ describe("EventMaterielStore — verdict d'initialisation (ADR 0009 §2)", () =>
       "row arrivée au retry",
     );
     expect(eventMaterielStore.isInitialized).toBe(true);
+  });
+});
+
+/**
+ * Projection d'un prêt (ticket 20) : `syncFromLoan` et `addHeaderWithAllocation`
+ * écrivent en UN lot transactionnel. Un rejeu ne duplique rien (appariement
+ * stable + ids dérivés) ; un échec de la seconde ligne n'en laisse aucune.
+ */
+describe("EventMaterielStore — projections de prêt atomiques", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await eventMaterielStore.destroy();
+    await clearDexie();
+  });
+
+  afterEach(async () => {
+    await eventMaterielStore.destroy();
+  });
+
+  const loanItem = (quantity: number) => ({
+    materielId: TEST_MATERIEL_ID,
+    materielName: "Gastro 1/1",
+    quantity,
+  });
+
+  function seedProjection(quantity = 1): void {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+        name: "Gastro 1/1",
+        quantity,
+        updated: T0,
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC_ID,
+        eventId: TEST_EVENT_ID,
+        name: "Gastro 1/1",
+        quantity,
+        status: "confirmed",
+        groupId: TEST_EM_HEADER_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
+        loanId: TEST_LOAN_ID,
+        updated: T0,
+      }),
+    ]);
+  }
+
+  it("syncFromLoan met à jour les quantités et ne duplique pas au rejeu", async () => {
+    seedProjection(1);
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+
+    await eventMaterielStore.syncFromLoan(
+      TEST_LOAN_ID,
+      TEST_EVENT_ID,
+      [loanItem(3)],
+      "test-user",
+      "Team One",
+      "test-user",
+    );
+
+    let items = await pb.collection("event_materiel").getFullList();
+    expect(items).toHaveLength(2);
+    const allocation = items.find((i) => i.groupId);
+    expect(allocation?.quantity).toBe(3);
+
+    // Même rejeu : appariement stable, aucune ligne ajoutée.
+    await eventMaterielStore.syncFromLoan(
+      TEST_LOAN_ID,
+      TEST_EVENT_ID,
+      [loanItem(3)],
+      "test-user",
+      "Team One",
+      "test-user",
+    );
+    items = await pb.collection("event_materiel").getFullList();
+    expect(items).toHaveLength(2);
+
+    // Nouveau matériel sans header : besoin + apport créés ensemble.
+    await eventMaterielStore.syncFromLoan(
+      TEST_LOAN_ID,
+      TEST_EVENT_ID,
+      [
+        loanItem(3),
+        { materielId: "t12mater0000002", materielName: "Table", quantity: 2 },
+      ],
+      "test-user",
+      "Team One",
+      "test-user",
+    );
+    items = await pb.collection("event_materiel").getFullList();
+    expect(items).toHaveLength(4);
+
+    await eventMaterielStore.syncFromLoan(
+      TEST_LOAN_ID,
+      TEST_EVENT_ID,
+      [
+        loanItem(3),
+        { materielId: "t12mater0000002", materielName: "Table", quantity: 2 },
+      ],
+      "test-user",
+      "Team One",
+      "test-user",
+    );
+    items = await pb.collection("event_materiel").getFullList();
+    expect(items).toHaveLength(4);
+  });
+
+  it("syncFromLoan : échec de la seconde ligne → rien n'est committé", async () => {
+    currentFakePb().seed("event_materiel", []);
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+    // Index 0 = header auto-créé, index 1 = allocation.
+    currentFakePb().failBatchAt("event_materiel", 1);
+
+    await expect(
+      eventMaterielStore.syncFromLoan(
+        TEST_LOAN_ID,
+        TEST_EVENT_ID,
+        [loanItem(2)],
+        "test-user",
+        "Team One",
+        "test-user",
+      ),
+    ).rejects.toThrow(/Batch transaction failed/);
+
+    expect(await pb.collection("event_materiel").getFullList()).toHaveLength(0);
+    expect(await db.eventMateriels.toArray()).toHaveLength(0);
+  });
+
+  it("addHeaderWithAllocation : les deux créations committent ou échouent ensemble", async () => {
+    currentFakePb().seed("event_materiel", []);
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+
+    const created = await eventMaterielStore.addHeaderWithAllocation(
+      {
+        eventId: TEST_EVENT_ID,
+        name: "Table",
+        quantity: 2,
+        type: "other",
+      },
+      { status: "confirmed", who: "test-user" },
+      "test-user",
+    );
+    expect(created.allocation.groupId).toBe(created.header.id);
+    expect(await pb.collection("event_materiel").getFullList()).toHaveLength(2);
+
+    // Une création suivante échoue à l'apport : le besoin ne survit pas.
+    currentFakePb().failBatchAt("event_materiel", 1);
+    await expect(
+      eventMaterielStore.addHeaderWithAllocation(
+        {
+          eventId: TEST_EVENT_ID,
+          name: "Chaise",
+          quantity: 4,
+          type: "other",
+        },
+        { status: "confirmed", who: "test-user" },
+        "test-user",
+      ),
+    ).rejects.toThrow(/Batch transaction failed/);
+
+    const items = await pb.collection("event_materiel").getFullList();
+    expect(items).toHaveLength(2);
+    expect(items.some((i) => i.name === "Chaise")).toBe(false);
   });
 });

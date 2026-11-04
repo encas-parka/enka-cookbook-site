@@ -695,10 +695,9 @@
         error,
       );
       if (error instanceof EventMaterielSyncError) {
-        // Échec partiel : le prêt est modifié (visible partout), seule la
-        // liste du materiel de l'événement n'a pas suivi — pas une erreur
-        // globale.
-        toastService.warning(error.message);
+        // Lot prêt + projection annulé en bloc : rien n'a été enregistré,
+        // le message métier du store le dit et invite à réessayer.
+        toastService.error(error.message);
       } else {
         toastService.error(
           mode === "create"

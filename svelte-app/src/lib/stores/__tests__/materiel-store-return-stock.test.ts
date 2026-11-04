@@ -73,13 +73,17 @@ function loanItem(
 
 /**
  * Capture toute écriture materiel au transport (payloads tels qu'émis) —
- * le stub n'a pas de journal d'appels ; le spy intercepte `pb.collection()`
- * au moment de l'écriture, comme rejectEventMaterielWrites.
+ * unitaire ET à travers un lot (`createSyncBatch`), car le retour emprunt
+ * écrit le stock dans la transaction du prêt.
  */
 function trackMaterielUpdates(fakePb: FakePocketBase): {
   updates: Array<{ id: string; data: Record<string, unknown> }>;
 } {
   const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
+  const record = (name: string, id: string, data: Record<string, unknown>) => {
+    if (name === "materiel") updates.push({ id, data });
+  };
+
   const original = fakePb.collection.bind(fakePb);
   vi.spyOn(fakePb, "collection").mockImplementation(((name: string) => {
     const col = original(name);
@@ -87,11 +91,29 @@ function trackMaterielUpdates(fakePb: FakePocketBase): {
     return {
       ...col,
       update: async (id: string, data: Record<string, unknown>) => {
-        updates.push({ id, data });
+        record(name, id, data);
         return col.update(id, data);
       },
     };
   }) as typeof fakePb.collection);
+
+  const originalCreateBatch = fakePb.createBatch.bind(fakePb);
+  vi.spyOn(fakePb, "createBatch").mockImplementation(() => {
+    const batch = originalCreateBatch();
+    const originalBatchCollection = batch.collection.bind(batch);
+    batch.collection = ((name: string) => {
+      const sub = originalBatchCollection(name);
+      if (name !== "materiel") return sub;
+      const originalUpdate = sub.update.bind(sub);
+      sub.update = (id: string, data: Record<string, unknown>) => {
+        record(name, id, data);
+        return originalUpdate(id, data);
+      };
+      return sub;
+    }) as typeof batch.collection;
+    return batch;
+  });
+
   return { updates };
 }
 

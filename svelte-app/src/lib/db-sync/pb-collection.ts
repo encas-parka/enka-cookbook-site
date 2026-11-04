@@ -1711,9 +1711,11 @@ export function createSyncCollection<T extends PbDoc>(
       // 4. Push to PocketBase
       const pbResult = await pb.collection(collectionName).update(id, payload);
 
-      // 5. Confirm with server state
+      // 5. Confirm with server state — `put` remplace la ligne (même contrat
+      //    que `create` et le `bulkPut` des lots) : la révision locale
+      //    disparaît, elle ne marque qu'une écriture optimiste en attente.
       const confirmed = pbResult as unknown as T;
-      await table.update(id, confirmed as unknown as UpdateSpec<T>);
+      await table.put(confirmed);
       console.log(`[pb-sync] update ${collectionName}/${id}`);
       return confirmed;
     } catch (err: any) {

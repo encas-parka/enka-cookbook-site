@@ -51,7 +51,10 @@ constat du click-through 09.5b.
    incrémenté à chaque écriture optimiste et restauré au rollback, **jamais
    envoyé** à PocketBase. Le pont compare le couple `(updated, _rev)` et le
    fingerprint de `ProductsStore` inclut `_rev`. `updated` n'est pas modifié : il
-   reste la vérité serveur, lue par le curseur et l'upsert conditionnel.
+   reste la vérité serveur, lue par le curseur et l'upsert conditionnel. **La
+   confirmation serveur remplace la ligne** (`put` pour un update, `bulkPut`
+   pour un lot) : `_rev` disparaît — il ne marque qu'une écriture en attente,
+   jamais un état confirmé.
 4. **Un canal par information** :
    - transport / synchronisation → StatusBar (taxonomie D1) + bannière de
      fraîcheur ;

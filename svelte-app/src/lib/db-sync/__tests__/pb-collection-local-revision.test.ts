@@ -13,8 +13,10 @@
  *
  * Contrat (ADR 0009 §3) : `_rev` est local, jamais envoyé (`create`,
  * `update`, `createBatch`) ; l'écriture optimiste l'incrémente ; le rollback
- * restitue la révision précédente ; un delta qui rejoue la frontière au même
- * `updated` ne réinstalle pas les champs serveur par-dessus l'optimisme.
+ * restitue la révision précédente ; la confirmation serveur remplace la ligne
+ * (`put`, comme `bulkPut`) et l'efface — `_rev` ne marque qu'une écriture en
+ * attente ; un delta qui rejoue la frontière au même `updated` ne réinstalle
+ * pas les champs serveur par-dessus l'optimisme.
  */
 
 vi.mock("pocketbase", async () => {
@@ -202,6 +204,35 @@ describe("pb-collection — révision locale des écritures optimistes", () => {
     } finally {
       held.restore();
     }
+  });
+
+  it("confirmation : l'état serveur remplace la ligne et efface `_rev`", async () => {
+    const fakePb = currentFakePb();
+    fakePb.seed("products", [makeProductRecord()]);
+    const col = productsCollection();
+    await col.initialFetch();
+
+    await col.update(TEST_PRODUCT_ID, { who: ["alice"] });
+
+    const confirmed = await db.products.get(TEST_PRODUCT_ID);
+    expect(confirmed?.who).toEqual(["alice"]);
+    // `_rev` ne marque que l'écriture en attente : la confirmation l'efface.
+    expect(confirmed?._rev).toBeUndefined();
+
+    // L'égalité redevient écrivable : une mutation serveur au même `updated`
+    // (même milliseconde) est rejouée par la frontière du curseur.
+    fakePb.putRecord(
+      "products",
+      makeProductRecord({
+        who: ["alice"],
+        productName: "Serveur",
+        updated: confirmed!.updated,
+      }),
+    );
+    await col.initialFetch();
+    expect((await db.products.get(TEST_PRODUCT_ID))?.productName).toBe(
+      "Serveur",
+    );
   });
 
   it("aucune révision locale n'atteint le transport (create, update, createBatch)", async () => {

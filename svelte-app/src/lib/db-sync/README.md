@@ -520,8 +520,9 @@ every outbound payload (`create`, `update`, upsert and batch legs alike — an
 unknown field is a 400 server-side). Reactive bridges compare the pair
 `(updated, _rev)` and derivation fingerprints (`ProductsStore`) include it, so an
 edit and its rollback are visible before the server confirms. On success the
-server record replaces the optimistic state and the new `updated` becomes the
-visible signal.
+server record REPLACES the optimistic row (`put` for `update`, `bulkPut` for a
+batch), so the local `_rev` disappears — it only marks a pending write — and the
+new `updated` becomes the visible signal.
 
 ```mermaid
 %%{"init": {"theme": "base", "themeVariables": {"background":"#f8f9fa","primaryColor":"#e8f0fe","secondaryColor":"#fef3e2","tertiaryColor":"#e8f5e9","lineColor":"#555","fontSize":"13px"}, "sequence": {"wrap":true,"width":180,"actorMargin":70,"messageMargin":36,"boxMargin":10,"noteMargin":10}}}%%

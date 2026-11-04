@@ -11,6 +11,7 @@
 - **HEAD après 11** : `0bee3ee9` (cache-first `MaterielStore`), `377b6a55` (verdicts stores + observation `ProductsStore`), `f75c4274` (pages + `RetryNotice` + helper + stub jsdom), `efe70b2c` (docs + clôture du ticket), `c74e307b` (reset du scope produits après init en échec), `cb90548e` (JSDoc du contrat `initialize`/`retry`) — `mesuré`.
 - **HEAD après 12** : `90df2aa9` (révision locale dans le moteur), `b1390a0d` (pont + empreinte `ProductsStore`), `a399dc05` (docs) — `mesuré`.
 - **HEAD après 13** : `c4cebdc8` (messages), `0ed8426b` (contenu conservé), `bc230798` (bannière), `bf59febd` (garde hors ligne), `7d342b87` (formulaires restants), `87624b8b` (création en série hors ligne), `11ec376e` (cartes/éditeur), `418ed313` + `03db8106` (docs), puis le commit de clôture — `mesuré`.
+- **HEAD après review 13** : `6c51ed70` (vide vérifié vs non chargé), `2634b5a4` (message de boot), `baae1993` (`#error` hors contrat), `c4aa63bd` + `a8a5c2d0` (docs), puis le commit de clôture — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
@@ -51,6 +52,8 @@
 **Canon courant (après 12)** : **136 fichiers / 949 tests verts** (`/tmp/orchestrate/tests-12-full.log`) ; check **202 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-12-final.log`) ; cycles **443 fichiers / 1905 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-12.log`).
 
 **Canon courant (après 13)** : **141 fichiers / 972 tests verts** (`/tmp/orchestrate/tests-13-full-final.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-13-final.log`) ; cycles **453 fichiers / 1969 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-13.log`).
+
+**Canon courant (après review 13)** : **143 fichiers / 981 tests verts** (`/tmp/orchestrate/tests-13-review-full.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-13-review.log`) ; cycles **455 fichiers / 1998 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-13-review.log`).
 
 **Canon après révision review 08–13 (04-11)** : **141 fichiers / 974 tests verts** (`/tmp/orchestrate/tests-review-08-13.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-review-08-13.log`) ; cycles **453 fichiers / 1969 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-review-08-13.log`).
 
@@ -464,6 +467,10 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 29 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-13-full-final.log` | `/tmp/orchestrate/tests-13-full-final.log` | 141 fichiers / 972 tests verts, 119,82 s |
 | 30 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-13-final.log` | `/tmp/orchestrate/check-13-final.log` | 204 fichiers, 0 erreur, 0 warning |
 | 31 | `bun run check:cycles 2>&1 \| tee /tmp/orchestrate/cycles-13.log` | `/tmp/orchestrate/cycles-13.log` | 453 fichiers (203 `.svelte`), 1969 arêtes, 4 SCC baseline, aucun nouveau cycle |
+| 32 | `cd svelte-app && bun run test <8 suites ciblées> 2>&1 \| tee /tmp/orchestrate/tests-13-review-targeted-2.log` | `/tmp/orchestrate/tests-13-review-targeted-2.log` | 8 fichiers / 25 tests verts |
+| 33 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-13-review-full.log` | `/tmp/orchestrate/tests-13-review-full.log` | 143 fichiers / 981 tests verts, 118,27 s |
+| 34 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-13-review.log` | `/tmp/orchestrate/check-13-review.log` | 204 fichiers, 0 erreur, 0 warning |
+| 35 | `bun run check:cycles 2>&1 \| tee /tmp/orchestrate/cycles-13-review.log` | `/tmp/orchestrate/cycles-13-review.log` | 455 fichiers (203 `.svelte`), 1998 arêtes, 4 SCC baseline, aucun nouveau cycle |
 
 ---
 
@@ -799,9 +806,10 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 - **Un canal par information** : `describeSyncError`
   (`utils/sync-error-messages.ts`) traduit réseau/0, 401, 403, 404, 400,
   5xx et l'inconnu ; le boot fatal (`App.svelte`) est le seul écran
-  d'erreur, `displayError` a disparu. `App-error-channels.test.ts` monte la
-  racine avec un `productsStore.error` fautif et prouve qu'il n'atteint
-  plus le DOM.
+  d'erreur et utilise `describeBootError` (message de démarrage, sans
+  mention du cache), `displayError` a disparu. `App-error-channels.test.ts`
+  monte la racine avec un `productsStore.error` fautif et prouve qu'il
+  n'atteint plus le DOM.
 - **Erreurs de passe effacées** : les neuf `#runRevalidation` /
   `#runRevalidate` (session et event) effacent `#error` au départ et au
   succès ; un échec de transport ne la réécrit jamais.
@@ -872,6 +880,7 @@ Review `9e89a9b0..166f998c` (axes Standards + Spec). Findings convergents des de
 - **`event_materiel.groupId`** (confirmé, `mesuré`, **dette légère**) : `scripts_dev/3-import-pb.ts` le déclare en relation (`RELATION_FIELDS.event_materiel.groupId`) alors que le schéma le type `text` — le remap y produit bien un id PB, donc l'anomalie est de déclaration, pas de valeur. `validate-migration.ts` ne le liste pas. Hors périmètre 14 ; laissé en l'état.
 - **`!` DELETE cassés sur les collections tombstonées** (fait 41, `mesuré`) : `ReferenceError: createTombstone is not defined` sur l'instance dev (2 DELETE `materiel` le 03-11, 11:17–11:18), reproduit en instance neuve sur `event_materiel`. Cause : helper top-level appelé depuis un handler (règle JSVM `ext-jsvm-scope` de la skill PocketBase) ; les autres hooks inlinent leurs helpers. Impacte le ticket 19 (toute sonde de delete mesurera ce 400) **avant** son hook de garde. À traiter avant la sonde 19.
 - **05 — double purge au logout** (mineur, `mesuré`) : `endSession` purge avant `pbLogout`, puis le watcher `onAuthChange` et l'appel explicite `#ensureCacheForIdentity(null)` re-purpent tant que le marqueur de cache porte encore l'identité sortante (ADR 0007 impose l'ordre endSession → pbLogout → marqueur). Les purges sont idempotentes (unsubscribeAll/clearLocal no-op) ; aucun impact fonctionnel, optimisation possible en écrivant le marqueur au début de `endSession`.
+- **13 — bannière et dégradation SSE seule** (finding différé, `mesuré`) : l'ADR 0009 §6 promettait une bannière quand le SSE reste bas au-delà d'un seuil sans passe réussie ; l'implémentation ne couvre que la dernière passe réseau incomplète. Le canal SSE reste la StatusBar ; le seuil (durée, sortie de l'état) n'est pas spécifié. ADR 0009 §6 amendé pour dire ce qui est réellement garanti ; aucune implémentation dans ce lot.
 
 ---
 
@@ -1032,3 +1041,35 @@ fetch/tombstone (08–09) et équipes (10). Un commit par correctif.
 | Tests (barrière équipes) | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-10b-full.log` | **141 fichiers / 975 tests verts**, +1 vs révision 08–13 |
 | Types + Svelte (barrière équipes) | `bun run check` | `/tmp/orchestrate/check-10b.log` | **204 fichiers, 0 erreur, 0 warning** |
 | Cycles (barrière équipes) | `bun run check:cycles` | `/tmp/orchestrate/cycles-10b.log` | **453 fichiers / 1970 arêtes, 4 SCC baseline, aucun nouveau** |
+
+## Révision review ciblée 13 — appliquée (04-11)
+
+Review `79639cbd..HEAD` sur la zone du ticket 13, quatre findings bornés.
+Un commit par correctif.
+
+### Commits
+
+| Commit | Contenu |
+|---|---|
+| `6c51ed70` | Stores de session : `syncFailed` (null/false/true) + `retry()` ; pages et cartes distinguent « non chargé » de « vide vérifié » ; cache Teamdocs non masqué par `isInitialized` ; tests de page session + event |
+| `2634b5a4` | `describeBootError` dédié à l'écran `ERROR` (réseau/session → action de rechargement, jamais « données du cache ») ; test App fatal |
+| `baae1993` | `#error` retiré de `ProductsStore.initialize` et `RecipeDataStore.initialize` ; éditeur d'ingrédients sur `isInitialized` + retry ; tests reciblés |
+| `c4aa63bd` + `a8a5c2d0` | ADR 0009 §6 (bannière limitée à la passe en échec) ; docs app (boot + état vide vérifié) |
+
+### Devenir des findings
+
+| # | Finding | Statut |
+|---|---|---|
+| 1 | « Aucun … » sur un boot hors ligne sans cache | **Fermé** — `syncFailed` dans Recipes/Materiel/Teamdocs/Events/NativeTeams, `retry()` ; pages session, page event et cartes dashboard n'affirment le vide qu'après une passe réussie ; tests `DocumentListPage` et `EventDocumentsPage` (non chargé → Réessayer → contenu). |
+| 2 | Écran ERROR : message de cache / reconnexion sans porte | **Fermé** — `describeBootError` ne mentionne jamais le cache ; réseau → recharger, session → recharger pour se reconnecter, reste neutre ; test App + tests du helper. |
+| 3 | `#error` hors contrat | **Fermé** — retiré de `ProductsStore.initialize` et `RecipeDataStore.initialize` (et `NativeTeamsStore.setupRealtime` dans le tier 1) ; `RecipeIngredientsEditor` passe par `isInitialized` ; `products-store-init-verdict`, `products-store-scope-guard` et `recipe-data-store-realtime` reciblés. Les `#runRevalidate` event effacent bien au départ et au succès (vérifié). |
+| 4 | ADR 0009 §6 sur-affirme | **Fermé** — §6 limité à la dernière passe incomplète ; le cas « SSE bas sans passe en échec » est un finding différé (ci-dessus), pas une promesse. |
+
+### Gates
+
+| Gate | Commande | Log | Verdict |
+|---|---|---|---|
+| Tests ciblés | 8 suites (points 1–3) | `/tmp/orchestrate/tests-13-review-targeted-2.log` | 8 fichiers / 25 tests verts |
+| Tests | `bun run test` (depuis `svelte-app/`) | `/tmp/orchestrate/tests-13-review-full.log` | **143 fichiers / 981 tests verts** |
+| Types + Svelte | `bun run check` | `/tmp/orchestrate/check-13-review.log` | **204 fichiers, 0 erreur, 0 warning** |
+| Cycles | `bun run check:cycles` | `/tmp/orchestrate/cycles-13-review.log` | **455 fichiers / 1998 arêtes, 4 SCC baseline, aucun nouveau** |

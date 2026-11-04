@@ -68,8 +68,11 @@ d'affichage.
   ses projections.
 - Perte de la validation d'existence à l'écriture (assumée : les ids proviennent de
   l'inventaire lu par l'app ; un id fantôme ne casse rien).
-- `syncFromLoan` et `#removeItemAndUpdateLoan` inchangés (mêmes chaînes) ; la branche
-  « projection historique à détacher » du hook de suppression disparaît.
+- `syncFromLoan` et `#removeItemAndUpdateLoan` conservent leurs chaînes de
+  recherche (`loanId` / `sourceMaterielId`) ; leurs écritures sont désormais
+  groupées avec la mise à jour du prêt dans un lot multi-collections (ticket 20).
+  La branche « projection historique à détacher » du hook de suppression
+  disparaît.
 - Toute nouvelle collection doit se poser la question « relation ou référence faible » à
   l'authoring ; la règle est consignée dans `docs/pocketbase_collections.md` avec la
   migration.

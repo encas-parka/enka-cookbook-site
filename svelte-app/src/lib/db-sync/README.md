@@ -564,6 +564,21 @@ half-applied mirror. Neither form chunks: past `PB_BATCH_MAX_REQUESTS` the
 send is refused (`SyncBatchLimitError`). The `bulk*` operations are the
 chunking tool, for independent records of a single collection.
 
+**Exemplar — a loan and its event projection.** `MaterielStore` writes a loan
+(`materiel_loan`) and its `event_materiel` projection in ONE batch: creation,
+update (event change, quantities), return (`materiel` stock updates + status),
+refusal/cancellation and deletion (projection removal + status/delete). A
+failed leg rolls back every collection, so there is no “loan saved, projection
+missing” state; the caller gets `EventMaterielSyncError` (business message
+app-side) and nothing was written. Projection rows created by a loan carry a
+**derived id** (`derivePbId` in `$lib/utils/pb-id`), stable for a given
+`(loan, material, role)`: a replay rewrites the same row instead of adding a
+second one, and the auto-created header carries the loan's `loanId` as
+provenance. Removal keeps a header that a non-loan allocation still
+references, detaching it (`loanId: null`). Size follows from the limit: one
+loan with its projection costs `1 + 2N` sub-requests, so **24 materials is the
+practical ceiling** of a loan write (refused beyond, never split).
+
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
 sequenceDiagram

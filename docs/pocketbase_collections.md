@@ -259,9 +259,17 @@ Passés de relation à texte par la migration
 [`1793729545_event_materiel_weak_refs.js`](../pocketbase/pb_migrations/1793729545_event_materiel_weak_refs.js)
 (valeurs conservées : les ids PB de `materiel` et `materiel_loan`). Ces ids ne
 servent qu'au client : clé d'appariement de `EventMaterielStore.syncFromLoan` et
-filtre de `#removeItemAndUpdateLoan`. Supprimer un matériel ou un prêt ne dépend
+filtre de `#removeItemsAndUpdateLoans`. Supprimer un matériel ou un prêt ne dépend
 plus des projections passées (le hook de suppression du matériel n'a plus de
 projection à détacher).
+
+**Écriture (ticket 20)** : le prêt et sa projection partent dans un seul lot
+transactionnel. Les lignes créées portent un id dérivé stable de
+`(prêt, matériel, rôle)` — un rejeu réécrit la même ligne. Un header auto-créé
+par un prêt porte `loanId` (provenance de projection) ; un header partagé ou
+saisi à la main reste sans `loanId`. Retirer un prêt supprime ses projections ;
+un header encore référencé par un apport non lié survit, détaché
+(`loanId: null`).
 
 ### Suppression d'un matériel
 

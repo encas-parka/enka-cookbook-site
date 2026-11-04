@@ -112,4 +112,10 @@ Deux décisions annexes en dépendent : le curseur est un repère haut qui peut 
 - Le curseur monotone ferme le recul par une passe (une réponse de records anciens
   n'abaisse plus le repère), au prix du cas hérité : un curseur déjà au-dessus de
   l'horloge courante n'est plus guéri par un full — la garde anti-poison d'ADR 0001 §5
-  agit à l'écriture, pas au rattrapage. `resetCursor` (ou une purge) reste la sortie.
+  agit à l'écriture, pas au rattrapage. La sortie est la primitive
+  `resetCursor(scopeKey?)` de la collection, exposée au niveau store par la capacité
+  `resetCursorAndSync` du registre pour `events`, `teamdocs` et `materiel` /
+  `materiel_loan` (`teams` refait un full, sans curseur) ; `products`, `purchases`,
+  `recipes` et les collections event-scoped n'ont **pas** de reset ciblé — leur
+  guérison passe par une purge d'identité (`clearLocal`). Dette assumée : aucun reset
+  générique n'est exposé.

@@ -117,7 +117,12 @@ transaction **and** in the realtime handler:
   computed inside the write transaction with the stored value read there. A
   pass never lowers the cursor; `resetCursor` and `clearLocal` remain
   deletions. Consequence: an inherited cursor above the current clock is no
-  longer healed by a fetch — `resetCursor` is the way out.
+  longer healed by a fetch. The way out is the collection primitive
+  `resetCursor(scopeKey?)`, surfaced through the registry's
+  `resetCursorAndSync` capability for `events`, `teamdocs` and `materiel` /
+  `materiel_loan` (`teams` runs a full instead); `products`, `purchases`,
+  `recipes` and the event-scoped collections have no targeted reset — their
+  recovery is an identity purge (`clearLocal`).
 - **Reconciliation perimeter** — a differential purge only removes local rows
   absent from the response **and** authorised by the caller's
   `reconcileFilter` (and `scopeKey`/`reconcileExclude`). A bounded fetch must

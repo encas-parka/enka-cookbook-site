@@ -794,17 +794,15 @@ identity purge + `loadCache` are the **navigation cut point** (it resolves
 there, so the redirect never shows another identity's cache), while
 `syncInitial` / `setupRealtime` keep running behind the navigation. The
 network outcome is exposed as `globalState.hydration` (`false` = incomplete
-sync, session kept in offline mode). Consequence for stores: `syncInitial()`
-must join an in-flight revalidation rather than return early — `syncReady`
-never resolves before the fetch it stands for (`RecipesStore` is the
-exemplar, pinned by `globalstate-login-hydration.test.ts`).
+sync, session kept in offline mode).
 
-The join mechanism is shared: `createRevalidateGate()` (`revalidate-gate.ts`,
-exported by the barrel) returns the same promise to concurrent callers and frees
-the slot in `finally`. Prerequisite guards (inactive event scope, identity) stay
-in the store before `run`, so a no-op never occupies the slot. A `forceFull`
-that joins an in-flight delta returns the started fetch — the full runs on the
-next call.
+Store calls are SERIALISED by the lib, never joined (ADR 0008 §1): every
+`initialFetch`, `revalidate` and `resetCursor` of the same collection + scope
+runs in a FIFO queue, and each caller awaits its own pass. A `syncInitial()`
+issued while a revalidation is in flight therefore queues a full pass behind
+it instead of sharing the in-flight delta — `forceFull` is never absorbed.
+`syncReady` must stand for the store's own call, not for another caller's
+pass (`event-scoped-store-join.test.ts` pins the two-pass order).
 
 ### 2. CRUD via the collection
 

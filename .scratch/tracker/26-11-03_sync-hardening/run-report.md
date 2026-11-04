@@ -10,6 +10,7 @@
 - **HEAD** : `b31e65fa` (ticket 10, code + docs ; le commit de clôture suit) — `mesuré`.
 - **HEAD après 11** : `0bee3ee9` (cache-first `MaterielStore`), `377b6a55` (verdicts stores + observation `ProductsStore`), `f75c4274` (pages + `RetryNotice` + helper + stub jsdom), `efe70b2c` (docs + clôture du ticket), `c74e307b` (reset du scope produits après init en échec), `cb90548e` (JSDoc du contrat `initialize`/`retry`) — `mesuré`.
 - **HEAD après 12** : `90df2aa9` (révision locale dans le moteur), `b1390a0d` (pont + empreinte `ProductsStore`), `a399dc05` (docs) — `mesuré`.
+- **HEAD après 13** : `c4cebdc8` (messages), `0ed8426b` (contenu conservé), `bc230798` (bannière), `bf59febd` (garde hors ligne), `7d342b87` (formulaires restants), `87624b8b` (création en série hors ligne), `11ec376e` (cartes/éditeur), `418ed313` + `03db8106` (docs), puis le commit de clôture — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
@@ -48,6 +49,8 @@
 **Canon courant (après 11)** : **134 fichiers / 937 tests verts** (`/tmp/orchestrate/tests-11-full-final.log`) ; check **202 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-11-final.log`) ; cycles **440 fichiers / 1887 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-11.log`).
 
 **Canon courant (après 12)** : **136 fichiers / 949 tests verts** (`/tmp/orchestrate/tests-12-full.log`) ; check **202 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-12-final.log`) ; cycles **443 fichiers / 1905 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-12.log`).
+
+**Canon courant (après 13)** : **141 fichiers / 972 tests verts** (`/tmp/orchestrate/tests-13-full-final.log`) ; check **204 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-13-final.log`) ; cycles **453 fichiers / 1969 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-13.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -456,6 +459,9 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
 | 26 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-15.log` | `/tmp/orchestrate/check-15.log` | 199 fichiers, 0 erreur, 0 warning |
 | 27 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-15.log` | `/tmp/orchestrate/tests-15.log` | 121 fichiers / 820 tests verts, 103,13 s |
 | 28 | `bun run check:cycles 2>&1 \| tee /tmp/orchestrate/cycles-15.log` | `/tmp/orchestrate/cycles-15.log` | 422 fichiers, 1776 arêtes, 4 SCC baseline, aucun nouveau cycle |
+| 29 | `cd svelte-app && bun run test 2>&1 \| tee /tmp/orchestrate/tests-13-full-final.log` | `/tmp/orchestrate/tests-13-full-final.log` | 141 fichiers / 972 tests verts, 119,82 s |
+| 30 | `cd svelte-app && bun run check 2>&1 \| tee /tmp/orchestrate/check-13-final.log` | `/tmp/orchestrate/check-13-final.log` | 204 fichiers, 0 erreur, 0 warning |
+| 31 | `bun run check:cycles 2>&1 \| tee /tmp/orchestrate/cycles-13.log` | `/tmp/orchestrate/cycles-13.log` | 453 fichiers (203 `.svelte`), 1969 arêtes, 4 SCC baseline, aucun nouveau cycle |
 
 ---
 
@@ -770,6 +776,65 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
   nouveau (`/tmp/orchestrate/cycles-12.log`).
 - **Hors périmètre** : `docs/ui-conventions.md` (WIP étranger) non touché,
   non committé ; les canaux d'erreur restent au ticket 13.
+
+### 13 — faits ancrés à la livraison
+
+- `c4cebdc8` (messages), `0ed8426b` (contenu conservé), `bc230798`
+  (bannière), `bf59febd` (garde hors ligne), `7d342b87` (formulaires
+  restants), `87624b8b` (création en série hors ligne), `11ec376e`
+  (cartes/éditeur), `418ed313` + `03db8106` (docs), puis le commit de
+  clôture — `mesuré`.
+- **Un canal par information** : `describeSyncError`
+  (`utils/sync-error-messages.ts`) traduit réseau/0, 401, 403, 404, 400,
+  5xx et l'inconnu ; le boot fatal (`App.svelte`) est le seul écran
+  d'erreur, `displayError` a disparu. `App-error-channels.test.ts` monte la
+  racine avec un `productsStore.error` fautif et prouve qu'il n'atteint
+  plus le DOM.
+- **Erreurs de passe effacées** : les neuf `#runRevalidation` /
+  `#runRevalidate` (session et event) effacent `#error` au départ et au
+  succès ; un échec de transport ne la réécrit jamais.
+  `stores-error-channels.test.ts` couvre la disparition d'une erreur
+  collante et l'absence de toast ; `recipe-data-store-realtime.test.ts`
+  couvre le store catalogue ; `products-store-init-verdict.test.ts`
+  vérifie l'effacement après une reprise réussie.
+- **Contenu conservé** : les huit pages du pont ne remplacent plus leur
+  contenu par `alert-error` ; `LatestRecipesCard` et `DocQuickAccess` ne
+  branchent plus sur `store.error` ; `RecipeIngredientsEditor` ne montre
+  l'erreur que si le catalogue est vide (`count === 0`). `EventMaterielPage`
+  garde `RetryNotice` du ticket 11 pour le seul cas `failed`.
+- **Fraîcheur** : `SessionOrchestrator` expose `lastSyncAt`/`lastOutcome`
+  et notifie `onSyncPass` après chaque phase réseau ; `endSession` remet
+  l'état à zéro. `SyncFreshnessStore` (app-side) miroite le verdict : seule
+  une passe `complete` avance l'horodatage, `incomplete` ouvre la bannière,
+  `refused`/`forbidden` sont ignorés. `SyncFreshnessBanner` affiche
+  « Données du cache — dernière synchro : HH:MM » et disparaît au succès
+  suivant (`SyncFreshnessBanner.test.ts` ; `session-orchestrator.test.ts`
+  § fraîcheur).
+- **Garde hors ligne unique** : `utils/write-guard.svelte.ts`
+  (`isOnline`/`allowWrite`, toast « Connexion requise pour enregistrer »),
+  appliquée aux formulaires, aux boutons d'action et aux cartes ;
+  `pb-collection` ne l'importe pas (les passes et les tests écrivent sans
+  navigateur). L'audit d'écriture a trouvé une action non couverte —
+  `EventTodoModal.handleBulkSave` — corrigée avec un test de composant
+  (`87624b8b`).
+- **Interprétations / hors périmètre** : le toast de boot/login (« Mode
+  hors ligne : données mises en cache ») reste le retour de l'action de
+  chargement, documenté dans `docs/flux-session.md` §1 ; les messages
+  inline des erreurs d'action (`err.message` dans les modales) restent le
+  canal action et seront typés côté D4 (tickets 19/20) ;
+  `docs/ui-conventions.md` (WIP étranger) n'est pas touché — la doctrine de
+  canaux vit dans ADR 0009 et `docs/svelte-app.md`.
+- **Piège** : les gestes d'écriture se multiplient hors des formulaires
+  (création en série, actions de carte) ; un `allowWrite` posé sur le
+  submit principal ne couvre pas les handlers secondaires. Vérifier chaque
+  entrée d'écriture du composant, pas chaque composant.
+- **Tests** : +5 fichiers, +23 tests (136 → 141 fichiers, 949 → 972).
+  Détail : `App-error-channels` (1), `SyncFreshnessBanner` (3),
+  `sync-error-messages` (8), `write-guard` (3), `stores-error-channels`
+  (3), `EventTodoModal` hors ligne (1), `CreateCategoryModal` hors ligne
+  (1), `recipe-data-store-realtime` (+1), `session-orchestrator` (+2), plus
+  les assertions de `stores-session-fullsync` et
+  `products-store-init-verdict`.
 
 ## Code review intermédiaire — propositions (non tranchées)
 

@@ -128,8 +128,9 @@ Modal de récapitulatif des dépenses
         });
       } else {
         // Mode Création — la dépense est une écriture d'argent : la clé
-        // survit au rechargement et s'efface au succès.
-        const intent = new IntentKey("expense:global-purchases", {
+        // survit au rechargement et s'efface au succès. L'événement fait
+        // partie du scope — une autre cible ne reprend jamais ces clés.
+        const intent = new IntentKey(`expense:global-purchases:${mainId}`, {
           persist: true,
         });
         await productsStore.createExpense(

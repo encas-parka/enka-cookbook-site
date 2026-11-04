@@ -35,6 +35,14 @@
 
   let { isOpen, onClose, eventId, itemId = null, onEditLoan }: Props = $props();
 
+  /**
+   * Vie de la modale : un rejeu garde ses ids, et une autre cible (événement)
+   * ne reprend jamais les clés d'une précédente.
+   */
+  const createIntent = $derived(
+    new IntentKey(`event-materiel:modal:${eventId}`),
+  );
+
   let activeItemId = $state<string | null>(null);
   let error = $state<string | null>(null);
   let showDeleteConfirm = $state(false);
@@ -123,7 +131,6 @@
   async function handleCreate(data: CreateEventMaterielData) {
     if (!allowWrite()) return;
     error = null;
-    const intent = new IntentKey("event-materiel:modal");
     try {
       if (
         data.status &&
@@ -145,18 +152,18 @@
             notes: null,
           },
           globalState.userId || "",
-          intent,
+          createIntent,
         );
         toastService.success("Besoin et allocation ajoutés");
       } else {
         await eventMaterielStore.addItem(
           data,
           globalState.userId || "",
-          intent,
+          createIntent,
         );
         toastService.success("Item ajouté");
       }
-      intent.clear();
+      createIntent.clear();
       handleClose();
     } catch (err: any) {
       error = err.message || "Erreur lors de l'ajout";

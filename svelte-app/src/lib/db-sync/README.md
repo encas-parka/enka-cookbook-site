@@ -350,13 +350,27 @@ key collision returning a foreign record. Batch paths use `reconcileIntents`
 (all keys found or nothing, matching the server transaction).
 
 The key lifecycle belongs to the screen, not the store: `new IntentKey(scope,
-{ persist })`. `key(slot)` generates on first use and reuses afterwards
-(distinct slots for the lines of one intention: purchases, todos);
-`persist: true` stores it in `sessionStorage` so a costly flow (purchases,
-loans) survives a reload, while anodine flows keep it in memory. `clear()`
-wipes the scope on success; `clearPersistedIntentKeys()` runs on logout to
-avoid replaying a previous identity's intention. No automatic replay: the
-user resubmits.
+{ persist })`, with the target in the scope whenever the screen is bound to an
+event, a team or an invoice (`group-purchase:<eventId>`). `key(slot)`
+generates on first use and reuses afterwards. A slot means a **line
+identity**, never a position: `intentSlot(target, identity)` and
+`intentSlots(target, identities)` namespace the key by the target and derive
+it from the line's stable identity (product + unit + quantity, task moment +
+title), with an occurrence rank only for strictly identical lines. Reordering
+or removing other lines therefore keeps the remaining keys, and another event
+can never replay a previous event's keys. `persist: true` stores the key in
+`sessionStorage` so a costly flow (purchases, loans) survives a reload, while
+anodine flows keep it in memory; the in-memory map is also the write-through
+fallback when `sessionStorage` is present but a write fails (quota, private
+mode). `clear()` wipes the scope on success; `clearPersistedIntentKeys()` runs
+on logout to avoid replaying a previous identity's intention. No automatic
+replay: the user resubmits.
+
+A replay **pre-filters Dexie with the same `accept` predicate** as the
+reconciliation: a cached row whose target does not match is neither counted
+as committed nor treated as reusable, and is sent again under its key (a real
+foreign record makes that create fail loudly instead of silently dropping the
+line).
 
 `newPbId()` from `$lib/utils/pb-id` is re-exported by the intent module.
 Reference: `EventsStore.createEventWithTeams(data, teamIds, submissionKey)`.
@@ -700,7 +714,8 @@ and in Dexie. The first failing chunk throws the typed `PartialBatchError`:
 create/update/upsert, ids for delete), `failedAt` is the index of the failing
 chunk's first item in the input, `cause` the original PocketBase error. No
 compensation is attempted — committed chunks are not re-deleted. A replay
-must pre-filter the ids already present and send only the missing ones
+must pre-filter the ids already present **and accepted by the intention's
+target predicate** and send only the missing ones
 (`ProductsStore.createGroupPurchase`, `EventTodosStore.addTodos`); never re-send
 a committed chunk, and never upsert it on replay — the row may have changed
 meanwhile. Use `createSyncBatch()` when atomicity across collections matters

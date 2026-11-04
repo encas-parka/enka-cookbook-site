@@ -43,6 +43,8 @@ import type { InitVerdict } from "./init-verdict";
 import { normalizeTaskOn } from "$lib/utils/event-todo.utils";
 import {
   createWithIntent,
+  intentSlot,
+  intentSlots,
   newPbId,
   reconcileIntents,
   type IntentKey,
@@ -368,12 +370,14 @@ export class EventTodosStore {
     this.#loading = true;
     this.#error = null;
 
+    const accept = (record: EventTodoRecord) => record.eventId === eventId;
+
     try {
       const row = await createWithIntent(
         this.#collection,
         toPbPayload(eventId, todo),
-        intent?.key() ?? newPbId(),
-        { accept: (record) => record.eventId === eventId },
+        intent?.key(intentSlot(eventId, "single")) ?? newPbId(),
+        { accept },
       );
       return toUiTodo(row);
     } catch (err) {
@@ -386,11 +390,13 @@ export class EventTodosStore {
 
   /**
    * Crée plusieurs tâches en lots PB (`bulkCreate`, découpe à 50). Chaque row
-   * porte sa clé d'intention (slot par index) ; après une réponse perdue,
-   * toutes les clés sont relues — le lot a été committé ou pas du tout.
+   * porte sa clé d'intention, dérivée de l'événement et de l'identité stable
+   * de la tâche (moment, intitulé) — pas de sa position. Après une réponse
+   * perdue, toutes les clés sont relues : le lot a été committé ou pas du tout.
    *
-   * Un rejeu pré-filtre les ids déjà miroités : seuls les manquants partent,
-   * aucun overwrite de rejeu. Un échec au-delà du premier lot remonte
+   * Un rejeu pré-filtre les ids déjà miroités et appartenant à l'événement :
+   * seuls les manquants partent, aucun overwrite de rejeu et aucune ligne
+   * étrangère comptée comme committée. Un échec au-delà du premier lot remonte
    * `PartialBatchError` avec le committé réel.
    */
   async addTodos(
@@ -402,12 +408,17 @@ export class EventTodosStore {
     this.#loading = true;
     this.#error = null;
 
-    const keys = todos.map(
-      (_, index) => intent?.key(`line:${index}`) ?? newPbId(),
-    );
+    const accept = (record: EventTodoRecord) => record.eventId === eventId;
+    const keys = intentSlots(
+      eventId,
+      todos.map((todo) => JSON.stringify([todo.taskOn, todo.taskName])),
+    ).map((slot) => intent?.key(slot) ?? newPbId());
 
     try {
-      const committed = await db.eventTodos.bulkGet(keys);
+      const cached = await db.eventTodos.bulkGet(keys);
+      const committed = cached.map((record) =>
+        record && accept(record) ? record : undefined,
+      );
       const payloads = todos
         .map((todo, index) => ({
           ...toPbPayload(eventId, todo),
@@ -422,7 +433,7 @@ export class EventTodosStore {
       );
     } catch (err) {
       const reconciled = await reconcileIntents(this.#collection, keys, {
-        accept: (record) => record.eventId === eventId,
+        accept,
       }).catch(() => null);
       if (reconciled) return reconciled.map(toUiTodo);
 

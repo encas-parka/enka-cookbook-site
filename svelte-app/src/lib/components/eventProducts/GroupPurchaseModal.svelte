@@ -114,9 +114,14 @@
     error = null;
 
     // Un achat groupé est un flux coûteux : la clé survit au rechargement
-    // (sessionStorage) et s'efface seulement au succès. L'id de facture
-    // dérive de la même intention — un rejeu reste rattaché à la même facture.
-    const intent = new IntentKey("group-purchase", { persist: true });
+    // (sessionStorage) et s'efface seulement au succès. L'événement fait
+    // partie du scope — une autre cible ne reprend jamais ces clés — et l'id
+    // de facture dérive de la même intention : un rejeu reste rattaché à la
+    // même facture.
+    const intent = new IntentKey(
+      `group-purchase:${productsStore.currentMainId ?? "none"}`,
+      { persist: true },
+    );
     const invoiceId = `FACTURE_${intent.key("invoice")}`;
     const productIds = activeProducts.map((p) => p.id);
     productsStore.setSyncStatus(productIds, true);

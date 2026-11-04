@@ -63,6 +63,8 @@ import {
 } from "$lib/db-sync/pb-sync";
 import {
   createWithIntent,
+  intentSlot,
+  intentSlots,
   newPbId,
   reconcileIntents,
   type IntentKey,
@@ -2113,12 +2115,20 @@ class ProductsStore {
     // la création.
     await this.#ensureSyncedProduct(productId);
 
+    const eventId = this.#currentEventId!;
+    // Une clé par quantité, dérivée de l'événement et de l'identité de la
+    // ligne : l'ordre du tableau ne déplace jamais une clé.
+    const slots = intentSlots(
+      eventId,
+      quantities.map((qty) => JSON.stringify([productId, qty.u, qty.q])),
+    );
+
     for (const [index, qty] of quantities.entries()) {
       await createWithIntent(
         this.#purchasesCollection,
         {
           products: [productId],
-          eventId: this.#currentEventId!,
+          eventId,
           quantity: qty.q,
           unit: qty.u,
           status: purchaseStatus,
@@ -2132,8 +2142,8 @@ class ProductsStore {
           invoiceId: options.invoiceId,
           invoiceTotal: null,
         } as unknown as Omit<Purchases, "id" | "created" | "updated">,
-        intent?.key(`line:${index}`) ?? newPbId(),
-        { accept: (record) => record.eventId === this.#currentEventId },
+        intent?.key(slots[index]) ?? newPbId(),
+        { accept: (record) => record.eventId === eventId },
       );
     }
 
@@ -2660,7 +2670,10 @@ class ProductsStore {
     let totalProductsCreated = 0;
     let totalPurchasesCreated = 0;
     let totalExpensesCreated = 0;
-    const expenseKey = intent?.key("expense") ?? newPbId();
+    const expenseKey = intent?.key(intentSlot(eventId, "expense")) ?? newPbId();
+    // Même prédicat au pré-filtre de rejeu et à la réconciliation : un record
+    // d'une autre cible sous une clé n'est jamais compté comme committé.
+    const accept = (record: Purchases) => record.eventId === eventId;
     let purchaseKeys: string[] = [];
     let writesStarted = false;
 
@@ -2682,14 +2695,21 @@ class ProductsStore {
         }
       }
 
-      purchaseKeys = allOperations.map(
-        (_, index) => intent?.key(`line:${index}`) ?? newPbId(),
-      );
+      purchaseKeys = intentSlots(
+        eventId,
+        allOperations.map((op) =>
+          JSON.stringify([op.productId, op.qty.u, op.qty.q]),
+        ),
+      ).map((slot) => intent?.key(slot) ?? newPbId());
 
       // Rejeu : chaque lot confirmé est déjà miroité par sendBatch, donc un
-      // id présent dans Dexie est un id committé. On ne renvoie que les
-      // manquants — le committé est compté, jamais réécrit.
-      const alreadyCommitted = await db.purchases.bulkGet(purchaseKeys);
+      // id présent dans Dexie est un id committé — à condition qu'il porte la
+      // même cible qu'`accept`. Une ligne étrangère sous la clé n'est ni
+      // committée ni réutilisable : elle sera réenvoyée sous la même clé.
+      const cached = await db.purchases.bulkGet(purchaseKeys);
+      const committed = cached.map((record) =>
+        record && accept(record) ? record : undefined,
+      );
       const payloads = allOperations
         .map((op, index) => ({
           id: purchaseKeys[index],
@@ -2709,12 +2729,16 @@ class ProductsStore {
           price: null,
           invoiceTotal: null,
         }))
-        .filter((_, index) => alreadyCommitted[index] === undefined);
-      totalPurchasesCreated = purchaseKeys.length - payloads.length;
+        .filter((_, index) => committed[index] === undefined);
+      totalPurchasesCreated = committed.filter(
+        (record) => record !== undefined,
+      ).length;
 
-      const expenseAlreadyCommitted = hasExpense
-        ? (await db.purchases.get(expenseKey)) !== undefined
-        : false;
+      const cachedExpense = hasExpense
+        ? await db.purchases.get(expenseKey)
+        : undefined;
+      const expenseAlreadyCommitted =
+        cachedExpense !== undefined && accept(cachedExpense);
       totalExpensesCreated = expenseAlreadyCommitted ? 1 : 0;
 
       if (payloads.length > 0) {
@@ -2754,7 +2778,7 @@ class ProductsStore {
             createdBy: globalState.userId,
           } as unknown as Omit<Purchases, "id" | "created" | "updated">,
           expenseKey,
-          { accept: (record) => record.eventId === eventId },
+          { accept },
         );
         totalExpensesCreated = 1;
       }
@@ -2777,7 +2801,7 @@ class ProductsStore {
         ? await reconcileIntents(
             this.#purchasesCollection,
             hasExpense ? [...purchaseKeys, expenseKey] : purchaseKeys,
-            { accept: (record) => record.eventId === eventId },
+            { accept },
           ).catch(() => null)
         : null;
       if (reconciled) {

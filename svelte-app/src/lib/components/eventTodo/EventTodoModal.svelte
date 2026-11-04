@@ -29,9 +29,6 @@
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import BtnGroupCheck from "$lib/components/ui/BtnGroupCheck.svelte";
 
-  /** Vie de la modale : une soumission échouée puis rejouée garde ses ids. */
-  const intent = new IntentKey("event-todo:modal");
-
   interface Props {
     open: boolean;
     eventId: string;
@@ -47,6 +44,12 @@
     contributors = [],
     onClose,
   }: Props = $props();
+
+  /**
+   * Vie de la modale : une soumission échouée puis rejouée garde ses ids, et
+   * une autre cible (événement) ne reprend jamais ceux d'une précédente.
+   */
+  const intent = $derived(new IntentKey(`event-todo:modal:${eventId}`));
 
   // Form State
   let taskName = $state("");

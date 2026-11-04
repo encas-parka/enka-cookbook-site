@@ -2,7 +2,7 @@
   import { navigate, p, route } from "$lib/router";
   import { refreshAllStores } from "$lib/utils/storesReload";
   import { toastService } from "$lib/services/toast.service.svelte";
-  import { reportActionError } from "$lib/utils/report-action-error";
+  import { reportReadError } from "$lib/utils/report-read-error";
   import { globalState } from "../stores/GlobalState.svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { recipesStore } from "../stores/RecipesStore.svelte";
@@ -257,7 +257,7 @@
       await recipesStore.forceReloadAllRecipes();
       closeDropdown();
     } catch (error) {
-      reportActionError(error, { context: "HeaderNav.reloadRecipes" });
+      reportReadError(error, { context: "HeaderNav.reloadRecipes" });
     } finally {
       isReloading = false;
     }
@@ -283,7 +283,7 @@
         toastService.error("Le rechargement de certains stores a échoué.");
       }
     } catch (error) {
-      reportActionError(error, { context: "HeaderNav.refreshAllStores" });
+      reportReadError(error, { context: "HeaderNav.refreshAllStores" });
     } finally {
       isRefreshingAll = false;
     }

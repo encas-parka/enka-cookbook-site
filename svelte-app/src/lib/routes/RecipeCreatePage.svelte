@@ -3,7 +3,7 @@
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
-  import { reportActionError } from "$lib/utils/report-action-error";
+  import { reportReadError } from "$lib/utils/report-read-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { navigate, route } from "$lib/router";
@@ -121,7 +121,7 @@
           }
         })
         .catch((error) => {
-          reportActionError(error, { context: "RecipeCreatePage.load" });
+          reportReadError(error, { context: "RecipeCreatePage.load" });
           navigate("/recipe");
         })
         .finally(() => {

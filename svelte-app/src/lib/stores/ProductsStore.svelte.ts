@@ -2507,15 +2507,22 @@ class ProductsStore {
         timestamp: new Date().toISOString(),
       };
     } catch (err) {
+      // Confirmations acquises avant l'échec : les lots déjà committés
+      // d'un `PartialBatchError`, plus les lots entièrement réussis.
+      const updatedCount =
+        confirmedCount +
+        (err instanceof PartialBatchError ? err.committed.length : 0);
+
       return {
         success: false,
-        // Confirmations acquises avant l'échec : les lots déjà committés
-        // d'un `PartialBatchError`, plus les lots entièrement réussis.
-        updatedCount:
-          confirmedCount +
-          (err instanceof PartialBatchError ? err.committed.length : 0),
+        updatedCount,
         updateType,
-        error: describeActionError(err),
+        // Un lot partiel a écrit : annoncer « rien n'a été enregistré »
+        // ferait rejouer une mise à jour déjà partiellement appliquée.
+        error:
+          updatedCount > 0
+            ? `${updatedCount} produit(s) enregistré(s), le reste a échoué.`
+            : describeActionError(err),
         timestamp: new Date().toISOString(),
       };
     }

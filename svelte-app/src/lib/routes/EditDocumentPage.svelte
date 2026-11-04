@@ -4,6 +4,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
+  import { reportReadError } from "$lib/utils/report-read-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { navigate } from "$lib/router";
   import { onDestroy, onMount } from "svelte";
@@ -304,7 +305,7 @@
       // Le lock est acquis réactivement via le $effect ci-dessous,
       // uniquement si le mode initial est "edit"
     } catch (error) {
-      reportActionError(error, { context: "EditDocumentPage.load" });
+      reportReadError(error, { context: "EditDocumentPage.load" });
     } finally {
       isLoading = false;
     }

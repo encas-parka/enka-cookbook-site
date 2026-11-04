@@ -66,6 +66,11 @@ Checklist « ajouter un store » :
 - Échec d'action (écriture) : `reportActionError(err, { resolveDomainMessage, context })`
   (`$lib/utils/report-action-error`) — résolveur métier → `describeActionError`
   → repli unique, un toast, détail en console, message rendu pour l'inline.
+  Dans un résolveur de `toastService.track` (toast déjà en vol) : la même
+  résolution sans second toast, `resolveXWriteError(err) ?? describeActionError(err)`.
+- Échec de lecture : `reportReadError(err, { context })`
+  (`$lib/utils/report-read-error`) — vocabulaire de synchronisation
+  (`describeSyncError`), jamais celui de l'écriture.
   Jamais `err.message` dans un toast ni d'`alert()` (test structurel
   `src/__tests__/error-feedback-boundary.test.ts`). Les refus de validation
   locale restent des `toastService.error("…")` littéraux : leur message est

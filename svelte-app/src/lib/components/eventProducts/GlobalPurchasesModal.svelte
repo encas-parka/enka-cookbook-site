@@ -4,6 +4,7 @@ Modal de récapitulatif des dépenses
 <script lang="ts">
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { describeActionError } from "$lib/utils/sync-error-messages";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import type { Purchases } from "$lib/types/appwrite";
@@ -147,9 +148,9 @@ Modal de récapitulatif des dépenses
 
       // Reset form
       resetForm();
-    } catch (e: any) {
+    } catch (e) {
       console.error("Erreur sauvegarde dépense:", e);
-      error = e.message;
+      error = describeActionError(e);
     } finally {
       loading = false;
     }

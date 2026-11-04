@@ -12,7 +12,10 @@
  *    nulle part.
  *
  * Le scan couvre le code de production ; les fixtures et le banc de démo
- * (`src/lib/test/`) sont hors périmètre.
+ * (`src/lib/test/`) sont hors périmètre. Limite connue : une indirection
+ * (``const m = err.message`` puis ``error(m)``) échappe au scan — le contrat
+ * reste « jamais ``err.message`` dans l'expression d'un toast », la revue
+ * porte le reste.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
@@ -61,15 +64,16 @@ function offendersOf(pattern: RegExp, predicate: (body: string) => boolean) {
 
 describe("frontière du feedback d'erreur d'action", () => {
   it("aucun toast ne reçoit le message brut d'une erreur", () => {
-    const offenders = offendersOf(/toastService\.(?:error|track)\(/g, (body) =>
-      /\.message\b/.test(body),
+    const offenders = offendersOf(
+      /toastService\.(?:create|update|success|error|warning|info|loading|track)\(/g,
+      (body) => /\.message\b/.test(body),
     );
 
     expect(offenders).toEqual([]);
   });
 
   it("aucun alert() natif dans l'app", () => {
-    const offenders = offendersOf(/[^\w.$]alert\(/g, () => true);
+    const offenders = offendersOf(/\balert\s*\(/g, () => true);
 
     expect(offenders).toEqual([]);
   });

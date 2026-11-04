@@ -9,6 +9,7 @@
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import { toastService } from "@/lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { describeActionError } from "$lib/utils/sync-error-messages";
   import { IntentKey } from "$lib/db-sync/intent-key";
 
   /** Vie de la modale : une création resoumise garde son id. */
@@ -83,8 +84,8 @@
 
       // Basculer vers le formulaire d'invitation
       step = "invite";
-    } catch (err: any) {
-      error = err.message || "Erreur lors de la création de l'équipe";
+    } catch (err) {
+      error = describeActionError(err);
       console.error("[CreateTeamModal] Erreur:", err);
     } finally {
       loading = false;

@@ -108,8 +108,13 @@ constat du click-through 09.5b.
   n'est plus classé « inconnu ». `svelte-app/src/lib/utils/report-action-error.ts`
   — `reportActionError(err, options)` : résolveur métier → classification →
   repli action, un toast, détail en console, message rendu pour l'affichage
-  inline. Les formulaires d'écriture l'appellent dans leur `catch` ;
-  `toastService.track` l'utilise comme traduction par défaut.
+  inline. `svelte-app/src/lib/utils/report-read-error.ts` — `reportReadError`
+  pour un échec de chargement : même forme, vocabulaire de synchronisation.
+  Les formulaires d'écriture appellent le seam dans leur `catch` ; dans un
+  résolveur de `toastService.track` (toast déjà en vol), la même résolution
+  s'écrit `resolveXWriteError(err) ?? describeActionError(err)` pour ne pas
+  empiler un second toast. `toastService.track` applique la traduction d'action
+  par défaut.
 - **Fraîcheur** : `SyncFreshnessBanner.svelte`, alimentée par
   `SyncFreshnessStore`, miroir de `onSyncPass` de l'orchestrateur (verdict +
   `lastSyncAt`). Seule une passe complète avance l'horodatage ; au premier boot

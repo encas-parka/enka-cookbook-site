@@ -3,7 +3,6 @@
   import { fade } from "svelte/transition";
   import { MailCheck } from "@lucide/svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
-  import { reportActionError } from "$lib/utils/report-action-error";
   import { requestVerification } from "$lib/services/pb-auth";
 
   async function resendVerificationEmail() {
@@ -14,7 +13,12 @@
         "Email de vérification envoyé ! Vérifiez votre boîte de réception.",
       );
     } catch (error) {
-      reportActionError(error, { context: "EmailVerificationAlert" });
+      // L'envoi n'écrit rien : le fait (email non parti) vaut mieux que la
+      // cause de transport, et le détail reste en console.
+      console.error("[EmailVerificationAlert] Envoi échoué:", error);
+      toastService.error(
+        "Impossible d'envoyer l'email de vérification. Réessayez.",
+      );
     }
   }
 

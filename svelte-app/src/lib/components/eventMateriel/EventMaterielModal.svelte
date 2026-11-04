@@ -19,6 +19,7 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { describeActionError } from "$lib/utils/sync-error-messages";
   import { resolveMaterielWriteError } from "$lib/stores/MaterielStore.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import type {
@@ -129,6 +130,12 @@
     formDirty = false;
   }
 
+  /** Résolution inline d'un échec d'écriture : le toast (track) porte déjà le
+   * message ; le bandeau de la modale garde le même vocabulaire. */
+  function showWriteError(err: unknown) {
+    error = resolveMaterielWriteError(err) ?? describeActionError(err);
+  }
+
   // ---- Create ----
   async function handleCreate(data: CreateEventMaterielData) {
     if (!allowWrite()) return;
@@ -168,7 +175,10 @@
       createIntent.clear();
       handleClose();
     } catch (err) {
-      error = resolveMaterielWriteError(err) ?? describeActionError(err);
+      error = reportActionError(err, {
+        resolveDomainMessage: resolveMaterielWriteError,
+        context: "EventMaterielModal.create",
+      });
     }
   }
 
@@ -193,11 +203,12 @@
         {
           loading: "Mise à jour en cours...",
           success: "Matériel mis à jour avec succès",
+          error: (err) => resolveMaterielWriteError(err),
         },
       );
       handleClose();
     } catch (err) {
-      error = resolveMaterielWriteError(err) ?? describeActionError(err);
+      showWriteError(err);
     }
   }
 
@@ -225,10 +236,11 @@
         {
           loading: "Liaison en cours...",
           success: "Allocation rattachée au besoin",
+          error: (err) => resolveMaterielWriteError(err),
         },
       );
     } catch (err) {
-      error = resolveMaterielWriteError(err) ?? describeActionError(err);
+      showWriteError(err);
     }
   }
 
@@ -241,6 +253,7 @@
         {
           loading: "Rattachement en cours...",
           success: "Réservation rattachée au besoin",
+          error: (err) => resolveMaterielWriteError(err),
         },
       );
       reattachTargetId = "";
@@ -250,7 +263,7 @@
         );
       }
     } catch (err) {
-      error = resolveMaterielWriteError(err) ?? describeActionError(err);
+      showWriteError(err);
     }
   }
 
@@ -265,11 +278,12 @@
         {
           loading: "Suppression en cours...",
           success: "Matériel supprimé avec succès",
+          error: (err) => resolveMaterielWriteError(err),
         },
       );
       handleClose();
     } catch (err) {
-      error = resolveMaterielWriteError(err) ?? describeActionError(err);
+      showWriteError(err);
     }
   }
 

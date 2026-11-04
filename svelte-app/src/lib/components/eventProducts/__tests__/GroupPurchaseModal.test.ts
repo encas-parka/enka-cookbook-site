@@ -11,11 +11,13 @@
  *  - le titre compte les produits et la période ; chaque produit est
  *    proposé avec son manque en badge
  *  - la validation ferme D'ABORD (onClose), crée en fond un achat par
- *    produit manquant rattaché à une facture FACTURE_*, plus la dépense
+ *    manque déclaré rattaché à une facture FACTURE_*, plus la dépense
  *    quand un montant est saisi ; onSuccess confirme, clearSyncStatus
  *    est passé
  *  - décocher un produit le retire du lot : un seul achat, pas de dépense
  *  - « Annuler » ferme sans aucun write ni toast
+ *  - un échec partiel affiche les lignes enregistrées et les manquantes,
+ *    jamais un succès générique
  */
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
@@ -85,8 +87,8 @@ import {
   queryByText,
 } from "$lib/test/mount-svelte";
 
-/** Date de service future — l'event ne doit PAS basculer en mode consultation. */
-const EVENT_DATE = "2026-12-19T18:00:00.000Z";
+/** Date de service future (jour seul, comme les clés `byDate`) — l'event ne doit PAS basculer en mode consultation. */
+const EVENT_DATE = "2026-12-19";
 
 async function resetState() {
   currentFakePb().reset();
@@ -115,6 +117,14 @@ async function seedAndInit() {
       id: TEST_PRODUCT2_ID,
       ingredientRef: "riz",
       productName: "Riz",
+      byDate: JSON.stringify({
+        [EVENT_DATE]: {
+          totalConsolidated: [{ q: 1, u: "kg" }],
+          recipes: [],
+          totalAssiettes: 5,
+          recipeCount: 1,
+        },
+      }),
       totalNeededArray: JSON.stringify([{ q: 1, u: "kg" }]),
       nbRecipes: 1,
       totalAssiettes: 5,
@@ -189,7 +199,7 @@ describe("GroupPurchaseModal — validation du lot", () => {
   beforeEach(resetState);
   afterEach(() => cleanupSvelte());
 
-  it("valider ferme d'abord, puis crée la dépense facturée ; BUG épinglé : les achats sont vides", async () => {
+  it("valider ferme d'abord, puis crée un achat par manque et la dépense facturée", async () => {
     await seedAndInit();
     const onClose = vi.fn();
     const onSuccess = vi.fn();
@@ -224,19 +234,25 @@ describe("GroupPurchaseModal — validation du lot", () => {
       flushSync,
     );
 
-    // BUG épinglé (à retourner au fix) : GroupPurchaseModal filtre les
-    // manques par `qty.q < 0` alors que productModel.stats.missingQuantities
-    // est documenté « positif seulement » (calculateAndFormatMissing ne
-    // pousse que missing > 0) — le lot part vide et AUCUN achat n'est créé,
-    // seul le succès est toasté. L'utilisateur croit avoir acheté pour le
-    // groupe : ne rien écrire d'autre que ce constat tant que le filtre
-    // n'est pas corrigé.
+    // Un achat par manque déclaré (Eau 2 l., Riz 1 kg), tous deux rattachés
+    // à la facture du lot.
     const purchases = (await pb
       .collection("purchases")
       .getFullList({})) as Record<string, unknown>[];
     const realPurchases = purchases.filter((p) => p.status !== "expense");
     const expenses = purchases.filter((p) => p.status === "expense");
-    expect(realPurchases).toHaveLength(0);
+    expect(realPurchases).toHaveLength(2);
+    const byProduct = new Map(
+      realPurchases.map((p) => [(p.products as string[])[0], p]),
+    );
+    expect(byProduct.get(TEST_PRODUCT_ID)?.quantity).toBe(2);
+    expect(byProduct.get(TEST_PRODUCT_ID)?.unit).toBe("l");
+    expect(byProduct.get(TEST_PRODUCT2_ID)?.quantity).toBe(1);
+    expect(byProduct.get(TEST_PRODUCT2_ID)?.unit).toBe("kg");
+    expect(realPurchases.every((p) => p.store === "Carrefour")).toBe(true);
+    expect(
+      realPurchases.every((p) => String(p.invoiceId).startsWith("FACTURE_")),
+    ).toBe(true);
     expect(expenses).toHaveLength(1);
     expect(expenses[0].price).toBe(15.5);
     expect(expenses[0].invoiceTotal).toBe(15.5);
@@ -268,12 +284,55 @@ describe("GroupPurchaseModal — validation du lot", () => {
       100,
       flushSync,
     );
-    // Même filtre mort que le test précédent : aucun achat créé
+    // Le produit décoché ne part pas : un seul achat (Eau), pas de dépense.
     const purchases = (await pb
       .collection("purchases")
       .getFullList({})) as Record<string, unknown>[];
-    expect(purchases.filter((p) => p.status !== "expense")).toHaveLength(0);
+    const realPurchases = purchases.filter((p) => p.status !== "expense");
+    expect(realPurchases).toHaveLength(1);
+    expect((realPurchases[0].products as string[])[0]).toBe(TEST_PRODUCT_ID);
     expect(purchases.some((p) => p.status === "expense")).toBe(false);
+  });
+
+  it("échec partiel : le toast distingue les lignes enregistrées des manquantes", async () => {
+    await seedAndInit();
+    const onClose = vi.fn();
+    const target = mountModal(mountedProducts(), { onClose });
+
+    const createSpy = vi
+      .spyOn(productsStore, "createGroupPurchase")
+      .mockResolvedValue({
+        success: false,
+        totalProductsCreated: 0,
+        totalPurchasesCreated: 1,
+        totalExpensesCreated: 0,
+        error: "Batch transaction failed.",
+      });
+
+    getByText(target, "button", "Annuler")
+      .closest(".flex")!
+      .querySelector<HTMLButtonElement>("button.btn-primary")!
+      .click();
+
+    await waitForCondition(
+      () => toastStub.track.mock.calls.length > 0,
+      "la création groupée est partie (toast track)",
+      100,
+      flushSync,
+    );
+
+    const options = toastStub.track.mock.calls[0][1];
+    const resolver = options.error as (err: unknown) => string | undefined;
+    const partial = new Error(
+      "Achat groupé partiel : 1 ligne(s) enregistrée(s), 1 manquante(s) — Batch transaction failed.",
+    );
+    expect(resolver(partial)).toBe(partial.message);
+    // Une erreur non partielle garde le libellé générique.
+    expect(resolver(new Error("boom"))).toBe(
+      "Erreur lors de la création de l'achat groupé",
+    );
+
+    createSpy.mockRestore();
   });
 
   it("« Annuler » ferme sans aucun write", async () => {

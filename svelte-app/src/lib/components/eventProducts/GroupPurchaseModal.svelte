@@ -77,6 +77,35 @@
     return `Achat groupé (${activeProducts.length} produit${activeProducts.length > 1 ? "s" : ""})${dateText}`;
   });
 
+  /**
+   * Message d'un échec partiel : lignes réellement enregistrées vs lignes
+   * manquantes, et état de la dépense. Un succès générique masquerait les
+   * lignes non écrites.
+   */
+  function describePartialFailure(
+    result: {
+      totalPurchasesCreated: number;
+      totalExpensesCreated: number;
+      error?: string;
+    },
+    plannedLines: number,
+    hasExpense: boolean,
+  ): string {
+    const missing = Math.max(0, plannedLines - result.totalPurchasesCreated);
+    const parts = [
+      `${result.totalPurchasesCreated} ligne(s) enregistrée(s), ${missing} manquante(s)`,
+    ];
+    if (hasExpense) {
+      parts.push(
+        result.totalExpensesCreated > 0
+          ? "dépense enregistrée"
+          : "dépense non enregistrée",
+      );
+    }
+    const detail = result.error ? ` — ${result.error}` : "";
+    return `Achat groupé partiel : ${parts.join(", ")}${detail}`;
+  }
+
   async function handleSubmit() {
     if (!allowWrite()) return;
     if (!isFormValid || loading) return;
@@ -106,8 +135,11 @@
 
     for (const product of activeProducts) {
       const productModel = productsStore.getProductModelById(product.id);
+      // Les manques numériques portent le solde négatif (le formatage, lui,
+      // affiche la valeur absolue) : on ne présume pas du signe ici, on
+      // ignore le zéro et on normalise en quantité positive à déclarer.
       const missingQuantities = (productModel?.stats.missingQuantities || [])
-        .filter((qty) => qty.q < 0)
+        .filter((qty) => qty.q !== 0)
         .map((qty) => ({ q: Math.abs(qty.q), u: qty.u }));
 
       productsData.push({
@@ -116,6 +148,11 @@
         missingQuantities,
       });
     }
+
+    const plannedLines = productsData.reduce(
+      (total, product) => total + product.missingQuantities.length,
+      0,
+    );
 
     const invoiceData = {
       invoiceId,
@@ -145,8 +182,11 @@
 
             if (!batchResult.success) {
               throw new Error(
-                batchResult.error ||
-                  "Erreur lors de la création de l'achat groupé",
+                describePartialFailure(
+                  batchResult,
+                  plannedLines,
+                  Boolean(invoiceData.invoiceTotal),
+                ),
               );
             }
 
@@ -165,9 +205,19 @@
           success: "Achat groupé créé avec succès",
           // Conflit d'unicité (event, nom) sur la matérialisation d'un
           // produit : message métier explicite à la place du libellé statique.
-          error: (err) =>
-            resolveProductWriteError(err) ??
-            "Erreur lors de la création de l'achat groupé",
+          // L'échec partiel porte son propre message (lignes enregistrées vs
+          // manquantes) ; les autres erreurs gardent le libellé générique.
+          error: (err) => {
+            const productMessage = resolveProductWriteError(err);
+            if (productMessage) return productMessage;
+            if (
+              err instanceof Error &&
+              err.message.startsWith("Achat groupé partiel")
+            ) {
+              return err.message;
+            }
+            return "Erreur lors de la création de l'achat groupé";
+          },
         },
       );
     } catch (error) {

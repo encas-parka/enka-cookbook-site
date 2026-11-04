@@ -669,7 +669,7 @@ interface PbSyncOptions<T> {
 | ------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `createBatch` | `() => CollectionBatch<T>`                                                                                        | Returns a chainable batch builder for this collection (one transaction).                   |
 | `upsert`      | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>`                                 | Sugar: one-operation batch upsert (update if the id exists server-side, create otherwise). |
-| `bulkCreate`  | `(items: Omit<T, 'id' \| 'created' \| 'updated'>[], options?: PbBulkOptions) => Promise<T[]>`                     | Shorthand: create multiple records.                                                        |
+| `bulkCreate`  | `(items: (Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string })[], options?: PbBulkOptions) => Promise<T[]>` | Shorthand: create multiple records (client id preserved).                                  |
 | `bulkUpdate`  | `(items: { id, data: Partial<T> }[], options?: PbBulkOptions) => Promise<T[]>`                                    | Shorthand: update multiple records.                                                        |
 | `bulkUpsert`  | `(items: (Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string })[], options?: PbBulkOptions) => Promise<T[]>` | Shorthand: upsert multiple records.                                                        |
 | `bulkDelete`  | `(ids: string[], options?: PbBulkOptions) => Promise<void>`                                                       | Shorthand: delete multiple records.                                                        |
@@ -679,10 +679,17 @@ chunks so no request ever exceeds `PB_BATCH_MAX_REQUESTS` (50, PocketBase's
 default `batch.maxRequests`; the client is deliberately conservative and does
 not follow a more permissive server setting). `options.batchSize` forces a
 finer split. Rollback is **per chunk**: a chunk that fails rolls back its own
-Dexie mirror, but chunks already sent before it stay committed server-side —
-pass fewer items or a smaller `batchSize` when atomicity matters more than
-size, or use `createSyncBatch()` (which never splits: it refuses past the
-limit).
+Dexie mirror, but chunks already sent before it stay committed server-side
+and in Dexie. The first failing chunk throws the typed `PartialBatchError`:
+`committed` carries what the previous chunks actually wrote (records for
+create/update/upsert, ids for delete), `failedAt` is the index of the failing
+chunk's first item in the input, `cause` the original PocketBase error. No
+compensation is attempted — committed chunks are not re-deleted. A replay
+must pre-filter the ids already present and send only the missing ones
+(`ProductsStore.createGroupPurchase`, `EventTodosStore.addTodos`); never re-send
+a committed chunk, and never upsert it on replay — the row may have changed
+meanwhile. Use `createSyncBatch()` when atomicity across collections matters
+more than size (it never splits: it refuses past the limit).
 
 `CollectionBatch<T>` — chainable, terminates with `send(): Promise<{ records: T[] }>`:
 
@@ -953,5 +960,5 @@ proxies.
 
 - **CRUD rollback**: `update()` and `remove()` snapshot the local record before sending to PocketBase. On failure, the snapshot is restored.
 - **Batch rollback**: `createBatch().send()` snapshots all affected records before the optimistic phase. On failure, snapshots are restored and the rows a _new_ upsert created locally are deleted — no orphan line survives.
-- **Typed errors**: `RecordDeletedError` (404 on push — hard-deleted server-side) and `RecordNotFoundError` (record absent from cache AND server — the caller may upsert or surface it), both exported from the barrel.
+- **Typed errors**: `RecordDeletedError` (404 on push — hard-deleted server-side), `RecordNotFoundError` (record absent from cache AND server — the caller may upsert or surface it) and `PartialBatchError` (a `bulk*` chunk failed after earlier chunks committed — `committed`, `failedAt`, `cause`), all exported from the barrel.
 - **Unsubscription failures**: swallowed in `unsubscribeAll()` (non-blocking) — teardown never prevents identity transitions.

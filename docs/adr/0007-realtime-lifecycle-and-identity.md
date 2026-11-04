@@ -187,10 +187,11 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
    refusé) — la re-soumission silencieusement refusée d'une souscription déjà acceptée
    reste, elle, invisible à l'app et relève du même superviseur.
 
-   > L'ADR 0011 remplace ce filet heuristique (deux resyncs dégradés) par une
-   > récupération déclenchée sur le premier `403` de submit observé, et par un
-   > superviseur qui possède les déclarations. Le paragraphe ci-dessus décrit
-   > l'état transitoire jusqu'à l'implémentation de l'ADR 0011.
+   > Remplacement prévu (ADR 0011) : récupération déclenchée sur le premier
+   > `403` de submit observé — livré par les correctifs minimaux — et, à terme,
+   > un superviseur qui possède les déclarations (cible différée :
+   > `.agents/plans/8_realtime-supervisor-target.md`). Le paragraphe ci-dessus
+   > décrit l'état transitoire.
 
 ## Alternatives rejetées
 

@@ -527,6 +527,10 @@ export function createSyncCollection<T extends PbDoc>(
    * - `existing.updated > incoming.updated` → skip : une réponse capturée
    *   avant une écriture confirmée ne fait pas régresser le cache. L'égalité
    *   est écrite — le replay frontière `updated >= since` reste idempotent.
+   * - `existing.updated === incoming.updated` avec une révision locale
+   *   (`_rev > 0`) → skip : le cache affiche une écriture optimiste non
+   *   confirmée, que la réponse frontière écraserait avec les champs serveur.
+   *   Le curseur avance quand même, il se calcule sur la réponse.
    * - Un id tombstoné n'est jamais réinséré : une suppression reçue survit à
    *   une réponse en vol.
    *
@@ -556,6 +560,16 @@ export function createSyncCollection<T extends PbDoc>(
     if (existing && existing.updated > record.updated) {
       console.debug(
         `[pb-sync] ${origin} ${collectionName}/${record.id}: réponse périmée ignorée (${record.updated} < ${existing.updated})`,
+      );
+      return false;
+    }
+    if (
+      existing &&
+      existing.updated === record.updated &&
+      (existing._rev ?? 0) > 0
+    ) {
+      console.debug(
+        `[pb-sync] ${origin} ${collectionName}/${record.id}: optimisme local conservé (updated identique, _rev=${existing._rev})`,
       );
       return false;
     }

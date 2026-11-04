@@ -13,7 +13,8 @@
  *
  * Contrat (ADR 0009 §3) : `_rev` est local, jamais envoyé (`create`,
  * `update`, `createBatch`) ; l'écriture optimiste l'incrémente ; le rollback
- * restitue la révision précédente.
+ * restitue la révision précédente ; un delta qui rejoue la frontière au même
+ * `updated` ne réinstalle pas les champs serveur par-dessus l'optimisme.
  */
 
 vi.mock("pocketbase", async () => {
@@ -23,13 +24,14 @@ vi.mock("pocketbase", async () => {
 });
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { currentFakePb } from "../../stores/__tests__/harness/stub-pb";
+import { currentFakePb, pbDate } from "../../stores/__tests__/harness/stub-pb";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import { deferNextUpdate } from "../../stores/__tests__/harness/defer-update";
 import { waitForCondition } from "../../stores/__tests__/harness/wait-for-condition";
 import {
   makeProductRecord,
   TEST_PRODUCT_ID,
+  T1,
 } from "../../stores/__tests__/harness/fixtures";
 import { createSyncCollection, db, pb } from "$lib/db-sync/pb-sync";
 import type { Products } from "$lib/types/pb";
@@ -154,6 +156,52 @@ describe("pb-collection — révision locale des écritures optimistes", () => {
 
     expect(observedRev).toBe(1);
     expect(observedUpdated).toBe(makeProductRecord().updated);
+  });
+
+  it("un delta qui rejoue la frontière ne réinstalle pas les champs serveur sur un optimisme local", async () => {
+    const fakePb = currentFakePb();
+    const OTHER_ID = "vinaigre00000001";
+    fakePb.seed("products", [makeProductRecord()]);
+    const col = productsCollection();
+    await col.initialFetch();
+    const before = await db.products.get(TEST_PRODUCT_ID);
+
+    const held = deferNextUpdate(fakePb, "products");
+    try {
+      const pending = col.update(TEST_PRODUCT_ID, { who: ["alice"] });
+      await waitForCondition(
+        () => held.payload !== undefined,
+        "la requête update atteint le transport",
+      );
+      expect((await db.products.get(TEST_PRODUCT_ID))?._rev).toBe(1);
+
+      // Une mutation d'un AUTRE record fait repartir un delta : sa réponse
+      // contient la frontière du produit modifié (même `updated` que le
+      // cache) et pourrait réinstaller les champs serveur par-dessus
+      // l'écriture optimiste non confirmée.
+      fakePb.putRecord(
+        "products",
+        makeProductRecord({
+          id: OTHER_ID,
+          productName: "Vinaigre",
+          updated: pbDate(T1),
+        }),
+      );
+      await col.initialFetch(); // curseur posé par le full initial → delta
+
+      const kept = await db.products.get(TEST_PRODUCT_ID);
+      expect(kept?.who).toEqual(["alice"]);
+      expect(kept?._rev).toBe(1);
+      expect(kept?.updated).toBe(before!.updated);
+      // Le curseur avance quand même : il se calcule sur la réponse, pas sur
+      // les rows réellement écrites.
+      expect((await db.syncMeta.get("products"))?.lastSync).toBe(pbDate(T1));
+
+      held.release();
+      await pending;
+    } finally {
+      held.restore();
+    }
   });
 
   it("aucune révision locale n'atteint le transport (create, update, createBatch)", async () => {

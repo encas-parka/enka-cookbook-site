@@ -284,7 +284,43 @@ describe("GlobalState — team_joined : reset curseurs avant resync", () => {
     spy.mockRestore();
   });
 
-  it("team_left / team_updated ne resetent PAS les curseurs (delta suffit)", async () => {
+  it("team_left reset les curseurs et purge le cache hors nouveau périmètre", async () => {
+    authMock.set(null);
+    await globalState.initializeAuth();
+
+    // Boot avec l'event d'équipe visible : il entre en cache.
+    seedServerForUserA();
+    seedTeamJoinedRecords();
+    authMock.set(authMock.USER_A);
+    await authMock.loginWithPassword("ghald@dev.local", "x");
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    await waitForTick(3);
+    expect(await db.events.get(EV_TEAM)).toBeTruthy();
+
+    // Départ de l'équipe : le serveur ne sert plus l'event, et son `updated`
+    // n'a pas bougé — seul un full (reset du curseur) le voit disparaître.
+    currentFakePb().seed("events", [
+      makeEvent({
+        id: EV_MINE,
+        createdBy: authMock.USER_A.id,
+        updated: T_CACHE,
+      }),
+    ]);
+
+    currentFakePb().emitToTopic(`user_${authMock.USER_A.id}`, {
+      action: "team_left",
+      teamId: TEST_TEAM_ID,
+      teamName: "Team One",
+    });
+
+    await untilTrue(async () => (await db.events.get(EV_TEAM)) === undefined);
+
+    // Le cache resté autorisé est intact.
+    expect(await db.events.get(EV_MINE)).toBeTruthy();
+  });
+
+  it("team_updated ne reset PAS les curseurs (delta suffit)", async () => {
     authMock.set(null);
     await globalState.initializeAuth();
 
@@ -317,6 +353,12 @@ describe("GlobalState — team_joined : reset curseurs avant resync", () => {
       .withCapability("resetCursorAndSync")
       .map((p) => p.id)
       .sort();
-    expect(ids).toEqual(["events", "materiel", "materiel_loan", "teamdocs"]);
+    expect(ids).toEqual([
+      "events",
+      "materiel",
+      "materiel_loan",
+      "teamdocs",
+      "teams",
+    ]);
   });
 });

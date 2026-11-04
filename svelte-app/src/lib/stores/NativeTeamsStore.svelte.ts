@@ -102,6 +102,11 @@ export class NativeTeamsStore {
         store.#realtimeUnsubscribe = null;
       },
       purgeLocal: () => store.destroy(),
+      // `teams` n'a pas de curseur : la revalidation est déjà un full qui
+      // purge les équipes absentes. Le départ d'une équipe (retrait de son
+      // `members`, sans bump d'`updated`) est donc vu par ce full, comme les
+      // collections à curseur le sont par `resetCursor` + full.
+      resetCursorAndSync: () => store.syncRevalidate(),
       get realtimeActive() {
         return store.#realtimeUnsubscribe !== null;
       },
@@ -297,12 +302,23 @@ export class NativeTeamsStore {
       filter: pb.filter("members ~ {:userId}", { userId }),
     });
 
-    // Vider les teams obsolètes
+    // Vider les teams obsolètes — MÉMOIRE ET TABLE. La purge mémoire seule
+    // laissait la row Dexie réapparaître au boot suivant (`loadCache` la relit
+    // avant le fetch). L'ordre purge-puis-put est porteur : un id fantôme ne
+    // doit jamais être réécrit par la boucle d'enrichissement.
     const currentIds = new Set(teams.map((t) => t.id));
     for (const id of this.#teams.keys()) {
       if (!currentIds.has(id)) {
         this.#teams.delete(id);
       }
+    }
+    const cachedIds = await db.nativeTeams.toCollection().primaryKeys();
+    const ghostIds = cachedIds.filter((id) => !currentIds.has(id));
+    if (ghostIds.length > 0) {
+      await db.nativeTeams.bulkDelete(ghostIds);
+      console.log(
+        `[NativeTeamsStore] ${ghostIds.length} équipe(s) fantôme(s) purgée(s)`,
+      );
     }
 
     // Enrichir et stocker

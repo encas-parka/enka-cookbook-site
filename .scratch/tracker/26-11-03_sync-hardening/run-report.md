@@ -7,7 +7,7 @@
 
 - **Profil** : pas-à-pas (portail + rapport pédagogique après chaque ticket).
 - **Base** : `9e89a9b0` (`docs(sync): audit and plan sync hardening`), branche `mig/pocketbase` (`mesuré`).
-- **HEAD** : `4d29c303` (ticket 09, docs ; le commit de clôture suit) — `mesuré`.
+- **HEAD** : `b31e65fa` (ticket 10, code + docs ; le commit de clôture suit) — `mesuré`.
 - **Canon après P0** : **125 fichiers / 888 tests verts** (`/tmp/orchestrate/tests-p0.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p0.log`) ; cycles **428 fichiers / 1813 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p0.log`).
 - **Canon après P0.5** : **128 fichiers / 905 tests verts** (`/tmp/orchestrate/tests-p05.log`) ; check **200 fichiers, 0 erreur / 0 warning** (`/tmp/orchestrate/check-p05.log`) ; cycles **431 fichiers / 1827 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-p05.log`).
 - **Périmètre** : tickets `05` … `20` (16 tickets).
@@ -40,6 +40,8 @@
 **Canon courant (après 08)** : **128 fichiers / 909 tests verts** (`/tmp/orchestrate/tests-08.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-08-final.log`) ; cycles **430 fichiers / 1831 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-08.log`).
 
 **Canon courant (après 09)** : **128 fichiers / 917 tests verts** (`/tmp/orchestrate/tests-09-full.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-09-final.log`) ; cycles **430 fichiers / 1833 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-09.log`).
+
+**Canon courant (après 10)** : **130 fichiers / 920 tests verts** (`/tmp/orchestrate/tests-10-full.log`) ; check 200 fichiers, 0 erreur / 0 warning (`/tmp/orchestrate/check-10-tierB.log`) ; cycles **432 fichiers / 1843 arêtes, 4 SCC baseline, aucun nouveau** (`/tmp/orchestrate/cycles-10.log`).
 
 ### Harnais disponible pour les zones en jeu (`mesuré`)
 
@@ -584,6 +586,56 @@ Légende : `mesuré` = exécuté ou lu dans le code à HEAD ; `inféré` = dédu
   amendée ; `docs/flux-session.md` §4 (rejeu unique). Pointers durables :
   miroir = source de la précédence, tombstone SSE miroirée avant purge,
   `reconcileFilter` true = purgeable, conséquence du curseur monotone.
+
+### 10 — faits ancrés à la livraison
+
+- `1f221d5a` (équipes : purge persistée + capacité + tests), `b31e65fa`
+  (recettes : `sessionCursor` + test visiteur + doc) : `mesuré`. `bun run check`
+  0/0 après chaque tier (`/tmp/orchestrate/check-10-tierA.log`,
+  `/tmp/orchestrate/check-10-tierB.log`).
+- **Équipes — purge persistée** : `#loadTeams` supprime désormais les ids
+  absents de la réponse **dans `db.nativeTeams`** (`toCollection().primaryKeys()`
+  → `bulkDelete`), en plus de la carte mémoire. L'ordre purge-puis-put reste
+  porteur : la boucle d'enrichissement ne réécrit jamais un id fantôme. Le test
+  `native-teams-store-ghost.test.ts` seed le cache d'un boot précédent (équipe
+  vivante + équipe dont l'utilisateur a été retiré), joue `loadCache()` puis
+  `syncInitial()` : le fantôme quitte la table, la vivante reste.
+- **Équipes — capacité** : `resetCursorAndSync: () => store.syncRevalidate()`
+  déclarée au registre. `teams` n'ayant pas de curseur, sa revalidation est
+  déjà le full qui purge ; le handler `team_joined`/`team_left` l'itère sans
+  aucun changement de protocole. Pin du registre :
+  `["events","materiel","materiel_loan","teamdocs","teams"]`.
+- **`team_left` vs `team_updated`** : le test scindé pin la vraie sémantique —
+  `team_left` reset les curseurs et purge le cache hors nouveau périmètre (event
+  d'équipe retiré côté serveur, `updated` inchangé : seul un full le voit),
+  `team_updated` ne reset toujours pas. Le libellé « team_left ne reset pas »
+  du test précédent était périmé (le handler resette depuis le run 07-15).
+- **Recettes — sessionCursor + moteur** : `createSyncCollection(..., {
+  sessionCursor: true })`, et le store passe de `initialFetch()` à
+  `revalidate(undefined, forceFull)` (`syncInitial` → `forceFull = true`),
+  sinon l'option aurait transformé chaque `syncRevalidate` en full. Régime
+  obtenu : full au boot, delta intra-session, full au TTL 24 h.
+- **Recettes — preuve visiteur** : `recipes-store-session-cursor.test.ts`
+  (session non authentifiée) — boot full (deux recettes en cache), hard delete
+  serveur, delta muet, boot suivant full + reconcile → la supprimée est purgée,
+  l'autre reste.
+- **Limite documentée** : `db-sync/README.md` § Session cursor — `recipes` est
+  l'exception délibérée (grant public, deletes non lisibles par un visiteur) ;
+  le rattrapage est le full de session (boot + TTL), une suppression survenue
+  pendant une longue session visiteur attend le TTL ou le redémarrage.
+  ADR 0008 §8 et ses Conséquences portaient déjà la décision : pas de
+  duplication, le README reflète désormais le code.
+- **Tests** : +3 (917 → 920) — `native-teams-store-ghost.test.ts` (1),
+  `recipes-store-session-cursor.test.ts` (1), `globalstate-team-join-resync.test.ts`
+  +1 net (scission `team_left`/`team_updated`). Aucune attente existante
+  modifiée hors le pin du registre et le libellé du test scindé. Suite
+  complète : 130 fichiers / 920 tests (`/tmp/orchestrate/tests-10-full.log`).
+- **Cycles** : 1833 → 1843 arêtes (deux fichiers de test neufs), 4 SCC
+  baseline, aucun nouveau (`/tmp/orchestrate/cycles-10.log`).
+- **Hors périmètre** : `#revalidateChain` de `NativeTeamsStore` reste en place
+  (régularisation complète au backlog `26-11-03_debt_teams-singular-sync.md`) ;
+  `session-orchestrator.ts` non touché ; `docs/ui-conventions.md` (WIP étranger)
+  non touché, non committé.
 
 ## Code review intermédiaire — propositions (non tranchées)
 

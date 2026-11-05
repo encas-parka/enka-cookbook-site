@@ -9,7 +9,7 @@ la dernière passe **complète** ; une lecture de page ne l'avance pas.
 
 **Blocked by:** 02 (le seam d'observation).
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Surfaces :** `svelte-app/src/lib/stores/SyncFreshnessStore.svelte.ts`,
 `svelte-app/src/lib/components/ui/SyncFreshnessBanner.svelte` (contrat et test),
@@ -49,17 +49,43 @@ la dernière passe **complète** ; une lecture de page ne l'avance pas.
 
 ## Critères
 
-- [ ] `recordRead("transport-failure")` lève `isStale` (avec horodatage connu),
-      `recordRead("ok")` l'éteint sans changer `lastSyncAt` (test unitaire).
-- [ ] Cold boot hors ligne avec curseur en cache : un échec de lecture lève la
-      bannière via le repli `syncMeta` (test).
-- [ ] Sans cache datable, l'échec de lecture reste silencieux (contrat existant
-      conservé).
-- [ ] Un resync où un participant échoue : la bannière reste levée après la passe
-      malgré les succès intermédiaires (test d'ordre).
-- [ ] La sonde de santé ne touche pas `SyncFreshnessStore` (test/architecture).
-- [ ] `SyncFreshnessBanner.test.ts` : contrat amendé (apparition sur échec de
+- [x] `recordRead("transport-failure")` lève `isStale` (avec horodatage connu),
+      `recordRead("ok")` l'éteint sans changer `lastSyncAt` (test unitaire :
+      `stores/__tests__/sync-freshness-store.test.ts`).
+- [x] Cold boot hors ligne avec curseur en cache : un échec de lecture lève la
+      bannière via le repli `syncMeta` (store + composant, deux tests).
+- [x] Sans cache datable, l'échec de lecture reste silencieux (contrat existant
+      conservé ; store + composant).
+- [x] Un resync où un participant échoue : la bannière reste levée après la passe
+      malgré les succès intermédiaires (test d'ordre store + composant).
+- [x] La sonde de santé ne touche pas `SyncFreshnessStore` (test d'architecture :
+      `presence.ts` et `presence-runtime.ts` scannés).
+- [x] `SyncFreshnessBanner.test.ts` : contrat amendé (apparition sur échec de
       lecture, disparition sur succès, priorité de la passe complète).
-- [ ] ADR 0009 §6 amendé : la bannière est un indicateur de dernière observation,
-      pas un miroir de passe.
-- [ ] `bun run check`, `bun run test` verts.
+- [x] ADR 0009 §6 amendé : la bannière est un indicateur de dernière observation,
+      pas un miroir de passe ; `db-sync/README.md`, `docs/flux-session.md` §5 et
+      `docs/svelte-app.md` alignés.
+- [x] `bun run check`, `bun run test` verts ; `bun run check:cycles` vert
+      (nouvel import dans `main.ts`).
+
+## Implémentation
+
+- `SyncFreshnessStore.recordRead(outcome)` : `transport-failure` lève `stale`
+  (repli `readCachedLastSyncAt` si l'horodatage manque) ; `ok` éteint `stale`
+  sans toucher `lastSyncAt`. La génération est incrémentée sur **chaque**
+  observation : un repli de cache en vol est invalidé par un `ok`, un verdict
+  de passe ou un `reset()` postérieur.
+- `main.ts` : second abonné à `onReadObservation`, à côté du câblage présence.
+  Le seam, `presence.ts` et `presence-runtime.ts` sont inchangés.
+- `architecture.test.ts` : `main.ts` doit brancher `recordRead` ;
+  `presence.ts` et `presence-runtime.ts` ne doivent référencer aucun store de
+  fraîcheur.
+- Pas de changement de composant : libellé et forme d'horodatage conservés ;
+  seul le contrat d'apparition change.
+- Commits : `2f0b9c17` (store + tests unitaires), `009e1b98` (câblage +
+  contrat composant + test d'architecture + docs), `fa9bf77b` (alignement de
+  deux notes de doc devenues inexactes avec le consommateur `ok`).
+- Tests : `tests-t03-store.log`, `tests-t03-wiring.log`, `tests-t03-full.log`
+  (161 fichiers / 1186 tests). Check : `check-t03-full.log` (204 fichiers / 0
+  erreur). Cycles : `cycles-t03.log` (479 fichiers, 4 SCC baseline, aucun
+  nouveau).

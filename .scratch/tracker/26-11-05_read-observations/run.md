@@ -116,6 +116,31 @@ Détail et conséquences dans `spec.md` ; ici l'ancre et le label.
 - Fait durable écrit : `db-sync/README.md` (contrat de statut + table des
   modules), `docs/flux-session.md` §5, ADR 0007 §6 (sources d'évidence).
 
+### 03 — la bannière suit la dernière lecture (05-11)
+
+- Commits : `2f0b9c17` (store + tests unitaires), `009e1b98` (câblage
+  `main.ts` + contrat composant + test d'architecture + docs), `fa9bf77b`
+  (alignement de deux notes de doc devenues inexactes avec le consommateur
+  `ok`).
+- Canon : check 204 fichiers / 0 erreur ; tests 161 fichiers / 1186 tests
+  verts (+1 fichier, +16 tests) ; `check:cycles` 479 fichiers, 4 SCC baseline,
+  aucun nouveau. Logs : `/tmp/orchestrate/{tests,check,cycles}-t03-*.log`.
+- `recordRead` incrémente la génération sur **chaque** issue : un repli
+  `syncMeta` en vol est invalidé par un `ok`, un `recordPass` ou un `reset()`
+  postérieur. Sans ce point, une lecture de cache lente pouvait écraser un
+  horodatage plus récent.
+- L'ordre du resync est figé par deux tests (store + composant) : les `ok`
+  intermédiaires sont émis avant `recordPass`, donc le verdict de passe gagne.
+- Le succès qui éteint la bannière est l'`ok` de `runFetch`, émis après le
+  commit Dexie — jamais un 2xx d'écriture. La sonde de santé n'émet aucune
+  observation de lecture ; un test d'architecture scanne `presence.ts` et
+  `presence-runtime.ts`.
+- `SyncFreshnessBanner.svelte` inchangé (libellé et format d'horodatage).
+- Piège évité : les docs §5 de `flux-session.md` disaient encore que le succès
+  de lecture n'était « pas rejoué » — vrai pour la présence, faux pour la
+  fraîcheur depuis ce ticket ; la phrase est désormais scoppée à la présence.
+
 ## Findings différés
 
-Vide à l'ouverture.
+Aucun finding hors ticket à l'ouverture ni pendant 03. Le run est prêt pour sa
+review `base…HEAD` et la purge du dossier.

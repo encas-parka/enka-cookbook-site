@@ -135,3 +135,33 @@ describe("complétude du registre SyncManager", () => {
     expect(participantIds).toEqual([...EXPECTED_PARTICIPANTS].sort());
   });
 });
+
+describe("seam d'observation des lectures", () => {
+  it("le module read-observations n'importe rien (pur, comme presence.ts)", () => {
+    const content = readFileSync(
+      join(process.cwd(), "src", "lib", "db-sync", "read-observations.ts"),
+      "utf8",
+    );
+
+    expect(content).not.toMatch(/^\s*import\b/m);
+  });
+
+  it("seul le moteur de fetch émet les observations", () => {
+    const libDir = join(process.cwd(), "src", "lib");
+    const emitters = listSources(libDir)
+      .filter((path) => !path.endsWith("read-observations.ts"))
+      .filter((path) =>
+        readFileSync(path, "utf8").includes("emitReadObservation("),
+      )
+      .map((path) => path.slice(libDir.length + 1));
+
+    expect(emitters).toEqual([join("db-sync", "pb-collection.ts")]);
+  });
+
+  it("main.ts branche l'échec de lecture sur la présence", () => {
+    const main = readFileSync(join(process.cwd(), "src", "main.ts"), "utf8");
+
+    expect(main).toMatch(/onReadObservation\(/);
+    expect(main).toMatch(/presence\.recordTransportFailure\(\)/);
+  });
+});

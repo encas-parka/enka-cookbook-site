@@ -11,7 +11,9 @@ import {
   sessionOrchestrator,
 } from "$lib/stores/GlobalState.svelte";
 import { onRealtimeReconnect } from "$lib/db-sync/pb-sync";
+import { presence } from "$lib/db-sync/presence";
 import { startPresenceRuntime } from "$lib/db-sync/presence-runtime";
+import { onReadObservation } from "$lib/db-sync/read-observations";
 
 // Enregistrer le Service Worker en production uniquement.
 // NOTE: bloc volontairement brut (pré-juin) — la robustesse SW/PWA
@@ -71,6 +73,13 @@ window.addEventListener("online", () => sessionOrchestrator.notifyOnline());
 // le serveur reste injoignable (jamais hors ligne, jamais sans session).
 // Distinct du déclencheur de resync ci-dessus : l'un observe, l'autre rattrape.
 startPresenceRuntime({ isSessionActive: () => globalState.isAuthenticated });
+
+// Lectures : un échec de transport constaté par le moteur de fetch est une
+// observation datée de présence. Le succès n'est pas rejoué vers la présence —
+// `afterSend` observe déjà toute réponse reçue.
+onReadObservation(({ outcome }) => {
+  if (outcome === "transport-failure") presence.recordTransportFailure();
+});
 
 // Filet de sûreté 24 h (refresh proactif, spec §7.2) : best-effort —
 // throttlé par le navigateur pour un onglet en arrière-plan, il ne fait que

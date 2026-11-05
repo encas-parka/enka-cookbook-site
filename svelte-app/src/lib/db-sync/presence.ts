@@ -4,8 +4,9 @@
  *
  * Trois propriétés portent la décision :
  *  - **un propriétaire** : ce module possède l'évidence (réponses HTTP, SSE
- *    haut/bas, verdicts de passe, sondes de santé, réseau local) et en dérive
- *    l'état affiché. `StatusBarStore` ne fait que le projeter ;
+ *    haut/bas, verdicts de passe, échecs de transport des lectures, sondes de
+ *    santé, réseau local) et en dérive l'état affiché. `StatusBarStore` ne fait
+ *    que le projeter ;
  *  - **deux réfutations** : `PB_CONNECT` prouve le serveur joignable **et** le
  *    transport haut (le serveur vient d'émettre sur le flux) ; une réponse 2xx
  *    prouve le serveur joignable. Une preuve positive lève la dégradation
@@ -40,6 +41,7 @@ export type PresenceEvent =
   | { type: "sse-up" }
   | { type: "sse-down" }
   | { type: "pass"; outcome: PresencePassOutcome }
+  | { type: "transport-failure" }
   | { type: "realtime"; live: boolean }
   | { type: "probe"; ok: boolean }
   | { type: "auth-expired" }
@@ -148,6 +150,11 @@ export function reducePresence(
       return observe(state, { realtime: "down" }, at);
     case "pass":
       return reducePass(state, event.outcome, at);
+    case "transport-failure":
+      // Un fetch de page n'est pas une passe, mais une lecture qui n'a joint
+      // personne prouve la même panne serveur. Double observation assumée :
+      // l'état dérivé est idempotent, seule la datation bouge.
+      return observe(state, { server: "unreachable" }, at);
     case "realtime":
       return observe(state, { realtime: event.live ? "up" : "down" }, at);
     case "probe":
@@ -272,6 +279,11 @@ export class PresenceTracker {
   /** Verdict d'une passe réseau. */
   recordPass(outcome: PresencePassOutcome): void {
     this.apply({ type: "pass", outcome });
+  }
+
+  /** Échec de transport d'une lecture (`runFetch` → `read-observations`). */
+  recordTransportFailure(): void {
+    this.apply({ type: "transport-failure" });
   }
 
   /** Résultat d'une sonde de santé. */

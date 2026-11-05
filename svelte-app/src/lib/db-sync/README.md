@@ -328,6 +328,15 @@ report the transport itself: `up` on every `PB_CONNECT` (including the first),
 app wiring of `onAuthError` (401 anywhere, 400 on `authRefresh`) and from any
 401 response.
 
+A **transport failure** on an app read is also an observation: `runFetch`
+reports it through the `read-observations` seam (`status 0` or `TypeError`;
+never an abort, a bare local error or a 4xx/5xx) and the `main.ts` wiring turns
+it into `recordTransportFailure()`. A page read that fails with the server down
+therefore lights `unreachable` — and arms the health probe — without waiting
+for an orchestrator pass. A successful read (`ok`, emitted after the Dexie
+transaction commits) is not replayed to presence: `afterSend` already observed
+the response.
+
 The derived display status follows `expired > offline > unreachable >
 realtime-down`, and "connected" stays silent. A positive proof refutes the
 degradation it contradicts: `PB_CONNECT` clears `unreachable` AND
@@ -669,6 +678,7 @@ sequenceDiagram
 | `pb-sync.ts`               | Barrel export — single entry point for stores                                                   |
 | `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`)                      |
 | `presence.ts`              | Derived connectivity — pure reducer over dated observations (no imports, no timers)             |
+| `read-observations.ts`     | Read outcomes emitted by `runFetch` (`ok` / `transport-failure`) — pure seam, no imports        |
 | `presence-runtime.ts`      | Browser `online`/`offline` wiring + health probe while the server is unreachable                |
 | `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                                      |
 | `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap                         |

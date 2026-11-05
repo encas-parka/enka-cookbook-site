@@ -112,7 +112,9 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
    réponse reçue, jamais sur un échec de transport) ; `PB_CONNECT` (le serveur
    vient d'émettre sur le flux) ; perte stable du SSE après le debounce de 3 s ;
    verdicts de passe de l'orchestrateur (`complete` / `incomplete` / `refused` —
-   `forbidden` n'apprend rien) ; verdict de direct (`realtimeLive`) ; sonde
+   `forbidden` n'apprend rien) ; échec de transport d'une lecture de page
+   (`runFetch`, seam `read-observations` : `status 0` ou `TypeError` seul) ;
+   verdict de direct (`realtimeLive`) ; sonde
    `pb.health.check()` sous dégradation ; `online`/`offline` du navigateur ;
    `401` pour l'expiration de session.
 

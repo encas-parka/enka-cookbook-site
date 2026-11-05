@@ -183,11 +183,17 @@ l'état du transport : `up` à chaque `PB_CONNECT` (la première comprise),
 par le client (`pb.afterSend`) est une observation : `2xx` prouve le serveur
 joignable, `401` expire la session, tout le reste ne change rien.
 
+Un échec de **transport** d'une lecture de page (`runFetch`, seam
+`read-observations`) est une observation de même nature : `status 0` ou
+`TypeError` dégrade `unreachable` et arme la sonde ; une requête annulée, une
+`Error` locale ou un `4xx/5xx` n'observent rien. Le succès de lecture n'est pas
+rejoué — `afterSend` a déjà vu la réponse.
+
 | Statut affiché         | Observations qui le posent                                                                                      | Observations qui le lèvent                                                         |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `expired`              | `401` (aprèsSend ou phase), refus d'auth de l'orchestrateur (`400` sur `authRefresh`), câblage `onAuthError`    | `recordAuthOk` (login réussi)                                                      |
 | `offline`              | `offline` du navigateur                                                                                         | `online` — l'évidence HTTP/SSE d'avant-coupure est invalidée, rien n'est réaffiché |
-| `unreachable`          | phase réseau incomplète (transport, `5xx`, `408`, `429`, `400` de validation)                                   | `PB_CONNECT`, réponse 2xx, sonde `health.check` réussie                            |
+| `unreachable`          | phase réseau incomplète (transport, `5xx`, `408`, `429`, `400` de validation), échec de transport d'une lecture (`runFetch`)                 | `PB_CONNECT`, réponse 2xx, sonde `health.check` réussie                            |
 | `realtime-unavailable` | perte SSE stable (debounce 3 s), verdict de direct faux (`realtimeLive` : socket basse ou souscription refusée) | `PB_CONNECT` (transport haut **et** serveur joignable)                             |
 | `null` (silencieux)    | aucune dégradation courante ; teardown de session                                                               | —                                                                                  |
 

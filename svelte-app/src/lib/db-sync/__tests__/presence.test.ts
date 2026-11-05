@@ -6,6 +6,8 @@
  *  - une réponse 2xx réfute `unreachable` seul (le transport SSE garde son
  *    observation) ;
  *  - `403`/`404`/`5xx`/requêtes annulées ne changent rien ; un `401` expire ;
+ *  - un échec de transport de lecture dégrade `unreachable`, réfuté par une
+ *    réponse 2xx ou un `PB_CONNECT` ;
  *  - `offline → online` invalide l'évidence d'avant-coupure : l'ancien statut
  *    n'est pas réaffiché, l'état est silencieux jusqu'à la première
  *    observation ;
@@ -86,6 +88,82 @@ describe("presence — réfutations", () => {
     );
 
     expect(presenceStatus(refuted)).toBeNull();
+  });
+});
+
+describe("presence — échec de transport d'une lecture", () => {
+  it("dégrade unreachable et date l'observation", () => {
+    const after = reducePresence(
+      INITIAL_PRESENCE,
+      { type: "transport-failure" },
+      AT,
+    );
+
+    expect(after.server).toBe("unreachable");
+    expect(after.observedAt).toBe(AT);
+    expect(presenceStatus(after)).toBe("unreachable");
+  });
+
+  it("une réponse 2xx ultérieure l'efface sans passe", () => {
+    const degraded = reducePresence(
+      INITIAL_PRESENCE,
+      { type: "transport-failure" },
+      AT,
+    );
+
+    const refuted = reducePresence(
+      degraded,
+      { type: "http-response", status: 200 },
+      AT + 1_000,
+    );
+
+    expect(presenceStatus(refuted)).toBeNull();
+    expect(refuted.observedAt).toBe(AT + 1_000);
+  });
+
+  it("PB_CONNECT l'efface aussi", () => {
+    const degraded = reducePresence(
+      INITIAL_PRESENCE,
+      { type: "transport-failure" },
+      AT,
+    );
+
+    const refuted = reducePresence(degraded, { type: "sse-up" }, AT);
+
+    expect(refuted.server).toBe("reachable");
+    expect(presenceStatus(refuted)).toBeNull();
+  });
+
+  it("un 4xx ne change pas la dégradation", () => {
+    const degraded = reducePresence(
+      INITIAL_PRESENCE,
+      { type: "transport-failure" },
+      AT,
+    );
+
+    expect(
+      reducePresence(degraded, { type: "http-response", status: 403 }, AT),
+    ).toBe(degraded);
+  });
+
+  it("le tracker notifie l'observation et arme la sonde", () => {
+    let now = AT;
+    const tracker = new PresenceTracker(() => now);
+    const listener = vi.fn();
+    tracker.subscribe(listener);
+
+    tracker.recordTransportFailure();
+
+    expect(tracker.status).toBe("unreachable");
+    expect(tracker.needsProbe).toBe(true);
+    expect(listener).toHaveBeenCalledOnce();
+
+    now += 1_000;
+    tracker.recordHttpResponse(204);
+
+    expect(tracker.status).toBeNull();
+    expect(tracker.needsProbe).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });
 

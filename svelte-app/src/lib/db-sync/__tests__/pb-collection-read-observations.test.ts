@@ -28,12 +28,14 @@ import { currentFakePb, pbDate } from "../../stores/__tests__/harness/stub-pb";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import { makeProductRecord } from "../../stores/__tests__/harness/fixtures";
 import { createSyncCollection, db, pb } from "$lib/db-sync/pb-sync";
+import { INITIAL_PRESENCE, PresenceTracker } from "$lib/db-sync/presence";
 import {
   onReadObservation,
   type ReadObservation,
 } from "$lib/db-sync/read-observations";
 import type { Products } from "$lib/types/pb";
 
+const AT = 1_700_000_000_000;
 const EVENT_A = "eventa000000001";
 const PB_PRODUCT_ID = "t02product00001";
 const GHOST_PB_ID = "ghost1234567890";
@@ -48,13 +50,22 @@ function productsCollection() {
   });
 }
 
-let stopObserving: (() => void) | null = null;
+let stops: Array<() => void> = [];
 
 /** Abonne un collecteur ; le désabonnement est posé en `afterEach`. */
 function observe(): ReadObservation[] {
   const seen: ReadObservation[] = [];
-  stopObserving = onReadObservation((observation) => seen.push(observation));
+  stops.push(onReadObservation((observation) => seen.push(observation)));
   return seen;
+}
+
+/** Câblage de `main.ts` : seul l'échec de transport atteint la présence. */
+function wirePresence(tracker: PresenceTracker): void {
+  stops.push(
+    onReadObservation(({ outcome }) => {
+      if (outcome === "transport-failure") tracker.recordTransportFailure();
+    }),
+  );
 }
 
 describe("pb-collection — observations de lecture", () => {
@@ -64,8 +75,8 @@ describe("pb-collection — observations de lecture", () => {
   });
 
   afterEach(() => {
-    stopObserving?.();
-    stopObserving = null;
+    for (const stop of stops) stop();
+    stops = [];
   });
 
   it("un échec de transport émet une observation et relance l'erreur", async () => {
@@ -169,5 +180,61 @@ describe("pb-collection — observations de lecture", () => {
 
     expect(seen).toEqual([{ collection: "products", outcome: "ok" }]);
     expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
+  });
+});
+
+describe("présence — consommation des observations de lecture", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await clearDexie();
+  });
+
+  afterEach(() => {
+    for (const stop of stops) stop();
+    stops = [];
+  });
+
+  it("une lecture de page échouée allume le badge sans passe d'orchestrateur", async () => {
+    const tracker = new PresenceTracker(() => AT);
+    wirePresence(tracker);
+    currentFakePb().failNextFetch("products", clientError(0));
+
+    await expect(productsCollection().initialFetch()).rejects.toThrow();
+
+    expect(tracker.status).toBe("unreachable");
+    expect(tracker.state.observedAt).toBe(AT);
+    expect(tracker.needsProbe).toBe(true);
+  });
+
+  it("une requête annulée ne change pas l'état de présence", async () => {
+    const tracker = new PresenceTracker(() => AT);
+    const listener = vi.fn();
+    tracker.subscribe(listener);
+    wirePresence(tracker);
+    currentFakePb().failNextFetch("products", clientError(0, true));
+
+    await expect(productsCollection().initialFetch()).rejects.toThrow();
+
+    expect(tracker.state).toBe(INITIAL_PRESENCE);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("un succès de lecture n'écrit rien dans presence", async () => {
+    const tracker = new PresenceTracker(() => AT);
+    const listener = vi.fn();
+    tracker.subscribe(listener);
+    wirePresence(tracker);
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(new Date("2026-01-10T09:00:00.000Z")),
+      }),
+    ]);
+
+    await productsCollection().initialFetch();
+
+    expect(tracker.state).toBe(INITIAL_PRESENCE);
+    expect(listener).not.toHaveBeenCalled();
   });
 });

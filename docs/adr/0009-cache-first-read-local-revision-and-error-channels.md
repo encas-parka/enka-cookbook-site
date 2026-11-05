@@ -77,11 +77,16 @@ constat du click-through 09.5b.
    l'horodatage. Une passe incomplète la lève, la passe complète suivante la
    ferme ; le verdict de passe est écrit après tous les fetches et gagne donc
    sur les succès de lecture intermédiaires d'un resync. La bannière n'apparaît
-   qu'avec un horodatage existant (passe complète ou curseur `syncMeta`). La
-   sonde de santé n'émet aucune observation de lecture : elle peut éteindre le
-   badge de connectivité sans éteindre la bannière — les deux canaux disent des
-   vérités différentes. Une dégradation SSE **sans** passe en échec n'ouvre pas
-   la bannière (StatusBar). La bannière ne dit pas la connectivité.
+   qu'avec un horodatage existant (passe complète ou curseur `syncMeta`).
+   Limite assumée : l'indicateur est **global**, non scopé par collection. Un
+   rafraîchissement de fond réussi (`events` après `team_updated`, par exemple)
+   peut donc l'éteindre alors que le périmètre affiché est encore périmé ; la
+   lecture échouée suivante le rallume. C'est un choix — pas d'attribution par
+   portée — et non un bug. La sonde de santé n'émet aucune observation de
+   lecture : elle peut éteindre le badge de connectivité sans éteindre la
+   bannière — les deux canaux disent des vérités différentes. Une dégradation
+   SSE **sans** passe en échec n'ouvre pas la bannière (StatusBar). La bannière
+   ne dit pas la connectivité.
 7. **Messages app-side** : une classification unique (réseau, 401, 403/404,
    400, 409, 5xx, inconnu) porte deux vocabulaires. Le canal de
    synchronisation parle de ce qui est _affiché_ (`describeSyncError`) ; le

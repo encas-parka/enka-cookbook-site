@@ -50,7 +50,10 @@ class SyncFreshnessStore {
     return this.#lastSyncAt;
   }
 
-  /** Vrai quand la dernière passe utile a échoué sur le transport. */
+  /**
+   * Vrai quand la dernière observation utile est un échec de transport d'une
+   * lecture ou une passe incomplète, et qu'un horodatage existe.
+   */
   get isStale(): boolean {
     return this.#lastSyncAt !== null && this.#stale;
   }

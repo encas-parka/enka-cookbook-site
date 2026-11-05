@@ -51,7 +51,21 @@ function statusOf(err: unknown): number | undefined {
   return typeof status === "number" ? status : undefined;
 }
 
+/**
+ * Annulation (`AbortError`, auto-cancel SDK) : elle porte souvent `status: 0`
+ * et ne prouve rien sur le serveur. Le prédicat d'observation
+ * (`db-sync/read-observations.isTransportFailure`) l'exclut pour la même
+ * raison ; les deux répondent à des questions différentes — celui-ci choisit
+ * un message, l'autre décide d'une observation.
+ */
+function isAbort(err: unknown): boolean {
+  const candidate = err as
+    { isAbort?: unknown; name?: unknown } | null | undefined;
+  return candidate?.isAbort === true || candidate?.name === "AbortError";
+}
+
 function classifyError(err: unknown): ErrorKind {
+  if (isAbort(err)) return "unknown";
   const status = statusOf(err);
   if (status === 0) return "network";
   if (status === undefined) {

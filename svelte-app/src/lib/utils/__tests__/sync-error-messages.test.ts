@@ -71,6 +71,15 @@ describe("describeSyncError — canal de message utilisateur", () => {
       "Conflit de données — réessayez plus tard",
     );
   });
+
+  it("une requête annulée n'est pas une panne réseau", () => {
+    expect(describeSyncError({ status: 0, isAbort: true })).toBe(
+      "Une erreur est survenue. Réessayez.",
+    );
+    expect(describeSyncError({ status: 0, name: "AbortError" })).toBe(
+      "Une erreur est survenue. Réessayez.",
+    );
+  });
 });
 
 describe("describeActionError — canal d'action", () => {
@@ -102,6 +111,12 @@ describe("describeActionError — canal d'action", () => {
     );
     expect(ACTION_FALLBACK_MESSAGE).toBe(
       "L'opération n'a pas abouti. Réessayez.",
+    );
+  });
+
+  it("une requête annulée n'annonce pas un échec d'enregistrement", () => {
+    expect(describeActionError({ status: 0, isAbort: true })).toBe(
+      ACTION_FALLBACK_MESSAGE,
     );
   });
 });

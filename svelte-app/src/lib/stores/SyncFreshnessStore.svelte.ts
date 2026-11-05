@@ -2,14 +2,17 @@
  * Fraîcheur des données de session — canal d'affichage distinct de la
  * connectivité (ADR 0009 §6).
  *
- * L'orchestrateur de session reste la source de vérité (`lastSyncAt`,
- * `lastOutcome`) ; ce store ne fait que miroir le verdict de la dernière passe
- * pour la bannière globale. `isStale` n'est vrai qu'après une passe réseau
- * réellement incomplète ET si un horodatage existe (passe complète de la
+ * Deux sources, un seul affichage : le verdict de la dernière passe
+ * (`recordPass`) date la dernière synchro complète et lève `stale` ; les
+ * issues de lecture de page (`recordRead`) décrivent le dernier écran lu — un
+ * échec de transport le lève, une lecture réussie l'éteint. L'horodatage reste
+ * celui de la dernière passe complète : une lecture de page ne l'avance pas.
+ * `isStale` n'est vrai qu'avec un horodatage existant (passe complète de la
  * session ou curseur laissé par la session précédente).
  */
 
 import { db } from "$lib/db-sync/pb-sync";
+import type { ReadOutcome } from "$lib/db-sync/read-observations";
 import type { NetworkPhaseOutcome } from "$lib/db-sync/session-orchestrator";
 
 /**
@@ -89,6 +92,29 @@ class SyncFreshnessStore {
     const cached = await readCachedLastSyncAt();
     if (generation !== this.#generation) return;
     this.recordPass(outcome, cached);
+  }
+
+  /**
+   * Issue d'une passe de lecture de page (`runFetch` → `read-observations`).
+   * Un échec de transport lève la bannière ; un succès l'éteint sans toucher à
+   * l'horodatage — il reste celui de la dernière passe complète. Chaque
+   * observation incrémente la génération : une lecture de cache lancée par un
+   * échec est invalidée par toute observation plus récente, y compris un `ok`
+   * ou un `reset()`.
+   */
+  async recordRead(outcome: ReadOutcome): Promise<void> {
+    const generation = ++this.#generation;
+    if (outcome === "ok") {
+      this.#stale = false;
+      return;
+    }
+
+    this.#stale = true;
+    if (this.#lastSyncAt !== null) return;
+
+    const cached = await readCachedLastSyncAt();
+    if (generation !== this.#generation) return;
+    this.#lastSyncAt = cached;
   }
 
   reset(): void {

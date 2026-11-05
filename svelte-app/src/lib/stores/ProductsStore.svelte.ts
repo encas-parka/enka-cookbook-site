@@ -1223,6 +1223,11 @@ class ProductsStore {
       this.#currentMainId = event.id;
       this.#lastVerdict = null;
 
+      // Plage de dates dès que l'événement est connu : le cache rendu par le
+      // liveQuery doit être groupé même si la phase réseau échoue ensuite
+      // (ADR 0009 §1). `setAvailableDates` recalcule la plage intelligente.
+      this.dateStore.setAvailableDates(getEventDates(event));
+
       // Observation cache-first (ADR 0009 §1) : le liveQuery est le point de
       // coupe — le cache du périmètre s'affiche pendant que le réseau travaille
       // (ou échoue) ; fetch et besoins le mettent à jour en place.
@@ -1280,14 +1285,10 @@ class ProductsStore {
       // 4. Setup reactive sync avec EventsStore (meals updates → Dexie → liveQuery)
       this.#setupMealsSyncEffect(eventId);
 
-      // 5. Date range
-      this.dateStore.setAvailableDates(getEventDates(event));
-      this.dateStore.initializeSmartRange();
-
-      // 6. Date range effect : rebuild groups quand les dates changent
+      // 5. Date range effect : rebuild groups quand les dates changent
       this.#setupDateRangeEffect();
 
-      // 7. URL filters effect : hydrate #filters depuis l'URL (deep-links,
+      // 6. URL filters effect : hydrate #filters depuis l'URL (deep-links,
       // Back/forward) — même motif que les effets ci-dessus
       this.#setupUrlFiltersEffect();
 

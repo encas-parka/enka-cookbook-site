@@ -50,12 +50,20 @@ import {
   makeNeedRow,
   makeProductRecord,
   makePurchaseRecord,
+  TEST_DATE,
   TEST_EVENT_ID,
   TEST_PRODUCT_ID,
 } from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
+
+/** Au moins un produit groupé — la vue que rend la page, pas seulement le cache. */
+function groupedIds(): string[] {
+  return Object.values(productsStore.groupedProducts)
+    .flat()
+    .map((model) => model.data.id);
+}
 
 /** Réseau coupé sur les deux collections du store : `getFullList` rejette. */
 function rejectProductFetches(fakePb: FakePocketBase): { restore(): void } {
@@ -81,7 +89,7 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
     await productsStore.softReset();
     await clearDexie();
     vi.mocked(eventsStore.getEventById).mockImplementation((id: string) =>
-      id === TEST_EVENT_ID ? makeEvent() : null,
+      id === TEST_EVENT_ID ? makeEvent({ date: [TEST_DATE] }) : null,
     );
   });
 
@@ -110,8 +118,8 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
         "stale",
       );
       await waitForCondition(
-        () => productsStore.getEnrichedProductById(TEST_PRODUCT_ID) !== null,
-        "cache produits rendu sans réseau",
+        () => groupedIds().includes(TEST_PRODUCT_ID),
+        "cache produits groupé sans réseau",
       );
       expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(true);
       // L'échec de transport n'est pas un état de page (ADR 0009 §4).
@@ -131,6 +139,13 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
       );
       expect(productsStore.getEnrichedProductById(TEST_PRODUCT_ID)).toBeNull();
       expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(false);
+      // La plage est posée dès la résolution de l'événement : un échec réseau
+      // ne laisse pas le store sans dates.
+      expect(productsStore.dateRange).toEqual({
+        start: TEST_DATE,
+        end: TEST_DATE,
+      });
+      expect(groupedIds()).toEqual([]);
       expect(productsStore.loading).toBe(false);
       expect(productsStore.syncing).toBe(false);
       // Le verdict `failed` porte l'échec, pas `#error`.

@@ -187,7 +187,8 @@ Un échec de **transport** d'une lecture de page (`runFetch`, seam
 `read-observations`) est une observation de même nature : `status 0` ou
 `TypeError` dégrade `unreachable` et arme la sonde ; une requête annulée, une
 `Error` locale ou un `4xx/5xx` n'observent rien. Le succès de lecture n'est pas
-rejoué — `afterSend` a déjà vu la réponse.
+rejoué vers la présence — `afterSend` a déjà vu la réponse ; il alimente la
+fraîcheur (voir plus bas).
 
 | Statut affiché         | Observations qui le posent                                                                                                   | Observations qui le lèvent                                                         |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |

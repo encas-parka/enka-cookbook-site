@@ -13,6 +13,9 @@
  * 2. Complétude — toute collection instanciée via `createSyncCollection`
  *    est couverte par un participant du registre : une nouvelle collection
  *    sans participant rougit ICI, pas en prod.
+ * 3. Seam de lecture — le module `read-observations` reste pur, seul
+ *    `pb-collection` émet, et `main.ts` porte le câblage (présence et
+ *    fraîcheur).
  *
  * Le scan exclut `__tests__` (fixtures : transport mocké — la frontière
  * visée est le code de production).

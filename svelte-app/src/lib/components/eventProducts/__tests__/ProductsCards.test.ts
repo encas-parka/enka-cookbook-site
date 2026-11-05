@@ -1,0 +1,109 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * ProductsCards — état vide (ADR 0004).
+ *
+ * Le message « Aucun produit trouvé avec les filtres actuels » est un
+ * contrat de données : il n'est vrai que si le store porte des données pour
+ * le périmètre courant. Sans données, le parent porte l'état (squelette,
+ * puis RetryNotice au verdict `failed`) et le composant ne rend rien. La
+ * branche « event sans recettes » garde son message distinct.
+ *
+ * Seam : composant réel + `productsStore` mocké (le store a ses propres
+ * tests d'intégration) ; aucun groupe rendu, donc les cartes produit ne
+ * sont pas instanciées.
+ */
+
+const storeState = vi.hoisted(() => ({
+  groups: {} as Record<string, unknown[]>,
+  hasData: false,
+}));
+
+vi.mock("$lib/stores/ProductsStore.svelte", () => ({
+  productsStore: {
+    get groupedProducts() {
+      return storeState.groups;
+    },
+    get filters() {
+      return { groupBy: "productType", completionStatus: "all" };
+    },
+    get orphanedPurchases() {
+      return [];
+    },
+    get currentMainId() {
+      return storeState.hasData ? "t12event00000001" : null;
+    },
+    hasDataFor: () => storeState.hasData,
+    dateStore: {
+      start: null,
+      end: null,
+      isFullRange: false,
+      isEventPassed: false,
+      hasPastDatesInRange: false,
+    },
+  },
+}));
+
+vi.mock("$lib/stores/GlobalState.svelte", () => ({
+  globalState: { isMobile: false },
+  hoverHelp: {},
+}));
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import ProductsCards from "../ProductsCards.svelte";
+import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
+
+const FILTERS_EMPTY_MESSAGE = "Aucun produit trouvé avec les filtres actuels";
+const NO_RECIPES_MESSAGE = "Aucune recette pour le moment";
+
+const eventWithRecipes = {
+  meals: [{ date: "2026-12-19", guests: 10, recipes: [{ recipeUuid: "r1" }] }],
+};
+const eventWithoutRecipes = {
+  meals: [{ date: "2026-12-19", guests: 10, recipes: [] }],
+};
+
+function mountCards(currentEvent: unknown): HTMLElement {
+  return mountSvelte(ProductsCards, {
+    currentEvent,
+    onOpenModal: vi.fn(),
+    onOpenGroupEditModal: vi.fn(),
+    onOpenGroupPurchaseModal: vi.fn(),
+    onQuickValidation: vi.fn(),
+  });
+}
+
+function textOf(target: HTMLElement): string {
+  return target.textContent ?? "";
+}
+
+beforeEach(() => {
+  storeState.groups = {};
+  storeState.hasData = false;
+});
+
+afterEach(() => {
+  cleanupSvelte();
+});
+
+describe("ProductsCards — état vide", () => {
+  it("store sans données → aucun message « filtres »", () => {
+    const target = mountCards(eventWithRecipes);
+    expect(textOf(target)).not.toContain(FILTERS_EMPTY_MESSAGE);
+    expect(textOf(target)).not.toContain(NO_RECIPES_MESSAGE);
+  });
+
+  it("données présentes et filtres qui excluent tout → message conservé", () => {
+    storeState.hasData = true;
+    const target = mountCards(eventWithRecipes);
+    expect(textOf(target)).toContain(FILTERS_EMPTY_MESSAGE);
+  });
+
+  it("event sans recettes → message dédié, jamais celui des filtres", () => {
+    const target = mountCards(eventWithoutRecipes);
+    expect(textOf(target)).toContain(NO_RECIPES_MESSAGE);
+    expect(textOf(target)).not.toContain(FILTERS_EMPTY_MESSAGE);
+  });
+});

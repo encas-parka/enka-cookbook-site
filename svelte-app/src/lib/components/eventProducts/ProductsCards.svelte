@@ -55,6 +55,24 @@
   const filters = $derived(productsStore.filters);
   const orphanedPurchases = $derived(productsStore.orphanedPurchases);
 
+  const eventHasNoRecipes = $derived(
+    !!currentEvent &&
+      Array.isArray(currentEvent.meals) &&
+      currentEvent.meals.length > 0 &&
+      currentEvent.meals.every(
+        (meal: { recipes?: unknown[] | null }) =>
+          !meal.recipes || meal.recipes.length === 0,
+      ),
+  );
+
+  // Le message « filtres » n'est vrai que si le store porte des produits du
+  // périmètre courant : sans données, le parent (squelette, RetryNotice)
+  // porte déjà l'état et le composant ne rend rien.
+  const hasStoreData = $derived(
+    productsStore.currentMainId !== null &&
+      productsStore.hasDataFor(productsStore.currentMainId),
+  );
+
   // View mode: 'card' (default) or 'compact'
   let viewMode = $state<"card" | "compact">("card");
   let showRecipeDetails = $state(false);
@@ -522,7 +540,7 @@
   {/each}
 </div>
 
-{#if Object.values(groupedProducts).flat().length === 0}
+{#if Object.values(groupedProducts).flat().length === 0 && (eventHasNoRecipes || hasStoreData)}
   <div class="py-8 text-center">
     <div class="alert alert-info max-md:alert-vertical">
       <svg
@@ -538,7 +556,7 @@
           d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
         ></path>
       </svg>
-      {#if currentEvent && currentEvent.meals && currentEvent.meals.length > 0 && currentEvent.meals.every((meal) => !meal.recipes || meal.recipes.length === 0)}
+      {#if eventHasNoRecipes}
         <span>Aucune recette pour le moment</span>
       {:else}
         <span>Aucun produit trouvé avec les filtres actuels</span>

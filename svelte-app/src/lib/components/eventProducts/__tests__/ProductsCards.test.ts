@@ -57,6 +57,7 @@ import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
 
 const FILTERS_EMPTY_MESSAGE = "Aucun produit trouvé avec les filtres actuels";
 const NO_RECIPES_MESSAGE = "Aucune recette pour le moment";
+const EMPTY_SCOPE_MESSAGE = "Aucun produit pour cet événement";
 
 const eventWithRecipes = {
   meals: [{ date: "2026-12-19", guests: 10, recipes: [{ recipeUuid: "r1" }] }],
@@ -65,9 +66,10 @@ const eventWithoutRecipes = {
   meals: [{ date: "2026-12-19", guests: 10, recipes: [] }],
 };
 
-function mountCards(currentEvent: unknown): HTMLElement {
+function mountCards(currentEvent: unknown, loaded = true): HTMLElement {
   return mountSvelte(ProductsCards, {
     currentEvent,
+    loaded,
     onOpenModal: vi.fn(),
     onOpenGroupEditModal: vi.fn(),
     onOpenGroupPurchaseModal: vi.fn(),
@@ -89,8 +91,16 @@ afterEach(() => {
 });
 
 describe("ProductsCards — état vide", () => {
-  it("store sans données → aucun message « filtres »", () => {
+  it("périmètre non chargé → rien, même sans recettes", () => {
+    const target = mountCards(eventWithoutRecipes, false);
+    expect(textOf(target)).not.toContain(NO_RECIPES_MESSAGE);
+    expect(textOf(target)).not.toContain(FILTERS_EMPTY_MESSAGE);
+    expect(textOf(target)).not.toContain(EMPTY_SCOPE_MESSAGE);
+  });
+
+  it("périmètre chargé sans aucune donnée → message neutre", () => {
     const target = mountCards(eventWithRecipes);
+    expect(textOf(target)).toContain(EMPTY_SCOPE_MESSAGE);
     expect(textOf(target)).not.toContain(FILTERS_EMPTY_MESSAGE);
     expect(textOf(target)).not.toContain(NO_RECIPES_MESSAGE);
   });
@@ -105,5 +115,6 @@ describe("ProductsCards — état vide", () => {
     const target = mountCards(eventWithoutRecipes);
     expect(textOf(target)).toContain(NO_RECIPES_MESSAGE);
     expect(textOf(target)).not.toContain(FILTERS_EMPTY_MESSAGE);
+    expect(textOf(target)).not.toContain(EMPTY_SCOPE_MESSAGE);
   });
 });

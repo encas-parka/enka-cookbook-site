@@ -38,6 +38,8 @@
     onOpenGroupPurchaseModal: (products: any[]) => void;
     onQuickValidation: (product: any, productInDateRange: any) => void;
     currentEvent?: any;
+    /** Le périmètre a reçu son verdict d'init (`ready` ou `stale`). */
+    loaded: boolean;
     disabled?: boolean;
   }
 
@@ -47,6 +49,7 @@
     onOpenGroupPurchaseModal,
     onQuickValidation,
     currentEvent,
+    loaded,
     disabled = false,
   }: Props = $props();
 
@@ -72,6 +75,17 @@
     productsStore.currentMainId !== null &&
       productsStore.hasDataFor(productsStore.currentMainId),
   );
+
+  // Échelle de l'état vide : rien tant que le périmètre n'a pas de verdict
+  // (le parent affiche squelette ou RetryNotice), puis le message le plus
+  // précis — recettes absentes, filtres exclusifs, ou périmètre sans produit.
+  const emptyState = $derived.by(() => {
+    if (Object.values(groupedProducts).flat().length > 0) return "none";
+    if (!loaded) return "none";
+    if (eventHasNoRecipes) return "no-recipes";
+    if (hasStoreData) return "filters";
+    return "empty";
+  });
 
   // View mode: 'card' (default) or 'compact'
   let viewMode = $state<"card" | "compact">("card");
@@ -540,7 +554,7 @@
   {/each}
 </div>
 
-{#if Object.values(groupedProducts).flat().length === 0 && (eventHasNoRecipes || hasStoreData)}
+{#if emptyState !== "none"}
   <div class="py-8 text-center">
     <div class="alert alert-info max-md:alert-vertical">
       <svg
@@ -556,10 +570,12 @@
           d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
         ></path>
       </svg>
-      {#if eventHasNoRecipes}
+      {#if emptyState === "no-recipes"}
         <span>Aucune recette pour le moment</span>
-      {:else}
+      {:else if emptyState === "filters"}
         <span>Aucun produit trouvé avec les filtres actuels</span>
+      {:else}
+        <span>Aucun produit pour cet événement</span>
       {/if}
     </div>
   </div>

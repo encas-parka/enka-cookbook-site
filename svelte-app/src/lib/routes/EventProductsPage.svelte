@@ -671,6 +671,7 @@
 
     <ProductsCards
       {currentEvent}
+      loaded={eventInit.doneFor === eventId}
       onOpenModal={openModal}
       onOpenGroupEditModal={openGroupEditModal}
       onOpenGroupPurchaseModal={openGroupPurchaseModal}

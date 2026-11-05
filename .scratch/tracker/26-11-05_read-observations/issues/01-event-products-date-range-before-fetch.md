@@ -10,7 +10,7 @@ résolution de l'événement, avant la phase réseau, et non plus à l'étape 5 
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Surfaces :** `svelte-app/src/lib/stores/ProductsStore.svelte.ts`
 (`initialize`, `#rebuildGroups`, `dateStore`),
@@ -43,12 +43,27 @@ résolution de l'événement, avant la phase réseau, et non plus à l'étape 5 
 
 ## Critères
 
-- [ ] Test store : verdict `stale` → `groupedProducts` non vide après la passe du
+- [x] Test store : verdict `stale` → `groupedProducts` non vide après la passe du
       liveQuery (le test existant vérifie `hasDataFor`, insuffisant).
-- [ ] Test store : verdict `failed` (ni cache ni réseau) → `groupedProducts` vide,
+- [x] Test store : verdict `failed` (ni cache ni réseau) → `groupedProducts` vide,
       pas de throw, plage posée dès que l'événement est connu.
-- [ ] Test composant `ProductsCards` : store sans données → aucun message
+- [x] Test composant `ProductsCards` : store sans données → aucun message
       « filtres » ; données présentes et filtres qui excluent tout → message
       conservé.
-- [ ] `bun run check`, `bun run test` verts ; `bun run check:cycles` si l'ordre
+- [x] `bun run check`, `bun run test` verts ; `bun run check:cycles` si l'ordre
       d'import bouge.
+
+## Implémentation
+
+- `dateStore.setAvailableDates(getEventDates(event))` posé après la validation
+  de l'événement, avant `#startDataSubscription` ; le doublon de l'étape 5 est
+  retiré (`setAvailableDates` appelle déjà `initializeSmartRange`).
+- `ProductsCards` : l'état vide ne rend le message « filtres » que si
+  `hasDataFor(currentMainId)` ; la branche « event sans recettes » est extraite
+  en `$derived` et garde son message distinct.
+- Commits : `adc1b142` (store + test), `f717a0c8` (composant + test).
+- Tests : `tests-t01-store-*.log`, `tests-t01-cards-*.log`,
+  `tests-t01-full.log` (158 fichiers / 1138 tests). Check :
+  `tests-t01-check-tier1-final.log`, `tests-t01-check-tier2.log`
+  (204 fichiers / 0 erreur). `check:cycles` non déclenché : aucun import n'a
+  bougé.

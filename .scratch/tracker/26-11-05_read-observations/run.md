@@ -47,8 +47,10 @@ Détail et conséquences dans `spec.md` ; ici l'ancre et le label.
 
 ## Décisions du run
 
-- **01** : plage de dates posée dès la résolution de l'événement, avant le
-  fetch ; en cas de store vide, l'état vide n'accuse plus les filtres.
+- **01** : plage de dates posée dès la résolution de l'événement, avant
+  `#startDataSubscription` (`setAvailableDates` porte déjà
+  `initializeSmartRange`) ; doublon de l'étape 5 retiré ; l'état vide n'accuse
+  les filtres que si `hasDataFor(currentMainId)`.
 - **02** : seam `read-observations` émis par `runFetch` ; seul l'échec de
   transport va à `presence` ; `AbortError` jamais observé ; succès déjà couvert
   par `afterSend`.
@@ -66,6 +68,31 @@ Détail et conséquences dans `spec.md` ; ici l'ancre et le label.
 - Ne jamais classifier `AbortError` comme panne (auto-cancel SDK, navigation).
 - `SyncFreshnessBanner` ne s'affiche que si `lastSyncAt` existe : le repli
   `syncMeta` est ce qui permet la bannière sur un cold boot hors ligne.
+- Le filtre de plage est **lexical** : les clés `byDate` sont `YYYY-MM-DD`
+  (`TEST_DATE`) alors que `event.date` peut porter une heure ISO complète. Un
+  fixture dont la date d'event a une heure exclut le produit du range — aligner
+  les deux formats dans les tests store.
+- `hasDataFor` exige un `currentMainId` non nul : le composant garde la
+  condition `currentMainId !== null && hasDataFor(currentMainId)`.
+- Test composant `ProductsCards` : seam composant réel + `productsStore` mocké
+  (les deux états testés n'ont aucun groupe, donc les cartes produit ne sont
+  jamais instanciées) ; le store a ses propres tests d'intégration.
+
+## Journal des tickets
+
+### 01 — plage de dates avant le fetch (05-11)
+
+- Commits : `adc1b142` (store + test de verdict), `f717a0c8` (composant +
+  test d'état vide).
+- Canon : check 204 fichiers / 0 erreur ; tests 158 fichiers / 1138 tests
+  verts (canon + 1 fichier + 3 tests) ; `check:cycles` non relancé, aucun import
+  déplacé.
+- `#syncWithEventMeals` repose la plage à la fin sur changement de repas ou de
+  recettes (vérifié par lecture) ; `initialize` la pose désormais une seule
+  fois, avant la souscription liveQuery.
+- Conséquence produit à la click-through : un event **sans repas** et sans
+  produit n'affiche plus le message « filtres » (il mentait) — vérifier que le
+  parent offre un état lisible sur ce cas.
 
 ## Findings différés
 

@@ -1,0 +1,173 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * pb-collection — observations de lecture (seam `read-observations`).
+ *
+ * Contrats épinglés :
+ *  - un échec de transport d'une lecture émet UNE observation et relance
+ *    l'erreur (l'orchestrateur garde le verdict de passe) ;
+ *  - le retry « delta 0 / local vide » ne double pas l'observation ;
+ *  - une requête annulée ou une réponse 4xx n'émettent rien ;
+ *  - une erreur Dexie après un réseau réussi n'est pas un échec de transport ;
+ *  - un succès émet `ok` une seule fois, après le commit Dexie.
+ *
+ * Seam : vraie `createSyncCollection` + vrai Dexie (fake-indexeddb) + fake PB.
+ */
+
+vi.mock("pocketbase", async () => {
+  const { FakePocketBase } =
+    await import("../../stores/__tests__/harness/stub-pb");
+  return { default: FakePocketBase };
+});
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import type PocketBase from "pocketbase";
+import { currentFakePb, pbDate } from "../../stores/__tests__/harness/stub-pb";
+import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
+import { makeProductRecord } from "../../stores/__tests__/harness/fixtures";
+import { createSyncCollection, db, pb } from "$lib/db-sync/pb-sync";
+import {
+  onReadObservation,
+  type ReadObservation,
+} from "$lib/db-sync/read-observations";
+import type { Products } from "$lib/types/pb";
+
+const EVENT_A = "eventa000000001";
+const PB_PRODUCT_ID = "t02product00001";
+const GHOST_PB_ID = "ghost1234567890";
+
+function clientError(status: number, isAbort = false): Error {
+  return Object.assign(new Error(`status ${status}`), { status, isAbort });
+}
+
+function productsCollection() {
+  return createSyncCollection<Products>(pb, db.products, "products", {
+    sessionCursor: true,
+  });
+}
+
+let stopObserving: (() => void) | null = null;
+
+/** Abonne un collecteur ; le désabonnement est posé en `afterEach`. */
+function observe(): ReadObservation[] {
+  const seen: ReadObservation[] = [];
+  stopObserving = onReadObservation((observation) => seen.push(observation));
+  return seen;
+}
+
+describe("pb-collection — observations de lecture", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await clearDexie();
+  });
+
+  afterEach(() => {
+    stopObserving?.();
+    stopObserving = null;
+  });
+
+  it("un échec de transport émet une observation et relance l'erreur", async () => {
+    const error = clientError(0);
+    currentFakePb().failNextFetch("products", error);
+    const seen = observe();
+
+    await expect(productsCollection().initialFetch()).rejects.toBe(error);
+
+    expect(seen).toEqual([
+      { collection: "products", outcome: "transport-failure" },
+    ]);
+  });
+
+  it("le retry « delta 0 / local vide » n'émet qu'une observation", async () => {
+    const error = clientError(0);
+    let calls = 0;
+    const client = {
+      filter: (raw: string) => raw,
+      collection: () => ({
+        getFullList: async () => {
+          calls++;
+          if (calls === 2) throw error;
+          return [];
+        },
+      }),
+    } as unknown as PocketBase;
+    const col = createSyncCollection<Products>(client, db.products, "products");
+    const seen = observe();
+
+    await expect(col.initialFetch()).rejects.toBe(error);
+
+    expect(calls).toBe(2);
+    expect(seen).toEqual([
+      { collection: "products", outcome: "transport-failure" },
+    ]);
+  });
+
+  it("une requête annulée n'émet aucune observation", async () => {
+    const error = clientError(0, true);
+    currentFakePb().failNextFetch("products", error);
+    const seen = observe();
+
+    await expect(productsCollection().initialFetch()).rejects.toBe(error);
+
+    expect(seen).toEqual([]);
+  });
+
+  it("une réponse 4xx n'émet aucune observation", async () => {
+    const error = clientError(403);
+    currentFakePb().failNextFetch("products", error);
+    const seen = observe();
+
+    await expect(productsCollection().initialFetch()).rejects.toBe(error);
+
+    expect(seen).toEqual([]);
+  });
+
+  it("une erreur Dexie après un réseau réussi n'est pas un échec de transport", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(new Date("2026-01-10T09:00:00.000Z")),
+      }),
+    ]);
+    await db.products.put(
+      makeProductRecord({
+        id: GHOST_PB_ID,
+        eventId: EVENT_A,
+        updated: pbDate(new Date("2026-01-10T09:00:00.000Z")),
+      }),
+    );
+    const seen = observe();
+
+    const hook = (primKey: unknown, _obj: unknown, _tx: unknown): void => {
+      if (primKey === GHOST_PB_ID) throw new Error("purge boom");
+    };
+    db.products.hook("deleting", hook);
+    try {
+      await expect(productsCollection().initialFetch()).rejects.toThrow(
+        "purge boom",
+      );
+      expect(seen).toEqual([]);
+    } finally {
+      db.products.hook("deleting").unsubscribe(hook);
+    }
+  });
+
+  it("un succès émet `ok` une seule fois, après le commit", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(new Date("2026-01-10T09:00:00.000Z")),
+      }),
+    ]);
+    const seen = observe();
+
+    await productsCollection().initialFetch();
+
+    expect(seen).toEqual([{ collection: "products", outcome: "ok" }]);
+    expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
+  });
+});

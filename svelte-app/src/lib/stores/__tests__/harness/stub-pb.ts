@@ -764,6 +764,11 @@ export class FakePocketBase {
     string,
     { promise: Promise<void>; release: () => void }
   >();
+  /**
+   * Pannes de fetch armées (`failNextFetch`) : chaque entrée rejette le
+   * prochain `getFullList` de sa collection, dans l'ordre d'armement.
+   */
+  #fetchFailures = new Map<string, unknown[]>();
   /** Journal des `getFullList` servis, dans l'ordre d'appel (filtre inclus). */
   #fetchCalls = new Map<string, Array<{ filter?: string }>>();
 
@@ -889,6 +894,10 @@ export class FakePocketBase {
         const calls = store.#fetchCalls.get(name) ?? [];
         calls.push({ filter: options?.filter });
         store.#fetchCalls.set(name, calls);
+        const failures = store.#fetchFailures.get(name);
+        if (failures && failures.length > 0) {
+          throw failures.shift();
+        }
         const gate = store.#fetchGates.get(name);
         if (gate) await gate.promise;
         let records = store.records(name);
@@ -1148,6 +1157,17 @@ export class FakePocketBase {
   }
 
   /**
+   * Arme un rejet du prochain `getFullList` de la collection : panne de
+   * transport, requête annulée ou réponse d'erreur du SDK. Une entrée est
+   * consommée par appel, dans l'ordre d'armement.
+   */
+  failNextFetch(collection: string, error: unknown): void {
+    const queue = this.#fetchFailures.get(collection) ?? [];
+    queue.push(error);
+    this.#fetchFailures.set(collection, queue);
+  }
+
+  /**
    * Bloque les `getFullList` d'une collection jusqu'à `release()`. Le journal
    * des appels (`fetchCalls`) permet de prouver qu'une seconde requête n'est
    * pas partie pendant que la première était en vol.
@@ -1178,6 +1198,7 @@ export class FakePocketBase {
     this.#topicSubs.clear();
     this.#batchFailures = [];
     this.#lostBatchResponses = 0;
+    this.#fetchFailures.clear();
     for (const gate of this.#fetchGates.values()) gate.release();
     this.#fetchGates.clear();
     this.#fetchCalls.clear();

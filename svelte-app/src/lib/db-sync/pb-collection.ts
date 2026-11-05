@@ -57,8 +57,10 @@
 
 import type { Table, UpdateSpec } from "dexie";
 import type PocketBase from "pocketbase";
+import type { RecordModel } from "pocketbase";
 import { SESSION_FULL_SYNC_TTL_MS } from "../constants/sync";
 import { db, type SyncMetaRow } from "./aw-db";
+import { emitReadObservation, isTransportFailure } from "./read-observations";
 import {
   isForbiddenRealtimeError,
   RealtimeAuthMismatchError,
@@ -1175,26 +1177,42 @@ export function createSyncCollection<T extends PbDoc>(
       ...(fetchOptions?.query ? { query: fetchOptions.query } : {}),
     };
 
-    let freshRecords = await pb.collection(collectionName).getFullList({
-      filter: deltaFilter,
-      ...queryOpts,
-    });
-
-    // 3b. Fallback: if delta filter returned 0 but local DB is empty,
-    //     retry WITHOUT the updated filter (full fetch).
-    //     This handles the case where `updated` column was added after
-    //     the initial data import and existing records have null/empty values.
-    if (freshRecords.length === 0 && localCount === 0) {
-      // Keeps the epochFilter (a scope bound, not a delta-time filter);
-      // only the `updated >=` replay condition is dropped.
-      const fullFilter = scopeFilter;
-      console.warn(
-        `[pb-sync] ${collectionName}: delta filter returned 0, local DB empty — retrying without updated filter`,
-      );
+    // Les deux appels réseau partagent un seul signal d'échec de transport :
+    // le retry « delta 0 / local vide » ne doit pas doubler l'observation.
+    // La transaction Dexie reste hors du bloc — une erreur d'écriture ne
+    // prouve rien sur le serveur. L'erreur est relancée telle quelle :
+    // l'orchestrateur en dérive le verdict de passe.
+    let freshRecords: RecordModel[];
+    try {
       freshRecords = await pb.collection(collectionName).getFullList({
-        ...(fullFilter ? { filter: fullFilter } : {}),
+        filter: deltaFilter,
         ...queryOpts,
       });
+
+      // 3b. Fallback: if delta filter returned 0 but local DB is empty,
+      //     retry WITHOUT the updated filter (full fetch).
+      //     This handles the case where `updated` column was added after
+      //     the initial data import and existing records have null/empty values.
+      if (freshRecords.length === 0 && localCount === 0) {
+        // Keeps the epochFilter (a scope bound, not a delta-time filter);
+        // only the `updated >=` replay condition is dropped.
+        const fullFilter = scopeFilter;
+        console.warn(
+          `[pb-sync] ${collectionName}: delta filter returned 0, local DB empty — retrying without updated filter`,
+        );
+        freshRecords = await pb.collection(collectionName).getFullList({
+          ...(fullFilter ? { filter: fullFilter } : {}),
+          ...queryOpts,
+        });
+      }
+    } catch (error) {
+      if (isTransportFailure(error)) {
+        emitReadObservation({
+          collection: collectionName,
+          outcome: "transport-failure",
+        });
+      }
+      throw error;
     }
 
     // 4. Upserts + purge de réconciliation + curseur dans UNE transaction —
@@ -1267,6 +1285,11 @@ export function createSyncCollection<T extends PbDoc>(
     console.log(
       `[pb-sync] ${collectionName}: ${freshRecords.length} records synced (since: ${since.slice(0, 19)})`,
     );
+
+    // Lecture aboutie : le réseau a répondu et la transaction a committé.
+    // `afterSend` observe déjà la réponse pour la présence ; la fraîcheur de
+    // lecture s'abonne à cette issue.
+    emitReadObservation({ collection: collectionName, outcome: "ok" });
   }
 
   /**

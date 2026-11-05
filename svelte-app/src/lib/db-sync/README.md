@@ -228,12 +228,23 @@ wiring (`GlobalState`), the status flows out through `onStatus` (the app
 wires display), and `ensureRealtimeSignals` lets the app arm its SSE
 callbacks without the lib importing `$lib/stores`.
 
-The orchestrator also owns freshness: `lastSyncAt` holds the timestamp of
-the last COMPLETE network pass and `lastOutcome` its verdict. `onSyncPass`
+The orchestrator also owns the pass verdict: `lastSyncAt` holds the timestamp
+of the last COMPLETE network pass and `lastOutcome` its verdict. `onSyncPass`
 reports both to the app (`SyncFreshnessStore` → `SyncFreshnessBanner`); an
 `incomplete` pass marks the cache stale without replacing content, while
 `refused` and `forbidden` leave freshness untouched (the re-auth modal and
 the status bar carry those). `endSession` clears both.
+
+The banner itself follows the LAST observation, pass or read: every `runFetch`
+outcome crosses `read-observations` (ADR 0009 §6), and `main.ts` subscribes the
+freshness store to it — a transport failure lifts the banner, a successful read
+(Dexie commit included) clears it. The displayed timestamp stays the last
+COMPLETE pass; a page read never advances it. The orchestrator writes its pass
+verdict after `allSettled`, so that verdict wins over intermediate read
+successes; a read observed after the pass describes a newer screen. The health
+probe emits no read observation (it proves reachability, not freshness): the
+status badge can go silent while the banner stays up, and that is not a
+contradiction.
 
 This section is the lib's API contract. The app-side call order — who purges
 and loads the cache before `startSession`, how boot differs from login, the

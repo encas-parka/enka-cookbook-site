@@ -189,13 +189,13 @@ Un échec de **transport** d'une lecture de page (`runFetch`, seam
 `Error` locale ou un `4xx/5xx` n'observent rien. Le succès de lecture n'est pas
 rejoué — `afterSend` a déjà vu la réponse.
 
-| Statut affiché         | Observations qui le posent                                                                                      | Observations qui le lèvent                                                         |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `expired`              | `401` (aprèsSend ou phase), refus d'auth de l'orchestrateur (`400` sur `authRefresh`), câblage `onAuthError`    | `recordAuthOk` (login réussi)                                                      |
-| `offline`              | `offline` du navigateur                                                                                         | `online` — l'évidence HTTP/SSE d'avant-coupure est invalidée, rien n'est réaffiché |
-| `unreachable`          | phase réseau incomplète (transport, `5xx`, `408`, `429`, `400` de validation), échec de transport d'une lecture (`runFetch`)                 | `PB_CONNECT`, réponse 2xx, sonde `health.check` réussie                            |
-| `realtime-unavailable` | perte SSE stable (debounce 3 s), verdict de direct faux (`realtimeLive` : socket basse ou souscription refusée) | `PB_CONNECT` (transport haut **et** serveur joignable)                             |
-| `null` (silencieux)    | aucune dégradation courante ; teardown de session                                                               | —                                                                                  |
+| Statut affiché         | Observations qui le posent                                                                                                   | Observations qui le lèvent                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `expired`              | `401` (aprèsSend ou phase), refus d'auth de l'orchestrateur (`400` sur `authRefresh`), câblage `onAuthError`                 | `recordAuthOk` (login réussi)                                                      |
+| `offline`              | `offline` du navigateur                                                                                                      | `online` — l'évidence HTTP/SSE d'avant-coupure est invalidée, rien n'est réaffiché |
+| `unreachable`          | phase réseau incomplète (transport, `5xx`, `408`, `429`, `400` de validation), échec de transport d'une lecture (`runFetch`) | `PB_CONNECT`, réponse 2xx, sonde `health.check` réussie                            |
+| `realtime-unavailable` | perte SSE stable (debounce 3 s), verdict de direct faux (`realtimeLive` : socket basse ou souscription refusée)              | `PB_CONNECT` (transport haut **et** serveur joignable)                             |
+| `null` (silencieux)    | aucune dégradation courante ; teardown de session                                                                            | —                                                                                  |
 
 Un refus de permission ou un introuvable (`403`/`404`) ne pose **aucun**
 statut : le serveur répond et la session est valide, seule la règle refuse
@@ -218,12 +218,19 @@ avec « Hors ligne » (réseau local) ni avec « Serveur indisponible » (HTTP e
 passe `complete` avance l'horodatage ; `incomplete` (transport, `5xx`,
 `408`, `429`, `400` de validation) marque les données du cache comme
 périmées. `refused` et `forbidden` ne disent rien de la fraîcheur : la
-session morte et le refus de règle ont leurs propres canaux. Au premier boot
-hors ligne, l'horodatage est restauré du curseur `syncMeta` de la session
-précédente (lecture seule). La bannière globale n'apparaît qu'avec un
-horodatage existant et une dernière passe incomplète, affiche « dernière
-synchro : HH:MM » et disparaît à la première passe complète. `endSession` remet l'état à zéro ; elle ne remplace jamais
-la StatusBar.
+session morte et le refus de règle ont leurs propres canaux. La bannière
+suit la **dernière observation** : le verdict de passe, mais aussi les issues
+de lecture de `runFetch` (seam `read-observations`, câblé dans `main.ts`) —
+un échec de transport la lève, une lecture réussie (transaction Dexie
+committée) l'éteint. L'horodatage affiché reste celui de la dernière passe
+complète : une lecture de page ne l'avance pas. Le verdict de passe est écrit
+après `allSettled` et gagne donc sur les succès de lecture intermédiaires
+d'un resync. Au premier boot hors ligne, l'horodatage manquant est restauré du
+curseur `syncMeta` de la session précédente (lecture seule, invalidée par
+toute observation plus récente). La sonde de santé n'émet aucune observation
+de lecture : elle prouve la joignabilité, pas la fraîcheur ; le badge peut
+taire alors que la bannière reste levée. `endSession` remet l'état à zéro ;
+elle ne remplace jamais la StatusBar.
 
 Conséquence côté UI : `startSession` renvoie l'issue **réseau** (`false` =
 session incomplète, mode hors ligne — pas une erreur d'authentification). Une

@@ -68,17 +68,24 @@ constat du click-through 09.5b.
    locaux restent disponibles ; les écritures sont désactivées avec un toast
    « Connexion requise pour enregistrer ». Une file d'écriture (optimistic +
    replay) est une feature distincte, différée au backlog.
-6. **Fraîcheur des données** : l'orchestrateur expose `lastSyncAt` (fin de passe
-   complète) et le verdict de la dernière passe. Une bannière globale
-   « Données du cache — dernière synchro à HH:MM » n'apparaît que si la dernière
-   passe réseau est incomplète et qu'un horodatage existe ; la passe complète
-   suivante la fait disparaître. Une dégradation SSE **sans** passe en échec
-   n'ouvre pas la bannière : ce cas reste porté par la StatusBar. La bannière ne
-   dit pas la connectivité.
+6. **Fraîcheur des données** : la bannière globale « Données du cache —
+   dernière synchro à HH:MM » est un indicateur de **dernière observation**,
+   pas un miroir de passe. L'orchestrateur fournit l'horodatage de la dernière
+   passe **complète** (`lastSyncAt` + verdict) ; les issues de lecture de page
+   (`runFetch` → seam `read-observations`) la lèvent ou l'éteignent : un échec
+   de transport lève la bannière, une lecture réussie la referme sans avancer
+   l'horodatage. Une passe incomplète la lève, la passe complète suivante la
+   ferme ; le verdict de passe est écrit après tous les fetches et gagne donc
+   sur les succès de lecture intermédiaires d'un resync. La bannière n'apparaît
+   qu'avec un horodatage existant (passe complète ou curseur `syncMeta`). La
+   sonde de santé n'émet aucune observation de lecture : elle peut éteindre le
+   badge de connectivité sans éteindre la bannière — les deux canaux disent des
+   vérités différentes. Une dégradation SSE **sans** passe en échec n'ouvre pas
+   la bannière (StatusBar). La bannière ne dit pas la connectivité.
 7. **Messages app-side** : une classification unique (réseau, 401, 403/404,
    400, 409, 5xx, inconnu) porte deux vocabulaires. Le canal de
-   synchronisation parle de ce qui est *affiché* (`describeSyncError`) ; le
-   canal d'action parle de ce qui a été *écrit* (`describeActionError`). Un
+   synchronisation parle de ce qui est _affiché_ (`describeSyncError`) ; le
+   canal d'action parle de ce qui a été _écrit_ (`describeActionError`). Un
    échec d'écriture n'est jamais traduit par le vocabulaire du cache : il
    affirmerait le contraire de ce qui s'est passé. Un point d'entrée unique,
    `reportActionError(err, { resolveDomainMessage, context })`, ordonne la
@@ -116,12 +123,14 @@ constat du click-through 09.5b.
   empiler un second toast. `toastService.track` applique la traduction d'action
   par défaut.
 - **Fraîcheur** : `SyncFreshnessBanner.svelte`, alimentée par
-  `SyncFreshnessStore`, miroir de `onSyncPass` de l'orchestrateur (verdict +
-  `lastSyncAt`). Seule une passe complète avance l'horodatage ; au premier boot
-  hors ligne, il est restauré du curseur `syncMeta` de la session précédente
-  (lecture seule). La bannière n'apparaît qu'après une passe incomplète et un
-  horodatage existant, et disparaît au succès suivant. Elle ne dit jamais la
-  connectivité.
+  `SyncFreshnessStore`. Le verdict de passe de l'orchestrateur (`onSyncPass`)
+  date la dernière passe **complète** et lève ou éteint la bannière ; les
+  issues de lecture émises par `runFetch` (`read-observations`, câblées dans
+  `main.ts`) sont la dernière observation — un échec de transport lève la
+  bannière, une lecture réussie l'éteint sans avancer l'horodatage. Une lecture
+  de cache en vol (repli `syncMeta` au premier boot hors ligne) est invalidée
+  par toute observation plus récente, `reset()` compris. La sonde de santé
+  n'émet aucune observation de lecture. Elle ne dit jamais la connectivité.
 
 ## Alternatives rejetées
 

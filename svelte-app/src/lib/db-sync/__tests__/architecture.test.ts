@@ -164,4 +164,23 @@ describe("seam d'observation des lectures", () => {
     expect(main).toMatch(/onReadObservation\(/);
     expect(main).toMatch(/presence\.recordTransportFailure\(\)/);
   });
+
+  it("main.ts branche la fraîcheur sur les issues de lecture", () => {
+    const main = readFileSync(join(process.cwd(), "src", "main.ts"), "utf8");
+
+    expect(main).toMatch(/syncFreshnessStore\.recordRead\(/);
+  });
+
+  it("la sonde de santé ne touche pas à la fraîcheur", () => {
+    // La sonde prouve la joignabilité, pas la fraîcheur : elle ne doit pas
+    // pouvoir éteindre la bannière. La frontière `db-sync` interdit déjà
+    // l'import de `$lib/stores` ; ce verrou vise les modules de la sonde, où
+    // un callback de fraîcheur pourrait se glisser sans import.
+    const dbSyncDir = join(process.cwd(), "src", "lib", "db-sync");
+    const offenders = ["presence.ts", "presence-runtime.ts"].filter((name) =>
+      /syncFreshnessStore/i.test(readFileSync(join(dbSyncDir, name), "utf8")),
+    );
+
+    expect(offenders).toEqual([]);
+  });
 });

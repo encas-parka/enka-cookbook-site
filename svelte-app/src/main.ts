@@ -10,6 +10,7 @@ import {
   globalState,
   sessionOrchestrator,
 } from "$lib/stores/GlobalState.svelte";
+import { syncFreshnessStore } from "$lib/stores/SyncFreshnessStore.svelte";
 import { onRealtimeReconnect } from "$lib/db-sync/pb-sync";
 import { presence } from "$lib/db-sync/presence";
 import { startPresenceRuntime } from "$lib/db-sync/presence-runtime";
@@ -79,6 +80,13 @@ startPresenceRuntime({ isSessionActive: () => globalState.isAuthenticated });
 // `afterSend` observe déjà toute réponse reçue.
 onReadObservation(({ outcome }) => {
   if (outcome === "transport-failure") presence.recordTransportFailure();
+});
+
+// Fraîcheur : la bannière suit la dernière issue de lecture — un échec de
+// transport la lève, une lecture réussie l'éteint. L'horodatage affiché reste
+// celui de la dernière passe complète : une lecture de page ne l'avance pas.
+onReadObservation(({ outcome }) => {
+  void syncFreshnessStore.recordRead(outcome);
 });
 
 // Filet de sûreté 24 h (refresh proactif, spec §7.2) : best-effort —

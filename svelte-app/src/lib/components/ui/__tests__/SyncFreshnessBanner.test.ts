@@ -5,10 +5,13 @@
 /**
  * SyncFreshnessBanner — bannière de fraîcheur (ADR 0009 §6).
  *
- * Contrat : elle n'apparaît qu'après une passe incomplète ET si une synchro
- * complète a déjà eu lieu (sinon « Dernière synchro » n'aurait rien à dire) ;
- * elle affiche l'heure de cette dernière synchro et disparaît dès qu'une passe
- * réussit. Elle ne dit rien de la connectivité (rôle de la StatusBar).
+ * Contrat : elle suit la dernière observation — verdict de passe ou issue de
+ * lecture. Elle apparaît sur une passe incomplète ou un échec de transport
+ * d'une lecture, si une synchro complète a déjà eu lieu (sinon « Dernière
+ * synchro » n'aurait rien à dire) ; elle affiche l'heure de cette dernière
+ * synchro et disparaît à la passe complète suivante ou à une lecture réussie.
+ * L'horodatage n'avance jamais sur une lecture de page. Elle ne dit rien de la
+ * connectivité (rôle de la StatusBar).
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -61,6 +64,48 @@ describe("SyncFreshnessBanner — fraîcheur des données", () => {
     expect(target.textContent?.trim()).toBe("");
   });
 
+  it("apparaît sur un échec de lecture et se referme sur une lecture réussie", async () => {
+    syncFreshnessStore.recordPass("complete", SYNCED_AT);
+    const target = mountSvelte(SyncFreshnessBanner);
+    expect(target.textContent?.trim()).toBe("");
+
+    await syncFreshnessStore.recordRead("transport-failure");
+    flushSync();
+    expect(target.textContent).toContain(
+      "Données du cache — dernière synchro : 12:34",
+    );
+
+    await syncFreshnessStore.recordRead("ok");
+    flushSync();
+    expect(target.textContent?.trim()).toBe("");
+    expect(syncFreshnessStore.lastSyncAt).toBe(SYNCED_AT);
+  });
+
+  it("une passe complète referme la bannière ouverte par une lecture", async () => {
+    syncFreshnessStore.recordPass("complete", SYNCED_AT);
+    await syncFreshnessStore.recordRead("transport-failure");
+    const target = mountSvelte(SyncFreshnessBanner);
+    expect(target.textContent).toContain("dernière synchro");
+
+    syncFreshnessStore.recordPass("complete", Date.now());
+    flushSync();
+
+    expect(target.textContent?.trim()).toBe("");
+  });
+
+  it("un resync garde la bannière levée : le verdict de passe gagne sur les succès intermédiaires", async () => {
+    syncFreshnessStore.recordPass("complete", SYNCED_AT);
+    const target = mountSvelte(SyncFreshnessBanner);
+
+    await syncFreshnessStore.recordRead("transport-failure");
+    await syncFreshnessStore.recordRead("ok");
+    // Sans le verdict, le dernier `ok` aurait refermé la bannière.
+    syncFreshnessStore.recordPass("incomplete", SYNCED_AT);
+    flushSync();
+
+    expect(target.textContent).toContain("dernière synchro : 12:34");
+  });
+
   it("un boot hors ligne restaure l'horodatage depuis le cache", async () => {
     await db.syncMeta.put({
       collectionId: "events",
@@ -76,8 +121,31 @@ describe("SyncFreshnessBanner — fraîcheur des données", () => {
     expect(target.textContent).toContain(`dernière synchro : ${hh}:${mm}`);
   });
 
+  it("un échec de lecture au cold boot restaure l'horodatage depuis le cache", async () => {
+    await db.syncMeta.put({
+      collectionId: "events",
+      lastSync: "2026-11-03 12:34:00.000Z",
+    });
+
+    await syncFreshnessStore.recordRead("transport-failure");
+    const target = mountSvelte(SyncFreshnessBanner);
+
+    const parsed = new Date("2026-11-03T12:34:00.000Z");
+    const hh = String(parsed.getHours()).padStart(2, "0");
+    const mm = String(parsed.getMinutes()).padStart(2, "0");
+    expect(target.textContent).toContain(`dernière synchro : ${hh}:${mm}`);
+  });
+
   it("sans cache datable, une passe incomplète reste silencieuse", async () => {
     await syncFreshnessStore.recordPassWithCache("incomplete", null);
+
+    const target = mountSvelte(SyncFreshnessBanner);
+    expect(target.textContent?.trim()).toBe("");
+    expect(syncFreshnessStore.isStale).toBe(false);
+  });
+
+  it("sans cache datable, un échec de lecture reste silencieux", async () => {
+    await syncFreshnessStore.recordRead("transport-failure");
 
     const target = mountSvelte(SyncFreshnessBanner);
     expect(target.textContent?.trim()).toBe("");

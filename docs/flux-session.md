@@ -222,8 +222,9 @@ périmées. `refused` et `forbidden` ne disent rien de la fraîcheur : la
 session morte et le refus de règle ont leurs propres canaux. La bannière
 suit la **dernière observation** : le verdict de passe, mais aussi les issues
 de lecture de `runFetch` (seam `read-observations`, câblé dans `main.ts`) —
-un échec de transport la lève, une lecture réussie (transaction Dexie
-committée) l'éteint. L'horodatage affiché reste celui de la dernière passe
+un échec de transport la lève, une lecture réussie (phase réseau et
+application locale terminées, le cas échéant) l'éteint. L'horodatage affiché
+reste celui de la dernière passe
 complète : une lecture de page ne l'avance pas. Le verdict de passe est écrit
 après `allSettled` et gagne donc sur les succès de lecture intermédiaires
 d'un resync. Au premier boot hors ligne, l'horodatage manquant est restauré du

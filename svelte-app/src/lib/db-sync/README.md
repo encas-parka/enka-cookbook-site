@@ -238,10 +238,11 @@ the status bar carry those). `endSession` clears both.
 The banner itself follows the LAST observation, pass or read: every `runFetch`
 outcome crosses `read-observations` (ADR 0009 §6), and `main.ts` subscribes the
 freshness store to it — a transport failure lifts the banner, a successful read
-(Dexie commit included) clears it. The displayed timestamp stays the last
-COMPLETE pass; a page read never advances it. The orchestrator writes its pass
-verdict after `allSettled`, so that verdict wins over intermediate read
-successes; a read observed after the pass describes a newer screen. The health
+(network phase done, local apply included) clears it. The displayed timestamp
+stays the last COMPLETE pass; a page read never advances it. The orchestrator
+writes its pass verdict after `allSettled`, so that verdict wins over
+intermediate read successes; a read observed after the pass describes a newer
+screen. The health
 probe emits no read observation (it proves reachability, not freshness): the
 status badge can go silent while the banner stays up, and that is not a
 contradiction.
@@ -344,9 +345,13 @@ reports it through the `read-observations` seam (`status 0` or `TypeError`;
 never an abort, a bare local error or a 4xx/5xx) and the `main.ts` wiring turns
 it into `recordTransportFailure()`. A page read that fails with the server down
 therefore lights `unreachable` — and arms the health probe — without waiting
-for an orchestrator pass. A successful read (`ok`, emitted after the Dexie
-transaction commits) is not replayed to presence: `afterSend` already observed
-the response.
+for an orchestrator pass. A successful read (`ok`, emitted after the network
+phase and the local apply, when there is one) is not replayed to presence:
+`afterSend` already observed the response.
+
+Limit: one-off reads that bypass `runFetch` (`NativeTeamsStore`
+`getFullList`/`getOne`, `pb-invitations`, `pb-locks`) emit nothing — their
+transport failures stay invisible to the badge.
 
 The derived display status follows `expired > offline > unreachable >
 realtime-down`, and "connected" stays silent. A positive proof refutes the

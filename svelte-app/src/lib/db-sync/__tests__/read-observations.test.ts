@@ -72,7 +72,6 @@ describe("seam d'émission", () => {
     );
 
     const observation: ReadObservation = {
-      collection: "products",
       outcome: "transport-failure",
     };
     emitReadObservation(observation);
@@ -81,7 +80,7 @@ describe("seam d'émission", () => {
     expect(second).toEqual([observation]);
 
     stopFirst();
-    emitReadObservation({ collection: "events", outcome: "ok" });
+    emitReadObservation({ outcome: "ok" });
 
     expect(first).toHaveLength(1);
     expect(second).toHaveLength(2);
@@ -101,10 +100,8 @@ describe("seam d'émission", () => {
     );
 
     try {
-      expect(() =>
-        emitReadObservation({ collection: "products", outcome: "ok" }),
-      ).not.toThrow();
-      expect(seen).toEqual([{ collection: "products", outcome: "ok" }]);
+      expect(() => emitReadObservation({ outcome: "ok" })).not.toThrow();
+      expect(seen).toEqual([{ outcome: "ok" }]);
       expect(warn).toHaveBeenCalledOnce();
     } finally {
       stopThrowing();

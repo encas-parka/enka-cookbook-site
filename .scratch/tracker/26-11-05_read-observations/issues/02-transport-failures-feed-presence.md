@@ -67,7 +67,8 @@ un petit module `svelte-app/src/lib/db-sync/read-observations.ts`,
 - `pb-collection.runFetch` : les deux `getFullList` (delta + retry « delta 0 /
   local vide ») partagent un seul `catch` qui émet `transport-failure` une fois
   puis relance l'erreur ; une erreur Dexie hors du bloc n'émet rien. `ok` est
-  émis à la toute fin, après le commit Dexie, sans consommateur dans ce ticket.
+  émis à la toute fin, après la phase réseau et l'application locale (le cas
+  échéant), sans consommateur dans ce ticket.
 - `presence.ts` : événement `transport-failure` (`server: "unreachable"`, daté)
   et `recordTransportFailure()`. `main.ts` n'y achemine que l'échec ; le succès
   reste couvert par `afterSend`.

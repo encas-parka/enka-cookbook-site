@@ -11,7 +11,8 @@
  *  - le retry « delta 0 / local vide » ne double pas l'observation ;
  *  - une requête annulée ou une réponse 4xx n'émettent rien ;
  *  - une erreur Dexie après un réseau réussi n'est pas un échec de transport ;
- *  - un succès émet `ok` une seule fois, après le commit Dexie.
+ *  - un succès émet `ok` une seule fois, après la phase réseau et l'application
+ *    locale lorsqu'elle a lieu.
  *
  * Seam : vraie `createSyncCollection` + vrai Dexie (fake-indexeddb) + fake PB.
  */
@@ -86,9 +87,7 @@ describe("pb-collection — observations de lecture", () => {
 
     await expect(productsCollection().initialFetch()).rejects.toBe(error);
 
-    expect(seen).toEqual([
-      { collection: "products", outcome: "transport-failure" },
-    ]);
+    expect(seen).toEqual([{ outcome: "transport-failure" }]);
   });
 
   it("le retry « delta 0 / local vide » n'émet qu'une observation", async () => {
@@ -110,9 +109,7 @@ describe("pb-collection — observations de lecture", () => {
     await expect(col.initialFetch()).rejects.toBe(error);
 
     expect(calls).toBe(2);
-    expect(seen).toEqual([
-      { collection: "products", outcome: "transport-failure" },
-    ]);
+    expect(seen).toEqual([{ outcome: "transport-failure" }]);
   });
 
   it("une requête annulée n'émet aucune observation", async () => {
@@ -166,7 +163,7 @@ describe("pb-collection — observations de lecture", () => {
     }
   });
 
-  it("un succès émet `ok` une seule fois, après le commit", async () => {
+  it("un succès émet `ok` une seule fois", async () => {
     currentFakePb().seed("products", [
       makeProductRecord({
         id: PB_PRODUCT_ID,
@@ -178,7 +175,7 @@ describe("pb-collection — observations de lecture", () => {
 
     await productsCollection().initialFetch();
 
-    expect(seen).toEqual([{ collection: "products", outcome: "ok" }]);
+    expect(seen).toEqual([{ outcome: "ok" }]);
     expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
   });
 });

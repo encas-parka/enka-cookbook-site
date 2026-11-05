@@ -1,11 +1,15 @@
 /**
  * db-sync — observations de lecture : seam unique d'émission.
  *
- * `runFetch` est le seul point qui exécute les lectures applicatives. Il
- * rapporte ici l'issue de chaque passe — `transport-failure` quand aucun
- * serveur n'a répondu, `ok` une fois la transaction Dexie committée — puis
- * relaie l'erreur à l'appelant : l'orchestrateur garde le verdict de passe.
- * Aucun store ni handler n'émet d'observation à la main.
+ * `runFetch` est le point d'émission du moteur de synchronisation. Il rapporte
+ * ici l'issue de chaque passe — `transport-failure` quand aucun serveur n'a
+ * répondu, `ok` après la phase réseau et l'application locale, le cas échéant —
+ * puis relaie l'erreur à l'appelant : l'orchestrateur garde le verdict de
+ * passe. Aucun store ni handler n'émet d'observation à la main.
+ *
+ * Limite : les lectures ponctuelles qui n'empruntent pas `runFetch` (équipes,
+ * invitations, verrous) restent hors du seam — leur échec de transport
+ * n'atteint ni la présence ni la fraîcheur.
  *
  * Classification stricte :
  *  - `status: 0` (le SDK signale une requête sans réponse) et `TypeError`
@@ -26,8 +30,6 @@ export type ReadOutcome = "ok" | "transport-failure";
 
 /** Observation datée par son receveur, jamais par l'émetteur. */
 export interface ReadObservation {
-  /** Collection PocketBase lue. */
-  collection: string;
   outcome: ReadOutcome;
 }
 

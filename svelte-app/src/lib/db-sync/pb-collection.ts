@@ -1207,10 +1207,7 @@ export function createSyncCollection<T extends PbDoc>(
       }
     } catch (error) {
       if (isTransportFailure(error)) {
-        emitReadObservation({
-          collection: collectionName,
-          outcome: "transport-failure",
-        });
+        emitReadObservation({ outcome: "transport-failure" });
       }
       throw error;
     }
@@ -1286,10 +1283,10 @@ export function createSyncCollection<T extends PbDoc>(
       `[pb-sync] ${collectionName}: ${freshRecords.length} records synced (since: ${since.slice(0, 19)})`,
     );
 
-    // Lecture aboutie : le réseau a répondu et la transaction a committé.
-    // `afterSend` observe déjà la réponse pour la présence ; la fraîcheur de
-    // lecture s'abonne à cette issue.
-    emitReadObservation({ collection: collectionName, outcome: "ok" });
+    // Lecture aboutie : la phase réseau est terminée et l'application locale,
+    // lorsqu'elle a lieu, aussi. `afterSend` observe déjà la réponse pour la
+    // présence ; la fraîcheur de lecture s'abonne à cette issue.
+    emitReadObservation({ outcome: "ok" });
   }
 
   /**

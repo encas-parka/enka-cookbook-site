@@ -108,9 +108,9 @@ Détail et conséquences dans `spec.md` ; ici l'ancre et le label.
 - Canon : check 204 fichiers / 0 erreur ; tests 160 fichiers / 1170 tests
   verts (+2 fichiers, +32 tests) ; `check:cycles` 478 fichiers, 4 SCC baseline,
   aucun nouveau. Logs : `/tmp/orchestrate/{tests,check,cycles}-t02-*.log`.
-- Le seam porte aussi `ok` (après commit Dexie) mais **seul l'échec est câblé** :
-  `ok` attend le ticket 03 (fraîcheur), la présence garde `afterSend` comme
-  preuve positive.
+- Le seam porte aussi `ok` (après la phase réseau et l'application locale, le
+  cas échéant) mais **seul l'échec est câblé** : `ok` attend le ticket 03
+  (fraîcheur), la présence garde `afterSend` comme preuve positive.
 - `failNextFetch` est réutilisable par le ticket 03 ; le cas « second appel »
   se teste avec un client local à compteur.
 - Fait durable écrit : `db-sync/README.md` (contrat de statut + table des

@@ -9,8 +9,10 @@ PB_DIR="$SCRIPT_DIR/../pocketbase"
 if [ ! -f "$PB_DIR/pocketbase" ]; then
     echo "PocketBase binary not found. Downloading..."
     mkdir -p "$PB_DIR"
-    PB_VERSION="0.37.5"
-    curl -L "https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_amd64.zip" -o /tmp/pocketbase.zip
+    # Depuis PB 0.41, les releases ne sont plus publiees sur GitHub.
+    PB_VERSION="0.41.1"
+    PB_BASE_URL="https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v${PB_VERSION}"
+    curl -fL "${PB_BASE_URL}/pocketbase_${PB_VERSION}_linux_amd64.zip" -o /tmp/pocketbase.zip
     unzip -o /tmp/pocketbase.zip pocketbase -d "$PB_DIR"
     rm /tmp/pocketbase.zip
     chmod +x "$PB_DIR/pocketbase"

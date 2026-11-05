@@ -112,4 +112,4 @@ Checklist « ajouter un store » :
 
 ## Pistes
 
-- Pièges PocketBase (JSVM, `?=` cassé en 0.37.5, ids `_pb_users_auth_`) : skill `pocketbase-best-practices` dans `.agents/skills/`
+- Pièges PocketBase (JSVM, `?=` cassé jusqu'à 0.41.1, ids `_pb_users_auth_`) : skill `pocketbase-best-practices` dans `.agents/skills/`

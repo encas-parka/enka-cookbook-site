@@ -52,15 +52,15 @@ export PB_ENCRYPTION_KEY="z76NX9WWiB05UmQGxw367B6zM39T11fF"
 pocketbase serve --encryptionEnv=PB_ENCRYPTION_KEY
 ```
 
-**Docker deployment pattern (v0.40.0):**
+**Docker deployment pattern (v0.41.1):**
 
 ```dockerfile
 FROM alpine:latest
-ARG PB_VERSION=0.40.0
+ARG PB_VERSION=0.41.1
 
 RUN apk add --no-cache unzip ca-certificates
 
-ADD https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_amd64.zip /tmp/pb.zip
+ADD https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_amd64.zip /tmp/pb.zip
 RUN unzip /tmp/pb.zip -d /pb/
 
 # Uncomment to bundle pre-written migrations or hooks:

@@ -348,7 +348,7 @@ from the map and makes the declaration dead.
 `create()` passes a client-provided `id` through to PocketBase (`keepId`), and
 PocketBase **preserves** it (format: exactly 15 chars of `[a-z0-9]`) and
 **rejects a second create carrying the same id** with `400
-validation_not_unique` on the `id` field (measured on PB 0.37.5). A client id
+validation_not_unique` on the `id` field (measured on PB 0.37.5, not re-measured on 0.41.1). A client id
 is therefore an idempotency key: after an ambiguous failure (request sent,
 response lost), resubmitting with the SAME key can never duplicate — the
 record already created is read back under the key (`view()`) and mirrored to
@@ -901,14 +901,14 @@ interface PbListOptions extends PbFetchOptions {
 > initial-window bound, reconciliation perimeter) and are ignored by
 > `subscribe`.
 
-> **SSE naming (measured on PB 0.37.5, probe T05)** : the SSE event is named
+> **SSE naming (measured on PB 0.37.5, not re-measured on 0.41.1, probe T05)** : the SSE event is named
 > after the SUBSCRIBED pattern (`teamdocs/*` or `teamdocs/<id>`), not the
 > concrete record topic — a hand-rolled client must match on its own
 > subscription string and `record.id` in the payload. Delivery follows the
 > viewRule per record (cross-user delivery probed by
 > `scripts_dev/probe-t05-teamdocs-sse.ts`).
 >
-> **Delivery rule timing (measured on PB 0.37.5, probe T06)** : for an
+> **Delivery rule timing (measured on PB 0.37.5, not re-measured on 0.41.1, probe T06)** : for an
 > `update` action the viewRule is evaluated on the POST-update record state —
 > a write that GRANTS a user visibility (e.g. adding them to `events.guestUsers`)
 > delivers that very update to them in real time. Subscribers therefore see a

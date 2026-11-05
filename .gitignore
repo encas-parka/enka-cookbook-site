@@ -40,6 +40,7 @@ svelte-app/dist
 
 # PocketBase
 pocketbase/pb_data
+pocketbase/pb_data-backup-*
 pocketbase/pocketbase
 
 # Migration pipeline — données sensibles (users, emails, IDs)

@@ -353,7 +353,7 @@ export class NativeTeamsStore {
       this.#identityGeneration === generation && globalState.userId === userId;
 
     // Récupérer toutes les teams dont l'utilisateur est membre
-    // Note: utilise ~ au lieu de ?= (cassé dans PB v0.37.5)
+    // Note: utilise ~ au lieu de ?= (cassé jusqu'à PB v0.41.1)
     const teams = await pb.collection("teams").getFullList({
       expand: "members,createdBy",
       filter: pb.filter("members ~ {:userId}", { userId }),

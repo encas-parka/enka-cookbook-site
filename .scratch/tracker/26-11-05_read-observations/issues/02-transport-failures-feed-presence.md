@@ -9,7 +9,7 @@ lecture via un seam unique. La présence le consomme comme observation datée
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Surfaces :** `svelte-app/src/lib/db-sync/pb-collection.ts` (`runFetch`),
 un petit module `svelte-app/src/lib/db-sync/read-observations.ts`,
@@ -48,14 +48,37 @@ un petit module `svelte-app/src/lib/db-sync/read-observations.ts`,
 
 ## Critères
 
-- [ ] `isTransportFailure(err)` couvert : `status 0` oui, `TypeError` oui,
+- [x] `isTransportFailure(err)` couvert : `status 0` oui, `TypeError` oui,
       `AbortError` non, `Error` nue non, `403` non.
-- [ ] Une lecture de page échouée avec PB coupé allume le badge `unreachable`
+- [x] Une lecture de page échouée avec PB coupé allume le badge `unreachable`
       sans attendre un resync (test de collection avec fake PB).
-- [ ] Une requête annulée ne change pas l'état de présence (test).
-- [ ] Une réponse 2xx ultérieure efface `unreachable` sans passe (test existant
-      `presence.test.ts`, à étendre au nouveau chemin).
-- [ ] Le succès de lecture n'écrit rien dans `presence` (test).
-- [ ] `architecture.test.ts` : `db-sync` n'importe pas l'app ; le câblage est dans
+- [x] Une requête annulée ne change pas l'état de présence (test).
+- [x] Une réponse 2xx ultérieure efface `unreachable` sans passe (test existant
+      `presence.test.ts`, étendu au nouveau chemin).
+- [x] Le succès de lecture n'écrit rien dans `presence` (test).
+- [x] `architecture.test.ts` : `db-sync` n'importe pas l'app ; le câblage est dans
       `main.ts`.
-- [ ] `bun run check`, `bun run test`, `bun run check:cycles` verts.
+- [x] `bun run check`, `bun run test`, `bun run check:cycles` verts.
+
+## Implémentation
+
+- `db-sync/read-observations.ts` : seam pur (aucun import) — `ReadOutcome`,
+  `emitReadObservation`, `onReadObservation`, `isTransportFailure`.
+- `pb-collection.runFetch` : les deux `getFullList` (delta + retry « delta 0 /
+  local vide ») partagent un seul `catch` qui émet `transport-failure` une fois
+  puis relance l'erreur ; une erreur Dexie hors du bloc n'émet rien. `ok` est
+  émis à la toute fin, après le commit Dexie, sans consommateur dans ce ticket.
+- `presence.ts` : événement `transport-failure` (`server: "unreachable"`, daté)
+  et `recordTransportFailure()`. `main.ts` n'y achemine que l'échec ; le succès
+  reste couvert par `afterSend`.
+- `architecture.test.ts` : le seam n'importe rien, seul `pb-collection` émet,
+  `main.ts` porte le câblage.
+- Harnais : `FakePocketBase.failNextFetch(collection, error)` (consommé par
+  appel, purgé par `reset()`).
+- Commits : `f19cddab` (seam + moteur + tests), `de3d695a` (présence + câblage
+  + tests d'architecture + docs).
+- Tests : `tests-t02-read-observations.log` (21 tests), `tests-t02-presence.log`
+  (25 fichiers / 258 tests), `tests-t02-full.log` (160 fichiers / 1170 tests).
+  Check : `check-t02-tier1.log`, `check-t02-tier2.log` (204 fichiers / 0
+  erreur). Cycles : `cycles-t02-tier1.log`, `cycles-t02-tier2.log` (478
+  fichiers, 4 SCC baseline, aucun nouveau).

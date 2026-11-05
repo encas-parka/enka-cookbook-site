@@ -68,6 +68,13 @@ Détail et conséquences dans `spec.md` ; ici l'ancre et le label.
 - Ne jamais classifier `AbortError` comme panne (auto-cancel SDK, navigation).
 - `SyncFreshnessBanner` ne s'affiche que si `lastSyncAt` existe : le repli
   `syncMeta` est ce qui permet la bannière sur un cold boot hors ligne.
+- `import type Default, { Named } from "…"` est refusé par le transform
+  oxc/Vite (« a type-only import can specify a default import or named
+  bindings, but not both ») — deux imports séparés. Le typecheck ne le voit
+  pas ; c'est le test qui rougit.
+- `FakePocketBase.failNextFetch(collection, error)` consomme une entrée par
+  `getFullList` : pour faire échouer le retry « delta 0 / local vide » (second
+  appel), un client local piloté par compteur est plus direct.
 - Le filtre de plage est **lexical** : les clés `byDate` sont `YYYY-MM-DD`
   (`TEST_DATE`) alors que `event.date` peut porter une heure ISO complète. Un
   fixture dont la date d'event a une heure exclut le produit du range — aligner
@@ -93,6 +100,21 @@ Détail et conséquences dans `spec.md` ; ici l'ancre et le label.
 - Conséquence produit à la click-through : un event **sans repas** et sans
   produit n'affiche plus le message « filtres » (il mentait) — vérifier que le
   parent offre un état lisible sur ce cas.
+
+### 02 — échecs de transport des lectures → présence (05-11)
+
+- Commits : `f19cddab` (seam `read-observations` + `runFetch` + tests),
+  `de3d695a` (présence + câblage `main.ts` + tests d'architecture + docs).
+- Canon : check 204 fichiers / 0 erreur ; tests 160 fichiers / 1170 tests
+  verts (+2 fichiers, +32 tests) ; `check:cycles` 478 fichiers, 4 SCC baseline,
+  aucun nouveau. Logs : `/tmp/orchestrate/{tests,check,cycles}-t02-*.log`.
+- Le seam porte aussi `ok` (après commit Dexie) mais **seul l'échec est câblé** :
+  `ok` attend le ticket 03 (fraîcheur), la présence garde `afterSend` comme
+  preuve positive.
+- `failNextFetch` est réutilisable par le ticket 03 ; le cas « second appel »
+  se teste avec un client local à compteur.
+- Fait durable écrit : `db-sync/README.md` (contrat de statut + table des
+  modules), `docs/flux-session.md` §5, ADR 0007 §6 (sources d'évidence).
 
 ## Findings différés
 

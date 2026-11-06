@@ -326,13 +326,14 @@ déduit.
 ## 7. Points ouverts de la revue
 
 L'ordre de fermeture de session, la propriété du cycle de vie realtime, les
-deux états d'une souscription (ADR 0007, ticket 05), la taxonomie d'erreur et
-les transitions inter-onglets (ticket 07) sont désormais actés. Le statut
-« connecté » consomme la vivacité du superviseur de session (`live`), pas la
-seule socket ni un agrégat par participant (ticket 09). Le protocole de
-récupération 403 est une séquence unique : reset d'identité (`auth-mismatch`)
-puis réconciliation, une fois par session ; l'heuristique « enregistrée mais
-non vivante » a disparu. Les tickets 10 et 11 ont supprimé les capacités
-realtime mortes et les anciens protocoles. Reste l'écart `startSession` →
-booléen : l'union discriminée existe dans la lib, il reste à la remonter à la
-frontière pour que l'app distingue les quatre causes de `false`.
+deux états d'une souscription (ADR 0007), la taxonomie d'erreur et les
+transitions inter-onglets sont actés. Le statut « connecté » consomme la
+vivacité du superviseur de session (`live`), pas la seule socket ni un agrégat
+par participant. Le protocole de récupération 403 est une séquence unique :
+reset d'identité (`auth-mismatch`), recyclage de la socket, puis réconciliation,
+une fois par session ; l'heuristique « enregistrée mais non vivante » a
+disparu. Le registre ne porte plus de capacité realtime et les anciens
+protocoles (`pb-realtime`, wipe global, ré-armement par participant) sont
+supprimés. Reste l'écart `startSession` → booléen : l'union discriminée existe
+dans la lib, il reste à la remonter à la frontière pour que l'app distingue les
+quatre causes de `false`.

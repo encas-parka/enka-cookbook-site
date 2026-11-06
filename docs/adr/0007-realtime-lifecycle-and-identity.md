@@ -148,7 +148,7 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
    un modal impératif — non fermable, « Recharger » / « Se déconnecter », sans purge. La
    suspension ne gèle que ce que l'orchestrateur possède : `startSession`,
    `performResync`, les déclencheurs et la session de transport. Les fetchs déclenchés par
-   une page ou déjà en vol relèvent de la barrière de génération du ticket 08 — la
+   une page ou déjà en vol relèvent de la barrière de génération d'ADR 0008 §2 — la
    documentation ne doit pas promettre plus.
 
    Un `403` `isSameAuth` observé sur l'issue du lot déclenche **une**

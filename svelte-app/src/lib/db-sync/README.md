@@ -448,7 +448,7 @@ resync thresholds and the status writers — is documented in
   recovery listener become no-ops while suspended.
   The guarantee is scoped to what the orchestrator owns: page-triggered and
   already in-flight fetches are covered by the fetch generation barrier of
-  ticket 08, not by this flag. Idempotent; `endSession` lifts it (the next
+  ADR 0008 §2, not by this flag. Idempotent; `endSession` lifts it (the next
   login starts clean).
 - recovery — a `403` `isSameAuth` is seen by the supervisor as the outcome of
   a batch (the session hub designates it to the orchestrator). The recovery is
@@ -709,8 +709,8 @@ headers: undefined}))>`, copied from the SDK encoder. `sdkTopicFor()` is that
   `withdraw` is not queued (a reset may happen while a batch is in flight).
   Each batch first repairs an external wipe: a `PB_CONNECT` entry lost from
   the SDK map is re-registered (dead handle dropped, never called), so
-  `onConnect` keeps working for the life of the tab.
-  Since ticket 05 the adapter is wired to the app through `session-realtime.ts`.
+  `onConnect` keeps working for the life of the tab. The adapter reaches the
+  app through `session-realtime.ts` only — nothing else imports it.
 
 ## Session realtime wiring (`session-realtime.ts`)
 

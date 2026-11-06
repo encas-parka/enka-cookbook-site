@@ -129,6 +129,12 @@ pour le même compte (modale, magic link, inscription) partagent la même
 hydratation. Un **autre** compte repart d'une hydratation neuve — réutiliser
 celle du précédent laisserait son cache en place, sans purge ni fetch.
 
+La phase realtime de `startSession` déclare le topic utilisateur `user_<id>`
+au superviseur de session : la clé porte l'identité, un même compte ne crée
+pas de seconde déclaration. Détail du contrat et de la garde de livraison :
+[`db-sync/README.md`](../svelte-app/src/lib/db-sync/README.md) § _User topic
+(session declaration)_.
+
 ## 4. Déclencheurs de resync et seuils
 
 Tous convergent vers `#scheduleResync` : debounce de 500 ms (fusionne les
@@ -269,7 +275,13 @@ purge.
 
 Pendant la suspension, `startSession`, `performResync`, les déclencheurs
 (`#scheduleResync`), le ré-armement realtime et la récupération 403 sont des
-no-ops. **La garantie porte sur ce que l'orchestrateur possède** : les fetchs
+no-ops. La fermeture d'une session (logout local ou externe) retire ses
+déclarations au superviseur — topic utilisateur compris — **avant** que
+`pbLogout()` n'efface l'authentification ; une livraison tardive du topic
+d'une session close est ignorée par la garde d'identité du handler
+([`db-sync/README.md`](../svelte-app/src/lib/db-sync/README.md) § _User topic
+(session declaration)_). **La garantie porte sur ce que l'orchestrateur
+possède** : les fetchs
 déclenchés par une page (`initializeForEvent`, `ProductsStore.initialize`) ou
 déjà en vol ne sont pas filtrés par ce drapeau — l'un d'eux peut encore partir
 avec le token externe. Il n'écrit plus après une purge en revanche : chaque

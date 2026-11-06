@@ -177,8 +177,8 @@ ADR 0007 §3). `realtimeActive` is NOT the live socket state: a network loss
 never makes a declaration "inactive". A participant that exposes
 `setupRealtime` MUST also expose `resetRealtime` (invalidate the app-side
 declaration without calling the dead SDK handles) and `realtimeLive`; the
-architecture test enforces the pair. Every declaration is late-close, custom
-topics included: a `setupRealtime` resolving after a reset/teardown closes its
+architecture test enforces the pair. Every declaration is late-close: a
+`setupRealtime` / `subscribe` resolving after a reset or teardown closes its
 resolved handle instead of assigning it — a dead SDK handle never re-arms a
 declaration, and a live listener never escapes the teardown. A participant
 without any realtime declaration omits the capability and the status ignores
@@ -192,11 +192,11 @@ and the `SyncParticipant` / `SyncScope` types.
   `products` + `purchases`, `ingredients` + `categories`). `register` is
   idempotent by id (re-registering replaces).
 - Non-collection participants are declared from `GlobalState`:
-  `joinLinks-cache` (purgeLocal only) and `user-topics` (setupRealtime +
-  liveness via the subscription handle). The lib's `deletions-channel`
-  declares the session topic `deletions/*`: its `realtimeActive` is read from
-  the supervisor's diagnostics and its `realtimeLive` from `liveFor()`, like
-  a collection.
+  `joinLinks-cache` (purgeLocal only) and `user-topics` (setupRealtime, with
+  `realtimeActive`/`realtimeLive` derived from the session supervisor's
+  diagnostics). The lib's `deletions-channel` declares the session topic
+  `deletions/*`: its `realtimeActive` is read from the supervisor's
+  diagnostics and its `realtimeLive` from `liveFor()`, like a collection.
 - `teams` is a participant WITHOUT a declared collection: it is synced by
   hand in `NativeTeamsStore` (no `createSyncCollection`).
 - `createSyncCollection` declares the collection name to the registry at
@@ -604,6 +604,21 @@ handle or generation counter: the handler re-checks that the declaration is
 still registered (a session reset), and `purgeLocal` closes the delivery path
 synchronously (an identity purge). `drain()` still replays the local mirror at
 boot/revalidation with the `processed` set and the 3-attempt cap unchanged.
+
+### User topic (session declaration)
+
+`GlobalState.svelte.ts :: #setupUserRealtime` no longer subscribes to the SDK.
+It declares `{ key: user_<userId>, topic: user_<userId> }` to the session
+supervisor: the key carries the identity, so a re-established identity replaces
+the declaration instead of stacking a second one. `realtimeActive` and
+`realtimeLive` read the declaration from `peekSessionRealtime()` (never creating
+the session); `resetRealtime` is a no-op because the declaration belongs to the
+session — `endSession`'s `resetSessionRealtime` withdraws it before the auth
+store is erased. Late delivery for a closed session is stopped twice: the
+supervisor has no declaration left, and the handler re-checks the writable
+identity (`#endingSession` or a different `userId` is dropped). The three team
+messages keep their exact effects: `team_joined`/`team_left` reset the delta
+cursors before resyncing, `team_updated` refreshes the events.
 
 ## Realtime SDK conformance (client-only)
 

@@ -186,9 +186,11 @@ joignable, `401` expire la session, tout le reste ne change rien.
 Depuis le ticket 05, la vivacité d'une **collection** ne se lit plus dans une
 map SDK locale : `isLive()` interroge `diagnostics()` du superviseur de session
 (`session-realtime.ts`), filtré sur ses déclarations, plus la socket de
-l'adaptateur. Le verdict agrégé `realtimeLive` du registre (et donc
-`#realtimeIsLive` → présence) reste l'agrégat des participants jusqu'au ticket
-09, qui bascule l'orchestrateur sur `supervisor.live`.
+l'adaptateur. Le canal `deletions` suit la même règle depuis le ticket 06
+(`realtimeActive` au diagnostic de sa déclaration `deletions/*`,
+`realtimeLive` via `liveFor`). Le verdict agrégé `realtimeLive` du registre (et
+donc `#realtimeIsLive` → présence) reste l'agrégat des participants jusqu'au
+ticket 09, qui bascule l'orchestrateur sur `supervisor.live`.
 
 Un échec de **transport** d'une lecture de page (`runFetch`, seam
 `read-observations`) est une observation de même nature : `status 0` ou

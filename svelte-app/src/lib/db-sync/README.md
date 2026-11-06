@@ -146,10 +146,11 @@ Every identity transition — boot, login, logout, register — runs
 `GlobalState.#ensureCacheForIdentity` (serialized, idempotent, driven by the
 `onAuthChange` watcher plus explicit boot/login calls): when the observed
 identity differs from the marker, private stores are purged via their
-`purgeLocal()` when available: each participant unsubscribes its realtime
-declarations BEFORE clearing its tables (a delivery already in flight cannot
-land in the cache), then clears table + cursors. The liveQuery bridges stay
-alive — the next `setupRealtime` re-arms the declarations. `recipes` is public
+`purgeLocal()` when available: each participant closes its delivery path
+BEFORE clearing its tables (a delivery already in flight cannot land in the
+cache), then clears table + cursors. Session declarations themselves are
+withdrawn by `resetSessionRealtime` (see Session realtime wiring); the
+liveQuery bridges stay alive — the next `setupRealtime` re-opens the path. `recipes` is public
 and never purged. `ProductsStore` exposes only `softReset()` (no
 `purgeLocal()`), so it is reset via that path instead.
 
@@ -193,7 +194,9 @@ and the `SyncParticipant` / `SyncScope` types.
 - Non-collection participants are declared from `GlobalState`:
   `joinLinks-cache` (purgeLocal only) and `user-topics` (setupRealtime +
   liveness via the subscription handle). The lib's `deletions-channel`
-  declares `realtimeLive` from its own SSE handle too.
+  declares the session topic `deletions/*`: its `realtimeActive` is read from
+  the supervisor's diagnostics and its `realtimeLive` from `liveFor()`, like
+  a collection.
 - `teams` is a participant WITHOUT a declared collection: it is synced by
   hand in `NativeTeamsStore` (no `createSyncCollection`).
 - `createSyncCollection` declares the collection name to the registry at
@@ -582,6 +585,25 @@ A collection declaration's `isLive()` is derived from the supervisor
 never from a local SDK map. `unsubscribeAll`/`forgetSubscriptions` silence the
 handlers and clear the app-side map; the declaration itself lives for the
 session, so the session teardown is what withdraws it from the transport.
+
+`peekSessionRealtime()` reads the instance without creating it — registry
+getters such as `realtimeActive` must not arm the transport as a side effect
+of a capability query.
+
+### Deletions channel (session declaration)
+
+`deletions-channel.ts` is a participant whose SSE target is a **declaration**,
+not a handle: key `deletions`, topic `deletions/*`, handler =
+mirror-then-purge-the-target. The declaration lives for the session —
+`resetSessionRealtime` withdraws it; `purgeLocal` only clears
+`processed`/`attempts` and the `deletions` table (the tombstone mirror
+survives so an in-flight fetch response cannot resurrect a deleted row).
+
+Two data-path guards keep a late delivery harmless without a per-channel SDK
+handle or generation counter: the handler re-checks that the declaration is
+still registered (a session reset), and `purgeLocal` closes the delivery path
+synchronously (an identity purge). `drain()` still replays the local mirror at
+boot/revalidation with the `processed` set and the 3-attempt cap unchanged.
 
 ## Realtime SDK conformance (client-only)
 

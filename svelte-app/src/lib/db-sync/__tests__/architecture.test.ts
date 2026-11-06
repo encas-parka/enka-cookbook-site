@@ -302,6 +302,31 @@ function detectedSiteFiles(): string[] {
     .sort();
 }
 
+/**
+ * Noyau du superviseur temps réel.
+ *
+ * Le module est le candidat à l'extraction : il ne dépend que de son port
+ * injecté. L'assertion survit à la bascule (ticket 04) parce qu'elle ne dit
+ * rien de ses consommateurs — un module pur le reste quel que soit le nombre
+ * de fichiers qui l'importent.
+ */
+describe("noyau du superviseur temps réel", () => {
+  it("realtime-supervisor n'importe rien et ne porte aucun état de module", () => {
+    const content = readFileSync(
+      join(process.cwd(), "src", "lib", "db-sync", "realtime-supervisor.ts"),
+      "utf8",
+    );
+
+    // Pur comme `read-observations.ts` : ni PocketBase, ni Svelte, ni Dexie.
+    expect(content).not.toMatch(/^\s*import\b/m);
+
+    // Aucun singleton ni compteur partagé : l'instance est créée par le
+    // câblage, jamais par le module.
+    expect(content).not.toMatch(/^(?:export\s+)?(?:let|var)\s/m);
+    expect(content).not.toMatch(/^(?:export\s+)?const\s+\w+\s*=\s*new\b/m);
+  });
+});
+
 describe("périmètre des souscriptions temps réel", () => {
   it("tout site de souscription est classé dans l'inventaire", () => {
     expect(detectedSiteFiles()).toEqual(

@@ -1,0 +1,292 @@
+/**
+ * db-sync — noyau du superviseur temps réel : un propriétaire unique des
+ * déclarations de session et des envois au transport.
+ *
+ * Le module ne connaît ni PocketBase, ni Svelte, ni Dexie : il ne voit qu'un
+ * **port étroit** injecté (`submit`, `withdraw`, `connected`, `onConnect`) et
+ * des `topic` opaques. Aucun état au niveau module, aucun singleton — le
+ * câblage crée l'instance. Ces deux contraintes le rendent extractible tel
+ * quel, et vérifiables par le test d'architecture (`__tests__/
+ * architecture.test.ts`).
+ *
+ * Sémantique des issues d'un lot — la distinction est portée par le port :
+ *  - `submit` **résout** `{status:"rejected"}` : le protocole a refusé le lot
+ *    (par exemple un `403` d'identité). Les déclarations du lot passent
+ *    `unacked`, prêtes pour un rejeu explicite (`reset("auth-mismatch")`) ;
+ *  - `submit` **rejette** : le transport n'a pas abouti. Les déclarations du
+ *    lot restent `submitted` — « en attente n'est pas morte » (ADR 0007 §3) —
+ *    et `lastError` garde la cause pour le diagnostic. Un `reconcile()` ultérieur
+ *    réessaiera.
+ *
+ * `live` est un verdict de **soumission**, pas une promesse de livraison : un
+ * lot accusé prouve que le transport a accepté l'ensemble, pas qu'un filtre
+ * serveur laissera passer chaque événement. Les handlers (`onEvent`) sont
+ * portés par les déclarations mais le noyau ne les invoque jamais — la
+ * livraison reste la propriété de l'adaptateur.
+ *
+ * @module db-sync/realtime-supervisor
+ */
+
+/** Raisons connues d'un `reset`. Toute autre valeur échoue explicitement. */
+export type RealtimeResetReason = "logout" | "identity" | "auth-mismatch";
+
+/**
+ * Cycle d'une déclaration : posée (`declared`), partie dans un lot
+ * (`submitted`), puis accusée (`acked`) ou refusée par le protocole
+ * (`unacked`). `submitted` n'est pas `unacked` : une coupure de transport
+ * laisse la déclaration en vol.
+ */
+export type RealtimeDeclarationState =
+  "declared" | "submitted" | "acked" | "unacked";
+
+/**
+ * Une déclaration de session. `topic` et `filter` sont opaques pour le noyau :
+ * la construction du topic de transport et l'identité de query appartiennent
+ * à l'adaptateur.
+ */
+export interface RealtimeDeclaration {
+  readonly key: string;
+  readonly topic: string;
+  readonly filter?: string;
+  readonly onEvent?: (event: unknown) => void;
+}
+
+export interface RealtimeAcceptedOutcome {
+  readonly status: "accepted";
+  readonly topics: readonly string[];
+}
+
+export interface RealtimeRejectedOutcome {
+  readonly status: "rejected";
+  readonly topics: readonly string[];
+  readonly error?: unknown;
+}
+
+/** Issue d'un lot : un refus est une réponse, pas une exception. */
+export type RealtimeSubmissionOutcome =
+  RealtimeAcceptedOutcome | RealtimeRejectedOutcome;
+
+/**
+ * Port de transport — les quatre membres sont le contrat complet du noyau.
+ *
+ * `onConnect` est l'unique signal de cycle de vie : la reconnexion déclenche
+ * une réconciliation. La déconnexion n'y figure pas — l'adaptateur lit la
+ * propriété du SDK et débounce lui-même.
+ */
+export interface RealtimeTransportPort {
+  submit(
+    declarations: readonly RealtimeDeclaration[],
+  ): Promise<RealtimeSubmissionOutcome>;
+  withdraw(keys: readonly string[]): Promise<void>;
+  readonly connected: boolean;
+  onConnect(listener: () => void): () => void;
+}
+
+/** Vue d'une déclaration, dérivée de l'état — aucune instrumentation parallèle. */
+export interface RealtimeDeclarationDiagnostic {
+  readonly key: string;
+  readonly topic: string;
+  readonly filter: string | undefined;
+  readonly state: RealtimeDeclarationState;
+  readonly lastError: unknown;
+  readonly lastSubmitAt: number | null;
+}
+
+interface DeclarationEntry {
+  declaration: RealtimeDeclaration;
+  state: RealtimeDeclarationState;
+  lastError: unknown;
+  lastSubmitAt: number | null;
+}
+
+/** Une cible = topic + filtre ; la clé n'en fait pas partie. */
+function sameTarget(
+  left: RealtimeDeclaration,
+  right: RealtimeDeclaration,
+): boolean {
+  return (
+    left.topic === right.topic &&
+    (left.filter ?? null) === (right.filter ?? null)
+  );
+}
+
+/**
+ * Le noyau. Une instance par session, créée par le câblage.
+ *
+ * Coalescence : deux `reconcile()` concurrents partagent la même opération.
+ * Seul un `declare()` ajouté ou retargetté pendant le vol marque le second lot,
+ * exécuté à la fin du premier dans la même opération.
+ */
+export class RealtimeSupervisor {
+  readonly #port: RealtimeTransportPort;
+  readonly #declarations = new Map<string, DeclarationEntry>();
+  #inFlight: Promise<void> | null = null;
+  #dirty = false;
+  #generation = 0;
+
+  constructor(port: RealtimeTransportPort) {
+    this.#port = port;
+    port.onConnect(() => {
+      // `reconcile` ne rejette jamais : un échec de transport est une issue
+      // de lot, pas une promesse flottante.
+      void this.reconcile();
+    });
+  }
+
+  /**
+   * Déclare une cible. Redéclarer la même cible remplace l'objet (handler
+   * compris) sans changer l'état ; changer la cible repasse la déclaration en
+   * `declared` et exige un lot. Une déclaration posée pendant un vol marque le
+   * second lot.
+   */
+  declare(declaration: RealtimeDeclaration): void {
+    if (!declaration || !declaration.key || !declaration.topic) {
+      throw new Error("Une déclaration exige une clé et un topic");
+    }
+    const existing = this.#declarations.get(declaration.key);
+    if (!existing) {
+      this.#declarations.set(declaration.key, {
+        declaration,
+        state: "declared",
+        lastError: null,
+        lastSubmitAt: null,
+      });
+      if (this.#inFlight !== null) this.#dirty = true;
+      return;
+    }
+    const same = sameTarget(existing.declaration, declaration);
+    existing.declaration = declaration;
+    if (same) return;
+    existing.state = "declared";
+    existing.lastError = null;
+    if (this.#inFlight !== null) this.#dirty = true;
+  }
+
+  /**
+   * Réconcilie l'ensemble : un lot, puis un second seulement si une
+   * déclaration est arrivée ou a changé de cible pendant le vol.
+   */
+  reconcile(): Promise<void> {
+    if (this.#inFlight !== null) return this.#inFlight;
+    return (this.#inFlight = this.#drain());
+  }
+
+  /**
+   * `logout`/`identity` vident l'ensemble et retirent les déclarations du
+   * port ; `auth-mismatch` conserve l'ensemble, le repasse en `declared`,
+   * retire les clés du port puis rejoue. Une génération incrémentée jette le
+   * lot éventuellement en vol.
+   */
+  async reset(reason: string): Promise<void> {
+    if (
+      reason !== "logout" &&
+      reason !== "identity" &&
+      reason !== "auth-mismatch"
+    ) {
+      throw new Error(`reset: raison inconnue « ${reason} »`);
+    }
+    this.#generation += 1;
+    const keys = [...this.#declarations.keys()];
+
+    if (reason === "logout" || reason === "identity") {
+      this.#declarations.clear();
+      if (keys.length > 0) await this.#port.withdraw(keys);
+      return;
+    }
+
+    for (const entry of this.#declarations.values()) {
+      entry.state = "declared";
+      entry.lastError = null;
+    }
+    if (keys.length > 0) await this.#port.withdraw(keys);
+    // Le lot en vol a été invalidé par la génération : marquer le rejeu
+    // garantit qu'il a lieu à sa terminaison, dans la même opération.
+    if (this.#inFlight !== null) this.#dirty = true;
+    await this.reconcile();
+  }
+
+  /** État courant, dérivé des déclarations seules. */
+  diagnostics(): RealtimeDeclarationDiagnostic[] {
+    return [...this.#declarations.values()].map((entry) => ({
+      key: entry.declaration.key,
+      topic: entry.declaration.topic,
+      filter: entry.declaration.filter,
+      state: entry.state,
+      lastError: entry.lastError,
+      lastSubmitAt: entry.lastSubmitAt,
+    }));
+  }
+
+  /**
+   * Vrai quand le transport est haut et que chaque déclaration est accusée ou
+   * en vol. Un ensemble vide est vivant dès que la socket est haute.
+   */
+  get live(): boolean {
+    if (!this.#port.connected) return false;
+    if (this.#declarations.size === 0) return true;
+    for (const entry of this.#declarations.values()) {
+      if (entry.state !== "acked" && entry.state !== "submitted") return false;
+    }
+    return true;
+  }
+
+  async #drain(): Promise<void> {
+    try {
+      do {
+        this.#dirty = false;
+        await this.#runReconcile();
+      } while (this.#dirty);
+    } finally {
+      // Libéré avant la résolution : un appelant qui reprend la main voit un
+      // superviseur au repos et peut relancer un lot sans espérer.
+      this.#inFlight = null;
+    }
+  }
+
+  async #runReconcile(): Promise<void> {
+    const generation = this.#generation;
+    const batch = [...this.#declarations.values()].map((entry) => ({
+      entry,
+      declaration: entry.declaration,
+    }));
+    if (batch.length === 0) return;
+
+    for (const { entry } of batch) entry.state = "submitted";
+    const submitted = batch.map(({ declaration }) => declaration);
+
+    let outcome: RealtimeSubmissionOutcome;
+    try {
+      outcome = await this.#port.submit(submitted);
+    } catch (error) {
+      // Échec de transport : les déclarations restent en vol. L'erreur est
+      // conservée pour le diagnostic mais ne condamne pas le lot.
+      if (generation !== this.#generation) return;
+      const at = Date.now();
+      for (const { entry, declaration } of batch) {
+        if (!sameTarget(entry.declaration, declaration)) continue;
+        entry.lastError = error;
+        entry.lastSubmitAt = at;
+      }
+      return;
+    }
+
+    // Un reset survenu pendant le vol a déjà invalidé ce lot : ni accusé ni
+    // refus, l'état courant appartient au reset.
+    if (generation !== this.#generation) return;
+
+    const at = Date.now();
+    for (const { entry, declaration } of batch) {
+      // Cible changée pendant le vol : ce lot a soumis l'ancienne ; la
+      // déclaration courante sera couverte par le second lot.
+      if (!sameTarget(entry.declaration, declaration)) continue;
+      entry.lastSubmitAt = at;
+      if (outcome.status === "accepted") {
+        entry.state = "acked";
+        entry.lastError = null;
+      } else {
+        entry.state = "unacked";
+        entry.lastError = outcome.error ?? null;
+      }
+    }
+  }
+}

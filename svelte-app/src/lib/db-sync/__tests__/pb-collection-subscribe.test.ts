@@ -324,7 +324,7 @@ describe("pb-collection — déclarations realtime", () => {
     expect(sdk.listenerCount("events/*")).toBe(0);
   });
 
-  it("le reset de session retire les déclarations du transport", async () => {
+  it("le reset de session retire les déclarations du transport et l'état app-side", async () => {
     const col = eventsCollection();
     col.subscribe();
     await reconcileAccepted();
@@ -333,8 +333,14 @@ describe("pb-collection — déclarations realtime", () => {
     await resetSessionRealtime("logout");
 
     expect(sdk.listenerCount("events/*")).toBe(0);
-    // L'état app-side de la collection n'est pas touché par ce reset : les
-    // boucles `resetRealtime` de l'orchestrateur s'en chargent.
+    // La carte app-side suit les déclarations de session : une entrée dont la
+    // déclaration a été retirée est morte (`isRegistered` la coupe), sinon le
+    // prochain `setupRealtime` croirait le scope encore armé.
+    expect(col.isRegistered()).toBe(false);
+
+    // Le prochain chemin de données redéclare la portée.
+    col.subscribe();
     expect(col.isRegistered()).toBe(true);
+    expect(getSessionRealtime().diagnostics()).toHaveLength(1);
   });
 });

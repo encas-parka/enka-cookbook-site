@@ -47,8 +47,11 @@ import { waitForTick } from "./harness/wait-for-tick";
 import { makeEvent, TEST_EVENT_ID } from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-import { pb, syncRegistry } from "$lib/db-sync/pb-sync";
-import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
+import { pb } from "$lib/db-sync/pb-sync";
+import {
+  peekSessionRealtime,
+  resetSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 
 const OTHER_EVENT_ID = "t12event00000002";
 
@@ -170,7 +173,11 @@ describe("ProductsStore — garde de transition de scope", () => {
       fake.collection = originalCollection;
     }
 
-    await syncRegistry.get("products")!.setupRealtime!();
-    expect(syncRegistry.get("products")!.realtimeActive).toBe(true);
+    await productsStore.setupRealtime();
+    expect(
+      peekSessionRealtime()
+        ?.diagnostics()
+        .some((declaration) => declaration.topic.startsWith("products/")),
+    ).toBe(true);
   });
 });

@@ -70,11 +70,31 @@ import {
 } from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-import { db, syncRegistry } from "$lib/db-sync/pb-sync";
+import { db } from "$lib/db-sync/pb-sync";
 import {
+  peekSessionRealtime,
   resetSessionRealtime,
   reconcileSessionRealtime,
 } from "$lib/db-sync/session-realtime";
+
+/** Déclarations de session d'une collection (topic préfixé). */
+function declarationsFor(collection: string) {
+  return (
+    peekSessionRealtime()
+      ?.diagnostics()
+      .filter((declaration) =>
+        declaration.topic.startsWith(`${collection}/`),
+      ) ?? []
+  );
+}
+
+function liveFor(collection: string): boolean {
+  const keys = declarationsFor(collection).map(
+    (declaration) => declaration.key,
+  );
+  if (keys.length === 0) return false;
+  return peekSessionRealtime()?.supervisor.liveFor(keys) ?? false;
+}
 
 /**
  * Fait rejeter toute souscription SSE de la collection tant que le patch est
@@ -158,30 +178,27 @@ describe("ProductsStore — sync initiale + réactivité (pb-sync)", () => {
       first.restore();
     }
 
-    const productsParticipant = syncRegistry.get("products");
-    const purchasesParticipant = syncRegistry.get("purchases");
-    expect(productsParticipant?.setupRealtime).toBeDefined();
-    expect(productsParticipant?.resetRealtime).toBeDefined();
-    // Le refus porte sur le lot : les deux collections restent enregistrées
+    // Le refus porte sur le lot : les deux collections restent déclarées
     // (`unacked`), aucune n'est vivante — l'erreur est exposée côté products.
-    expect(productsParticipant!.realtimeActive).toBe(true);
-    expect(productsParticipant!.realtimeLive).toBe(false);
-    expect(purchasesParticipant!.realtimeActive).toBe(true);
-    expect(purchasesParticipant!.realtimeLive).toBe(false);
+    expect(declarationsFor("products").length).toBeGreaterThan(0);
+    expect(declarationsFor("purchases").length).toBeGreaterThan(0);
+    expect(liveFor("products")).toBe(false);
+    expect(liveFor("purchases")).toBe(false);
 
     await reconcileSessionRealtime();
     await waitForTick(2);
-    expect(productsParticipant!.realtimeActive).toBe(true);
-    expect(productsParticipant!.realtimeLive).toBe(true);
-    expect(purchasesParticipant!.realtimeLive).toBe(true);
+    expect(declarationsFor("products").length).toBeGreaterThan(0);
+    expect(liveFor("products")).toBe(true);
+    expect(liveFor("purchases")).toBe(true);
 
-    // Un wipe global invalide la paire ; le ré-armement la restaure.
-    productsParticipant!.resetRealtime!();
-    expect(productsParticipant!.realtimeActive).toBe(false);
-    expect(purchasesParticipant!.realtimeActive).toBe(false);
-    await productsParticipant!.setupRealtime!();
-    expect(productsParticipant!.realtimeActive).toBe(true);
-    expect(purchasesParticipant!.realtimeActive).toBe(true);
+    // Un reset de session invalide la paire ; le ré-armement du store la
+    // restaure.
+    await resetSessionRealtime("logout");
+    expect(declarationsFor("products")).toEqual([]);
+    expect(declarationsFor("purchases")).toEqual([]);
+    await productsStore.setupRealtime();
+    expect(declarationsFor("products").length).toBeGreaterThan(0);
+    expect(declarationsFor("purchases").length).toBeGreaterThan(0);
   });
 
   it("écriture Dexie brute → liveQuery → modèle mis à jour (réactivité pure)", async () => {

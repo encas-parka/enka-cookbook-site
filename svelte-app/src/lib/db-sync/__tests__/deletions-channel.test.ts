@@ -34,10 +34,16 @@ import {
 } from "$lib/db-sync/deletions-channel";
 import {
   getSessionRealtime,
+  peekSessionRealtime,
   resetSessionRealtime,
 } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 import type { DeletionRecord } from "$lib/db-sync/aw-db";
+
+/** La session porte-t-elle la déclaration `deletions` ? (état, pas socket) */
+function deletionsDeclared(): boolean {
+  return peekSessionRealtime()?.has("deletions") ?? false;
+}
 
 /** Timestamp PB canonique, décalé pour un ordre lexical stable. */
 function pbStamp(offsetMs = 0): string {
@@ -137,7 +143,7 @@ describe("canal deletions", () => {
       topic: "deletions/*",
       state: "acked",
     });
-    expect(channel.realtimeActive).toBe(true);
+    expect(deletionsDeclared()).toBe(true);
 
     const stone = makeTombstone({
       targetCollection: "products",
@@ -217,12 +223,12 @@ describe("canal deletions", () => {
       // Logout d'identité : voie fermée, miroir et déclaration retirés.
       await channel.purgeLocal();
       await resetSessionRealtime("logout");
-      expect(channel.realtimeActive).toBe(false);
+      expect(deletionsDeclared()).toBe(false);
 
       // Login B : la même déclaration est réinstallée et la voie rouverte.
       await channel.setupRealtime();
       await waitForTick(2);
-      expect(channel.realtimeActive).toBe(true);
+      expect(deletionsDeclared()).toBe(true);
 
       // B possède une ligne au même id : elle vient d'un autre grant.
       await putRow("products", { id: targetId });
@@ -298,12 +304,12 @@ describe("canal deletions", () => {
 
     await channel.setupRealtime();
     await waitForTick(2);
-    expect(channel.realtimeActive).toBe(true);
+    expect(deletionsDeclared()).toBe(true);
 
     await resetSessionRealtime("logout");
 
     // Reset : la déclaration quitte le superviseur et le transport.
-    expect(channel.realtimeActive).toBe(false);
+    expect(deletionsDeclared()).toBe(false);
     expect(
       getSessionRealtime()
         .diagnostics()
@@ -323,13 +329,13 @@ describe("canal deletions", () => {
     await db.deletions.put(makeTombstone());
     await channel.setupRealtime();
     await waitForTick(2);
-    expect(channel.realtimeActive).toBe(true);
+    expect(deletionsDeclared()).toBe(true);
 
     await channel.purgeLocal();
 
     expect(await db.deletions.count()).toBe(0);
     // La déclaration appartient à la session : la purge ne la retire pas.
-    expect(channel.realtimeActive).toBe(true);
+    expect(deletionsDeclared()).toBe(true);
 
     // Une tombstone livrée après la purge n'écrit ni miroir ni cible.
     await putRow("products", { id: "product00000013" });
@@ -344,7 +350,7 @@ describe("canal deletions", () => {
     expect(await db.deletions.get(stone.id)).toBeUndefined();
 
     await resetSessionRealtime("logout");
-    expect(channel.realtimeActive).toBe(false);
+    expect(deletionsDeclared()).toBe(false);
   });
 
   it("SSE delete (cron serveur) — retire le miroir local sans toucher la cible", async () => {

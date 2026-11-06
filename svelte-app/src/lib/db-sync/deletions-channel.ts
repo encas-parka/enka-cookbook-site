@@ -53,6 +53,8 @@ import { getSessionRealtime, peekSessionRealtime } from "./session-realtime";
 export interface DeletionsChannel extends SyncParticipant {
   /** Purge toutes les tombstones locales non encore consommées. */
   drain(): Promise<void>;
+  /** Déclare le topic `deletions/*` à la session (idempotent). */
+  setupRealtime(): Promise<void>;
 }
 
 /**
@@ -244,12 +246,41 @@ export function createDeletionsChannel(
     }
   }
 
+  /**
+   * Crée la déclaration de session (clé et topic fixes). Idempotent : une
+   * déclaration déjà portée est remplacée, pas empilée ; la voie de données
+   * est rouverte à chaque ouverture de portée (login après purge).
+   */
+  function declareRealtime(): void {
+    deliveryAllowed = true;
+    if (declarationRegistered()) {
+      console.log("[deletions] realtime déjà déclaré");
+      return;
+    }
+    getSessionRealtime().declare({
+      key: DECLARATION_KEY,
+      topic: DECLARATION_TOPIC,
+      onEvent: (event) => {
+        // Le superviseur n'attend pas les handlers : la livraison porte ses
+        // propres gardes (époque d'identité, voie de données).
+        void handleEvent(event as { action: string; record: DeletionRecord });
+      },
+    });
+    console.log("[deletions] déclaration SSE");
+  }
+
   return {
     id: "deletions",
     scope: "auth-scoped",
 
-    /** Rejoue les tombstones locales (boot, après un crash en plein drain). */
-    loadCache: () => drain(),
+    /**
+     * Rejoue les tombstones locales (boot, après un crash en plein drain) et
+     * déclare la portée de session depuis ce chemin de données.
+     */
+    async loadCache() {
+      declareRealtime();
+      await drain();
+    },
 
     async syncInitial() {
       await collection.initialFetch();
@@ -261,32 +292,9 @@ export function createDeletionsChannel(
       await drain();
     },
 
-    /**
-     * Déclare la cible `deletions/*` au superviseur (le subscribe générique
-     * de la collection ne purge pas la cible). Chaque tombstone reçue est
-     * purgée immédiatement et marquée consommée ; les actions `delete` (cron
-     * serveur) retirent le miroir local. Idempotent : la déclaration de
-     * session survit au passage, seul le reset la retire.
-     */
+    /** Déclare la cible `deletions/*` au superviseur (idempotent). */
     async setupRealtime() {
-      // Rouvre la voie de données : un login après purge repart d'un état
-      // propre, la déclaration éventuellement encore portée par la session
-      // reste valable.
-      deliveryAllowed = true;
-      if (declarationRegistered()) {
-        console.log("[deletions] realtime déjà déclaré");
-        return;
-      }
-      getSessionRealtime().declare({
-        key: DECLARATION_KEY,
-        topic: DECLARATION_TOPIC,
-        onEvent: (event) => {
-          // Le superviseur n'attend pas les handlers : la livraison porte ses
-          // propres gardes (époque d'identité, voie de données).
-          void handleEvent(event as { action: string; record: DeletionRecord });
-        },
-      });
-      console.log("[deletions] déclaration SSE");
+      declareRealtime();
     },
 
     /**
@@ -303,27 +311,6 @@ export function createDeletionsChannel(
       processed.clear();
       attempts.clear();
       await collection.clearLocal();
-    },
-
-    /** Vrai dès que la session porte la déclaration (état, pas socket). */
-    get realtimeActive() {
-      return declarationRegistered();
-    },
-
-    /**
-     * Rien à oublier app-side : la déclaration vit au superviseur, qui la
-     * ré-inscrit après un wipe du transport. Le canal ne détient plus de
-     * handle à invalider ; la voie de données reste ouverte (même identité).
-     */
-    resetRealtime(): void {},
-
-    /**
-     * Vivacité du direct : socket haute et déclaration accusée ou en vol
-     * (règle du superviseur, la même que pour une collection).
-     */
-    get realtimeLive() {
-      const session = peekSessionRealtime();
-      return session !== null && session.supervisor.liveFor([DECLARATION_KEY]);
     },
 
     drain,

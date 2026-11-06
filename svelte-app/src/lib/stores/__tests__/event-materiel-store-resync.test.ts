@@ -47,12 +47,30 @@ import {
 } from "./harness/fixtures";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
-import { db, pb, syncRegistry } from "$lib/db-sync/pb-sync";
+import { db, pb } from "$lib/db-sync/pb-sync";
 import {
+  peekSessionRealtime,
   resetSessionRealtime,
   reconcileSessionRealtime,
 } from "$lib/db-sync/session-realtime";
 import { derivePbId } from "$lib/utils/pb-id";
+
+/** Déclarations de session du scope `event_materiel` (topic préfixé). */
+function materielDeclarations() {
+  return (
+    peekSessionRealtime()
+      ?.diagnostics()
+      .filter((declaration) =>
+        declaration.topic.startsWith("event_materiel/"),
+      ) ?? []
+  );
+}
+
+function materielLive(): boolean {
+  const keys = materielDeclarations().map((declaration) => declaration.key);
+  if (keys.length === 0) return false;
+  return peekSessionRealtime()?.supervisor.liveFor(keys) ?? false;
+}
 
 /** Second event — scope-leak probe (never opened by the store). */
 const OTHER_EVENT_ID = "t07event0000002";
@@ -310,22 +328,17 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
       await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
       await waitForTick(2);
       // Rejet de protocole : enregistrée mais non vivante.
-      const rejected = syncRegistry.get("event_materiel");
-      expect(rejected?.realtimeActive).toBe(true);
-      expect(rejected?.realtimeLive).toBe(false);
+      expect(materielDeclarations().length).toBeGreaterThan(0);
+      expect(materielLive()).toBe(false);
     } finally {
       first.restore();
     }
 
-    const participant = syncRegistry.get("event_materiel");
-    expect(participant?.setupRealtime).toBeDefined();
-    expect(participant?.resetRealtime).toBeDefined();
-
     // Le superviseur rejoue la déclaration à la réconciliation suivante.
     await reconcileSessionRealtime();
     await waitForTick(2);
-    expect(participant!.realtimeActive).toBe(true);
-    expect(participant!.realtimeLive).toBe(true);
+    expect(materielDeclarations().length).toBeGreaterThan(0);
+    expect(materielLive()).toBe(true);
 
     // Preuve de bout en bout : le serveur (stub) délivre le scope courant.
     fake.emit(
@@ -340,11 +353,11 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     await waitForTick(5);
     expect(await db.eventMateriels.get("t07evem00000007")).toBeDefined();
 
-    // Un wipe global invalide la déclaration app-side ; le ré-armement la
+    // Un reset de session invalide la déclaration ; le ré-armement la
     // restaure.
-    participant!.resetRealtime!();
+    await resetSessionRealtime("logout");
     expect(eventMaterielStore.isRealtimeActive).toBe(false);
-    await participant!.setupRealtime!();
+    await eventMaterielStore.setupRealtime();
     expect(eventMaterielStore.isRealtimeActive).toBe(true);
   });
 
@@ -497,7 +510,7 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     }
 
     // Garde libérée : le ré-armement du scope courant aboutit.
-    await syncRegistry.get("event_materiel")!.setupRealtime!();
+    await eventMaterielStore.setupRealtime();
     expect(eventMaterielStore.isRealtimeActive).toBe(true);
   });
 });

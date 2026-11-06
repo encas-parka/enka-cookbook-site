@@ -15,13 +15,14 @@
  * locale du login (purge + cache Dexie, point de coupe navigation) reste
  * app-side : c'est de l'UX, pas de la sync.
  *
- * Symétrie boot/login (C3) : les déclarations realtime sont armées TOUJOURS,
- * succès ou échec de la phase réseau (le SSE armé portera les données du
- * resync à venir). L'armement est celui des participants (`setupRealtime`) ;
- * ensuite **un seul point d'entrée** pilote le transport : la réconciliation
- * du superviseur de session (`reconcileSessionRealtime`). Un resync ne
- * ré-arme aucune déclaration : elles vivent au superviseur pour la session et
- * un wipe du SDK est détecté/réparé par l'adaptateur.
+ * Symétrie boot/login (C3) : les déclarations realtime naissent du **chemin de
+ * données** des participants (`loadCache` / `setupRealtime` / `subscribe`),
+ * succès ou échec de la phase réseau (un scope local s'ouvre hors ligne). Le
+ * registre ne porte plus de capacité realtime : `startSession` ne fait que
+ * réconcilier le lot déjà déclaré, **un seul point d'entrée** du transport
+ * (`reconcileSessionRealtime`). Un resync ne ré-arme aucune déclaration :
+ * elles vivent au superviseur pour la session et un wipe du SDK est
+ * détecté/réparé par l'adaptateur.
  *
  * Contrat du statut serveur (écriture via le callback `onStatus`, l'app en
  * fait une observation de présence — `presence.ts` en dérive l'affichage) :
@@ -346,15 +347,12 @@ export class SessionOrchestrator {
     // s'arme quand même et la passe se solde par `false` (session ouverte,
     // données partielles).
 
-    // Phase 3 : realtime. Symétrie C3 — armé TOUJOURS, succès ou échec de la
-    // phase réseau. L'armement crée les déclarations de session ; la
-    // réconciliation du superviseur est ensuite le seul point d'entrée du
-    // transport (un lot en vol est « en attente », pas mort : le verdict qui
-    // suit n'attend pas le POST). Visiteur : pas de souscription (lecture
-    // publique REC-2).
+    // Phase 3 : realtime. Les déclarations de portée ont été créées par le
+    // chemin de données des participants (`loadCache`, exécuté avant cette
+    // passe) ; on ne fait ici que réconcilier le lot une fois la phase réseau
+    // connue (coalescé avec les réconciliations déjà déclenchées par chaque
+    // `declare`). Visiteur : rien n'est déclaré (lecture publique REC-2).
     if (authenticated) {
-      await this.#armRealtimeDeclarations();
-      if (isStale()) return false;
       void reconcileSessionRealtime();
       // Verdict lu APRÈS l'armement/la réconciliation — l'inverse de
       // `performResync` : le lot vient de partir, une soumission en vol est
@@ -404,25 +402,14 @@ export class SessionOrchestrator {
     }
     // Retire les déclarations de session du transport AVANT la purge : les
     // écouteurs de l'identité qui s'en va ne doivent plus recevoir de
-    // livraison. Les boucles `resetRealtime` ci-dessous restent le nettoyage
-    // app-side des participants encore sur l'ancien protocole.
+    // livraison. Le prochain login les recrée depuis le chemin de données
+    // (`loadCache`) — aucune capacité realtime au registre ne les rejoue.
     try {
       await resetSessionRealtime("logout");
     } catch (err) {
       console.error("[sync] Reset des déclarations realtime échoué:", err);
     }
     await this.purgeIdentity();
-    // Oublie les déclarations que la purge n'a pas touchées (participants
-    // publics ou page-scoped) : les handles SDK sont morts avec le wipe qui
-    // suit, `realtimeActive` redevient faux et le prochain armement de session
-    // ré-arme le scope réellement voulu.
-    for (const participant of this.#registry.withCapability("resetRealtime")) {
-      try {
-        participant.resetRealtime!();
-      } catch (err) {
-        console.error(`[sync] resetRealtime ${participant.id} échoué:`, err);
-      }
-    }
     try {
       await pb.realtime.unsubscribe();
     } catch (err) {
@@ -627,8 +614,8 @@ export class SessionOrchestrator {
    * Passe effective du resync : delta de tous les participants à
    * `syncRevalidate` (les event-scopés no-op hors scope actif ; en mode
    * visiteur, le public seul — les collections auth-scopées rejetteraient
-   * et afficheraient à tort « Serveur indisponible »), puis ré-arme du
-   * realtime manquant, puis verdict de statut.
+   * et afficheraient à tort « Serveur indisponible »), puis verdict de statut
+   * du direct (le lot déjà déclaré est réconcilié une fois).
    */
   async performResync(
     forceReconnect: boolean,
@@ -859,41 +846,6 @@ export class SessionOrchestrator {
     );
     this.#handlers.onStatus("unreachable");
     return "incomplete";
-  }
-
-  /**
-   * Arme les déclarations realtime de la session, une fois à son ouverture.
-   *
-   * Les participants déclarent leurs portées au superviseur (`setupRealtime`,
-   * idempotent par construction depuis la bascule : une portée déjà déclarée
-   * est remplacée, pas empilée) ; ce passage ne dépend donc pas de
-   * `realtimeActive`. Chaque `declare` du foyer réconcilie aussitôt : le
-   * premier lot part pendant ce passage, et le `reconcileSessionRealtime()`
-   * explicite de l'appelant le rejoint (coalescé) pour couvrir les
-   * participants qui n'ont rien déclaré de neuf.
-   *
-   * Les déclarations vivent ensuite pour toute la session : un resync ne
-   * ré-arme rien, et un wipe du SDK est réparé par l'adaptateur au lot
-   * suivant. Un participant qui échoue est journalisé sans interrompre les
-   * autres — une portée manquante ne doit pas bloquer la session.
-   */
-  async #armRealtimeDeclarations(): Promise<void> {
-    if (this.#isSuspended) return;
-    const participants = this.#registry.withCapability("setupRealtime");
-    if (participants.length === 0) return;
-    console.log(
-      `[sync] Armement des déclarations realtime: ${participants
-        .map((p) => p.id)
-        .join(", ")}`,
-    );
-    const results = await Promise.allSettled(
-      participants.map((p) => p.setupRealtime!()),
-    );
-    for (const result of results) {
-      if (result.status === "rejected") {
-        console.error("[sync] Armement realtime échoué:", result.reason);
-      }
-    }
   }
 
   /**

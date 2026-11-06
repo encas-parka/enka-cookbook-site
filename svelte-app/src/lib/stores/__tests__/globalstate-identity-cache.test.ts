@@ -339,7 +339,6 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     await globalState.hydration;
     await waitForTick(2);
 
-    const participant = syncRegistry.get("user-topics")!;
     const key = `user_${authMock.USER_A.id}`;
     const userDeclarations = () =>
       peekSessionRealtime()
@@ -349,10 +348,10 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     expect(userDeclarations().map((declaration) => declaration.key)).toEqual([
       key,
     ]);
-    expect(participant.realtimeActive).toBe(true);
+    expect(peekSessionRealtime()?.has(key)).toBe(true);
 
     // Même identité rétablie : la déclaration est remplacée, pas empilée.
-    await participant.setupRealtime!();
+    await globalState.loadLocalCache();
     expect(userDeclarations().map((declaration) => declaration.key)).toEqual([
       key,
     ]);
@@ -360,7 +359,7 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     // Le retrait appartient à la session : plus de handle app-side à oublier.
     await resetSessionRealtime("identity");
     expect(userDeclarations()).toEqual([]);
-    expect(participant.realtimeActive).toBe(false);
+    expect(peekSessionRealtime()?.has(key)).toBe(false);
   });
 
   it("changer d'identité sans logout ne laisse qu'une déclaration user_*", async () => {
@@ -395,7 +394,6 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     await globalState.hydration;
     await waitForTick(2);
 
-    const participant = syncRegistry.get("user-topics")!;
     const key = `user_${authMock.USER_A.id}`;
     const forceRefresh = vi.spyOn(eventsStore, "forceRefresh");
     let activeAtAuth: boolean | null = null;
@@ -403,7 +401,7 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     vi.mocked(authMock.logout).mockImplementationOnce(() => {
       // Au moment où l'auth s'efface, la déclaration est déjà retirée :
       // aucune livraison du topic ne peut plus être traitée.
-      activeAtAuth = participant.realtimeActive;
+      activeAtAuth = peekSessionRealtime()?.has(key) ?? false;
       currentFakePb().emitToTopic(key, { action: "team_updated" });
       authMock.reset();
     });

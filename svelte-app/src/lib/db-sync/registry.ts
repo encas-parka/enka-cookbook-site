@@ -2,16 +2,22 @@
  * db-sync — Registre SyncManager (ADR 0005)
  *
  * Chaque participant du cycle de synchronisation déclare UNE FOIS ses
- * capacités (`loadCache`, `syncInitial`, `syncRevalidate`, `setupRealtime`,
- * `resetRealtime`, `purgeLocal`, `resetCursorAndSync`), son scope et son état
- * `realtime`. Les listes codées en dur des orchestrateurs sont mortes : boot,
- * login, resync, purge et reset `team_joined` itèrent des requêtes sur ce
- * registre (`session-orchestrator.ts`).
+ * capacités de DONNÉES (`loadCache`, `syncInitial`, `syncRevalidate`,
+ * `purgeLocal`, `resetCursorAndSync`) et son scope. Les listes codées en dur
+ * des orchestrateurs sont mortes : boot, login, resync, purge et reset
+ * `team_joined` itèrent des requêtes sur ce registre
+ * (`session-orchestrator.ts`).
+ *
+ * Le temps réel n'appartient pas à ce contrat : les déclarations de session
+ * vivent au propriétaire unique `session-realtime.ts` (autour du noyau
+ * `realtime-supervisor.ts`, ADR 0011). Un participant qui arme un scope le
+ * fait depuis SON chemin de données (`loadCache` / `setupRealtime` /
+ * `subscribe`) — le registre ne sert qu'aux phases de session et à la purge.
  *
  * Self-registration : les singletons de stores s'enregistrent à leur
  * instanciation (wrapping des méthodes existantes, idempotent par id), les
- * participants non-collection (caches applicatifs, topics custom) depuis
- * GlobalState. Pas de DI, pas de câblage central.
+ * participants non-collection (caches applicatifs) depuis GlobalState. Pas de
+ * DI, pas de câblage central.
  *
  * Le test d'architecture (`__tests__/architecture.test.ts`) garantit la
  * complétude : toute collection instanciée via `createSyncCollection` est
@@ -45,39 +51,6 @@ export interface SyncParticipant {
    * l'ordre, il ne joint jamais un fetch en vol.
    */
   syncRevalidate?(): Promise<void>;
-  /** Phase 3 : SSE. Idempotent. */
-  setupRealtime?(): Promise<void>;
-  /**
-   * État de la **déclaration** realtime, pas celui du transport : `true`
-   * quand le participant n'a **rien à armer** — soit une souscription est
-   * enregistrée (elle sera soumise au prochain PB_CONNECT), soit le scope
-   * courant n'a rien à maintenir (event-scoped hors event, visiteur). Une
-   * coupure réseau ne le repasse jamais à `false`. La vivacité (socket haute
-   * + soumission acceptée) se lit via `isLive()` de la collection, jamais ici
-   * (ADR 0007 § 3). `ensureRealtime` appelle `setupRealtime` pour tout
-   * participant à `false`.
-   */
-  readonly realtimeActive: boolean;
-  /**
-   * Oublie les déclarations realtime après une remise à zéro du transport
-   * (`pb.realtime.unsubscribe()` global) : invalide l'état app-side **sans**
-   * appeler les handles SDK (déjà détruits) et **sans** toucher aux données.
-   * Requis avec `setupRealtime` (assertion d'architecture) : un participant
-   * qui sait armer doit savoir se laisser oublier, sinon la récupération 403
-   * le laisse `realtimeActive = true` sur une souscription morte.
-   */
-  resetRealtime?(): void;
-  /**
-   * Vivacité du direct (ADR 0007 §3) — getter, lu au moment du verdict de
-   * statut. `true` quand ce que le participant a réellement à maintenir est
-   * vivant : socket haute et soumissions acceptées. Un participant sans
-   * souscription à maintenir (event-scoped hors event ouvert, visiteur) rend
-   * `true` — il ne doit pas dégrader le statut de session. Requis dès que
-   * `setupRealtime` est déclaré : l'omettre ferait dire « connecté » sans
-   * preuve, le test d'architecture le refuse. Absent = participant sans
-   * déclaration realtime : le statut l'ignore.
-   */
-  readonly realtimeLive?: boolean;
   /** Purge d'identité. Absent = jamais purgé (ex. recipes public). */
   purgeLocal?(): Promise<void>;
   /** Réparation d'élargissement de grant (ADR 0001). */
@@ -90,6 +63,14 @@ export class SyncRegistry {
   /** Idempotent par id : ré-enregistrer remplace (singletons réinstanciés). */
   register(p: SyncParticipant): void {
     this.#participants.set(p.id, p);
+  }
+
+  /**
+   * Tous les participants enregistrés, dans l'ordre d'insertion. Lecture
+   * d'introspection (tests d'architecture, inventaire) — aucun tri garanti.
+   */
+  all(): SyncParticipant[] {
+    return [...this.#participants.values()];
   }
 
   byScope(scope: SyncScope): SyncParticipant[] {

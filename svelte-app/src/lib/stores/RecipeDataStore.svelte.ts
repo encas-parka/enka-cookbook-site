@@ -119,35 +119,14 @@ class RecipeDataStore {
     // rattrape) — PAS de loadCache/syncInitial (le boot visiteur chargerait
     // les catalogues : à périmètre constant, le visiteur = recettes seul).
     // Le SSE est page-scoped : `setupRealtime` no-op tant que la page recette
-    // n'a pas initialisé le store (`#realtimeWanted`). Données publiques :
-    // pas de purge d'identité.
+    // n'a pas initialisé le store (`#realtimeWanted`) — hors contrat du
+    // registre. Données publiques : pas de purge d'identité.
     const store = this;
     for (const id of ["ingredients", "categories"] as const) {
       syncRegistry.register({
         id,
         scope: "public",
         syncRevalidate: () => store.syncRevalidate(),
-        setupRealtime: () => store.setupRealtime(),
-        resetRealtime: () => {
-          store.#ingredientsCollection.forgetSubscriptions();
-          store.#categoriesCollection.forgetSubscriptions();
-        },
-        get realtimeActive() {
-          if (!store.#realtimeWanted) return true;
-          const collection =
-            id === "ingredients"
-              ? store.#ingredientsCollection
-              : store.#categoriesCollection;
-          return collection.isRegistered();
-        },
-        get realtimeLive() {
-          if (!store.#realtimeWanted) return true;
-          const collection =
-            id === "ingredients"
-              ? store.#ingredientsCollection
-              : store.#categoriesCollection;
-          return collection.isLive();
-        },
       });
     }
   }

@@ -156,21 +156,12 @@ function makeCollection() {
 }
 
 function makeParticipant(
-  collection: ReturnType<typeof makeCollection>,
+  _collection: ReturnType<typeof makeCollection>,
 ): SyncParticipant {
   return {
     id: "events",
     scope: "auth-scoped",
-    setupRealtime: async () => {
-      collection.ensureSubscribed();
-    },
-    resetRealtime: () => collection.forgetSubscriptions(),
-    get realtimeActive() {
-      return collection.isRegistered();
-    },
-    get realtimeLive() {
-      return collection.isLive();
-    },
+    syncRevalidate: async () => {},
   };
 }
 

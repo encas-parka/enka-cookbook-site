@@ -159,27 +159,14 @@ export class EventMaterielStore {
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant event-scoped —
     // exclu des phases de session (boot/login), revalidation no-op hors
-    // event actif. Le realtime est armé par initializeForEvent ; la capacité
-    // `setupRealtime` le rend ré-armable par l'orchestrateur.
+    // event actif. Le realtime est armé par initializeForEvent (chemin de
+    // données du scope), hors contrat du registre.
     const store = this;
     syncRegistry.register({
       id: "event_materiel",
       scope: "event-scoped",
       syncRevalidate: () => store.syncRevalidate(),
-      setupRealtime: () => store.setupRealtime(),
-      resetRealtime: () => store.#collection.forgetSubscriptions(),
       purgeLocal: () => store.purgeLocal(),
-      get realtimeActive() {
-        return store.isRealtimeActive;
-      },
-      get realtimeLive() {
-        // Hors event ouvert ou hors session, le store n'a rien à maintenir :
-        // il ne doit pas dégrader le statut de session.
-        if (!globalState.isAuthenticated || store.#currentEventId === null) {
-          return true;
-        }
-        return store.#collection.isLive();
-      },
     });
   }
 

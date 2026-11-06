@@ -23,7 +23,6 @@ import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import {
   getSessionRealtime,
   onSessionStableDisconnect,
-  peekSessionRealtime,
 } from "$lib/db-sync/session-realtime";
 import { route } from "$lib/router";
 
@@ -190,41 +189,23 @@ class GlobalState {
     }
 
     // Participants non-collection (ADR 0005) : déclarés une fois — la purge
-    // des joinLinks et l'abonnement au topic utilisateur sont consommés par
+    // des joinLinks et l'ouverture du topic utilisateur sont consommées par
     // l'orchestrateur via le registre, comme n'importe quel participant.
     syncRegistry.register({
       id: "joinLinks-cache",
       scope: "auth-scoped",
       purgeLocal: () => db.joinLinks.clear(),
-      realtimeActive: false,
     });
     const state = this;
-    const userTopicKey = (): string | null => {
-      const uid = state.userId;
-      return uid ? `user_${uid}` : null;
-    };
     syncRegistry.register({
       id: "user-topics",
       scope: "auth-scoped",
-      setupRealtime: () => {
+      // Le topic naît du chemin de données de session (boot/login), comme
+      // les collections : `loadLocalCache` ouvre la portée, le foyer de
+      // session la retire au reset d'identité.
+      loadCache: () => {
         const uid = state.userId;
         return uid ? state.#setupUserRealtime(uid) : Promise.resolve();
-      },
-      // Le topic appartient à la session : c'est `resetSessionRealtime`
-      // (`endSession`) qui le retire du transport, avant l'effacement de
-      // l'authentification (ADR 0007 §2). Aucun handle app-side à oublier.
-      resetRealtime: () => {},
-      get realtimeActive() {
-        const key = userTopicKey();
-        if (!key) return false;
-        return peekSessionRealtime()?.has(key) ?? false;
-      },
-      get realtimeLive() {
-        // Sans session, le topic n'a rien à maintenir.
-        if (!state.isAuthenticated) return true;
-        const key = userTopicKey();
-        if (!key) return true;
-        return peekSessionRealtime()?.supervisor.liveFor([key]) ?? false;
       },
     });
   }

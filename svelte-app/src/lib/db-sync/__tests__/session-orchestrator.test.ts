@@ -10,13 +10,11 @@
  *    « connected » UNIQUEMENT sur resync complet ET SSE haut — un resync
  *    réussi avec SSE mort n'affiche pas « connecté » (le retour du SSE
  *    repassera par un resync) ; aucun statut sur un succès sans resync ;
- *  - C3 : le realtime s'arme TOUJOURS à l'ouverture de session, succès ou
- *    échec de la phase réseau ; une session remplacée en vol (isStale)
- *    n'écrit rien et ne souscrit rien ;
- *  - ensureRealtime : startSession arme les déclarations de session une fois
- *    (participants déclarant `setupRealtime`, event-scoped compris) ; un
- *    resync ne ré-arme rien et passe par la seule réconciliation du
- *    superviseur ;
+ *  - C3 : les déclarations realtime naissent du chemin de données des
+ *    participants ; l'orchestrateur réconcilie le lot à l'ouverture de
+ *    session, succès ou échec de la phase réseau ; une session remplacée en
+ *    vol (isStale) n'écrit rien et ne réconcilie rien ;
+ *  - un resync réconcilie une fois, sans rejouer les phases d'ouverture ;
  *  - périmètres : visiteur = public seul (syncRevalidate comme phases de
  *    session), sans realtime ; authentifié = tous, y compris les
  *    event-scopés à la revalidation (no-op hors scope actif) mais exclus
@@ -146,7 +144,6 @@ type Capability =
   | "loadCache"
   | "syncInitial"
   | "syncRevalidate"
-  | "setupRealtime"
   | "purgeLocal"
   | "resetCursorAndSync";
 
@@ -156,19 +153,11 @@ function stubParticipant(
   options: {
     scope?: SyncScope;
     caps?: Partial<Record<Capability, () => Promise<void>>>;
-    realtimeActive?: boolean;
-    /** Invalidation app-side après un wipe transport (sync). */
-    resetRealtime?: () => void;
-    /** Vivacité dynamique — getter lu par le verdict de statut. */
-    realtimeLive?: () => boolean;
-    /** État d'enregistrement dynamique — getter lu par le ré-armement. */
-    realtimeActiveGetter?: () => boolean;
   } = {},
 ): SyncParticipant {
   const participant: SyncParticipant = {
     id,
     scope: options.scope ?? "auth-scoped",
-    realtimeActive: options.realtimeActive ?? false,
   };
   for (const [capability, impl] of Object.entries(options.caps ?? {})) {
     Object.defineProperty(participant, capability, {
@@ -177,21 +166,6 @@ function stubParticipant(
         (() => {
           return Promise.resolve();
         }),
-    });
-  }
-  if (options.resetRealtime) {
-    Object.defineProperty(participant, "resetRealtime", {
-      value: options.resetRealtime,
-    });
-  }
-  if (options.realtimeActiveGetter) {
-    Object.defineProperty(participant, "realtimeActive", {
-      get: options.realtimeActiveGetter,
-    });
-  }
-  if (options.realtimeLive) {
-    Object.defineProperty(participant, "realtimeLive", {
-      get: options.realtimeLive,
     });
   }
   return participant;
@@ -301,41 +275,31 @@ describe("resync — contrat du statut serveur", () => {
 });
 
 describe("resync — périmètres et réconciliation unique", () => {
-  it("startSession arme les déclarations une fois ; un resync ne ré-arme personne", async () => {
+  it("startSession réconcilie une fois ; un resync ne re-déclare rien côté registre", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const declared = stubParticipant("déclaré", {
-      caps: { setupRealtime: vi.fn(async () => {}) },
-      realtimeActive: false,
+      caps: { syncInitial: vi.fn(async () => {}) },
     });
-    const active = stubParticipant("actif", {
-      caps: { setupRealtime: vi.fn(async () => {}) },
-      realtimeActive: true,
-    });
-    // Opt-out explicite (ex. cache sans surface SSE) : pas de setupRealtime,
-    // l'armement ne l'appelle jamais.
-    const sansCapability = stubParticipant("sans-capability", {
-      realtimeActive: false,
-    });
+    const sansCapability = stubParticipant("sans-capability");
     registry.register(declared);
-    registry.register(active);
     registry.register(sansCapability);
     realtimeState.isConnected = true;
 
     await orchestrator.startSession({ userId: "user123456789" }, () => false);
 
-    // L'armement ne dépend pas de `realtimeActive` : une portée déjà déclarée
-    // est remplacée, pas empilée.
-    expect(declared.setupRealtime).toHaveBeenCalledTimes(1);
-    expect(active.setupRealtime).toHaveBeenCalledTimes(1);
-    expect(sansCapability.setupRealtime).toBeUndefined();
+    // Les déclarations naissent du chemin de données des participants ; le
+    // registre ne porte plus de capacité realtime qu'un passage d'armement
+    // pourrait rappeler. L'orchestrateur ne fait que réconcilier le lot.
+    expect(declared.syncInitial).toHaveBeenCalledTimes(1);
     expect(sessionState.reconciles).toBeGreaterThanOrEqual(1);
 
+    const reconcilesAfterSession = sessionState.reconciles;
     await orchestrator.performResync(false, "visibility");
 
-    // Le resync ne rappelle aucun setupRealtime : la réconciliation est le
-    // seul point d'entrée du transport.
-    expect(declared.setupRealtime).toHaveBeenCalledTimes(1);
-    expect(active.setupRealtime).toHaveBeenCalledTimes(1);
+    // Une passe de resync réconcilie une fois de plus, sans rejouer les
+    // phases d'ouverture.
+    expect(declared.syncInitial).toHaveBeenCalledTimes(1);
+    expect(sessionState.reconciles).toBeGreaterThan(reconcilesAfterSession);
     expect(statuses).toEqual(["connected"]);
   });
 
@@ -355,29 +319,13 @@ describe("resync — périmètres et réconciliation unique", () => {
     expect(ensureRealtimeSignals).not.toHaveBeenCalled();
   });
 
-  it("startSession arme aussi un participant event-scoped (sans filtre de scope)", async () => {
-    const { registry, orchestrator } = makeHarness();
-    const scoped = stubParticipant("event-scoped", {
-      scope: "event-scoped",
-      caps: { setupRealtime: vi.fn(async () => {}) },
-    });
-    registry.register(scoped);
-    realtimeState.isConnected = true;
-
-    await orchestrator.startSession({ userId: "user123456789" }, () => false);
-
-    expect(scoped.setupRealtime).toHaveBeenCalledTimes(1);
-  });
-
-  it("visiteur : public seul à la revalidation, jamais de phase realtime", async () => {
+  it("visiteur : public seul à la revalidation, aucune déclaration de session", async () => {
     const { registry, orchestrator } = makeHarness(false);
     const publik = stubParticipant("public", {
       scope: "public",
       caps: {
         syncRevalidate: vi.fn(async () => {}),
-        setupRealtime: vi.fn(async () => {}),
       },
-      realtimeActive: false,
     });
     const prive = stubParticipant("prive", {
       caps: { syncRevalidate: vi.fn(async () => {}) },
@@ -397,7 +345,7 @@ describe("resync — périmètres et réconciliation unique", () => {
     expect(prive.syncRevalidate).not.toHaveBeenCalled();
     expect(scoped.syncRevalidate).not.toHaveBeenCalled();
     // Pas de souscription en visiteur : lecture publique REC-2.
-    expect(publik.setupRealtime).not.toHaveBeenCalled();
+    expect(sessionState.reconciles).toBe(0);
   });
 
   it("authentifié : les event-scopés revalident (no-op hors scope actif)", async () => {
@@ -416,14 +364,13 @@ describe("resync — périmètres et réconciliation unique", () => {
 });
 
 describe("startSession — le même chemin boot = login", () => {
-  it("échec de la phase réseau → false, « unreachable », realtime quand même armé (C3)", async () => {
+  it("échec de la phase réseau → false, « unreachable », lot réconcilié quand même (C3)", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {
       caps: {
         syncInitial: vi.fn(async () => {
           throw new Error("serveur indisponible");
         }),
-        setupRealtime: vi.fn(async () => {}),
       },
     });
     registry.register(participant);
@@ -435,7 +382,9 @@ describe("startSession — le même chemin boot = login", () => {
 
     expect(outcome).toBe(false);
     expect(statuses).toEqual(["unreachable"]);
-    expect(participant.setupRealtime).toHaveBeenCalledTimes(1);
+    // Un direct déclaré hors ligne portera les données du resync à venir :
+    // le lot est réconcilié même quand la phase réseau échoue.
+    expect(sessionState.reconciles).toBeGreaterThanOrEqual(1);
   });
 
   it("succès → true, aucun statut écrit", async () => {
@@ -443,7 +392,6 @@ describe("startSession — le même chemin boot = login", () => {
     const participant = stubParticipant("a", {
       caps: {
         syncInitial: vi.fn(async () => {}),
-        setupRealtime: vi.fn(async () => {}),
       },
     });
     registry.register(participant);
@@ -455,17 +403,15 @@ describe("startSession — le même chemin boot = login", () => {
 
     expect(outcome).toBe(true);
     expect(statuses).toEqual([]);
-    expect(participant.setupRealtime).toHaveBeenCalledTimes(1);
   });
 
-  it("session remplacée en vol (isStale) → false, rien souscrit, rien affiché", async () => {
+  it("session remplacée en vol (isStale) → false, rien réconcilié, rien affiché", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {
       caps: {
         syncInitial: vi.fn(async () => {
           throw new Error("serveur indisponible");
         }),
-        setupRealtime: vi.fn(async () => {}),
       },
     });
     registry.register(participant);
@@ -478,10 +424,10 @@ describe("startSession — le même chemin boot = login", () => {
     expect(outcome).toBe(false);
     // La session n'est plus la bonne : pas de verdict affiché pour elle.
     expect(statuses).toEqual([]);
-    expect(participant.setupRealtime).not.toHaveBeenCalled();
+    expect(sessionState.reconciles).toBe(0);
   });
 
-  it("visiteur : syncInitial du public seul, jamais de setupRealtime", async () => {
+  it("visiteur : syncInitial du public seul, aucune déclaration de session", async () => {
     const { registry, orchestrator } = makeHarness(true);
     const publik = stubParticipant("public", {
       scope: "public",
@@ -507,7 +453,7 @@ describe("startSession — le même chemin boot = login", () => {
     expect(publik.syncInitial).toHaveBeenCalledTimes(1);
     expect(prive.syncInitial).not.toHaveBeenCalled();
     expect(scoped.syncInitial).not.toHaveBeenCalled();
-    expect(publik.setupRealtime).toBeUndefined();
+    expect(sessionState.reconciles).toBe(0);
   });
 
   it("visiteur : échec de la phase réseau → « unreachable »", async () => {
@@ -653,10 +599,13 @@ describe("endSession — fermeture ordonnée", () => {
     expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
   });
 
-  it("invalide aussi les participants non purgés (déclarations page-scoped) avant le transport", async () => {
+  it("retire les déclarations de session avant la purge et le transport", async () => {
     const { registry, orchestrator } = makeHarness();
     // Même journal que le mock de pb-realtime (vidé par le beforeEach).
     const order = signalsState.order;
+    sessionState.resetImpl = async () => {
+      order.push("reset");
+    };
     registry.register(
       stubParticipant("purgé", {
         caps: {
@@ -664,15 +613,6 @@ describe("endSession — fermeture ordonnée", () => {
             order.push("purge");
           }),
         },
-        resetRealtime: () => order.push("reset-purgé"),
-      }),
-    );
-    // Données publiques / page-scoped : pas de purge, mais une déclaration
-    // realtime à oublier.
-    registry.register(
-      stubParticipant("public", {
-        scope: "public",
-        resetRealtime: () => order.push("reset-public"),
       }),
     );
     realtimeState.unsubscribe.mockImplementation(async () => {
@@ -681,13 +621,11 @@ describe("endSession — fermeture ordonnée", () => {
 
     await orchestrator.endSession();
 
-    expect(order).toEqual([
-      "signals",
-      "purge",
-      "reset-purgé",
-      "reset-public",
-      "transport",
-    ]);
+    // Le reset (`logout`) précède la purge : les écouteurs de l'identité qui
+    // s'en va ne reçoivent plus de livraison. Aucune capacité realtime du
+    // registre n'est rejouée.
+    expect(order).toEqual(["signals", "reset", "purge", "transport"]);
+    expect(sessionState.resets).toEqual(["logout"]);
   });
 
   it("purge et fermeture du transport survivent à un teardown de signaux en échec", async () => {
@@ -975,7 +913,6 @@ describe("refresh proactif — préambule de session et de resync", () => {
     const participant = stubParticipant("a", {
       caps: {
         syncInitial: vi.fn(async () => {}),
-        setupRealtime: vi.fn(async () => {}),
       },
     });
     registry.register(participant);
@@ -990,7 +927,6 @@ describe("refresh proactif — préambule de session et de resync", () => {
     expect(outcome).toBe(false);
     expect(onAuthError).toHaveBeenCalledTimes(1);
     expect(participant.syncInitial).not.toHaveBeenCalled();
-    expect(participant.setupRealtime).not.toHaveBeenCalled();
     expect(statuses).toEqual([]);
   });
 
@@ -1000,7 +936,6 @@ describe("refresh proactif — préambule de session et de resync", () => {
     const participant = stubParticipant("a", {
       caps: {
         syncInitial: vi.fn(async () => {}),
-        setupRealtime: vi.fn(async () => {}),
       },
     });
     registry.register(participant);
@@ -1015,7 +950,6 @@ describe("refresh proactif — préambule de session et de resync", () => {
     expect(outcome).toBe(true);
     expect(onAuthError).not.toHaveBeenCalled();
     expect(statuses).toEqual([]);
-    expect(participant.setupRealtime).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1066,14 +1000,13 @@ describe("401 remontés par les fetchs de phase", () => {
     expect(statuses).toEqual(["unreachable"]);
   });
 
-  it("startSession : un syncInitial en 401 → onAuthError, false, realtime non armé", async () => {
+  it("startSession : un syncInitial en 401 → onAuthError, false, aucun statut", async () => {
     const { registry, statuses, onAuthError, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {
       caps: {
         syncInitial: vi.fn(async () => {
           throw authRefusal(401);
         }),
-        setupRealtime: vi.fn(async () => {}),
       },
     });
     registry.register(participant);
@@ -1085,7 +1018,6 @@ describe("401 remontés par les fetchs de phase", () => {
 
     expect(outcome).toBe(false);
     expect(onAuthError).toHaveBeenCalledTimes(1);
-    expect(participant.setupRealtime).not.toHaveBeenCalled();
     expect(statuses).toEqual([]);
   });
 });
@@ -1197,14 +1129,13 @@ describe("400/403/404 — ni session expirée ni serveur injoignable", () => {
     expect(statuses).toEqual(["unreachable"]);
   });
 
-  it("startSession : un 403 n'interrompt pas la session — realtime armé, aucune modale", async () => {
+  it("startSession : un 403 n'interrompt pas la session — lot réconcilié, aucune modale", async () => {
     const { registry, statuses, onAuthError, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {
       caps: {
         syncInitial: vi.fn(async () => {
           throw forbiddenFailure(403);
         }),
-        setupRealtime: vi.fn(async () => {}),
       },
     });
     registry.register(participant);
@@ -1219,7 +1150,7 @@ describe("400/403/404 — ni session expirée ni serveur injoignable", () => {
     // doit pas interrompre l'utilisateur.
     expect(outcome).toBe(false);
     expect(onAuthError).not.toHaveBeenCalled();
-    expect(participant.setupRealtime).toHaveBeenCalledTimes(1);
+    expect(sessionState.reconciles).toBeGreaterThanOrEqual(1);
     expect(statuses).toEqual([]);
   });
 });
@@ -1227,7 +1158,6 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
   it("un 403 observé par le superviseur resette l'identité puis réconcilie, sans statut", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const order: string[] = [];
-    const setupRealtime = vi.fn(async () => {});
     const revalidate = vi.fn(async () => {
       order.push("resync");
     });
@@ -1238,9 +1168,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     };
     registry.register(
       stubParticipant("a", {
-        caps: { setupRealtime, syncRevalidate: revalidate },
-        realtimeActive: true,
-        resetRealtime: () => {},
+        caps: { syncRevalidate: revalidate },
       }),
     );
     sessionState.live = false;
@@ -1253,9 +1181,6 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
 
     // Séquence du ticket : reset d'identité PUIS resync de constatation.
     expect(order).toEqual(["reset", "resync"]);
-    // Aucune récupération par participant : la déclaration conserve son état
-    // au superviseur, seul le transport est remis à zéro.
-    expect(setupRealtime).not.toHaveBeenCalled();
     // La récupération n'écrit AUCUN statut elle-même : le seul statut est
     // celui du resync de constatation, qui observe encore le direct dégradé.
     expect(statuses).toEqual(["realtime-unavailable"]);
@@ -1272,7 +1197,6 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     registry.register(
       stubParticipant("a", {
         caps: { syncRevalidate: revalidate },
-        realtimeActive: true,
       }),
     );
     let releaseReset!: () => void;
@@ -1308,7 +1232,6 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
       registry.register(
         stubParticipant("a", {
           caps: { syncRevalidate: revalidate },
-          realtimeActive: true,
         }),
       );
       sessionState.live = false;
@@ -1338,7 +1261,6 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     registry.register(
       stubParticipant("a", {
         caps: { syncRevalidate: revalidate },
-        realtimeActive: true,
       }),
     );
     sessionState.live = false;
@@ -1365,8 +1287,6 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     registry.register(
       stubParticipant("a", {
         caps: { syncRevalidate: vi.fn(async () => {}) },
-        realtimeActive: true,
-        realtimeLive: () => false,
       }),
     );
     sessionState.live = false;
@@ -1389,9 +1309,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     const { registry, statuses, orchestrator } = makeHarness();
     registry.register(
       stubParticipant("a", {
-        caps: { setupRealtime: vi.fn(async () => {}) },
-        realtimeActive: true,
-        realtimeLive: () => false,
+        caps: { syncRevalidate: vi.fn(async () => {}) },
       }),
     );
     sessionState.live = false;
@@ -1403,12 +1321,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
 
   it("toutes les déclarations vivantes + socket haute : connected", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
-    registry.register(
-      stubParticipant("a", {
-        realtimeActive: true,
-        realtimeLive: () => true,
-      }),
-    );
+    registry.register(stubParticipant("a", {}));
     sessionState.live = true;
 
     await orchestrator.performResync(false, "visibility");
@@ -1479,7 +1392,6 @@ describe("suspension — transition d'identité externe", () => {
       caps: {
         syncInitial: vi.fn(async () => {}),
         syncRevalidate: vi.fn(async () => {}),
-        setupRealtime: vi.fn(async () => {}),
       },
     });
     registry.register(participant);
@@ -1499,7 +1411,6 @@ describe("suspension — transition d'identité externe", () => {
     expect(outcome).toBe(false);
     expect(participant.syncInitial).not.toHaveBeenCalled();
     expect(participant.syncRevalidate).not.toHaveBeenCalled();
-    expect(participant.setupRealtime).not.toHaveBeenCalled();
     expect(statuses).toEqual([]);
   });
 

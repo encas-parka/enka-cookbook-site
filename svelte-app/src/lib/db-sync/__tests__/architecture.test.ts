@@ -87,11 +87,7 @@ describe("frontière lib db-sync", () => {
 
 describe("complétude du registre SyncManager", () => {
   it("chaque createSyncCollection instanciée est couverte par un participant", () => {
-    // realtimeActive est porté par tout participant par contrat — cette
-    // requête énumère donc l'ensemble du registre.
-    const participantIds = syncRegistry
-      .withCapability("realtimeActive")
-      .map((p) => p.id);
+    const participantIds = syncRegistry.all().map((p) => p.id);
 
     const unregistered = registeredCollectionNames().filter(
       (name) => !participantIds.includes(name),
@@ -100,23 +96,33 @@ describe("complétude du registre SyncManager", () => {
     expect(unregistered).toEqual([]);
   });
 
-  it("setupRealtime exige realtimeLive et resetRealtime", () => {
-    // Un participant qui sait armer une déclaration doit savoir la rendre
-    // vivante (statut) et l'oublier (récupération après wipe SDK).
-    const offenders = syncRegistry
-      .withCapability("setupRealtime")
-      .filter(
-        (p) => p.realtimeLive === undefined || p.resetRealtime === undefined,
-      )
+  it("tout participant porte au moins une capacité de données", () => {
+    // Un participant vide n'a plus de propriétaire : ni cache, ni fetch, ni
+    // purge, ni réparation de curseur. Le temps réel ne compte pas — il vit
+    // au superviseur de session, pas au registre.
+    const DATA_CAPABILITIES = [
+      "loadCache",
+      "syncInitial",
+      "syncRevalidate",
+      "purgeLocal",
+      "resetCursorAndSync",
+    ] as const;
+    const empty = syncRegistry
+      .all()
+      .filter((p) => DATA_CAPABILITIES.every((key) => p[key] === undefined))
       .map((p) => p.id);
 
-    expect(offenders).toEqual([]);
+    expect(empty).toEqual([]);
   });
 
-  it("realtimeLive sans setupRealtime est une anomalie (opt-out = aucun des deux)", () => {
+  it("syncInitial exige syncRevalidate (le rattrapage intra-session)", () => {
+    // Une session ouverte sans capacité de rattrapage ne pourrait jamais
+    // récupérer un delta manqué : c'est un trou de données, pas un opt-out.
     const offenders = syncRegistry
-      .withCapability("realtimeLive")
-      .filter((p) => p.setupRealtime === undefined)
+      .all()
+      .filter(
+        (p) => p.syncInitial !== undefined && p.syncRevalidate === undefined,
+      )
       .map((p) => p.id);
 
     expect(offenders).toEqual([]);
@@ -128,7 +134,7 @@ describe("complétude du registre SyncManager", () => {
     // participant — c'est le durcissement qui rend le seam de prod
     // vérifiable depuis le seul point d'entrée réel.
     const participantIds = syncRegistry
-      .withCapability("realtimeActive")
+      .all()
       .map((p) => p.id)
       .sort();
 

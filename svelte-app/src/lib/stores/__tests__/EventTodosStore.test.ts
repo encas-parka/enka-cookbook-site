@@ -42,6 +42,7 @@ import { clearDexie } from "./harness/seed-dexie";
 import { pbDate } from "./harness/stub-pb";
 import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
 import {
+  peekSessionRealtime,
   resetSessionRealtime,
   reconcileSessionRealtime,
 } from "$lib/db-sync/session-realtime";
@@ -49,7 +50,6 @@ import { IntentKey, intentSlots } from "$lib/db-sync/intent-key";
 import {
   db,
   pb,
-  syncRegistry,
   PB_BATCH_MAX_REQUESTS,
   PartialBatchError,
 } from "$lib/db-sync/pb-sync";
@@ -65,6 +65,22 @@ const TODO_ID_3 = "t13todo000000003";
 
 const T0 = new Date("2026-06-08T10:00:00.000Z");
 const T1 = new Date("2026-06-08T11:30:00.000Z");
+
+/** Déclarations de session du scope `event_todos` (topic préfixé). */
+function todoDeclarations() {
+  return (
+    peekSessionRealtime()
+      ?.diagnostics()
+      .filter((declaration) => declaration.topic.startsWith("event_todos/")) ??
+    []
+  );
+}
+
+function todoLive(): boolean {
+  const keys = todoDeclarations().map((declaration) => declaration.key);
+  if (keys.length === 0) return false;
+  return peekSessionRealtime()?.supervisor.liveFor(keys) ?? false;
+}
 
 /** PB row for the `event_todos` collection. */
 function makeEventTodoRecord(
@@ -315,23 +331,18 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
       await waitForTick(2);
       // Rejet de protocole : la déclaration reste enregistrée (`unacked`),
       // mais le participant n'est pas vivant et l'erreur est exposée.
-      const rejected = syncRegistry.get("event_todos");
-      expect(rejected?.realtimeActive).toBe(true);
-      expect(rejected?.realtimeLive).toBe(false);
+      expect(todoDeclarations().length).toBeGreaterThan(0);
+      expect(todoLive()).toBe(false);
     } finally {
       first.restore();
     }
-
-    const participant = syncRegistry.get("event_todos");
-    expect(participant?.setupRealtime).toBeDefined();
-    expect(participant?.resetRealtime).toBeDefined();
 
     // La réconciliation suivante re-soumet (aucun écouteur orphelin) et le
     // participant redevient vivant.
     await reconcileSessionRealtime();
     await waitForTick(2);
-    expect(participant!.realtimeActive).toBe(true);
-    expect(participant!.realtimeLive).toBe(true);
+    expect(todoDeclarations().length).toBeGreaterThan(0);
+    expect(todoLive()).toBe(true);
 
     // Le stub délivre le filtre du scope courant.
     fake.emit(
@@ -346,9 +357,9 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     await waitForTick(5);
     expect(await db.eventTodos.get("t13todo000000099")).toBeDefined();
 
-    participant!.resetRealtime!();
+    await resetSessionRealtime("logout");
     expect(eventTodosStore.isRealtimeActive).toBe(false);
-    await participant!.setupRealtime!();
+    await eventTodosStore.setupRealtime();
     expect(eventTodosStore.isRealtimeActive).toBe(true);
   });
 
@@ -490,7 +501,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
       fake.collection = originalCollection;
     }
 
-    await syncRegistry.get("event_todos")!.setupRealtime!();
+    await eventTodosStore.setupRealtime();
     expect(eventTodosStore.isRealtimeActive).toBe(true);
   });
 

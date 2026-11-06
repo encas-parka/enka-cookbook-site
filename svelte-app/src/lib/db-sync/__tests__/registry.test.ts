@@ -4,6 +4,9 @@
  * Unit test pur : aucun module de store n'est importé ici — le singleton
  * `syncRegistry` est vide à l'entrée du fichier (isolation vitest par
  * fichier de test). Les participants utilisés sont des stubs minimaux.
+ *
+ * Le registre ne décrit que des capacités de DONNÉES : le temps réel vit au
+ * superviseur de session (ADR 0011), pas ici.
  */
 import { describe, it, expect } from "vitest";
 import {
@@ -18,7 +21,6 @@ const participant = (
 ): SyncParticipant => ({
   id: "p1",
   scope: "auth-scoped",
-  realtimeActive: false,
   ...overrides,
 });
 
@@ -36,16 +38,15 @@ describe("SyncRegistry", () => {
 
     const beta = syncRegistry.get("beta");
     expect(beta?.scope).toBe("auth-scoped");
-    expect(
-      syncRegistry
-        .withCapability("realtimeActive")
-        .filter((p) => p.id === "beta"),
-    ).toHaveLength(1);
+    expect(syncRegistry.all().filter((p) => p.id === "beta")).toHaveLength(1);
   });
 
-  it("byScope filtre par scope", () => {
+  it("all() énumère tout le registre, byScope filtre par scope", () => {
     syncRegistry.register(participant({ id: "pub", scope: "public" }));
     syncRegistry.register(participant({ id: "evt", scope: "event-scoped" }));
+
+    const allIds = syncRegistry.all().map((p) => p.id);
+    expect(allIds).toEqual(expect.arrayContaining(["pub", "evt"]));
 
     const publicIds = syncRegistry.byScope("public").map((p) => p.id);
     expect(publicIds).toContain("pub");
@@ -65,19 +66,23 @@ describe("SyncRegistry", () => {
     expect(withPurge).not.toContain("sans-purge");
   });
 
-  it("realtimeActive est lu dynamiquement (getter du participant)", () => {
+  it("withCapability lit les getters dynamiquement", () => {
     let armed = false;
     syncRegistry.register({
       id: "dynamique",
       scope: "auth-scoped",
-      get realtimeActive() {
-        return armed;
+      get resetCursorAndSync() {
+        return armed ? async () => {} : undefined;
       },
     });
 
-    expect(syncRegistry.get("dynamique")?.realtimeActive).toBe(false);
+    expect(
+      syncRegistry.withCapability("resetCursorAndSync").map((p) => p.id),
+    ).not.toContain("dynamique");
     armed = true;
-    expect(syncRegistry.get("dynamique")?.realtimeActive).toBe(true);
+    expect(
+      syncRegistry.withCapability("resetCursorAndSync").map((p) => p.id),
+    ).toContain("dynamique");
   });
 });
 

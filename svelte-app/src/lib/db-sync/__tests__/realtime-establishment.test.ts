@@ -91,16 +91,6 @@ function makeParticipant(): {
       id: "events",
       scope: "auth-scoped",
       syncRevalidate: async () => {},
-      setupRealtime: async () => {
-        collection.ensureSubscribed();
-      },
-      resetRealtime: () => collection.forgetSubscriptions(),
-      get realtimeActive() {
-        return collection.isRegistered();
-      },
-      get realtimeLive() {
-        return collection.isLive();
-      },
     },
   };
 }
@@ -142,9 +132,9 @@ describe("soumission en attente — le verdict de resync ne dégrade pas", () =>
     const statuses: string[] = [];
     const orchestrator = makeOrchestrator(registry, statuses);
 
-    // La déclaration appartient au participant : l'armement de session la
+    // La déclaration appartient au participant : son chemin de données la
     // pose, puis la réconciliation du superviseur est le seul point d'entrée.
-    await participant.setupRealtime!();
+    collection.ensureSubscribed();
     await orchestrator.performResync(false, "visibility");
 
     // Soumission non réglée : la déclaration est `submitted`, vivante.
@@ -169,15 +159,13 @@ describe("soumission en attente — le verdict de resync ne dégrade pas", () =>
     expect(statuses).toEqual(["connected"]);
   });
 
-  it("login : une déclaration en vol pendant l'armement n'écrit pas de dégradé", async () => {
+  it("login : des déclarations posées par le chemin de données n'écrivent pas de dégradé", async () => {
     const registry = new SyncRegistry();
     for (const key of ["un", "deux"]) {
       registry.register({
         id: key,
         scope: "auth-scoped",
-        realtimeActive: false,
-        resetRealtime: () => {},
-        setupRealtime: async () => {
+        loadCache: async () => {
           getSessionRealtime().declare({ key, topic: key });
         },
       });
@@ -185,6 +173,11 @@ describe("soumission en attente — le verdict de resync ne dégrade pas", () =>
     const statuses: string[] = [];
     const orchestrator = makeOrchestrator(registry, statuses);
 
+    // Ouverture de session : le chemin de données des participants déclare
+    // (loadLocalCache est exécuté avant startSession en prod).
+    for (const participant of registry.all()) {
+      await participant.loadCache!();
+    }
     const outcome = await orchestrator.startSession(
       { userId: "user123456789" },
       () => false,

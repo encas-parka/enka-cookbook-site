@@ -67,7 +67,7 @@ import {
   reportRealtimeAuthMismatch,
 } from "./realtime-auth-mismatch";
 import { declareSyncedCollection } from "./registry";
-import { getSessionRealtime } from "./session-realtime";
+import { getSessionRealtime, peekSessionRealtime } from "./session-realtime";
 import type { RealtimeDeclaration } from "./realtime-supervisor";
 import type {
   PbFetchOptions,
@@ -1380,6 +1380,7 @@ export function createSyncCollection<T extends PbDoc>(
   function subscribeToCollection(
     subOptions?: PbSubscribeOptions,
   ): PbSubscriptionRef {
+    pruneStaleEntries();
     const subId = `${collectionName}_${++subCounter}`;
     const resolvedFilter = resolveFilter(pb, subOptions);
     const topic = subOptions?.record ?? "*";
@@ -1567,6 +1568,7 @@ export function createSyncCollection<T extends PbDoc>(
   function ensureSubscribed(
     subOptions?: PbSubscribeOptions,
   ): PbSubscriptionRef | null {
+    pruneStaleEntries();
     const resolvedFilter = resolveFilter(pb, subOptions) ?? null;
     const topic = subOptions?.record ?? "*";
     const resolvedQuery = queryIdentity(subOptions?.query);
@@ -1583,11 +1585,37 @@ export function createSyncCollection<T extends PbDoc>(
   }
 
   /**
+   * Réconcilie la map app-side avec les déclarations de session : une entrée
+   * dont la déclaration n'existe plus (reset de session) est morte et doit
+   * disparaître. Sans cette coupe, `isRegistered()` croirait le scope encore
+   * armé et le `setupRealtime` suivant ne le redéclarerait jamais — les
+   * participants publics, qui n'ont pas de `purgeLocal`, en dépendent.
+   *
+   * À l'inverse, un wipe du transport ne retire pas la déclaration
+   * (`reset("auth-mismatch")` la conserve) : l'entrée reste, l'adaptateur
+   * ré-inscrit la cible au lot suivant.
+   */
+  function pruneStaleEntries(): void {
+    const session = peekSessionRealtime();
+    if (session === null) return;
+    let dropped = false;
+    for (const [key, entry] of subscriptions) {
+      if (session.has(key)) continue;
+      entry.active = false;
+      entry.stopSettled?.();
+      subscriptions.delete(key);
+      dropped = true;
+    }
+    if (dropped) onSubscriptionChange?.(subscriptions.size > 0);
+  }
+
+  /**
    * Une souscription est enregistrée dès qu'une entrée vit dans la map —
    * même pendant un backoff de reconnexion. C'est la sémantique consommée par
-   * `realtimeActive` du registre et par l'idempotence des `setupRealtime`.
+   * l'idempotence des `setupRealtime`.
    */
   function isRegistered(): boolean {
+    pruneStaleEntries();
     return subscriptions.size > 0;
   }
 
@@ -1602,6 +1630,7 @@ export function createSyncCollection<T extends PbDoc>(
    * superviseur.
    */
   function isLive(): boolean {
+    pruneStaleEntries();
     if (subscriptions.size === 0) return false;
     return getSessionRealtime().supervisor.liveFor([...subscriptions.keys()]);
   }
@@ -1612,6 +1641,7 @@ export function createSyncCollection<T extends PbDoc>(
    */
   function lastError(): unknown {
     if (subscriptionError !== null) return subscriptionError;
+    pruneStaleEntries();
     const session = getSessionRealtime();
     for (const diagnostic of session.diagnostics()) {
       if (subscriptions.has(diagnostic.key) && diagnostic.lastError) {

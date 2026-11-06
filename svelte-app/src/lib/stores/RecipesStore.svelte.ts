@@ -90,14 +90,6 @@ class RecipesStore {
       loadCache: () => store.loadCache(),
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
-      setupRealtime: () => store.setupRealtime(),
-      resetRealtime: () => store.#collection.forgetSubscriptions(),
-      get realtimeActive() {
-        return store.#collection.isRegistered();
-      },
-      get realtimeLive() {
-        return store.#collection.isLive();
-      },
     });
   }
 
@@ -141,6 +133,11 @@ class RecipesStore {
   // =============================================================================
 
   async loadCache(): Promise<void> {
+    // Déclaration de session depuis le chemin de données : le cache local
+    // s'ouvre au boot/login (visiteur compris — `setupRealtime` no-op alors).
+    await this.setupRealtime().catch((err) =>
+      console.error("[RecipesStore] Déclaration realtime échouée:", err),
+    );
     if (this.#isInitialized) {
       console.log("[RecipesStore] Cache déjà chargé");
       return;

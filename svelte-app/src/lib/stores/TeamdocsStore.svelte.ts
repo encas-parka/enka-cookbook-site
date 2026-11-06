@@ -38,16 +38,8 @@ export class TeamdocsStore {
       loadCache: () => store.loadCache(),
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
-      setupRealtime: () => store.setupRealtime(),
-      resetRealtime: () => store.#collection.forgetSubscriptions(),
       purgeLocal: () => store.purgeLocal(),
       resetCursorAndSync: () => store.resetCursorAndSync(),
-      get realtimeActive() {
-        return store.isRealtimeActive;
-      },
-      get realtimeLive() {
-        return store.#collection.isLive();
-      },
     });
   }
 
@@ -116,6 +108,10 @@ export class TeamdocsStore {
   // =============================================================================
 
   async loadCache(): Promise<void> {
+    // Déclaration de session depuis le chemin de données (boot/login).
+    await this.setupRealtime().catch((err) =>
+      console.error("[TeamdocsStore] Déclaration realtime échouée:", err),
+    );
     if (this.#isInitialized) return;
 
     this.#loading = true;

@@ -266,8 +266,8 @@ class ProductsStore {
     // charge au flux page event. La purge passe par softReset.
     //
     // Le SSE est armé par `initialize` (flux page event) et ré-armable par
-    // l'orchestrateur via `setupRealtime` : chaque participant suit sa propre
-    // collection, et `realtimeActive` vaut « rien à armer » hors scope.
+    // `setupRealtime` : chaque participant suit sa propre collection, et
+    // « rien à armer » vaut hors scope (event fermé).
     //
     // Politique d'échec du durcissement : syncRevalidate ne rethrow pas — un
     // échec partiel se lit sur lastSync non rafraîchi (null = store sans
@@ -290,33 +290,6 @@ class ProductsStore {
           }
         },
         purgeLocal: () => store.softReset(),
-        setupRealtime: () => store.setupRealtime(),
-        resetRealtime: () => {
-          store.#productsCollection.forgetSubscriptions();
-          store.#purchasesCollection.forgetSubscriptions();
-        },
-        get realtimeActive() {
-          if (!globalState.isAuthenticated || store.#currentEventId === null) {
-            return true;
-          }
-          const collection =
-            id === "products"
-              ? store.#productsCollection
-              : store.#purchasesCollection;
-          return collection.isRegistered();
-        },
-        get realtimeLive() {
-          // Hors event ouvert ou hors session, le store n'a rien à maintenir :
-          // il ne doit pas dégrader le statut de session.
-          if (!globalState.isAuthenticated || store.#currentEventId === null) {
-            return true;
-          }
-          const collection =
-            id === "products"
-              ? store.#productsCollection
-              : store.#purchasesCollection;
-          return collection.isLive();
-        },
       });
     }
   }

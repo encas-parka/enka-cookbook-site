@@ -135,7 +135,7 @@ import { waitForTick } from "./harness/wait-for-tick";
 import { makeEvent, T1 } from "./harness/fixtures";
 import { globalState } from "$lib/stores/GlobalState.svelte";
 import { initRealtimeSignals } from "$lib/db-sync/pb-realtime";
-import { syncRegistry } from "$lib/db-sync/pb-sync";
+import { peekSessionRealtime } from "$lib/db-sync/session-realtime";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
@@ -268,9 +268,14 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     // L'échec réseau n'est pas une erreur d'auth : l'issue se lit sur le
     // verdict d'hydratation (toast différé), authError reste réservé à l'auth.
     expect(globalState.authError).toBeNull();
-    // Symétrie C3 : le SSE s'arme malgré l'échec de la phase réseau (le
-    // resync à venir portera les données) — épinglé au niveau registre.
-    expect(syncRegistry.get("events")?.realtimeActive).toBe(true);
+    // Symétrie C3 : la déclaration SSE naît du chemin de données (loadCache)
+    // malgré l'échec de la phase réseau (le resync à venir portera les
+    // données) — épinglé au superviseur de session.
+    expect(
+      peekSessionRealtime()
+        ?.diagnostics()
+        .some((declaration) => declaration.topic.startsWith("events/")),
+    ).toBe(true);
   });
 
   it("le verdict d'hydratation survit à la fin de la phase réseau", async () => {

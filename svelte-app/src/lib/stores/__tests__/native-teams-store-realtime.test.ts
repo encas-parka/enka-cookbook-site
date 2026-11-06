@@ -12,8 +12,8 @@
  *  - la déclaration survit aux redéclarations (remplacée, jamais empilée) ;
  *  - un reset de session la retire ; une livraison déjà en file n'écrit plus
  *    dans l'état de l'identité close ;
- *  - le store ne détient plus de handle app-side : son `resetRealtime` est un
- *    no-op et l'état `realtimeActive`/`realtimeLive` se lit au superviseur.
+ *  - le store ne détient plus de handle app-side : l'état vit au superviseur
+ *    (`has`/`liveFor`), pas dans un getter de participant.
  *
  * Le chargement manuel (`#loadTeams`, table enrichie, file de revalidation)
  * reste la dette fichée — il est exercé ici tel quel, jamais réécrit.
@@ -37,7 +37,6 @@ import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
 import { T0, T1 } from "./harness/fixtures";
 import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
-import { syncRegistry } from "$lib/db-sync/pb-sync";
 import {
   peekSessionRealtime,
   resetSessionRealtime,
@@ -65,6 +64,14 @@ function teamsDeclarations() {
   );
 }
 
+function teamsDeclared(): boolean {
+  return peekSessionRealtime()?.has(TEAM_KEY) ?? false;
+}
+
+function teamsLive(): boolean {
+  return peekSessionRealtime()?.supervisor.liveFor([TEAM_KEY]) ?? false;
+}
+
 describe("NativeTeamsStore — déclaration SSE de session", () => {
   beforeEach(async () => {
     currentFakePb().reset();
@@ -77,7 +84,6 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
   it("un changement reçu en direct rafraîchit les équipes par le superviseur", async () => {
     const fake = currentFakePb();
     fake.seed("teams", [serverTeam()]);
-    const participant = syncRegistry.get("teams")!;
 
     // Sans déclaration, la livraison n'a aucun chemin app-side.
     fake.emit("teams", "update", serverTeam(TEAM_ID, "Ignored"));
@@ -89,7 +95,7 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
     expect(teamsDeclarations().map((declaration) => declaration.topic)).toEqual(
       ["teams/*"],
     );
-    expect(participant.realtimeActive).toBe(true);
+    expect(teamsDeclared()).toBe(true);
     await waitForTick(3);
 
     // La livraison passe par l'écouteur réellement branché par le superviseur.
@@ -98,7 +104,7 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
 
     expect(fake.fetchCalls("teams")).toHaveLength(1);
     expect(nativeTeamsStore.teams.map((team) => team.id)).toEqual([TEAM_ID]);
-    expect(participant.realtimeLive).toBe(true);
+    expect(teamsLive()).toBe(true);
   });
 
   it("redéclarer remplace la déclaration sans l'empiler", async () => {
@@ -109,15 +115,14 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
     await waitForTick(3);
 
     expect(teamsDeclarations()).toHaveLength(1);
-    // Le no-op app-side ne retire rien : la déclaration appartient à la session.
-    syncRegistry.get("teams")!.resetRealtime!();
+    // La déclaration appartient à la session : une redéclaration la remplace.
+    await nativeTeamsStore.setupRealtime();
     expect(teamsDeclarations()).toHaveLength(1);
   });
 
   it("le reset de session retire la déclaration ; aucune livraison tardive n'écrit", async () => {
     const fake = currentFakePb();
     fake.seed("teams", [serverTeam()]);
-    const participant = syncRegistry.get("teams")!;
 
     // Capture l'écouteur réellement branché : c'est la livraison « déjà en
     // file » au moment du reset, que le SDK peut encore remettre au handler.
@@ -145,8 +150,8 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
       await waitForTick(3);
 
       expect(teamsDeclarations()).toEqual([]);
-      expect(participant.realtimeActive).toBe(false);
-      expect(participant.realtimeLive).toBe(false);
+      expect(teamsDeclared()).toBe(false);
+      expect(teamsLive()).toBe(false);
 
       inFlight({ action: "update", record: serverTeam() });
       await waitForTick(5);
@@ -158,17 +163,16 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
     }
   });
 
-  it("l'état du registre se lit au superviseur, sans nouvelle déclaration", async () => {
+  it("l'état de session se lit au superviseur, sans nouvelle déclaration", async () => {
     await nativeTeamsStore.setupRealtime();
     await waitForTick(3);
-    const participant = syncRegistry.get("teams")!;
-    expect(participant.realtimeActive).toBe(true);
+    expect(teamsDeclared()).toBe(true);
 
     await resetSessionRealtime("logout");
-    // Lecture d'état (chemin de l'introspection du registre) : elle ne doit
-    // rien recréer — la déclaration retirée reste retirée.
-    expect(participant.realtimeActive).toBe(false);
-    expect(participant.realtimeLive).toBe(false);
+    // Lecture d'état (chemin d'introspection) : elle ne doit rien recréer —
+    // la déclaration retirée reste retirée.
+    expect(teamsDeclared()).toBe(false);
+    expect(teamsLive()).toBe(false);
     expect(teamsDeclarations()).toEqual([]);
   });
 });

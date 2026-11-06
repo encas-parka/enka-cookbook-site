@@ -271,7 +271,7 @@ export class PresenceTracker {
     this.apply({ type: "sse-down" });
   }
 
-  /** Verdict de direct de l'orchestrateur (`realtimeLive` de la session). */
+  /** Verdict de direct de l'orchestrateur (vivacité du superviseur). */
   recordRealtime(live: boolean): void {
     this.apply({ type: "realtime", live });
   }

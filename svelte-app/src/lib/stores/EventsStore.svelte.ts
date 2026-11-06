@@ -108,16 +108,8 @@ export class EventsStore {
       loadCache: () => store.loadCache(),
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
-      setupRealtime: () => store.setupRealtime(),
-      resetRealtime: () => store.#collection.forgetSubscriptions(),
       purgeLocal: () => store.purgeLocal(),
       resetCursorAndSync: () => store.resetCursorAndSync(),
-      get realtimeActive() {
-        return store.#collection.isRegistered();
-      },
-      get realtimeLive() {
-        return store.#collection.isLive();
-      },
     });
   }
 
@@ -285,6 +277,15 @@ export class EventsStore {
    * Les données sont déjà disponibles via bridgeToMap (liveQuery)
    */
   async loadCache(): Promise<void> {
+    // Déclaration de session : le cache local est le point où une portée
+    // s'ouvre (boot, login, retour de page), hors ligne compris. Idempotent —
+    // un scope déjà déclaré n'est pas empilé. Best-effort : un échec de
+    // déclaration ne condamne pas le chargement du cache.
+    if (globalState.isAuthenticated) {
+      await this.setupRealtime().catch((err) =>
+        console.error("[EventsStore] Déclaration realtime échouée:", err),
+      );
+    }
     if (this.#isInitialized) {
       console.log("[EventsStore] Cache déjà chargé");
       return;

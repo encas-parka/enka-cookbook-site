@@ -116,28 +116,12 @@ export class NativeTeamsStore {
       loadCache: () => store.loadCache(),
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
-      setupRealtime: () => store.setupRealtime(),
-      // La déclaration SSE appartient à la session : c'est
-      // `resetSessionRealtime("logout" | "identity")` qui la retire du
-      // transport. Aucun handle app-side à oublier.
-      resetRealtime: () => {},
       purgeLocal: () => store.destroy(),
       // `teams` n'a pas de curseur : la revalidation est déjà un full qui
       // purge les équipes absentes. Le départ d'une équipe (retrait de son
       // `members`, sans bump d'`updated`) est donc vu par ce full, comme les
       // collections à curseur le sont par `resetCursor` + full.
       resetCursorAndSync: () => store.syncRevalidate(),
-      get realtimeActive() {
-        return store.#declarationRegistered();
-      },
-      get realtimeLive() {
-        // Lecture d'état du registre : ne jamais créer la session (elle
-        // armerait le transport comme effet de bord).
-        return (
-          peekSessionRealtime()?.supervisor.liveFor([TEAMS_DECLARATION_KEY]) ??
-          false
-        );
-      },
     });
   }
 
@@ -206,6 +190,10 @@ export class NativeTeamsStore {
    * Phase 1 : Charger les équipes depuis le cache IndexedDB
    */
   async loadCache(): Promise<void> {
+    // Déclaration de session depuis le chemin de données (boot/login).
+    await this.setupRealtime().catch((err) =>
+      console.error("[NativeTeamsStore] Déclaration realtime échouée:", err),
+    );
     if (this.#isInitialized) return;
 
     const userId = globalState.userId;

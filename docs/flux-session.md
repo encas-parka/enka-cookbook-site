@@ -311,11 +311,12 @@ suivant repart d'un état neuf).
 l'issue d'un lot (`session-realtime.ts` désigne le `403` à l'orchestrateur).
 L'orchestrateur fait **une** récupération par session, en une séquence :
 `reset("auth-mismatch")` — les déclarations sont conservées, retirées du
-transport puis rejouées en un lot — puis un resync de constatation
-(`realtime-recovery`). Le signal de connexion appartient à l'adaptateur et
-survit au retrait des topics de données (pas de wipe global, pas de reset de
-signaux). La récupération n'écrit **aucun statut** : le resync de constatation
-écrit `connected` ou `realtime-unavailable`. Un second 403 journalise et ne
+transport — puis la socket est **recyclée** (`recycleSocket` : map SDK vidée,
+`disconnect()` efface le `clientId`, `PB_CONNECT` ré-armé) et le lot est rejoué.
+Sans `clientId` neuf, le serveur refuse le rejeu (l'auth est liée à la socket).
+Puis un resync de constatation (`realtime-recovery`). La récupération n'écrit
+**aucun statut** : le resync de constatation écrit `connected` ou
+`realtime-unavailable`. Un second 403 journalise et ne
 programme rien — pas de boucle, pas de rechargement forcé. L'heuristique
 « déclaration enregistrée mais non vivante » a disparu : un refus de transport
 laisse les déclarations en vol et attend la reconnexion (`PB_CONNECT` →
@@ -331,7 +332,7 @@ les transitions inter-onglets (ticket 07) sont désormais actés. Le statut
 seule socket ni un agrégat par participant (ticket 09). Le protocole de
 récupération 403 est une séquence unique : reset d'identité (`auth-mismatch`)
 puis réconciliation, une fois par session ; l'heuristique « enregistrée mais
-non vivante » a disparu. Restent les anciens protocoles et capacités mortes
-(tickets 10 et 11), et l'écart `startSession` → booléen : l'union discriminée
-existe dans la lib, il reste à la remonter à la frontière pour que l'app
-distingue les quatre causes de `false`.
+non vivante » a disparu. Les tickets 10 et 11 ont supprimé les capacités
+realtime mortes et les anciens protocoles. Reste l'écart `startSession` →
+booléen : l'union discriminée existe dans la lib, il reste à la remonter à la
+frontière pour que l'app distingue les quatre causes de `false`.

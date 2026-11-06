@@ -285,9 +285,10 @@ pour déclencher l'envoi ; la coalescence microtask du SDK et
 `sdkTopicFor()` (clé SDK réversible). Extras hors port :
 `onStableDisconnect()` (signal de statut débouncé). Suites :
 [realtime-transport.test.ts](svelte-app/src/lib/db-sync/__tests__/realtime-transport.test.ts)
-(16 cas, faux SDK scriptable : accepter/rejeter/différer, map rejouée, wipe) et
+(23 cas, faux SDK scriptable : accepter/rejeter/différer, map rejouée, wipe,
+recyclage de socket) et
 [realtime-transport-conformance.test.ts](svelte-app/src/lib/db-sync/__tests__/realtime-transport-conformance.test.ts)
-(8 cas contre le SDK réel, branchés sur `submit`/`withdraw`/`onConnect`). Le
+(11 cas contre le SDK réel, branchés sur `submit`/`withdraw`/`onConnect`/`recycleSocket`). Le
 harnais de 03 est extrait dans `__tests__/harness/realtime-sdk.ts` et partagé
 (03 inchangée sur le fond). Aussi livré : le noyau porte `query` (option
 opaque) dans `RealtimeDeclaration` et son identité de cible (`sameTarget`),
@@ -533,16 +534,17 @@ mocks de test de l'ancien module.
 Préservé, et par quel test :
 
 - **preuve positive à chaque connexion** (`up` → `presence.recordSseUp`) :
-  `session-realtime-signals.test.ts` › « consomme la première connexion puis
-  notifie les reconnexions » ; le reducer de présence reste couvert par
-  `presence.test.ts`.
+  `session-realtime-signals.test.ts` épingle l'émission `up` ;
+  `realtime-presence-wiring.test.ts` épingle le **pont réel**
+  (`wireRealtimePresence` → `presence.state.realtime === "up"`, serveur
+  joignable) ; le reducer de présence reste couvert par `presence.test.ts`.
 - **resync après reconnexion, pas à la première** :
   `session-realtime-signals.test.ts` (compteur `onSessionRealtimeReconnect`
   à 0 sur la première, 1 ensuite, re-consommé après `closeSessionRealtime`).
 - **perte stable débouncée → `recordSseDown`** :
-  `session-realtime-stable-disconnect.test.ts` et
-  `realtime-transport.test.ts` (debounce 3 s, micro-coupure guérie,
-  débranchement propre ignoré).
+  `session-realtime-stable-disconnect.test.ts` (debounce, micro-coupure,
+  débranchement propre) et `realtime-presence-wiring.test.ts` (pont →
+  `presence.state.realtime === "down"`, une reconnexion le réfute).
 - **fin de session sans `unsubscribe` global** :
   `session-orchestrator.test.ts` (`endSession` signaux → reset → purge,
   `pb.realtime.unsubscribe` jamais appelé ; `suspend` idempotent) ;
@@ -640,7 +642,7 @@ _(recommandations d'investigation — l'orchestrateur tranche)_
   Vérifié : suites ciblées 5 fichiers / 69 tests, 0 rouge (`/tmp/orchestrate/tests-04-final.log`) ; `bun run check` 0 erreur / 0 warning (204 fichiers, `/tmp/orchestrate/check-04.log`) ; `bun run check:cycles` aucun nouveau cycle (`/tmp/orchestrate/cycles-04.log`) ; `bun fmt` sur les fichiers du diff. Suite complète différée au portail.
   Correctif post-livraison (`onDisconnect` paresseux, piège 12) : `7ee6c392` fix(db-sync): ne prendre onDisconnect qu'à l'armement du signal stable · `e0a2672a` docs(db-sync): consigner la possession paresseuse de onDisconnect. Vérifié : 4 suites / 57 tests (`/tmp/orchestrate/tests-04-fix-final.log`) ; `bun run check` 0/0 (`/tmp/orchestrate/check-04-fix.log`).
 - **05** — `8002bd14` feat(db-sync): foyer d'instance du superviseur temps réel de session · `d7916a7b` feat(db-sync): les collections déclarent au superviseur temps réel (tiers 2+3, indissociables : l'orchestrateur réconcilie et `endSession` retire les déclarations) · `32c80ec4` test(db-sync): prouver la sortie de marche 1 du superviseur · `f66dd69a` docs(db-sync): consigner le câblage de session temps réel.
-  Vérifié : `src/lib/db-sync` + `src/lib/stores/__tests__` → 72 fichiers / 639 tests, 0 rouge (`/tmp/orchestrate/tests-05-broad.log`) ; scénario de sortie 1/1 (`/tmp/orchestrate/tests-05-final-scenario.log`) ; `bun run check` 0 erreur / 0 warning (`/tmp/orchestrate/check-05-final.log`) ; `bun run check:cycles` aucun nouveau cycle (`/tmp/orchestrate/cycles-05.log`) ; `bun fmt` sur le diff. Suite complète différée au portail.
+  Vérifié : `src/lib/db-sync` + `src/lib/stores/__tests__` → 72 fichiers / 639 tests, 0 rouge (`/tmp/orchestrate/tests-05-broad.log`) ; scénario de sortie 2 fichiers / 3 tests (`/tmp/orchestrate/tests-05-final-scenario.log`) ; `bun run check` 0 erreur / 0 warning (`/tmp/orchestrate/check-05-final.log`) ; `bun run check:cycles` aucun nouveau cycle (`/tmp/orchestrate/cycles-05.log`) ; `bun fmt` sur le diff. Suite complète différée au portail.
 - **05 — corrections de revue croisée** — `29749d73` fix(db-sync): détecter un wipe SDK et retirer une déclaration sans collatéral · `b8d9863b` test(db-sync): rendre l'inventaire temps réel aveugle au porteur · `e2dff75c` fix(db-sync): durcir l'issue des lots et la vivacité par déclaration · `ac04a222` docs(tracker): rectifier les critères des tickets adaptateur et collection.
   Vérifié : `src/lib/db-sync` + `src/lib/stores/__tests__` → 73 fichiers / 645 tests, 0 rouge (`/tmp/orchestrate/tests-round2-broad.log`) ; `bun run check` 0/0 (`/tmp/orchestrate/check-round2b.log`) ; `bun run check:cycles` aucun nouveau cycle (`/tmp/orchestrate/cycles-round2.log`) ; `bun fmt` sur le diff. `established` sur échec de transport couvert (`/tmp/orchestrate/tests-round2-6a.log`). Suite complète différée au portail.
 - **06** — `64bbbbb7` refactor(db-sync): faire déclarer le canal deletions par la session · `8320b1d0` test(db-sync): épingler la déclaration de session du canal deletions · `06145cf1` docs(db-sync): consigner la déclaration de session du canal deletions · `755f0045` docs(tracker): close deletions-declare ticket.
@@ -659,3 +661,9 @@ _(recommandations d'investigation — l'orchestrateur tranche)_
   Vérifié : suite ciblée round 2 → 10 fichiers / 156 tests, 0 rouge (`/tmp/orchestrate/tests-09r2-targeted.log`) ; zone `src/lib/db-sync` + `src/lib/stores/__tests__` → 74 fichiers / 661 tests, 0 rouge (`/tmp/orchestrate/tests-09r2-final.log`) ; `bun run check` 0 erreur / 0 warning, 204 fichiers (`/tmp/orchestrate/check-09r2.log`) ; `bun run check:cycles` aucun nouveau cycle runtime, 4 tolérés (`/tmp/orchestrate/cycles-09r2.log`) ; `bun fmt` sur le diff. Suite complète différée au portail.
 - **10** — `619d5b31` refactor(db-sync): retirer les capacités temps réel du registre · `bf33b755` docs(db-sync): consigner le registre contracté aux capacités de données · docs(tracker): close registry-contraction ticket.
   Vérifié : zone `src/lib/db-sync` + `src/lib/stores/__tests__` + `src/__tests__` → 76 fichiers / 666 tests, 0 rouge (`/tmp/orchestrate/tests-10-zone3.log`) ; `bun run check` 0 erreur / 0 warning, 204 fichiers (`/tmp/orchestrate/check-10c.log`) ; `bun run check:cycles` aucun nouveau cycle runtime, 4 tolérés (`/tmp/orchestrate/cycles-10.log`) ; `bun fmt` sur le diff. Suite complète différée au portail.
+- **11** — `07293c0c` refactor(db-sync): supprimer le protocole realtime historique au profit du superviseur · `ce061162` docs: acter le superviseur temps réel livré · `57e6eef8` docs(tracker): close realtime closure ticket · `21ad0b16` docs(svelte-app): aligner les canons.
+  Vérifié : zone `src/lib/db-sync` + `src/lib/stores/__tests__` + `src/lib/router/__tests__/guards.test.ts` → 75 fichiers / 665 tests, 0 rouge (`/tmp/orchestrate/tests-11-final.log`) ; `bun run check` 0 erreur / 0 warning ; `bun run check:cycles` 4 tolérés ; `bun fmt` sur le diff.
+- **Revue finale (12)** — correctifs des findings Standards + Spec : socket recyclée à `reset("auth-mismatch")` (`recycleSocket`, test faux SDK rouge→vert + conformité SDK réel), exports `setupRealtime` sans appelant supprimés, scénario de sortie renforcé (statut + un écouteur par topic + un seul `put`), ADR 0007 §1/§2/§3/§8 et Conséquences réécrits sur le design livré, ancrage des symboles du test d'architecture, pont de présence testé (`realtime-presence-wiring`), identité de cible DRY (`declarationTargetIdentity`), docs alignées.
+  Vérifié : zone `src/lib/db-sync` + `src/lib/stores/__tests__` + guards → 77 fichiers / 672 tests, 0 rouge (`/tmp/orchestrate/tests-12-zone2.log`) ; `bun run check` 0/0 ; `bun run check:cycles` 4 tolérés ; `bun fmt` sur le diff.
+
+**Supersession de symboles** : les points du journal 09 qui nomment `#reclaimDisconnectHook`, `onSessionStableDisconnect`, `teardownRealtimeSignals`, `resetRealtimeSignals` ou l'armement `pb-realtime` décrivent un état supprimé par 11 (adaptateur propriétaire unique, `onSessionRealtimeStatus`, `open/closeSessionRealtime`).

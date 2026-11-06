@@ -97,18 +97,32 @@ realtime.
 **Déclaration et états.** Une déclaration est `declared`, `submitted` (en
 vol), `acked` (couverte par le dernier lot accepté) ou `unacked` (refus de
 protocole). Un `403` observé sur l'issue du lot déclenche `reset("auth-mismatch")`
-— l'ensemble est conservé, retiré du transport puis rejoué ; le signal de
-connexion de l'adaptateur survit. Un échec de transport laisse les
+— l'ensemble est conservé, retiré du transport, la socket est recyclée puis le
+lot rejoué ; le signal de connexion de l'adaptateur survit sur une connexion
+neuve. Un échec de transport laisse les
 déclarations `submitted` : « en attente n'est pas morte ».
 
 **`reset(reason)` unique.** `logout` / `identity` vident l'ensemble et
 retirent les déclarations du transport ; `auth-mismatch` conserve et rejoue.
-Le changement d'event n'est plus un reset. **Fin de session** :
+Le changement d'event n'est plus un reset. La récupération `403` **recycle la
+socket** avant le rejeu (`recycleSocket` : map SDK vidée → `disconnect()` →
+`clientId` neuf, `PB_CONNECT` ré-armé) : le serveur lie l'auth au `clientId`,
+rejouer sans cela rejouerait le même refus. **Fin de session** :
 `closeSessionRealtime()` (statut `null`, signal rangé) →
 `resetSessionRealtime("logout")` (retrait des déclarations) → `purgeIdentity()`.
 Aucun `pb.realtime.unsubscribe()` global : la map SDK devenue vide, le SDK
 ferme l'EventSource de lui-même. La **suspension** suit le même chemin sans
 purge.
+
+**Politique de rejeu et dépendances d'interne.** `protocolStatus` classe tout
+statut `>= 400` comme refus de protocole, `5xx` compris : une réponse serveur
+n'est pas un échec de transport, et laisser une déclaration « en vol » pour
+toujours mentirait sur la livraison. Un `4xx`/`5xx` produit un lot `unacked`
+(nettoyé) et un rejeu explicite, jamais une boucle. L'adaptateur lit la map
+**privée** `subscriptions` du `RealtimeService` (détection d'un wipe externe,
+retrait par identité) et `lastSentSubscriptions` (corps du dernier envoi) :
+dépendances d'interne assumées, épinglées par
+`realtime-transport-conformance.test.ts` contre le SDK réel.
 
 **Verdict de vivacité (distinction de vocabulaire).** `live` =
 `port.connected` **et** (aucune déclaration **ou** toutes `acked`/`submitted`).

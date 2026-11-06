@@ -45,12 +45,13 @@
  * seconde récupération est impossible dans la même session ; un second `403`
  * ne programme rien — pas de boucle.
  *
- * Cycle de vie possédé par l'orchestrateur (ADR 0007 §1) : `startSession`
- * ouvre (signaux SSE puis phases), `endSession` ferme dans l'ordre
- * signaux → purge d'identité → transport. L'effacement de l'authentification
- * reste app-side, après `endSession`. `performResync` ré-arme aussi les
- * signaux en préambule (idempotent) : un boot hors-ligne dont l'init avait
- * échoué se répare au premier retour réseau ou d'onglet.
+ * Cycle de vie possédé par l'orchestrateur (ADR 0007 §1, amendement 06-11) :
+ * `startSession` ouvre (signal de session puis phases), `endSession` ferme
+ * dans l'ordre signal → `reset("logout")` → purge d'identité ; l'effacement
+ * de l'authentification reste app-side, après `endSession`. La socket est
+ * fermée par le SDK lui-même quand la map vidée le lui impose. `performResync`
+ * ré-ouvre le signal en préambule (idempotent) : un boot hors-ligne dont
+ * l'init avait échoué se répare au premier retour réseau ou d'onglet.
  *
  * Suspension (ADR 0007 §8) : `suspend()` gèle la session quand un autre
  * onglet change d'identité dans le même profil — signaux et transport fermés,

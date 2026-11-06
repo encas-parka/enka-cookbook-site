@@ -42,62 +42,49 @@ le serveur répond.
 
 ## Décision
 
-1. **L'orchestrateur possède le cycle de vie de la connexion.** `startSession` ouvre,
-   `endSession` ferme. `endSession` = `teardownRealtimeSignals()` → `purgeIdentity()` →
-   `resetRealtime()` de **toutes** les déclarations restantes → `pb.realtime.unsubscribe()`.
-   Les stores possèdent leur **déclaration**
-   (`setupRealtime`, `initializeForEvent`), `pb-collection` reste le **registre** des
-   souscriptions, le SDK ne possède que la reconnexion de l'EventSource. Le teardown se
-   déclare via `purgeLocal` : `unsubscribeAll()` **puis** `clearLocal()`, jamais l'inverse.
-   Le reset final couvre les participants **sans** `purgeLocal` (données publiques,
-   `RecipeDataStore`) : sans lui, leurs entrées app-side survivraient au wipe en se
-   croyant enregistrées et ne seraient jamais ré-armées.
+1. **Le superviseur possède les déclarations, l'adaptateur le SDK.**
+   `startSession` ouvre la session de transport (`ensureRealtimeSignals` →
+   `openSessionRealtime`) ; `endSession` la ferme dans l'ordre
+   `closeSessionRealtime()` (statut `null`, `PB_CONNECT` rangé) →
+   `resetSessionRealtime("logout")` (retrait des déclarations) →
+   `purgeIdentity()`. Aucun `pb.realtime.unsubscribe()` global : la map SDK
+   devenue vide, le SDK ferme l'EventSource lui-même. Les déclarations naissent
+   du **chemin de données** des participants (`loadCache`, `initialize*`,
+   `subscribe`), pas d'un passage d'armement. Le teardown se déclare via
+   `purgeLocal` : `unsubscribeAll()` **puis** `clearLocal()`, jamais l'inverse ;
+   le reset de session retire les déclarations des participants qui n'ont pas
+   de `purgeLocal` (données publiques, `RecipeDataStore`).
 
-   **Trois intentions, pas un seul primitif.** `pb.realtime.unsubscribe()` sans topic
-   vide la map du SDK, `PB_CONNECT` compris : il ne peut pas servir à réparer une
-   session vivante sans réconcilier les trois registres app-side (`pb-realtime`,
-   collections, topics custom). La fermeture de session et la suspension l'utilisent
-   comme **fermeture définitive** (purge ou gel suivent) ; la récupération d'un 403
-   l'utilise comme **remise à zéro suivie d'un ré-armement**, via le protocole du §8.
-   Le participant qui sait armer une déclaration sait aussi l'oublier : capability
-   `resetRealtime()`, qui invalide l'état app-side **sans** appeler les handles SDK
-   (déjà détruits). Un participant realtime déclare la paire `setupRealtime` /
-   `resetRealtime`, plus `realtimeLive` — assertion d'architecture. Toute
-   déclaration est **late-close** (collections et topics custom) : un
-   `setupRealtime` qui se résout après un reset/teardown referme son handle au lieu
-   de l'assigner — un handle mort ne se réarme jamais et un handle vivant n'échappe
-   jamais au teardown.
+   **Un `reset(reason)` pour toutes les remises à zéro.** `logout`/`identity`
+   vident l'ensemble et retirent les déclarations du transport ;
+   `auth-mismatch` les conserve, recycle la socket puis les rejoue (le serveur
+   lie l'auth au `clientId`, §8). Aucune capacité realtime au registre : un
+   participant n'a rien à armer ni à oublier lui-même.
 
 2. **Au logout, la livraison s'arrête avant l'effacement de l'auth.** Ordre :
-   `endSession()` — `teardownRealtimeSignals()` → `purgeIdentity()` (le topic
-   utilisateur puis les collections se désabonnent avant de vider, le transport se
-   ferme en dernier) — puis `pbLogout()` → marqueur de cache. La connexion n'est jamais
-   conservée pour un re-login rapide : le serveur interdit de toute façon la
+   `endSession()` — `closeSessionRealtime()` → `resetSessionRealtime("logout")`
+   → `purgeIdentity()` — puis `pbLogout()` → marqueur de cache. Le topic
+   utilisateur et les collections sont retirés avant la purge ; la socket
+   tombe ensuite par autoclose du SDK. La connexion n'est jamais conservée
+   pour un re-login rapide : le serveur interdit de toute façon la
    réutilisation d'une auth figée.
 
-3. **Deux états distincts pour une souscription.** `realtimeActive` (registre) signifie
-   **rien à armer** : soit une déclaration est enregistrée et sera soumise au prochain
-   `PB_CONNECT`, soit le participant n'a rien à maintenir dans son scope courant
-   (event-scoped hors event, visiteur). `isLive()` signifie **vivante** : enregistrée,
-   socket haute (amendé 04-11 : une soumission initiale **en vol** est vivante —
-   _pending_, pas morte ; seul un rejet retire l'entrée, §6). Le SDK ne ré-expose pas les
-   re-soumissions qu'il exécute seul à chaque `PB_CONNECT` : `ref.established` est
-   l'indice de setup rendu une fois, et le filet du §8 couvre les refus ultérieurs. Le registre
-   expose la vivacité par participant
-   (`realtimeLive` : `isLive()` de la collection, handle établi pour les topics custom) ;
-   `ensureRealtime` consomme l'état enregistré, le statut affiché consomme la vivacité.
-   `connected` exige que **toutes** les déclarations realtime soient vivantes : une
-   socket haute avec une souscription refusée par une règle n'est pas « connecté ». Un
-   participant sans souscription à maintenir (event-scoped hors scope, visiteur) rend
-   `true` pour les deux getters. Une perte réseau ne rend jamais une souscription
-   « inactive ».
+3. **Trois états de déclaration, une vivacité de transport.** Une déclaration
+   est `declared`, `submitted` (en vol), `acked` ou `unacked` (ADR 0011 §4).
+   `isLive()` d'une collection lit `supervisor.liveFor(keys)` : socket haute
+   **et** toutes ses déclarations `acked` ou `submitted` — une soumission en
+   vol est en attente, pas morte. `connected` exige un resync complet **et**
+   `supervisor.live` ; une socket haute avec une déclaration `unacked` n'est
+   pas « connecté ». « Vivacité » est ce verdict de transport, pas un synonyme
+   d'« enregistrée » ; une perte réseau ne rend jamais une déclaration
+   inactive.
 
 4. **Contrat `subscribe` hybride.** `subscribe()` reste synchrone et ne jette jamais ; il
    expose `established: Promise<boolean>` (indice de setup, pas vérité continue) et la
    collection expose `isRegistered()` / `isLive()` / `lastError()`. Tout échec retire
-   l'entrée de la map et est exposé : plus d'unhandled rejection. `setupRealtime` devient
-   idempotent structurellement (`if (isRegistered()) return`) et les booléens
-   `#realtimeInitialized` des stores disparaissent.
+   l'entrée du transport et est exposé : plus d'unhandled rejection. La déclaration est
+   idempotente par scope (`ensureSubscribed`), et les booléens `#realtimeInitialized` des
+   stores ont disparu.
 
 5. **Les souscriptions event-scoped sont filtrées côté serveur** par le même prédicat que
    le fetch (`eventId = {:eventId}`). `realtimeCanAccessRecord` applique ce filtre avec
@@ -160,44 +147,24 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
    fetch avec le token externe et écrit une autre identité dans le cache affiché) et ouvre
    un modal impératif — non fermable, « Recharger » / « Se déconnecter », sans purge. La
    suspension ne gèle que ce que l'orchestrateur possède : `startSession`,
-   `performResync`, les déclencheurs et le ré-armement realtime. Les fetchs déclenchés par
+   `performResync`, les déclencheurs et la session de transport. Les fetchs déclenchés par
    une page ou déjà en vol relèvent de la barrière de génération du ticket 08 — la
    documentation ne doit pas promettre plus.
 
-   Un `403` `isSameAuth` résiduel déclenche **une** récupération bornée par session,
-   exécutée par l'orchestrateur :
-   1. `resetRealtime()` sur toutes les déclarations (invalidation app-side, sans handles) ;
-   2. `pb.realtime.unsubscribe()` (wipe SDK, `PB_CONNECT` compris) ;
-   3. `resetRealtimeSignals()` (handle mort oublié, hooks retirés) ;
-   4. ré-armement des signaux (`ensureRealtimeSignals`) puis de toutes les déclarations
-      (`ensureRealtime`) ;
-   5. **aucun statut écrit par la récupération** : un resync de constatation dédié
-      (`realtime-recovery`) tranche `connected` / `realtime-unavailable`.
-      Le garde borne la récupération, pas le statut — jamais de rechargement forcé ni de
-      boucle. Un second 403 ne récupère plus. `performResync` ré-arme aussi les signaux en
-      préambule (idempotent) : un démarrage hors-ligne dont l'init avait échoué se répare au
-      premier retour réseau ou d'onglet.
+   Un `403` `isSameAuth` observé sur l'issue du lot déclenche **une**
+   récupération bornée par session, possédée par l'orchestrateur :
+   `reset("auth-mismatch")` — déclarations conservées et retirées du transport
+   — puis recyclage de la socket (`clientId` neuf, `PB_CONNECT` ré-armé) et
+   rejeu de l'ensemble. **Aucun statut écrit par la récupération** : un resync
+   de constatation dédié (`realtime-recovery`) tranche `connected` /
+   `realtime-unavailable`. Un second `403` journalise et ne programme rien —
+   jamais de rechargement forcé ni de boucle. `performResync` ré-ouvre le
+   signal en préambule (idempotent) : un démarrage hors-ligne dont l'init avait
+   échoué se répare au premier retour réseau ou d'onglet.
 
-   **Filet de sécurité — re-soumissions SDK invisibles.** Le SDK re-soumet seul toute la
-   map à chaque `PB_CONNECT` ; un `403` `isSameAuth` sur cette re-soumission n'atteint
-   aucune promesse de l'app. Quand **deux resyncs consécutifs** constatent, socket haute,
-   au moins une déclaration **enregistrée** (`realtimeActive === true`) et **non vivante**
-   (`realtimeLive === false`), l'orchestrateur déclenche la **même** récupération bornée,
-   une fois par session (garde `#realtimeAuthRecovered`). La récupération n'écrit toujours
-   aucun statut : la passe de constatation en cours tranche (`connected` si le direct est
-   rétabli, `realtime-unavailable` sinon). Un état sain remet le compteur à zéro — pas de
-   faux positif pendant un établissement normal. Limite assumée : si le refus ferme
-   l'EventSource (`isConnected` faux), le filet ne s'arme pas ; le statut reste honnête et
-   la reprise appartient au superviseur unique (backlog). Depuis l'amendement du §3, une
-   entrée simplement **en attente** compte comme vivante : le filet ne couvre donc plus que
-   les déclarations dont la vivacité n'est jamais établie (topics custom, ré-armement
-   refusé) — la re-soumission silencieusement refusée d'une souscription déjà acceptée
-   reste, elle, invisible à l'app et relève du même superviseur.
-
-   > Remplacement prévu (ADR 0011) : récupération déclenchée sur le premier
-   > `403` de submit observé — livré par les correctifs minimaux — et, à terme,
-   > un superviseur qui possède les déclarations (cible différée, évaluée le
-   > 06-11). Le paragraphe ci-dessus décrit l'état transitoire.
+   **Pas de filet par heuristique.** Le superviseur voit les refus dans
+   l'issue du lot ; l'ancien filet « deux resyncs dégradés » et le compteur
+   `#degradedRealtimeResyncs` ont été supprimés (amendement 06-11).
 
 ## Amendement 06-11 — design livré
 
@@ -271,16 +238,18 @@ non observable — reste l'explication du besoin.
   plutôt qu'une fuite entre comptes.
 - `purgeLocal` change de sens : ce n'est plus seulement « vider mes tables » mais
   « quitter mon périmètre d'identité » (souscriptions comprises). Les stores event-scoped
-  et `RecipeDataStore` déclarent `setupRealtime` / `resetRealtime` et sont ré-armables
-  par l'orchestrateur, y compris après un login hors-ligne ou une récupération 403.
-- Une opération de transport globale (logout, suspension, récupération) réconcilie
-  toujours les trois registres app-side ; aucune souscription app-side ne survit à un
-  wipe SDK en se croyant vivante.
+  déclarent depuis leur flux de page (`initializeForEvent`) ; le reset de session retire
+  leurs déclarations, la page suivante les recrée — y compris après un login hors-ligne ou
+  une récupération 403.
+- Un reset de session (`logout`/`identity`) ou la suspension retire les déclarations du
+  superviseur ; la récupération `auth-mismatch` recycle la socket puis rejoue. Aucune
+  souscription app-side ne survit en se croyant déclarée.
 - Le cache Dexie n'est plus réécrit par une livraison authentifiée avec l'identité
   précédente, et une panne de SSE n'est plus confondue avec une panne serveur.
-- Le coût assumé : `endSession` coupe toujours la socket (reconnexion à chaque transition,
-  quelques centaines de millisecondes), et un redémarrage serveur sans événement `online`
-  ne ré-arme qu'au prochain `visibilitychange` ou au filet de sûreté 24 h.
+- Le coût assumé : `endSession` laisse le SDK fermer la socket quand la map est vide
+  (reconnexion à chaque transition, quelques centaines de millisecondes), et un redémarrage
+  serveur sans événement `online` ne ré-arme qu'au prochain `visibilitychange` ou au filet
+  de sûreté 24 h.
 - La réconciliation n'est plus répartie entre plusieurs propriétaires : le
   superviseur unique (ADR 0011) possède les déclarations et l'adaptateur le
   SDK, supprimant cette classe de bug par construction.

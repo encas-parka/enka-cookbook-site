@@ -293,8 +293,10 @@ resync thresholds and the status writers — is documented in
 - recovery — a `403` `isSameAuth` is seen by the supervisor as the outcome of
   a batch (the session hub designates it to the orchestrator). The recovery is
   ONE sequence: `reset("auth-mismatch")` — declarations kept, withdrawn from
-  the transport and replayed — then `reconcile()`. The connection signal
-  belongs to the adapter and survives (no global wipe, no signal reset). The
+  the transport — then **socket recycling** (`recycleSocket`: SDK map wiped,
+  `disconnect()` clears `clientId`, `PB_CONNECT` re-armed) and the replay.
+  Without a fresh `clientId` the server would refuse the replay again (the
+  auth is bound to the socket). The
   recovery writes **no status**: a dedicated observation resync
   (`reason: "realtime-recovery"`) writes `connected` or
   `realtime-unavailable`. One recovery per session; a second `403` only logs
@@ -449,8 +451,10 @@ on the server — the primitive tranches both ways.
 `realtime-supervisor.ts` owns the session's realtime declarations and the
 batch submissions to the transport. It knows neither PocketBase nor Svelte nor
 Dexie: declarations carry an opaque `topic`, and the only dependency is an
-injected **four-member port** — `submit(declarations)`, `withdraw(keys)`,
-`connected` (read), `onConnect(listener)` (returns a disposer). No module-level
+injected **four-member port plus one optional capability** —
+`submit(declarations)`, `withdraw(keys)`, `connected` (read),
+`onConnect(listener)` (returns a disposer), and `recycle?()` reserved for
+`reset("auth-mismatch")` (fresh socket identity). No module-level
 state, no singleton: the wiring creates the instance. The architecture test
 asserts that purity (`no import`, no module-level state), which keeps the
 module extractable as-is.
@@ -463,7 +467,8 @@ same target (same `topic` and `filter`) replaces the handler without changing
 the state or scheduling a batch. A `reset(reason)` bumps a generation and
 discards any still-in-flight outcome: `logout`/`identity` empty the set and
 withdraw its keys, `auth-mismatch` keeps the set, rewinds every declaration to
-`declared`, withdraws the keys and replays; any other reason throws.
+`declared`, withdraws the keys, calls the optional `recycle()` (fresh socket
+identity) and replays; any other reason throws.
 
 The outcome semantics are the port's contract, and they are deliberately
 distinct:
@@ -487,7 +492,8 @@ own property and debounces it.
 
 ## Realtime transport adapter (PocketBase)
 
-`realtime-transport.ts` implements the four-member port over the real SDK. It
+`realtime-transport.ts` implements the four-member port (plus `recycle()` for
+the auth-mismatch socket refresh) over the real SDK. It
 is the only file of the pair allowed to import `pocketbase`; the nucleus stays
 pure. Conventions that outlive the ticket:
 
@@ -748,7 +754,7 @@ sequenceDiagram
 
 PocketBase pushes events via SSE. pb-sync mirrors them to Dexie, triggering reactive UI updates.
 
-The set of SDK subscription sites is pinned by `__tests__/architecture.test.ts` (describe "périmètre des souscriptions temps réel"): a classified inventory — `supervisor` (session data), `adapter` (the `PB_CONNECT` signal), `exempt` (`locks`, page-scoped, one topic per edited record) — and any `(pb|pbClient).(realtime|collection(...)).subscribe(` site missing from it turns the suite red. The scan normalizes whitespace first, because a multiline call (`pbClient\n .collection(...)\n .subscribe(`) escapes a line-by-line grep. Dexie `liveQuery(...).subscribe(` and internal `presence.subscribe(` are not sites; a counter-proof in the suite demonstrates it. The transport's client-side contract (single `EventSource`, POST body, whole-list `204`, non-disconnecting `4xx`, reconnection, rejected-listener) is pinned separately by `__tests__/realtime-sdk-conformance.test.ts` against the real SDK — see § Realtime SDK conformance.
+The set of SDK subscription sites is pinned by `__tests__/architecture.test.ts` (describe "périmètre des souscriptions temps réel"): a classified inventory whose final perimeter is two emitter sites of `realtime-transport.ts` (`#register`, `#armSignal`) plus the `locks` exemption (`exempt`, page-scoped, one topic per edited record). A site is any `realtime.subscribe(` or `collection(...).subscribe(` call **whatever the receiver** (`pb`, `#client`, a local variable); the scan normalizes whitespace first, because a multiline call (`pbClient\n .collection(...)\n .subscribe(`) escapes a line-by-line grep. Each declared site is anchored to its symbol (definition found in the source, subscription call within a context window), so a site moved out of its symbol turns the suite red. Dexie `liveQuery(...).subscribe(` and internal `presence.subscribe(` are not sites; a counter-proof in the suite demonstrates it. The transport's client-side contract (single `EventSource`, POST body, whole-list `204`, non-disconnecting `4xx`, reconnection, rejected-listener) is pinned separately by `__tests__/realtime-sdk-conformance.test.ts` against the real SDK — see § Realtime SDK conformance.
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
@@ -933,7 +939,7 @@ sequenceDiagram
 | `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)                                            |
 | `pb-sync.ts`               | Barrel export — single entry point for stores                                                                    |
 | `presence.ts`              | Derived connectivity — pure reducer over dated observations (no imports, no timers)                              |
-| `realtime-supervisor.ts`   | Realtime declarations + batch submissions — pure nucleus over an injected four-member port (no imports)          |
+| `realtime-supervisor.ts`   | Realtime declarations + batch submissions — pure nucleus over an injected port (no imports)                      |
 | `realtime-transport.ts`    | PocketBase adapter of the port — topic translation, per-declaration handles, `PB_CONNECT` + debounced disconnect |
 | `session-realtime.ts`      | Session wiring — one supervisor/transport instance, status projection, `open`/`close`/`reset` session signals    |
 | `read-observations.ts`     | Read outcomes emitted by `runFetch` (`ok` / `transport-failure`) — pure seam, no imports                         |

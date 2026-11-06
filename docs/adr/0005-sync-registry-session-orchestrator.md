@@ -7,11 +7,10 @@
 
 > **Amendé 06-11-2026.** Les capacités realtime (`setupRealtime` /
 > `resetRealtime` / `realtimeActive` / `realtimeLive`) ont quitté le contrat du
-> registre ; les déclarations vivent au superviseur (`db-sync/realtime-supervisor.ts`
->
-> - `session-realtime.ts`) et `pb-realtime.ts` n'existe plus (ADR 0011,
->   amendement 06-11). Les paragraphes ci-dessous qui décrivent ce mécanisme
->   restent comme histoire du design.
+> registre ; les déclarations vivent au superviseur
+> (`db-sync/realtime-supervisor.ts` + `session-realtime.ts`) et
+> `pb-realtime.ts` n'existe plus (ADR 0011, amendement 06-11). Les paragraphes
+> ci-dessous qui décrivent ce mécanisme restent comme histoire du design.
 
 ## Contexte
 

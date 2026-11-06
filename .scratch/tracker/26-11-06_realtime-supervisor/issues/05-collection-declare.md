@@ -20,12 +20,12 @@ livraison arrive, le badge est serein.
       intercalées et garde de génération comprises.
 - [x] Le démontage de session retire les déclarations du transport ; aucune
       livraison tardive n'écrit dans le cache d'une identité close.
-- [!] Scénario de sortie : wipe global → `reconcile()` → toutes les
+- [x] Scénario de sortie : wipe global → `reconcile()` → toutes les
       déclarations accusées, un événement réel arrive une seule fois, badge
-      serein. — **Partiel assumé** : le wipe, la réconciliation, l'accusé et
-      la livraison unique sont prouvés ainsi que la vivacité du **participant**
-      de collection (`isLive()`). Le verdict **global** app (orchestrateur →
-      `presence.recordRealtime`) n'est atteignable qu'au ticket 09.
+      serein. — `realtime-session-scenario.test.ts` : après wipe, chaque topic
+      de données porte exactement un écouteur, un seul `put` Dexie pour un
+      événement, et le resync complet lit `live` → `onStatus("connected")`.
+      Le verdict global (ticket 09) est désormais atteignable et prouvé.
 - [x] La vivacité lue par la présence vient du superviseur, plus de la map
       SDK.
 - [x] La récupération sur `403` observé reste verte, et le ré-armement après

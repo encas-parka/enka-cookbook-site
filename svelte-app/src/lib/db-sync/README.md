@@ -166,24 +166,15 @@ them — never treat a cursor as identity-independent.
 ## Sync registry (ADR 0005)
 
 Every sync participant declares **once** — at singleton instantiation — its
-capabilities (`loadCache`, `syncInitial`, `syncRevalidate`, `setupRealtime`,
-`resetRealtime`, `purgeLocal`, `resetCursorAndSync`), its scope (`auth-scoped`
-/ `public` / `event-scoped`), its `realtimeActive` state (**nothing to arm**:
-the declaration is registered and will be submitted on the next `PB_CONNECT`,
-OR the participant has nothing to maintain in its current scope — event-scoped
-store with no event open, visitor mode) and, when it owns a realtime surface,
-a `realtimeLive` getter (**live**: socket up AND every initial submit accepted,
-ADR 0007 §3). `realtimeActive` is NOT the live socket state: a network loss
-never makes a declaration "inactive". A participant that exposes
-`setupRealtime` MUST also expose `resetRealtime` (invalidate the app-side
-declaration without calling the dead SDK handles) and `realtimeLive`; the
-architecture test enforces the pair. Every declaration is late-close: a
-`setupRealtime` / `subscribe` resolving after a reset or teardown closes its
-resolved handle instead of assigning it — a dead SDK handle never re-arms a
-declaration, and a live listener never escapes the teardown. A participant
-without any realtime declaration omits the capability and the status ignores
-it. The registry lives
-in `registry.ts`; the barrel exports `syncRegistry`, `registeredCollectionNames()`
+**data** capabilities (`loadCache`, `syncInitial`, `syncRevalidate`,
+`purgeLocal`, `resetCursorAndSync`) and its scope (`auth-scoped` / `public` /
+`event-scoped`). Realtime is NOT part of this contract: the session's
+declarations live at their single owner, `session-realtime.ts` around the
+`RealtimeSupervisor` nucleus (ADR 0011). A participant that owns a realtime
+surface arms it from its own data path (`loadCache` for a session scope,
+`setupRealtime`/`subscribe` for a page-opened scope); the registry is queried
+for session phases and identity purge only. The registry lives in
+`registry.ts`; the barrel exports `syncRegistry`, `registeredCollectionNames()`
 and the `SyncParticipant` / `SyncScope` types.
 
 - Stores self-register in their constructor, **wrapping their existing
@@ -192,19 +183,20 @@ and the `SyncParticipant` / `SyncScope` types.
   `products` + `purchases`, `ingredients` + `categories`). `register` is
   idempotent by id (re-registering replaces).
 - Non-collection participants are declared from `GlobalState`:
-  `joinLinks-cache` (purgeLocal only) and `user-topics` (setupRealtime, with
-  `realtimeActive`/`realtimeLive` derived from the session supervisor's
-  diagnostics). The lib's `deletions-channel` declares the session topic
-  `deletions/*`: its `realtimeActive` is read from the supervisor's
-  diagnostics and its `realtimeLive` from `liveFor()`, like a collection.
+  `joinLinks-cache` (purgeLocal only) and `user-topics` (its `loadCache`
+  declares the `user_*` topic — the data path of the session, like a
+  collection). The lib's `deletions-channel` declares the session topic
+  `deletions/*` from its `loadCache`/`setupRealtime`.
 - `teams` is a participant WITHOUT a declared collection: it is synced by
-  hand in `NativeTeamsStore` (no `createSyncCollection`). Only its SSE is a
+  hand in `NativeTeamsStore` (no `createSyncCollection`). Its SSE is a
   session declaration (`teams/*`, see below); the manual full fetch and the
   enriched `nativeTeams` table stay outside the fetch engine (tracked debt).
 - `createSyncCollection` declares the collection name to the registry at
   creation (`registeredCollectionNames()`). The architecture tests
   (`__tests__/architecture.test.ts`) enforce completeness — a new collection
-  without a store participant fails THERE, not in prod — and the dependency
+  without a store participant fails THERE, not in prod — a participant with
+  an incoherent data contract (`syncInitial` without `syncRevalidate`, or no
+  data capability at all) fails there too, and the dependency
   rule (no `$lib/stores|services|routes|components` import in `db-sync/**`,
   zero exception since the `pb-realtime` callbacks inversion). The
   completeness test imports ONLY the app-side bootstrap module
@@ -261,37 +253,37 @@ resync thresholds and the status writers — is documented in
   (`refreshAuthToken` when the token enters the 7-day margin), then
   `ensureRealtimeSignals()` (authenticated sessions only, before any store
   subscription), then network phase (`syncInitial` of every non-event-scoped
-  participant; public-only for a visitor), then `setupRealtime` on every
-  participant declaring it (the session's declarations, event-scoped
-  included), **success or failure** of the network phase (C3 symmetry: the
-  SSE armed after a failed fetch will carry the next resync's data). The
-  transport has ONE entry point: `reconcileSessionRealtime()` — the
-  supervisor batches the declared set, a pending submission is not a
-  degraded stream. Returns the
+  participant; public-only for a visitor). Realtime declarations are created
+  by the participants' DATA path (`loadCache`, run before this pass by the
+  app-side local phase), **success or failure** of the network phase (C3
+  symmetry: the SSE armed after a failed fetch will carry the next resync's
+  data). The orchestrator does not arm participants: the transport has ONE
+  entry point, `reconcileSessionRealtime()` — the supervisor batches the
+  declared set, a pending submission is not a degraded stream. Returns the
   network outcome (`false` = incomplete session, offline mode — not an auth
   error). `isStale` discards a session replaced mid-flight without
-  subscribing or writing a status. A server refusal on the refresh or a phase
+  reconciling or writing a status. A server refusal on the refresh or a phase
   fetch aborts the pass and calls `onAuthError` — the app writes `expired`
   and opens the blocking re-auth modal. Classification is per operation
   (ADR 0007 §7): `401` anywhere, `400` only on `authRefresh` (or
   `response.code === 401`); a `400` validation elsewhere yields `incomplete`,
-  and `403`/`404` yield `forbidden` — no status, no modal, realtime still
-  armed (background sync never interrupts the user); `status === 0` is a
-  network failure, never a refusal.
+  and `403`/`404` yield `forbidden` — no status, no modal, the declared lot
+  still reconciled (background sync never interrupts the user);
+  `status === 0` is a network failure, never a refusal.
 - `endSession()` — the lifecycle is owned here (ADR 0007 §1):
-  `teardownRealtimeSignals()` → `purgeIdentity()` → `resetRealtime()` on
-  EVERY participant declaring it → `pb.realtime.unsubscribe()`. Each
-  `purgeLocal` unsubscribes BEFORE clearing its tables, so a delivery already
-  in flight cannot land in the cache. The trailing reset covers participants
-  WITHOUT `purgeLocal` (public/page-scoped data, e.g. `RecipeDataStore`):
-  their app-side entries would otherwise survive the SDK wipe as declared,
-  and the next session args them again. Auth erasure stays app-side and runs
-  AFTER `endSession`.
+  `teardownRealtimeSignals()` → `resetSessionRealtime("logout")` →
+  `purgeIdentity()` → `pb.realtime.unsubscribe()`. Each `purgeLocal`
+  unsubscribes BEFORE clearing its tables, so a delivery already in flight
+  cannot land in the cache. The session reset withdraws every declaration
+  (public/page-scoped ones included); a collection's app-side map prunes
+  entries whose declaration no longer exists, so the next session's data
+  path re-declares them. Auth erasure stays app-side and runs AFTER
+  `endSession`.
 - `suspend()` / `isSuspended` — freezes a session when another tab changes
   identity in the same browser profile (ADR 0007 §8): cancels the pending
   resync, tears down the SSE signals and closes the transport, WITHOUT
-  purging. `startSession`, `performResync`, `#scheduleResync`, the realtime
-  arming and the recovery listener become no-ops while suspended.
+  purging. `startSession`, `performResync`, `#scheduleResync` and the
+  recovery listener become no-ops while suspended.
   The guarantee is scoped to what the orchestrator owns: page-triggered and
   already in-flight fetches are covered by the fetch generation barrier of
   ticket 08, not by this flag. Idempotent; `endSession` lifts it (the next
@@ -590,9 +582,9 @@ never from a local SDK map. `unsubscribeAll`/`forgetSubscriptions` silence the
 handlers and clear the app-side map; the declaration itself lives for the
 session, so the session teardown is what withdraws it from the transport.
 
-`peekSessionRealtime()` reads the instance without creating it — registry
-getters such as `realtimeActive` must not arm the transport as a side effect
-of a capability query.
+`peekSessionRealtime()` reads the instance without creating it — a status
+read (or any app-side introspection) must not arm the transport as a side
+effect.
 
 ### Deletions channel (session declaration)
 
@@ -614,10 +606,11 @@ boot/revalidation with the `processed` set and the 3-attempt cap unchanged.
 `GlobalState.svelte.ts :: #setupUserRealtime` no longer subscribes to the SDK.
 It declares `{ key: user_<userId>, topic: user_<userId> }` to the session
 supervisor: the key carries the identity, so a re-established identity replaces
-the declaration instead of stacking a second one. `realtimeActive` and
-`realtimeLive` read the declaration from `peekSessionRealtime()` (never creating
-the session); `resetRealtime` is a no-op because the declaration belongs to the
-session — `endSession`'s `resetSessionRealtime` withdraws it before the auth
+the declaration instead of stacking a second one. The `user-topics`
+participant exposes that declaration through its `loadCache` (the session's
+data path); the state is read from `peekSessionRealtime()` (`has`/`liveFor`),
+never creating the session. The declaration belongs to the session —
+`endSession`'s `resetSessionRealtime` withdraws it before the auth
 store is erased. Late delivery for a closed session is stopped twice: the
 supervisor has no declaration left, and the handler re-checks the writable
 identity (`#endingSession` or a different `userId` is dropped). The three team
@@ -631,9 +624,9 @@ cursors before resyncing, `team_updated` refreshes the events.
 handle and no realtime generation counter. The handler is the same manual
 refresh as before (`#loadTeams` — a full fetch, relations included), unchanged;
 the fetch mechanics (manual full list, enriched cache table, local revalidation
-queue) are deliberately **not** migrated here. `realtimeActive` reads the
-declaration from `peekSessionRealtime()`, `realtimeLive` from
-`supervisor.liveFor(["teams"])`, and `resetRealtime` is a no-op — the session
+queue) are deliberately **not** migrated here. The `teams` participant declares
+from its `loadCache` (session data path); state reads go through
+`peekSessionRealtime()` (`has` / `supervisor.liveFor(["teams"])`). The session
 reset withdraws the declaration. A delivery already in flight is stopped by the
 same two facts as the deletions channel: the declaration is no longer
 registered, and the handler re-checks the identity it was declared for.
@@ -927,7 +920,7 @@ sequenceDiagram
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                                                           |
 | `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)                                          |
-| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, `realtimeActive`                                                |
+| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, data capabilities                                               |
 | `session-orchestrator.ts`  | Session orchestrator (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity`                  |
 | `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)                                            |
 | `pb-sync.ts`               | Barrel export — single entry point for stores                                                                    |
@@ -983,7 +976,7 @@ interface PbSyncOptions<T> {
 | `ensureSubscribed` | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef \| null`        | Declares a scope only when the `topic + resolved filter + query` triple is not already registered; returns `null` otherwise. This is the store-side scope idempotence — no store reads the registry's filters.                                                                                                                                                                                      |
 | `unsubscribe`      | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Silences a specific scope (handler + settlement observer, `active = false`) and removes its app-side entry. The declaration stays with the supervisor for the session; `reset("logout"\|"identity")` withdraws it from the transport.                                                                                                                                                               |
 | `unsubscribeAll`   | `() => Promise<void>`                                                   | Silences every app-side entry (`active = false` BEFORE any teardown, an already-delivered event no longer writes to Dexie). Declarations remain session-owned (see `unsubscribe`).                                                                                                                                                                                                                  |
-| `isRegistered`     | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an app-side entry lives in the map. A network drop never makes it false. This is what `realtimeActive` consumes.                                                                                                                                                                                                                                              |
+| `isRegistered`     | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an app-side entry lives in the map **and** its session declaration still exists. Entries whose declaration was withdrawn by a session reset are pruned (`isRegistered` false), so the next data path re-declares the scope. A network drop never makes it false.                                                                                              |
 | `isLive`           | `() => boolean`                                                         | The _live_ state, derived from the supervisor: transport connected AND every one of this collection's declarations `acked` or `submitted`. An in-flight submit is **pending, not dead**; a protocol rejection leaves the declaration `unacked` (`isLive()` false, error in `lastError()`), and its replay belongs to the supervisor.                                                                |
 | `lastError`        | `() => unknown`                                                         | Last establishment error (`null` after a success). A `403` (`isSameAuth`) is classified as `RealtimeAuthMismatchError` (exported) and signalled to the orchestrator, which owns the bounded identity reset then reconcile.                                                                                                                                                                          |
 

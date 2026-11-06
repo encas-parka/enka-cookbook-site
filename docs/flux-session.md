@@ -59,10 +59,10 @@ sequenceDiagram
         Orc->>App: onStatus("unreachable")
         Note over Orc,App: un refus 401/400 part par onAuthError,<br>jamais par unreachable
     end
-    Orc->>Orc: isStale() ? abandon sans souscrire
-    Orc->>Reg: withCapability("setupRealtime") hors event-scoped
-    Reg-->>PB: setupRealtime() en allSettled
-    Note over Orc,PB: symétrie C3 — le SSE s'arme même si la phase<br>réseau a échoué : c'est lui qui portera le resync suivant
+    Orc->>Orc: isStale() ? abandon sans réconcilier
+    Note over Orc,St: les déclarations de session sont nées du chemin<br>de données (loadCache, avant startSession) ; aucune<br>capacité realtime au registre
+    Orc->>PB: reconcileSessionRealtime() (lot déjà déclaré)
+    Note over Orc,PB: symétrie C3 — le lot part même si la phase<br>réseau a échoué : c'est lui qui portera le resync suivant
     Orc-->>App: complete (issue réseau)
     App->>App: toast succès / « mode hors ligne » / « accès refusé » / « session expirée »
 ```
@@ -85,8 +85,9 @@ Trois garanties à ne pas casser :
 ## 2. Boot visiteur
 
 Même séquence, filtre inversé : `loadLocalCache` et `syncInitial` ne prennent
-que les participants `scope: "public"` (catalogue recettes, REC-2), et
-`setupRealtime` n'est pas appelé — pas de SSE pour un visiteur. L'issue réseau
+que les participants `scope: "public"` (catalogue recettes, REC-2), et le
+chemin de données des participants publics n'arme aucune déclaration de
+session — pas de SSE pour un visiteur. L'issue réseau
 n'est pas affichée en toast (seul un `preload("/recipe")` est différé).
 
 ## 3. Login (point de coupe navigation)
@@ -221,7 +222,7 @@ fraîcheur (voir plus bas).
 | `expired`              | `401` (aprèsSend ou phase), refus d'auth de l'orchestrateur (`400` sur `authRefresh`), câblage `onAuthError`                 | `recordAuthOk` (login réussi)                                                      |
 | `offline`              | `offline` du navigateur                                                                                                      | `online` — l'évidence HTTP/SSE d'avant-coupure est invalidée, rien n'est réaffiché |
 | `unreachable`          | phase réseau incomplète (transport, `5xx`, `408`, `429`, `400` de validation), échec de transport d'une lecture (`runFetch`) | `PB_CONNECT`, réponse 2xx, sonde `health.check` réussie                            |
-| `realtime-unavailable` | perte SSE stable (debounce 3 s), verdict de direct faux (`realtimeLive` : socket basse ou souscription refusée)              | `PB_CONNECT` (transport haut **et** serveur joignable)                             |
+| `realtime-unavailable` | perte SSE stable (debounce 3 s), verdict de direct faux (`sessionRealtimeLive()` : socket basse ou déclaration refusée)      | `PB_CONNECT` (transport haut **et** serveur joignable)                             |
 | `null` (silencieux)    | aucune dégradation courante ; teardown de session                                                                            | —                                                                                  |
 
 Un refus de permission ou un introuvable (`403`/`404`) ne pose **aucun**

@@ -34,7 +34,7 @@ que par mutation. Un changement d'autorisation fait évoluer l'ensemble visible
 par inclusion de records intouchés — aucun timestamp ne peut le voir.
 
 Les collections se répartissent ainsi (règles effectives en annexe du rapport
-d'audit `.scratch/tracker/26-10-20_delta-sync-audit/report.md`) :
+d'audit delta-sync, run du 20-10 — l'historique git est l'archive) :
 
 - **Curseur aligné sur le grant par nature** : `recipes`/`ingredients`
   (publics) — delta global sain ; `products`/`purchases`/`event_materiel`

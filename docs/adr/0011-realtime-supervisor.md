@@ -4,10 +4,11 @@ Date : 2026-11-04 · Statut : accepté
 
 Fixe ce qui lie **dès maintenant** toute correction du temps réel, et acte le
 choix de séquencement : correctifs minimaux d'abord, superviseur unique comme
-cible différée. Le design complet du superviseur vit dans la spec de run
-`.scratch/tracker/26-11-06_realtime-supervisor/spec.md` (spike validé le
-06-11 ; à la fermeture du run, ce qui doit survivre reviendra dans `docs/`) ;
-cette ADR n'engage pas à le construire.
+cible différée. L'évaluation du 06-11 a validé le spike du noyau ; le
+lancement de la marche 1 reste à décider. Cette ADR porte le design liant ;
+le design détaillé vit dans la spec de run du superviseur (tracker —
+_éphémère : les docs persistants ne la citent pas_), et cette ADR n'engage
+pas à le construire.
 
 ## Contexte — faits mesurés (SDK 0.28.1, PocketBase 0.37.5)
 
@@ -35,9 +36,8 @@ nommée, pas contournée.
 
 > **Montée de version (06-11).** Le runtime PocketBase est passé à **0.41.1**
 > depuis ces mesures (SDK inchangé, 0.28.1). Les faits ci-dessus restent à
-> re-confirmer contre le runtime courant — la suite de conformité du
-> superviseur (`.scratch/tracker/26-11-06_realtime-supervisor/spec.md`) est le
-> véhicule prévu.
+> re-confirmer contre le runtime courant — la suite de conformité du futur
+> superviseur est le véhicule prévu.
 
 ## Décision
 
@@ -47,7 +47,7 @@ nommée, pas contournée.
    déclenchée sur le premier `403` de submit observé (qui remplace
    l'heuristique « deux resyncs dégradés » de l'ADR 0007 §8). Ils couvrent
    ~80 % des récits membre. Le superviseur unique reste la cible, à évaluer
-   sur critères (voir le plan).
+   sur critères.
 
 2. **Le lot est l'unité** de rejet, d'accusé et de nettoyage. Le serveur
    répond pour la liste entière et le SDK rejette ensemble toutes les
@@ -81,6 +81,6 @@ nommée, pas contournée.
   chemin minimal.
 - Le design du superviseur (propriété de l'appel, durée de vie de session,
   port + adaptateur, reset unique, retrait des capacités du registre) est
-  **différé** et documenté au plan ; rien dans le code actuel ne s'y engage.
+  **différé** ; rien dans le code actuel ne s'y engage.
 - Les faits du Contexte dépendent d'internes du SDK et du serveur : à
   re-vérifier à chaque montée de version.

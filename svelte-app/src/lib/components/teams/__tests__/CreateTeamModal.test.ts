@@ -14,10 +14,11 @@
  * Contrats épinglés :
  *  - nom requis : bouton désactivé à vide, Entrée sur champ vide → erreur
  *    locale, zéro write
- *  - « Créer l'équipe » → createTeam(nom, prefs) puis étape invitation
+ *  - « Créer l'équipe » → createTeam(nom, prefs sans isPublic) puis étape
+ *    invitation
  *  - « Passer cette étape » → onSuccess(teamId) + fermeture, zéro invitation
  *  - invitations : la modale ferme D'ABORD, puis inviteTeamMember (emails,
- *    message éventuel) et fetchTeam en arrière-plan
+ *    rôle, message éventuel) et fetchTeam en arrière-plan
  */
 
 const teamsStoreMock = vi.hoisted(() => ({
@@ -59,6 +60,7 @@ import {
   mountSvelte,
   cleanupSvelte,
   setInputValue,
+  setSelectValue,
   getByText,
 } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
@@ -107,6 +109,8 @@ describe("CreateTeamModal — création", () => {
     const { target } = mountModal();
 
     expect(getByText(target, "button", "Créer l'équipe").disabled).toBe(true);
+    expect(target.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(target.textContent?.toLowerCase()).not.toContain("public");
     nameInput(target).dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
     );
@@ -116,7 +120,7 @@ describe("CreateTeamModal — création", () => {
     expect(teamsStoreMock.createTeam).not.toHaveBeenCalled();
   });
 
-  it("« Créer l'équipe » appelle createTeam(nom, prefs) puis passe à l'invitation", async () => {
+  it("« Créer l'équipe » appelle createTeam(nom, prefs sans isPublic) puis passe à l'invitation", async () => {
     const { target } = mountModal();
 
     setInputValue(nameInput(target), "Équipe Test");
@@ -130,9 +134,11 @@ describe("CreateTeamModal — création", () => {
     );
     expect(teamsStoreMock.createTeam).toHaveBeenCalledWith(
       "Équipe Test",
-      expect.objectContaining({ isPublic: false }),
+      expect.anything(),
       expect.anything(),
     );
+    const prefs = teamsStoreMock.createTeam.mock.calls[0][1];
+    expect(prefs).not.toHaveProperty("isPublic");
     expect(modalDialog(target)).not.toBeNull();
   });
 
@@ -188,7 +194,7 @@ describe("CreateTeamModal — invitations", () => {
     await vi.waitFor(() => {
       expect(teamsStoreMock.inviteTeamMember).toHaveBeenCalledWith(
         CREATED_TEAM.id,
-        { emails: ["marion@example.test"] },
+        { emails: ["marion@example.test"], role: "member" },
         undefined,
       );
       expect(teamsStoreMock.fetchTeam).toHaveBeenCalledWith(CREATED_TEAM.id);
@@ -217,8 +223,36 @@ describe("CreateTeamModal — invitations", () => {
     await vi.waitFor(() => {
       expect(teamsStoreMock.inviteTeamMember).toHaveBeenCalledWith(
         CREATED_TEAM.id,
-        { emails: ["marion@example.test"] },
+        { emails: ["marion@example.test"], role: "member" },
         "Bienvenue dans la cantine !",
+      );
+    });
+  });
+
+  it("le rôle choisi accompagne les invitations", async () => {
+    const { target } = mountModal();
+    await reachInviteStep(target);
+
+    const select = target.querySelector<HTMLSelectElement>("select");
+    if (!select) throw new Error("Sélecteur de rôle introuvable");
+    setSelectValue(select, "owner");
+
+    const emailInput = target.querySelector<HTMLInputElement>(
+      'input[type="email"]',
+    );
+    if (!emailInput) throw new Error("Champ email introuvable");
+    setInputValue(emailInput, "marion@example.test");
+    getByText(target, "button", "Ajouter").click();
+    flushSync();
+
+    getByText(target, "button", "Envoyer 1 invitation").click();
+    await expectModalClosed(target, "la modale d'invitation");
+
+    await vi.waitFor(() => {
+      expect(teamsStoreMock.inviteTeamMember).toHaveBeenCalledWith(
+        CREATED_TEAM.id,
+        { emails: ["marion@example.test"], role: "owner" },
+        undefined,
       );
     });
   });

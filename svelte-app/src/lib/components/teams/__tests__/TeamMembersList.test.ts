@@ -15,12 +15,14 @@
  *    `member.userId` (« (vous) », avatar en accent)
  *  - owner : crayon « Gérer ce membre » sur les autres membres uniquement,
  *    et ouverture de la modale de gestion
- *  - renvoi d'invitation : réservé au owner (guard silencieux sinon)
- *  - quitter l'équipe : bouton rendu pour le membre courant non-owner
- *    (confirm → removeMember → onMemberRemoved), jamais pour un owner
+ *  - renvoi d'invitation : masqué hors owner
+ *  - quitter l'équipe : bouton rendu pour le membre courant
+ *    (confirm → leaveTeam → onMemberRemoved) ; la garde dernier owner
+ *    refuse et porte le message
  */
 
 const teamsStoreMock = vi.hoisted(() => ({
+  leaveTeam: vi.fn(() => Promise.resolve()),
   removeMember: vi.fn(() => Promise.resolve()),
   inviteTeamMember: vi.fn(() => Promise.resolve()),
   fetchTeam: vi.fn(() => Promise.resolve()),
@@ -81,15 +83,19 @@ const PENDING = makeTeamMember({
   name: "Invité",
   confirmed: false,
 });
-const OWNER_TEAM = [
-  makeTeamMember({
-    id: TEST_MEMBER_ID,
-    userId: TEST_USER_ID,
-    name: "Test User",
-    roles: ["owner"],
-  }),
-  MARION,
-];
+const ME_OWNER = makeTeamMember({
+  id: TEST_MEMBER_ID,
+  userId: TEST_USER_ID,
+  name: "Test User",
+  roles: ["owner"],
+});
+const OTHER_OWNER = makeTeamMember({
+  id: "t12member000004",
+  userId: "t12user00000004",
+  name: "Autre admin",
+  roles: ["owner"],
+});
+const OWNER_TEAM = [ME_OWNER, MARION];
 
 function mountList(
   members: EnrichedNativeTeam["members"],
@@ -113,6 +119,7 @@ function resendButtons(target: HTMLElement): NodeListOf<HTMLButtonElement> {
 beforeEach(() => {
   vi.restoreAllMocks();
   toastStub.reset();
+  teamsStoreMock.leaveTeam.mockClear();
   teamsStoreMock.removeMember.mockClear();
   teamsStoreMock.inviteTeamMember.mockClear();
   teamsStoreMock.fetchTeam.mockClear();
@@ -199,55 +206,66 @@ describe("TeamMembersList — gestion (owner)", () => {
   });
 });
 
+function confirmLeave(target: HTMLElement): void {
+  const leaveButton = target.querySelector<HTMLButtonElement>(
+    'button[title="Quitter l\'équipe"]',
+  );
+  if (!leaveButton) throw new Error("Bouton Quitter introuvable");
+  leaveButton.click();
+  flushSync();
+
+  const confirmButton = [
+    ...target.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent.trim() === "Quitter");
+  if (!confirmButton) throw new Error("Confirmation Quitter introuvable");
+  confirmButton.click();
+}
+
 describe("TeamMembersList — quitter l'équipe", () => {
-  it("bouton rendu pour un membre non-owner ; confirm → removeMember → onMemberRemoved", async () => {
+  it("membre non-owner : confirm → leaveTeam → onMemberRemoved", async () => {
     const { target, onMemberRemoved } = mountList([ME_MEMBER, MARION]);
 
-    const leaveButton = target.querySelector<HTMLButtonElement>(
-      'button[title="Quitter l\'équipe"]',
-    );
-    expect(leaveButton).not.toBeNull();
-    leaveButton!.click();
-    flushSync();
-
-    // La modale de confirmation est apparue ; « Quitter » confirme
-    const confirmButton = [
-      ...target.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((b) => b.textContent.trim() === "Quitter");
-    expect(confirmButton).toBeDefined();
-    confirmButton!.click();
+    confirmLeave(target);
 
     await vi.waitFor(() => {
-      expect(teamsStoreMock.removeMember).toHaveBeenCalledWith(
-        TEST_TEAM_ID,
-        TEST_MEMBER_ID,
-      );
+      expect(teamsStoreMock.leaveTeam).toHaveBeenCalledWith(TEST_TEAM_ID);
       expect(onMemberRemoved).toHaveBeenCalled();
+    });
+    expect(teamsStoreMock.removeMember).not.toHaveBeenCalled();
+  });
+
+  it("owner non-dernier : le départ passe aussi par leaveTeam", async () => {
+    const { target } = mountList([ME_OWNER, OTHER_OWNER]);
+
+    confirmLeave(target);
+
+    await vi.waitFor(() => {
+      expect(teamsStoreMock.leaveTeam).toHaveBeenCalledWith(TEST_TEAM_ID);
     });
   });
 
-  it("pas de bouton Quitter pour un owner", () => {
-    const { target } = mountList(OWNER_TEAM);
+  it("dernier owner : le départ est refusé avec message, sans appel store", () => {
+    const { target, onMemberRemoved } = mountList([ME_OWNER]);
 
-    expect(
-      target.querySelector('button[title="Quitter l\'équipe"]'),
-    ).toBeNull();
+    confirmLeave(target);
+    flushSync();
+
+    expect(toastStub.error).toHaveBeenCalledWith(
+      expect.stringContaining("dernier administrateur"),
+    );
+    expect(teamsStoreMock.leaveTeam).not.toHaveBeenCalled();
+    expect(onMemberRemoved).not.toHaveBeenCalled();
   });
 });
 
 describe("TeamMembersList — hors propriétaire", () => {
-  it("pas de crayon de gestion ; renvoi d'invitation gardé silencieusement", () => {
+  it("ni crayon de gestion, ni renvoi d'invitation", () => {
     const { target } = mountList([ME_MEMBER, MARION]);
 
     expect(
       target.querySelectorAll('button[title="Gérer ce membre"]'),
     ).toHaveLength(0);
-
-    const buttons = resendButtons(target);
-    if (buttons.length === 0) throw new Error("Bouton de renvoi introuvable");
-    buttons[0].click();
-    flushSync();
-
+    expect(resendButtons(target)).toHaveLength(0);
     expect(teamsStoreMock.inviteTeamMember).not.toHaveBeenCalled();
   });
 });

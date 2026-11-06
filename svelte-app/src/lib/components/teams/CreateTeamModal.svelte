@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, Plus, Globe } from "@lucide/svelte";
+  import { Plus } from "@lucide/svelte";
   import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import InviteMembersForm from "./InviteMembersForm.svelte";
   import TeamFormFields from "./TeamFormFields.svelte";
@@ -28,7 +28,6 @@
   let teamDescription = $state("");
   let teamLocation = $state("");
   let teamCity = $state("");
-  let teamIsPublic = $state(false);
   let loading = $state(false);
   let error = $state<string | null>(null);
   let step = $state<"create" | "invite">("create");
@@ -37,6 +36,7 @@
   // État pour le formulaire d'invitation
   let invitedEmails = $state<string[]>([]);
   let inviteCustomMessage = $state("");
+  let inviteRole = $state<"owner" | "member">("member");
   let inviteLoading = $state(false);
 
   // Réinitialiser le formulaire
@@ -45,12 +45,12 @@
     teamDescription = "";
     teamLocation = "";
     teamCity = "";
-    teamIsPublic = false;
     error = null;
     step = "create";
     createdTeamId = null;
     invitedEmails = [];
     inviteCustomMessage = "";
+    inviteRole = "member";
     inviteLoading = false;
   }
 
@@ -70,7 +70,6 @@
         description: teamDescription.trim() || undefined,
         location: teamLocation.trim() || undefined,
         city: teamCity.trim() || undefined,
-        isPublic: teamIsPublic,
       };
 
       const team = await teamsStore.createTeam(
@@ -100,6 +99,7 @@
     // ⚡️ Capturer l'ID et les données AVANT de fermer le modal
     const teamId = createdTeamId;
     const emails = [...invitedEmails]; // Copie du tableau
+    const role = inviteRole;
     const message = inviteCustomMessage || undefined;
 
     // Fermer le modal IMMÉDIATEMENT
@@ -108,7 +108,7 @@
     // Lancer les invitations en arrière-plan avec toast
     try {
       await toastService.track(
-        teamsStore.inviteTeamMember(teamId, { emails }, message),
+        teamsStore.inviteTeamMember(teamId, { emails, role }, message),
         {
           loading: "Envoi des invitations en cours...",
         },
@@ -207,6 +207,7 @@
           {team}
           bind:invitedEmails
           bind:customMessage={inviteCustomMessage}
+          bind:role={inviteRole}
           loading={inviteLoading}
         />
       </ModalContent>

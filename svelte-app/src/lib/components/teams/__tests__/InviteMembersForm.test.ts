@@ -15,7 +15,9 @@
  *  - refus : vide, email invalide, doublon — message d'erreur, liste intacte
  *  - retrait d'un badge
  *  - compteur du message personnalisé /200
- *  - sélecteur de rôle réservé au propriétaire de l'équipe
+ *  - sélecteur de rôle réservé au propriétaire de l'équipe et remonté au
+ *    parent ($bindable role)
+ *  - non-propriétaire : aucune action d'invitation rendue
  */
 
 const h = vi.hoisted(() => ({
@@ -44,6 +46,7 @@ import {
   mountSvelte,
   cleanupSvelte,
   setInputValue,
+  setSelectValue,
   getByText,
 } from "$lib/test/mount-svelte";
 import { makeTeam } from "$lib/stores/__tests__/harness/fixtures";
@@ -53,6 +56,7 @@ function mountForm(props: { invitedEmails?: string[] } = {}) {
     team: makeTeam(),
     invitedEmails: props.invitedEmails ?? [],
     customMessage: "",
+    role: "member" as "owner" | "member",
   });
   const target = mountSvelte(InviteMembersForm, holder as never);
   return {
@@ -60,6 +64,7 @@ function mountForm(props: { invitedEmails?: string[] } = {}) {
     holder: holder as unknown as {
       invitedEmails: string[];
       customMessage: string;
+      role: "owner" | "member";
     },
   };
 }
@@ -151,12 +156,30 @@ describe("InviteMembersForm — message et rôle", () => {
     expect(holder.customMessage).toBe("Bienvenue");
   });
 
-  it("propriétaire : sélecteur de rôle affiché ; sinon masqué", () => {
-    const ownerView = mountForm();
-    expect(ownerView.target.querySelector("select")).not.toBeNull();
+  it("propriétaire : sélecteur de rôle affiché", () => {
+    const { target } = mountForm();
 
+    const select = target.querySelector<HTMLSelectElement>("select");
+    expect(select).not.toBeNull();
+    expect(select!.value).toBe("member");
+  });
+
+  it("le rôle choisi remonte au parent", () => {
+    const { target, holder } = mountForm();
+
+    const select = target.querySelector<HTMLSelectElement>("select");
+    if (!select) throw new Error("Sélecteur de rôle introuvable");
+    setSelectValue(select, "owner");
+
+    expect(holder.role).toBe("owner");
+  });
+
+  it("non-propriétaire : ni sélecteur, ni champ email, ni bouton d'ajout", () => {
     h.isTeamOwner.mockReturnValue(false);
-    const memberView = mountForm();
-    expect(memberView.target.querySelector("select")).toBeNull();
+    const { target } = mountForm();
+
+    expect(target.querySelector("select")).toBeNull();
+    expect(target.querySelector('input[type="email"]')).toBeNull();
+    expect(target.textContent).not.toContain("Ajouter");
   });
 });

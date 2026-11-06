@@ -4,6 +4,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
 
   interface Props {
     team: EnrichedTeam;
@@ -51,8 +52,12 @@
   async function leaveTeam() {
     if (!allowWrite()) return;
     const me = team.members.find((m) => m.userId === globalState.userId);
-    if (me && me.roles?.[0] !== "owner") {
-      await teamsStore.removeMember(teamId, me.id);
+    if (!me || me.roles?.[0] === "owner") return;
+
+    try {
+      await teamsStore.leaveTeam(teamId);
+    } catch (err) {
+      reportActionError(err, { context: "TeamCard.leaveTeam" });
     }
   }
 </script>

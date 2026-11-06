@@ -32,6 +32,7 @@
   // État pour le formulaire d'invitation
   let invitedEmails = $state<string[]>([]);
   let inviteCustomMessage = $state("");
+  let inviteRole = $state<"owner" | "member">("member");
   let inviteLoading = $state(false);
 
   // Équipe actuelle
@@ -45,7 +46,10 @@
   });
 
   const isOwner = $derived(userRole === "owner");
-  const canEdit = $derived(isOwner); // Dans les Teams natives, seul l'owner édite pour l'instant
+  // Un non-owner ne peut pas atteindre l'onglet Invitations (masqué) ni l'éditer.
+  const activeTab = $derived(
+    !isOwner && currentTab === "invitations" ? "members" : currentTab,
+  );
 
   // État du formulaire de paramètres
   let editName = $state("");
@@ -123,7 +127,7 @@
   // Envoyer les invitations
   async function sendInvitations() {
     if (!allowWrite()) return;
-    if (!team || invitedEmails.length === 0) return;
+    if (!team || !isOwner || invitedEmails.length === 0) return;
 
     inviteLoading = true;
 
@@ -131,7 +135,7 @@
       await toastService.track(
         teamsStore.inviteTeamMember(
           team.id,
-          { emails: invitedEmails },
+          { emails: invitedEmails, role: inviteRole },
           inviteCustomMessage || undefined,
         ),
         {
@@ -175,7 +179,7 @@
       <div class="tabs tabs-border mb-6 flex-none" role="tablist">
         <button
           role="tab"
-          class="tab {currentTab === 'members' ? 'tab-active' : ''}"
+          class="tab {activeTab === 'members' ? 'tab-active' : ''}"
           onclick={() => (currentTab = "members")}
         >
           <Users class="mr-1 h-5 w-5" />
@@ -185,18 +189,20 @@
           </span>
         </button>
 
-        <button
-          role="tab"
-          class="tab {currentTab === 'invitations' ? 'tab-active' : ''}"
-          onclick={() => (currentTab = "invitations")}
-        >
-          <Mail class="mr-1 h-5 w-5" />
-          Invitations
-        </button>
+        {#if isOwner}
+          <button
+            role="tab"
+            class="tab {activeTab === 'invitations' ? 'tab-active' : ''}"
+            onclick={() => (currentTab = "invitations")}
+          >
+            <Mail class="mr-1 h-5 w-5" />
+            Invitations
+          </button>
+        {/if}
 
         <button
           role="tab"
-          class="tab {currentTab === 'settings' ? 'tab-active' : ''}"
+          class="tab {activeTab === 'settings' ? 'tab-active' : ''}"
           onclick={() => (currentTab = "settings")}
         >
           <Settings class="mr-1 h-5 w-5" />
@@ -208,10 +214,10 @@
       </div>
 
       <!-- Contenu -->
-      {#key currentTab}
-        {#if currentTab === "members"}
+      {#key activeTab}
+        {#if activeTab === "members"}
           <TeamMembersList {team} onMemberRemoved={handleMemberChange} />
-        {:else if currentTab === "invitations"}
+        {:else if activeTab === "invitations" && isOwner}
           <!-- Formulaire d'invitation -->
           <div>
             <h4 class=" text-sm font-medium opacity-70">
@@ -221,10 +227,11 @@
               {team}
               bind:invitedEmails
               bind:customMessage={inviteCustomMessage}
+              bind:role={inviteRole}
               loading={inviteLoading}
             />
           </div>
-        {:else if currentTab === "settings"}
+        {:else if activeTab === "settings"}
           <!-- Paramètres -->
           <TeamFormFields
             bind:name={editName}
@@ -239,7 +246,7 @@
     </ModalContent>
 
     <ModalFooter>
-      {#if currentTab === "settings"}
+      {#if activeTab === "settings" && isOwner}
         <button class="btn btn-ghost" onclick={onClose}>Annuler</button>
         <button
           class="btn btn-primary"
@@ -252,7 +259,7 @@
             Enregistrer
           {/if}
         </button>
-      {:else if currentTab === "invitations"}
+      {:else if activeTab === "invitations" && isOwner}
         <button class="btn btn-ghost" onclick={onClose}>Fermer</button>
         <button
           class="btn btn-primary"

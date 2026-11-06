@@ -94,7 +94,7 @@
 
     loading = true;
     try {
-      await teamsStore.removeMember(team.id, myMembership.id);
+      await teamsStore.leaveTeam(team.id);
       confirmLeaveTeam = false;
       onMemberRemoved?.();
     } catch (err) {
@@ -185,19 +185,21 @@
                 </div>
                 <div class="text-sm opacity-70">
                   Membre depuis {formatDate(member.joinedAt)}
-                  <!-- Bouton renvoyer l'invitation (visible pour tous les membres) -->
-                  <button
-                    class="btn btn-link btn-info btn-xs py-4"
-                    onclick={() => resendInvite(member)}
-                    disabled={resendingInvite === member.id}
-                    title="Renvoyer l'invitation par email"
-                  >
-                    {#if resendingInvite === member.id}
-                      <span class="loading loading-xs loading-spinner"></span>
-                    {:else}
-                      <Mail class="h-4 w-4" /> Renvoyer l'invitation
-                    {/if}
-                  </button>
+                  <!-- Bouton renvoyer l'invitation (owner uniquement) -->
+                  {#if canManageMembers}
+                    <button
+                      class="btn btn-link btn-info btn-xs py-4"
+                      onclick={() => resendInvite(member)}
+                      disabled={resendingInvite === member.id}
+                      title="Renvoyer l'invitation par email"
+                    >
+                      {#if resendingInvite === member.id}
+                        <span class="loading loading-xs loading-spinner"></span>
+                      {:else}
+                        <Mail class="h-4 w-4" /> Renvoyer l'invitation
+                      {/if}
+                    </button>
+                  {/if}
                 </div>
               </div>
             </div>
@@ -222,9 +224,9 @@
               {/if}
             </div>
 
-            <!-- Actions (uniquement quitter l'équipe pour soi-même) -->
+            <!-- Actions (quitter l'équipe pour soi-même ; la garde dernier owner porte le message) -->
             <div class="flex gap-2">
-              {#if isCurrentUser && member.roles?.[0] !== "owner"}
+              {#if isCurrentUser}
                 <!-- Bouton de désinscription -->
                 <button
                   class="btn btn-error btn-sm"

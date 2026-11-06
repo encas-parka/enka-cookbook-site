@@ -14,11 +14,12 @@
  *  - les invitations en attente ne comptent pas dans les membres ; badge
  *    d'invitations réservé au propriétaire
  *  - clic carte → onClick(team.id)
- *  - « Quitter » réservé au membre confirmé non-propriétaire : removeMember
+ *  - « Quitter » réservé au membre confirmé non-propriétaire : leaveTeam
  *    appelé sans propager le clic à la carte
  */
 
 const teamsStoreMock = vi.hoisted(() => ({
+  leaveTeam: vi.fn(() => Promise.resolve()),
   removeMember: vi.fn(() => Promise.resolve()),
 }));
 
@@ -80,6 +81,7 @@ function mountCard(team = makeTeam({ members: [ME, MARION] })) {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  teamsStoreMock.leaveTeam.mockClear();
   teamsStoreMock.removeMember.mockClear();
 });
 afterEach(() => cleanupSvelte());
@@ -142,7 +144,7 @@ describe("TeamCard", () => {
     expect(onClick).toHaveBeenCalledWith(TEST_TEAM_ID);
   });
 
-  it("« Quitter » (membre non-propriétaire) retire sans propager le clic", async () => {
+  it("« Quitter » (membre non-propriétaire) part via leaveTeam sans propager le clic", async () => {
     const { target, onClick } = mountCard(makeTeam({ members: [ME, MARION] }));
 
     const leave = target.querySelector<HTMLButtonElement>(
@@ -151,11 +153,9 @@ describe("TeamCard", () => {
     if (!leave) throw new Error("Bouton Quitter introuvable");
     leave.click();
     await vi.waitFor(() => {
-      expect(teamsStoreMock.removeMember).toHaveBeenCalledWith(
-        TEST_TEAM_ID,
-        TEST_MEMBER_ID,
-      );
+      expect(teamsStoreMock.leaveTeam).toHaveBeenCalledWith(TEST_TEAM_ID);
     });
+    expect(teamsStoreMock.removeMember).not.toHaveBeenCalled();
     expect(onClick).not.toHaveBeenCalled();
   });
 
@@ -174,6 +174,7 @@ describe("TeamCard", () => {
     expect(
       target.querySelector('button[title="Quitter l\'équipe"]'),
     ).toBeNull();
+    expect(teamsStoreMock.leaveTeam).not.toHaveBeenCalled();
     expect(teamsStoreMock.removeMember).not.toHaveBeenCalled();
   });
 });

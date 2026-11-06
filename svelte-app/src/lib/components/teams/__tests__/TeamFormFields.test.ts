@@ -17,6 +17,7 @@
  *  - bandeau « admins » affiché au montage quand le nom est prérempli
  *    (variable figée à l'initialisation — comportement actuel épinglé, la
  *    frappe ultérieure ne le fait pas apparaître)
+ *  - `isPublic` (dormant en base) absent du formulaire
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -126,5 +127,12 @@ describe("TeamFormFields", () => {
     const { target } = mountFields({ name: "Équipe existante" });
 
     expect(target.textContent).toContain("Seul·es les admins peuvent modifier");
+  });
+
+  it("aucun champ isPublic rendu", () => {
+    const { target } = mountFields();
+
+    expect(target.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(target.textContent?.toLowerCase()).not.toContain("public");
   });
 });

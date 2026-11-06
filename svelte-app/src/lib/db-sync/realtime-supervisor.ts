@@ -40,14 +40,17 @@ export type RealtimeDeclarationState =
   "declared" | "submitted" | "acked" | "unacked";
 
 /**
- * Une déclaration de session. `topic` et `filter` sont opaques pour le noyau :
- * la construction du topic de transport et l'identité de query appartiennent
- * à l'adaptateur.
+ * Une déclaration de session. `topic`, `filter` et `query` sont opaques pour
+ * le noyau : la construction du topic de transport (suffixe d'options compris)
+ * appartient à l'adaptateur. `query` n'est porté que pour que la cible d'une
+ * déclaration se distingue d'une autre qui ne diffère que par ses options ;
+ * le noyau ne lui donne aucun sens au-delà de cette identité.
  */
 export interface RealtimeDeclaration {
   readonly key: string;
   readonly topic: string;
   readonly filter?: string;
+  readonly query?: Readonly<Record<string, string>>;
   readonly onEvent?: (event: unknown) => void;
 }
 
@@ -87,6 +90,7 @@ export interface RealtimeDeclarationDiagnostic {
   readonly key: string;
   readonly topic: string;
   readonly filter: string | undefined;
+  readonly query: Readonly<Record<string, string>> | undefined;
   readonly state: RealtimeDeclarationState;
   readonly lastError: unknown;
   readonly lastSubmitAt: number | null;
@@ -99,14 +103,28 @@ interface DeclarationEntry {
   lastSubmitAt: number | null;
 }
 
-/** Une cible = topic + filtre ; la clé n'en fait pas partie. */
+/**
+ * Identité stable d'un objet d'options : l'ordre des clés ne crée pas une
+ * seconde cible. Purement structurel — aucune connaissance de PocketBase.
+ */
+function queryKey(query?: Readonly<Record<string, string>>): string {
+  if (!query) return "";
+  return JSON.stringify(
+    Object.keys(query)
+      .sort()
+      .map((key) => [key, query[key]]),
+  );
+}
+
+/** Une cible = topic + filtre + options ; la clé n'en fait pas partie. */
 function sameTarget(
   left: RealtimeDeclaration,
   right: RealtimeDeclaration,
 ): boolean {
   return (
     left.topic === right.topic &&
-    (left.filter ?? null) === (right.filter ?? null)
+    (left.filter ?? null) === (right.filter ?? null) &&
+    queryKey(left.query) === queryKey(right.query)
   );
 }
 
@@ -211,6 +229,7 @@ export class RealtimeSupervisor {
       key: entry.declaration.key,
       topic: entry.declaration.topic,
       filter: entry.declaration.filter,
+      query: entry.declaration.query,
       state: entry.state,
       lastError: entry.lastError,
       lastSubmitAt: entry.lastSubmitAt,

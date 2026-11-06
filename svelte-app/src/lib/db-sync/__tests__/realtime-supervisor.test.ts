@@ -369,6 +369,39 @@ describe("coalescence trouvée par le spike", () => {
       state: "acked",
     });
   });
+
+  it("changer seulement les options marque une nouvelle cible ; l'ordre des clés compte pour rien", async () => {
+    const port = createPort();
+    const supervisor = new RealtimeSupervisor(port);
+    supervisor.declare({
+      key: "events",
+      topic: "events",
+      query: { expand: "team", fields: "id" },
+    });
+    await supervisor.reconcile();
+    expect(port.submissions).toHaveLength(1);
+
+    // Même couple d'options, ordre inversé : la cible est inchangée.
+    supervisor.declare({
+      key: "events",
+      topic: "events",
+      query: { fields: "id", expand: "team" },
+    });
+    expect(supervisor.diagnostics()[0].state).toBe("acked");
+
+    // Une option qui change est une nouvelle cible : lot suivant.
+    supervisor.declare({
+      key: "events",
+      topic: "events",
+      query: { expand: "event" },
+    });
+    expect(supervisor.diagnostics()[0].state).toBe("declared");
+
+    await supervisor.reconcile();
+    expect(port.submissions).toHaveLength(2);
+    expect(port.submissions[1][0].query).toEqual({ expand: "event" });
+    expect(supervisor.diagnostics()[0].state).toBe("acked");
+  });
 });
 
 describe("sémantique du port : transport contre protocole", () => {

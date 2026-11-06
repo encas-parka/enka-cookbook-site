@@ -39,207 +39,27 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import PocketBase, { BaseAuthStore } from "pocketbase";
 
-// ---------------------------------------------------------------------------
-// Faux EventSource — le SDK le construit dans `initConnect` et lui branche
-// `onerror` puis un listener `PB_CONNECT` (qui porte le `clientId` dans
-// `lastEventId`). On pilote l'établissement, la coupure et les listeners
-// enregistrés sur la socket.
-// ---------------------------------------------------------------------------
-
-interface FakeSseEvent {
-  data?: string;
-  lastEventId?: string;
-}
-
-type FakeSseListener = (event: FakeSseEvent) => void;
-
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-
-  readonly url: string;
-  onerror: ((event: unknown) => void) | null = null;
-  closed = false;
-
-  readonly #listeners = new Map<string, FakeSseListener[]>();
-
-  constructor(url: string) {
-    this.url = url;
-    FakeEventSource.instances.push(this);
-  }
-
-  addEventListener(type: string, listener: FakeSseListener): void {
-    const listeners = this.#listeners.get(type) ?? [];
-    listeners.push(listener);
-    this.#listeners.set(type, listeners);
-  }
-
-  removeEventListener(type: string, listener: FakeSseListener): void {
-    const listeners = this.#listeners.get(type);
-    if (!listeners) return;
-    const index = listeners.indexOf(listener);
-    if (index >= 0) listeners.splice(index, 1);
-  }
-
-  /** Nombre d'écouteurs du SDK encore branchés pour un topic. */
-  listenerCount(type: string): number {
-    return this.#listeners.get(type)?.length ?? 0;
-  }
-
-  emit(type: string, event: FakeSseEvent = {}): void {
-    for (const listener of [...(this.#listeners.get(type) ?? [])]) {
-      listener(event);
-    }
-  }
-
-  /** Établissement SSE : le SDK lit `clientId` dans `lastEventId`. */
-  emitConnect(clientId: string): void {
-    this.emit("PB_CONNECT", { lastEventId: clientId });
-  }
-
-  /** Coupure réseau vue par le SDK (déclenche son backoff interne). */
-  fail(): void {
-    this.onerror?.({});
-  }
-
-  close(): void {
-    this.closed = true;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Harnais HTTP — toute requête du client passe par `beforeSend`, qui injecte
-// un `fetch` capturé. Une requête hors `/api/realtime` ou un fetch global
-// atteint fait échouer bruyamment : c'est un bug de harnais, pas du SDK.
-// ---------------------------------------------------------------------------
-
-interface RealtimeBody {
-  clientId: string;
-  subscriptions: string[];
-}
-
-interface CapturedRequest {
-  url: string;
-  method: string;
-  body: RealtimeBody;
-}
-
-function makeResponse(status: number, body?: unknown): Response {
-  if (status === 204) return new Response(null, { status });
-  return new Response(JSON.stringify(body ?? {}), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-function createHarness() {
-  const requests: CapturedRequest[] = [];
-  let resolvers: Array<(response: Response) => void> = [];
-
-  const fetchImpl = (
-    url: string,
-    options: Record<string, any>,
-  ): Promise<Response> => {
-    if (!url.endsWith("/api/realtime")) {
-      throw new Error(
-        `[harnais] requête inattendue (${options?.method ?? "?"} ${url}) — ` +
-          "le faux transport ne couvre que POST /api/realtime",
-      );
-    }
-    const body =
-      typeof options.body === "string"
-        ? JSON.parse(options.body)
-        : options.body;
-    requests.push({ url, method: options.method, body });
-    return new Promise<Response>((resolve) => {
-      resolvers.push(resolve);
-    });
-  };
-
-  return {
-    requests,
-    fetchImpl,
-    /** Résout toutes les réponses en attente (les envois du SDK sont sérialisés). */
-    respond(status: number, body?: unknown): void {
-      const pending = resolvers;
-      resolvers = [];
-      for (const resolve of pending) resolve(makeResponse(status, body));
-    },
-    get pendingRequests(): number {
-      return resolvers.length;
-    },
-  };
-}
+import {
+  FakeEventSource,
+  createClient,
+  createHarness,
+  installSdkGlobals,
+  lastSentSubscriptions,
+  noop,
+  restoreSdkGlobals,
+  waitForEventSources,
+  waitForRequests,
+} from "./harness/realtime-sdk";
 
 type Harness = ReturnType<typeof createHarness>;
 
-function createClient(harness: Harness) {
-  const pb = new PocketBase("http://realtime.test", new BaseAuthStore());
-  pb.beforeSend = (url, options) => ({
-    url,
-    options: { ...options, fetch: harness.fetchImpl },
-  });
-  return pb;
-}
-
-/** `lastSentSubscriptions` est privé en TS mais présent dans le bundle. */
-function lastSentSubscriptions(pb: PocketBase): string[] {
-  return (pb.realtime as unknown as { lastSentSubscriptions: string[] })
-    .lastSentSubscriptions;
-}
-
-const noop = () => {};
-
-async function waitForEventSources(count: number): Promise<FakeEventSource> {
-  await vi.waitFor(
-    () => {
-      expect(FakeEventSource.instances).toHaveLength(count);
-    },
-    { interval: 1, timeout: 1_000 },
-  );
-  return FakeEventSource.instances[count - 1]!;
-}
-
-async function waitForRequests(harness: Harness, count: number): Promise<void> {
-  await vi.waitFor(
-    () => {
-      expect(harness.requests).toHaveLength(count);
-    },
-    { interval: 1, timeout: 1_000 },
-  );
-}
-
-/** Premier établissement : construit la socket, émet PB_CONNECT, attend le POST. */
-async function establish(
-  pb: PocketBase,
-  harness: Harness,
-  clientId = "client-1",
-): Promise<FakeEventSource> {
-  const eventSource = await waitForEventSources(1);
-  eventSource.emitConnect(clientId);
-  await waitForRequests(harness, 1);
-  return eventSource;
-}
-
 beforeEach(() => {
-  vi.useFakeTimers();
-  FakeEventSource.instances = [];
-  vi.stubGlobal("EventSource", FakeEventSource);
-  // Filet : si `beforeSend` n'injecte pas le faux transport, on échoue
-  // bruyamment au lieu de toucher le réseau.
-  vi.stubGlobal("fetch", () => {
-    throw new Error(
-      "[harnais] fetch global atteint — `beforeSend` n'a pas injecté le faux transport",
-    );
-  });
+  installSdkGlobals();
 });
 
 afterEach(() => {
-  vi.clearAllTimers();
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-  FakeEventSource.instances = [];
+  restoreSdkGlobals();
 });
 
 describe("conformité du RealtimeService réel — gestion client sans serveur", () => {

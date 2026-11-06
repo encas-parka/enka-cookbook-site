@@ -28,14 +28,13 @@ const TEAMS_DECLARATION_TOPIC = "teams/*";
 /**
  * Interface pour les préférences d'une équipe.
  * En PB, ces champs sont directement sur la collection `teams`
- * (description, city, isPublic) — on garde l'interface pour
- * compatibilité avec les composants existants.
+ * (description, city) — on garde l'interface pour compatibilité avec les
+ * composants existants.
  */
 export interface TeamPrefs {
   description?: string;
   location?: string;
   city?: string;
-  isPublic?: boolean;
 }
 
 /**
@@ -49,8 +48,9 @@ function enrichTeamFromPB(raw: Record<string, any>): EnrichedNativeTeam {
       : [expandedMembers]
     : [];
 
-  const roles: Record<string, string> = raw.roles || {};
-  const createdBy = raw.createdBy || raw.expand?.createdBy?.id || null;
+  // `owners` est la seule source d'autorité en PB ; `roles` reste le contrat
+  // dérivé attendu par l'UI (guards, composants).
+  const owners = new Set<string>(Array.isArray(raw.owners) ? raw.owners : []);
 
   return {
     id: raw.id,
@@ -62,7 +62,6 @@ function enrichTeamFromPB(raw: Record<string, any>): EnrichedNativeTeam {
       description: raw.description || "",
       location: raw.location || "",
       city: raw.city || "",
-      isPublic: raw.isPublic || false,
     },
     description: raw.description || "",
     members: memberArray.map((user: Record<string, any>) => ({
@@ -70,7 +69,7 @@ function enrichTeamFromPB(raw: Record<string, any>): EnrichedNativeTeam {
       userId: user.id,
       name: user.name || "",
       userEmail: user.email || "",
-      roles: roles[user.id] ? [roles[user.id]] : ["member"],
+      roles: owners.has(user.id) ? ["owner"] : ["member"],
       joinedAt: user.created || "",
       confirmed: true,
     })),
@@ -383,7 +382,7 @@ export class NativeTeamsStore {
     // Récupérer toutes les teams dont l'utilisateur est membre
     // Note: utilise ~ au lieu de ?= (cassé jusqu'à PB v0.41.1)
     const teams = await pb.collection("teams").getFullList({
-      expand: "members,createdBy",
+      expand: "members",
       filter: pb.filter("members ~ {:userId}", { userId }),
     });
     if (!isCurrent()) {
@@ -449,7 +448,7 @@ export class NativeTeamsStore {
   async fetchTeam(teamId: string): Promise<EnrichedNativeTeam | null> {
     try {
       const rawTeam = await pb.collection("teams").getOne(teamId, {
-        expand: "members,createdBy",
+        expand: "members",
       });
 
       const enriched = enrichTeamFromPB(rawTeam);
@@ -479,11 +478,9 @@ export class NativeTeamsStore {
       {
         name,
         members: [userId],
-        createdBy: userId,
-        roles: { [userId]: "owner" },
+        owners: [userId],
         description: prefs?.description || "",
         city: prefs?.city || "",
-        isPublic: prefs?.isPublic || false,
       },
       intent?.key() ?? newPbId(),
       { accept: (record) => (record.members ?? []).includes(userId) },
@@ -505,7 +502,6 @@ export class NativeTeamsStore {
     if (prefs) {
       if (prefs.description !== undefined) data.description = prefs.description;
       if (prefs.city !== undefined) data.city = prefs.city;
-      if (prefs.isPublic !== undefined) data.isPublic = prefs.isPublic;
     }
 
     if (Object.keys(data).length > 0) {
@@ -531,15 +527,25 @@ export class NativeTeamsStore {
    */
   async inviteTeamMember(
     teamId: string,
-    targets: { userIds?: string[]; emails?: string[] },
+    targets: {
+      userIds?: string[];
+      emails?: string[];
+      role?: "owner" | "member";
+    },
     _message?: string,
   ): Promise<void> {
     const userIds = targets.userIds ?? [];
     const emails = targets.emails ?? [];
     if (userIds.length === 0 && emails.length === 0) return;
 
-    const body: { teamId: string; userIds?: string[]; emails?: string[] } = {
+    const body: {
+      teamId: string;
+      userIds?: string[];
+      emails?: string[];
+      role: "owner" | "member";
+    } = {
       teamId,
+      role: targets.role ?? "member",
     };
     if (userIds.length > 0) body.userIds = userIds;
     if (emails.length > 0) body.emails = emails;
@@ -590,44 +596,86 @@ export class NativeTeamsStore {
   }
 
   /**
-   * Retire un membre d'une team.
-   * En PB, le paramètre est le userId (pas un membershipId).
-   * L'interface utilise encore le nom `membershipId` pour compatibilité.
+   * Retire un membre d'une team — `userId` en PB (pas un membershipId).
+   * Si l'utilisateur était owner, il est aussi retiré de `owners`. Le serveur
+   * refuse le retrait du dernier owner ; la garde locale évite l'aller-retour
+   * et porte le message.
    */
-  async removeMember(teamId: string, membershipId: string): Promise<void> {
-    // membershipId = userId en PB
+  async removeMember(teamId: string, userId: string): Promise<void> {
     const rawTeam = await pb.collection("teams").getOne(teamId);
     const currentMembers: string[] = rawTeam.members || [];
-    const updatedMembers = currentMembers.filter((id) => id !== membershipId);
+    const currentOwners: string[] = rawTeam.owners || [];
+    const isOwner = currentOwners.includes(userId);
 
-    // Retirer aussi du roles
-    const roles: Record<string, string> = rawTeam.roles || {};
-    delete roles[membershipId];
+    if (isOwner && currentOwners.length === 1) {
+      throw new Error(
+        "Impossible de retirer le dernier administrateur de l'équipe. Désignez un autre administrateur avant de poursuivre.",
+      );
+    }
 
-    await pb.collection("teams").update(teamId, {
-      members: updatedMembers,
-      roles,
-    });
+    const data: Record<string, unknown> = {
+      members: currentMembers.filter((id) => id !== userId),
+    };
+    if (isOwner) {
+      data.owners = currentOwners.filter((id) => id !== userId);
+    }
 
+    await pb.collection("teams").update(teamId, data);
     await this.fetchTeam(teamId);
   }
 
   /**
-   * Met à jour le rôle d'un membre.
-   * En PB, le paramètre membershipId est le userId.
-   * Le rôle est stocké dans le champ JSON `roles` de la team.
+   * Met à jour le rôle d'un membre : `owners` est la seule source d'autorité.
+   * Refuse localement de retirer le dernier owner (le serveur le refuse aussi).
    */
   async updateMemberRole(
     teamId: string,
-    membershipId: string,
+    userId: string,
     role: "owner" | "member",
   ): Promise<void> {
     const rawTeam = await pb.collection("teams").getOne(teamId);
-    const roles: Record<string, string> = rawTeam.roles || {};
-    roles[membershipId] = role;
+    const currentOwners: string[] = rawTeam.owners || [];
+    const isOwner = currentOwners.includes(userId);
 
-    await pb.collection("teams").update(teamId, { roles });
+    let updatedOwners: string[];
+    if (role === "owner") {
+      updatedOwners = isOwner ? currentOwners : [...currentOwners, userId];
+    } else {
+      if (isOwner && currentOwners.length === 1) {
+        throw new Error(
+          "Impossible de rétrograder le dernier administrateur de l'équipe. Désignez un autre administrateur avant de poursuivre.",
+        );
+      }
+      updatedOwners = currentOwners.filter((id) => id !== userId);
+    }
+
+    await pb.collection("teams").update(teamId, { owners: updatedOwners });
     await this.fetchTeam(teamId);
+  }
+
+  /**
+   * Départ volontaire : la règle d'update owner-only ne le permet pas, la
+   * route serveur `leave-team` porte la vérification (appartenance, dernier
+   * owner). L'équipe quittée est retirée du cache local puis l'état est
+   * revalidé — si la revalidation échoue, la purge locale reste acquise.
+   */
+  async leaveTeam(teamId: string): Promise<void> {
+    await pb.send("/api/enka/leave-team", {
+      method: "POST",
+      body: { teamId },
+    });
+
+    this.#teams.delete(teamId);
+    await db.nativeTeams.delete(teamId);
+
+    try {
+      await this.syncRevalidate();
+    } catch (err) {
+      console.error(
+        "[NativeTeamsStore] Revalidation après départ échouée:",
+        err,
+      );
+    }
   }
 
   async reload(): Promise<void> {

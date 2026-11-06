@@ -20,7 +20,7 @@ export interface NativeTeamMember {
   userId: string; // User ID
   name: string;
   userEmail: string;
-  roles: string[]; // ["owner"] ou ["member"]
+  roles: string[]; // Dérivé de `teams.owners` : ["owner"] ou ["member"]
   joinedAt: string;
   confirmed: boolean; // Si l'invitation a été acceptée
 }
@@ -51,5 +51,4 @@ export interface TeamPrefs {
   location?: string;
   region?: string;
   city?: string;
-  isPublic?: boolean;
 }

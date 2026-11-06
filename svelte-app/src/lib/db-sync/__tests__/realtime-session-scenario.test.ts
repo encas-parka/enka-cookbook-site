@@ -33,6 +33,8 @@ vi.mock("$lib/db-sync/pb", async () => {
 import type PocketBase from "pocketbase";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createSyncCollection, db } from "$lib/db-sync/pb-sync";
+import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
+import { SyncRegistry } from "$lib/db-sync/registry";
 import {
   getSessionRealtime,
   reconcileSessionRealtime,
@@ -77,7 +79,7 @@ describe("sortie de marche 1 — wipe SDK, réconciliation, une livraison", () =
     await drainSends();
   });
 
-  it("restaure les déclarations, livre une fois, et le participant est vivant", async () => {
+  it("restaure les déclarations, livre une fois, statut connecté", async () => {
     const collection = createSyncCollection<Main>(fakePb, db.events, "events");
     collection.subscribe();
     collection.ensureSubscribed({ record: "t00event0000002" });
@@ -102,12 +104,14 @@ describe("sortie de marche 1 — wipe SDK, réconciliation, une livraison", () =
 
     // Les deux déclarations sont de nouveau dans la map et accusées ; le
     // signal de connexion de l'adaptateur a été ré-armé (le wipe avait
-    // emporté son handle), sans second écouteur. Le participant de collection
-    // le constate.
+    // emporté son handle), sans second écouteur. Chaque topic de données porte
+    // exactement un écouteur — un `Set` de clés masquerait un doublon.
     expect(new Set(sdk.keys())).toEqual(
       new Set(["PB_CONNECT", "events/*", "events/t00event0000002"]),
     );
     expect(sdk.listenerCount("PB_CONNECT")).toBe(1);
+    expect(sdk.listenerCount("events/*")).toBe(1);
+    expect(sdk.listenerCount("events/t00event0000002")).toBe(1);
     expect(supervisor.diagnostics().map((d) => d.state)).toEqual([
       "acked",
       "acked",
@@ -115,16 +119,45 @@ describe("sortie de marche 1 — wipe SDK, réconciliation, une livraison", () =
     expect(supervisor.live).toBe(true);
     expect(collection.isLive()).toBe(true);
 
-    // Un événement réel est livré — une seule fois.
-    sdk.deliver("events/*", {
-      action: "create",
-      record: makeEvent({ id: "t99event00000001" }),
+    // Le verdict de statut du superviseur est atteignable bout en bout : un
+    // resync complet lit `live` et écrit `connected`.
+    const statuses: string[] = [];
+    const registry = new SyncRegistry();
+    registry.register({
+      id: "events",
+      scope: "auth-scoped",
+      syncRevalidate: async () => {},
     });
-    await waitForTick(3);
-
-    expect(await db.events.count()).toBe(1);
-    expect((await db.events.get("t99event00000001"))?.id).toBe(
-      "t99event00000001",
+    const orchestrator = new SessionOrchestrator(
+      {
+        onStatus: (status) => statuses.push(status),
+        isAuthenticated: () => true,
+        refreshAuthToken: async () => {},
+        onAuthError: () => {},
+        ensureRealtimeSignals: async () => {},
+      },
+      registry,
     );
+    await orchestrator.performResync(false, "visibility");
+    expect(statuses).toEqual(["connected"]);
+
+    // Un événement réel est livré — une seule fois (un écouteur en double
+    // écrirait deux fois dans Dexie).
+    const put = vi.spyOn(db.events, "put");
+    try {
+      sdk.deliver("events/*", {
+        action: "create",
+        record: makeEvent({ id: "t99event00000001" }),
+      });
+      await waitForTick(3);
+
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(await db.events.count()).toBe(1);
+      expect((await db.events.get("t99event00000001"))?.id).toBe(
+        "t99event00000001",
+      );
+    } finally {
+      put.mockRestore();
+    }
   });
 });

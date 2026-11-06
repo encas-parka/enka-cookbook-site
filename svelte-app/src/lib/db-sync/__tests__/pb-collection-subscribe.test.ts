@@ -41,11 +41,8 @@ vi.mock("$lib/db-sync/pb", async () => {
 
 import type PocketBase from "pocketbase";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import {
-  createSyncCollection,
-  db,
-  RealtimeAuthMismatchError,
-} from "$lib/db-sync/pb-sync";
+import { createSyncCollection, db } from "$lib/db-sync/pb-sync";
+import { RealtimeAuthMismatchError } from "$lib/db-sync/realtime-auth-mismatch";
 import { onSessionRealtimeAuthMismatch } from "$lib/db-sync/session-realtime";
 import {
   getSessionRealtime,

@@ -259,6 +259,28 @@ const SOURCE_EXTENSIONS = [".ts", ".svelte"];
 const REALTIME_SUBSCRIPTION =
   /(?:realtime|collection\s*\([^)]*\))\s*\.\s*subscribe\s*\(/g;
 
+/**
+ * Ancre d'un site : le symbole déclaré doit exister, et un appel de
+ * souscription doit tomber dans une fenêtre de contexte après lui. Un site
+ * déplacé hors de son symbole (même fichier compris) rougit donc ici.
+ */
+const SITE_CONTEXT_WINDOW = 1_500;
+
+function subscriptionWithinSymbol(source: string, symbol: string): boolean {
+  // Définition, pas un appel `this.#symbole(...)` : la ligne commence par le
+  // symbole (modificateurs `async`/`private`/… tolérés).
+  const escaped = symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const definition = new RegExp(
+    `^\\s*(?:async\\s+|private\\s+|public\\s+|get\\s+|set\\s+)*${escaped}\\s*\\(`,
+    "m",
+  ).exec(source);
+  if (!definition) return false;
+  const context = source
+    .slice(definition.index, definition.index + SITE_CONTEXT_WINDOW)
+    .replace(/\s+/g, " ");
+  return new RegExp(REALTIME_SUBSCRIPTION.source).test(context);
+}
+
 function countRealtimeSubscriptions(source: string): number {
   // Les appels multilignes (`pbClient\n .collection("deletions")\n .subscribe(`)
   // sont réels : normaliser AVANT de matcher, sinon ils échappent au compte.
@@ -387,6 +409,24 @@ describe("périmètre des souscriptions temps réel", () => {
       "lib/services/pb-locks.ts",
     ]);
     expect(exemptSites[0].reason).toMatch(/page d'édition/);
+  });
+
+  it("chaque site déclaré est ancré sur son symbole dans sa source", () => {
+    const byFile = new Map<string, string>();
+    for (const site of REALTIME_SITES) {
+      if (!byFile.has(site.file)) {
+        byFile.set(
+          site.file,
+          readFileSync(join(SOURCE_ROOT, site.file), "utf8"),
+        );
+      }
+      // Le symbole existe ET un appel de souscription vit dans sa fenêtre :
+      // un site déplacé hors du symbole (même fichier) rougit.
+      expect(
+        subscriptionWithinSymbol(byFile.get(site.file)!, site.symbol),
+        `${site.file} :: ${site.symbol}`,
+      ).toBe(true);
+    }
   });
 
   it("le noyau et l'adaptateur restent extractibles (SDK + noyau seuls)", () => {

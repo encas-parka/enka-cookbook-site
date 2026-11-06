@@ -191,9 +191,9 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
 
    > Remplacement prévu (ADR 0011) : récupération déclenchée sur le premier
    > `403` de submit observé — livré par les correctifs minimaux — et, à terme,
-   > un superviseur qui possède les déclarations (cible différée :
-   > `.agents/plans/8_realtime-supervisor-target.md`). Le paragraphe ci-dessus
-   > décrit l'état transitoire.
+   > un superviseur qui possède les déclarations (cible différée, devenue
+   > spec de run : `.scratch/tracker/26-11-06_realtime-supervisor/spec.md`).
+   > Le paragraphe ci-dessus décrit l'état transitoire.
 
 ## Alternatives rejetées
 

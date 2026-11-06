@@ -4,8 +4,9 @@ Date : 2026-11-04 · Statut : accepté
 
 Fixe ce qui lie **dès maintenant** toute correction du temps réel, et acte le
 choix de séquencement : correctifs minimaux d'abord, superviseur unique comme
-cible différée. Le design complet du superviseur vit dans
-`.agents/plans/8_realtime-supervisor-target.md` (à évaluer avant lancement) ;
+cible différée. Le design complet du superviseur vit dans la spec de run
+`.scratch/tracker/26-11-06_realtime-supervisor/spec.md` (spike validé le
+06-11 ; à la fermeture du run, ce qui doit survivre reviendra dans `docs/`) ;
 cette ADR n'engage pas à le construire.
 
 ## Contexte — faits mesurés (SDK 0.28.1, PocketBase 0.37.5)
@@ -35,8 +36,8 @@ nommée, pas contournée.
 > **Montée de version (06-11).** Le runtime PocketBase est passé à **0.41.1**
 > depuis ces mesures (SDK inchangé, 0.28.1). Les faits ci-dessus restent à
 > re-confirmer contre le runtime courant — la suite de conformité du
-> superviseur (`.agents/plans/8_realtime-supervisor-target.md`) est le véhicule
-> prévu.
+> superviseur (`.scratch/tracker/26-11-06_realtime-supervisor/spec.md`) est le
+> véhicule prévu.
 
 ## Décision
 

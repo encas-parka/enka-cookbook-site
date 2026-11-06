@@ -16,13 +16,16 @@ Tag: `debt` · Urgence: `conditional` · Source: code review intermédiaire D1 (
   non accusée), « délivre » non promis. Les correctifs minimaux (écouteur
   orphelin, observation du submit, récupération sur `403` observé) couvrent
   ~80 % des récits membre et sont livrés d'abord.
-- **Le design différé** : `.agents/plans/8_realtime-supervisor-target.md` —
+- **Le design différé** : `.scratch/tracker/26-11-06_realtime-supervisor/spec.md`
+  (spec de run depuis le 06-11, ex-plan vivant
+  `.agents/plans/8_realtime-supervisor-target.md`) —
   un module possède déclarations et appels ; durée de vie de session ; port
   étroit + adaptateur ; politique de rejeu ; nettoyage par lot ; `reset(reason)`
   unique ; retrait des capacités realtime du registre. Spécifié et relu
   (grilling Q1–Q11, deux relectures dont une adversariale).
-- **Évaluation** : ouvrir le plan § « Critères de déclenchement ». Deux
-  critères remplis → rouvrir. C'est un investissement de maintenance (récits
-  développeur), pas une nécessité produit — à assumer comme tel.
+- **Évaluation** : faite le 06-11 — spike du noyau joué et validé (voir la
+  spec, § « Évaluation du spike (06-11) »). Critères produit sous le seuil
+  (1/4) ; motivations assumées : maintenabilité (modèle mental) et extraction
+  à moyen terme de la lib. Le lancement de la marche 1 reste à décider.
 - Test de sortie si exécuté : un wipe global suivi de `reconcile()` restaure
   toutes les déclarations, une livraison arrive, badge serein.

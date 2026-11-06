@@ -453,6 +453,49 @@ on the server — the primitive tranches both ways.
 
 ---
 
+## Realtime supervisor (nucleus)
+
+`realtime-supervisor.ts` owns the session's realtime declarations and the
+batch submissions to the transport. It knows neither PocketBase nor Svelte nor
+Dexie: declarations carry an opaque `topic`, and the only dependency is an
+injected **four-member port** — `submit(declarations)`, `withdraw(keys)`,
+`connected` (read), `onConnect(listener)` (returns a disposer). No module-level
+state, no singleton: the wiring creates the instance. The architecture test
+asserts that purity (`no import`, no module-level state), which keeps the
+module extractable as-is.
+
+An individual declaration moves `declared` → `submitted` (in flight) → `acked`
+or `unacked`. `reconcile()` submits the WHOLE set as one batch; two concurrent
+calls share that batch, and only a `declare()` added or retargetted while it is
+in flight marks a second batch, run at the end of the first. Redeclaring the
+same target (same `topic` and `filter`) replaces the handler without changing
+the state or scheduling a batch. A `reset(reason)` bumps a generation and
+discards any still-in-flight outcome: `logout`/`identity` empty the set and
+withdraw its keys, `auth-mismatch` keeps the set, rewinds every declaration to
+`declared`, withdraws the keys and replays; any other reason throws.
+
+The outcome semantics are the port's contract, and they are deliberately
+distinct:
+
+- `submit` **resolves** `{status:"rejected"}` — the protocol refused the batch
+  (e.g. an identity `403`). Its declarations become `unacked` with `lastError`
+  set, waiting for an explicit replay (`reset("auth-mismatch")`);
+- `submit` **rejects** — the transport failed. Its declarations stay
+  `submitted`, never `unacked` ("pending is not dead", ADR 0007 §3), while
+  `lastError` still carries the cause for `diagnostics()`. The in-flight slot
+  is released, so a later `reconcile()` retries.
+
+`live` is a **submission** verdict, not a delivery promise: socket up AND every
+declaration `acked` or `submitted` (an empty set is live as soon as the socket
+is up). An accepted batch proves the transport took the set, not that a
+server-side filter will let each event through. `onEvent` handlers ride on
+declarations but the nucleus never invokes them — delivery belongs to the
+adapter. `onConnect` is the only lifecycle signal in the port: a reconnection
+triggers `reconcile()`. There is no `onDisconnect`; the adapter reads the SDK's
+own property and debounces it.
+
+---
+
 ## Flow Diagrams
 
 ### 1. Initial Fetch — Delta Sync
@@ -696,6 +739,7 @@ sequenceDiagram
 | `pb-sync.ts`               | Barrel export — single entry point for stores                                                   |
 | `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`)                      |
 | `presence.ts`              | Derived connectivity — pure reducer over dated observations (no imports, no timers)             |
+| `realtime-supervisor.ts`   | Realtime declarations + batch submissions — pure nucleus over an injected four-member port (no imports) |
 | `read-observations.ts`     | Read outcomes emitted by `runFetch` (`ok` / `transport-failure`) — pure seam, no imports        |
 | `presence-runtime.ts`      | Browser `online`/`offline` wiring + health probe while the server is unreachable                |
 | `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                                      |

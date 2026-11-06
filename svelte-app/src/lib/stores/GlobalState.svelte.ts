@@ -105,6 +105,7 @@ export const sessionOrchestrator = new SessionOrchestrator({
   // Fraîcheur : canal distinct de la connectivité (ADR 0009 §6).
   onSyncPass: (outcome, lastSyncAt) => {
     presence.recordPass(outcome);
+    // Canal de fraîcheur non bloquant : il ne retarde pas le verdict de passe.
     void syncFreshnessStore.recordPassWithCache(outcome, lastSyncAt);
   },
   isAuthenticated: () => globalState.isAuthenticated,
@@ -175,6 +176,8 @@ class GlobalState {
       const identity = user?.id ?? null;
       queueMicrotask(() => {
         if (this.#externalTransition || this.#identityFrozen) return;
+        // Purge non attendue par le listener d'auth : l'hydratation de
+        // session sérialise ses propres appels sur la même purge.
         void this.#ensureCacheForIdentity(identity);
       });
     });
@@ -214,11 +217,7 @@ class GlobalState {
       get realtimeActive() {
         const key = userTopicKey();
         if (!key) return false;
-        return (
-          peekSessionRealtime()
-            ?.diagnostics()
-            .some((declaration) => declaration.key === key) ?? false
-        );
+        return peekSessionRealtime()?.has(key) ?? false;
       },
       get realtimeLive() {
         // Sans session, le topic n'a rien à maintenir.
@@ -285,6 +284,7 @@ class GlobalState {
     if (external === null) {
       if (currentId === null) return;
       console.log("[GlobalState] Déconnexion dans un autre onglet");
+      // Le listener `storage` reste synchrone : le logout se poursuit seul.
       void this.logout();
       return;
     }
@@ -298,6 +298,7 @@ class GlobalState {
     this.#identityFrozen = true;
     this.sessionConflict.externalEmail = external.email;
     this.sessionConflict.isOpen = true;
+    // Le gel se poursuit seul : la modal doit s'ouvrir sans attendre.
     void sessionOrchestrator.suspend();
   }
 
@@ -506,7 +507,17 @@ class GlobalState {
    */
   async #setupUserRealtime(userId: string): Promise<void> {
     const topic = `user_${userId}`;
-    getSessionRealtime().declare({
+    const session = getSessionRealtime();
+    // La clé porte l'identité : un changement de compte sans `endSession`
+    // (réauth autre compte après expiration) créerait une clé nouvelle sans
+    // jamais retirer l'ancienne. Une seule identité déclarée à la fois.
+    for (const diagnostic of session.diagnostics()) {
+      if (diagnostic.key.startsWith("user_") && diagnostic.key !== topic) {
+        await session.undeclare(diagnostic.key);
+        console.log(`[GlobalState] Topic custom retiré: ${diagnostic.key}`);
+      }
+    }
+    session.declare({
       key: topic,
       topic,
       onEvent: (event) => {
@@ -514,6 +525,8 @@ class GlobalState {
         // cette garde couvre la livraison déjà en file : elle ne doit pas
         // écrire pour un compte sorti (ADR 0007 §1).
         if (this.#endingSession || this.#user?.id !== userId) return;
+        // Le superviseur n'attend pas les handlers : les effets (resync,
+        // rafraîchissement) portent leurs propres gardes.
         void this.#handleUserTopicEvent(event);
       },
     });

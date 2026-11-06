@@ -147,12 +147,7 @@ export class NativeTeamsStore {
    * n'écrit plus rien dans l'état d'identité suivant.
    */
   #declarationRegistered(): boolean {
-    return (
-      peekSessionRealtime()
-        ?.diagnostics()
-        .some((declaration) => declaration.key === TEAMS_DECLARATION_KEY) ??
-      false
-    );
+    return peekSessionRealtime()?.has(TEAMS_DECLARATION_KEY) ?? false;
   }
 
   // Getters simples

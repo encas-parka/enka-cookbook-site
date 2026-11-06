@@ -363,6 +363,31 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     expect(participant.realtimeActive).toBe(false);
   });
 
+  it("changer d'identité sans logout ne laisse qu'une déclaration user_*", async () => {
+    const userDeclarations = () =>
+      peekSessionRealtime()
+        ?.diagnostics()
+        .filter((declaration) => declaration.key.startsWith("user_"))
+        .map((declaration) => declaration.key) ?? [];
+
+    seedServerEventsForUserA();
+    authMock.set(authMock.USER_A);
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    await waitForTick(2);
+    expect(userDeclarations()).toEqual([`user_${authMock.USER_A.id}`]);
+
+    // B prend la place de A sans `logout()` : le chemin de l'expiration de
+    // session (modale de réauth, autre compte) ne ferme pas la session.
+    authMock.set(authMock.USER_B);
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    await waitForTick(2);
+
+    // Une seule identité déclarée : le topic de A est retiré, pas empilé.
+    expect(userDeclarations()).toEqual([`user_${authMock.USER_B.id}`]);
+  });
+
   it("le topic utilisateur est retiré avant l'effacement de l'authentification", async () => {
     seedServerEventsForUserA();
     authMock.set(authMock.USER_A);

@@ -12,19 +12,19 @@ transport seul.
 
 **Status:** ready-for-agent
 
-- [ ] Soumettre un lot rend une issue (statut, topics réellement envoyés,
+- [x] Soumettre un lot rend une issue (statut, topics réellement envoyés,
       erreur éventuelle) ; un lot vide ne produit aucun envoi.
-- [ ] Une issue acceptée comme une issue refusée sont attribuables aux
+- [x] Une issue acceptée comme une issue refusée sont attribuables aux
       déclarations correspondantes, sans confusion entre deux lots.
-- [ ] Retirer une clé connue la retire du transport ; retirer une clé inconnue
+- [x] Retirer une clé connue la retire du transport ; retirer une clé inconnue
       est un no-op silencieux.
-- [ ] La lecture de connexion reflète la socket ; l'enregistrement sur la
+- [x] La lecture de connexion reflète la socket ; l'enregistrement sur la
       connexion déclenche une réconciliation, et une déconnexion stable n'est
       jamais interprétée comme un refus.
-- [ ] La clé SDK reconstruite depuis une déclaration est réversible et sans
+- [x] La clé SDK reconstruite depuis une déclaration est réversible et sans
       collision avec une autre déclaration (même collection, filtres ou
       options différents).
-- [ ] Aucun listener orphelin ne survit à un redémarrage du superviseur.
-- [ ] Le faux transport de test sait accepter, rejeter, différer un envoi,
+- [x] Aucun listener orphelin ne survit à un redémarrage du superviseur.
+- [x] Le faux transport de test sait accepter, rejeter, différer un envoi,
       rejouer la map et vider le transport.
-- [ ] La suite de conformité de 03 passe branchée sur l'adaptateur.
+- [x] La suite de conformité de 03 passe branchée sur l'adaptateur.

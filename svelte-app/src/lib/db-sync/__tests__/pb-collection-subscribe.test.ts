@@ -280,9 +280,17 @@ describe("pb-collection — déclarations realtime", () => {
   });
 
   it("un échec de transport résout `established` à false sans retirer la déclaration", async () => {
+    // Le signal `PB_CONNECT` de l'adaptateur (ré-armé après le wipe du
+    // beforeEach) n'est pas une souscription de données : seul le topic de
+    // données échoue ici.
+    const originalSubscribe = sdk.subscribe.bind(sdk);
     const spy = vi
       .spyOn(sdk, "subscribe")
-      .mockRejectedValueOnce(new Error("socket closed"));
+      .mockImplementation((topic, listener, options) =>
+        topic === "PB_CONNECT"
+          ? originalSubscribe(topic, listener, options)
+          : Promise.reject(new Error("socket closed")),
+      );
     try {
       const col = eventsCollection();
       const ref = col.subscribe();
@@ -290,7 +298,10 @@ describe("pb-collection — déclarations realtime", () => {
       await expect(ref.established).resolves.toBe(false);
       // La déclaration reste en vol au superviseur : un prochain lot la rejoue.
       expect(col.isRegistered()).toBe(true);
-      expect(getSessionRealtime().diagnostics()[0]!.state).toBe("submitted");
+      const diagnostic = getSessionRealtime().diagnostics()[0]!;
+      expect(
+        diagnostic.state === "submitted" || diagnostic.state === "declared",
+      ).toBe(true);
     } finally {
       spy.mockRestore();
     }

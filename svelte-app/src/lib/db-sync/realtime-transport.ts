@@ -10,7 +10,10 @@
  *
  * `onDisconnect` a un seul propriétaire à la fois : l'adaptateur ne la prend
  * qu'au premier auditeur de `onStableDisconnect` et rend la valeur trouvée au
- * dernier ; tant que personne n'écoute, `pb-realtime` la garde.
+ * dernier ; tant que personne n'écoute, `pb-realtime` la garde. Un tiers qui
+ * la reprend entre deux lots (le teardown/réarmement historique des signaux)
+ * est dépossédé au lot suivant : le hook de déconnexion stable reste vivant
+ * pour la session.
  *
  * Sémantique d'une issue de lot, telle que mesurée sur le SDK 0.28.1 :
  *  - un refus de protocole (`4xx`) rejette les promesses `subscribe()` du lot
@@ -39,10 +42,13 @@
  * enregistrées (`subscriptions`, cast gardé comme `lastSentSubscriptions`) :
  * une entrée possédée dont la clé a disparu est ré-inscrite au lieu d'être
  * sautée, sinon le lot serait accusé à tort et aucune livraison n'arriverait.
- * Le retrait d'une souscription refusée (pas de handle, écouteur conservé en
- * map) se fait **par identité d'écouteur** (`unsubscribeByTopicAndListener`),
- * jamais par préfixe : `unsubscribeByPrefix("events")` emporterait
- * `events?options=…` voisin déjà accepté.
+ * Le signal `PB_CONNECT` subit le même sort : son handle est mort avec la map,
+ * il est oublié sans être appelé et ré-inscrit au lot suivant — sans quoi
+ * `onConnect` resterait muet pour la vie de l'onglet. Le retrait d'une
+ * souscription refusée (pas de handle, écouteur conservé en map) se fait **par
+ * identité d'écouteur** (`unsubscribeByTopicAndListener`), jamais par préfixe :
+ * `unsubscribeByPrefix("events")` emporterait `events?options=…` voisin déjà
+ * accepté.
  *
  * Le noyau ne promet pas la livraison : `onEvent` est invoqué ici, sur
  * l'écouteur réellement branché, et seulement tant que la déclaration vit.
@@ -357,6 +363,11 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
   async #submit(
     declarations: readonly RealtimeDeclaration[],
   ): Promise<RealtimeSubmissionOutcome> {
+    // Un wipe global (`pb.realtime.unsubscribe()` d'une fin de session ou
+    // d'un protocole externe) emporte `PB_CONNECT` avec la map : le handle de
+    // signal est mort et `onConnect` ne tirerait plus jamais. Le ré-armer
+    // avant le lot, sans appeler le handle mort.
+    this.#ensureSignalRegistration();
     if (declarations.length === 0) {
       return { status: "accepted", topics: [] };
     }
@@ -505,7 +516,6 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
 
   #armSignal(): void {
     if (this.#signal) return;
-
     const listener = (): void => {
       // Reconnecté avant l'échéance : micro-coupure guérie, jamais signalée.
       this.#clearDisconnectTimer();
@@ -540,6 +550,40 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
           error,
         );
       });
+  }
+
+  /**
+   * Ré-arme le signal de connexion quand un wipe externe a vidé la map du SDK
+   * sans prévenir l'adaptateur : `#signal` pointerait alors sur un handle mort
+   * et `onConnect` resterait muet pour la vie de l'onglet. Le handle mort
+   * n'est pas appelé (la map est déjà vide) ; le nouveau signal est ré-inscrit
+   * sous le même topic. Un signal vivant n'est pas touché.
+   *
+   * Le hook `onDisconnect` est repris au passage : `pb-realtime` le pose à
+   * chaque ouverture de session (et le remet à `undefined` au teardown), ce
+   * qui écraserait la valeur que l'adaptateur a prise au premier auditeur.
+   * Un seul propriétaire à la fois — le dernier lot de la session le rétablit.
+   */
+  #ensureSignalRegistration(): void {
+    if (this.#connectListeners.size === 0) return;
+    this.#reclaimDisconnectHook();
+    if (this.#signal !== null) {
+      const keys = readSdkSubscriptionKeys(this.#client);
+      if (keys === null || keys.has(CONNECT_TOPIC)) return;
+      this.#signal.disposed = true;
+      this.#signal = null;
+    }
+    this.#armSignal();
+  }
+
+  /** Reprend `onDisconnect` si un tiers l'a reprise depuis le dernier lot. */
+  #reclaimDisconnectHook(): void {
+    const hook = this.#disconnectHook;
+    if (hook === null) return;
+    const current = this.#client.realtime.onDisconnect;
+    if (current === hook) return;
+    this.#previousDisconnect = current;
+    this.#client.realtime.onDisconnect = hook;
   }
 
   #disarmSignal(): void {

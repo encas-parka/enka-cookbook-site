@@ -424,6 +424,31 @@ describe("connexion et déconnexion", () => {
     vi.advanceTimersByTime(5_000);
     expect(stable).toHaveBeenCalledTimes(1);
   });
+
+  it("un tiers qui reprend onDisconnect entre deux lots est dépossédé au lot suivant", async () => {
+    vi.useFakeTimers();
+    const { sdk, client } = createFake();
+    const transport = createRealtimeTransport(client);
+    transport.onConnect(() => {});
+    const stable = vi.fn();
+    transport.onStableDisconnect(stable);
+    await openSignal(sdk);
+
+    // `pb-realtime` repose son hook à chaque ouverture de session (et le
+    // remet à `undefined` au teardown) : l'adaptateur doit le reprendre.
+    const foreign = vi.fn();
+    sdk.onDisconnect = foreign;
+
+    const submitted = transport.submit([declaration("events")]);
+    await waitForSendCount(sdk, 1);
+    sdk.respond(204);
+    await submitted;
+
+    expect(sdk.onDisconnect).not.toBe(foreign);
+    sdk.drop();
+    vi.advanceTimersByTime(3_000);
+    expect(stable).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("superviseur branché sur l'adaptateur", () => {
@@ -469,5 +494,44 @@ describe("superviseur branché sur l'adaptateur", () => {
 
     sdk.deliver("events/*", { action: "create", record: { id: "e1" } });
     expect(received).toEqual([{ action: "create", record: { id: "e1" } }]);
+  });
+});
+
+describe("signal de connexion — ré-arme après un wipe", () => {
+  it("un wipe externe ré-inscrit PB_CONNECT au lot suivant et onConnect reste vivant", async () => {
+    const { sdk, client } = createFake();
+    const transport = createRealtimeTransport(client);
+    const connects = vi.fn();
+    connected(sdk);
+    const dispose = transport.onConnect(connects);
+
+    await waitForSendCount(sdk, 1);
+    sdk.respond(204);
+    await vi.waitFor(() => expect(sdk.keys()).toContain("PB_CONNECT"));
+
+    // Wipe externe (fin de session, protocole) : la map SDK est vidée sans
+    // prévenir l'adaptateur — le handle du signal est mort.
+    sdk.wipe();
+    expect(sdk.keys()).not.toContain("PB_CONNECT");
+
+    const submitted = transport.submit([declaration("events")]);
+    await waitForSendCount(sdk, 1);
+    sdk.respond(204);
+    await submitted;
+
+    // Le lot suivant a ré-inscrit le signal, sans empiler un second écouteur.
+    expect(sdk.keys()).toEqual(
+      expect.arrayContaining(["PB_CONNECT", "events"]),
+    );
+    expect(sdk.listenerCount("PB_CONNECT")).toBe(1);
+
+    // La reconnexion du SDK tire PB_CONNECT : onConnect n'est pas muet pour
+    // la vie de l'onglet.
+    sdk.reconnect();
+    await waitForSendCount(sdk, 1);
+    sdk.respond(204);
+    await vi.waitFor(() => expect(connects).toHaveBeenCalledTimes(1));
+
+    dispose();
   });
 });

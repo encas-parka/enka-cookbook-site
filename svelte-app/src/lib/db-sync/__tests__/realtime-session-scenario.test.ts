@@ -101,10 +101,13 @@ describe("sortie de marche 1 — wipe SDK, réconciliation, une livraison", () =
     await restored;
 
     // Les deux déclarations sont de nouveau dans la map et accusées ; le
-    // participant de collection le constate.
+    // signal de connexion de l'adaptateur a été ré-armé (le wipe avait
+    // emporté son handle), sans second écouteur. Le participant de collection
+    // le constate.
     expect(new Set(sdk.keys())).toEqual(
-      new Set(["events/*", "events/t00event0000002"]),
+      new Set(["PB_CONNECT", "events/*", "events/t00event0000002"]),
     );
+    expect(sdk.listenerCount("PB_CONNECT")).toBe(1);
     expect(supervisor.diagnostics().map((d) => d.state)).toEqual([
       "acked",
       "acked",

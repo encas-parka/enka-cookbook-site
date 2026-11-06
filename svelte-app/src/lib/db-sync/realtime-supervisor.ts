@@ -237,14 +237,17 @@ export class RealtimeSupervisor {
   }
 
   /**
-   * Vrai quand le transport est haut et que chaque déclaration est accusée ou
-   * en vol. Un ensemble vide est vivant dès que la socket est haute.
+   * Vrai quand le transport est haut et que chaque déclaration est accusée,
+   * en vol (`submitted`) ou **posée pendant un lot en vol** (`declared` avec
+   * une réconciliation en cours : elle partira au lot suivant). Une
+   * déclaration `declared` au repos n'a pas encore été soumise : elle n'est
+   * pas vivante. Un ensemble vide est vivant dès que la socket est haute.
    */
   get live(): boolean {
     if (!this.#port.connected) return false;
     if (this.#declarations.size === 0) return true;
     for (const entry of this.#declarations.values()) {
-      if (entry.state !== "acked" && entry.state !== "submitted") return false;
+      if (!this.#countsAsLive(entry)) return false;
     }
     return true;
   }
@@ -261,9 +264,19 @@ export class RealtimeSupervisor {
     for (const key of keys) {
       const entry = this.#declarations.get(key);
       if (!entry) return false;
-      if (entry.state !== "acked" && entry.state !== "submitted") return false;
+      if (!this.#countsAsLive(entry)) return false;
     }
     return true;
+  }
+
+  /**
+   * `declared` compte tant qu'un lot est en vol : la déclaration est dans la
+   * file du second lot (`#dirty`), pas morte. Elle reste non vivante au repos
+   * (déclarée sans réconciliation demandée).
+   */
+  #countsAsLive(entry: DeclarationEntry): boolean {
+    if (entry.state === "acked" || entry.state === "submitted") return true;
+    return entry.state === "declared" && this.#inFlight !== null;
   }
 
   async #drain(): Promise<void> {

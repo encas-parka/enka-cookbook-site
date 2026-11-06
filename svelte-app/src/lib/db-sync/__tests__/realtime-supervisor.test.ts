@@ -569,4 +569,56 @@ describe("live", () => {
 
     expect(supervisor.live).toBe(false);
   });
+
+  it("une déclaration posée pendant un lot en vol est en attente, pas morte", async () => {
+    const port = createPort();
+    port.hold = true;
+    const supervisor = new RealtimeSupervisor(port);
+    supervisor.declare(declaration("events"));
+
+    const running = supervisor.reconcile();
+    // Le second lot est marqué pendant le vol : la déclaration est dans sa
+    // file, pas abandonnée.
+    supervisor.declare(declaration("products"));
+
+    expect(
+      supervisor.diagnostics().map((diagnostic) => diagnostic.state),
+    ).toEqual(["submitted", "declared"]);
+    expect(supervisor.live).toBe(true);
+
+    port.settleNext(accepted(["events"]));
+    await flush();
+    expect(port.submissions).toHaveLength(2);
+
+    port.settleNext(accepted(["products"]));
+    await running;
+    expect(supervisor.live).toBe(true);
+    expect(
+      supervisor.diagnostics().map((diagnostic) => diagnostic.state),
+    ).toEqual(["acked", "acked"]);
+  });
+});
+
+describe("échec de transport — reconnexion, sans boucle", () => {
+  it("les déclarations restent en vol ; aucun rejeu avant la reconnexion", async () => {
+    const port = createPort();
+    const supervisor = new RealtimeSupervisor(port);
+    supervisor.declare(declaration("events"));
+
+    port.nextOutcome = "throw";
+    await supervisor.reconcile();
+
+    expect(supervisor.diagnostics()[0]!.state).toBe("submitted");
+    expect(port.submissions).toHaveLength(1);
+    // L'échec ne se rappelle pas tout seul : pas de rafale de réconciliations.
+    await flush();
+    expect(port.submissions).toHaveLength(1);
+
+    // La reconnexion du SDK déclenche UNE réconciliation qui rejoue le lot.
+    port.connect();
+    await flush();
+    expect(port.submissions).toHaveLength(2);
+    expect(supervisor.diagnostics()[0]!.state).toBe("acked");
+    expect(supervisor.live).toBe(true);
+  });
 });

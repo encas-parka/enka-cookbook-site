@@ -261,9 +261,13 @@ resync thresholds and the status writers — is documented in
   (`refreshAuthToken` when the token enters the 7-day margin), then
   `ensureRealtimeSignals()` (authenticated sessions only, before any store
   subscription), then network phase (`syncInitial` of every non-event-scoped
-  participant; public-only for a visitor), then realtime for ALL of them,
-  **success or failure** of the network phase (C3 symmetry: the SSE armed
-  after a failed fetch will carry the next resync's data). Returns the
+  participant; public-only for a visitor), then `setupRealtime` on every
+  participant declaring it (the session's declarations, event-scoped
+  included), **success or failure** of the network phase (C3 symmetry: the
+  SSE armed after a failed fetch will carry the next resync's data). The
+  transport has ONE entry point: `reconcileSessionRealtime()` — the
+  supervisor batches the declared set, a pending submission is not a
+  degraded stream. Returns the
   network outcome (`false` = incomplete session, offline mode — not an auth
   error). `isStale` discards a session replaced mid-flight without
   subscribing or writing a status. A server refusal on the refresh or a phase
@@ -280,54 +284,41 @@ resync thresholds and the status writers — is documented in
   `purgeLocal` unsubscribes BEFORE clearing its tables, so a delivery already
   in flight cannot land in the cache. The trailing reset covers participants
   WITHOUT `purgeLocal` (public/page-scoped data, e.g. `RecipeDataStore`):
-  their app-side entries would otherwise survive the SDK wipe as registered,
-  and `ensureRealtime` would never re-arm them on the next login. Auth
-  erasure stays app-side and runs AFTER `endSession`.
+  their app-side entries would otherwise survive the SDK wipe as declared,
+  and the next session args them again. Auth erasure stays app-side and runs
+  AFTER `endSession`.
 - `suspend()` / `isSuspended` — freezes a session when another tab changes
   identity in the same browser profile (ADR 0007 §8): cancels the pending
   resync, tears down the SSE signals and closes the transport, WITHOUT
-  purging. `startSession`, `performResync`, `#scheduleResync`,
-  `ensureRealtime` and the recovery listener become no-ops while suspended.
+  purging. `startSession`, `performResync`, `#scheduleResync`, the realtime
+  arming and the recovery listener become no-ops while suspended.
   The guarantee is scoped to what the orchestrator owns: page-triggered and
   already in-flight fetches are covered by the fetch generation barrier of
   ticket 08, not by this flag. Idempotent; `endSession` lifts it (the next
   login starts clean).
-- recovery — a `403` `isSameAuth` reaching `ensureRealtime` (or reported by a
-  collection) triggers **one** recovery per session, and it is a **reset
-  protocol**, not a bare `unsubscribe()`: `resetRealtime()` on every realtime
-  participant (invalidate app-side state without touching the wiped SDK map)
-  → `pb.realtime.unsubscribe()` → `resetRealtimeSignals()` → re-arm the
-  signals (`ensureRealtimeSignals`) → `ensureRealtime(false)` to re-arm every
-  declaration. The recovery writes **no status**: a dedicated observation
-  resync (`reason: "realtime-recovery"`) writes `connected` or
-  `realtime-unavailable`. `resetRealtime()` must be a no-op on SDK handles and
-  must not touch data; a participant that exposes `setupRealtime` and omits
-  it fails the architecture test. The guard bounds the recovery, not the
-  status — a second mismatch only logs. Same-identity token refreshes never
+- recovery — a `403` `isSameAuth` is seen by the supervisor as the outcome of
+  a batch (the session hub designates it to the orchestrator). The recovery is
+  ONE sequence: `reset("auth-mismatch")` — declarations kept, withdrawn from
+  the transport and replayed — then `reconcile()`. The connection signal
+  belongs to the adapter and survives (no global wipe, no signal reset). The
+  recovery writes **no status**: a dedicated observation resync
+  (`reason: "realtime-recovery"`) writes `connected` or
+  `realtime-unavailable`. One recovery per session; a second `403` only logs
+  and schedules nothing — no retry loop. Same-identity token refreshes never
   produce a 403 (`isSameAuth` compares `Id` + collection).
-- recovery fallback — the SDK re-submits the whole subscription map by itself
-  on every `PB_CONNECT`; a `403 isSameAuth` on that re-submit reaches no app
-  promise. Two CONSECUTIVE resyncs observing a high socket with at least one
-  REGISTERED (`realtimeActive`) but NOT LIVE (`realtimeLive === false`)
-  declaration trigger the same single bounded recovery (the session guard
-  still caps it). It writes no status either: the observation pass in flight
-  decides. A healthy state resets the counter, so a normal establishment is
-  never mistaken for a dead stream. Limit: if the refusal closes the
-  EventSource (`isConnected` false), the net does not arm — the honest
-  `realtime-unavailable` stands and the multi-party supervisor (backlog) owns
-  the recovery.
+- transport failure — the batch promise rejects; declarations stay `submitted`
+  (pending is not dead) and the SDK re-submits its map on the next connection,
+  where `onConnect` reconciles once. There is no retry loop of its own.
 - `resync` — trigger mechanics (`notifyVisibilityChange` /
   `notifyPageShow` / `notifyOnline` / `notifySseReconnect` /
   `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold)
   and `performResync`: proactive auth preamble, then an idempotent
   `ensureRealtimeSignals()` (a boot/login whose PB_CONNECT subscription
   failed is repaired by the first network/visibility trigger), then
-  `syncRevalidate` of every participant (visitor: public only), then
-  `ensureRealtime` re-arms the participants exposing `setupRealtime` with
-  `realtimeActive === false`, event-scoped and `RecipeDataStore` included —
-  the PB SDK never retries a subscription whose initial attempt failed; it
-  never calls a participant without the capability (subscriptions are not
-  idempotent). A trigger arriving during a pass is remembered and replayed
+  `syncRevalidate` of every participant (visitor: public only), then the
+  verdict is read from the supervisor and ONE `reconcile()` replays the
+  declared set (no participant is re-armed: declarations live for the
+  session). A trigger arriving during a pass is remembered and replayed
   ONCE when the pass ends (latest reason, `forceReconnect` OR-ed); a trigger
   arriving during the replay is dropped with a log — two passes maximum, no
   `PB_CONNECT` loop (ADR 0008 §7).
@@ -337,9 +328,10 @@ resync thresholds and the status writers — is documented in
 Status contract — the lib reports **observations**, `presence.ts` owns the
 display state and `StatusBarStore` only projects it. The orchestrator reports
 `unreachable` on a failed resync or session network phase, `realtime-unavailable`
-when a network phase succeeds while the stream is degraded (transport down OR
-any declared `realtimeLive` false), and `connected` ONLY on a complete resync
-AND a live stream; `forbidden` (`403`/`404`) reports nothing. The SSE signals
+when a network phase succeeds while the supervisor is not live (socket down,
+or a declaration refused), and `connected` ONLY on a complete resync AND a
+live stream — a declaration submitted or queued during an in-flight batch
+counts as pending, not dead; `forbidden` (`403`/`404`) reports nothing. The SSE signals
 report the transport itself: `up` on every `PB_CONNECT` (including the first),
 `down` after the 3 s loss debounce, `null` on teardown. `expired` comes from the
 app wiring of `onAuthError` (401 anywhere, 400 on `authRefresh`) and from any
@@ -542,19 +534,24 @@ headers: undefined}))>`, copied from the SDK encoder. `sdkTopicFor()` is that
 - **Connection lifecycle.** The adapter owns `PB_CONNECT` (the SDK has no
   `onConnect`). `RealtimeService.onDisconnect` has a single owner at a time:
   the adapter takes it only when the first `onStableDisconnect` listener
-  arrives, and restores the value it found when the last one leaves (a third
-  party that took the property meanwhile is never overwritten). Until then —
-  and this matters while `pb-realtime` is still the app's status emitter
-  during the 05→08 migration — the property stays exactly what `pb-realtime`
-  set. A stable disconnect is debounced (3 s, same value as `pb-realtime.ts`)
-  and leaves through that extra signal, outside the port; it never becomes a
-  batch outcome. A micro-cut healed inside the window emits nothing (the
-  `PB_CONNECT` listener clears the timer). The wiring (ticket 09) must
-  subscribe to `onStableDisconnect` BEFORE unbinding `pb-realtime`.
+  arrives, and restores the value it found when the last one leaves. The
+  app registers its listener at module load (`onSessionStableDisconnect`), so
+  the adapter takes the property when the session instance is created — after
+  `pb-realtime` armed, whose hook it remembers. A third party that re-takes
+  the property between two batches (the historical signal module does this at
+  each session open/teardown) is dispossessed by the next `submit`: the
+  stable-disconnect hook stays alive for the session. A stable disconnect is
+  debounced (3 s, same value as `pb-realtime.ts`) and leaves through that
+  extra signal, outside the port; it never becomes a batch outcome. A
+  micro-cut healed inside the window emits nothing (the `PB_CONNECT` listener
+  clears the timer).
 - `submit` calls are serialized so `lastSentSubscriptions` names exactly one
   batch; the first batch of an idle queue starts synchronously (registering
   SDK listeners is a synchronous effect of `subscribe`), later ones wait.
   `withdraw` is not queued (a reset may happen while a batch is in flight).
+  Each batch first repairs an external wipe: a `PB_CONNECT` entry lost from
+  the SDK map is re-registered (dead handle dropped, never called), so
+  `onConnect` keeps working for the life of the tab.
   Since ticket 05 the adapter is wired to the app through `session-realtime.ts`.
 
 ## Session realtime wiring (`session-realtime.ts`)
@@ -577,10 +574,15 @@ so the home is a named module rather than the `pb` singleton:
   still read their state from `diagnostics()`, never from parallel
   instrumentation;
 - `reconcileSessionRealtime()` / `resetSessionRealtime(reason)` are the entry
-  points the orchestrator uses (`#ensureRealtime` reconciles once after its
-  loop; `endSession` resets before the identity purge). `reset` drops the
-  settlement listeners for `logout`/`identity` and keeps them for
-  `auth-mismatch` (the replay reuses the declarations).
+  points the orchestrator uses (session open reconciles once; `endSession`
+  resets before the identity purge). `reset` drops the settlement listeners for
+  `logout`/`identity` and keeps them for `auth-mismatch` (the replay reuses
+  the declarations);
+- `sessionRealtimeLive()` is the status verdict (supervisor liveness, socket
+  included) without creating the instance; `onSessionRealtimeAuthMismatch`
+  designates a batch `403` to the orchestrator (owner of the identity reset);
+  `onSessionStableDisconnect` registers the stable-disconnect listener before
+  the instance exists.
 
 A collection declaration's `isLive()` is derived from the supervisor
 (`diagnostics()` filtered on the collection's keys + `transport.connected`),
@@ -981,9 +983,9 @@ interface PbSyncOptions<T> {
 | `ensureSubscribed` | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef \| null`        | Declares a scope only when the `topic + resolved filter + query` triple is not already registered; returns `null` otherwise. This is the store-side scope idempotence — no store reads the registry's filters.                                                                                                                                                                                      |
 | `unsubscribe`      | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Silences a specific scope (handler + settlement observer, `active = false`) and removes its app-side entry. The declaration stays with the supervisor for the session; `reset("logout"\|"identity")` withdraws it from the transport.                                                                                                                                                               |
 | `unsubscribeAll`   | `() => Promise<void>`                                                   | Silences every app-side entry (`active = false` BEFORE any teardown, an already-delivered event no longer writes to Dexie). Declarations remain session-owned (see `unsubscribe`).                                                                                                                                                                                                                  |
-| `isRegistered`     | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an app-side entry lives in the map. A network drop never makes it false. This is what `realtimeActive` and `ensureRealtime` consume.                                                                                                                                                                                                                          |
+| `isRegistered`     | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an app-side entry lives in the map. A network drop never makes it false. This is what `realtimeActive` consumes.                                                                                                                                                                                                                                              |
 | `isLive`           | `() => boolean`                                                         | The _live_ state, derived from the supervisor: transport connected AND every one of this collection's declarations `acked` or `submitted`. An in-flight submit is **pending, not dead**; a protocol rejection leaves the declaration `unacked` (`isLive()` false, error in `lastError()`), and its replay belongs to the supervisor.                                                                |
-| `lastError`        | `() => unknown`                                                         | Last establishment error (`null` after a success). A `403` (`isSameAuth`) is classified as `RealtimeAuthMismatchError` (exported) and signalled to the orchestrator, which owns the bounded reset protocol.                                                                                                                                                                                         |
+| `lastError`        | `() => unknown`                                                         | Last establishment error (`null` after a success). A `403` (`isSameAuth`) is classified as `RealtimeAuthMismatchError` (exported) and signalled to the orchestrator, which owns the bounded identity reset then reconcile.                                                                                                                                                                          |
 
 #### CRUD
 

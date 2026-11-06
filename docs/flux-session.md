@@ -165,6 +165,13 @@ Le resync de constatation `realtime-recovery` n'est pas un déclencheur DOM : il
 est programmé par la récupération bornée d'un 403 realtime (§6) et n'écrit que
 ce que le verdict normal écrit.
 
+Un resync **ne ré-arme aucune déclaration** realtime : elles appartiennent au
+superviseur pour la session, qui les réconcilie en un lot. Un échec de
+transport laisse les déclarations en vol et attend la reconnexion — le SDK
+re-soumet sa map, `PB_CONNECT` déclenche une réconciliation unique. Un wipe du
+transport (fin de session, reset d'identité) est réparé au lot suivant par
+l'adaptateur, y compris le signal de connexion dont le handle est mort.
+
 **Limite assumée — redémarrage serveur sans événement.** Aucun cinquième
 déclencheur n'existe : un redémarrage PocketBase est normalement rattrapé par
 la reconnexion SSE (`PB_CONNECT` → `notifySseReconnect`). Si le transport reste
@@ -189,14 +196,18 @@ l'état du transport : `up` à chaque `PB_CONNECT` (la première comprise),
 par le client (`pb.afterSend`) est une observation : `2xx` prouve le serveur
 joignable, `401` expire la session, tout le reste ne change rien.
 
-Depuis le ticket 05, la vivacité d'une **collection** ne se lit plus dans une
-map SDK locale : `isLive()` interroge `diagnostics()` du superviseur de session
+La vivacité d'une **collection** ne se lit plus dans une map SDK locale :
+`isLive()` interroge `diagnostics()` du superviseur de session
 (`session-realtime.ts`), filtré sur ses déclarations, plus la socket de
-l'adaptateur. Le canal `deletions` suit la même règle depuis le ticket 06
-(`realtimeActive` au diagnostic de sa déclaration `deletions/*`,
-`realtimeLive` via `liveFor`). Le verdict agrégé `realtimeLive` du registre (et
-donc `#realtimeIsLive` → présence) reste l'agrégat des participants jusqu'au
-ticket 09, qui bascule l'orchestrateur sur `supervisor.live`.
+l'adaptateur. Le canal `deletions` suit la même règle. Depuis le ticket 09, le
+verdict de statut ne dépend plus d'un état par participant : l'orchestrateur
+lit `supervisor.live` (socket haute **et** toutes les déclarations accusées ou
+en vol ; une déclaration `submitted`, ou posée pendant un lot en vol, est « en
+attente », pas morte). La déconnexion stable du SSE vient de l'adaptateur
+(`onStableDisconnect`, debounce 3 s), branchée sur la présence au chargement
+de l'app — après l'armement historique des signaux, dont l'adaptateur reprend
+la propriété de `onDisconnect` ; un tiers qui la reprend entre deux lots est
+dépossédé au lot suivant.
 
 Un échec de **transport** d'une lecture de page (`runFetch`, seam
 `read-observations`) est une observation de même nature : `status 0` ou
@@ -316,7 +327,11 @@ déclenchent la même récupération bornée (une par session), sans statut prop
 L'ordre de fermeture de session, la propriété du cycle de vie realtime, les
 deux états d'une souscription (ADR 0007, ticket 05), la taxonomie d'erreur et
 les transitions inter-onglets (ticket 07) sont désormais actés. Le statut
-« connecté » consomme la vivacité réelle des déclarations (`realtimeLive`),
-pas la seule socket. Reste l'écart `startSession` → booléen : l'union
-discriminée existe dans la lib, il reste à la remonter à la frontière pour
-que l'app distingue les quatre causes de `false`.
+« connecté » consomme la vivacité du superviseur de session (`live`), pas la
+seule socket ni un agrégat par participant (ticket 09). Le protocole de
+récupération 403 est une séquence unique : reset d'identité (`auth-mismatch`)
+puis réconciliation, une fois par session ; l'heuristique « enregistrée mais
+non vivante » a disparu. Restent les anciens protocoles et capacités mortes
+(tickets 10 et 11), et l'écart `startSession` → booléen : l'union discriminée
+existe dans la lib, il reste à la remonter à la frontière pour que l'app
+distingue les quatre causes de `false`.

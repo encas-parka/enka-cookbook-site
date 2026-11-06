@@ -198,7 +198,9 @@ and the `SyncParticipant` / `SyncScope` types.
   `deletions/*`: its `realtimeActive` is read from the supervisor's
   diagnostics and its `realtimeLive` from `liveFor()`, like a collection.
 - `teams` is a participant WITHOUT a declared collection: it is synced by
-  hand in `NativeTeamsStore` (no `createSyncCollection`).
+  hand in `NativeTeamsStore` (no `createSyncCollection`). Only its SSE is a
+  session declaration (`teams/*`, see below); the manual full fetch and the
+  enriched `nativeTeams` table stay outside the fetch engine (tracked debt).
 - `createSyncCollection` declares the collection name to the registry at
   creation (`registeredCollectionNames()`). The architecture tests
   (`__tests__/architecture.test.ts`) enforce completeness — a new collection
@@ -619,6 +621,20 @@ supervisor has no declaration left, and the handler re-checks the writable
 identity (`#endingSession` or a different `userId` is dropped). The three team
 messages keep their exact effects: `team_joined`/`team_left` reset the delta
 cursors before resyncing, `team_updated` refreshes the events.
+
+### Teams topic (session declaration)
+
+`NativeTeamsStore.svelte.ts :: setupRealtime` declares
+`{ key: teams, topic: teams/* }` instead of subscribing: the store keeps no SDK
+handle and no realtime generation counter. The handler is the same manual
+refresh as before (`#loadTeams` — a full fetch, relations included), unchanged;
+the fetch mechanics (manual full list, enriched cache table, local revalidation
+queue) are deliberately **not** migrated here. `realtimeActive` reads the
+declaration from `peekSessionRealtime()`, `realtimeLive` from
+`supervisor.liveFor(["teams"])`, and `resetRealtime` is a no-op — the session
+reset withdraws the declaration. A delivery already in flight is stopped by the
+same two facts as the deletions channel: the declaration is no longer
+registered, and the handler re-checks the identity it was declared for.
 
 ## Realtime SDK conformance (client-only)
 

@@ -99,13 +99,14 @@ declarations. The orchestrator runs that lifecycle; the app triggers it.
 flowchart TD
     START(["app boot"]) --> AUTH{"valid token?"}
     AUTH -->|"no"| VIS["visitor<br/>public cache only · no SSE"]
-    AUTH -->|"yes"| PURGE["purge identity if the localStorage marker differs"]
+    AUTH -->|"yes"| PURGE["purge identity if the marker differs"]
+    VIS -->|"login"| PURGE
     PURGE --> CACHE["loadCache — liveQuery bridges + session declarations<br/>navigation cut point: the UI may navigate here"]
     CACHE --> NET["syncInitial — full session fetch (sessionCursor)"]
     NET --> REC["reconcile — one batch; acked or unacked"]
     REC --> LIVE(["live session"])
-    LIVE -->|"login / identity change"| END["endSession — park signals → withdraw declarations → purge → erase auth"]
-    LIVE -->|"logout"| END
+    LIVE -->|"login as another account"| PURGE
+    LIVE -->|"logout"| END["endSession — park signals → withdraw declarations → purge → erase auth"]
     LIVE -->|"identity changed in another tab"| SUSP["suspend — signals and transport closed, cache kept"]
     END --> AUTH
     SUSP --> AUTH

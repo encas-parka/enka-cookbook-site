@@ -67,7 +67,7 @@ import {
 } from "./realtime-auth-mismatch";
 import { declareSyncedCollection } from "./registry";
 import { getSessionRealtime, peekSessionRealtime } from "./session-realtime";
-import type { RealtimeDeclaration } from "./realtime-supervisor";
+import { queryIdentity, type RealtimeDeclaration } from "./realtime-supervisor";
 import type {
   PbFetchOptions,
   PbSubscribeOptions,
@@ -280,19 +280,6 @@ function resolveFilter<T extends PbDoc>(
     return pb.filter(params.filter[0], params.filter[1]);
   }
   return params.filter;
-}
-
-/**
- * Clé stable de `PbSubscribeOptions.query` pour l'identité d'une
- * déclaration : l'ordre des clés ne doit pas créer une seconde souscription.
- */
-function queryIdentity(query?: Record<string, string>): string {
-  if (!query) return "";
-  return JSON.stringify(
-    Object.keys(query)
-      .sort()
-      .map((key) => [key, query[key]]),
-  );
 }
 
 /**

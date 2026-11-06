@@ -6,7 +6,7 @@ Type: task
 
 **What to build:** `NativeTeamsStore` écrit `members` + `owners` (plus de `createdBy`/`roles`/`isPublic`), dérive `member.roles` depuis `owners`, gère les départs par la route `leave-team`, et transmet le rôle d'invitation à `invite-to-team`. Le contrat `EnrichedNativeTeam.members[].roles` reste inchangé pour l'UI.
 
-**Blocked by:** 01.
+**Blocked by:** 01, 01b + rejeu dev.
 
 **Status:** ready-for-agent
 

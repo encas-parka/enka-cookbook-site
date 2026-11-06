@@ -6,7 +6,7 @@ Type: task
 
 **What to build:** les hooks PocketBase garantissent `owners ⊆ members` et le dernier owner ; une route `POST /api/enka/leave-team` permet à un membre de partir ; `invite-to-team` devient owner-only et accepte `role: "owner" | "member"`, l'owner pouvant poser l'invité comme owner.
 
-**Blocked by:** 01.
+**Blocked by:** 01, 01b + rejeu dev.
 
 **Status:** ready-for-agent
 

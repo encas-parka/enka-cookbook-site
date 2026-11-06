@@ -4,9 +4,9 @@ Type: task
 
 **Spec:** [`../spec.md`](../spec.md) §6, §7.
 
-**What to build:** la preuve que l'autorisation `owners` tient de bout en bout : matrice hooks/API avec deux comptes, dry-run de migration sur copie, click-through deux navigateurs, et documentation à jour.
+**What to build:** la preuve que l'autorisation `owners` tient de bout en bout : matrice hooks/API avec deux comptes, rejeu complet du pipeline (export frais → transforms → import → validate), click-through deux navigateurs, et documentation à jour.
 
-**Blocked by:** 01, 02, 03, 04.
+**Blocked by:** 01, 01b, 02, 03, 04.
 
 **Status:** ready-for-human
 
@@ -21,7 +21,11 @@ Type: task
   - `owners` hors `members` → refus ;
   - dernier owner rétrogradé/retiré → refus.
 - [ ] `leave-team` : membre → 200 et `team_left` reçu ; dernier owner → 400 ; non-membre → 403/404.
-- [ ] Dry-run migration : comptages, `owners ⊆ members`, liste nominative des équipes ownerless, reprise manuelle (ou clause temporaire datée), backup `pb_data`.
+- [ ] Rejeu complet du pipeline (export frais → transforms → import →
+      `validate-migration`) vert : `owners ⊆ members`, aucune équipe non vide
+      ownerless hors `admins`.
+- [ ] Après rejeu : mots de passe dev restaurés (`REDACTED-DEV-PASSWORD`), comptes
+      click-through fonctionnels.
 - [ ] Click-through deux navigateurs/comptes :
   - owner promeut, rétrograde, retire, invite member/owner ;
   - non-owner ne voit pas les actions et est refusé via l'API ;

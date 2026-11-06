@@ -3,8 +3,10 @@
 > Effort `26-11-06_team-owners` — né de la revue du correctif invitations (lot A)
 > et de la préparation du refactor sync `teams` (plan C). Décisions actées avec
 > le mainteneur le 06-11 : `owners` relation serveur, `owners ⊆ members`,
-> suppression de `createdBy` et du JSON `roles`, `isPublic` commenté côté UI.
-> Ancres vérifiées sur l'arbre au 06-11. Prêt pour `/to-spec` → `/to-tickets`.
+> suppression de `createdBy` et du JSON `roles`, `isPublic` commenté côté UI,
+> et **rejeu complet du pipeline Appwrite → PB** (aucun backfill de données dans
+> la migration de schéma). Ancres vérifiées sur l'arbre au 06-11.
+> Prêt pour `/to-spec` → `/to-tickets`.
 
 ---
 
@@ -18,7 +20,9 @@ les rôles ne sont plus un JSON invisible. À la sortie :
 - un membre peut quitter l'équipe sans droit d'admin ;
 - `owners ⊆ members` et le dernier owner sont garantis côté serveur ;
 - `createdBy` et `roles` ont disparu du schéma, du client et des types ;
-- `isPublic` est commenté dans l'UI, le champ reste dormant en base.
+- `isPublic` est commenté dans l'UI, le champ reste dormant en base ;
+- les `owners` de production proviennent exclusivement du pipeline
+  Appwrite → PB (rejeu) ; la migration de schéma ne transfère aucune donnée.
 
 ---
 
@@ -108,9 +112,9 @@ teams
 
 1. **`owners ⊆ members`** : un owner est toujours membre. `members` reste la
    relation utilisée par les règles `events`, `materiel`, `teamdocs`, etc.
-2. **Au moins un owner** pour toute équipe non vide, à l'issue de la reprise
-   manuelle des équipes ownerless listées par l'audit (§3.2). Une équipe sans
-   membre peut avoir `owners = []` (équipe orpheline, à documenter).
+2. **Au moins un owner** pour toute équipe non vide, à l'issue de l'import
+   (pipeline Appwrite → PB, §3.2-§3.3). Une équipe sans membre peut avoir
+   `owners = []` (équipe orpheline, à documenter).
 3. **Dernier owner** : impossible à rétrograder, retirer ou laisser partir sans
    avoir désigné un autre owner. Garde serveur, pas seulement UI.
 4. **Autorité** : seuls les owners peuvent modifier/supprimer l'équipe, gérer
@@ -145,85 +149,86 @@ flowchart LR
 
 ---
 
-## 3. Migration et backfill
+## 3. Migration de schéma et données
 
-### 3.1 Algorithme
+Deux mécanismes distincts, à ne pas confondre :
 
-Nouvelle migration `pocketbase/pb_migrations/<timestamp>_teams_owners.js` :
+- `pocketbase/pb_migrations/<timestamp>_teams_owners.js` — **schéma et règles
+  uniquement**, aucun transfert de données ;
+- `scripts_dev/` — **pipeline Appwrite → PB**, seule source des `owners`
+  (dev rejoué et production vierge).
+
+### 3.1 Migration de schéma (aucun transfert)
 
 1. Ajouter `owners` (RelationField → `_pb_users_auth_`, `maxSelect: 999`,
    `cascadeDelete: false`).
-2. Backfiller chaque équipe :
-   - lire `members` (`getStringSlice("members")`) ;
-   - lire `roles` via `getString("roles")` + `JSON.parse` (piège JSVM : `get()`
-     renvoie le wrapper goja du `[]byte`) ;
-   - `owners` = user ids dont la valeur est `"owner"` ;
-   - ajouter `createdBy` s'il est non vide et présent dans `members` ;
-   - filtrer `owners` sur `members` (invariant `owners ⊆ members`) ;
-   - si `owners` est vide et `members` non vide : **ne pas élargir aux
-     membres** ; consigner l'équipe comme ownerless pour reprise manuelle
-     (§3.2) ;
-   - `team.set("owners", owners)`, `app.save(team)`.
-3. Mettre à jour les règles (§2.3).
-4. Supprimer les champs `createdBy` et `roles` de la collection.
-5. Régénérer `svelte-app/src/lib/types/pb-generated.ts`
+2. Mettre à jour les règles (§2.3).
+3. Supprimer les champs `createdBy` et `roles` de la collection.
+4. Régénérer `svelte-app/src/lib/types/pb-generated.ts`
    (`cd svelte-app && bun run generate-types`).
 
-### 3.2 Équipes ownerless — décision actée
+La migration ne lit ni `roles` ni `createdBy` et n'écrit aucune donnée. Sur une
+base neuve (production), elle s'applique à des tables vides. Sur la base de dev,
+elle laisse les équipes sans owner : le rejeu (§3.3) est la reprise, pas un
+backfill. Le commentaire d'en-tête de la migration doit le dire explicitement.
 
-Les owners sont **uniquement** les utilisateurs dont `roles[userId] === "owner"`
-(plus `createdBy` s'il est membre). On **n'élargit pas** aux membres.
+### 3.2 Pipeline Appwrite → PB — seule source des `owners`
 
-Conséquence : une équipe legacy sans `roles.owner` et sans `createdBy` reste
-avec `owners = []`. Elle est **listée par l'audit de migration** et doit être
-reprise manuellement avant l'activation des règles owner-only. Deux issues :
+`2-transform-data.ts` produit `owners` depuis `_memberships[].roles` :
 
-- le mainteneur désigne un owner via l'admin UI / un script de mapping ;
-- ou, si la reprise ne peut pas être immédiate, une clause temporaire
-  `(owners = "" && members ~ auth)` est conservée dans `updateRule`/`deleteRule`
-  **pour ces équipes uniquement**, avec une date de retrait. À éviter si
-  l'audit ne remonte aucune équipe.
+- `members` : tous les userIds mappés (inchangé) ;
+- `owners` : ceux dont `roles` contient `"owner"` ;
+- `owners ⊆ members` par construction (même boucle, même filtre `userMap`) ;
+- équipes orphelines / sans membership : `owners: null` ;
+- plus de clé `roles` dans `pb-import/teams.json` ;
+- `prefs` aplati : `description`, `city` ; `isPublic` importé (dormant, aucune
+  règle) ; `location` abandonné (pas de champ PB).
 
-L'équipe `admins` (`0q36k20d7n41h5n`) n'a aucun membership exporté : owners
-vide est acceptable.
+`3-import-pb.ts` : `RELATION_FIELDS.teams.owners = "multi"`, suppression du
+remap des clés `roles` (devenu mort).
 
-### 3.3 Suppression des champs
+`validate-migration.ts` : `checkStructuralInvariants` remplace
+`structural.teams.roles` par `structural.teams.owners` — `owners ⊆ members`,
+équipe avec membres ⇒ au moins un owner, ownerless listées nominativement ;
+ajout de `owners: "multi"` dans `RELATION_FIELDS` et `owners: "users"` dans
+`inferTargetCollection`.
 
-- `createdBy` : supprimé du schéma, du payload `createTeam`, de la variable
-  morte d'`enrichTeamFromPB`, des types générés.
-- `roles` : supprimé du schéma, des écritures (`createTeam`,
-  `invite-to-team`, `removeMember`, `updateMemberRole`) et de la lecture
-  (`enrichTeamFromPB` → dérivation depuis `owners`).
-- Les migrations historiques qui référencent `createdBy`/`roles` restent
-  inchangées (append-only) ; la nouvelle migration est l'autorité.
+### 3.3 Rejeu et reprise des bases
+
+- **Dev** : après 01 + 01b, rejouer `migrate.ts` (cleanup `--target=all` →
+  transforms → import) puis `validate-migration`. Remettre les mots de passe
+  dev à `REDACTED-DEV-PASSWORD` (users recréés avec un mot de passe aléatoire par le
+  transform) : `dev-qaldek@example.org`, `dev-ghalb@example.org`,
+  `dev-marionael@example.org`. C'est le point de départ des tickets 02-04.
+- **Production** : même pipeline, avec un export Appwrite **frais**
+  (`1-export-appwrite.ts`) au cutover.
+- Aucune reprise manuelle d'équipe ownerless : l'audit est un verdict d'import.
+  Seule `admins` (aucun membership) est attendue ownerless.
+- Données locales de dev perdues (`Q-click`, events de test, modifications
+  locales des records importés) : base jetable, acté.
 
 ### 3.4 Down migration
 
 - Recréer `createdBy` (relation users, maxSelect 1) et `roles` (JSON).
-- Backfiller `createdBy` depuis le premier owner (ou vide), `roles` depuis
-  `owners` (`"owner"`) et `members` (`"member"`).
 - Restaurer les anciennes règles.
-- Documenter la perte d'attribution d'origine (`createdBy` réel) : le down est
-  un retour de schéma, pas une restauration de données.
+- **Ne restaure aucune donnée** : les valeurs viennent du pipeline. Retour
+  complet = down schéma + rejeu du pipeline au commit précédent.
 
 ### 3.5 Vérifications avant application
 
-Sur une **copie** de `pb_data` :
-
-- nombre d'équipes avant/après ;
-- équipes non vides sans owner : **liste nominative** à reprendre manuellement
-  (§3.2) ; aucune attribution automatique aux membres ;
-- `owners ⊆ members` pour toutes les équipes ;
-- équipes où `createdBy` n'était pas membre (non ajouté à owners) ;
 - règles actives après migration (`_collections`) ;
-- génération de types OK.
+- génération de types OK ;
+- rejeu dev complet + `validate-migration` vert ;
+- `owners ⊆ members` et aucune équipe non vide ownerless hors `admins`.
 
 ### 3.6 Ordre de déploiement
 
-Client et serveur dans la même release. Après suppression des champs, un ancien
-client qui envoie `createdBy`/`roles` peut être ignoré ou rejeté selon PB ;
-prévoir un reload/redeploy atomique. Le cache local `nativeTeams` est jetable :
-aucune migration de données client.
+01 et 01b dans la même livraison, **avant le rejeu**. Client et serveur dans la
+même release : après suppression des champs, l'ancien client envoie
+`createdBy`/`roles` sans `owners` — la règle de create répond 403 et les
+écritures de rôle sont des no-ops jusqu'au ticket 03. Prévoir un
+reload/redeploy atomique. Le cache local `nativeTeams` est jetable : aucune
+migration de données client.
 
 ---
 
@@ -387,12 +392,15 @@ Avec deux comptes dev (`ghald`, `marion`) :
 - `owners` contenant un non-membre → refus du hook ;
 - `invite-to-team` par un non-owner → 403 si owner-only.
 
-### 6.3 Migration
+### 6.3 Migration et rejeu
 
-- Dry-run sur copie de `pb_data` : comptages, `owners ⊆ members`, équipes non
-  vides sans owner, règles finales.
+- Rejeu complet : export frais → transforms → import → `validate-migration`
+  vert.
+- `owners ⊆ members` sur toutes les équipes ; aucune équipe non vide ownerless
+  hors `admins` (verdict d'import).
 - Vérifier que `createdBy`/`roles` ne sont plus dans `TeamsRecord` généré.
 - Vérifier que les anciennes migrations restent lisibles (pas d'édition).
+- Après rejeu : mots de passe dev restaurés (`REDACTED-DEV-PASSWORD`).
 
 ### 6.4 Click-through
 
@@ -411,9 +419,11 @@ Deux navigateurs / deux comptes :
 
 ## 7. Critères d'acceptation
 
-- [ ] `owners` existe, non vide pour toute équipe non vide (hors équipes
-      orphelines documentées).
+- [ ] Un rejeu du pipeline produit `owners` non vide pour toute équipe non
+      vide (hors `admins`, sans membership).
 - [ ] `owners ⊆ members` pour toutes les équipes.
+- [ ] Le transform n'émet plus `roles` ; `validate-migration` refuse une
+      équipe non vide sans owner.
 - [ ] Un non-owner ne peut ni modifier ni supprimer une équipe via l'API.
 - [ ] Un owner peut modifier/supprimer.
 - [ ] Un membre peut quitter ; le dernier owner ne peut pas.
@@ -422,8 +432,8 @@ Deux navigateurs / deux comptes :
       des migrations/docs.
 - [ ] Un owner peut inviter en `member` ou en `owner` ; un non-owner ne peut
       pas inviter.
-- [ ] Les équipes ownerless listées par l'audit ont été reprises manuellement
-      (ou la clause temporaire est documentée et datée).
+- [ ] Le rejeu dev a été exécuté après 01 + 01b, `validate` est vert et les
+      mots de passe dev fonctionnent.
 - [ ] `isPublic` masqué dans l'UI, plus envoyé par le client.
 - [ ] Les rôles UI restent corrects (dérivés de `owners`).
 - [ ] `bun run check`, suite complète et click-through deux comptes verts.
@@ -435,18 +445,25 @@ Deux navigateurs / deux comptes :
 
 | # | Décision | Statut |
 | --- | --- | --- |
-| 1 | Équipes sans owner ni `createdBy` | Acté : uniquement `roles.owner` + `createdBy` ; ownerless listées et reprises manuellement |
+| 1 | Source des `owners` | Acté : pipeline Appwrite → PB exclusivement ; aucun backfill dans la migration de schéma ; `admins` seule ownerless attendue |
 | 2 | `invite-to-team` | Acté : owner-only ; l'owner choisit `member` ou `owner` |
 | 3 | Dernier owner qui quitte | Acté : refus explicite, pas d'auto-promotion |
-| 4 | Migration en un pas ou deux | Acté : un pas après dry-run sur copie |
+| 4 | Découpage migration / données | Acté : 01 = schéma et règles seuls ; 01b = pipeline + rejeu ; aucun backfill |
 | 5 | Sélecteur de rôle dans `InviteMembersForm` | Acté : conservé et câblé |
 | 6 | Réactiver la suppression d'équipe dans `TeamDetailModal` | Hors périmètre minimal ; la règle est corrigée de toute façon |
 
 Risques :
 
-- **Lock-out** : un backfill erroné ou un dernier owner retiré. Mitigation :
-  dry-run, audit nominatif des équipes ownerless + reprise manuelle, garde
-  serveur du dernier owner, backup `pb_data`.
+- **Lock-out** : migration appliquée sur une base non rejouée, ou dernier
+  owner retiré. Mitigation : rejeu dev avant 02-04, `validate` bloque toute
+  équipe non vide ownerless, garde serveur du dernier owner, backup `pb_data`.
+- **Régression du pipeline** : `owners` non émis ou partiellement émis. Le
+  transform est la seule source ; mitigation : invariant `owners ⊆ members` +
+  contrôle ownerless dans `validate-migration`, inspection de
+  `pb-import/teams.json` avant import.
+- **Rejeu dev** : perte des données créées localement (`Q-click`, events de
+  test) et rotation des mots de passe (aléatoires à l'import). Mitigation :
+  base jetable actée, script de remise à `REDACTED-DEV-PASSWORD`.
 - **Déploiement** : ancien client vs champs supprimés. Mitigation : release
   atomique, reload.
 - **Comportement produit** : invitation owner-only peut surprendre. À valider.
@@ -470,10 +487,12 @@ Risques :
 
 Séquencement recommandé :
 
-1. Lot B (cette spec) — schéma, règles, hooks, client, tests.
-2. Vérification sur copie + click-through.
-3. Plan C + nettoyage de vue + renommage.
-4. Tickets d'architecture db-sync.
+1. **01 + 01b** — schéma/règles et pipeline Appwrite → PB.
+2. **Rejeu dev** — cleanup + transforms + import + `validate` + mots de passe.
+3. **02, 03, 04** — hooks, store, UI contre une base en forme cible.
+4. **05** — rejeu complet (export frais), `validate` vert, click-through.
+5. Plan C + nettoyage de vue + renommage.
+6. Tickets d'architecture db-sync.
 
 ---
 
@@ -481,11 +500,12 @@ Séquencement recommandé :
 
 | # | Ticket | Dépend de |
 | --- | --- | --- |
-| 01 | Migration `owners` + backfill strict `roles.owner`/`createdBy` + audit ownerless + règles + suppression `createdBy`/`roles` | — |
-| 02 | Hooks d'invariants (`owners ⊆ members`, dernier owner) + route `leave-team` + rôle d'invitation | 01 |
-| 03 | Store/types : create/remove/update/leave, dérivation `roles` depuis `owners` | 01 |
+| 01 | Migration de schéma : `owners`, règles owner-only, suppression `createdBy`/`roles` — **aucun transfert de données** | — |
+| 01b | Pipeline Appwrite → PB : émettre `owners`, aplatir `prefs`, valider les invariants, rejeu dev + mots de passe | 01 (pour le rejeu ; transform indépendant) |
+| 02 | Hooks d'invariants (`owners ⊆ members`, dernier owner) + route `leave-team` + rôle d'invitation | 01, 01b + rejeu |
+| 03 | Store/types : create/remove/update/leave, dérivation `roles` depuis `owners` | 01, 01b + rejeu |
 | 04 | UI : gating owner, `isPublic` masqué, sélecteur de rôle, départs | 01, 03 |
-| 05 | Tests hooks/API + migration dry-run + click-through + doc | 01-04 |
+| 05 | Rejeu complet + tests hooks/API + click-through + doc | 01, 01b, 02-04 |
 
-Le ticket 01 est le seul destructif ; il doit être validé sur une copie avant
-application. Les tickets 02-05 sont additifs.
+Le ticket 01 ne transfère aucune donnée ; la production est couverte par le
+même pipeline, exécuté avec un export frais. Les tickets 02-05 sont additifs.

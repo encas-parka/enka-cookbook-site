@@ -203,6 +203,41 @@ describe("withdraw — retrait par écouteur", () => {
     expect(delivered).not.toHaveBeenCalled();
   });
 
+  it("retirer une déclaration refusée sans tuer sa voisine filtrée du même topic", async () => {
+    const { sdk, client } = createFake();
+    const transport = createRealtimeTransport(client);
+    connected(sdk);
+
+    const delivered = vi.fn();
+    const filtered = {
+      key: "filtered",
+      topic: "events",
+      filter: 'event = "b"',
+      onEvent: delivered,
+    };
+    const keyB = sdkTopicFor(filtered);
+    const accepted = transport.submit([filtered]);
+    await waitForSendCount(sdk, 1);
+    sdk.respond(204);
+    await accepted;
+    expect(sdk.listenerCount(keyB)).toBe(1);
+
+    // La déclaration NUE part seule et se fait refuser : son écouteur reste
+    // dans la map SDK. Le retrait exact (identité) ne doit pas emporter la
+    // variante filtrée déjà acceptée.
+    const nude = transport.submit([{ key: "nude", topic: "events" }]);
+    await waitForSendCount(sdk, 1);
+    sdk.respond(403);
+    const outcome = await nude;
+
+    expect(outcome.status).toBe("rejected");
+    expect(sdk.listenerCount("events")).toBe(0);
+    expect(sdk.listenerCount(keyB)).toBe(1);
+
+    sdk.deliver(keyB, { action: "create" });
+    expect(delivered).toHaveBeenCalledTimes(1);
+  });
+
   it("ne tue pas deux déclarations voisines du même topic", async () => {
     const { sdk, client } = createFake();
     const transport = createRealtimeTransport(client);

@@ -269,6 +269,34 @@ describe("retour de connexion et déclarations déjà enregistrées", () => {
     expect(third).toEqual({ status: "accepted", topics: [] });
     expect(sdkKeys(pb)).toHaveLength(2);
   });
+
+  it("un wipe externe (unsubscribe() global) est détecté : le lot est ré-inscrit", async () => {
+    const harness = createHarness();
+    const pb = createClient(harness);
+    const transport = createRealtimeTransport(pb);
+    const declarations = [{ key: "events", topic: "events/*" }];
+
+    const first = transport.submit(declarations);
+    await establishTransport(harness, first);
+    // `subscriptions` est la map réellement lue par l'adaptateur (cast privé).
+    expect(sdkKeys(pb)).toEqual(["events/*"]);
+
+    // VRAI wipe : la map du SDK est remplacée, la socket fermée.
+    await pb.realtime.unsubscribe();
+    expect(sdkKeys(pb)).toEqual([]);
+
+    const before = harness.requests.length;
+    const again = transport.submit(declarations);
+    // Le SDK reconnecte (nouvel EventSource), puis re-POST la déclaration.
+    const source = await waitForEventSources(2);
+    source.emitConnect("client-2");
+    await waitForRequests(harness, before + 1);
+    expect(harness.requests[before]!.body.subscriptions).toEqual(["events/*"]);
+    harness.respond(204);
+    await again;
+
+    expect(sdkKeys(pb)).toEqual(["events/*"]);
+  });
 });
 
 describe("retrait et orphelins", () => {
@@ -293,6 +321,36 @@ describe("retrait et orphelins", () => {
 
     expect(eventSource.listenerCount(keyA)).toBe(0);
     expect(eventSource.listenerCount(keyB)).toBe(1);
+    expect(sdkKeys(pb)).toEqual([keyB]);
+  });
+
+  it("retirer une déclaration refusée ne tue pas sa voisine filtrée du même topic", async () => {
+    const harness = createHarness();
+    const pb = createClient(harness);
+    const transport = createRealtimeTransport(pb);
+    const filtered = {
+      key: "filtered",
+      topic: "events",
+      filter: 'event = "b"',
+    };
+    const keyB = sdkTopicFor(filtered);
+
+    const accepted = transport.submit([filtered]);
+    await establishTransport(harness, accepted);
+    expect(sdkKeys(pb)).toEqual([keyB]);
+
+    // La déclaration NUE part seule et se fait refuser : son écouteur reste
+    // dans la map SDK, sans handle. Le retrait doit être exact (identité),
+    // pas un préfixe « events » qui emporterait la variante filtrée.
+    const nude = transport.submit([{ key: "nude", topic: "events" }]);
+    await waitForRequests(harness, 2);
+    harness.respond(403, { code: 403, message: "isSameAuth" });
+    // Le SDK re-soumet la map restante après le retrait exact.
+    await waitForRequests(harness, 3);
+    harness.respond(204);
+
+    const outcome = await nude;
+    expect(outcome.status).toBe("rejected");
     expect(sdkKeys(pb)).toEqual([keyB]);
   });
 

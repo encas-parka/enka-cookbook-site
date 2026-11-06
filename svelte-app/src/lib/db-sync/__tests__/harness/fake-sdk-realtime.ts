@@ -94,6 +94,23 @@ export class FakeRealtime implements RealtimeSdkRealtime {
     }
   }
 
+  /**
+   * Retrait exact par identité, comme le SDK : le topic matche ses variantes
+   * `?options=`, mais seul l'écouteur désigné est retiré.
+   */
+  async unsubscribeByTopicAndListener(
+    topic: string,
+    listener: (...args: unknown[]) => unknown,
+  ): Promise<void> {
+    for (const key of this.keys()) {
+      if (key !== topic && !key.startsWith(`${topic}?`)) continue;
+      const listeners = this.subscriptions.get(key) ?? [];
+      const index = listeners.indexOf(listener as Listener);
+      if (index >= 0) listeners.splice(index, 1);
+      if (listeners.length === 0) this.subscriptions.delete(key);
+    }
+  }
+
   /** Première connexion : le SDK envoie la map puis tire `PB_CONNECT`. */
   connect(): void {
     if (this.isConnected) return;

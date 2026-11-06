@@ -34,6 +34,16 @@
  * re-soumis la map entière avant de tirer `PB_CONNECT` ; `onConnect` ne
  * déclenche donc qu'une réconciliation, pas un nouvel accusé par topic.
  *
+ * Un wipe externe (`pb.realtime.unsubscribe()` sans topic) vide la map du SDK
+ * sans prévenir l'adaptateur. `submit` lit donc les clés réellement
+ * enregistrées (`subscriptions`, cast gardé comme `lastSentSubscriptions`) :
+ * une entrée possédée dont la clé a disparu est ré-inscrite au lieu d'être
+ * sautée, sinon le lot serait accusé à tort et aucune livraison n'arriverait.
+ * Le retrait d'une souscription refusée (pas de handle, écouteur conservé en
+ * map) se fait **par identité d'écouteur** (`unsubscribeByTopicAndListener`),
+ * jamais par préfixe : `unsubscribeByPrefix("events")` emporterait
+ * `events?options=…` voisin déjà accepté.
+ *
  * Le noyau ne promet pas la livraison : `onEvent` est invoqué ici, sur
  * l'écouteur réellement branché, et seulement tant que la déclaration vit.
  *
@@ -76,10 +86,20 @@ export interface RealtimeSdkRealtime {
     options?: RealtimeSdkOptions,
   ): Promise<RealtimeUnsubscribe>;
   /**
-   * Retrait par préfixe. Réservé au nettoyage d'un lot refusé, avec la clé
-   * SDK COMPLÈTE (`topic?options=…`) : le préfixe y est alors la clé elle-même.
+   * Retrait par préfixe. Réservé au repli quand la map du SDK n'est pas
+   * lisible : préférer le retrait par identité d'écouteur (`#discard`).
    */
   unsubscribeByPrefix(keyPrefix: string): Promise<void>;
+  /**
+   * Retrait exact d'un écouteur d'un topic. Le SDK le range dans sa map sous
+   * une enveloppe interne ; l'adaptateur lit cette enveloppe et la retire par
+   * identité (`#discard`), sans préfixe — un préfixe nu emporterait les
+   * variantes `?options=` voisines du même topic.
+   */
+  unsubscribeByTopicAndListener?(
+    topic: string,
+    listener: (...args: unknown[]) => unknown,
+  ): Promise<void>;
   readonly isConnected: boolean;
   onDisconnect?: ((activeSubscriptions: string[]) => void) | undefined;
 }
@@ -157,15 +177,68 @@ function sameTopics(
   );
 }
 
+/**
+ * Map `subscriptions` du `RealtimeService`, lue par cast gardé : `private` dans
+ * les typings, présente dans le bundle sous la forme `clé SDK → écouteurs`
+ * (`topic?options=…`, même encodage que `lastSentSubscriptions`). Elle sert à
+ * détecter un wipe externe (une entrée possédée dont la clé a disparu) et à
+ * retirer un écouteur par identité. `null` quand le client ne l'expose pas
+ * (faux SDK minimal) : l'adaptateur retombe alors sur ses propres entrées.
+ */
+type SdkSubscriptionMap =
+  Map<string, readonly unknown[]> | Record<string, unknown>;
+
+function readSdkSubscriptionMap(
+  client: RealtimeSdkClient,
+): SdkSubscriptionMap | null {
+  const subscriptions = (
+    client.realtime as unknown as { subscriptions?: unknown }
+  ).subscriptions;
+  if (subscriptions instanceof Map) {
+    return subscriptions as Map<string, readonly unknown[]>;
+  }
+  if (
+    typeof subscriptions === "object" &&
+    subscriptions !== null &&
+    !Array.isArray(subscriptions)
+  ) {
+    return subscriptions as Record<string, unknown>;
+  }
+  return null;
+}
+
+/** Clés de la map SDK, ou `null` quand elle n'est pas lisible. */
+function readSdkSubscriptionKeys(
+  client: RealtimeSdkClient,
+): Set<string> | null {
+  const map = readSdkSubscriptionMap(client);
+  if (map === null) return null;
+  if (map instanceof Map) return new Set(map.keys());
+  return new Set(Object.keys(map));
+}
+
+/** Écouteurs enregistrés pour une clé SDK exacte, ou `null` si illisible. */
+function readSdkListeners(
+  client: RealtimeSdkClient,
+  sdkTopic: string,
+): readonly unknown[] | null {
+  const map = readSdkSubscriptionMap(client);
+  if (map === null) return null;
+  const value = map instanceof Map ? map.get(sdkTopic) : map[sdkTopic];
+  if (Array.isArray(value)) return value;
+  if (value instanceof Set) return [...value];
+  return value ? [value] : [];
+}
+
 /** Statut d'un refus de protocole ; `null` pour un échec de transport. */
 function protocolStatus(error: unknown): number | null {
   if (typeof error !== "object" || error === null || !("status" in error)) {
     return null;
   }
   const status = (error as { status: unknown }).status;
-  return typeof status === "number" && status >= 400 && status < 500
-    ? status
-    : null;
+  // Un `5xx` est une réponse du serveur : refus de protocole, pas une coupure
+  // de transport (sinon les déclarations restent en vol et le badge ment).
+  return typeof status === "number" && status >= 400 ? status : null;
 }
 
 interface TransportEntry {
@@ -288,16 +361,31 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
       return { status: "accepted", topics: [] };
     }
 
+    // Divergence : un wipe externe (`pb.realtime.unsubscribe()` sans topic) vide
+    // la map SDK sans prévenir l'adaptateur. Une entrée possédée dont la clé a
+    // disparu doit être ré-inscrite, sinon `submit` l'accuse à tort (`acked`,
+    // `topics: []`) et plus aucune livraison n'arrive.
+    const sdkKeys = readSdkSubscriptionKeys(this.#client);
     const fresh: TransportEntry[] = [];
     const settled: Promise<void>[] = [];
     for (const declaration of declarations) {
       const target = targetIdentity(declaration);
       const existing = this.#entries.get(declaration.key);
-      if (existing && existing.target === target) {
-        existing.declaration = declaration;
-        continue;
+      if (existing) {
+        const stillRegistered =
+          sdkKeys === null || sdkKeys.has(existing.sdkTopic);
+        if (existing.target === target && stillRegistered) {
+          existing.declaration = declaration;
+          continue;
+        }
+        if (existing.target === target) {
+          // Cible inchangée mais l'écouteur a été emporté par un wipe : le
+          // handle est mort, on oublie l'entrée sans l'appeler.
+          this.#forget(existing);
+        } else {
+          await this.#discard(existing);
+        }
       }
-      if (existing) await this.#discard(existing);
       const registration = this.#register(declaration, target);
       fresh.push(registration.entry);
       settled.push(registration.settled);
@@ -362,12 +450,23 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
     return { entry, settled };
   }
 
+  /** Oublie une entrée dont l'écouteur SDK a déjà disparu (wipe externe). */
+  #forget(entry: TransportEntry): void {
+    this.#entries.delete(entry.key);
+    entry.withdrawn = true;
+  }
+
   /**
-   * Retire une entrée du transport. Le retrait passe par le handle rendu par
-   * `subscribe` quand il existe. Tant qu'il n'existe pas (lot refusé, entrée
-   * encore en établissement), il passe par la clé SDK exacte — topic + suffixe
-   * d'options — via `unsubscribeByPrefix` : jamais par `unsubscribe(rawTopic)`,
-   * qui emporterait les variantes voisines du même topic.
+   * Retire une entrée du transport, sans collatéral.
+   *
+   * Le retrait passe par le handle rendu par `subscribe` quand il existe. Pour
+   * une souscription **rejetée** (le SDK ne rend pas de handle mais garde son
+   * écouteur en map), il lit la map `subscriptions` du SDK et retire
+   * l'écouteur **par identité** (`unsubscribeByTopicAndListener(rawTopic,
+   * wrapper)`), comme le ferait le handle disparu. Le préfixe n'est jamais
+   * utilisé quand la map est lisible : `unsubscribeByPrefix("events")`
+   * emporterait `events?options=…` voisin déjà accepté — perte de livraison
+   * silencieuse. Le préfixe ne sert que de repli sur un faux SDK sans map.
    */
   async #discard(entry: TransportEntry): Promise<void> {
     this.#entries.delete(entry.key);
@@ -375,12 +474,27 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
     try {
       if (entry.handle) {
         await entry.handle();
-      } else {
-        // Le SDK ne rend pas de handle quand `subscribe` rejette, et son
-        // écouteur de map est une enveloppe interne : on retire la clé SDK
-        // exacte (suffixe d'options compris), jamais le topic nu.
-        await this.#client.realtime.unsubscribeByPrefix(entry.sdkTopic);
+        return;
       }
+      const listeners = readSdkListeners(this.#client, entry.sdkTopic);
+      if (listeners !== null) {
+        if (listeners.length === 0) return;
+        const remove = this.#client.realtime.unsubscribeByTopicAndListener;
+        if (remove) {
+          for (const listener of listeners) {
+            if (typeof listener === "function") {
+              await remove.call(
+                this.#client.realtime,
+                entry.rawTopic,
+                listener as (...args: unknown[]) => unknown,
+              );
+            }
+          }
+          return;
+        }
+      }
+      // Repli : faux SDK sans map lisible. Clé SDK exacte (suffixe compris).
+      await this.#client.realtime.unsubscribeByPrefix(entry.sdkTopic);
     } catch (error) {
       console.debug(
         `[realtime-transport] retrait de ${entry.key} échoué:`,

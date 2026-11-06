@@ -1,103 +1,127 @@
 /**
- * Scénario de sortie — marche 1 : wipe du transport → réconciliation →
- * toutes les déclarations accusées, une livraison, badge serein.
- *
- * Le test se lit comme le récit du ticket : trois scopes déclarés (dont un
- * filtré), le transport est vidé, on réconcilie, le transport retrouve
- * exactement les mêmes cibles, un événement réel est livré une seule fois et
- * le superviseur se déclare vivant.
+ * @vitest-environment jsdom
  */
 
-import { describe, expect, it, vi } from "vitest";
+/**
+ * Scénario de sortie — marche 1 : un **vrai wipe** du transport, une
+ * réconciliation, toutes les déclarations accusées, une livraison, la
+ * vivacité du participant de collection.
+ *
+ * Le wipe est celui du SDK (`sdk.wipe()`, équivalent `pb.realtime.unsubscribe()`
+ * sans topic) : il vide la map d'écouteurs sans prévenir l'adaptateur. Le test
+ * prouve que la divergence est détectée (ré-inscription, pas un accusé à
+ * vide), qu'un événement réel arrive une seule fois dans Dexie, et que
+ * `isLive()` de la collection — pas seulement le noyau — le constate.
+ */
 
-import { RealtimeSupervisor } from "$lib/db-sync/realtime-supervisor";
-import { createSessionRealtime } from "$lib/db-sync/session-realtime";
-import { createFake, sdkKey } from "./harness/fake-sdk-realtime";
-
-async function waitForSend(sdk: ReturnType<typeof createFake>["sdk"]) {
-  await vi.waitFor(
-    () => {
-      expect(sdk.sends.length).toBe(1);
+vi.mock("$lib/db-sync/pb", async () => {
+  const { FakeRealtime } = await import("./harness/fake-sdk-realtime");
+  const sdk = new FakeRealtime();
+  (globalThis as Record<string, unknown>).__pbSdk = sdk;
+  return {
+    pb: {
+      realtime: sdk,
+      filter: (template: string, vars: Record<string, unknown>) =>
+        template.replace(/\{:\w+\}/g, (token) => {
+          const key = token.slice(2, -1);
+          return `'${String(vars[key])}'`;
+        }),
     },
-    { interval: 1, timeout: 1_000 },
-  );
+  };
+});
+
+import type PocketBase from "pocketbase";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createSyncCollection, db } from "$lib/db-sync/pb-sync";
+import {
+  getSessionRealtime,
+  reconcileSessionRealtime,
+  resetSessionRealtime,
+} from "$lib/db-sync/session-realtime";
+import type { Main } from "$lib/types/pb";
+import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
+import { makeEvent } from "../../stores/__tests__/harness/fixtures";
+import { waitForTick } from "../../stores/__tests__/harness/wait-for-tick";
+import { FakeRealtime } from "./harness/fake-sdk-realtime";
+
+const sdk = (globalThis as Record<string, unknown>).__pbSdk as FakeRealtime;
+
+const fakePb = {
+  realtime: sdk,
+  filter: (template: string, vars: Record<string, unknown>) =>
+    template.replace(/\{:\w+\}/g, (token) => {
+      const key = token.slice(2, -1);
+      return `'${String(vars[key])}'`;
+    }),
+} as unknown as PocketBase;
+
+/** Laisse partir les lots et les acquitte. */
+async function drainSends(): Promise<void> {
+  await waitForTick(2);
+  while (sdk.sends.length > 0) {
+    sdk.respond(204);
+    await waitForTick(1);
+  }
 }
 
-describe("sortie de marche 1 — wipe, réconciliation, une livraison", () => {
-  it("restaure toutes les déclarations, livre une fois, et reste vivant", async () => {
-    const { sdk, client } = createFake();
-    const session = createSessionRealtime(client);
-    const supervisor: RealtimeSupervisor = session.supervisor;
+describe("sortie de marche 1 — wipe SDK, réconciliation, une livraison", () => {
+  beforeEach(async () => {
+    await clearDexie();
+    await resetSessionRealtime("logout");
+    sdk.wipe();
+    sdk.sends.length = 0;
+    sdk.subscribeCalls.length = 0;
+    sdk.isConnected = true;
+    // Construit le foyer et arme son signal de connexion.
+    getSessionRealtime();
+    await drainSends();
+  });
 
-    // Ouverture du signal de connexion (PB_CONNECT), puis déclarations.
-    sdk.connect();
-    await waitForSend(sdk);
-    sdk.respond(204);
+  it("restaure les déclarations, livre une fois, et le participant est vivant", async () => {
+    const collection = createSyncCollection<Main>(fakePb, db.events, "events");
+    collection.subscribe();
+    collection.ensureSubscribed({ record: "t00event0000002" });
+    await drainSends();
 
-    const received: string[] = [];
-    supervisor.declare({
-      key: "events",
-      topic: "events/*",
-      onEvent: () => received.push("events"),
-    });
-    supervisor.declare({
-      key: "event_materiel",
-      topic: "event_materiel/*",
-      filter: "eventId = 'e1'",
-      onEvent: () => received.push("event_materiel"),
-    });
-    supervisor.declare({
-      key: "products",
-      topic: "products/*",
-      onEvent: () => received.push("products"),
-    });
-
-    const firstBatch = supervisor.reconcile();
-    await waitForSend(sdk);
-    sdk.respond(204);
-    await firstBatch;
-
+    const supervisor = getSessionRealtime().supervisor;
+    expect(supervisor.diagnostics()).toHaveLength(2);
     expect(supervisor.diagnostics().map((d) => d.state)).toEqual([
-      "acked",
       "acked",
       "acked",
     ]);
     expect(supervisor.live).toBe(true);
+    expect(collection.isLive()).toBe(true);
 
-    // Wipe du transport : chaque déclaration connue est retirée du SDK.
-    const keys = supervisor.diagnostics().map((d) => d.key);
-    await session.transport.withdraw(keys);
-    expect(sdk.keys()).toEqual(["PB_CONNECT"]);
+    // VRAI wipe : la map d'écouteurs du SDK disparaît, l'adaptateur l'ignore.
+    sdk.wipe();
+    expect(sdk.keys()).toEqual([]);
 
-    // Une seule réconciliation restaure l'ensemble.
-    const restored = supervisor.reconcile();
-    await waitForSend(sdk);
-    sdk.respond(204);
+    const restored = reconcileSessionRealtime();
+    await drainSends();
     await restored;
 
+    // Les deux déclarations sont de nouveau dans la map et accusées ; le
+    // participant de collection le constate.
     expect(new Set(sdk.keys())).toEqual(
-      new Set([
-        "PB_CONNECT",
-        "events/*",
-        sdkKey("event_materiel/*", { filter: "eventId = 'e1'" }),
-        "products/*",
-      ]),
+      new Set(["events/*", "events/t00event0000002"]),
     );
     expect(supervisor.diagnostics().map((d) => d.state)).toEqual([
       "acked",
       "acked",
-      "acked",
     ]);
     expect(supervisor.live).toBe(true);
+    expect(collection.isLive()).toBe(true);
 
-    // Une livraison réelle par scope, une seule fois.
-    sdk.deliver("events/*", { action: "create", record: { id: "e1" } });
-    sdk.deliver(sdkKey("event_materiel/*", { filter: "eventId = 'e1'" }), {
+    // Un événement réel est livré — une seule fois.
+    sdk.deliver("events/*", {
       action: "create",
-      record: { id: "m1" },
+      record: makeEvent({ id: "t99event00000001" }),
     });
-    sdk.deliver("products/*", { action: "update", record: { id: "p1" } });
+    await waitForTick(3);
 
-    expect(received).toEqual(["events", "event_materiel", "products"]);
+    expect(await db.events.count()).toBe(1);
+    expect((await db.events.get("t99event00000001"))?.id).toBe(
+      "t99event00000001",
+    );
   });
 });

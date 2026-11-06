@@ -16,7 +16,7 @@
  *  - l'issue de lot est exploitable par l'adaptateur : `lastSentSubscriptions`
  *    est le reflet exact du corps envoyé, les promesses de `subscribe()`
  *    portent le verdict (résolues = couvertes, rejetées = refusées) et
- *    `isConnected` décrit le tuyau. L'adaptateur (ticket 04) réalisera son
+ *    `isConnected` décrit le tuyau. L'adaptateur de transport réalisera son
  *    `submit(declarations)` ainsi : déclarer chaque topic via
  *    `realtime.subscribe()`, attendre les promesses du lot, lire
  *    `lastSentSubscriptions` pour le corps — et ne JAMAIS prendre cette
@@ -40,6 +40,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { sdkTopicFor } from "$lib/db-sync/realtime-transport";
 import {
   FakeEventSource,
   createClient,
@@ -149,6 +150,31 @@ describe("conformité du RealtimeService réel — gestion client sans serveur",
     const handles = await Promise.all([first, second]);
     expect(handles.every((handle) => typeof handle === "function")).toBe(true);
     expect(harness.requests).toHaveLength(1);
+  });
+
+  it("la map `subscriptions` reste lisible par clé SDK, écouteur compris", async () => {
+    const harness = createHarness();
+    const pb = createClient(harness);
+    const options = { filter: 'event = "a"' };
+    const subscription = pb.realtime.subscribe("events/a", noop, options);
+    const eventSource = await waitForEventSources(1);
+    eventSource.emitConnect("client-1");
+    await waitForRequests(harness, 1);
+    harness.respond(204);
+    await subscription;
+
+    // Fait lu par l'adaptateur (divergence après wipe, retrait par identité) :
+    // la clé est le topic SDK encodé, la valeur un tableau d'écouteurs.
+    const subscriptions = (
+      pb.realtime as unknown as {
+        subscriptions: Record<string, unknown[]>;
+      }
+    ).subscriptions;
+    const key = sdkTopicFor({ key: "x", topic: "events/a", ...options });
+    expect(Object.keys(subscriptions)).toEqual([key]);
+    expect(Array.isArray(subscriptions[key])).toBe(true);
+    expect(subscriptions[key]).toHaveLength(1);
+    expect(eventSource.listenerCount(key)).toBe(1);
   });
 
   it("un 4xx sur une connexion établie rejette le lot sans déconnecter", async () => {

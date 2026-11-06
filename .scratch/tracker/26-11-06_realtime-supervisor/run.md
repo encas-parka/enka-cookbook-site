@@ -516,6 +516,54 @@ tracker (l'historique git archive) ; l'entrée backlog
 se ferme (suppression) quand 11 est livré ; règle AGENTS.md : un lien `.scratch`
 dans un doc durable est un bug de doc — rien de durable ne doit pointer ici.
 
+**Livré (11)** — l'adaptateur est l'unique émetteur SDK avec l'exemption
+`locks` ; `pb-realtime.ts` est supprimé.
+
+Supprimé : `pb-realtime.ts` entier (`initRealtimeSignals`,
+`teardownRealtimeSignals`, `resetRealtimeSignals`, `onRealtimeReconnect`,
+`hasConnectedOnce`, `pbConnectUnsub`, le debounce `onDisconnect`) ;
+`teardownRealtimeSignals` et `resetRealtimeSignals` de l'orchestrateur ;
+les `pb.realtime.unsubscribe()` globaux d'`endSession`/`suspend` ;
+`#realtimeIsLive` (relais de `sessionRealtimeLive`) ;
+`setRealtimeAuthMismatchListener`/`reportRealtimeAuthMismatch`/
+`isRealtimeAuthMismatch` (le signal est l'issue de lot) ;
+`forgetSubscriptions` (pb-collection) ; les exports de `pb-sync.ts` et les
+mocks de test de l'ancien module.
+
+Préservé, et par quel test :
+
+- **preuve positive à chaque connexion** (`up` → `presence.recordSseUp`) :
+  `session-realtime-signals.test.ts` › « consomme la première connexion puis
+  notifie les reconnexions » ; le reducer de présence reste couvert par
+  `presence.test.ts`.
+- **resync après reconnexion, pas à la première** :
+  `session-realtime-signals.test.ts` (compteur `onSessionRealtimeReconnect`
+  à 0 sur la première, 1 ensuite, re-consommé après `closeSessionRealtime`).
+- **perte stable débouncée → `recordSseDown`** :
+  `session-realtime-stable-disconnect.test.ts` et
+  `realtime-transport.test.ts` (debounce 3 s, micro-coupure guérie,
+  débranchement propre ignoré).
+- **fin de session sans `unsubscribe` global** :
+  `session-orchestrator.test.ts` (`endSession` signaux → reset → purge,
+  `pb.realtime.unsubscribe` jamais appelé ; `suspend` idempotent) ;
+  `globalstate-identity-cache` (ordre signaux → purge → auth) ;
+  `globalstate-tab-identity` (déclarations vidées à la suspension).
+- **récupération 403** : `realtime-recovery.test.ts` inchangé sur le fond
+  (aucun wipe global, une récupération par session).
+- **architecture finale** : `architecture.test.ts` (deux sites
+  `realtime-transport`, `locks` exempté, récepteur non nommé, noyau zéro
+  import, adaptateur n'important que le noyau).
+
+Pointeurs durables : ADR 0007 (amendement 06-11 — propriétaires, reset,
+récupération, états), ADR 0011 (amendement 06-11 — design livré, faits
+re-mesurés, vocabulaire vivacité), ADR 0005 (note de contraction),
+`docs/flux-session.md` §5, `docs/svelte-app.md`, `docs/pocketbase_collections.md`
+(aucun changement de schéma), `db-sync/README.md`.
+
+Journal : `07293c0c` refactor(db-sync) (code + filet) ; `ce061162` docs (ADR
+0007/0011, docs de session, README db-sync, backlog) ; ce run.md et la
+clôture du ticket dans `docs(tracker)`.
+
 ### Revue croisée — corrections (round 2)
 
 Findings Standards + Spec appliqués, tiers verts :

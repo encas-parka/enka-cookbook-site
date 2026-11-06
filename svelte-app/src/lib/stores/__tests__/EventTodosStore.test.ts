@@ -359,7 +359,8 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
 
     await resetSessionRealtime("logout");
     expect(eventTodosStore.isRealtimeActive).toBe(false);
-    await eventTodosStore.setupRealtime();
+    await eventTodosStore.purgeLocal();
+    await eventTodosStore.initializeForEvent(EVENT_A);
     expect(eventTodosStore.isRealtimeActive).toBe(true);
   });
 
@@ -501,7 +502,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
       fake.collection = originalCollection;
     }
 
-    await eventTodosStore.setupRealtime();
+    await eventTodosStore.initializeForEvent(EVENT_A);
     expect(eventTodosStore.isRealtimeActive).toBe(true);
   });
 

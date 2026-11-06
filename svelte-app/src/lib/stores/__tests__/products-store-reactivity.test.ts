@@ -196,7 +196,8 @@ describe("ProductsStore — sync initiale + réactivité (pb-sync)", () => {
     await resetSessionRealtime("logout");
     expect(declarationsFor("products")).toEqual([]);
     expect(declarationsFor("purchases")).toEqual([]);
-    await productsStore.setupRealtime();
+    productsStore.reset();
+    await productsStore.initialize(TEST_EVENT_ID);
     expect(declarationsFor("products").length).toBeGreaterThan(0);
     expect(declarationsFor("purchases").length).toBeGreaterThan(0);
   });

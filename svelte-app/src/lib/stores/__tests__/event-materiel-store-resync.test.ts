@@ -357,7 +357,8 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     // restaure.
     await resetSessionRealtime("logout");
     expect(eventMaterielStore.isRealtimeActive).toBe(false);
-    await eventMaterielStore.setupRealtime();
+    await eventMaterielStore.purgeLocal();
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
     expect(eventMaterielStore.isRealtimeActive).toBe(true);
   });
 
@@ -509,8 +510,8 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
       fake.collection = originalCollection;
     }
 
-    // Garde libérée : le ré-armement du scope courant aboutit.
-    await eventMaterielStore.setupRealtime();
+    // Garde libérée : une nouvelle initialisation du scope courant aboutit.
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
     expect(eventMaterielStore.isRealtimeActive).toBe(true);
   });
 });

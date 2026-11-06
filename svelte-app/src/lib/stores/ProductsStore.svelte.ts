@@ -247,7 +247,7 @@ class ProductsStore {
   #cleanupUrlEffect: (() => void) | null = null;
   /**
    * Transitions de scope en vol (`initialize`) : compteur ré-entrant.
-   * `setupRealtime` est no-op tant qu'au moins une transition court — un
+   * la déclaration du scope est no-op tant qu'au moins une transition court — un
    * booléen laissait deux initialisations entrelacées se libérer la garde
    * mutuellement (resync sur l'ancien filtre).
    */
@@ -266,7 +266,7 @@ class ProductsStore {
     // charge au flux page event. La purge passe par softReset.
     //
     // Le SSE est armé par `initialize` (flux page event) et ré-armable par
-    // `setupRealtime` : chaque participant suit sa propre collection, et
+    // le scope du participant : chaque participant suit sa propre collection, et
     // « rien à armer » vaut hors scope (event fermé).
     //
     // Politique d'échec du durcissement : syncRevalidate ne rethrow pas — un
@@ -1176,7 +1176,7 @@ class ProductsStore {
       throw new Error(`Evenement ${eventId} introuvable dans EventsStore`);
     }
 
-    // Transition de scope : `setupRealtime` no-op jusqu'à la fin, et une
+    // Transition de scope : la déclaration du scope est no-op jusqu'à la fin, et une
     // initialisation dépassée par une plus récente abandonne ses écritures
     // au prochain point d'attente.
     this.#error = null;
@@ -1317,19 +1317,6 @@ class ProductsStore {
   /** Même prédicat serveur que les fetch scoppés (ADR 0007 §5). */
   #eventFilter(eventId: string): [string, Record<string, unknown>] {
     return ["eventId = {:eventId}", { eventId }];
-  }
-
-  /**
-   * Ré-arme les deux souscriptions du scope courant (capability registre,
-   * ADR 0007 §3). No-op hors session, hors event ouvert, ou pendant une
-   * transition de scope ; idempotent par collection.
-   */
-  async setupRealtime(): Promise<void> {
-    if (!globalState.isAuthenticated || this.#currentEventId === null) return;
-    if (this.#scopeTransitions > 0) return;
-    const filter = this.#eventFilter(this.#currentEventId);
-    this.#productsCollection.ensureSubscribed({ filter });
-    this.#purchasesCollection.ensureSubscribed({ filter });
   }
 
   // ===========================================================================

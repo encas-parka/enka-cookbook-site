@@ -53,8 +53,6 @@ import { getSessionRealtime, peekSessionRealtime } from "./session-realtime";
 export interface DeletionsChannel extends SyncParticipant {
   /** Purge toutes les tombstones locales non encore consommées. */
   drain(): Promise<void>;
-  /** Déclare le topic `deletions/*` à la session (idempotent). */
-  setupRealtime(): Promise<void>;
 }
 
 /**
@@ -94,12 +92,12 @@ export function createDeletionsChannel(
   const DECLARATION_KEY = "deletions";
   const DECLARATION_TOPIC = "deletions/*";
   /**
-   * Voie de données : ouverte par `setupRealtime`, fermée par `purgeLocal`.
-   * Une livraison démarre toujours avant la purge (même microtask au plus
-   * tôt) ; ce drapeau, lu après chaque attente, garantit qu'aucune ne se
-   * poursuit dans le cache de l'identité suivante.
+   * Voie de données : ouverte par `loadCache` (chemin de données de la
+   * session), fermée par `purgeLocal`. Une livraison démarre toujours avant la
+   * purge (même microtask au plus tôt) ; ce drapeau, lu après chaque attente,
+   * garantit qu'aucune ne se poursuit dans le cache de l'identité suivante.
    *
-   * Booléen seul insuffisant : `setupRealtime` le rouvre dès la session
+   * Booléen seul insuffisant : `loadCache` le rouvre dès la session
    * suivante, si bien qu'une livraison retenue sur un `await` traverserait le
    * logout et purgerait la cible de la nouvelle identité. `purgeEpoch` est
    * l'époque d'identité — incrémentée par `purgeLocal`, capturée au départ
@@ -292,18 +290,13 @@ export function createDeletionsChannel(
       await drain();
     },
 
-    /** Déclare la cible `deletions/*` au superviseur (idempotent). */
-    async setupRealtime() {
-      declareRealtime();
-    },
-
     /**
      * Purge d'identité : ferme la voie de données (une livraison en vol ne
      * s'écrit pas dans le cache suivant), vide le Set de consommation et la
      * table `deletions` + ses curseurs (les tombstones visibles dépendent du
      * grant). La déclaration appartient à la session : son retrait est le
      * fait de `reset`, pas de cette purge. Le prochain login repart d'un
-     * fetch complet et `setupRealtime` rouvre la voie.
+     * fetch complet et `loadCache` rouvre la voie.
      */
     async purgeLocal() {
       deliveryAllowed = false;

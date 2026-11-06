@@ -173,7 +173,7 @@ describe("ProductsStore — garde de transition de scope", () => {
       fake.collection = originalCollection;
     }
 
-    await productsStore.setupRealtime();
+    await productsStore.initialize(TEST_EVENT_ID);
     expect(
       peekSessionRealtime()
         ?.diagnostics()

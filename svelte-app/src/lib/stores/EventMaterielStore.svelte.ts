@@ -144,7 +144,7 @@ export class EventMaterielStore {
   #currentEventId: string | null = null;
   /**
    * Transitions de scope en vol (`initializeForEvent`) : compteur ré-entrant.
-   * `setupRealtime` est no-op tant qu'au moins une transition court — un
+   * la déclaration du scope est no-op tant qu'au moins une transition court — un
    * booléen laissait deux initialisations entrelacées se libérer la garde
    * mutuellement (resync sur l'ancien filtre).
    */
@@ -232,7 +232,7 @@ export class EventMaterielStore {
       return this.#lastVerdict ?? "ready";
     }
 
-    // Transition de scope : `setupRealtime` devient no-op jusqu'à la fin,
+    // Transition de scope : la déclaration du scope devient no-op jusqu'à la fin,
     // et une initialisation dépassée par une plus récente abandonne ses
     // écritures au prochain point d'attente.
     const epoch = ++this.#scopeEpoch;
@@ -333,19 +333,6 @@ export class EventMaterielStore {
   /** Même prédicat serveur que le fetch scoppé (ADR 0007 §5). */
   #eventFilter(eventId: string): [string, Record<string, unknown>] {
     return ["eventId = {:eventId}", { eventId }];
-  }
-
-  /**
-   * Ré-arme la souscription du scope courant (capability registre, ADR 0007
-   * §3). No-op hors session, hors event ouvert, ou pendant une transition de
-   * scope ; idempotent si le filtre courant est déjà enregistré.
-   */
-  async setupRealtime(): Promise<void> {
-    if (!globalState.isAuthenticated || this.#currentEventId === null) return;
-    if (this.#scopeTransitions > 0) return;
-    this.#collection.ensureSubscribed({
-      filter: this.#eventFilter(this.#currentEventId),
-    });
   }
 
   // =============================================================================

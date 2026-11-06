@@ -132,7 +132,7 @@ describe("canal deletions", () => {
 
   it("purge SSE — une tombstone reçue en direct purge la cible, via le superviseur", async () => {
     await putRow("products", { id: "product00000003" });
-    await channel.setupRealtime();
+    await channel.loadCache();
     await waitForTick(2);
 
     // La cible est déclarée à la session (topic fixe, clé stable) et accusée.
@@ -177,7 +177,7 @@ describe("canal deletions", () => {
       });
 
     try {
-      await channel.setupRealtime();
+      await channel.loadCache();
       currentFakePb().emit("deletions", "create", stone);
       await waitForTick(5);
     } finally {
@@ -215,7 +215,7 @@ describe("canal deletions", () => {
       });
 
     try {
-      await channel.setupRealtime();
+      await channel.loadCache();
       await waitForTick(2);
       currentFakePb().emit("deletions", "create", stone);
       await waitForTick(2);
@@ -226,7 +226,7 @@ describe("canal deletions", () => {
       expect(deletionsDeclared()).toBe(false);
 
       // Login B : la même déclaration est réinstallée et la voie rouverte.
-      await channel.setupRealtime();
+      await channel.loadCache();
       await waitForTick(2);
       expect(deletionsDeclared()).toBe(true);
 
@@ -302,7 +302,7 @@ describe("canal deletions", () => {
       targetId: "product00000012",
     });
 
-    await channel.setupRealtime();
+    await channel.loadCache();
     await waitForTick(2);
     expect(deletionsDeclared()).toBe(true);
 
@@ -325,11 +325,13 @@ describe("canal deletions", () => {
   });
 
   it("purge d'identité — vide la table deletions et ferme la voie de données", async () => {
-    await db.deletions.put(makeTombstone());
-    await db.deletions.put(makeTombstone());
-    await channel.setupRealtime();
+    await channel.loadCache();
     await waitForTick(2);
     expect(deletionsDeclared()).toBe(true);
+
+    // Des tombstones présentes avant la purge sont effacées avec la table.
+    await db.deletions.put(makeTombstone());
+    await db.deletions.put(makeTombstone());
 
     await channel.purgeLocal();
 
@@ -355,12 +357,14 @@ describe("canal deletions", () => {
 
   it("SSE delete (cron serveur) — retire le miroir local sans toucher la cible", async () => {
     await putRow("products", { id: "product00000004" });
+    await channel.loadCache();
     const stone = makeTombstone({
       targetCollection: "products",
       targetId: "product00000004",
     });
+    // Le miroir arrive APRÈS l'ouverture de la portée : `loadCache` ne l'a pas
+    // déjà consommé, l'événement SSE est bien la cause du retrait.
     await db.deletions.put(stone);
-    await channel.setupRealtime();
 
     currentFakePb().emit("deletions", "delete", stone);
     await waitForTick(5);

@@ -9,7 +9,7 @@
  * evaluates PB filter expressions against it, so delta-sync semantics are
  * faithful.
  *
- * Contract fidelity (PocketBase 0.37 / js-sdk 0.26):
+ * Contract fidelity (PocketBase 0.41 / js-sdk 0.28):
  * - records are plain JSON objects: `PbDoc { id, created, updated }` + fields
  * - dates use the PB format `YYYY-MM-DD HH:mm:ss.SSSZ` (space, no `T` —
  *   never split on "T"); comparisons are LEXICAL (PB stores datetimes as

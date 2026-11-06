@@ -28,9 +28,8 @@ const PB_URL = import.meta.env.VITE_POCKETBASE_URL ?? "http://localhost:8090";
 /**
  * Global PocketBase client instance.
  *
- * In CSR mode (Phase 1), a single instance is fine — the SDK stores auth
- * in localStorage by default. For SSR (Phase 3), this will be replaced
- * by per-request instances in `hooks.server.ts`.
+ * L'application est une SPA rendue côté client : une instance unique suffit,
+ * le SDK range l'auth en localStorage. Le rendu serveur n'est pas une cible.
  */
 export const pb = new PocketBase(PB_URL);
 

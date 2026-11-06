@@ -10,7 +10,7 @@ transport seul.
 
 **Blocked by:** 02, 03.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Soumettre un lot rend une issue (statut, topics réellement envoyés,
       erreur éventuelle) ; un lot vide ne produit aucun envoi.
@@ -24,7 +24,8 @@ transport seul.
 - [x] La clé SDK reconstruite depuis une déclaration est réversible et sans
       collision avec une autre déclaration (même collection, filtres ou
       options différents).
-- [x] Aucun listener orphelin ne survit à un redémarrage du superviseur.
+- [x] Aucun listener orphelin ne survit au démontage du superviseur
+      (`reset("logout"|"identity")`) ni au retrait d'une déclaration refusée.
 - [x] Le faux transport de test sait accepter, rejeter, différer un envoi,
       rejouer la map et vider le transport.
 - [x] La suite de conformité de 03 passe branchée sur l'adaptateur.

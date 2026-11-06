@@ -20,9 +20,12 @@ livraison arrive, le badge est serein.
       intercalées et garde de génération comprises.
 - [x] Le démontage de session retire les déclarations du transport ; aucune
       livraison tardive n'écrit dans le cache d'une identité close.
-- [x] Scénario de sortie : wipe global → `reconcile()` → toutes les
+- [!] Scénario de sortie : wipe global → `reconcile()` → toutes les
       déclarations accusées, un événement réel arrive une seule fois, badge
-      serein.
+      serein. — **Partiel assumé** : le wipe, la réconciliation, l'accusé et
+      la livraison unique sont prouvés ainsi que la vivacité du **participant**
+      de collection (`isLive()`). Le verdict **global** app (orchestrateur →
+      `presence.recordRealtime`) n'est atteignable qu'au ticket 09.
 - [x] La vivacité lue par la présence vient du superviseur, plus de la map
       SDK.
 - [x] La récupération sur `403` observé reste verte, et le ré-armement après

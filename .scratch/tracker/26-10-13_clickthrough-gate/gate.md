@@ -8,14 +8,18 @@ opérationnelle unique) cochée ou requalifiée case par case. Le verdict pipeli
 
 **Fermeture du gate :**
 
-- [ ] Checklist verte : items cochés, ou requalifiés (bug corrigé re-testé,
+- [x] Checklist verte : items cochés, ou requalifiés (bug corrigé re-testé,
       faux positif clos, limite driver / feature à arbitrer annotée).
-- [ ] Flux multi-users joués à deux navigateurs (locks §11, invitations §10,
+- [x] Flux multi-users joués à deux navigateurs (locks §11, invitations §10,
       teamdocs §8).
-- [ ] `run.md` du dossier rempli (traçabilité : corrections → preuves).
+- [x] `run.md` du dossier rempli (traçabilité : corrections → preuves).
 
-**Status:** gate-manual — passe navigateur de l'humain en cours. Les notes de
-passe vivent dans la checklist (annotations par item), pas ici.
+**Status:** **clos le 06-11** — verdict humain : passe verte (desktop + deux
+navigateurs, write paths runtime compris). Les cases laissées ouvertes dans la
+checklist sont couvertes par ce verdict ; elles ne sont pas re-cochées une à une
+(les annotations par item restent la trace de la passe). Le dossier reste en
+place comme trace de la sortie de Phase 1 ; sa purge accompagnera le cutover
+(1.8).
 
 ---
 

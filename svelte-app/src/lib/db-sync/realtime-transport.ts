@@ -1,0 +1,461 @@
+/**
+ * db-sync — adaptateur du port de transport temps réel sur le SDK PocketBase.
+ *
+ * **Frontière** : tout ce que le noyau (`realtime-supervisor.ts`) ne doit pas
+ * savoir vit ici — la construction des topics SDK (collection/record + suffixe
+ * `?options=`), la correspondance réversible clé de déclaration → entrée du
+ * SDK, la déconnexion débouncée, et l'usage des champs runtime du
+ * `RealtimeService` (`lastSentSubscriptions`, `onDisconnect`). Le noyau ne
+ * reçoit que quatre membres : `submit`, `withdraw`, `connected`, `onConnect`.
+ *
+ * Sémantique d'une issue de lot, telle que mesurée sur le SDK 0.28.1 :
+ *  - un refus de protocole (`4xx`) rejette les promesses `subscribe()` du lot
+ *    mais laisse leurs écouteurs dans la map SDK : ils sont retirés ici par la
+ *    clé SDK exacte (topic + suffixe d'options, jamais `unsubscribe(topic)` nu,
+ *    qui tue toutes les variantes du préfixe) avant qu'une tentative ultérieure
+ *    puisse empiler un second écouteur. L'issue est `{status:"rejected", error}` ;
+ *  - un échec de transport (connexion impossible, coupure en vol) n'a pas de
+ *    `status` : le lot est nettoyé et la promesse est rejetée. Le noyau laisse
+ *    alors ses déclarations `submitted` — « en attente n'est pas morte » ;
+ *  - une déconnexion stable n'est JAMAIS une issue de lot : elle sort par
+ *    `onStableDisconnect` (signal de statut) et par `connected`, après le
+ *    debounce de `onDisconnect`.
+ *
+ * Un lot dont toutes les déclarations sont déjà enregistrées ne produit aucun
+ * envoi (`hasUnsentSubscriptions()` faux, la promesse `subscribe()` résout sans
+ * re-POST) : `topics` est alors vide. Un enregistrement n'existe que pour une
+ * déclaration précédemment acceptée — un rejet la retire de la map — donc le
+ * verdict `accepted` du lot ne fait que reconfirmer un fait déjà acquis, il
+ * n'en fabrique pas un nouveau. Au retour d'une connexion, le SDK a déjà
+ * re-soumis la map entière avant de tirer `PB_CONNECT` ; `onConnect` ne
+ * déclenche donc qu'une réconciliation, pas un nouvel accusé par topic.
+ *
+ * Le noyau ne promet pas la livraison : `onEvent` est invoqué ici, sur
+ * l'écouteur réellement branché, et seulement tant que la déclaration vit.
+ *
+ * @module db-sync/realtime-transport
+ */
+
+import type {
+  RealtimeDeclaration,
+  RealtimeSubmissionOutcome,
+  RealtimeTransportPort,
+} from "$lib/db-sync/realtime-supervisor";
+
+/**
+ * Doit rester supérieur au backoff interne du SDK (~2 s par cycle de
+ * reconnexion) : `onDisconnect` tire à chaque cycle, un signal immédiat
+ * clignoterait. Même valeur que `pb-realtime.ts`.
+ */
+const DISCONNECT_DEBOUNCE_MS = 3_000;
+
+/** Topic littéral du SDK pour le signal de (re)connexion. */
+const CONNECT_TOPIC = "PB_CONNECT";
+
+export type RealtimeUnsubscribe = () => Promise<void>;
+
+export interface RealtimeSdkOptions {
+  readonly filter?: string;
+  readonly query?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Surface minimale du `RealtimeService` dont l'adaptateur a besoin. Un faux
+ * SDK de test s'y conforme ; le vrai `PocketBase` y est structurellement
+ * assignable. `lastSentSubscriptions` n'y figure pas — `private` dans les
+ * typings du SDK, il est lu par un accesseur runtime documenté plus bas.
+ */
+export interface RealtimeSdkRealtime {
+  subscribe(
+    topic: string,
+    listener: (event: unknown) => void,
+    options?: RealtimeSdkOptions,
+  ): Promise<RealtimeUnsubscribe>;
+  /**
+   * Retrait par préfixe. Réservé au nettoyage d'un lot refusé, avec la clé
+   * SDK COMPLÈTE (`topic?options=…`) : le préfixe y est alors la clé elle-même.
+   */
+  unsubscribeByPrefix(keyPrefix: string): Promise<void>;
+  readonly isConnected: boolean;
+  onDisconnect?: ((activeSubscriptions: string[]) => void) | undefined;
+}
+
+export interface RealtimeSdkClient {
+  readonly realtime: RealtimeSdkRealtime;
+}
+
+/**
+ * Options réellement passées au SDK. `undefined` quand la déclaration n'a ni
+ * filtre ni query : pas de suffixe d'options vide. La query est copiée parce
+ * que le SDK normalise les options en y ajoutant `filter` — il muterait la
+ * déclaration sinon.
+ */
+function sdkOptionsFor(
+  declaration: RealtimeDeclaration,
+): RealtimeSdkOptions | undefined {
+  if (declaration.filter === undefined && declaration.query === undefined) {
+    return undefined;
+  }
+  return {
+    ...(declaration.filter !== undefined ? { filter: declaration.filter } : {}),
+    ...(declaration.query !== undefined
+      ? { query: { ...declaration.query } }
+      : {}),
+  };
+}
+
+/**
+ * Topic SDK d'une déclaration — la clé de la map `subscriptions` du SDK,
+ * suffixe d'options compris. Deux déclarations de même collection ne
+ * collisionnent que si elles portent le même filtre ET les mêmes options : le
+ * suffixe fait partie de la clé.
+ *
+ * L'encodage est celui du SDK (`?options=<encodeURIComponent(JSON.stringify(
+ * {query, headers}))>`, les options inconnues comme `filter` étant rangées
+ * dans `query`), reproduit ici pour que l'adaptateur puisse nommer et
+ * comparer les entrées sans lire la map privée.
+ */
+export function sdkTopicFor(declaration: RealtimeDeclaration): string {
+  const base = declaration.topic;
+  const options = sdkOptionsFor(declaration);
+  if (!options) return base;
+
+  // Ordre des clés du SDK : la query fournie d'abord, `filter` ajouté ensuite.
+  const query: Record<string, string> = { ...(options.query ?? {}) };
+  if (options.filter !== undefined) query.filter = options.filter;
+
+  const suffix =
+    "options=" +
+    encodeURIComponent(JSON.stringify({ query, headers: undefined }));
+  return `${base}${base.includes("?") ? "&" : "?"}${suffix}`;
+}
+
+/**
+ * Corps du dernier envoi. Champ `private` dans les typings du SDK mais écrit
+ * AVANT chaque POST (mesuré) : il nomme le lot, il n'accuse rien.
+ */
+function readSentTopics(client: RealtimeSdkClient): readonly string[] {
+  const value = (
+    client.realtime as unknown as { lastSentSubscriptions?: unknown }
+  ).lastSentSubscriptions;
+  return Array.isArray(value)
+    ? value.filter((topic): topic is string => typeof topic === "string")
+    : [];
+}
+
+function sameTopics(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((topic, index) => topic === right[index])
+  );
+}
+
+/** Statut d'un refus de protocole ; `null` pour un échec de transport. */
+function protocolStatus(error: unknown): number | null {
+  if (typeof error !== "object" || error === null || !("status" in error)) {
+    return null;
+  }
+  const status = (error as { status: unknown }).status;
+  return typeof status === "number" && status >= 400 && status < 500
+    ? status
+    : null;
+}
+
+interface TransportEntry {
+  readonly key: string;
+  /** Dernière déclaration connue : le handler suit une redéclaration. */
+  declaration: RealtimeDeclaration;
+  readonly target: string;
+  /** Topic passé au SDK (sans suffixe d'options). */
+  readonly rawTopic: string;
+  /** Clé de la map SDK (suffixe d'options compris). */
+  readonly sdkTopic: string;
+  readonly listener: (event: unknown) => void;
+  handle: RealtimeUnsubscribe | null;
+  withdrawn: boolean;
+}
+
+function targetIdentity(declaration: RealtimeDeclaration): string {
+  return JSON.stringify([
+    declaration.topic,
+    declaration.filter ?? null,
+    declaration.query
+      ? Object.keys(declaration.query)
+          .sort()
+          .map((key) => [key, declaration.query![key]])
+      : null,
+  ]);
+}
+
+/**
+ * Adaptateur du port. Une instance par client PocketBase ; l'instance possède
+ * ses entrées et son signal `PB_CONNECT`, aucun état de module.
+ */
+export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
+  readonly #client: RealtimeSdkClient;
+  readonly #entries = new Map<string, TransportEntry>();
+  readonly #connectListeners = new Set<() => void>();
+  readonly #stableDisconnectListeners = new Set<() => void>();
+  #signal: {
+    readonly listener: (event: unknown) => void;
+    handle: RealtimeUnsubscribe | null;
+    disposed: boolean;
+  } | null = null;
+  #disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  #queue: Promise<unknown> = Promise.resolve();
+
+  constructor(client: RealtimeSdkClient) {
+    this.#client = client;
+  }
+
+  get connected(): boolean {
+    return this.#client.realtime.isConnected;
+  }
+
+  /**
+   * Enregistre un écouteur de connexion et arme le signal `PB_CONNECT` si
+   * besoin. Le SDK n'a pas d'`onConnect` : la connexion s'observe en
+   * souscrivant ce topic, qu'il rejoue après avoir re-soumis la map.
+   */
+  onConnect(listener: () => void): () => void {
+    this.#connectListeners.add(listener);
+    this.#armSignal();
+    return () => {
+      this.#connectListeners.delete(listener);
+      if (this.#connectListeners.size === 0) this.#disarmSignal();
+    };
+  }
+
+  /**
+   * Signal de déconnexion STABLE, hors port : l'app en fait un état de
+   * statut. Une micro-coupure guérie avant l'échéance du debounce n'émet rien.
+   */
+  onStableDisconnect(listener: () => void): () => void {
+    this.#stableDisconnectListeners.add(listener);
+    return () => {
+      this.#stableDisconnectListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Soumet un lot. Les déclarations déjà enregistrées pour la même cible sont
+   * seulement rafraîchies (handler) : le SDK ne re-POST pas et un second
+   * `subscribe` empilerait un écouteur orphelin.
+   */
+  submit(
+    declarations: readonly RealtimeDeclaration[],
+  ): Promise<RealtimeSubmissionOutcome> {
+    return this.#enqueue(() => this.#submit(declarations));
+  }
+
+  /** Retire les déclarations connues ; une clé inconnue est un no-op. */
+  async withdraw(keys: readonly string[]): Promise<void> {
+    const discarded: Promise<void>[] = [];
+    for (const key of keys) {
+      const entry = this.#entries.get(key);
+      if (!entry) continue;
+      discarded.push(this.#discard(entry));
+    }
+    await Promise.all(discarded);
+  }
+
+  async #submit(
+    declarations: readonly RealtimeDeclaration[],
+  ): Promise<RealtimeSubmissionOutcome> {
+    if (declarations.length === 0) {
+      return { status: "accepted", topics: [] };
+    }
+
+    const fresh: TransportEntry[] = [];
+    const settled: Promise<void>[] = [];
+    for (const declaration of declarations) {
+      const target = targetIdentity(declaration);
+      const existing = this.#entries.get(declaration.key);
+      if (existing && existing.target === target) {
+        existing.declaration = declaration;
+        continue;
+      }
+      if (existing) await this.#discard(existing);
+      const registration = this.#register(declaration, target);
+      fresh.push(registration.entry);
+      settled.push(registration.settled);
+    }
+
+    if (fresh.length === 0) {
+      return { status: "accepted", topics: [] };
+    }
+
+    const before = readSentTopics(this.#client);
+    try {
+      await Promise.all(settled);
+    } catch (error) {
+      const topics = readSentTopics(this.#client);
+      await Promise.all(fresh.map((entry) => this.#discard(entry)));
+      if (protocolStatus(error) !== null) {
+        return { status: "rejected", topics, error };
+      }
+      // Échec de transport : le lot est nettoyé et l'erreur remonte au noyau,
+      // qui garde ses déclarations en vol.
+      throw error;
+    }
+
+    // `lastSentSubscriptions` est le corps écrit au moment de l'envoi : le lot
+    // qui a déclenché un POST est la map entière, pas les seules nouveautés.
+    // Corps inchangé = aucune souscription nouvelle n'a été envoyée (deux clés
+    // de déclaration portant exactement la même cible) : rien à nommer.
+    const after = readSentTopics(this.#client);
+    return {
+      status: "accepted",
+      topics: sameTopics(before, after) ? [] : after,
+    };
+  }
+
+  #register(
+    declaration: RealtimeDeclaration,
+    target: string,
+  ): { entry: TransportEntry; settled: Promise<void> } {
+    const entry: TransportEntry = {
+      key: declaration.key,
+      declaration,
+      target,
+      rawTopic: declaration.topic,
+      sdkTopic: sdkTopicFor(declaration),
+      listener: (event: unknown) => {
+        entry.declaration.onEvent?.(event);
+      },
+      handle: null,
+      withdrawn: false,
+    };
+    const settled = this.#client.realtime
+      .subscribe(entry.rawTopic, entry.listener, sdkOptionsFor(declaration))
+      .then((handle) => {
+        entry.handle = handle;
+        // Retirée pendant son établissement : le handle tardif est refermé
+        // ici, la map ayant déjà été nettoyée par identité d'écouteur.
+        if (entry.withdrawn) {
+          void handle().catch(() => {});
+        }
+      });
+    this.#entries.set(entry.key, entry);
+    return { entry, settled };
+  }
+
+  /**
+   * Retire une entrée du transport. Le retrait passe par le handle rendu par
+   * `subscribe` quand il existe. Tant qu'il n'existe pas (lot refusé, entrée
+   * encore en établissement), il passe par la clé SDK exacte — topic + suffixe
+   * d'options — via `unsubscribeByPrefix` : jamais par `unsubscribe(rawTopic)`,
+   * qui emporterait les variantes voisines du même topic.
+   */
+  async #discard(entry: TransportEntry): Promise<void> {
+    this.#entries.delete(entry.key);
+    entry.withdrawn = true;
+    try {
+      if (entry.handle) {
+        await entry.handle();
+      } else {
+        // Le SDK ne rend pas de handle quand `subscribe` rejette, et son
+        // écouteur de map est une enveloppe interne : on retire la clé SDK
+        // exacte (suffixe d'options compris), jamais le topic nu.
+        await this.#client.realtime.unsubscribeByPrefix(entry.sdkTopic);
+      }
+    } catch (error) {
+      console.debug(
+        `[realtime-transport] retrait de ${entry.key} échoué:`,
+        error,
+      );
+    }
+  }
+
+  #armSignal(): void {
+    if (this.#signal) return;
+
+    const listener = (): void => {
+      // Reconnecté avant l'échéance : micro-coupure guérie, jamais signalée.
+      this.#clearDisconnectTimer();
+      for (const callback of [...this.#connectListeners]) callback();
+    };
+    const signal = {
+      listener,
+      handle: null as RealtimeUnsubscribe | null,
+      disposed: false,
+    };
+    this.#signal = signal;
+
+    this.#client.realtime.onDisconnect = (activeSubscriptions: string[]) => {
+      // Débranchement propre (plus aucun abonné) : pas une panne.
+      if (activeSubscriptions.length === 0) return;
+      this.#clearDisconnectTimer();
+      this.#disconnectTimer = setTimeout(() => {
+        this.#disconnectTimer = null;
+        for (const callback of [...this.#stableDisconnectListeners]) callback();
+      }, DISCONNECT_DEBOUNCE_MS);
+    };
+
+    this.#client.realtime
+      .subscribe(CONNECT_TOPIC, listener)
+      .then((handle) => {
+        signal.handle = handle;
+        if (signal.disposed) {
+          void handle().catch(() => {});
+          return;
+        }
+      })
+      .catch((error: unknown) => {
+        // Le SDK garde l'écouteur d'un `subscribe` rejeté et ne rend pas de
+        // handle : on le retire par identité pour qu'une ré-arme ultérieure
+        // ne l'empile pas.
+        if (this.#signal === signal) this.#signal = null;
+        void this.#client.realtime
+          .unsubscribeByPrefix(CONNECT_TOPIC)
+          .catch(() => {});
+        console.warn(
+          "[realtime-transport] abonnement PB_CONNECT échoué:",
+          error,
+        );
+      });
+  }
+
+  #disarmSignal(): void {
+    const signal = this.#signal;
+    this.#signal = null;
+    this.#clearDisconnectTimer();
+    this.#client.realtime.onDisconnect = undefined;
+    if (!signal) return;
+    signal.disposed = true;
+    if (signal.handle) {
+      void signal.handle().catch(() => {});
+    } else {
+      void this.#client.realtime
+        .unsubscribeByPrefix(CONNECT_TOPIC)
+        .catch(() => {});
+    }
+  }
+
+  #clearDisconnectTimer(): void {
+    if (this.#disconnectTimer !== null) {
+      clearTimeout(this.#disconnectTimer);
+      this.#disconnectTimer = null;
+    }
+  }
+
+  /** Un seul lot en vol à la fois : `lastSentSubscriptions` reste attribuable. */
+  #enqueue<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.#queue.then(job, job);
+    this.#queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+}
+
+/** Fabrique injectable, sur le motif de `createDeletionsChannel`. */
+export function createRealtimeTransport(
+  client: RealtimeSdkClient,
+): PocketBaseRealtimeTransport {
+  return new PocketBaseRealtimeTransport(client);
+}

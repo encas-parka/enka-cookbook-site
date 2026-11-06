@@ -1,76 +1,57 @@
 # db-sync
 
-Offline-first synchronization layer bridging **PocketBase** (remote) and **Dexie / IndexedDB** (local).
+Couche de synchronisation offline-first faisant le pont entre **PocketBase** (distant) et **Dexie / IndexedDB** (local).
 
-**Reading order.** Start with § Architecture — the layers, the session
-lifecycle, and how the app plugs in. Then go to the section that owns the
-question you have: transfer and cursors (`pb-collection`), session and identity
-(registry + orchestrator), realtime (supervisor + adapter + wiring), or
-observability (presence).
+**Ordre de lecture.** Commencer par § Architecture — les couches, le cycle de vie de session et la façon dont l'app s'y branche. Puis aller à la section qui possède la question posée : transfert et curseurs (`pb-collection`), session et identité (registre + orchestrateur), realtime (superviseur + adaptateur + câblage), ou observabilité (présence).
 
-- [Architecture](#architecture) — layers, responsibilities, session lifecycle, app integration
-- [Deployment prerequisites](#deployment-prerequisites) — the batch API must be enabled server-side
-- [Session cursor invariant](#session-cursor-invariant) — full session fetch vs delta
-- [Fetch write invariants (ADR 0008 §3-7)](#fetch-write-invariants-adr-0008-3-7) — what a fetch is allowed to write
-- [Cache identity invariant](#cache-identity-invariant) — purge, generations, tombstones
-- [Sync registry (ADR 0005)](#sync-registry-adr-0005) — who participates, with which data capabilities
-- [Session orchestrator (ADR 0005)](#session-orchestrator-adr-0005) — start, resync, suspend, end
-- [Create idempotency seam](#create-idempotency-seam) · [Upsert primitive](#upsert-primitive)
-- Realtime: [supervisor](#realtime-supervisor-nucleus) · [transport adapter](#realtime-transport-adapter-pocketbase) · [session wiring](#session-realtime-wiring-session-realtimets) · [SDK conformance](#realtime-sdk-conformance-client-only)
-- [Flow Diagrams](#flow-diagrams) — the four detailed sequences
-- [Modules](#modules) — one line per file, grouped by responsibility
-- [API Reference](#api-reference) · [Usage in the Project](#usage-in-the-project) · [Database Schema](#database-schema-aw-dbts) · [Error Handling](#error-handling)
+- [Architecture](#architecture) — couches, responsabilités, cycle de vie de session, intégration de l'app
+- [Prérequis de déploiement](#prérequis-de-déploiement) — l'API batch doit être activée côté serveur
+- [Invariant du curseur de session](#invariant-du-curseur-de-session) — full de session vs delta
+- [Invariants d'écriture du fetch (ADR 0008 §3-7)](#invariants-décriture-du-fetch-adr-0008-3-7) — ce qu'un fetch est autorisé à écrire
+- [Invariant d'identité du cache](#invariant-didentité-du-cache) — purge, générations, tombstones
+- [Registre de sync (ADR 0005)](#registre-de-sync-adr-0005) — qui participe, avec quelles capacités de données
+- [Orchestrateur de session (ADR 0005)](#orchestrateur-de-session-adr-0005) — démarrage, resync, suspension, fin
+- [Seam d'idempotence de création](#seam-didempotence-de-création) · [Primitive upsert](#primitive-upsert)
+- Realtime : [superviseur](#superviseur-realtime-noyau) · [adaptateur de transport](#adaptateur-de-transport-realtime-pocketbase) · [câblage de session](#câblage-realtime-de-session-session-realtimets) · [conformité du SDK](#conformité-du-sdk-realtime-client-seul)
+- [Diagrammes de flux](#diagrammes-de-flux) — les quatre séquences détaillées
+- [Modules](#modules) — une ligne par fichier, groupés par responsabilité
+- [Référence d'API](#référence-dapi) · [Usage dans le projet](#usage-dans-le-projet) · [Schéma de base de données](#schéma-de-base-de-données-aw-dbts) · [Gestion des erreurs](#gestion-des-erreurs)
 
 ## Architecture
 
-`db-sync` is the single seam between the PocketBase server and the Svelte app.
-A component never talks to PocketBase and never to IndexedDB: it **reads** from
-a reactive view over Dexie, and **writes** through a sync collection. Everything
-the layer promises follows from that split — the local cache is what the UI
-renders, and the network only moves it forward.
+`db-sync` est l'unique seam entre le serveur PocketBase et l'app Svelte. Un composant ne parle jamais à PocketBase ni à IndexedDB : il **lit** une vue réactive posée sur Dexie, et **écrit** via une collection de sync. Tout ce que la couche promet découle de cette séparation — le cache local est ce que l'UI rend, et le réseau ne fait que le faire avancer.
 
-Three consequences worth stating up front, because they shape every module
-below:
+Trois conséquences à poser d'emblée, car elles façonnent chaque module ci-dessous :
 
-1. **The cache is not a mirror of the last request; it is the working set.** A
-   read never waits for the network, a write is visible before the server
-   answers, and a failed write rolls back. That is why the layer owns cursors,
-   tombstones and identity generations rather than leaving them to callers.
-2. **Nothing here promises delivery.** PocketBase acknowledges a _batch_ of
-   realtime topics (`204` for the whole list), never a single topic, and never
-   proves that a server-side filter let an event through. So the realtime
-   module publishes a **submission** verdict, not a liveness of each
-   subscription (ADR 0011, § Realtime supervisor).
-3. **One owner per concern.** Fetch queueing, identity purging, realtime
-   declarations and the session lifecycle each live in exactly one module; the
-   rest of the code asks that owner. The tests assert the ownership boundaries
-   (architecture suite), so a new participant cannot quietly bypass them.
+1. **Le cache n'est pas le miroir de la dernière requête ; c'est le jeu de travail.** Une lecture n'attend jamais le réseau, une écriture est visible avant la réponse du serveur, et une écriture échouée est annulée (rollback). C'est pourquoi la couche possède les curseurs, les tombstones et les générations d'identité au lieu de les laisser aux appelants.
+2. **Rien ici ne promet la livraison.** PocketBase accuse réception d'un _lot_ de topics realtime (`204` pour la liste entière), jamais d'un topic seul, et ne prouve jamais qu'un filtre côté serveur a laissé passer un événement. Le module realtime publie donc un verdict de **soumission**, pas une vivacité de chaque souscription (ADR 0011, § Superviseur realtime).
+3. **Un seul propriétaire par préoccupation.** La mise en file des fetchs, la purge d'identité, les déclarations realtime et le cycle de vie de session vivent chacun dans un seul module ; le reste du code s'adresse à ce propriétaire. Les tests affirment les frontières de propriété (suite d'architecture), afin qu'un nouveau participant ne puisse pas les contourner en silence.
 
-### The layers, and what each one owns
+### Les couches, et ce que chacune possède
 
 ```mermaid
 flowchart TD
     subgraph APP["Application — Svelte 5"]
-        UI["pages & components"]
-        STORES["stores<br/>one sync collection per domain"]
+        UI["pages et composants"]
+        STORES["stores<br/>une collection de sync par domaine"]
     end
     subgraph LIB["db-sync"]
-        ENGINE["fetch engine<br/>createSyncCollection"]
-        REG["session registry<br/>participants · scopes · data capabilities"]
-        ORC["session orchestrator<br/>startSession · endSession · resync"]
-        RT["realtime<br/>supervisor + transport adapter"]
-        PRES["presence<br/>derived connectivity"]
+        ENGINE["moteur de fetch<br/>createSyncCollection"]
+        REG["registre de session<br/>participants · scopes · capacités de données"]
+        ORC["orchestrateur de session<br/>startSession · endSession · resync"]
+        RT["realtime<br/>superviseur + adaptateur de transport"]
+        PRES["présence<br/>connectivité dérivée"]
     end
-    CACHE[("Dexie / IndexedDB<br/>mirrors · tombstones · cursors")]
+    CACHE[("Dexie / IndexedDB<br/>miroirs · tombstones · curseurs")]
     PB[("PocketBase")]
 
-    UI -->|"read"| CACHE
-    UI -->|"write"| STORES
+    UI -->|"lecture"| CACHE
+    UI -->|"écriture"| STORES
     STORES --> ENGINE
-    ENGINE <-->|"delta fetch · upsert · batch"| PB
+    ENGINE <-->|"fetch delta · upsert · batch"| PB
     ENGINE <--> CACHE
     RT <-->|"SSE: PB_CONNECT + topics"| PB
-    RT -->|"apply records"| CACHE
+    RT -->|"application des records"| CACHE
     ORC --> REG
     ORC --> ENGINE
     ORC --> RT
@@ -78,988 +59,423 @@ flowchart TD
     RT --> PRES
 ```
 
-| Responsibility                                        | Lives in                                                                   | The invariant it is accountable for                                                                                                   |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Remote ↔ local transfer, ordering, cursors            | `pb-collection.ts` (`createSyncCollection`)                                | one FIFO queue per collection + scope; a delta never joins or cancels a full fetch; the cursor never goes backwards (ADR 0008 §1, §5) |
-| Which cache rows a fetch may touch                    | `pb-collection.ts` + `reconcileFilter`                                     | a differential purge only removes rows the caller authorized (ADR 0008 §4)                                                            |
-| Telling identities apart                              | collection generation (`clearLocal`) + orchestrator session generation     | a pass started before a purge writes nothing (ADR 0008 §2, ADR 0007)                                                                  |
-| Deletions                                             | `deletions-channel.ts` + the Dexie `deletions` mirror                      | a tombstone is mirrored, then purges its target; replayed once, bounded retries (ADR 0006)                                            |
-| What must be synced for the current session           | `registry.ts` + `register-sync-stores.ts`                                  | every participant declares its scopes and data capabilities, never realtime ones (ADR 0005)                                           |
-| When a session starts, resyncs and ends               | `session-orchestrator.ts`                                                  | purge → cache → network, and realtime reset before the identity is erased (ADR 0005, ADR 0007)                                        |
-| Realtime declarations and their fate                  | `realtime-supervisor.ts` + `realtime-transport.ts` + `session-realtime.ts` | one owner of declarations and calls; a batch is the unit of ack, rejection and cleanup (ADR 0011)                                     |
-| What the UI is allowed to say about connectivity      | `presence.ts` (+ `presence-runtime.ts`)                                    | the status is a projection of dated observations, never the last pass's opinion (ADR 0007 §6, ADR 0009)                               |
-| What a read or a write costs when the network is down | `read-observations.ts`, the optimistic write path                          | an observed transport failure is datable; a write rolls back instead of lying                                                         |
+| Responsabilité                                                       | Vit dans                                                                           | L'invariant dont elle répond                                                                                                          |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Transfert distant ↔ local, ordonnancement, curseurs                  | `pb-collection.ts` (`createSyncCollection`)                                        | une file FIFO par collection + scope ; un delta ne rejoint ni n'annule jamais un full ; le curseur ne recule jamais (ADR 0008 §1, §5) |
+| Quelles lignes de cache un fetch peut toucher                        | `pb-collection.ts` + `reconcileFilter`                                             | une purge par diff ne retire que les lignes autorisées par l'appelant (ADR 0008 §4)                                                   |
+| Distinguer les identités                                             | génération de collection (`clearLocal`) + génération de session de l'orchestrateur | une passe commencée avant une purge n'écrit rien (ADR 0008 §2, ADR 0007)                                                              |
+| Suppressions                                                         | `deletions-channel.ts` + le miroir `deletions` de Dexie                            | une tombstone est miroitée, puis purge sa cible ; rejouée une fois, tentatives bornées (ADR 0006)                                     |
+| Ce qui doit être synchronisé pour la session courante                | `registry.ts` + `register-sync-stores.ts`                                          | chaque participant déclare ses scopes et ses capacités de données, jamais celles de realtime (ADR 0005)                               |
+| Quand une session démarre, resync et se termine                      | `session-orchestrator.ts`                                                          | purge → cache → réseau, et reset realtime avant l'effacement de l'identité (ADR 0005, ADR 0007)                                       |
+| Les déclarations realtime et leur sort                               | `realtime-supervisor.ts` + `realtime-transport.ts` + `session-realtime.ts`         | un seul propriétaire des déclarations et des appels ; un lot est l'unité d'accusé, de rejet et de nettoyage (ADR 0011)                |
+| Ce que l'UI est autorisée à dire sur la connectivité                 | `presence.ts` (+ `presence-runtime.ts`)                                            | le statut est une projection d'observations datées, jamais l'opinion de la dernière passe (ADR 0007 §6, ADR 0009)                     |
+| Ce que coûtent une lecture ou une écriture quand le réseau est coupé | `read-observations.ts`, le chemin d'écriture optimiste                             | un échec de transport observé est datable ; une écriture est annulée plutôt que de mentir                                             |
 
-### The session lifecycle
+### Le cycle de vie de session
 
-Everything above is scoped to a session — one identity, one cache, one set of
-declarations. The orchestrator runs that lifecycle; the app triggers it.
+Tout ce qui précède est scopé à une session — une identité, un cache, un ensemble de déclarations. L'orchestrateur exécute ce cycle de vie ; l'app le déclenche.
 
 ```mermaid
 flowchart TD
-    START(["app boot"]) --> AUTH{"valid token?"}
-    AUTH -->|"no"| VIS["visitor<br/>public cache only · no SSE"]
-    AUTH -->|"yes"| PURGE["purge identity if the marker differs"]
+    START(["boot de l'app"]) --> AUTH{"token valide ?"}
+    AUTH -->|"non"| VIS["visiteur<br/>cache public uniquement · pas de SSE"]
+    AUTH -->|"oui"| PURGE["purge de l'identité si le marqueur diffère"]
     VIS -->|"login"| PURGE
-    PURGE --> CACHE["loadCache — liveQuery bridges + session declarations<br/>navigation cut point: the UI may navigate here"]
-    CACHE --> NET["syncInitial — full session fetch (sessionCursor)"]
-    NET --> REC["reconcile — one batch; acked or unacked"]
-    REC --> LIVE(["live session"])
-    LIVE -->|"login as another account"| PURGE
-    LIVE -->|"logout"| END["endSession — park signals → withdraw declarations → purge → erase auth"]
-    LIVE -->|"identity changed in another tab"| SUSP["suspend — signals and transport closed, cache kept"]
+    PURGE --> CACHE["loadCache — ponts liveQuery + déclarations de session<br/>point de coupe navigation : l'UI peut naviguer ici"]
+    CACHE --> NET["syncInitial — full de session (sessionCursor)"]
+    NET --> REC["reconcile — un lot ; accusé ou non accusé"]
+    REC --> LIVE(["session établie"])
+    LIVE -->|"login avec un autre compte"| PURGE
+    LIVE -->|"logout"| END["endSession — ranger les signaux → retirer les déclarations → purge → effacer l'auth"]
+    LIVE -->|"identité changée dans un autre onglet"| SUSP["suspend — signaux et transport fermés, cache conservé"]
     END --> AUTH
     SUSP --> AUTH
 ```
 
-Two details that the diagram hides and that bite when changed:
+Deux détails que le diagramme cache et qui mordent quand on les change :
 
-- the **navigation cut point** is `loadCache`, not the network: the UI never
-  waits for a fetch to render another identity's cache (see § Usage in the
-  Project, “the 3-phase pattern”);
-- a **resync** (visibility change, `online`, SSE reconnect, `403` recovery) never
-  re-arms declarations: it asks the supervisor to reconcile, and the declarations
-  live for the whole session (ADR 0011).
+- le **point de coupe navigation** est `loadCache`, pas le réseau : l'UI n'attend jamais un fetch pour rendre le cache d'une autre identité (voir § Usage dans le projet, « le pattern en 3 phases ») ;
+- un **resync** (changement de visibilité, `online`, reconnexion SSE, récupération `403`) ne ré-arme jamais les déclarations : il demande au superviseur de réconcilier, et les déclarations vivent pour toute la session (ADR 0011).
 
-### The three flows of one screen
+### Les trois flux d'un écran
 
 ```mermaid
 flowchart LR
-    UI["component"]
+    UI["composant"]
     DEX[("Dexie")]
     PB[("PocketBase")]
-    COL["sync collection"]
+    COL["collection de sync"]
 
-    UI -->|"1. read"| DEX
-    UI -->|"2. write"| COL
-    COL -->|"optimistic + rollback"| DEX
+    UI -->|"1. lecture"| DEX
+    UI -->|"2. écriture"| COL
+    COL -->|"optimiste + rollback"| DEX
     COL -->|"batch / upsert"| PB
-    PB -->|"3. SSE event"| RT["supervisor → handler"]
-    RT -->|"apply record"| DEX
-    PB -->|"delta fetch"| COL
-    COL -->|"upsert + cursor, same transaction"| DEX
+    PB -->|"3. événement SSE"| RT["superviseur → handler"]
+    RT -->|"application du record"| DEX
+    PB -->|"fetch delta"| COL
+    COL -->|"upsert + curseur, même transaction"| DEX
 ```
 
-The detailed sequences (delta fetch, realtime turn, optimistic CRUD, batch
-atomicity) are in § Flow Diagrams. Their three shared rules:
+Les séquences détaillées (fetch delta, tour realtime, CRUD optimiste, atomicité du batch) sont en § Diagrammes de flux. Leurs trois règles communes :
 
-- **the write path never trusts the server's answer alone** — the optimistic row
-  is rolled back if the batch fails, and the echo that comes back through SSE or
-  the next delta is idempotent;
-- **the read path never trusts a single source** — a component renders Dexie,
-  which is fed by both the fetch engine and the realtime handlers;
-- **the realtime path is a hint, not a source of truth** — a missed event is
-  caught by the next resync (session full fetch for grant-bound collections),
-  never repaired by trusting the SSE alone.
+- **le chemin d'écriture ne se fie jamais à la seule réponse du serveur** — la ligne optimiste est annulée si le batch échoue, et l'écho qui revient par SSE ou par le delta suivant est idempotent ;
+- **le chemin de lecture ne se fie jamais à une source unique** — un composant rend Dexie, alimenté à la fois par le moteur de fetch et par les handlers realtime ;
+- **le chemin realtime est un indice, pas une source de vérité** — un événement manqué est rattrapé par le resync suivant (full de session pour les collections liées à un grant), jamais réparé en se fiant au SSE seul.
 
-### How the app plugs in
+### Comment l'app s'y branche
 
-- `stores/register-sync-stores.ts` is imported **first** in `main.ts`: it
-  declares every participant (id, scopes, data capabilities) before any session
-  starts. A store that imports lazily is invisible to the orchestrator — the
-  architecture suite fails on an unregistered collection.
-- Each store owns one sync collection and drives it through the three phases
-  (`loadCache` → `syncInitial` → `syncRevalidate`); the realtime declaration is
-  created by that **data path**, never by a separate “setup realtime” call
-  (ADR 0011).
-- The app never calls PocketBase for synced data: writes go through the
-  collection (optimistic + batch), reads go through the Dexie bridges.
-- `GlobalState` owns the identity lifecycle and hands the orchestrator a status
-  callback; `main.ts` wires the browser triggers (visibility, `pageshow`,
-  `online`, SSE reconnect) to it.
+- `stores/register-sync-stores.ts` est importé **en premier** dans `main.ts` : il déclare chaque participant (id, scopes, capacités de données) avant qu'aucune session ne démarre. Un store importé en lazy est invisible pour l'orchestrateur — la suite d'architecture échoue sur une collection non enregistrée.
+- Chaque store possède une collection de sync et la pilote à travers les trois phases (`loadCache` → `syncInitial` → `syncRevalidate`) ; la déclaration realtime est créée par ce **chemin de données**, jamais par un appel « setup realtime » séparé (ADR 0011).
+- L'app n'appelle jamais PocketBase pour les données synchronisées : les écritures passent par la collection (optimiste + batch), les lectures par les ponts Dexie.
+- `GlobalState` possède le cycle de vie de l'identité et fournit à l'orchestrateur un callback de statut ; `main.ts` y câble les déclencheurs navigateur (visibilité, `pageshow`, `online`, reconnexion SSE).
 
-### What this layer deliberately does not do
+### Ce que cette couche ne fait délibérément pas
 
-- **No reconnect logic of its own.** The SDK reconnects the single
-  `EventSource` with its own backoff; the layer observes the connection and
-  debounces a _stable_ loss (3 s) before showing a degraded status.
-- **No per-collection realtime verdict.** One socket, one batch: a failure is
-  global by construction.
-- **No canary or heartbeat.** A delivery probe would need a server hook and
-  would prove nothing an observer can see (ADR 0011, Alternatives).
-- **No server settings negotiation.** The batch API must be enabled server-side
-  (see § Deployment prerequisites); the client bound is a compile-time constant.
+- **Aucune logique de reconnexion propre.** Le SDK reconnecte l'unique `EventSource` avec son propre backoff ; la couche observe la connexion et débounce une perte _stable_ (3 s) avant d'afficher un statut dégradé.
+- **Aucun verdict realtime par collection.** Une socket, un lot : un échec est global par construction.
+- **Aucun canari ni heartbeat.** Une sonde de livraison exigerait un hook serveur et ne prouverait rien qu'un observateur puisse voir (ADR 0011, Alternatives).
+- **Aucune négociation des réglages serveur.** L'API batch doit être activée côté serveur (voir § Prérequis de déploiement) ; la borne du client est une constante de compilation.
 
 ---
 
-## Deployment prerequisites
+## Prérequis de déploiement
 
-The write paths run on PocketBase's **batch API** (`POST /api/batch`): one
-HTTP request, one server transaction. A deployment must satisfy three settings
-(_Dashboard > Settings > Application_, or the equivalent settings import),
-otherwise the multi-record surface fails as a whole:
+Les chemins d'écriture reposent sur l'**API batch** de PocketBase (`POST /api/batch`) : une requête HTTP, une transaction serveur. Un déploiement doit satisfaire trois réglages (_Dashboard > Settings > Application_, ou l'import de réglages équivalent), sinon la surface multi-record échoue d'un bloc :
 
-| Setting             | PocketBase default | Requirement                                                                                                                                                                                                                                        |
-| ------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `batch.enabled`     | `false`            | Must be `true`. Disabled, the endpoint answers `403 Batch requests are not allowed.` — group purchases, invoice-group updates, todo series and everything routed through `createSyncBatch()` fail, with **no fallback** to single-record requests. |
-| `batch.maxRequests` | `50`               | The client never exceeds `PB_BATCH_MAX_REQUESTS = 50` (`createSyncBatch` refuses a larger operation, `bulk*` split their chunks). A more permissive server is harmless; a server set **below** 50 requires lowering the constant at build time.    |
-| `batch.timeout`     | `3` (seconds)      | The whole transaction — every sub-request and every hook it triggers — must finish within it. A timed-out batch rolls back entirely. Keep batches small and avoid slow hooks inside them.                                                          |
+| Réglage             | Défaut PocketBase | Exigence                                                                                                                                                                                                                                                                  |
+| ------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `batch.enabled`     | `false`           | Doit être `true`. Désactivé, l'endpoint répond `403 Batch requests are not allowed.` — les achats groupés, les mises à jour de groupe de facture, les séries de todo et tout ce qui passe par `createSyncBatch()` échouent, **sans repli** vers des requêtes mono-record. |
+| `batch.maxRequests` | `50`              | Le client ne dépasse jamais `PB_BATCH_MAX_REQUESTS = 50` (`createSyncBatch` refuse une opération plus grande, les `bulk*` découpent leurs chunks). Un serveur plus permissif est sans effet ; un serveur réglé **sous** 50 impose d'abaisser la constante au build.       |
+| `batch.timeout`     | `3` (secondes)    | La transaction entière — chaque sous-requête et chaque hook qu'elle déclenche — doit se terminer dans ce délai. Un batch qui dépasse ce délai est intégralement annulé. Garder les batchs de petite taille et éviter les hooks lents à l'intérieur.                       |
 
-`batch.maxBodySize` also applies (≈128 MB fallback when unset); the sync layer
-never sends files through a batch. There is no runtime probe: the settings API
-is superuser-only, so the request bound is a compile-time constant, not a
-negotiation with the server.
+`batch.maxBodySize` s'applique aussi (repli à ≈128 Mo quand il n'est pas défini) ; la couche de sync n'envoie jamais de fichiers dans un batch. Il n'y a pas de sonde à l'exécution : l'API de réglages est réservée au superuser, donc la borne de requêtes est une constante de compilation, pas une négociation avec le serveur.
 
 ---
 
-## Session cursor invariant
+## Invariant du curseur de session
 
-Collections whose authorization grant is **dynamic** (`events`, `teamdocs`,
-`materiel`, `materiel_loan`) — and the public recipe catalogue, whose
-deletions a visitor cannot read — do not let their delta cursor survive
-across sessions; the policy lives IN the collection, via the `sessionCursor`
-option of `createSyncCollection` (ADR
-`docs/adr/0001-delta-sync-cursor-invalidation.md`):
+Les collections dont le grant d'autorisation est **dynamique** (`events`, `teamdocs`, `materiel`, `materiel_loan`) — ainsi que le catalogue public de recettes, dont un visiteur ne peut pas lire les suppressions — ne laissent pas leur curseur delta survivre d'une session à l'autre ; la politique vit DANS la collection, via l'option `sessionCursor` de `createSyncCollection` (ADR `docs/adr/0001-delta-sync-cursor-invalidation.md`) :
 
-- `initialFetch` (session start — boot, login, `forceRefresh`) always runs
-  the full fetch: the persisted cursor is ignored, so everything missed
-  while away is caught — mutations **and** authorization widenings (team
-  join offline, invitations), which no timestamp can express.
-- `revalidate` (intra-session catch-up — SSE gaps, reconnects) stays a pure
-  delta while the last session full is fresh, and switches to the full
-  fetch past the TTL fallback (`SESSION_FULL_SYNC_TTL_MS` by default;
-  `sessionCursor: { ttlMs }` tunes it per collection) or when no full has
-  succeeded in this page yet.
-- `resetCursor` + `revalidate` (`resetCursorAndSync` on stores) repairs a
-  known in-session grant widening (SSE `team_joined`, share-link join).
+- `initialFetch` (début de session — boot, login, `forceRefresh`) exécute toujours le fetch complet : le curseur persisté est ignoré, donc tout ce qui a été manqué pendant l'absence est rattrapé — mutations **et** élargissements d'autorisation (join d'équipe hors ligne, invitations), qu'aucun timestamp ne peut exprimer.
+- `revalidate` (rattrapage intra-session — trous SSE, reconnexions) reste un delta pur tant que le dernier full de session est frais, et bascule sur le fetch complet au-delà du filet TTL (`SESSION_FULL_SYNC_TTL_MS` par défaut ; `sessionCursor: { ttlMs }` l'ajuste par collection) ou quand aucun full n'a encore réussi sur cette page.
+- `resetCursor` + `revalidate` (`resetCursorAndSync` côté stores) répare un élargissement de grant connu en session (SSE `team_joined`, join par share link).
 
-Every fetch of a collection + scope goes through one FIFO queue (ADR 0008
-§1): `initialFetch`, `revalidate` and `resetCursor` of the same
-`collection + scopeKey` are serialized, each call doing its own work in
-order. A full therefore never joins (and never cancels) an in-flight delta,
-and a cursor reset always runs after the pass it was queued behind — an
-in-flight cursor write cannot undo it. `revalidate` decides full vs delta
-when its turn comes, not when it was queued.
+Chaque fetch d'une collection + scope passe par une seule file FIFO (ADR 0008 §1) : `initialFetch`, `revalidate` et `resetCursor` du même `collection + scopeKey` sont sérialisés, chaque appel faisant son propre travail dans l'ordre. Un full ne rejoint donc jamais (et n'annule jamais) un delta en vol, et un reset de curseur s'exécute toujours après la passe derrière laquelle il a été mis en file — une écriture de curseur en vol ne peut pas l'annuler. `revalidate` décide full vs delta au moment de son tour, pas au moment de sa mise en file.
 
-Identity is barred at the write point (ADR 0008 §2): `clearLocal()` bumps a
-collection generation synchronously, before its first Dexie operation. A
-fetch captures the generation before the network and re-checks it inside
-the write transaction; a realtime delivery captures it on entry and
-re-checks before writing. A purge in between means the pass writes nothing —
-no row, no reconciliation purge, no cursor. This is distinct from the
-orchestrator's session generation (ADR 0007), which abandons realtime
-protocols of a superseded session before any fetch: the collection
-generation is the last line, and it covers the fetches no session owns
-(event-scoped initialisation, pages) as well.
+L'identité est barrée au point d'écriture (ADR 0008 §2) : `clearLocal()` incrémente une génération de collection de façon synchrone, avant sa première opération Dexie. Un fetch capture la génération avant le réseau et la revérifie dans la transaction d'écriture ; une livraison realtime la capture à l'entrée et la revérifie avant d'écrire. Une purge entre-temps signifie que la passe n'écrit rien — aucune ligne, aucune purge de réconciliation, aucun curseur. C'est distinct de la génération de session de l'orchestrateur (ADR 0007), qui abandonne les protocoles realtime d'une session remplacée avant tout fetch : la génération de collection est la dernière ligne de défense, et elle couvre aussi les fetchs qu'aucune session ne possède (initialisation event-scoped, pages).
 
-The session full fetch of `events` is bounded by `epochFilter`
-(`dateEnd >= now - 90 days`, empty dates included) — a bound that never
-applies to incremental fetches. Cursor-aligned collections (`ingredients`
-public, `products`/`purchases`/`event_materiel` scoped by `eventId`) keep
-the plain delta: no `sessionCursor`, no stamp, no TTL — their cursor scope
-already matches their grant. `recipes` is the deliberate exception: its
-grant is public, its **deletions are not** (the `deletions` channel is
-auth-scoped). A visitor therefore never receives a recipe deletion in
-realtime; the session full — boot, then the 24 h TTL — is the catch-up. A
-deletion that happens during a long visitor session stays in cache until
-the TTL expires or the next boot.
+Le full de session d'`events` est borné par `epochFilter` (`dateEnd >= now - 90 days`, dates vides incluses) — une borne qui ne s'applique jamais aux fetchs incrémentaux. Les collections à curseur aligné (`ingredients` public, `products`/`purchases`/`event_materiel` scopés par `eventId`) gardent le delta simple : pas de `sessionCursor`, pas d'estampille, pas de TTL — leur scope de curseur correspond déjà à leur grant. `recipes` est l'exception délibérée : son grant est public, ses **suppressions ne le sont pas** (le canal `deletions` est auth-scoped). Un visiteur ne reçoit donc jamais de suppression de recette en realtime ; le full de session — boot, puis le TTL de 24 h — fait le rattrapage. Une suppression survenue pendant une longue session visiteur reste en cache jusqu'à l'expiration du TTL ou au boot suivant.
 
 ---
 
-## Fetch write invariants (ADR 0008 §3-7)
+## Invariants d'écriture du fetch (ADR 0008 §3-7)
 
-Every write into a mirror goes through the same rules, in the fetch
-transaction **and** in the realtime handler:
+Chaque écriture dans un miroir passe par les mêmes règles, dans la transaction de fetch **et** dans le handler realtime :
 
-- **Conditional upsert** — a record strictly older than the local copy is
-  skipped (`existing.updated > incoming.updated`). Equality IS written: the
-  `updated >= since` boundary replay stays idempotent, so a mutation at the
-  exact cursor timestamp is never lost. Exception: a local `_rev` marks an
-  optimistic write the server has not confirmed yet — an equal-`updated`
-  response keeps the local fields instead of restoring the server ones, while
-  the cursor still advances (ADR 0009 §3).
-- **Tombstone precedence** — the ids of the local `deletions` mirror
-  (`targetCollection === <collection>`) are read at write time and never
-  re-inserted: a response captured before a delete cannot resurrect the row.
-  A live tombstone is mirrored before its target is purged, so an in-flight
-  fetch sees it too; a tombstone committed after the transaction started is
-  applied by the drain after the commit (Dexie serialises).
-- **Monotone cursor** — `max(stored, capToClientClock(maxUpdated(records)))`,
-  computed inside the write transaction with the stored value read there. A
-  pass never lowers the cursor; `resetCursor` and `clearLocal` remain
-  deletions. Consequence: an inherited cursor above the current clock is no
-  longer healed by a fetch. The way out is the collection primitive
-  `resetCursor(scopeKey?)`, surfaced through the registry's
-  `resetCursorAndSync` capability for `events`, `teamdocs` and `materiel` /
-  `materiel_loan` (`teams` runs a full instead); `products`, `purchases`,
-  `recipes` and the event-scoped collections have no targeted reset — their
-  recovery is an identity purge (`clearLocal`).
-- **Reconciliation perimeter** — a differential purge only removes local rows
-  absent from the response **and** authorised by the caller's
-  `reconcileFilter` (and `scopeKey`/`reconcileExclude`). A bounded fetch must
-  declare the same bound as its `epochFilter`: `EventsStore` shares one
-  `floor` between both, so an event outside the 90-day window survives a
-  session pass.
-- **Resync trigger replay** — a trigger arriving during a pass is remembered
-  (latest reason, `forceReconnect` OR-ed) and replayed once when the pass
-  ends; a trigger arriving during the replay is dropped with a log (two
-  passes max, no `PB_CONNECT` loop).
+- **Upsert conditionnel** — un record strictement plus vieux que la copie locale est ignoré (`existing.updated > incoming.updated`). L'égalité EST écrite : le replay frontière `updated >= since` reste idempotent, donc une mutation à l'horodatage exact du curseur n'est jamais perdue. Exception : un `_rev` local marque une écriture optimiste que le serveur n'a pas encore confirmée — une réponse à `updated` égal conserve les champs locaux au lieu de restaurer ceux du serveur, tandis que le curseur avance quand même (ADR 0009 §3).
+- **Précédence de la tombstone** — les ids du miroir local `deletions` (`targetCollection === <collection>`) sont lus au moment de l'écriture et jamais réinsérés : une réponse capturée avant une suppression ne peut pas ressusciter la ligne. Une tombstone reçue en direct est miroitée avant la purge de sa cible, si bien qu'un fetch en vol la voit aussi ; une tombstone commitée après le début de la transaction est appliquée par le drain après le commit (Dexie sérialise).
+- **Curseur monotone** — `max(stored, capToClientClock(maxUpdated(records)))`, calculé dans la transaction d'écriture avec la valeur stockée lue sur place. Une passe n'abaisse jamais le curseur ; `resetCursor` et `clearLocal` restent des suppressions. Conséquence : un curseur hérité au-dessus de l'horloge courante n'est plus guéri par un fetch. La sortie est la primitive de collection `resetCursor(scopeKey?)`, exposée par la capacité `resetCursorAndSync` du registre pour `events`, `teamdocs` et `materiel` / `materiel_loan` (`teams` refait un full à la place) ; `products`, `purchases`, `recipes` et les collections event-scoped n'ont pas de reset ciblé — leur guérison passe par une purge d'identité (`clearLocal`).
+- **Périmètre de réconciliation** — une purge par diff ne retire que les lignes locales absentes de la réponse **et** autorisées par le `reconcileFilter` de l'appelant (et `scopeKey`/`reconcileExclude`). Un fetch borné doit déclarer la même borne que son `epochFilter` : `EventsStore` partage un seul `floor` entre les deux, si bien qu'un événement hors de la fenêtre de 90 jours survit à une passe de session.
+- **Rejeu des déclencheurs de resync** — un déclencheur arrivé pendant une passe est mémorisé (raison la plus récente, `forceReconnect` en OU) et rejoué une fois à la fin de la passe ; un déclencheur arrivé pendant le rejeu est abandonné avec un log (deux passes maximum, pas de boucle `PB_CONNECT`).
 
 ---
 
-## Cache identity invariant
+## Invariant d'identité du cache
 
-The local cache (private tables + `syncMeta` cursors) belongs to **exactly one
-identity**. The owner is recorded in `localStorage` (`enka-cache-owner`, written
-by `GlobalState.#purgePrivateCaches` only after a successful purge).
+Le cache local (tables privées + curseurs `syncMeta`) appartient à **une seule identité**. Le propriétaire est consigné dans `localStorage` (`enka-cache-owner`, écrit par `GlobalState.#purgePrivateCaches` uniquement après une purge réussie).
 
-Every identity transition — boot, login, logout, register — runs
-`GlobalState.#ensureCacheForIdentity` (serialized, idempotent, driven by the
-`onAuthChange` watcher plus explicit boot/login calls): when the observed
-identity differs from the marker, private stores are purged via their
-`purgeLocal()` when available: each participant closes its delivery path
-BEFORE clearing its tables (a delivery already in flight cannot land in the
-cache), then clears table + cursors. Session declarations themselves are
-withdrawn by `resetSessionRealtime` (see Session realtime wiring); the
-liveQuery bridges stay alive — the next `setupRealtime` re-opens the path. `recipes` is public
-and never purged. `ProductsStore` exposes only `softReset()` (no
-`purgeLocal()`), so it is reset via that path instead.
+Chaque transition d'identité — boot, login, logout, inscription — exécute `GlobalState.#ensureCacheForIdentity` (sérialisé, idempotent, piloté par le watcher `onAuthChange` plus des appels explicites au boot/login) : quand l'identité observée diffère du marqueur, les stores privés sont purgés via leur `purgeLocal()` quand il existe : chaque participant ferme son chemin de livraison AVANT de vider ses tables (une livraison déjà en vol ne peut pas atterrir dans le cache), puis vide table + curseurs. Les déclarations de session elles-mêmes sont retirées par `resetSessionRealtime` (voir Câblage realtime de session) ; les ponts liveQuery restent vivants — le `setupRealtime` suivant rouvre le chemin. `recipes` est public et n'est jamais purgé. `ProductsStore` n'expose que `softReset()` (pas de `purgeLocal()`), il est donc réinitialisé par ce chemin à la place.
 
-Why it matters: a cache inherited from another session (tab closed without
-logout, expired token) leaves a stale delta cursor — the next `syncInitial`
-fetches `updated >= staleCursor` (mute) and the full-fetch fallback is blocked
-because `localCount > 0`. Data would never load without a manual reload.
-Cursors are per-collection keys in `syncMeta`; only `clearLocal()` removes
-them — never treat a cursor as identity-independent.
+Pourquoi c'est important : un cache hérité d'une autre session (onglet fermé sans logout, token expiré) laisse un curseur delta périmé — le `syncInitial` suivant fetch `updated >= staleCursor` (muet) et le repli en fetch complet est bloqué parce que `localCount > 0`. Les données ne chargeraient jamais sans un rechargement manuel. Les curseurs sont des clés par collection dans `syncMeta` ; seul `clearLocal()` les retire — ne jamais traiter un curseur comme indépendant de l'identité.
 
 ---
 
-## Sync registry (ADR 0005)
+## Registre de sync (ADR 0005)
 
-Every sync participant declares **once** — at singleton instantiation — its
-**data** capabilities (`loadCache`, `syncInitial`, `syncRevalidate`,
-`purgeLocal`, `resetCursorAndSync`) and its scope (`auth-scoped` / `public` /
-`event-scoped`). Realtime is NOT part of this contract: the session's
-declarations live at their single owner, `session-realtime.ts` around the
-`RealtimeSupervisor` nucleus (ADR 0011). A participant that owns a realtime
-surface arms it from its own data path (`loadCache` for a session scope,
-`setupRealtime`/`subscribe` for a page-opened scope); the registry is queried
-for session phases and identity purge only. The registry lives in
-`registry.ts`; the barrel exports `syncRegistry`, `registeredCollectionNames()`
-and the `SyncParticipant` / `SyncScope` types.
+Chaque participant de sync déclare **une fois** — à l'instanciation du singleton — ses capacités de **données** (`loadCache`, `syncInitial`, `syncRevalidate`, `purgeLocal`, `resetCursorAndSync`) et son scope (`auth-scoped` / `public` / `event-scoped`). Le realtime ne fait PAS partie de ce contrat : les déclarations de la session vivent chez leur unique propriétaire, `session-realtime.ts` autour du noyau `RealtimeSupervisor` (ADR 0011). Un participant qui possède une surface realtime l'arme depuis son propre chemin de données (`loadCache` pour un scope de session, `setupRealtime`/`subscribe` pour un scope ouvert par une page) ; le registre n'est interrogé que pour les phases de session et la purge d'identité. Le registre vit dans `registry.ts` ; le barrel exporte `syncRegistry`, `registeredCollectionNames()` et les types `SyncParticipant` / `SyncScope`.
 
-- Stores self-register in their constructor, **wrapping their existing
-  methods** — no rewrite. Stores driving two collections register two
-  participants sharing the same methods (`materiel` + `materiel_loan`,
-  `products` + `purchases`, `ingredients` + `categories`). `register` is
-  idempotent by id (re-registering replaces).
-- Non-collection participants are declared from `GlobalState`:
-  `joinLinks-cache` (purgeLocal only) and `user-topics` (its `loadCache`
-  declares the `user_*` topic — the data path of the session, like a
-  collection). The lib's `deletions-channel` declares the session topic
-  `deletions/*` from its `loadCache`/`setupRealtime`.
-- `teams` is a participant WITHOUT a declared collection: it is synced by
-  hand in `NativeTeamsStore` (no `createSyncCollection`). Its SSE is a
-  session declaration (`teams/*`, see below); the manual full fetch and the
-  enriched `nativeTeams` table stay outside the fetch engine (tracked debt).
-- `createSyncCollection` declares the collection name to the registry at
-  creation (`registeredCollectionNames()`). The architecture tests
-  (`__tests__/architecture.test.ts`) enforce completeness — a new collection
-  without a store participant fails THERE, not in prod — a participant with
-  an incoherent data contract (`syncInitial` without `syncRevalidate`, or no
-  data capability at all) fails there too, and the dependency
-  rule (no `$lib/stores|services|routes|components` import in `db-sync/**`,
-  zero exception since the SSE signal inversion into the adapter). The
-  completeness test imports ONLY the app-side bootstrap module
-  (`stores/register-sync-stores.ts`) and asserts registry **equality** with
-  the expected inventory: a store missing from the bootstrap is as red as a
-  collection without participant.
+- Les stores s'auto-enregistrent dans leur constructeur, **en enveloppant leurs méthodes existantes** — pas de réécriture. Les stores pilotant deux collections enregistrent deux participants qui partagent les mêmes méthodes (`materiel` + `materiel_loan`, `products` + `purchases`, `ingredients` + `categories`). `register` est idempotent par id (un ré-enregistrement remplace).
+- Les participants hors collection sont déclarés depuis `GlobalState` : `joinLinks-cache` (purgeLocal seul) et `user-topics` (son `loadCache` déclare le topic `user_*` — le chemin de données de la session, comme une collection). Le `deletions-channel` de la lib déclare le topic de session `deletions/*` depuis son `loadCache`/`setupRealtime`.
+- `teams` est un participant SANS collection déclarée : il est synchronisé à la main dans `NativeTeamsStore` (pas de `createSyncCollection`). Son SSE est une déclaration de session (`teams/*`, voir plus bas) ; le full manuel et la table enrichie `nativeTeams` restent hors du moteur de fetch (dette suivie).
+- `createSyncCollection` déclare le nom de collection au registre à la création (`registeredCollectionNames()`). Les tests d'architecture (`__tests__/architecture.test.ts`) imposent la complétude — une nouvelle collection sans store participant échoue LÀ, pas en prod — un participant au contrat de données incohérent (`syncInitial` sans `syncRevalidate`, ou aucune capacité de données) échoue aussi, ainsi que la règle de dépendance (aucun import `$lib/stores|services|routes|components` dans `db-sync/**`, zéro exception depuis l'inversion du signal SSE dans l'adaptateur). Le test de complétude n'importe QUE le module d'amorçage côté app (`stores/register-sync-stores.ts`) et affirme l'**égalité** du registre avec l'inventaire attendu : un store absent de l'amorçage est aussi rouge qu'une collection sans participant.
 
-**Bascule landed**: boot, login, resync, identity purge and the
-`team_joined` cursor reset all iterate registry queries — no named store
-list survives in `App.svelte` / `GlobalState` / `main.ts`. Registration
-must happen BEFORE `startSession`: pages lazy-import the stores, so the app
-evaluates them eagerly from ONE deterministic entry — the bootstrap module
-`stores/register-sync-stores.ts`, imported first by `main.ts` (order
-matters: the MaterielStore ⇄ EventMaterielStore import cycle only resolves
-from this entry point; a graph that evaluates `GlobalState` first silently
-skips both modules).
+**Bascule livrée** : boot, login, resync, purge d'identité et reset de curseur `team_joined` itèrent tous des requêtes du registre — aucune liste nommée de stores ne survit dans `App.svelte` / `GlobalState` / `main.ts`. L'enregistrement doit avoir lieu AVANT `startSession` : les pages importent les stores en lazy, donc l'app les évalue de façon eager depuis UNE entrée déterministe — le module d'amorçage `stores/register-sync-stores.ts`, importé en premier par `main.ts` (l'ordre compte : le cycle d'import MaterielStore ⇄ EventMaterielStore ne se résout que depuis ce point d'entrée ; un graphe qui évalue `GlobalState` en premier saute silencieusement les deux modules).
 
 ---
 
-## Session orchestrator (ADR 0005)
+## Orchestrateur de session (ADR 0005)
 
-`session-orchestrator.ts` drives the session lifecycle from registry
-queries — one code path for boot and login. The lib never learns the
-identity: `isAuthenticated()`, `isStale` and the auth handlers come from the
-wiring (`GlobalState`), the status flows out through `onStatus` (the app
-wires display), and `ensureRealtimeSignals` opens the session transport
-(`openSessionRealtime`) without the lib importing `$lib/stores`.
+`session-orchestrator.ts` pilote le cycle de vie de session à partir de requêtes du registre — un seul chemin de code pour le boot et le login. La lib n'apprend jamais l'identité : `isAuthenticated()`, `isStale` et les handlers d'auth viennent du câblage (`GlobalState`), le statut sort par `onStatus` (l'app câble l'affichage), et `ensureRealtimeSignals` ouvre le transport de session (`openSessionRealtime`) sans que la lib n'importe `$lib/stores`.
 
-The orchestrator also owns the pass verdict: `lastSyncAt` holds the timestamp
-of the last COMPLETE network pass and `lastOutcome` its verdict. `onSyncPass`
-reports both to the app (`SyncFreshnessStore` → `SyncFreshnessBanner`); an
-`incomplete` pass marks the cache stale without replacing content, while
-`refused` and `forbidden` leave freshness untouched (the re-auth modal and
-the status bar carry those). `endSession` clears both.
+L'orchestrateur possède aussi le verdict de passe : `lastSyncAt` contient l'horodatage de la dernière passe réseau COMPLÈTE et `lastOutcome` son verdict. `onSyncPass` rapporte les deux à l'app (`SyncFreshnessStore` → `SyncFreshnessBanner`) ; une passe `incomplete` marque le cache comme périmé sans remplacer son contenu, tandis que `refused` et `forbidden` laissent la fraîcheur intacte (la modale de ré-authentification et la barre de statut les portent). `endSession` remet les deux à zéro.
 
-The banner itself follows the LAST observation, pass or read: every `runFetch`
-outcome crosses `read-observations` (ADR 0009 §6), and `main.ts` subscribes the
-freshness store to it — a transport failure lifts the banner, a successful read
-(network phase done, local apply included) clears it. The displayed timestamp
-stays the last COMPLETE pass; a page read never advances it. The orchestrator
-writes its pass verdict after `allSettled`, so that verdict wins over
-intermediate read successes; a read observed after the pass describes a newer
-screen. The health
-probe emits no read observation (it proves reachability, not freshness): the
-status badge can go silent while the banner stays up, and that is not a
-contradiction.
+La bannière elle-même suit la DERNIÈRE observation, passe ou lecture : chaque issue de `runFetch` traverse `read-observations` (ADR 0009 §6), et `main.ts` y abonne le store de fraîcheur — un échec de transport lève la bannière, une lecture réussie (phase réseau terminée, application locale comprise) l'éteint. L'horodatage affiché reste celui de la dernière passe COMPLÈTE ; une lecture de page ne l'avance jamais. L'orchestrateur écrit son verdict de passe après `allSettled`, si bien que ce verdict l'emporte sur les succès de lecture intermédiaires ; une lecture observée après la passe décrit un écran plus récent. La sonde de santé n'émet aucune observation de lecture (elle prouve la joignabilité, pas la fraîcheur) : le badge de statut peut se taire alors que la bannière reste levée, et ce n'est pas une contradiction.
 
-This section is the lib's API contract. The app-side call order — who purges
-and loads the cache before `startSession`, how boot differs from login, the
-resync thresholds and the status writers — is documented in
-`docs/flux-session.md`.
+Cette section est le contrat d'API de la lib. L'ordre des appels côté app — qui purge et charge le cache avant `startSession`, en quoi le boot diffère du login, les seuils de resync et les écrivains de statut — est documenté dans `docs/flux-session.md`.
 
-- `startSession({ userId }, isStale)` — proactive auth preamble
-  (`refreshAuthToken` when the token enters the 7-day margin), then
-  `ensureRealtimeSignals()` (authenticated sessions only, before any store
-  subscription), then network phase (`syncInitial` of every non-event-scoped
-  participant; public-only for a visitor). Realtime declarations are created
-  by the participants' DATA path (`loadCache`, run before this pass by the
-  app-side local phase), **success or failure** of the network phase (C3
-  symmetry: the SSE armed after a failed fetch will carry the next resync's
-  data). The orchestrator does not arm participants: the transport has ONE
-  entry point, `reconcileSessionRealtime()` — the supervisor batches the
-  declared set, a pending submission is not a degraded stream. Returns the
-  network outcome (`false` = incomplete session, offline mode — not an auth
-  error). `isStale` discards a session replaced mid-flight without
-  reconciling or writing a status. A server refusal on the refresh or a phase
-  fetch aborts the pass and calls `onAuthError` — the app writes `expired`
-  and opens the blocking re-auth modal. Classification is per operation
-  (ADR 0007 §7): `401` anywhere, `400` only on `authRefresh` (or
-  `response.code === 401`); a `400` validation elsewhere yields `incomplete`,
-  and `403`/`404` yield `forbidden` — no status, no modal, the declared lot
-  still reconciled (background sync never interrupts the user);
-  `status === 0` is a network failure, never a refusal.
-- `endSession()` — the lifecycle is owned here (ADR 0007 §1, amended):
-  `closeSessionRealtime()` (status `null`, `PB_CONNECT` put away) →
-  `resetSessionRealtime("logout")` → `purgeIdentity()`. There is no
-  `pb.realtime.unsubscribe()`: once the SDK map is empty the SDK closes the
-  EventSource itself. Each `purgeLocal`
-  unsubscribes BEFORE clearing its tables, so a delivery already in flight
-  cannot land in the cache. The session reset withdraws every declaration
-  (public/page-scoped ones included); a collection's app-side map prunes
-  entries whose declaration no longer exists, so the next session's data
-  path re-declares them. Auth erasure stays app-side and runs AFTER
-  `endSession`.
-- `suspend()` / `isSuspended` — freezes a session when another tab changes
-  identity in the same browser profile (ADR 0007 §8): cancels the pending
-  resync, closes the SSE signal and withdraws the declarations, WITHOUT
-  purging. `startSession`, `performResync`, `#scheduleResync` and the
-  recovery listener become no-ops while suspended.
-  The guarantee is scoped to what the orchestrator owns: page-triggered and
-  already in-flight fetches are covered by the fetch generation barrier of
-  ADR 0008 §2, not by this flag. Idempotent; `endSession` lifts it (the next
-  login starts clean).
-- recovery — a `403` `isSameAuth` is seen by the supervisor as the outcome of
-  a batch (the session hub designates it to the orchestrator). The recovery is
-  ONE sequence: `reset("auth-mismatch")` — declarations kept, withdrawn from
-  the transport — then **socket recycling** (`recycleSocket`: SDK map wiped,
-  `disconnect()` clears `clientId`, `PB_CONNECT` re-armed) and the replay.
-  Without a fresh `clientId` the server would refuse the replay again (the
-  auth is bound to the socket). The
-  recovery writes **no status**: a dedicated observation resync
-  (`reason: "realtime-recovery"`) writes `connected` or
-  `realtime-unavailable`. One recovery per session; a second `403` only logs
-  and schedules nothing — no retry loop. Same-identity token refreshes never
-  produce a 403 (`isSameAuth` compares `Id` + collection).
-- transport failure — the batch promise rejects; declarations stay `submitted`
-  (pending is not dead) and the SDK re-submits its map on the next connection,
-  where `onConnect` reconciles once. There is no retry loop of its own.
-- `resync` — trigger mechanics (`notifyVisibilityChange` /
-  `notifyPageShow` / `notifyOnline` / `notifySseReconnect` /
-  `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold)
-  and `performResync`: proactive auth preamble, then an idempotent
-  `ensureRealtimeSignals()` (a boot/login whose `PB_CONNECT` subscription
-  failed is repaired by the first network/visibility trigger), then
-  `syncRevalidate` of every participant (visitor: public only), then the
-  verdict is read from the supervisor and ONE `reconcile()` replays the
-  declared set (no participant is re-armed: declarations live for the
-  session). A trigger arriving during a pass is remembered and replayed
-  ONCE when the pass ends (latest reason, `forceReconnect` OR-ed); a trigger
-  arriving during the replay is dropped with a log — two passes maximum, no
-  `PB_CONNECT` loop (ADR 0008 §7).
-- `purgeIdentity()` — iterates `withCapability("purgeLocal")`; public
-  participants (recipes, catalogs) never declare it and are never purged.
+- `startSession({ userId }, isStale)` — préambule d'auth proactif (`refreshAuthToken` quand le token entre dans la marge de 7 jours), puis `ensureRealtimeSignals()` (sessions authentifiées uniquement, avant toute souscription de store), puis phase réseau (`syncInitial` de chaque participant non event-scoped ; public uniquement pour un visiteur). Les déclarations realtime sont créées par le chemin de DONNÉES des participants (`loadCache`, exécuté avant cette passe par la phase locale côté app), **succès ou échec** de la phase réseau (symétrie C3 : le SSE armé après un fetch échoué portera les données du resync suivant). L'orchestrateur n'arme pas les participants : le transport a UN seul point d'entrée, `reconcileSessionRealtime()` — le superviseur regroupe l'ensemble déclaré en un lot, une soumission en attente n'est pas un flux dégradé. Retourne l'issue réseau (`false` = session incomplète, mode hors ligne — pas une erreur d'authentification). `isStale` écarte une session remplacée en vol sans réconcilier ni écrire de statut. Un refus serveur sur le refresh ou sur un fetch de phase avorte la passe et appelle `onAuthError` — l'app écrit `expired` et ouvre la modale bloquante de ré-authentification. La classification est par opération (ADR 0007 §7) : `401` partout, `400` uniquement sur `authRefresh` (ou `response.code === 401`) ; un `400` de validation ailleurs donne `incomplete`, et `403`/`404` donnent `forbidden` — aucun statut, aucune modale, le lot déclaré reste réconcilié (la sync de fond n'interrompt jamais l'utilisateur) ; `status === 0` est un échec réseau, jamais un refus.
+- `endSession()` — le cycle de vie est possédé ici (ADR 0007 §1, amendé) : `closeSessionRealtime()` (statut `null`, `PB_CONNECT` rangé) → `resetSessionRealtime("logout")` → `purgeIdentity()`. Il n'y a pas de `pb.realtime.unsubscribe()` : une fois la map du SDK vide, le SDK ferme lui-même l'EventSource. Chaque `purgeLocal` se désabonne AVANT de vider ses tables, si bien qu'une livraison déjà en vol ne peut pas atterrir dans le cache. Le reset de session retire chaque déclaration (celles des portées publiques/page comprises) ; la map côté app d'une collection élague les entrées dont la déclaration n'existe plus, et le chemin de données de la session suivante les redéclare. L'effacement de l'auth reste côté app et s'exécute APRÈS `endSession`.
+- `suspend()` / `isSuspended` — gèle une session quand un autre onglet change d'identité dans le même profil de navigateur (ADR 0007 §8) : annule le resync en attente, ferme le signal SSE et retire les déclarations, SANS purger. `startSession`, `performResync`, `#scheduleResync` et le listener de récupération deviennent des no-op pendant la suspension. La garantie est scopée à ce que possède l'orchestrateur : les fetchs déclenchés par une page et ceux déjà en vol sont couverts par la barrière de génération de fetch de l'ADR 0008 §2, pas par ce drapeau. Idempotent ; `endSession` la lève (le login suivant repart proprement).
+- récupération — un `403` `isSameAuth` est vu par le superviseur comme l'issue d'un lot (le foyer de session le désigne à l'orchestrateur). La récupération est UNE séquence : `reset("auth-mismatch")` — déclarations conservées, retirées du transport — puis **recyclage de la socket** (`recycleSocket` : map SDK vidée, `disconnect()` efface `clientId`, `PB_CONNECT` ré-armé) et le rejeu. Sans un `clientId` neuf, le serveur refuserait à nouveau le rejeu (l'auth est liée à la socket). La récupération n'écrit **aucun statut** : un resync de constatation dédié (`reason: "realtime-recovery"`) écrit `connected` ou `realtime-unavailable`. Une récupération par session ; un second `403` ne fait que journaliser et ne programme rien — pas de boucle de retry. Les refresh de token de même identité ne produisent jamais de 403 (`isSameAuth` compare `Id` + collection).
+- échec de transport — la promesse du lot est rejetée ; les déclarations restent `submitted` (en attente n'est pas morte) et le SDK re-soumet sa map à la connexion suivante, où `onConnect` réconcilie une fois. Il n'y a pas de boucle de retry propre.
+- `resync` — mécanique des déclencheurs (`notifyVisibilityChange` / `notifyPageShow` / `notifyOnline` / `notifySseReconnect` / `notifyAuthSafety` câblés dans `main.ts` : debounce de 500 ms, seuil de 30 s) et `performResync` : préambule d'auth proactif, puis un `ensureRealtimeSignals()` idempotent (un boot/login dont la souscription `PB_CONNECT` a échoué est réparé par le premier déclencheur réseau/visibilité), puis `syncRevalidate` de chaque participant (visiteur : public uniquement), puis le verdict est lu au superviseur et UN `reconcile()` rejoue l'ensemble déclaré (aucun participant n'est ré-armé : les déclarations vivent pour la session). Un déclencheur arrivé pendant une passe est mémorisé et rejoué UNE fois à la fin de la passe (raison la plus récente, `forceReconnect` en OU) ; un déclencheur arrivé pendant le rejeu est abandonné avec un log — deux passes maximum, pas de boucle `PB_CONNECT` (ADR 0008 §7).
+- `purgeIdentity()` — itère `withCapability("purgeLocal")` ; les participants publics (recettes, catalogues) ne la déclarent jamais et ne sont jamais purgés.
 
-Status contract — the lib reports **observations**, `presence.ts` owns the
-display state and `StatusBarStore` only projects it. The orchestrator reports
-`unreachable` on a failed resync or session network phase, `realtime-unavailable`
-when a network phase succeeds while the supervisor is not live (socket down,
-or a declaration refused), and `connected` ONLY on a complete resync AND a
-live stream — a declaration submitted or queued during an in-flight batch
-counts as pending, not dead; `forbidden` (`403`/`404`) reports nothing. The SSE signals
-report the transport itself: `up` on every `PB_CONNECT` (including the first),
-`down` after the 3 s loss debounce, `null` when the session closes. `expired` comes from the
-app wiring of `onAuthError` (401 anywhere, 400 on `authRefresh`) and from any
-401 response.
+Contrat de statut — la lib rapporte des **observations**, `presence.ts` possède l'état d'affichage et `StatusBarStore` ne fait que le projeter. L'orchestrateur rapporte `unreachable` sur un resync ou une phase réseau de session en échec, `realtime-unavailable` quand une phase réseau réussit alors que le superviseur n'est pas live (socket basse, ou une déclaration refusée), et `connected` UNIQUEMENT sur un resync complet ET un flux live — une déclaration soumise ou mise en file pendant un lot en vol compte comme en attente, pas morte ; `forbidden` (`403`/`404`) ne rapporte rien. Les signaux SSE rapportent le transport lui-même : `up` à chaque `PB_CONNECT` (le premier compris), `down` après le debounce de perte de 3 s, `null` à la fermeture de session. `expired` vient du câblage app de `onAuthError` (401 partout, 400 sur `authRefresh`) et de toute réponse 401.
 
-A **transport failure** on an app read is also an observation: `runFetch`
-reports it through the `read-observations` seam (`status 0` or `TypeError`;
-never an abort, a bare local error or a 4xx/5xx) and the `main.ts` wiring turns
-it into `recordTransportFailure()`. A page read that fails with the server down
-therefore lights `unreachable` — and arms the health probe — without waiting
-for an orchestrator pass. A successful read (`ok`, emitted after the network
-phase and the local apply, when there is one) is not replayed to presence:
-`afterSend` already observed the response.
+Un **échec de transport** sur une lecture de l'app est aussi une observation : `runFetch` le rapporte via le seam `read-observations` (`status 0` ou `TypeError` ; jamais un abort, une erreur locale nue ou un 4xx/5xx) et le câblage de `main.ts` le transforme en `recordTransportFailure()`. Une lecture de page qui échoue avec le serveur coupé allume donc `unreachable` — et arme la sonde de santé — sans attendre une passe de l'orchestrateur. Une lecture réussie (`ok`, émise après la phase réseau et l'application locale, quand il y en a une) n'est pas rejouée vers la présence : `afterSend` a déjà observé la réponse.
 
-Limit: one-off reads that bypass `runFetch` (`NativeTeamsStore`
-`getFullList`/`getOne`, `pb-invitations`, `pb-locks`) emit nothing — their
-transport failures stay invisible to the badge.
+Limite : les lectures one-off qui contournent `runFetch` (`NativeTeamsStore` `getFullList`/`getOne`, `pb-invitations`, `pb-locks`) n'émettent rien — leurs échecs de transport restent invisibles pour le badge.
 
-The derived display status follows `expired > offline > unreachable >
-realtime-down`, and "connected" stays silent. A positive proof refutes the
-degradation it contradicts: `PB_CONNECT` clears `unreachable` AND
-`realtime-down`, a 2xx response clears `unreachable` alone; `403`/`404`,
-`5xx` and aborted requests change nothing. While `unreachable`, the app runtime
-probes `pb.health.check()` every 15 s (never offline, never without a session,
-stopped as soon as an observation refutes it); `realtime-down` is never probed —
-SSE reconnection belongs to the SDK. The `online` handoff invalidates the
-pre-outage HTTP/SSE evidence: the previous status is not redisplayed, the state
-stays silent until the first new observation. `isLive()` treats an in-flight
-initial submit as live (pending, not dead); only a rejection removes the entry
-from the map and makes the declaration dead.
+Le statut d'affichage dérivé suit `expired > offline > unreachable > realtime-down`, et « connected » reste silencieux. Une preuve positive réfute la dégradation qu'elle contredit : `PB_CONNECT` efface `unreachable` ET `realtime-down`, une réponse 2xx efface `unreachable` seul ; `403`/`404`, `5xx` et les requêtes annulées ne changent rien. Pendant `unreachable`, le runtime de l'app sonde `pb.health.check()` toutes les 15 s (jamais hors ligne, jamais sans session, arrêté dès qu'une observation le réfute) ; `realtime-down` n'est jamais sondé — la reconnexion SSE appartient au SDK. Le passage à `online` invalide l'évidence HTTP/SSE d'avant-coupure : le statut précédent n'est pas réaffiché, l'état reste silencieux jusqu'à la première nouvelle observation. `isLive()` traite une soumission initiale en vol comme live (en attente, pas morte) ; seul un rejet retire l'entrée de la map et rend la déclaration morte.
 
 ---
 
-## Create idempotency seam
+## Seam d'idempotence de création
 
-`create()` passes a client-provided `id` through to PocketBase (`keepId`), and
-PocketBase **preserves** it (format: exactly 15 chars of `[a-z0-9]`) and
-**rejects a second create carrying the same id** with `400
-validation_not_unique` on the `id` field (measured on PB 0.37.5, not re-measured on 0.41.1). A client id
-is therefore an idempotency key: after an ambiguous failure (request sent,
-response lost), resubmitting with the SAME key can never duplicate — the
-record already created is read back under the key (`view()`) and mirrored to
-Dexie, while a key the server has never seen proves the failure was real and
-the original error is rethrown.
+`create()` transmet à PocketBase un `id` fourni par le client (`keepId`), et PocketBase le **préserve** (format : exactement 15 caractères de `[a-z0-9]`) et **rejette un second create portant le même id** avec `400 validation_not_unique` sur le champ `id` (mesuré sur PB 0.37.5, non re-mesuré sur 0.41.1). Un id client est donc une clé d'idempotence : après un échec ambigu (requête envoyée, réponse perdue), une re-soumission avec la MÊME clé ne peut jamais dupliquer — le record déjà créé est relu sous la clé (`view()`) et miroité vers Dexie, tandis qu'une clé que le serveur n'a jamais vue prouve que l'échec était réel et l'erreur d'origine est relancée.
 
-**Shared gesture** (`$lib/db-sync/intent-key`): every create path goes
-through `createWithIntent(target, data, key, { accept? })`. It sends the key
-as the record id, and on failure reads the record back under the key
-(`view`) — returning and mirroring it when it exists, rethrowing the original
-error when the server has never seen the key (404). `accept` guards against a
-key collision returning a foreign record. Batch paths use `reconcileIntents`
-(all keys found or nothing, matching the server transaction).
+**Geste partagé** (`$lib/db-sync/intent-key`) : tout chemin de création passe par `createWithIntent(target, data, key, { accept? })`. Il envoie la clé comme id du record, et en cas d'échec relit le record sous la clé (`view`) — le retourne et le miroite s'il existe, relance l'erreur d'origine si le serveur n'a jamais vu la clé (404). `accept` protège contre une collision de clé qui retournerait un record étranger. Les chemins batch utilisent `reconcileIntents` (toutes les clés trouvées ou rien, en phase avec la transaction serveur).
 
-The key lifecycle belongs to the screen, not the store: `new IntentKey(scope,
-{ persist })`, with the target in the scope whenever the screen is bound to an
-event, a team or an invoice (`group-purchase:<eventId>`). `key(slot)`
-generates on first use and reuses afterwards. A slot means a **line
-identity**, never a position: `intentSlot(target, identity)` and
-`intentSlots(target, identities)` namespace the key by the target and derive
-it from the line's stable identity (product + unit + quantity, task moment +
-title), with an occurrence rank only for strictly identical lines. Reordering
-or removing other lines therefore keeps the remaining keys, and another event
-can never replay a previous event's keys. `persist: true` stores the key in
-`sessionStorage` so a costly flow (purchases, loans) survives a reload, while
-anodine flows keep it in memory; the in-memory map is also the write-through
-fallback when `sessionStorage` is present but a write fails (quota, private
-mode). `clear()` wipes the scope on success; `clearPersistedIntentKeys()` runs
-on logout to avoid replaying a previous identity's intention. No automatic
-replay: the user resubmits.
+Le cycle de vie de la clé appartient à l'écran, pas au store : `new IntentKey(scope, { persist })`, avec la cible dans le scope chaque fois que l'écran est lié à un événement, une équipe ou une facture (`group-purchase:<eventId>`). `key(slot)` génère à la première utilisation puis réutilise. Un slot désigne une **identité de ligne**, jamais une position : `intentSlot(target, identity)` et `intentSlots(target, identities)` placent la clé dans l'espace de noms de la cible et la dérivent de l'identité stable de la ligne (produit + unité + quantité, moment de tâche + titre), avec un rang d'occurrence uniquement pour des lignes strictement identiques. Réordonner ou retirer d'autres lignes conserve donc les clés restantes, et un autre événement ne peut jamais rejouer les clés d'un événement précédent. `persist: true` stocke la clé dans `sessionStorage` pour qu'un flux coûteux (achats, emprunts) survive à un rechargement, tandis que les flux anodins la gardent en mémoire ; la map en mémoire sert aussi de repli write-through quand `sessionStorage` est présent mais qu'une écriture échoue (quota, navigation privée). `clear()` vide le scope au succès ; `clearPersistedIntentKeys()` s'exécute au logout pour éviter de rejouer l'intention d'une identité précédente. Aucun rejeu automatique : l'utilisateur re-soumet.
 
-A replay **pre-filters Dexie with the same `accept` predicate** as the
-reconciliation: a cached row whose target does not match is neither counted
-as committed nor treated as reusable, and is sent again under its key (a real
-foreign record makes that create fail loudly instead of silently dropping the
-line).
+Un rejeu **pré-filtre Dexie avec le même prédicat `accept`** que la réconciliation : une ligne en cache dont la cible ne correspond pas n'est ni comptée comme commitée ni traitée comme réutilisable, et est renvoyée sous sa clé (un vrai record étranger fait échouer ce create bruyamment au lieu de laisser tomber la ligne en silence).
 
-`newPbId()` from `$lib/utils/pb-id` is re-exported by the intent module.
-Reference: `EventsStore.createEventWithTeams(data, teamIds, submissionKey)`.
+`newPbId()` de `$lib/utils/pb-id` est ré-exporté par le module d'intention. Référence : `EventsStore.createEventWithTeams(data, teamIds, submissionKey)`.
 
-Why it matters: nothing else protects against duplication on a flaky
-connection — there is no offline replay queue (`create` is server-first:
-throw on failure, nothing persisted) and no SDK retry; only the user's manual
-resubmission after an error toast can duplicate, and this seam closes it.
+Pourquoi c'est important : rien d'autre ne protège de la duplication sur une connexion instable — il n'y a pas de file de rejeu hors ligne (`create` est server-first : échec = throw, rien n'est persisté) ni de retry du SDK ; seule une re-soumission manuelle de l'utilisateur après un toast d'erreur peut dupliquer, et ce seam la ferme.
 
 ---
 
-## Upsert primitive
+## Primitive upsert
 
-`upsert()` (unit sugar), `bulkUpsert(items)` and `createBatch().upsert(data)`
-expose the **PocketBase native upsert** (`PUT /api/collections/{name}/records`,
-registered through `pb.createBatch()`): the server executes the request as an
-**update when the body carries an id that already exists**, as a **create
-otherwise**. Use it when the caller cannot know whether the record is already
-on the server — the primitive tranches both ways.
+`upsert()` (sucre unitaire), `bulkUpsert(items)` et `createBatch().upsert(data)` exposent l'**upsert natif de PocketBase** (`PUT /api/collections/{name}/records`, enregistré via `pb.createBatch()`) : le serveur exécute la requête comme un **update quand le corps porte un id qui existe déjà**, comme un **create sinon**. À utiliser quand l'appelant ne peut pas savoir si le record est déjà sur le serveur — la primitive tranche dans les deux sens.
 
-- The SDK has **no single-record upsert on `RecordService`** (0.26.x) —
-  everything goes through a batch; the unit sugar is a one-operation batch.
-- A client-provided id is preserved (same `keepId` seam as `create`), so an
-  upsert replayed after an ambiguous failure can never duplicate.
-- `created`/`updated` are stripped from the body (`keepId=true` strip) — the
-  server owns the timestamps on both legs.
-- Local mirror: rows with an id are written optimistically (patch on an
-  existing row, plain put otherwise), bumping their local `_rev` too; the
-  confirmed `bulkPut` after `send()` replaces them with the server state.
-  Id-less upserts mirror only from the confirmation.
-- Rollback on batch failure: snapshots of pre-existing rows are restored, and
-  the rows an optimistic upsert **created** (no pre-batch snapshot) are
-  deleted — a failed batch leaves no orphan line behind.
-- Materializing a **virtual record** (semantic id like `cannelle_qq9ziy9kpw`)
-  rides the create leg: since the products/locks id relaxation (min 11-12,
-  `^[a-z0-9_-]+$`), a well-formed semantic id is admissible, so the first
-  write of a virtual product is an upsert carrying its own id — needs and
-  product share the id from birth, the id-equality merge never sees an entry
-  disappear. `ProductsStore.#ensureSyncedProduct` is that path; a malformed
-  id (too short, bad pattern) still lands 400 on the create leg.
+- Le SDK n'a **aucun upsert mono-record sur `RecordService`** (0.26.x) — tout passe par un batch ; le sucre unitaire est un batch à une opération.
+- Un id fourni par le client est préservé (même seam `keepId` que `create`), donc un upsert rejoué après un échec ambigu ne peut jamais dupliquer.
+- `created`/`updated` sont retirés du corps (strip `keepId=true`) — le serveur possède les timestamps sur les deux jambes.
+- Miroir local : les lignes avec un id sont écrites de façon optimiste (patch sur une ligne existante, put simple sinon), en incrémentant aussi leur `_rev` local ; le `bulkPut` confirmé après `send()` les remplace par l'état serveur. Les upserts sans id ne se miroitent qu'à la confirmation.
+- Rollback sur échec de batch : les snapshots des lignes préexistantes sont restaurés, et les lignes qu'un upsert optimiste a **créées** (aucun snapshot d'avant-batch) sont supprimées — un batch échoué ne laisse aucune ligne orpheline.
+- Matérialiser un **record virtuel** (id sémantique du type `cannelle_qq9ziy9kpw`) emprunte la jambe create : depuis l'assouplissement des ids products/locks (min 11-12, `^[a-z0-9_-]+$`), un id sémantique bien formé est admissible, donc la première écriture d'un produit virtuel est un upsert portant son propre id — besoin et produit partagent l'id dès la naissance, la fusion par égalité d'id ne voit jamais une entrée disparaître. `ProductsStore.#ensureSyncedProduct` est ce chemin ; un id malformé (trop court, mauvais motif) atterrit toujours en 400 sur la jambe create.
 
 ---
 
-## Realtime supervisor (nucleus)
+## Superviseur realtime (noyau)
 
-`realtime-supervisor.ts` owns the session's realtime declarations and the
-batch submissions to the transport. It knows neither PocketBase nor Svelte nor
-Dexie: declarations carry an opaque `topic`, and the only dependency is an
-injected **four-member port plus one optional capability** —
-`submit(declarations)`, `withdraw(keys)`, `connected` (read),
-`onConnect(listener)` (returns a disposer), and `recycle?()` reserved for
-`reset("auth-mismatch")` (fresh socket identity). No module-level
-state, no singleton: the wiring creates the instance. The architecture test
-asserts that purity (`no import`, no module-level state), which keeps the
-module extractable as-is.
+`realtime-supervisor.ts` possède les déclarations realtime de la session et les soumissions de lots au transport. Il ne connaît ni PocketBase ni Svelte ni Dexie : les déclarations portent un `topic` opaque, et la seule dépendance est un **port à quatre membres plus une capacité optionnelle** injecté — `submit(declarations)`, `withdraw(keys)`, `connected` (lecture), `onConnect(listener)` (renvoie un disposer), et `recycle?()` réservé à `reset("auth-mismatch")` (identité de socket neuve). Aucun état de module, aucun singleton : le câblage crée l'instance. Le test d'architecture affirme cette pureté (`no import`, pas d'état de module), ce qui garde le module extractible tel quel.
 
-An individual declaration moves `declared` → `submitted` (in flight) → `acked`
-or `unacked`. `reconcile()` submits the WHOLE set as one batch; two concurrent
-calls share that batch, and only a `declare()` added or retargetted while it is
-in flight marks a second batch, run at the end of the first. Redeclaring the
-same target (same `topic` and `filter`) replaces the handler without changing
-the state or scheduling a batch. A `reset(reason)` bumps a generation and
-discards any still-in-flight outcome: `logout`/`identity` empty the set and
-withdraw its keys, `auth-mismatch` keeps the set, rewinds every declaration to
-`declared`, withdraws the keys, calls the optional `recycle()` (fresh socket
-identity) and replays; any other reason throws.
+Une déclaration individuelle passe `declared` → `submitted` (en vol) → `acked` ou `unacked`. `reconcile()` soumet l'ensemble ENTIER en un lot ; deux appels concurrents partagent ce lot, et seul un `declare()` ajouté ou reciblé pendant qu'il est en vol marque un second lot, exécuté à la fin du premier. Redéclarer la même cible (même `topic` et `filter`) remplace le handler sans changer l'état ni programmer de lot. Un `reset(reason)` incrémente une génération et écarte toute issue encore en vol : `logout`/`identity` vident l'ensemble et retirent ses clés, `auth-mismatch` conserve l'ensemble, rembobine chaque déclaration à `declared`, retire les clés, appelle le `recycle()` optionnel (identité de socket neuve) et rejoue ; toute autre raison lève une erreur.
 
-The outcome semantics are the port's contract, and they are deliberately
-distinct:
+La sémantique des issues est le contrat du port, et elle est délibérément distincte :
 
-- `submit` **resolves** `{status:"rejected"}` — the protocol refused the batch
-  (e.g. an identity `403`). Its declarations become `unacked` with `lastError`
-  set, waiting for an explicit replay (`reset("auth-mismatch")`);
-- `submit` **rejects** — the transport failed. Its declarations stay
-  `submitted`, never `unacked` ("pending is not dead", ADR 0007 §3), while
-  `lastError` still carries the cause for `diagnostics()`. The in-flight slot
-  is released, so a later `reconcile()` retries.
+- `submit` **résout** `{status:"rejected"}` — le protocole a refusé le lot (par ex. une identité `403`). Ses déclarations deviennent `unacked` avec `lastError` renseigné, en attente d'un rejeu explicite (`reset("auth-mismatch")`) ;
+- `submit` **rejette** — le transport a échoué. Ses déclarations restent `submitted`, jamais `unacked` (« en attente n'est pas morte », ADR 0007 §3), tandis que `lastError` porte encore la cause pour `diagnostics()`. Le slot en vol est libéré, donc un `reconcile()` ultérieur retente.
 
-`live` is a **submission** verdict, not a delivery promise: socket up AND every
-declaration `acked` or `submitted` (an empty set is live as soon as the socket
-is up). An accepted batch proves the transport took the set, not that a
-server-side filter will let each event through. `onEvent` handlers ride on
-declarations but the nucleus never invokes them — delivery belongs to the
-adapter. `onConnect` is the only lifecycle signal in the port: a reconnection
-triggers `reconcile()`. There is no `onDisconnect`; the adapter reads the SDK's
-own property and debounces it.
+`live` est un verdict de **soumission**, pas une promesse de livraison : socket haute ET chaque déclaration `acked` ou `submitted` (un ensemble vide est live dès que la socket est haute). Un lot accepté prouve que le transport a pris l'ensemble, pas qu'un filtre côté serveur laissera passer chaque événement. Les handlers `onEvent` voyagent sur les déclarations mais le noyau ne les invoque jamais — la livraison appartient à l'adaptateur. `onConnect` est le seul signal de cycle de vie du port : une reconnexion déclenche `reconcile()`. Il n'y a pas d'`onDisconnect` ; l'adaptateur lit la propriété du SDK et la débounce.
 
-## Realtime transport adapter (PocketBase)
+## Adaptateur de transport realtime (PocketBase)
 
-`realtime-transport.ts` implements the four-member port (plus `recycle()` for
-the auth-mismatch socket refresh) over the real SDK. It
-is the only file of the pair allowed to import `pocketbase`; the nucleus stays
-pure. Conventions that outlive the ticket:
+`realtime-transport.ts` implémente le port à quatre membres (plus `recycle()` pour le rafraîchissement de socket en cas d'auth-mismatch) sur le SDK réel. C'est le seul fichier du couple autorisé à importer `pocketbase` ; le noyau reste pur. Des conventions qui survivent au ticket :
 
-- **Topic translation.** A declaration's `topic` is opaque to the nucleus.
-  For collections the caller passes `<collection>/<record|*>` already; the
-  adapter appends the SDK's options suffix itself:
-  `?options=<encodeURIComponent(JSON.stringify({query: {…query, filter},
-headers: undefined}))>`, copied from the SDK encoder. `sdkTopicFor()` is that
-  key — the SDK map key, the POST body entry, and the identity used to compare
-  two declarations. With no `filter` and no `query`, no suffix is added (the
-  historical `pb.collection().subscribe(..., {})` shape adds an empty
-  `?options=%7B%22query%22%3A%7B%7D%7D`; both are accepted by the server).
-  Passing `filter`/`query` to `realtime.subscribe()` and to
-  `collection().subscribe()` yields the same POST body — the collection
-  variant only prefixes `collection/`.
-- **One listener per declaration, one handle per listener.** `submit` skips a
-  declaration whose target (`topic` + `filter` + `query`, key order free) is
-  already registered — the SDK would not re-POST and a second `subscribe` would
-  stack an orphan listener. `withdraw` removes through the handle returned by
-  `subscribe`; for a declaration refused before it got a handle (the SDK keeps
-  the listener of a rejected `subscribe` and hands out no unsubscribe), the
-  adapter removes the **exact SDK key** (`topic?options=…`) via
-  `unsubscribeByPrefix` — never `unsubscribe(topic)`, a prefix-killer that
-  would take neighbouring scopes of the same topic.
-- **Batch outcome.** `{status, topics}`; `topics` is read from
-  `lastSentSubscriptions` (the body written for the send), never recomputed
-  from the declarations. An empty batch sends nothing. A refusal is classified
-  on the rejected promise's `status` (4xx), not on the socket — a 4xx on the
-  first submit closes the socket yet is still a protocol refusal. A rejection
-  without a 4xx status is a transport failure: the adapter rethrows, the
-  nucleus keeps its declarations `submitted`.
-- **Already-registered declarations.** No POST, and `subscribe()` resolves
-  without a new ack; `topics` is `[]`. The honest reading: registration only
-  survives for a declaration already accepted (a rejection is cleaned out), and
-  on reconnect the SDK re-submits the whole map before firing `PB_CONNECT`, so
-  `accepted` reconfirms a fact, it does not fabricate one. Per-topic acks do
-  not exist: one response covers the batch (ADR 0011).
-- **Connection lifecycle.** The adapter owns `PB_CONNECT` (the SDK has no
-  `onConnect`) and `RealtimeService.onDisconnect` for the life of the tab:
-  it takes the property when the first `onStableDisconnect` listener arrives
-  and restores the value it found when the last one leaves. The
-  `session-realtime` hub registers its bridge at instance creation, before any
-  session declares. A stable disconnect is debounced (3 s) and leaves through
-  that extra signal, outside the port; it never becomes a batch outcome. A
-  micro-cut healed inside the window emits nothing (the `PB_CONNECT` listener
-  clears the timer). `closeSignal()` puts `PB_CONNECT` away at session end
-  and `ensureConnectSignal()` re-arms it at the next session open (or at the
-  next batch after an external wipe) — the SDK autocloses the socket when the
-  map becomes empty.
-- `submit` calls are serialized so `lastSentSubscriptions` names exactly one
-  batch; the first batch of an idle queue starts synchronously (registering
-  SDK listeners is a synchronous effect of `subscribe`), later ones wait.
-  `withdraw` is not queued (a reset may happen while a batch is in flight).
-  Each batch first repairs an external wipe: a `PB_CONNECT` entry lost from
-  the SDK map is re-registered (dead handle dropped, never called), so
-  `onConnect` keeps working for the life of the tab. The adapter reaches the
-  app through `session-realtime.ts` only — nothing else imports it.
+- **Traduction des topics.** Le `topic` d'une déclaration est opaque pour le noyau. Pour les collections, l'appelant passe déjà `<collection>/<record|*>` ; l'adaptateur ajoute lui-même le suffixe d'options du SDK : `?options=<encodeURIComponent(JSON.stringify({query: {…query, filter}, headers: undefined}))>`, copié de l'encodeur du SDK. `sdkTopicFor()` est cette clé — la clé de la map SDK, l'entrée du corps POST, et l'identité utilisée pour comparer deux déclarations. Sans `filter` ni `query`, aucun suffixe n'est ajouté (la forme historique `pb.collection().subscribe(..., {})` ajoute un `?options=%7B%22query%22%3A%7B%7D%7D` vide ; les deux sont acceptés par le serveur). Passer `filter`/`query` à `realtime.subscribe()` et à `collection().subscribe()` produit le même corps POST — la variante collection ne fait que préfixer `collection/`.
+- **Un listener par déclaration, un handle par listener.** `submit` saute une déclaration dont la cible (`topic` + `filter` + `query`, ordre des clés libre) est déjà enregistrée — le SDK ne re-POSTerait pas et un second `subscribe` empilerait un listener orphelin. `withdraw` retire via le handle renvoyé par `subscribe` ; pour une déclaration refusée avant d'avoir obtenu un handle (le SDK conserve le listener d'un `subscribe` rejeté et ne fournit aucun unsubscribe), l'adaptateur retire la **clé SDK exacte** (`topic?options=…`) via `unsubscribeByPrefix` — jamais `unsubscribe(topic)`, un tueur de préfixe qui emporterait les scopes voisins du même topic.
+- **Issue du lot.** `{status, topics}` ; `topics` est lu dans `lastSentSubscriptions` (le corps écrit pour l'envoi), jamais recalculé depuis les déclarations. Un lot vide n'envoie rien. Un refus est classé sur le `status` de la promesse rejetée (4xx), pas sur la socket — un 4xx au premier submit ferme la socket mais reste un refus de protocole. Un rejet sans statut 4xx est un échec de transport : l'adaptateur relance, le noyau garde ses déclarations `submitted`.
+- **Déclarations déjà enregistrées.** Aucun POST, et `subscribe()` résout sans nouvel accusé ; `topics` vaut `[]`. Lecture honnête : l'enregistrement ne survit que pour une déclaration déjà acceptée (un rejet est nettoyé), et à la reconnexion le SDK re-soumet toute la map avant d'émettre `PB_CONNECT`, donc `accepted` reconfirme un fait, il n'en fabrique pas. Les accusés par topic n'existent pas : une réponse couvre le lot (ADR 0011).
+- **Cycle de vie de la connexion.** L'adaptateur possède `PB_CONNECT` (le SDK n'a pas d'`onConnect`) et `RealtimeService.onDisconnect` pour la vie de l'onglet : il prend la propriété quand le premier listener `onStableDisconnect` arrive et restaure la valeur trouvée quand le dernier repart. Le foyer `session-realtime` enregistre son pont à la création de l'instance, avant qu'aucune session ne déclare. Une déconnexion stable est débouncée (3 s) et sort par ce signal supplémentaire, hors du port ; elle ne devient jamais une issue de lot. Une micro-coupure guérie dans la fenêtre n'émet rien (le listener `PB_CONNECT` efface le timer). `closeSignal()` range `PB_CONNECT` à la fin de session et `ensureConnectSignal()` le ré-arme à la prochaine ouverture de session (ou au lot suivant après un wipe externe) — le SDK ferme automatiquement la socket quand la map devient vide.
+- Les appels `submit` sont sérialisés pour que `lastSentSubscriptions` ne nomme qu'un seul lot ; le premier lot d'une file inactive démarre de façon synchrone (l'enregistrement des listeners SDK est un effet synchrone de `subscribe`), les suivants attendent. `withdraw` n'est pas mis en file (un reset peut survenir pendant qu'un lot est en vol). Chaque lot répare d'abord un wipe externe : une entrée `PB_CONNECT` perdue de la map SDK est ré-enregistrée (handle mort abandonné, jamais appelé), pour qu'`onConnect` continue de fonctionner pendant la vie de l'onglet. L'adaptateur n'atteint l'app que via `session-realtime.ts` — rien d'autre ne l'importe.
 
-## Session realtime wiring (`session-realtime.ts`)
+## Câblage realtime de session (`session-realtime.ts`)
 
-The nucleus has no module state; the **wiring** owns the one session instance,
-so the home is a named module rather than the `pb` singleton:
+Le noyau n'a pas d'état de module ; le **câblage** possède l'unique instance de session, d'où un module nommé plutôt que le singleton `pb` :
 
-- `createSessionRealtime(client)` is the test factory (fake SDK, isolated
-  instance); `getSessionRealtime()` builds the production instance over the
-  `pb` singleton on first use (first declaration, reconcile or getter). The
-  nucleus constructor registers `onConnect`, so building the supervisor arms
-  the adapter's `PB_CONNECT` immediately — the laziness is on the instance,
-  not on the signal;
-- `declare(declaration)` declares then reconciles immediately — a scope added
-  outside a session loop (event page opened, scope transition) must reach the
-  transport without waiting for the next resync. Reconciliation policy lives
-  here, not in the collections; the supervisor coalesces;
-- `onSettled(listener)` exposes batch outcomes to the wiring only (used by
-  `pb-collection` for `ref.established` and `403` classification); declarations
-  still read their state from `diagnostics()`, never from parallel
-  instrumentation;
-- `reconcileSessionRealtime()` / `resetSessionRealtime(reason)` are the entry
-  points the orchestrator uses (session open reconciles once; `endSession`
-  resets before the identity purge). `reset` drops the settlement listeners for
-  `logout`/`identity` and keeps them for `auth-mismatch` (the replay reuses
-  the declarations);
-- `sessionRealtimeLive()` is the status verdict (supervisor liveness: socket
-  high AND every declaration `acked`/`submitted`, no instance = socket only),
-  without creating the instance; `sessionRealtimeConnected()` reads the socket
-  alone for diagnostics. `onSessionRealtimeAuthMismatch` designates a batch
-  `403` to the orchestrator (owner of the identity reset).
-- `onSessionRealtimeStatus(listener)` projects the transport state to the app
-  (`"up"` on every `PB_CONNECT`, `"down"` after the stable-disconnect debounce,
-  `null` on session close); it may be registered before the instance exists
-  (GlobalState does so at module load) and the bridge is attached at creation.
-  `onSessionRealtimeReconnect(listener)` fires on every connection AFTER the
-  first of the session — the resync trigger `main.ts` wires.
-  `openSessionRealtime()` / `closeSessionRealtime()` are the session-open and
-  session-close signals (`ensureRealtimeSignals` delegates to the former).
+- `createSessionRealtime(client)` est la fabrique de test (SDK factice, instance isolée) ; `getSessionRealtime()` construit l'instance de production sur le singleton `pb` à la première utilisation (première déclaration, reconcile ou getter). Le constructeur du noyau enregistre `onConnect`, donc construire le superviseur arme immédiatement le `PB_CONNECT` de l'adaptateur — la paresse est sur l'instance, pas sur le signal ;
+- `declare(declaration)` déclare puis réconcilie immédiatement — un scope ajouté hors d'une boucle de session (page event ouverte, transition de scope) doit atteindre le transport sans attendre le resync suivant. La politique de réconciliation vit ici, pas dans les collections ; le superviseur regroupe ;
+- `onSettled(listener)` expose les issues de lot au câblage uniquement (utilisé par `pb-collection` pour `ref.established` et la classification `403`) ; les déclarations lisent toujours leur état dans `diagnostics()`, jamais dans une instrumentation parallèle ;
+- `reconcileSessionRealtime()` / `resetSessionRealtime(reason)` sont les points d'entrée utilisés par l'orchestrateur (l'ouverture de session réconcilie une fois ; `endSession` reset avant la purge d'identité). `reset` abandonne les listeners d'issue pour `logout`/`identity` et les conserve pour `auth-mismatch` (le rejeu réutilise les déclarations) ;
+- `sessionRealtimeLive()` est le verdict de statut (vivacité du superviseur : socket haute ET chaque déclaration `acked`/`submitted`, pas d'instance = socket seule), sans créer l'instance ; `sessionRealtimeConnected()` lit la socket seule pour le diagnostic. `onSessionRealtimeAuthMismatch` désigne un `403` sur un lot à l'orchestrateur (propriétaire du reset d'identité).
+- `onSessionRealtimeStatus(listener)` projette l'état du transport vers l'app (`"up"` à chaque `PB_CONNECT`, `"down"` après le debounce de déconnexion stable, `null` à la fermeture de session) ; il peut être enregistré avant que l'instance existe (GlobalState le fait au chargement du module) et le pont est attaché à la création. `onSessionRealtimeReconnect(listener)` se déclenche à chaque connexion APRÈS la première de la session — le déclencheur de resync que câble `main.ts`. `openSessionRealtime()` / `closeSessionRealtime()` sont les signaux d'ouverture et de fermeture de session (`ensureRealtimeSignals` délègue au premier).
 
-A collection declaration's `isLive()` is derived from the supervisor
-(`diagnostics()` filtered on the collection's keys + `transport.connected`),
-never from a local SDK map. `unsubscribeAll` silences the handlers and clears
-the app-side map; the declaration itself lives for the session, so the session
-teardown is what withdraws it from the transport.
+L'`isLive()` d'une déclaration de collection est dérivé du superviseur (`diagnostics()` filtré sur les clés de la collection + `transport.connected`), jamais d'une map SDK locale. `unsubscribeAll` fait taire les handlers et vide la map côté app ; la déclaration elle-même vit pour la session, donc c'est le teardown de session qui la retire du transport.
 
-`peekSessionRealtime()` reads the instance without creating it — a status
-read (or any app-side introspection) must not arm the transport as a side
-effect.
+`peekSessionRealtime()` lit l'instance sans la créer — une lecture de statut (ou toute introspection côté app) ne doit pas armer le transport comme effet de bord.
 
-### Deletions channel (session declaration)
+### Canal des suppressions (déclaration de session)
 
-`deletions-channel.ts` is a participant whose SSE target is a **declaration**,
-not a handle: key `deletions`, topic `deletions/*`, handler =
-mirror-then-purge-the-target. The declaration lives for the session —
-`resetSessionRealtime` withdraws it; `purgeLocal` only clears
-`processed`/`attempts` and the `deletions` table (the tombstone mirror
-survives so an in-flight fetch response cannot resurrect a deleted row).
+`deletions-channel.ts` est un participant dont la cible SSE est une **déclaration**, pas un handle : clé `deletions`, topic `deletions/*`, handler = miroiter puis purger la cible. La déclaration vit pour la session — `resetSessionRealtime` la retire ; `purgeLocal` ne vide que `processed`/`attempts` et la table `deletions` (le miroir de tombstones survit pour qu'une réponse de fetch en vol ne puisse pas ressusciter une ligne supprimée).
 
-Two data-path guards keep a late delivery harmless without a per-channel SDK
-handle or generation counter: the handler re-checks that the declaration is
-still registered (a session reset), and `purgeLocal` closes the delivery path
-synchronously (an identity purge). `drain()` still replays the local mirror at
-boot/revalidation with the `processed` set and the 3-attempt cap unchanged.
+Deux gardes de chemin de données rendent une livraison tardive inoffensive sans handle SDK par canal ni compteur de génération : le handler revérifie que la déclaration est toujours enregistrée (un reset de session), et `purgeLocal` ferme le chemin de livraison de façon synchrone (une purge d'identité). `drain()` rejoue toujours le miroir local au boot/à la revalidation avec l'ensemble `processed` et le plafond de 3 tentatives inchangés.
 
-### User topic (session declaration)
+### Topic utilisateur (déclaration de session)
 
-`GlobalState.svelte.ts :: #setupUserRealtime` no longer subscribes to the SDK.
-It declares `{ key: user_<userId>, topic: user_<userId> }` to the session
-supervisor: the key carries the identity, so a re-established identity replaces
-the declaration instead of stacking a second one. The `user-topics`
-participant exposes that declaration through its `loadCache` (the session's
-data path); the state is read from `peekSessionRealtime()` (`has`/`liveFor`),
-never creating the session. The declaration belongs to the session —
-`endSession`'s `resetSessionRealtime` withdraws it before the auth
-store is erased. Late delivery for a closed session is stopped twice: the
-supervisor has no declaration left, and the handler re-checks the writable
-identity (`#endingSession` or a different `userId` is dropped). The three team
-messages keep their exact effects: `team_joined`/`team_left` reset the delta
-cursors before resyncing, `team_updated` refreshes the events.
+`GlobalState.svelte.ts :: #setupUserRealtime` ne s'abonne plus au SDK. Il déclare `{ key: user_<userId>, topic: user_<userId> }` au superviseur de session : la clé porte l'identité, donc une identité rétablie remplace la déclaration au lieu d'en empiler une seconde. Le participant `user-topics` expose cette déclaration via son `loadCache` (le chemin de données de la session) ; l'état se lit dans `peekSessionRealtime()` (`has`/`liveFor`), sans jamais créer la session. La déclaration appartient à la session — le `resetSessionRealtime` d'`endSession` la retire avant l'effacement du store d'auth. Une livraison tardive pour une session close est arrêtée deux fois : le superviseur n'a plus de déclaration, et le handler revérifie l'identité autorisée à écrire (`#endingSession` ou un `userId` différent est abandonné). Les trois messages d'équipe gardent leurs effets exacts : `team_joined`/`team_left` réinitialisent les curseurs delta avant de resync, `team_updated` rafraîchit les événements.
 
-### Teams topic (session declaration)
+### Topic des équipes (déclaration de session)
 
-`NativeTeamsStore.svelte.ts :: setupRealtime` declares
-`{ key: teams, topic: teams/* }` instead of subscribing: the store keeps no SDK
-handle and no realtime generation counter. The handler is the same manual
-refresh as before (`#loadTeams` — a full fetch, relations included), unchanged;
-the fetch mechanics (manual full list, enriched cache table, local revalidation
-queue) are deliberately **not** migrated here. The `teams` participant declares
-from its `loadCache` (session data path); state reads go through
-`peekSessionRealtime()` (`has` / `supervisor.liveFor(["teams"])`). The session
-reset withdraws the declaration. A delivery already in flight is stopped by the
-same two facts as the deletions channel: the declaration is no longer
-registered, and the handler re-checks the identity it was declared for.
+`NativeTeamsStore.svelte.ts :: setupRealtime` déclare `{ key: teams, topic: teams/* }` au lieu de s'abonner : le store ne garde aucun handle SDK ni compteur de génération realtime. Le handler est le même rafraîchissement manuel qu'avant (`#loadTeams` — un full, relations comprises), inchangé ; la mécanique de fetch (liste complète manuelle, table de cache enrichie, file de revalidation locale) n'est délibérément **pas** migrée ici. Le participant `teams` déclare depuis son `loadCache` (chemin de données de session) ; les lectures d'état passent par `peekSessionRealtime()` (`has` / `supervisor.liveFor(["teams"])`). Le reset de session retire la déclaration. Une livraison déjà en vol est arrêtée par les deux mêmes faits que le canal des suppressions : la déclaration n'est plus enregistrée, et le handler revérifie l'identité pour laquelle elle a été déclarée.
 
-## Realtime SDK conformance (client-only)
+## Conformité du SDK realtime (client seul)
 
-`__tests__/realtime-sdk-conformance.test.ts` pins the CLIENT behaviour of the
-real `RealtimeService` (SDK **0.28.1**, `dist/pocketbase.es.mjs`) with no
-server: a fresh `Client` (`new PocketBase(url, new BaseAuthStore())`, never the
-`pb` singleton whose `afterSend` is wired to presence), a fake `EventSource`
-through `vi.stubGlobal` (jsdom/Node have none) and a fake `fetch` injected via
-`beforeSend` — the realtime POST accepts no per-request `fetch` option, so
-`beforeSend` is the seam. Fake timers drive every connection/backoff timer and
-`vi.waitFor` carries the async waits; a request outside `POST /api/realtime`
-throws loudly (harness bug, not SDK behaviour).
+`__tests__/realtime-sdk-conformance.test.ts` épingle le comportement CLIENT du vrai `RealtimeService` (SDK **0.28.1**, `dist/pocketbase.es.mjs`) sans serveur : un `Client` neuf (`new PocketBase(url, new BaseAuthStore())`, jamais le singleton `pb` dont l'`afterSend` est câblé sur la présence), un `EventSource` factice via `vi.stubGlobal` (jsdom/Node n'en ont pas) et un `fetch` factice injecté par `beforeSend` — le POST realtime n'accepte aucune option `fetch` par requête, donc `beforeSend` est le seam. Des fake timers pilotent chaque timer de connexion/backoff et `vi.waitFor` porte les attentes async ; une requête hors `POST /api/realtime` lève bruyamment (bug de harnais, pas comportement du SDK).
 
-Facts re-measured on 06-11 against SDK 0.28.1 (the ADR 0011 wording is kept;
-nothing moved):
+Faits re-mesurés le 06-11 contre le SDK 0.28.1 (la formulation de l'ADR 0011 est conservée ; rien n'a bougé) :
 
-- one `EventSource` per client for every subscription; N `subscribe()` calls in
-  the same batch are coalesced into one POST;
-- the POST body is exactly `{clientId, subscriptions}`; each entry is the
-  subscribed topic, with `?options=<encodeURIComponent(JSON.stringify({query,
-headers}))>` appended when options are passed;
-- a `204` covers the WHOLE list: the client exposes no per-topic ack, and one
-  response settles every subscribe promise of the batch;
-- a `4xx` on an ESTABLISHED connection rejects the batch (`status` preserved on
-  the `ClientResponseError`) without disconnecting: `isConnected` stays true,
-  `onDisconnect` is not called, the socket is not closed, and the refused batch
-  is not retried on that connection;
-- a reconnection re-submits the ENTIRE map (not just additions) under a new
-  `clientId`;
-- a rejected `subscribe()` leaves its listener in the SDK map: a naive re-arm
-  adds a second listener for the same key and does NOT re-POST (the topic is
-  already in the map). Unsubscribing must go through the returned handle
-  (`unsubscribeByTopicAndListener`), never `unsubscribe(topic)`, which is a
-  prefix-killer;
-- `lastSentSubscriptions` (runtime field, `private` in the typings) mirrors the
-  body of the last send and is written BEFORE it: the adapter may use it to
-  name the batch, but never as an ack — the verdict is the subscribe-promise
-  outcome (`resolved` = covered, `rejected` = refused) plus `isConnected`.
+- un seul `EventSource` par client pour toutes les souscriptions ; N appels `subscribe()` dans le même lot sont fusionnés en un seul POST ;
+- le corps POST est exactement `{clientId, subscriptions}` ; chaque entrée est le topic souscrit, avec `?options=<encodeURIComponent(JSON.stringify({query, headers}))>` ajouté quand des options sont passées ;
+- un `204` couvre la liste ENTIÈRE : le client n'expose aucun accusé par topic, et une réponse règle toutes les promesses de subscribe du lot ;
+- un `4xx` sur une connexion ÉTABLIE rejette le lot (`status` préservé sur `ClientResponseError`) sans déconnecter : `isConnected` reste vrai, `onDisconnect` n'est pas appelé, la socket n'est pas fermée, et le lot refusé n'est pas retenté sur cette connexion ;
+- une reconnexion re-soumet la map ENTIÈRE (pas seulement les ajouts) sous un nouveau `clientId` ;
+- un `subscribe()` rejeté laisse son listener dans la map du SDK : un ré-armement naïf ajoute un second listener pour la même clé et ne re-POSTE PAS (le topic est déjà dans la map). Le désabonnement doit passer par le handle retourné (`unsubscribeByTopicAndListener`), jamais `unsubscribe(topic)`, qui est un tueur de préfixe ;
+- `lastSentSubscriptions` (champ runtime, `private` dans les typings) reflète le corps du dernier envoi et est écrit AVANT celui-ci : l'adaptateur peut l'utiliser pour nommer le lot, mais jamais comme accusé — le verdict est l'issue des promesses de subscribe (`resolved` = couvert, `rejected` = refusé) plus `isConnected`.
 
-Boundary worth knowing for the adapter (measured, not in ADR 0011): a `4xx` on
-the FIRST submit — inside the `PB_CONNECT` handler — is not the established
-case. The SDK clears `clientId`, rejects the pending connects and closes the
-socket (`isConnected` false). The adapter therefore classifies by the rejected
-promise's `status` (e.g. `403` → `reset("auth-mismatch")`) rather than by the
-socket state, which is already down.
+Frontière utile à connaître pour l'adaptateur (mesurée, absente de l'ADR 0011) : un `4xx` au PREMIER submit — dans le handler `PB_CONNECT` — n'est pas le cas établi. Le SDK efface `clientId`, rejette les connexions en attente et ferme la socket (`isConnected` faux). L'adaptateur classe donc sur le `status` de la promesse rejetée (par ex. `403` → `reset("auth-mismatch")`) plutôt que sur l'état de la socket, déjà basse.
 
-What this suite does NOT prove: the server facts. `204` for the whole list,
-`isSameAuth` → `403`, silence on an invalid filter and the topic/length caps
-were measured on PocketBase 0.37.5 (ADR 0011) while the runtime is 0.41.1. The
-06-11 two-browser click-through ran on 0.41.1 without any observed divergence;
-a formal re-measurement of each fact still belongs to the next PocketBase
-version bump (ADR 0011, § Consequences).
+Ce que cette suite ne prouve PAS : les faits serveur. Le `204` pour la liste entière, `isSameAuth` → `403`, le silence sur un filtre invalide et les plafonds de topics/longueur ont été mesurés sur PocketBase 0.37.5 (ADR 0011) alors que le runtime est 0.41.1. La passe click-through à deux navigateurs du 06-11 s'est déroulée sur 0.41.1 sans aucune divergence observée ; une re-mesure formelle de chaque fait reste due à la prochaine montée de version de PocketBase (ADR 0011, § Conséquences).
 
 ---
 
-## Flow Diagrams
+## Diagrammes de flux
 
-### 1. Initial Fetch — Delta Sync
+### 1. Fetch initial — sync delta
 
-`initialFetch()` retrieves only records changed since the persisted cursor of this
-collection — scoped by `scopeKey` when the fetch is filtered (ex. per-event), key
-`collection:scope` in the `syncMeta` table. Fetches of the same collection + scope
-are queued (ADR 0008 §1); the cursor is written in the SAME Dexie transaction as
-the upserts, after re-checking the collection generation captured before the
-network (ADR 0008 §2). The delta filter is `updated >= since` (boundary records
-replay; the by-id upsert makes it idempotent). With no cursor yet (first sync of a
-scope), `since` is the epoch — a full fetch of the scope, which also heals caches
-left by the old table-derived cursor (Dexie v10 bump).
+`initialFetch()` ne récupère que les records modifiés depuis le curseur persisté de cette collection — scopé par `scopeKey` quand le fetch est filtré (par ex. par event), clé `collection:scope` dans la table `syncMeta`. Les fetchs d'une même collection + scope sont mis en file (ADR 0008 §1) ; le curseur est écrit dans la MÊME transaction Dexie que les upserts, après revérification de la génération de collection capturée avant le réseau (ADR 0008 §2). Le filtre delta est `updated >= since` (les records frontière sont rejoués ; l'upsert par id le rend idempotent). Sans curseur encore (première sync d'un scope), `since` est l'époque — un fetch complet du scope, qui guérit aussi les caches laissés par l'ancien curseur dérivé de la table (bump Dexie v10).
 
-Inside that transaction the write rules of ADR 0008 apply: tombstoned ids are
-collected first and their upserts skipped, a record older than the local copy is
-skipped (equality is written), the differential purge only touches rows allowed
-by the caller's `reconcileFilter`, and the cursor is `max(stored, observed)` —
-read and written in the same transaction, so it never goes backwards.
+Dans cette transaction s'appliquent les règles d'écriture de l'ADR 0008 : les ids tombstonés sont collectés d'abord et leurs upserts sautés, un record plus vieux que la copie locale est sauté (l'égalité est écrite), la purge par diff ne touche que les lignes autorisées par le `reconcileFilter` de l'appelant, et le curseur vaut `max(stored, observed)` — lu et écrit dans la même transaction, il ne recule donc jamais.
 
 ```mermaid
 sequenceDiagram
+%%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
     participant UI as App
-    participant Q as Queue (collection + scope)
+    participant Q as File (collection + scope)
     participant SC as Sync
     participant DX as Dexie
     participant PB as PocketBase
 
     UI->>Q: initialFetch / revalidate ({ scopeKey? })
-    Q->>SC: runs when the previous pass of this scope settles
+    Q->>SC: s'exécute quand la passe précédente de ce scope se termine
     SC->>DX: syncMeta.get(collection:scope)
-    DX-->>SC: since (epoch when absent)
+    DX-->>SC: since (époque si absent)
 
     SC->>PB: getFullList(updated >= since)
-    PB-->>SC: fresh records
+    PB-->>SC: records frais
 
-    alt delta empty + local table empty
-        SC->>PB: getFullList() — full fetch
-        PB-->>SC: all records (imports without updated)
+    alt delta vide + table locale vide
+        SC->>PB: getFullList() — fetch complet
+        PB-->>SC: tous les records (imports sans updated)
     end
 
-    SC->>DX: write transaction
-    Note over SC,DX: generation captured before the network, re-checked inside the transaction
-    alt identity purged meanwhile
-        SC-->>UI: abandoned — no row, no cursor
-    else generation unchanged
-        SC->>DX: read tombstoned ids (deletions mirror)
-        SC->>DX: upserts (skip older / tombstoned) + reconcile (reconcileFilter) + syncMeta.put(max(cursor, observed))
+    SC->>DX: transaction d'écriture
+    Note over SC,DX: génération capturée avant le réseau, revérifiée dans la transaction
+    alt identité purgée entre-temps
+        SC-->>UI: abandonnée — aucune ligne, aucun curseur
+    else génération inchangée
+        SC->>DX: lecture des ids tombstonés (miroir deletions)
+        SC->>DX: upserts (saute plus vieux / tombstonés) + reconcile (reconcileFilter) + syncMeta.put(max(cursor, observed))
     end
 
-    SC-->>UI: done
+    SC-->>UI: terminé
 ```
 
-### 2. Realtime Subscription — Server → UI
+### 2. Souscription realtime — serveur → UI
 
-PocketBase pushes events via SSE. pb-sync mirrors them to Dexie, triggering reactive UI updates.
+PocketBase pousse les événements via SSE. pb-sync les miroite vers Dexie, ce qui déclenche les mises à jour réactives de l'UI.
 
-The set of SDK subscription sites is pinned by `__tests__/architecture.test.ts` (describe "périmètre des souscriptions temps réel"): a classified inventory whose final perimeter is two emitter sites of `realtime-transport.ts` (`#register`, `#armSignal`) plus the `locks` exemption (`exempt`, page-scoped, one topic per edited record). A site is any `realtime.subscribe(` or `collection(...).subscribe(` call **whatever the receiver** (`pb`, `#client`, a local variable); the scan normalizes whitespace first, because a multiline call (`pbClient\n .collection(...)\n .subscribe(`) escapes a line-by-line grep. Each declared site is anchored to its symbol (definition found in the source, subscription call within a context window), so a site moved out of its symbol turns the suite red. Dexie `liveQuery(...).subscribe(` and internal `presence.subscribe(` are not sites; a counter-proof in the suite demonstrates it. The transport's client-side contract (single `EventSource`, POST body, whole-list `204`, non-disconnecting `4xx`, reconnection, rejected-listener) is pinned separately by `__tests__/realtime-sdk-conformance.test.ts` against the real SDK — see § Realtime SDK conformance.
+L'ensemble des sites de souscription SDK est épinglé par `__tests__/architecture.test.ts` (describe « périmètre des souscriptions temps réel ») : un inventaire classé dont le périmètre final est deux sites émetteurs de `realtime-transport.ts` (`#register`, `#armSignal`) plus l'exemption `locks` (`exempt`, scopée page, un topic par record édité). Un site est tout appel `realtime.subscribe(` ou `collection(...).subscribe(` **quel que soit le récepteur** (`pb`, `#client`, une variable locale) ; le scan normalise d'abord les blancs, car un appel multiligne (`pbClient\n .collection(...)\n .subscribe(`) échappe à un grep ligne à ligne. Chaque site déclaré est ancré sur son symbole (définition trouvée dans la source, appel de souscription dans une fenêtre de contexte), donc un site déplacé hors de son symbole fait rougir la suite. `liveQuery(...).subscribe(` de Dexie et `presence.subscribe(` interne ne sont pas des sites ; une contre-épreuve dans la suite le démontre. Le contrat client du transport (un seul `EventSource`, corps POST, `204` pour la liste entière, `4xx` sans déconnexion, reconnexion, listener rejeté) est épinglé séparément par `__tests__/realtime-sdk-conformance.test.ts` contre le SDK réel — voir § Conformité du SDK realtime.
 
 ```mermaid
 sequenceDiagram
 %%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
-    participant UI as Component
+    participant UI as Composant
     participant LQ as liveQuery
     participant DX as Dexie
     participant SC as Sync
-    participant PB as Server
+    participant PB as Serveur
 
     UI->>SC: subscribe()
-    SC->>PB: open SSE stream
+    SC->>PB: ouvre le flux SSE
 
-    Note over PB: remote change occurs
+    Note over PB: un changement distant survient
 
-    PB->>SC: event (create/update/delete)
+    PB->>SC: événement (create/update/delete)
 
-    alt delete
-        SC->>DX: mark deleted or remove
+    alt suppression
+        SC->>DX: marque supprimé ou retire
     else create / update
         SC->>DX: put(record)
     end
 
-    DX-->>LQ: table changed
-    LQ-->>UI: re-render
+    DX-->>LQ: table modifiée
+    LQ-->>UI: re-rendu
 ```
 
-### 3. CRUD Write — Optimistic Update with Rollback
+### 3. Écriture CRUD — mise à jour optimiste avec rollback
 
-Writes are optimistic: Dexie updates immediately, then PocketBase. On failure, Dexie rolls back.
+Les écritures sont optimistes : Dexie est mis à jour immédiatement, puis PocketBase. En cas d'échec, Dexie est restauré (rollback).
 
-Offline-first contract: when the record is missing from the local cache,
-`update` first tries to **attach** it — `getOne`, mirror to Dexie — then proceeds
-with the optimistic write. If the server returns 404 too, `update` throws the
-typed `RecordNotFoundError`: the caller decides whether to upsert (e.g.
-materialize a virtual record at its stable semantic id in the same write —
-see `ProductsStore.#updateWithUpsert`) or surface the error. A 404 on the push
-itself (record deleted server-side, or update-rule rejection — PB answers 404
-there) throws `RecordDeletedError` after purging the local row (hard delete —
-ADR 0006).
+Contrat offline-first : quand le record manque au cache local, `update` tente d'abord de le **rattacher** — `getOne`, miroir vers Dexie — puis poursuit l'écriture optimiste. Si le serveur répond aussi 404, `update` lève l'erreur typée `RecordNotFoundError` : l'appelant décide s'il faut upsert (par ex. matérialiser un record virtuel à son id sémantique stable dans la même écriture — voir `ProductsStore.#updateWithUpsert`) ou remonter l'erreur. Un 404 sur le push lui-même (record supprimé côté serveur, ou rejet de la règle d'update — PB répond 404 dans ce cas) lève `RecordDeletedError` après purge de la ligne locale (hard delete — ADR 0006).
 
-**Local revision `_rev`.** `updated` is server truth and is never faked to make
-an optimistic write visible. The optimistic write bumps an integer `_rev` stored
-beside the record (`{ ...data, _rev: (current._rev ?? 0) + 1 }`) and leaves
-`updated` untouched; the rollback restores the whole snapshot, previous revision
-included. `_rev` is not a PocketBase field: `stripSystemFields()` removes it from
-every outbound payload (`create`, `update`, upsert and batch legs alike — an
-unknown field is a 400 server-side). Reactive bridges compare the pair
-`(updated, _rev)` and derivation fingerprints (`ProductsStore`) include it, so an
-edit and its rollback are visible before the server confirms. On success the
-server record REPLACES the optimistic row (`put` for `update`, `bulkPut` for a
-batch), so the local `_rev` disappears — it only marks a pending write — and the
-new `updated` becomes the visible signal.
+**Révision locale `_rev`.** `updated` est la vérité serveur et n'est jamais falsifié pour rendre visible une écriture optimiste. L'écriture optimiste incrémente un entier `_rev` stocké à côté du record (`{ ...data, _rev: (current._rev ?? 0) + 1 }`) et laisse `updated` intact ; le rollback restaure tout le snapshot, révision précédente comprise. `_rev` n'est pas un champ PocketBase : `stripSystemFields()` le retire de toute charge utile sortante (`create`, `update`, upsert et jambes de batch — un champ inconnu est un 400 côté serveur). Les ponts réactifs comparent le couple `(updated, _rev)` et les fingerprints de dérivation (`ProductsStore`) l'incluent, si bien qu'une édition et son rollback sont visibles avant la confirmation du serveur. Au succès, le record serveur REMPLACE la ligne optimiste (`put` pour `update`, `bulkPut` pour un batch), donc le `_rev` local disparaît — il ne marque qu'une écriture en attente — et le nouvel `updated` devient le signal visible.
 
 ```mermaid
 sequenceDiagram
-%%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
     participant UI as Service
     participant SC as Sync
     participant DX as Dexie
     participant PB as PocketBase
 
     UI->>SC: update(id, data)
-    SC->>DX: snapshot current
+    SC->>DX: snapshot de l'état courant
 
-    alt record missing from cache
+    alt record absent du cache
         SC->>PB: getOne(id)
-        alt found
-            PB-->>SC: server record
-            SC->>DX: put (attach)
+        alt trouvé
+            PB-->>SC: record serveur
+            SC->>DX: put (rattachement)
         else 404
             PB-->>SC: 404
-            SC-->>UI: throw RecordNotFoundError
+            SC-->>UI: lève RecordNotFoundError
         end
     end
 
-    SC->>DX: update optimistic (+ _rev)
+    SC->>DX: update optimiste (+ _rev)
 
-    alt merge strategies
+    alt stratégies de merge
         SC->>PB: getOne(id)
-        PB-->>SC: server state
-        SC->>SC: merge arrays
+        PB-->>SC: état serveur
+        SC->>SC: fusionne les tableaux
     end
 
-    SC->>PB: update(id, merged)
+    SC->>PB: update(id, fusionné)
 
-    alt success
-        PB-->>SC: confirmed
-        SC->>DX: update confirmed (updated advances)
-        SC-->>UI: return result
-    else failure
-        PB-->>SC: error
-        SC->>DX: rollback snapshot
-        SC-->>UI: throw error
+    alt succès
+        PB-->>SC: confirmé
+        SC->>DX: update confirmé (updated avance)
+        SC-->>UI: retourne le résultat
+    else échec
+        PB-->>SC: erreur
+        SC->>DX: rollback du snapshot
+        SC-->>UI: lève l'erreur
     end
 ```
 
-### 4. Batch Operations — Atomic Multi-Record
+### 4. Opérations batch — multi-record atomique
 
-`createBatch()` chains operations on ONE collection; `createSyncBatch(pb)`
-spans several. Both run through the same core: one `pb.createBatch()`, hence
-one server transaction, optimistic Dexie writes before the call and rollback
-on failure. The multi-collection form rolls back **per collection** — each
-collection restores its own snapshots, and the rows an optimistic upsert
-created are dropped — so a failed operation leaves no orphan line and no
-half-applied mirror. Neither form chunks: past `PB_BATCH_MAX_REQUESTS` the
-send is refused (`SyncBatchLimitError`). The `bulk*` operations are the
-chunking tool, for independent records of a single collection.
+`createBatch()` chaîne des opérations sur UNE collection ; `createSyncBatch(pb)` en couvre plusieurs. Les deux passent par le même cœur : un `pb.createBatch()`, donc une transaction serveur, des écritures Dexie optimistes avant l'appel et un rollback en cas d'échec. La forme multi-collection fait un rollback **par collection** — chaque collection restaure ses propres snapshots, et les lignes créées par un upsert optimiste sont supprimées — donc une opération échouée ne laisse ni ligne orpheline ni miroir à moitié appliqué. Aucune des deux formes ne découpe : au-delà de `PB_BATCH_MAX_REQUESTS`, l'envoi est refusé (`SyncBatchLimitError`). Les opérations `bulk*` sont l'outil de découpage, pour des records indépendants d'une seule collection.
 
-**Exemplar — a loan and its event projection.** `MaterielStore` writes a loan
-(`materiel_loan`) and its `event_materiel` projection in ONE batch: creation,
-update (event change, quantities), return (`materiel` stock updates + status),
-refusal/cancellation and deletion (projection removal + status/delete). A
-failed leg rolls back every collection, so there is no “loan saved, projection
-missing” state; the caller gets `EventMaterielSyncError` (business message
-app-side) and nothing was written. Projection rows created by a loan carry a
-**derived id** (`derivePbId` in `$lib/utils/pb-id`), stable for a given
-`(loan, material, role)`: a replay rewrites the same row instead of adding a
-second one, and the auto-created header carries the loan's `loanId` as
-provenance. Removal keeps a header that a non-loan allocation still
-references, detaching it (`loanId: null`).
+**Exemple — un emprunt et sa projection d'événement.** `MaterielStore` écrit un emprunt (`materiel_loan`) et sa projection `event_materiel` dans UN seul batch : création, update (changement d'événement, quantités), retour (mises à jour de stock `materiel` + statut), refus/annulation et suppression (retrait de la projection + statut/delete). Une jambe échouée annule toutes les collections, donc il n'existe pas d'état « emprunt enregistré, projection manquante » ; l'appelant reçoit `EventMaterielSyncError` (message métier côté app) et rien n'a été écrit. Les lignes de projection créées par un emprunt portent un **id dérivé** (`derivePbId` dans `$lib/utils/pb-id`), stable pour un `(loan, material, role)` donné : un rejeu réécrit la même ligne au lieu d'en ajouter une seconde, et l'en-tête auto-créé porte le `loanId` de l'emprunt comme provenance. Le retrait conserve un en-tête encore référencé par une allocation hors emprunt, en le détachant (`loanId: null`).
 
-**Cold cache.** Before planning a projection, a material with no match in the
-Dexie cache triggers a targeted server read of the loan's projections
-(`loanId`, best effort) and mirrors them: a row created by an older build
-(random id, absent from the cache) is updated instead of duplicated. The same
-read fills the removal set when the cache has no row for the loan. A failed
-read falls back to the cache and never blocks the write.
+**Cache froid.** Avant de planifier une projection, un matériel sans correspondance dans le cache Dexie déclenche une lecture serveur ciblée des projections de l'emprunt (`loanId`, best effort) et les miroite : une ligne créée par une version plus ancienne (id aléatoire, absente du cache) est mise à jour au lieu d'être dupliquée. La même lecture remplit l'ensemble des retraits quand le cache n'a aucune ligne pour l'emprunt. Une lecture échouée retombe sur le cache et ne bloque jamais l'écriture.
 
-**Size ceiling, per operation** (N = loan lines; past the ceiling
-`SyncBatchLimitError` is thrown unchanged — never split):
+**Plafond de taille, par opération** (N = lignes d'emprunt ; au-delà du plafond, `SyncBatchLimitError` est levée telle quelle — jamais de découpage) :
 
-| Operation                              | Sub-requests                                              | Max N |
-| -------------------------------------- | --------------------------------------------------------- | ----- |
-| create (new projection)                | `1 + 2N`                                                  | 24    |
-| update, same event                     | up to `1 + 3N` (updates, creations, removals)             | 16    |
-| update, event change                   | up to `1 + 4N` (old-event removals + new-event creations) | 12    |
-| return (`materiel` stock + projection) | up to `1 + 2N`                                            | 24    |
-| delete / refuse / cancel               | up to `1 + 2N`                                            | 24    |
+| Opération                              | Sous-requêtes                                                            | N max |
+| -------------------------------------- | ------------------------------------------------------------------------ | ----- |
+| create (nouvelle projection)           | `1 + 2N`                                                                 | 24    |
+| update, même événement                 | jusqu'à `1 + 3N` (updates, créations, retraits)                          | 16    |
+| update, changement d'événement         | jusqu'à `1 + 4N` (retraits de l'ancien événement + créations du nouveau) | 12    |
+| retour (stock `materiel` + projection) | jusqu'à `1 + 2N`                                                         | 24    |
+| delete / refus / annulation            | jusqu'à `1 + 2N`                                                         | 24    |
 
-The app maps the limit to an actionable message (reduce the loan lines); the
-loan is refused as a whole, never saved in successive transactions.
+L'app traduit la limite en un message actionnable (réduire les lignes de l'emprunt) ; l'emprunt est refusé d'un bloc, jamais enregistré en transactions successives.
 
 ```mermaid
 sequenceDiagram
@@ -1070,22 +486,22 @@ sequenceDiagram
     participant PB as PocketBase
 
     UI->>B: createBatch() / createSyncBatch(pb)
-    loop chain
+    loop chaîne
         UI->>B: .create() .upsert() .update() .delete()
     end
 
     UI->>B: .send()
-    B->>DX: snapshot + optimistic apply (+ _rev)
+    B->>DX: snapshot + application optimiste (+ _rev)
     B->>PB: batch.send()
 
-    alt all succeed
-        PB-->>B: results
-        B->>DX: bulkPut confirmed
+    alt tout réussit
+        PB-->>B: résultats
+        B->>DX: bulkPut confirmé
         B-->>UI: {records}
-    else any fails
-        PB-->>B: error
-        B->>DX: restore snapshots + delete new upsert rows
-        B-->>UI: throw error
+    else un échec
+        PB-->>B: erreur
+        B->>DX: restaure les snapshots + supprime les nouvelles lignes upsert
+        B-->>UI: lève l'erreur
     end
 ```
 
@@ -1093,131 +509,114 @@ sequenceDiagram
 
 ## Modules
 
-Grouped by the responsibility they answer for (see § Architecture): a module
-belongs to exactly one group, and the group names the owner.
+Groupés par la responsabilité dont ils répondent (voir § Architecture) : un module appartient à exactement un groupe, et le groupe nomme le propriétaire.
 
-**Transfer — remote ↔ local**
+**Transfert — distant ↔ local**
 
-| File                       | Purpose                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------ |
-| `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`), HTTP response seam for presence    |
-| `pb-collection.ts`         | `createSyncCollection()` — CRUD, batch, upsert, delta fetch, cursors, realtime application |
-| `intent-key.ts`            | Client-generated id reused across attempts of one submission (create idempotency)          |
-| `aw-db.ts`                 | Dexie schema (`EnkaDB`) + the `syncMeta` cursor table                                      |
-| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap                    |
-| `aw-types.ts`              | Canonical `PbDoc` shape + merge strategies                                                 |
-| `pb-types.ts`              | Shared TypeScript types (`PbFetchOptions`, `PbSyncOptions`…)                               |
-| `use-live-query.svelte.ts` | Svelte 5 wrapper around Dexie `liveQuery` (one-shot reads)                                 |
-| `pb-sync.ts`               | Barrel export — the single entry point for stores                                          |
+| Fichier                    | Rôle                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `pb.ts`                    | singleton client PocketBase (`new PocketBase(PB_URL)`), seam de réponse HTTP pour la présence           |
+| `pb-collection.ts`         | `createSyncCollection()` — CRUD, batch, upsert, fetch delta, curseurs, application realtime             |
+| `intent-key.ts`            | id généré par le client et réutilisé entre les tentatives d'une même soumission (idempotence de create) |
+| `aw-db.ts`                 | schéma Dexie (`EnkaDB`) + la table de curseurs `syncMeta`                                               |
+| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — liveQuery Dexie → SvelteMap                                 |
+| `aw-types.ts`              | forme canonique `PbDoc` + stratégies de merge                                                           |
+| `pb-types.ts`              | types TypeScript partagés (`PbFetchOptions`, `PbSyncOptions`…)                                          |
+| `use-live-query.svelte.ts` | wrapper Svelte 5 autour de `liveQuery` de Dexie (lectures one-shot)                                     |
+| `pb-sync.ts`               | export barrel — l'unique point d'entrée pour les stores                                                 |
 
 **Session**
 
-| File                      | Purpose                                                                                      |
-| ------------------------- | -------------------------------------------------------------------------------------------- |
-| `registry.ts`             | Session registry (ADR 0005) — participants, scopes, **data** capabilities                    |
-| `session-orchestrator.ts` | Session lifecycle (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity` |
-| `deletions-channel.ts`    | Tombstone channel (ADR 0006) — mirrors a deletion then purges its target                     |
+| Fichier                   | Rôle                                                                                               |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
+| `registry.ts`             | registre de session (ADR 0005) — participants, scopes, capacités de **données**                    |
+| `session-orchestrator.ts` | cycle de vie de session (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity` |
+| `deletions-channel.ts`    | canal de tombstones (ADR 0006) — miroite une suppression puis purge sa cible                       |
 
 **Realtime**
 
-| File                        | Purpose                                                                                                         |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `realtime-supervisor.ts`    | Declarations + batch submissions — pure nucleus over an injected port (no imports)                              |
-| `realtime-transport.ts`     | PocketBase adapter of the port — topic translation, per-declaration removal, `PB_CONNECT`, debounced disconnect |
-| `session-realtime.ts`       | Session wiring — one supervisor/transport instance, outcome observation, status projection, open/close/reset    |
-| `realtime-auth-mismatch.ts` | `403` classification of a realtime submission (`isSameAuth`) for diagnostics                                    |
+| Fichier                     | Rôle                                                                                                                    |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `realtime-supervisor.ts`    | déclarations + soumissions de lots — noyau pur sur un port injecté (aucun import)                                       |
+| `realtime-transport.ts`     | adaptateur PocketBase du port — traduction des topics, retrait par déclaration, `PB_CONNECT`, déconnexion débouncée     |
+| `session-realtime.ts`       | câblage de session — une instance superviseur/transport, observation des issues, projection de statut, open/close/reset |
+| `realtime-auth-mismatch.ts` | classification `403` d'une soumission realtime (`isSameAuth`) pour le diagnostic                                        |
 
-**Observability**
+**Observabilité**
 
-| File                   | Purpose                                                                                  |
-| ---------------------- | ---------------------------------------------------------------------------------------- |
-| `presence.ts`          | Derived connectivity — pure reducer over dated observations (no imports, no timers)      |
-| `presence-runtime.ts`  | Browser `online`/`offline` wiring + health probe while the server is unreachable         |
-| `read-observations.ts` | Read outcomes emitted by `runFetch` (`ok` / `transport-failure`) — pure seam, no imports |
+| Fichier                | Rôle                                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `presence.ts`          | connectivité dérivée — reducer pur sur des observations datées (aucun import, aucun timer)    |
+| `presence-runtime.ts`  | câblage navigateur `online`/`offline` + sonde de santé tant que le serveur est injoignable    |
+| `read-observations.ts` | issues de lecture émises par `runFetch` (`ok` / `transport-failure`) — seam pur, aucun import |
 
 ---
 
-## API Reference
+## Référence d'API
 
 ### `createSyncCollection<T>(pb, table, collectionName, options?)`
 
-Creates a sync collection that binds a PocketBase collection to a Dexie table with realtime subscriptions and conflict-resolution strategies.
+Crée une collection de sync qui lie une collection PocketBase à une table Dexie, avec souscriptions realtime et stratégies de résolution de conflits.
 
-**Parameters:**
+**Paramètres :**
 
-| Param            | Type               | Description                        |
-| ---------------- | ------------------ | ---------------------------------- |
-| `pb`             | `PocketBase`       | PocketBase client instance         |
-| `table`          | `Dexie.Table<T>`   | Dexie table to sync with           |
-| `collectionName` | `PbCollectionName` | PocketBase collection name         |
-| `options`        | `PbSyncOptions<T>` | Optional configuration (see below) |
+| Paramètre        | Type               | Description                                 |
+| ---------------- | ------------------ | ------------------------------------------- |
+| `pb`             | `PocketBase`       | instance client PocketBase                  |
+| `table`          | `Dexie.Table<T>`   | table Dexie à synchroniser                  |
+| `collectionName` | `PbCollectionName` | nom de la collection PocketBase             |
+| `options`        | `PbSyncOptions<T>` | configuration optionnelle (voir ci-dessous) |
 
-**Options:**
+**Options :**
 
 ```ts
 interface PbSyncOptions<T> {
   mergeStrategies?: {
-    // Per-field merge function: (localValue, remoteValue) => mergedValue
+    // Fonction de merge par champ : (localValue, remoteValue) => mergedValue
     [K in keyof T]?: (local: T[K], remote: T[K]) => T[K];
   };
   onSubscriptionChange?: (active: boolean) => void;
 }
 ```
 
-**Returns** an object with the following methods:
+**Retourne** un objet avec les méthodes suivantes :
 
-#### Lifecycle
+#### Cycle de vie
 
-| Method             | Signature                                                               | Description                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `initialFetch`     | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Queued per collection + `scopeKey`; cursor + upserts written in one transaction, after re-checking the collection generation.                                                           |
-| `revalidate`       | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Freshness is evaluated at execution, not at enqueue. Plain delta without `sessionCursor`. Queued with `initialFetch` and `resetCursor` of the same scope. |
-| `subscribe`        | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Declares the scope to the session supervisor (key = internal `subId`, target = prefixed topic + resolved filter + query, handler = record application). It no longer calls the SDK. Synchronous, never throws; `ref.established` resolves `true` when a batch containing the declaration is accepted, `false` on rejection or when withdrawn before the outcome.                                    |
-| `ensureSubscribed` | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef \| null`        | Declares a scope only when the `topic + resolved filter + query` triple is not already registered; returns `null` otherwise. This is the store-side scope idempotence — no store reads the registry's filters.                                                                                                                                                                                      |
-| `unsubscribe`      | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Silences a specific scope (handler + settlement observer, `active = false`) and removes its app-side entry. The declaration stays with the supervisor for the session; `reset("logout"\|"identity")` withdraws it from the transport.                                                                                                                                                               |
-| `unsubscribeAll`   | `() => Promise<void>`                                                   | Silences every app-side entry (`active = false` BEFORE any teardown, an already-delivered event no longer writes to Dexie). Declarations remain session-owned (see `unsubscribe`).                                                                                                                                                                                                                  |
-| `isRegistered`     | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an app-side entry lives in the map **and** its session declaration still exists. Entries whose declaration was withdrawn by a session reset are pruned (`isRegistered` false), so the next data path re-declares the scope. A network drop never makes it false.                                                                                              |
-| `isLive`           | `() => boolean`                                                         | The _live_ state, derived from the supervisor: transport connected AND every one of this collection's declarations `acked` or `submitted`. An in-flight submit is **pending, not dead**; a protocol rejection leaves the declaration `unacked` (`isLive()` false, error in `lastError()`), and its replay belongs to the supervisor.                                                                |
-| `lastError`        | `() => unknown`                                                         | Last establishment error (`null` after a success). A `403` (`isSameAuth`) is classified as `RealtimeAuthMismatchError` (exported) and signalled to the orchestrator, which owns the bounded identity reset then reconcile.                                                                                                                                                                          |
+| Méthode            | Signature                                                               | Description                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `initialFetch`     | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Fetch de début de session. Avec `sessionCursor` : TOUJOURS complet — le curseur persisté est ignoré (rattrape les mutations et les élargissements de grant). Sans : delta classique depuis le curseur persisté (scopé par `scopeKey`). Mis en file par collection + `scopeKey` ; curseur + upserts écrits dans une seule transaction, après revérification de la génération de collection.                                           |
+| `revalidate`       | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Rattrapage intra-session : delta pur tant que le dernier full de session est frais ; fetch complet au-delà du filet TTL (`sessionCursor.ttlMs`, défaut `SESSION_FULL_SYNC_TTL_MS`) ou quand aucun full n'a encore réussi. `forceFull` affirme un début de session. La fraîcheur est évaluée à l'exécution, pas à la mise en file. Delta simple sans `sessionCursor`. Mis en file avec `initialFetch` et `resetCursor` du même scope. |
+| `subscribe`        | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Déclare le scope au superviseur de session (clé = `subId` interne, cible = topic préfixé + filtre résolu + query, handler = application du record). N'appelle plus le SDK. Synchrone, ne lève jamais ; `ref.established` résout `true` quand un lot contenant la déclaration est accepté, `false` en cas de rejet ou de retrait avant l'issue.                                                                                       |
+| `ensureSubscribed` | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef \| null`        | Déclare un scope uniquement quand le triplet `topic + filtre résolu + query` n'est pas déjà enregistré ; retourne `null` sinon. C'est l'idempotence de scope côté store — aucun store ne lit les filtres du registre.                                                                                                                                                                                                                |
+| `unsubscribe`      | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Fait taire un scope précis (handler + observateur d'issue, `active = false`) et retire son entrée côté app. La déclaration reste chez le superviseur pour la session ; `reset("logout"\|"identity")` la retire du transport.                                                                                                                                                                                                         |
+| `unsubscribeAll`   | `() => Promise<void>`                                                   | Fait taire toutes les entrées côté app (`active = false` AVANT tout teardown, un événement déjà livré n'écrit plus dans Dexie). Les déclarations restent possédées par la session (voir `unsubscribe`).                                                                                                                                                                                                                              |
+| `isRegistered`     | `() => boolean`                                                         | L'état _registered_ (ADR 0007 §3) : une entrée côté app vit dans la map **et** sa déclaration de session existe encore. Les entrées dont la déclaration a été retirée par un reset de session sont élaguées (`isRegistered` faux), et le chemin de données suivant redéclare le scope. Une coupure réseau ne le rend jamais faux.                                                                                                    |
+| `isLive`           | `() => boolean`                                                         | L'état _live_, dérivé du superviseur : transport connecté ET chacune des déclarations de cette collection `acked` ou `submitted`. Une soumission en vol est **en attente, pas morte** ; un rejet de protocole laisse la déclaration `unacked` (`isLive()` faux, erreur dans `lastError()`), et son rejeu appartient au superviseur.                                                                                                  |
+| `lastError`        | `() => unknown`                                                         | Dernière erreur d'établissement (`null` après un succès). Un `403` (`isSameAuth`) est classé comme `RealtimeAuthMismatchError` (exportée) et signalé à l'orchestrateur, qui possède le reset d'identité borné puis la réconciliation.                                                                                                                                                                                                |
 
 #### CRUD
 
-| Method   | Signature                                                                         | Description                                                                                                                                                                                                                                                                                                                                                                        |
-| -------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create` | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>` | Creates a record on PocketBase (client id preserved), then mirrors to Dexie.                                                                                                                                                                                                                                                                                                       |
-| `update` | `(id: string, data: Partial<T>, options?: { merge?: boolean }) => Promise<T>`     | Optimistic write to Dexie (bumps the local `_rev`, never sent), then PocketBase. On failure, rolls back Dexie to the previous state and revision. Merge strategies apply write-side by default; `{ merge: false }` skips them for a destructive write (removing a keyed entry). Missing from cache: attaches the server record first; `RecordNotFoundError` when absent from both. |
-| `remove` | `(id: string) => Promise<void>`                                                   | Hard-deletes from Dexie and PocketBase. Rolls back on failure. A 404 from the server is treated as already-deleted (idempotent). A 400 is classified best-effort as `RecordReferencedError` (the hook is the authoritative guard, the app owns the message).                                                                                                                       |
+| Méthode  | Signature                                                                         | Description                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create` | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>` | Crée un record sur PocketBase (id client préservé), puis le miroite vers Dexie.                                                                                                                                                                                                                                                                                                                                                        |
+| `update` | `(id: string, data: Partial<T>, options?: { merge?: boolean }) => Promise<T>`     | Écriture optimiste dans Dexie (incrémente le `_rev` local, jamais envoyé), puis PocketBase. En cas d'échec, restaure Dexie dans l'état et la révision précédents. Les stratégies de merge s'appliquent côté écriture par défaut ; `{ merge: false }` les saute pour une écriture destructrice (retrait d'une entrée à clé). Absent du cache : rattache d'abord le record serveur ; `RecordNotFoundError` quand il est absent des deux. |
+| `remove` | `(id: string) => Promise<void>`                                                   | Supprime définitivement dans Dexie et PocketBase. Rollback en cas d'échec. Un 404 du serveur est traité comme déjà supprimé (idempotent). Un 400 est classé best effort comme `RecordReferencedError` (le hook est la garde faisant foi, l'app possède le message).                                                                                                                                                                    |
 
-#### Batch & Upsert
+#### Batch et upsert
 
-| Method        | Signature                                                                                                         | Description                                                                                |
-| ------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `createBatch` | `() => CollectionBatch<T>`                                                                                        | Returns a chainable batch builder for this collection (one transaction).                   |
-| `upsert`      | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>`                                 | Sugar: one-operation batch upsert (update if the id exists server-side, create otherwise). |
-| `bulkCreate`  | `(items: (Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string })[], options?: PbBulkOptions) => Promise<T[]>` | Shorthand: create multiple records (client id preserved).                                  |
-| `bulkUpdate`  | `(items: { id, data: Partial<T> }[], options?: PbBulkOptions) => Promise<T[]>`                                    | Shorthand: update multiple records.                                                        |
-| `bulkUpsert`  | `(items: (Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string })[], options?: PbBulkOptions) => Promise<T[]>` | Shorthand: upsert multiple records.                                                        |
-| `bulkDelete`  | `(ids: string[], options?: PbBulkOptions) => Promise<void>`                                                       | Shorthand: delete multiple records.                                                        |
+| Méthode       | Signature                                                                                                         | Description                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `createBatch` | `() => CollectionBatch<T>`                                                                                        | Retourne un constructeur de batch chaînable pour cette collection (une transaction).        |
+| `upsert`      | `(data: Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string }) => Promise<T>`                                 | Sucre : upsert en batch à une opération (update si l'id existe côté serveur, create sinon). |
+| `bulkCreate`  | `(items: (Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string })[], options?: PbBulkOptions) => Promise<T[]>` | Raccourci : crée plusieurs records (id client préservé).                                    |
+| `bulkUpdate`  | `(items: { id, data: Partial<T> }[], options?: PbBulkOptions) => Promise<T[]>`                                    | Raccourci : met à jour plusieurs records.                                                   |
+| `bulkUpsert`  | `(items: (Omit<T, 'id' \| 'created' \| 'updated'> & { id?: string })[], options?: PbBulkOptions) => Promise<T[]>` | Raccourci : upsert plusieurs records.                                                       |
+| `bulkDelete`  | `(ids: string[], options?: PbBulkOptions) => Promise<void>`                                                       | Raccourci : supprime plusieurs records.                                                     |
 
-**Bulk chunking** — the `bulk*` operations split their items into batch-sized
-chunks so no request ever exceeds `PB_BATCH_MAX_REQUESTS` (50, PocketBase's
-default `batch.maxRequests`; the client is deliberately conservative and does
-not follow a more permissive server setting). `options.batchSize` forces a
-finer split. Rollback is **per chunk**: a chunk that fails rolls back its own
-Dexie mirror, but chunks already sent before it stay committed server-side
-and in Dexie. The first failing chunk throws the typed `PartialBatchError`:
-`committed` carries what the previous chunks actually wrote (records for
-create/update/upsert, ids for delete), `failedAt` is the index of the failing
-chunk's first item in the input, `cause` the original PocketBase error. No
-compensation is attempted — committed chunks are not re-deleted. A replay
-must pre-filter the ids already present **and accepted by the intention's
-target predicate** and send only the missing ones
-(`ProductsStore.createGroupPurchase`, `EventTodosStore.addTodos`); never re-send
-a committed chunk, and never upsert it on replay — the row may have changed
-meanwhile. Use `createSyncBatch()` when atomicity across collections matters
-more than size (it never splits: it refuses past the limit).
+**Découpage bulk** — les opérations `bulk*` découpent leurs items en chunks de taille batch pour qu'aucune requête ne dépasse `PB_BATCH_MAX_REQUESTS` (50, valeur par défaut de `batch.maxRequests` sur PocketBase ; le client est délibérément conservateur et ne suit pas un réglage serveur plus permissif). `options.batchSize` force un découpage plus fin. Le rollback est **par chunk** : un chunk qui échoue restaure son propre miroir Dexie, mais les chunks déjà envoyés avant lui restent commités côté serveur et dans Dexie. Le premier chunk en échec lève l'erreur typée `PartialBatchError` : `committed` contient ce que les chunks précédents ont réellement écrit (records pour create/update/upsert, ids pour delete), `failedAt` est l'index du premier item du chunk en échec dans l'entrée, `cause` l'erreur PocketBase d'origine. Aucune compensation n'est tentée — les chunks commités ne sont pas re-supprimés. Un rejeu doit pré-filtrer les ids déjà présents **et acceptés par le prédicat de cible de l'intention** et n'envoyer que les manquants (`ProductsStore.createGroupPurchase`, `EventTodosStore.addTodos`) ; ne jamais renvoyer un chunk commité, et ne jamais l'upsert au rejeu — la ligne a pu changer entre-temps. Utiliser `createSyncBatch()` quand l'atomicité entre collections compte plus que la taille (il ne découpe jamais : il refuse au-delà de la limite).
 
-`CollectionBatch<T>` — chainable, terminates with `send(): Promise<{ records: T[] }>`:
+`CollectionBatch<T>` — chaînable, se termine par `send(): Promise<{ records: T[] }>` :
 
 ```ts
 interface CollectionBatch<T> {
@@ -1233,29 +632,27 @@ interface CollectionBatch<T> {
 }
 ```
 
-#### Read (direct PocketBase)
+#### Lecture (PocketBase direct)
 
-| Method | Signature                                               | Description                                     |
-| ------ | ------------------------------------------------------- | ----------------------------------------------- |
-| `list` | `(params?: PbListOptions) => Promise<PaginatedList<T>>` | Paginated query directly to PocketBase.         |
-| `view` | `(id: string, params?: PbFetchOptions) => Promise<T>`   | Fetch a single record directly from PocketBase. |
+| Méthode | Signature                                               | Description                                           |
+| ------- | ------------------------------------------------------- | ----------------------------------------------------- |
+| `list`  | `(params?: PbListOptions) => Promise<PaginatedList<T>>` | Requête paginée directement vers PocketBase.          |
+| `view`  | `(id: string, params?: PbFetchOptions) => Promise<T>`   | Fetch d'un seul record directement depuis PocketBase. |
 
-#### Utility
+#### Utilitaires
 
-| Method           | Signature                              | Description                                                                                                                                                                                                                 |
-| ---------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getTable`       | `() => Table<T>`                       | Returns the underlying Dexie table for direct queries.                                                                                                                                                                      |
-| `collectionName` | getter                                 | Returns the PocketBase collection name.                                                                                                                                                                                     |
-| `clearLocal`     | `() => Promise<void>`                  | Clears the Dexie table + this collection's `syncMeta` cursors (logout / identity). Bumps the identity generation synchronously before touching Dexie: a fetch or realtime delivery started before the purge writes nothing. |
-| `resetCursor`    | `(scopeKey?: string) => Promise<void>` | Deletes this scope's delta cursor without touching local rows; the next fetch restarts from the epoch. Queued with the fetches of that scope, so an in-flight pass cannot overwrite it.                                     |
+| Méthode          | Signature                              | Description                                                                                                                                                                                                                                     |
+| ---------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getTable`       | `() => Table<T>`                       | Retourne la table Dexie sous-jacente pour des requêtes directes.                                                                                                                                                                                |
+| `collectionName` | getter                                 | Retourne le nom de la collection PocketBase.                                                                                                                                                                                                    |
+| `clearLocal`     | `() => Promise<void>`                  | Vide la table Dexie + les curseurs `syncMeta` de cette collection (logout / identité). Incrémente la génération d'identité de façon synchrone avant de toucher Dexie : un fetch ou une livraison realtime commencé avant la purge n'écrit rien. |
+| `resetCursor`    | `(scopeKey?: string) => Promise<void>` | Supprime le curseur delta de ce scope sans toucher aux lignes locales ; le fetch suivant repart de l'époque. Mis en file avec les fetchs de ce scope, donc une passe en vol ne peut pas l'écraser.                                              |
 
 ---
 
 ### `createSyncBatch(pb: PocketBase)`
 
-One atomic transaction across several collections. Every queued operation is
-sent by a single `pb.createBatch()`; if the server rejects any sub-request the
-whole batch rolls back — server-side and locally.
+Une transaction atomique sur plusieurs collections. Chaque opération mise en file est envoyée par un seul `pb.createBatch()` ; si le serveur rejette une sous-requête, tout le batch est annulé — côté serveur et localement.
 
 ```ts
 const batch = createSyncBatch(pb);
@@ -1264,81 +661,69 @@ batch.collection("event_materiel").create({ ...projection, loanId });
 const { records } = await batch.send();
 ```
 
-- `collection(name)` returns a chainable builder: `create`, `upsert`,
-  `update(id, data)`, `delete(id)`. Operations keep their call order.
-- Local mirrors are written optimistically before the call, collection by
-  collection. On failure each collection restores its snapshots and drops the
-  rows an optimistic upsert created — no orphan line anywhere. Collections
-  without a Dexie mirror (`teams`, `notifications`) are server-only.
-- Payloads are stripped of `id`/`created`/`updated` (create and upsert keep a
-  client id) and of the local `_rev`, exactly like the mono-collection batch.
-- Over `PB_BATCH_MAX_REQUESTS` (50) operations, `send()` throws
-  `SyncBatchLimitError` before any write — never a silent split.
-- `send()` returns `{ records }`: the server bodies in operation order, delete
-  legs omitted.
+- `collection(name)` retourne un constructeur chaînable : `create`, `upsert`, `update(id, data)`, `delete(id)`. Les opérations gardent leur ordre d'appel.
+- Les miroirs locaux sont écrits de façon optimiste avant l'appel, collection par collection. En cas d'échec, chaque collection restaure ses snapshots et supprime les lignes créées par un upsert optimiste — aucune ligne orpheline nulle part. Les collections sans miroir Dexie (`teams`, `notifications`) sont server-only.
+- Les charges utiles sont dépouillées de `id`/`created`/`updated` (create et upsert conservent un id client) et du `_rev` local, exactement comme le batch mono-collection.
+- Au-delà de `PB_BATCH_MAX_REQUESTS` (50) opérations, `send()` lève `SyncBatchLimitError` avant toute écriture — jamais de découpage silencieux.
+- `send()` retourne `{ records }` : les corps serveur dans l'ordre des opérations, les jambes delete omises.
 
 ---
 
 ### `mergeByKey<T>(key: string)`
 
-Factory that creates a merge strategy for array fields. Merges local and remote arrays by a unique key, preferring local values on conflict.
+Fabrique qui crée une stratégie de merge pour les champs tableau. Fusionne les tableaux local et distant par une clé unique, en préférant les valeurs locales en cas de conflit.
 
 ```ts
-// Example: merge the materiels lines of a loan by their key
+// Exemple : fusionner les lignes materiels d'un emprunt par leur clé
 mergeStrategies: {
   materiels: mergeByKey<MaterielLine>("materielId");
 }
 ```
 
-Le merge est **write-side** : il ne tourne que dans `update()`, au moment du
-push — `getOne` du record serveur, union par clé, push. Il annule l'effet d'un
-cache local périmé (une écriture tierce commitée mais pas encore livrée par SSE
-survit) et laisse ouverte la seule course getOne→push. Les upserts entrants
-(delta, SSE) écrivent le champ en bloc : aucune fusion côté réception.
+Le merge est **write-side** : il ne tourne que dans `update()`, au moment du push — `getOne` du record serveur, union par clé, push. Il annule l'effet d'un cache local périmé (une écriture tierce commitée mais pas encore livrée par SSE survit) et laisse ouverte la seule course getOne→push. Les upserts entrants (delta, SSE) écrivent le champ en bloc : aucune fusion côté réception.
 
-Une union par clé ne sait pas exprimer un retrait : toute écriture destructrice
-d'un champ stratégique passe `update(id, data, { merge: false })`.
+Une union par clé ne sait pas exprimer un retrait : toute écriture destructrice d'un champ stratégique passe `update(id, data, { merge: false })`.
 
 ---
 
 ### `useLiveQuery<T>(querier, deps?)`
 
-Svelte 5 reactive wrapper. Must be called from a component `<script>` block (requires `$effect` context).
+Wrapper réactif Svelte 5. Doit être appelé depuis un bloc `<script>` de composant (requiert un contexte `$effect`).
 
 ```ts
 const query = useLiveQuery(
   () => db.products.get(productId),
-  () => [productId], // optional reactive deps
+  () => [productId], // deps réactives optionnelles
 );
 
-// query.current  — latest value
-// query.isLoading — boolean
+// query.current  — dernière valeur
+// query.isLoading — booléen
 // query.error    — any
 ```
 
 ---
 
-### Query Options
+### Options de requête
 
-All fetches accept `PbFetchOptions`:
+Tous les fetchs acceptent `PbFetchOptions` :
 
 ```ts
 interface PbFetchOptions<T extends PbDoc = PbDoc> {
   filter?: string | [template: string, vars: Record<string, unknown>];
   epochFilter?: string | [template: string, vars: Record<string, unknown>];
-  // applied ONLY when the delta cursor is absent (bounds the initial population)
-  scopeKey?: string; // scopes the syncMeta delta cursor (collection:scope) —
-  // required whenever `filter` scopes the fetch (ex. per-event)
+  // appliqué UNIQUEMENT quand le curseur delta est absent (borne la population initiale)
+  scopeKey?: string; // scope le curseur delta de syncMeta (collection:scope) —
+  // requis dès que `filter` scope le fetch (par ex. par event)
   reconcileFilter?: (row: T) => boolean;
-  // rows eligible for the differential purge — a bounded fetch declares the
-  // same bound as its epochFilter (ADR 0008 §6), so out-of-window rows survive
-  expand?: string; // e.g. 'author,team'
-  fields?: string; // e.g. 'id,title,updated'
-  query?: Record<string, string>; // raw query params
+  // lignes éligibles à la purge par diff — un fetch borné déclare la
+  // même borne que son epochFilter (ADR 0008 §6), donc les lignes hors fenêtre survivent
+  expand?: string; // par ex. 'author,team'
+  fields?: string; // par ex. 'id,title,updated'
+  query?: Record<string, string>; // paramètres de requête bruts
 }
 
 interface PbSubscribeOptions extends PbFetchOptions {
-  record?: string; // specific record ID, or omit for '*'
+  record?: string; // id de record précis, ou omettre pour '*'
 }
 
 interface PbListOptions extends PbFetchOptions {
@@ -1348,115 +733,74 @@ interface PbListOptions extends PbFetchOptions {
 }
 ```
 
-> **Subscription filters are SERVER-side (ADR 0007 §5)** : `filter` is sent to
-> PocketBase, which delivers only the matching records — evaluated against the
-> subscription's frozen auth, not in the client handler. An event-scoped store
-> passes the SAME predicate as its fetch (`['eventId = {:eventId}', { eventId }]`);
-> a client-side guard would still receive every event's traffic and duplicate the
-> rule per store. On an event switch: `unsubscribeAll()` BEFORE the new
-> `subscribe({ filter })`, so the old filter never writes between the two. The
-> registration identity is the `topic + resolved filter + query` triple
-> (`ensureSubscribed`), so a store re-arms idempotently. `scopeKey`,
-> `epochFilter` and `reconcileFilter` are fetch-only (cursor scope,
-> initial-window bound, reconciliation perimeter) and are ignored by
-> `subscribe`.
+> **Les filtres de souscription sont CÔTÉ SERVEUR (ADR 0007 §5)** : `filter` est envoyé à PocketBase, qui ne livre que les records correspondants — évalué contre l'auth figée de la souscription, pas dans le handler client. Un store event-scoped passe le MÊME prédicat que son fetch (`['eventId = {:eventId}', { eventId }]`) ; une garde côté client recevrait quand même le trafic de tous les événements et dupliquerait la règle par store. Au changement d'événement : `unsubscribeAll()` AVANT le nouveau `subscribe({ filter })`, pour que l'ancien filtre n'écrive jamais entre les deux. L'identité d'enregistrement est le triplet `topic + filtre résolu + query` (`ensureSubscribed`), donc un store se ré-arme de façon idempotente. `scopeKey`, `epochFilter` et `reconcileFilter` sont réservés au fetch (scope de curseur, borne de fenêtre initiale, périmètre de réconciliation) et sont ignorés par `subscribe`.
 
-> **SSE naming (measured on PB 0.37.5, not re-measured on 0.41.1, probe T05)** : the SSE event is named
-> after the SUBSCRIBED pattern (`teamdocs/*` or `teamdocs/<id>`), not the
-> concrete record topic — a hand-rolled client must match on its own
-> subscription string and `record.id` in the payload. Delivery follows the
-> viewRule per record (cross-user delivery probed by
-> `scripts_dev/probe-t05-teamdocs-sse.ts`).
+> **Nommage SSE (mesuré sur PB 0.37.5, non re-mesuré sur 0.41.1, sonde T05)** : l'événement SSE porte le nom du MOTIF SOUSCRIT (`teamdocs/*` ou `teamdocs/<id>`), pas du topic concret du record — un client écrit à la main doit matcher sur sa propre chaîne de souscription et sur `record.id` dans la charge utile. La livraison suit la viewRule par record (livraison inter-utilisateurs sondée par `scripts_dev/probe-t05-teamdocs-sse.ts`).
 >
-> **Delivery rule timing (measured on PB 0.37.5, not re-measured on 0.41.1, probe T06)** : for an
-> `update` action the viewRule is evaluated on the POST-update record state —
-> a write that GRANTS a user visibility (e.g. adding them to `events.guestUsers`)
-> delivers that very update to them in real time. Subscribers therefore see a
-> record appear without any refetch the moment a rule clause starts covering
-> them (probed by `scripts_dev/probe-t06-rsvp-visibility.ts`, `--fixed` mode).
+> **Chronologie de la règle de livraison (mesurée sur PB 0.37.5, non re-mesurée sur 0.41.1, sonde T06)** : pour une action `update`, la viewRule est évaluée sur l'état du record APRÈS update — une écriture qui ACCORDE une visibilité à un utilisateur (par ex. l'ajouter à `events.guestUsers`) livre cet update même à cet utilisateur en temps réel. Les abonnés voient donc un record apparaître sans refetch dès qu'une clause de règle commence à les couvrir (sondé par `scripts_dev/probe-t06-rsvp-visibility.ts`, mode `--fixed`).
 
 ---
 
-## Usage in the Project
+## Usage dans le projet
 
-### 1. Store Setup — the 3-phase pattern
+### 1. Mise en place du store — le pattern en 3 phases
 
-Stores own one sync collection each and drive it through three phases. The
-realtime declaration is created by the DATA path (`loadCache` or the page
-scope), never by a separate `setupRealtime` capability:
+Les stores possèdent chacun une collection de sync et la pilotent en trois phases. La déclaration realtime est créée par le chemin de DONNÉES (`loadCache` ou le scope de page), jamais par une capacité `setupRealtime` séparée :
 
 ```ts
-await store.loadCache(); // Dexie → SvelteMap via bridgeToMap liveQuery + realtime declaration
-await store.syncInitial(); // PocketBase → Dexie — full fetch of the session (sessionCursor)
-// resync: store.syncRevalidate() — declarations stay at the supervisor
+await store.loadCache(); // Dexie → SvelteMap via bridgeToMap liveQuery + déclaration realtime
+await store.syncInitial(); // PocketBase → Dexie — full de session (sessionCursor)
+// resync : store.syncRevalidate() — les déclarations restent au superviseur
 ```
 
-Each store also declares its sync capabilities ONCE to the registry, in its
-constructor, by wrapping these existing methods (`syncRegistry.register(...)`
-— see « Sync registry » above). The architecture tests fail on a new
-`createSyncCollection` without a registered participant, so an unregistered
-store cannot slip through.
+Chaque store déclare aussi ses capacités de sync UNE fois au registre, dans son constructeur, en enveloppant ces méthodes existantes (`syncRegistry.register(...)` — voir « Registre de sync » ci-dessus). Les tests d'architecture échouent sur une nouvelle `createSyncCollection` sans participant enregistré, donc un store non enregistré ne peut pas passer entre les mailles.
 
-Logout delegates to the cache-identity path (`purgeLocal()` / `clearLocal()`) —
-see « Cache identity invariant » above.
+Le logout délègue au chemin d'identité du cache (`purgeLocal()` / `clearLocal()`) — voir « Invariant d'identité du cache » ci-dessus.
 
-On login, `GlobalState.refreshAuthAfterLogin()` splits the phases in two:
-identity purge + `loadCache` are the **navigation cut point** (it resolves
-there, so the redirect never shows another identity's cache), while
-`syncInitial` / `setupRealtime` keep running behind the navigation. The
-network outcome is exposed as `globalState.hydration` (`false` = incomplete
-sync, session kept in offline mode).
+Au login, `GlobalState.refreshAuthAfterLogin()` scinde les phases en deux : la purge d'identité + `loadCache` sont le **point de coupe navigation** (la promesse résout là, donc la redirection n'affiche jamais le cache d'une autre identité), tandis que `syncInitial` / `setupRealtime` continuent derrière la navigation. L'issue réseau est exposée par `globalState.hydration` (`false` = sync incomplète, session conservée en mode hors ligne).
 
-Store calls are SERIALISED by the lib, never joined (ADR 0008 §1): every
-`initialFetch`, `revalidate` and `resetCursor` of the same collection + scope
-runs in a FIFO queue, and each caller awaits its own pass. A `syncInitial()`
-issued while a revalidation is in flight therefore queues a full pass behind
-it instead of sharing the in-flight delta — `forceFull` is never absorbed.
-`syncReady` must stand for the store's own call, not for another caller's
-pass (`event-scoped-store-join.test.ts` pins the two-pass order).
+Les appels de store sont SÉRIALISÉS par la lib, jamais joints (ADR 0008 §1) : chaque `initialFetch`, `revalidate` et `resetCursor` d'une même collection + scope passe dans une file FIFO, et chaque appelant attend sa propre passe. Un `syncInitial()` émis pendant qu'une revalidation est en vol met donc une passe complète en file derrière elle au lieu de partager le delta en vol — `forceFull` n'est jamais absorbé. `syncReady` doit valoir pour l'appel du store lui-même, pas pour la passe d'un autre appelant (`event-scoped-store-join.test.ts` épingle l'ordre des deux passes).
 
-### 2. CRUD via the collection
+### 2. CRUD via la collection
 
-Components never call PocketBase directly. Stores go through the sync collection:
+Les composants n'appellent jamais PocketBase directement. Les stores passent par la collection de sync :
 
 ```ts
-// Create (client id optional — keepId seam)
+// Création (id client optionnel — seam keepId)
 const product = await productsCollection.create({ eventId, productName, ... });
 
-// Optimistic update with rollback
+// Update optimiste avec rollback
 await productsCollection.update(id, { who: [...] });
 
-// Delete
+// Suppression
 await productsCollection.remove(id);
 ```
 
-### 3. Batch and upsert
+### 3. Batch et upsert
 
 ```ts
-// Chain several operations into one atomic request
+// Chaîner plusieurs opérations en une seule requête atomique
 const batch = productsCollection.createBatch();
 for (const p of items) batch.update(p.id, { status: "archived" });
 const { records } = await batch.send();
 
-// Create-or-update decided server-side (id exists → update, else create)
+// Create-or-update décidé côté serveur (l'id existe → update, sinon create)
 const record = await productsCollection.upsert(data);
 const many = await productsCollection.bulkUpsert(items);
 ```
 
-### 4. Component Reactive Reads
+### 4. Lectures réactives des composants
 
-Components read from Dexie — via `bridgeToMap()` (SvelteMap-backed) or
-`useLiveQuery` — never directly from PocketBase.
+Les composants lisent Dexie — via `bridgeToMap()` (adossé à SvelteMap) ou `useLiveQuery` — jamais directement depuis PocketBase.
 
 ---
 
-## Database Schema (`aw-db.ts`)
+## Schéma de base de données (`aw-db.ts`)
 
-`EnkaDB` — one table per synced PocketBase collection (`id` primary key, `updated`
-index for the delta cursor) plus local-only tables:
+`EnkaDB` — une table par collection PocketBase synchronisée (clé primaire `id`, index `updated` pour le curseur delta) plus des tables locales :
 
 ```ts
-// Synced collections (pb-sync)
+// Collections synchronisées (pb-sync)
 (events,
   products,
   purchases,
@@ -1471,23 +815,21 @@ index for the delta cursor) plus local-only tables:
   ingredients,
   categories);
 
-// Local-only
-(recipeData, catalog); // Hugo static data
-productNeeds; // calculated needs (event.meals → recipes → ingredients)
+// Local uniquement
+(recipeData, catalog); // données statiques Hugo
+productNeeds; // besoins calculés (event.meals → recipes → ingredients)
 (nativeTeams, joinLinks); // caches
-syncMeta; // delta cursors — key `${collection}:${scopeKey}`
+syncMeta; // curseurs delta — clé `${collection}:${scopeKey}`
 ```
 
-Svelte 5 `$state` proxies are dereferenced at the pb-sync write boundary
-(`toPlain()` in `pb-collection.ts`) — IndexedDB `structuredClone` cannot clone
-proxies.
+Les proxies `$state` de Svelte 5 sont déréférencés à la frontière d'écriture de pb-sync (`toPlain()` dans `pb-collection.ts`) — le `structuredClone` d'IndexedDB ne sait pas cloner les proxies.
 
 ---
 
-## Error Handling
+## Gestion des erreurs
 
-- **CRUD rollback**: `update()` and `remove()` snapshot the local record before sending to PocketBase. On failure, the snapshot is restored.
-- **Batch rollback**: `createBatch().send()` snapshots all affected records before the optimistic phase. On failure, snapshots are restored and the rows a _new_ upsert created locally are deleted — no orphan line survives.
-- **Typed errors**: `RecordDeletedError` (404 on push — hard-deleted server-side), `RecordNotFoundError` (record absent from cache AND server — the caller may upsert or surface it) and `PartialBatchError` (a `bulk*` chunk failed after earlier chunks committed — `committed`, `failedAt`, `cause`), all exported from the barrel.
-- **Domain write errors (best effort)**: `create`, `update` and `remove` classify a rejection from the operation, the HTTP status and the field-error shape — never from the message text: `403` → `RecordForbiddenError`, `409` or a field `validation_not_unique` → `RecordConflictError`, `400` on `remove` → `RecordReferencedError`, other `400`s → `RecordValidationError`. The typed errors keep `status`, `response` and `cause`, so existing field-code mappings still work. A batch failure stays raw (`PartialBatchError.cause`). The server hook remains the authoritative guarantee (see `materiel-delete-guard.pb.js`); the app owns the user message.
-- **Unsubscription failures**: swallowed in `unsubscribeAll()` (non-blocking) — teardown never prevents identity transitions.
+- **Rollback CRUD** : `update()` et `remove()` prennent un snapshot du record local avant l'envoi à PocketBase. En cas d'échec, le snapshot est restauré.
+- **Rollback de batch** : `createBatch().send()` prend un snapshot de tous les records affectés avant la phase optimiste. En cas d'échec, les snapshots sont restaurés et les lignes qu'un _nouvel_ upsert a créées localement sont supprimées — aucune ligne orpheline ne survit.
+- **Erreurs typées** : `RecordDeletedError` (404 au push — supprimé définitivement côté serveur), `RecordNotFoundError` (record absent du cache ET du serveur — l'appelant peut upsert ou remonter l'erreur) et `PartialBatchError` (un chunk `bulk*` a échoué après le commit de chunks précédents — `committed`, `failedAt`, `cause`), toutes exportées par le barrel.
+- **Erreurs d'écriture métier (best effort)** : `create`, `update` et `remove` classent un rejet à partir de l'opération, du statut HTTP et de la forme de l'erreur de champ — jamais du texte du message : `403` → `RecordForbiddenError`, `409` ou un champ `validation_not_unique` → `RecordConflictError`, `400` sur `remove` → `RecordReferencedError`, les autres `400` → `RecordValidationError`. Les erreurs typées conservent `status`, `response` et `cause`, donc les mappings existants par code de champ fonctionnent toujours. Un échec de batch reste brut (`PartialBatchError.cause`). Le hook serveur reste la garantie faisant foi (voir `materiel-delete-guard.pb.js`) ; l'app possède le message utilisateur.
+- **Échecs de désabonnement** : avalés dans `unsubscribeAll()` (non bloquant) — le teardown n'empêche jamais les transitions d'identité.

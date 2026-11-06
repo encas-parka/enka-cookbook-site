@@ -276,7 +276,7 @@ meilleur effort) avant planification : une ligne créée par une version
 antérieure (id aléatoire) est mise à jour, jamais dupliquée. Le plafond d'un
 lot dépend de l'opération (12 lignes pour un changement d'événement, 24 pour
 une création) : au-delà, `SyncBatchLimitError` refuse l'opération entière —
-jamais de découpage. Table par opération : `db-sync/README.md` § Batch.
+jamais de découpage. Table par opération : `db-sync/README.md` § Opérations batch.
 
 ### Suppression d'un matériel
 

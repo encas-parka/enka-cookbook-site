@@ -6,7 +6,7 @@ visiteur, login — puis le rattrapage intra-session (resync), côté app
 le câblage auth/sync ou l'ordre des phases.
 Maintenance: mettre à jour quand l'ordre des phases, un seuil de resync ou le
 contrat de statut change. La référence d'API de la lib reste
-`../svelte-app/src/lib/db-sync/README.md` § Session orchestrator ; ce doc décrit
+`../svelte-app/src/lib/db-sync/README.md` § Orchestrateur de session (ADR 0005) ; ce doc décrit
 **qui appelle l'orchestrateur, dans quel ordre, et ce que l'utilisateur voit à
 chaque échec**.
 
@@ -133,8 +133,8 @@ celle du précédent laisserait son cache en place, sans purge ni fetch.
 La phase realtime de `startSession` déclare le topic utilisateur `user_<id>`
 au superviseur de session : la clé porte l'identité, un même compte ne crée
 pas de seconde déclaration. Détail du contrat et de la garde de livraison :
-[`db-sync/README.md`](../svelte-app/src/lib/db-sync/README.md) § _User topic
-(session declaration)_.
+[`db-sync/README.md`](../svelte-app/src/lib/db-sync/README.md) § Topic utilisateur
+(déclaration de session).
 
 ## 4. Déclencheurs de resync et seuils
 
@@ -295,8 +295,8 @@ déclarations au superviseur — topic utilisateur compris — **avant** que
 `user_*` de l'identité précédente : la clé porte l'identité, une nouvelle clé
 ne remplacerait pas l'ancienne. Une livraison tardive du topic d'une session
 close est ignorée par la garde d'identité du handler
-([`db-sync/README.md`](../svelte-app/src/lib/db-sync/README.md) § _User topic
-(session declaration)_). **La garantie porte sur ce que l'orchestrateur
+([`db-sync/README.md`](../svelte-app/src/lib/db-sync/README.md) § Topic utilisateur
+(déclaration de session)). **La garantie porte sur ce que l'orchestrateur
 possède** : les fetchs
 déclenchés par une page (`initializeForEvent`, `ProductsStore.initialize`) ou
 déjà en vol ne sont pas filtrés par ce drapeau — l'un d'eux peut encore partir

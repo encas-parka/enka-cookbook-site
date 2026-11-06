@@ -383,14 +383,19 @@ donc la purge locale par `reconcile` fait le reste.
 
 Avec deux comptes dev (`ghald`, `marion`) :
 
-- create : owners/members contiennent l'auth → 200 ; owners sans auth → 403 ;
-- update/delete par un non-owner → 403 ;
-- update/delete par un owner → 200 ;
+- create : owners/members contiennent l'auth → 200 ; owners sans auth → 400
+  (PB enveloppe l'échec de `createRule` en `BadRequestError`) ;
+- update par un non-owner → 404 ; delete par un non-owner → 404 (la règle PB
+  sert de filtre de fetch : PB ne répond pas 403) ;
+- update par un owner → 200 ; delete par un owner → 204 ;
 - `leave-team` par un membre → 200, retiré de `members`/`owners` ;
+- `leave-team` par un non-membre → 403 ;
 - `leave-team` par le dernier owner → 400 ;
 - `removeMember` d'un owner par un owner → 200 ; dernier owner → refus ;
-- `owners` contenant un non-membre → refus du hook ;
-- `invite-to-team` par un non-owner → 403 si owner-only.
+- `owners` contenant un non-membre → 400 (garde) ;
+- `invite-to-team` par un non-owner → 403 ;
+- invitation d'un membre déjà présent en owner → `already_member` (pas de
+  promotion ; la promotion passe par `updateMemberRole`).
 
 ### 6.3 Migration et rejeu
 
@@ -408,7 +413,7 @@ Deux navigateurs / deux comptes :
 
 1. Owner promeut un membre en owner, le rétrograde, le retire.
 2. Membre non-owner tente de modifier l'équipe (UI absente) et via l'API
-   (403).
+   (404, la règle PB sert de filtre de fetch).
 3. Membre quitte l'équipe ; l'équipe disparaît de son UI après resync.
 4. Dernier owner tente de quitter → message, action refusée.
 5. `isPublic` n'apparaît plus dans les formulaires.

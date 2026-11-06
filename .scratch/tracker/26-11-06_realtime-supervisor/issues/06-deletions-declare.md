@@ -7,15 +7,15 @@ handle et son compteur de génération.
 
 **Blocked by:** 05.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Une tombstone reçue en direct est mirroirée puis purge sa cible, par le
+- [x] Une tombstone reçue en direct est mirroirée puis purge sa cible, par le
       superviseur.
-- [ ] Le garde anti-rejeu et le plafond de tentatives par cible sont
+- [x] Le garde anti-rejeu et le plafond de tentatives par cible sont
       conservés.
-- [ ] La suppression d'une tombstone par le cron serveur nettoie le miroir
+- [x] La suppression d'une tombstone par le cron serveur nettoie le miroir
       local sans toucher la cible.
-- [ ] Le reset de session retire la déclaration ; une livraison tardive ne
+- [x] Le reset de session retire la déclaration ; une livraison tardive ne
       touche ni le miroir ni une cible de la nouvelle identité.
-- [ ] Le drain local (boot, revalidation) est inchangé.
-- [ ] Aucun handle ni compteur de génération propre au canal ne subsiste.
+- [x] Le drain local (boot, revalidation) est inchangé.
+- [x] Aucun handle ni compteur de génération propre au canal ne subsiste.

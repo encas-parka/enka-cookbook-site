@@ -1,23 +1,183 @@
-# pb-sync
+# db-sync
 
 Offline-first synchronization layer bridging **PocketBase** (remote) and **Dexie / IndexedDB** (local).
 
+**Reading order.** Start with § Architecture — the layers, the session
+lifecycle, and how the app plugs in. Then go to the section that owns the
+question you have: transfer and cursors (`pb-collection`), session and identity
+(registry + orchestrator), realtime (supervisor + adapter + wiring), or
+observability (presence).
+
+- [Architecture](#architecture) — layers, responsibilities, session lifecycle, app integration
+- [Deployment prerequisites](#deployment-prerequisites) — the batch API must be enabled server-side
+- [Session cursor invariant](#session-cursor-invariant) — full session fetch vs delta
+- [Fetch write invariants (ADR 0008 §3-7)](#fetch-write-invariants-adr-0008-3-7) — what a fetch is allowed to write
+- [Cache identity invariant](#cache-identity-invariant) — purge, generations, tombstones
+- [Sync registry (ADR 0005)](#sync-registry-adr-0005) — who participates, with which data capabilities
+- [Session orchestrator (ADR 0005)](#session-orchestrator-adr-0005) — start, resync, suspend, end
+- [Create idempotency seam](#create-idempotency-seam) · [Upsert primitive](#upsert-primitive)
+- Realtime: [supervisor](#realtime-supervisor-nucleus) · [transport adapter](#realtime-transport-adapter-pocketbase) · [session wiring](#session-realtime-wiring-session-realtimets) · [SDK conformance](#realtime-sdk-conformance-client-only)
+- [Flow Diagrams](#flow-diagrams) — the four detailed sequences
+- [Modules](#modules) — one line per file, grouped by responsibility
+- [API Reference](#api-reference) · [Usage in the Project](#usage-in-the-project) · [Database Schema](#database-schema-aw-dbts) · [Error Handling](#error-handling)
+
 ## Architecture
 
+`db-sync` is the single seam between the PocketBase server and the Svelte app.
+A component never talks to PocketBase and never to IndexedDB: it **reads** from
+a reactive view over Dexie, and **writes** through a sync collection. Everything
+the layer promises follows from that split — the local cache is what the UI
+renders, and the network only moves it forward.
+
+Three consequences worth stating up front, because they shape every module
+below:
+
+1. **The cache is not a mirror of the last request; it is the working set.** A
+   read never waits for the network, a write is visible before the server
+   answers, and a failed write rolls back. That is why the layer owns cursors,
+   tombstones and identity generations rather than leaving them to callers.
+2. **Nothing here promises delivery.** PocketBase acknowledges a _batch_ of
+   realtime topics (`204` for the whole list), never a single topic, and never
+   proves that a server-side filter let an event through. So the realtime
+   module publishes a **submission** verdict, not a liveness of each
+   subscription (ADR 0011, § Realtime supervisor).
+3. **One owner per concern.** Fetch queueing, identity purging, realtime
+   declarations and the session lifecycle each live in exactly one module; the
+   rest of the code asks that owner. The tests assert the ownership boundaries
+   (architecture suite), so a new participant cannot quietly bypass them.
+
+### The layers, and what each one owns
+
+```mermaid
+flowchart TD
+    subgraph APP["Application — Svelte 5"]
+        UI["pages & components"]
+        STORES["stores<br/>one sync collection per domain"]
+    end
+    subgraph LIB["db-sync"]
+        ENGINE["fetch engine<br/>createSyncCollection"]
+        REG["session registry<br/>participants · scopes · data capabilities"]
+        ORC["session orchestrator<br/>startSession · endSession · resync"]
+        RT["realtime<br/>supervisor + transport adapter"]
+        PRES["presence<br/>derived connectivity"]
+    end
+    CACHE[("Dexie / IndexedDB<br/>mirrors · tombstones · cursors")]
+    PB[("PocketBase")]
+
+    UI -->|"read"| CACHE
+    UI -->|"write"| STORES
+    STORES --> ENGINE
+    ENGINE <-->|"delta fetch · upsert · batch"| PB
+    ENGINE <--> CACHE
+    RT <-->|"SSE: PB_CONNECT + topics"| PB
+    RT -->|"apply records"| CACHE
+    ORC --> REG
+    ORC --> ENGINE
+    ORC --> RT
+    ENGINE --> PRES
+    RT --> PRES
 ```
-┌─────────────┐     createSyncCollection()     ┌──────────┐
-│ PocketBase  │ ◄────── CRUD / Batch ─────────► │  Dexie   │
-│  (remote)   │ ◄────── realtime events ─────── │ (local)  │
-└─────────────┘                                 └────┬─────┘
-                                                     │
-                                               useLiveQuery()
-                                               bridgeToMap()
-                                                     │
-                                               ┌──────▼──────┐
-                                               │  Svelte 5   │
-                                               │ components  │
-                                               └─────────────┘
+
+| Responsibility                                        | Lives in                                                                   | The invariant it is accountable for                                                                                                   |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Remote ↔ local transfer, ordering, cursors            | `pb-collection.ts` (`createSyncCollection`)                                | one FIFO queue per collection + scope; a delta never joins or cancels a full fetch; the cursor never goes backwards (ADR 0008 §1, §5) |
+| Which cache rows a fetch may touch                    | `pb-collection.ts` + `reconcileFilter`                                     | a differential purge only removes rows the caller authorized (ADR 0008 §4)                                                            |
+| Telling identities apart                              | collection generation (`clearLocal`) + orchestrator session generation     | a pass started before a purge writes nothing (ADR 0008 §2, ADR 0007)                                                                  |
+| Deletions                                             | `deletions-channel.ts` + the Dexie `deletions` mirror                      | a tombstone is mirrored, then purges its target; replayed once, bounded retries (ADR 0006)                                            |
+| What must be synced for the current session           | `registry.ts` + `register-sync-stores.ts`                                  | every participant declares its scopes and data capabilities, never realtime ones (ADR 0005)                                           |
+| When a session starts, resyncs and ends               | `session-orchestrator.ts`                                                  | purge → cache → network, and realtime reset before the identity is erased (ADR 0005, ADR 0007)                                        |
+| Realtime declarations and their fate                  | `realtime-supervisor.ts` + `realtime-transport.ts` + `session-realtime.ts` | one owner of declarations and calls; a batch is the unit of ack, rejection and cleanup (ADR 0011)                                     |
+| What the UI is allowed to say about connectivity      | `presence.ts` (+ `presence-runtime.ts`)                                    | the status is a projection of dated observations, never the last pass's opinion (ADR 0007 §6, ADR 0009)                               |
+| What a read or a write costs when the network is down | `read-observations.ts`, the optimistic write path                          | an observed transport failure is datable; a write rolls back instead of lying                                                         |
+
+### The session lifecycle
+
+Everything above is scoped to a session — one identity, one cache, one set of
+declarations. The orchestrator runs that lifecycle; the app triggers it.
+
+```mermaid
+flowchart TD
+    START(["app boot"]) --> AUTH{"valid token?"}
+    AUTH -->|"no"| VIS["visitor<br/>public cache only · no SSE"]
+    AUTH -->|"yes"| PURGE["purge identity if the localStorage marker differs"]
+    PURGE --> CACHE["loadCache — liveQuery bridges + session declarations<br/>navigation cut point: the UI may navigate here"]
+    CACHE --> NET["syncInitial — full session fetch (sessionCursor)"]
+    NET --> REC["reconcile — one batch; acked or unacked"]
+    REC --> LIVE(["live session"])
+    LIVE -->|"login / identity change"| END["endSession — park signals → withdraw declarations → purge → erase auth"]
+    LIVE -->|"logout"| END
+    LIVE -->|"identity changed in another tab"| SUSP["suspend — signals and transport closed, cache kept"]
+    END --> AUTH
+    SUSP --> AUTH
 ```
+
+Two details that the diagram hides and that bite when changed:
+
+- the **navigation cut point** is `loadCache`, not the network: the UI never
+  waits for a fetch to render another identity's cache (see § Usage in the
+  Project, “the 3-phase pattern”);
+- a **resync** (visibility change, `online`, SSE reconnect, `403` recovery) never
+  re-arms declarations: it asks the supervisor to reconcile, and the declarations
+  live for the whole session (ADR 0011).
+
+### The three flows of one screen
+
+```mermaid
+flowchart LR
+    UI["component"]
+    DEX[("Dexie")]
+    PB[("PocketBase")]
+    COL["sync collection"]
+
+    UI -->|"1. read"| DEX
+    UI -->|"2. write"| COL
+    COL -->|"optimistic + rollback"| DEX
+    COL -->|"batch / upsert"| PB
+    PB -->|"3. SSE event"| RT["supervisor → handler"]
+    RT -->|"apply record"| DEX
+    PB -->|"delta fetch"| COL
+    COL -->|"upsert + cursor, same transaction"| DEX
+```
+
+The detailed sequences (delta fetch, realtime turn, optimistic CRUD, batch
+atomicity) are in § Flow Diagrams. Their three shared rules:
+
+- **the write path never trusts the server's answer alone** — the optimistic row
+  is rolled back if the batch fails, and the echo that comes back through SSE or
+  the next delta is idempotent;
+- **the read path never trusts a single source** — a component renders Dexie,
+  which is fed by both the fetch engine and the realtime handlers;
+- **the realtime path is a hint, not a source of truth** — a missed event is
+  caught by the next resync (session full fetch for grant-bound collections),
+  never repaired by trusting the SSE alone.
+
+### How the app plugs in
+
+- `stores/register-sync-stores.ts` is imported **first** in `main.ts`: it
+  declares every participant (id, scopes, data capabilities) before any session
+  starts. A store that imports lazily is invisible to the orchestrator — the
+  architecture suite fails on an unregistered collection.
+- Each store owns one sync collection and drives it through the three phases
+  (`loadCache` → `syncInitial` → `syncRevalidate`); the realtime declaration is
+  created by that **data path**, never by a separate “setup realtime” call
+  (ADR 0011).
+- The app never calls PocketBase for synced data: writes go through the
+  collection (optimistic + batch), reads go through the Dexie bridges.
+- `GlobalState` owns the identity lifecycle and hands the orchestrator a status
+  callback; `main.ts` wires the browser triggers (visibility, `pageshow`,
+  `online`, SSE reconnect) to it.
+
+### What this layer deliberately does not do
+
+- **No reconnect logic of its own.** The SDK reconnects the single
+  `EventSource` with its own backoff; the layer observes the connection and
+  debounces a _stable_ loss (3 s) before showing a degraded status.
+- **No per-collection realtime verdict.** One socket, one batch: a failure is
+  global by construction.
+- **No canary or heartbeat.** A delivery probe would need a server hook and
+  would prove nothing an observer can see (ADR 0011, Alternatives).
+- **No server settings negotiation.** The batch API must be enabled server-side
+  (see § Deployment prerequisites); the client bound is a compile-time constant.
 
 ---
 
@@ -692,8 +852,10 @@ socket state, which is already down.
 
 What this suite does NOT prove: the server facts. `204` for the whole list,
 `isSameAuth` → `403`, silence on an invalid filter and the topic/length caps
-stay as measured on PocketBase 0.37.5 (ADR 0011) while the runtime is 0.41.1;
-their runtime re-confirmation belongs to the final click-through pass.
+were measured on PocketBase 0.37.5 (ADR 0011) while the runtime is 0.41.1. The
+06-11 two-browser click-through ran on 0.41.1 without any observed divergence;
+a formal re-measurement of each fact still belongs to the next PocketBase
+version bump (ADR 0011, § Consequences).
 
 ---
 
@@ -757,8 +919,8 @@ PocketBase pushes events via SSE. pb-sync mirrors them to Dexie, triggering reac
 The set of SDK subscription sites is pinned by `__tests__/architecture.test.ts` (describe "périmètre des souscriptions temps réel"): a classified inventory whose final perimeter is two emitter sites of `realtime-transport.ts` (`#register`, `#armSignal`) plus the `locks` exemption (`exempt`, page-scoped, one topic per edited record). A site is any `realtime.subscribe(` or `collection(...).subscribe(` call **whatever the receiver** (`pb`, `#client`, a local variable); the scan normalizes whitespace first, because a multiline call (`pbClient\n .collection(...)\n .subscribe(`) escapes a line-by-line grep. Each declared site is anchored to its symbol (definition found in the source, subscription call within a context window), so a site moved out of its symbol turns the suite red. Dexie `liveQuery(...).subscribe(` and internal `presence.subscribe(` are not sites; a counter-proof in the suite demonstrates it. The transport's client-side contract (single `EventSource`, POST body, whole-list `204`, non-disconnecting `4xx`, reconnection, rejected-listener) is pinned separately by `__tests__/realtime-sdk-conformance.test.ts` against the real SDK — see § Realtime SDK conformance.
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
 sequenceDiagram
+%%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
     participant UI as Component
     participant LQ as liveQuery
     participant DX as Dexie
@@ -810,8 +972,8 @@ batch), so the local `_rev` disappears — it only marks a pending write — and
 new `updated` becomes the visible signal.
 
 ```mermaid
-%%{"init": {"theme": "base", "themeVariables": {"background":"#f8f9fa","primaryColor":"#e8f0fe","secondaryColor":"#fef3e2","tertiaryColor":"#e8f5e9","lineColor":"#555","fontSize":"13px"}, "sequence": {"wrap":true,"width":180,"actorMargin":70,"messageMargin":36,"boxMargin":10,"noteMargin":10}}}%%
 sequenceDiagram
+%%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
     participant UI as Service
     participant SC as Sync
     participant DX as Dexie
@@ -899,8 +1061,8 @@ The app maps the limit to an actionable message (reduce the loan lines); the
 loan is refused as a whole, never saved in successive transactions.
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
 sequenceDiagram
+%%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
     participant UI as Service
     participant B as Batch
     participant DX as Dexie
@@ -930,24 +1092,47 @@ sequenceDiagram
 
 ## Modules
 
-| File                       | Purpose                                                                                                          |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                                                           |
-| `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)                                          |
-| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, data capabilities                                               |
-| `session-orchestrator.ts`  | Session orchestrator (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity`                  |
-| `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)                                            |
-| `pb-sync.ts`               | Barrel export — single entry point for stores                                                                    |
-| `presence.ts`              | Derived connectivity — pure reducer over dated observations (no imports, no timers)                              |
-| `realtime-supervisor.ts`   | Realtime declarations + batch submissions — pure nucleus over an injected port (no imports)                      |
-| `realtime-transport.ts`    | PocketBase adapter of the port — topic translation, per-declaration handles, `PB_CONNECT` + debounced disconnect |
-| `session-realtime.ts`      | Session wiring — one supervisor/transport instance, status projection, `open`/`close`/`reset` session signals    |
-| `read-observations.ts`     | Read outcomes emitted by `runFetch` (`ok` / `transport-failure`) — pure seam, no imports                         |
-| `presence-runtime.ts`      | Browser `online`/`offline` wiring + health probe while the server is unreachable                                 |
-| `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                                                       |
-| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap                                          |
-| `aw-types.ts`              | `PbDoc` canonical shape + merge strategies                                                                       |
-| `use-live-query.svelte.ts` | Svelte 5 reactive wrapper around Dexie `liveQuery`                                                               |
+Grouped by the responsibility they answer for (see § Architecture): a module
+belongs to exactly one group, and the group names the owner.
+
+**Transfer — remote ↔ local**
+
+| File                       | Purpose                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------ |
+| `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`), HTTP response seam for presence    |
+| `pb-collection.ts`         | `createSyncCollection()` — CRUD, batch, upsert, delta fetch, cursors, realtime application |
+| `intent-key.ts`            | Client-generated id reused across attempts of one submission (create idempotency)          |
+| `aw-db.ts`                 | Dexie schema (`EnkaDB`) + the `syncMeta` cursor table                                      |
+| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap                    |
+| `aw-types.ts`              | Canonical `PbDoc` shape + merge strategies                                                 |
+| `pb-types.ts`              | Shared TypeScript types (`PbFetchOptions`, `PbSyncOptions`…)                               |
+| `use-live-query.svelte.ts` | Svelte 5 wrapper around Dexie `liveQuery` (one-shot reads)                                 |
+| `pb-sync.ts`               | Barrel export — the single entry point for stores                                          |
+
+**Session**
+
+| File                      | Purpose                                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------- |
+| `registry.ts`             | Session registry (ADR 0005) — participants, scopes, **data** capabilities                    |
+| `session-orchestrator.ts` | Session lifecycle (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity` |
+| `deletions-channel.ts`    | Tombstone channel (ADR 0006) — mirrors a deletion then purges its target                     |
+
+**Realtime**
+
+| File                        | Purpose                                                                                                         |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `realtime-supervisor.ts`    | Declarations + batch submissions — pure nucleus over an injected port (no imports)                              |
+| `realtime-transport.ts`     | PocketBase adapter of the port — topic translation, per-declaration removal, `PB_CONNECT`, debounced disconnect |
+| `session-realtime.ts`       | Session wiring — one supervisor/transport instance, outcome observation, status projection, open/close/reset    |
+| `realtime-auth-mismatch.ts` | `403` classification of a realtime submission (`isSameAuth`) for diagnostics                                    |
+
+**Observability**
+
+| File                   | Purpose                                                                                  |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| `presence.ts`          | Derived connectivity — pure reducer over dated observations (no imports, no timers)      |
+| `presence-runtime.ts`  | Browser `online`/`offline` wiring + health probe while the server is unreachable         |
+| `read-observations.ts` | Read outcomes emitted by `runFetch` (`ok` / `transport-failure`) — pure seam, no imports |
 
 ---
 

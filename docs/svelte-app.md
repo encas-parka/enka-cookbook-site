@@ -10,7 +10,7 @@ Svelte 5 (runes `$state`/`$props`/`$derived`/`$derived.by`/`$effect`) · Vite ·
 ## Architecture — 3 couches offline-first
 
 ```
-PocketBase (remote)  ↔  pb-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  ↔  stores `*.svelte.ts`  ↔  composants
+PocketBase (remote)  ↔  db-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  ↔  stores `*.svelte.ts`  ↔  composants
 ```
 
 - Entrée unique : `import { createSyncCollection, bridgeToMap, db, pb } from "$lib/db-sync/pb-sync"`.

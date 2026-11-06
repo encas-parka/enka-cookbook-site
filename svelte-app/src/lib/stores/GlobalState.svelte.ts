@@ -20,9 +20,9 @@ import {
 import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import {
   getSessionRealtime,
-  onSessionRealtimeStatus,
   openSessionRealtime,
 } from "$lib/db-sync/session-realtime";
+import { wireRealtimePresence } from "./realtime-presence";
 import { route } from "$lib/router";
 
 /**
@@ -68,11 +68,7 @@ function parseExternalIdentity(
  * débouncée) le dégrade ; `null` clos la session. Enregistré au chargement —
  * aucun transport créé tant qu'aucune déclaration n'existe.
  */
-onSessionRealtimeStatus((state) => {
-  if (state === "up") presence.recordSseUp();
-  else if (state === "down") presence.recordSseDown();
-  else presence.recordSessionEnded();
-});
+wireRealtimePresence();
 
 /**
  * Orchestrateur de session (ADR 0005) — singleton app-side : la lib est

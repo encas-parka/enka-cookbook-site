@@ -38,8 +38,11 @@ nommée, pas contournée.
 > run du superviseur par la suite de conformité (`realtime-sdk-conformance`),
 > contre le `RealtimeService` réel. Les faits **serveur** (204 pour la liste,
 > `isSameAuth`, silence des filtres, plafonds de topics) restent mesurés sur
-> **0.37.5** : aucune suite hors serveur ne peut les rejouer, leur
-> re-confirmation appartient à la passe click-through sur PocketBase local.
+> **0.37.5** : aucune suite hors serveur ne peut les rejouer. La passe
+> click-through à deux navigateurs du 06-11, jouée sur le PocketBase local en
+> **0.41.1**, n'a montré aucun écart (soumissions accusées, récupération `403`
+> par socket recyclée, livraisons après reconnexion) ; la re-mesure formelle de
+> chaque fait reste due à la prochaine montée de version.
 
 ## Décision
 

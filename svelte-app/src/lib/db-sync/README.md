@@ -558,9 +558,11 @@ The nucleus has no module state; the **wiring** owns the one session instance,
 so the home is a named module rather than the `pb` singleton:
 
 - `createSessionRealtime(client)` is the test factory (fake SDK, isolated
-  instance); `getSessionRealtime()` lazily builds the production instance over
-  the `pb` singleton on the first declaration (a boot without subscriptions
-  never arms the adapter's `PB_CONNECT`);
+  instance); `getSessionRealtime()` builds the production instance over the
+  `pb` singleton on first use (first declaration, reconcile or getter). The
+  nucleus constructor registers `onConnect`, so building the supervisor arms
+  the adapter's `PB_CONNECT` immediately — the laziness is on the instance,
+  not on the signal;
 - `declare(declaration)` declares then reconciles immediately — a scope added
   outside a session loop (event page opened, scope transition) must reach the
   transport without waiting for the next resync. Reconciliation policy lives

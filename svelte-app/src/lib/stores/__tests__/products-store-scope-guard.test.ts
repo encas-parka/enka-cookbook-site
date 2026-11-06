@@ -122,20 +122,21 @@ describe("ProductsStore — garde de transition de scope", () => {
       const first = productsStore.initialize(TEST_EVENT_ID);
       await waitForTick(1);
       await productsStore.initialize(OTHER_EVENT_ID);
+      // Les déclarations des deux collections partent sur des lots successifs.
+      await waitForTick(1);
       const expected = pb.filter("eventId = {:eventId}", {
         eventId: OTHER_EVENT_ID,
       });
-      // Seul le filtre de la dernière initialisation est abonné (une
-      // déclaration par collection concernée) ; l'init dépassée n'abonne pas
-      // celui de l'event quitté.
-      expect(subs.calls.length).toBeGreaterThan(0);
-      expect(subs.calls.every((call) => call === expected)).toBe(true);
+      // Une déclaration par collection concernée (products + purchases), au
+      // filtre de la DERNIÈRE initialisation : la perte de l'une des deux
+      // doit rougir ici.
+      expect(subs.calls).toEqual([expected, expected]);
 
       // L'init dépassée se réveille : elle abandonne au lieu de ré-armer
       // l'ancien event.
       releaseFirst();
       await first;
-      expect(subs.calls.every((call) => call === expected)).toBe(true);
+      expect(subs.calls).toEqual([expected, expected]);
     } finally {
       fake.collection = originalCollection;
       subs.restore();

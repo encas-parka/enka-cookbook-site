@@ -249,6 +249,23 @@ export class RealtimeSupervisor {
     return true;
   }
 
+  /**
+   * Même règle de vivacité, restreinte à un sous-ensemble de clés : la règle
+   * vit ici, pas chez chaque appelant. Une clé absente (déclaration déjà
+   * retirée) rend le sous-ensemble non vivant ; un ensemble vide suit la
+   * règle globale (socket haute).
+   */
+  liveFor(keys: readonly string[]): boolean {
+    if (!this.#port.connected) return false;
+    if (keys.length === 0) return true;
+    for (const key of keys) {
+      const entry = this.#declarations.get(key);
+      if (!entry) return false;
+      if (entry.state !== "acked" && entry.state !== "submitted") return false;
+    }
+    return true;
+  }
+
   async #drain(): Promise<void> {
     try {
       do {

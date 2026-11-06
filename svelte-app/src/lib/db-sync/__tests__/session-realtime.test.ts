@@ -55,6 +55,7 @@ describe("session-realtime — foyer de l'instance", () => {
     expect(settled).toHaveBeenCalledWith(
       [expect.objectContaining({ key: "events_1" })],
       { status: "accepted", topics: ["PB_CONNECT", "events/*"] },
+      undefined,
     );
   });
 

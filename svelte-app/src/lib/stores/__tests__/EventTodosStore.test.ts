@@ -105,7 +105,9 @@ function failFirstSubscription(
     collection.subscribe = (topic, cb, options) => {
       if (!failed) {
         failed = true;
-        return Promise.reject(new Error("subscribe failed (offline)"));
+        return Promise.reject(
+          Object.assign(new Error("subscribe refused"), { status: 400 }),
+        );
       }
       return originalSubscribe(topic, cb, options);
     };
@@ -311,9 +313,11 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     try {
       await eventTodosStore.initializeForEvent(EVENT_A);
       await waitForTick(2);
-      // Rejet de transport : la déclaration reste enregistrée (en vol), le
-      // superviseur la rejoue — ce n'est plus à `ensureRealtime` de ré-armer.
-      expect(eventTodosStore.isRealtimeActive).toBe(true);
+      // Rejet de protocole : la déclaration reste enregistrée (`unacked`),
+      // mais le participant n'est pas vivant et l'erreur est exposée.
+      const rejected = syncRegistry.get("event_todos");
+      expect(rejected?.realtimeActive).toBe(true);
+      expect(rejected?.realtimeLive).toBe(false);
     } finally {
       first.restore();
     }
@@ -322,10 +326,12 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(participant?.setupRealtime).toBeDefined();
     expect(participant?.resetRealtime).toBeDefined();
 
-    // La réconciliation suivante re-souscrit (aucun écouteur orphelin).
+    // La réconciliation suivante re-soumet (aucun écouteur orphelin) et le
+    // participant redevient vivant.
     await reconcileSessionRealtime();
     await waitForTick(2);
-    expect(eventTodosStore.isRealtimeActive).toBe(true);
+    expect(participant!.realtimeActive).toBe(true);
+    expect(participant!.realtimeLive).toBe(true);
 
     // Le stub délivre le filtre du scope courant.
     fake.emit(

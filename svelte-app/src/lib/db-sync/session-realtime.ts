@@ -6,15 +6,18 @@
  * il assemble l'adaptateur SDK (`realtime-transport.ts`) et le superviseur
  * (`realtime-supervisor.ts`) sur le client PocketBase de l'application,
  * expose l'instance de session et les points d'entrée que l'orchestrateur
- * utilisera (ticket 09 : `reconcile`, `reset`, `diagnostics`).
+ * utilise (`reconcile`, `reset`, `diagnostics`).
  *
- * Le superviseur est créé **paresseusement**, à la première déclaration : un
- * boot sans souscription n'arme pas le signal `PB_CONNECT` de l'adaptateur.
+ * Le superviseur est créé **paresseusement**, au premier usage (déclaration,
+ * réconciliation ou lecture). Le constructeur du noyau enregistre `onConnect`,
+ * donc créer le superviseur arme aussitôt le signal `PB_CONNECT` de
+ * l'adaptateur : la paresse porte sur l'instance, pas sur le signal.
  *
  * Observation des issues de lot : `onSettled` expose, au câblage seul, le
- * résultat d'un envoi (déclarations + issue). Les collections s'en servent
- * pour leur `ref.established` et le classement d'un `403` — l'état affiché
- * reste dérivé de `diagnostics()`, jamais instrumenté en parallèle.
+ * résultat d'un envoi (déclarations + issue, ou `null` sur échec de
+ * transport). Les collections s'en servent pour leur `ref.established` et le
+ * classement d'un `403` — l'état affiché reste dérivé de `diagnostics()`,
+ * jamais instrumenté en parallèle.
  *
  * @module db-sync/session-realtime
  */
@@ -36,13 +39,15 @@ import {
 
 /**
  * Auditeur d'une issue de lot. Reçoit les déclarations réellement soumises et
- * l'issue du transport. Un échec de transport (`submit` rejette) n'appelle
- * pas l'auditeur : les déclarations restent en vol, « en attente n'est pas
- * morte ».
+ * l'issue du transport. Un échec de transport (`submit` rejette) appelle
+ * aussi l'auditeur, avec `outcome === null` et la cause : une déclaration dont
+ * l'envoi n'a pas abouti n'est pas `established`, même si le superviseur la
+ * garde en vol pour un rejeu.
  */
 export type RealtimeSettlementListener = (
   declarations: readonly RealtimeDeclaration[],
-  outcome: RealtimeSubmissionOutcome,
+  outcome: RealtimeSubmissionOutcome | null,
+  failure?: unknown,
 ) => void;
 
 export interface SessionRealtime {
@@ -67,6 +72,24 @@ export function createSessionRealtime(
   const transport = createRealtimeTransport(client);
   const settlers = new Set<RealtimeSettlementListener>();
 
+  /**
+   * Un auditeur qui jette ne doit pas transformer une issue de lot en échec :
+   * il est isolé et seulement journalisé.
+   */
+  function notify(
+    declarations: readonly RealtimeDeclaration[],
+    outcome: RealtimeSubmissionOutcome | null,
+    failure?: unknown,
+  ): void {
+    for (const listener of [...settlers]) {
+      try {
+        listener(declarations, outcome, failure);
+      } catch (error) {
+        console.debug("[session-realtime] auditeur d'issue en échec:", error);
+      }
+    }
+  }
+
   // Le port réel du noyau reste à quatre membres. L'observation des issues
   // vit ici, au câblage : le noyau n'a pas de callback d'état.
   const port: RealtimeTransportPort = {
@@ -74,10 +97,18 @@ export function createSessionRealtime(
       return transport.connected;
     },
     submit(declarations) {
-      return transport.submit(declarations).then((outcome) => {
-        for (const listener of [...settlers]) listener(declarations, outcome);
-        return outcome;
-      });
+      return transport.submit(declarations).then(
+        (outcome) => {
+          notify(declarations, outcome);
+          return outcome;
+        },
+        (error: unknown) => {
+          // Échec de transport : le noyau garde ses déclarations en vol, le
+          // câblage en tire un `established === false`.
+          notify(declarations, null, error);
+          throw error;
+        },
+      );
     },
     withdraw(keys) {
       return transport.withdraw(keys);

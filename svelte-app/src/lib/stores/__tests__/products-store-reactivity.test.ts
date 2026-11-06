@@ -77,26 +77,21 @@ import {
 } from "$lib/db-sync/session-realtime";
 
 /**
- * Fait rejeter la PREMIÈRE souscription SSE d'une collection, puis laisse
- * passer les suivantes — init hors-ligne dont le submit initial a échoué.
+ * Fait rejeter toute souscription SSE de la collection tant que le patch est
+ * en place — init hors-ligne dont chaque submit échoue, jusqu'au `restore()`.
  */
 function failFirstSubscription(
   fakePb: ReturnType<typeof currentFakePb>,
   collectionName: string,
 ): { restore(): void } {
   const originalCollection = fakePb.collection;
-  let failed = false;
   fakePb.collection = function (name: string) {
     const collection = originalCollection.call(fakePb, name);
     if (name !== collectionName) return collection;
-    const originalSubscribe = collection.subscribe.bind(collection);
-    collection.subscribe = (topic, cb, options) => {
-      if (!failed) {
-        failed = true;
-        return Promise.reject(new Error("subscribe failed (offline)"));
-      }
-      return originalSubscribe(topic, cb, options);
-    };
+    collection.subscribe = () =>
+      Promise.reject(
+        Object.assign(new Error("subscribe refused"), { status: 400 }),
+      );
     return collection;
   } as typeof fakePb.collection;
   return {
@@ -167,15 +162,18 @@ describe("ProductsStore — sync initiale + réactivité (pb-sync)", () => {
     const purchasesParticipant = syncRegistry.get("purchases");
     expect(productsParticipant?.setupRealtime).toBeDefined();
     expect(productsParticipant?.resetRealtime).toBeDefined();
-    // Le rejet de transport laisse la déclaration en vol : elle reste
-    // enregistrée, le superviseur la rejoue.
+    // Le refus porte sur le lot : les deux collections restent enregistrées
+    // (`unacked`), aucune n'est vivante — l'erreur est exposée côté products.
     expect(productsParticipant!.realtimeActive).toBe(true);
+    expect(productsParticipant!.realtimeLive).toBe(false);
     expect(purchasesParticipant!.realtimeActive).toBe(true);
+    expect(purchasesParticipant!.realtimeLive).toBe(false);
 
     await reconcileSessionRealtime();
     await waitForTick(2);
     expect(productsParticipant!.realtimeActive).toBe(true);
-    expect(purchasesParticipant!.realtimeActive).toBe(true);
+    expect(productsParticipant!.realtimeLive).toBe(true);
+    expect(purchasesParticipant!.realtimeLive).toBe(true);
 
     // Un wipe global invalide la paire ; le ré-armement la restaure.
     productsParticipant!.resetRealtime!();

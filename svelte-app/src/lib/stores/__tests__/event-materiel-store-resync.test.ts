@@ -108,7 +108,9 @@ function failFirstSubscription(
     collection.subscribe = (topic, cb, options) => {
       if (!failed) {
         failed = true;
-        return Promise.reject(new Error("subscribe failed (offline)"));
+        return Promise.reject(
+          Object.assign(new Error("subscribe refused"), { status: 400 }),
+        );
       }
       return originalSubscribe(topic, cb, options);
     };
@@ -307,8 +309,10 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     try {
       await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
       await waitForTick(2);
-      // Rejet de transport : la déclaration reste enregistrée, en vol.
-      expect(eventMaterielStore.isRealtimeActive).toBe(true);
+      // Rejet de protocole : enregistrée mais non vivante.
+      const rejected = syncRegistry.get("event_materiel");
+      expect(rejected?.realtimeActive).toBe(true);
+      expect(rejected?.realtimeLive).toBe(false);
     } finally {
       first.restore();
     }
@@ -320,7 +324,8 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     // Le superviseur rejoue la déclaration à la réconciliation suivante.
     await reconcileSessionRealtime();
     await waitForTick(2);
-    expect(eventMaterielStore.isRealtimeActive).toBe(true);
+    expect(participant!.realtimeActive).toBe(true);
+    expect(participant!.realtimeLive).toBe(true);
 
     // Preuve de bout en bout : le serveur (stub) délivre le scope courant.
     fake.emit(

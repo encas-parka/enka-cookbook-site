@@ -955,7 +955,7 @@ export function createSyncCollection<T extends PbDoc>(
    *   Dexie pendant/après la purge d'identité ;
    * - la déclaration vit au superviseur **pour la session** : l'oublier ici
    *   (fin de scope, wipe) ne la retire pas du transport — c'est
-   *   `reset("logout"|"identity")` qui la retire (ticket 09 pour le reste).
+   *   `reset("logout"|"identity")` qui la retire.
    */
   interface SubscriptionEntry {
     ref: PbSubscriptionRef;
@@ -1407,11 +1407,18 @@ export function createSyncCollection<T extends PbDoc>(
     // L'observateur survit au premier accusé : un rejeu ultérieur du même
     // scope (reset d'identité puis réconciliation) met `lastError` à jour et
     // signale le 403 à la récupération bornée.
-    entry.stopSettled = session.onSettled((declarations, outcome) => {
+    entry.stopSettled = session.onSettled((declarations, outcome, failure) => {
       if (!declarations.some((declaration) => declaration.key === subId)) {
         return;
       }
       if (!entry.active) {
+        settle(false);
+        return;
+      }
+      if (outcome === null) {
+        // Échec de transport : la déclaration reste en vol au superviseur (un
+        // prochain lot la rejouera) mais l'indice de setup est faux.
+        subscriptionError = failure ?? new Error("realtime submit failed");
         settle(false);
         return;
       }
@@ -1596,17 +1603,7 @@ export function createSyncCollection<T extends PbDoc>(
    */
   function isLive(): boolean {
     if (subscriptions.size === 0) return false;
-    const session = getSessionRealtime();
-    if (!session.transport.connected) return false;
-    let matched = 0;
-    for (const diagnostic of session.diagnostics()) {
-      if (!subscriptions.has(diagnostic.key)) continue;
-      matched++;
-      if (diagnostic.state !== "acked" && diagnostic.state !== "submitted") {
-        return false;
-      }
-    }
-    return matched > 0;
+    return getSessionRealtime().supervisor.liveFor([...subscriptions.keys()]);
   }
 
   /**

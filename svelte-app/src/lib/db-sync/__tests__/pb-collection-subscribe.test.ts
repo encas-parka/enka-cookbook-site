@@ -279,6 +279,43 @@ describe("pb-collection — déclarations realtime", () => {
     expect(await db.events.count()).toBe(0);
   });
 
+  it("un échec de transport résout `established` à false sans retirer la déclaration", async () => {
+    const spy = vi
+      .spyOn(sdk, "subscribe")
+      .mockRejectedValueOnce(new Error("socket closed"));
+    try {
+      const col = eventsCollection();
+      const ref = col.subscribe();
+      await waitForTick(2);
+      await expect(ref.established).resolves.toBe(false);
+      // La déclaration reste en vol au superviseur : un prochain lot la rejoue.
+      expect(col.isRegistered()).toBe(true);
+      expect(getSessionRealtime().diagnostics()[0]!.state).toBe("submitted");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("forgetSubscriptions invalide la carte app-side sans retirer la déclaration", async () => {
+    const col = eventsCollection();
+    col.subscribe();
+    await reconcileAccepted();
+    expect(col.isRegistered()).toBe(true);
+
+    col.forgetSubscriptions();
+
+    expect(col.isRegistered()).toBe(false);
+    expect(col.isLive()).toBe(false);
+    // La déclaration vit au superviseur pour la session ; seul le reset la
+    // retire du transport.
+    expect(getSessionRealtime().diagnostics()).toHaveLength(1);
+    expect(sdk.listenerCount("events/*")).toBe(1);
+
+    await resetSessionRealtime("logout");
+    expect(getSessionRealtime().diagnostics()).toEqual([]);
+    expect(sdk.listenerCount("events/*")).toBe(0);
+  });
+
   it("le reset de session retire les déclarations du transport", async () => {
     const col = eventsCollection();
     col.subscribe();

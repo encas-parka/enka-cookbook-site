@@ -494,6 +494,56 @@ adapter. `onConnect` is the only lifecycle signal in the port: a reconnection
 triggers `reconcile()`. There is no `onDisconnect`; the adapter reads the SDK's
 own property and debounces it.
 
+## Realtime transport adapter (PocketBase)
+
+`realtime-transport.ts` implements the four-member port over the real SDK. It
+is the only file of the pair allowed to import `pocketbase`; the nucleus stays
+pure. Conventions that outlive the ticket:
+
+- **Topic translation.** A declaration's `topic` is opaque to the nucleus.
+  For collections the caller passes `<collection>/<record|*>` already; the
+  adapter appends the SDK's options suffix itself:
+  `?options=<encodeURIComponent(JSON.stringify({query: {…query, filter},
+headers: undefined}))>`, copied from the SDK encoder. `sdkTopicFor()` is that
+  key — the SDK map key, the POST body entry, and the identity used to compare
+  two declarations. With no `filter` and no `query`, no suffix is added (the
+  historical `pb.collection().subscribe(..., {})` shape adds an empty
+  `?options=%7B%22query%22%3A%7B%7D%7D`; both are accepted by the server).
+  Passing `filter`/`query` to `realtime.subscribe()` and to
+  `collection().subscribe()` yields the same POST body — the collection
+  variant only prefixes `collection/`.
+- **One listener per declaration, one handle per listener.** `submit` skips a
+  declaration whose target (`topic` + `filter` + `query`, key order free) is
+  already registered — the SDK would not re-POST and a second `subscribe` would
+  stack an orphan listener. `withdraw` removes through the handle returned by
+  `subscribe`; for a declaration refused before it got a handle (the SDK keeps
+  the listener of a rejected `subscribe` and hands out no unsubscribe), the
+  adapter removes the **exact SDK key** (`topic?options=…`) via
+  `unsubscribeByPrefix` — never `unsubscribe(topic)`, a prefix-killer that
+  would take neighbouring scopes of the same topic.
+- **Batch outcome.** `{status, topics}`; `topics` is read from
+  `lastSentSubscriptions` (the body written for the send), never recomputed
+  from the declarations. An empty batch sends nothing. A refusal is classified
+  on the rejected promise's `status` (4xx), not on the socket — a 4xx on the
+  first submit closes the socket yet is still a protocol refusal. A rejection
+  without a 4xx status is a transport failure: the adapter rethrows, the
+  nucleus keeps its declarations `submitted`.
+- **Already-registered declarations.** No POST, and `subscribe()` resolves
+  without a new ack; `topics` is `[]`. The honest reading: registration only
+  survives for a declaration already accepted (a rejection is cleaned out), and
+  on reconnect the SDK re-submits the whole map before firing `PB_CONNECT`, so
+  `accepted` reconfirms a fact, it does not fabricate one. Per-topic acks do
+  not exist: one response covers the batch (ADR 0011).
+- **Connection lifecycle.** The adapter owns `PB_CONNECT` (the SDK has no
+  `onConnect`) and `RealtimeService.onDisconnect`. A stable disconnect is
+  debounced (3 s, same value as `pb-realtime.ts`) and leaves through the extra
+  `onStableDisconnect` signal, outside the port — it never becomes a batch
+  outcome. A micro-cut healed inside the window emits nothing.
+- `submit` calls are serialized so `lastSentSubscriptions` names exactly one
+  batch; `withdraw` is not queued (a reset may happen while a batch is in
+  flight). The adapter is not wired into the app yet (ticket 04 proves the
+  transport alone); tickets 05–11 move the declarations onto it.
+
 ## Realtime SDK conformance (client-only)
 
 `__tests__/realtime-sdk-conformance.test.ts` pins the CLIENT behaviour of the
@@ -779,23 +829,24 @@ sequenceDiagram
 
 ## Modules
 
-| File                       | Purpose                                                                                                 |
-| -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                                                  |
-| `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)                                 |
-| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, `realtimeActive`                                       |
-| `session-orchestrator.ts`  | Session orchestrator (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity`         |
-| `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)                                   |
-| `pb-sync.ts`               | Barrel export — single entry point for stores                                                           |
-| `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`)                              |
-| `presence.ts`              | Derived connectivity — pure reducer over dated observations (no imports, no timers)                     |
-| `realtime-supervisor.ts`   | Realtime declarations + batch submissions — pure nucleus over an injected four-member port (no imports) |
-| `read-observations.ts`     | Read outcomes emitted by `runFetch` (`ok` / `transport-failure`) — pure seam, no imports                |
-| `presence-runtime.ts`      | Browser `online`/`offline` wiring + health probe while the server is unreachable                        |
-| `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                                              |
-| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap                                 |
-| `aw-types.ts`              | `PbDoc` canonical shape + merge strategies                                                              |
-| `use-live-query.svelte.ts` | Svelte 5 reactive wrapper around Dexie `liveQuery`                                                      |
+| File                       | Purpose                                                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `pb.ts`                    | PocketBase client singleton (`new PocketBase(PB_URL)`)                                                           |
+| `pb-collection.ts`         | `createSyncCollection()` — main bridge API (CRUD, batch, upsert, delta)                                          |
+| `registry.ts`              | Sync registry (ADR 0005) — participants, scopes, `realtimeActive`                                                |
+| `session-orchestrator.ts`  | Session orchestrator (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity`                  |
+| `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)                                            |
+| `pb-sync.ts`               | Barrel export — single entry point for stores                                                                    |
+| `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`)                                       |
+| `presence.ts`              | Derived connectivity — pure reducer over dated observations (no imports, no timers)                              |
+| `realtime-supervisor.ts`   | Realtime declarations + batch submissions — pure nucleus over an injected four-member port (no imports)          |
+| `realtime-transport.ts`    | PocketBase adapter of the port — topic translation, per-declaration handles, `PB_CONNECT` + debounced disconnect |
+| `read-observations.ts`     | Read outcomes emitted by `runFetch` (`ok` / `transport-failure`) — pure seam, no imports                         |
+| `presence-runtime.ts`      | Browser `online`/`offline` wiring + health probe while the server is unreachable                                 |
+| `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                                                       |
+| `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — Dexie liveQuery → SvelteMap                                          |
+| `aw-types.ts`              | `PbDoc` canonical shape + merge strategies                                                                       |
+| `use-live-query.svelte.ts` | Svelte 5 reactive wrapper around Dexie `liveQuery`                                                               |
 
 ---
 

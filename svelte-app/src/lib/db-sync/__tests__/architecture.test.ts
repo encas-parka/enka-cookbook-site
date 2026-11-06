@@ -22,7 +22,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { syncRegistry, registeredCollectionNames } from "$lib/db-sync/pb-sync";
 
 // Le module d'amorçage — et LUI SEUL : le test éprouve le seam de prod. Un
@@ -185,5 +185,179 @@ describe("seam d'observation des lectures", () => {
     );
 
     expect(offenders).toEqual([]);
+  });
+});
+
+/**
+ * Périmètre des souscriptions temps réel.
+ *
+ * Un site = un appel `(pb|pbClient).(realtime|collection(...)).subscribe(`
+ * dans le code de production. Les abonnements de lecture locale
+ * (`liveQuery(...).subscribe(`) et les notifications internes
+ * (`presence.subscribe(`) n'en sont pas : le motif ne peut les atteindre, et
+ * la contre-épreuve ci-dessous le prouve au lieu de le commenter.
+ *
+ * `owner` dit qui porte le site :
+ *  - `supervisor` : possédé par le superviseur (les données de session) ;
+ *  - `adapter`    : porté par l'adaptateur de transport (le signal de
+ *                   connexion — un signal, pas une déclaration de données) ;
+ *  - `exempt`     : hors session, durée de vie locale, volontairement dehors.
+ *
+ * La liste est le carrier durable du périmètre : un site nouveau ou déplacé
+ * rougit ici, pas en prod. Quand le superviseur et l'adaptateur deviendront
+ * les seuls émetteurs, cette même liste se réduit à leurs entrées + `locks` —
+ * une édition, pas une réécriture.
+ */
+type RealtimeSiteOwner = "supervisor" | "adapter" | "exempt";
+
+interface RealtimeSite {
+  /** Chemin relatif à `svelte-app/src/`. */
+  file: string;
+  /** Fonction ou membre privé qui porte l'appel. */
+  symbol: string;
+  owner: RealtimeSiteOwner;
+  /** Pourquoi ce site est là plutôt qu'ailleurs — lisible sans le code. */
+  reason: string;
+}
+
+const REALTIME_SITES: readonly RealtimeSite[] = [
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "subscribeToCollection",
+    owner: "supervisor",
+    reason:
+      "Moteur partagé des 12 collections synchronisées : la déclaration de session remplace la map `subscriptions`.",
+  },
+  {
+    file: "lib/db-sync/deletions-channel.ts",
+    symbol: "setupRealtime",
+    owner: "supervisor",
+    reason:
+      "Canal tombstone : la déclaration porte le topic `deletions` et son purgeur, même durée de vie que la session.",
+  },
+  {
+    file: "lib/stores/NativeTeamsStore.svelte.ts",
+    symbol: "#setupRealtimeInternal",
+    owner: "supervisor",
+    reason:
+      "SSE `teams` seulement : l'état des équipes reste chargé à la main (dette fichée), la souscription devient une déclaration.",
+  },
+  {
+    file: "lib/stores/GlobalState.svelte.ts",
+    symbol: "#setupUserRealtime",
+    owner: "supervisor",
+    reason:
+      "Topic `user_*` : déclaration liée à l'identité, retirée par `reset('identity')` avant l'effacement de l'auth.",
+  },
+  {
+    file: "lib/db-sync/pb-realtime.ts",
+    symbol: "armRealtimeSignals",
+    owner: "adapter",
+    reason:
+      "Signal `PB_CONNECT`, pas une donnée : porté par l'adaptateur, qui possède aussi sa ré-arme et le debounce de déconnexion.",
+  },
+  {
+    file: "lib/services/pb-locks.ts",
+    symbol: "subscribeToLock",
+    owner: "exempt",
+    reason:
+      "Exemption : la durée de vie est la page d'édition (un topic par record édité), pas la session — une déclaration de session retiendrait le callback du composant et empilerait un topic par record édité.",
+  },
+];
+
+const SOURCE_ROOT = join(process.cwd(), "src");
+const SOURCE_EXTENSIONS = [".ts", ".svelte"];
+
+const REALTIME_SUBSCRIPTION =
+  /\b(?:pb|pbClient)\s*\.\s*(?:realtime|collection\s*\([^)]*\))\s*\.\s*subscribe\s*\(/g;
+
+function countRealtimeSubscriptions(source: string): number {
+  // Les appels multilignes (`pbClient\n .collection("deletions")\n .subscribe(`)
+  // sont réels : normaliser AVANT de matcher, sinon ils échappent au compte.
+  // On compacte en une espace (pas en zéro) pour garder la frontière de mot
+  // devant `pb`/`pbClient` — `await pbClient` ne doit pas devenir `awaitpbClient`.
+  const normalized = source.replace(/\s+/g, " ");
+  return normalized.match(REALTIME_SUBSCRIPTION)?.length ?? 0;
+}
+
+function listRealtimeSources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === "__tests__") return [];
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return listRealtimeSources(path);
+    if (!SOURCE_EXTENSIONS.some((ext) => entry.name.endsWith(ext))) return [];
+    return [relative(SOURCE_ROOT, path).split(sep).join("/")];
+  });
+}
+
+function detectedSiteFiles(): string[] {
+  return listRealtimeSources(SOURCE_ROOT)
+    .flatMap((file) => {
+      const source = readFileSync(join(SOURCE_ROOT, file), "utf8");
+      return Array.from(
+        { length: countRealtimeSubscriptions(source) },
+        () => file,
+      );
+    })
+    .sort();
+}
+
+describe("périmètre des souscriptions temps réel", () => {
+  it("tout site de souscription est classé dans l'inventaire", () => {
+    expect(detectedSiteFiles()).toEqual(
+      REALTIME_SITES.map((s) => s.file).sort(),
+    );
+  });
+
+  it("la contre-épreuve : liveQuery et présence ne sont pas des sites", () => {
+    // Un liveQuery Dexie ou une notification de présence n'est pas une
+    // souscription SDK : si le motif les comptait, ce test tombe avant
+    // l'inventaire et nomme la cause.
+    expect(
+      countRealtimeSubscriptions(
+        "const sub = db.liveQuery(() => table.toArray()).subscribe(() => {});",
+      ),
+    ).toBe(0);
+    expect(
+      countRealtimeSubscriptions(
+        "const sub = db.events\n  .liveQuery(() => table.toArray())\n  .subscribe(() => {});",
+      ),
+    ).toBe(0);
+    expect(
+      countRealtimeSubscriptions("presence.subscribe((state) => {});"),
+    ).toBe(0);
+
+    // Et inversement, une souscription SDK multiligne EST comptée.
+    expect(
+      countRealtimeSubscriptions(
+        'const unsub = await pbClient.collection("deletions")\n  .subscribe("*", handler);',
+      ),
+    ).toBe(1);
+    expect(
+      countRealtimeSubscriptions(
+        'pb.realtime.subscribe("PB_CONNECT", handler);',
+      ),
+    ).toBe(1);
+  });
+
+  it("chaque site porte un propriétaire connu et un motif lisible", () => {
+    for (const site of REALTIME_SITES) {
+      expect(["supervisor", "adapter", "exempt"]).toContain(site.owner);
+      expect(site.symbol.length).toBeGreaterThan(0);
+      expect(site.reason.trim().length).toBeGreaterThan(20);
+    }
+
+    const adapterSites = REALTIME_SITES.filter((s) => s.owner === "adapter");
+    expect(adapterSites.map((s) => s.file)).toEqual([
+      "lib/db-sync/pb-realtime.ts",
+    ]);
+    expect(adapterSites[0].reason).toMatch(/PB_CONNECT/);
+
+    // L'exemption est lisible telle quelle : sa raison nomme sa durée de vie.
+    const exemptSites = REALTIME_SITES.filter((s) => s.owner === "exempt");
+    expect(exemptSites.map((s) => s.file)).toEqual([
+      "lib/services/pb-locks.ts",
+    ]);
+    expect(exemptSites[0].reason).toMatch(/page d'édition/);
   });
 });

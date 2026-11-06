@@ -85,12 +85,13 @@
 
 import { isTokenExpired } from "pocketbase";
 import { pb } from "./pb";
-import { teardownRealtimeSignals } from "./pb-realtime";
 import { syncRegistry, type SyncRegistry } from "./registry";
 import {
+  closeSessionRealtime,
   onSessionRealtimeAuthMismatch,
   reconcileSessionRealtime,
   resetSessionRealtime,
+  sessionRealtimeConnected,
   sessionRealtimeLive,
 } from "./session-realtime";
 
@@ -306,15 +307,15 @@ export class SessionOrchestrator {
 
     // Signaux SSE : l'orchestrateur ouvre le cycle de vie de la connexion
     // (ADR 0007 §1). Branchés avant la phase réseau — donc avant toute
-    // souscription des stores : la première connexion est consommée ici
-    // (hasConnectedOnce), les suivantes passent par le resync.
+    // souscription des stores : la première connexion est consommée ici, les
+    // suivantes passent par le resync.
     if (authenticated) {
       await this.#handlers.ensureRealtimeSignals();
-      // Session fermée pendant l'armement (logout concurrent) : refermer les
-      // signaux, sinon le teardown de `endSession` a pu passer avant que le
-      // subscribe PB_CONNECT ne se résolve.
+      // Session fermée pendant l'armement (logout concurrent) : refermer la
+      // session de signal, sinon la fermeture de `endSession` a pu passer
+      // avant que le subscribe `PB_CONNECT` ne se résolve.
       if (isStale()) {
-        await teardownRealtimeSignals();
+        closeSessionRealtime();
         return false;
       }
     }
@@ -361,7 +362,7 @@ export class SessionOrchestrator {
       // avec HTTP joignable n'est ni « connecté » ni « serveur
       // indisponible » : statut dédié (ADR 0007 §6). Une phase incomplète a
       // déjà posé « unreachable » — ne pas le dégrader.
-      if (outcome === "complete" && !this.#realtimeIsLive()) {
+      if (outcome === "complete" && !sessionRealtimeLive()) {
         this.#handlers.onStatus("realtime-unavailable");
       }
     }
@@ -395,11 +396,10 @@ export class SessionOrchestrator {
     this.#lastSyncAt = null;
     this.#lastOutcome = null;
     console.log("[sync] Fin de session...");
-    try {
-      await teardownRealtimeSignals();
-    } catch (err) {
-      console.error("[sync] Teardown des signaux SSE échoué:", err);
-    }
+    // Signaux d'abord : l'auditeur reçoit la fin de session et `PB_CONNECT`
+    // est rangé. Le `reset` qui suit retire les déclarations ; la map SDK
+    // devenue vide, le SDK ferme l'EventSource de lui-même.
+    closeSessionRealtime();
     // Retire les déclarations de session du transport AVANT la purge : les
     // écouteurs de l'identité qui s'en va ne doivent plus recevoir de
     // livraison. Le prochain login les recrée depuis le chemin de données
@@ -410,11 +410,6 @@ export class SessionOrchestrator {
       console.error("[sync] Reset des déclarations realtime échoué:", err);
     }
     await this.purgeIdentity();
-    try {
-      await pb.realtime.unsubscribe();
-    } catch (err) {
-      console.error("[sync] Fermeture du transport SSE échouée:", err);
-    }
     console.log("[sync] Session fermée");
   }
 
@@ -469,15 +464,13 @@ export class SessionOrchestrator {
     console.warn(
       "[sync] Session suspendue — identité modifiée dans un autre onglet",
     );
+    // Signaux puis déclarations : plus aucune livraison n'atteint le cache
+    // affiché, et la map SDK vidée laisse le SDK fermer la socket.
+    closeSessionRealtime();
     try {
-      await teardownRealtimeSignals();
+      await resetSessionRealtime("logout");
     } catch (err) {
-      console.error("[sync] Teardown des signaux SSE échoué:", err);
-    }
-    try {
-      await pb.realtime.unsubscribe();
-    } catch (err) {
-      console.error("[sync] Fermeture du transport SSE échouée:", err);
+      console.error("[sync] Reset des déclarations realtime échoué:", err);
     }
   }
 
@@ -634,7 +627,7 @@ export class SessionOrchestrator {
       this.#isSuspended ||
       this.#sessionClosed ||
       sessionGeneration !== this.#sessionGeneration;
-    if (forceReconnect && !pb.realtime.isConnected) {
+    if (forceReconnect && !sessionRealtimeConnected()) {
       console.warn(
         "[sync] SSE déconnecté — reconnexion laissée au SDK PocketBase (resync delta en cours)",
       );
@@ -659,13 +652,9 @@ export class SessionOrchestrator {
     if (authenticated) {
       await this.#handlers.ensureRealtimeSignals();
       if (this.#isSuspended || this.#sessionClosed) {
-        // L'init s'est résolue après le teardown de la session : refermer
-        // les signaux qu'elle vient d'installer (aucun PB_CONNECT zombie).
-        try {
-          await teardownRealtimeSignals();
-        } catch (err) {
-          console.error("[sync] Teardown des signaux SSE échoué:", err);
-        }
+        // L'init s'est résolue après le teardown de la session : ranger le
+        // signal qu'elle vient d'installer (aucun `PB_CONNECT` zombie).
+        closeSessionRealtime();
         return;
       }
       // Une nouvelle session a pris la main : elle possède ses signaux.
@@ -698,7 +687,7 @@ export class SessionOrchestrator {
       // du transport) répare ce qui est réparable — wipe du SDK, refus
       // transitoire ; le verdict suivant le constatera. Un échec de transport,
       // lui, attend la reconnexion (`onConnect`).
-      const live = this.#realtimeIsLive();
+      const live = sessionRealtimeLive();
       void reconcileSessionRealtime();
 
       // « Connecté » exige un resync complet ET un direct réellement vivant :
@@ -846,17 +835,6 @@ export class SessionOrchestrator {
     );
     this.#handlers.onStatus("unreachable");
     return "incomplete";
-  }
-
-  /**
-   * État observé du direct (ADR 0007 §3), lu au propriétaire unique : la
-   * vivacité du superviseur de session — socket haute **et** toutes les
-   * déclarations accusées ou en vol. Une déclaration posée pendant un lot en
-   * vol est « en attente », pas morte. Aucune déclaration : vrai (rien à
-   * contredire) ; sans instance de session, seule la socket parle.
-   */
-  #realtimeIsLive(): boolean {
-    return sessionRealtimeLive();
   }
 
   /**

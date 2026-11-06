@@ -108,14 +108,25 @@ vi.mock("$lib/services/pb-auth", () => ({
   onAuthChange: authMock.onAuthChange,
 }));
 
-// Les signaux SSE n'ont pas de surface fake (pb.realtime absent du stub) :
-// le branchement est mocké ici (pilotable), le comportement des signaux
-// eux-mêmes (debounce, reconnexion) est couvert par pb-realtime-signals.
-vi.mock("$lib/db-sync/pb-realtime", () => ({
-  initRealtimeSignals: vi.fn(async () => {}),
-  teardownRealtimeSignals: vi.fn(async () => {}),
-  onRealtimeReconnect: vi.fn(() => () => {}),
-}));
+// Le foyer de session est partiellement mocké : l'ouverture/fermeture des
+// signaux est observable sans armer un vrai transport dans ces scénarios
+// d'identité (le reste du foyer — `peekSessionRealtime`, `reset` — reste réel).
+const { openSessionRealtimeMock, closeSessionRealtimeMock } = vi.hoisted(
+  () => ({
+    openSessionRealtimeMock: vi.fn(async () => {}),
+    closeSessionRealtimeMock: vi.fn(() => {}),
+  }),
+);
+
+vi.mock("$lib/db-sync/session-realtime", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("$lib/db-sync/session-realtime")>();
+  return {
+    ...actual,
+    openSessionRealtime: openSessionRealtimeMock,
+    closeSessionRealtime: closeSessionRealtimeMock,
+  };
+});
 
 // sv-router crée le routeur (et enregistre les pages) au chargement —
 // GlobalState ne consomme que `route`.
@@ -137,9 +148,9 @@ import {
   sessionOrchestrator,
 } from "$lib/stores/GlobalState.svelte";
 import {
-  initRealtimeSignals,
-  teardownRealtimeSignals,
-} from "$lib/db-sync/pb-realtime";
+  openSessionRealtime,
+  closeSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
 import { db, syncRegistry } from "$lib/db-sync/pb-sync";
@@ -276,7 +287,7 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     expect(recipesStore.isInitialized).toBe(true);
   });
 
-  it("logout : signaux → purge → fermeture du transport → auth, dans cet ordre", async () => {
+  it("logout : signaux → purge → auth, dans cet ordre", async () => {
     seedServerEventsForUserA();
     authMock.set(authMock.USER_A);
     await globalState.refreshAuthAfterLogin();
@@ -284,13 +295,8 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     expect(await db.events.count()).toBe(2);
 
     const order: string[] = [];
-    vi.mocked(teardownRealtimeSignals).mockImplementationOnce(async () => {
+    vi.mocked(closeSessionRealtime).mockImplementationOnce(() => {
       order.push("signals");
-    });
-    Object.assign(currentFakePb().realtime, {
-      unsubscribe: vi.fn(async () => {
-        order.push("transport");
-      }),
     });
     vi.spyOn(eventsStore, "purgeLocal").mockImplementationOnce(async () => {
       order.push("purge");
@@ -302,7 +308,10 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
 
     await globalState.logout();
 
-    expect(order).toEqual(["signals", "purge", "transport", "auth"]);
+    // Plus de fermeture globale du transport : l'adaptateur range son signal
+    // et le SDK ferme la socket quand la map est vide.
+    expect(order).toEqual(["signals", "purge", "auth"]);
+    expect(currentFakePb().realtime.unsubscribe).not.toHaveBeenCalled();
   });
 
   it("un événement SSE émis pendant le logout n'atterrit pas dans le cache", async () => {
@@ -496,7 +505,7 @@ describe("GlobalState — signaux SSE au boot (alerte perte serveur)", () => {
       unsubscribe: vi.fn(async () => {}),
     });
     await Promise.all(db.tables.map((t) => t.clear()));
-    vi.mocked(initRealtimeSignals).mockClear();
+    vi.mocked(openSessionRealtime).mockClear();
     await waitForTick(1);
   });
 
@@ -515,7 +524,7 @@ describe("GlobalState — signaux SSE au boot (alerte perte serveur)", () => {
       () => false,
     );
 
-    expect(initRealtimeSignals).toHaveBeenCalledTimes(1);
+    expect(openSessionRealtime).toHaveBeenCalledTimes(1);
   });
 
   it("boot visiteur : signaux non branchés (le login modal les activera)", async () => {
@@ -524,6 +533,6 @@ describe("GlobalState — signaux SSE au boot (alerte perte serveur)", () => {
     await globalState.initializeAuth();
     await sessionOrchestrator.startSession({ userId: null }, () => false);
 
-    expect(initRealtimeSignals).not.toHaveBeenCalled();
+    expect(openSessionRealtime).not.toHaveBeenCalled();
   });
 });

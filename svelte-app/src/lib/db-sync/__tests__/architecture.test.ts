@@ -7,9 +7,8 @@
  *
  * 1. Frontière — la lib n'importe aucune couche applicative
  *    ($lib/stores|services|routes|components). La règle est testée, pas
- *    consignée. L'inversion de `pb-realtime` (callbacks onStatus/onReconnect)
- *    a supprimé le dernier couplage : le scan couvre la lib entière, sans
- *    exception.
+ *    consignée. L'inversion des signaux SSE vers l'adaptateur a supprimé le
+ *    dernier couplage : le scan couvre la lib entière, sans exception.
  * 2. Complétude — toute collection instanciée via `createSyncCollection`
  *    est couverte par un participant du registre : une nouvelle collection
  *    sans participant rougit ICI, pas en prod.
@@ -197,11 +196,13 @@ describe("seam d'observation des lectures", () => {
 /**
  * Périmètre des souscriptions temps réel.
  *
- * Un site = un appel `(pb|pbClient).(realtime|collection(...)).subscribe(`
- * dans le code de production. Les abonnements de lecture locale
- * (`liveQuery(...).subscribe(`) et les notifications internes
- * (`presence.subscribe(`) n'en sont pas : le motif ne peut les atteindre, et
- * la contre-épreuve ci-dessous le prouve au lieu de le commenter.
+ * Un site = un appel `realtime.subscribe(` ou
+ * `collection(...).subscribe(` dans le code de production, **quelle que soit
+ * la forme du récepteur** (`pb`, `pbClient`, `this.#client`, une variable
+ * locale…). Les abonnements de lecture locale (`liveQuery(...).subscribe(`) et
+ * les notifications internes (`presence.subscribe(`) n'en sont pas : le motif
+ * ne peut les atteindre, et la contre-épreuve ci-dessous le prouve au lieu de
+ * le commenter.
  *
  * `owner` dit qui porte le site :
  *  - `supervisor` : possédé par le superviseur (les données de session) ;
@@ -209,10 +210,10 @@ describe("seam d'observation des lectures", () => {
  *                   connexion — un signal, pas une déclaration de données) ;
  *  - `exempt`     : hors session, durée de vie locale, volontairement dehors.
  *
- * La liste est le carrier durable du périmètre : un site nouveau ou déplacé
- * rougit ici, pas en prod. Quand le superviseur et l'adaptateur deviendront
- * les seuls émetteurs, cette même liste se réduit à leurs entrées + `locks` —
- * une édition, pas une réécriture.
+ * La liste est le carrier durable du périmètre et il est **final** :
+ * l'adaptateur est le seul émetteur SDK — données (`#register`) et signal
+ * (`#armSignal`) — plus l'exemption `locks`. Un site nouveau, déplacé ou écrit
+ * sous une autre forme de récepteur rougit ici, pas en prod.
  */
 type RealtimeSiteOwner = "supervisor" | "adapter" | "exempt";
 
@@ -227,13 +228,6 @@ interface RealtimeSite {
 }
 
 const REALTIME_SITES: readonly RealtimeSite[] = [
-  {
-    file: "lib/db-sync/pb-realtime.ts",
-    symbol: "armRealtimeSignals",
-    owner: "adapter",
-    reason:
-      "Signal `PB_CONNECT`, pas une donnée : porté par l'adaptateur, qui possède aussi sa ré-arme et le debounce de déconnexion.",
-  },
   {
     file: "lib/db-sync/realtime-transport.ts",
     symbol: "#register",
@@ -260,8 +254,10 @@ const REALTIME_SITES: readonly RealtimeSite[] = [
 const SOURCE_ROOT = join(process.cwd(), "src");
 const SOURCE_EXTENSIONS = [".ts", ".svelte"];
 
+// Aucun nom de récepteur n'est supposé : tout `.realtime.subscribe(` et tout
+// `collection(...).subscribe(` compte, quel que soit l'objet qui précède.
 const REALTIME_SUBSCRIPTION =
-  /\.\s*(?:realtime|collection\s*\([^)]*\))\s*\.\s*subscribe\s*\(/g;
+  /(?:realtime|collection\s*\([^)]*\))\s*\.\s*subscribe\s*\(/g;
 
 function countRealtimeSubscriptions(source: string): number {
   // Les appels multilignes (`pbClient\n .collection("deletions")\n .subscribe(`)
@@ -355,12 +351,18 @@ describe("périmètre des souscriptions temps réel", () => {
         'pb.realtime.subscribe("PB_CONNECT", handler);',
       ),
     ).toBe(1);
-    // Le récepteur n'est plus lié au nom du client : la forme de l'adaptateur
-    // (champ privé) est comptée comme un site.
+    // Le récepteur n'est pas lié à un nom : la forme de l'adaptateur (champ
+    // privé), une variable locale ou un client quelconque sont comptés.
     expect(
       countRealtimeSubscriptions(
         "this.#client.realtime.subscribe(topic, listener, options);",
       ),
+    ).toBe(1);
+    expect(
+      countRealtimeSubscriptions("transport.realtime.subscribe(topic, cb);"),
+    ).toBe(1);
+    expect(
+      countRealtimeSubscriptions("client.collection('events').subscribe('*');"),
     ).toBe(1);
   });
 
@@ -373,13 +375,11 @@ describe("périmètre des souscriptions temps réel", () => {
 
     const adapterSites = REALTIME_SITES.filter((s) => s.owner === "adapter");
     expect(adapterSites.map((s) => s.file)).toEqual([
-      "lib/db-sync/pb-realtime.ts",
       "lib/db-sync/realtime-transport.ts",
       "lib/db-sync/realtime-transport.ts",
     ]);
-    expect(adapterSites[0].reason).toMatch(/PB_CONNECT/);
-    expect(adapterSites[1].reason).toMatch(/topic/);
-    expect(adapterSites[2].reason).toMatch(/PB_CONNECT/);
+    expect(adapterSites[0].reason).toMatch(/topic/);
+    expect(adapterSites[1].reason).toMatch(/PB_CONNECT/);
 
     // L'exemption est lisible telle quelle : sa raison nomme sa durée de vie.
     const exemptSites = REALTIME_SITES.filter((s) => s.owner === "exempt");
@@ -387,5 +387,20 @@ describe("périmètre des souscriptions temps réel", () => {
       "lib/services/pb-locks.ts",
     ]);
     expect(exemptSites[0].reason).toMatch(/page d'édition/);
+  });
+
+  it("le noyau et l'adaptateur restent extractibles (SDK + noyau seuls)", () => {
+    // Critère de conception de la spec : le noyau ne dépend de rien, et
+    // l'adaptateur ne dépend que du SDK (implicite) et des types du noyau.
+    // Un import vers `pb`, la lib app ou Dexie casserait l'extraction.
+    const transport = readFileSync(
+      join(process.cwd(), "src", "lib", "db-sync", "realtime-transport.ts"),
+      "utf8",
+    );
+    const imported = [...transport.matchAll(/from\s+["']([^"']+)["']/g)].map(
+      (match) => match[1],
+    );
+
+    expect(imported).toEqual(["$lib/db-sync/realtime-supervisor"]);
   });
 });

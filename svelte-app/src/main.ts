@@ -11,7 +11,7 @@ import {
   sessionOrchestrator,
 } from "$lib/stores/GlobalState.svelte";
 import { syncFreshnessStore } from "$lib/stores/SyncFreshnessStore.svelte";
-import { onRealtimeReconnect } from "$lib/db-sync/pb-sync";
+import { onSessionRealtimeReconnect } from "$lib/db-sync/session-realtime";
 import { presence } from "$lib/db-sync/presence";
 import { startPresenceRuntime } from "$lib/db-sync/presence-runtime";
 import { onReadObservation } from "$lib/db-sync/read-observations";
@@ -64,7 +64,7 @@ window.addEventListener("pageshow", (event) => {
 });
 
 // Reconnexion SSE (pertes réseau pendant onglet visible).
-onRealtimeReconnect(() => sessionOrchestrator.notifySseReconnect());
+onSessionRealtimeReconnect(() => sessionOrchestrator.notifySseReconnect());
 
 // Retour de connexion réseau (indépendamment du lastHiddenAt : le user peut
 // perdre le réseau sans changer d'onglet).

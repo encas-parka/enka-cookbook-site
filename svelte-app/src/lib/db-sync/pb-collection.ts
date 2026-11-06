@@ -64,7 +64,6 @@ import { emitReadObservation, isTransportFailure } from "./read-observations";
 import {
   isForbiddenRealtimeError,
   RealtimeAuthMismatchError,
-  reportRealtimeAuthMismatch,
 } from "./realtime-auth-mismatch";
 import { declareSyncedCollection } from "./registry";
 import { getSessionRealtime, peekSessionRealtime } from "./session-realtime";
@@ -299,19 +298,13 @@ function queryIdentity(query?: Record<string, string>): string {
 /**
  * Un `403` à l'établissement d'une souscription est le refus `isSameAuth` de
  * PocketBase (l'auth figée de la socket ne correspond plus à celle du client) :
- * il est classé et signalé à l'orchestrateur, qui possède la récupération
- * bornée (ADR 0007 §8). Tout autre rejet reste tel quel.
- *
- * Un rejet d'entrée **inactive** (désabonnée oubliée pendant l'établissement)
- * n'est pas signalé : la récupération appartient à la session qui a créé la
- * déclaration, pas à une session déjà fermée. La classification reste posée
- * pour `lastError()` et le diagnostic.
+ * il est classé pour `lastError()` et le diagnostic du superviseur. La
+ * récupération bornée (ADR 0007 §8) est déclenchée par l'issue du lot, pas
+ * par une signalisation app-side. Tout autre rejet reste tel quel.
  */
-function classifySubscriptionError(err: unknown, active: boolean): unknown {
+function classifySubscriptionError(err: unknown): unknown {
   if (!isForbiddenRealtimeError(err)) return err;
-  const mismatch = new RealtimeAuthMismatchError(err);
-  if (active) reportRealtimeAuthMismatch(mismatch);
-  return mismatch;
+  return new RealtimeAuthMismatchError(err);
 }
 
 // =============================================================================
@@ -1428,7 +1421,7 @@ export function createSyncCollection<T extends PbDoc>(
         settle(true);
         return;
       }
-      subscriptionError = classifySubscriptionError(outcome.error, true);
+      subscriptionError = classifySubscriptionError(outcome.error);
       settle(false);
     });
 
@@ -1537,24 +1530,6 @@ export function createSyncCollection<T extends PbDoc>(
     }
     onSubscriptionChange?.(false);
     console.log(`[pb-sync] unsubscribeAll ${collectionName}`);
-  }
-
-  /**
-   * Invalide toutes les entrées app-side **sans** toucher au transport.
-   * Réservé à une remise à zéro du transport (`pb.realtime.unsubscribe()`
-   * global) : la map SDK a déjà été vidée. Les données Dexie ne sont pas
-   * touchées — ce n'est pas une purge. Le `reset` de session retire ensuite
-   * les déclarations du superviseur.
-   */
-  function forgetSubscriptions(): void {
-    if (subscriptions.size === 0) return;
-    for (const entry of subscriptions.values()) {
-      entry.active = false;
-      entry.stopSettled?.();
-    }
-    subscriptions.clear();
-    onSubscriptionChange?.(false);
-    console.log(`[pb-sync] forgetSubscriptions ${collectionName}`);
   }
 
   /**
@@ -2065,7 +2040,6 @@ export function createSyncCollection<T extends PbDoc>(
     ensureSubscribed,
     unsubscribe,
     unsubscribeAll,
-    forgetSubscriptions,
     isRegistered,
     isLive,
     lastError,

@@ -42,7 +42,7 @@ const { realtimeState, authState, signalsState, sessionState } = vi.hoisted(
       unsubscribe: vi.fn(async () => {}),
     },
     authState: { token: "" as string },
-    /** Journal d'ordre observé par le mock de `pb-realtime`. */
+    /** Journal d'ordre observé par le mock du foyer de session. */
     signalsState: { order: [] as string[] },
     /** Superviseur de session simulé : un seul point d'entrée du transport. */
     sessionState: {
@@ -59,13 +59,10 @@ vi.mock("$lib/db-sync/pb", () => ({
   pb: { realtime: realtimeState, authStore: authState },
 }));
 
-vi.mock("$lib/db-sync/pb-realtime", () => ({
-  teardownRealtimeSignals: vi.fn(async () => {
+vi.mock("$lib/db-sync/session-realtime", () => ({
+  closeSessionRealtime: vi.fn(() => {
     signalsState.order.push("signals");
   }),
-}));
-
-vi.mock("$lib/db-sync/session-realtime", () => ({
   reconcileSessionRealtime: vi.fn(async () => {
     sessionState.reconciles++;
   }),
@@ -73,6 +70,7 @@ vi.mock("$lib/db-sync/session-realtime", () => ({
     sessionState.resets.push(reason);
     await sessionState.resetImpl?.(reason);
   }),
+  sessionRealtimeConnected: () => realtimeState.isConnected,
   sessionRealtimeLive: () => sessionState.live,
   onSessionRealtimeAuthMismatch: (listener: (() => void) | null) => {
     sessionState.mismatchListener = listener;
@@ -83,7 +81,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ClientResponseError } from "pocketbase";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
 import type { NetworkPhaseOutcome } from "$lib/db-sync/session-orchestrator";
-import { teardownRealtimeSignals } from "$lib/db-sync/pb-realtime";
+import { closeSessionRealtime } from "$lib/db-sync/session-realtime";
 import { SyncRegistry } from "$lib/db-sync/registry";
 import type { SyncParticipant, SyncScope } from "$lib/db-sync/registry";
 
@@ -218,7 +216,7 @@ beforeEach(() => {
   authState.token = "";
   realtimeState.isConnected = true;
   realtimeState.unsubscribe.mockReset();
-  vi.mocked(teardownRealtimeSignals).mockClear();
+  vi.mocked(closeSessionRealtime).mockClear();
   signalsState.order.length = 0;
   sessionState.live = true;
   sessionState.reconciles = 0;
@@ -531,7 +529,7 @@ describe("startSession — le même chemin boot = login", () => {
 
     expect(outcome).toBe(false);
     expect(participant.syncInitial).not.toHaveBeenCalled();
-    expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
+    expect(closeSessionRealtime).toHaveBeenCalledTimes(1);
   });
 
   it("phase réseau complète + superviseur non vivant → « temps réel indisponible »", async () => {
@@ -576,9 +574,9 @@ describe("startSession — le même chemin boot = login", () => {
 });
 
 describe("endSession — fermeture ordonnée", () => {
-  it("signaux → purge → transport, dans cet ordre", async () => {
+  it("signaux → purge, dans cet ordre", async () => {
     const { registry, orchestrator } = makeHarness();
-    // Même journal que le mock de pb-realtime (vidé par le beforeEach).
+    // Même journal que le mock du foyer de session (vidé par le beforeEach).
     const order = signalsState.order;
     registry.register(
       stubParticipant("a", {
@@ -589,19 +587,18 @@ describe("endSession — fermeture ordonnée", () => {
         },
       }),
     );
-    realtimeState.unsubscribe.mockImplementation(async () => {
-      order.push("transport");
-    });
 
     await orchestrator.endSession();
 
-    expect(order).toEqual(["signals", "purge", "transport"]);
-    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["signals", "purge"]);
+    // Le fond n'appelle plus `pb.realtime.unsubscribe()` : l'adaptateur range
+    // son signal et le SDK ferme la socket de lui-même quand la map est vide.
+    expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
   });
 
-  it("retire les déclarations de session avant la purge et le transport", async () => {
+  it("retire les déclarations de session avant la purge", async () => {
     const { registry, orchestrator } = makeHarness();
-    // Même journal que le mock de pb-realtime (vidé par le beforeEach).
+    // Même journal que le mock du foyer de session (vidé par le beforeEach).
     const order = signalsState.order;
     sessionState.resetImpl = async () => {
       order.push("reset");
@@ -615,33 +612,31 @@ describe("endSession — fermeture ordonnée", () => {
         },
       }),
     );
-    realtimeState.unsubscribe.mockImplementation(async () => {
-      order.push("transport");
-    });
 
     await orchestrator.endSession();
 
     // Le reset (`logout`) précède la purge : les écouteurs de l'identité qui
     // s'en va ne reçoivent plus de livraison. Aucune capacité realtime du
     // registre n'est rejouée.
-    expect(order).toEqual(["signals", "reset", "purge", "transport"]);
+    expect(order).toEqual(["signals", "reset", "purge"]);
     expect(sessionState.resets).toEqual(["logout"]);
   });
 
-  it("purge et fermeture du transport survivent à un teardown de signaux en échec", async () => {
+  it("la purge survit à un reset de session en échec", async () => {
     const { registry, orchestrator } = makeHarness();
     const purge = stubParticipant("a", {
       caps: { purgeLocal: vi.fn(async () => {}) },
     });
     registry.register(purge);
-    vi.mocked(teardownRealtimeSignals).mockRejectedValueOnce(
-      new Error("already closed"),
-    );
+    sessionState.resetImpl = async () => {
+      throw new Error("already closed");
+    };
 
     await orchestrator.endSession();
 
+    expect(closeSessionRealtime).toHaveBeenCalledTimes(1);
     expect(purge.purgeLocal).toHaveBeenCalledTimes(1);
-    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
   });
 });
 
@@ -1348,7 +1343,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     expect(statuses).toEqual([]);
     // Le teardown d'endSession est passé avant la résolution de l'init ;
     // seul le nettoyage de la garde post-await reste à observer.
-    vi.mocked(teardownRealtimeSignals).mockClear();
+    vi.mocked(closeSessionRealtime).mockClear();
 
     gate.resolve();
     await resync;
@@ -1357,7 +1352,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     expect(statuses).toEqual([]);
     // L'init a installé ses signaux pour une session morte : ils sont
     // refermés au lieu de rester un PB_CONNECT zombie.
-    expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
+    expect(closeSessionRealtime).toHaveBeenCalledTimes(1);
   });
 
   it("endSession puis 403 tardif : aucune récupération", async () => {
@@ -1386,7 +1381,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
 });
 
 describe("suspension — transition d'identité externe", () => {
-  it("suspend ferme signaux puis transport et gèle session + resync", async () => {
+  it("suspend ferme signaux puis déclarations et gèle session + resync", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {
       caps: {
@@ -1399,8 +1394,9 @@ describe("suspension — transition d'identité externe", () => {
     await orchestrator.suspend();
 
     expect(orchestrator.isSuspended).toBe(true);
-    expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
-    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(closeSessionRealtime).toHaveBeenCalledTimes(1);
+    expect(sessionState.resets).toEqual(["logout"]);
+    expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
 
     const outcome = await orchestrator.startSession(
       { userId: "user123456789" },
@@ -1414,14 +1410,15 @@ describe("suspension — transition d'identité externe", () => {
     expect(statuses).toEqual([]);
   });
 
-  it("suspend est idempotent : une seule fermeture du transport", async () => {
+  it("suspend est idempotent : une seule fermeture de session", async () => {
     const { orchestrator } = makeHarness();
 
     await orchestrator.suspend();
     await orchestrator.suspend();
 
-    expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
-    expect(realtimeState.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(closeSessionRealtime).toHaveBeenCalledTimes(1);
+    expect(sessionState.resets).toEqual(["logout"]);
+    expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
   });
 
   it("un déclencheur pendant la suspension ne programme aucun resync", async () => {

@@ -50,11 +50,6 @@ vi.mock("$lib/db-sync/pb", () => ({
   pb: { realtime: transport, authStore: { token: "" } },
 }));
 
-vi.mock("$lib/db-sync/pb-realtime", () => ({
-  teardownRealtimeSignals: vi.fn(async () => {}),
-  resetRealtimeSignals: vi.fn(() => {}),
-}));
-
 import type PocketBase from "pocketbase";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { db } from "$lib/db-sync/aw-db";

@@ -1,13 +1,12 @@
 /**
- * session-realtime — auditeur de déconnexion stable enregistré par le
+ * session-realtime — observation de la déconnexion stable, enregistrée par le
  * câblage app.
  *
  * Le foyer accepte des auditeurs AVANT que l'instance de session existe
- * (GlobalState s'enregistre au chargement du module) : l'abonnement est porté
- * à la création. Le désabonnement doit libérer les deux côtés — le `Set` du
- * module et le transport — sinon l'auditeur fantôme du transport empêche
- * l'adaptateur de rendre `pb.realtime.onDisconnect` à son propriétaire
- * précédent.
+ * (GlobalState s'enregistre au chargement du module) : l'abonnement au
+ * transport est porté à la création. Le désabonnement doit rendre
+ * `pb.realtime.onDisconnect` à son propriétaire précédent dès que plus aucun
+ * auditeur ne l'écoute.
  */
 
 const { sdkRef } = vi.hoisted(() => ({
@@ -26,15 +25,16 @@ import { describe, expect, it, vi } from "vitest";
 import type { FakeRealtime } from "./harness/fake-sdk-realtime";
 import {
   getSessionRealtime,
-  onSessionStableDisconnect,
+  onSessionRealtimeStatus,
+  openSessionRealtime,
 } from "$lib/db-sync/session-realtime";
 
 const sdk = () => sdkRef.current as FakeRealtime;
 
-describe("session-realtime — auditeur de déconnexion stable", () => {
-  it("enregistré avant la création, l'abonnement est porté puis libéré des deux côtés", () => {
+describe("session-realtime — observation du transport", () => {
+  it("enregistré avant la création : le hook n'est pris qu'à la création", () => {
     const listener = vi.fn();
-    const off = onSessionStableDisconnect(listener);
+    const off = onSessionRealtimeStatus(listener);
     // Rien n'est créé à l'enregistrement : le câblage ne doit pas armer le
     // transport au chargement du module.
     expect(sdk().onDisconnect).toBeUndefined();
@@ -43,28 +43,46 @@ describe("session-realtime — auditeur de déconnexion stable", () => {
     expect(sdk().onDisconnect).toBeDefined();
 
     off();
-    // Dernier auditeur retiré : la propriété retourne à sa valeur précédente.
-    expect(sdk().onDisconnect).toBeUndefined();
-  });
-
-  it("enregistré après la création, il est attaché et retiré de même", () => {
-    getSessionRealtime();
-    const listener = vi.fn();
-    const off = onSessionStableDisconnect(listener);
+    // Dernier auditeur retiré ? Non : l'adaptateur garde la propriété de
+    // `onDisconnect` pour la vie de l'onglet (le signal est unique). Le
+    // retrait de l'auditeur ne doit pas la rendre.
     expect(sdk().onDisconnect).toBeDefined();
-
-    off();
-    expect(sdk().onDisconnect).toBeUndefined();
   });
 
-  it("deux auditeurs : la propriété n'est rendue qu'au dernier", () => {
+  it("enregistré après la création, il reçoit la perte stable débouncée", async () => {
+    vi.useFakeTimers();
+    try {
+      getSessionRealtime();
+      await openSessionRealtime();
+      const listener = vi.fn();
+      const off = onSessionRealtimeStatus(listener);
+      expect(sdk().onDisconnect).toBeDefined();
+
+      sdk().onDisconnect!(["events"]);
+      vi.advanceTimersByTime(2_999);
+      expect(listener).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(listener).toHaveBeenCalledWith("down");
+
+      off();
+      sdk().onDisconnect!(["events"]);
+      vi.advanceTimersByTime(5_000);
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("deux auditeurs : chacun reçoit l'état, le dernier parti n'éteint pas les autres", () => {
     getSessionRealtime();
-    const offA = onSessionStableDisconnect(() => {});
-    const offB = onSessionStableDisconnect(() => {});
+    const a = vi.fn();
+    const b = vi.fn();
+    const offA = onSessionRealtimeStatus(a);
+    const offB = onSessionRealtimeStatus(b);
 
     offA();
     expect(sdk().onDisconnect).toBeDefined();
     offB();
-    expect(sdk().onDisconnect).toBeUndefined();
+    expect(sdk().onDisconnect).toBeDefined();
   });
 });

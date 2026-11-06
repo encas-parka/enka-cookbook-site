@@ -266,7 +266,7 @@ export class PresenceTracker {
     this.apply({ type: "sse-up" });
   }
 
-  /** Perte stable du transport (debounce `pb-realtime` écoulé). */
+  /** Perte stable du transport (debounce de l'adaptateur écoulé). */
   recordSseDown(): void {
     this.apply({ type: "sse-down" });
   }

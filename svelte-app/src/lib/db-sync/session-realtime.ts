@@ -21,10 +21,17 @@
  * l'orchestrateur (`onSessionRealtimeAuthMismatch`) : c'est lui qui possède
  * le reset d'identité, ce module ne fait que le brancher.
  *
- * `sessionRealtimeLive` rend la vivacité du superviseur sans créer la
- * session ; `onSessionStableDisconnect` enregistre un auditeur de perte SSE
- * durable avant même que l'instance existe (le câblage app l'appelle au
- * chargement du module).
+ * Le signal de connexion (`PB_CONNECT`) et la déconnexion stable appartiennent
+ * à l'adaptateur ; ce foyer en expose les observations de session :
+ *  - `onSessionRealtimeStatus` : `"up"` à CHAQUE connexion (preuve positive à
+ *    projeter en présence), `"down"` après le debounce de perte stable,
+ *    `null` quand la session ferme ;
+ *  - `onSessionRealtimeReconnect` : les connexions **après la première** de la
+ *    session (déclencheur de resync) ;
+ *  - `openSessionRealtime()` arme le signal au début d'une session,
+ *    `closeSessionRealtime()` le range et signale la fin.
+ * Les auditeurs s'enregistrent avant que l'instance existe ; le câblage les
+ * attache à sa création, jamais au chargement du module.
  *
  * @module db-sync/session-realtime
  */
@@ -63,31 +70,86 @@ export function onSessionRealtimeAuthMismatch(
 }
 
 /**
- * Auditeurs de déconnexion stable enregistrés avant que la session existe
- * (câblage au chargement du module), avec le désabonnement rendu par
- * l'adaptateur une fois l'abonnement effectif. L'adaptateur prend possession
- * de `pb.realtime.onDisconnect` à leur premier abonnement — après l'armement
- * historique de la session, dont il mémorise alors le hook.
+ * État du transport SSE observé au câblage : `"up"` à chaque `PB_CONNECT`,
+ * `"down"` après le debounce de déconnexion stable, `null` à la fermeture de
+ * session. Ce n'est pas un verdict d'affichage — l'app le projette (présence).
  */
-const stableDisconnectListeners = new Map<() => void, () => void>();
+export type SessionRealtimeStatus = "up" | "down" | null;
+
+type SessionRealtimeStatusListener = (status: SessionRealtimeStatus) => void;
+
+const statusListeners = new Set<SessionRealtimeStatusListener>();
+const reconnectListeners = new Set<() => void>();
+/**
+ * Première connexion de la session : elle est une preuve de transport mais
+ * pas une reconnexion. `closeSessionRealtime` la réarme pour la session
+ * suivante.
+ */
+let hasConnectedOnce = false;
+/**
+ * Une perte stable n'est observée que pendant une session de transport : un
+ * `onDisconnect` tardif après `closeSessionRealtime` (socket en cours de
+ * fermeture) ne doit pas dégrader l'affichage d'une session qui n'existe plus.
+ */
+let sessionActive = false;
+
+function emitStatus(status: SessionRealtimeStatus): void {
+  for (const listener of [...statusListeners]) {
+    try {
+      listener(status);
+    } catch (error) {
+      console.debug("[session-realtime] auditeur de statut en échec:", error);
+    }
+  }
+}
+
+/** Connexion observée : preuve positive, puis resync hors première. */
+function handleConnect(): void {
+  sessionActive = true;
+  emitStatus("up");
+  if (!hasConnectedOnce) {
+    hasConnectedOnce = true;
+    return;
+  }
+  for (const listener of [...reconnectListeners]) {
+    try {
+      listener();
+    } catch (error) {
+      console.debug(
+        "[session-realtime] auditeur de reconnexion en échec:",
+        error,
+      );
+    }
+  }
+}
+
+/** Perte stable : seulement si une session de transport est ouverte. */
+function handleStableDisconnect(): void {
+  if (!sessionActive) return;
+  emitStatus("down");
+}
 
 /**
- * Observe la déconnexion stable du superviseur de session. Ne crée rien :
- * l'abonnement est porté à la création de l'instance si elle n'existe pas
- * encore. Le retour désabonne des deux côtés — l'auditeur du module ET celui
- * du transport (sinon un fantôme empêcherait la propriété de `onDisconnect`
- * d'être rendue au dernier auditeur).
+ * Enregistre un auditeur d'état du transport. Ne crée rien : l'abonnement est
+ * porté à la création de l'instance si elle n'existe pas encore.
  */
-export function onSessionStableDisconnect(listener: () => void): () => void {
-  if (!stableDisconnectListeners.has(listener)) {
-    const detach = session?.transport.onStableDisconnect(listener);
-    stableDisconnectListeners.set(listener, detach ?? (() => {}));
-  }
+export function onSessionRealtimeStatus(
+  listener: SessionRealtimeStatusListener,
+): () => void {
+  statusListeners.add(listener);
   return () => {
-    const detach = stableDisconnectListeners.get(listener);
-    if (!detach) return;
-    stableDisconnectListeners.delete(listener);
-    detach();
+    statusListeners.delete(listener);
+  };
+}
+
+/**
+ * Enregistre un auditeur de reconnexion (chaque `PB_CONNECT` après la
+ * première de la session). Ne crée rien, comme `onSessionRealtimeStatus`.
+ */
+export function onSessionRealtimeReconnect(listener: () => void): () => void {
+  reconnectListeners.add(listener);
+  return () => {
+    reconnectListeners.delete(listener);
   };
 }
 
@@ -217,6 +279,8 @@ export function createSessionRealtime(
 }
 
 let session: SessionRealtime | null = null;
+/** Le pont d'observation est posé une fois, sur l'instance unique. */
+let statusBridgeAttached = false;
 
 /**
  * Instance de session, créée au premier usage sur le client applicatif.
@@ -225,17 +289,39 @@ let session: SessionRealtime | null = null;
 export function getSessionRealtime(): SessionRealtime {
   if (session === null) {
     session = createSessionRealtime(pb as unknown as RealtimeSdkClient);
-    // Les auditeurs de déconnexion stable enregistrés avant la création
-    // prennent la propriété de `onDisconnect` ici (premier auditeur).
-    for (const [listener, detach] of stableDisconnectListeners) {
-      const attached = session.transport.onStableDisconnect(listener);
-      stableDisconnectListeners.set(listener, () => {
-        detach();
-        attached();
-      });
-    }
+  }
+  if (!statusBridgeAttached) {
+    statusBridgeAttached = true;
+    // L'adaptateur est propriétaire du signal et du hook de déconnexion ; le
+    // foyer ne fait que projeter ses observations vers les auditeurs app.
+    session.transport.onConnect(handleConnect);
+    session.transport.onStableDisconnect(handleStableDisconnect);
   }
   return session;
+}
+
+/**
+ * Ouvre la session de transport : crée l'instance si besoin et (ré)arme le
+ * signal de connexion retiré par `closeSessionRealtime`. Appelé par
+ * l'orchestrateur avant la phase réseau d'une session authentifiée.
+ */
+export async function openSessionRealtime(): Promise<void> {
+  sessionActive = true;
+  getSessionRealtime().transport.ensureConnectSignal();
+}
+
+/**
+ * Ferme la session de signal : l'auditeur reçoit `null`, la première
+ * connexion sera de nouveau consommée, et `PB_CONNECT` est rangé. Ce n'est
+ * pas un `unsubscribe()` global : l'adaptateur retirant le signal, le SDK
+ * ferme l'EventSource de lui-même dès que la map est vide (les déclarations
+ * ont été retirées par le `reset` de session).
+ */
+export function closeSessionRealtime(): void {
+  sessionActive = false;
+  hasConnectedOnce = false;
+  emitStatus(null);
+  session?.transport.closeSignal();
 }
 
 /**
@@ -257,14 +343,25 @@ export function reconcileSessionRealtime(): Promise<void> {
 }
 
 /**
- * Vivacité du direct de session : règle du superviseur (socket haute, toutes
- * les déclarations accusées ou en vol). Ne crée pas la session — un appelant
- * qui n'a rien déclaré n'a rien à contredire et seule la socket parle.
+ * Verdict de vivacité du direct de session : règle du superviseur (socket
+ * haute, toutes les déclarations accusées ou en vol). Ne crée pas la
+ * session — un appelant qui n'a rien déclaré n'a rien à contredire et seule
+ * la socket parle.
  */
 export function sessionRealtimeLive(): boolean {
   const current = session;
   if (current === null) return pb.realtime.isConnected;
   return current.supervisor.live;
+}
+
+/**
+ * État de la socket seule, sans créer la session (le diagnostic de resync en
+ * a besoin). Aucune instance : la valeur du client fait foi.
+ */
+export function sessionRealtimeConnected(): boolean {
+  return session === null
+    ? pb.realtime.isConnected
+    : session.transport.connected;
 }
 
 /**

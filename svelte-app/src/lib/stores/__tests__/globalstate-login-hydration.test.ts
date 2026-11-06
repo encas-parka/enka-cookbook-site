@@ -114,11 +114,17 @@ vi.mock("$lib/services/pb-auth", () => ({
   onAuthChange: authMock.onAuthChange,
 }));
 
-vi.mock("$lib/db-sync/pb-realtime", () => ({
-  initRealtimeSignals: vi.fn(async () => {}),
-  teardownRealtimeSignals: vi.fn(async () => {}),
-  onRealtimeReconnect: vi.fn(() => () => {}),
+// Le foyer de session est partiellement mocké : l'ouverture des signaux est
+// observable sans armer un vrai transport dans ces scénarios d'hydratation.
+const { openSessionRealtimeMock } = vi.hoisted(() => ({
+  openSessionRealtimeMock: vi.fn(async () => {}),
 }));
+
+vi.mock("$lib/db-sync/session-realtime", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("$lib/db-sync/session-realtime")>();
+  return { ...actual, openSessionRealtime: openSessionRealtimeMock };
+});
 
 vi.mock("$lib/router", () => ({
   route: { pathname: "/", params: {}, search: {} },
@@ -134,7 +140,6 @@ import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeEvent, T1 } from "./harness/fixtures";
 import { globalState } from "$lib/stores/GlobalState.svelte";
-import { initRealtimeSignals } from "$lib/db-sync/pb-realtime";
 import { peekSessionRealtime } from "$lib/db-sync/session-realtime";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
@@ -183,7 +188,7 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
       unsubscribe: vi.fn(async () => {}),
     });
     await Promise.all(db.tables.map((t) => t.clear()));
-    vi.mocked(initRealtimeSignals).mockClear();
+    vi.mocked(openSessionRealtimeMock).mockClear();
     await waitForTick(1);
   });
 
@@ -205,7 +210,7 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     await globalState.hydration;
 
     expect(syncSpy).toHaveBeenCalledTimes(1);
-    expect(initRealtimeSignals).toHaveBeenCalledTimes(1);
+    expect(openSessionRealtimeMock).toHaveBeenCalledTimes(1);
   });
 
   it("résout au cache local sans attendre la phase réseau", async () => {
@@ -230,7 +235,7 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
 
     gate.resolve();
     expect(await globalState.hydration).toBe(true);
-    expect(initRealtimeSignals).toHaveBeenCalledTimes(1);
+    expect(openSessionRealtimeMock).toHaveBeenCalledTimes(1);
   });
 
   it("au point de résolution, la purge d'identité est terminée", async () => {
@@ -330,7 +335,7 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     await pending;
 
     expect(await globalState.hydration).toBe(false);
-    expect(initRealtimeSignals).not.toHaveBeenCalled();
+    expect(openSessionRealtimeMock).not.toHaveBeenCalled();
     expect(globalState.isAuthenticated).toBe(false);
   });
 });

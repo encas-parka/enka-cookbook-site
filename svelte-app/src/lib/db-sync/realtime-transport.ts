@@ -8,12 +8,10 @@
  * `RealtimeService` (`lastSentSubscriptions`, `onDisconnect`). Le noyau ne
  * reçoit que quatre membres : `submit`, `withdraw`, `connected`, `onConnect`.
  *
- * `onDisconnect` a un seul propriétaire à la fois : l'adaptateur ne la prend
- * qu'au premier auditeur de `onStableDisconnect` et rend la valeur trouvée au
- * dernier ; tant que personne n'écoute, `pb-realtime` la garde. Un tiers qui
- * la reprend entre deux lots (le teardown/réarmement historique des signaux)
- * est dépossédé au lot suivant : le hook de déconnexion stable reste vivant
- * pour la session.
+ * `onDisconnect` a un propriétaire unique : l'adaptateur ne la prend qu'au
+ * premier auditeur de `onStableDisconnect` et rend la valeur trouvée au
+ * dernier. Aucun autre code ne pose ce hook — la déconnexion stable reste
+ * observée pour la vie de l'onglet, pas seulement d'une session.
  *
  * Sémantique d'une issue de lot, telle que mesurée sur le SDK 0.28.1 :
  *  - un refus de protocole (`4xx`) rejette les promesses `subscribe()` du lot
@@ -65,7 +63,7 @@ import type {
 /**
  * Doit rester supérieur au backoff interne du SDK (~2 s par cycle de
  * reconnexion) : `onDisconnect` tire à chaque cycle, un signal immédiat
- * clignoterait. Même valeur que `pb-realtime.ts`.
+ * clignoterait.
  */
 const DISCONNECT_DEBOUNCE_MS = 3_000;
 
@@ -319,13 +317,31 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
   }
 
   /**
+   * Ré-arme le signal de connexion s'il a été retiré par `closeSignal()`
+   * (fin de session) ou par un wipe externe. Idempotent : un signal déjà
+   * enregistré n'est pas re-souscrit.
+   */
+  ensureConnectSignal(): void {
+    this.#ensureSignalRegistration();
+  }
+
+  /**
+   * Ferme la session de signal sans toucher aux écouteurs de connexion : le
+   * `PB_CONNECT` est retiré de la map SDK. Quand plus aucune déclaration ne
+   * vit, la map devient vide et le SDK ferme lui-même l'EventSource — c'est
+   * l'autoclose, jamais un `unsubscribe()` global posé par l'appelant.
+   */
+  closeSignal(): void {
+    this.#disarmSignal();
+  }
+
+  /**
    * Signal de déconnexion STABLE, hors port : l'app en fait un état de
    * statut. Une micro-coupure guérie avant l'échéance du debounce n'émet rien.
    *
    * La propriété SDK `onDisconnect` n'a qu'un propriétaire : l'adaptateur ne la
    * prend qu'ici, au premier auditeur, et la rend (la valeur trouvée) au
-   * dernier. Tant que personne n'écoute, elle reste exactement ce qu'elle était
-   * — `pb-realtime` garde la main pendant la migration.
+   * dernier.
    */
   onStableDisconnect(listener: () => void): () => void {
     this.#stableDisconnectListeners.add(listener);
@@ -528,28 +544,33 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
     };
     this.#signal = signal;
 
-    this.#client.realtime
-      .subscribe(CONNECT_TOPIC, listener)
-      .then((handle) => {
-        signal.handle = handle;
-        if (signal.disposed) {
-          void handle().catch(() => {});
-          return;
-        }
-      })
-      .catch((error: unknown) => {
-        // Le SDK garde l'écouteur d'un `subscribe` rejeté et ne rend pas de
-        // handle : on le retire par identité pour qu'une ré-arme ultérieure
-        // ne l'empile pas.
-        if (this.#signal === signal) this.#signal = null;
-        void this.#client.realtime
-          .unsubscribeByPrefix(CONNECT_TOPIC)
-          .catch(() => {});
-        console.warn(
-          "[realtime-transport] abonnement PB_CONNECT échoué:",
-          error,
-        );
-      });
+    const onSubscribeError = (error: unknown): void => {
+      // Le SDK garde l'écouteur d'un `subscribe` rejeté et ne rend pas de
+      // handle : on le retire par identité pour qu'une ré-arme ultérieure ne
+      // l'empile pas.
+      if (this.#signal === signal) this.#signal = null;
+      void this.#client.realtime
+        .unsubscribeByPrefix(CONNECT_TOPIC)
+        .catch(() => {});
+      console.warn("[realtime-transport] abonnement PB_CONNECT échoué:", error);
+    };
+
+    try {
+      this.#client.realtime
+        .subscribe(CONNECT_TOPIC, listener)
+        .then((handle) => {
+          signal.handle = handle;
+          if (signal.disposed) {
+            void handle().catch(() => {});
+            return;
+          }
+        })
+        .catch(onSubscribeError);
+    } catch (error) {
+      // Un faux SDK (ou une implémentation qui jette avant de rendre une
+      // promesse) ne doit pas casser l'ouverture de session.
+      onSubscribeError(error);
+    }
   }
 
   /**
@@ -558,15 +579,9 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
    * et `onConnect` resterait muet pour la vie de l'onglet. Le handle mort
    * n'est pas appelé (la map est déjà vide) ; le nouveau signal est ré-inscrit
    * sous le même topic. Un signal vivant n'est pas touché.
-   *
-   * Le hook `onDisconnect` est repris au passage : `pb-realtime` le pose à
-   * chaque ouverture de session (et le remet à `undefined` au teardown), ce
-   * qui écraserait la valeur que l'adaptateur a prise au premier auditeur.
-   * Un seul propriétaire à la fois — le dernier lot de la session le rétablit.
    */
   #ensureSignalRegistration(): void {
     if (this.#connectListeners.size === 0) return;
-    this.#reclaimDisconnectHook();
     if (this.#signal !== null) {
       const keys = readSdkSubscriptionKeys(this.#client);
       if (keys === null || keys.has(CONNECT_TOPIC)) return;
@@ -574,16 +589,6 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
       this.#signal = null;
     }
     this.#armSignal();
-  }
-
-  /** Reprend `onDisconnect` si un tiers l'a reprise depuis le dernier lot. */
-  #reclaimDisconnectHook(): void {
-    const hook = this.#disconnectHook;
-    if (hook === null) return;
-    const current = this.#client.realtime.onDisconnect;
-    if (current === hook) return;
-    this.#previousDisconnect = current;
-    this.#client.realtime.onDisconnect = hook;
   }
 
   #disarmSignal(): void {

@@ -46,7 +46,7 @@ import {
   db,
   RealtimeAuthMismatchError,
 } from "$lib/db-sync/pb-sync";
-import { setRealtimeAuthMismatchListener } from "$lib/db-sync/realtime-auth-mismatch";
+import { onSessionRealtimeAuthMismatch } from "$lib/db-sync/session-realtime";
 import {
   getSessionRealtime,
   resetSessionRealtime,
@@ -130,7 +130,7 @@ describe("pb-collection — déclarations realtime", () => {
 
   it("un refus 403 : unacked, established faux, erreur classée et signalée une fois", async () => {
     const listener = vi.fn();
-    setRealtimeAuthMismatchListener(listener);
+    onSessionRealtimeAuthMismatch(listener);
     try {
       const col = eventsCollection();
       const ref = col.subscribe();
@@ -147,13 +147,13 @@ describe("pb-collection — déclarations realtime", () => {
       expect(col.lastError()).toBeInstanceOf(RealtimeAuthMismatchError);
       expect(listener).toHaveBeenCalledTimes(1);
     } finally {
-      setRealtimeAuthMismatchListener(null);
+      onSessionRealtimeAuthMismatch(null);
     }
   });
 
   it("un refus non-403 reste brut (aucune classification abusive)", async () => {
     const listener = vi.fn();
-    setRealtimeAuthMismatchListener(listener);
+    onSessionRealtimeAuthMismatch(listener);
     try {
       const col = eventsCollection();
       const ref = col.subscribe();
@@ -166,7 +166,7 @@ describe("pb-collection — déclarations realtime", () => {
       expect(col.lastError()).toMatchObject({ status: 400 });
       expect(listener).not.toHaveBeenCalled();
     } finally {
-      setRealtimeAuthMismatchListener(null);
+      onSessionRealtimeAuthMismatch(null);
     }
   });
 
@@ -304,13 +304,13 @@ describe("pb-collection — déclarations realtime", () => {
     }
   });
 
-  it("forgetSubscriptions invalide la carte app-side sans retirer la déclaration", async () => {
+  it("unsubscribeAll invalide la carte app-side sans retirer la déclaration", async () => {
     const col = eventsCollection();
     col.subscribe();
     await reconcileAccepted();
     expect(col.isRegistered()).toBe(true);
 
-    col.forgetSubscriptions();
+    await col.unsubscribeAll();
 
     expect(col.isRegistered()).toBe(false);
     expect(col.isLive()).toBe(false);

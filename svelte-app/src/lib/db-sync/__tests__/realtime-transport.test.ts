@@ -425,29 +425,31 @@ describe("connexion et déconnexion", () => {
     expect(stable).toHaveBeenCalledTimes(1);
   });
 
-  it("un tiers qui reprend onDisconnect entre deux lots est dépossédé au lot suivant", async () => {
-    vi.useFakeTimers();
+  it("closeSignal range PB_CONNECT ; ensureConnectSignal et le lot suivant le ré-arment", async () => {
     const { sdk, client } = createFake();
     const transport = createRealtimeTransport(client);
     transport.onConnect(() => {});
-    const stable = vi.fn();
-    transport.onStableDisconnect(stable);
     await openSignal(sdk);
+    expect(sdk.listenerCount("PB_CONNECT")).toBe(1);
 
-    // `pb-realtime` repose son hook à chaque ouverture de session (et le
-    // remet à `undefined` au teardown) : l'adaptateur doit le reprendre.
-    const foreign = vi.fn();
-    sdk.onDisconnect = foreign;
+    transport.closeSignal();
+    expect(sdk.listenerCount("PB_CONNECT")).toBe(0);
 
-    const submitted = transport.submit([declaration("events")]);
-    await waitForSendCount(sdk, 1);
+    // Un ré-armement explicite (ouverture de session) réinscrit le signal.
+    transport.ensureConnectSignal();
+    await vi.waitFor(() => expect(sdk.listenerCount("PB_CONNECT")).toBe(1));
+    // Acquitte les envois du ré-armement avant la suite.
+    while (sdk.sends.length > 0) sdk.respond(204);
+
+    // Un lot après un wipe le ré-arme aussi, sans action de l'appelant.
+    transport.closeSignal();
+    const submission = transport.submit([declaration("events")]);
+    await vi.waitFor(() =>
+      expect(sdk.sends.at(-1)?.body.subscriptions).toContain("events"),
+    );
     sdk.respond(204);
-    await submitted;
-
-    expect(sdk.onDisconnect).not.toBe(foreign);
-    sdk.drop();
-    vi.advanceTimersByTime(3_000);
-    expect(stable).toHaveBeenCalledTimes(1);
+    await submission;
+    expect(sdk.listenerCount("PB_CONNECT")).toBe(1);
   });
 });
 

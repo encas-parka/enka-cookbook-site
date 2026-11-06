@@ -101,12 +101,6 @@ vi.mock("$lib/services/pb-auth", () => ({
   logout: authMock.logout,
 }));
 
-vi.mock("$lib/db-sync/pb-realtime", () => ({
-  initRealtimeSignals: vi.fn(async () => {}),
-  teardownRealtimeSignals: vi.fn(async () => {}),
-  onRealtimeReconnect: vi.fn(() => () => {}),
-}));
-
 vi.mock("$lib/router", () => ({
   route: { pathname: "/", params: {}, search: {} },
   navigate: navigateMock,

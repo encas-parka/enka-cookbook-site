@@ -96,12 +96,6 @@ vi.mock("$lib/services/pb-auth", () => ({
   onAuthChange: authMock.onAuthChange,
 }));
 
-vi.mock("$lib/db-sync/pb-realtime", () => ({
-  initRealtimeSignals: vi.fn(async () => {}),
-  teardownRealtimeSignals: vi.fn(async () => {}),
-  onRealtimeReconnect: vi.fn(() => () => {}),
-}));
-
 vi.mock("$lib/router", () => ({
   route: { pathname: "/", params: {}, search: {} },
 }));
@@ -122,6 +116,7 @@ import {
 } from "$lib/stores/GlobalState.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
+import { peekSessionRealtime } from "$lib/db-sync/session-realtime";
 import { pbDate } from "./harness/stub-pb";
 
 const AUTH_STORAGE_KEY = "pocketbase_auth";
@@ -145,16 +140,10 @@ async function loginAs(user: typeof authMock.USER_A): Promise<void> {
 }
 
 describe("GlobalState — transition d'identité venue d'un autre onglet", () => {
-  let transportUnsubscribe: ReturnType<typeof vi.fn>;
-
   beforeEach(async () => {
     currentFakePb().reset();
     authMock.reset();
     localStorage.clear();
-    transportUnsubscribe = vi.fn(async () => {});
-    Object.assign(currentFakePb().realtime, {
-      unsubscribe: transportUnsubscribe,
-    });
     await Promise.all(db.tables.map((t) => t.clear()));
     await waitForTick(1);
   });
@@ -205,8 +194,9 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     // Pas de purge : l'utilisateur garde les données de sa session affichée.
     expect(await db.events.count()).toBe(1);
     expect(globalState.user?.id).toBe(authMock.USER_A.id);
-    // La connexion SSE est fermée (sinon la livraison continuerait).
-    expect(transportUnsubscribe).toHaveBeenCalledTimes(1);
+    // Plus aucune livraison possible : les déclarations de session ont été
+    // retirées du transport (le signal et les topics de données).
+    expect(peekSessionRealtime()?.diagnostics()).toEqual([]);
   });
 
   it("pendant la suspension, aucun fetch ne part avec l'identité externe", async () => {

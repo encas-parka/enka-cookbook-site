@@ -11,7 +11,7 @@
  * canal par participant. Ici :
  *  - le faux `RealtimeService` tient une vraie map topic → listeners, sait
  *    perdre une entrée et refuser une re-soumission ;
- *  - `pb-realtime`, `pb-collection` et le superviseur de session sont RÉELS ;
+ *  - le superviseur de session, `pb-collection` et l'adaptateur sont RÉELS ;
  *  - le participant est une vraie collection Dexie (events).
  *
  * Contrat : un `403` observé déclenche un reset d'identité puis une
@@ -87,7 +87,7 @@ const { fakeRealtime } = vi.hoisted(() => {
       this.isConnected = false;
       this.clientId = "";
       // Le SDK appelle onDisconnect APRÈS avoir vidé la map : la liste reçue
-      // est vide (débranchement propre, ignoré par pb-realtime).
+      // est vide (débranchement propre, ignoré par l'adaptateur).
       this.onDisconnect?.([]);
     }
   }
@@ -117,14 +117,12 @@ import type PocketBase from "pocketbase";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { db } from "$lib/db-sync/aw-db";
 import { createSyncCollection } from "$lib/db-sync/pb-collection";
-import {
-  initRealtimeSignals,
-  teardownRealtimeSignals,
-} from "$lib/db-sync/pb-realtime";
 import { SyncRegistry } from "$lib/db-sync/registry";
 import type { SyncParticipant } from "$lib/db-sync/registry";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
 import {
+  closeSessionRealtime,
+  openSessionRealtime,
   reconcileSessionRealtime,
   resetSessionRealtime,
 } from "$lib/db-sync/session-realtime";
@@ -172,7 +170,7 @@ function makeOrchestrator(registry: SyncRegistry, statuses: string[]) {
       isAuthenticated: () => true,
       refreshAuthToken: async () => {},
       onAuthError: () => {},
-      ensureRealtimeSignals: () => initRealtimeSignals({ onStatus: () => {} }),
+      ensureRealtimeSignals: () => openSessionRealtime(),
     },
     registry,
   );
@@ -181,7 +179,7 @@ function makeOrchestrator(registry: SyncRegistry, statuses: string[]) {
 describe("récupération 403 realtime — issue de lot du superviseur", () => {
   beforeEach(async () => {
     await clearDexie();
-    await teardownRealtimeSignals();
+    closeSessionRealtime();
     await resetSessionRealtime("logout");
     fakeRealtime.subscriptions.clear();
     fakeRealtime.isConnected = true;
@@ -194,7 +192,7 @@ describe("récupération 403 realtime — issue de lot du superviseur", () => {
   });
 
   afterEach(async () => {
-    await teardownRealtimeSignals();
+    closeSessionRealtime();
     await resetSessionRealtime("logout");
     fakeRealtime.subscriptions.clear();
   });
@@ -207,7 +205,10 @@ describe("récupération 403 realtime — issue de lot du superviseur", () => {
     const orchestrator = makeOrchestrator(registry, statuses);
 
     // Session nominale : signal + collection déclarés sur la même socket.
-    await initRealtimeSignals({ onStatus: () => {} });
+    await openSessionRealtime();
+    await vi.waitFor(() =>
+      expect(fakeRealtime.subscriptions.has("PB_CONNECT")).toBe(true),
+    );
     const ref = collection.ensureSubscribed();
     await reconcileSessionRealtime();
     await ref?.established;

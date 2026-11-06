@@ -58,10 +58,7 @@ export {
 } from "./pb-collection";
 
 // Refus d'auth du transport realtime (403 `isSameAuth`, récupération bornée)
-export {
-  RealtimeAuthMismatchError,
-  isRealtimeAuthMismatch,
-} from "./realtime-auth-mismatch";
+export { RealtimeAuthMismatchError } from "./realtime-auth-mismatch";
 
 // Sync registry (ADR 0005 — chaque participant déclare ses capacités une fois)
 export {
@@ -79,15 +76,6 @@ export {
   type ResyncTrigger,
   type SessionOrchestratorHandlers,
 } from "./session-orchestrator";
-
-// Realtime signals (SSE connect/disconnect → StatusBar + resync orchestrateur)
-export {
-  initRealtimeSignals,
-  onRealtimeReconnect,
-  resetRealtimeSignals,
-  teardownRealtimeSignals,
-  type RealtimeSignalHandlers,
-} from "./pb-realtime";
 
 // Bridge (100% backend-agnostic — 0 change)
 export {

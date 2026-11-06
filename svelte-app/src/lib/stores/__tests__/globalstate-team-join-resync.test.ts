@@ -90,12 +90,6 @@ vi.mock("$lib/services/pb-auth", () => ({
   onAuthChange: authMock.onAuthChange,
 }));
 
-vi.mock("$lib/db-sync/pb-realtime", () => ({
-  initRealtimeSignals: vi.fn(async () => {}),
-  teardownRealtimeSignals: vi.fn(async () => {}),
-  onRealtimeReconnect: vi.fn(() => () => {}),
-}));
-
 vi.mock("$lib/router", () => ({
   route: { pathname: "/", params: {}, search: {} },
 }));

@@ -15,14 +15,13 @@ import {
   db,
   presence,
   syncRegistry,
-  initRealtimeSignals,
   SessionOrchestrator,
-  type RealtimeSignalHandlers,
 } from "$lib/db-sync/pb-sync";
 import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import {
   getSessionRealtime,
-  onSessionStableDisconnect,
+  onSessionRealtimeStatus,
+  openSessionRealtime,
 } from "$lib/db-sync/session-realtime";
 import { route } from "$lib/router";
 
@@ -63,29 +62,16 @@ function parseExternalIdentity(
 }
 
 /**
- * Câblage app des signaux SSE : la lib signale l'état du transport, l'app en
+ * Câblage app des signaux SSE : la lib observe l'état du transport, l'app en
  * fait une **observation** de présence. `"up"` (chaque `PB_CONNECT`) prouve
  * le serveur joignable et le transport haut ; `"down"` (perte stable
- * débouncée) le dégrade ; `null` clos la session.
+ * débouncée) le dégrade ; `null` clos la session. Enregistré au chargement —
+ * aucun transport créé tant qu'aucune déclaration n'existe.
  */
-const realtimeSignalHandlers: RealtimeSignalHandlers = {
-  onStatus: (state) => {
-    if (state === "up") presence.recordSseUp();
-    else if (state === "down") presence.recordSseDown();
-    else presence.recordSessionEnded();
-  },
-};
-
-/**
- * Déconnexion stable du superviseur : l'adaptateur prend possession de
- * `pb.realtime.onDisconnect` quand le superviseur de session est créé (au
- * premier `declare`, donc après l'armement `pb-realtime` dont il mémorise le
- * hook). Une perte durable du SSE est une observation de transport, pas un
- * verdict de soumission. Enregistré au chargement du module — aucun transport
- * créé tant qu'aucune déclaration n'existe.
- */
-onSessionStableDisconnect(() => {
-  presence.recordSseDown();
+onSessionRealtimeStatus((state) => {
+  if (state === "up") presence.recordSseUp();
+  else if (state === "down") presence.recordSseDown();
+  else presence.recordSessionEnded();
 });
 
 /**
@@ -112,7 +98,7 @@ export const sessionOrchestrator = new SessionOrchestrator({
   // Signaux SSE possédés par le cycle de vie de session (ADR 0007 §1) :
   // `startSession` les ouvre, `endSession` les ferme. Idempotent — un boot
   // qui précède un login ne re-souscrit pas PB_CONNECT.
-  ensureRealtimeSignals: () => initRealtimeSignals(realtimeSignalHandlers),
+  ensureRealtimeSignals: () => openSessionRealtime(),
   /**
    * Refus d'authentification (401 partout ; 400 sur le seul `authRefresh`) :
    * la session est morte côté serveur. L'app écrit « expired » (priorité

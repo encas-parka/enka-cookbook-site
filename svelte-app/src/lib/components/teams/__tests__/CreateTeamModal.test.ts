@@ -188,7 +188,7 @@ describe("CreateTeamModal — invitations", () => {
     await vi.waitFor(() => {
       expect(teamsStoreMock.inviteTeamMember).toHaveBeenCalledWith(
         CREATED_TEAM.id,
-        ["marion@example.test"],
+        { emails: ["marion@example.test"] },
         undefined,
       );
       expect(teamsStoreMock.fetchTeam).toHaveBeenCalledWith(CREATED_TEAM.id);
@@ -217,7 +217,7 @@ describe("CreateTeamModal — invitations", () => {
     await vi.waitFor(() => {
       expect(teamsStoreMock.inviteTeamMember).toHaveBeenCalledWith(
         CREATED_TEAM.id,
-        ["marion@example.test"],
+        { emails: ["marion@example.test"] },
         "Bienvenue dans la cantine !",
       );
     });

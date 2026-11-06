@@ -30,6 +30,12 @@
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import Fieldset from "$lib/components/ui/Fieldset.svelte";
+  import {
+    getInvitableMembers,
+    getPickerTeams,
+    isMemberAlreadyInvited,
+    isTeamFullySelected,
+  } from "$lib/utils/team-invitation-selection";
 
   // Interface des props
   interface Props {
@@ -60,7 +66,7 @@
   }: Props = $props();
 
   // État local - géré entièrement dans ce composant
-  let checkedEmails = $state<string[]>([]);
+  let checkedUserIds = $state<string[]>([]);
   let newContributors = $state<EventContributor[]>([]);
   let showInviteModal = $state(false);
   let showInviteConfirm = $state(false);
@@ -95,30 +101,38 @@
     contributors.some((c) => c.id === userId && c.status === "declined"),
   );
 
-  /** Équipes affichées dans le picker : pas déjà invitées comme équipe, et
-   * avec au moins un membre invitable (tous verrouillés = déjà couverte). */
-  let pickerTeams = $derived.by(() => {
-    if (!eventId) return [];
-    const event = eventsStore.getEventById(eventId);
-    const invitedNames = new Set(event?.teams ?? []);
-    return nativeTeamsStore.myTeams.filter(
-      (team) =>
-        !invitedNames.has(team.name) && invitableMembers(team.id).length > 0,
-    );
-  });
+  /** Équipes affichées dans le picker : pas déjà invitées comme équipe (par
+   * id de relation), et avec au moins un membre invitable (tous verrouillés =
+   * déjà couverte). */
+  let pickerTeams = $derived.by(() =>
+    getPickerTeams(
+      nativeTeamsStore.myTeams,
+      eventId ? eventsStore.getEventById(eventId) : null,
+      contributors,
+      (teamId) => nativeTeamsStore.getTeamById(teamId),
+    ),
+  );
 
   let fullTeamIds = $derived(
     pickerTeams.filter((t) => isFullTeam(t.id)).map((t) => t.id),
   );
 
-  /** Nombre de personnes qui recevront l'email groupé. */
-  let pendingCount = $derived(buildInvitationPayload().notifyEmails.length);
+  /** Nombre de personnes qui recevront l'email groupé : invités individuels,
+   * membres d'équipes entièrement cochées et emails saisis à la main. */
+  let pendingCount = $derived.by(() => {
+    const payload = buildInvitationPayload();
+    return (
+      payload.userIds.length +
+      payload.notifyUserIds.length +
+      payload.emails.length
+    );
+  });
 
   // Reset la sélection quand le modal se ferme
   $effect(() => {
     if (!showInviteModal) {
       newContributors = [];
-      checkedEmails = [];
+      checkedUserIds = [];
       showInviteConfirm = false;
     } else {
       // onStartEdit(); // TODO: relaseLock si pas de modif (close)
@@ -130,52 +144,43 @@
    * d'une équipe invitée. Affiché cochés-verrouillés — l'invitation est
    * irrévocable, l'UI ne prétend pas désinviter. */
   function isAlreadyInvited(member: TeamMember): boolean {
-    const event = eventId ? eventsStore.getEventById(eventId) : null;
-    if (!event) return false;
-    if (member.userId && event.guestUsers?.includes(member.userId)) return true;
-    if (
-      member.userEmail &&
-      contributors.some(
-        (c) => c.email?.toLowerCase() === member.userEmail!.toLowerCase(),
-      )
-    ) {
-      return true;
-    }
-    const invitedTeamIds = new Set(
-      (event.teams ?? [])
-        .map((name) => nativeTeamsStore.teams.find((t) => t.name === name)?.id)
-        .filter(Boolean),
+    return isMemberAlreadyInvited(
+      member,
+      eventId ? eventsStore.getEventById(eventId) : null,
+      contributors,
+      (teamId) => nativeTeamsStore.getTeamById(teamId),
     );
-    for (const teamId of invitedTeamIds) {
-      const team = nativeTeamsStore.getTeamById(teamId as string);
-      if (team?.members?.some((m) => m.userId === member.userId)) return true;
-    }
-    return false;
   }
 
   /** Membres encore invitable de l'équipe (les déjà invités sont verrouillés). */
   function invitableMembers(teamId: string): TeamMember[] {
-    const team = nativeTeamsStore.getTeamById(teamId);
-    return (team?.members ?? []).filter((m) => !isAlreadyInvited(m));
+    return getInvitableMembers(
+      nativeTeamsStore.getTeamById(teamId),
+      eventId ? eventsStore.getEventById(eventId) : null,
+      contributors,
+      (id) => nativeTeamsStore.getTeamById(id),
+    );
   }
 
   /** Une équipe cochée « entière » (tous ses membres invitable cochés — les
    * déjà invités, verrouillés-cochés, ont déjà leur accès) écrit le grant
    * équipe : les futurs membres hériteront. */
   function isFullTeam(teamId: string): boolean {
-    const invitable = invitableMembers(teamId);
-    return (
-      invitable.length > 0 &&
-      invitable.every((m) => checkedEmails.includes(m.userEmail!))
+    return isTeamFullySelected(
+      nativeTeamsStore.getTeamById(teamId),
+      eventId ? eventsStore.getEventById(eventId) : null,
+      contributors,
+      checkedUserIds,
+      (id) => nativeTeamsStore.getTeamById(id),
     );
   }
 
   function toggleMember(member: TeamMember) {
-    const email = member.userEmail!;
-    if (checkedEmails.includes(email)) {
-      checkedEmails = checkedEmails.filter((e) => e !== email);
+    const userId = member.userId;
+    if (checkedUserIds.includes(userId)) {
+      checkedUserIds = checkedUserIds.filter((id) => id !== userId);
     } else {
-      checkedEmails = [...checkedEmails, email];
+      checkedUserIds = [...checkedUserIds, userId];
     }
   }
 
@@ -183,14 +188,14 @@
     const invitable = invitableMembers(teamId);
     if (isFullTeam(teamId)) {
       // Décocher l'équipe retire seulement ses membres à nous
-      checkedEmails = checkedEmails.filter(
-        (email) => !invitable.some((m) => m.userEmail === email),
+      checkedUserIds = checkedUserIds.filter(
+        (id) => !invitable.some((m) => m.userId === id),
       );
     } else {
       const additions = invitable
-        .map((m) => m.userEmail!)
-        .filter((email) => !checkedEmails.includes(email));
-      checkedEmails = [...checkedEmails, ...additions];
+        .map((m) => m.userId)
+        .filter((id) => !checkedUserIds.includes(id));
+      checkedUserIds = [...checkedUserIds, ...additions];
     }
   }
 
@@ -198,40 +203,33 @@
    * vs partiel). Utilisé par le compteur du footer et par la validation. */
   function buildInvitationPayload(): {
     teamIds: string[];
+    userIds: string[];
     emails: string[];
+    notifyUserIds: string[];
     notifyEmails: string[];
   } {
     // Règle d'écriture actée : une équipe entièrement cochée passe par le
     // canal équipe (futurs membres hériteront) ; une équipe partiellement
-    // cochée passe par ses seuls membres cochés, en individuel. Les membres
-    // des équipes entières reçoivent l'email groupé sans être écrits
-    // individuellement (notifyEmails).
+    // cochée passe par ses seuls membres cochés, en individuel (par userId).
+    // Les membres des équipes entières reçoivent l'email groupé sans être
+    // écrits individuellement (notifyUserIds).
     const fullTeams = fullTeamIds;
 
-    const fullTeamEmails = new Set(
+    const fullTeamUserIds = new Set(
       fullTeams.flatMap((teamId) =>
-        invitableMembers(teamId)
-          .map((m) => m.userEmail?.toLowerCase())
-          .filter(Boolean),
+        invitableMembers(teamId).map((m) => m.userId),
       ),
     );
-    const partialEmails = checkedEmails.filter(
-      (email) => !fullTeamEmails.has(email.toLowerCase()),
+    const partialUserIds = checkedUserIds.filter(
+      (userId) => !fullTeamUserIds.has(userId),
     );
     const manualEmails = newContributors.map((c) => c.email!).filter(Boolean);
-    const emails = [...new Set([...partialEmails, ...manualEmails])];
-    const notifyEmails = [
-      ...new Set([
-        ...emails,
-        ...fullTeams.flatMap((teamId) =>
-          invitableMembers(teamId)
-            .map((m) => m.userEmail!)
-            .filter(Boolean),
-        ),
-      ]),
-    ];
+    const userIds = [...new Set(partialUserIds)];
+    const emails = [...new Set(manualEmails)];
+    const notifyUserIds = [...fullTeamUserIds];
+    const notifyEmails = [...emails];
 
-    return { teamIds: fullTeams, emails, notifyEmails };
+    return { teamIds: fullTeams, userIds, emails, notifyUserIds, notifyEmails };
   }
 
   // Ajouter par email (simplifié - la cloud function gère la vérification)
@@ -273,9 +271,13 @@
     const payload = buildInvitationPayload();
 
     // ✅ CRITIQUE : Validation AVANT d'appeler l'invitation
-    if (payload.teamIds.length === 0 && payload.emails.length === 0) {
+    if (
+      payload.teamIds.length === 0 &&
+      payload.userIds.length === 0 &&
+      payload.emails.length === 0
+    ) {
       toastService.warning(
-        "Sélectionnez au moins une équipe ou entrez un email",
+        "Sélectionnez au moins une équipe, un membre ou un email",
       );
       return;
     }
@@ -291,7 +293,7 @@
       // Fermer le modal
       showInviteModal = false;
       newContributors = [];
-      checkedEmails = [];
+      checkedUserIds = [];
     } catch (error) {
       console.error("Erreur lors de l'envoi des invitations:", error);
       // Le toast d'erreur est déjà géré par toastService.track
@@ -727,7 +729,7 @@
                         type="checkbox"
                         class="checkbox bg-base-100 checkbox-xs"
                         checked={isAlreadyInvited(member) ||
-                          checkedEmails.includes(member.userEmail!)}
+                          checkedUserIds.includes(member.userId)}
                         disabled={isAlreadyInvited(member)}
                         onchange={() => toggleMember(member)}
                       />

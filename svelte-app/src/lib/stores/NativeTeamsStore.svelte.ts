@@ -522,23 +522,31 @@ export class NativeTeamsStore {
   }
 
   /**
-   * Invite des membres par email.
+   * Invite des membres dans une équipe.
    *
-   * NOTE : En PB, l'invitation par email nécessite un hook PB ou un mécanisme
-   * externe. Pour l'instant, cette méthode est un stub qui log l'action.
-   * L'ajout direct de membres (via userId) fonctionne via addMember().
-   * Le système d'invitations complet sera implémenté dans le Lot F-3.
+   * Les utilisateurs déjà connus sont désignés par `userIds` : le serveur
+   * résout leur email (users.emailVisibility = false rend celui des autres
+   * membres illisible côté client). Les emails saisis à la main restent
+   * supportés via `emails`.
    */
   async inviteTeamMember(
     teamId: string,
-    emails: string[],
+    targets: { userIds?: string[]; emails?: string[] },
     _message?: string,
   ): Promise<void> {
-    if (emails.length === 0) return;
+    const userIds = targets.userIds ?? [];
+    const emails = targets.emails ?? [];
+    if (userIds.length === 0 && emails.length === 0) return;
+
+    const body: { teamId: string; userIds?: string[]; emails?: string[] } = {
+      teamId,
+    };
+    if (userIds.length > 0) body.userIds = userIds;
+    if (emails.length > 0) body.emails = emails;
 
     const result = await pb.send("/api/enka/invite-to-team", {
       method: "POST",
-      body: { teamId, emails },
+      body,
     });
 
     // Analyser les résultats
@@ -567,7 +575,7 @@ export class NativeTeamsStore {
 
     if (failed > 0) {
       console.warn(
-        `[NativeTeamsStore] Invitation partielle : ${failed} échec(s) sur ${emails.length}`,
+        `[NativeTeamsStore] Invitation partielle : ${failed} échec(s) sur ${userIds.length + emails.length}`,
       );
       toastService.warning(
         `Invitations : ${parts.join(", ")} — ${failed} échec(s)`,
@@ -577,7 +585,7 @@ export class NativeTeamsStore {
     }
 
     console.log(
-      `[NativeTeamsStore] inviteTeamMember: ${emails.length} email(s) → team ${teamId}`,
+      `[NativeTeamsStore] inviteTeamMember: ${userIds.length} userId(s), ${emails.length} email(s) → team ${teamId}`,
     );
   }
 

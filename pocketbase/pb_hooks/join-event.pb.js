@@ -17,9 +17,10 @@
 //   4. Ajouter l'utilisateur dans guestUsers[] (si pas deja present)
 //   5. Contributors : entree dediee (id reel) en statut "invited" — rejoindre
 //      par le lien vaut reception d'une invitation, la confirmation se fait
-//      depuis le bandeau ; dedoublonnage par email : une entree existante de
-//      meme email (id nanoid pose par inviteParticipants) est rattachee au
-//      vrai userId, son statut est preserve (le RSVP cote client reste maitre)
+//      depuis le bandeau ; dedoublonnage par id OU email (insensible a la
+//      casse) : une entree existante (invitation par userId sans email, ou
+//      nanoid pose par inviteParticipants) est rattachee au vrai userId, son
+//      statut est preserve (le RSVP cote client reste maitre)
 //   6. Incrementer useCount (premier join uniquement) — read-modify-save sans
 //      verrou : race JSVM assumee, deux joins concurrents peuvent deborder
 //      maxUses d'une unite
@@ -150,17 +151,23 @@ routerAdd(
       guestUsersChanged = true;
     }
 
-    // --- Contributors : dedoublonnage par email ---
+    // --- Contributors : dedoublonnage par id ou email ---
+    // Les invitations par userId ecrivent une entree sans email (l'email des
+    // autres utilisateurs est illisible cote client) ; le premier join doit
+    // retrouver cette entree par id, pas seulement par email.
     var contributorArray = jsonArray(event, "contributors");
 
     var contributorsChanged = false;
     var matchIndex = -1;
+    var normalizedUserEmail = userEmail.toLowerCase();
     for (var j = 0; j < contributorArray.length; j++) {
       var existing = contributorArray[j];
+      if (!existing || typeof existing !== "object") {
+        continue;
+      }
       if (
-        existing &&
-        typeof existing === "object" &&
-        String(existing.email || "").toLowerCase() === userEmail.toLowerCase()
+        String(existing.id || "") === userId ||
+        String(existing.email || "").toLowerCase() === normalizedUserEmail
       ) {
         matchIndex = j;
         break;

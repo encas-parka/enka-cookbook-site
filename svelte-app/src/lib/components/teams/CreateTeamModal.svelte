@@ -108,7 +108,7 @@
     // Lancer les invitations en arrière-plan avec toast
     try {
       await toastService.track(
-        teamsStore.inviteTeamMember(teamId, emails, message),
+        teamsStore.inviteTeamMember(teamId, { emails }, message),
         {
           loading: "Envoi des invitations en cours...",
         },

@@ -71,7 +71,8 @@ const MARION = makeTeamMember({
   id: "t12member000002",
   userId: "t12user00000002",
   name: "Marion",
-  userEmail: "marion@example.test",
+  // emailVisibility=false : l'email des autres membres est illisible ("")
+  userEmail: "",
   roles: ["member"],
 });
 const PENDING = makeTeamMember({
@@ -182,7 +183,7 @@ describe("TeamMembersList — gestion (owner)", () => {
     expect(target.textContent).toContain("Marion");
   });
 
-  it("renvoi d'invitation : inviteTeamMember avec l'email du membre visé", async () => {
+  it("renvoi d'invitation : inviteTeamMember avec le userId du membre visé (email illisible)", async () => {
     const { target } = mountList(OWNER_TEAM);
 
     const buttons = resendButtons(target);
@@ -192,7 +193,7 @@ describe("TeamMembersList — gestion (owner)", () => {
     await vi.waitFor(() => {
       expect(teamsStoreMock.inviteTeamMember).toHaveBeenCalledWith(
         TEST_TEAM_ID,
-        ["marion@example.test"],
+        { userIds: ["t12user00000002"] },
       );
     });
   });

@@ -30,7 +30,7 @@ import type {
 } from "$lib/types/events.d";
 import type { RecettesTypeR } from "$lib/types/recipes.types";
 import { nanoid } from "nanoid";
-import { lookupUsersByEmails } from "$lib/services/pb-users";
+import { lookupUsersByEmails, resolveUserNames } from "$lib/services/pb-users";
 import { getOrCreateShareLink } from "$lib/services/pb-invitations";
 import {
   locksService,
@@ -931,69 +931,99 @@ export class EventsStore {
    *   - `teamIds` : équipes ENTIÈREMENT invitées — seul cas où le canal équipe
    *     est écrit (grant vivant : les futurs membres hériteront). Les membres
    *     actuels ne sont pas individualisés ; leur statut invité se dérive de
-   *     l'équipe. L'appelant (picker) garantit le « entier » — le store ne
-   *     connaît pas les rosters d'équipe.
-   *   - `emails` : personnes invitées individuellement (membres d'équipes
-   *     partiellement cochées + emails saisis à la main). Connue (avec
-   *     compte) → visibilité individuelle (guestUsers, relation filtrée par
-   *     les règles events list/view/update) + entrée au registre (invité) ;
-   *     inconnue → registre avec identifiant temporaire (nanoid) — le hook
-   *     join-event la rattache au vrai userId au premier join.
-   *   - `notifyEmails` : destinataires de l'expédition groupée (défaut :
-   *     `emails`) — les membres d'équipes entières y figurent sans être
-   *     écrits individuellement.
+   *     l'équipe.
+   *   - `userIds` : personnes invitées individuellement et déjà connues de
+   *     l'application (membres d'équipes partiellement cochées) — visibilité
+   *     individuelle (guestUsers) + entrée au registre (invité, sans email :
+   *     l'email des autres utilisateurs est illisible côté client).
+   *   - `emails` : personnes saisies à la main. Connue (avec compte) →
+   *     visibilité individuelle + entrée au registre ; inconnue → registre
+   *     avec identifiant temporaire (nanoid) — le hook join-event la rattache
+   *     au vrai userId au premier join.
+   *   - `notifyUserIds` : utilisateurs à notifier sans écriture individuelle
+   *     (membres d'équipes entièrement cochées).
+   *   - `notifyEmails` : emails à notifier sans écriture individuelle.
    *
    * Une seule écriture atomique de l'event, puis get-or-create du lien et
    * expédition en fire-and-forget : l'invitation est déjà posée si l'un des
    * deux échoue.
    *
    * @param eventId - ID de l'événement
+   * @param options.userIds - Utilisateurs connus à inviter individuellement
    * @param options.emails - Emails à inviter individuellement
    * @param options.teamIds - IDs des équipes entièrement invitées
-   * @param options.notifyEmails - Destinataires de l'email groupé
+   * @param options.notifyUserIds - Utilisateurs à notifier sans écriture
+   * @param options.notifyEmails - Emails à notifier sans écriture
    */
   async inviteParticipants(
     eventId: string,
     options: {
       teamIds?: string[];
+      userIds?: string[];
       emails?: string[];
+      notifyUserIds?: string[];
       notifyEmails?: string[];
     },
   ): Promise<EnrichedEvent> {
     const event = this.#enrichedMap.get(eventId);
     if (!event) throw new Error("Événement introuvable");
 
-    const { emails = [], teamIds = [], notifyEmails = [] } = options;
+    const {
+      userIds = [],
+      emails = [],
+      teamIds = [],
+      notifyUserIds = [],
+      notifyEmails = [],
+    } = options;
 
     if (
+      userIds.length === 0 &&
       emails.length === 0 &&
       teamIds.length === 0 &&
+      notifyUserIds.length === 0 &&
       notifyEmails.length === 0
     ) {
       return event;
     }
 
     // --- 1. Construire les nouveaux contributeurs (dédupliqués) ---
-    // Les emails résolus vers un compte PB reçoivent le vrai userId (bandeau
-    // RSVP et getRsvpStatus fonctionnels immédiatement) ; fallback
-    // nanoid pour les inconnus — le hook join-event rattache l'id au vrai
-    // userId au premier join (dédoublonnage par email côté serveur).
+    // Les utilisateurs connus sont désignés par userId : l'email des autres
+    // membres est illisible (users.emailVisibility = false), le serveur le
+    // résout seul pour l'expédition. Les emails résolus vers un compte PB
+    // gardent le vrai userId ; fallback nanoid pour les inconnus — le hook
+    // join-event rattache l'id au vrai userId au premier join.
+    const existingIds = new Set(
+      event.contributors.map((c) => c.id).filter(Boolean),
+    );
     const existingEmails = new Set(
       event.contributors
         .filter((c) => c.email)
         .map((c) => c.email!.toLowerCase()),
     );
+    const newUserIds = [...new Set(userIds)].filter(
+      (id) => !existingIds.has(id),
+    );
     const newEmails = emails.filter(
       (email) => !existingEmails.has(email.toLowerCase()),
     );
-    // Une invitation d'équipes entières ne porte aucun email : pas de
-    // résolution à faire (ni requête users)
     const knownUsers =
       newEmails.length > 0
         ? await lookupUsersByEmails(newEmails)
         : new Map<string, { id: string; name?: string }>();
+    const knownNames =
+      newUserIds.length > 0
+        ? await resolveUserNames(newUserIds)
+        : new Map<string, string>();
 
     const newContributors = [...event.contributors];
+    for (const userId of newUserIds) {
+      newContributors.push({
+        id: userId,
+        name: knownNames.get(userId) || undefined,
+        status: "invited" as const,
+        invitedAt: new Date().toISOString(),
+      });
+    }
     for (const email of newEmails) {
       const known = knownUsers.get(email.toLowerCase());
       newContributors.push({
@@ -1027,6 +1057,9 @@ export class EventsStore {
       ? event.guestUsers
       : [];
     const guestUserIds = new Set(currentGuestUsers);
+    for (const userId of userIds) {
+      guestUserIds.add(userId);
+    }
     for (const known of knownUsers.values()) {
       guestUserIds.add(known.id);
     }
@@ -1060,16 +1093,22 @@ export class EventsStore {
     }
 
     // --- 5. Expédition groupée (fire-and-forget) ---
-    // notifyEmails porte tous les invités du geste (y compris les membres
-    // d'équipes entières, non écrits individuellement).
-    const recipients = notifyEmails.length > 0 ? notifyEmails : emails;
+    // Les destinataires connus partent par userId (le serveur résout l'email,
+    // emailVisibility=false oblige) ; les emails saisis à la main par email.
+    // Les listes notify* s'ajoutent aux invités individuels sans écriture.
+    const recipientUserIds = [...new Set([...userIds, ...notifyUserIds])];
+    const recipientEmails = [...new Set([...emails, ...notifyEmails])];
+    const recipients = [
+      ...recipientUserIds.map((userId) => ({ userId })),
+      ...recipientEmails.map((email) => ({ email })),
+    ];
     if (shareLinkId && recipients.length > 0) {
       pb.send("/api/enka/send-emails", {
         method: "POST",
         body: {
           template: "invitation_to_event",
-          recipients: recipients.map((email) => ({
-            email,
+          recipients: recipients.map((recipient) => ({
+            ...recipient,
             shareLinkId,
           })),
         },
@@ -1103,7 +1142,7 @@ export class EventsStore {
         });
 
       console.log(
-        `[EventsStore] Invitation: ${emails.length} écriture(s) individuelle(s), ${teamIds.length} équipe(s) entière(s) → event ${eventId}`,
+        `[EventsStore] Invitation: ${userIds.length} utilisateur(s) individuel(s), ${emails.length} email(s), ${teamIds.length} équipe(s) entière(s) → event ${eventId}`,
       );
     }
 

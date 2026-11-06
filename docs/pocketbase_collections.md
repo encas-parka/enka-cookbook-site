@@ -216,6 +216,12 @@ teams (relation) = grant équipe vivant
   l'accès ne passe que par `guestUsers` / `teams`, relations traversables
   par le moteur de règles ; `contributors` décrit l'état, le serveur
   l'ignore.
+- **Les comptes connus s'invitent par `userId`, jamais par email** :
+  `users.emailVisibility = false` rend l'email des autres membres illisible
+  côté client (`expand.members` l'omet) ; le client désigne les personnes par
+  `userId`, le serveur résout l'email pour l'expédition (`invite-to-team`,
+  `send-emails`). Les emails saisis à la main restent le chemin des personnes
+  sans compte.
 - **Email hors compte = aucune existence serveur** : pas de
   pré-enregistrement d'adresse (le champ de tracking des emails, héritage
   Labels Appwrite, a été supprimé du schéma) — l'invitation d'un inconnu

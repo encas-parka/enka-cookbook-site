@@ -12,9 +12,13 @@
 // Body : {
 //   template: "invitation_to_event",
 //   recipients: [
-//     { email: string, shareLinkId: string }
+//     { userId?: string, email?: string, shareLinkId: string }
 //   ]
 // }
+//
+// `userId` est prioritaire : l'email est resolu cote serveur
+// (users.emailVisibility=false rend celui des autres utilisateurs illisible
+// cote client). `email` reste le chemin des personnes sans compte.
 //
 // Le contenu de l'email (nom, description, dates) est TOUJOURS relu depuis
 // l'event cible du share link — les champs equivalents du body client sont
@@ -86,8 +90,40 @@ routerAdd(
 
     for (var i = 0; i < recipients.length; i++) {
       var recipient = recipients[i];
+      var userId = recipient.userId || "";
       var email = recipient.email || "";
       var shareLinkId = recipient.shareLinkId || "";
+
+      // Destinataire connu : resoudre son email cote serveur. Un id
+      // introuvable est reporte par destinataire sans casser le lot.
+      if (userId) {
+        var user = null;
+        try {
+          user = $app.findRecordById("users", userId);
+        } catch (errUser) {
+          // userId inconnu (compte supprime, residu de donnees)
+        }
+
+        if (!user) {
+          skippedResults.push({
+            userId: userId,
+            email: email,
+            ok: false,
+            error: "Utilisateur introuvable",
+          });
+          continue;
+        }
+
+        email = user.getString("email") || "";
+        if (!email) {
+          skippedResults.push({
+            userId: userId,
+            ok: false,
+            error: "Utilisateur sans email",
+          });
+          continue;
+        }
+      }
 
       if (!email) {
         skippedResults.push({

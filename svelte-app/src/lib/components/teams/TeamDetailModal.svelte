@@ -131,7 +131,7 @@
       await toastService.track(
         teamsStore.inviteTeamMember(
           team.id,
-          invitedEmails,
+          { emails: invitedEmails },
           inviteCustomMessage || undefined,
         ),
         {

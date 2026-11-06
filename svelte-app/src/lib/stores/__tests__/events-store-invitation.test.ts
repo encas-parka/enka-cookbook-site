@@ -13,9 +13,10 @@
  * Couvre (cause racine mesurée par la sonde HTTP T06 : les règles events
  * list/view/update filtrent sur guestUsers — relation — jamais sur
  * contributors, json non traversable) :
- *  - inviteParticipants écrit guestUsers pour les emails résolus vers un
- *    compte PB — sans cette écriture l'event n'est jamais livré à l'invité
- *    (sync sans filtre → listRule) et son RSVP est rejeté (updateRule) ;
+ *  - inviteParticipants écrit guestUsers pour les utilisateurs connus, par
+ *    userId (membres d'équipes) ou par email résolu vers un compte PB — sans
+ *    cette écriture l'event n'est jamais livré à l'invité (sync sans filtre →
+ *    listRule) et son RSVP est rejeté (updateRule) ;
  *  - les emails inconnus (fallback nanoid) restent hors guestUsers — le hook
  *    join-event les y ajoutera au premier join, id réel à l'appui ;
  *  - updateContributorStatus (accept RSVP) ne touche pas guestUsers : le
@@ -28,6 +29,7 @@
 
 vi.mock("$lib/services/pb-users", () => ({
   lookupUsersByEmails: vi.fn(),
+  resolveUserNames: vi.fn(),
 }));
 
 vi.mock("$lib/services/pb-invitations", () => ({
@@ -57,7 +59,7 @@ import { currentFakePb } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeEvent, TEST_EVENT_ID } from "./harness/fixtures";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-import { lookupUsersByEmails } from "$lib/services/pb-users";
+import { lookupUsersByEmails, resolveUserNames } from "$lib/services/pb-users";
 import { db, pb } from "$lib/db-sync/pb-sync";
 
 const GHALD = { id: "userghald00001", name: "ghald" };
@@ -77,6 +79,7 @@ describe("EventsStore — invitation RSVP (write path)", () => {
   beforeEach(() => {
     currentFakePb().reset();
     vi.mocked(lookupUsersByEmails).mockReset();
+    vi.mocked(resolveUserNames).mockReset().mockResolvedValue(new Map());
   });
 
   it("inviteParticipants écrit guestUsers pour un email résolu vers un compte PB", async () => {
@@ -117,6 +120,44 @@ describe("EventsStore — invitation RSVP (write path)", () => {
     const contributors = server.contributors as Array<Record<string, unknown>>;
     expect(contributors).toHaveLength(1);
     expect(contributors[0].id).not.toBe("inconnu@enka-dev.local");
+  });
+
+  it("inviteParticipants par userId écrit guestUsers et un contributeur sans email", async () => {
+    await seedEvent({ contributors: [], guestUsers: null });
+    vi.mocked(resolveUserNames).mockResolvedValue(
+      new Map([[GHALD.id, GHALD.name]]),
+    );
+
+    const updated = await eventsStore.inviteParticipants(TEST_EVENT_ID, {
+      userIds: [GHALD.id],
+    });
+
+    expect(updated.guestUsers).toContain(GHALD.id);
+    const server = await pb.collection("events").getOne(TEST_EVENT_ID);
+    expect(server.guestUsers).toEqual([GHALD.id]);
+    const contributors = server.contributors as Array<Record<string, unknown>>;
+    expect(contributors).toHaveLength(1);
+    expect(contributors[0]).toMatchObject({
+      id: GHALD.id,
+      name: GHALD.name,
+      status: "invited",
+    });
+    expect(contributors[0].email).toBeUndefined();
+    // Le canal userId ne passe pas par la résolution d'emails
+    expect(lookupUsersByEmails).not.toHaveBeenCalled();
+  });
+
+  it("notifyUserIds n'écrit ni registre ni visibilité individuelle", async () => {
+    await seedEvent({ contributors: [], guestUsers: null, teams: [] });
+
+    const updated = await eventsStore.inviteParticipants(TEST_EVENT_ID, {
+      teamIds: ["teamalpha000001"],
+      notifyUserIds: [GHALD.id],
+    });
+
+    expect(updated.teams).toContain("teamalpha000001");
+    expect(updated.contributors).toHaveLength(0);
+    expect(updated.guestUsers ?? []).toEqual([]);
   });
 
   it("updateContributorStatus (accept) ne touche pas guestUsers", async () => {

@@ -124,7 +124,7 @@
 
     resendingInvite = member.id;
     try {
-      await teamsStore.inviteTeamMember(team.id, [member.userEmail]);
+      await teamsStore.inviteTeamMember(team.id, { userIds: [member.userId] });
     } catch (err) {
       reportActionError(err, { context: "TeamMembersList.resendInvite" });
     } finally {

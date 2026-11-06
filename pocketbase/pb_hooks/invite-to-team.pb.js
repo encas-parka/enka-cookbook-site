@@ -3,7 +3,11 @@
 // ==============================================================================
 // Route custom : POST /api/enka/invite-to-team
 //
-// Invitation par email a une equipe.
+// Invitation par userId ou par email a une equipe.
+// Pour chaque userId :
+//   - resolution du compte et de son email cote serveur (emailVisibility=false
+//     rend l'email des autres utilisateurs illisible cote client)
+//   - ajout direct dans team.members[] + role "member"
 // Pour chaque email :
 //   - Si l'utilisateur existe dans PB → ajout direct dans team.members[] + role "member"
 //   - Si l'utilisateur n'existe pas → email d'invitation avec lien creation de compte
@@ -11,7 +15,8 @@
 //
 // Body : {
 //   teamId: string,
-//   emails: string[]
+//   userIds?: string[],
+//   emails?: string[]
 // }
 //
 // Reponse : {
@@ -36,15 +41,16 @@ routerAdd(
     }
 
     var teamId = body.teamId || "";
-    var emails = body.emails || [];
+    var userIds = Array.isArray(body.userIds) ? body.userIds : [];
+    var emails = Array.isArray(body.emails) ? body.emails : [];
 
     // --- Validation ---
     if (!teamId) {
       throw new BadRequestError("teamId requis");
     }
 
-    if (!emails.length) {
-      throw new BadRequestError("Au moins un email requis");
+    if (!userIds.length && !emails.length) {
+      throw new BadRequestError("Au moins un userId ou un email requis");
     }
 
     // --- Verifier que la team existe ---
@@ -76,10 +82,67 @@ routerAdd(
     // Vérifier la config SMTP via le mailer (throw si pas configuré)
     mailer.getSenderAddress();
 
-    // --- Traiter chaque email : lookup + collecte ---
+    // --- Traiter chaque userId : resolution + collecte ---
     var results = [];
     var addedUserIds = [];
 
+    var uniqueUserIds = [];
+    for (var u = 0; u < userIds.length; u++) {
+      var candidateId = String(userIds[u] || "").trim();
+      if (candidateId && uniqueUserIds.indexOf(candidateId) === -1) {
+        uniqueUserIds.push(candidateId);
+      }
+    }
+
+    for (var v = 0; v < uniqueUserIds.length; v++) {
+      var targetUserId = uniqueUserIds[v];
+      var targetUser = null;
+      try {
+        targetUser = $app.findRecordById("users", targetUserId);
+      } catch (err) {
+        // userId inconnu (compte supprime, residu de donnees)
+      }
+
+      if (!targetUser) {
+        results.push({
+          userId: targetUserId,
+          ok: false,
+          action: "skipped",
+          error: "Utilisateur introuvable",
+        });
+        continue;
+      }
+
+      var targetEmail = targetUser.getString("email") || "";
+      if (!targetEmail) {
+        results.push({
+          userId: targetUserId,
+          ok: false,
+          action: "skipped",
+          error: "Utilisateur sans email",
+        });
+        continue;
+      }
+
+      if (memberArray.indexOf(targetUserId) !== -1) {
+        results.push({
+          userId: targetUserId,
+          email: targetEmail,
+          ok: true,
+          action: "already_member",
+        });
+      } else {
+        addedUserIds.push(targetUserId);
+        results.push({
+          userId: targetUserId,
+          email: targetEmail,
+          ok: true,
+          action: "added",
+        });
+      }
+    }
+
+    // --- Traiter chaque email : lookup + collecte ---
     for (var i = 0; i < emails.length; i++) {
       var email = (emails[i] || "").trim().toLowerCase();
       if (!email) {
@@ -106,7 +169,10 @@ routerAdd(
 
       if (existingUser) {
         var userId = existingUser.id;
-        if (memberArray.indexOf(userId) !== -1) {
+        if (
+          memberArray.indexOf(userId) !== -1 ||
+          addedUserIds.indexOf(userId) !== -1
+        ) {
           results.push({ email: email, ok: true, action: "already_member" });
         } else {
           addedUserIds.push(userId);

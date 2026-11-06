@@ -547,9 +547,39 @@ headers: undefined}))>`, copied from the SDK encoder. `sdkTopicFor()` is that
   `PB_CONNECT` listener clears the timer). The wiring (ticket 09) must
   subscribe to `onStableDisconnect` BEFORE unbinding `pb-realtime`.
 - `submit` calls are serialized so `lastSentSubscriptions` names exactly one
-  batch; `withdraw` is not queued (a reset may happen while a batch is in
-  flight). The adapter is not wired into the app yet (ticket 04 proves the
-  transport alone); tickets 05–11 move the declarations onto it.
+  batch; the first batch of an idle queue starts synchronously (registering
+  SDK listeners is a synchronous effect of `subscribe`), later ones wait.
+  `withdraw` is not queued (a reset may happen while a batch is in flight).
+  Since ticket 05 the adapter is wired to the app through `session-realtime.ts`.
+
+## Session realtime wiring (`session-realtime.ts`)
+
+The nucleus has no module state; the **wiring** owns the one session instance,
+so the home is a named module rather than the `pb` singleton:
+
+- `createSessionRealtime(client)` is the test factory (fake SDK, isolated
+  instance); `getSessionRealtime()` lazily builds the production instance over
+  the `pb` singleton on the first declaration (a boot without subscriptions
+  never arms the adapter's `PB_CONNECT`);
+- `declare(declaration)` declares then reconciles immediately — a scope added
+  outside a session loop (event page opened, scope transition) must reach the
+  transport without waiting for the next resync. Reconciliation policy lives
+  here, not in the collections; the supervisor coalesces;
+- `onSettled(listener)` exposes batch outcomes to the wiring only (used by
+  `pb-collection` for `ref.established` and `403` classification); declarations
+  still read their state from `diagnostics()`, never from parallel
+  instrumentation;
+- `reconcileSessionRealtime()` / `resetSessionRealtime(reason)` are the entry
+  points the orchestrator uses (`#ensureRealtime` reconciles once after its
+  loop; `endSession` resets before the identity purge). `reset` drops the
+  settlement listeners for `logout`/`identity` and keeps them for
+  `auth-mismatch` (the replay reuses the declarations).
+
+A collection declaration's `isLive()` is derived from the supervisor
+(`diagnostics()` filtered on the collection's keys + `transport.connected`),
+never from a local SDK map. `unsubscribeAll`/`forgetSubscriptions` silence the
+handlers and clear the app-side map; the declaration itself lives for the
+session, so the session teardown is what withdraws it from the transport.
 
 ## Realtime SDK conformance (client-only)
 
@@ -888,17 +918,17 @@ interface PbSyncOptions<T> {
 
 #### Lifecycle
 
-| Method             | Signature                                                               | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `initialFetch`     | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Queued per collection + `scopeKey`; cursor + upserts written in one transaction, after re-checking the collection generation.                                                                                                                               |
-| `revalidate`       | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Freshness is evaluated at execution, not at enqueue. Plain delta without `sessionCursor`. Queued with `initialFetch` and `resetCursor` of the same scope.                                                                     |
-| `subscribe`        | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Opens a PocketBase realtime subscription. Events are applied to Dexie. Synchronous, never throws: the entry is registered immediately and `ref.established` resolves `true` when the server accepts the initial submit, `false` on rejection (the entry is then removed).                                                                                                                                                                                               |
-| `ensureSubscribed` | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef \| null`        | Declares a subscription only when the `topic + resolved filter + query` triple is not already registered; returns `null` otherwise. This is the store-side scope idempotence — no store reads the registry's filters.                                                                                                                                                                                                                                                   |
-| `unsubscribe`      | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Closes a specific realtime subscription. No-op for a rejected subscription.                                                                                                                                                                                                                                                                                                                                                                                             |
-| `unsubscribeAll`   | `() => Promise<void>`                                                   | Closes all realtime subscriptions (`active = false` BEFORE the SDK unsubscribe: an already-delivered event no longer writes to Dexie).                                                                                                                                                                                                                                                                                                                                  |
-| `isRegistered`     | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an entry lives in the map and will be submitted on the next `PB_CONNECT`. A network drop never makes it false. This is what `realtimeActive` and `ensureRealtime` consume.                                                                                                                                                                                                                                                        |
-| `isLive`           | `() => boolean`                                                         | The _live_ state: registered and socket up (`pb.realtime.isConnected`). An in-flight initial submit is **pending, not dead** — a status verdict taken during establishment does not degrade. A rejection removes the entry (`isRegistered()` / `isLive()` false, error in `lastError()`, next `ensureRealtime` re-arms). Used by display, never by re-arming.                                                                                                           |
-| `lastError`        | `() => unknown`                                                         | Last establishment error (`null` after a success). A rejection is exposed here and consumed — no unhandled rejection. A `403` (`isSameAuth`: the socket's frozen auth no longer matches the client) is classified as `RealtimeAuthMismatchError` (exported) and reported to the orchestrator, which owns the single bounded reset protocol (declarations → SDK wipe → signals → re-arm). A late rejection of an entry already forgotten is classified but NOT reported. |
+| Method             | Signature                                                               | Description                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialFetch`     | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Session start fetch. With `sessionCursor`: ALWAYS full — the persisted cursor is ignored (catches mutations and grant widenings). Without: classic delta since the persisted cursor (scoped by `scopeKey`). Queued per collection + `scopeKey`; cursor + upserts written in one transaction, after re-checking the collection generation.                                                           |
+| `revalidate`       | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Intra-session catch-up: pure delta while the last session full is fresh; full fetch past the TTL fallback (`sessionCursor.ttlMs`, default `SESSION_FULL_SYNC_TTL_MS`) or when no full succeeded yet. `forceFull` asserts a session start. Freshness is evaluated at execution, not at enqueue. Plain delta without `sessionCursor`. Queued with `initialFetch` and `resetCursor` of the same scope. |
+| `subscribe`        | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Declares the scope to the session supervisor (key = internal `subId`, target = prefixed topic + resolved filter + query, handler = record application). It no longer calls the SDK. Synchronous, never throws; `ref.established` resolves `true` when a batch containing the declaration is accepted, `false` on rejection or when withdrawn before the outcome.                                    |
+| `ensureSubscribed` | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef \| null`        | Declares a scope only when the `topic + resolved filter + query` triple is not already registered; returns `null` otherwise. This is the store-side scope idempotence — no store reads the registry's filters.                                                                                                                                                                                      |
+| `unsubscribe`      | `(subRefOrId: PbSubscriptionRef \| string) => Promise<void>`            | Silences a specific scope (handler + settlement observer, `active = false`) and removes its app-side entry. The declaration stays with the supervisor for the session; `reset("logout"\|"identity")` withdraws it from the transport.                                                                                                                                                               |
+| `unsubscribeAll`   | `() => Promise<void>`                                                   | Silences every app-side entry (`active = false` BEFORE any teardown, an already-delivered event no longer writes to Dexie). Declarations remain session-owned (see `unsubscribe`).                                                                                                                                                                                                                  |
+| `isRegistered`     | `() => boolean`                                                         | The _registered_ state (ADR 0007 §3): an app-side entry lives in the map. A network drop never makes it false. This is what `realtimeActive` and `ensureRealtime` consume.                                                                                                                                                                                                                          |
+| `isLive`           | `() => boolean`                                                         | The _live_ state, derived from the supervisor: transport connected AND every one of this collection's declarations `acked` or `submitted`. An in-flight submit is **pending, not dead**; a protocol rejection leaves the declaration `unacked` (`isLive()` false, error in `lastError()`), and its replay belongs to the supervisor.                                                                |
+| `lastError`        | `() => unknown`                                                         | Last establishment error (`null` after a success). A `403` (`isSameAuth`) is classified as `RealtimeAuthMismatchError` (exported) and signalled to the orchestrator, which owns the bounded reset protocol.                                                                                                                                                                                         |
 
 #### CRUD
 

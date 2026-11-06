@@ -183,6 +183,13 @@ l'état du transport : `up` à chaque `PB_CONNECT` (la première comprise),
 par le client (`pb.afterSend`) est une observation : `2xx` prouve le serveur
 joignable, `401` expire la session, tout le reste ne change rien.
 
+Depuis le ticket 05, la vivacité d'une **collection** ne se lit plus dans une
+map SDK locale : `isLive()` interroge `diagnostics()` du superviseur de session
+(`session-realtime.ts`), filtré sur ses déclarations, plus la socket de
+l'adaptateur. Le verdict agrégé `realtimeLive` du registre (et donc
+`#realtimeIsLive` → présence) reste l'agrégat des participants jusqu'au ticket
+09, qui bascule l'orchestrateur sur `supervisor.live`.
+
 Un échec de **transport** d'une lecture de page (`runFetch`, seam
 `read-observations`) est une observation de même nature : `status 0` ou
 `TypeError` dégrade `unreachable` et arme la sonde ; une requête annulée, une

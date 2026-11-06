@@ -104,6 +104,48 @@ du § précédent restent sous le seuil (1 sur 4). Verdict : le modèle tient.
   transport (socket + dernier envoi accusé) du superviseur, en remplacement
   du verdict qu'elle tient aujourd'hui des capacités du registre.
 
+## Périmètre et exemptions
+
+Le périmètre est une décision exécutable, pas un paragraphe : un test
+d'architecture (`svelte-app/src/lib/db-sync/__tests__/architecture.test.ts`,
+describe « périmètre des souscriptions temps réel ») énumère les sites de
+souscription SDK et **rougit dès qu'un site n'est pas dans la liste classée**.
+Un site = un appel `(pb|pbClient).(realtime|collection(...)).subscribe(` dans
+`svelte-app/src/`, après normalisation des blancs — les appels multilignes
+échappent à une regex ligne-à-ligne. Les abonnements de lecture locale
+(`liveQuery(...).subscribe(`) et les notifications internes
+(`presence.subscribe(`) ne sont pas des sites ; la contre-épreuve du test le
+démontre au lieu de le commenter. Chaque entrée de la liste porte son
+propriétaire et son motif : une exemption se lit dans le test, elle n'est pas
+une ligne d'autorisation muette.
+
+**Possédés par le superviseur** — les données de session, déclarées puis
+réconciliées en lot :
+
+| Site                                   | Symbole                   | Motif                                                                                              |
+| -------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------- |
+| `db-sync/pb-collection.ts`             | `subscribeToCollection`   | moteur partagé des 12 collections synchronisées ; la map `subscriptions` devient des déclarations   |
+| `db-sync/deletions-channel.ts`         | `setupRealtime`           | canal tombstone : le topic `deletions` et son purgeur ont la durée de vie de la session             |
+| `stores/NativeTeamsStore.svelte.ts`    | `#setupRealtimeInternal`  | SSE `teams` seulement ; le chargement manuel de l'état reste une dette fichée, hors superviseur     |
+| `stores/GlobalState.svelte.ts`         | `#setupUserRealtime`      | topic `user_*` lié à l'identité ; retiré par `reset("identity")` avant l'effacement de l'auth       |
+
+**Porté par l'adaptateur** — pas une déclaration de données :
+
+| Site                     | Symbole              | Motif                                                                                                             |
+| ------------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `db-sync/pb-realtime.ts` | `armRealtimeSignals` | signal `PB_CONNECT` : la ré-arme et le debounce de déconnexion vivent dans l'adaptateur, pas dans le noyau        |
+
+**Exempté, avec motif** :
+
+| Site                     | Symbole           | Motif                                                                                                                                                                                                    |
+| ------------------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/pb-locks.ts`   | `subscribeToLock` | durée de vie = page d'édition, pas session (un topic par record édité) ; forcer une déclaration de session retiendrait le callback du composant et empilerait un topic par record édité                  |
+
+Le test est le carrier durable de ce périmètre : le ticket 11 y réduira la
+liste aux émetteurs finaux (superviseur, adaptateur) plus l'exemption `locks`,
+et reversera la décision dans l'ADR 0011 et les docs de la lib. Le présent
+dossier de run est jetable ; la liste du test ne l'est pas.
+
 ## Migration en quatre marches vertes
 
 1. Noyau + `pb-collection` déclare.

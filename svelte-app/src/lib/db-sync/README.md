@@ -510,6 +510,8 @@ sequenceDiagram
 
 PocketBase pushes events via SSE. pb-sync mirrors them to Dexie, triggering reactive UI updates.
 
+The set of SDK subscription sites is pinned by `__tests__/architecture.test.ts` (describe "périmètre des souscriptions temps réel"): a classified inventory — `supervisor` (session data), `adapter` (the `PB_CONNECT` signal), `exempt` (`locks`, page-scoped, one topic per edited record) — and any `(pb|pbClient).(realtime|collection(...)).subscribe(` site missing from it turns the suite red. The scan normalizes whitespace first, because a multiline call (`pbClient\n .collection(...)\n .subscribe(`) escapes a line-by-line grep. Dexie `liveQuery(...).subscribe(` and internal `presence.subscribe(` are not sites; a counter-proof in the suite demonstrates it.
+
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'background':'#f8f9fa','primaryColor':'#e8f0fe','secondaryColor':'#fef3e2','tertiaryColor':'#e8f5e9','lineColor':'#555','fontSize':'13px'}, 'sequence': {'wrap':true,'width':180,'actorMargin':70,'messageMargin':36,'boxMargin':10,'noteMargin':10}}}%%
 sequenceDiagram

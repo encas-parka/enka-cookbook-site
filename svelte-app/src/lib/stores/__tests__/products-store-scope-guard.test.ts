@@ -48,6 +48,7 @@ import { makeEvent, TEST_EVENT_ID } from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { pb, syncRegistry } from "$lib/db-sync/pb-sync";
+import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 
 const OTHER_EVENT_ID = "t12event00000002";
 
@@ -75,6 +76,11 @@ function recordSubscriptions(fake: ReturnType<typeof currentFakePb>): {
     },
   };
 }
+
+// Déclarations de session : vider le foyer entre deux cas.
+beforeEach(async () => {
+  await resetSessionRealtime("logout");
+});
 
 describe("ProductsStore — garde de transition de scope", () => {
   beforeEach(async () => {
@@ -119,13 +125,17 @@ describe("ProductsStore — garde de transition de scope", () => {
       const expected = pb.filter("eventId = {:eventId}", {
         eventId: OTHER_EVENT_ID,
       });
-      expect(subs.calls).toEqual([expected, expected]);
+      // Seul le filtre de la dernière initialisation est abonné (une
+      // déclaration par collection concernée) ; l'init dépassée n'abonne pas
+      // celui de l'event quitté.
+      expect(subs.calls.length).toBeGreaterThan(0);
+      expect(subs.calls.every((call) => call === expected)).toBe(true);
 
       // L'init dépassée se réveille : elle abandonne au lieu de ré-armer
       // l'ancien event.
       releaseFirst();
       await first;
-      expect(subs.calls).toEqual([expected, expected]);
+      expect(subs.calls.every((call) => call === expected)).toBe(true);
     } finally {
       fake.collection = originalCollection;
       subs.restore();

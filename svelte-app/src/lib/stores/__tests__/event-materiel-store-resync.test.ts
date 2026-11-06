@@ -48,6 +48,10 @@ import {
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import { db, pb, syncRegistry } from "$lib/db-sync/pb-sync";
+import {
+  resetSessionRealtime,
+  reconcileSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 import { derivePbId } from "$lib/utils/pb-id";
 
 /** Second event — scope-leak probe (never opened by the store). */
@@ -138,6 +142,13 @@ function captureConsole(method: "log" | "warn"): {
     },
   };
 }
+
+// Les déclarations realtime vivent pour la session : le singleton du foyer
+// doit être vidé entre deux cas, sinon les scopes des cas précédents sont
+// resoumis au premier `reconcile()` du cas suivant.
+beforeEach(async () => {
+  await resetSessionRealtime("logout");
+});
 
 describe("EventMaterielStore.syncRevalidate — sans event actif", () => {
   beforeEach(async () => {
@@ -283,7 +294,7 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     expect(await db.eventMateriels.get("t07evem00000004")).toBeDefined();
   });
 
-  it("une souscription rejetée est ré-armée par setupRealtime (capability registre)", async () => {
+  it("une souscription rejetée reste déclarée et la réconciliation la rejoue", async () => {
     const fake = currentFakePb();
     fake.seed("event_materiel", [
       makeEventMaterielRecord({
@@ -296,8 +307,8 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     try {
       await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
       await waitForTick(2);
-      // Le fetch a réussi, la souscription a été rejetée : rien à maintenir.
-      expect(eventMaterielStore.isRealtimeActive).toBe(false);
+      // Rejet de transport : la déclaration reste enregistrée, en vol.
+      expect(eventMaterielStore.isRealtimeActive).toBe(true);
     } finally {
       first.restore();
     }
@@ -306,8 +317,9 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     expect(participant?.setupRealtime).toBeDefined();
     expect(participant?.resetRealtime).toBeDefined();
 
-    // L'orchestrateur ré-arme la déclaration au resync suivant.
-    await participant!.setupRealtime!();
+    // Le superviseur rejoue la déclaration à la réconciliation suivante.
+    await reconcileSessionRealtime();
+    await waitForTick(2);
     expect(eventMaterielStore.isRealtimeActive).toBe(true);
 
     // Preuve de bout en bout : le serveur (stub) délivre le scope courant.
@@ -323,7 +335,8 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     await waitForTick(5);
     expect(await db.eventMateriels.get("t07evem00000007")).toBeDefined();
 
-    // Un wipe global invalide la déclaration ; le ré-armement la restaure.
+    // Un wipe global invalide la déclaration app-side ; le ré-armement la
+    // restaure.
     participant!.resetRealtime!();
     expect(eventMaterielStore.isRealtimeActive).toBe(false);
     await participant!.setupRealtime!();

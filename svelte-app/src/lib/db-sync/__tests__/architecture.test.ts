@@ -222,13 +222,6 @@ interface RealtimeSite {
 
 const REALTIME_SITES: readonly RealtimeSite[] = [
   {
-    file: "lib/db-sync/pb-collection.ts",
-    symbol: "subscribeToCollection",
-    owner: "supervisor",
-    reason:
-      "Moteur partagé des 12 collections synchronisées : la déclaration de session remplace la map `subscriptions`.",
-  },
-  {
     file: "lib/db-sync/deletions-channel.ts",
     symbol: "setupRealtime",
     owner: "supervisor",

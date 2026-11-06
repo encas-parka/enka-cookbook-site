@@ -25,6 +25,7 @@ import type { FakePocketBase } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
 import { syncRegistry } from "$lib/db-sync/pb-sync";
+import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 
 /** Coupe les fetchs d'une collection : chaque `getFullList` rejette. */
 function rejectCollectionFetches(
@@ -46,6 +47,11 @@ function rejectCollectionFetches(
     },
   };
 }
+
+// Déclarations de session : vider le foyer entre deux cas.
+beforeEach(async () => {
+  await resetSessionRealtime("logout");
+});
 
 describe("RecipeDataStore — déclaration realtime ré-armable", () => {
   beforeEach(async () => {

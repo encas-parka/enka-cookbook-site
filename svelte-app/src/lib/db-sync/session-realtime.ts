@@ -48,6 +48,8 @@ export type RealtimeSettlementListener = (
 export interface SessionRealtime {
   readonly supervisor: RealtimeSupervisor;
   readonly transport: PocketBaseRealtimeTransport;
+  /** Déclare et planifie une réconciliation coalescée (un lot par tick). */
+  declare(declaration: RealtimeDeclaration): void;
   /** Observe les issues de lot ; le retour désabonne. */
   onSettled(listener: RealtimeSettlementListener): () => void;
   reconcile(): Promise<void>;
@@ -87,9 +89,17 @@ export function createSessionRealtime(
 
   const supervisor = new RealtimeSupervisor(port);
 
+  // Une déclaration ajoutée hors d'une boucle de session (ouverture d'un
+  // event, page de données) doit partir sans attendre le prochain resync :
+  // le câblage réconcilie dès la déclaration. Le superviseur coalesce les
+  // appels concurrents et n'ajoute aucun lot inutile.
   return {
     supervisor,
     transport,
+    declare(declaration) {
+      supervisor.declare(declaration);
+      void supervisor.reconcile();
+    },
     onSettled(listener) {
       settlers.add(listener);
       return () => {
@@ -97,7 +107,12 @@ export function createSessionRealtime(
       };
     },
     reconcile: () => supervisor.reconcile(),
-    reset: (reason) => supervisor.reset(reason),
+    reset: async (reason) => {
+      // Fin de session : plus aucune issue de lot à observer. Le rejeu
+      // `auth-mismatch` conserve ses auditeurs (les déclarations reviennent).
+      if (reason !== "auth-mismatch") settlers.clear();
+      await supervisor.reset(reason);
+    },
     diagnostics: () => supervisor.diagnostics(),
   };
 }
@@ -131,7 +146,5 @@ export function reconcileSessionRealtime(): Promise<void> {
 export function resetSessionRealtime(
   reason: RealtimeResetReason,
 ): Promise<void> {
-  return session === null
-    ? Promise.resolve()
-    : session.supervisor.reset(reason);
+  return session === null ? Promise.resolve() : session.reset(reason);
 }

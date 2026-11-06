@@ -713,6 +713,24 @@ interface Subscription {
   topic: string;
   cb: SubscribeCallback;
   filter?: string;
+  /** Clé SDK (topic + suffixe d'options), forme lue par `unsubscribeByPrefix`. */
+  key: string;
+}
+
+/** Encodage de clé du SDK, reproduit pour le retrait exact d'un lot refusé. */
+function sdkSubscriptionKey(
+  topic: string,
+  options?: FakeSubscribeOptions,
+): string {
+  if (!options) return topic;
+  const query: Record<string, string> = { ...(options.query ?? {}) };
+  if (options.filter !== undefined) query.filter = options.filter;
+  if (Object.keys(query).length === 0) return topic;
+  return (
+    topic +
+    "?options=" +
+    encodeURIComponent(JSON.stringify({ query, headers: undefined }))
+  );
 }
 
 /**
@@ -779,10 +797,31 @@ export class FakePocketBase {
   // callback reçoit le payload tel quel (objet ou chaîne JSON).
   // ===========================================================================
   realtime = {
+    /** Le SDK tient l'état de la socket ; le stub la considère haute. */
+    isConnected: true,
+    onDisconnect: undefined as
+      ((activeSubscriptions: string[]) => void) | undefined,
     subscribe: (
       topic: string,
       cb: (e: unknown) => void,
+      options?: FakeSubscribeOptions,
     ): Promise<() => Promise<void>> => {
+      // Topics de collection (`events/*`, `events/<id>`) : le vrai SDK les
+      // normalise vers `realtime.subscribe` ; le stub les range dans la même
+      // map que `collection(name).subscribe` pour que `emit()` les délivre.
+      const slash = topic.indexOf("/");
+      if (slash > 0) {
+        const name = topic.slice(0, slash);
+        const recordTopic = topic.slice(slash + 1).split("?")[0]!;
+        // Délègue à la porte `collection(name).subscribe` : les tests qui
+        // instrumentent cette porte (filtre, rejet, différé) voient aussi les
+        // envois du superviseur, chemin réel du SDK.
+        return this.collection(name).subscribe(
+          recordTopic,
+          cb as SubscribeCallback,
+          options,
+        );
+      }
       let subs = this.#topicSubs.get(topic);
       if (!subs) {
         subs = new Set();
@@ -792,6 +831,21 @@ export class FakePocketBase {
       return Promise.resolve(async () => {
         this.#topicSubs.get(topic)?.delete(cb);
       });
+    },
+    unsubscribeByPrefix: async (keyPrefix: string): Promise<void> => {
+      for (const set of this.#subs.values()) {
+        for (const entry of [...set]) {
+          if (
+            typeof entry.key === "string" &&
+            entry.key.startsWith(keyPrefix)
+          ) {
+            set.delete(entry);
+          }
+        }
+      }
+      for (const topic of [...this.#topicSubs.keys()]) {
+        if (topic.startsWith(keyPrefix)) this.#topicSubs.delete(topic);
+      }
     },
   };
 
@@ -964,14 +1018,33 @@ export class FakePocketBase {
         cb: SubscribeCallback,
         options?: FakeSubscribeOptions,
       ): Promise<() => Promise<void>> {
-        const entry: Subscription = { topic, cb, filter: options?.filter };
-        if (!store.#subs.has(name)) store.#subs.set(name, new Set());
-        store.#subs.get(name)!.add(entry);
-        return async () => {
-          store.#subs.get(name)?.delete(entry);
-        };
+        return store.#subscribe(name, topic, cb, options);
       },
     };
+  }
+
+  /**
+   * Enregistre un écouteur de collection, quelle que soit la porte d'entrée
+   * (`collection(name).subscribe` ou `realtime.subscribe("name/topic")`).
+   * La clé SDK permet le retrait exact d'un lot refusé.
+   */
+  #subscribe(
+    name: string,
+    topic: string,
+    cb: SubscribeCallback,
+    options?: FakeSubscribeOptions,
+  ): Promise<() => Promise<void>> {
+    const entry: Subscription = {
+      topic,
+      cb,
+      filter: options?.filter,
+      key: sdkSubscriptionKey(topic, options),
+    };
+    if (!this.#subs.has(name)) this.#subs.set(name, new Set());
+    this.#subs.get(name)!.add(entry);
+    return Promise.resolve(async () => {
+      this.#subs.get(name)?.delete(entry);
+    });
   }
 
   /**

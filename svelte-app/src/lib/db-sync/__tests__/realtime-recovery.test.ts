@@ -48,6 +48,12 @@ const { fakeRealtime } = vi.hoisted(() => {
       };
     }
 
+    async unsubscribeByPrefix(keyPrefix: string): Promise<void> {
+      for (const topic of [...this.subscriptions.keys()]) {
+        if (topic.startsWith(keyPrefix)) this.subscriptions.delete(topic);
+      }
+    }
+
     async unsubscribe(topic?: string): Promise<void> {
       if (topic) {
         this.subscriptions.delete(topic);
@@ -107,6 +113,7 @@ import {
 import { SyncRegistry } from "$lib/db-sync/registry";
 import type { SyncParticipant } from "$lib/db-sync/registry";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
+import { reconcileSessionRealtime } from "$lib/db-sync/session-realtime";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import type { Main } from "$lib/types/pb";
 
@@ -192,7 +199,9 @@ describe("récupération 403 realtime — wipe SDK fidèle", () => {
 
     // Session nominale : signaux + collection armés sur la même connexion.
     await initRealtimeSignals({ onStatus: () => {} });
-    await collection.ensureSubscribed()?.established;
+    const ref = collection.ensureSubscribed();
+    await reconcileSessionRealtime();
+    await ref?.established;
     expect(fakeRealtime.subscriptions.has("PB_CONNECT")).toBe(true);
     expect(fakeRealtime.subscriptions.has("events/*")).toBe(true);
     expect(collection.isLive()).toBe(true);

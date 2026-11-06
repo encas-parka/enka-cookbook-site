@@ -83,6 +83,10 @@ import {
   setRealtimeAuthMismatchListener,
 } from "./realtime-auth-mismatch";
 import { syncRegistry, type SyncRegistry } from "./registry";
+import {
+  reconcileSessionRealtime,
+  resetSessionRealtime,
+} from "./session-realtime";
 
 /** Raison d'un resync — un déclencheur par source d'événement. */
 export type ResyncReason =
@@ -416,6 +420,15 @@ export class SessionOrchestrator {
       await teardownRealtimeSignals();
     } catch (err) {
       console.error("[sync] Teardown des signaux SSE échoué:", err);
+    }
+    // Retire les déclarations de session du transport AVANT la purge : les
+    // écouteurs de l'identité qui s'en va ne doivent plus recevoir de
+    // livraison. Les boucles `resetRealtime` ci-dessous restent le nettoyage
+    // app-side des participants encore sur l'ancien protocole.
+    try {
+      await resetSessionRealtime("logout");
+    } catch (err) {
+      console.error("[sync] Reset des déclarations realtime échoué:", err);
     }
     await this.purgeIdentity();
     // Oublie les déclarations que la purge n'a pas touchées (participants
@@ -922,22 +935,28 @@ export class SessionOrchestrator {
     const stale = this.#registry
       .withCapability("setupRealtime")
       .filter((p) => !p.realtimeActive);
-    if (stale.length === 0) return;
-
-    console.log(
-      `[sync] Ré-arme du realtime manquant: ${stale.map((p) => p.id).join(", ")}`,
-    );
-    const results = await Promise.allSettled(
-      stale.map((p) => p.setupRealtime!()),
-    );
-    let mismatch = false;
-    for (const result of results) {
-      if (result.status === "rejected") {
-        console.error("[sync] Ré-arme realtime échoué:", result.reason);
-        if (isRealtimeAuthMismatch(result.reason)) mismatch = true;
+    if (stale.length > 0) {
+      console.log(
+        `[sync] Ré-arme du realtime manquant: ${stale.map((p) => p.id).join(", ")}`,
+      );
+      const results = await Promise.allSettled(
+        stale.map((p) => p.setupRealtime!()),
+      );
+      let mismatch = false;
+      for (const result of results) {
+        if (result.status === "rejected") {
+          console.error("[sync] Ré-arme realtime échoué:", result.reason);
+          if (isRealtimeAuthMismatch(result.reason)) mismatch = true;
+        }
       }
+      if (mismatch && recover) await this.#recoverRealtimeAuthMismatch(false);
     }
-    if (mismatch && recover) await this.#recoverRealtimeAuthMismatch(false);
+
+    // Un seul point d'entrée : le lot est réconcilié APRÈS l'armement des
+    // déclarations. Non attendu — une soumission en vol est « en attente »,
+    // pas morte : le verdict de statut qui suit ne doit pas attendre le POST.
+    // Le superviseur coalesce et ne rejette jamais.
+    void reconcileSessionRealtime();
   }
 
   /**

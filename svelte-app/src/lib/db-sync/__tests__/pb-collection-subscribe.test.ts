@@ -3,30 +3,41 @@
  */
 
 /**
- * pb-collection — contrat de souscription realtime (ADR 0007 § 4).
+ * pb-collection — contrat des déclarations realtime (ADR 0007 / 0011).
  *
- * Deux états distincts : « enregistrée » (`isRegistered()`, l'entrée vit dans
- * la map et sera soumise au prochain PB_CONNECT) et « vivante » (`isLive()`,
- * enregistrée + socket haute). Une soumission **en attente** est vivante : le
- * verdict de statut qui tombe pendant l'établissement ne dégrade pas
- * l'affichage. Une perte réseau ne désenregistre jamais ; un rejet
- * d'établissement, si — il retire l'entrée et rend la souscription morte.
- *
- * Seam : vraie `createSyncCollection` + vrai Dexie (fake-indexeddb) +
- * transport factice dont le `subscribe` est pilotable. Aucun `pb.realtime`
- * simulé à l'échelle du harnais : la seule surface lue est `isConnected`.
+ * La collection ne parle plus au SDK : chaque scope produit une déclaration
+ * au superviseur de session (clé = `subId`, cible = topic + filtre + query).
+ * Seam : vraie `createSyncCollection`, vrai adaptateur, vrai superviseur,
+ * faux SDK scriptable — la seule chose feinte est le transport.
  *
  * Contrats épinglés :
- *  - rejet d'établissement → entrée retirée (`isRegistered()` faux),
- *    `ref.established === false`, erreur exposée, aucune promesse non gérée ;
- *  - soumission en attente → `isLive()` vraie (en attente n'est pas morte) ;
- *  - succès → `established === true`, `isLive()` suit la socket ;
- *  - `unsubscribeAll` neutralise le handler AVANT le désabonnement : un
- *    événement déjà délivré n'écrit pas dans Dexie ;
- *  - une purge d'identité survenue PENDANT le handler invalide sa livraison
- *    (barrière de génération, ADR 0008 §2) ;
- *  - l'idempotence de ré-armement se lit sur `isRegistered()`.
+ *  - une déclaration en vol (`submitted`) est vivante : un verdict de statut
+ *    tombé pendant la soumission ne dégrade pas l'affichage ;
+ *  - un refus `403` laisse la déclaration `unacked` : `established === false`,
+ *    `lastError()` porte l'erreur classée, la récupération est signalée ;
+ *  - `unsubscribeAll` neutralise le handler AVANT toute livraison tardive ;
+ *  - l'idempotence de scope est portée par la map de la collection ;
+ *  - le filtre résolu et la query font partie de la cible envoyée au SDK ;
+ *  - une purge d'identité intercalée invalide la livraison (garde de
+ *    génération, ADR 0008 §2) ;
+ *  - au reset de session, les déclarations quittent le transport.
  */
+
+vi.mock("$lib/db-sync/pb", async () => {
+  const { FakeRealtime } = await import("./harness/fake-sdk-realtime");
+  const sdk = new FakeRealtime();
+  (globalThis as Record<string, unknown>).__pbSdk = sdk;
+  return {
+    pb: {
+      realtime: sdk,
+      filter: (template: string, vars: Record<string, unknown>) =>
+        template.replace(/\{:\w+\}/g, (token) => {
+          const key = token.slice(2, -1);
+          return `'${String(vars[key])}'`;
+        }),
+    },
+  };
+});
 
 import type PocketBase from "pocketbase";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -36,295 +47,172 @@ import {
   RealtimeAuthMismatchError,
 } from "$lib/db-sync/pb-sync";
 import { setRealtimeAuthMismatchListener } from "$lib/db-sync/realtime-auth-mismatch";
+import {
+  getSessionRealtime,
+  resetSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 import type { Main } from "$lib/types/pb";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import { makeEvent } from "../../stores/__tests__/harness/fixtures";
 import { waitForTick } from "../../stores/__tests__/harness/wait-for-tick";
+import { FakeRealtime, sdkKey } from "./harness/fake-sdk-realtime";
 
-interface FakeSubscription {
-  topic: string;
-  handler: (event: { action: string; record: unknown }) => void | Promise<void>;
-  options?: Record<string, unknown>;
-}
+const sdk = (globalThis as Record<string, unknown>).__pbSdk as FakeRealtime;
 
-/** Transport minimal : seule la surface consommée par subscribe est réelle. */
-function makeFakePb() {
-  const fake = {
-    realtime: { isConnected: true },
-    filter: (template: string, vars: Record<string, unknown>) =>
-      template.replace(/\{:\w+\}/g, (token) => {
-        const key = token.slice(2, -1);
-        return `'${String(vars[key])}'`;
-      }),
-    collection: (_name: string) => ({
-      subscribe: vi.fn(
-        (
-          topic: string,
-          handler: FakeSubscription["handler"],
-          options?: Record<string, unknown>,
-        ): Promise<() => Promise<void>> => {
-          fake.subscriptions.push({ topic, handler, options });
-          return Promise.resolve(async () => {
-            fake.handleCalls.count++;
-          });
-        },
-      ),
+/** Client factice : la collection ne lit que `filter` (le transport est feint). */
+const fakePb = {
+  realtime: sdk,
+  filter: (template: string, vars: Record<string, unknown>) =>
+    template.replace(/\{:\w+\}/g, (token) => {
+      const key = token.slice(2, -1);
+      return `'${String(vars[key])}'`;
     }),
-    subscriptions: [] as FakeSubscription[],
-    /** Handles SDK réellement appelés (late-close inclus). */
-    handleCalls: { count: 0 },
-  };
-  return fake;
+} as unknown as PocketBase;
+
+function eventsCollection(
+  options?: Parameters<typeof createSyncCollection>[3],
+) {
+  return createSyncCollection<Main>(fakePb, db.events, "events", options);
 }
 
-function eventsCollection(fake: ReturnType<typeof makeFakePb>) {
-  return createSyncCollection<Main>(
-    fake as unknown as PocketBase,
-    db.events,
-    "events",
+async function waitForSends(count: number): Promise<void> {
+  await vi.waitFor(
+    () => {
+      expect(sdk.sends.length).toBe(count);
+    },
+    { interval: 1, timeout: 1_000 },
   );
 }
 
-describe("pb-collection — souscription realtime (enregistrée vs vivante)", () => {
-  let fake: ReturnType<typeof makeFakePb>;
-
-  beforeEach(async () => {
-    fake = makeFakePb();
-    await clearDexie();
-  });
-
-  it("rejet d'établissement : non enregistrée, erreur exposée, pas de rejet non géré", async () => {
-    const error = new Error("realtime refused");
-    const col = eventsCollection(fake);
-    fake.collection = (_name: string) => ({
-      subscribe: vi.fn(() => Promise.reject(error)),
-    });
-
-    const changes: boolean[] = [];
-    const colWithHook = createSyncCollection<Main>(
-      fake as unknown as PocketBase,
-      db.events,
-      "events",
-      { onSubscriptionChange: (active) => changes.push(active) },
-    );
-
-    const ref = colWithHook.subscribe();
-    // Enregistrement synchrone : l'entrée existe avant toute résolution.
-    expect(colWithHook.isRegistered()).toBe(true);
-
-    await expect(ref.established).resolves.toBe(false);
-    // Rejet consommé : plus d'entrée, plus de promesse non gérée.
+/** Soumet les déclarations et acquitte les lots émis. */
+async function reconcileAccepted(): Promise<void> {
+  const submission = getSessionRealtime().reconcile();
+  await waitForTick(2);
+  while (sdk.sends.length > 0) {
+    sdk.respond(204);
     await waitForTick(1);
-    expect(colWithHook.isRegistered()).toBe(false);
-    expect(colWithHook.isLive()).toBe(false);
-    expect(colWithHook.lastError()).toBe(error);
-    expect(changes).toEqual([true, false]);
-    // `col` n'est jamais souscrit : garde-fou de construction.
-    expect(col.isRegistered()).toBe(false);
+  }
+  await submission;
+}
+
+describe("pb-collection — déclarations realtime", () => {
+  beforeEach(async () => {
+    await clearDexie();
+    await resetSessionRealtime("logout");
+    sdk.wipe();
+    sdk.sends.length = 0;
+    sdk.subscribeCalls.length = 0;
+    sdk.isConnected = true;
+    // Premier usage : l'adaptateur arme son signal PB_CONNECT ; on l'acquitte
+    // pour que les lots de données soient les prochains envois observés.
+    getSessionRealtime();
+    await waitForTick(1);
+    while (sdk.sends.length > 0) sdk.respond(204);
+    await waitForTick(1);
   });
 
-  it("soumission en attente : vivante ; un rejet la rend morte", async () => {
-    let resolveSubscribe!: (unsub: () => Promise<void>) => void;
-    let rejectSubscribe!: (err: unknown) => void;
-    fake.collection = () => ({
-      subscribe: vi.fn(
-        () =>
-          new Promise<() => Promise<void>>((resolve, reject) => {
-            resolveSubscribe = resolve;
-            rejectSubscribe = reject;
-          }),
-      ),
-    });
-    const col = eventsCollection(fake);
-
+  it("une déclaration en vol est vivante ; l'accusé la confirme", async () => {
+    const col = eventsCollection();
     const ref = col.subscribe();
-    // Soumission non réglée, socket haute : la déclaration est en attente,
-    // pas morte — un verdict de resync tombé ici ne dégrade pas le statut.
+
     expect(col.isRegistered()).toBe(true);
+    const submission = getSessionRealtime().reconcile();
+    // Le lot est parti (état `submitted`) mais pas encore acquitté.
     expect(col.isLive()).toBe(true);
 
-    rejectSubscribe(new Error("realtime refused"));
-    await expect(ref.established).resolves.toBe(false);
-
-    // Le rejet retire l'entrée : plus enregistrée, plus vivante, observable.
-    expect(col.isRegistered()).toBe(false);
-    expect(col.isLive()).toBe(false);
-    expect(col.lastError()).toBeInstanceOf(Error);
-
-    // La ré-inscription repart d'une entrée en attente, donc vivante.
-    const again = col.subscribe();
-    expect(col.isLive()).toBe(true);
-    resolveSubscribe(async () => {});
-    await expect(again.established).resolves.toBe(true);
-    expect(col.isLive()).toBe(true);
-  });
-
-  it("établissement accepté : vivante seulement si la socket est haute", async () => {
-    const col = eventsCollection(fake);
-
-    const ref = col.subscribe();
+    await waitForSends(1);
+    sdk.respond(204);
+    await submission;
     await expect(ref.established).resolves.toBe(true);
-    expect(col.isRegistered()).toBe(true);
     expect(col.isLive()).toBe(true);
     expect(col.lastError()).toBeNull();
-
-    // Une coupure réseau ne désenregistre pas : elle rend seulement non-live.
-    fake.realtime.isConnected = false;
-    expect(col.isRegistered()).toBe(true);
-    expect(col.isLive()).toBe(false);
   });
 
-  it("unsubscribeAll : handler neutralisé avant le désabonnement", async () => {
-    const col = eventsCollection(fake);
+  it("un refus 403 : unacked, established faux, erreur classée et signalée une fois", async () => {
+    const listener = vi.fn();
+    setRealtimeAuthMismatchListener(listener);
+    try {
+      const col = eventsCollection();
+      const ref = col.subscribe();
+      const submission = getSessionRealtime().reconcile();
+      await waitForSends(1);
+      sdk.respond(403);
+      await submission;
+
+      await expect(ref.established).resolves.toBe(false);
+      // La déclaration reste enregistrée app-side (unacked) : son rejeu
+      // appartient au superviseur, pas à `ensureRealtime`.
+      expect(col.isRegistered()).toBe(true);
+      expect(col.isLive()).toBe(false);
+      expect(col.lastError()).toBeInstanceOf(RealtimeAuthMismatchError);
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      setRealtimeAuthMismatchListener(null);
+    }
+  });
+
+  it("un refus non-403 reste brut (aucune classification abusive)", async () => {
+    const listener = vi.fn();
+    setRealtimeAuthMismatchListener(listener);
+    try {
+      const col = eventsCollection();
+      const ref = col.subscribe();
+      const submission = getSessionRealtime().reconcile();
+      await waitForSends(1);
+      sdk.respond(400);
+      await submission;
+
+      await expect(ref.established).resolves.toBe(false);
+      expect(col.lastError()).toMatchObject({ status: 400 });
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      setRealtimeAuthMismatchListener(null);
+    }
+  });
+
+  it("unsubscribeAll neutralise le handler avant toute livraison tardive", async () => {
+    const col = eventsCollection();
     const ref = col.subscribe();
+    await reconcileAccepted();
     await ref.established;
-    const handler = fake.subscriptions[0].handler;
+    const key = sdkKey("events/*");
 
     await col.unsubscribeAll();
     expect(col.isRegistered()).toBe(false);
 
     // Événement déjà délivré pendant/après la séquence de teardown : il
     // n'atterrit pas dans le cache.
-    await handler({ action: "create", record: makeEvent({}) });
+    sdk.deliver(key, { action: "create", record: makeEvent({}) });
     await waitForTick(2);
     expect(await db.events.count()).toBe(0);
   });
 
-  it("ré-armement : une collection désenregistrée se ré-souscrit, pas une vivante", async () => {
-    const col = eventsCollection(fake);
-
-    const first = col.subscribe();
-    await first.established;
-    expect(fake.subscriptions).toHaveLength(1);
-
-    // Garde de store : même collection enregistrée → aucun second subscribe.
-    if (!col.isRegistered()) col.subscribe();
-    expect(fake.subscriptions).toHaveLength(1);
-
-    await col.unsubscribeAll();
-    expect(col.isRegistered()).toBe(false);
-
-    // Le resync suivant ré-arme.
-    const second = col.subscribe();
-    await second.established;
-    expect(fake.subscriptions).toHaveLength(2);
-    expect(col.isRegistered()).toBe(true);
-  });
-
-  it("403 à l'établissement : classé RealtimeAuthMismatchError et signalé une fois", async () => {
-    const listener = vi.fn();
-    setRealtimeAuthMismatchListener(listener);
-    try {
-      const forbidden = Object.assign(new Error("forbidden"), { status: 403 });
-      const col = createSyncCollection<Main>(
-        fake as unknown as PocketBase,
-        db.events,
-        "events",
-      );
-      fake.collection = (_name: string) => ({
-        subscribe: vi.fn(() => Promise.reject(forbidden)),
-      });
-
-      const ref = col.subscribe();
-      await expect(ref.established).resolves.toBe(false);
-      await waitForTick(1);
-
-      // Le refus `isSameAuth` est identifiable par l'appelant (diagnostic)
-      // et signalé une seule fois au consommateur de la récupération bornée.
-      expect(col.lastError()).toBeInstanceOf(RealtimeAuthMismatchError);
-      expect(col.isRegistered()).toBe(false);
-      expect(listener).toHaveBeenCalledTimes(1);
-      expect(listener.mock.calls[0][0]).toBeInstanceOf(
-        RealtimeAuthMismatchError,
-      );
-    } finally {
-      setRealtimeAuthMismatchListener(null);
-    }
-  });
-
-  it("rejet tardif d'une entrée inactive : classé mais non signalé (session close)", async () => {
-    const listener = vi.fn();
-    setRealtimeAuthMismatchListener(listener);
-    try {
-      let reject!: (err: unknown) => void;
-      fake.collection = () => ({
-        subscribe: vi.fn(
-          () =>
-            new Promise<() => Promise<void>>((_resolve, r) => {
-              reject = r;
-            }),
-        ),
-      });
-      const col = createSyncCollection<Main>(
-        fake as unknown as PocketBase,
-        db.events,
-        "events",
-      );
-
-      const ref = col.subscribe();
-      await col.unsubscribeAll();
-      // L'entrée est oubliée quand le rejet arrive : il ne doit pas relancer
-      // la récupération d'une session qui l'a déjà abandonnée.
-      reject(Object.assign(new Error("forbidden"), { status: 403 }));
-      await expect(ref.established).resolves.toBe(false);
-
-      expect(col.lastError()).toBeInstanceOf(RealtimeAuthMismatchError);
-      expect(listener).not.toHaveBeenCalled();
-    } finally {
-      setRealtimeAuthMismatchListener(null);
-    }
-  });
-
-  it("un rejet non-403 reste brut (aucune classification abusive)", async () => {
-    const listener = vi.fn();
-    setRealtimeAuthMismatchListener(listener);
-    try {
-      const error = Object.assign(new Error("server error"), { status: 500 });
-      const col = createSyncCollection<Main>(
-        fake as unknown as PocketBase,
-        db.events,
-        "events",
-      );
-      fake.collection = (_name: string) => ({
-        subscribe: vi.fn(() => Promise.reject(error)),
-      });
-
-      const ref = col.subscribe();
-      await expect(ref.established).resolves.toBe(false);
-      await waitForTick(1);
-
-      expect(col.lastError()).toBe(error);
-      expect(listener).not.toHaveBeenCalled();
-    } finally {
-      setRealtimeAuthMismatchListener(null);
-    }
-  });
-
-  it("ensureSubscribed : idempotent par couple topic + filtre résolu", async () => {
-    const col = eventsCollection(fake);
+  it("ensureSubscribed : une déclaration par couple topic + filtre + query", async () => {
+    const col = eventsCollection();
 
     const first = col.ensureSubscribed();
     expect(first).not.toBeNull();
+    await reconcileAccepted();
     await first!.established;
-    expect(fake.subscriptions).toHaveLength(1);
+    expect(getSessionRealtime().diagnostics()).toHaveLength(1);
 
-    // Même déclaration : aucune seconde inscription.
+    // Même scope : aucune seconde déclaration.
     expect(col.ensureSubscribed()).toBeNull();
-    expect(fake.subscriptions).toHaveLength(1);
+    expect(getSessionRealtime().diagnostics()).toHaveLength(1);
 
-    // Même filtre, topic différent : ce n'est pas la même déclaration.
+    // Topic différent : seconde déclaration.
     const record = col.ensureSubscribed({ record: "t00event0000001" });
     expect(record).not.toBeNull();
-    await record!.established;
-    expect(fake.subscriptions).toHaveLength(2);
+    await reconcileAccepted();
+    expect(getSessionRealtime().diagnostics()).toHaveLength(2);
 
-    // Topic `*`, filtre différent : non plus.
+    // Même topic `*`, filtre différent : troisième.
     const filtered = col.ensureSubscribed({
       filter: ["eventId = {:eventId}", { eventId: "t00event0000001" }],
     });
     expect(filtered).not.toBeNull();
-    await filtered!.established;
-    expect(fake.subscriptions).toHaveLength(3);
+    await reconcileAccepted();
+    expect(getSessionRealtime().diagnostics()).toHaveLength(3);
 
     // Rejouer la même paire ne crée rien.
     expect(
@@ -332,104 +220,39 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
         filter: ["eventId = {:eventId}", { eventId: "t00event0000001" }],
       }),
     ).toBeNull();
-    expect(fake.subscriptions).toHaveLength(3);
+    expect(getSessionRealtime().diagnostics()).toHaveLength(3);
 
-    // Même topic + filtre mais `query` différente : déclaration distincte.
+    // Même topic + filtre, query différente : déclaration distincte.
     const queried = col.ensureSubscribed({ query: { expand: "members" } });
     expect(queried).not.toBeNull();
-    await queried!.established;
-    expect(fake.subscriptions).toHaveLength(4);
+    await reconcileAccepted();
+    expect(getSessionRealtime().diagnostics()).toHaveLength(4);
 
-    // Même query (ordre de clés indifférent) : aucune seconde inscription.
+    // Même query (ordre de clés indifférent) : aucune seconde.
     expect(col.ensureSubscribed({ query: { expand: "members" } })).toBeNull();
-    expect(fake.subscriptions).toHaveLength(4);
+    expect(getSessionRealtime().diagnostics()).toHaveLength(4);
   });
 
-  it("forgetSubscriptions invalide la map sans appeler les handles SDK", async () => {
-    const col = eventsCollection(fake);
-    const ref = col.subscribe();
-    await ref.established;
-    expect(col.isRegistered()).toBe(true);
-    expect(fake.handleCalls.count).toBe(0);
-
-    col.forgetSubscriptions();
-
-    // Invalidation pure : le handle SDK est mort avec la map du transport
-    // (wipe global) et ne doit pas être rappelé.
-    expect(col.isRegistered()).toBe(false);
-    expect(fake.handleCalls.count).toBe(0);
-
-    // Le ré-armement suivant repart d'une map vide.
-    const again = col.ensureSubscribed();
-    expect(again).not.toBeNull();
-    await again!.established;
-    expect(col.isRegistered()).toBe(true);
-    expect(fake.subscriptions).toHaveLength(2);
-  });
-
-  it("unsubscribe pendant l'établissement : late-close, sans bloquer", async () => {
-    let resolveSubscribe!: (unsub: () => Promise<void>) => void;
-    const handle = vi.fn(async () => {});
-    fake.collection = () => ({
-      subscribe: vi.fn(
-        () =>
-          new Promise<() => Promise<void>>((resolve) => {
-            resolveSubscribe = resolve;
-          }),
-      ),
-    });
-
-    const col = eventsCollection(fake);
-    const ref = col.subscribe();
-    expect(col.isRegistered()).toBe(true);
-
-    // Le handle n'est pas encore résolu : le teardown ne doit pas attendre
-    // le timeout de connexion SDK.
-    await col.unsubscribeAll();
-    expect(col.isRegistered()).toBe(false);
-    expect(handle).not.toHaveBeenCalled();
-
-    resolveSubscribe(handle);
-    await waitForTick(1);
-
-    // Le `.then` a refermé le handle tardif une seule fois.
-    expect(handle).toHaveBeenCalledTimes(1);
-    // La souscription n'a pas été retenue : l'indice de setup dit faux.
-    await expect(ref.established).resolves.toBe(false);
-    expect(col.isLive()).toBe(false);
-  });
-
-  it("le filtre résolu et la query sont passés au transport", async () => {
-    const col = eventsCollection(fake);
-
-    const filtered = col.subscribe({
+  it("le filtre résolu et la query sont portés par la cible déclarée", async () => {
+    const filtered = eventsCollection().subscribe({
       filter: ["eventId = {:eventId}", { eventId: "t00event0000001" }],
       query: { expand: "members" },
     });
+    await reconcileAccepted();
     await filtered.established;
 
-    expect(fake.subscriptions[0].options?.filter).toBe(
-      "eventId = 't00event0000001'",
-    );
-    expect(fake.subscriptions[0].options?.query).toEqual({
-      expand: "members",
-    });
-
-    // Une souscription non filtrée n'envoie ni filtre ni query.
-    const whole = col.subscribe();
-    await whole.established;
-    expect(fake.subscriptions[1].options?.filter).toBeUndefined();
-    expect(fake.subscriptions[1].options?.query).toBeUndefined();
+    const call = sdk.subscribeCalls.find((entry) => entry.topic === "events/*");
+    expect(call?.options?.filter).toBe("eventId = 't00event0000001'");
+    expect(call?.options?.query).toEqual({ expand: "members" });
   });
 
-  it("purge pendant le handler SSE : la livraison n'écrit plus", async () => {
-    const col = eventsCollection(fake);
+  it("une purge d'identité intercalée invalide la livraison", async () => {
+    const col = eventsCollection();
     const ref = col.subscribe();
+    await reconcileAccepted();
     await ref.established;
-    const handler = fake.subscriptions[0].handler;
 
-    // La purge s'intercale entre la lecture locale du handler et son écriture
-    // (la fenêtre qu'une livraison déjà planifiée peut rencontrer).
+    // La purge s'intercale entre la lecture locale du handler et son écriture.
     const originalGet = db.events.get.bind(db.events);
     let purged = false;
     const spy = vi.spyOn(db.events, "get").mockImplementation(async (id) => {
@@ -441,16 +264,32 @@ describe("pb-collection — souscription realtime (enregistrée vs vivante)", ()
     });
 
     try {
-      await handler({
+      sdk.deliver(sdkKey("events/*"), {
         action: "create",
         record: makeEvent({ id: "t99event00000001" }),
       });
+      // La livraison est asynchrone et non attendue par le transport :
+      // laisser le handler atteindre la lecture locale avant de rendre le spy.
+      await waitForTick(3);
     } finally {
       spy.mockRestore();
     }
-    await waitForTick(2);
 
     expect(purged).toBe(true);
     expect(await db.events.count()).toBe(0);
+  });
+
+  it("le reset de session retire les déclarations du transport", async () => {
+    const col = eventsCollection();
+    col.subscribe();
+    await reconcileAccepted();
+    expect(sdk.listenerCount("events/*")).toBe(1);
+
+    await resetSessionRealtime("logout");
+
+    expect(sdk.listenerCount("events/*")).toBe(0);
+    // L'état app-side de la collection n'est pas touché par ce reset : les
+    // boucles `resetRealtime` de l'orchestrateur s'en chargent.
+    expect(col.isRegistered()).toBe(true);
   });
 });

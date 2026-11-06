@@ -71,6 +71,10 @@ import {
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { db, syncRegistry } from "$lib/db-sync/pb-sync";
+import {
+  resetSessionRealtime,
+  reconcileSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 
 /**
  * Fait rejeter la PREMIÈRE souscription SSE d'une collection, puis laisse
@@ -101,6 +105,11 @@ function failFirstSubscription(
     },
   };
 }
+
+// Déclarations de session : vider le foyer entre deux cas (voir event-materiel).
+beforeEach(async () => {
+  await resetSessionRealtime("logout");
+});
 
 describe("ProductsStore — sync initiale + réactivité (pb-sync)", () => {
   beforeEach(async () => {
@@ -137,7 +146,7 @@ describe("ProductsStore — sync initiale + réactivité (pb-sync)", () => {
     expect(model!.purchases[0].id).toBe("t12purchase0001");
   });
 
-  it("une souscription products rejetée est ré-armée par setupRealtime (deux collections)", async () => {
+  it("une souscription products rejetée reste déclarée et la réconciliation la rejoue", async () => {
     const fakePb = currentFakePb();
     fakePb.reset();
     await productsStore.softReset();
@@ -158,12 +167,13 @@ describe("ProductsStore — sync initiale + réactivité (pb-sync)", () => {
     const purchasesParticipant = syncRegistry.get("purchases");
     expect(productsParticipant?.setupRealtime).toBeDefined();
     expect(productsParticipant?.resetRealtime).toBeDefined();
-    // Seule la souscription products a échoué ; purchases est vivante.
-    expect(productsParticipant!.realtimeActive).toBe(false);
+    // Le rejet de transport laisse la déclaration en vol : elle reste
+    // enregistrée, le superviseur la rejoue.
+    expect(productsParticipant!.realtimeActive).toBe(true);
     expect(purchasesParticipant!.realtimeActive).toBe(true);
 
-    // Le setup du participant ré-arme les deux collections manquantes.
-    await productsParticipant!.setupRealtime!();
+    await reconcileSessionRealtime();
+    await waitForTick(2);
     expect(productsParticipant!.realtimeActive).toBe(true);
     expect(purchasesParticipant!.realtimeActive).toBe(true);
 

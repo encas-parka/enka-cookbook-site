@@ -67,6 +67,8 @@ import {
   reportRealtimeAuthMismatch,
 } from "./realtime-auth-mismatch";
 import { declareSyncedCollection } from "./registry";
+import { getSessionRealtime } from "./session-realtime";
+import type { RealtimeDeclaration } from "./realtime-supervisor";
 import type {
   PbFetchOptions,
   PbSubscribeOptions,
@@ -947,10 +949,13 @@ export function createSyncCollection<T extends PbDoc>(
   /** Dernière erreur d'établissement — consommée par le diagnostic/UI. */
   let subscriptionError: unknown = null;
   /**
-   * Souscriptions enregistrées (ADR 0007) :
-   * - `active` est le garde du handler SSE — passé à `false` AVANT le
+   * Déclarations enregistrées (ADR 0007) :
+   * - `active` est le garde du handler SSE — passé à `false` AVANT tout
    *   désabonnement, si bien qu'un événement déjà délivré n'écrit plus dans
-   *   Dexie pendant/après la purge d'identité.
+   *   Dexie pendant/après la purge d'identité ;
+   * - la déclaration vit au superviseur **pour la session** : l'oublier ici
+   *   (fin de scope, wipe) ne la retire pas du transport — c'est
+   *   `reset("logout"|"identity")` qui la retire (ticket 09 pour le reste).
    */
   interface SubscriptionEntry {
     ref: PbSubscriptionRef;
@@ -958,7 +963,8 @@ export function createSyncCollection<T extends PbDoc>(
     topic: string;
     /** `query` brut normalisé — seconde clé de l'idempotence (`ensureSubscribed`). */
     queryKey: string;
-    unsub: (() => Promise<void>) | null;
+    /** Désabonne l'observateur d'issue de lot de cette déclaration. */
+    stopSettled: (() => void) | null;
     active: boolean;
   }
   const subscriptions = new Map<string, SubscriptionEntry>();
@@ -1356,14 +1362,17 @@ export function createSyncCollection<T extends PbDoc>(
   // =====================================================================
 
   /**
-   * Subscribes to PocketBase SSE realtime events for this collection.
-   * Events (create / update / delete) are normalized and applied to Dexie.
+   * Déclare la souscription realtime de ce scope au superviseur de session.
    *
-   * Contrat hybride (ADR 0007) : synchrone et sans throw — la souscription
-   * est enregistrée immédiatement (elle sera soumise au prochain PB_CONNECT),
-   * et son établissement réel s'observe via `ref.established`. Un rejet retire
-   * l'entrée de la map, l'expose par `lastError()` et ne produit aucune
-   * promesse non gérée : le prochain resync ré-arme la souscription.
+   * Plus aucun appel au SDK ici : la déclaration (clé = `subId`, cible =
+   * topic préfixé + filtre résolu + query, handler = l'application des
+   * records) est possédée par le superviseur, et c'est l'adaptateur qui parle
+   * au transport lors d'une réconciliation.
+   *
+   * Contrat hybride (ADR 0007) : synchrone et sans throw — la déclaration est
+   * enregistrée immédiatement, son issue réelle s'observe via
+   * `ref.established`. Un rejet laisse la déclaration `unacked` ; son rejeu
+   * appartient au superviseur (`reset("auth-mismatch")` puis `reconcile()`).
    *
    * @param subOptions - Optional: scope to a specific record or add filter
    * @returns A PbSubscriptionRef for later unsubscription
@@ -1390,119 +1399,102 @@ export function createSyncCollection<T extends PbDoc>(
       ref,
       topic,
       queryKey: queryIdentity(subOptions?.query),
-      unsub: null,
+      stopSettled: null,
       active: true,
     };
 
-    let subscribePromise: Promise<() => Promise<void>>;
-    try {
-      // Handler: applies realtime events to Dexie (with normalization).
-      // `active` est vérifié avant ET après l'await : un événement délivré
-      // pendant la séquence de teardown n'atterrit pas dans le cache.
-      subscribePromise = pb.collection(collectionName).subscribe(
-        topic,
-        async (event) => {
-          if (!entry.active) return;
-          // Mandat d'identité de CETTE livraison : une purge survenue pendant
-          // les awaits ci-dessous l'invalide (ADR 0008 §2).
-          const deliveryGeneration = generation;
-          const record = event.record as unknown as T;
-
-          if (event.action === "delete") {
-            if (generation !== deliveryGeneration) return;
-            await table.delete(record.id);
-            console.log(
-              `[pb-sync] realtime DELETE ${collectionName}/${record.id}`,
-            );
-            return;
-          }
-
-          // Même règle que le fetch, partagée avec `applyIfFresh` (ADR
-          // 0008 §3-4). Le handler garde deux choses propres : la garde de
-          // livraison (`stillValid`) et le re-scan post-écriture, parce qu'il
-          // n'ouvre pas de transaction englobante — le fetch obtient cet
-          // ordre du drain (Dexie sérialise, §4).
-          const tombstoned = await readTombstonedIds(collectionName);
-          const written = await applyIfFresh(record, tombstoned, {
-            origin: `realtime ${event.action.toUpperCase()}`,
-            stillValid: () => entry.active && generation === deliveryGeneration,
-          });
-          if (!written) return;
-          // Une tombstone a pu être mirroirée pendant l'écriture : la purge
-          // du drain a alors pu précéder notre put. On la rejoue ici pour
-          // que la suppression reste la dernière écriture.
-          if (await isTombstoned(collectionName, record.id)) {
-            await table.delete(record.id);
-            console.debug(
-              `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}: annulé par une tombstone intercalée`,
-            );
-            return;
-          }
-          console.log(
-            `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}`,
-          );
-        },
-        {
-          ...(resolvedFilter ? { filter: resolvedFilter } : {}),
-          ...(subOptions?.query ? { query: subOptions.query } : {}),
-        },
-      );
-    } catch (err) {
-      subscriptionError = classifySubscriptionError(err, true);
-      settle(false);
-      console.error(
-        `[pb-sync] subscribe ${subId} échoué (${collectionName}/${topic}):`,
-        err,
-      );
-      return ref;
-    }
-
-    subscriptions.set(subId, entry);
-    onSubscriptionChange?.(true);
-    console.log(`[pb-sync] subscribe ${subId} → ${collectionName}/${topic}`);
-
-    subscribePromise.then(
-      (unsub) => {
-        entry.unsub = unsub;
-        // Désabonnée pendant l'établissement : le handle n'a jamais été
-        // rendu à l'appelant, on le referme ici. Non bloquant — le teardown
-        // ne doit pas attendre une connexion hors-ligne (timeout SDK).
-        if (!entry.active) {
-          void unsub().catch((err) => {
-            console.debug(
-              `[pb-sync] unsubscribe différé ${subId} échoué:`,
-              err,
-            );
-          });
-          settle(false);
-          return;
-        }
+    const session = getSessionRealtime();
+    // L'observateur survit au premier accusé : un rejeu ultérieur du même
+    // scope (reset d'identité puis réconciliation) met `lastError` à jour et
+    // signale le 403 à la récupération bornée.
+    entry.stopSettled = session.onSettled((declarations, outcome) => {
+      if (!declarations.some((declaration) => declaration.key === subId)) {
+        return;
+      }
+      if (!entry.active) {
+        settle(false);
+        return;
+      }
+      if (outcome.status === "accepted") {
         subscriptionError = null;
         settle(true);
+        return;
+      }
+      subscriptionError = classifySubscriptionError(outcome.error, true);
+      settle(false);
+    });
+
+    const declaration: RealtimeDeclaration = {
+      key: subId,
+      topic: `${collectionName}/${topic}`,
+      ...(resolvedFilter !== undefined ? { filter: resolvedFilter } : {}),
+      ...(subOptions?.query ? { query: subOptions.query } : {}),
+      onEvent: (event) => {
+        void applyRealtimeEvent(entry, event as { action: string; record: T });
       },
-      (err) => {
-        subscriptionError = classifySubscriptionError(err, entry.active);
-        // Rejet consommé ici : plus de promesse non gérée. L'entrée quitte
-        // le registre — `isRegistered()` redevient faux et le prochain
-        // `ensureRealtime` ré-arme la souscription.
-        if (subscriptions.get(subId) === entry) {
-          subscriptions.delete(subId);
-          if (subscriptions.size === 0) onSubscriptionChange?.(false);
-        }
-        console.error(
-          `[pb-sync] subscribe ${subId} échoué (${collectionName}/${topic}):`,
-          err,
-        );
-        settle(false);
-      },
-    );
+    };
+
+    subscriptions.set(subId, entry);
+    session.declare(declaration);
+    onSubscriptionChange?.(true);
+    console.log(`[pb-sync] declare ${subId} → ${collectionName}/${topic}`);
 
     return ref;
   }
 
   /**
-   * Ferme une souscription spécifique. Une souscription rejetée n'est plus
-   * dans la map : l'appel est un no-op silencieux, jamais un throw.
+   * Applique un événement SSE au cache Dexie. Comportement inchangé par
+   * rapport à la souscription directe : `active` est vérifié avant ET après
+   * les awaits, l'identité de la livraison est capturée à l'entrée, et une
+   * tombstone intercalée rejoue la suppression en dernier (ADR 0008 §2-4).
+   */
+  async function applyRealtimeEvent(
+    entry: SubscriptionEntry,
+    event: { action: string; record: T },
+  ): Promise<void> {
+    if (!entry.active) return;
+    // Mandat d'identité de CETTE livraison : une purge survenue pendant
+    // les awaits ci-dessous l'invalide (ADR 0008 §2).
+    const deliveryGeneration = generation;
+    const record = event.record;
+
+    if (event.action === "delete") {
+      if (generation !== deliveryGeneration) return;
+      await table.delete(record.id);
+      console.log(`[pb-sync] realtime DELETE ${collectionName}/${record.id}`);
+      return;
+    }
+
+    // Même règle que le fetch, partagée avec `applyIfFresh` (ADR 0008
+    // §3-4). Le handler garde deux choses propres : la garde de livraison
+    // (`stillValid`) et le re-scan post-écriture, parce qu'il n'ouvre pas de
+    // transaction englobante — le fetch obtient cet ordre du drain (Dexie
+    // sérialise, §4).
+    const tombstoned = await readTombstonedIds(collectionName);
+    const written = await applyIfFresh(record, tombstoned, {
+      origin: `realtime ${event.action.toUpperCase()}`,
+      stillValid: () => entry.active && generation === deliveryGeneration,
+    });
+    if (!written) return;
+    // Une tombstone a pu être mirroirée pendant l'écriture : la purge du
+    // drain a alors pu précéder notre put. On la rejoue ici pour que la
+    // suppression reste la dernière écriture.
+    if (await isTombstoned(collectionName, record.id)) {
+      await table.delete(record.id);
+      console.debug(
+        `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}: annulé par une tombstone intercalée`,
+      );
+      return;
+    }
+    console.log(
+      `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}`,
+    );
+  }
+
+  /**
+   * Ferme une souscription spécifique. Elle quitte le registre app-side et
+   * son handler cesse d'écrire ; la déclaration reste au superviseur pour la
+   * session — le retrait effectif appartient à `reset("logout"|"identity")`.
    */
   async function unsubscribe(
     subRefOrId: PbSubscriptionRef | string,
@@ -1512,49 +1504,46 @@ export function createSyncCollection<T extends PbDoc>(
     if (!entry) return;
 
     entry.active = false;
+    entry.stopSettled?.();
     subscriptions.delete(subId);
-    // Late-close : si le handle n'est pas encore résolu, le `.then` de
-    // `subscribePromise` le refermera. Attendre `established` bloquerait le
-    // teardown jusqu'au timeout de connexion SDK (login hors-ligne).
-    if (entry.unsub) {
-      await entry.unsub();
-    }
     console.log(`[pb-sync] unsubscribe ${subId}`);
     if (subscriptions.size === 0) onSubscriptionChange?.(false);
   }
 
   /**
-   * Ferme toutes les souscriptions de la collection.
-   * `active = false` est posé AVANT le désabonnement SDK : un événement déjà
+   * Ferme toutes les souscriptions app-side de la collection.
+   * `active = false` est posé AVANT tout nettoyage : un événement déjà
    * délivré n'écrit pas dans Dexie pendant la purge d'identité.
+   *
+   * La déclaration reste au superviseur pour la session (spec : durée de vie
+   * de session) ; c'est `reset("logout"|"identity")` qui la retire du
+   * transport. Les handlers deviennent muets, aucun écouteur SDK n'est
+   * orphelin au démontage de session.
    */
   async function unsubscribeAll(): Promise<void> {
     const entries = [...subscriptions.values()];
     subscriptions.clear();
-    for (const entry of entries) entry.active = false;
     for (const entry of entries) {
-      try {
-        // Un handle non résolu sera refermé par le `.then` de son
-        // `subscribePromise` (late-close) — jamais attendu ici.
-        if (entry.unsub) await entry.unsub();
-      } catch {
-        // Non-blocking : le teardown ne bloque jamais une transition d'identité.
-      }
+      entry.active = false;
+      entry.stopSettled?.();
     }
     onSubscriptionChange?.(false);
     console.log(`[pb-sync] unsubscribeAll ${collectionName}`);
   }
 
   /**
-   * Invalide toutes les entrées app-side **sans** appeler les handles SDK.
+   * Invalide toutes les entrées app-side **sans** toucher au transport.
    * Réservé à une remise à zéro du transport (`pb.realtime.unsubscribe()`
-   * global) : la map SDK a déjà été vidée, les handles sont morts et les
-   * appeler ne ferait que re-soumettre une map vide. Les données Dexie ne
-   * sont pas touchées — ce n'est pas une purge.
+   * global) : la map SDK a déjà été vidée. Les données Dexie ne sont pas
+   * touchées — ce n'est pas une purge. Le `reset` de session retire ensuite
+   * les déclarations du superviseur.
    */
   function forgetSubscriptions(): void {
     if (subscriptions.size === 0) return;
-    for (const entry of subscriptions.values()) entry.active = false;
+    for (const entry of subscriptions.values()) {
+      entry.active = false;
+      entry.stopSettled?.();
+    }
     subscriptions.clear();
     onSubscriptionChange?.(false);
     console.log(`[pb-sync] forgetSubscriptions ${collectionName}`);
@@ -1596,23 +1585,43 @@ export function createSyncCollection<T extends PbDoc>(
   }
 
   /**
-   * Une souscription est vivante quand elle est **enregistrée** et que la
-   * socket SSE est haute (ADR 0007). Une soumission en attente n'est pas une
-   * souscription morte : un verdict de statut qui tombe pendant
-   * l'établissement ne dégrade donc pas l'affichage. Seul un **rejet** la
-   * rend morte — l'entrée quitte la map (`isRegistered()` faux, `isLive()`
-   * faux, prochain `ensureRealtime` qui ré-arme), l'erreur restant lisible
-   * par `lastError()`. Une perte réseau rend `isLive()` faux sans jamais
-   * désenregistrer.
+   * Verdict de vivacité d'une collection, dérivé du superviseur : socket
+   * haute **et** toutes ses déclarations accusées ou en vol (ADR 0011).
+   *
+   * Une soumission en attente (`submitted`) n'est pas morte : un verdict de
+   * statut qui tombe pendant l'établissement ne dégrade pas l'affichage. Un
+   * refus de protocole laisse la déclaration `unacked` — `isLive()` est faux,
+   * l'erreur reste lisible par `lastError()`, et le rejeu appartient au
+   * superviseur.
    */
   function isLive(): boolean {
     if (subscriptions.size === 0) return false;
-    return pb.realtime.isConnected;
+    const session = getSessionRealtime();
+    if (!session.transport.connected) return false;
+    let matched = 0;
+    for (const diagnostic of session.diagnostics()) {
+      if (!subscriptions.has(diagnostic.key)) continue;
+      matched++;
+      if (diagnostic.state !== "acked" && diagnostic.state !== "submitted") {
+        return false;
+      }
+    }
+    return matched > 0;
   }
 
-  /** Dernière erreur d'établissement (null après un succès). */
+  /**
+   * Dernière erreur d'établissement lisible dans le diagnostic du
+   * superviseur (null après un succès). Le classement `403` est conservé.
+   */
   function lastError(): unknown {
-    return subscriptionError;
+    if (subscriptionError !== null) return subscriptionError;
+    const session = getSessionRealtime();
+    for (const diagnostic of session.diagnostics()) {
+      if (subscriptions.has(diagnostic.key) && diagnostic.lastError) {
+        return diagnostic.lastError;
+      }
+    }
+    return null;
   }
 
   // =====================================================================

@@ -41,6 +41,10 @@ import { waitForCondition } from "./harness/wait-for-condition";
 import { clearDexie } from "./harness/seed-dexie";
 import { pbDate } from "./harness/stub-pb";
 import { eventTodosStore } from "$lib/stores/EventTodosStore.svelte";
+import {
+  resetSessionRealtime,
+  reconcileSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 import { IntentKey, intentSlots } from "$lib/db-sync/intent-key";
 import {
   db,
@@ -155,6 +159,7 @@ function makeUiTodo(overrides: Partial<EventTodo> = {}): EventTodo {
 describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
   beforeEach(async () => {
     currentFakePb().reset();
+    await resetSessionRealtime("logout");
     vi.restoreAllMocks();
     sessionStorage.clear();
     await clearDexie();
@@ -298,7 +303,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(await db.eventTodos.get(TODO_ID_2)).toBeDefined();
   });
 
-  it("une souscription rejetée est ré-armée par setupRealtime (capability registre)", async () => {
+  it("une souscription rejetée reste déclarée et la réconciliation la rejoue", async () => {
     const fake = currentFakePb();
     fake.seed("event_todos", [makeEventTodoRecord({ eventId: EVENT_A })]);
 
@@ -306,7 +311,9 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     try {
       await eventTodosStore.initializeForEvent(EVENT_A);
       await waitForTick(2);
-      expect(eventTodosStore.isRealtimeActive).toBe(false);
+      // Rejet de transport : la déclaration reste enregistrée (en vol), le
+      // superviseur la rejoue — ce n'est plus à `ensureRealtime` de ré-armer.
+      expect(eventTodosStore.isRealtimeActive).toBe(true);
     } finally {
       first.restore();
     }
@@ -315,7 +322,9 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(participant?.setupRealtime).toBeDefined();
     expect(participant?.resetRealtime).toBeDefined();
 
-    await participant!.setupRealtime!();
+    // La réconciliation suivante re-souscrit (aucun écouteur orphelin).
+    await reconcileSessionRealtime();
+    await waitForTick(2);
     expect(eventTodosStore.isRealtimeActive).toBe(true);
 
     // Le stub délivre le filtre du scope courant.
@@ -1031,6 +1040,7 @@ function rejectFetches(fakePb: FakePocketBase): { restore(): void } {
 describe("EventTodosStore — verdict d'initialisation (ADR 0009 §2)", () => {
   beforeEach(async () => {
     currentFakePb().reset();
+    await resetSessionRealtime("logout");
     await clearDexie();
     await eventTodosStore.destroy();
   });

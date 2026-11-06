@@ -215,6 +215,7 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
     undefined;
   #disconnectTimer: ReturnType<typeof setTimeout> | null = null;
   #queue: Promise<unknown> = Promise.resolve();
+  #busy = false;
 
   constructor(client: RealtimeSdkClient) {
     this.#client = client;
@@ -485,13 +486,31 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
     }
   }
 
-  /** Un seul lot en vol à la fois : `lastSentSubscriptions` reste attribuable. */
+  /**
+   * Un seul lot en vol à la fois : `lastSentSubscriptions` reste attribuable.
+   * Le premier lot part **synchroniquement** (l'enregistrement des écouteurs
+   * SDK est un effet synchrone de `subscribe`) ; les suivants attendent la
+   * fin du précédent.
+   */
   #enqueue<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.#queue.then(job, job);
-    this.#queue = run.then(
+    const wasBusy = this.#busy;
+    this.#busy = true;
+    let run: Promise<T>;
+    try {
+      run = wasBusy ? this.#queue.then(job, job) : job();
+    } catch (error) {
+      // Échec synchrone du lot : libère la file immédiatement.
+      this.#busy = false;
+      return Promise.reject<T>(error);
+    }
+    const tail = run.then(
       () => undefined,
       () => undefined,
     );
+    this.#queue = tail;
+    void tail.then(() => {
+      if (this.#queue === tail) this.#busy = false;
+    });
     return run;
   }
 }

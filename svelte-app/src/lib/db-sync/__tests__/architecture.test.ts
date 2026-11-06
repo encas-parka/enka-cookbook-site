@@ -250,6 +250,20 @@ const REALTIME_SITES: readonly RealtimeSite[] = [
       "Signal `PB_CONNECT`, pas une donnée : porté par l'adaptateur, qui possède aussi sa ré-arme et le debounce de déconnexion.",
   },
   {
+    file: "lib/db-sync/realtime-transport.ts",
+    symbol: "#register",
+    owner: "adapter",
+    reason:
+      "Seul émetteur SDK des données : traduit une déclaration en topic préfixé (filtre/options compris) et enregistre l'écouteur réellement branché.",
+  },
+  {
+    file: "lib/db-sync/realtime-transport.ts",
+    symbol: "#armSignal",
+    owner: "adapter",
+    reason:
+      "Signal `PB_CONNECT` de l'adaptateur : le SDK n'a pas d'`onConnect`, la connexion s'observe en souscrivant ce topic littéral.",
+  },
+  {
     file: "lib/services/pb-locks.ts",
     symbol: "subscribeToLock",
     owner: "exempt",
@@ -262,7 +276,7 @@ const SOURCE_ROOT = join(process.cwd(), "src");
 const SOURCE_EXTENSIONS = [".ts", ".svelte"];
 
 const REALTIME_SUBSCRIPTION =
-  /\b(?:pb|pbClient)\s*\.\s*(?:realtime|collection\s*\([^)]*\))\s*\.\s*subscribe\s*\(/g;
+  /\.\s*(?:realtime|collection\s*\([^)]*\))\s*\.\s*subscribe\s*\(/g;
 
 function countRealtimeSubscriptions(source: string): number {
   // Les appels multilignes (`pbClient\n .collection("deletions")\n .subscribe(`)
@@ -299,7 +313,7 @@ function detectedSiteFiles(): string[] {
  * Noyau du superviseur temps réel.
  *
  * Le module est le candidat à l'extraction : il ne dépend que de son port
- * injecté. L'assertion survit à la bascule (ticket 04) parce qu'elle ne dit
+ * injecté. L'assertion survit à la bascule parce qu'elle ne dit
  * rien de ses consommateurs — un module pur le reste quel que soit le nombre
  * de fichiers qui l'importent.
  */
@@ -356,6 +370,13 @@ describe("périmètre des souscriptions temps réel", () => {
         'pb.realtime.subscribe("PB_CONNECT", handler);',
       ),
     ).toBe(1);
+    // Le récepteur n'est plus lié au nom du client : la forme de l'adaptateur
+    // (champ privé) est comptée comme un site.
+    expect(
+      countRealtimeSubscriptions(
+        "this.#client.realtime.subscribe(topic, listener, options);",
+      ),
+    ).toBe(1);
   });
 
   it("chaque site porte un propriétaire connu et un motif lisible", () => {
@@ -368,8 +389,12 @@ describe("périmètre des souscriptions temps réel", () => {
     const adapterSites = REALTIME_SITES.filter((s) => s.owner === "adapter");
     expect(adapterSites.map((s) => s.file)).toEqual([
       "lib/db-sync/pb-realtime.ts",
+      "lib/db-sync/realtime-transport.ts",
+      "lib/db-sync/realtime-transport.ts",
     ]);
     expect(adapterSites[0].reason).toMatch(/PB_CONNECT/);
+    expect(adapterSites[1].reason).toMatch(/topic/);
+    expect(adapterSites[2].reason).toMatch(/PB_CONNECT/);
 
     // L'exemption est lisible telle quelle : sa raison nomme sa durée de vie.
     const exemptSites = REALTIME_SITES.filter((s) => s.owner === "exempt");

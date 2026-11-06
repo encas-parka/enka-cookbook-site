@@ -356,10 +356,13 @@ export class SessionOrchestrator {
       await this.#armRealtimeDeclarations();
       if (isStale()) return false;
       void reconcileSessionRealtime();
-      // Un direct dégradé (SSE bas ou déclaration refusée) avec HTTP
-      // joignable n'est ni « connecté » ni « serveur indisponible » : statut
-      // dédié (ADR 0007 §6). Une phase incomplète a déjà posé
-      // « unreachable » — ne pas le dégrader.
+      // Verdict lu APRÈS l'armement/la réconciliation — l'inverse de
+      // `performResync` : le lot vient de partir, une soumission en vol est
+      // vivante (sinon un login afficherait un faux « temps réel
+      // indisponible »). Un direct dégradé (SSE bas ou déclaration refusée)
+      // avec HTTP joignable n'est ni « connecté » ni « serveur
+      // indisponible » : statut dédié (ADR 0007 §6). Une phase incomplète a
+      // déjà posé « unreachable » — ne pas le dégrader.
       if (outcome === "complete" && !this.#realtimeIsLive()) {
         this.#handlers.onStatus("realtime-unavailable");
       }
@@ -701,11 +704,13 @@ export class SessionOrchestrator {
     if (outcome !== "complete") return;
 
     if (authenticated) {
-      // Le verdict décrit l'état connu à la fin de la passe : une déclaration
-      // non accusée le reste tant qu'un lot ne l'a pas rejouée. Puis un rejeu
-      // unique (le point d'entrée du transport) répare ce qui est réparable —
-      // wipe du SDK, refus transitoire ; le verdict suivant le constatera.
-      // Un échec de transport, lui, attend la reconnexion (`onConnect`).
+      // Verdict lu AVANT la réconciliation — l'inverse de `startSession` :
+      // une déclaration non accusée le reste tant qu'un lot ne l'a pas
+      // rejouée, et un refus de protocole déjà constaté ne doit pas être
+      // masqué par le lot de rejeu. Puis un rejeu unique (le point d'entrée
+      // du transport) répare ce qui est réparable — wipe du SDK, refus
+      // transitoire ; le verdict suivant le constatera. Un échec de transport,
+      // lui, attend la reconnexion (`onConnect`).
       const live = this.#realtimeIsLive();
       void reconcileSessionRealtime();
 
@@ -862,9 +867,10 @@ export class SessionOrchestrator {
    * Les participants déclarent leurs portées au superviseur (`setupRealtime`,
    * idempotent par construction depuis la bascule : une portée déjà déclarée
    * est remplacée, pas empilée) ; ce passage ne dépend donc pas de
-   * `realtimeActive`. Aucune souscription réseau n'est faite ici : la
-   * réconciliation du superviseur est le seul point d'entrée du transport,
-   * appelée juste après par l'appelant.
+   * `realtimeActive`. Chaque `declare` du foyer réconcilie aussitôt : le
+   * premier lot part pendant ce passage, et le `reconcileSessionRealtime()`
+   * explicite de l'appelant le rejoint (coalescé) pour couvrir les
+   * participants qui n'ont rien déclaré de neuf.
    *
    * Les déclarations vivent ensuite pour toute la session : un resync ne
    * ré-arme rien, et un wipe du SDK est réparé par l'adaptateur au lot
@@ -942,14 +948,13 @@ export class SessionOrchestrator {
     );
 
     try {
+      // `reset("auth-mismatch")` conserve l'ensemble, le retire du transport
+      // puis le rejoue lui-même (un lot, coalescé) : pas de seconde
+      // réconciliation ici, elle rejouerait un lot déjà complet.
       await resetSessionRealtime("auth-mismatch");
     } catch (err) {
       console.error("[sync] Reset des déclarations realtime échoué:", err);
     }
-    if (stale()) return;
-
-    // `reconcile` ne rejette jamais : une issue de lot est un état.
-    await reconcileSessionRealtime();
     if (stale()) return;
 
     this.#scheduleResync({

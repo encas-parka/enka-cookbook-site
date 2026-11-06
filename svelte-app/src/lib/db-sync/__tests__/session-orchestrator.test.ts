@@ -1226,10 +1226,19 @@ describe("400/403/404 — ni session expirée ni serveur injoignable", () => {
 describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
   it("un 403 observé par le superviseur resette l'identité puis réconcilie, sans statut", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
+    const order: string[] = [];
     const setupRealtime = vi.fn(async () => {});
+    const revalidate = vi.fn(async () => {
+      order.push("resync");
+    });
+    sessionState.resetImpl = async () => {
+      // Le superviseur rejoue lui-même l'ensemble : pas de seconde
+      // réconciliation orchestrée après le reset.
+      order.push("reset");
+    };
     registry.register(
       stubParticipant("a", {
-        caps: { setupRealtime },
+        caps: { setupRealtime, syncRevalidate: revalidate },
         realtimeActive: true,
         resetRealtime: () => {},
       }),
@@ -1240,17 +1249,55 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     await vi.waitFor(() => {
       expect(sessionState.resets).toEqual(["auth-mismatch"]);
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 700));
 
+    // Séquence du ticket : reset d'identité PUIS resync de constatation.
+    expect(order).toEqual(["reset", "resync"]);
     // Aucune récupération par participant : la déclaration conserve son état
     // au superviseur, seul le transport est remis à zéro.
     expect(setupRealtime).not.toHaveBeenCalled();
-    // La récupération n'écrit aucun statut : le resync de constatation tranche.
-    expect(statuses).toEqual([]);
+    // La récupération n'écrit AUCUN statut elle-même : le seul statut est
+    // celui du resync de constatation, qui observe encore le direct dégradé.
+    expect(statuses).toEqual(["realtime-unavailable"]);
 
     sessionState.live = true;
+    statuses.length = 0;
     await orchestrator.performResync(false, "realtime-recovery");
     expect(statuses).toEqual(["connected"]);
+  });
+
+  it("un resync concurrent pendant la récupération ne fait ni second reset ni boucle", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", {
+        caps: { syncRevalidate: revalidate },
+        realtimeActive: true,
+      }),
+    );
+    let releaseReset!: () => void;
+    sessionState.resetImpl = () =>
+      new Promise<void>((resolve) => {
+        releaseReset = resolve;
+      });
+
+    sessionState.mismatchListener?.();
+    await vi.waitFor(() => {
+      expect(sessionState.resets).toEqual(["auth-mismatch"]);
+    });
+
+    // Passe déclenchée pendant le reset en vol : elle s'exécute, sans
+    // récupération concurrente.
+    await orchestrator.performResync(false, "online");
+    expect(revalidate).toHaveBeenCalledTimes(1);
+
+    releaseReset();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+
+    // Une seule récupération (le garantie de session) et le seul resync de
+    // constatation : pas de seconde passe en rafale.
+    expect(sessionState.resets).toEqual(["auth-mismatch"]);
+    expect(revalidate).toHaveBeenCalledTimes(2);
   });
 
   it("un second 403 ne récupère plus et ne programme aucun resync (pas de boucle)", async () => {
@@ -1285,7 +1332,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     }
   });
 
-  it("un 403 pendant un resync ne produit pas de seconde passe", async () => {
+  it("un 403 pendant un resync ne produit qu'une passe de constatation débouncée", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const revalidate = vi.fn(async () => {});
     registry.register(
@@ -1298,13 +1345,19 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
 
     await orchestrator.performResync(false, "online");
     expect(statuses).toEqual(["realtime-unavailable"]);
+    expect(revalidate).toHaveBeenCalledTimes(1);
 
-    // La boucle de récupération ne relance pas la passe elle-même : seul le
-    // resync de constatation débouncé part (1 passe supplémentaire).
+    // La récupération ne relance pas la passe elle-même : elle programme le
+    // resync de constatation, qui part après le debounce de 500 ms.
     sessionState.mismatchListener?.();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(sessionState.resets).toEqual(["auth-mismatch"]);
     expect(revalidate).toHaveBeenCalledTimes(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    expect(revalidate).toHaveBeenCalledTimes(2);
+    // Le verdict de la passe de constatation décrit le direct toujours mort.
+    expect(statuses).toEqual(["realtime-unavailable", "realtime-unavailable"]);
   });
 
   it("aucune heuristique : un resync constatant un direct non vivant ne récupère pas", async () => {
@@ -1361,6 +1414,37 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     await orchestrator.performResync(false, "visibility");
 
     expect(statuses).toEqual(["connected"]);
+  });
+
+  it("endSession pendant l'armement des signaux : teardown tardif, aucun fetch ni statut", async () => {
+    const { registry, statuses, orchestrator, ensureRealtimeSignals } =
+      makeHarness();
+    const gate = deferred();
+    ensureRealtimeSignals.mockImplementation(() => gate.promise);
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+
+    const resync = orchestrator.performResync(false, "online");
+    await vi.waitFor(() =>
+      expect(ensureRealtimeSignals).toHaveBeenCalledTimes(1),
+    );
+
+    await orchestrator.endSession();
+    expect(statuses).toEqual([]);
+    // Le teardown d'endSession est passé avant la résolution de l'init ;
+    // seul le nettoyage de la garde post-await reste à observer.
+    vi.mocked(teardownRealtimeSignals).mockClear();
+
+    gate.resolve();
+    await resync;
+
+    expect(revalidate).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+    // L'init a installé ses signaux pour une session morte : ils sont
+    // refermés au lieu de rester un PB_CONNECT zombie.
+    expect(teardownRealtimeSignals).toHaveBeenCalledTimes(1);
   });
 
   it("endSession puis 403 tardif : aucune récupération", async () => {

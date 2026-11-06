@@ -16,23 +16,59 @@ multi se traduit en LIKE sur JSON — non indexable, mesuré : voir
 migration (delta sync `updated`, composites `(eventId, updated)`,
 `share_links (target_id, link_type)`).
 
-| Collection       | Sync app                 | Règles (résumé)                                                                        |
-| ---------------- | ------------------------ | -------------------------------------------------------------------------------------- |
-| `events`         | EventsStore              | membres/guests/créateur sur list/view/update ; create = self ; delete = créateur       |
-| `teams`          | NativeTeamsStore         | membres partout ; delete = créateur (ou membre si `createdBy` vide — comptes importés) |
-| `products`       | ProductsStore            | via `eventId.*` ; unique `(eventId, productName)`                                      |
-| `purchases`      | ProductsStore            | via `eventId.*`                                                                        |
-| `event_materiel` | EventMaterielStore       | via `eventId.*`                                                                        |
-| `event_todos`    | EventTodosStore          | via `eventId.*` (membre/invité/créateur)                                               |
-| `materiel`       | MaterielStore            | owner ou équipe                                                                        |
-| `materiel_loan`  | MaterielStore            | emprunteur / équipe propriétaire ; create = responsable ou équipe                      |
-| `recipes`        | RecipesStore             | **lecture publique** (list/view vides) ; update = créateur ou `permissionWrite ~`      |
-| `ingredients`    | RecipeDataStore          | **lecture publique** ; écriture authentifiée                                           |
-| `categories`     | RecipeDataStore          | **lecture publique** ; create authentifié ; **update/delete : None**                   |
-| `teamdocs`       | TeamdocsStore            | team OU event (membres/guests/créateur)                                                |
-| `locks`          | pb-locks.ts (PK directe) | auth ; update = owner ou lock vide/expiré (takeover)                                   |
-| `share_links`    | pb-invitations.ts        | strictement `createdBy =`                                                              |
-| `notifications`  | **aucun**                | self-only sur toutes les opérations                                                    |
+| Collection       | Sync app                 | Règles (résumé)                                                                   |
+| ---------------- | ------------------------ | --------------------------------------------------------------------------------- |
+| `events`         | EventsStore              | membres/guests/créateur sur list/view/update ; create = self ; delete = créateur  |
+| `teams`          | NativeTeamsStore         | lecture = membres ; update/delete = owners ; create = owners + membres = self     |
+| `products`       | ProductsStore            | via `eventId.*` ; unique `(eventId, productName)`                                 |
+| `purchases`      | ProductsStore            | via `eventId.*`                                                                   |
+| `event_materiel` | EventMaterielStore       | via `eventId.*`                                                                   |
+| `event_todos`    | EventTodosStore          | via `eventId.*` (membre/invité/créateur)                                          |
+| `materiel`       | MaterielStore            | owner ou équipe                                                                   |
+| `materiel_loan`  | MaterielStore            | emprunteur / équipe propriétaire ; create = responsable ou équipe                 |
+| `recipes`        | RecipesStore             | **lecture publique** (list/view vides) ; update = créateur ou `permissionWrite ~` |
+| `ingredients`    | RecipeDataStore          | **lecture publique** ; écriture authentifiée                                      |
+| `categories`     | RecipeDataStore          | **lecture publique** ; create authentifié ; **update/delete : None**              |
+| `teamdocs`       | TeamdocsStore            | team OU event (membres/guests/créateur)                                           |
+| `locks`          | pb-locks.ts (PK directe) | auth ; update = owner ou lock vide/expiré (takeover)                              |
+| `share_links`    | pb-invitations.ts        | strictement `createdBy =`                                                         |
+| `notifications`  | **aucun**                | self-only sur toutes les opérations                                               |
+
+## Collection `teams` — autorité `owners`
+
+Depuis la migration `1793930000_teams_owners.js`, l'autorité d'équipe est
+portée par la relation `owners` (users, multi, `maxSelect: 999`) :
+
+| Règle    | Valeur                                                                                                          |
+| -------- | --------------------------------------------------------------------------------------------------------------- |
+| `list`   | `@request.auth.id != "" && members ~ @request.auth.id`                                                          |
+| `view`   | `@request.auth.id != "" && members ~ @request.auth.id`                                                          |
+| `create` | `@request.auth.id != "" && @request.body.owners ~ @request.auth.id && @request.body.members ~ @request.auth.id` |
+| `update` | `@request.auth.id != "" && owners ~ @request.auth.id`                                                           |
+| `delete` | `@request.auth.id != "" && owners ~ @request.auth.id`                                                           |
+
+Invariants :
+
+1. **`owners ⊆ members`** — un owner est toujours membre ; `members` reste la
+   relation utilisée par les règles des collections enfants (`events`,
+   `materiel`, `teamdocs`, …).
+2. **Source unique** — `owners` est la seule source des rôles ; le client
+   dérive l'affichage `owner` / `member`.
+3. **Au moins un owner** pour toute équipe non vide à l'issue de l'import. Une
+   équipe sans membre peut avoir `owners = []` (équipe orpheline).
+4. **Sortie** — `update` owner-only bloque le départ volontaire d'un membre ;
+   il passe par la route serveur `leave-team`, qui vérifie l'appartenance et
+   le statut de dernier owner.
+
+`owners` provient **exclusivement du pipeline Appwrite → PB** : la migration
+ne lit ni `roles` ni `createdBy` et n'écrit aucune donnée. Sur une base déjà
+peuplée, les équipes restent sans owner jusqu'au rejeu du pipeline — la
+reprise est un rejeu, pas un backfill. Les champs `createdBy` et `roles` sont
+supprimés du schéma (la down migration les recrée vides, sans données).
+
+`isPublic` reste **dormant** : le champ est éditable en UI (`CreateTeamModal`)
+mais aucune règle ne l'utilise — une équipe « publique » n'est visible que de
+ses membres.
 
 ## Champs inutilisés (morts à l'exécution)
 
@@ -67,7 +103,8 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 4. **`teams.isPublic`** : le champ existe et est éditable en UI
    (`CreateTeamModal`), mais **aucune règle ne l'utilise** — une team
    « publique » n'est visible que de ses membres. Le champ promet ce que
-   les règles ne tiennent pas.
+   les règles ne tiennent pas. Voir § Collection `teams` — autorité
+   `owners`.
 5. **Soft-delete unifié** (ticket 12) : `deleted: bool` sur `materiel` et
    `purchases` survit comme flag serveur, mais le client ne l'utilise plus
    pour masquer des rows. Les suppressions sont des hard deletes ; les

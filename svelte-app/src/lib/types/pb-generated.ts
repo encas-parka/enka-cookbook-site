@@ -472,16 +472,15 @@ export type TeamdocsRecord<Ttags = unknown> = {
 	updated: IsoAutoDateString
 }
 
-export type TeamsRecord<Troles = unknown> = {
+export type TeamsRecord = {
 	city?: string
 	created: IsoAutoDateString
-	createdBy?: RecordIdString
 	description?: string
 	id: string
 	isPublic?: boolean
 	members?: RecordIdString[]
 	name: string
-	roles?: null | Troles
+	owners?: RecordIdString[]
 	updated: IsoAutoDateString
 }
 
@@ -519,7 +518,7 @@ export type PurchasesResponse<Tstore = unknown, Texpand = unknown> = Required<Pu
 export type RecipesResponse<Tastuces = unknown, Tcategories = unknown, Tingredients = unknown, Tmateriel = unknown, TprepAlt = unknown, Tregime = unknown, Tsaison = unknown, Tteams = unknown, Texpand = unknown> = Required<RecipesRecord<Tastuces, Tcategories, Tingredients, Tmateriel, TprepAlt, Tregime, Tsaison, Tteams>> & BaseSystemFields<Texpand>
 export type ShareLinksResponse<Texpand = unknown> = Required<ShareLinksRecord> & BaseSystemFields<Texpand>
 export type TeamdocsResponse<Ttags = unknown, Texpand = unknown> = Required<TeamdocsRecord<Ttags>> & BaseSystemFields<Texpand>
-export type TeamsResponse<Troles = unknown, Texpand = unknown> = Required<TeamsRecord<Troles>> & BaseSystemFields<Texpand>
+export type TeamsResponse<Texpand = unknown> = Required<TeamsRecord> & BaseSystemFields<Texpand>
 export type UsersResponse<Texpand = unknown> = Required<UsersRecord> & AuthSystemFields<Texpand>
 
 // Types containing all Records and Responses, useful for creating typing helper functions

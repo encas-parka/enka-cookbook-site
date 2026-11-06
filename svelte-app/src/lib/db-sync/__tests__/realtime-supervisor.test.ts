@@ -622,3 +622,49 @@ describe("échec de transport — reconnexion, sans boucle", () => {
     expect(supervisor.live).toBe(true);
   });
 });
+
+describe("has / undeclare — retrait ciblé d'une déclaration", () => {
+  it("undeclare retire la clé de l'ensemble et du transport, sans toucher les autres", async () => {
+    const port = createPort();
+    const supervisor = new RealtimeSupervisor(port);
+    supervisor.declare(declaration("events"));
+    supervisor.declare(declaration("products"));
+    await supervisor.reconcile();
+    expect(supervisor.has("events")).toBe(true);
+
+    await supervisor.undeclare("events");
+
+    expect(supervisor.has("events")).toBe(false);
+    expect(supervisor.has("products")).toBe(true);
+    expect(port.withdrawals).toEqual([["events"]]);
+    expect(supervisor.diagnostics().map((d) => d.key)).toEqual(["products"]);
+  });
+
+  it("undeclare d'une clé inconnue est un no-op", async () => {
+    const port = createPort();
+    const supervisor = new RealtimeSupervisor(port);
+
+    await supervisor.undeclare("absente");
+
+    expect(port.withdrawals).toEqual([]);
+    expect(supervisor.diagnostics()).toEqual([]);
+  });
+
+  it("undeclare pendant un lot en vol attend la fin du lot avant le retrait", async () => {
+    const port = createPort();
+    port.hold = true;
+    const supervisor = new RealtimeSupervisor(port);
+    supervisor.declare(declaration("events"));
+
+    const running = supervisor.reconcile();
+    const removed = supervisor.undeclare("events");
+    expect(port.withdrawals).toEqual([]);
+
+    port.settleNext(accepted(["events"]));
+    await running;
+    await removed;
+
+    expect(port.withdrawals).toEqual([["events"]]);
+    expect(supervisor.has("events")).toBe(false);
+  });
+});

@@ -223,6 +223,23 @@ export class RealtimeSupervisor {
     await this.reconcile();
   }
 
+  /** Vrai si la clé est déclarée (état, pas vivacité). */
+  has(key: string): boolean {
+    return this.#declarations.has(key);
+  }
+
+  /**
+   * Retire une déclaration et la retire du transport sans toucher au reste.
+   * Laisse le lot en vol se terminer avant le retrait : une inscription
+   * tardive de ce lot ré-inscrirait la cible sans déclaration propriétaire.
+   */
+  async undeclare(key: string): Promise<void> {
+    if (!this.#declarations.delete(key)) return;
+    const inFlight = this.#inFlight;
+    if (inFlight) await inFlight;
+    await this.#port.withdraw([key]);
+  }
+
   /** État courant, dérivé des déclarations seules. */
   diagnostics(): RealtimeDeclarationDiagnostic[] {
     return [...this.#declarations.values()].map((entry) => ({

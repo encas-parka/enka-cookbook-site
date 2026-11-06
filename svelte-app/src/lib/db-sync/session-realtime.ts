@@ -64,22 +64,30 @@ export function onSessionRealtimeAuthMismatch(
 
 /**
  * Auditeurs de déconnexion stable enregistrés avant que la session existe
- * (câblage au chargement du module). L'adaptateur prend possession de
- * `pb.realtime.onDisconnect` à leur premier abonnement — après l'armement
+ * (câblage au chargement du module), avec le désabonnement rendu par
+ * l'adaptateur une fois l'abonnement effectif. L'adaptateur prend possession
+ * de `pb.realtime.onDisconnect` à leur premier abonnement — après l'armement
  * historique de la session, dont il mémorise alors le hook.
  */
-const stableDisconnectListeners = new Set<() => void>();
+const stableDisconnectListeners = new Map<() => void, () => void>();
 
 /**
  * Observe la déconnexion stable du superviseur de session. Ne crée rien :
  * l'abonnement est porté à la création de l'instance si elle n'existe pas
- * encore. Retourne le désabonnement.
+ * encore. Le retour désabonne des deux côtés — l'auditeur du module ET celui
+ * du transport (sinon un fantôme empêcherait la propriété de `onDisconnect`
+ * d'être rendue au dernier auditeur).
  */
 export function onSessionStableDisconnect(listener: () => void): () => void {
-  stableDisconnectListeners.add(listener);
-  session?.transport.onStableDisconnect(listener);
+  if (!stableDisconnectListeners.has(listener)) {
+    const detach = session?.transport.onStableDisconnect(listener);
+    stableDisconnectListeners.set(listener, detach ?? (() => {}));
+  }
   return () => {
+    const detach = stableDisconnectListeners.get(listener);
+    if (!detach) return;
     stableDisconnectListeners.delete(listener);
+    detach();
   };
 }
 
@@ -103,6 +111,10 @@ export interface SessionRealtime {
   declare(declaration: RealtimeDeclaration): void;
   /** Observe les issues de lot ; le retour désabonne. */
   onSettled(listener: RealtimeSettlementListener): () => void;
+  /** Vrai si la clé est déclarée (état, pas vivacité). */
+  has(key: string): boolean;
+  /** Retire une déclaration de l'ensemble et du transport. */
+  undeclare(key: string): Promise<void>;
   reconcile(): Promise<void>;
   reset(reason: RealtimeResetReason): Promise<void>;
   diagnostics(): RealtimeDeclarationDiagnostic[];
@@ -191,6 +203,8 @@ export function createSessionRealtime(
         settlers.delete(listener);
       };
     },
+    has: (key) => supervisor.has(key),
+    undeclare: (key) => supervisor.undeclare(key),
     reconcile: () => supervisor.reconcile(),
     reset: async (reason) => {
       // Fin de session : plus aucune issue de lot à observer. Le rejeu
@@ -213,8 +227,12 @@ export function getSessionRealtime(): SessionRealtime {
     session = createSessionRealtime(pb as unknown as RealtimeSdkClient);
     // Les auditeurs de déconnexion stable enregistrés avant la création
     // prennent la propriété de `onDisconnect` ici (premier auditeur).
-    for (const listener of stableDisconnectListeners) {
-      session.transport.onStableDisconnect(listener);
+    for (const [listener, detach] of stableDisconnectListeners) {
+      const attached = session.transport.onStableDisconnect(listener);
+      stableDisconnectListeners.set(listener, () => {
+        detach();
+        attached();
+      });
     }
   }
   return session;

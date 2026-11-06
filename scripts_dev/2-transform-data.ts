@@ -652,14 +652,13 @@ function main() {
     for (const tStr of awEvent.todos || []) {
       try {
         const t = JSON.parse(tStr);
-        let assignedTo: string | null = null;
+        // assignedTo est une relation multi (maxSelect 99) : conserver tous
+        // les assignés résolus, pas seulement le premier.
+        const assignedTo: string[] = [];
         if (t.assignedTo && Array.isArray(t.assignedTo)) {
           for (const uid of t.assignedTo) {
             const mapped = userMap[uid]?.refId;
-            if (mapped) {
-              assignedTo = mapped;
-              break;
-            }
+            if (mapped) assignedTo.push(mapped);
           }
         }
 
@@ -675,7 +674,7 @@ function main() {
           taskDescription: t.taskDescription || null,
           priority: t.priority || "medium",
           status: t.status || "todo",
-          assignedTo,
+          assignedTo: assignedTo.length > 0 ? assignedTo : null,
           requiredPeopleNb: t.requiredPeopleNb || null,
           dueDate: t.dueDate || null,
           taskOn: mapTaskOn(t.taskOn),
@@ -1224,14 +1223,12 @@ function main() {
       );
       continue;
     }
-    let assignedTo: string | null = null;
+    // Relation multi (maxSelect 99) : conserver tous les assignés résolus.
+    const assignedTo: string[] = [];
     if (todo.assignedTo && Array.isArray(todo.assignedTo)) {
       for (const uid of todo.assignedTo) {
         const mapped = userMap[uid]?.refId;
-        if (mapped) {
-          assignedTo = mapped;
-          break;
-        }
+        if (mapped) assignedTo.push(mapped);
       }
     }
 
@@ -1243,7 +1240,7 @@ function main() {
       taskDescription: todo.taskDescription || null,
       priority: todo.priority || "medium",
       status: todo.status || "todo",
-      assignedTo,
+      assignedTo: assignedTo.length > 0 ? assignedTo : null,
       requiredPeopleNb: todo.requiredPeopleNb || null,
       dueDate: todo.dueDate || null,
       taskOn: mapTaskOn(todo.taskOn),

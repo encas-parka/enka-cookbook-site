@@ -81,7 +81,7 @@ const RELATION_FIELDS: Record<string, Record<string, "single" | "multi">> = {
     borrowerUser: "single",
   },
   teamdocs: { teamId: "single", eventId: "single" },
-  event_todos: { eventId: "single", assignedTo: "single" },
+  event_todos: { eventId: "single", assignedTo: "multi" },
   share_links: { createdBy: "single" }, // target_id is text, handled separately
   ingredients: {},
   categories: {},

@@ -162,7 +162,7 @@ const RELATION_FIELDS: Record<string, Record<string, "single" | "multi">> = {
     createdBy: "single",
   },
   teamdocs: { teamId: "single", eventId: "single" },
-  event_todos: { eventId: "single", assignedTo: "single" },
+  event_todos: { eventId: "single", assignedTo: "multi" },
   share_links: { createdBy: "single" },
   recipes: {
     createdBy: "single",

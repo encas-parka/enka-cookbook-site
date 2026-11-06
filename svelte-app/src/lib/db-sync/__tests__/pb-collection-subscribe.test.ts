@@ -298,10 +298,7 @@ describe("pb-collection — déclarations realtime", () => {
       await expect(ref.established).resolves.toBe(false);
       // La déclaration reste en vol au superviseur : un prochain lot la rejoue.
       expect(col.isRegistered()).toBe(true);
-      const diagnostic = getSessionRealtime().diagnostics()[0]!;
-      expect(
-        diagnostic.state === "submitted" || diagnostic.state === "declared",
-      ).toBe(true);
+      expect(getSessionRealtime().diagnostics()[0]!.state).toBe("submitted");
     } finally {
       spy.mockRestore();
     }

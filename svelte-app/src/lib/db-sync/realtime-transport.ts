@@ -8,6 +8,10 @@
  * `RealtimeService` (`lastSentSubscriptions`, `onDisconnect`). Le noyau ne
  * reçoit que quatre membres : `submit`, `withdraw`, `connected`, `onConnect`.
  *
+ * `onDisconnect` a un seul propriétaire à la fois : l'adaptateur ne la prend
+ * qu'au premier auditeur de `onStableDisconnect` et rend la valeur trouvée au
+ * dernier ; tant que personne n'écoute, `pb-realtime` la garde.
+ *
  * Sémantique d'une issue de lot, telle que mesurée sur le SDK 0.28.1 :
  *  - un refus de protocole (`4xx`) rejette les promesses `subscribe()` du lot
  *    mais laisse leurs écouteurs dans la map SDK : ils sont retirés ici par la
@@ -204,6 +208,11 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
     handle: RealtimeUnsubscribe | null;
     disposed: boolean;
   } | null = null;
+  /** Hook `onDisconnect` posé par l'adaptateur, s'il a un auditeur. */
+  #disconnectHook: ((activeSubscriptions: string[]) => void) | null = null;
+  /** Valeur trouvée sur la propriété à l'armement, restaurée au désarmement. */
+  #previousDisconnect: ((activeSubscriptions: string[]) => void) | undefined =
+    undefined;
   #disconnectTimer: ReturnType<typeof setTimeout> | null = null;
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -232,11 +241,20 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
   /**
    * Signal de déconnexion STABLE, hors port : l'app en fait un état de
    * statut. Une micro-coupure guérie avant l'échéance du debounce n'émet rien.
+   *
+   * La propriété SDK `onDisconnect` n'a qu'un propriétaire : l'adaptateur ne la
+   * prend qu'ici, au premier auditeur, et la rend (la valeur trouvée) au
+   * dernier. Tant que personne n'écoute, elle reste exactement ce qu'elle était
+   * — `pb-realtime` garde la main pendant la migration.
    */
   onStableDisconnect(listener: () => void): () => void {
     this.#stableDisconnectListeners.add(listener);
+    this.#armDisconnectHook();
     return () => {
       this.#stableDisconnectListeners.delete(listener);
+      if (this.#stableDisconnectListeners.size === 0) {
+        this.#disarmDisconnectHook();
+      }
     };
   }
 
@@ -385,16 +403,6 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
     };
     this.#signal = signal;
 
-    this.#client.realtime.onDisconnect = (activeSubscriptions: string[]) => {
-      // Débranchement propre (plus aucun abonné) : pas une panne.
-      if (activeSubscriptions.length === 0) return;
-      this.#clearDisconnectTimer();
-      this.#disconnectTimer = setTimeout(() => {
-        this.#disconnectTimer = null;
-        for (const callback of [...this.#stableDisconnectListeners]) callback();
-      }, DISCONNECT_DEBOUNCE_MS);
-    };
-
     this.#client.realtime
       .subscribe(CONNECT_TOPIC, listener)
       .then((handle) => {
@@ -423,7 +431,6 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
     const signal = this.#signal;
     this.#signal = null;
     this.#clearDisconnectTimer();
-    this.#client.realtime.onDisconnect = undefined;
     if (!signal) return;
     signal.disposed = true;
     if (signal.handle) {
@@ -433,6 +440,42 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
         .unsubscribeByPrefix(CONNECT_TOPIC)
         .catch(() => {});
     }
+  }
+
+  /**
+   * Prend possession de `onDisconnect` seulement quand un auditeur de
+   * déconnexion stable existe. Mémorise la valeur précédente pour la rendre au
+   * désarmement (si personne ne l'a reprise entre-temps).
+   */
+  #armDisconnectHook(): void {
+    if (this.#disconnectHook !== null) return;
+    const hook = (activeSubscriptions: string[]): void => {
+      // Débranchement propre (plus aucun abonné) : pas une panne.
+      if (activeSubscriptions.length === 0) return;
+      this.#clearDisconnectTimer();
+      this.#disconnectTimer = setTimeout(() => {
+        this.#disconnectTimer = null;
+        for (const callback of [...this.#stableDisconnectListeners]) callback();
+      }, DISCONNECT_DEBOUNCE_MS);
+    };
+    this.#disconnectHook = hook;
+    this.#previousDisconnect = this.#client.realtime.onDisconnect;
+    this.#client.realtime.onDisconnect = hook;
+  }
+
+  /**
+   * Rend la propriété. Ne restaure que si l'adaptateur la détient encore : un
+   * tiers qui l'aurait reprise entre-temps n'est jamais écrasé.
+   */
+  #disarmDisconnectHook(): void {
+    const hook = this.#disconnectHook;
+    if (hook === null) return;
+    this.#clearDisconnectTimer();
+    if (this.#client.realtime.onDisconnect === hook) {
+      this.#client.realtime.onDisconnect = this.#previousDisconnect;
+    }
+    this.#disconnectHook = null;
+    this.#previousDisconnect = undefined;
   }
 
   #clearDisconnectTimer(): void {

@@ -574,6 +574,52 @@ describe("connexion et déconnexion", () => {
     await expect(submission).rejects.toThrow(/coupure/);
     expect(sdk.listenerCount("events")).toBe(0);
   });
+
+  it("onConnect ne prend pas possession de onDisconnect d'un tiers", () => {
+    const { sdk, client } = createFake();
+    const previous = vi.fn();
+    sdk.onDisconnect = previous;
+    const transport = createRealtimeTransport(client);
+
+    // C'est ce que fait le constructeur du superviseur.
+    transport.onConnect(() => {});
+
+    expect(sdk.onDisconnect).toBe(previous);
+  });
+
+  it("onStableDisconnect arme le hook à la demande, filtre un débranchement propre et le rend au dernier auditeur", () => {
+    vi.useFakeTimers();
+    const { sdk, client } = createFake();
+    const previous = vi.fn();
+    sdk.onDisconnect = previous;
+    const transport = createRealtimeTransport(client);
+    transport.onConnect(() => {});
+
+    const stable = vi.fn();
+    const unsubscribe = transport.onStableDisconnect(stable);
+    expect(sdk.onDisconnect).not.toBe(previous);
+    const hook = sdk.onDisconnect!;
+
+    // Débranchement propre : 0 abonné, pas une panne.
+    hook([]);
+    vi.advanceTimersByTime(5_000);
+    expect(stable).not.toHaveBeenCalled();
+
+    // Perte réelle : signal après le debounce, pas avant.
+    hook(["events"]);
+    vi.advanceTimersByTime(2_999);
+    expect(stable).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(stable).toHaveBeenCalledTimes(1);
+
+    // Dernier auditeur parti : la propriété retrouve sa valeur précédente.
+    unsubscribe();
+    expect(sdk.onDisconnect).toBe(previous);
+    // `drop()` passe désormais par le tiers : l'adaptateur n'émet plus.
+    sdk.drop();
+    vi.advanceTimersByTime(5_000);
+    expect(stable).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("superviseur branché sur l'adaptateur", () => {

@@ -143,6 +143,10 @@ import {
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
 import { db, syncRegistry } from "$lib/db-sync/pb-sync";
+import {
+  peekSessionRealtime,
+  resetSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 import { pbDate } from "./harness/stub-pb";
 
 const EV_A1 = "eventa0000000001";
@@ -328,44 +332,101 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     expect(await db.events.count()).toBe(0);
   });
 
-  it("resetRealtime pendant l'établissement du topic utilisateur referme le handle tardif", async () => {
+  it("le topic utilisateur est une déclaration de session, sans handle app-side", async () => {
     seedServerEventsForUserA();
     authMock.set(authMock.USER_A);
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
+    await waitForTick(2);
 
-    const fake = currentFakePb();
     const participant = syncRegistry.get("user-topics")!;
-    // Wipe SDK : l'app-side oublie son handle sans l'appeler, puis le
-    // ré-armement suivant repart d'une souscription neuve.
-    participant.resetRealtime!();
+    const key = `user_${authMock.USER_A.id}`;
+    const userDeclarations = () =>
+      peekSessionRealtime()
+        ?.diagnostics()
+        .filter((declaration) => declaration.key.startsWith("user_")) ?? [];
+
+    expect(userDeclarations().map((declaration) => declaration.key)).toEqual([
+      key,
+    ]);
+    expect(participant.realtimeActive).toBe(true);
+
+    // Même identité rétablie : la déclaration est remplacée, pas empilée.
+    await participant.setupRealtime!();
+    expect(userDeclarations().map((declaration) => declaration.key)).toEqual([
+      key,
+    ]);
+
+    // Le retrait appartient à la session : plus de handle app-side à oublier.
+    await resetSessionRealtime("identity");
+    expect(userDeclarations()).toEqual([]);
     expect(participant.realtimeActive).toBe(false);
+  });
 
-    let release!: (unsub: () => Promise<void>) => void;
-    const handle = vi.fn(async () => {});
-    const originalSubscribe = fake.realtime.subscribe;
-    fake.realtime.subscribe = () =>
-      new Promise<() => Promise<void>>((resolve) => {
-        release = resolve;
-      });
+  it("le topic utilisateur est retiré avant l'effacement de l'authentification", async () => {
+    seedServerEventsForUserA();
+    authMock.set(authMock.USER_A);
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    await waitForTick(2);
 
-    try {
-      const attempt = participant.setupRealtime!();
-      // Laisse le setup franchir son await de teardown et atteindre le
-      // subscribe différé avant de l'invalider.
-      await waitForTick(1);
-      expect(participant.realtimeActive).toBe(false);
+    const participant = syncRegistry.get("user-topics")!;
+    const key = `user_${authMock.USER_A.id}`;
+    const forceRefresh = vi.spyOn(eventsStore, "forceRefresh");
+    let activeAtAuth: boolean | null = null;
 
-      // Invalidation pendant l'établissement : le handle résolu est mort.
-      participant.resetRealtime!();
-      release(handle);
-      await attempt;
+    vi.mocked(authMock.logout).mockImplementationOnce(() => {
+      // Au moment où l'auth s'efface, la déclaration est déjà retirée :
+      // aucune livraison du topic ne peut plus être traitée.
+      activeAtAuth = participant.realtimeActive;
+      currentFakePb().emitToTopic(key, { action: "team_updated" });
+      authMock.reset();
+    });
 
-      expect(handle).toHaveBeenCalledTimes(1);
-      expect(participant.realtimeActive).toBe(false);
-    } finally {
-      fake.realtime.subscribe = originalSubscribe;
-    }
+    await globalState.logout();
+    await waitForTick(3);
+
+    expect(activeAtAuth).toBe(false);
+    expect(forceRefresh).not.toHaveBeenCalled();
+    forceRefresh.mockRestore();
+  });
+
+  it("A déconnectée puis B : une livraison tardive de user_A n'est pas traitée", async () => {
+    seedServerEventsForUserA();
+    authMock.set(authMock.USER_A);
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    await waitForTick(2);
+
+    await globalState.logout();
+    await waitForTick(2);
+    expect(
+      peekSessionRealtime()
+        ?.diagnostics()
+        .filter((declaration) => declaration.key.startsWith("user_")),
+    ).toEqual([]);
+
+    authMock.set(authMock.USER_B);
+    await authMock.loginWithPassword("old@dev.local", "x");
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    await waitForTick(2);
+
+    const forceRefresh = vi.spyOn(eventsStore, "forceRefresh");
+    // La session de A est close : son topic ne doit plus rien déclencher.
+    currentFakePb().emitToTopic(`user_${authMock.USER_A.id}`, {
+      action: "team_updated",
+    });
+    await waitForTick(3);
+    expect(forceRefresh).not.toHaveBeenCalled();
+
+    // La session de B, elle, est bien écoutée.
+    currentFakePb().emitToTopic(`user_${authMock.USER_B.id}`, {
+      action: "team_updated",
+    });
+    await waitForTick(3);
+    expect(forceRefresh).toHaveBeenCalledTimes(1);
+    forceRefresh.mockRestore();
   });
 
   it("logout puis login B : cache de A purgé, B reçoit le SSE sans rechargement", async () => {

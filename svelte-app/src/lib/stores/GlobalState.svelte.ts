@@ -13,7 +13,6 @@ import { eventsStore } from "./EventsStore.svelte";
 import { syncFreshnessStore } from "./SyncFreshnessStore.svelte";
 import {
   db,
-  pb,
   presence,
   syncRegistry,
   initRealtimeSignals,
@@ -21,6 +20,10 @@ import {
   type RealtimeSignalHandlers,
 } from "$lib/db-sync/pb-sync";
 import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
+import {
+  getSessionRealtime,
+  peekSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 import { route } from "$lib/router";
 
 /**
@@ -124,14 +127,6 @@ class GlobalState {
   #authLoading = $state(false);
   #authError = $state<string | null>(null);
   #authInitialized = $state(false);
-  #userRealtimeUnsub: (() => Promise<void>) | null = null;
-  /**
-   * Génération du topic utilisateur : reset/teardown l'incrémente. Une
-   * `subscribe` qui se résout après une invalidation referme son handle au
-   * lieu de l'assigner — un handle tardif échapperait sinon au teardown et
-   * `realtimeActive` mentirait sur un transport mort (ADR 0007 §1).
-   */
-  #userRealtimeGeneration = 0;
   // Transition d'identité venue d'un autre onglet : le listener `storage`
   // la marque avant que l'action différée de `onAuthChange` ne s'exécute.
   #externalTransition = false;
@@ -188,6 +183,10 @@ class GlobalState {
       realtimeActive: false,
     });
     const state = this;
+    const userTopicKey = (): string | null => {
+      const uid = state.userId;
+      return uid ? `user_${uid}` : null;
+    };
     syncRegistry.register({
       id: "user-topics",
       scope: "auth-scoped",
@@ -195,18 +194,25 @@ class GlobalState {
         const uid = state.userId;
         return uid ? state.#setupUserRealtime(uid) : Promise.resolve();
       },
-      // Le topic utilisateur fait partie du teardown d'identité : `endSession`
-      // purge via le registre, donc son désabonnement précède l'effacement
-      // de l'authentification (ADR 0007 §2).
-      purgeLocal: () => state.#teardownUserRealtime(),
-      resetRealtime: () => state.#forgetUserRealtime(),
+      // Le topic appartient à la session : c'est `resetSessionRealtime`
+      // (`endSession`) qui le retire du transport, avant l'effacement de
+      // l'authentification (ADR 0007 §2). Aucun handle app-side à oublier.
+      resetRealtime: () => {},
       get realtimeActive() {
-        return state.#userRealtimeUnsub !== null;
+        const key = userTopicKey();
+        if (!key) return false;
+        return (
+          peekSessionRealtime()
+            ?.diagnostics()
+            .some((declaration) => declaration.key === key) ?? false
+        );
       },
       get realtimeLive() {
         // Sans session, le topic n'a rien à maintenir.
         if (!state.isAuthenticated) return true;
-        return state.#userRealtimeUnsub !== null && pb.realtime.isConnected;
+        const key = userTopicKey();
+        if (!key) return true;
+        return peekSessionRealtime()?.supervisor.liveFor([key]) ?? false;
       },
     });
   }
@@ -476,84 +482,72 @@ class GlobalState {
   }
 
   /**
-   * Abonne l'utilisateur aux messages SSE custom (topic "user_${userId}").
-   * Permet au backend d'envoyer des notifications cibles :
-   *   - team_joined : nouveau membre d'une team → refresh EventsStore
-   *   - team_left   : membre retire d'une team → refresh EventsStore
-   *   - team_updated : team renommee → refresh EventsStore
+   * Déclare le topic SSE custom de l'utilisateur (`user_${userId}`) à la
+   * session temps réel. La clé porte l'identité : une même identité rétablie
+   * remplace la déclaration (pas d'empilement), et un topic d'une autre
+   * session ne peut pas s'y substituer.
+   *
+   * Effets des messages (inchangés) :
+   *   - team_joined / team_left : reset des curseurs AVANT resync ;
+   *   - team_updated : rafraîchissement des events.
    */
   async #setupUserRealtime(userId: string): Promise<void> {
-    // Toute invalidation concurrente (reset, teardown, autre setup) rend
-    // cette tentative obsolète ; le handle résolu sera refermé sans assigner.
-    const generation = ++this.#userRealtimeGeneration;
-    // Nettoyer l'abonnement precedent si necessaire
-    await this.#closeUserRealtimeHandle();
-    if (generation !== this.#userRealtimeGeneration) return;
-
     const topic = `user_${userId}`;
+    getSessionRealtime().declare({
+      key: topic,
+      topic,
+      onEvent: (event) => {
+        // Le superviseur a déjà retiré la déclaration d'une session close ;
+        // cette garde couvre la livraison déjà en file : elle ne doit pas
+        // écrire pour un compte sorti (ADR 0007 §1).
+        if (this.#endingSession || this.#user?.id !== userId) return;
+        void this.#handleUserTopicEvent(event);
+      },
+    });
+    console.log(`[GlobalState] Topic custom déclaré: ${topic}`);
+  }
 
-    try {
-      const unsub = await pb.realtime.subscribe(topic, async (e) => {
-        const data = typeof e === "string" ? JSON.parse(e) : e;
-        const action = data?.action || data?.record?.action;
+  async #handleUserTopicEvent(e: unknown): Promise<void> {
+    const data = typeof e === "string" ? JSON.parse(e) : e;
+    const action = data?.action || data?.record?.action;
 
-        if (
-          action === "team_joined" ||
-          action === "team_left" ||
-          action === "team_updated"
-        ) {
-          console.log(
-            `[GlobalState] Realtime custom: ${action} — team ${data.teamName || data.teamId}`,
-          );
-          if (action === "team_joined" || action === "team_left") {
-            // Élargissement (join) OU rétrécissement (left) de périmètre :
-            // dans les deux cas le delta est aveugle — les records dont le
-            // grant change gardent leur `updated`. Reset des curseurs AVANT
-            // resync : le fetch exhaustif qui suit déclenche le filet
-            // `reconcile()` de la lib, qui purge les rows hors nouveau
-            // périmètre (team_left) ou rattrape les records nouvellement
-            // autorisés (team_joined). Requête registre : tout participant
-            // déclarant `resetCursorAndSync` (inclut materiel_loan via le
-            // participant du même store). allSettled : un échec de resync
-            // n'empêche pas les autres collections de réparer leur curseur.
-            const results = await Promise.allSettled(
-              syncRegistry
-                .withCapability("resetCursorAndSync")
-                .map((p) => p.resetCursorAndSync!()),
+    if (
+      action === "team_joined" ||
+      action === "team_left" ||
+      action === "team_updated"
+    ) {
+      console.log(
+        `[GlobalState] Realtime custom: ${action} — team ${data.teamName || data.teamId}`,
+      );
+      if (action === "team_joined" || action === "team_left") {
+        // Élargissement (join) OU rétrécissement (left) de périmètre :
+        // dans les deux cas le delta est aveugle — les records dont le
+        // grant change gardent leur `updated`. Reset des curseurs AVANT
+        // resync : le fetch exhaustif qui suit déclenche le filet
+        // `reconcile()` de la lib, qui purge les rows hors nouveau
+        // périmètre (team_left) ou rattrape les records nouvellement
+        // autorisés (team_joined). Requête registre : tout participant
+        // déclarant `resetCursorAndSync` (inclut materiel_loan via le
+        // participant du même store). allSettled : un échec de resync
+        // n'empêche pas les autres collections de réparer leur curseur.
+        const results = await Promise.allSettled(
+          syncRegistry
+            .withCapability("resetCursorAndSync")
+            .map((p) => p.resetCursorAndSync!()),
+        );
+        for (const result of results) {
+          if (result.status === "rejected") {
+            console.error(
+              `[GlobalState] ${action} — resync post-${action === "team_joined" ? "join" : "left"} échoué:`,
+              result.reason,
             );
-            for (const result of results) {
-              if (result.status === "rejected") {
-                console.error(
-                  `[GlobalState] ${action} — resync post-${action === "team_joined" ? "join" : "left"} échoué:`,
-                  result.reason,
-                );
-              }
-            }
-          } else {
-            // team_updated (renommage) : pas d'impact visibilité, le delta
-            // suffit.
-            await eventsStore.forceRefresh();
           }
         }
-      });
-
-      if (generation !== this.#userRealtimeGeneration) {
-        // Handle tardif d'un topic invalidé (reset pendant l'établissement) :
-        // on le referme sans le publier.
-        try {
-          await unsub();
-        } catch (err) {
-          console.debug(
-            "[GlobalState] late-close du topic utilisateur échoué:",
-            err,
-          );
-        }
-        return;
+      } else {
+        // team_updated (renommage) : pas d'impact visibilité, le delta
+        // suffit.
+        await eventsStore.forceRefresh();
       }
-      this.#userRealtimeUnsub = unsub;
-      console.log(`[GlobalState] Abonne au topic custom: ${topic}`);
-    } catch (err) {
-      console.error("[GlobalState] Erreur abonnement realtime custom:", err);
     }
   }
 
@@ -604,42 +598,6 @@ class GlobalState {
     console.log(
       `[GlobalState] Cache local re-scopé : ${identity ?? "visiteur"}`,
     );
-  }
-
-  /**
-   * Oublie le handle du topic après une remise à zéro du transport : le
-   * handle SDK est mort avec la map, l'appeler ne ferait que re-soumettre
-   * une map vide. Aucune donnée n'est touchée (ce n'est pas une purge).
-   */
-  #forgetUserRealtime(): void {
-    this.#userRealtimeGeneration++;
-    this.#userRealtimeUnsub = null;
-  }
-
-  /**
-   * Désabonne le topic utilisateur. Le handle est retiré AVANT l'await :
-   * `realtimeActive` redevient faux immédiatement, sans fenêtre où une
-   * souscription morte passerait pour enregistrée. La génération invalide
-   * un `setupRealtime` encore en vol.
-   */
-  async #teardownUserRealtime(): Promise<void> {
-    this.#userRealtimeGeneration++;
-    await this.#closeUserRealtimeHandle();
-  }
-
-  /** Ferme le handle courant sans changer de génération. */
-  async #closeUserRealtimeHandle(): Promise<void> {
-    const unsub = this.#userRealtimeUnsub;
-    this.#userRealtimeUnsub = null;
-    if (!unsub) return;
-    try {
-      await unsub();
-    } catch (err) {
-      console.error(
-        "[GlobalState] Désabonnement du topic utilisateur échoué:",
-        err,
-      );
-    }
   }
 
   /**

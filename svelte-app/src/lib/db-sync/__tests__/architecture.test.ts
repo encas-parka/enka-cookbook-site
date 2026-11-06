@@ -229,13 +229,6 @@ const REALTIME_SITES: readonly RealtimeSite[] = [
       "SSE `teams` seulement : l'état des équipes reste chargé à la main (dette fichée), la souscription devient une déclaration.",
   },
   {
-    file: "lib/stores/GlobalState.svelte.ts",
-    symbol: "#setupUserRealtime",
-    owner: "supervisor",
-    reason:
-      "Topic `user_*` : déclaration liée à l'identité, retirée par `reset('identity')` avant l'effacement de l'auth.",
-  },
-  {
     file: "lib/db-sync/pb-realtime.ts",
     symbol: "armRealtimeSignals",
     owner: "adapter",

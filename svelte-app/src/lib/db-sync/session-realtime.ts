@@ -17,12 +17,20 @@
  * résultat d'un envoi (déclarations + issue, ou `null` sur échec de
  * transport). Les collections s'en servent pour leur `ref.established` et le
  * classement d'un `403` — l'état affiché reste dérivé de `diagnostics()`,
- * jamais instrumenté en parallèle.
+ * jamais instrumenté en parallèle. Un `403` de protocole est aussi désigné à
+ * l'orchestrateur (`onSessionRealtimeAuthMismatch`) : c'est lui qui possède
+ * le reset d'identité, ce module ne fait que le brancher.
+ *
+ * `sessionRealtimeLive` rend la vivacité du superviseur sans créer la
+ * session ; `onSessionStableDisconnect` enregistre un auditeur de perte SSE
+ * durable avant même que l'instance existe (le câblage app l'appelle au
+ * chargement du module).
  *
  * @module db-sync/session-realtime
  */
 
 import { pb } from "./pb";
+import { isForbiddenRealtimeError } from "./realtime-auth-mismatch";
 import {
   createRealtimeTransport,
   type PocketBaseRealtimeTransport,
@@ -36,6 +44,44 @@ import {
   type RealtimeSubmissionOutcome,
   type RealtimeTransportPort,
 } from "./realtime-supervisor";
+
+/**
+ * Un `403` d'auth realtime observé sur l'issue d'un lot. Le seul consommateur
+ * est l'orchestrateur de session (le reset d'identité lui appartient) ; un
+ * dernier abonné gagne, comme le canal historique, pour qu'une instance de
+ * test remplace proprement la précédente.
+ */
+type SessionAuthMismatchListener = (error: unknown) => void;
+
+let authMismatchListener: SessionAuthMismatchListener | null = null;
+
+/** Installe (ou retire avec `null`) le consommateur du `403` observé. */
+export function onSessionRealtimeAuthMismatch(
+  listener: SessionAuthMismatchListener | null,
+): void {
+  authMismatchListener = listener;
+}
+
+/**
+ * Auditeurs de déconnexion stable enregistrés avant que la session existe
+ * (câblage au chargement du module). L'adaptateur prend possession de
+ * `pb.realtime.onDisconnect` à leur premier abonnement — après l'armement
+ * historique de la session, dont il mémorise alors le hook.
+ */
+const stableDisconnectListeners = new Set<() => void>();
+
+/**
+ * Observe la déconnexion stable du superviseur de session. Ne crée rien :
+ * l'abonnement est porté à la création de l'instance si elle n'existe pas
+ * encore. Retourne le désabonnement.
+ */
+export function onSessionStableDisconnect(listener: () => void): () => void {
+  stableDisconnectListeners.add(listener);
+  session?.transport.onStableDisconnect(listener);
+  return () => {
+    stableDisconnectListeners.delete(listener);
+  };
+}
 
 /**
  * Auditeur d'une issue de lot. Reçoit les déclarations réellement soumises et
@@ -100,6 +146,14 @@ export function createSessionRealtime(
       return transport.submit(declarations).then(
         (outcome) => {
           notify(declarations, outcome);
+          // Un refus de protocole `403` est le désaccord d'identité : le
+          // consommateur possède le reset, ce câblage ne fait que le désigner.
+          if (
+            outcome.status === "rejected" &&
+            isForbiddenRealtimeError(outcome.error)
+          ) {
+            authMismatchListener?.(outcome.error);
+          }
           return outcome;
         },
         (error: unknown) => {
@@ -157,6 +211,11 @@ let session: SessionRealtime | null = null;
 export function getSessionRealtime(): SessionRealtime {
   if (session === null) {
     session = createSessionRealtime(pb as unknown as RealtimeSdkClient);
+    // Les auditeurs de déconnexion stable enregistrés avant la création
+    // prennent la propriété de `onDisconnect` ici (premier auditeur).
+    for (const listener of stableDisconnectListeners) {
+      session.transport.onStableDisconnect(listener);
+    }
   }
   return session;
 }
@@ -177,6 +236,17 @@ export function peekSessionRealtime(): SessionRealtime | null {
  */
 export function reconcileSessionRealtime(): Promise<void> {
   return session === null ? Promise.resolve() : session.supervisor.reconcile();
+}
+
+/**
+ * Vivacité du direct de session : règle du superviseur (socket haute, toutes
+ * les déclarations accusées ou en vol). Ne crée pas la session — un appelant
+ * qui n'a rien déclaré n'a rien à contredire et seule la socket parle.
+ */
+export function sessionRealtimeLive(): boolean {
+  const current = session;
+  if (current === null) return pb.realtime.isConnected;
+  return current.supervisor.live;
 }
 
 /**

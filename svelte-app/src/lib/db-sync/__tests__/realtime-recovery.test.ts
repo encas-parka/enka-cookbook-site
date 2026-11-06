@@ -5,32 +5,35 @@
 /**
  * Récupération 403 realtime — intégration lib avec un faux SDK FIDÈLE.
  *
- * Le point qui a laissé passer le finding critique : `pb.realtime.unsubscribe()`
- * sans topic vide la map du SDK (`subscriptions = {}`), `PB_CONNECT` compris,
- * et ferme l'EventSource. Les mocks à deux méthodes des tests d'orchestrateur
- * ne peuvent pas le voir. Ici :
- *  - le faux `RealtimeService` tient une vraie map topic → listeners et un
- *    `unsubscribe()` global qui l'efface ;
- *  - `pb-realtime` et `pb-collection` sont RÉELS ;
- *  - le participant est une vraie collection Dexie (events) avec ses getters
- *    `realtimeActive` / `realtimeLive`.
+ * Le scénario fidèle : le SDK a perdu l'entrée de données (wipe/reconnexion)
+ * et la re-soumission est refusée en `403` `isSameAuth`. Le superviseur voit
+ * ce refus comme l'issue du lot — l'orchestrateur le lit là, plus par un
+ * canal par participant. Ici :
+ *  - le faux `RealtimeService` tient une vraie map topic → listeners, sait
+ *    perdre une entrée et refuser une re-soumission ;
+ *  - `pb-realtime`, `pb-collection` et le superviseur de session sont RÉELS ;
+ *  - le participant est une vraie collection Dexie (events).
  *
- * Contrat : la récupération réinstalle `PB_CONNECT` ET la souscription de la
- * collection sur une connexion neuve, puis le resync de constatation écrit
- * `connected`. Un second 403 ne refait pas de wipe.
+ * Contrat : un `403` observé déclenche un reset d'identité puis une
+ * réconciliation — la déclaration est rejouée sans wipe global (le signal
+ * `PB_CONNECT` de l'adaptateur survit), puis le resync de constatation écrit
+ * `connected`. Un second 403 ne récupère plus.
  */
 
 const { fakeRealtime } = vi.hoisted(() => {
   class FakeRealtime {
-    isConnected = false;
-    clientId = "";
+    isConnected = true;
+    clientId = "client-1";
     onDisconnect: ((activeSubscriptions: string[]) => void) | undefined;
     /** Wipe global (`unsubscribe()` sans topic). */
     globalUnsubscribes = 0;
     /** Handles de souscription appelés (late-close inclus). */
     handleCalls = 0;
+    /** Souscriptions de données tentées (hors `PB_CONNECT`). */
+    dataSubscribes = 0;
+    /** La prochaine souscription de données est refusée en `403`. */
+    rejectNextDataSubmitWith403 = false;
     subscriptions = new Map<string, Set<(data: unknown) => void>>();
-    #connectSeq = 0;
 
     async subscribe(
       topic: string,
@@ -39,13 +42,33 @@ const { fakeRealtime } = vi.hoisted(() => {
       const listeners = this.subscriptions.get(topic) ?? new Set();
       listeners.add(callback);
       this.subscriptions.set(topic, listeners);
-      if (!this.isConnected) this.#connect();
+      if (topic !== "PB_CONNECT") {
+        this.dataSubscribes++;
+        if (this.rejectNextDataSubmitWith403) {
+          this.rejectNextDataSubmitWith403 = false;
+          throw Object.assign(new Error("isSameAuth"), { status: 403 });
+        }
+      }
       return async () => {
         this.handleCalls++;
         const current = this.subscriptions.get(topic);
         current?.delete(callback);
         if (current && current.size === 0) this.subscriptions.delete(topic);
       };
+    }
+
+    /** Le SDK a perdu une entrée de sa map (wipe partiel / reconnexion). */
+    dropTopic(topic: string): void {
+      this.subscriptions.delete(topic);
+    }
+
+    async unsubscribeByTopicAndListener(
+      topic: string,
+      listener: (...args: unknown[]) => unknown,
+    ): Promise<void> {
+      const current = this.subscriptions.get(topic);
+      current?.delete(listener as (data: unknown) => void);
+      if (current && current.size === 0) this.subscriptions.delete(topic);
     }
 
     async unsubscribeByPrefix(keyPrefix: string): Promise<void> {
@@ -66,14 +89,6 @@ const { fakeRealtime } = vi.hoisted(() => {
       // Le SDK appelle onDisconnect APRÈS avoir vidé la map : la liste reçue
       // est vide (débranchement propre, ignoré par pb-realtime).
       this.onDisconnect?.([]);
-    }
-
-    #connect(): void {
-      this.isConnected = true;
-      this.clientId = `client-${++this.#connectSeq}`;
-      for (const cb of [...(this.subscriptions.get("PB_CONNECT") ?? [])]) {
-        cb({});
-      }
     }
   }
 
@@ -106,14 +121,13 @@ import {
   initRealtimeSignals,
   teardownRealtimeSignals,
 } from "$lib/db-sync/pb-realtime";
-import {
-  RealtimeAuthMismatchError,
-  reportRealtimeAuthMismatch,
-} from "$lib/db-sync/realtime-auth-mismatch";
 import { SyncRegistry } from "$lib/db-sync/registry";
 import type { SyncParticipant } from "$lib/db-sync/registry";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
-import { reconcileSessionRealtime } from "$lib/db-sync/session-realtime";
+import {
+  reconcileSessionRealtime,
+  resetSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import type { Main } from "$lib/types/pb";
 
@@ -173,31 +187,35 @@ function makeOrchestrator(registry: SyncRegistry, statuses: string[]) {
   );
 }
 
-describe("récupération 403 realtime — wipe SDK fidèle", () => {
+describe("récupération 403 realtime — issue de lot du superviseur", () => {
   beforeEach(async () => {
     await clearDexie();
     await teardownRealtimeSignals();
+    await resetSessionRealtime("logout");
     fakeRealtime.subscriptions.clear();
-    fakeRealtime.isConnected = false;
-    fakeRealtime.clientId = "";
+    fakeRealtime.isConnected = true;
+    fakeRealtime.clientId = "client-1";
     fakeRealtime.onDisconnect = undefined;
     fakeRealtime.globalUnsubscribes = 0;
     fakeRealtime.handleCalls = 0;
+    fakeRealtime.dataSubscribes = 0;
+    fakeRealtime.rejectNextDataSubmitWith403 = false;
   });
 
   afterEach(async () => {
     await teardownRealtimeSignals();
+    await resetSessionRealtime("logout");
     fakeRealtime.subscriptions.clear();
   });
 
-  it("réinstalle PB_CONNECT et la collection, puis le resync de constatation écrit connected", async () => {
+  it("un 403 de re-soumission resette l'identité puis rejoue la déclaration sur la même socket", async () => {
     const registry = new SyncRegistry();
     const collection = makeCollection();
     registry.register(makeParticipant(collection));
     const statuses: string[] = [];
     const orchestrator = makeOrchestrator(registry, statuses);
 
-    // Session nominale : signaux + collection armés sur la même connexion.
+    // Session nominale : signal + collection déclarés sur la même socket.
     await initRealtimeSignals({ onStatus: () => {} });
     const ref = collection.ensureSubscribed();
     await reconcileSessionRealtime();
@@ -205,42 +223,49 @@ describe("récupération 403 realtime — wipe SDK fidèle", () => {
     expect(fakeRealtime.subscriptions.has("PB_CONNECT")).toBe(true);
     expect(fakeRealtime.subscriptions.has("events/*")).toBe(true);
     expect(collection.isLive()).toBe(true);
+    expect(fakeRealtime.dataSubscribes).toBe(1);
 
-    // 403 isSameAuth signalé par la collection (ou par un ré-armement).
-    reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
+    // Le SDK a perdu l'entrée de données et refuse la re-soumission : l'issue
+    // du lot porte le 403, que le superviseur expose à l'orchestrateur.
+    fakeRealtime.dropTopic("events/*");
+    fakeRealtime.rejectNextDataSubmitWith403 = true;
+    await reconcileSessionRealtime();
 
     await vi.waitFor(
       () => {
-        expect(fakeRealtime.globalUnsubscribes).toBe(1);
-        expect(fakeRealtime.subscriptions.has("PB_CONNECT")).toBe(true);
         expect(fakeRealtime.subscriptions.has("events/*")).toBe(true);
+        expect(collection.isLive()).toBe(true);
       },
       { timeout: 2_000 },
     );
 
-    // La collection app-side a bien été invalidée puis ré-armée sur une
-    // connexion neuve (clientId différent de celui d'avant le wipe).
+    // Aucun wipe global : le signal de connexion de l'adaptateur survit et la
+    // déclaration a été rejouée (tentative refusée + rejeu accepté).
+    expect(fakeRealtime.globalUnsubscribes).toBe(0);
+    expect(fakeRealtime.subscriptions.has("PB_CONNECT")).toBe(true);
+    expect(fakeRealtime.dataSubscribes).toBe(3);
     expect(collection.isRegistered()).toBe(true);
-    expect(collection.isLive()).toBe(true);
 
     // Le resync de constatation (500 ms de debounce) écrit le verdict.
     await vi.waitFor(() => expect(statuses).toContain("connected"), {
       timeout: 2_000,
     });
-    // Aucun statut n'a été écrit par la récupération elle-même : le premier
-    // statut observé est celui du resync.
     expect(statuses[0]).toBe("connected");
 
-    // Un second 403 ne refait pas de wipe.
-    reportRealtimeAuthMismatch(new RealtimeAuthMismatchError(new Error("403")));
+    // Un second 403 ne récupère plus : une seule re-soumission refusée, aucun
+    // rejeu de récupération.
+    fakeRealtime.dropTopic("events/*");
+    fakeRealtime.rejectNextDataSubmitWith403 = true;
+    await reconcileSessionRealtime();
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(fakeRealtime.globalUnsubscribes).toBe(1);
-    expect(fakeRealtime.subscriptions.has("PB_CONNECT")).toBe(true);
-    expect(fakeRealtime.subscriptions.has("events/*")).toBe(true);
+    expect(fakeRealtime.dataSubscribes).toBe(4);
+    expect(collection.isLive()).toBe(false);
 
-    // Le resync manuel reste vert (pas de faux négatif après récupération).
+    // Le resync manuel reste honnête : si le refus persiste, la
+    // réconciliation rejoue et le verdict dit le direct dégradé.
+    fakeRealtime.rejectNextDataSubmitWith403 = true;
     statuses.length = 0;
     await orchestrator.performResync(false, "visibility");
-    expect(statuses).toEqual(["connected"]);
+    expect(statuses).toEqual(["realtime-unavailable"]);
   });
 });

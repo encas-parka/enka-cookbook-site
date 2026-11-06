@@ -15,32 +15,34 @@
  * locale du login (purge + cache Dexie, point de coupe navigation) reste
  * app-side : c'est de l'UX, pas de la sync.
  *
- * Symétrie boot/login (C3) : `setupRealtime` s'exécute TOUJOURS, succès ou
- * échec de la phase réseau (le chemin retenu est celui du boot — le SSE
- * armé portera les données du resync à venir). Le resync ré-arme en plus
- * les souscriptions manquantes (`ensureRealtime`) : le SDK PocketBase ne
- * retente pas une souscription dont la tentative initiale a échoué.
+ * Symétrie boot/login (C3) : les déclarations realtime sont armées TOUJOURS,
+ * succès ou échec de la phase réseau (le SSE armé portera les données du
+ * resync à venir). L'armement est celui des participants (`setupRealtime`) ;
+ * ensuite **un seul point d'entrée** pilote le transport : la réconciliation
+ * du superviseur de session (`reconcileSessionRealtime`). Un resync ne
+ * ré-arme aucune déclaration : elles vivent au superviseur pour la session et
+ * un wipe du SDK est détecté/réparé par l'adaptateur.
  *
  * Contrat du statut serveur (écriture via le callback `onStatus`, l'app en
  * fait une observation de présence — `presence.ts` en dérive l'affichage) :
  * `unreachable` sur échec de resync ou de phase réseau, `realtime-unavailable`
- * quand une phase réseau réussit alors que le direct est dégradé (transport
- * SSE bas OU une déclaration `realtimeLive` fausse — souscription refusée
- * alors que la socket est haute), `connected` sur resync complet ET direct
- * vivant (ADR 0007 §3/§6). Un resync réussi avec SSE mort ne produit pas
- * « connecté ». Les signaux SSE signalent l'état du transport (`up`/`down`) ;
- * la remise à `null` reste au teardown. Une souscription **en attente** n'est
- * pas dégradée (`isLive()`), sinon un verdict tombé pendant l'établissement
- * afficherait un faux « temps réel indisponible ».
+ * quand une phase réseau réussit alors que le superviseur n'est pas vivant
+ * (socket basse OU une déclaration refusée), `connected` sur resync complet
+ * ET direct vivant (ADR 0007 §3/§6). Un resync réussi avec SSE mort ne
+ * produit pas « connecté ». Les signaux SSE signalent l'état du transport
+ * (`up`/`down`) ; la remise à `null` reste au teardown. Une déclaration
+ * **en attente** (`submitted`, ou posée pendant un lot en vol) n'est pas
+ * dégradée : un verdict tombé pendant l'établissement afficherait sinon un
+ * faux « temps réel indisponible ».
  *
- * Récupération bornée (ADR 0007 §8) : un `403` `isSameAuth` déclenche **une**
- * récupération par session, qui est un protocole de reset complet —
- * `resetRealtime()` des déclarations → `pb.realtime.unsubscribe()` →
- * `resetRealtimeSignals()` → ré-armement des signaux puis des déclarations.
- * La récupération n'écrit **aucun** statut : un resync de constatation
- * (`realtime-recovery`) applique le verdict normal. Le garde ne fige pas le
- * statut et une récupération en vol bloque les resyncs concurrents
- * (`#isRecoveringRealtime`).
+ * Récupération bornée (ADR 0007 §8) : un `403` `isSameAuth` observé par le
+ * superviseur (issue de lot) déclenche **un** reset d'identité puis une
+ * réconciliation — `reset("auth-mismatch")` conserve les déclarations, les
+ * retire du transport et les rejoue ; le signal de connexion appartient à
+ * l'adaptateur et survit. La récupération n'écrit **aucun** statut : un resync
+ * de constatation (`realtime-recovery`) applique le verdict normal. Une
+ * seconde récupération est impossible dans la même session ; un second `403`
+ * ne programme rien — pas de boucle.
  *
  * Cycle de vie possédé par l'orchestrateur (ADR 0007 §1) : `startSession`
  * ouvre (signaux SSE puis phases), `endSession` ferme dans l'ordre
@@ -51,7 +53,7 @@
  *
  * Suspension (ADR 0007 §8) : `suspend()` gèle la session quand un autre
  * onglet change d'identité dans le même profil — signaux et transport fermés,
- * AUCUNE purge. Toutes les phases, déclencheurs et le ré-armement realtime
+ * AUCUNE purge. Toutes les phases, déclencheurs et l'armement realtime
  * deviennent des no-ops jusqu'à `endSession`.
  *
  * Refresh proactif (spec §7) : préambule de `startSession` et de
@@ -62,6 +64,11 @@
  * il refuse la session). L'écriture du statut « expired » et la modale
  * appartiennent à l'app ; un échec réseau (status 0) n'est jamais un refus —
  * les phases tranchent vers « unreachable ».
+ *
+ * Échec de transport d'un lot realtime : les déclarations restent en vol au
+ * superviseur (`submitted`), la socket retombe, et le SDK re-soumet sa map à
+ * la reconnexion — `onConnect` réconcilie alors une seule fois. Aucun chemin
+ * ne se rappelle (un `403` de re-soumission est une issue, pas un rejeu).
  *
  * Taxonomie d'erreur par opération, status et forme (ADR 0007 §7) : un `401`
  * est un refus d'auth quelle que soit l'opération ; un `400` ne l'est que
@@ -77,15 +84,13 @@
 
 import { isTokenExpired } from "pocketbase";
 import { pb } from "./pb";
-import { resetRealtimeSignals, teardownRealtimeSignals } from "./pb-realtime";
-import {
-  isRealtimeAuthMismatch,
-  setRealtimeAuthMismatchListener,
-} from "./realtime-auth-mismatch";
+import { teardownRealtimeSignals } from "./pb-realtime";
 import { syncRegistry, type SyncRegistry } from "./registry";
 import {
+  onSessionRealtimeAuthMismatch,
   reconcileSessionRealtime,
   resetSessionRealtime,
+  sessionRealtimeLive,
 } from "./session-realtime";
 
 /** Raison d'un resync — un déclencheur par source d'événement. */
@@ -217,30 +222,10 @@ export class SessionOrchestrator {
   #isSuspended = false;
   /**
    * Une seule **récupération** `isSameAuth` par session (ADR 0007 §8). Ce
-   * garde ne fige pas le statut : il empêche une seconde fermeture du
-   * transport. Remis à zéro à l'ouverture/fermeture de session.
+   * garde ne fige pas le statut : il empêche un second reset d'identité.
+   * Remis à zéro à l'ouverture/fermeture de session.
    */
   #realtimeAuthRecovered = false;
-  /**
-   * Récupération en vol : les resyncs concurrents laissent la place au
-   * protocole (sinon un `setupRealtime` intercalé re-souscrit sur l'ancien
-   * transport, que le wipe suivant efface).
-   */
-  #isRecoveringRealtime = false;
-  /**
-   * Génération de récupération : `endSession`, `suspend` et un nouveau
-   * `startSession` l'incrémentent, ce qui abandonne proprement une
-   * récupération dont les awaits étaient en vol.
-   */
-  #recoveryGeneration = 0;
-  /**
-   * Resyncs consécutifs qui constatent une déclaration enregistrée mais
-   * non vivante, socket haute. Un 403 de re-soumission du SDK est invisible
-   * à l'app (ADR 0007 §8) : deux constatations de suite valent indice stable,
-   * pas un simple établissement en cours. Remis à zéro par tout état sain,
-   * par une récupération et aux transitions de session.
-   */
-  #degradedRealtimeResyncs = 0;
   /** Horodatage de la dernière passe réseau complète (ms) — fraîcheur. */
   #lastSyncAt: number | null = null;
   /** Verdict de la dernière passe réseau exécutée. */
@@ -267,11 +252,10 @@ export class SessionOrchestrator {
   ) {
     this.#handlers = handlers;
     this.#registry = registry;
-    // Un rejet `isSameAuth` (403) signalé par le registre des souscriptions
-    // déclenche la récupération bornée — l'orchestrateur est le seul à
-    // pouvoir fermer le transport et ré-armer toutes les déclarations.
-    setRealtimeAuthMismatchListener(() => {
-      void this.#recoverRealtimeAuthMismatch(true);
+    // Un `403` observé par le superviseur (issue de lot) déclenche la
+    // récupération bornée — l'orchestrateur possède le reset d'identité.
+    onSessionRealtimeAuthMismatch(() => {
+      void this.#recoverAuthMismatch();
     });
   }
 
@@ -302,13 +286,9 @@ export class SessionOrchestrator {
     this.#sessionClosed = false;
     this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
-    this.#degradedRealtimeResyncs = 0;
     // Un déclencheur hérité d'une session précédente n'a plus de sens.
     this.#pendingTrigger = null;
     this.#isReplaying = false;
-    // Une nouvelle session supersède une récupération encore en vol.
-    this.#recoveryGeneration++;
-    this.#isRecoveringRealtime = false;
     const authenticated = identity.userId !== null;
     console.log(
       `[sync] Démarrage de session (${authenticated ? "authentifiée" : "visiteur"})...`,
@@ -367,13 +347,16 @@ export class SessionOrchestrator {
     // données partielles).
 
     // Phase 3 : realtime. Symétrie C3 — armé TOUJOURS, succès ou échec de la
-    // phase réseau. `#ensureRealtime` couvre aussi les participants
-    // event-scoped déclarant `setupRealtime` (leur souscription existe même
-    // hors scope actif ; la revalidation est no-op). Visiteur : pas de
-    // souscription (lecture publique REC-2).
+    // phase réseau. L'armement crée les déclarations de session ; la
+    // réconciliation du superviseur est ensuite le seul point d'entrée du
+    // transport (un lot en vol est « en attente », pas mort : le verdict qui
+    // suit n'attend pas le POST). Visiteur : pas de souscription (lecture
+    // publique REC-2).
     if (authenticated) {
-      await this.#ensureRealtime();
-      // Un direct dégradé (SSE bas ou souscription non vivante) avec HTTP
+      await this.#armRealtimeDeclarations();
+      if (isStale()) return false;
+      void reconcileSessionRealtime();
+      // Un direct dégradé (SSE bas ou déclaration refusée) avec HTTP
       // joignable n'est ni « connecté » ni « serveur indisponible » : statut
       // dédié (ADR 0007 §6). Une phase incomplète a déjà posé
       // « unreachable » — ne pas le dégrader.
@@ -394,8 +377,8 @@ export class SessionOrchestrator {
    *
    * L'invalidation couvre les participants **sans** `purgeLocal` (données
    * publiques/page-scoped, ex. `RecipeDataStore`) : sans elle, leurs entrées
-   * app-side survivraient au wipe SDK en se croyant enregistrées et
-   * `ensureRealtime` ne les ré-armerait jamais au login suivant.
+   * app-side survivraient au wipe SDK en se croyant déclarées et l'armement de
+   * session suivant ne les ré-armerait jamais.
    */
   async endSession(): Promise<void> {
     // Une session fermée n'a plus d'identité externe à protéger : une
@@ -404,17 +387,12 @@ export class SessionOrchestrator {
     this.#sessionClosed = true;
     this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
-    this.#degradedRealtimeResyncs = 0;
     this.#pendingTrigger = null;
     this.#isReplaying = false;
     // La fraîcheur appartient à la session : une nouvelle ouverture ne doit
     // pas hériter de l'horodatage de l'identité précédente.
     this.#lastSyncAt = null;
     this.#lastOutcome = null;
-    // Abandonne une récupération en vol : ses awaits ne doivent pas ré-armer
-    // le realtime d'une session fermée.
-    this.#recoveryGeneration++;
-    this.#isRecoveringRealtime = false;
     console.log("[sync] Fin de session...");
     try {
       await teardownRealtimeSignals();
@@ -433,7 +411,7 @@ export class SessionOrchestrator {
     await this.purgeIdentity();
     // Oublie les déclarations que la purge n'a pas touchées (participants
     // publics ou page-scoped) : les handles SDK sont morts avec le wipe qui
-    // suit, `realtimeActive` redevient faux et le prochain `ensureRealtime`
+    // suit, `realtimeActive` redevient faux et le prochain armement de session
     // ré-arme le scope réellement voulu.
     for (const participant of this.#registry.withCapability("resetRealtime")) {
       try {
@@ -491,12 +469,7 @@ export class SessionOrchestrator {
   async suspend(): Promise<void> {
     if (this.#isSuspended) return;
     this.#isSuspended = true;
-    // Abandonne une récupération en vol : aucun ré-armement ne doit suivre
-    // le gel de la session.
-    this.#recoveryGeneration++;
     this.#sessionGeneration++;
-    this.#isRecoveringRealtime = false;
-    this.#degradedRealtimeResyncs = 0;
     this.#pendingTrigger = null;
     this.#isReplaying = false;
     if (this.#resyncTimeout) {
@@ -586,12 +559,6 @@ export class SessionOrchestrator {
   #scheduleResync(trigger: ResyncTrigger): void {
     if (this.#isSuspended) return;
     if (this.#sessionClosed) return;
-    if (this.#isRecoveringRealtime) {
-      console.warn(
-        `[sync] Récupération realtime en vol — déclencheur ignoré (reason=${trigger.reason})`,
-      );
-      return;
-    }
     if (this.#isResyncing) {
       if (this.#isReplaying) {
         console.warn(
@@ -629,11 +596,7 @@ export class SessionOrchestrator {
       const pending = this.#pendingTrigger;
       this.#pendingTrigger = null;
       if (!pending) return;
-      if (
-        this.#isSuspended ||
-        this.#sessionClosed ||
-        this.#isRecoveringRealtime
-      ) {
+      if (this.#isSuspended || this.#sessionClosed) {
         console.warn(
           `[sync] Rejeu abandonné — session indisponible (reason=${pending.reason})`,
         );
@@ -674,10 +637,6 @@ export class SessionOrchestrator {
     }
     if (this.#sessionClosed) {
       console.warn("[sync] Resync ignoré — session fermée");
-      return;
-    }
-    if (this.#isRecoveringRealtime) {
-      console.warn("[sync] Resync ignoré — récupération realtime en vol");
       return;
     }
     const sessionGeneration = this.#sessionGeneration;
@@ -742,36 +701,21 @@ export class SessionOrchestrator {
     if (outcome !== "complete") return;
 
     if (authenticated) {
-      await this.#ensureRealtime();
-      // Session fermée/suspendue pendant le ré-armement : le verdict ne doit
-      // pas écrire un statut pour une session morte.
-      if (staleSession()) return;
-
-      // Filet de sécurité (ADR 0007 §8) : le SDK re-soumet seul la map à
-      // chaque PB_CONNECT, et un 403 `isSameAuth` sur cette re-soumission
-      // n'atteint aucune promesse de l'app. Une déclaration enregistrée mais
-      // morte, socket haute, est l'état qu'il laisse. Deux resyncs
-      // consécutifs font un indice stable (l'établissement normal se résout
-      // avant le premier verdict) ; la récupération reste bornée par session.
-      this.#degradedRealtimeResyncs = this.#hasRegisteredDeadRealtime()
-        ? this.#degradedRealtimeResyncs + 1
-        : 0;
-      if (this.#degradedRealtimeResyncs >= 2 && !this.#realtimeAuthRecovered) {
-        console.warn(
-          "[sync] Déclaration realtime enregistrée mais morte (re-soumission refusée ?) — récupération bornée",
-        );
-        this.#degradedRealtimeResyncs = 0;
-        await this.#recoverRealtimeAuthMismatch(false);
-        if (staleSession()) return;
-      }
+      // Le verdict décrit l'état connu à la fin de la passe : une déclaration
+      // non accusée le reste tant qu'un lot ne l'a pas rejouée. Puis un rejeu
+      // unique (le point d'entrée du transport) répare ce qui est réparable —
+      // wipe du SDK, refus transitoire ; le verdict suivant le constatera.
+      // Un échec de transport, lui, attend la reconnexion (`onConnect`).
+      const live = this.#realtimeIsLive();
+      void reconcileSessionRealtime();
 
       // « Connecté » exige un resync complet ET un direct réellement vivant :
-      // socket haute ET toutes les déclarations realtime vivantes
-      // (`isLive()` — enregistrée + submit accepté, ADR 0007 §3). Un 403 de
-      // **règle** peut laisser la socket haute avec une souscription refusée :
-      // afficher « connecté » serait un mensonge. Le statut dédié dit la
-      // vérité : HTTP répond, le direct est partiel ou coupé (ADR 0007 §6).
-      if (this.#realtimeIsLive()) {
+      // socket haute ET toutes les déclarations accusées ou en vol
+      // (`live` du superviseur, ADR 0007 §3). Un `403` de **règle** peut
+      // laisser la socket haute avec une déclaration refusée : afficher
+      // « connecté » serait un mensonge. Le statut dédié dit la vérité : HTTP
+      // répond, le direct est partiel ou coupé (ADR 0007 §6).
+      if (live) {
         console.log("[sync] All stores resynced successfully");
         this.#handlers.onStatus("connected");
       } else {
@@ -913,191 +857,105 @@ export class SessionOrchestrator {
   }
 
   /**
-   * Ré-arme les souscriptions manquantes : le SDK PocketBase ne retente pas
-   * une souscription dont la tentative initiale a échoué tant qu'aucune
-   * connexion n'a abouti — sans ceci, un login hors-ligne restait muet
-   * pour toujours. Ne rappelle QUE les participants déclarant
-   * `setupRealtime` avec `realtimeActive === false` (souscription non
-   * enregistrée), event-scoped compris (ADR 0007 : leur déclaration est
-   * ré-armable, leur revalidation reste no-op hors scope). Jamais
-   * `subscribe()` nu — les souscriptions ne sont pas idempotentes.
+   * Arme les déclarations realtime de la session, une fois à son ouverture.
    *
-   * Un rejet classé `RealtimeAuthMismatchError` (403 `isSameAuth` remonté
-   * par `pb-collection`) déclenche la récupération bornée ci-dessous. Le
-   * paramètre `recover` coupe ce rebond : la récupération elle-même rappelle
-   * `#ensureRealtime(false, true)` sans autoriser une seconde récupération.
-   * `force` laisse passer l'appel interne pendant que `#isRecoveringRealtime`
-   * est vrai ; tout appel externe est ignoré le temps du protocole.
+   * Les participants déclarent leurs portées au superviseur (`setupRealtime`,
+   * idempotent par construction depuis la bascule : une portée déjà déclarée
+   * est remplacée, pas empilée) ; ce passage ne dépend donc pas de
+   * `realtimeActive`. Aucune souscription réseau n'est faite ici : la
+   * réconciliation du superviseur est le seul point d'entrée du transport,
+   * appelée juste après par l'appelant.
+   *
+   * Les déclarations vivent ensuite pour toute la session : un resync ne
+   * ré-arme rien, et un wipe du SDK est réparé par l'adaptateur au lot
+   * suivant. Un participant qui échoue est journalisé sans interrompre les
+   * autres — une portée manquante ne doit pas bloquer la session.
    */
-  async #ensureRealtime(recover = true, force = false): Promise<void> {
+  async #armRealtimeDeclarations(): Promise<void> {
     if (this.#isSuspended) return;
-    if (this.#isRecoveringRealtime && !force) return;
-    const stale = this.#registry
-      .withCapability("setupRealtime")
-      .filter((p) => !p.realtimeActive);
-    if (stale.length > 0) {
-      console.log(
-        `[sync] Ré-arme du realtime manquant: ${stale.map((p) => p.id).join(", ")}`,
-      );
-      const results = await Promise.allSettled(
-        stale.map((p) => p.setupRealtime!()),
-      );
-      let mismatch = false;
-      for (const result of results) {
-        if (result.status === "rejected") {
-          console.error("[sync] Ré-arme realtime échoué:", result.reason);
-          if (isRealtimeAuthMismatch(result.reason)) mismatch = true;
-        }
+    const participants = this.#registry.withCapability("setupRealtime");
+    if (participants.length === 0) return;
+    console.log(
+      `[sync] Armement des déclarations realtime: ${participants
+        .map((p) => p.id)
+        .join(", ")}`,
+    );
+    const results = await Promise.allSettled(
+      participants.map((p) => p.setupRealtime!()),
+    );
+    for (const result of results) {
+      if (result.status === "rejected") {
+        console.error("[sync] Armement realtime échoué:", result.reason);
       }
-      if (mismatch && recover) await this.#recoverRealtimeAuthMismatch(false);
     }
-
-    // Un seul point d'entrée : le lot est réconcilié APRÈS l'armement des
-    // déclarations. Non attendu — une soumission en vol est « en attente »,
-    // pas morte : le verdict de statut qui suit ne doit pas attendre le POST.
-    // Le superviseur coalesce et ne rejette jamais.
-    void reconcileSessionRealtime();
   }
 
   /**
-   * Vrai quand la socket est haute et qu'au moins une déclaration realtime
-   * **enregistrée** n'est pas vivante. C'est l'état laissé par un 403 de
-   * re-soumission du SDK (invisible à l'app) : la souscription app-side existe
-   * et sera re-soumise, mais le direct est mort. Les participants hors scope
-   * (event-scoped fermé, visiteur, page non ouverte) rendent
-   * `realtimeActive === realtimeLive === true` et ne comptent pas.
-   */
-  #hasRegisteredDeadRealtime(): boolean {
-    if (!pb.realtime.isConnected) return false;
-    return this.#registry
-      .withCapability("setupRealtime")
-      .some((p) => p.realtimeActive === true && p.realtimeLive === false);
-  }
-
-  /**
-   * État observé du direct (ADR 0007 §3) : socket haute **et** toutes les
-   * déclarations realtime vivantes — une soumission en attente compte comme
-   * vivante, seul un rejet retire la déclaration. Les participants sans
-   * souscription à maintenir (event-scoped hors scope, visiteur) rendent
-   * `true` — ils ne dégradent pas le verdict. Aucun participant déclaré :
-   * vrai (rien à contredire).
+   * État observé du direct (ADR 0007 §3), lu au propriétaire unique : la
+   * vivacité du superviseur de session — socket haute **et** toutes les
+   * déclarations accusées ou en vol. Une déclaration posée pendant un lot en
+   * vol est « en attente », pas morte. Aucune déclaration : vrai (rien à
+   * contredire) ; sans instance de session, seule la socket parle.
    */
   #realtimeIsLive(): boolean {
-    if (!pb.realtime.isConnected) return false;
-    return this.#registry
-      .withCapability("realtimeLive")
-      .every((p) => p.realtimeLive === true);
+    return sessionRealtimeLive();
   }
 
   /**
-   * Récupération bornée d'un désaccord d'auth realtime (ADR 0007 §8). Ce
-   * n'est pas un simple `unsubscribe()` : le wipe global du SDK efface aussi
-   * `PB_CONNECT`, et les trois registres app-side (`pb-realtime`,
-   * collections, topics custom) doivent être réconciliés sous peine de se
-   * croire vivants sur un direct mort.
+   * Récupération bornée d'un désaccord d'auth realtime (ADR 0007 §8),
+   * déclenchée par le `403` que le superviseur voit dans l'issue du lot.
    *
-   * Protocole : `resetRealtime()` des déclarations → `pb.realtime.unsubscribe()`
-   * → `resetRealtimeSignals()` → ré-armement des signaux → ré-armement des
-   * déclarations. **Aucun statut n'est écrit ici** : un resync de constatation
-   * (`realtime-recovery`) applique le verdict normal. Appelée depuis une
-   * phase (`observe = false`), c'est le verdict de la phase qui tranche.
+   * Séquence unique : `reset("auth-mismatch")` — qui conserve les
+   * déclarations, les retire du transport et les rejoue — puis une
+   * réconciliation. Le signal de connexion appartient à l'adaptateur et
+   * survit au retrait des topics de données : rien d'autre à ré-armer.
+   * **Aucun statut n'est écrit ici** : le resync de constatation
+   * (`realtime-recovery`) applique le verdict normal.
    *
-   * Le garde `#realtimeAuthRecovered` empêche une **seconde** récupération
-   * dans la même session ; `#isRecoveringRealtime` empêche un resync
-   * concurrent de re-souscrire sur le transport en cours de wipe. Un second
-   * 403 ne récupère plus : log (+ resync de constatation sur le chemin
-   * listener), pas de boucle, pas de rechargement forcé.
-   *
-   * Bornée à la session : un 403 tardif d'une entrée déjà oubliée (ou reçu
-   * après `endSession`) ne réarme ni les signaux ni les déclarations d'une
-   * session fermée ; un changement de génération de session pendant le
-   * protocole l'abandonne à son prochain await.
+   * Une seule récupération par session (`#realtimeAuthRecovered`) : un second
+   * `403` est journalisé sans nouveau reset et **sans** programmer de resync —
+   * un resync qui se rappellerait sur un refus persistant ferait une boucle.
+   * Bornée à la session : un `403` tardif après `endSession`/`suspend` est
+   * ignoré, et un changement de génération pendant le reset abandonne la
+   * suite à son prochain await.
    */
-  async #recoverRealtimeAuthMismatch(observe: boolean): Promise<void> {
+  async #recoverAuthMismatch(): Promise<void> {
     if (this.#isSuspended) return;
     if (this.#sessionClosed) return;
     if (!this.#handlers.isAuthenticated()) return;
-    if (this.#isRecoveringRealtime) {
-      console.warn("[sync] Récupération realtime déjà en vol — ignorée");
-      return;
-    }
     if (this.#realtimeAuthRecovered) {
       console.warn(
         "[sync] 403 d'auth realtime répété — aucune nouvelle récupération",
       );
-      if (observe) {
-        this.#scheduleResync({
-          forceReconnect: false,
-          reason: "realtime-recovery",
-        });
-      }
       return;
     }
 
     this.#realtimeAuthRecovered = true;
-    const generation = ++this.#recoveryGeneration;
     const sessionGeneration = this.#sessionGeneration;
-    this.#isRecoveringRealtime = true;
-    const aborted = () =>
+    const stale = () =>
       this.#isSuspended ||
       this.#sessionClosed ||
-      generation !== this.#recoveryGeneration ||
       sessionGeneration !== this.#sessionGeneration;
 
     console.warn(
-      "[sync] 403 d'auth realtime — récupération bornée : reset des déclarations, du transport et des signaux",
+      "[sync] 403 d'auth realtime — reset d'identité puis réconciliation",
     );
 
     try {
-      // 1. Invalider les déclarations app-side AVANT le wipe SDK : les
-      // handlers cessent d'écrire et `realtimeActive` redevient faux.
-      for (const participant of this.#registry.withCapability(
-        "resetRealtime",
-      )) {
-        try {
-          participant.resetRealtime!();
-        } catch (err) {
-          console.error(`[sync] resetRealtime ${participant.id} échoué:`, err);
-        }
-      }
-      if (aborted()) return;
-
-      // 2. Wipe SDK (subscriptions = {}, PB_CONNECT compris).
-      try {
-        await pb.realtime.unsubscribe();
-      } catch (err) {
-        console.error("[sync] Fermeture du transport SSE échouée:", err);
-      }
-      if (aborted()) return;
-
-      // 3. Le handle de signaux est mort avec la map : l'oublier sans
-      // l'appeler, puis ré-armer sur une connexion neuve.
-      resetRealtimeSignals();
-      try {
-        await this.#handlers.ensureRealtimeSignals();
-      } catch (err) {
-        console.error("[sync] Ré-armement des signaux SSE échoué:", err);
-      }
-      if (aborted()) return;
-
-      // 4. Toutes les déclarations repartent de zéro.
-      await this.#ensureRealtime(false, true);
-    } finally {
-      if (generation === this.#recoveryGeneration) {
-        this.#isRecoveringRealtime = false;
-      }
+      await resetSessionRealtime("auth-mismatch");
+    } catch (err) {
+      console.error("[sync] Reset des déclarations realtime échoué:", err);
     }
+    if (stale()) return;
 
-    if (aborted()) return;
-    // 5. Aucun statut ici : le resync de constatation écrit connected ou
-    // realtime-unavailable. Appelée depuis une phase, le verdict de la
-    // phase joue ce rôle (pas de second resync inutile).
-    if (observe) {
-      this.#scheduleResync({
-        forceReconnect: false,
-        reason: "realtime-recovery",
-      });
-    }
+    // `reconcile` ne rejette jamais : une issue de lot est un état.
+    await reconcileSessionRealtime();
+    if (stale()) return;
+
+    this.#scheduleResync({
+      forceReconnect: false,
+      reason: "realtime-recovery",
+    });
   }
 
   // ===========================================================================

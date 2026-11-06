@@ -142,6 +142,9 @@ describe("soumission en attente — le verdict de resync ne dégrade pas", () =>
     const statuses: string[] = [];
     const orchestrator = makeOrchestrator(registry, statuses);
 
+    // La déclaration appartient au participant : l'armement de session la
+    // pose, puis la réconciliation du superviseur est le seul point d'entrée.
+    await participant.setupRealtime!();
     await orchestrator.performResync(false, "visibility");
 
     // Soumission non réglée : la déclaration est `submitted`, vivante.
@@ -164,5 +167,39 @@ describe("soumission en attente — le verdict de resync ne dégrade pas", () =>
     // Le rejet n'écrit aucun statut à lui seul : le verdict reste celui de la
     // dernière passe (la détection appartient au superviseur / ticket 09).
     expect(statuses).toEqual(["connected"]);
+  });
+
+  it("login : une déclaration en vol pendant l'armement n'écrit pas de dégradé", async () => {
+    const registry = new SyncRegistry();
+    for (const key of ["un", "deux"]) {
+      registry.register({
+        id: key,
+        scope: "auth-scoped",
+        realtimeActive: false,
+        resetRealtime: () => {},
+        setupRealtime: async () => {
+          getSessionRealtime().declare({ key, topic: key });
+        },
+      });
+    }
+    const statuses: string[] = [];
+    const orchestrator = makeOrchestrator(registry, statuses);
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe(true);
+    // Le premier `declare` a lancé le lot, le second est posé pendant le
+    // vol : l'un est soumis, l'autre en file du second lot. Les deux sont
+    // « en attente », aucun n'est mort.
+    const states = getSessionRealtime()
+      .diagnostics()
+      .map((diagnostic) => diagnostic.state)
+      .sort();
+    expect(states).toEqual(["declared", "submitted"]);
+    // Pas de faux « temps réel indisponible » au login.
+    expect(statuses).toEqual([]);
   });
 });

@@ -22,6 +22,7 @@ import {
 import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import {
   getSessionRealtime,
+  onSessionStableDisconnect,
   peekSessionRealtime,
 } from "$lib/db-sync/session-realtime";
 import { route } from "$lib/router";
@@ -75,6 +76,18 @@ const realtimeSignalHandlers: RealtimeSignalHandlers = {
     else presence.recordSessionEnded();
   },
 };
+
+/**
+ * Déconnexion stable du superviseur : l'adaptateur prend possession de
+ * `pb.realtime.onDisconnect` quand le superviseur de session est créé (au
+ * premier `declare`, donc après l'armement `pb-realtime` dont il mémorise le
+ * hook). Une perte durable du SSE est une observation de transport, pas un
+ * verdict de soumission. Enregistré au chargement du module — aucun transport
+ * créé tant qu'aucune déclaration n'existe.
+ */
+onSessionStableDisconnect(() => {
+  presence.recordSseDown();
+});
 
 /**
  * Orchestrateur de session (ADR 0005) — singleton app-side : la lib est

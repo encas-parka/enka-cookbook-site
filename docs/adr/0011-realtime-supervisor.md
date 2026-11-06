@@ -1,14 +1,13 @@
-# ADR 0011 — Temps réel : le lot comme unité, badge global, superviseur différé
+# ADR 0011 — Temps réel : le lot comme unité, badge global, superviseur unique
 
-Date : 2026-11-04 · Statut : accepté
+Date : 2026-11-04 · Statut : accepté · **Amendé 2026-11-06 (design livré)**
 
-Fixe ce qui lie **dès maintenant** toute correction du temps réel, et acte le
-choix de séquencement : correctifs minimaux d'abord, superviseur unique comme
-cible différée. L'évaluation du 06-11 a validé le spike du noyau ; le
-lancement de la marche 1 reste à décider. Cette ADR porte le design liant ;
-le design détaillé vit dans la spec de run du superviseur (tracker —
-_éphémère : les docs persistants ne la citent pas_), et cette ADR n'engage
-pas à le construire.
+Fixe ce qui lie toute correction du temps réel. L'ADR est née avec le
+séquencement « correctifs minimaux d'abord, superviseur unique différé » ;
+l'amendement du 06-11 acte que le superviseur est **livré** et décrit le
+design effectif. Le contexte et la décision d'origine restent comme
+historique ; l'amendement fait foi sur les points qu'il reprend. L'historique
+du run vit dans git, pas dans ce dépôt.
 
 ## Contexte — faits mesurés (SDK 0.28.1, PocketBase 0.37.5)
 
@@ -35,9 +34,12 @@ Aucun changement de ce côté n'est possible sans serveur — la limite est
 nommée, pas contournée.
 
 > **Montée de version (06-11).** Le runtime PocketBase est passé à **0.41.1**
-> depuis ces mesures (SDK inchangé, 0.28.1). Les faits ci-dessus restent à
-> re-confirmer contre le runtime courant — la suite de conformité du futur
-> superviseur est le véhicule prévu.
+> (SDK inchangé, 0.28.1). Les faits **client** ci-dessus ont été re-mesurés au
+> run du superviseur par la suite de conformité (`realtime-sdk-conformance`),
+> contre le `RealtimeService` réel. Les faits **serveur** (204 pour la liste,
+> `isSameAuth`, silence des filtres, plafonds de topics) restent mesurés sur
+> **0.37.5** : aucune suite hors serveur ne peut les rejouer, leur
+> re-confirmation appartient à la passe click-through sur PocketBase local.
 
 ## Décision
 
@@ -63,8 +65,74 @@ nommée, pas contournée.
 4. **Vocabulaire.** Une déclaration est _enregistrée_ (dans la map du
    transport), _accusée_ (couverte par le dernier envoi accepté qui la
    contenait) ou _non accusée_ (le lot a échoué). _Établie_ est un fait
-   historique. _Délivre_ n'est pas promis. Le mot **« vivante » est banni** :
-   il recouvrait tous ces sens.
+   historique. _Délivre_ n'est pas promis. Le mot **« vivante » est banni**
+   pour désigner l'état d'une souscription : il recouvrait tous ces sens.
+   La **vivacité** est une autre notion, définie à l'amendement du 06-11 :
+   c'est le verdict de transport du superviseur (`live`), pas un synonyme
+   d'« enregistrée ».
+
+## Amendement 06-11 — design livré
+
+Le superviseur est en place : il possède les déclarations, la connexion SSE
+est un détail d'adaptateur, et le registre ne porte plus aucune capacité
+realtime.
+
+**Propriétaires.** Trois modules, une responsabilité chacun :
+
+- `db-sync/realtime-supervisor.ts` — le **noyau** : `declare` / `reconcile` /
+  `reset(reason)` / `diagnostics()` / `live`, zéro import, aucun état de
+  module. Un lot en vol à la fois, les `reconcile` concurrents le partagent ;
+  une déclaration posée pendant le vol déclenche le lot suivant.
+- `db-sync/realtime-transport.ts` — l'**adaptateur** du port sur le SDK
+  (`submit`, `withdraw`, `connected`, `onConnect`) plus ce que le port ne
+  porte pas : topics SDK réversibles (`sdkTopicFor`), retrait par identité
+  d'écouteur, déconnexion stable débouncée (`onStableDisconnect`), et
+  propriété du signal `PB_CONNECT` et du hook `onDisconnect` pour la vie de
+  l'onglet. Seul émetteur d'appels SDK avec l'exemption `locks`.
+- `db-sync/session-realtime.ts` — le **câblage** de session : instance
+  paresseuse, fabrique de test, `declare` qui réconcilie, projection des
+  signaux (`onSessionRealtimeStatus`, `onSessionRealtimeReconnect`),
+  `openSessionRealtime` / `closeSessionRealtime`, `resetSessionRealtime`.
+
+**Déclaration et états.** Une déclaration est `declared`, `submitted` (en
+vol), `acked` (couverte par le dernier lot accepté) ou `unacked` (refus de
+protocole). Un `403` observé sur l'issue du lot déclenche `reset("auth-mismatch")`
+— l'ensemble est conservé, retiré du transport puis rejoué ; le signal de
+connexion de l'adaptateur survit. Un échec de transport laisse les
+déclarations `submitted` : « en attente n'est pas morte ».
+
+**`reset(reason)` unique.** `logout` / `identity` vident l'ensemble et
+retirent les déclarations du transport ; `auth-mismatch` conserve et rejoue.
+Le changement d'event n'est plus un reset. **Fin de session** :
+`closeSessionRealtime()` (statut `null`, signal rangé) →
+`resetSessionRealtime("logout")` (retrait des déclarations) → `purgeIdentity()`.
+Aucun `pb.realtime.unsubscribe()` global : la map SDK devenue vide, le SDK
+ferme l'EventSource de lui-même. La **suspension** suit le même chemin sans
+purge.
+
+**Verdict de vivacité (distinction de vocabulaire).** `live` =
+`port.connected` **et** (aucune déclaration **ou** toutes `acked`/`submitted`).
+Une déclaration `declared` **pendant un lot en vol** compte comme en attente.
+Le mot « vivacité » désigne ce verdict de transport ; « souscription
+vivante » n'est pas réintroduit comme synonyme d'« enregistrée » (§4).
+
+**Registre et badge.** Les capacités `setupRealtime`/`resetRealtime`/
+`realtimeActive`/`realtimeLive` ont quitté le contrat du registre (ADR 0005) ;
+les déclarations naissent du **chemin de données** des participants
+(`loadCache`, flux de page). Le badge est global : un seul tuyau, un seul
+verdict. Le périmètre des souscriptions est exécutable dans
+`db-sync/__tests__/architecture.test.ts` — deux sites émetteurs
+(`#register`, `#armSignal`) plus l'exemption `locks` ; le test rougit sur tout
+site nouveau, quelle que soit la forme du récepteur.
+
+**Extractibilité.** Le noyau ne dépend de rien et l'adaptateur n'importe que
+les types du noyau : la lib est extractible sans couper un import applicatif.
+Le test d'architecture l'épingle.
+
+**Repris par cet amendement** : ADR 0007 §1 (ordre et propriétaires), §2
+(fermeture), §3 (états de souscription au registre), §8 (récupération 403 en
+une séquence, filet « deux resyncs dégradés » supprimé) et la note
+« remplacement prévu ».
 
 ## Alternatives rejetées
 
@@ -81,6 +149,6 @@ nommée, pas contournée.
   chemin minimal.
 - Le design du superviseur (propriété de l'appel, durée de vie de session,
   port + adaptateur, reset unique, retrait des capacités du registre) est
-  **différé** ; rien dans le code actuel ne s'y engage.
+  **livré** (amendement 06-11) ; cet ADR en devient la référence durable.
 - Les faits du Contexte dépendent d'internes du SDK et du serveur : à
   re-vérifier à chaque montée de version.

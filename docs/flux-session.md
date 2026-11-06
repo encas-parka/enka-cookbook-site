@@ -47,7 +47,7 @@ sequenceDiagram
     Note over App,St: point de coupe : l'UI peut naviguer, elle a le cache
     App->>Orc: startSession({ userId }, isStale)
     Orc->>PB: ensureRealtimeSignals() (handler app)
-    Note over Orc,PB: PB_CONNECT + onDisconnect branchés AVANT toute<br>souscription : la 1re connexion est consommée (hasConnectedOnce),<br>toute suivante est une reconnexion → resync
+    Note over Orc,PB: PB_CONNECT + onDisconnect possédés par l'adaptateur,<br>branchés AVANT toute souscription : la 1re connexion est consommée,<br>toute suivante est une reconnexion → resync
     Orc->>Orc: #proactiveAuthRefresh()
     alt token dans la marge de 7 j
         Orc->>App: refreshAuthToken()
@@ -191,24 +191,25 @@ reste un événement d'auth (`recordAuthExpired` / `recordAuthOk`), jamais une
 écriture directe de l'affichage.
 
 `SessionOrchestrator` rapporte trois verdicts (`OrchestratorStatus`) :
-`connected`, `unreachable`, `realtime-unavailable`. `pb-realtime` rapporte
-l'état du transport : `up` à chaque `PB_CONNECT` (la première comprise),
-`down` après le debounce de 3 s, `null` au teardown. Une réponse HTTP reçue
-par le client (`pb.afterSend`) est une observation : `2xx` prouve le serveur
-joignable, `401` expire la session, tout le reste ne change rien.
+`connected`, `unreachable`, `realtime-unavailable`. Le foyer de session
+(`session-realtime.ts`) rapporte l'état du transport, possédé par
+l'adaptateur : `up` à chaque `PB_CONNECT` (la première comprise), `down`
+après le debounce de 3 s, `null` à la fermeture de session. Une réponse HTTP
+reçue par le client (`pb.afterSend`) est une observation : `2xx` prouve le
+serveur joignable, `401` expire la session, tout le reste ne change rien.
 
 La vivacité d'une **collection** ne se lit plus dans une map SDK locale :
 `isLive()` interroge `diagnostics()` du superviseur de session
 (`session-realtime.ts`), filtré sur ses déclarations, plus la socket de
-l'adaptateur. Le canal `deletions` suit la même règle. Depuis le ticket 09, le
-verdict de statut ne dépend plus d'un état par participant : l'orchestrateur
+l'adaptateur. Le canal `deletions` suit la même règle. Le verdict de statut
+ne dépend plus d'un état par participant : l'orchestrateur
 lit `supervisor.live` (socket haute **et** toutes les déclarations accusées ou
 en vol ; une déclaration `submitted`, ou posée pendant un lot en vol, est « en
 attente », pas morte). La déconnexion stable du SSE vient de l'adaptateur
-(`onStableDisconnect`, debounce 3 s), branchée sur la présence au chargement
-de l'app — après l'armement historique des signaux, dont l'adaptateur reprend
-la propriété de `onDisconnect` ; un tiers qui la reprend entre deux lots est
-dépossédé au lot suivant.
+(`onStableDisconnect`, debounce 3 s), projetée par `onSessionRealtimeStatus`
+au câblage de l'app. L'adaptateur possède `onDisconnect` et `PB_CONNECT` pour
+la vie de l'onglet ; `closeSessionRealtime()` range le signal à la fermeture
+et le SDK ferme la socket quand la map est vide.
 
 Un échec de **transport** d'une lecture de page (`runFetch`, seam
 `read-observations`) est une observation de même nature : `status 0` ou

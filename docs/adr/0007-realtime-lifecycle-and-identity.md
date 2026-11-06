@@ -3,6 +3,11 @@
 > Statut : accepté (03-11-2026). Complète l'ADR 0005 (registre et orchestrateur de
 > session) : celui-ci fixe la structure, celui-ci fixe qui possède la connexion SSE,
 > ce que « souscription active » signifie, et comment un refus serveur se classe.
+>
+> **Amendé 06-11-2026 — design livré.** Le cycle de vie décrit aux §1, §2, §3 et
+> §8 a été remplacé par le superviseur unique (ADR 0011, amendement 06-11). Le
+> texte d'origine reste comme histoire ; le § « Amendement 06-11 » ci-dessous
+> fait foi pour les points qu'il reprend.
 
 ## Contexte
 
@@ -194,6 +199,51 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
    > un superviseur qui possède les déclarations (cible différée, évaluée le
    > 06-11). Le paragraphe ci-dessus décrit l'état transitoire.
 
+## Amendement 06-11 — design livré
+
+**Un propriétaire des déclarations, un propriétaire du SDK.** Le superviseur
+(`db-sync/realtime-supervisor.ts`) possède l'ensemble des déclarations et les
+appels logiques (`declare` / `reconcile` / `reset`). L'adaptateur
+(`db-sync/realtime-transport.ts`) est le seul à parler au SDK : construction
+des topics, écouteurs, `PB_CONNECT` et `onDisconnect`. Le foyer
+(`db-sync/session-realtime.ts`) détient l'instance de session et projette les
+signaux vers l'app. `pb-realtime.ts` a disparu ; aucune souscription SDK ne
+vit hors de ces deux modules, à l'exception nommée de `locks` (page d'édition).
+
+**`reset(reason)` unique.** `logout`/`identity` vident l'ensemble et retirent
+les déclarations du transport ; `auth-mismatch` les conserve et les rejoue.
+La récupération d'un `403` est **une** séquence : le `403` est lu dans l'issue
+du lot, `reset("auth-mismatch")` retire puis rejoue l'ensemble, et un resync
+de constatation (`realtime-recovery`) écrit le verdict. Aucun statut n'est
+écrit par la récupération ; une seule par session. L'heuristique des deux
+resyncs dégradés et le canal d'écoute `setRealtimeAuthMismatchListener` ont
+été supprimés — la classe `RealtimeAuthMismatchError` survit pour le
+diagnostic (`lastError`).
+
+**Cycle de vie.** `startSession` ouvre la session de transport
+(`ensureRealtimeSignals` → `openSessionRealtime`). `endSession` :
+`closeSessionRealtime()` (statut `null`, `PB_CONNECT` rangé) →
+`resetSessionRealtime("logout")` (retrait des déclarations) → `purgeIdentity()`
+→ `pbLogout()` côté app. Il n'y a **plus** de `pb.realtime.unsubscribe()`
+global : la map SDK devenue vide, le SDK ferme l'EventSource lui-même.
+La suspension suit le même chemin sans purge. Le signal `PB_CONNECT` et le
+hook `onDisconnect` appartiennent à l'adaptateur pour la vie de l'onglet ;
+leurs observations sortent par `onSessionRealtimeStatus` (`up` à chaque
+connexion, `down` après le debounce de perte stable, `null` à la fermeture)
+et `onSessionRealtimeReconnect` (reconnexions après la première → resync).
+
+**États de souscription.** Le registre ne porte plus `realtimeActive` /
+`realtimeLive` : une déclaration est `declared`, `submitted` (en vol),
+`acked` ou `unacked`. Le verdict de **vivacité** du superviseur (`live`)
+est socket haute et toutes les déclarations accusées ou en vol ; il n'est
+pas un synonyme d'« enregistrée » (ADR 0011 §4). Le statut affiché
+(`connected` / `realtime-unavailable` / `unreachable`) en dérive au resync.
+
+**Sections reprises** : §1 (ordre et propriétaires du cycle de vie), §2
+(fermeture), §3 (deux états au registre), §8 (récupération et filet de
+sécurité). Le contexte d'origine — fuite de l'auth SSE au logout, établissement
+non observable — reste l'explication du besoin.
+
 ## Alternatives rejetées
 
 - **SDK seul, correctif local au logout** : rien n'empêche le prochain store oublié de
@@ -231,6 +281,6 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
 - Le coût assumé : `endSession` coupe toujours la socket (reconnexion à chaque transition,
   quelques centaines de millisecondes), et un redémarrage serveur sans événement `online`
   ne ré-arme qu'au prochain `visibilitychange` ou au filet de sûreté 24 h.
-- La réconciliation reste répartie entre plusieurs propriétaires (SDK, `pb-realtime`,
-  collections, topics custom) : le superviseur realtime unique, qui supprimerait cette
-  classe de bug par construction, est tracé au backlog (`26-11-03_debt_realtime-supervisor-unique`).
+- La réconciliation n'est plus répartie entre plusieurs propriétaires : le
+  superviseur unique (ADR 0011) possède les déclarations et l'adaptateur le
+  SDK, supprimant cette classe de bug par construction.

@@ -198,7 +198,7 @@ and the `SyncParticipant` / `SyncScope` types.
   an incoherent data contract (`syncInitial` without `syncRevalidate`, or no
   data capability at all) fails there too, and the dependency
   rule (no `$lib/stores|services|routes|components` import in `db-sync/**`,
-  zero exception since the `pb-realtime` callbacks inversion). The
+  zero exception since the SSE signal inversion into the adapter). The
   completeness test imports ONLY the app-side bootstrap module
   (`stores/register-sync-stores.ts`) and asserts registry **equality** with
   the expected inventory: a store missing from the bootstrap is as red as a
@@ -222,8 +222,8 @@ skips both modules).
 queries — one code path for boot and login. The lib never learns the
 identity: `isAuthenticated()`, `isStale` and the auth handlers come from the
 wiring (`GlobalState`), the status flows out through `onStatus` (the app
-wires display), and `ensureRealtimeSignals` lets the app arm its SSE
-callbacks without the lib importing `$lib/stores`.
+wires display), and `ensureRealtimeSignals` opens the session transport
+(`openSessionRealtime`) without the lib importing `$lib/stores`.
 
 The orchestrator also owns the pass verdict: `lastSyncAt` holds the timestamp
 of the last COMPLETE network pass and `lastOutcome` its verdict. `onSyncPass`
@@ -270,9 +270,11 @@ resync thresholds and the status writers — is documented in
   and `403`/`404` yield `forbidden` — no status, no modal, the declared lot
   still reconciled (background sync never interrupts the user);
   `status === 0` is a network failure, never a refusal.
-- `endSession()` — the lifecycle is owned here (ADR 0007 §1):
-  `teardownRealtimeSignals()` → `resetSessionRealtime("logout")` →
-  `purgeIdentity()` → `pb.realtime.unsubscribe()`. Each `purgeLocal`
+- `endSession()` — the lifecycle is owned here (ADR 0007 §1, amended):
+  `closeSessionRealtime()` (status `null`, `PB_CONNECT` put away) →
+  `resetSessionRealtime("logout")` → `purgeIdentity()`. There is no
+  `pb.realtime.unsubscribe()`: once the SDK map is empty the SDK closes the
+  EventSource itself. Each `purgeLocal`
   unsubscribes BEFORE clearing its tables, so a delivery already in flight
   cannot land in the cache. The session reset withdraws every declaration
   (public/page-scoped ones included); a collection's app-side map prunes
@@ -281,7 +283,7 @@ resync thresholds and the status writers — is documented in
   `endSession`.
 - `suspend()` / `isSuspended` — freezes a session when another tab changes
   identity in the same browser profile (ADR 0007 §8): cancels the pending
-  resync, tears down the SSE signals and closes the transport, WITHOUT
+  resync, closes the SSE signal and withdraws the declarations, WITHOUT
   purging. `startSession`, `performResync`, `#scheduleResync` and the
   recovery listener become no-ops while suspended.
   The guarantee is scoped to what the orchestrator owns: page-triggered and
@@ -305,7 +307,7 @@ resync thresholds and the status writers — is documented in
   `notifyPageShow` / `notifyOnline` / `notifySseReconnect` /
   `notifyAuthSafety` wired in `main.ts`: 500 ms debounce, 30 s threshold)
   and `performResync`: proactive auth preamble, then an idempotent
-  `ensureRealtimeSignals()` (a boot/login whose PB_CONNECT subscription
+  `ensureRealtimeSignals()` (a boot/login whose `PB_CONNECT` subscription
   failed is repaired by the first network/visibility trigger), then
   `syncRevalidate` of every participant (visitor: public only), then the
   verdict is read from the supervisor and ONE `reconcile()` replays the
@@ -325,7 +327,7 @@ or a declaration refused), and `connected` ONLY on a complete resync AND a
 live stream — a declaration submitted or queued during an in-flight batch
 counts as pending, not dead; `forbidden` (`403`/`404`) reports nothing. The SSE signals
 report the transport itself: `up` on every `PB_CONNECT` (including the first),
-`down` after the 3 s loss debounce, `null` on teardown. `expired` comes from the
+`down` after the 3 s loss debounce, `null` when the session closes. `expired` comes from the
 app wiring of `onAuthError` (401 anywhere, 400 on `authRefresh`) and from any
 401 response.
 
@@ -524,19 +526,17 @@ headers: undefined}))>`, copied from the SDK encoder. `sdkTopicFor()` is that
   `accepted` reconfirms a fact, it does not fabricate one. Per-topic acks do
   not exist: one response covers the batch (ADR 0011).
 - **Connection lifecycle.** The adapter owns `PB_CONNECT` (the SDK has no
-  `onConnect`). `RealtimeService.onDisconnect` has a single owner at a time:
-  the adapter takes it only when the first `onStableDisconnect` listener
-  arrives, and restores the value it found when the last one leaves. The
-  app registers its listener at module load (`onSessionStableDisconnect`), so
-  the adapter takes the property when the session instance is created — after
-  `pb-realtime` armed, whose hook it remembers. A third party that re-takes
-  the property between two batches (the historical signal module does this at
-  each session open/teardown) is dispossessed by the next `submit`: the
-  stable-disconnect hook stays alive for the session. A stable disconnect is
-  debounced (3 s, same value as `pb-realtime.ts`) and leaves through that
-  extra signal, outside the port; it never becomes a batch outcome. A
+  `onConnect`) and `RealtimeService.onDisconnect` for the life of the tab:
+  it takes the property when the first `onStableDisconnect` listener arrives
+  and restores the value it found when the last one leaves. The
+  `session-realtime` hub registers its bridge at instance creation, before any
+  session declares. A stable disconnect is debounced (3 s) and leaves through
+  that extra signal, outside the port; it never becomes a batch outcome. A
   micro-cut healed inside the window emits nothing (the `PB_CONNECT` listener
-  clears the timer).
+  clears the timer). `closeSignal()` puts `PB_CONNECT` away at session end
+  and `ensureConnectSignal()` re-arms it at the next session open (or at the
+  next batch after an external wipe) — the SDK autocloses the socket when the
+  map becomes empty.
 - `submit` calls are serialized so `lastSentSubscriptions` names exactly one
   batch; the first batch of an idle queue starts synchronously (registering
   SDK listeners is a synchronous effect of `subscribe`), later ones wait.
@@ -570,17 +570,25 @@ so the home is a named module rather than the `pb` singleton:
   resets before the identity purge). `reset` drops the settlement listeners for
   `logout`/`identity` and keeps them for `auth-mismatch` (the replay reuses
   the declarations);
-- `sessionRealtimeLive()` is the status verdict (supervisor liveness, socket
-  included) without creating the instance; `onSessionRealtimeAuthMismatch`
-  designates a batch `403` to the orchestrator (owner of the identity reset);
-  `onSessionStableDisconnect` registers the stable-disconnect listener before
-  the instance exists.
+- `sessionRealtimeLive()` is the status verdict (supervisor liveness: socket
+  high AND every declaration `acked`/`submitted`, no instance = socket only),
+  without creating the instance; `sessionRealtimeConnected()` reads the socket
+  alone for diagnostics. `onSessionRealtimeAuthMismatch` designates a batch
+  `403` to the orchestrator (owner of the identity reset).
+- `onSessionRealtimeStatus(listener)` projects the transport state to the app
+  (`"up"` on every `PB_CONNECT`, `"down"` after the stable-disconnect debounce,
+  `null` on session close); it may be registered before the instance exists
+  (GlobalState does so at module load) and the bridge is attached at creation.
+  `onSessionRealtimeReconnect(listener)` fires on every connection AFTER the
+  first of the session — the resync trigger `main.ts` wires.
+  `openSessionRealtime()` / `closeSessionRealtime()` are the session-open and
+  session-close signals (`ensureRealtimeSignals` delegates to the former).
 
 A collection declaration's `isLive()` is derived from the supervisor
 (`diagnostics()` filtered on the collection's keys + `transport.connected`),
-never from a local SDK map. `unsubscribeAll`/`forgetSubscriptions` silence the
-handlers and clear the app-side map; the declaration itself lives for the
-session, so the session teardown is what withdraws it from the transport.
+never from a local SDK map. `unsubscribeAll` silences the handlers and clears
+the app-side map; the declaration itself lives for the session, so the session
+teardown is what withdraws it from the transport.
 
 `peekSessionRealtime()` reads the instance without creating it — a status
 read (or any app-side introspection) must not arm the transport as a side
@@ -924,10 +932,10 @@ sequenceDiagram
 | `session-orchestrator.ts`  | Session orchestrator (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity`                  |
 | `pb-types.ts`              | Shared TypeScript types (`PbDoc`, `PbFetchOptions`, `PbSyncOptions`…)                                            |
 | `pb-sync.ts`               | Barrel export — single entry point for stores                                                                    |
-| `pb-realtime.ts`           | SSE connection signals (`initRealtimeSignals` / `teardownRealtimeSignals`)                                       |
 | `presence.ts`              | Derived connectivity — pure reducer over dated observations (no imports, no timers)                              |
 | `realtime-supervisor.ts`   | Realtime declarations + batch submissions — pure nucleus over an injected four-member port (no imports)          |
 | `realtime-transport.ts`    | PocketBase adapter of the port — topic translation, per-declaration handles, `PB_CONNECT` + debounced disconnect |
+| `session-realtime.ts`      | Session wiring — one supervisor/transport instance, status projection, `open`/`close`/`reset` session signals    |
 | `read-observations.ts`     | Read outcomes emitted by `runFetch` (`ok` / `transport-failure`) — pure seam, no imports                         |
 | `presence-runtime.ts`      | Browser `online`/`offline` wiring + health probe while the server is unreachable                                 |
 | `aw-db.ts`                 | Dexie database schema (`EnkaDB`) + `syncMeta` cursor table                                                       |

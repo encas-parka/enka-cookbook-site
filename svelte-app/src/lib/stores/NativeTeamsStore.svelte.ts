@@ -7,10 +7,23 @@ import { toastService } from "$lib/services/toast.service.svelte";
 import { globalState } from "./GlobalState.svelte";
 import { pb, db, syncRegistry } from "$lib/db-sync/pb-sync";
 import {
+  getSessionRealtime,
+  peekSessionRealtime,
+} from "$lib/db-sync/session-realtime";
+import {
   createWithIntent,
   newPbId,
   type IntentKey,
 } from "$lib/db-sync/intent-key";
+
+/**
+ * Clé et topic de la déclaration de session du SSE `teams` : fixes et
+ * uniques, ils remplacent le handle et le compteur de génération que le
+ * store portait lui-même. La déclaration appartient à la session — un reset
+ * la retire, une redéclaration à cible égale la remplace sans l'empiler.
+ */
+const TEAMS_DECLARATION_KEY = "teams";
+const TEAMS_DECLARATION_TOPIC = "teams/*";
 
 /**
  * Interface pour les préférences d'une équipe.
@@ -72,14 +85,6 @@ export class NativeTeamsStore {
   #isInitialized = $state(false);
   /** Dernière passe réseau : null avant la première, true si échouée. */
   #syncFailed = $state<boolean | null>(null);
-  #realtimeUnsubscribe: (() => Promise<void>) | null = null;
-  /**
-   * Génération de la déclaration realtime : tout reset/destroy l'incrémente.
-   * Une souscription qui se résout après une invalidation referme son handle
-   * au lieu de l'assigner — sinon un reset en vol laisserait un listener
-   * vivant sur une déclaration crue morte (ADR 0007 §1).
-   */
-  #realtimeGeneration = 0;
 
   /**
    * Génération d'identité du cache équipes : `destroy()` l'incrémente
@@ -101,9 +106,9 @@ export class NativeTeamsStore {
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant sans collection
-    // déclarée — teams est syncée à la main (getFullList + subscribe), sans
-    // createSyncCollection. La purge passe par destroy() : seul teardown que
-    // le store expose (désabonnement + vidage table Dexie).
+    // déclarée — teams est syncée à la main (getFullList + déclaration SSE),
+    // sans createSyncCollection. La purge passe par destroy() : seul teardown
+    // que le store expose (vidage table Dexie).
     const store = this;
     syncRegistry.register({
       id: "teams",
@@ -112,12 +117,10 @@ export class NativeTeamsStore {
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
       setupRealtime: () => store.setupRealtime(),
-      resetRealtime: () => {
-        // Le transport a été vidé : le handle est mort, on l'oublie sans
-        // l'appeler. `setupRealtime` re-souscrira au ré-armement.
-        store.#realtimeGeneration++;
-        store.#realtimeUnsubscribe = null;
-      },
+      // La déclaration SSE appartient à la session : c'est
+      // `resetSessionRealtime("logout" | "identity")` qui la retire du
+      // transport. Aucun handle app-side à oublier.
+      resetRealtime: () => {},
       purgeLocal: () => store.destroy(),
       // `teams` n'a pas de curseur : la revalidation est déjà un full qui
       // purge les équipes absentes. Le départ d'une équipe (retrait de son
@@ -125,12 +128,31 @@ export class NativeTeamsStore {
       // collections à curseur le sont par `resetCursor` + full.
       resetCursorAndSync: () => store.syncRevalidate(),
       get realtimeActive() {
-        return store.#realtimeUnsubscribe !== null;
+        return store.#declarationRegistered();
       },
       get realtimeLive() {
-        return store.#realtimeUnsubscribe !== null && pb.realtime.isConnected;
+        // Lecture d'état du registre : ne jamais créer la session (elle
+        // armerait le transport comme effet de bord).
+        return (
+          peekSessionRealtime()?.supervisor.liveFor([TEAMS_DECLARATION_KEY]) ??
+          false
+        );
       },
     });
+  }
+
+  /**
+   * La déclaration `teams` vit-elle encore au superviseur ? Après un reset de
+   * session, l'ensemble est vidé : une livraison déjà en file le constate et
+   * n'écrit plus rien dans l'état d'identité suivant.
+   */
+  #declarationRegistered(): boolean {
+    return (
+      peekSessionRealtime()
+        ?.diagnostics()
+        .some((declaration) => declaration.key === TEAMS_DECLARATION_KEY) ??
+      false
+    );
   }
 
   // Getters simples
@@ -291,26 +313,49 @@ export class NativeTeamsStore {
   }
 
   /**
-   * Phase 3 : Configure les abonnements realtime via PB SSE
+   * Phase 3 : déclare le SSE `teams` à la session. Le superviseur traduit la
+   * déclaration en souscription SDK et la ré-inscrit après un wipe ; le store
+   * ne détient ni handle ni compteur de génération. Un changement d'équipe
+   * reçu en direct déclenche le même rafraîchissement complet qu'auparavant.
    */
   async setupRealtime(): Promise<void> {
     if (!globalState.isAuthenticated) {
       return;
     }
-
-    if (this.#realtimeUnsubscribe) {
-      console.log("[NativeTeamsStore] Realtime déjà configuré");
+    const userId = globalState.userId;
+    if (!userId) {
       return;
     }
 
-    try {
-      await this.#setupRealtimeInternal();
-      console.log("[NativeTeamsStore] Realtime configuré");
-    } catch (err) {
-      // Un échec realtime n'est pas un état de page : StatusBar / bannière.
-      console.error("[NativeTeamsStore] SetupRealtime error:", err);
-      throw err;
-    }
+    getSessionRealtime().declare({
+      key: TEAMS_DECLARATION_KEY,
+      topic: TEAMS_DECLARATION_TOPIC,
+      onEvent: (event) => {
+        // Reset de session pendant que la livraison était en file : la
+        // déclaration est partie avant tout `await`, la passe ne doit pas
+        // repeupler l'état de l'identité sortante (ADR 0007 §1).
+        if (!this.#declarationRegistered()) return;
+        if (globalState.userId !== userId) return;
+
+        const payload = event as {
+          action?: string;
+          record?: { id?: string };
+        };
+        console.log(
+          "[NativeTeamsStore] ⚡️ Realtime event:",
+          payload.action,
+          payload.record?.id,
+        );
+
+        // Refresh complet pour simplifier (les relations members rendent
+        // la mise à jour incrémentale risquée). Un échec reste un état de
+        // transport : il ne se propage pas en rejet non géré du handler SSE.
+        void this.#loadTeams().catch((err) => {
+          console.error("[NativeTeamsStore] Realtime refresh error:", err);
+        });
+      },
+    });
+    console.log("[NativeTeamsStore] déclaration SSE");
   }
 
   /**
@@ -393,52 +438,6 @@ export class NativeTeamsStore {
       this.#teams.set(rawTeam.id, enriched);
       await db.nativeTeams.put(enriched);
     }
-  }
-
-  async #setupRealtimeInternal(): Promise<void> {
-    // Garde structurelle : le handle d'abonnement EST l'état « enregistrée ».
-    // Nettoyer l'abonnement précédent si nécessaire.
-    const generation = ++this.#realtimeGeneration;
-    const previous = this.#realtimeUnsubscribe;
-    this.#realtimeUnsubscribe = null;
-    if (previous) {
-      try {
-        await previous();
-      } catch (err) {
-        console.debug(
-          "[NativeTeamsStore] Désabonnement précédent échoué:",
-          err,
-        );
-      }
-    }
-    // Invalidée pendant le teardown de l'ancien handle : ne pas souscrire
-    // pour une déclaration qui n'est plus courante.
-    if (generation !== this.#realtimeGeneration) return;
-
-    // S'abonner aux changements sur la collection teams
-    // PB SSE : les API rules filtrent déjà les teams visibles
-    const unsub = await pb.collection("teams").subscribe("*", async (e) => {
-      console.log(
-        "[NativeTeamsStore] ⚡️ Realtime event:",
-        e.action,
-        e.record?.id,
-      );
-
-      // Refresh complet pour simplifier (les relations members rendent
-      // la mise à jour incrémentale risquée)
-      await this.#loadTeams();
-    });
-    if (generation !== this.#realtimeGeneration) {
-      // Handle tardif d'une déclaration invalidée : on le referme sans
-      // l'assigner, sinon le teardown ne le fermerait plus jamais.
-      try {
-        await unsub();
-      } catch (err) {
-        console.debug("[NativeTeamsStore] late-close SSE échoué:", err);
-      }
-      return;
-    }
-    this.#realtimeUnsubscribe = unsub;
   }
 
   // =============================================================================
@@ -655,14 +654,9 @@ export class NativeTeamsStore {
     // une réponse tardive ne doit ni repeupler la carte ni la table de
     // l'identité sortante.
     this.#identityGeneration++;
-    // Invalide une souscription en vol : un handle tardif se refermera au
-    // lieu de repeupler la déclaration après la purge.
-    this.#realtimeGeneration++;
-    const unsub = this.#realtimeUnsubscribe;
-    this.#realtimeUnsubscribe = null;
-    if (unsub) {
-      await unsub();
-    }
+    // La déclaration SSE appartient à la session : son retrait est le fait
+    // de `resetSessionRealtime`, pas de cette purge. La garde d'identité
+    // ci-dessus couvre une livraison qui aurait déjà passé celle du handler.
     this.#teams.clear();
     await db.nativeTeams.clear();
     this.#isInitialized = false;

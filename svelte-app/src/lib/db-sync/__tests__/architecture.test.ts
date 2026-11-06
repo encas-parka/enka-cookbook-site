@@ -222,13 +222,6 @@ interface RealtimeSite {
 
 const REALTIME_SITES: readonly RealtimeSite[] = [
   {
-    file: "lib/stores/NativeTeamsStore.svelte.ts",
-    symbol: "#setupRealtimeInternal",
-    owner: "supervisor",
-    reason:
-      "SSE `teams` seulement : l'état des équipes reste chargé à la main (dette fichée), la souscription devient une déclaration.",
-  },
-  {
     file: "lib/db-sync/pb-realtime.ts",
     symbol: "armRealtimeSignals",
     owner: "adapter",

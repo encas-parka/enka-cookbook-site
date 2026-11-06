@@ -446,6 +446,10 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     await authMock.loginWithPassword("old@dev.local", "x");
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
+    // Les déclarations sont soumises par le superviseur APRÈS l'armement des
+    // participants (le verdict de statut n'attend pas le POST, ADR 0011) : un
+    // tour laisse le lot s'enregistrer auprès du transport avant la livraison.
+    await waitForTick(1);
 
     const liveId = "eventlive000001";
     currentFakePb().emit(

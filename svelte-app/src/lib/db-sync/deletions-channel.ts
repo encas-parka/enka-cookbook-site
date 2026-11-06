@@ -11,9 +11,12 @@
  * - `createSyncCollection` sur `db.deletions` fournit le fetch delta/full, le
  *   curseur `syncMeta` et le miroir de table. Il n'est PAS utilisé pour le
  *   SSE : le handler générique se contente de miroiter la tombstone, sans
- *   purger la cible. Le canal gère donc sa propre souscription SSE (extension
- *   documentée, aucun changement du cœur `runFetch`/SSE générique) pour
- *   consommer chaque tombstone à l'arrivée.
+ *   purger la cible. Le canal **déclare** donc sa propre cible au superviseur
+ *   de session (topic fixe `deletions/*`, handler = purgeur) : la durée de vie
+ *   de la souscription est celle de la session, comme pour les collections.
+ *   Il ne détient ni handle SDK ni compteur de génération : un reset de
+ *   session retire la déclaration, et la voie de données ci-dessous ferme la
+ *   livraison pendant une purge d'identité.
  * - Les tombstones restent en table locale (miroir du serveur, purgées par le
  *   cron serveur à 90 j et par `purgeLocal` aux transitions d'identité) :
  *   vider la table localement ferait repartir le fallback générique « delta
@@ -41,6 +44,7 @@ import { pb } from "./pb";
 import { db, type EnkaDB, type DeletionRecord } from "./aw-db";
 import { createSyncCollection, localTableFor } from "./pb-collection";
 import { syncRegistry, type SyncParticipant } from "./registry";
+import { getSessionRealtime, peekSessionRealtime } from "./session-realtime";
 
 /**
  * Participant du canal — expose `drain()` en plus du contrat registre pour
@@ -80,18 +84,22 @@ export function createDeletionsChannel(
   /** Tentatives échouées par id — borne le rejeu d'une cible corrompue. */
   const attempts = new Map<string, number>();
   /**
-   * Handle de la souscription SSE du canal — il EST l'état « enregistrée »
-   * (le canal ne passe pas par le `subscribe` générique de la collection :
-   * son handler purge la cible, pas seulement le miroir).
+   * Clé et topic de la déclaration de session : fixes et uniques, ils
+   * remplacent le handle et le compteur de génération que le canal portait
+   * lui-même. Une redéclaration à cible égale ne change pas l'état au
+   * superviseur, un reset de session la retire du transport.
    */
-  let unsubscribeRealtime: (() => Promise<void>) | null = null;
+  const DECLARATION_KEY = "deletions";
+  const DECLARATION_TOPIC = "deletions/*";
   /**
-   * Génération de la souscription : tout reset/teardown l'incrémente. Une
-   * `subscribe` qui se résout après une invalidation referme son handle au
-   * lieu de le publier — sinon le teardown perdrait le listener vivant et
-   * `realtimeActive` mentirait sur un transport mort.
+   * Voie de données : ouverte par `setupRealtime`, fermée par `purgeLocal`.
+   * Une livraison démarre toujours avant la purge (même microtask au plus
+   * tôt) ; ce drapeau, lu après chaque attente, garantit qu'aucune ne se
+   * poursuit dans le cache de l'identité suivante. Ce n'est pas un compteur
+   * de génération : la durée de vie de la déclaration appartient au
+   * superviseur, ce drapeau ne garde que l'écriture.
    */
-  let realtimeGeneration = 0;
+  let deliveryAllowed = false;
 
   /**
    * Purge la cible d'une tombstone dans la table Dexie résolue par
@@ -153,6 +161,55 @@ export function createDeletionsChannel(
   }
 
   /**
+   * La déclaration vit-elle encore au superviseur ? Après un `reset` de
+   * session, l'ensemble est vidé avant tout `await` : une livraison déjà
+   * commencée le constate et n'écrit plus rien.
+   */
+  function declarationRegistered(): boolean {
+    return (
+      peekSessionRealtime()
+        ?.diagnostics()
+        .some((diagnostic) => diagnostic.key === DECLARATION_KEY) ?? false
+    );
+  }
+
+  /**
+   * Applique un événement de tombstone. `delete` vient du cron serveur (le
+   * miroir local s'aligne, la cible n'est pas touchée) ; toute autre action
+   * miroite AVANT de purger la cible (ADR 0008 §4), puis vérifie que la
+   * livraison appartient toujours à la session et à l'identité courantes.
+   */
+  async function handleEvent(event: {
+    action: string;
+    record: DeletionRecord;
+  }): Promise<void> {
+    if (!deliveryAllowed || !declarationRegistered()) return;
+    const record = event.record;
+    if (event.action === "delete") {
+      // Le cron serveur purge une vieille tombstone : nettoyer le miroir
+      // local sans toucher à la cible.
+      try {
+        await database.deletions.delete(record.id);
+      } catch (err) {
+        console.debug("[deletions] purge miroir échouée", err);
+      }
+      return;
+    }
+    // Miroir AVANT la purge : une réponse de fetch en vol qui atterrit après
+    // ce point lit la tombstone dans sa transaction et renonce à réinsérer la
+    // ligne (ADR 0008 §4).
+    try {
+      await database.deletions.put(record);
+    } catch (err) {
+      console.debug("[deletions] miroir SSE échoué", err);
+    }
+    // Purge intercalée pendant le miroir, ou déclaration retirée par un
+    // reset de session : la cible de l'identité suivante n'est pas purgée.
+    if (!deliveryAllowed || !declarationRegistered()) return;
+    await consumeTombstone(record, "SSE ");
+  }
+
+  /**
    * Consomme les tombstones locales : purge chaque cible non encore traitée.
    * Relit la table entière (idempotent, Set de déduplication) — les
    * tombstones ne sont pas retirées de la table (miroir serveur).
@@ -189,99 +246,65 @@ export function createDeletionsChannel(
     },
 
     /**
-     * Souscription SSE propre au canal (le subscribe générique ne purge
-     * pas la cible). Chaque tombstone reçue est purgée immédiatement et
-     * marquée consommée ; les actions `delete` (cron serveur) retirent le
-     * miroir local.
+     * Déclare la cible `deletions/*` au superviseur (le subscribe générique
+     * de la collection ne purge pas la cible). Chaque tombstone reçue est
+     * purgée immédiatement et marquée consommée ; les actions `delete` (cron
+     * serveur) retirent le miroir local. Idempotent : la déclaration de
+     * session survit au passage, seul le reset la retire.
      */
     async setupRealtime() {
-      if (unsubscribeRealtime) {
-        console.log("[deletions] realtime déjà configuré");
+      // Rouvre la voie de données : un login après purge repart d'un état
+      // propre, la déclaration éventuellement encore portée par la session
+      // reste valable.
+      deliveryAllowed = true;
+      if (declarationRegistered()) {
+        console.log("[deletions] realtime déjà déclaré");
         return;
       }
-      const generation = ++realtimeGeneration;
-      const unsub = await pbClient
-        .collection("deletions")
-        .subscribe("*", async (event) => {
-          // Mandat de livraison : la génération de la souscription qui a
-          // livré l'événement, capturée à l'armement (donc avant toute
-          // attente). `purgeLocal`/`resetRealtime` l'incrémentent : une
-          // livraison tardive — y compris une qui démarre après la purge —
-          // voit diverger le token et ne touche ni au miroir ni à une cible.
-          const deliveryGeneration = generation;
-          if (deliveryGeneration !== realtimeGeneration) return;
-          const record = event.record as unknown as DeletionRecord;
-          if (event.action === "delete") {
-            // Le cron serveur purge une vieille tombstone : nettoyer le
-            // miroir local sans toucher à la cible.
-            try {
-              await database.deletions.delete(record.id);
-            } catch (err) {
-              console.debug("[deletions] purge miroir échouée", err);
-            }
-            return;
-          }
-          // Miroir AVANT la purge : une réponse de fetch en vol qui atterrit
-          // après ce point lit la tombstone dans sa transaction et renonce
-          // à réinsérer la ligne (ADR 0008 §4).
-          try {
-            await database.deletions.put(record);
-          } catch (err) {
-            console.debug("[deletions] miroir SSE échoué", err);
-          }
-          // Purge intercalée pendant le miroir : ne pas purger une cible de
-          // la nouvelle identité avec une tombstone de la sortante.
-          if (deliveryGeneration !== realtimeGeneration) return;
-          await consumeTombstone(record, "SSE ");
-        });
-      if (generation !== realtimeGeneration) {
-        // Invalidée pendant l'établissement : le handle n'appartient plus à
-        // la déclaration courante, on le referme sans l'assigner.
-        try {
-          await unsub();
-        } catch (err) {
-          console.debug("[deletions] late-close SSE échoué", err);
-        }
-        return;
-      }
-      unsubscribeRealtime = unsub;
-      console.log("[deletions] souscription SSE établie");
+      getSessionRealtime().declare({
+        key: DECLARATION_KEY,
+        topic: DECLARATION_TOPIC,
+        onEvent: (event) => {
+          void handleEvent(event as { action: string; record: DeletionRecord });
+        },
+      });
+      console.log("[deletions] déclaration SSE");
     },
 
     /**
-     * Purge d'identité : désabonne le SSE, vide le Set de consommation et
-     * vide la table `deletions` + ses curseurs (les tombstones visibles
-     * dépendent du grant). Le prochain login repart d'un fetch complet.
+     * Purge d'identité : ferme la voie de données (une livraison en vol ne
+     * s'écrit pas dans le cache suivant), vide le Set de consommation et la
+     * table `deletions` + ses curseurs (les tombstones visibles dépendent du
+     * grant). La déclaration appartient à la session : son retrait est le
+     * fait de `reset`, pas de cette purge. Le prochain login repart d'un
+     * fetch complet et `setupRealtime` rouvre la voie.
      */
     async purgeLocal() {
+      deliveryAllowed = false;
       processed.clear();
       attempts.clear();
-      realtimeGeneration++;
-      const unsub = unsubscribeRealtime;
-      unsubscribeRealtime = null;
-      if (unsub) {
-        try {
-          await unsub();
-        } catch (err) {
-          console.debug("[deletions] désabonnement SSE échoué", err);
-        }
-      }
       await collection.clearLocal();
     },
 
+    /** Vrai dès que la session porte la déclaration (état, pas socket). */
     get realtimeActive() {
-      return unsubscribeRealtime !== null;
+      return declarationRegistered();
     },
 
-    resetRealtime(): void {
-      // Wipe global du transport : le handle est mort, on l'oublie sans
-      // l'appeler. `purgeLocal` garde son rôle (désabonnement + purge).
-      realtimeGeneration++;
-      unsubscribeRealtime = null;
-    },
+    /**
+     * Rien à oublier app-side : la déclaration vit au superviseur, qui la
+     * ré-inscrit après un wipe du transport. Le canal ne détient plus de
+     * handle à invalider ; la voie de données reste ouverte (même identité).
+     */
+    resetRealtime(): void {},
 
+    /**
+     * Vivacité du direct : socket haute et déclaration accusée ou en vol
+     * (règle du superviseur, la même que pour une collection).
+     */
     get realtimeLive() {
-      return unsubscribeRealtime !== null && pbClient.realtime.isConnected;
+      const session = peekSessionRealtime();
+      return session !== null && session.supervisor.liveFor([DECLARATION_KEY]);
     },
 
     drain,

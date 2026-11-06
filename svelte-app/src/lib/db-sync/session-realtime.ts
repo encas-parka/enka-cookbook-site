@@ -162,6 +162,15 @@ export function getSessionRealtime(): SessionRealtime {
 }
 
 /**
+ * Instance de session **si elle existe déjà** : ne crée rien. Les lectures
+ * d'état (registre, diagnostics d'un participant) doivent pouvoir constater
+ * l'absence de session sans armer le transport comme effet de bord.
+ */
+export function peekSessionRealtime(): SessionRealtime | null {
+  return session;
+}
+
+/**
  * Réconcilie l'ensemble des déclarations si une session temps réel existe.
  * Ne crée rien : un orchestrateur sans aucune déclaration n'arme pas le
  * transport.

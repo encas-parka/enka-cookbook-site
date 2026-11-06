@@ -288,8 +288,11 @@ Pendant la suspension, `startSession`, `performResync`, les déclencheurs
 (`#scheduleResync`), le ré-armement realtime et la récupération 403 sont des
 no-ops. La fermeture d'une session (logout local ou externe) retire ses
 déclarations au superviseur — topic utilisateur compris — **avant** que
-`pbLogout()` n'efface l'authentification ; une livraison tardive du topic
-d'une session close est ignorée par la garde d'identité du handler
+`pbLogout()` n'efface l'authentification. Un changement d'identité **sans**
+`logout()` (réauth autre compte après expiration) retire aussi le topic
+`user_*` de l'identité précédente : la clé porte l'identité, une nouvelle clé
+ne remplacerait pas l'ancienne. Une livraison tardive du topic d'une session
+close est ignorée par la garde d'identité du handler
 ([`db-sync/README.md`](../svelte-app/src/lib/db-sync/README.md) § _User topic
 (session declaration)_). **La garantie porte sur ce que l'orchestrateur
 possède** : les fetchs
@@ -302,25 +305,20 @@ le handler SSE revérifient. Le cache de l'identité sortante reste visible sans
 purge — l'utilisateur tranche. `endSession` lève la suspension (le login
 suivant repart d'un état neuf).
 
-**403 realtime résiduel** (`isSameAuth`) : `pb-collection` le classe
-`RealtimeAuthMismatchError` et l'orchestrateur fait **une** récupération
-bornée par session. Ce n'est pas un simple `unsubscribe()` : le protocole
-réconcilie les trois registres app-side — `resetRealtime()` des participants
-(invalidation sans handles SDK), `pb.realtime.unsubscribe()`, reset des
-signaux (`pb.realtime.resetRealtimeSignals()`, handle mort oublié), ré-armement
-des signaux puis de toutes les déclarations. La récupération n'écrit **aucun
-statut** : un resync de constatation (`realtime-recovery`) écrit `connected`
-ou `realtime-unavailable`. Un second 403 ne récupère plus : log dégradé, pas
-de boucle, pas de rechargement forcé.
-
-Le SDK re-soumet seul toute la map à chaque `PB_CONNECT` ; un `403` `isSameAuth`
-sur cette re-soumission n'atteint aucune promesse de l'app. Filet : **deux
-resyncs consécutifs** qui constatent, socket haute, une déclaration
-**enregistrée** (`realtimeActive`) et **non vivante** (`realtimeLive` faux)
-déclenchent la même récupération bornée (une par session), sans statut propre
-— la passe de constatation tranche. Si le refus ferme l'EventSource
-(`isConnected` faux), le filet ne s'arme pas : le statut reste
-`realtime-unavailable` et la reprise appartient au superviseur unique.
+**403 realtime résiduel** (`isSameAuth`) : il est vu par le superviseur comme
+l'issue d'un lot (`session-realtime.ts` désigne le `403` à l'orchestrateur).
+L'orchestrateur fait **une** récupération par session, en une séquence :
+`reset("auth-mismatch")` — les déclarations sont conservées, retirées du
+transport puis rejouées en un lot — puis un resync de constatation
+(`realtime-recovery`). Le signal de connexion appartient à l'adaptateur et
+survit au retrait des topics de données (pas de wipe global, pas de reset de
+signaux). La récupération n'écrit **aucun statut** : le resync de constatation
+écrit `connected` ou `realtime-unavailable`. Un second 403 journalise et ne
+programme rien — pas de boucle, pas de rechargement forcé. L'heuristique
+« déclaration enregistrée mais non vivante » a disparu : un refus de transport
+laisse les déclarations en vol et attend la reconnexion (`PB_CONNECT` →
+réconciliation unique), un refus de protocole est une issue, pas un état
+déduit.
 
 ## 7. Points ouverts de la revue
 

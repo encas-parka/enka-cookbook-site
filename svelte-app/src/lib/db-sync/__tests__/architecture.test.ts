@@ -222,13 +222,6 @@ interface RealtimeSite {
 
 const REALTIME_SITES: readonly RealtimeSite[] = [
   {
-    file: "lib/db-sync/deletions-channel.ts",
-    symbol: "setupRealtime",
-    owner: "supervisor",
-    reason:
-      "Canal tombstone : la déclaration porte le topic `deletions` et son purgeur, même durée de vie que la session.",
-  },
-  {
     file: "lib/stores/NativeTeamsStore.svelte.ts",
     symbol: "#setupRealtimeInternal",
     owner: "supervisor",

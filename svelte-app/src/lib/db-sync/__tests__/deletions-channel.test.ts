@@ -11,7 +11,10 @@
  *  - mapping complet targetCollection → table Dexie (11 collections +
  *    share_links) ;
  *  - tolérance : collection inconnue / notifications → no-op, jamais throw ;
- *  - purge d'identité : table `deletions` vidée + SSE désabonné ;
+ *  - la tombstone reçue en direct passe par le superviseur de session
+ *    (déclaration `deletions/*`), miroir puis purge de la cible ;
+ *  - purge d'identité : table `deletions` vidée, voie de données fermée ; la
+ *    déclaration appartient à la session et un reset la retire ;
  *  - les tombstones restent en table (miroir) après purge de la cible.
  */
 
@@ -29,6 +32,10 @@ import {
   createDeletionsChannel,
   type DeletionsChannel,
 } from "$lib/db-sync/deletions-channel";
+import {
+  getSessionRealtime,
+  resetSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 import type { DeletionRecord } from "$lib/db-sync/aw-db";
 
@@ -71,6 +78,7 @@ describe("canal deletions", () => {
   let channel: DeletionsChannel;
 
   beforeEach(async () => {
+    await resetSessionRealtime("logout");
     currentFakePb().reset();
     await clearDexie();
     await db.deletions.clear();
@@ -116,9 +124,19 @@ describe("canal deletions", () => {
     expect(await db.deletions.get(second.id)).toBeDefined();
   });
 
-  it("purge SSE — une tombstone reçue en direct purge la cible", async () => {
+  it("purge SSE — une tombstone reçue en direct purge la cible, via le superviseur", async () => {
     await putRow("products", { id: "product00000003" });
     await channel.setupRealtime();
+    await waitForTick(2);
+
+    // La cible est déclarée à la session (topic fixe, clé stable) et accusée.
+    const declaration = getSessionRealtime()
+      .diagnostics()
+      .find((diagnostic) => diagnostic.key === "deletions");
+    expect(declaration).toMatchObject({
+      topic: "deletions/*",
+      state: "acked",
+    });
     expect(channel.realtimeActive).toBe(true);
 
     const stone = makeTombstone({
@@ -217,48 +235,61 @@ describe("canal deletions", () => {
     }
   });
 
-  it("resetRealtime pendant l'établissement referme le handle tardif sans l'assigner", async () => {
-    const fake = currentFakePb();
-    const originalCollection = fake.collection;
-    let release!: (unsub: () => Promise<void>) => void;
-    const handle = vi.fn(async () => {});
-    fake.collection = function (name: string) {
-      if (name !== "deletions") return originalCollection.call(fake, name);
-      return {
-        subscribe: () =>
-          new Promise<() => Promise<void>>((resolve) => {
-            release = resolve;
-          }),
-      } as unknown as ReturnType<typeof originalCollection>;
-    } as typeof fake.collection;
+  it("reset de session — la déclaration est retirée, une livraison tardive est sans effet", async () => {
+    await putRow("products", { id: "product00000012" });
+    const stone = makeTombstone({
+      targetCollection: "products",
+      targetId: "product00000012",
+    });
 
-    try {
-      const attempt = channel.setupRealtime();
-      // En vol : rien n'est encore enregistré.
-      expect(channel.realtimeActive).toBe(false);
+    await channel.setupRealtime();
+    await waitForTick(2);
+    expect(channel.realtimeActive).toBe(true);
 
-      // Wipe SDK pendant l'établissement : la déclaration app-side est
-      // invalidée, le handle résolu ne doit pas être publié.
-      channel.resetRealtime!();
-      release(handle);
-      await attempt;
+    await resetSessionRealtime("logout");
 
-      expect(handle).toHaveBeenCalledTimes(1);
-      expect(channel.realtimeActive).toBe(false);
-    } finally {
-      fake.collection = originalCollection;
-    }
+    // Reset : la déclaration quitte le superviseur et le transport.
+    expect(channel.realtimeActive).toBe(false);
+    expect(
+      getSessionRealtime()
+        .diagnostics()
+        .some((diagnostic) => diagnostic.key === "deletions"),
+    ).toBe(false);
+
+    // Livraison tardive : plus d'écouteur, ni miroir ni cible touchés.
+    currentFakePb().emit("deletions", "create", stone);
+    await waitForTick(5);
+
+    expect(await rowExists("products", "product00000012")).toBe(true);
+    expect(await db.deletions.get(stone.id)).toBeUndefined();
   });
 
-  it("purge d'identité — vide la table deletions, désabonne le SSE", async () => {
+  it("purge d'identité — vide la table deletions et ferme la voie de données", async () => {
     await db.deletions.put(makeTombstone());
     await db.deletions.put(makeTombstone());
     await channel.setupRealtime();
+    await waitForTick(2);
     expect(channel.realtimeActive).toBe(true);
 
     await channel.purgeLocal();
 
     expect(await db.deletions.count()).toBe(0);
+    // La déclaration appartient à la session : la purge ne la retire pas.
+    expect(channel.realtimeActive).toBe(true);
+
+    // Une tombstone livrée après la purge n'écrit ni miroir ni cible.
+    await putRow("products", { id: "product00000013" });
+    const stone = makeTombstone({
+      targetCollection: "products",
+      targetId: "product00000013",
+    });
+    currentFakePb().emit("deletions", "create", stone);
+    await waitForTick(5);
+
+    expect(await rowExists("products", "product00000013")).toBe(true);
+    expect(await db.deletions.get(stone.id)).toBeUndefined();
+
+    await resetSessionRealtime("logout");
     expect(channel.realtimeActive).toBe(false);
   });
 

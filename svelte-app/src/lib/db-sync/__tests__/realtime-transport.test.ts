@@ -127,6 +127,25 @@ describe("submit — issue d'un lot", () => {
     expect(sdk.listenerCount("events")).toBe(1);
   });
 
+  it("un 5xx est un refus de protocole, pas un échec de transport", async () => {
+    const { sdk, client } = createFake();
+    const transport = createRealtimeTransport(client);
+    connected(sdk);
+
+    const submission = transport.submit([declaration("events")]);
+    await waitForSendCount(sdk, 1);
+    sdk.respond(500);
+
+    const outcome = await submission;
+    expect(outcome.status).toBe("rejected");
+    expect((outcome as { error: unknown }).error).toMatchObject({
+      status: 500,
+    });
+    // Le lot refusé est nettoyé, comme pour un 4xx : laisser l'écouteur
+    // « en vol » éternellement mentirait sur la livraison.
+    expect(sdk.listenerCount("events")).toBe(0);
+  });
+
   it("un échec de transport rejette la promesse, pas une issue de lot", async () => {
     const { sdk, client } = createFake();
     const transport = createRealtimeTransport(client);

@@ -57,6 +57,11 @@ function sdkKeys(pb: PocketBase): string[] {
   return Object.keys(subscriptions);
 }
 
+/** `clientId` runtime du RealtimeService (absent des typings publics). */
+function currentClientId(pb: PocketBase): string {
+  return (pb.realtime as unknown as { clientId?: string }).clientId ?? "";
+}
+
 /**
  * Établit la connexion d'un transport : le premier `subscribe` a ouvert la
  * socket, il reste à émettre `PB_CONNECT` puis à acquitter le POST.
@@ -226,6 +231,43 @@ describe("issue de lot vue depuis l'adaptateur", () => {
     // La socket est basse : un classement sur cet état manquerait le refus.
     expect(pb.realtime.isConnected).toBe(false);
     expect(sdkKeys(pb)).toEqual([]);
+  });
+
+  it("recycleSocket libère la socket : le prochain envoi part avec un clientId neuf", async () => {
+    const harness = createHarness();
+    const pb = createClient(harness);
+    const transport = createRealtimeTransport(pb);
+    // Le superviseur enregistre `onConnect` : le signal est armé et la
+    // première connexion s'ouvre.
+    transport.onConnect(() => {});
+
+    const firstSource = await waitForEventSources(1);
+    firstSource.emitConnect("client-1");
+    await waitForRequests(harness, 1);
+    harness.respond(204);
+    await vi.waitFor(() => expect(pb.realtime.isConnected).toBe(true));
+
+    const accepted = transport.submit([{ key: "events", topic: "events/*" }]);
+    await waitForRequests(harness, 2);
+    harness.respond(204);
+    await accepted;
+    expect(currentClientId(pb)).toBe("client-1");
+
+    // Récupération auth-mismatch : la socket est libérée puis le signal est
+    // ré-armé. Le SDK ouvre une nouvelle connexion — nouveau `clientId` —
+    // parce que la map a été vidée et `disconnect()` a effacé l'identité.
+    const recycling = transport.recycleSocket();
+    const secondSource = await waitForEventSources(2);
+    expect(firstSource.closed).toBe(true);
+    secondSource.emitConnect("client-2");
+    await waitForRequests(harness, 3);
+    expect(harness.requests[2]!.body.clientId).toBe("client-2");
+    expect(harness.requests[2]!.body.subscriptions).toEqual(["PB_CONNECT"]);
+    harness.respond(204);
+    await recycling;
+
+    expect(currentClientId(pb)).toBe("client-2");
+    await vi.waitFor(() => expect(pb.realtime.isConnected).toBe(true));
   });
 });
 

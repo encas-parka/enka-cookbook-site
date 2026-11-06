@@ -54,10 +54,11 @@
  * @module db-sync/realtime-transport
  */
 
-import type {
-  RealtimeDeclaration,
-  RealtimeSubmissionOutcome,
-  RealtimeTransportPort,
+import {
+  declarationTargetIdentity,
+  type RealtimeDeclaration,
+  type RealtimeSubmissionOutcome,
+  type RealtimeTransportPort,
 } from "$lib/db-sync/realtime-supervisor";
 
 /**
@@ -104,6 +105,13 @@ export interface RealtimeSdkRealtime {
     topic: string,
     listener: (...args: unknown[]) => unknown,
   ): Promise<void>;
+  /**
+   * Retrait global (`unsubscribe()` sans topic) : vide la map du SDK puis
+   * re-soumet une map vide, ce qui déclenche `disconnect()` — EventSource
+   * fermé, `clientId` effacé. C'est le seul levier pour obtenir une identité
+   * de socket neuve (récupération `auth-mismatch`).
+   */
+  unsubscribe(topic?: string): Promise<void>;
   readonly isConnected: boolean;
   onDisconnect?: ((activeSubscriptions: string[]) => void) | undefined;
 }
@@ -259,18 +267,6 @@ interface TransportEntry {
   withdrawn: boolean;
 }
 
-function targetIdentity(declaration: RealtimeDeclaration): string {
-  return JSON.stringify([
-    declaration.topic,
-    declaration.filter ?? null,
-    declaration.query
-      ? Object.keys(declaration.query)
-          .sort()
-          .map((key) => [key, declaration.query![key]])
-      : null,
-  ]);
-}
-
 /**
  * Adaptateur du port. Une instance par client PocketBase ; l'instance possède
  * ses entrées et son signal `PB_CONNECT`, aucun état de module.
@@ -336,6 +332,37 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
   }
 
   /**
+   * Libère la socket pour un **nouveau `clientId`** — réservé à la
+   * récupération `auth-mismatch`. Le serveur lie l'auth du client au
+   * `clientId` au premier subscribe (`isSameAuth`) : rejouer sur la même
+   * socket rejouerait le même `403`. `unsubscribe()` sans topic vide la map
+   * du SDK ; `sendSubscriptions()` sans écouteur appelle alors `disconnect()`,
+   * qui ferme l'EventSource et efface `clientId` (mesuré dans le bundle
+   * 0.28.1, suite de conformité). Le signal `PB_CONNECT` est ré-armé dans la
+   * foulée et la connexion suivante obtient une identité neuve.
+   *
+   * Effet de bord assumé : le wipe emporte aussi les souscriptions `locks`
+   * d'une page d'édition ouverte (exemption page-scoped du périmètre) ; elles
+   * se ré-arment au prochain geste d'édition. Aucun autre appelant ne doit
+   * utiliser ce membre — `logout`/`identity` retirent les déclarations sans
+   * forcer de reconnexion.
+   */
+  async recycleSocket(): Promise<void> {
+    // Ne pas intercaler le wipe avec un lot en vol : le lot perdant est déjà
+    // invalidé par la génération du superviseur, mais ses `subscribe` ne
+    // doivent pas repeupler la map après le wipe.
+    await this.#queue;
+    this.#disarmSignal();
+    await this.#client.realtime.unsubscribe();
+    for (const entry of this.#entries.values()) {
+      entry.withdrawn = true;
+      entry.handle = null;
+    }
+    this.#entries.clear();
+    this.#ensureSignalRegistration();
+  }
+
+  /**
    * Signal de déconnexion STABLE, hors port : l'app en fait un état de
    * statut. Une micro-coupure guérie avant l'échéance du debounce n'émet rien.
    *
@@ -396,7 +423,7 @@ export class PocketBaseRealtimeTransport implements RealtimeTransportPort {
     const fresh: TransportEntry[] = [];
     const settled: Promise<void>[] = [];
     for (const declaration of declarations) {
-      const target = targetIdentity(declaration);
+      const target = declarationTargetIdentity(declaration);
       const existing = this.#entries.get(declaration.key);
       if (existing) {
         const stillRegistered =

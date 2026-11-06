@@ -241,6 +241,9 @@ export function createSessionRealtime(
     withdraw(keys) {
       return transport.withdraw(keys);
     },
+    recycle() {
+      return transport.recycleSocket();
+    },
     onConnect(listener) {
       return transport.onConnect(listener);
     },

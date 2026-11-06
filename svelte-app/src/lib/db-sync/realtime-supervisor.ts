@@ -70,11 +70,16 @@ export type RealtimeSubmissionOutcome =
   RealtimeAcceptedOutcome | RealtimeRejectedOutcome;
 
 /**
- * Port de transport — les quatre membres sont le contrat complet du noyau.
+ * Port de transport — quatre membres plus une capacité optionnelle.
  *
  * `onConnect` est l'unique signal de cycle de vie : la reconnexion déclenche
  * une réconciliation. La déconnexion n'y figure pas — l'adaptateur lit la
  * propriété du SDK et débounce lui-même.
+ *
+ * `recycle` est réservé à `reset("auth-mismatch")` : le serveur lie l'auth au
+ * `clientId`, donc rejouer sur la même socket reçoit le même `403`. Un
+ * transport capable de libérer la socket l'expose ; ceux qui ne le peuvent pas
+ * l'omettent (le noyau rejoue alors sur la socket courante).
  */
 export interface RealtimeTransportPort {
   submit(
@@ -83,6 +88,7 @@ export interface RealtimeTransportPort {
   withdraw(keys: readonly string[]): Promise<void>;
   readonly connected: boolean;
   onConnect(listener: () => void): () => void;
+  recycle?(): Promise<void>;
 }
 
 /** Vue d'une déclaration, dérivée de l'état — aucune instrumentation parallèle. */
@@ -106,8 +112,13 @@ interface DeclarationEntry {
 /**
  * Identité stable d'un objet d'options : l'ordre des clés ne crée pas une
  * seconde cible. Purement structurel — aucune connaissance de PocketBase.
+ * Exportée : `pb-collection` et l'adaptateur DOIVENT utiliser la même règle
+ * que `sameTarget` (une divergence null/absent ou d'ordre casserait
+ * silencieusement la comparaison de cibles).
  */
-function queryKey(query?: Readonly<Record<string, string>>): string {
+export function queryIdentity(
+  query?: Readonly<Record<string, string>>,
+): string {
   if (!query) return "";
   return JSON.stringify(
     Object.keys(query)
@@ -116,16 +127,26 @@ function queryKey(query?: Readonly<Record<string, string>>): string {
   );
 }
 
+/**
+ * Identité complète d'une cible de déclaration : topic + filtre + options.
+ * La clé de déclaration n'en fait pas partie.
+ */
+export function declarationTargetIdentity(
+  declaration: RealtimeDeclaration,
+): string {
+  return JSON.stringify([
+    declaration.topic,
+    declaration.filter ?? null,
+    declaration.query === undefined ? null : queryIdentity(declaration.query),
+  ]);
+}
+
 /** Une cible = topic + filtre + options ; la clé n'en fait pas partie. */
 function sameTarget(
   left: RealtimeDeclaration,
   right: RealtimeDeclaration,
 ): boolean {
-  return (
-    left.topic === right.topic &&
-    (left.filter ?? null) === (right.filter ?? null) &&
-    queryKey(left.query) === queryKey(right.query)
-  );
+  return declarationTargetIdentity(left) === declarationTargetIdentity(right);
 }
 
 /**
@@ -195,7 +216,7 @@ export class RealtimeSupervisor {
    * retire les clés du port puis rejoue. Une génération incrémentée jette le
    * lot éventuellement en vol.
    */
-  async reset(reason: string): Promise<void> {
+  async reset(reason: RealtimeResetReason): Promise<void> {
     if (
       reason !== "logout" &&
       reason !== "identity" &&
@@ -217,6 +238,10 @@ export class RealtimeSupervisor {
       entry.lastError = null;
     }
     if (keys.length > 0) await this.#port.withdraw(keys);
+    // Le serveur lie l'auth au `clientId` : rejouer sur la même socket
+    // rejouerait le même `403`. Le transport libère la socket (nouveau
+    // `clientId`) avant le rejeu ; sans cette capacité, on rejoue tel quel.
+    await this.#port.recycle?.();
     // Le lot en vol a été invalidé par la génération : marquer le rejeu
     // garantit qu'il a lieu à sa terminaison, dans la même opération.
     if (this.#inFlight !== null) this.#dirty = true;

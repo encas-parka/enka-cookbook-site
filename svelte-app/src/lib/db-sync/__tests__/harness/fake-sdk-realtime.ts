@@ -49,6 +49,14 @@ export class FakeRealtime implements RealtimeSdkRealtime {
 
   #clientId = "";
   #nextClientId = 1;
+  /**
+   * Modèle opt-in du serveur `isSameAuth` : chaque `clientId` est lié à
+   * l'auth courante au premier envoi ; un envoi ultérieur du même clientId
+   * avec une autre auth est refusé `403`, sans déconnexion (fait mesuré).
+   * Désactivé par défaut : les autres suites gardent un faux SDK neutre.
+   */
+  authBinding: { auth: string } | null = null;
+  readonly #clientAuth = new Map<string, string>();
   #connectionWaiters: Array<{
     resolve: () => void;
     reject: (error: unknown) => void;
@@ -76,6 +84,9 @@ export class FakeRealtime implements RealtimeSdkRealtime {
     };
 
     if (!this.isConnected) {
+      // Fidélité au vrai SDK quand le modèle `isSameAuth` est actif :
+      // `subscribe` sur une socket basse ouvre la connexion.
+      if (this.authBinding) this.connect();
       return new Promise<RealtimeUnsubscribe>((resolve, reject) => {
         this.#connectionWaiters.push({
           resolve: () => resolve(handle),
@@ -87,11 +98,52 @@ export class FakeRealtime implements RealtimeSdkRealtime {
     return this.#send(false).then(() => handle);
   }
 
+  /** Active (ou réinitialise) le modèle `isSameAuth` pour un test. */
+  bindAuth(auth: string): void {
+    this.authBinding = { auth };
+    this.#clientAuth.clear();
+  }
+
   async unsubscribeByPrefix(keyPrefix: string): Promise<void> {
     for (const key of this.keys()) {
       if (!`${key}?`.startsWith(keyPrefix)) continue;
       this.subscriptions.delete(key);
     }
+  }
+
+  /**
+   * Retrait global (`unsubscribe()` sans topic) fidèle au SDK : vide la map,
+   * puis `disconnect()` — la socket tombe et le `clientId` est effacé. C'est
+   * le levier de `recycleSocket` (récupération `auth-mismatch`).
+   */
+  async unsubscribe(topic?: string): Promise<void> {
+    if (topic) {
+      for (const key of this.keys()) {
+        if (key === topic || key.startsWith(`${topic}?`)) {
+          this.subscriptions.delete(key);
+        }
+      }
+    } else {
+      this.subscriptions.clear();
+    }
+    this.lastSentSubscriptions = [];
+    if (!this.hasListeners()) {
+      this.isConnected = false;
+      this.#clientId = "";
+      this.onDisconnect?.([]);
+    }
+  }
+
+  /** Écouteurs restants, toutes clés confondues (le SDK : `hasSubscriptionListeners`). */
+  hasListeners(): boolean {
+    return [...this.subscriptions.values()].some(
+      (listeners) => listeners.length > 0,
+    );
+  }
+
+  /** Identité courante de la socket (effacée par `disconnect`/`unsubscribe`). */
+  get clientId(): string {
+    return this.#clientId;
   }
 
   /**
@@ -133,8 +185,19 @@ export class FakeRealtime implements RealtimeSdkRealtime {
 
   /** Répond au plus ancien envoi en attente. */
   respond(status = 204): void {
-    const send = this.sends.shift();
+    const send = this.sends[0];
+    if (this.authBinding && send) {
+      const bound = this.#clientAuth.get(send.body.clientId);
+      if (bound === undefined) {
+        this.#clientAuth.set(send.body.clientId, this.authBinding.auth);
+      } else if (bound !== this.authBinding.auth) {
+        // Le serveur refuse l'envoi, pas la connexion (mesuré : un `4xx` de
+        // submit sur connexion établie ne déconnecte rien).
+        status = 403;
+      }
+    }
     if (!send) throw new Error("[faux SDK] aucun envoi en attente");
+    this.sends.shift();
     if (status >= 400) {
       if (send.connect) {
         // Nuance mesurée : un 4xx au PREMIER submit ferme la socket.

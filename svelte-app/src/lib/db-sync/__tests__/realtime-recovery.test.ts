@@ -15,8 +15,8 @@
  *  - le participant est une vraie collection Dexie (events).
  *
  * Contrat : un `403` observé déclenche un reset d'identité puis une
- * réconciliation — la déclaration est rejouée sans wipe global (le signal
- * `PB_CONNECT` de l'adaptateur survit), puis le resync de constatation écrit
+ * réconciliation — la socket est recyclée (nouveau `clientId`, le signal
+ * `PB_CONNECT` ré-armé), puis le resync de constatation écrit
  * `connected`. Un second 403 ne récupère plus.
  */
 
@@ -24,6 +24,7 @@ const { fakeRealtime } = vi.hoisted(() => {
   class FakeRealtime {
     isConnected = true;
     clientId = "client-1";
+    clientSeq = 0;
     onDisconnect: ((activeSubscriptions: string[]) => void) | undefined;
     /** Wipe global (`unsubscribe()` sans topic). */
     globalUnsubscribes = 0;
@@ -39,6 +40,12 @@ const { fakeRealtime } = vi.hoisted(() => {
       topic: string,
       callback: (data: unknown) => void,
     ): Promise<() => Promise<void>> {
+      // Comme le vrai SDK : souscrire sur une socket basse ouvre la
+      // connexion (ici une nouvelle identité de socket).
+      if (!this.isConnected) {
+        this.isConnected = true;
+        this.clientId = `client-recycled-${++this.clientSeq}`;
+      }
       const listeners = this.subscriptions.get(topic) ?? new Set();
       listeners.add(callback);
       this.subscriptions.set(topic, listeners);
@@ -231,9 +238,10 @@ describe("récupération 403 realtime — issue de lot du superviseur", () => {
       { timeout: 2_000 },
     );
 
-    // Aucun wipe global : le signal de connexion de l'adaptateur survit et la
-    // déclaration a été rejouée (tentative refusée + rejeu accepté).
-    expect(fakeRealtime.globalUnsubscribes).toBe(0);
+    // La socket est recyclée (wipe global + nouvelle connexion) : c'est le
+    // `clientId` neuf qui permet au serveur d'accepter l'auth courante. Le
+    // signal PB_CONNECT est ré-armé sur la nouvelle socket.
+    expect(fakeRealtime.globalUnsubscribes).toBe(1);
     expect(fakeRealtime.subscriptions.has("PB_CONNECT")).toBe(true);
     expect(fakeRealtime.dataSubscribes).toBe(3);
     expect(collection.isRegistered()).toBe(true);

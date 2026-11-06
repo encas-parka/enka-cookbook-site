@@ -7,14 +7,14 @@ exacts, et le changement d'identité retire l'ancien topic au lieu d'empiler.
 
 **Blocked by:** 05.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Une identité établie déclare son topic utilisateur ; les trois messages
+- [x] Une identité établie déclare son topic utilisateur ; les trois messages
       d'équipe produisent les mêmes effets qu'aujourd'hui (resync des curseurs
       ou rafraîchissement des events, selon le cas).
-- [ ] Le reset d'identité retire le topic avant l'effacement de
+- [x] Le reset d'identité retire le topic avant l'effacement de
       l'authentification.
-- [ ] Une même identité rétablie ne crée pas de seconde déclaration ; une
+- [x] Une même identité rétablie ne crée pas de seconde déclaration ; une
       identité différente n'écoute pas la session précédente.
-- [ ] Aucune livraison tardive du topic d'une session close n'est traitée.
-- [ ] Aucun handle propre au store ne subsiste pour ce topic.
+- [x] Aucune livraison tardive du topic d'une session close n'est traitée.
+- [x] Aucun handle propre au store ne subsiste pour ce topic.

@@ -17,9 +17,10 @@
  *      #astuces, preparation length) is blocking unless verdicted; updatedAt
  *      day drift is informative only (Hugo is the fresher source). Recipes of
  *      the Appwrite export absent from PB are inventoried and verdicted too.
- *   8. Structural invariants: teams.roles populated on every team;
- *      materiel.createdBy/ownerUser empty by design (team-scoped delete rules
- *      protect them — there is no backfill).
+ *   8. Structural invariants: teams.owners ⊆ teams.members and every non-empty
+ *      team has at least one owner (ownerless empty teams — admins, orphan
+ *      shells — are informative); materiel.createdBy/ownerUser empty by design
+ *      (team-scoped delete rules protect them — there is no backfill).
  *   9. teamdocs over-limit: docs absent from PB must be explained by the text
  *      field limit (PB applies a 5000-char default when the schema max is 0)
  *      and the absence is verdict-categorized while the product decision is
@@ -137,7 +138,7 @@ const COLLECTIONS = [
 // Relation fields per collection (same as 3-import-pb.ts)
 const RELATION_FIELDS: Record<string, Record<string, "single" | "multi">> = {
   users: {},
-  teams: { members: "multi" },
+  teams: { members: "multi", owners: "multi" },
   materiel: {
     teamId: "single",
     ownerUser: "single",
@@ -621,6 +622,7 @@ function inferTargetCollection(
     mergedInto: "products",
     rootRecipeId: "recipes",
     members: "users",
+    owners: "users",
     teams: "teams",
     shareableWith: "teams",
     products: "products",
@@ -981,16 +983,60 @@ async function checkStructuralInvariants(): Promise<void> {
   console.log("\n🏗️  Check 8: Structural invariants\n");
 
   const teams = await pbListAll("teams");
-  const nullRoles = teams.filter((t: any) => t.roles == null);
-  const emptyRoles = teams.filter(
-    (t: any) => t.roles != null && Object.keys(t.roles).length === 0,
-  );
+  const membersOf = (t: any): string[] =>
+    Array.isArray(t.members) ? t.members : [];
+  const ownersOf = (t: any): string[] =>
+    Array.isArray(t.owners) ? t.owners : [];
+
+  const ownersNotMembers: string[] = [];
+  const ownerlessPopulated: string[] = [];
+  const ownerlessEmpty: string[] = [];
+
+  for (const team of teams) {
+    const members = membersOf(team);
+    const owners = ownersOf(team);
+
+    // Invariant owners ⊆ members : un owner est toujours membre.
+    for (const owner of owners) {
+      if (!members.includes(owner)) {
+        ownersNotMembers.push(
+          `teams/${team.id} "${team.name}": owner ${owner} is not in members`,
+        );
+      }
+    }
+
+    if (members.length === 0) {
+      // Équipe vide (admins, coquille orpheline) : ownerless autorisé.
+      if (owners.length === 0) {
+        ownerlessEmpty.push(`"${team.name}" (teams/${team.id})`);
+      }
+      continue;
+    }
+
+    if (owners.length === 0) {
+      ownerlessPopulated.push(
+        `teams/${team.id} "${team.name}": ${members.length} member(s) but no owner`,
+      );
+    }
+  }
+
+  const populatedTeams = teams.filter((t: any) => membersOf(t).length > 0);
+  const ownedPopulated = populatedTeams.length - ownerlessPopulated.length;
+
   addResult(
-    "structural.teams.roles",
-    nullRoles.length === 0,
-    `${teams.length - nullRoles.length}/${teams.length} teams with non-NULL roles (${emptyRoles.length} empty map)`,
-    nullRoles.map((t: any) => `teams/${t.id} "${t.name}": roles is NULL`),
+    "structural.teams.owners",
+    ownersNotMembers.length === 0 && ownerlessPopulated.length === 0,
+    `${ownedPopulated}/${populatedTeams.length} non-empty teams with an owner · owners ⊆ members: ${ownersNotMembers.length === 0 ? "yes" : "NO"} · ${teams.length - populatedTeams.length} empty team(s) (ownerless allowed)`,
+    [...ownersNotMembers, ...ownerlessPopulated],
   );
+
+  if (ownerlessEmpty.length > 0) {
+    addResult(
+      "structural.teams.ownerlessEmpty",
+      true,
+      `${ownerlessEmpty.length} empty team(s) without owner (allowed): ${ownerlessEmpty.join(", ")}`,
+    );
+  }
 
   // Empty by design (plan A): the Appwrite source never carried materiel
   // ownership — team-scoped delete rules protect it, there is no backfill.

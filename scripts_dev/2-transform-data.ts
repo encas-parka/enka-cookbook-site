@@ -321,16 +321,18 @@ function main() {
     const updated = team.$updatedAt || null;
 
     const members: string[] = [];
-    // roles = map {refId user: role} — les _memberships Appwrite portent les
-    // rôles ("owner"/"member") ; seuls les owners sont stockés (défaut member).
-    // Les clés refId sont résolues en ids PB par 3-import-pb.ts (processRecord).
-    const roles: Record<string, string> = {};
+    // owners = refIds des membres dont le membership Appwrite porte "owner".
+    // Construits dans la même boucle que members, avec le même filtre userMap :
+    // owners ⊆ members par construction. Les refIds sont résolus en ids PB par
+    // 3-import-pb.ts (RELATION_FIELDS.teams).
+    const owners: string[] = [];
 
     for (const m of team._memberships || []) {
       if (userMap[m.userId]) {
-        members.push(userMap[m.userId].refId);
+        const memberRef = userMap[m.userId].refId;
+        members.push(memberRef);
         if ((m.roles || []).includes("owner")) {
-          roles[userMap[m.userId].refId] = "owner";
+          owners.push(memberRef);
         }
       } else {
         warn(
@@ -340,11 +342,24 @@ function main() {
       }
     }
 
+    // Une équipe non vide sans owner viole l'invariant d'import (le schéma PB
+    // ne l'impose pas) : la source a perdu ses rôles owner, validate-migration
+    // refusera l'équipe. Signalé ici pour identifier la source avant import.
+    if (members.length > 0 && owners.length === 0) {
+      warn(
+        `Team "${team.name}": ${members.length} member(s) but no owner after userMap filtering`,
+        "teams.ownerless",
+      );
+    }
+
     migrationMap.teams[appwriteId] = { refId, name: team.name };
     pbTeams.push({
       name: team.name,
+      description: team.prefs?.description || null,
+      city: team.prefs?.city || null,
+      isPublic: team.prefs?.isPublic === true,
       members: members.length > 0 ? members : null,
-      roles,
+      owners: owners.length > 0 ? owners : null,
       created, // Mappé depuis $createdAt
       updated, // Mappé depuis $updatedAt
       _refId: refId,
@@ -398,8 +413,11 @@ function main() {
     migrationMap.teams[tid] = { refId, name };
     pbTeams.push({
       name,
+      description: null,
+      city: null,
+      isPublic: false,
       members: null,
-      roles: {}, // teams orphelines : aucun membership exporté
+      owners: null, // teams orphelines : aucun membership exporté
       created, // Pas de donnée Appwrite pour les orphans
       updated, // Pas de donnée Appwrite pour les orphans
       _refId: refId,

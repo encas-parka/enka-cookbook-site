@@ -58,7 +58,7 @@ const COLLECTION_ORDER = [
 // 'single' = single relation field, 'multi' = array of relations
 const RELATION_FIELDS: Record<string, Record<string, "single" | "multi">> = {
   users: {},
-  teams: { members: "multi" },
+  teams: { members: "multi", owners: "multi" },
   materiel: {
     teamId: "single",
     ownerUser: "single",
@@ -378,24 +378,6 @@ function processRecord(
     } else if (typeof val === "object") {
       data[field] = remapObject(val);
     }
-  }
-
-  // teams.roles : map {refId user: role} — remapObject ne remappe que les
-  // valeurs, les clés doivent l'être explicitement (le SPA indexe la map par
-  // id PB user : enrichTeamFromPB `roles[user.id]`).
-  if (
-    collection === "teams" &&
-    data.roles &&
-    typeof data.roles === "object" &&
-    !Array.isArray(data.roles)
-  ) {
-    const resolvedRoles: Record<string, any> = {};
-    for (const [refKey, role] of Object.entries(
-      data.roles as Record<string, any>,
-    )) {
-      resolvedRoles[resolve(refKey) || refKey] = role;
-    }
-    data.roles = resolvedRoles;
   }
 
   // Id déterministe : les records sans id explicite (recettes = slugs)

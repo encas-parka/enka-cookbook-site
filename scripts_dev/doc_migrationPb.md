@@ -113,7 +113,10 @@ Transforme les données Appwrite en format PB-ready avec remappage d'IDs.
   - Remappage IDs : `refId = "aw_" + appwriteId` (format déterministe, globalement unique)
   - Labels Appwrite → `guestUsers[]` sur les events (emails extraits des labels, résolus en ids users connus)
   - Users : extraction depuis les documents events (labels = accès) + export users séparé
-  - Teams : déduplication des noms, `members` en refIds
+  - Teams : déduplication des noms, `members` en refIds ; `owners` (sous-ensemble
+    de `members`) dérivé des `_memberships[].roles` Appwrite contenant `"owner"` ;
+    `prefs` aplati en `description` / `city` / `isPublic` (dormant, aucune règle) —
+    `location` abandonné (pas de champ PB), plus de clé `roles`
   - Events : `contributors`, `todos`, `date`, `meals` préservés en JSON
   - Relations : remplacées par des refIds (résolus lors de l'import)
   - Champs texte : `null` → `""` ou omission
@@ -134,7 +137,7 @@ Importe TOUTES les données dans PocketBase via HTTP API (pas de SDK).
 - **Import par ordre de dépendance** :
 
   1. `users` (auth collection, password random)
-  2. `teams` (members → users)
+  2. `teams` (members + owners → users)
   3. `materiel` (teamId, ownerUser → users/teams)
   4. `events` (createdBy, teams → users/teams)
   5. `products` (eventId, updatedBy → events/users)
@@ -279,7 +282,7 @@ Vérifie l'intégrité des données importées. Cible retargetable par env
   4. guestUsers : tous les events ont leurs guests attendus (refIds d'import résolus via `id-map.json`)
   5. RefId coverage : tous les refIds dans `migration-map.json` ont un PB ID correspondant (tolère les absences couvertes par un verdict)
   6. Convergence des recettes Appwrite (id = slug Hugo) vs leur copie PB : divergence de contenu = bloquant sauf verdict ; drift de `updatedAt` au jour = informatif (Hugo est la source la plus fraîche) ; absentes = inventaire verdicté
-  7. Structurel : `teams.roles` peuplé (non-NULL), `materiel.createdBy`/`ownerUser` vides par design (deleteRules team-scopées, pas de backfill)
+  7. Structurel : `teams.owners ⊆ teams.members` et toute équipe non vide a au moins un owner (échec bloquant, équipes fautives listées nominativement) ; une équipe vide peut être ownerless (informatif : `admins`, coquilles orphelines) ; `materiel.createdBy`/`ownerUser` vides par design (deleteRules team-scopées, pas de backfill)
   8. teamdocs over-limit : absence expliquée par la limite du champ texte et verdictée
   9. Timestamps sample : 2 records/collection fixée par 4-fix relus via l'API, `created`/`updated` comparés aux dates sources — toute divergence = bloquant (un 4-fix no-op ou partiel ne peut pas donner un rapport vert)
 - **Collections validées** : users, teams, materiel, events, products, purchases, materiel_loan, event_materiel, teamdocs, event_todos, share_links, recipes, ingredients, categories
@@ -428,6 +431,23 @@ bun run scripts_dev/cleanup-pb.ts --target=all        # supprime TOUT sauf ingre
   court-circuite (requis en non-interactif — l'orchestrateur `migrate.ts` le passe toujours)
 - **Cible** : `PB_URL_OVERRIDE` > `.env.local` `PB_URL` > 8090 (convention commune au pipeline)
 
+### `reset-dev-passwords.ts`
+
+Restaure le mot de passe commun des comptes dev après un rejeu (les users
+importés ont un mot de passe aléatoire — cf. § Users import). Dev uniquement :
+jamais appelé par `migrate.ts`.
+
+```bash
+bun run scripts_dev/reset-dev-passwords.ts --dry-run   # affiche sans PATCHer
+bun run scripts_dev/reset-dev-passwords.ts
+PB_URL_OVERRIDE=http://127.0.0.1:8091 bun run scripts_dev/reset-dev-passwords.ts
+```
+
+- **Comptes** : `dev-qaldek@example.org`, `dev-ghalb@example.org`, `dev-marionael@example.org` — retrouvés par email (ids PB recréés à chaque import)
+- **Mot de passe** : `REDACTED-DEV-PASSWORD` (`password` + `passwordConfirm`)
+- **Cible** : `PB_URL_OVERRIDE` > `.env.local` `PB_URL` > 8090 (convention commune)
+- **`--dry-run`** : vérifie la présence des comptes sans envoyer de PATCH
+
 ---
 
 ## Notes techniques
@@ -461,7 +481,7 @@ Format : `aw_{appwriteId}` (ex: `aw_695d58fa000fa95a0fb9`). Déterministe et glo
 
 ### Users import
 
-Les users sont créés avec un mot de passe aléatoire (`randomBytes(32).toString("hex")`). Les mots de passe Appwrite (argon2) ne sont pas portables vers PB (bcrypt). Un mécanisme de reset sera nécessaire (OTP/magic link).
+Les users sont créés avec un mot de passe aléatoire (`randomBytes(32).toString("hex")`). Les mots de passe Appwrite (argon2) ne sont pas portables vers PB (bcrypt). En production, un mécanisme de reset (OTP/magic link) reste nécessaire ; en dev, `reset-dev-passwords.ts` remet `REDACTED-DEV-PASSWORD` sur les trois comptes de test.
 
 ### Dettes connues (qualité données)
 

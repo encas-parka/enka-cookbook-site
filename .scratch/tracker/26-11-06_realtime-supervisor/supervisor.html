@@ -1,0 +1,1288 @@
+<!doctype html>
+<html lang="fr">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spike — superviseur temps réel</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --accent: #2563eb;
+      --accent-soft: #dbeafe;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --bad: #b91c1c;
+      --bad-bg: #fee2e2;
+      --neutral: #475569;
+      --neutral-bg: #e2e8f0;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family:
+        ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+
+    header,
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    header {
+      padding-bottom: 0;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 26px;
+      letter-spacing: -0.02em;
+    }
+
+    h2 {
+      margin: 0 0 14px;
+      font-size: 17px;
+    }
+
+    h3 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    p {
+      margin: 0 0 10px;
+    }
+
+    .lede {
+      max-width: 860px;
+      color: var(--muted);
+    }
+
+    .note {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--accent);
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    main {
+      display: grid;
+      gap: 20px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .state-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .state-card {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+    }
+
+    .state-card h3 {
+      margin-bottom: 10px;
+    }
+
+    .kv {
+      display: grid;
+      grid-template-columns: 150px 1fr;
+      gap: 6px 12px;
+      font-size: 14px;
+    }
+
+    .kv dt {
+      color: var(--muted);
+    }
+
+    .kv dd {
+      margin: 0;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--neutral);
+      background: var(--neutral-bg);
+    }
+
+    .badge.ok {
+      color: var(--ok);
+      background: var(--ok-bg);
+    }
+
+    .badge.warn {
+      color: var(--warn);
+      background: var(--warn-bg);
+    }
+
+    .badge.bad {
+      color: var(--bad);
+      background: var(--bad-bg);
+    }
+
+    .badge.neutral {
+      color: var(--neutral);
+      background: var(--neutral-bg);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th,
+    td {
+      text-align: left;
+      padding: 9px 8px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+
+    th {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      background: #f3f4f6;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .actions {
+      display: grid;
+      gap: 16px;
+    }
+
+    .action-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .action-group h3 {
+      flex-basis: 100%;
+      margin-bottom: 0;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    button.primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .tab {
+      border-radius: 999px;
+      padding: 6px 12px;
+    }
+
+    .tab.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #1e3a8a;
+    }
+
+    .scenario-description {
+      color: var(--muted);
+      max-width: 860px;
+      margin-bottom: 14px;
+    }
+
+    .steps {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 14px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .step {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .step-number {
+      width: 24px;
+      height: 24px;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 999px;
+      background: var(--neutral-bg);
+      color: var(--neutral);
+      font-size: 12px;
+      font-weight: 700;
+      flex: 0 0 auto;
+    }
+
+    .step.done .step-number {
+      background: var(--ok-bg);
+      color: var(--ok);
+    }
+
+    .step.current .step-number {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .step.done button {
+      opacity: 0.6;
+    }
+
+    .step.current button {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    .log {
+      max-height: 260px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      display: grid;
+      gap: 4px;
+    }
+
+    .log-time {
+      color: var(--muted);
+      margin-right: 8px;
+    }
+
+    @media (max-width: 820px) {
+      .state-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>Spike — superviseur temps réel</h1>
+    <p class="lede">
+      Un propriétaire unique des déclarations et des appels rend-il le modèle
+      temps réel plus simple à comprendre, à diagnostiquer et à tester hors
+      singleton ?
+    </p>
+    <p class="note">
+      Prototype jetable, sans impact sur le code de production. Le noyau
+      ci-dessous ne connaît ni PocketBase, ni Dexie, ni Svelte : il ne dépend
+      que du port de transport.
+    </p>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>État courant</h2>
+      <div class="state-grid">
+        <div class="state-card">
+          <h3>Transport</h3>
+          <dl class="kv">
+            <dt>Socket</dt>
+            <dd><span id="socket-state" class="badge neutral">—</span></dd>
+            <dt>Déclarations actives</dt>
+            <dd id="active-topics" class="muted">—</dd>
+            <dt>Lots demandés / reçus</dt>
+            <dd id="submit-count">—</dd>
+          </dl>
+        </div>
+        <div class="state-card">
+          <h3>Superviseur</h3>
+          <dl class="kv">
+            <dt>Vivacité</dt>
+            <dd><span id="live-state" class="badge neutral">—</span></dd>
+            <dt>Dernier lot</dt>
+            <dd id="last-outcome">—</dd>
+          </dl>
+        </div>
+      </div>
+
+      <h3>Déclarations et diagnostic</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Clé</th>
+            <th>Cible</th>
+            <th>État</th>
+            <th>Dernière erreur</th>
+          </tr>
+        </thead>
+        <tbody id="declarations-body"></tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Actions libres</h2>
+      <div class="actions">
+        <div class="action-group">
+          <h3>Déclarations</h3>
+          <button data-action="declare-events">Déclarer events</button>
+          <button data-action="declare-products">Déclarer products</button>
+          <button data-action="declare-deletions">Déclarer deletions</button>
+          <button data-action="clear-declarations">Reset logout</button>
+        </div>
+        <div class="action-group">
+          <h3>Transport</h3>
+          <button data-action="set-accepted">Prochain envoi : accepté</button>
+          <button data-action="set-403">Prochain envoi : refus 403</button>
+          <button data-action="set-400">Prochain envoi : refus 400</button>
+          <button data-action="disconnect">Déconnecter</button>
+          <button data-action="connect">Reconnecter</button>
+        </div>
+        <div class="action-group">
+          <h3>Réconciliation</h3>
+          <button data-action="reconcile">Réconcilier</button>
+          <button data-action="reconcile-twice">
+            Deux réconciliations simultanées
+          </button>
+          <button data-action="deliver-events">Livrer un événement events</button>
+        </div>
+        <div class="action-group">
+          <h3>Reset</h3>
+          <button data-action="reset-auth">Reset auth-mismatch</button>
+          <button data-action="restart">Réinitialiser le prototype</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Scénarios guidés</h2>
+      <div id="scenario-tabs" class="tabs"></div>
+      <div id="scenario-body"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Journal</h2>
+      <div id="journal" class="log"></div>
+    </section>
+  </main>
+
+  <!--
+      NOYAU PUR — aucun DOM, aucun singleton, aucune dépendance.
+      Ce bloc est le candidat à lever dans le vrai module si le spike valide
+      le modèle. L'interface cible est : declare, reconcile, reset,
+      diagnostics, live. Le port est la seule dépendance.
+    -->
+  <script id="core">
+    "use strict";
+
+    class Supervisor {
+      #declarations = new Map();
+      #port;
+      #inFlight = null;
+      #dirty = false;
+      #generation = 0;
+      #lastOutcome = null;
+      #submitCount = 0;
+
+      constructor(port) {
+        this.#port = port;
+        port.onConnect(() => {
+          void this.reconcile();
+        });
+      }
+
+      declare(declaration) {
+        if (!declaration || !declaration.key || !declaration.topic) {
+          throw new Error("Une déclaration exige une clé et un topic");
+        }
+        const existing = this.#declarations.get(declaration.key);
+        if (!existing) {
+          this.#declarations.set(declaration.key, {
+            declaration,
+            state: "declared",
+            lastError: null,
+            lastSubmitAt: null,
+          });
+          // Une déclaration arrivée pendant un lot exige un second lot.
+          if (this.#inFlight) this.#dirty = true;
+          return;
+        }
+        const sameTarget =
+          existing.declaration.topic === declaration.topic &&
+          (existing.declaration.filter ?? null) ===
+          (declaration.filter ?? null);
+        existing.declaration = declaration;
+        if (!sameTarget) {
+          existing.state = "declared";
+          existing.lastError = null;
+          // La cible a changé pendant un lot : il faudra la re-soumettre.
+          if (this.#inFlight) this.#dirty = true;
+        }
+      }
+
+      async reconcile() {
+        // Deux appels concurrents partagent le même lot. Seule une
+        // déclaration ajoutée ou modifiée pendant le vol marque `#dirty`
+        // (voir `declare`), et déclenche un second lot.
+        if (this.#inFlight) return this.#inFlight;
+        this.#inFlight = this.#runReconcile();
+        try {
+          await this.#inFlight;
+        } finally {
+          this.#inFlight = null;
+        }
+        if (this.#dirty) {
+          this.#dirty = false;
+          return this.reconcile();
+        }
+      }
+
+      async #runReconcile() {
+        const generation = this.#generation;
+        const entries = [...this.#declarations.values()];
+        if (entries.length === 0) {
+          this.#lastOutcome = {status: "accepted", topics: []};
+          return;
+        }
+        for (const entry of entries) entry.state = "submitted";
+        const topics = entries.map((entry) => entry.declaration);
+        this.#submitCount += 1;
+        let outcome;
+        try {
+          outcome = await this.#port.submit(topics);
+        } catch (error) {
+          outcome = {
+            status: "rejected",
+            topics: topics.map((topic) => topic.topic),
+            error,
+          };
+        }
+        if (generation !== this.#generation) return;
+        this.#lastOutcome = outcome;
+        const accepted = outcome.status === "accepted";
+        for (const entry of entries) {
+          entry.lastSubmitAt = Date.now();
+          if (accepted) {
+            entry.state = "acked";
+            entry.lastError = null;
+          } else {
+            entry.state = "unacked";
+            entry.lastError = outcome.error;
+          }
+        }
+      }
+
+      async reset(reason) {
+        this.#generation += 1;
+        const keys = [...this.#declarations.keys()];
+        if (reason === "logout" || reason === "identity") {
+          this.#declarations.clear();
+          this.#lastOutcome = null;
+          if (keys.length > 0) await this.#port.withdraw(keys);
+          return;
+        }
+        if (reason === "auth-mismatch") {
+          for (const entry of this.#declarations.values()) {
+            entry.state = "declared";
+            entry.lastError = null;
+          }
+          if (keys.length > 0) await this.#port.withdraw(keys);
+          await this.reconcile();
+          return;
+        }
+        throw new Error("reset: raison inconnue " + reason);
+      }
+
+      diagnostics() {
+        return [...this.#declarations.values()].map((entry) => ({
+          key: entry.declaration.key,
+          topic: entry.declaration.topic,
+          filter: entry.declaration.filter,
+          state: entry.state,
+          lastError: entry.lastError,
+          lastSubmitAt: entry.lastSubmitAt,
+        }));
+      }
+
+      get live() {
+        if (!this.#port.connected) return false;
+        if (this.#declarations.size === 0) return true;
+        return [...this.#declarations.values()].every(
+          (entry) =>
+            entry.state === "acked" || entry.state === "submitted",
+        );
+      }
+
+      get lastOutcome() {
+        return this.#lastOutcome;
+      }
+
+      get submitCount() {
+        return this.#submitCount;
+      }
+    }
+  </script>
+
+  <script id="shell">
+    "use strict";
+
+    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    class FakeTransport {
+      constructor() {
+        this.connected = true;
+        this.nextOutcome = "accepted";
+        this.latencyMs = 350;
+        this.submissions = 0;
+        this.lastTopics = [];
+        this.active = new Map();
+        this.#connectListeners = new Set();
+        this.#disconnectListeners = new Set();
+      }
+
+      #connectListeners;
+      #disconnectListeners;
+
+      async submit(topics) {
+        this.submissions += 1;
+        this.lastTopics = topics.map((entry) => entry.topic);
+        await delay(this.latencyMs);
+        if (!this.connected) {
+          return {
+            status: "rejected",
+            topics: this.lastTopics,
+            error: {status: 0, message: "transport"},
+          };
+        }
+        if (this.nextOutcome === "accepted") {
+          for (const entry of topics) this.active.set(entry.key, entry);
+          return {status: "accepted", topics: this.lastTopics};
+        }
+        if (this.nextOutcome === "403") {
+          return {
+            status: "rejected",
+            topics: this.lastTopics,
+            error: {status: 403, message: "isSameAuth"},
+          };
+        }
+        if (this.nextOutcome === "400") {
+          return {
+            status: "rejected",
+            topics: this.lastTopics,
+            error: {status: 400, message: "validation"},
+          };
+        }
+        throw new Error("Résultat inconnu : " + this.nextOutcome);
+      }
+
+      async withdraw(keys) {
+        for (const key of keys) this.active.delete(key);
+      }
+
+      onConnect(listener) {
+        this.#connectListeners.add(listener);
+        return () => this.#connectListeners.delete(listener);
+      }
+
+      onDisconnect(listener) {
+        this.#disconnectListeners.add(listener);
+        return () => this.#disconnectListeners.delete(listener);
+      }
+
+      disconnect() {
+        if (!this.connected) return;
+        this.connected = false;
+        for (const listener of this.#disconnectListeners) listener();
+      }
+
+      connect() {
+        if (this.connected) return;
+        this.connected = true;
+        for (const listener of this.#connectListeners) listener();
+      }
+
+      deliver(key) {
+        const declaration = this.active.get(key);
+        if (!declaration) return false;
+        void declaration.onEvent({
+          type: "update",
+          key,
+          at: Date.now(),
+        });
+        return true;
+      }
+    }
+
+    let transport;
+    let supervisor;
+    const journal = [];
+    let activeScenario = "happy";
+    let scenarioStep = 0;
+
+    function log(message) {
+      journal.unshift({at: new Date(), message});
+      if (journal.length > 80) journal.pop();
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+    }
+
+    function decl(topic, key = topic, filter = undefined) {
+      return {
+        key,
+        topic,
+        filter,
+        onEvent: (event) => {
+          log(
+            "événement livré à " +
+            key +
+            " : " +
+            JSON.stringify(event),
+          );
+          render();
+        },
+      };
+    }
+
+    function formatOutcome(outcome) {
+      if (!outcome) return "aucun";
+      if (outcome.status === "accepted") {
+        return "accepté" + (outcome.topics.length
+          ? " (" + outcome.topics.join(", ") + ")"
+          : " (lot vide)");
+      }
+      return (
+        "refusé " +
+        (outcome.error?.status ?? "?") +
+        " (" +
+        outcome.topics.join(", ") +
+        ")"
+      );
+    }
+
+    function formatError(error) {
+      if (!error) return "—";
+      if (typeof error === "object" && "status" in error) {
+        return (
+          "status " +
+          error.status +
+          (error.message ? " — " + error.message : "")
+        );
+      }
+      return String(error);
+    }
+
+    function stateClass(state) {
+      return (
+        {
+          declared: "neutral",
+          submitted: "warn",
+          acked: "ok",
+          unacked: "bad",
+        }[state] ?? "neutral"
+      );
+    }
+
+    function renderState() {
+      const socket = document.querySelector("#socket-state");
+      socket.textContent = transport.connected ? "connectée" : "déconnectée";
+      socket.className =
+        "badge " + (transport.connected ? "ok" : "bad");
+
+      const live = document.querySelector("#live-state");
+      live.textContent = supervisor.live ? "oui" : "non";
+      live.className = "badge " + (supervisor.live ? "ok" : "warn");
+
+      document.querySelector("#active-topics").textContent =
+        transport.active.size === 0
+          ? "aucune"
+          : [...transport.active.keys()].join(", ");
+      document.querySelector("#submit-count").textContent =
+        supervisor.submitCount +
+        " demandé(s) / " +
+        transport.submissions +
+        " reçu(s)";
+      document.querySelector("#last-outcome").textContent = formatOutcome(
+        supervisor.lastOutcome,
+      );
+
+      const rows = supervisor.diagnostics();
+      const tbody = document.querySelector("#declarations-body");
+      if (rows.length === 0) {
+        tbody.innerHTML =
+          '<tr><td colspan="4" class="muted">Aucune déclaration.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows
+        .map(
+          (row) => `
+              <tr>
+                <td><code>${escapeHtml(row.key)}</code></td>
+                <td>
+                  ${escapeHtml(row.topic)}
+                  ${row.filter
+              ? '<br><small class="muted">filtre : ' +
+              escapeHtml(row.filter) +
+              "</small>"
+              : ""
+            }
+                </td>
+                <td><span class="badge ${stateClass(row.state)}">${row.state}</span></td>
+                <td>${escapeHtml(formatError(row.lastError))}</td>
+              </tr>
+            `,
+        )
+        .join("");
+    }
+
+    function renderScenarios() {
+      const tabs = document.querySelector("#scenario-tabs");
+      tabs.innerHTML = scenarios
+        .map(
+          (scenario) => `
+              <button
+                class="tab ${scenario.id === activeScenario ? "active" : ""}"
+                data-scenario="${scenario.id}"
+              >
+                ${escapeHtml(scenario.title)}
+              </button>
+            `,
+        )
+        .join("");
+
+      const scenario = scenarios.find(
+        (candidate) => candidate.id === activeScenario,
+      );
+      const body = document.querySelector("#scenario-body");
+      body.innerHTML = `
+          <p class="scenario-description">${escapeHtml(scenario.description)}</p>
+          <ol class="steps">
+            ${scenario.steps
+          .map(
+            (step, index) => `
+                  <li class="step ${index < scenarioStep ? "done" : ""} ${index === scenarioStep ? "current" : ""
+              }">
+                    <span class="step-number">${index + 1}</span>
+                    <button data-step="${index}" ${index === scenarioStep ? "" : "disabled"
+              }>${escapeHtml(step.label)}</button>
+                  </li>
+                `,
+          )
+          .join("")}
+          </ol>
+          <button data-action="restart">Recommencer le scénario</button>
+        `;
+    }
+
+    function renderJournal() {
+      const container = document.querySelector("#journal");
+      if (journal.length === 0) {
+        container.innerHTML =
+          '<p class="muted">Aucune action pour le moment.</p>';
+        return;
+      }
+      container.innerHTML = journal
+        .map(
+          (entry) =>
+            '<div><span class="log-time">' +
+            entry.at.toLocaleTimeString("fr-FR") +
+            "</span>" +
+            escapeHtml(entry.message) +
+            "</div>",
+        )
+        .join("");
+    }
+
+    function render() {
+      renderState();
+      renderScenarios();
+      renderJournal();
+    }
+
+    function resetDemo() {
+      transport = new FakeTransport();
+      supervisor = new Supervisor(transport);
+      journal.length = 0;
+      scenarioStep = 0;
+      log("Prototype réinitialisé");
+      render();
+    }
+
+    async function runAction(action) {
+      try {
+        switch (action) {
+          case "declare-events":
+            supervisor.declare(decl("events"));
+            log("déclare events");
+            break;
+          case "declare-products":
+            supervisor.declare(decl("products"));
+            log("déclare products");
+            break;
+          case "declare-deletions":
+            supervisor.declare(decl("deletions"));
+            log("déclare deletions");
+            break;
+          case "clear-declarations":
+            log("reset logout");
+            await supervisor.reset("logout");
+            break;
+          case "set-accepted":
+            transport.nextOutcome = "accepted";
+            log("prochain envoi : accepté");
+            break;
+          case "set-403":
+            transport.nextOutcome = "403";
+            log("prochain envoi : refus 403");
+            break;
+          case "set-400":
+            transport.nextOutcome = "400";
+            log("prochain envoi : refus 400");
+            break;
+          case "disconnect":
+            transport.disconnect();
+            log("transport déconnecté");
+            break;
+          case "connect":
+            log("transport reconnecté — réconciliation automatique");
+            transport.connect();
+            await supervisor.reconcile();
+            break;
+          case "reconcile":
+            log("réconciliation demandée");
+            await supervisor.reconcile();
+            log(
+              "réconciliation terminée — " +
+              (supervisor.live ? "vivant" : "pas vivant"),
+            );
+            break;
+          case "reconcile-twice": {
+            const before = supervisor.submitCount;
+            log("deux réconciliations simultanées");
+            await Promise.all([
+              supervisor.reconcile(),
+              supervisor.reconcile(),
+            ]);
+            log(
+              "lots demandés par les deux appels : " +
+              (supervisor.submitCount - before),
+            );
+            break;
+          }
+          case "deliver-events": {
+            const delivered = transport.deliver("events");
+            log(
+              delivered
+                ? "événement livré à events"
+                : "events n'est pas une déclaration active",
+            );
+            break;
+          }
+          case "reset-auth":
+            log("reset auth-mismatch");
+            await supervisor.reset("auth-mismatch");
+            break;
+          case "restart":
+            resetDemo();
+            return;
+          default:
+            throw new Error("Action inconnue : " + action);
+        }
+      } catch (error) {
+        log(
+          "erreur : " +
+          (error instanceof Error ? error.message : String(error)),
+        );
+      }
+      render();
+    }
+
+    async function runStep(index) {
+      const scenario = scenarios.find(
+        (candidate) => candidate.id === activeScenario,
+      );
+      const step = scenario?.steps[index];
+      if (!step || index !== scenarioStep) return;
+      log("scénario : " + step.label);
+      try {
+        await step.run();
+      } catch (error) {
+        log(
+          "erreur du scénario : " +
+          (error instanceof Error ? error.message : String(error)),
+        );
+      }
+      scenarioStep = index + 1;
+      render();
+    }
+
+    const scenarios = [
+      {
+        id: "happy",
+        title: "1. Premier envoi accepté",
+        description:
+          "Deux déclarations, un lot accepté. L'état passe de déclarée à accusée, et la vivacité devient vraie.",
+        steps: [
+          {
+            label: "Déclarer events",
+            run: async () => supervisor.declare(decl("events")),
+          },
+          {
+            label: "Déclarer products",
+            run: async () => supervisor.declare(decl("products")),
+          },
+          {
+            label: "Régler le prochain envoi sur accepté",
+            run: async () => {
+              transport.nextOutcome = "accepted";
+            },
+          },
+          {
+            label: "Réconcilier",
+            run: async () => {
+              await supervisor.reconcile();
+            },
+          },
+        ],
+      },
+      {
+        id: "auth-mismatch",
+        title: "2. Refus 403 puis reset",
+        description:
+          "Le lot entier est refusé : les deux déclarations passent en non accusées. Le reset auth-mismatch conserve l'ensemble et rejoue.",
+        steps: [
+          {
+            label: "Déclarer events",
+            run: async () => supervisor.declare(decl("events")),
+          },
+          {
+            label: "Régler le prochain envoi sur refus 403",
+            run: async () => {
+              transport.nextOutcome = "403";
+            },
+          },
+          {
+            label: "Réconcilier",
+            run: async () => {
+              await supervisor.reconcile();
+            },
+          },
+          {
+            label: "Régler le prochain envoi sur accepté",
+            run: async () => {
+              transport.nextOutcome = "accepted";
+            },
+          },
+          {
+            label: "Appliquer reset auth-mismatch",
+            run: async () => {
+              await supervisor.reset("auth-mismatch");
+            },
+          },
+        ],
+      },
+      {
+        id: "network",
+        title: "3. Coupure et reconnexion",
+        description:
+          "La socket tombe : la vivacité devient fausse sans perdre les déclarations. La reconnexion déclenche une réconciliation.",
+        steps: [
+          {
+            label: "Déclarer events",
+            run: async () => supervisor.declare(decl("events")),
+          },
+          {
+            label: "Régler le prochain envoi sur accepté",
+            run: async () => {
+              transport.nextOutcome = "accepted";
+            },
+          },
+          {
+            label: "Réconcilier",
+            run: async () => {
+              await supervisor.reconcile();
+            },
+          },
+          {
+            label: "Déconnecter",
+            run: async () => {
+              transport.disconnect();
+            },
+          },
+          {
+            label: "Reconnecter",
+            run: async () => {
+              transport.connect();
+              await supervisor.reconcile();
+            },
+          },
+        ],
+      },
+      {
+        id: "new-declaration",
+        title: "4. Nouvelle déclaration après un lot accusé",
+        description:
+          "Une déclaration ajoutée après un lot accepté reste déclarée : elle exige un nouveau lot. La vivacité retombe tant qu'elle n'est pas accusée.",
+        steps: [
+          {
+            label: "Déclarer events",
+            run: async () => supervisor.declare(decl("events")),
+          },
+          {
+            label: "Régler le prochain envoi sur accepté",
+            run: async () => {
+              transport.nextOutcome = "accepted";
+            },
+          },
+          {
+            label: "Réconcilier",
+            run: async () => {
+              await supervisor.reconcile();
+            },
+          },
+          {
+            label: "Déclarer products",
+            run: async () => supervisor.declare(decl("products")),
+          },
+          {
+            label: "Réconcilier",
+            run: async () => {
+              await supervisor.reconcile();
+            },
+          },
+        ],
+      },
+      {
+        id: "validation",
+        title: "5. Refus 400 sans rejeu",
+        description:
+          "Un refus de validation laisse le lot non accusé et ne déclenche aucun rejeu automatique. Un nouveau lot n'a lieu que sur action explicite.",
+        steps: [
+          {
+            label: "Déclarer events",
+            run: async () => supervisor.declare(decl("events")),
+          },
+          {
+            label: "Régler le prochain envoi sur refus 400",
+            run: async () => {
+              transport.nextOutcome = "400";
+            },
+          },
+          {
+            label: "Réconcilier",
+            run: async () => {
+              await supervisor.reconcile();
+            },
+          },
+          {
+            label: "Laisser stable",
+            run: async () => {
+              const before = transport.submissions;
+              await delay(600);
+              log(
+                transport.submissions === before
+                  ? "aucune soumission automatique"
+                  : "soumissions supplémentaires : " +
+                  (transport.submissions - before),
+              );
+            },
+          },
+        ],
+      },
+      {
+        id: "logout",
+        title: "6. Reset logout",
+        description:
+          "Le reset logout vide l'ensemble et retire les déclarations du transport. Un superviseur sans déclaration est vivant si la socket est haute.",
+        steps: [
+          {
+            label: "Déclarer events",
+            run: async () => supervisor.declare(decl("events")),
+          },
+          {
+            label: "Régler le prochain envoi sur accepté",
+            run: async () => {
+              transport.nextOutcome = "accepted";
+            },
+          },
+          {
+            label: "Réconcilier",
+            run: async () => {
+              await supervisor.reconcile();
+            },
+          },
+          {
+            label: "Appliquer reset logout",
+            run: async () => {
+              await supervisor.reset("logout");
+            },
+          },
+        ],
+      },
+      {
+        id: "concurrent",
+        title: "7. Réconciliations concurrentes",
+        description:
+          "Deux réconciliations simultanées ne produisent qu'un seul lot : le superviseur coalesce l'appel en vol et ne rejoue que si une nouvelle déclaration est arrivée.",
+        steps: [
+          {
+            label: "Déclarer events",
+            run: async () => supervisor.declare(decl("events")),
+          },
+          {
+            label: "Déclarer products",
+            run: async () => supervisor.declare(decl("products")),
+          },
+          {
+            label: "Régler le prochain envoi sur accepté",
+            run: async () => {
+              transport.nextOutcome = "accepted";
+            },
+          },
+          {
+            label: "Lancer deux réconciliations simultanées",
+            run: async () => {
+              await Promise.all([
+                supervisor.reconcile(),
+                supervisor.reconcile(),
+              ]);
+            },
+          },
+        ],
+      },
+      {
+        id: "diagnostics",
+        title: "8. Diagnostic listable",
+        description:
+          "Le diagnostic se déduit de l'état : chaque déclaration expose sa cible, son état et sa dernière erreur, sans instrumentation parallèle.",
+        steps: [
+          {
+            label: "Déclarer events",
+            run: async () => supervisor.declare(decl("events")),
+          },
+          {
+            label: "Déclarer products",
+            run: async () => supervisor.declare(decl("products")),
+          },
+          {
+            label: "Régler le prochain envoi sur refus 403",
+            run: async () => {
+              transport.nextOutcome = "403";
+            },
+          },
+          {
+            label: "Réconcilier",
+            run: async () => {
+              await supervisor.reconcile();
+            },
+          },
+          {
+            label: "Lire le diagnostic",
+            run: async () => {
+              log(
+                "diagnostic :\n" +
+                JSON.stringify(supervisor.diagnostics(), null, 2),
+              );
+            },
+          },
+        ],
+      },
+    ];
+
+    document.addEventListener("click", (event) => {
+      const tab = event.target.closest("[data-scenario]");
+      if (tab) {
+        activeScenario = tab.dataset.scenario;
+        resetDemo();
+        return;
+      }
+      const step = event.target.closest("[data-step]");
+      if (step) {
+        void runStep(Number(step.dataset.step));
+        return;
+      }
+      const action = event.target.closest("[data-action]");
+      if (action) {
+        void runAction(action.dataset.action);
+      }
+    });
+
+    resetDemo();
+  </script>
+</body>
+
+</html>

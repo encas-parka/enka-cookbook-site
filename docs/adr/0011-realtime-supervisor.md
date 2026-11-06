@@ -28,9 +28,15 @@ cette ADR n'engage pas à le construire.
   règle qui écarte l'événement est silencieux au broadcast.
 
 La conséquence : l'application ne peut pas promettre qu'une souscription
-*délivre* ; elle peut au mieux savoir que le serveur *a accepté* un envoi.
+_délivre_ ; elle peut au mieux savoir que le serveur _a accepté_ un envoi.
 Aucun changement de ce côté n'est possible sans serveur — la limite est
 nommée, pas contournée.
+
+> **Montée de version (06-11).** Le runtime PocketBase est passé à **0.41.1**
+> depuis ces mesures (SDK inchangé, 0.28.1). Les faits ci-dessus restent à
+> re-confirmer contre le runtime courant — la suite de conformité du
+> superviseur (`.agents/plans/8_realtime-supervisor-target.md`) est le véhicule
+> prévu.
 
 ## Décision
 
@@ -53,10 +59,10 @@ nommée, pas contournée.
    par collection — il n'y a rien à attribuer, et aucune preuve de livraison
    n'existe.
 
-4. **Vocabulaire.** Une déclaration est *enregistrée* (dans la map du
-   transport), *accusée* (couverte par le dernier envoi accepté qui la
-   contenait) ou *non accusée* (le lot a échoué). *Établie* est un fait
-   historique. *Délivre* n'est pas promis. Le mot **« vivante » est banni** :
+4. **Vocabulaire.** Une déclaration est _enregistrée_ (dans la map du
+   transport), _accusée_ (couverte par le dernier envoi accepté qui la
+   contenait) ou _non accusée_ (le lot a échoué). _Établie_ est un fait
+   historique. _Délivre_ n'est pas promis. Le mot **« vivante » est banni** :
    il recouvrait tous ces sens.
 
 ## Alternatives rejetées

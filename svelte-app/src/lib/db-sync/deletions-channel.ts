@@ -95,11 +95,17 @@ export function createDeletionsChannel(
    * Voie de données : ouverte par `setupRealtime`, fermée par `purgeLocal`.
    * Une livraison démarre toujours avant la purge (même microtask au plus
    * tôt) ; ce drapeau, lu après chaque attente, garantit qu'aucune ne se
-   * poursuit dans le cache de l'identité suivante. Ce n'est pas un compteur
-   * de génération : la durée de vie de la déclaration appartient au
-   * superviseur, ce drapeau ne garde que l'écriture.
+   * poursuit dans le cache de l'identité suivante.
+   *
+   * Booléen seul insuffisant : `setupRealtime` le rouvre dès la session
+   * suivante, si bien qu'une livraison retenue sur un `await` traverserait le
+   * logout et purgerait la cible de la nouvelle identité. `purgeEpoch` est
+   * l'époque d'identité — incrémentée par `purgeLocal`, capturée au départ
+   * d'une livraison et comparée après chaque attente. La garde vit ici, côté
+   * données : le superviseur ne connaît pas l'identité.
    */
   let deliveryAllowed = false;
+  let purgeEpoch = 0;
 
   /**
    * Purge la cible d'une tombstone dans la table Dexie résolue par
@@ -133,9 +139,14 @@ export function createDeletionsChannel(
   async function consumeTombstone(
     record: DeletionRecord,
     label = "",
+    epoch = purgeEpoch,
   ): Promise<void> {
+    // Purge d'identité intercalée : la tombstone appartient à l'époque
+    // précédente, sa cible n'est plus celle de la session courante.
+    if (epoch !== purgeEpoch) return;
     try {
       await purgeTarget(record);
+      if (epoch !== purgeEpoch) return;
       processed.add(record.id);
       attempts.delete(record.id);
       console.log(
@@ -166,11 +177,7 @@ export function createDeletionsChannel(
    * commencée le constate et n'écrit plus rien.
    */
   function declarationRegistered(): boolean {
-    return (
-      peekSessionRealtime()
-        ?.diagnostics()
-        .some((diagnostic) => diagnostic.key === DECLARATION_KEY) ?? false
-    );
+    return peekSessionRealtime()?.has(DECLARATION_KEY) ?? false;
   }
 
   /**
@@ -184,6 +191,10 @@ export function createDeletionsChannel(
     record: DeletionRecord;
   }): Promise<void> {
     if (!deliveryAllowed || !declarationRegistered()) return;
+    // Époque d'identité capturée UNE fois, avant le premier await : une purge
+    // intercalée invalide la livraison même si la session suivante a rouvert
+    // la voie et réinstallé la déclaration (même clé).
+    const epoch = purgeEpoch;
     const record = event.record;
     if (event.action === "delete") {
       // Le cron serveur purge une vieille tombstone : nettoyer le miroir
@@ -203,10 +214,13 @@ export function createDeletionsChannel(
     } catch (err) {
       console.debug("[deletions] miroir SSE échoué", err);
     }
-    // Purge intercalée pendant le miroir, ou déclaration retirée par un
-    // reset de session : la cible de l'identité suivante n'est pas purgée.
-    if (!deliveryAllowed || !declarationRegistered()) return;
-    await consumeTombstone(record, "SSE ");
+    // Purge intercalée pendant le miroir (époque changée), ou déclaration
+    // retirée par un reset de session : la cible de l'identité suivante n'est
+    // pas purgée.
+    if (epoch !== purgeEpoch || !deliveryAllowed || !declarationRegistered()) {
+      return;
+    }
+    await consumeTombstone(record, "SSE ", epoch);
   }
 
   /**
@@ -215,6 +229,7 @@ export function createDeletionsChannel(
    * tombstones ne sont pas retirées de la table (miroir serveur).
    */
   async function drain(): Promise<void> {
+    const epoch = purgeEpoch;
     let rows: DeletionRecord[];
     try {
       rows = await database.deletions.toArray();
@@ -223,8 +238,9 @@ export function createDeletionsChannel(
       return;
     }
     for (const row of rows) {
+      if (epoch !== purgeEpoch) return;
       if (processed.has(row.id)) continue;
-      await consumeTombstone(row);
+      await consumeTombstone(row, "", epoch);
     }
   }
 
@@ -265,6 +281,8 @@ export function createDeletionsChannel(
         key: DECLARATION_KEY,
         topic: DECLARATION_TOPIC,
         onEvent: (event) => {
+          // Le superviseur n'attend pas les handlers : la livraison porte ses
+          // propres gardes (époque d'identité, voie de données).
           void handleEvent(event as { action: string; record: DeletionRecord });
         },
       });
@@ -281,6 +299,7 @@ export function createDeletionsChannel(
      */
     async purgeLocal() {
       deliveryAllowed = false;
+      purgeEpoch++;
       processed.clear();
       attempts.clear();
       await collection.clearLocal();

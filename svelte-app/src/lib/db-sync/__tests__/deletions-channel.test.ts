@@ -184,6 +184,60 @@ describe("canal deletions", () => {
     expect(await db.deletions.get(stone.id)).toBeUndefined();
   });
 
+  it("livraison en vol au changement d'identité — la cible de la nouvelle identité survit", async () => {
+    const targetId = "product00000014";
+    await putRow("products", { id: targetId });
+    const stone = makeTombstone({
+      targetCollection: "products",
+      targetId,
+    });
+
+    // Le miroir est écrit, puis la livraison est retenue AVANT la purge de la
+    // cible : c'est exactement la fenêtre où l'ancienne génération ne voyait
+    // qu'un booléen rouvert par la session suivante.
+    const originalPut = db.deletions.put.bind(db.deletions);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = vi
+      .spyOn(db.deletions, "put")
+      .mockImplementation(async (row) => {
+        const key = await originalPut(row);
+        await gate;
+        return key;
+      });
+
+    try {
+      await channel.setupRealtime();
+      await waitForTick(2);
+      currentFakePb().emit("deletions", "create", stone);
+      await waitForTick(2);
+
+      // Logout d'identité : voie fermée, miroir et déclaration retirés.
+      await channel.purgeLocal();
+      await resetSessionRealtime("logout");
+      expect(channel.realtimeActive).toBe(false);
+
+      // Login B : la même déclaration est réinstallée et la voie rouverte.
+      await channel.setupRealtime();
+      await waitForTick(2);
+      expect(channel.realtimeActive).toBe(true);
+
+      // B possède une ligne au même id : elle vient d'un autre grant.
+      await putRow("products", { id: targetId });
+      release();
+      await waitForTick(5);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // La tombstone de A ne purge pas la cible de B, et son miroir a été
+    // emporté par la purge d'identité.
+    expect(await rowExists("products", targetId)).toBe(true);
+    expect(await db.deletions.get(stone.id)).toBeUndefined();
+  });
+
   it("tolérance — notifications et collection inconnue sont des no-op sans throw", async () => {
     const notifStone = makeTombstone({
       targetCollection: "notifications",

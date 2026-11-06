@@ -535,10 +535,17 @@ headers: undefined}))>`, copied from the SDK encoder. `sdkTopicFor()` is that
   `accepted` reconfirms a fact, it does not fabricate one. Per-topic acks do
   not exist: one response covers the batch (ADR 0011).
 - **Connection lifecycle.** The adapter owns `PB_CONNECT` (the SDK has no
-  `onConnect`) and `RealtimeService.onDisconnect`. A stable disconnect is
-  debounced (3 s, same value as `pb-realtime.ts`) and leaves through the extra
-  `onStableDisconnect` signal, outside the port — it never becomes a batch
-  outcome. A micro-cut healed inside the window emits nothing.
+  `onConnect`). `RealtimeService.onDisconnect` has a single owner at a time:
+  the adapter takes it only when the first `onStableDisconnect` listener
+  arrives, and restores the value it found when the last one leaves (a third
+  party that took the property meanwhile is never overwritten). Until then —
+  and this matters while `pb-realtime` is still the app's status emitter
+  during the 05→08 migration — the property stays exactly what `pb-realtime`
+  set. A stable disconnect is debounced (3 s, same value as `pb-realtime.ts`)
+  and leaves through that extra signal, outside the port; it never becomes a
+  batch outcome. A micro-cut healed inside the window emits nothing (the
+  `PB_CONNECT` listener clears the timer). The wiring (ticket 09) must
+  subscribe to `onStableDisconnect` BEFORE unbinding `pb-realtime`.
 - `submit` calls are serialized so `lastSentSubscriptions` names exactly one
   batch; `withdraw` is not queued (a reset may happen while a batch is in
   flight). The adapter is not wired into the app yet (ticket 04 proves the

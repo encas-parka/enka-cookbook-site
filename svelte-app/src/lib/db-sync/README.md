@@ -1195,12 +1195,14 @@ interface PbListOptions extends PbFetchOptions {
 
 ### 1. Store Setup — the 3-phase pattern
 
-Stores own one sync collection each and drive it through three phases:
+Stores own one sync collection each and drive it through three phases. The
+realtime declaration is created by the DATA path (`loadCache` or the page
+scope), never by a separate `setupRealtime` capability:
 
 ```ts
-await store.loadCache(); // Dexie → SvelteMap via bridgeToMap liveQuery
+await store.loadCache(); // Dexie → SvelteMap via bridgeToMap liveQuery + realtime declaration
 await store.syncInitial(); // PocketBase → Dexie — full fetch of the session (sessionCursor)
-await store.setupRealtime(); // SSE → Dexie via subscribe()
+// resync: store.syncRevalidate() — declarations stay at the supervisor
 ```
 
 Each store also declares its sync capabilities ONCE to the registry, in its

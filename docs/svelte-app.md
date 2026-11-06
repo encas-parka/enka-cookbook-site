@@ -24,9 +24,9 @@ PocketBase (remote)  ↔  pb-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 ## Pattern store (3-phase)
 
 ```typescript
-await store.loadCache(); // Dexie → SvelteMap (bridge liveQuery), AVANT tout réseau
+await store.loadCache(); // Dexie → SvelteMap (bridge liveQuery) + déclaration realtime, AVANT tout réseau
 await store.syncInitial(); // PB → Dexie (toggle #loading) ; variante silencieuse : syncRevalidate()
-await store.setupRealtime(); // SSE → Dexie
+// resync : syncRevalidate() — les déclarations restent au superviseur
 ```
 
 **Cache-first** : l'observation Dexie démarre dans `loadCache()` (stores de session), après la purge d'identité de l'orchestrateur et **avant** tout réseau — un boot hors ligne rend le cache. Elle est idempotente et n'est jamais relancée par une passe réseau ; `destroy()` la rend de nouveau armable. Pas de pont au constructeur pour un store à identité : il vivrait avant la purge au boot (ADR 0009 §1).

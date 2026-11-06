@@ -3,25 +3,33 @@
 // ==============================================================================
 // Route custom : POST /api/enka/invite-to-team
 //
-// Invitation par userId ou par email a une equipe.
+// Invitation par userId ou par email a une equipe. Owner-only : la regle
+// update de `teams` reserve la gestion des membres aux owners, la route
+// verifie donc l'acteur avant d'ecrire (son save passe par $app.save, qui
+// contourne les regles API).
+//
 // Pour chaque userId :
 //   - resolution du compte et de son email cote serveur (emailVisibility=false
 //     rend l'email des autres utilisateurs illisible cote client)
-//   - ajout direct dans team.members[] + role "member"
+//   - role "member" (defaut) : ajout dans members[]
+//   - role "owner" : ajout dans members[] ET owners[]
 // Pour chaque email :
-//   - Si l'utilisateur existe dans PB → ajout direct dans team.members[] + role "member"
-//   - Si l'utilisateur n'existe pas → email d'invitation avec lien creation de compte
-//   - Si deja membre → skip
+//   - Si l'utilisateur existe dans PB → meme traitement que ci-dessus
+//   - Si l'utilisateur n'existe pas → email d'invitation avec lien creation de
+//     compte ; le role ne peut pas etre applique sans compte, l'invitation
+//     reste member par defaut (pas d'owner avant creation du compte)
+//   - Si deja membre → skip (pas de promotion : utiliser updateTeam/owners)
 //
 // Body : {
 //   teamId: string,
 //   userIds?: string[],
-//   emails?: string[]
+//   emails?: string[],
+//   role?: "owner" | "member"   // defaut "member"
 // }
 //
 // Reponse : {
 //   success: true,
-//   results: [{ email: string, ok: boolean, action: "added"|"invited"|"already_member"|"skipped", error?: string }]
+//   results: [{ userId?: string, email?: string, ok: boolean, action: "added"|"invited"|"already_member"|"skipped", error?: string }]
 // }
 // ==============================================================================
 
@@ -43,6 +51,7 @@ routerAdd(
     var teamId = body.teamId || "";
     var userIds = Array.isArray(body.userIds) ? body.userIds : [];
     var emails = Array.isArray(body.emails) ? body.emails : [];
+    var role = body.role || "member";
 
     // --- Validation ---
     if (!teamId) {
@@ -53,6 +62,10 @@ routerAdd(
       throw new BadRequestError("Au moins un userId ou un email requis");
     }
 
+    if (role !== "owner" && role !== "member") {
+      throw new BadRequestError('role doit etre "owner" ou "member"');
+    }
+
     // --- Verifier que la team existe ---
     var team;
     try {
@@ -61,13 +74,15 @@ routerAdd(
       throw new NotFoundError("Equipe introuvable");
     }
 
-    // Verifier que l'utilisateur est membre de la team (droit d'inviter)
-    var currentMembers = team.get("members") || [];
-    var memberArray = Array.isArray(currentMembers) ? currentMembers : [];
+    // Owner-only : members reste le grant de visibilite, owners l'autorite.
+    var currentOwners = team.getStringSlice("owners") || [];
+    var currentMembers = team.getStringSlice("members") || [];
     var inviterId = e.auth.id;
 
-    if (memberArray.indexOf(inviterId) === -1) {
-      throw new ForbiddenError("Vous n'etes pas membre de cette equipe");
+    if (currentOwners.indexOf(inviterId) === -1) {
+      throw new ForbiddenError(
+        "Seuls les owners de cette equipe peuvent inviter",
+      );
     }
 
     var inviterName =
@@ -79,7 +94,7 @@ routerAdd(
     var mailer = require(__hooks + "/lib/mailer.js");
     var emailTemplates = require(__hooks + "/lib/email-templates.js");
 
-    // Vérifier la config SMTP via le mailer (throw si pas configuré)
+    // Verifier la config SMTP via le mailer (throw si pas configuré)
     mailer.getSenderAddress();
 
     // --- Traiter chaque userId : resolution + collecte ---
@@ -124,7 +139,7 @@ routerAdd(
         continue;
       }
 
-      if (memberArray.indexOf(targetUserId) !== -1) {
+      if (currentMembers.indexOf(targetUserId) !== -1) {
         results.push({
           userId: targetUserId,
           email: targetEmail,
@@ -170,7 +185,7 @@ routerAdd(
       if (existingUser) {
         var userId = existingUser.id;
         if (
-          memberArray.indexOf(userId) !== -1 ||
+          currentMembers.indexOf(userId) !== -1 ||
           addedUserIds.indexOf(userId) !== -1
         ) {
           results.push({ email: email, ok: true, action: "already_member" });
@@ -179,40 +194,21 @@ routerAdd(
           results.push({ email: email, ok: true, action: "added" });
         }
       } else {
+        // Pas de compte : invitation member par defaut, le role owner ne
+        // peut pas etre stocke avant la creation du compte.
         results.push({ email: email, ok: true, action: "invited" });
       }
     }
 
     // --- Mise a jour atomique de la team ---
     if (addedUserIds.length > 0) {
-      var updatedMembers = memberArray.concat(addedUserIds);
-
-      // roles est un champ JSON : record.get() renvoie l'export goja du
-      // []byte brut — muter ce wrapper corrompt la donnee. Lire le texte
-      // JSON via getString() et parser en objet JS natif.
-      var currentRoles = {};
-      try {
-        var rolesRaw = team.getString("roles");
-        if (rolesRaw) {
-          var parsedRoles = JSON.parse(rolesRaw);
-          if (
-            parsedRoles &&
-            typeof parsedRoles === "object" &&
-            !Array.isArray(parsedRoles)
-          ) {
-            currentRoles = parsedRoles;
-          }
-        }
-      } catch (rolesErr) {
-        currentRoles = {};
-      }
-
-      for (var j = 0; j < addedUserIds.length; j++) {
-        currentRoles[addedUserIds[j]] = "member";
-      }
+      var updatedMembers = currentMembers.concat(addedUserIds);
 
       team.set("members", updatedMembers);
-      team.set("roles", currentRoles);
+      if (role === "owner") {
+        // owners ⊆ members garanti par l'ajout prealable dans members
+        team.set("owners", currentOwners.concat(addedUserIds));
+      }
       $app.save(team);
 
       $app
@@ -225,6 +221,8 @@ routerAdd(
           teamId,
           "teamName",
           teamName,
+          "role",
+          role,
         );
     }
 

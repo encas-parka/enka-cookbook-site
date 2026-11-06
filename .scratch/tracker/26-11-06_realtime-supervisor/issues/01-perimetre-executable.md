@@ -19,15 +19,15 @@ Périmètre à acter dans la spec :
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] La spec porte une section « périmètre et exemptions » qui nomme les
+- [x] La spec porte une section « périmètre et exemptions » qui nomme les
       possédés, les portés et l'exemption, chacun avec son motif.
-- [ ] Un test d'architecture énumère les sites de souscription temps réel et
+- [x] Un test d'architecture énumère les sites de souscription temps réel et
       échoue si l'un d'eux n'est pas dans la liste classée.
-- [ ] Le test distingue la souscription temps réel des abonnements de lecture
+- [x] Le test distingue la souscription temps réel des abonnements de lecture
       locale (liveQuery) et des notifications internes (présence), sans les
       compter comme des sites.
-- [ ] Chaque exemption est lisible dans le test avec sa raison, pas seulement
+- [x] Chaque exemption est lisible dans le test avec sa raison, pas seulement
       une ligne d'autorisation.
-- [ ] Le test est vert sur l'inventaire actuel (six sites).
+- [x] Le test est vert sur l'inventaire actuel (six sites).

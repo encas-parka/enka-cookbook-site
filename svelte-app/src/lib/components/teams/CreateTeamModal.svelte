@@ -26,7 +26,6 @@
   // État du formulaire
   let teamName = $state("");
   let teamDescription = $state("");
-  let teamLocation = $state("");
   let teamCity = $state("");
   let loading = $state(false);
   let error = $state<string | null>(null);
@@ -43,7 +42,6 @@
   function resetForm() {
     teamName = "";
     teamDescription = "";
-    teamLocation = "";
     teamCity = "";
     error = null;
     step = "create";
@@ -68,7 +66,6 @@
     try {
       const prefs = {
         description: teamDescription.trim() || undefined,
-        location: teamLocation.trim() || undefined,
         city: teamCity.trim() || undefined,
       };
 
@@ -156,9 +153,7 @@
         <TeamFormFields
           bind:name={teamName}
           bind:description={teamDescription}
-          bind:location={teamLocation}
           bind:city={teamCity}
-          showLocation={true}
           disabled={loading}
           onNameKeydown={handleKeydown}
         />

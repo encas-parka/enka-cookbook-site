@@ -10,11 +10,9 @@
  * fixe l'utilisateur courant.
  *
  * Contrats épinglés :
- *  - nom, description (prefs), compte de membres confirmés (singulier/pluriel)
- *  - les invitations en attente ne comptent pas dans les membres ; badge
- *    d'invitations réservé au propriétaire
+ *  - nom, description, compte de tous les membres (singulier/pluriel)
  *  - clic carte → onClick(team.id)
- *  - « Quitter » réservé au membre confirmé non-propriétaire : leaveTeam
+ *  - « Quitter » réservé au membre courant non-propriétaire : leaveTeam
  *    appelé sans propager le clic à la carte
  */
 
@@ -62,12 +60,6 @@ const MARION = makeTeamMember({
   userEmail: "marion@example.test",
   roles: ["member"],
 });
-const PENDING = makeTeamMember({
-  id: "t12member000003",
-  userId: "t12user00000003",
-  name: "Invité",
-  confirmed: false,
-});
 
 function mountCard(team = makeTeam({ members: [ME, MARION] })) {
   const onClick = vi.fn();
@@ -87,53 +79,24 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("TeamCard", () => {
-  it("rend nom, description (prefs) et le compte des membres confirmés", () => {
+  it("rend nom, description et le compte des membres", () => {
     const { target } = mountCard(
       makeTeam({
-        members: [ME, MARION, PENDING],
-        prefs: {
-          description: "Les marmitons",
-          location: "",
-          city: "",
-          isPublic: true,
-        },
+        members: [ME, MARION],
+        description: "Les marmitons",
       }),
     );
 
     expect(target.textContent).toContain("Team One");
     expect(target.textContent).toContain("Les marmitons");
     expect(target.textContent).toContain("2 membres");
-    expect(target.textContent).not.toContain("3 membres");
   });
 
-  it("un seul membre confirmé s'écrit au singulier", () => {
+  it("un seul membre s'écrit au singulier", () => {
     const { target } = mountCard(makeTeam({ members: [ME] }));
 
     expect(target.textContent).toContain("1 membre");
     expect(target.textContent).not.toContain("1 membres");
-  });
-
-  it("le badge d'invitations en attente est réservé au propriétaire", () => {
-    const ownerTeam = makeTeam({
-      members: [
-        makeTeamMember({
-          id: TEST_MEMBER_ID,
-          userId: TEST_USER_ID,
-          roles: ["owner"],
-        }),
-        MARION,
-        PENDING,
-      ],
-    });
-    const { target } = mountCard(ownerTeam);
-
-    expect(target.textContent).toContain("1 invitation");
-  });
-
-  it("membre non-propriétaire : pas de badge invitations", () => {
-    const { target } = mountCard(makeTeam({ members: [ME, MARION, PENDING] }));
-
-    expect(target.textContent).not.toContain("invitation");
   });
 
   it("le clic carte remonte team.id", () => {

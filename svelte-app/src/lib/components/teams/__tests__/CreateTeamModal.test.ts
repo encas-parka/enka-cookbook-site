@@ -7,15 +7,15 @@
  *
  * Seam : vraie modale (avec ses enfants TeamFormFields et InviteMembersForm)
  * montée en jsdom ; `nativeTeamsStore` est remplacé par des espions — le
- * contrat du composant est l'appel store (nom + prefs, emails + message),
- * la bascule d'étape, la fermeture AVANT l'envoi des invitations et la
- * remontée `onSuccess`.
+ * contrat du composant est l'appel store (nom + prefs description/city,
+ * emails + message), la bascule d'étape, la fermeture AVANT l'envoi des
+ * invitations et la remontée `onSuccess`.
  *
  * Contrats épinglés :
  *  - nom requis : bouton désactivé à vide, Entrée sur champ vide → erreur
  *    locale, zéro write
- *  - « Créer l'équipe » → createTeam(nom, prefs sans isPublic) puis étape
- *    invitation
+ *  - « Créer l'équipe » → createTeam(nom, prefs description/city) puis étape
+ *    invitation ; ni isPublic ni location dans le payload
  *  - « Passer cette étape » → onSuccess(teamId) + fermeture, zéro invitation
  *  - invitations : la modale ferme D'ABORD, puis inviteTeamMember (emails,
  *    rôle, message éventuel) et fetchTeam en arrière-plan
@@ -120,10 +120,19 @@ describe("CreateTeamModal — création", () => {
     expect(teamsStoreMock.createTeam).not.toHaveBeenCalled();
   });
 
-  it("« Créer l'équipe » appelle createTeam(nom, prefs sans isPublic) puis passe à l'invitation", async () => {
+  it("« Créer l'équipe » transmet description/ville puis passe à l'invitation", async () => {
     const { target } = mountModal();
 
     setInputValue(nameInput(target), "Équipe Test");
+    const cityInput = target.querySelector<HTMLInputElement>(
+      'input[placeholder="Ex: Paris"]',
+    );
+    if (!cityInput) throw new Error("Champ ville introuvable");
+    setInputValue(cityInput, "Lyon");
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!description) throw new Error("Zone description introuvable");
+    setInputValue(description, "La brigade");
+
     getByText(target, "button", "Créer l'équipe").click();
 
     await waitForCondition(
@@ -134,11 +143,12 @@ describe("CreateTeamModal — création", () => {
     );
     expect(teamsStoreMock.createTeam).toHaveBeenCalledWith(
       "Équipe Test",
-      expect.anything(),
+      { description: "La brigade", city: "Lyon" },
       expect.anything(),
     );
     const prefs = teamsStoreMock.createTeam.mock.calls[0][1];
     expect(prefs).not.toHaveProperty("isPublic");
+    expect(prefs).not.toHaveProperty("location");
     expect(modalDialog(target)).not.toBeNull();
   });
 

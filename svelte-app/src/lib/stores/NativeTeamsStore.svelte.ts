@@ -29,14 +29,12 @@ const TEAMS_DECLARATION_KEY = "teams";
 const TEAMS_DECLARATION_TOPIC = "teams/*";
 
 /**
- * Interface pour les préférences d'une équipe.
- * En PB, ces champs sont directement sur la collection `teams`
- * (description, city) — on garde l'interface pour compatibilité avec les
- * composants existants.
+ * Préférences d'une équipe. En PB, ces champs sont directement sur la
+ * collection `teams` ; l'interface reste le contrat des payloads de création
+ * et de mise à jour.
  */
 export interface TeamPrefs {
   description?: string;
-  location?: string;
   city?: string;
 }
 
@@ -70,23 +68,16 @@ function enrichTeamFromPB(raw: Record<string, any>): EnrichedNativeTeam {
   return {
     id: raw.id,
     name: raw.name || "",
-    total: memberArray.length,
+    description: raw.description || "",
+    city: raw.city || "",
     created: raw.created || "",
     updated: raw.updated || "",
-    prefs: {
-      description: raw.description || "",
-      location: raw.location || "",
-      city: raw.city || "",
-    },
-    description: raw.description || "",
     members: memberArray.map((user: Record<string, any>) => ({
       id: user.id,
       userId: user.id,
       name: user.name || "",
       userEmail: user.email || "",
       roles: owners.has(user.id) ? ["owner"] : ["member"],
-      joinedAt: user.created || "",
-      confirmed: true,
     })),
   };
 }
@@ -165,7 +156,7 @@ export class NativeTeamsStore {
     return this.#rows.size;
   }
 
-  // Vue dérivée — forme `EnrichedNativeTeam` inchangée (nettoyage ultérieur).
+  // Vue dérivée de la table brute.
   get teams() {
     return this.#teamsList;
   }

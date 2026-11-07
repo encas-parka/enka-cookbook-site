@@ -11,7 +11,7 @@
     id: string;
     name: string;
     description?: string | null;
-    total?: number;
+    members: readonly unknown[];
   }
 
   interface PendingInvite {
@@ -129,9 +129,11 @@
                 >
                   <div>
                     <div class="text-sm font-medium">{team.name}</div>
-                    {#if team.total}
+                    {#if team.members.length > 0}
                       <div class="text-base-content/60 text-xs">
-                        {team.total} membre{team.total > 1 ? "s" : ""}
+                        {team.members.length} membre{team.members.length > 1
+                          ? "s"
+                          : ""}
                       </div>
                     {/if}
                   </div>

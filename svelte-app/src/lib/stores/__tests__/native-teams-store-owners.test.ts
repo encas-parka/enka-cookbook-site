@@ -163,7 +163,10 @@ describe("NativeTeamsStore — dérivation des rôles depuis owners", () => {
     expect(
       team?.members.find((member) => member.userId === OTHER_ID)?.roles,
     ).toEqual(["owner"]);
-    expect(team?.prefs).not.toHaveProperty("isPublic");
+    expect(team?.city).toBe("");
+    expect(team).not.toHaveProperty("prefs");
+    expect(team).not.toHaveProperty("total");
+    expect(team?.members[0]).not.toHaveProperty("confirmed");
   });
 });
 

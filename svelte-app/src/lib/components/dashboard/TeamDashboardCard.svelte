@@ -33,10 +33,7 @@
   let teamModalTab = $state("");
 
   // Dérivés - Informations équipe
-  const teamLocation = $derived.by(() => {
-    const prefs = team.prefs || {};
-    return prefs.city || prefs.location || prefs.region || null;
-  });
+  const teamCity = $derived(team.city || null);
 
   const teamMembers = $derived.by(() => {
     return team.members || [];
@@ -83,10 +80,10 @@
       <div class="flex items-center gap-2">
         <Users class="text-primary size-6 shrink-0 stroke-3" />
         <h2>{team.name}</h2>
-        {#if teamLocation}
+        {#if teamCity}
           <div class="badge badge-soft badge-secondary gap-1">
             <MapPin class="h-3 w-3" />
-            {teamLocation}
+            {teamCity}
           </div>
         {/if}
       </div>
@@ -128,12 +125,12 @@
               Inviter
             </button>
           </div>
-          {#if team.prefs.description}
+          {#if team.description}
             <blockquote
               class="border-neutral/20 bg-base-200/50 text-base-content/70 mt-2 rounded-lg border-x-4 p-2"
             >
-              {team.prefs.description.slice(0, 250)}
-              {#if team.prefs.description.length > 250}
+              {team.description.slice(0, 250)}
+              {#if team.description.length > 250}
                 ...
               {/if}
             </blockquote>

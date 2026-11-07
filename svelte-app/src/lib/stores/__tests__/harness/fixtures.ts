@@ -432,8 +432,6 @@ export function makeTeamMember(
     name: "Test User",
     userEmail: "testuser@example.test",
     roles: ["member"],
-    joinedAt: pbDate(T0),
-    confirmed: true,
     ...overrides,
   };
 }
@@ -446,12 +444,11 @@ export function makeTeam(
   return {
     id: TEST_TEAM_ID,
     name: "Team One",
-    total: members.length,
+    description: "",
+    city: "",
     created: pbDate(T0),
     updated: pbDate(T0),
     members,
-    prefs: { description: "", location: "", city: "", isPublic: false },
-    description: "",
     ...overrides,
   };
 }

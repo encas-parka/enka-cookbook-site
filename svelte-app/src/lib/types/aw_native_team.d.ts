@@ -1,15 +1,14 @@
 /**
- * Interface pour une équipe native enrichie avec ses membres et préférences
+ * Interface pour une équipe native enrichie avec ses membres
  */
 export interface EnrichedNativeTeam {
   id: string;
   name: string;
-  total: number;
+  description: string;
+  city: string;
   created: string;
   updated: string;
   members: NativeTeamMember[];
-  prefs: Record<string, any>;
-  description?: string; // Optionnel, peut être stocké dans prefs
 }
 
 /**
@@ -21,8 +20,6 @@ export interface NativeTeamMember {
   name: string;
   userEmail: string;
   roles: string[]; // Dérivé de `teams.owners` : ["owner"] ou ["member"]
-  joinedAt: string;
-  confirmed: boolean; // Si l'invitation a été acceptée
 }
 
 /**
@@ -48,7 +45,5 @@ export interface AsyncInviteResult {
  */
 export interface TeamPrefs {
   description?: string;
-  location?: string;
-  region?: string;
   city?: string;
 }

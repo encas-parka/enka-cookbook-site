@@ -1,12 +1,10 @@
 <script lang="ts">
-  import { MapPin, Building2, Info } from "@lucide/svelte";
+  import { Building2, Info } from "@lucide/svelte";
 
   interface Props {
     name: string;
     description: string;
-    location?: string;
     city?: string;
-    showLocation?: boolean;
     disabled?: boolean;
     nameMaxLength?: number;
     descriptionMaxLength?: number;
@@ -16,9 +14,7 @@
   let {
     name = $bindable(),
     description = $bindable(),
-    location = $bindable(""),
     city = $bindable(""),
-    showLocation = false,
     disabled = false,
     nameMaxLength = 50,
     descriptionMaxLength = 350,
@@ -69,40 +65,20 @@
     >
   </fieldset>
 
-  <!-- Localisation -->
-  {#if showLocation}
-    <div class="grid grid-cols-2 gap-4">
-      <fieldset class="fieldset">
-        <legend class="fieldset-legend flex items-center gap-1">
-          <MapPin class="h-4 w-4" />
-          Département
-        </legend>
-        <label class="input">
-          <input
-            type="text"
-            bind:value={location}
-            placeholder="Ex: Île-de-France"
-            maxlength="50"
-            {disabled}
-          />
-        </label>
-      </fieldset>
-
-      <fieldset class="fieldset">
-        <legend class="fieldset-legend flex items-center gap-1">
-          <Building2 class="h-4 w-4" />
-          Ville
-        </legend>
-        <label class="input">
-          <input
-            type="text"
-            bind:value={city}
-            placeholder="Ex: Paris"
-            maxlength="50"
-            {disabled}
-          />
-        </label>
-      </fieldset>
-    </div>
-  {/if}
+  <!-- Ville -->
+  <fieldset class="fieldset">
+    <legend class="fieldset-legend flex items-center gap-1">
+      <Building2 class="h-4 w-4" />
+      Ville
+    </legend>
+    <label class="input">
+      <input
+        type="text"
+        bind:value={city}
+        placeholder="Ex: Paris"
+        maxlength="50"
+        {disabled}
+      />
+    </label>
+  </fieldset>
 </div>

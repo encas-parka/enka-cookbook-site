@@ -1,13 +1,5 @@
 <script lang="ts">
-  import {
-    Users,
-    Crown,
-    Shield,
-    LogOut,
-    Info,
-    Pencil,
-    Mail,
-  } from "@lucide/svelte";
+  import { Users, Crown, Shield, LogOut, Info, Pencil } from "@lucide/svelte";
   import type { EnrichedNativeTeam as EnrichedTeam } from "$lib/types/aw_native_team.d";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
@@ -32,7 +24,6 @@
 
   let confirmLeaveTeam = $state(false);
   let loading = $state(false);
-  let resendingInvite = $state<string | null>(null); // memberId en cours de renvoi
 
   // Utilisateur actuel
   const currentUserId = $derived(globalState.userId);
@@ -46,15 +37,6 @@
 
   // Peut gérer les membres (owner)
   const canManageMembers = $derived(currentUserRole() === "owner");
-
-  // Formater la date
-  function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString("fr-FR", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  }
 
   // Ouvrir le modal de gestion d'un membre
   function openManageModal(member: (typeof team.members)[number]) {
@@ -116,21 +98,6 @@
   function getRoleLabel(role: string) {
     return role === "owner" ? "Admin" : "Membre";
   }
-
-  // Renvoyer une invitation à un membre via le store
-  async function resendInvite(member: (typeof team.members)[number]) {
-    if (!allowWrite()) return;
-    if (!canManageMembers) return;
-
-    resendingInvite = member.id;
-    try {
-      await teamsStore.inviteTeamMember(team.id, { userIds: [member.userId] });
-    } catch (err) {
-      reportActionError(err, { context: "TeamMembersList.resendInvite" });
-    } finally {
-      resendingInvite = null;
-    }
-  }
 </script>
 
 <div class="space-y-4">
@@ -146,7 +113,7 @@
       de l'équipe
     </div>
     <div class="space-y-2">
-      {#each team.members.filter((m) => m.confirmed) as member (member.id)}
+      {#each team.members as member (member.id)}
         {@const role = member.roles[0]}
         {@const RoleIcon = getRoleIcon(role)}
         {@const isCurrentUser = member.userId === currentUserId}
@@ -181,24 +148,6 @@
                   {member.name}
                   {#if isCurrentUser}
                     <span class="text-xs opacity-50">(vous)</span>
-                  {/if}
-                </div>
-                <div class="text-sm opacity-70">
-                  Membre depuis {formatDate(member.joinedAt)}
-                  <!-- Bouton renvoyer l'invitation (owner uniquement) -->
-                  {#if canManageMembers}
-                    <button
-                      class="btn btn-link btn-info btn-xs py-4"
-                      onclick={() => resendInvite(member)}
-                      disabled={resendingInvite === member.id}
-                      title="Renvoyer l'invitation par email"
-                    >
-                      {#if resendingInvite === member.id}
-                        <span class="loading loading-xs loading-spinner"></span>
-                      {:else}
-                        <Mail class="h-4 w-4" /> Renvoyer l'invitation
-                      {/if}
-                    </button>
                   {/if}
                 </div>
               </div>

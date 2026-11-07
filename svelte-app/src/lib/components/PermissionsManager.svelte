@@ -705,7 +705,9 @@
                     <span class="text-sm font-medium">
                       {team.name}
                       <span class="text-xs opacity-60"
-                        >{team.total} membre{team.total > 1 ? "s" : ""}</span
+                        >{team.members.length} membre{team.members.length > 1
+                          ? "s"
+                          : ""}</span
                       >
                     </span>
                     {#if isFullTeam(team.id)}

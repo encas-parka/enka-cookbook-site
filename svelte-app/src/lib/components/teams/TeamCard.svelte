@@ -31,22 +31,13 @@
     userRole === "owner" ? "badge-primary" : "badge-ghost",
   );
 
-  // Membres confirmés uniquement
-  const confirmedMembers = $derived(team.members.filter((m) => m.confirmed));
+  // Description de l'équipe
+  const description = $derived(team.description);
 
-  // Nombre d'invitations en attente (membres non confirmés)
-  const pendingInvitationsCount = $derived(
-    team.members.filter((m) => !m.confirmed).length,
+  // L'utilisateur est-il membre de l'équipe ?
+  const isUserMember = $derived(
+    team.members.some((m) => m.userId === globalState.userId),
   );
-
-  // Description depuis les prefs
-  const description = $derived(team.prefs?.description as string | undefined);
-
-  // L'utilisateur est-il membre confirmé ?
-  const isUserMember = $derived.by(() => {
-    const me = team.members.find((m) => m.userId === globalState.userId);
-    return me && me.confirmed;
-  });
 
   // Quitter l'équipe (pour les membres non-owner)
   async function leaveTeam() {
@@ -102,18 +93,11 @@
       <div class="flex items-center gap-1">
         <Users class="h-4 w-4" />
         <span
-          >{confirmedMembers.length} membre{confirmedMembers.length > 1
+          >{team.members.length} membre{team.members.length > 1
             ? "s"
             : ""}</span
         >
       </div>
-      {#if userRole === "owner" && pendingInvitationsCount > 0}
-        <div class="badge badge-sm badge-warning gap-1">
-          {pendingInvitationsCount} invitation{pendingInvitationsCount > 1
-            ? "s"
-            : ""}
-        </div>
-      {/if}
     </div>
 
     <!-- Actions -->

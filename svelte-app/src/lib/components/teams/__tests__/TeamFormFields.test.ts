@@ -9,9 +9,9 @@
  * proxy holder (canon lot 1 — le compteur de caractères exige le re-rendu).
  *
  * Contrats épinglés :
- *  - saisies remontées au parent (nom, description, département, ville)
+ *  - saisies remontées au parent (nom, description, ville)
  *  - compteurs de caractères suivant la saisie (bornes maxlength 50 / 350)
- *  - showLocation : Département/Ville rendus seulement si demandés
+ *  - la ville est rendue et remonte au parent
  *  - disabled : saisies verrouillées
  *  - onNameKeydown remonté (canal Entrée des parents)
  *  - bandeau « admins » affiché au montage quand le nom est prérempli
@@ -33,14 +33,12 @@ import {
 interface Holder {
   name: string;
   description: string;
-  location: string;
   city: string;
 }
 
 function mountFields(
   initial: Partial<{
     name: string;
-    showLocation: boolean;
     disabled: boolean;
   }> = {},
 ) {
@@ -48,9 +46,7 @@ function mountFields(
   const holder = bindableProps({
     name: initial.name ?? "",
     description: "",
-    location: "",
     city: "",
-    showLocation: initial.showLocation ?? true,
     disabled: initial.disabled ?? false,
     onNameKeydown,
   });
@@ -83,22 +79,16 @@ describe("TeamFormFields", () => {
     expect(target.textContent).toContain("13/350 caractères");
   });
 
-  it("showLocation : Département et Ville remontent ; masqués sinon", () => {
-    const withLocation = mountFields({ showLocation: true });
-    const inputs = withLocation.target.querySelectorAll<HTMLInputElement>(
+  it("la ville remonte au parent", () => {
+    const { target, holder } = mountFields();
+
+    const inputs = target.querySelectorAll<HTMLInputElement>(
       'input[placeholder^="Ex:"]',
     );
-    expect(inputs).toHaveLength(3); // nom + département + ville
-    setInputValue(inputs[1], "Île-de-France");
-    setInputValue(inputs[2], "Paris");
-    expect(withLocation.holder.location).toBe("Île-de-France");
-    expect(withLocation.holder.city).toBe("Paris");
-
-    const withoutLocation = mountFields({ showLocation: false });
-    expect(
-      withoutLocation.target.querySelectorAll('input[placeholder^="Ex:"]'),
-    ).toHaveLength(1); // nom seul
-    expect(withoutLocation.target.textContent).not.toContain("Département");
+    expect(inputs).toHaveLength(2); // nom + ville
+    setInputValue(inputs[1], "Paris");
+    expect(holder.city).toBe("Paris");
+    expect(target.textContent).not.toContain("Département");
   });
 
   it("disabled : les saisies sont verrouillées", () => {

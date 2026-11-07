@@ -424,7 +424,9 @@
                       <span class="text-sm font-medium">
                         {team.name}
                         <span class="text-xs opacity-60">
-                          ({team.total} membre{team.total > 1 ? "s" : ""})
+                          ({team.members.length} membre{team.members.length > 1
+                            ? "s"
+                            : ""})
                         </span>
                       </span>
                       <div class="text-xs opacity-70">

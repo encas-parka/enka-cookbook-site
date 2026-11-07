@@ -113,8 +113,10 @@ describe("NativeTeamsStore — moteur de sync", () => {
     const team = nativeTeamsStore.getTeamById(TEAM_ID);
     expect(team?.name).toBe("Équipe moteur");
     expect(team?.description).toBe("La brigade");
-    expect(team?.prefs?.city).toBe("Lyon");
-    expect(team?.total).toBe(2);
+    expect(team?.city).toBe("Lyon");
+    expect(team?.members).toHaveLength(2);
+    expect(team).not.toHaveProperty("prefs");
+    expect(team).not.toHaveProperty("total");
     expect(team?.members.map((member) => member.name)).toEqual([
       "user0",
       "user1",
@@ -125,6 +127,10 @@ describe("NativeTeamsStore — moteur de sync", () => {
     expect(
       team?.members.find((member) => member.userId === OTHER_ID)?.roles,
     ).toEqual(["owner"]);
+    for (const member of team?.members ?? []) {
+      expect(member).not.toHaveProperty("joinedAt");
+      expect(member).not.toHaveProperty("confirmed");
+    }
   });
 
   it("le schéma Dexie v12 expose teams et plus nativeTeams", async () => {

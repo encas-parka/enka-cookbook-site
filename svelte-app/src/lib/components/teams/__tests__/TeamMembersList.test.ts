@@ -10,12 +10,11 @@
  * `globalState` fixe l'utilisateur courant.
  *
  * Contrats épinglés :
- *  - seuls les membres confirmés sont listés, avec initiales et rôle
- *    (« Admin »/« Membre ») ; le membre courant est reconnu par
- *    `member.userId` (« (vous) », avatar en accent)
+ *  - tous les membres sont listés, avec initiales et rôle (« Admin »/« Membre ») ;
+ *    le membre courant est reconnu par `member.userId` (« (vous) », avatar en
+ *    accent)
  *  - owner : crayon « Gérer ce membre » sur les autres membres uniquement,
  *    et ouverture de la modale de gestion
- *  - renvoi d'invitation : masqué hors owner
  *  - quitter l'équipe : bouton rendu pour le membre courant
  *    (confirm → leaveTeam → onMemberRemoved) ; la garde dernier owner
  *    refuse et porte le message
@@ -24,7 +23,6 @@
 const teamsStoreMock = vi.hoisted(() => ({
   leaveTeam: vi.fn(() => Promise.resolve()),
   removeMember: vi.fn(() => Promise.resolve()),
-  inviteTeamMember: vi.fn(() => Promise.resolve()),
   fetchTeam: vi.fn(() => Promise.resolve()),
   updateMemberRole: vi.fn(() => Promise.resolve()),
 }));
@@ -77,12 +75,6 @@ const MARION = makeTeamMember({
   userEmail: "",
   roles: ["member"],
 });
-const PENDING = makeTeamMember({
-  id: "t12member000003",
-  userId: "t12user00000003",
-  name: "Invité",
-  confirmed: false,
-});
 const ME_OWNER = makeTeamMember({
   id: TEST_MEMBER_ID,
   userId: TEST_USER_ID,
@@ -110,25 +102,18 @@ function mountList(
   return { target, onMemberRemoved };
 }
 
-function resendButtons(target: HTMLElement): NodeListOf<HTMLButtonElement> {
-  return target.querySelectorAll<HTMLButtonElement>(
-    'button[title="Renvoyer l\'invitation par email"]',
-  );
-}
-
 beforeEach(() => {
   vi.restoreAllMocks();
   toastStub.reset();
   teamsStoreMock.leaveTeam.mockClear();
   teamsStoreMock.removeMember.mockClear();
-  teamsStoreMock.inviteTeamMember.mockClear();
   teamsStoreMock.fetchTeam.mockClear();
   teamsStoreMock.updateMemberRole.mockClear();
 });
 afterEach(() => cleanupSvelte());
 
 describe("TeamMembersList — affichage", () => {
-  it("liste les membres confirmés avec initiales et rôle ; les invités restent hors liste", () => {
+  it("liste tous les membres avec initiales et rôle", () => {
     const { target } = mountList([
       makeTeamMember({
         id: TEST_MEMBER_ID,
@@ -137,14 +122,12 @@ describe("TeamMembersList — affichage", () => {
         roles: ["owner"],
       }),
       MARION,
-      PENDING,
     ]);
 
     expect(target.textContent).toContain("Test User");
     expect(target.textContent).toContain("Marion");
     expect(target.textContent).toContain("Admin");
     expect(target.textContent).toContain("Membre");
-    expect(target.textContent).not.toContain("Invité");
   });
 
   it("le membre courant porte « (vous) » et l'avatar en accent ; pas les autres", () => {
@@ -188,21 +171,6 @@ describe("TeamMembersList — gestion (owner)", () => {
       flushSync,
     );
     expect(target.textContent).toContain("Marion");
-  });
-
-  it("renvoi d'invitation : inviteTeamMember avec le userId du membre visé (email illisible)", async () => {
-    const { target } = mountList(OWNER_TEAM);
-
-    const buttons = resendButtons(target);
-    expect(buttons).toHaveLength(2);
-    buttons[1].click();
-
-    await vi.waitFor(() => {
-      expect(teamsStoreMock.inviteTeamMember).toHaveBeenCalledWith(
-        TEST_TEAM_ID,
-        { userIds: ["t12user00000002"] },
-      );
-    });
   });
 });
 
@@ -259,13 +227,11 @@ describe("TeamMembersList — quitter l'équipe", () => {
 });
 
 describe("TeamMembersList — hors propriétaire", () => {
-  it("ni crayon de gestion, ni renvoi d'invitation", () => {
+  it("pas de crayon de gestion", () => {
     const { target } = mountList([ME_MEMBER, MARION]);
 
     expect(
       target.querySelectorAll('button[title="Gérer ce membre"]'),
     ).toHaveLength(0);
-    expect(resendButtons(target)).toHaveLength(0);
-    expect(teamsStoreMock.inviteTeamMember).not.toHaveBeenCalled();
   });
 });

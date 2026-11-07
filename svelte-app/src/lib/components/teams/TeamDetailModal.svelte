@@ -54,7 +54,6 @@
   // État du formulaire de paramètres
   let editName = $state("");
   let editDescription = $state("");
-  let editLocation = $state("");
   let editCity = $state("");
   let hasChanges = $state(false);
 
@@ -62,9 +61,8 @@
   $effect(() => {
     if (team) {
       editName = team.name;
-      editDescription = (team.prefs?.description as string) || "";
-      editLocation = (team.prefs?.location as string) || "";
-      editCity = (team.prefs?.city as string) || "";
+      editDescription = team.description || "";
+      editCity = team.city || "";
       hasChanges = false;
     }
   });
@@ -74,9 +72,8 @@
     if (team) {
       hasChanges =
         editName !== team.name ||
-        editDescription !== ((team.prefs?.description as string) || "") ||
-        editLocation !== ((team.prefs?.location as string) || "") ||
-        editCity !== ((team.prefs?.city as string) || "");
+        editDescription !== (team.description || "") ||
+        editCity !== (team.city || "");
     }
   });
 
@@ -89,7 +86,6 @@
     try {
       await teamsStore.updateTeam(team.id, editName.trim() || undefined, {
         description: editDescription.trim() || undefined,
-        location: editLocation.trim() || undefined,
         city: editCity.trim() || undefined,
       });
       hasChanges = false;
@@ -236,9 +232,7 @@
           <TeamFormFields
             bind:name={editName}
             bind:description={editDescription}
-            bind:location={editLocation}
             bind:city={editCity}
-            showLocation={true}
             disabled={loading || !isOwner}
           />
         {/if}

@@ -17,7 +17,8 @@
  *    bouton Enregistrer dans les paramètres
  *  - non-owner ouvert sur `initialTab="invitations"` : l'onglet effectif est
  *    ramené à Membres
- *  - `isPublic` (dormant en base) absent des paramètres
+ *  - `isPublic` (dormant en base) et `location` (sans champ PB) absents des
+ *    paramètres ; l'enregistrement transmet description/ville
  */
 
 const teamsStoreMock = vi.hoisted(() => ({
@@ -157,6 +158,39 @@ describe("TeamDetailModal — gating owner", () => {
     expect(target.textContent).not.toContain("Inviter de nouveaux membres");
     const active = target.querySelector<HTMLElement>('[role="tab"].tab-active');
     expect(active?.textContent).toContain("Membres");
+  });
+});
+
+describe("TeamDetailModal — paramètres", () => {
+  it("enregistre description et ville, sans location", async () => {
+    const team = makeTeam({
+      members: [ME_OWNER, MARION],
+      description: "La brigade",
+      city: "Lyon",
+    });
+    const { target } = mountModal(team);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!description) throw new Error("Zone description introuvable");
+    setInputValue(description, "Nouvelle brigade");
+
+    expect(
+      target.querySelector('input[placeholder="Ex: Paris"]'),
+    ).not.toBeNull();
+    expect(target.textContent).not.toContain("Département");
+
+    getByText(target, "button", "Enregistrer").click();
+
+    await vi.waitFor(() => {
+      expect(teamsStoreMock.updateTeam).toHaveBeenCalledWith(
+        TEST_TEAM_ID,
+        "Team One",
+        { description: "Nouvelle brigade", city: "Lyon" },
+      );
+    });
   });
 });
 

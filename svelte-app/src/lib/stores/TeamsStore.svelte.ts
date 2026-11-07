@@ -1,5 +1,6 @@
 import type { EnrichedNativeTeam } from "$lib/types/aw_native_team.d";
 import type { TeamsRow } from "$lib/db-sync/aw-db";
+import { SvelteMap } from "svelte/reactivity";
 import { toastService } from "$lib/services/toast.service.svelte";
 import { globalState } from "./GlobalState.svelte";
 import {
@@ -8,6 +9,7 @@ import {
   syncRegistry,
   createSyncCollection,
   bridgeToMap,
+  type BridgeResult,
 } from "$lib/db-sync/pb-sync";
 import {
   getSessionRealtime,
@@ -82,6 +84,22 @@ function enrichTeamFromPB(raw: Record<string, any>): EnrichedNativeTeam {
   };
 }
 
+/**
+ * Version d'affichage d'une row `teams` : `updated` et `_rev` ne bougent pas
+ * quand `expand.members` arrive (create confirmé, puis premier full) ni quand
+ * un utilisateur renomme son compte. La vue dépend des noms expandus — le pont
+ * doit les voir changer.
+ */
+function teamsRowVersion(row: TeamsRow): string {
+  const members = row.expand?.members ?? [];
+  return `${row.updated}|${row._rev ?? 0}|${members
+    .map((member) => `${member.id}:${member.name}`)
+    .join(",")}`;
+}
+
+/** Vue vide tant que `loadCache()` n'a pas armé l'observation Dexie. */
+const EMPTY_TEAMS = new SvelteMap<string, TeamsRow>();
+
 export class TeamsStore {
   /**
    * Participant ordinaire du moteur (ADR 0008) : `teams` vit dans une table
@@ -92,9 +110,9 @@ export class TeamsStore {
     sessionCursor: true,
   });
 
-  /** Vue brute observée — le bridge liveQuery reste branché hors destroy. */
-  #bridge = bridgeToMap<TeamsRow>(() => db.teams.toArray());
-  #rows = this.#bridge.map;
+  /** Vue brute observée — armée par `loadCache()`, jamais au constructeur. */
+  #bridge: BridgeResult<TeamsRow> | null = $state.raw(null);
+  #rows = $derived(this.#bridge?.map ?? EMPTY_TEAMS);
 
   // État réactif
   #loading = $state(false);
@@ -185,18 +203,13 @@ export class TeamsStore {
   }
 
   /**
-   * Retourne la liste des usernames des membres d'une team
+   * Noms des membres d'une team pour l'affichage. Seul `name` est lisible :
+   * `users.emailVisibility = false` masque l'email des autres membres.
    */
   getTeamMemberNames(teamId: string): string[] {
     const team = this.#teamsById.get(teamId);
-    if (!team || !team.members) return [];
-    return team.members
-      .map((member) => {
-        if (member.name) return member.name;
-        if (member.userEmail) return member.userEmail.split("@")[0];
-        return "Inconnu";
-      })
-      .filter(Boolean);
+    if (!team) return [];
+    return team.members.map((member) => member.name).filter(Boolean);
   }
 
   // =============================================================================
@@ -204,10 +217,12 @@ export class TeamsStore {
   // =============================================================================
 
   /**
-   * Phase 1 : déclarer le SSE puis marquer le cache observé. Aucune lecture
-   * Dexie : le bridge liveQuery est déjà la source de la vue.
+   * Phase 1 : armer l'observation Dexie puis déclarer le SSE. Idempotent :
+   * une seconde entrée ne recrée pas le pont ; `destroy()` le rend de nouveau
+   * armable. Aucun accès réseau ici.
    */
   async loadCache(): Promise<void> {
+    this.#observeCache();
     // Déclaration de session depuis le chemin de données (boot/login).
     await this.setupRealtime().catch((err) =>
       console.error("[TeamsStore] Déclaration realtime échouée:", err),
@@ -215,14 +230,26 @@ export class TeamsStore {
     if (this.#isInitialized) return;
 
     this.#isInitialized = true;
-    console.log(`[TeamsStore] Cache observé : ${this.#rows.size} équipes`);
+    console.log("[TeamsStore] Observation du cache armée");
+  }
+
+  /**
+   * Arme le pont liveQuery (Dexie → SvelteMap). La version inclut les noms
+   * expandus : un `expand` arrivé après le create, ou un renommage côté
+   * `users`, doit rafraîchir la vue sans bump d'`updated`.
+   */
+  #observeCache(): void {
+    if (this.#bridge) return;
+    this.#bridge = bridgeToMap<TeamsRow>(() => db.teams.toArray(), {
+      version: teamsRowVersion,
+    });
   }
 
   /**
    * Phase 2 : full de session (premier chargement, loading UI).
    */
   async syncInitial(): Promise<void> {
-    return this.#runWithLoading(() => this.syncRevalidate(true));
+    return this.#runWithLoading(() => this.#runRevalidation(true));
   }
 
   /**
@@ -231,8 +258,8 @@ export class TeamsStore {
    * par la file du moteur (collection) : chacun exécute son fetch, dans
    * l'ordre. Rethrow pour laisser l'appelant décider du signalement.
    */
-  async syncRevalidate(forceFull = false): Promise<void> {
-    return this.#runRevalidation(forceFull);
+  async syncRevalidate(): Promise<void> {
+    return this.#runRevalidation(false);
   }
 
   /**
@@ -358,7 +385,6 @@ export class TeamsStore {
   async initialize(): Promise<void> {
     await this.loadCache();
     await this.syncInitial();
-    await this.setupRealtime();
   }
 
   /**
@@ -417,7 +443,7 @@ export class TeamsStore {
 
     // Le `put` confirmé perd `expand` ; le full borné (une poignée d'équipes)
     // le restaure, puis la vue par id est retournée.
-    await this.#revalidateTeams(true);
+    await this.#revalidateTeams();
     const enriched = this.getTeamById(rawTeam.id);
     if (!enriched) throw new Error("Erreur après création d'équipe");
     return enriched;
@@ -439,7 +465,7 @@ export class TeamsStore {
       await this.#collection.update(teamId, data);
     }
 
-    await this.#revalidateTeams(true);
+    await this.#revalidateTeams();
   }
 
   async deleteTeam(teamId: string): Promise<void> {
@@ -500,7 +526,7 @@ export class TeamsStore {
 
     // Rafraîchir la team pour refléter les nouveaux membres (full : la
     // collection est bornée et `expand` est la seule source des noms).
-    await this.#revalidateTeams(true);
+    await this.#revalidateTeams();
 
     // Toast de feedback
     const parts: string[] = [];
@@ -534,29 +560,25 @@ export class TeamsStore {
    * serveur.
    */
   async removeMember(teamId: string, userId: string): Promise<void> {
-    const rawTeam = await db.teams.get(teamId);
-    if (!rawTeam) throw new Error("Équipe introuvable dans le cache local");
+    await this.#writeMembers(teamId, (rawTeam) => {
+      const currentMembers: string[] = rawTeam.members || [];
+      const currentOwners: string[] = rawTeam.owners || [];
+      const isOwner = currentOwners.includes(userId);
 
-    const currentMembers: string[] = rawTeam.members || [];
-    const currentOwners: string[] = rawTeam.owners || [];
-    const isOwner = currentOwners.includes(userId);
+      if (isOwner && currentOwners.length === 1) {
+        throw new Error(
+          "Impossible de retirer le dernier administrateur de l'équipe. Désignez un autre administrateur avant de poursuivre.",
+        );
+      }
 
-    if (isOwner && currentOwners.length === 1) {
-      throw new Error(
-        "Impossible de retirer le dernier administrateur de l'équipe. Désignez un autre administrateur avant de poursuivre.",
-      );
-    }
-
-    const data: Partial<TeamsRow> = {
-      members: currentMembers.filter((id) => id !== userId),
-    };
-    if (isOwner) {
-      data.owners = currentOwners.filter((id) => id !== userId);
-    }
-
-    // `merge: false` : une union par clé ne sait pas exprimer un retrait.
-    await this.#collection.update(teamId, data, { merge: false });
-    await this.#revalidateTeams(true);
+      const data: Partial<TeamsRow> = {
+        members: currentMembers.filter((id) => id !== userId),
+      };
+      if (isOwner) {
+        data.owners = currentOwners.filter((id) => id !== userId);
+      }
+      return data;
+    });
   }
 
   /**
@@ -568,30 +590,36 @@ export class TeamsStore {
     userId: string,
     role: "owner" | "member",
   ): Promise<void> {
-    const rawTeam = await db.teams.get(teamId);
-    if (!rawTeam) throw new Error("Équipe introuvable dans le cache local");
+    await this.#writeMembers(teamId, (rawTeam) => {
+      const currentOwners: string[] = rawTeam.owners || [];
+      const isOwner = currentOwners.includes(userId);
 
-    const currentOwners: string[] = rawTeam.owners || [];
-    const isOwner = currentOwners.includes(userId);
-
-    let updatedOwners: string[];
-    if (role === "owner") {
-      updatedOwners = isOwner ? currentOwners : [...currentOwners, userId];
-    } else {
+      if (role === "owner") {
+        return { owners: isOwner ? currentOwners : [...currentOwners, userId] };
+      }
       if (isOwner && currentOwners.length === 1) {
         throw new Error(
           "Impossible de rétrograder le dernier administrateur de l'équipe. Désignez un autre administrateur avant de poursuivre.",
         );
       }
-      updatedOwners = currentOwners.filter((id) => id !== userId);
-    }
+      return { owners: currentOwners.filter((id) => id !== userId) };
+    });
+  }
 
-    await this.#collection.update(
-      teamId,
-      { owners: updatedOwners },
-      { merge: false },
-    );
-    await this.#revalidateTeams(true);
+  /**
+   * Écrit `members`/`owners` depuis la row brute locale, puis restaure
+   * `expand`. `merge: false` : une union par clé ne sait pas exprimer un
+   * retrait. Toute garde invalidante est levée par `build` avant l'écriture.
+   */
+  async #writeMembers(
+    teamId: string,
+    build: (rawTeam: TeamsRow) => Partial<TeamsRow>,
+  ): Promise<void> {
+    const rawTeam = await db.teams.get(teamId);
+    if (!rawTeam) throw new Error("Équipe introuvable dans le cache local");
+
+    await this.#collection.update(teamId, build(rawTeam), { merge: false });
+    await this.#revalidateTeams();
   }
 
   /**
@@ -647,17 +675,16 @@ export class TeamsStore {
     this.#error = null;
     this.#isInitialized = false;
     this.#syncFailed = null;
-    await this.#collection.unsubscribeAll();
     await this.#collection.clearLocal();
   }
 
   async destroy(): Promise<void> {
     // Unsubscribe bridge en premier pour arrêter le liveQuery Dexie ; la map
-    // est vidée par nous (le bridge ne recevra plus la purge de la table).
-    this.#bridge.subscription.unsubscribe();
+    // est abandonnée (le pont ne recevra plus la purge de la table).
+    this.#bridge?.subscription.unsubscribe();
+    this.#bridge = null;
     await this.#collection.unsubscribeAll();
     await this.#collection.clearLocal();
-    this.#rows.clear();
     this.#isInitialized = false;
     this.#loading = false;
     this.#error = null;
@@ -666,10 +693,10 @@ export class TeamsStore {
   }
 
   /** Refetch full borné du périmètre équipes après une écriture. */
-  async #revalidateTeams(forceFull: boolean): Promise<void> {
+  async #revalidateTeams(): Promise<void> {
     const userId = globalState.userId;
     if (!userId) return;
-    await this.#collection.revalidate(fetchOptions(userId), forceFull);
+    await this.#collection.revalidate(fetchOptions(userId), true);
   }
 }
 

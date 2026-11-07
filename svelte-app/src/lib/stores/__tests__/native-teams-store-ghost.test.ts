@@ -29,10 +29,10 @@ vi.mock("pocketbase", async () => {
 });
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { currentFakePb, pbDate } from "./harness/stub-pb";
+import { currentFakePb } from "./harness/stub-pb";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
-import { makeTeamMemberRecord, makeTeamRow, T0, T1 } from "./harness/fixtures";
+import { makeTeamRow, makeTeamServerRecord } from "./harness/fixtures";
 import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 
@@ -41,22 +41,19 @@ const LIVE_TEAM_ID = "teamghostlive01";
 const GHOST_TEAM_ID = "teamghostdead01";
 
 function serverTeam(id: string, name: string) {
-  return {
+  return makeTeamServerRecord({
     id,
     name,
     members: [USER_ID],
     owners: [USER_ID],
-    created: pbDate(T0),
-    updated: pbDate(T1),
-    expand: {
-      members: [makeTeamMemberRecord({ id: USER_ID, name: "Ghost user" })],
-    },
-  };
+    memberName: () => "Ghost user",
+  });
 }
 
 async function freshStore(): Promise<void> {
   currentFakePb().reset();
   await teamsStore.softReset();
+  await teamsStore.loadCache();
   await waitForTick(5);
 }
 

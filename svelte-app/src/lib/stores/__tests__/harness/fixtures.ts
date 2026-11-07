@@ -495,6 +495,41 @@ export function makeTeamRow(overrides: Partial<TeamsRow> = {}): TeamsRow {
 }
 
 /**
+ * A PocketBase `teams` record as returned with `expand: "members"`. The
+ * harness stub does not synthesize `expand`: tests seed the resolved form, as
+ * a real PB response carries it.
+ */
+export function makeTeamServerRecord(
+  overrides: Partial<TeamsRow> & {
+    /** Noms des membres expandus (défaut : `User <index>`). */
+    memberName?: (id: string, index: number) => string;
+  } = {},
+): TeamsRow {
+  const { memberName, ...row } = overrides;
+  const members = row.members ?? [TEST_USER_ID];
+  const owners = row.owners ?? [TEST_USER_ID];
+  return {
+    id: TEST_TEAM_ID,
+    name: "Team One",
+    description: "",
+    city: "",
+    created: pbDate(T0),
+    updated: pbDate(T1),
+    ...row,
+    members,
+    owners,
+    expand: row.expand ?? {
+      members: members.map((id, index) =>
+        makeTeamMemberRecord({
+          id,
+          name: memberName ? memberName(id, index) : `User ${index}`,
+        }),
+      ),
+    },
+  };
+}
+
+/**
  * A PB "locks" record — expiry is client-written (`toISOString`, `T`
  * separator, unlike pbDate). Fixed past-future pair: T1 + 1 h is still
  * future relative to every fixture mutation date.

@@ -32,8 +32,9 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
-import { makeTeamMemberRecord, T0, T1 } from "./harness/fixtures";
+import { makeTeamServerRecord, T1 } from "./harness/fixtures";
 import { teamsStore } from "$lib/stores/TeamsStore.svelte";
+import { globalState } from "$lib/stores/GlobalState.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 import {
   peekSessionRealtime,
@@ -47,17 +48,14 @@ const TEAM_KEY = "teams";
 const T2 = new Date(T1.getTime() + 60_000);
 
 function serverTeam(id = TEAM_ID, name = "Live team", updated = pbDate(T1)) {
-  return {
+  return makeTeamServerRecord({
     id,
     name,
+    updated,
     members: [USER_ID],
     owners: [USER_ID],
-    created: pbDate(T0),
-    updated,
-    expand: {
-      members: [makeTeamMemberRecord({ id: USER_ID, name: "Team user" })],
-    },
-  };
+    memberName: () => "Team user",
+  });
 }
 
 function teamsDeclarations() {
@@ -83,6 +81,7 @@ describe("TeamsStore — déclaration SSE de session", () => {
     // (y compris celles d'autres suites) sont retirées du transport.
     await resetSessionRealtime("logout");
     await teamsStore.softReset();
+    await teamsStore.loadCache();
     await waitForTick(5);
   });
 
@@ -158,6 +157,9 @@ describe("TeamsStore — déclaration SSE de session", () => {
 
     // Capture l'écouteur réellement branché : c'est la livraison « déjà en
     // file » au moment du reset, que le SDK peut encore remettre au handler.
+    // Le `loadCache` du beforeEach a déjà déclaré : retirer la déclaration
+    // pour capturer la souscription que `setupRealtime` rebranche.
+    await resetSessionRealtime("logout");
     const originalCollection = fake.collection;
     let lateListener: ((event: unknown) => void) | null = null;
     fake.collection = function (name: string) {
@@ -189,6 +191,50 @@ describe("TeamsStore — déclaration SSE de session", () => {
       await waitForTick(5);
 
       expect(fake.fetchCalls("teams")).toHaveLength(fetchesBeforeReset);
+      expect(teamsStore.teams).toEqual([]);
+    } finally {
+      fake.collection = originalCollection;
+    }
+  });
+
+  it("une livraison dont l'identité a changé n'écrit pas", async () => {
+    const fake = currentFakePb();
+    fake.seed("teams", [serverTeam()]);
+
+    // Capturer l'écouteur réellement branché par la déclaration.
+    await resetSessionRealtime("logout");
+    const originalCollection = fake.collection;
+    let listener: ((event: unknown) => void) | null = null;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name !== "teams") return collection;
+      const originalSubscribe = collection.subscribe;
+      collection.subscribe = (topic, cb, options) => {
+        listener = cb as (event: unknown) => void;
+        return originalSubscribe(topic, cb, options);
+      };
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      await teamsStore.setupRealtime();
+      await waitForTick(3);
+      expect(listener).not.toBeNull();
+      const fetchesBefore = fake.fetchCalls("teams").length;
+
+      // La déclaration existe encore (fenêtre entre le login suivant et le
+      // reset du superviseur) : la garde d'identité du handler doit refuser.
+      const session = globalState as unknown as { userId: string };
+      const previousUserId = session.userId;
+      session.userId = "userteams00099";
+      try {
+        listener!({ action: "update", record: serverTeam() });
+        await waitForTick(5);
+      } finally {
+        session.userId = previousUserId;
+      }
+
+      expect(fake.fetchCalls("teams")).toHaveLength(fetchesBefore);
       expect(teamsStore.teams).toEqual([]);
     } finally {
       fake.collection = originalCollection;

@@ -33,7 +33,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
-import { makeTeamMemberRecord, T0, T1 } from "./harness/fixtures";
+import {
+  makeTeamMemberRecord,
+  makeTeamServerRecord,
+  T1,
+} from "./harness/fixtures";
 import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 import {
@@ -58,29 +62,24 @@ function serverTeam(
     city?: string;
   } = {},
 ) {
-  const members = overrides.members ?? [USER_ID, OTHER_ID];
-  const owners = overrides.owners ?? [OTHER_ID];
-  return {
-    id: overrides.id ?? TEAM_ID,
-    name: overrides.name ?? "Équipe moteur",
-    description: overrides.description ?? "La brigade",
-    city: overrides.city ?? "Lyon",
-    members,
-    owners,
-    created: pbDate(T0),
-    updated: overrides.updated ?? pbDate(T1),
-    expand: {
-      members: members.map((id, index) =>
-        makeTeamMemberRecord({ id, name: `user${index}` }),
-      ),
-    },
-  };
+  const { members, owners, ...rest } = overrides;
+  return makeTeamServerRecord({
+    id: TEAM_ID,
+    name: "Équipe moteur",
+    description: "La brigade",
+    city: "Lyon",
+    ...rest,
+    members: members ?? [USER_ID, OTHER_ID],
+    owners: owners ?? [OTHER_ID],
+    memberName: (_id, index) => `user${index}`,
+  });
 }
 
 describe("TeamsStore — moteur de sync", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await teamsStore.softReset();
+    await teamsStore.loadCache();
     await waitForTick(5);
   });
 
@@ -141,6 +140,52 @@ describe("TeamsStore — moteur de sync", () => {
     expect(names).not.toContain("nativeTeams");
   });
 
+  it("la vue suit expand.members arrivé après le create (même updated)", async () => {
+    // Une réponse de create ne porte pas `expand` ; le serveur ne renvoie les
+    // membres qu'au fetch suivant, sans bumper `updated` (aucune écriture).
+    const fake = currentFakePb();
+    const created = await teamsStore.createTeam("Brigade");
+    expect(teamsStore.getTeamById(created.id)?.members).toEqual([]);
+
+    const stored = fake.records("teams")[0];
+    fake.putRecord("teams", {
+      ...stored,
+      expand: {
+        members: [makeTeamMemberRecord({ id: USER_ID, name: "owner-user" })],
+      },
+    });
+
+    await teamsStore.fetchTeam(created.id);
+    expect((await db.teams.get(created.id))?.expand?.members).toHaveLength(1);
+    await waitForCondition(
+      () => teamsStore.getTeamById(created.id)?.members.length === 1,
+      "expand arrivé après le create rafraîchit la vue",
+    );
+
+    // Le pont se fie à (updated, _rev) : sans la version étendue aux noms
+    // expandus, l'entrée resterait la row brute du create.
+    expect(teamsStore.getTeamById(created.id)?.members).toEqual([
+      expect.objectContaining({
+        userId: USER_ID,
+        name: "owner-user",
+        roles: ["owner"],
+      }),
+    ]);
+  });
+
+  it("fetchTeam passe par le seam de fetch, sans getOne", async () => {
+    const fake = currentFakePb();
+    fake.seed("teams", [serverTeam()]);
+    await teamsStore.syncInitial();
+
+    const fetches = fake.fetchCalls("teams").length;
+    const team = await teamsStore.fetchTeam(TEAM_ID);
+
+    expect(team?.id).toBe(TEAM_ID);
+    expect(fake.fetchCalls("teams")).toHaveLength(fetches + 1);
+    expect(fake.getOneCalls("teams")).toBe(0);
+  });
+
   it("une mutation après le curseur entre par delta, sans full", async () => {
     const fake = currentFakePb();
     fake.seed("teams", [serverTeam()]);
@@ -196,6 +241,7 @@ describe("TeamsStore — observations de lecture", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await teamsStore.softReset();
+    await teamsStore.loadCache();
     await waitForTick(5);
     seen = [];
     stop = onReadObservation((observation) => seen.push(observation));

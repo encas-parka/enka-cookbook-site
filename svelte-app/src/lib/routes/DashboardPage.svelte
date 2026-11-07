@@ -17,7 +17,6 @@
   import ExternalEventsCard from "../components/dashboard/ExternalEventsCard.svelte";
   import { fade } from "svelte/transition";
   import EmailVerificationAlert from "../components/ui/EmailVerificationAlert.svelte";
-  import TeamSummaryCard from "../components/dashboard/TeamSummaryCard.svelte";
   import ActionCard from "../components/ui/ActionCard.svelte";
 
   let createModalOpen = $state(false);

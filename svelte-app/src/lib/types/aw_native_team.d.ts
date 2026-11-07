@@ -39,11 +39,3 @@ export interface AsyncInviteResult {
   executionId?: string;
   message?: string;
 }
-
-/**
- * Préférences d'équipe
- */
-export interface TeamPrefs {
-  description?: string;
-  city?: string;
-}

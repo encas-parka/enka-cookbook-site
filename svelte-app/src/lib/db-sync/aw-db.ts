@@ -41,6 +41,8 @@ import type {
  */
 export type TeamsRow = TeamsRecord & {
   expand?: { members?: UsersRecord[] };
+  /** Révision locale d'une écriture optimiste (ADR 0009 §3). */
+  _rev?: number;
 };
 
 // =============================================================================

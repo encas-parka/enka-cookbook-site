@@ -8,6 +8,11 @@
  * JSON.stringify. `updated` is server truth, `_rev` is the local revision an
  * optimistic write bumps without touching `updated` (ADR 0009 §3).
  *
+ * A store whose view also reads a relation resolved by `expand` can extend
+ * this key: the expanded payload changes without bumping `updated` (a user
+ * rename, or the first fetch after a create), and the default pair would keep
+ * the stale entry.
+ *
  * @module aw-sync/bridge
  */
 
@@ -27,6 +32,20 @@ export interface BridgeResult<T extends PbDoc> {
   subscription: Subscription;
 }
 
+/** Options du pont. */
+export interface BridgeOptions<T extends PbDoc> {
+  /**
+   * Clé de version d'une ligne : le pont ne réécrit l'entrée que si elle
+   * change. Défaut : `(updated, _rev)`. À étendre quand la vue dépend d'un
+   * champ hors record (relation `expand`) — ce champ peut changer sans bumper
+   * `updated`.
+   */
+  version?: (item: T) => string;
+}
+
+const DEFAULT_VERSION = (item: PbDoc): string =>
+  `${item.updated}|${item._rev ?? 0}`;
+
 /**
  * Bridges a Dexie liveQuery to a SvelteMap.
  *
@@ -35,6 +54,7 @@ export interface BridgeResult<T extends PbDoc> {
  * rather than replaced wholesale, preserving Svelte 5 fine-grained reactivity.
  *
  * @param queryFn - Function returning a Dexie query result (e.g. `() => db.products.toArray()`)
+ * @param options - Optional version key (see `BridgeOptions.version`)
  * @returns BridgeResult with the reactive map and cleanup subscription
  *
  * @example
@@ -52,8 +72,10 @@ export interface BridgeResult<T extends PbDoc> {
  */
 export function bridgeToMap<T extends PbDoc>(
   queryFn: () => T[] | Promise<T[]>,
+  options: BridgeOptions<T> = {},
 ): BridgeResult<T> {
   const map = new SvelteMap<string, T>();
+  const version: (item: T) => string = options.version ?? DEFAULT_VERSION;
 
   const subscription = liveQuery(queryFn).subscribe({
     next: (items) => {
@@ -63,14 +85,10 @@ export function bridgeToMap<T extends PbDoc>(
         currentIds.delete(item.id);
 
         const existing = map.get(item.id);
-        // Version = couple (updated, _rev). `updated` seul ne suffit pas :
-        // une écriture optimiste laisse la vérité serveur intacte et ne
-        // bouge que la révision locale (ADR 0009 §3).
-        if (
-          !existing ||
-          existing.updated !== item.updated ||
-          existing._rev !== item._rev
-        ) {
+        // Version par défaut = couple (updated, _rev). `updated` seul ne
+        // suffit pas : une écriture optimiste laisse la vérité serveur intacte
+        // et ne bouge que la révision locale (ADR 0009 §3).
+        if (!existing || version(existing) !== version(item)) {
           map.set(item.id, item);
         }
       }

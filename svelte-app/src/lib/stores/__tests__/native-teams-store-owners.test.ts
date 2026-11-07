@@ -38,10 +38,10 @@ vi.mock("pocketbase", async () => {
 });
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { currentFakePb, pbDate } from "./harness/stub-pb";
+import { currentFakePb } from "./harness/stub-pb";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
-import { T0, T1 } from "./harness/fixtures";
+import { makeTeamServerRecord } from "./harness/fixtures";
 import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { pb } from "$lib/db-sync/pb";
 import { db } from "$lib/db-sync/pb-sync";
@@ -64,15 +64,6 @@ function installSendMock(): void {
   (pb as unknown as { send: typeof sendMock }).send = sendMock;
 }
 
-function userRecord(id: string, name: string) {
-  return {
-    id,
-    name,
-    email: `${name}@example.test`,
-    created: pbDate(T0),
-  };
-}
-
 /**
  * Sème une équipe côté « serveur » avec les membres déjà expandus — le stub
  * ignore l'option `expand` des lectures, comme une réponse PB complète.
@@ -83,25 +74,22 @@ function seedTeam(
   const members = overrides.members ?? [USER_ID, OTHER_ID];
   const owners = overrides.owners ?? [USER_ID];
   currentFakePb().seed("teams", [
-    {
+    makeTeamServerRecord({
       id: TEAM_ID,
       name: "Équipe test",
       members,
       owners,
-      created: pbDate(T0),
-      updated: pbDate(T1),
-      expand: {
-        members: members.map((id, index) => userRecord(id, `user${index}`)),
-      },
-    },
+      memberName: (_id, index) => `user${index}`,
+    }),
   ]);
 }
 
 beforeEach(async () => {
   currentFakePb().reset();
   // softReset : purge table + curseur sans désabonner le bridge liveQuery
-  // du singleton (destroy le rendrait définitivement aveugle).
+  // du singleton (destroy le rendrait de nouveau armable).
   await teamsStore.softReset();
+  await teamsStore.loadCache();
   await waitForTick(5);
   sendMock.mockReset();
   sendMock.mockResolvedValue({});

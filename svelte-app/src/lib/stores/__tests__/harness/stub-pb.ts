@@ -789,6 +789,8 @@ export class FakePocketBase {
   #fetchFailures = new Map<string, unknown[]>();
   /** Journal des `getFullList` servis, dans l'ordre d'appel (filtre inclus). */
   #fetchCalls = new Map<string, Array<{ filter?: string }>>();
+  /** Compteur des `getOne` servis, par collection (seam de lecture ciblée). */
+  #getOneCalls = new Map<string, number>();
 
   // ===========================================================================
   // CUSTOM-TOPIC REALTIME — `pb.realtime.subscribe(topic, cb)` : topics hors
@@ -964,6 +966,7 @@ export class FakePocketBase {
       },
 
       async getOne(id: string): Promise<PbRecord> {
+        store.#getOneCalls.set(name, (store.#getOneCalls.get(name) ?? 0) + 1);
         const record = store.records(name).find((r) => r.id === id);
         if (!record) throw notFoundError(id);
         return { ...record };
@@ -1264,6 +1267,11 @@ export class FakePocketBase {
     return [...(this.#fetchCalls.get(collection) ?? [])];
   }
 
+  /** `getOne` servis pour cette collection. */
+  getOneCalls(collection: string): number {
+    return this.#getOneCalls.get(collection) ?? 0;
+  }
+
   /** Wipe all server state, subscriptions and pending batch failures. */
   reset(): void {
     this.#store.clear();
@@ -1275,6 +1283,7 @@ export class FakePocketBase {
     for (const gate of this.#fetchGates.values()) gate.release();
     this.#fetchGates.clear();
     this.#fetchCalls.clear();
+    this.#getOneCalls.clear();
     this.authStore.token = "";
     this.authStore.record = null;
     this.authStore.isValid = false;

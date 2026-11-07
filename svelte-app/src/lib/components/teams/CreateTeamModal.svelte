@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Plus } from "@lucide/svelte";
-  import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import InviteMembersForm from "./InviteMembersForm.svelte";
   import TeamFormFields from "./TeamFormFields.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";

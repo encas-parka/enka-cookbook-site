@@ -3,7 +3,7 @@
  */
 
 /**
- * NativeTeamsStore — le SSE `teams` est une déclaration de session.
+ * TeamsStore — le SSE `teams` est une déclaration de session.
  *
  * Contrats épinglés :
  *  - la déclaration (`key: teams`, `topic: teams/*`) survit aux
@@ -33,7 +33,7 @@ import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeTeamMemberRecord, T0, T1 } from "./harness/fixtures";
-import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 import {
   peekSessionRealtime,
@@ -76,13 +76,13 @@ function teamsLive(): boolean {
   return peekSessionRealtime()?.supervisor.liveFor([TEAM_KEY]) ?? false;
 }
 
-describe("NativeTeamsStore — déclaration SSE de session", () => {
+describe("TeamsStore — déclaration SSE de session", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     // Le foyer de session vit au module : entre deux cas, ses déclarations
     // (y compris celles d'autres suites) sont retirées du transport.
     await resetSessionRealtime("logout");
-    await nativeTeamsStore.softReset();
+    await teamsStore.softReset();
     await waitForTick(5);
   });
 
@@ -90,11 +90,11 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
     const fake = currentFakePb();
     fake.seed("teams", [serverTeam()]);
 
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     await waitForTick(3);
     expect(fake.fetchCalls("teams")).toHaveLength(1);
 
-    await nativeTeamsStore.setupRealtime();
+    await teamsStore.setupRealtime();
     expect(teamsDeclarations().map((declaration) => declaration.topic)).toEqual(
       ["teams/*"],
     );
@@ -108,7 +108,7 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
       serverTeam(TEAM_ID, "Live team v2", pbDate(T2)),
     );
     await waitForCondition(
-      () => nativeTeamsStore.getTeamById(TEAM_ID)?.name === "Live team v2",
+      () => teamsStore.getTeamById(TEAM_ID)?.name === "Live team v2",
       "le refetch SSE met la vue à jour",
     );
 
@@ -121,8 +121,8 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
     const fake = currentFakePb();
     fake.seed("teams", [serverTeam()]);
 
-    await nativeTeamsStore.syncInitial();
-    await nativeTeamsStore.setupRealtime();
+    await teamsStore.syncInitial();
+    await teamsStore.setupRealtime();
     await waitForTick(5);
     expect(await db.teams.get(TEAM_ID)).toBeTruthy();
 
@@ -130,25 +130,25 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
     fake.seed("teams", []);
     fake.emit("teams", "delete", { id: TEAM_ID });
     await waitForCondition(
-      () => nativeTeamsStore.getTeamById(TEAM_ID) === undefined,
+      () => teamsStore.getTeamById(TEAM_ID) === undefined,
       "le delete SSE retire la ligne de la vue",
     );
 
     expect(await db.teams.get(TEAM_ID)).toBeUndefined();
-    expect(nativeTeamsStore.getTeamById(TEAM_ID)).toBeUndefined();
-    expect(nativeTeamsStore.teams).toEqual([]);
+    expect(teamsStore.getTeamById(TEAM_ID)).toBeUndefined();
+    expect(teamsStore.teams).toEqual([]);
   });
 
   it("redéclarer remplace la déclaration sans l'empiler", async () => {
     currentFakePb().seed("teams", [serverTeam()]);
 
-    await nativeTeamsStore.setupRealtime();
-    await nativeTeamsStore.setupRealtime();
+    await teamsStore.setupRealtime();
+    await teamsStore.setupRealtime();
     await waitForTick(3);
 
     expect(teamsDeclarations()).toHaveLength(1);
     // La déclaration appartient à la session : une redéclaration la remplace.
-    await nativeTeamsStore.setupRealtime();
+    await teamsStore.setupRealtime();
     expect(teamsDeclarations()).toHaveLength(1);
   });
 
@@ -172,7 +172,7 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
     } as typeof fake.collection;
 
     try {
-      await nativeTeamsStore.setupRealtime();
+      await teamsStore.setupRealtime();
       await waitForTick(3);
       expect(lateListener).not.toBeNull();
       const fetchesBeforeReset = fake.fetchCalls("teams").length;
@@ -189,14 +189,14 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
       await waitForTick(5);
 
       expect(fake.fetchCalls("teams")).toHaveLength(fetchesBeforeReset);
-      expect(nativeTeamsStore.teams).toEqual([]);
+      expect(teamsStore.teams).toEqual([]);
     } finally {
       fake.collection = originalCollection;
     }
   });
 
   it("l'état de session se lit au superviseur, sans nouvelle déclaration", async () => {
-    await nativeTeamsStore.setupRealtime();
+    await teamsStore.setupRealtime();
     await waitForTick(3);
     expect(teamsDeclared()).toBe(true);
 

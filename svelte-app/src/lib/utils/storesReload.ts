@@ -9,7 +9,7 @@
 
 import { productsStore } from "../stores/ProductsStore.svelte";
 import { recipesStore } from "../stores/RecipesStore.svelte";
-import { nativeTeamsStore as teamsStore } from "../stores/NativeTeamsStore.svelte";
+import { teamsStore } from "../stores/TeamsStore.svelte";
 import { eventsStore } from "../stores/EventsStore.svelte";
 import { materielStore } from "../stores/MaterielStore.svelte";
 import { globalState } from "../stores/GlobalState.svelte";

@@ -21,8 +21,8 @@ vi.mock("$lib/router", () => ({
   p: (path: string) => path,
 }));
 
-vi.mock("$lib/stores/NativeTeamsStore.svelte", () => ({
-  nativeTeamsStore: {
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: {
     myTeams: [{ id: "t13teamdocs00001", name: "Équipe test" }],
   },
 }));

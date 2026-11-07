@@ -24,8 +24,8 @@ const h = vi.hoisted(() => ({
   isTeamOwner: vi.fn((): boolean => true),
 }));
 
-vi.mock("$lib/stores/NativeTeamsStore.svelte", () => ({
-  nativeTeamsStore: {},
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: {},
 }));
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({

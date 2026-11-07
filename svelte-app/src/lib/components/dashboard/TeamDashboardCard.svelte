@@ -11,7 +11,7 @@
     ScrollText,
     NotebookPen,
   } from "@lucide/svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { p } from "$lib/router";
   import TeamDetailModal from "$lib/components/teams/TeamDetailModal.svelte";
   import ListEventCard from "./ListEventCard.svelte";
@@ -39,7 +39,7 @@
     return team.members || [];
   });
 
-  const memberNames = $derived(nativeTeamsStore.getTeamMemberNames(team.id));
+  const memberNames = $derived(teamsStore.getTeamMemberNames(team.id));
 
   const memberNamesDisplay = $derived.by(() => {
     if (memberNames.length <= 20) return memberNames.join(", ");

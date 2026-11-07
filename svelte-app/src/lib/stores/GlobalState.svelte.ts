@@ -8,7 +8,7 @@ import {
   refreshAuthToken,
   type PBAuthUser,
 } from "../services/pb-auth";
-import { nativeTeamsStore } from "./NativeTeamsStore.svelte";
+import { teamsStore } from "./TeamsStore.svelte";
 import { eventsStore } from "./EventsStore.svelte";
 import { syncFreshnessStore } from "./SyncFreshnessStore.svelte";
 import {
@@ -118,7 +118,7 @@ class GlobalState {
   // =============================================================================
 
   #user = $state<PBAuthUser | null>(null);
-  #userTeams = $derived(nativeTeamsStore.myTeams.map((t) => t.id));
+  #userTeams = $derived(teamsStore.myTeams.map((t) => t.id));
   #authLoading = $state(false);
   #authError = $state<string | null>(null);
   #authInitialized = $state(false);
@@ -642,7 +642,7 @@ class GlobalState {
   isTeamOwner(teamId: string): boolean {
     if (!this.#user) return false;
 
-    const team = nativeTeamsStore.myTeams.find((t) => t.id === teamId);
+    const team = teamsStore.myTeams.find((t) => t.id === teamId);
     if (!team) return false;
 
     const member = team.members.find((m) => m.id === this.#user!.id);
@@ -658,7 +658,7 @@ class GlobalState {
   hasTeamRole(teamId: string, role: string): boolean {
     if (!this.#user) return false;
 
-    const team = nativeTeamsStore.myTeams.find((t) => t.id === teamId);
+    const team = teamsStore.myTeams.find((t) => t.id === teamId);
     if (!team) return false;
 
     const member = team.members.find((m) => m.id === this.#user!.id);

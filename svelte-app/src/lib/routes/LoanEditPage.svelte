@@ -16,7 +16,7 @@
   import { fade } from "svelte/transition";
   import { navigate, route } from "$lib/router";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import LoanForm from "$lib/components/teamMatos/loan/LoanForm.svelte";
@@ -44,7 +44,7 @@
   const isCreate = $derived(!loanId);
 
   const team = $derived(
-    nativeTeamsStore.myTeams.find((t) => t.id === teamId) ?? null,
+    teamsStore.myTeams.find((t) => t.id === teamId) ?? null,
   );
 
   const loan = $derived(loanId ? materielStore.getLoanById(loanId) : undefined);

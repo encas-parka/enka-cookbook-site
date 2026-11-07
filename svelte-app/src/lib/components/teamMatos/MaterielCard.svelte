@@ -5,7 +5,7 @@
     MaterielDisplayState,
   } from "$lib/types/materiel.types";
   import { globalState } from "$lib/stores/GlobalState.svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { isOnline } from "$lib/utils/write-guard.svelte";
   import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
   import {
@@ -75,9 +75,7 @@
   });
 
   const ownerTeamName = $derived(
-    materiel.teamId
-      ? nativeTeamsStore.getTeamById(materiel.teamId)?.name
-      : null,
+    materiel.teamId ? teamsStore.getTeamById(materiel.teamId)?.name : null,
   );
 
   // Description tronquée

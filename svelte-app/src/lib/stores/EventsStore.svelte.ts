@@ -1122,7 +1122,7 @@ export class EventsStore {
               `[EventsStore] Emails envoyés : ${okCount}/${recipients.length} (${failCount} échec(s))`,
             );
             // L'invitation est posée, mais l'utilisateur doit savoir que le
-            // mail n'est pas parti (même traitement que NativeTeamsStore).
+            // mail n'est pas parti (même traitement que TeamsStore).
             toastService.warning(
               `Emails d'invitation : ${okCount}/${recipients.length} envoyé(s)`,
             );

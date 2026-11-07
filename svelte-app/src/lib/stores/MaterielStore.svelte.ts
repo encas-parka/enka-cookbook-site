@@ -14,7 +14,7 @@ import {
 } from "$lib/utils/materiel.utils";
 import { materielTypeLabels } from "$lib/utils/share-utils";
 import { globalState } from "./GlobalState.svelte";
-import { nativeTeamsStore } from "./NativeTeamsStore.svelte";
+import { teamsStore } from "./TeamsStore.svelte";
 import { eventMaterielStore } from "./EventMaterielStore.svelte";
 import {
   createSyncBatch,
@@ -314,7 +314,7 @@ export class MaterielStore {
   // Matériels partageables des autres équipes
   #shareableMaterielsList = $derived.by(() => {
     if (!globalState.userId) return [];
-    const myTeamIds = nativeTeamsStore.myTeams.map((t) => t.id);
+    const myTeamIds = teamsStore.myTeams.map((t) => t.id);
     return this.#enrichedMateriels.filter((m) => {
       const isShareableWithMyTeams = m.shareableWith?.some((teamId) =>
         myTeamIds.includes(teamId),

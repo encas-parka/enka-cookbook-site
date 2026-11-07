@@ -3,7 +3,7 @@
  */
 
 /**
- * NativeTeamsStore — `owners` est la source d'autorité des équipes.
+ * TeamsStore — `owners` est la source d'autorité des équipes.
  *
  * Contrats épinglés (écritures via la collection du moteur) :
  *  - `createTeam` écrit `members` + `owners`, jamais `createdBy`/`roles`/
@@ -42,7 +42,7 @@ import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
 import { T0, T1 } from "./harness/fixtures";
-import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { pb } from "$lib/db-sync/pb";
 import { db } from "$lib/db-sync/pb-sync";
 
@@ -101,16 +101,16 @@ beforeEach(async () => {
   currentFakePb().reset();
   // softReset : purge table + curseur sans désabonner le bridge liveQuery
   // du singleton (destroy le rendrait définitivement aveugle).
-  await nativeTeamsStore.softReset();
+  await teamsStore.softReset();
   await waitForTick(5);
   sendMock.mockReset();
   sendMock.mockResolvedValue({});
   installSendMock();
 });
 
-describe("NativeTeamsStore — payloads owners", () => {
+describe("TeamsStore — payloads owners", () => {
   it("createTeam envoie members + owners, sans createdBy/roles/isPublic", async () => {
-    await nativeTeamsStore.createTeam("Cuisiniers", {
+    await teamsStore.createTeam("Cuisiniers", {
       description: "La brigade",
       city: "Lyon",
     });
@@ -132,7 +132,7 @@ describe("NativeTeamsStore — payloads owners", () => {
 
   it("updateTeam n'écrit plus isPublic", async () => {
     seedTeam();
-    await nativeTeamsStore.updateTeam(TEAM_ID, "Nouveau nom", {
+    await teamsStore.updateTeam(TEAM_ID, "Nouveau nom", {
       description: "maj",
       city: "Nantes",
     });
@@ -147,16 +147,16 @@ describe("NativeTeamsStore — payloads owners", () => {
   });
 });
 
-describe("NativeTeamsStore — dérivation des rôles depuis owners", () => {
+describe("TeamsStore — dérivation des rôles depuis owners", () => {
   it("owner → [owner], membre → [member]", async () => {
     seedTeam({ members: [USER_ID, OTHER_ID], owners: [OTHER_ID] });
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     await waitForCondition(
-      () => nativeTeamsStore.getTeamById(TEAM_ID) !== undefined,
+      () => teamsStore.getTeamById(TEAM_ID) !== undefined,
       "la vue reflète la table brute",
     );
 
-    const team = nativeTeamsStore.getTeamById(TEAM_ID);
+    const team = teamsStore.getTeamById(TEAM_ID);
     expect(
       team?.members.find((member) => member.userId === USER_ID)?.roles,
     ).toEqual(["member"]);
@@ -170,12 +170,12 @@ describe("NativeTeamsStore — dérivation des rôles depuis owners", () => {
   });
 });
 
-describe("NativeTeamsStore — removeMember", () => {
+describe("TeamsStore — removeMember", () => {
   it("retire le membre et laisse owners inchangé", async () => {
     seedTeam({ members: [USER_ID, OTHER_ID], owners: [USER_ID] });
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
 
-    await nativeTeamsStore.removeMember(TEAM_ID, OTHER_ID);
+    await teamsStore.removeMember(TEAM_ID, OTHER_ID);
 
     const record = currentFakePb().records("teams")[0];
     expect(record.members).toEqual([USER_ID]);
@@ -185,9 +185,9 @@ describe("NativeTeamsStore — removeMember", () => {
 
   it("retire aussi l'utilisateur de owners quand il était owner", async () => {
     seedTeam({ members: [USER_ID, OTHER_ID], owners: [USER_ID, OTHER_ID] });
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
 
-    await nativeTeamsStore.removeMember(TEAM_ID, OTHER_ID);
+    await teamsStore.removeMember(TEAM_ID, OTHER_ID);
 
     const record = currentFakePb().records("teams")[0];
     expect(record.members).toEqual([USER_ID]);
@@ -196,11 +196,11 @@ describe("NativeTeamsStore — removeMember", () => {
 
   it("refuse localement le retrait du dernier owner", async () => {
     seedTeam({ members: [USER_ID], owners: [USER_ID] });
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
 
-    await expect(
-      nativeTeamsStore.removeMember(TEAM_ID, USER_ID),
-    ).rejects.toThrow(/dernier administrateur/);
+    await expect(teamsStore.removeMember(TEAM_ID, USER_ID)).rejects.toThrow(
+      /dernier administrateur/,
+    );
 
     const record = currentFakePb().records("teams")[0];
     expect(record.members).toEqual([USER_ID]);
@@ -208,16 +208,16 @@ describe("NativeTeamsStore — removeMember", () => {
   });
 });
 
-describe("NativeTeamsStore — updateMemberRole", () => {
+describe("TeamsStore — updateMemberRole", () => {
   it("promeut un membre en owner", async () => {
     seedTeam({ members: [USER_ID, OTHER_ID], owners: [USER_ID] });
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     await waitForCondition(
-      () => nativeTeamsStore.getTeamById(TEAM_ID) !== undefined,
+      () => teamsStore.getTeamById(TEAM_ID) !== undefined,
       "la vue reflète la table brute",
     );
 
-    await nativeTeamsStore.updateMemberRole(TEAM_ID, OTHER_ID, "owner");
+    await teamsStore.updateMemberRole(TEAM_ID, OTHER_ID, "owner");
 
     expect(currentFakePb().records("teams")[0].owners).toEqual([
       USER_ID,
@@ -225,7 +225,7 @@ describe("NativeTeamsStore — updateMemberRole", () => {
     ]);
     await waitForCondition(
       () =>
-        nativeTeamsStore
+        teamsStore
           .getTeamById(TEAM_ID)
           ?.members.find((member) => member.userId === OTHER_ID)
           ?.roles?.includes("owner") === true,
@@ -235,18 +235,18 @@ describe("NativeTeamsStore — updateMemberRole", () => {
 
   it("rétrograde un owner en member", async () => {
     seedTeam({ members: [USER_ID, OTHER_ID], owners: [USER_ID, OTHER_ID] });
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     await waitForCondition(
-      () => nativeTeamsStore.getTeamById(TEAM_ID) !== undefined,
+      () => teamsStore.getTeamById(TEAM_ID) !== undefined,
       "la vue reflète la table brute",
     );
 
-    await nativeTeamsStore.updateMemberRole(TEAM_ID, OTHER_ID, "member");
+    await teamsStore.updateMemberRole(TEAM_ID, OTHER_ID, "member");
 
     expect(currentFakePb().records("teams")[0].owners).toEqual([USER_ID]);
     await waitForCondition(
       () =>
-        nativeTeamsStore
+        teamsStore
           .getTeamById(TEAM_ID)
           ?.members.find((member) => member.userId === OTHER_ID)
           ?.roles?.includes("member") === true,
@@ -256,21 +256,21 @@ describe("NativeTeamsStore — updateMemberRole", () => {
 
   it("refuse localement de rétrograder le dernier owner", async () => {
     seedTeam({ members: [USER_ID], owners: [USER_ID] });
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
 
     await expect(
-      nativeTeamsStore.updateMemberRole(TEAM_ID, USER_ID, "member"),
+      teamsStore.updateMemberRole(TEAM_ID, USER_ID, "member"),
     ).rejects.toThrow(/dernier administrateur/);
 
     expect(currentFakePb().records("teams")[0].owners).toEqual([USER_ID]);
   });
 });
 
-describe("NativeTeamsStore — leaveTeam", () => {
+describe("TeamsStore — leaveTeam", () => {
   it("appelle la route serveur puis purge l'équipe et revalide", async () => {
     const fake = currentFakePb();
     seedTeam({ members: [USER_ID, OTHER_ID], owners: [OTHER_ID] });
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     expect(await db.teams.get(TEAM_ID)).toBeTruthy();
 
     sendMock.mockImplementation(async (path) => {
@@ -283,25 +283,25 @@ describe("NativeTeamsStore — leaveTeam", () => {
       return {};
     });
 
-    await nativeTeamsStore.leaveTeam(TEAM_ID);
+    await teamsStore.leaveTeam(TEAM_ID);
 
     expect(sendMock).toHaveBeenCalledWith("/api/enka/leave-team", {
       method: "POST",
       body: { teamId: TEAM_ID },
     });
     await waitForCondition(
-      () => nativeTeamsStore.getTeamById(TEAM_ID) === undefined,
+      () => teamsStore.getTeamById(TEAM_ID) === undefined,
       "l'équipe quittée disparaît de la vue",
     );
     expect(await db.teams.get(TEAM_ID)).toBeUndefined();
   });
 });
 
-describe("NativeTeamsStore — invitations", () => {
+describe("TeamsStore — invitations", () => {
   it("transmet le rôle owner demandé", async () => {
     seedTeam();
 
-    await nativeTeamsStore.inviteTeamMember(TEAM_ID, {
+    await teamsStore.inviteTeamMember(TEAM_ID, {
       userIds: [OTHER_ID],
       role: "owner",
     });
@@ -315,7 +315,7 @@ describe("NativeTeamsStore — invitations", () => {
   it("transmet member par défaut", async () => {
     seedTeam();
 
-    await nativeTeamsStore.inviteTeamMember(TEAM_ID, {
+    await teamsStore.inviteTeamMember(TEAM_ID, {
       emails: ["nouveau@example.test"],
     });
 

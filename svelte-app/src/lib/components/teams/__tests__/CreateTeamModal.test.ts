@@ -6,7 +6,7 @@
  * CreateTeamModal — création d'équipe en deux pas (ADR 0004, W).
  *
  * Seam : vraie modale (avec ses enfants TeamFormFields et InviteMembersForm)
- * montée en jsdom ; `nativeTeamsStore` est remplacé par des espions — le
+ * montée en jsdom ; `teamsStore` est remplacé par des espions — le
  * contrat du composant est l'appel store (nom + prefs description/city,
  * emails + message), la bascule d'étape, la fermeture AVANT l'envoi des
  * invitations et la remontée `onSuccess`.
@@ -28,8 +28,8 @@ const teamsStoreMock = vi.hoisted(() => ({
   getTeamById: vi.fn(),
 }));
 
-vi.mock("$lib/stores/NativeTeamsStore.svelte", () => ({
-  nativeTeamsStore: teamsStoreMock,
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: teamsStoreMock,
 }));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {

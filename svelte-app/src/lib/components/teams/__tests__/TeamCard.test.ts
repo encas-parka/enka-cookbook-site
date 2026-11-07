@@ -6,7 +6,7 @@
  * TeamCard — la carte d'une équipe (ADR 0004, D + W légère).
  *
  * Seam : vrai composant monté en jsdom sur un team fixture ;
- * `nativeTeamsStore` est espionné (retrait de membre) et `globalState`
+ * `teamsStore` est espionné (retrait de membre) et `globalState`
  * fixe l'utilisateur courant.
  *
  * Contrats épinglés :
@@ -21,8 +21,8 @@ const teamsStoreMock = vi.hoisted(() => ({
   removeMember: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("$lib/stores/NativeTeamsStore.svelte", () => ({
-  nativeTeamsStore: teamsStoreMock,
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: teamsStoreMock,
 }));
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({

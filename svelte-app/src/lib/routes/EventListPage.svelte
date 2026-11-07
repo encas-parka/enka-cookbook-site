@@ -3,7 +3,7 @@
   import { fade } from "svelte/transition";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { navigate, searchParams } from "$lib/router";
   import { Calendar, TriangleAlert, Users } from "@lucide/svelte";
   import EventCard from "$lib/components/dashboard/EventCard.svelte";
@@ -33,14 +33,12 @@
     resolveEventListScope(
       eventsStore.pastEvents,
       requestedTeamId,
-      (id) => nativeTeamsStore.getTeamById(id) !== undefined,
+      (id) => teamsStore.getTeamById(id) !== undefined,
     ),
   );
 
   const scopeTeam = $derived(
-    scope.kind === "team"
-      ? nativeTeamsStore.getTeamById(scope.teamId)
-      : undefined,
+    scope.kind === "team" ? teamsStore.getTeamById(scope.teamId) : undefined,
   );
 
   // Lien profond à froid : le sync des équipes tourne en arrière-plan
@@ -48,9 +46,7 @@
   // la fin du sync avant de trancher « introuvable », sinon faux
   // avertissement auto-corrigé à l'écran.
   const waitingForTeams = $derived(
-    requestedTeamId !== null &&
-      nativeTeamsStore.loading &&
-      scope.kind === "invalid",
+    requestedTeamId !== null && teamsStore.loading && scope.kind === "invalid",
   );
 
   const showSpinner = $derived(loading || waitingForTeams);

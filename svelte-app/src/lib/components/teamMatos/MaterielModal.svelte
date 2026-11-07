@@ -6,7 +6,7 @@
     resolveMaterielWriteError,
   } from "$lib/stores/MaterielStore.svelte";
   import { describeActionError } from "$lib/utils/sync-error-messages";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
@@ -128,7 +128,7 @@
             {#if currentMateriel.teamId}
               <div>
                 <span class="font-semibold">Équipe propriétaire :</span>
-                {nativeTeamsStore.getTeamById(currentMateriel.teamId)?.name ??
+                {teamsStore.getTeamById(currentMateriel.teamId)?.name ??
                   "Inconnue"}
               </div>
             {/if}

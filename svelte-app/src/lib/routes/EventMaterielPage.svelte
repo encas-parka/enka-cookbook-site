@@ -20,7 +20,7 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { route } from "$lib/router";
   import EventMaterielGroupCard from "$lib/components/eventMateriel/EventMaterielGroupCard.svelte";
@@ -99,7 +99,7 @@
     | typeof import("$lib/components/teamMatos/CreateLoanModal.svelte").default
     | null = $state(null);
 
-  const myTeams = $derived(nativeTeamsStore.myTeams);
+  const myTeams = $derived(teamsStore.myTeams);
 
   const userAccessibleLoanIds = $derived.by(() => {
     const myTeamIds = new Set(myTeams.map((t) => t.id));

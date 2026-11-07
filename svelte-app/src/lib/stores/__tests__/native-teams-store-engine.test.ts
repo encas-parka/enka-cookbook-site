@@ -3,7 +3,7 @@
  */
 
 /**
- * NativeTeamsStore — `teams` comme participant ordinaire du moteur.
+ * TeamsStore — `teams` comme participant ordinaire du moteur.
  *
  * Contrats épinglés :
  *  - `syncInitial` écrit la row BRUTE (`members`/`owners` ids,
@@ -34,7 +34,7 @@ import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeTeamMemberRecord, T0, T1 } from "./harness/fixtures";
-import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 import {
   onReadObservation,
@@ -77,19 +77,19 @@ function serverTeam(
   };
 }
 
-describe("NativeTeamsStore — moteur de sync", () => {
+describe("TeamsStore — moteur de sync", () => {
   beforeEach(async () => {
     currentFakePb().reset();
-    await nativeTeamsStore.softReset();
+    await teamsStore.softReset();
     await waitForTick(5);
   });
 
   it("syncInitial écrit la row brute ; la vue est dérivée de expand et owners", async () => {
     currentFakePb().seed("teams", [serverTeam()]);
 
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     await waitForCondition(
-      () => nativeTeamsStore.getTeamById(TEAM_ID) !== undefined,
+      () => teamsStore.getTeamById(TEAM_ID) !== undefined,
       "la vue dérivée reflète la table brute",
     );
 
@@ -110,7 +110,7 @@ describe("NativeTeamsStore — moteur de sync", () => {
     expect(row).not.toHaveProperty("prefs");
     expect(row).not.toHaveProperty("roles");
 
-    const team = nativeTeamsStore.getTeamById(TEAM_ID);
+    const team = teamsStore.getTeamById(TEAM_ID);
     expect(team?.name).toBe("Équipe moteur");
     expect(team?.description).toBe("La brigade");
     expect(team?.city).toBe("Lyon");
@@ -134,7 +134,7 @@ describe("NativeTeamsStore — moteur de sync", () => {
   });
 
   it("le schéma Dexie v12 expose teams et plus nativeTeams", async () => {
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     const names = db.tables.map((table) => table.name);
 
     expect(names).toContain("teams");
@@ -145,7 +145,7 @@ describe("NativeTeamsStore — moteur de sync", () => {
     const fake = currentFakePb();
     fake.seed("teams", [serverTeam()]);
 
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     await waitForTick(3);
     expect(fake.fetchCalls("teams")).toHaveLength(1);
 
@@ -153,9 +153,9 @@ describe("NativeTeamsStore — moteur de sync", () => {
       "teams",
       serverTeam({ name: "Renommée", updated: pbDate(T2) }),
     );
-    await nativeTeamsStore.syncRevalidate();
+    await teamsStore.syncRevalidate();
     await waitForCondition(
-      () => nativeTeamsStore.getTeamById(TEAM_ID)?.name === "Renommée",
+      () => teamsStore.getTeamById(TEAM_ID)?.name === "Renommée",
       "le delta met la vue à jour",
     );
 
@@ -173,29 +173,29 @@ describe("NativeTeamsStore — moteur de sync", () => {
       serverTeam({ id: SECOND_TEAM_ID, name: "Autre" }),
     ]);
 
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     await waitForTick(3);
     expect(await db.teams.get(SECOND_TEAM_ID)).toBeTruthy();
 
     fake.seed("teams", [serverTeam()]);
-    await nativeTeamsStore.reload();
+    await teamsStore.reload();
     await waitForCondition(
-      () => nativeTeamsStore.teams.length === 1,
+      () => teamsStore.teams.length === 1,
       "le reload purge l'équipe supprimée de la vue",
     );
 
     expect(await db.teams.get(SECOND_TEAM_ID)).toBeUndefined();
-    expect(nativeTeamsStore.teams.map((team) => team.id)).toEqual([TEAM_ID]);
+    expect(teamsStore.teams.map((team) => team.id)).toEqual([TEAM_ID]);
   });
 });
 
-describe("NativeTeamsStore — observations de lecture", () => {
+describe("TeamsStore — observations de lecture", () => {
   let seen: ReadObservation[];
   let stop: () => void;
 
   beforeEach(async () => {
     currentFakePb().reset();
-    await nativeTeamsStore.softReset();
+    await teamsStore.softReset();
     await waitForTick(5);
     seen = [];
     stop = onReadObservation((observation) => seen.push(observation));
@@ -209,10 +209,10 @@ describe("NativeTeamsStore — observations de lecture", () => {
     const failure = Object.assign(new Error("offline"), { status: 0 });
     fake.failNextFetch("teams", failure);
 
-    await expect(nativeTeamsStore.syncRevalidate()).rejects.toBe(failure);
+    await expect(teamsStore.syncRevalidate()).rejects.toBe(failure);
     expect(seen).toEqual([{ outcome: "transport-failure" }]);
 
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     expect(seen).toEqual([{ outcome: "transport-failure" }, { outcome: "ok" }]);
   });
 });

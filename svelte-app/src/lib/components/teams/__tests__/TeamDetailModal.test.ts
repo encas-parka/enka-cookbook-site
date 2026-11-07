@@ -6,7 +6,7 @@
  * TeamDetailModal — détail et gestion d'une équipe (ADR 0004, W/D).
  *
  * Seam : vraie modale (avec TeamMembersList, TeamFormFields et
- * InviteMembersForm réels) montée en jsdom ; `nativeTeamsStore` fournit la
+ * InviteMembersForm réels) montée en jsdom ; `teamsStore` fournit la
  * team par id et espionne les écritures, `globalState` fixe l'utilisateur
  * courant.
  *
@@ -38,8 +38,8 @@ const globalStateMock = vi.hoisted(() => ({
   isMobile: false,
 }));
 
-vi.mock("$lib/stores/NativeTeamsStore.svelte", () => ({
-  nativeTeamsStore: teamsStoreMock,
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: teamsStoreMock,
 }));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {

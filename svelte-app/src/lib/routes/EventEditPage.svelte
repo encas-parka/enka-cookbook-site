@@ -6,7 +6,7 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { getContributors } from "$lib/utils/event-stats-helpers";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import type { EventMeal, EventMealRecipe } from "$lib/types/events";
@@ -1163,7 +1163,7 @@
         <PermissionsManager
           {canEdit}
           {contributors}
-          {nativeTeamsStore}
+          {teamsStore}
           {eventsStore}
           bind:minContrib
           userId={globalState.userId || ""}

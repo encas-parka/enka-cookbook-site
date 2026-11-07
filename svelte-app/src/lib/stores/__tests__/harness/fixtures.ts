@@ -422,7 +422,7 @@ export function makeEventTodo(overrides: Partial<EventTodo> = {}): EventTodo {
   };
 }
 
-/** A member of an enriched native team (NativeTeamsStore). */
+/** A member of an enriched native team (TeamsStore). */
 export function makeTeamMember(
   overrides: Partial<NativeTeamMember> = {},
 ): NativeTeamMember {
@@ -436,7 +436,7 @@ export function makeTeamMember(
   };
 }
 
-/** An enriched native team (NativeTeamsStore view). */
+/** An enriched native team (TeamsStore view). */
 export function makeTeam(
   overrides: Partial<EnrichedNativeTeam> = {},
 ): EnrichedNativeTeam {

@@ -21,7 +21,7 @@
     getTotalRecipes,
   } from "$lib/utils/event-stats-helpers";
   import { slide } from "svelte/transition";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import BadgeEventStatus from "../ui/BadgeEventStatus.svelte";
 
   interface Props {
@@ -86,7 +86,7 @@
       {#if event.teams && event.teams.length > 0}
         <div class="text-primary flex items-center gap-1 font-semibold">
           <Users class="h-3 w-3 stroke-3" />
-          <span>{nativeTeamsStore.teamNames(event.teams).join(", ")}</span>
+          <span>{teamsStore.teamNames(event.teams).join(", ")}</span>
         </div>
       {/if}
 

@@ -6,7 +6,7 @@
  * TeamMembersList — la liste des membres d'une équipe (ADR 0004, W/D).
  *
  * Seam : vraie liste avec ses enfants réels (ManageMemberModal, ConfirmModal)
- * montée en jsdom ; `nativeTeamsStore` est remplacé par des espions et
+ * montée en jsdom ; `teamsStore` est remplacé par des espions et
  * `globalState` fixe l'utilisateur courant.
  *
  * Contrats épinglés :
@@ -27,8 +27,8 @@ const teamsStoreMock = vi.hoisted(() => ({
   updateMemberRole: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("$lib/stores/NativeTeamsStore.svelte", () => ({
-  nativeTeamsStore: teamsStoreMock,
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: teamsStoreMock,
 }));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {

@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
   import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { navigate } from "$lib/router";
   import { PlusIcon } from "@lucide/svelte";
@@ -45,7 +45,7 @@
 
   // Équipe
   let team = $derived.by(() => {
-    return nativeTeamsStore.myTeams.find((t) => t.id === teamId);
+    return teamsStore.myTeams.find((t) => t.id === teamId);
   });
 
   // Récupérer tous les documents de l'équipe depuis le store. Le bridge

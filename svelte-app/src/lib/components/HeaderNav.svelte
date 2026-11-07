@@ -7,7 +7,7 @@
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { recipesStore } from "../stores/RecipesStore.svelte";
   import { eventsStore } from "../stores/EventsStore.svelte";
-  import { nativeTeamsStore } from "../stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "../stores/TeamsStore.svelte";
   import EventTabs from "./eventEdit/EventTabs.svelte";
   import {
     allEventTabs,
@@ -167,7 +167,7 @@
   // Nom de l'équipe pour le contexte matériel/loans
   const matosTeamName = $derived.by(() => {
     if (context?.type === "materiel" || context?.type === "loans") {
-      const team = nativeTeamsStore.getTeamById(context.teamId);
+      const team = teamsStore.getTeamById(context.teamId);
       return team?.name || null;
     }
     return null;
@@ -197,7 +197,7 @@
       return `/dashboard/materiel/${teamId}`;
     }
 
-    const myTeams = nativeTeamsStore.myTeams;
+    const myTeams = teamsStore.myTeams;
     if (myTeams.length > 0) {
       return `/dashboard/materiel/${myTeams[0].id}`;
     }
@@ -216,7 +216,7 @@
       return `/dashboard/loans/${teamId}`;
     }
 
-    const myTeams = nativeTeamsStore.myTeams;
+    const myTeams = teamsStore.myTeams;
     if (myTeams.length > 0) {
       return `/dashboard/loans/${myTeams[0].id}`;
     }

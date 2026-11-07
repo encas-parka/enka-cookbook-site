@@ -14,7 +14,7 @@
     Info,
   } from "@lucide/svelte";
   import type { EventContributor } from "$lib/types/events";
-  import type { NativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import type { TeamsStore } from "$lib/stores/TeamsStore.svelte";
   import type { EventsStore } from "$lib/stores/EventsStore.svelte";
   import { nanoid } from "nanoid";
   import { toastService } from "$lib/services/toast.service.svelte";
@@ -42,7 +42,7 @@
     minContrib: number;
     canEdit: boolean;
     contributors: EventContributor[]; // Contributeurs DÉJÀ enregistrés (lecture seule)
-    nativeTeamsStore: NativeTeamsStore; // Store des teams natives
+    teamsStore: TeamsStore; // Store des teams natives
     eventsStore: EventsStore;
     userId: string;
     eventId?: string;
@@ -50,7 +50,7 @@
   }
 
   type TeamMember = NonNullable<
-    ReturnType<NativeTeamsStore["getTeamById"]>
+    ReturnType<TeamsStore["getTeamById"]>
   >["members"][number];
 
   // Props
@@ -58,7 +58,7 @@
     minContrib = $bindable(),
     canEdit,
     contributors, // Lecture seule - vient du parent via $derived
-    nativeTeamsStore,
+    teamsStore,
     eventsStore,
     userId = "",
     eventId = "",
@@ -106,10 +106,10 @@
    * déjà couverte). */
   let pickerTeams = $derived.by(() =>
     getPickerTeams(
-      nativeTeamsStore.myTeams,
+      teamsStore.myTeams,
       eventId ? eventsStore.getEventById(eventId) : null,
       contributors,
-      (teamId) => nativeTeamsStore.getTeamById(teamId),
+      (teamId) => teamsStore.getTeamById(teamId),
     ),
   );
 
@@ -148,17 +148,17 @@
       member,
       eventId ? eventsStore.getEventById(eventId) : null,
       contributors,
-      (teamId) => nativeTeamsStore.getTeamById(teamId),
+      (teamId) => teamsStore.getTeamById(teamId),
     );
   }
 
   /** Membres encore invitable de l'équipe (les déjà invités sont verrouillés). */
   function invitableMembers(teamId: string): TeamMember[] {
     return getInvitableMembers(
-      nativeTeamsStore.getTeamById(teamId),
+      teamsStore.getTeamById(teamId),
       eventId ? eventsStore.getEventById(eventId) : null,
       contributors,
-      (id) => nativeTeamsStore.getTeamById(id),
+      (id) => teamsStore.getTeamById(id),
     );
   }
 
@@ -167,11 +167,11 @@
    * équipe : les futurs membres hériteront. */
   function isFullTeam(teamId: string): boolean {
     return isTeamFullySelected(
-      nativeTeamsStore.getTeamById(teamId),
+      teamsStore.getTeamById(teamId),
       eventId ? eventsStore.getEventById(eventId) : null,
       contributors,
       checkedUserIds,
-      (id) => nativeTeamsStore.getTeamById(id),
+      (id) => teamsStore.getTeamById(id),
     );
   }
 
@@ -442,7 +442,7 @@
           <fieldset class="fieldset">
             <legend class="legend">Équipes invitées</legend>
             <div class="flex flex-wrap gap-2">
-              {#each nativeTeamsStore.teamNames(event.teams) as teamName}
+              {#each teamsStore.teamNames(event.teams) as teamName}
                 <div class="badge badge-soft badge-lg badge-primary gap-2 p-3">
                   <Users class="inline size-4" />
                   <span class="font-medium">{teamName}</span>
@@ -679,7 +679,7 @@
                 Équipes déjà invitées :
               </p>
               <div class="flex flex-wrap gap-2">
-                {#each nativeTeamsStore.teamNames(event.teams) as teamName}
+                {#each teamsStore.teamNames(event.teams) as teamName}
                   <div class="badge badge-soft badge-lg badge-primary">
                     <Users class="inline size-4" />{teamName}
                   </div>
@@ -749,7 +749,7 @@
               </div>
             {/each}
           </div>
-        {:else if nativeTeamsStore.myTeams.length > 0}
+        {:else if teamsStore.myTeams.length > 0}
           <p class="text-sm italic opacity-60">
             Tous les membres de vos équipes ont déjà un accès actif à cet
             événement.

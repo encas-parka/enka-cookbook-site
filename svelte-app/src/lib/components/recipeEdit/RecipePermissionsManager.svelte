@@ -8,7 +8,7 @@
     Info,
     Lock,
   } from "@lucide/svelte";
-  import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import Fieldset from "../ui/Fieldset.svelte";
   import BtnGroupCheck from "../ui/BtnGroupCheck.svelte";

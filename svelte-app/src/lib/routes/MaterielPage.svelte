@@ -11,7 +11,7 @@
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { groupByTypeOrder } from "$lib/utils/materiel-list.utils";
   import type { MaterielDisplayState } from "$lib/types/materiel.types";
   import { ListPlus, Package, Plus } from "@lucide/svelte";
@@ -69,7 +69,7 @@
   ];
 
   // Équipes de l'utilisateur
-  const userTeams = $derived(nativeTeamsStore.myTeams);
+  const userTeams = $derived(teamsStore.myTeams);
 
   // Équipe active
   const activeTeam = $derived(

@@ -9,7 +9,7 @@
     Info,
   } from "@lucide/svelte";
   import Suggestions from "$lib/components/ui/Suggestions.svelte";
-  import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import type { EnrichedNativeTeam as EnrichedTeam } from "$lib/types/aw_native_team.d";
   import { isValidEmail } from "@/lib/utils/utils";
   import { toastService } from "$lib/services/toast.service.svelte";

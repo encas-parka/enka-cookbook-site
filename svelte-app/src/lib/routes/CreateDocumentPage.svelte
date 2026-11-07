@@ -1,6 +1,6 @@
 <script lang="ts">
   import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
@@ -40,7 +40,7 @@
   let isSaving = $state(false);
 
   // Équipe
-  let team = $derived(nativeTeamsStore.myTeams.find((t) => t.id === teamId));
+  let team = $derived(teamsStore.myTeams.find((t) => t.id === teamId));
 
   // Tags disponibles depuis le store + tags ajoutés par l'utilisateur
   let availableTags = $derived.by(() => {

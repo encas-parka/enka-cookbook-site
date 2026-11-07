@@ -82,7 +82,7 @@ function enrichTeamFromPB(raw: Record<string, any>): EnrichedNativeTeam {
   };
 }
 
-export class NativeTeamsStore {
+export class TeamsStore {
   /**
    * Participant ordinaire du moteur (ADR 0008) : `teams` vit dans une table
    * brute Dexie, le delta et la purge de réconciliation sont fournis par
@@ -210,14 +210,12 @@ export class NativeTeamsStore {
   async loadCache(): Promise<void> {
     // Déclaration de session depuis le chemin de données (boot/login).
     await this.setupRealtime().catch((err) =>
-      console.error("[NativeTeamsStore] Déclaration realtime échouée:", err),
+      console.error("[TeamsStore] Déclaration realtime échouée:", err),
     );
     if (this.#isInitialized) return;
 
     this.#isInitialized = true;
-    console.log(
-      `[NativeTeamsStore] Cache observé : ${this.#rows.size} équipes`,
-    );
+    console.log(`[TeamsStore] Cache observé : ${this.#rows.size} équipes`);
   }
 
   /**
@@ -264,13 +262,11 @@ export class NativeTeamsStore {
 
       this.#error = null;
       this.#syncFailed = false;
-      console.log(
-        `[NativeTeamsStore] Sync terminé : ${this.#rows.size} équipes`,
-      );
+      console.log(`[TeamsStore] Sync terminé : ${this.#rows.size} équipes`);
     } catch (err) {
       // Échec de transport : StatusBar / bannière, pas l'état de page.
       this.#syncFailed = true;
-      console.error("[NativeTeamsStore] SyncRevalidate error:", err);
+      console.error("[TeamsStore] SyncRevalidate error:", err);
       throw err;
     }
   }
@@ -326,7 +322,7 @@ export class NativeTeamsStore {
           record?: { id?: string };
         };
         console.log(
-          "[NativeTeamsStore] ⚡️ Realtime event:",
+          "[TeamsStore] ⚡️ Realtime event:",
           payload.action,
           payload.record?.id,
         );
@@ -336,11 +332,11 @@ export class NativeTeamsStore {
           payload.record?.id,
           userId,
         ).catch((err) => {
-          console.error("[NativeTeamsStore] Realtime refresh error:", err);
+          console.error("[TeamsStore] Realtime refresh error:", err);
         });
       },
     });
-    console.log("[NativeTeamsStore] déclaration SSE");
+    console.log("[TeamsStore] déclaration SSE");
   }
 
   async #applyRealtimeEvent(
@@ -370,12 +366,12 @@ export class NativeTeamsStore {
    * désabonner le bridge : le singleton reste utilisable.
    */
   async hardReset(): Promise<void> {
-    console.log("[NativeTeamsStore] Hard reset...");
+    console.log("[TeamsStore] Hard reset...");
 
     await this.softReset();
     await this.initialize();
 
-    console.log("[NativeTeamsStore] Hard reset terminé");
+    console.log("[TeamsStore] Hard reset terminé");
   }
 
   // =============================================================================
@@ -389,7 +385,7 @@ export class NativeTeamsStore {
       await this.#collection.revalidate(fetchOptions(userId), true);
       return this.getTeamById(teamId) ?? null;
     } catch (err) {
-      console.error(`[NativeTeamsStore] Error fetching team ${teamId}:`, err);
+      console.error(`[TeamsStore] Error fetching team ${teamId}:`, err);
       return null;
     }
   }
@@ -515,7 +511,7 @@ export class NativeTeamsStore {
 
     if (failed > 0) {
       console.warn(
-        `[NativeTeamsStore] Invitation partielle : ${failed} échec(s) sur ${userIds.length + emails.length}`,
+        `[TeamsStore] Invitation partielle : ${failed} échec(s) sur ${userIds.length + emails.length}`,
       );
       toastService.warning(
         `Invitations : ${parts.join(", ")} — ${failed} échec(s)`,
@@ -525,7 +521,7 @@ export class NativeTeamsStore {
     }
 
     console.log(
-      `[NativeTeamsStore] inviteTeamMember: ${userIds.length} userId(s), ${emails.length} email(s) → team ${teamId}`,
+      `[TeamsStore] inviteTeamMember: ${userIds.length} userId(s), ${emails.length} email(s) → team ${teamId}`,
     );
   }
 
@@ -616,10 +612,7 @@ export class NativeTeamsStore {
     try {
       await this.resetCursorAndSync();
     } catch (err) {
-      console.error(
-        "[NativeTeamsStore] Revalidation après départ échouée:",
-        err,
-      );
+      console.error("[TeamsStore] Revalidation après départ échouée:", err);
     }
   }
 
@@ -669,7 +662,7 @@ export class NativeTeamsStore {
     this.#loading = false;
     this.#error = null;
     this.#syncFailed = null;
-    console.log("[NativeTeamsStore] Store détruit");
+    console.log("[TeamsStore] Store détruit");
   }
 
   /** Refetch full borné du périmètre équipes après une écriture. */
@@ -680,4 +673,4 @@ export class NativeTeamsStore {
   }
 }
 
-export const nativeTeamsStore = new NativeTeamsStore();
+export const teamsStore = new TeamsStore();

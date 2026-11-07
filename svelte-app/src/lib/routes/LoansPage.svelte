@@ -4,7 +4,7 @@
   import { Plus, Users, LoaderCircle } from "@lucide/svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import LoanCard from "$lib/components/teamMatos/LoanCard.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
@@ -79,7 +79,7 @@
   }
 
   // Équipes de l'utilisateur
-  const userTeams = $derived(nativeTeamsStore.myTeams);
+  const userTeams = $derived(teamsStore.myTeams);
 
   // Équipe active
   const activeTeam = $derived(

@@ -9,7 +9,7 @@
     Wrench,
   } from "@lucide/svelte";
   import RadioBadgeGroup from "$lib/components/ui/RadioBadgeGroup.svelte";
-  import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
@@ -123,12 +123,12 @@
 
   // Options d'équipes pour owner
   const teamOptions = $derived(
-    nativeTeamsStore.myTeams.map((t) => ({ id: t.id, name: t.name })),
+    teamsStore.myTeams.map((t) => ({ id: t.id, name: t.name })),
   );
 
   // Options d'équipes pour shareableWith (BadgeItem format)
   const shareableWithTeamOptions = $derived(
-    nativeTeamsStore.myTeams.map((t) => ({
+    teamsStore.myTeams.map((t) => ({
       id: t.id,
       label: t.name,
       selected: shareableWithTeamNames.includes(t.id),

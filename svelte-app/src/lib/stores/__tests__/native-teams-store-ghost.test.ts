@@ -3,7 +3,7 @@
  */
 
 /**
- * NativeTeamsStore — purge par réconciliation du moteur.
+ * TeamsStore — purge par réconciliation du moteur.
  *
  * Une équipe absente de la réponse serveur ne survit pas dans `db.teams` :
  * le full de session (`reconcile` de `createSyncCollection`) purge les rows
@@ -33,7 +33,7 @@ import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeTeamMemberRecord, makeTeamRow, T0, T1 } from "./harness/fixtures";
-import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 
 const USER_ID = "userghost000001";
@@ -56,11 +56,11 @@ function serverTeam(id: string, name: string) {
 
 async function freshStore(): Promise<void> {
   currentFakePb().reset();
-  await nativeTeamsStore.softReset();
+  await teamsStore.softReset();
   await waitForTick(5);
 }
 
-describe("NativeTeamsStore — purge par réconciliation", () => {
+describe("TeamsStore — purge par réconciliation", () => {
   beforeEach(freshStore);
 
   it("une équipe absente de la réponse serveur est purgée par le full de session", async () => {
@@ -73,26 +73,24 @@ describe("NativeTeamsStore — purge par réconciliation", () => {
     ]);
     await waitForTick(5);
     await waitForCondition(
-      () => nativeTeamsStore.teams.length === 2,
+      () => teamsStore.teams.length === 2,
       "le bridge expose le cache local d'un boot précédent",
     );
 
     // Full de session : fetch exhaustif → réconciliation du périmètre.
-    await nativeTeamsStore.syncInitial();
+    await teamsStore.syncInitial();
     await waitForCondition(
-      () => nativeTeamsStore.teams.length === 1,
+      () => teamsStore.teams.length === 1,
       "la réconciliation purge le fantôme de la vue",
     );
 
     expect(await db.teams.get(GHOST_TEAM_ID)).toBeUndefined();
     expect(await db.teams.get(LIVE_TEAM_ID)).toBeTruthy();
-    expect(nativeTeamsStore.teams.map((team) => team.id)).toEqual([
-      LIVE_TEAM_ID,
-    ]);
+    expect(teamsStore.teams.map((team) => team.id)).toEqual([LIVE_TEAM_ID]);
   });
 });
 
-describe("NativeTeamsStore — barrière d'identité du moteur", () => {
+describe("TeamsStore — barrière d'identité du moteur", () => {
   beforeEach(freshStore);
 
   it("une purge pendant un full en vol n'écrit ni la table ni le curseur", async () => {
@@ -100,7 +98,7 @@ describe("NativeTeamsStore — barrière d'identité du moteur", () => {
     fake.seed("teams", [serverTeam(LIVE_TEAM_ID, "Live")]);
     const gate = fake.deferFetch("teams");
 
-    const pass = nativeTeamsStore.syncRevalidate();
+    const pass = teamsStore.syncRevalidate();
     // Attendre que la passe soit réellement partie dans `getFullList`.
     for (let i = 0; i < 50 && fake.fetchCalls("teams").length === 0; i++) {
       await waitForTick(1);
@@ -109,19 +107,19 @@ describe("NativeTeamsStore — barrière d'identité du moteur", () => {
 
     // Logout : la purge d'identité vide la table pendant que la réponse est
     // en vol (génération incrémentée avant sa première opération Dexie).
-    await nativeTeamsStore.purgeLocal();
+    await teamsStore.purgeLocal();
 
     gate.release();
     await pass;
     await waitForCondition(
-      () => nativeTeamsStore.teams.length === 0,
+      () => teamsStore.teams.length === 0,
       "la réponse tardive ne repeuple pas la vue",
     );
 
     // La réponse tardive est abandonnée : ni ligne Dexie, ni carte mémoire,
     // ni curseur — le prochain fetch repart d'un full.
     expect(await db.teams.count()).toBe(0);
-    expect(nativeTeamsStore.teams).toEqual([]);
+    expect(teamsStore.teams).toEqual([]);
     expect(await db.syncMeta.get("teams")).toBeUndefined();
   });
 });

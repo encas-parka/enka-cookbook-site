@@ -6,7 +6,7 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
-  import { nativeTeamsStore as teamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import type { EventMeal } from "$lib/types/events";
   import type { MainStatus } from "$lib/types/pb";
   import { Calendar, CalendarPlus2, Info, Plus, Save } from "@lucide/svelte";

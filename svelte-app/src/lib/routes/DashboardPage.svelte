@@ -2,10 +2,7 @@
   import { navigate } from "$lib/router";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
-  import {
-    nativeTeamsStore,
-    nativeTeamsStore as teamsStore,
-  } from "$lib/stores/NativeTeamsStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import {
     CalendarPlus,
     CookingPot,
@@ -172,7 +169,7 @@
           <div class="mx-auto">
             <div class="grid grid-cols-1 gap-16">
               {#each globalState.userTeams as teamId (teamId)}
-                {@const team = nativeTeamsStore.getTeamById(teamId)}
+                {@const team = teamsStore.getTeamById(teamId)}
                 {#if team}
                   <TeamDashboardCard
                     {team}

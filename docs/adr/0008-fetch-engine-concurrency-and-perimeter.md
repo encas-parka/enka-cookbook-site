@@ -81,6 +81,14 @@ Deux décisions annexes en dépendent : le curseur est un repère haut qui peut 
    `team_left`/`team_joined`) : en faire un participant du moteur exigerait un hook
    `transform`record brut → forme enrichie, qui n'existe pas.
 
+> **Post-scriptum (07-11-2026).** L'exception « `teams` synchée à la main » est
+> levée par l'ADR 0012 : `teams` est un participant ordinaire de
+> `createSyncCollection` (table brute `db.teams`, `sessionCursor: true`,
+> `reconcile` par défaut). Le hook `transform` supposé nécessaire ne l'est pas —
+> la vue est dérivée côté store (`bridgeToMap` + `$derived`) et la table reste le
+> record serveur. Le texte ci-dessus reste l'histoire de la décision ; `recipes`
+> demeure l'unique exception au moteur visée ici.
+
 ## Alternatives rejetées
 
 - **Gate qui joint** : un full annulé par un delta ne remplit pas sa fonction, et

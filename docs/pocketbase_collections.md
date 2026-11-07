@@ -1,6 +1,7 @@
 # Schéma PocketBase ↔ API rules ↔ svelte-app
 
-> État des lieux au 24-10-2026 (worktree `enka-cookbook-mig`, phase 1).
+> État des lieux au 24-10-2026 (worktree `enka-cookbook-mig`, phase 1) ;
+> sync `teams` mise à jour le 07-11-2026.
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
@@ -19,7 +20,7 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 | Collection       | Sync app                 | Règles (résumé)                                                                   |
 | ---------------- | ------------------------ | --------------------------------------------------------------------------------- |
 | `events`         | EventsStore              | membres/guests/créateur sur list/view/update ; create = self ; delete = créateur  |
-| `teams`          | NativeTeamsStore         | lecture = membres ; update/delete = owners ; create = owners + membres = self     |
+| `teams`          | TeamsStore (table brute) | lecture = membres ; update/delete = owners ; create = owners + membres = self     |
 | `products`       | ProductsStore            | via `eventId.*` ; unique `(eventId, productName)`                                 |
 | `purchases`      | ProductsStore            | via `eventId.*`                                                                   |
 | `event_materiel` | EventMaterielStore       | via `eventId.*`                                                                   |
@@ -59,6 +60,14 @@ Invariants :
 4. **Sortie** — `update` owner-only bloque le départ volontaire d'un membre ;
    il passe par la route serveur `leave-team`, qui vérifie l'appartenance et
    le statut de dernier owner.
+
+**Sync.** `TeamsStore` déclare `teams` via `createSyncCollection`
+(`sessionCursor`, `reconcile` par défaut). La table locale `db.teams` stocke le
+record brut — `members`/`owners` en ids, `expand.members` en **champ de cache**
+— et le fetch est filtré `members ~ userId`. La vue `EnrichedNativeTeam` est
+dérivée (`bridgeToMap` + `$derived`), jamais persistée ; le SSE `teams/*` est un
+signal de refetch (un `delete` purge la ligne locale). `expand` n'est jamais
+renvoyé vers PocketBase.
 
 `owners` provient **exclusivement du pipeline Appwrite → PB** : la migration
 ne lit ni `roles` ni `createdBy` et n'écrit aucune donnée. Sur une base déjà

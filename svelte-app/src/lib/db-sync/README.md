@@ -174,7 +174,7 @@ Chaque écriture dans un miroir passe par les mêmes règles, dans la transactio
 
 - **Upsert conditionnel** — un record strictement plus vieux que la copie locale est ignoré (`existing.updated > incoming.updated`). L'égalité EST écrite : le replay frontière `updated >= since` reste idempotent, donc une mutation à l'horodatage exact du curseur n'est jamais perdue. Exception : un `_rev` local marque une écriture optimiste que le serveur n'a pas encore confirmée — une réponse à `updated` égal conserve les champs locaux au lieu de restaurer ceux du serveur, tandis que le curseur avance quand même (ADR 0009 §3).
 - **Précédence de la tombstone** — les ids du miroir local `deletions` (`targetCollection === <collection>`) sont lus au moment de l'écriture et jamais réinsérés : une réponse capturée avant une suppression ne peut pas ressusciter la ligne. Une tombstone reçue en direct est miroitée avant la purge de sa cible, si bien qu'un fetch en vol la voit aussi ; une tombstone commitée après le début de la transaction est appliquée par le drain après le commit (Dexie sérialise).
-- **Curseur monotone** — `max(stored, capToClientClock(maxUpdated(records)))`, calculé dans la transaction d'écriture avec la valeur stockée lue sur place. Une passe n'abaisse jamais le curseur ; `resetCursor` et `clearLocal` restent des suppressions. Conséquence : un curseur hérité au-dessus de l'horloge courante n'est plus guéri par un fetch. La sortie est la primitive de collection `resetCursor(scopeKey?)`, exposée par la capacité `resetCursorAndSync` du registre pour `events`, `teamdocs` et `materiel` / `materiel_loan` (`teams` refait un full à la place) ; `products`, `purchases`, `recipes` et les collections event-scoped n'ont pas de reset ciblé — leur guérison passe par une purge d'identité (`clearLocal`).
+- **Curseur monotone** — `max(stored, capToClientClock(maxUpdated(records)))`, calculé dans la transaction d'écriture avec la valeur stockée lue sur place. Une passe n'abaisse jamais le curseur ; `resetCursor` et `clearLocal` restent des suppressions. Conséquence : un curseur hérité au-dessus de l'horloge courante n'est plus guéri par un fetch. La sortie est la primitive de collection `resetCursor(scopeKey?)`, exposée par la capacité `resetCursorAndSync` du registre pour `events`, `teamdocs`, `teams` et `materiel` / `materiel_loan` ; `products`, `purchases`, `recipes` et les collections event-scoped n'ont pas de reset ciblé — leur guérison passe par une purge d'identité (`clearLocal`).
 - **Périmètre de réconciliation** — une purge par diff ne retire que les lignes locales absentes de la réponse **et** autorisées par le `reconcileFilter` de l'appelant (et `scopeKey`/`reconcileExclude`). Un fetch borné doit déclarer la même borne que son `epochFilter` : `EventsStore` partage un seul `floor` entre les deux, si bien qu'un événement hors de la fenêtre de 90 jours survit à une passe de session.
 - **Rejeu des déclencheurs de resync** — un déclencheur arrivé pendant une passe est mémorisé (raison la plus récente, `forceReconnect` en OU) et rejoué une fois à la fin de la passe ; un déclencheur arrivé pendant le rejeu est abandonné avec un log (deux passes maximum, pas de boucle `PB_CONNECT`).
 
@@ -196,7 +196,7 @@ Chaque participant de sync déclare **une fois** — à l'instanciation du singl
 
 - Les stores s'auto-enregistrent dans leur constructeur, **en enveloppant leurs méthodes existantes** — pas de réécriture. Les stores pilotant deux collections enregistrent deux participants qui partagent les mêmes méthodes (`materiel` + `materiel_loan`, `products` + `purchases`, `ingredients` + `categories`). `register` est idempotent par id (un ré-enregistrement remplace).
 - Les participants hors collection sont déclarés depuis `GlobalState` : `joinLinks-cache` (purgeLocal seul) et `user-topics` (son `loadCache` déclare le topic `user_*` — le chemin de données de la session, comme une collection). Le `deletions-channel` de la lib déclare le topic de session `deletions/*` depuis son `loadCache`/`setupRealtime`.
-- `teams` est un participant SANS collection déclarée : il est synchronisé à la main dans `NativeTeamsStore` (pas de `createSyncCollection`). Son SSE est une déclaration de session (`teams/*`, voir plus bas) ; le full manuel et la table enrichie `nativeTeams` restent hors du moteur de fetch (dette suivie).
+- `teams` est un participant ordinaire : `createSyncCollection` sur la table brute `db.teams` (`TeamsStore`), `sessionCursor: true`, `reconcile` par défaut. Le fetch est filtré `members ~ userId` avec `expand: "members"` ; la déclaration de session `teams/*` et la vue enrichie se dérivent de cette table (voir plus bas, « Topic des équipes »).
 - `createSyncCollection` déclare le nom de collection au registre à la création (`registeredCollectionNames()`). Les tests d'architecture (`__tests__/architecture.test.ts`) imposent la complétude — une nouvelle collection sans store participant échoue LÀ, pas en prod — un participant au contrat de données incohérent (`syncInitial` sans `syncRevalidate`, ou aucune capacité de données) échoue aussi, ainsi que la règle de dépendance (aucun import `$lib/stores|services|routes|components` dans `db-sync/**`, zéro exception depuis l'inversion du signal SSE dans l'adaptateur). Le test de complétude n'importe QUE le module d'amorçage côté app (`stores/register-sync-stores.ts`) et affirme l'**égalité** du registre avec l'inventaire attendu : un store absent de l'amorçage est aussi rouge qu'une collection sans participant.
 
 **Bascule livrée** : boot, login, resync, purge d'identité et reset de curseur `team_joined` itèrent tous des requêtes du registre — aucune liste nommée de stores ne survit dans `App.svelte` / `GlobalState` / `main.ts`. L'enregistrement doit avoir lieu AVANT `startSession` : les pages importent les stores en lazy, donc l'app les évalue de façon eager depuis UNE entrée déterministe — le module d'amorçage `stores/register-sync-stores.ts`, importé en premier par `main.ts` (l'ordre compte : le cycle d'import MaterielStore ⇄ EventMaterielStore ne se résout que depuis ce point d'entrée ; un graphe qui évalue `GlobalState` en premier saute silencieusement les deux modules).
@@ -225,7 +225,7 @@ Contrat de statut — la lib rapporte des **observations**, `presence.ts` possè
 
 Un **échec de transport** sur une lecture de l'app est aussi une observation : `runFetch` le rapporte via le seam `read-observations` (`status 0` ou `TypeError` ; jamais un abort, une erreur locale nue ou un 4xx/5xx) et le câblage de `main.ts` le transforme en `recordTransportFailure()`. Une lecture de page qui échoue avec le serveur coupé allume donc `unreachable` — et arme la sonde de santé — sans attendre une passe de l'orchestrateur. Une lecture réussie (`ok`, émise après la phase réseau et l'application locale, quand il y en a une) n'est pas rejouée vers la présence : `afterSend` a déjà observé la réponse.
 
-Limite : les lectures one-off qui contournent `runFetch` (`NativeTeamsStore` `getFullList`/`getOne`, `pb-invitations`, `pb-locks`) n'émettent rien — leurs échecs de transport restent invisibles pour le badge.
+Limite : les lectures one-off qui contournent `runFetch` (`pb-invitations`, `pb-locks`) n'émettent rien — leurs échecs de transport restent invisibles pour le badge.
 
 Le statut d'affichage dérivé suit `expired > offline > unreachable > realtime-down`, et « connected » reste silencieux. Une preuve positive réfute la dégradation qu'elle contredit : `PB_CONNECT` efface `unreachable` ET `realtime-down`, une réponse 2xx efface `unreachable` seul ; `403`/`404`, `5xx` et les requêtes annulées ne changent rien. Pendant `unreachable`, le runtime de l'app sonde `pb.health.check()` toutes les 15 s (jamais hors ligne, jamais sans session, arrêté dès qu'une observation le réfute) ; `realtime-down` n'est jamais sondé — la reconnexion SSE appartient au SDK. Le passage à `online` invalide l'évidence HTTP/SSE d'avant-coupure : le statut précédent n'est pas réaffiché, l'état reste silencieux jusqu'à la première nouvelle observation. `isLive()` traite une soumission initiale en vol comme live (en attente, pas morte) ; seul un rejet retire l'entrée de la map et rend la déclaration morte.
 
@@ -311,7 +311,7 @@ Deux gardes de chemin de données rendent une livraison tardive inoffensive sans
 
 ### Topic des équipes (déclaration de session)
 
-`NativeTeamsStore.svelte.ts :: setupRealtime` déclare `{ key: teams, topic: teams/* }` au lieu de s'abonner : le store ne garde aucun handle SDK ni compteur de génération realtime. Le handler est le même rafraîchissement manuel qu'avant (`#loadTeams` — un full, relations comprises), inchangé ; la mécanique de fetch (liste complète manuelle, table de cache enrichie, file de revalidation locale) n'est délibérément **pas** migrée ici. Le participant `teams` déclare depuis son `loadCache` (chemin de données de session) ; les lectures d'état passent par `peekSessionRealtime()` (`has` / `supervisor.liveFor(["teams"])`). Le reset de session retire la déclaration. Une livraison déjà en vol est arrêtée par les deux mêmes faits que le canal des suppressions : la déclaration n'est plus enregistrée, et le handler revérifie l'identité pour laquelle elle a été déclarée.
+`TeamsStore.svelte.ts` déclare `{ key: "teams", topic: "teams/*" }` depuis son `loadCache` (chemin de données de session) : le store ne garde ni handle SDK ni compteur de génération realtime. Le handler n'applique jamais l'événement brut — le SSE ne porte pas `expand.members`. `delete` purge la ligne locale (`db.teams.delete(id)`) puis revalide ; `create`/`update` revalident. Le delta ramène la row avec `expand.members` (noms des nouveaux membres). Les lectures d'état passent par `peekSessionRealtime()` (`has` / `supervisor.liveFor(["teams"])`). Le reset de session retire la déclaration ; une livraison déjà en vol est arrêtée par les deux mêmes faits que le canal des suppressions : la déclaration n'est plus enregistrée, et le handler revérifie l'identité pour laquelle elle a été déclarée.
 
 ## Conformité du SDK realtime (client seul)
 
@@ -662,7 +662,7 @@ const { records } = await batch.send();
 ```
 
 - `collection(name)` retourne un constructeur chaînable : `create`, `upsert`, `update(id, data)`, `delete(id)`. Les opérations gardent leur ordre d'appel.
-- Les miroirs locaux sont écrits de façon optimiste avant l'appel, collection par collection. En cas d'échec, chaque collection restaure ses snapshots et supprime les lignes créées par un upsert optimiste — aucune ligne orpheline nulle part. Les collections sans miroir Dexie (`teams`, `notifications`) sont server-only.
+- Les miroirs locaux sont écrits de façon optimiste avant l'appel, collection par collection. En cas d'échec, chaque collection restaure ses snapshots et supprime les lignes créées par un upsert optimiste — aucune ligne orpheline nulle part. La seule collection sans miroir Dexie est `notifications` : ses jambes batch sont server-only.
 - Les charges utiles sont dépouillées de `id`/`created`/`updated` (create et upsert conservent un id client) et du `_rev` local, exactement comme le batch mono-collection.
 - Au-delà de `PB_BATCH_MAX_REQUESTS` (50) opérations, `send()` lève `SyncBatchLimitError` avant toute écriture — jamais de découpage silencieux.
 - `send()` retourne `{ records }` : les corps serveur dans l'ordre des opérations, les jambes delete omises.
@@ -812,13 +812,14 @@ Les composants lisent Dexie — via `bridgeToMap()` (adossé à SvelteMap) ou `u
   locks,
   eventTodos,
   shareLinks,
+  teams, // record brut + expand.members (champ de cache)
   ingredients,
   categories);
 
 // Local uniquement
 (recipeData, catalog); // données statiques Hugo
 productNeeds; // besoins calculés (event.meals → recipes → ingredients)
-(nativeTeams, joinLinks); // caches
+joinLinks; // cache des liens d'invitation
 syncMeta; // curseurs delta — clé `${collection}:${scopeKey}`
 ```
 

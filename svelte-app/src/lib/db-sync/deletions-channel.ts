@@ -111,7 +111,7 @@ export function createDeletionsChannel(
    * Purge la cible d'une tombstone dans la table Dexie résolue par
    * `targetCollection` — le mapping vient de `localTableFor`, source unique
    * du moteur. No-op journalisé quand la collection n'a pas de miroir local
-   * (`teams`, `notifications`, cible inconnue) — jamais de throw.
+   * (`notifications`, cible inconnue) — jamais de throw.
    */
   async function purgeTarget(record: DeletionRecord): Promise<void> {
     const { targetCollection, targetId } = record;

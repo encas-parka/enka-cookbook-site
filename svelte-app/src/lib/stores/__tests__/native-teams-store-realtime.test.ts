@@ -6,17 +6,13 @@
  * NativeTeamsStore — le SSE `teams` est une déclaration de session.
  *
  * Contrats épinglés :
- *  - un changement d'équipe reçu en direct déclenche le rafraîchissement
- *    complet, par la déclaration au superviseur (pas un handle écrit à la
- *    main dans le store) ;
- *  - la déclaration survit aux redéclarations (remplacée, jamais empilée) ;
- *  - un reset de session la retire ; une livraison déjà en file n'écrit plus
- *    dans l'état de l'identité close ;
- *  - le store ne détient plus de handle app-side : l'état vit au superviseur
- *    (`has`/`liveFor`), pas dans un getter de participant.
- *
- * Le chargement manuel (`#loadTeams`, table enrichie, file de revalidation)
- * reste la dette fichée — il est exercé ici tel quel, jamais réécrit.
+ *  - la déclaration (`key: teams`, `topic: teams/*`) survit aux
+ *    redéclarations (remplacée, jamais empilée) et un reset la retire ;
+ *  - create/update sont des signaux de REFETCH : le handler appelle
+ *    `revalidate` (avec expand), il n'applique jamais le record brut ;
+ *  - un `delete` est autoritaire : la ligne locale disparaît immédiatement ;
+ *  - une livraison déjà en file après un reset n'écrit plus rien ;
+ *  - le store ne détient ni handle ni compteur app-side.
  */
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
@@ -34,9 +30,11 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
+import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
-import { T0, T1 } from "./harness/fixtures";
+import { makeTeamMemberRecord, T0, T1 } from "./harness/fixtures";
 import { nativeTeamsStore } from "$lib/stores/NativeTeamsStore.svelte";
+import { db } from "$lib/db-sync/pb-sync";
 import {
   peekSessionRealtime,
   resetSessionRealtime,
@@ -46,13 +44,19 @@ const USER_ID = "userteams00001";
 const TEAM_ID = "teamrealtime0001";
 const TEAM_KEY = "teams";
 
-function serverTeam(id = TEAM_ID, name = "Live team") {
+const T2 = new Date(T1.getTime() + 60_000);
+
+function serverTeam(id = TEAM_ID, name = "Live team", updated = pbDate(T1)) {
   return {
     id,
     name,
     members: [USER_ID],
+    owners: [USER_ID],
     created: pbDate(T0),
-    updated: pbDate(T1),
+    updated,
+    expand: {
+      members: [makeTeamMemberRecord({ id: USER_ID, name: "Team user" })],
+    },
   };
 }
 
@@ -78,18 +82,17 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
     // Le foyer de session vit au module : entre deux cas, ses déclarations
     // (y compris celles d'autres suites) sont retirées du transport.
     await resetSessionRealtime("logout");
-    await nativeTeamsStore.destroy();
+    await nativeTeamsStore.softReset();
+    await waitForTick(5);
   });
 
-  it("un changement reçu en direct rafraîchit les équipes par le superviseur", async () => {
+  it("un update reçu en direct déclenche un refetch (pas d'écriture brute)", async () => {
     const fake = currentFakePb();
     fake.seed("teams", [serverTeam()]);
 
-    // Sans déclaration, la livraison n'a aucun chemin app-side.
-    fake.emit("teams", "update", serverTeam(TEAM_ID, "Ignored"));
+    await nativeTeamsStore.syncInitial();
     await waitForTick(3);
-    expect(fake.fetchCalls("teams")).toHaveLength(0);
-    expect(nativeTeamsStore.teams).toEqual([]);
+    expect(fake.fetchCalls("teams")).toHaveLength(1);
 
     await nativeTeamsStore.setupRealtime();
     expect(teamsDeclarations().map((declaration) => declaration.topic)).toEqual(
@@ -98,13 +101,42 @@ describe("NativeTeamsStore — déclaration SSE de session", () => {
     expect(teamsDeclared()).toBe(true);
     await waitForTick(3);
 
-    // La livraison passe par l'écouteur réellement branché par le superviseur.
-    fake.emit("teams", "update", serverTeam());
-    await waitForTick(5);
+    fake.putRecord("teams", serverTeam(TEAM_ID, "Live team v2", pbDate(T2)));
+    fake.emit(
+      "teams",
+      "update",
+      serverTeam(TEAM_ID, "Live team v2", pbDate(T2)),
+    );
+    await waitForCondition(
+      () => nativeTeamsStore.getTeamById(TEAM_ID)?.name === "Live team v2",
+      "le refetch SSE met la vue à jour",
+    );
 
-    expect(fake.fetchCalls("teams")).toHaveLength(1);
-    expect(nativeTeamsStore.teams.map((team) => team.id)).toEqual([TEAM_ID]);
+    // Le handler revalide : le record SSE (sans expand) n'est jamais appliqué.
+    expect(fake.fetchCalls("teams")).toHaveLength(2);
     expect(teamsLive()).toBe(true);
+  });
+
+  it("un delete reçu en direct supprime la ligne locale", async () => {
+    const fake = currentFakePb();
+    fake.seed("teams", [serverTeam()]);
+
+    await nativeTeamsStore.syncInitial();
+    await nativeTeamsStore.setupRealtime();
+    await waitForTick(5);
+    expect(await db.teams.get(TEAM_ID)).toBeTruthy();
+
+    // Le serveur a supprimé l'équipe : le delta ne la ramènera pas.
+    fake.seed("teams", []);
+    fake.emit("teams", "delete", { id: TEAM_ID });
+    await waitForCondition(
+      () => nativeTeamsStore.getTeamById(TEAM_ID) === undefined,
+      "le delete SSE retire la ligne de la vue",
+    );
+
+    expect(await db.teams.get(TEAM_ID)).toBeUndefined();
+    expect(nativeTeamsStore.getTeamById(TEAM_ID)).toBeUndefined();
+    expect(nativeTeamsStore.teams).toEqual([]);
   });
 
   it("redéclarer remplace la déclaration sans l'empiler", async () => {

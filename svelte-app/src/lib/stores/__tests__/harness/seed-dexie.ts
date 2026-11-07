@@ -12,8 +12,8 @@ import type { ProductNeedRow } from "$lib/db-sync/pb-sync";
 /**
  * Tables touched by the store/component tests — cleared between tests.
  * Covers every sync scope the lots under run consume (events, teamdocs,
- * locks, ingredients, categories, nativeTeams included: teams components
- * read the Dexie cache, so a leftover row leaks across tests).
+ * locks, ingredients, categories, teams included: teams components read the
+ * Dexie mirror, so a leftover row leaks across tests).
  *
  * Single source of truth: the transaction table list and the clear calls
  * MUST stay in sync — both derive from this array.
@@ -33,7 +33,7 @@ const CLEARED_TABLES = [
   db.locks,
   db.ingredients,
   db.categories,
-  db.nativeTeams,
+  db.teams,
   db.deletions,
 ];
 

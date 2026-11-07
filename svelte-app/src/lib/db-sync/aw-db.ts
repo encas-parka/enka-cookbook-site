@@ -25,11 +25,23 @@ import type {
   ShareLinks,
 } from "$lib/types/pb";
 import type { PbDoc } from "./aw-types";
-import type { EnrichedNativeTeam } from "$lib/types/aw_native_team.d";
 import type {
   IngredientsRecord,
   CategoriesRecord,
+  TeamsRecord,
+  UsersRecord,
 } from "$lib/types/pb-generated";
+
+/**
+ * Ligne brute de la collection `teams`, telle que le moteur de sync la met
+ * en cache : `members`/`owners` restent des ids, `expand.members` porte les
+ * utilisateurs résolus (noms affichés). `expand` est un champ de cache
+ * uniquement — il n'est jamais construit par une écriture, donc jamais
+ * envoyé à PocketBase.
+ */
+export type TeamsRow = TeamsRecord & {
+  expand?: { members?: UsersRecord[] };
+};
 
 // =============================================================================
 // STATIC DATA TYPES (Hugo)
@@ -163,8 +175,8 @@ export class EnkaDB extends Dexie {
   // --- Join links cache ---
   joinLinks!: Table<JoinLinkRow, string>;
 
-  // --- Native teams cache (Appwrite Teams API, not Tables) ---
-  nativeTeams!: Table<EnrichedNativeTeam, string>;
+  // --- Teams (miroir brut PocketBase, `expand.members` en cache) ---
+  teams!: Table<TeamsRow, string>;
 
   // --- Ingredients & Categories (pb-sync, remplace Hugo JSON) ---
   ingredients!: Table<IngredientsRecord, string>;
@@ -300,6 +312,15 @@ export class EnkaDB extends Dexie {
     // §8.1). Canal lib-internal : purge des lignes cibles à la réception.
     this.version(11).stores({
       deletions: "id, targetCollection, targetId, updated",
+    });
+
+    // v12: `teams` rejoint le moteur comme les autres collections — miroir
+    // brut (record + `expand.members`), reconstruit par le premier full.
+    // `nativeTeams` (forme enrichie persistée) disparaît sans transfert :
+    // c'était un cache jetable.
+    this.version(12).stores({
+      teams: "id, updated",
+      nativeTeams: null,
     });
   }
 }

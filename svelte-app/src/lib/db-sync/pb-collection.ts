@@ -591,8 +591,8 @@ interface BatchOp {
 
 /**
  * Dexie mirror per PocketBase collection. A collection absent from this map
- * (`teams`, `notifications`) has no local mirror: its batch legs are
- * server-only — nothing to write optimistically, nothing to roll back.
+ * (`notifications`) has no local mirror: its batch legs are server-only —
+ * nothing to write optimistically, nothing to roll back.
  */
 const LOCAL_TABLES: Partial<Record<PbCollectionName, Table<PbDoc>>> = {
   events: db.events as unknown as Table<PbDoc>,
@@ -604,6 +604,7 @@ const LOCAL_TABLES: Partial<Record<PbCollectionName, Table<PbDoc>>> = {
   event_materiel: db.eventMateriels as unknown as Table<PbDoc>,
   event_todos: db.eventTodos as unknown as Table<PbDoc>,
   teamdocs: db.teamdocs as unknown as Table<PbDoc>,
+  teams: db.teams as unknown as Table<PbDoc>,
   locks: db.locks as unknown as Table<PbDoc>,
   share_links: db.shareLinks as unknown as Table<PbDoc>,
   ingredients: db.ingredients as unknown as Table<PbDoc>,
@@ -613,7 +614,7 @@ const LOCAL_TABLES: Partial<Record<PbCollectionName, Table<PbDoc>>> = {
 
 /**
  * Table Dexie d'une collection PocketBase, ou `null` quand elle n'a pas de
- * miroir local (`teams`, `notifications`, collection inconnue). Source
+ * miroir local (`notifications`, collection inconnue). Source
  * UNIQUE du mapping : le lot (`sendBatch`) et le canal `deletions`
  * (`purgeTarget`) la partagent — une collection synchronisée s'ajoute ici et
  * nulle part ailleurs.
@@ -789,9 +790,9 @@ async function sendBatch(
  * refused (`SyncBatchLimitError`) beyond `PB_BATCH_MAX_REQUESTS`. The `bulk*`
  * operations remain the tool for independent records of a single collection.
  *
- * Collections without a Dexie mirror (`teams`, `notifications`) are
- * server-only here: the transaction still applies to them, but there is no
- * local state to write or roll back.
+ * Collections without a Dexie mirror (`notifications`) are server-only here:
+ * the transaction still applies to them, but there is no local state to write
+ * or roll back.
  *
  * @example
  * ```ts

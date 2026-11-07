@@ -19,6 +19,7 @@ import type {
   LocksRecord,
   RecipesStatusOptions,
   RecipesTypeROptions,
+  UsersRecord,
 } from "$lib/types/pb-generated";
 import type {
   EventMateriel,
@@ -30,6 +31,7 @@ import type {
   Teamdocs,
 } from "$lib/types/pb";
 import type { ProductNeedRow } from "$lib/db-sync/pb-sync";
+import type { TeamsRow } from "$lib/db-sync/aw-db";
 import { pbDate } from "./stub-pb";
 
 /** Fixed base instant — before every mutation date used in tests. */
@@ -436,7 +438,7 @@ export function makeTeamMember(
   };
 }
 
-/** An enriched native team (db.nativeTeams cache / NativeTeamsStore). */
+/** An enriched native team (NativeTeamsStore view). */
 export function makeTeam(
   overrides: Partial<EnrichedNativeTeam> = {},
 ): EnrichedNativeTeam {
@@ -450,6 +452,47 @@ export function makeTeam(
     members,
     prefs: { description: "", location: "", city: "", isPublic: false },
     description: "",
+    ...overrides,
+  };
+}
+
+/** A PB users record as carried by `teams.expand.members`. */
+export function makeTeamMemberRecord(
+  overrides: Partial<UsersRecord> = {},
+): UsersRecord {
+  return {
+    id: TEST_USER_ID,
+    name: "Test User",
+    email: "testuser@example.test",
+    password: "",
+    tokenKey: "",
+    created: pbDate(T0),
+    updated: pbDate(T0),
+    ...overrides,
+  };
+}
+
+/**
+ * Raw `teams` sync row (db.teams) — ids natifs + `expand.members` en cache,
+ * la forme que le moteur écrit et que la vue dérive.
+ */
+export function makeTeamRow(overrides: Partial<TeamsRow> = {}): TeamsRow {
+  const members = overrides.members ?? [TEST_USER_ID];
+  const owners = overrides.owners ?? [TEST_USER_ID];
+  return {
+    id: TEST_TEAM_ID,
+    name: "Team One",
+    created: pbDate(T0),
+    updated: pbDate(T0),
+    members,
+    owners,
+    description: "",
+    city: "",
+    expand: {
+      members: members.map((id, index) =>
+        makeTeamMemberRecord({ id, name: `User ${index}` }),
+      ),
+    },
     ...overrides,
   };
 }

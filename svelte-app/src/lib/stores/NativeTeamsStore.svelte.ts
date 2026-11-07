@@ -1,11 +1,14 @@
-import { SvelteMap } from "svelte/reactivity";
-import type {
-  EnrichedNativeTeam,
-  NativeTeamMember,
-} from "$lib/types/aw_native_team.d";
+import type { EnrichedNativeTeam } from "$lib/types/aw_native_team.d";
+import type { TeamsRow } from "$lib/db-sync/aw-db";
 import { toastService } from "$lib/services/toast.service.svelte";
 import { globalState } from "./GlobalState.svelte";
-import { pb, db, syncRegistry } from "$lib/db-sync/pb-sync";
+import {
+  pb,
+  db,
+  syncRegistry,
+  createSyncCollection,
+  bridgeToMap,
+} from "$lib/db-sync/pb-sync";
 import {
   getSessionRealtime,
   peekSessionRealtime,
@@ -35,6 +38,18 @@ export interface TeamPrefs {
   description?: string;
   location?: string;
   city?: string;
+}
+
+/**
+ * Options de fetch du périmètre équipes : uniquement les équipes dont
+ * l'utilisateur est membre, membres résolus pour l'affichage. Le filtre est
+ * la clé du périmètre de réconciliation (un full purge les équipes quittées).
+ */
+function fetchOptions(userId: string) {
+  return {
+    filter: pb.filter("members ~ {:userId}", { userId }),
+    expand: "members",
+  };
 }
 
 /**
@@ -77,37 +92,36 @@ function enrichTeamFromPB(raw: Record<string, any>): EnrichedNativeTeam {
 }
 
 export class NativeTeamsStore {
+  /**
+   * Participant ordinaire du moteur (ADR 0008) : `teams` vit dans une table
+   * brute Dexie, le delta et la purge de réconciliation sont fournis par
+   * `createSyncCollection`. `sessionCursor` : full de session + filet TTL.
+   */
+  #collection = createSyncCollection<TeamsRow>(pb, db.teams, "teams", {
+    sessionCursor: true,
+  });
+
+  /** Vue brute observée — le bridge liveQuery reste branché hors destroy. */
+  #bridge = bridgeToMap<TeamsRow>(() => db.teams.toArray());
+  #rows = this.#bridge.map;
+
   // État réactif
-  #teams = new SvelteMap<string, EnrichedNativeTeam>();
   #loading = $state(false);
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
   /** Dernière passe réseau : null avant la première, true si échouée. */
   #syncFailed = $state<boolean | null>(null);
 
-  /**
-   * Génération d'identité du cache équipes : `destroy()` l'incrémente
-   * SYNCHRONIQUEMENT, avant sa première opération Dexie. Une passe de
-   * chargement capture la génération et l'utilisateur avant le réseau, puis
-   * les revérifie avant chaque écriture — même barrière que la génération
-   * de `pb-collection` (ADR 0008 §2). Une réponse tardive est abandonnée au
-   * lieu de repeupler la carte ou la table de l'identité sortante.
-   */
-  #identityGeneration = 0;
-
-  /**
-   * File locale : `teams` est synchronisée à la main (ADR 0008 §8), hors de
-   * la file du moteur de fetch. Ce chaînage FIFO conserve la garantie du gate
-   * retiré — deux passes concurrentes ne se chevauchent jamais — sans
-   * rejoindre : chaque appel exécute son full.
-   */
-  #revalidateChain: Promise<void> = Promise.resolve();
+  #rowsList = $derived(Array.from(this.#rows.values()));
+  #teamsList = $derived(this.#rowsList.map((row) => enrichTeamFromPB(row)));
+  #teamsById = $derived(
+    new Map(this.#teamsList.map((team) => [team.id, team])),
+  );
 
   constructor() {
-    // Déclaration SyncManager (ADR 0005) : participant sans collection
-    // déclarée — teams est syncée à la main (getFullList + déclaration SSE),
-    // sans createSyncCollection. La purge passe par destroy() : seul teardown
-    // que le store expose (vidage table Dexie).
+    // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
+    // idempotent par id. La purge d'identité est NON destructive (le bridge
+    // liveQuery reste branché) ; `destroy` est le teardown de test/instance.
     const store = this;
     syncRegistry.register({
       id: "teams",
@@ -115,12 +129,8 @@ export class NativeTeamsStore {
       loadCache: () => store.loadCache(),
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
-      purgeLocal: () => store.destroy(),
-      // `teams` n'a pas de curseur : la revalidation est déjà un full qui
-      // purge les équipes absentes. Le départ d'une équipe (retrait de son
-      // `members`, sans bump d'`updated`) est donc vu par ce full, comme les
-      // collections à curseur le sont par `resetCursor` + full.
-      resetCursorAndSync: () => store.syncRevalidate(),
+      purgeLocal: () => store.purgeLocal(),
+      resetCursorAndSync: () => store.resetCursorAndSync(),
     });
   }
 
@@ -152,18 +162,21 @@ export class NativeTeamsStore {
     return this.#syncFailed;
   }
   get count() {
-    return this.#teams.size;
+    return this.#rows.size;
   }
 
-  // Propriétés réactives ($derived)
-  #teamsList = $derived(Array.from(this.#teams.values()));
+  // Vue dérivée — forme `EnrichedNativeTeam` inchangée (nettoyage ultérieur).
   get teams() {
     return this.#teamsList;
   }
 
+  getTeamById(teamId: string): EnrichedNativeTeam | undefined {
+    return this.#teamsById.get(teamId);
+  }
+
   isUserInAnyTeam(userId: string): boolean {
-    return Array.from(this.#teams.values()).some((t) =>
-      t.members?.some((m) => m.userId === userId),
+    return this.#teamsList.some((team) =>
+      team.members?.some((member) => member.userId === userId),
     );
   }
 
@@ -172,13 +185,27 @@ export class NativeTeamsStore {
    * si l'équipe n'est pas dans le cache (équipe hors périmètre utilisateur).
    */
   teamNames(teamIds: string[]): string[] {
-    return teamIds.map((id) => this.#teams.get(id)?.name || id);
+    return teamIds.map((id) => this.#teamsById.get(id)?.name || id);
   }
 
-  // Simplifié : utiliser directement #teamsList
   get myTeams() {
     if (!globalState.userId) return [];
     return this.#teamsList;
+  }
+
+  /**
+   * Retourne la liste des usernames des membres d'une team
+   */
+  getTeamMemberNames(teamId: string): string[] {
+    const team = this.#teamsById.get(teamId);
+    if (!team || !team.members) return [];
+    return team.members
+      .map((member) => {
+        if (member.name) return member.name;
+        if (member.userEmail) return member.userEmail.split("@")[0];
+        return "Inconnu";
+      })
+      .filter(Boolean);
   }
 
   // =============================================================================
@@ -186,7 +213,8 @@ export class NativeTeamsStore {
   // =============================================================================
 
   /**
-   * Phase 1 : Charger les équipes depuis le cache IndexedDB
+   * Phase 1 : déclarer le SSE puis marquer le cache observé. Aucune lecture
+   * Dexie : le bridge liveQuery est déjà la source de la vue.
    */
   async loadCache(): Promise<void> {
     // Déclaration de session depuis le chemin de données (boot/login).
@@ -195,54 +223,27 @@ export class NativeTeamsStore {
     );
     if (this.#isInitialized) return;
 
-    const userId = globalState.userId;
-    if (!userId) {
-      this.#isInitialized = true;
-      return;
-    }
-
-    const generation = this.#identityGeneration;
-    // Lire depuis Dexie
-    const cached = await db.nativeTeams.toArray();
-    // Purge survenue pendant la lecture : la table appartient désormais à une
-    // autre identité — ne pas restaurer l'instantané dans la carte.
-    if (
-      this.#identityGeneration !== generation ||
-      globalState.userId !== userId
-    ) {
-      return;
-    }
-    for (const team of cached) {
-      this.#teams.set(team.id, team);
-    }
-
     this.#isInitialized = true;
-    console.log(`[NativeTeamsStore] Cache chargé : ${cached.length} équipes`);
+    console.log(
+      `[NativeTeamsStore] Cache observé : ${this.#rows.size} équipes`,
+    );
   }
 
   /**
-   * Phase 2 : Delta sync depuis PocketBase (premier chargement, loading UI).
-   * Toggle `this.#loading` autour de la revalidation.
+   * Phase 2 : full de session (premier chargement, loading UI).
    */
   async syncInitial(): Promise<void> {
-    return this.#runWithLoading(() => this.syncRevalidate());
+    return this.#runWithLoading(() => this.syncRevalidate(true));
   }
 
   /**
-   * Revalidation silencieuse (delta sync, sans toggle loading — pas de flash
-   * UI skeleton). Les appels concurrents sont sérialisés par la file locale :
-   * l'appelant attend la fin réelle du fetch, il ne reçoit pas une résolution
-   * prématurée. Rethrow pour laisser l'appelant (orchestrateur de resync)
-   * décider du signalement.
-   * Un changement d'utilisateur en vol (logout) discard le résultat.
+   * Revalidation silencieuse : delta, avec filet full au TTL ou quand aucun
+   * full de session n'a encore réussi. Les appels concurrents sont sérialisés
+   * par la file du moteur (collection) : chacun exécute son fetch, dans
+   * l'ordre. Rethrow pour laisser l'appelant décider du signalement.
    */
-  async syncRevalidate(): Promise<void> {
-    const run = this.#revalidateChain.then(() => this.#runRevalidation());
-    this.#revalidateChain = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
+  async syncRevalidate(forceFull = false): Promise<void> {
+    return this.#runRevalidation(forceFull);
   }
 
   /**
@@ -258,24 +259,22 @@ export class NativeTeamsStore {
     }
   }
 
-  async #runRevalidation(): Promise<void> {
+  async #runRevalidation(forceFull: boolean): Promise<void> {
+    const userId = globalState.userId;
+    if (!userId) return;
+
     this.#error = null;
 
     try {
-      if (!globalState.userId) {
-        return;
-      }
-
-      const uid = globalState.userId;
-      await this.#loadTeams();
+      await this.#collection.revalidate(fetchOptions(userId), forceFull);
       // Logout en vol : ne pas livrer les données de l'utilisateur précédent
       // à la cache du suivant.
-      if (globalState.userId !== uid) return;
+      if (globalState.userId !== userId) return;
 
       this.#error = null;
       this.#syncFailed = false;
       console.log(
-        `[NativeTeamsStore] Sync terminé : ${this.#teams.size} équipes`,
+        `[NativeTeamsStore] Sync terminé : ${this.#rows.size} équipes`,
       );
     } catch (err) {
       // Échec de transport : StatusBar / bannière, pas l'état de page.
@@ -295,10 +294,22 @@ export class NativeTeamsStore {
   }
 
   /**
+   * Invalide le curseur puis resynchronise : le fetch exhaustif déclenche la
+   * purge de réconciliation (équipes quittées, retrait de `members` sans bump
+   * d'`updated`). Aucune fenêtre d'état vide : la table n'est pas vidée.
+   */
+  async resetCursorAndSync(): Promise<void> {
+    await this.#collection.resetCursor();
+    await this.syncRevalidate();
+  }
+
+  /**
    * Phase 3 : déclare le SSE `teams` à la session. Le superviseur traduit la
    * déclaration en souscription SDK et la ré-inscrit après un wipe ; le store
-   * ne détient ni handle ni compteur de génération. Un changement d'équipe
-   * reçu en direct déclenche le même rafraîchissement complet qu'auparavant.
+   * ne détient ni handle ni compteur de génération. Le SSE est un signal de
+   * refetch — il ne porte pas `expand.members`, donc il n'est jamais appliqué
+   * tel quel. Un `delete` est autoritaire : la ligne locale disparaît avant
+   * le delta (qui ne verrait jamais la suppression).
    */
   async setupRealtime(): Promise<void> {
     if (!globalState.isAuthenticated) {
@@ -329,15 +340,29 @@ export class NativeTeamsStore {
           payload.record?.id,
         );
 
-        // Refresh complet pour simplifier (les relations members rendent
-        // la mise à jour incrémentale risquée). Un échec reste un état de
-        // transport : il ne se propage pas en rejet non géré du handler SSE.
-        void this.#loadTeams().catch((err) => {
+        void this.#applyRealtimeEvent(
+          payload.action,
+          payload.record?.id,
+          userId,
+        ).catch((err) => {
           console.error("[NativeTeamsStore] Realtime refresh error:", err);
         });
       },
     });
     console.log("[NativeTeamsStore] déclaration SSE");
+  }
+
+  async #applyRealtimeEvent(
+    action: string | undefined,
+    recordId: string | undefined,
+    userId: string,
+  ): Promise<void> {
+    if (action === "delete" && recordId) {
+      await db.teams.delete(recordId);
+    }
+    // create/update : refetch avec expand (noms des nouveaux membres). delete :
+    // le delta ne ramène rien, la purge locale ci-dessus fait foi.
+    await this.#collection.revalidate(fetchOptions(userId));
   }
 
   /**
@@ -350,116 +375,37 @@ export class NativeTeamsStore {
   }
 
   /**
-   * Réinitialise complètement le store (vidange + rechargement)
+   * Réinitialise complètement le store (vidange + rechargement), sans
+   * désabonner le bridge : le singleton reste utilisable.
    */
   async hardReset(): Promise<void> {
     console.log("[NativeTeamsStore] Hard reset...");
 
-    this.#teams.clear();
-    this.#isInitialized = false;
-    this.#syncFailed = null;
-
+    await this.softReset();
     await this.initialize();
 
     console.log("[NativeTeamsStore] Hard reset terminé");
   }
 
   // =============================================================================
-  // CHARGEMENT DES DONNÉES
+  // API PUBLIQUE — LECTURES
   // =============================================================================
-
-  async #loadTeams(): Promise<void> {
-    const userId = globalState.userId;
-    if (!userId) return;
-    // Mandat d'identité : capturé AVANT le réseau et revérifié avant chaque
-    // écriture (purge mémoire, purge Dexie, put). `destroy()` incrémente la
-    // génération avant toute opération Dexie ; une réponse tardive ne livre
-    // donc rien à l'identité suivante.
-    const generation = this.#identityGeneration;
-    const isCurrent = () =>
-      this.#identityGeneration === generation && globalState.userId === userId;
-
-    // Récupérer toutes les teams dont l'utilisateur est membre
-    // Note: utilise ~ au lieu de ?= (cassé jusqu'à PB v0.41.1)
-    const teams = await pb.collection("teams").getFullList({
-      expand: "members",
-      filter: pb.filter("members ~ {:userId}", { userId }),
-    });
-    if (!isCurrent()) {
-      console.warn(
-        "[NativeTeamsStore] full abandonné — identité purgée pendant la passe",
-      );
-      return;
-    }
-
-    // Vider les teams obsolètes — MÉMOIRE ET TABLE. La purge mémoire seule
-    // laissait la row Dexie réapparaître au boot suivant (`loadCache` la relit
-    // avant le fetch). L'ordre purge-puis-put est porteur : un id fantôme ne
-    // doit jamais être réécrit par la boucle d'enrichissement.
-    const currentIds = new Set(teams.map((t) => t.id));
-    for (const id of this.#teams.keys()) {
-      if (!currentIds.has(id)) {
-        this.#teams.delete(id);
-      }
-    }
-    const cachedIds = await db.nativeTeams.toCollection().primaryKeys();
-    if (!isCurrent()) return;
-    const ghostIds = cachedIds.filter((id) => !currentIds.has(id));
-    if (ghostIds.length > 0) {
-      await db.nativeTeams.bulkDelete(ghostIds);
-      if (!isCurrent()) return;
-      console.log(
-        `[NativeTeamsStore] ${ghostIds.length} équipe(s) fantôme(s) purgée(s)`,
-      );
-    }
-
-    // Enrichir et stocker
-    for (const rawTeam of teams) {
-      if (!isCurrent()) return;
-      const enriched = enrichTeamFromPB(rawTeam);
-      this.#teams.set(rawTeam.id, enriched);
-      await db.nativeTeams.put(enriched);
-    }
-  }
-
-  // =============================================================================
-  // API PUBLIQUE
-  // =============================================================================
-
-  getTeamById(teamId: string): EnrichedNativeTeam | undefined {
-    return this.#teams.get(teamId);
-  }
-
-  /**
-   * Retourne la liste des usernames des membres d'une team
-   */
-  getTeamMemberNames(teamId: string): string[] {
-    const team = this.#teams.get(teamId);
-    if (!team || !team.members) return [];
-    return team.members
-      .map((m) => {
-        if (m.name) return m.name;
-        if (m.userEmail) return m.userEmail.split("@")[0];
-        return "Inconnu";
-      })
-      .filter(Boolean);
-  }
 
   async fetchTeam(teamId: string): Promise<EnrichedNativeTeam | null> {
     try {
-      const rawTeam = await pb.collection("teams").getOne(teamId, {
-        expand: "members",
-      });
-
-      const enriched = enrichTeamFromPB(rawTeam);
-      this.#teams.set(teamId, enriched);
-      await db.nativeTeams.put(enriched);
-      return enriched;
+      const userId = globalState.userId;
+      if (!userId) return null;
+      await this.#collection.revalidate(fetchOptions(userId), true);
+      return this.getTeamById(teamId) ?? null;
     } catch (err) {
       console.error(`[NativeTeamsStore] Error fetching team ${teamId}:`, err);
       return null;
     }
   }
+
+  // =============================================================================
+  // API PUBLIQUE — ÉCRITURES (moteur)
+  // =============================================================================
 
   async createTeam(
     name: string,
@@ -469,12 +415,8 @@ export class NativeTeamsStore {
     const userId = globalState.userId;
     if (!userId) throw new Error("Utilisateur non connecté");
 
-    const collection = pb.collection("teams");
     const rawTeam = await createWithIntent(
-      {
-        create: (data) => collection.create(data),
-        view: (id) => collection.getOne(id),
-      },
+      this.#collection,
       {
         name,
         members: [userId],
@@ -486,8 +428,10 @@ export class NativeTeamsStore {
       { accept: (record) => (record.members ?? []).includes(userId) },
     );
 
-    // Re-fetch avec expand pour avoir les membres enrichis
-    const enriched = await this.fetchTeam(rawTeam.id);
+    // Le `put` confirmé perd `expand` ; le full borné (une poignée d'équipes)
+    // le restaure, puis la vue par id est retournée.
+    await this.#revalidateTeams(true);
+    const enriched = this.getTeamById(rawTeam.id);
     if (!enriched) throw new Error("Erreur après création d'équipe");
     return enriched;
   }
@@ -497,7 +441,7 @@ export class NativeTeamsStore {
     name?: string,
     prefs?: TeamPrefs,
   ): Promise<void> {
-    const data: Record<string, any> = {};
+    const data: Partial<TeamsRow> = {};
     if (name) data.name = name;
     if (prefs) {
       if (prefs.description !== undefined) data.description = prefs.description;
@@ -505,16 +449,14 @@ export class NativeTeamsStore {
     }
 
     if (Object.keys(data).length > 0) {
-      await pb.collection("teams").update(teamId, data);
+      await this.#collection.update(teamId, data);
     }
 
-    await this.fetchTeam(teamId);
+    await this.#revalidateTeams(true);
   }
 
   async deleteTeam(teamId: string): Promise<void> {
-    await pb.collection("teams").delete(teamId);
-    this.#teams.delete(teamId);
-    await db.nativeTeams.delete(teamId);
+    await this.#collection.remove(teamId);
   }
 
   /**
@@ -569,8 +511,9 @@ export class NativeTeamsStore {
     const failed =
       result.results?.filter((r: { ok: boolean }) => !r.ok).length || 0;
 
-    // Rafraîchir la team pour refléter les nouveaux membres
-    await this.fetchTeam(teamId);
+    // Rafraîchir la team pour refléter les nouveaux membres (full : la
+    // collection est bornée et `expand` est la seule source des noms).
+    await this.#revalidateTeams(true);
 
     // Toast de feedback
     const parts: string[] = [];
@@ -599,10 +542,14 @@ export class NativeTeamsStore {
    * Retire un membre d'une team — `userId` en PB (pas un membershipId).
    * Si l'utilisateur était owner, il est aussi retiré de `owners`. Le serveur
    * refuse le retrait du dernier owner ; la garde locale évite l'aller-retour
-   * et porte le message.
+   * et porte le message. La row brute locale remplace la lecture serveur
+   * ciblée de fraîcheur : une course avec un autre owner est tranchée par le
+   * serveur.
    */
   async removeMember(teamId: string, userId: string): Promise<void> {
-    const rawTeam = await pb.collection("teams").getOne(teamId);
+    const rawTeam = await db.teams.get(teamId);
+    if (!rawTeam) throw new Error("Équipe introuvable dans le cache local");
+
     const currentMembers: string[] = rawTeam.members || [];
     const currentOwners: string[] = rawTeam.owners || [];
     const isOwner = currentOwners.includes(userId);
@@ -613,15 +560,16 @@ export class NativeTeamsStore {
       );
     }
 
-    const data: Record<string, unknown> = {
+    const data: Partial<TeamsRow> = {
       members: currentMembers.filter((id) => id !== userId),
     };
     if (isOwner) {
       data.owners = currentOwners.filter((id) => id !== userId);
     }
 
-    await pb.collection("teams").update(teamId, data);
-    await this.fetchTeam(teamId);
+    // `merge: false` : une union par clé ne sait pas exprimer un retrait.
+    await this.#collection.update(teamId, data, { merge: false });
+    await this.#revalidateTeams(true);
   }
 
   /**
@@ -633,7 +581,9 @@ export class NativeTeamsStore {
     userId: string,
     role: "owner" | "member",
   ): Promise<void> {
-    const rawTeam = await pb.collection("teams").getOne(teamId);
+    const rawTeam = await db.teams.get(teamId);
+    if (!rawTeam) throw new Error("Équipe introuvable dans le cache local");
+
     const currentOwners: string[] = rawTeam.owners || [];
     const isOwner = currentOwners.includes(userId);
 
@@ -649,15 +599,20 @@ export class NativeTeamsStore {
       updatedOwners = currentOwners.filter((id) => id !== userId);
     }
 
-    await pb.collection("teams").update(teamId, { owners: updatedOwners });
-    await this.fetchTeam(teamId);
+    await this.#collection.update(
+      teamId,
+      { owners: updatedOwners },
+      { merge: false },
+    );
+    await this.#revalidateTeams(true);
   }
 
   /**
    * Départ volontaire : la règle d'update owner-only ne le permet pas, la
    * route serveur `leave-team` porte la vérification (appartenance, dernier
-   * owner). L'équipe quittée est retirée du cache local puis l'état est
-   * revalidé — si la revalidation échoue, la purge locale reste acquise.
+   * owner). L'équipe quittée est retirée du cache local puis le curseur est
+   * réinitialisé — si la resynchronisation échoue, la purge locale reste
+   * acquise.
    */
   async leaveTeam(teamId: string): Promise<void> {
     await pb.send("/api/enka/leave-team", {
@@ -665,11 +620,10 @@ export class NativeTeamsStore {
       body: { teamId },
     });
 
-    this.#teams.delete(teamId);
-    await db.nativeTeams.delete(teamId);
+    await db.teams.delete(teamId);
 
     try {
-      await this.syncRevalidate();
+      await this.resetCursorAndSync();
     } catch (err) {
       console.error(
         "[NativeTeamsStore] Revalidation après départ échouée:",
@@ -679,27 +633,59 @@ export class NativeTeamsStore {
   }
 
   async reload(): Promise<void> {
-    this.#loading = true;
-    try {
-      this.#teams.clear();
-      await this.#loadTeams();
-    } finally {
-      this.#loading = false;
-    }
+    await this.syncInitial();
+  }
+
+  // =============================================================================
+  // CLEANUP
+  // =============================================================================
+
+  /**
+   * Reset non destructif (tests / resync locale) : purge l'état mémoire et la
+   * table Dexie SANS désabonner le bridge liveQuery — une fois désabonné
+   * (destroy), le singleton ne peut plus être repeuplé. Le store reste
+   * utilisable immédiatement après.
+   */
+  async softReset(): Promise<void> {
+    this.#loading = false;
+    this.#error = null;
+    this.#isInitialized = false;
+    this.#syncFailed = null;
+    await this.#collection.clearLocal();
+  }
+
+  /**
+   * Purge d'identité (ADR 0007) : vide table et curseurs SANS désabonner le
+   * bridge — re-scope d'identité. Le prochain fetch repart d'un full.
+   */
+  async purgeLocal(): Promise<void> {
+    this.#loading = false;
+    this.#error = null;
+    this.#isInitialized = false;
+    this.#syncFailed = null;
+    await this.#collection.unsubscribeAll();
+    await this.#collection.clearLocal();
   }
 
   async destroy(): Promise<void> {
-    // Invalide les passes de chargement en vol AVANT toute opération Dexie :
-    // une réponse tardive ne doit ni repeupler la carte ni la table de
-    // l'identité sortante.
-    this.#identityGeneration++;
-    // La déclaration SSE appartient à la session : son retrait est le fait
-    // de `resetSessionRealtime`, pas de cette purge. La garde d'identité
-    // ci-dessus couvre une livraison qui aurait déjà passé celle du handler.
-    this.#teams.clear();
-    await db.nativeTeams.clear();
+    // Unsubscribe bridge en premier pour arrêter le liveQuery Dexie ; la map
+    // est vidée par nous (le bridge ne recevra plus la purge de la table).
+    this.#bridge.subscription.unsubscribe();
+    await this.#collection.unsubscribeAll();
+    await this.#collection.clearLocal();
+    this.#rows.clear();
     this.#isInitialized = false;
+    this.#loading = false;
+    this.#error = null;
     this.#syncFailed = null;
+    console.log("[NativeTeamsStore] Store détruit");
+  }
+
+  /** Refetch full borné du périmètre équipes après une écriture. */
+  async #revalidateTeams(forceFull: boolean): Promise<void> {
+    const userId = globalState.userId;
+    if (!userId) return;
+    await this.#collection.revalidate(fetchOptions(userId), forceFull);
   }
 }
 

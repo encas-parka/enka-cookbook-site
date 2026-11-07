@@ -91,8 +91,7 @@ export const syncRegistry = new SyncRegistry();
 
 /**
  * Noms des collections PocketBase instanciées via `createSyncCollection` —
- * déclarées à la création (léger). `teams` n'y figure pas : elle est syncée
- * à la main dans NativeTeamsStore, participant sans collection déclarée.
+ * déclarées à la création (léger).
  */
 const declaredCollectionNames = new Set<string>();
 

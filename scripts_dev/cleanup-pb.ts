@@ -3,13 +3,22 @@
  *
  * Usage:
  *   bun run scripts_dev/cleanup-pb.ts [--target=migrated|all] [--yes]
+ *   bun run scripts_dev/cleanup-pb.ts --stale-tombstones-only [--dry-run] [--yes]
  *
  * Modes:
  *   --target=migrated (default): Delete only records from migration-map.json
  *   --target=all: Delete ALL records from ALL collections
  *                 (including static data: ingredients, categories)
+ *   --stale-tombstones-only: repair the `deletions` journal — delete only the
+ *                 tombstones whose target record still exists. Records are
+ *                 untouched. `--dry-run` reports without deleting.
  *   --yes: skip the interactive confirmation (required for non-interactive
  *          runs — the orchestrator migrate.ts always passes it)
+ *
+ * Reset contract: after deleting the collections, the script also empties
+ * `deletions`. The delete hooks fire on every purged record and a re-import
+ * recreates the same deterministic ids; a surviving tombstone would make
+ * clients purge live rows (ADR 0006).
  *
  * Target selection (env, same convention as 3-import-pb.ts):
  *   PB_URL_OVERRIDE — base URL of the PB instance to purge; falls back to
@@ -111,7 +120,10 @@ async function pbListAll(collection: string): Promise<any[]> {
     const items = data.items || [];
     all.push(...items);
 
-    if (all.length >= (data.total || 0) || items.length < perPage) break;
+    // PocketBase exposes totalItems (not total): a wrong key stops pagination
+    // after the first page without any error.
+    const total = data.totalItems ?? data.total ?? 0;
+    if (all.length >= total || items.length < perPage) break;
     page++;
   }
 
@@ -130,6 +142,108 @@ async function pbDelete(collection: string, id: string): Promise<boolean> {
 }
 
 // --- Cleanup modes ---
+
+/**
+ * Vide le journal `deletions` APRÈS la purge des collections : les hooks
+ * `onRecordAfterDeleteSuccess` viennent d'y écrire une tombstone par record
+ * supprimé (cascades comprises). Un ré-import recrée les mêmes ids
+ * déterministes ; sans ce nettoyage, chaque record vivant porte une
+ * tombstone et le client purge sa copie locale à la session suivante.
+ * Un échec doit faire échouer le reset : un journal incomplet est pire qu'un
+ * journal vide au moment de ré-importer.
+ */
+async function cleanupDeletions(): Promise<void> {
+  console.log("\n🪦 Clearing deletions (tombstones emitted by this purge)...");
+  let totalDeleted = 0;
+  let totalFailed = 0;
+
+  while (true) {
+    const records = await pbListAll("deletions");
+    if (records.length === 0) break;
+
+    let passDeleted = 0;
+    for (const record of records) {
+      const ok = await pbDelete("deletions", record.id);
+      if (ok) {
+        totalDeleted++;
+        passDeleted++;
+      } else {
+        totalFailed++;
+      }
+    }
+    // Un échec systématique relisterait les mêmes rows à l'infini : échouer.
+    if (passDeleted === 0) break;
+  }
+
+  console.log(
+    `   🗑️  deletions: ${totalDeleted} tombstone(s) deleted${totalFailed ? `, ${totalFailed} failed` : ""}`,
+  );
+  if (totalFailed > 0) {
+    throw new Error(
+      `${totalFailed} tombstone deletion(s) failed — deletions is not empty`,
+    );
+  }
+}
+
+/**
+ * Mode réparation : supprime les tombstones dont la cible existe encore.
+ * Une tombstone et un record vivant de même id sont contradictoires — le
+ * client purgerait la ligne à chaque session. Les tombstones dont la cible a
+ * réellement disparu sont conservées.
+ */
+async function purgeStaleTombstones(dryRun = false): Promise<void> {
+  console.log(
+    dryRun
+      ? "\n🔎 Dry run: counting tombstones whose target still exists...\n"
+      : "\n🩹 Repair: purging tombstones whose target still exists...\n",
+  );
+
+  const liveIdsByCollection = new Map<string, Set<string>>();
+  for (const collection of [...DYNAMIC_COLLECTIONS, ...STATIC_COLLECTIONS]) {
+    const records = await pbListAll(collection);
+    liveIdsByCollection.set(
+      collection,
+      new Set(records.map((record) => record.id)),
+    );
+  }
+
+  const tombstones = await pbListAll("deletions");
+  const deletedByCollection = new Map<string, number>();
+  let deleted = 0;
+  let kept = 0;
+  let failed = 0;
+
+  for (const tombstone of tombstones) {
+    const liveIds = liveIdsByCollection.get(tombstone.targetCollection);
+    if (!liveIds?.has(tombstone.targetId)) {
+      kept++;
+      continue;
+    }
+    if (!dryRun && !(await pbDelete("deletions", tombstone.id))) {
+      failed++;
+      continue;
+    }
+    deleted++;
+    deletedByCollection.set(
+      tombstone.targetCollection,
+      (deletedByCollection.get(tombstone.targetCollection) ?? 0) + 1,
+    );
+  }
+
+  for (const [collection, count] of [...deletedByCollection.entries()].sort(
+    ([a], [b]) => a.localeCompare(b),
+  )) {
+    console.log(
+      `   ${dryRun ? "🔎" : "🗑️"}  ${collection}: ${count} stale tombstone(s) ${dryRun ? "would be deleted" : "deleted"}`,
+    );
+  }
+  console.log(
+    `\n   ${dryRun ? "would delete" : "deleted"} ${deleted} stale tombstone(s) · ${kept} kept (target absent)${failed ? ` · ${failed} failed` : ""}`,
+  );
+  if (failed > 0) {
+    throw new Error(`${failed} tombstone deletion(s) failed`);
+  }
+}
 
 async function cleanImportDir(): Promise<void> {
   const importDir = join(import.meta.dir, "pb-import");
@@ -190,6 +304,11 @@ async function cleanupAll(includeStatic = false): Promise<void> {
       console.log(`   ❌ ${collection}: ${err.message?.slice(0, 150)}`);
     }
   }
+
+  // The delete hooks have just written a tombstone per deleted record. A
+  // re-import recreates the same deterministic ids, so the journal must not
+  // survive the reset.
+  await cleanupDeletions();
 
   // Clean pb-import/ directory
   await cleanImportDir();
@@ -262,6 +381,10 @@ async function cleanupMigrated(): Promise<void> {
     }
   }
 
+  // Same reset contract as cleanupAll: the deletes above just emitted
+  // tombstones for ids the next import will recreate.
+  await cleanupDeletions();
+
   // Clean pb-import/ directory
   await cleanImportDir();
 
@@ -283,9 +406,25 @@ async function main() {
 
   // Parse args
   const args = process.argv.slice(2);
+  const staleTombstonesOnly = args.includes("--stale-tombstones-only");
+  const dryRun = args.includes("--dry-run");
   const targetArg = args.find((a) => a.startsWith("--target="));
   const target = targetArg ? targetArg.split("=")[1] : "migrated";
   const assumeYes = args.includes("--yes");
+
+  if (staleTombstonesOnly && targetArg) {
+    console.error(
+      "❌ --stale-tombstones-only cannot be combined with --target.",
+    );
+    process.exit(1);
+  }
+
+  if (dryRun && !staleTombstonesOnly) {
+    console.error(
+      "❌ --dry-run is only supported with --stale-tombstones-only.",
+    );
+    process.exit(1);
+  }
 
   if (target !== "migrated" && target !== "all") {
     console.error(`Invalid --target: ${target}. Use "migrated" or "all".`);
@@ -323,14 +462,17 @@ async function main() {
 
   // Confirmation — the 08-10 incident (accidental import, ~2477 duplicates)
   // charges this gate: no purge without an explicit yes, except --yes
-  if (!assumeYes) {
-    const scope =
-      target === "all"
+  if (!assumeYes && !(staleTombstonesOnly && dryRun)) {
+    const scope = staleTombstonesOnly
+      ? "tombstones whose target record still exists (repair mode — records untouched)"
+      : target === "all"
         ? `ALL records from ${DYNAMIC_COLLECTIONS.length + STATIC_COLLECTIONS.length} collections (including static: ${STATIC_COLLECTIONS.join(", ")})`
         : `all dynamic data from ${DYNAMIC_COLLECTIONS.length} collections (static preserved: ${STATIC_COLLECTIONS.join(", ")})`;
     console.log(`\n⚠️  About to purge ${scope}`);
     console.log(
-      `   on ${pbBaseUrl}, plus pb-import/*.json and migration-map.json.`,
+      staleTombstonesOnly
+        ? `   on ${pbBaseUrl}.`
+        : `   on ${pbBaseUrl}, plus pb-import/*.json and migration-map.json.`,
     );
     if (!process.stdin.isTTY) {
       console.error(
@@ -352,6 +494,17 @@ async function main() {
       process.exit(1);
     }
     console.log();
+  }
+
+  if (staleTombstonesOnly) {
+    await purgeStaleTombstones(dryRun);
+    console.log(`\n${"=".repeat(60)}`);
+    console.log(
+      dryRun
+        ? `🔎 Dry run complete — nothing was deleted.\n`
+        : `✅ Tombstone repair complete.\n`,
+    );
+    return;
   }
 
   if (target === "all") {

@@ -26,6 +26,13 @@
  *      and the absence is verdict-categorized while the product decision is
  *      open; the check is parametric — once the limit is raised and the doc
  *      re-imported, the stale verdict forces the verdict file refresh.
+ *  10. Deletions coherence: no tombstone targets a live record. A cleanup +
+ *      re-import with deterministic ids must clear the journal (ADR 0006);
+ *      otherwise every client drains the tombstone and purges a live row.
+ *
+ * Usage:
+ *   bun run scripts_dev/validate-migration.ts
+ *   bun run scripts_dev/validate-migration.ts --only=deletions
  *
  * Expected verdicts — machine-readable inventory of the deviations accepted
  * for this run, at pb-import/expected-verdicts.json. The file is EMITTED by
@@ -55,9 +62,6 @@
  * exactly one verdict — leftover (stale) verdicts fail the run, and so does
  * any unverdicted deviation (counter exposed in the summary).
  *
- * Usage:
- *   bun run scripts_dev/validate-migration.ts
- *
  * Target selection (env, same convention as 3-import-pb.ts):
  *   PB_URL_OVERRIDE — base URL of the PB instance to validate; falls back to
  *                     .env.local PB_URL, then http://127.0.0.1:8090
@@ -66,6 +70,7 @@
  *   - scripts_dev/.env.local with PB_ADMIN_EMAIL, PB_ADMIN_PASSWORD
  *   - scripts_dev/pb-import/*.json (from 2-transform-data.ts)
  *   - scripts_dev/migration-map.json
+ *     (both artifacts are waived by --only=deletions)
  *   - PocketBase running locally with imported data
  */
 import { readFileSync, existsSync, readdirSync } from "fs";
@@ -1139,6 +1144,55 @@ async function checkTeamdocsOverLimit(): Promise<void> {
   );
 }
 
+// --- Deletions coherence ---
+// A tombstone and a live record for the same (targetCollection, targetId)
+// contradict each other: every client drains the tombstone and purges the
+// live row. `cleanup-pb.ts` clears the journal after a reset for this reason;
+// this check catches a pipeline that recreates deterministic ids while
+// leaving the tombstones behind (ADR 0006).
+async function checkDeletionsCoherence(): Promise<void> {
+  console.log("\n🪦 Check 10: tombstone / live-record coherence\n");
+
+  const deletions = await pbListAll("deletions");
+  const conflictsByCollection = new Map<string, number>();
+  const samples: string[] = [];
+  let conflicts = 0;
+
+  for (const collection of COLLECTIONS) {
+    const liveIds = new Set(
+      (await pbListAll(collection)).map((record: any) => record.id),
+    );
+    for (const tombstone of deletions) {
+      if (tombstone.targetCollection !== collection) continue;
+      if (!liveIds.has(tombstone.targetId)) continue;
+      conflicts++;
+      conflictsByCollection.set(
+        collection,
+        (conflictsByCollection.get(collection) ?? 0) + 1,
+      );
+      if (samples.length < 5) {
+        samples.push(
+          `${collection}/${tombstone.targetId} (tombstone ${tombstone.id})`,
+        );
+      }
+    }
+  }
+
+  const summary = [...conflictsByCollection.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([collection, count]) => `${collection}: ${count}`)
+    .join(" · ");
+
+  addResult(
+    "deletions.coherence",
+    conflicts === 0,
+    conflicts === 0
+      ? `${deletions.length} tombstone(s), none targets a live record`
+      : `${conflicts} tombstone(s) target a live record across ${conflictsByCollection.size} collection(s) — ${summary}`,
+    samples,
+  );
+}
+
 // Timestamps — PB's autodate overwrites created/updated at import; 4-fix
 // restores the source values via sqlite (T04 probe: the API cannot). This
 // check re-reads a deterministic sample through the API so a silent no-op
@@ -1226,6 +1280,11 @@ async function main() {
   console.log(`🔍 validate-migration.ts — Post-import validation`);
   console.log(`${"=".repeat(60)}\n`);
 
+  // `--only=deletions` runs the coherence check without the migration
+  // artifacts (pb-import/, migration-map.json): useful right after a repair
+  // or a manual import, when the rest of the validation cannot run.
+  const onlyDeletions = process.argv.includes("--only=deletions");
+
   // Load env — PB_URL_OVERRIDE retargets the instance under validation
   // (throwaway harness), same convention as 3-import-pb.ts / 4-fix-timestamps.ts
   const env = loadEnv();
@@ -1245,15 +1304,17 @@ async function main() {
     process.exit(1);
   }
 
-  // Check required files
-  if (!existsSync(IMPORT_DIR)) {
-    console.error(`❌ Missing ${IMPORT_DIR}. Run 2-transform-data.ts first.`);
-    process.exit(1);
-  }
+  // Check required files (not needed by --only=deletions)
+  if (!onlyDeletions) {
+    if (!existsSync(IMPORT_DIR)) {
+      console.error(`❌ Missing ${IMPORT_DIR}. Run 2-transform-data.ts first.`);
+      process.exit(1);
+    }
 
-  if (!existsSync(MAP_FILE)) {
-    console.error(`❌ Missing ${MAP_FILE}. Run 2-transform-data.ts first.`);
-    process.exit(1);
+    if (!existsSync(MAP_FILE)) {
+      console.error(`❌ Missing ${MAP_FILE}. Run 2-transform-data.ts first.`);
+      process.exit(1);
+    }
   }
 
   // Auth
@@ -1266,21 +1327,26 @@ async function main() {
     process.exit(1);
   }
 
-  // Load expected verdicts before running the checks
-  loadVerdicts();
+  if (onlyDeletions) {
+    await checkDeletionsCoherence();
+  } else {
+    // Load expected verdicts before running the checks
+    loadVerdicts();
 
-  // Run all checks
-  await checkCountsAgainstSources();
-  await checkRelationIntegrity();
-  await checkRecipeFieldPopulation();
-  await checkGuestUsers();
-  await checkRefIdCoverage();
-  await checkTextReferences();
-  await checkRecipeConvergence();
-  await checkStructuralInvariants();
-  await checkTeamdocsOverLimit();
-  await checkTimestampSample();
-  checkStaleVerdicts();
+    // Run all checks
+    await checkCountsAgainstSources();
+    await checkRelationIntegrity();
+    await checkRecipeFieldPopulation();
+    await checkGuestUsers();
+    await checkRefIdCoverage();
+    await checkTextReferences();
+    await checkRecipeConvergence();
+    await checkStructuralInvariants();
+    await checkTeamdocsOverLimit();
+    await checkDeletionsCoherence();
+    await checkTimestampSample();
+    checkStaleVerdicts();
+  }
 
   // Summary
   console.log(`\n${"=".repeat(60)}`);
@@ -1307,7 +1373,9 @@ async function main() {
     process.exit(1);
   } else {
     console.log(
-      `\n   🎉 All checks passed (or verdicted). Migration is valid.`,
+      onlyDeletions
+        ? `\n   🎉 Tombstone coherence passed (no tombstone targets a live record).`
+        : `\n   🎉 All checks passed (or verdicted). Migration is valid.`,
     );
   }
 }

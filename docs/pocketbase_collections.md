@@ -387,6 +387,11 @@ JSVM sont sérialisés isolément, un helper déclaré au top-level de
    le `delete` SSE de la tombstone — jamais par `reconcile` (`reconcile: false`).
 4. **Fail-open :** un échec d'écriture de tombstone n'annule pas le delete déjà
    commité ; le filet `reconcile()` couvre les tombstones manquantes.
+5. **Reset / ré-import :** `cleanup-pb.ts` vide `deletions` après la purge des
+   collections. Un record vivant et une tombstone de même
+   `(targetCollection, targetId)` sont contradictoires : le client purgerait la
+   ligne à chaque session. `validate-migration.ts` échoue sur cet invariant
+   (`deletions.coherence`, exécutable seul avec `--only=deletions`).
 
 ## Checklist — ajouter une collection au sync
 

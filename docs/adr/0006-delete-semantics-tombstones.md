@@ -101,6 +101,11 @@ sur `recipes`) alors que les `deleteRule` autorisent le hard delete.
 - Un client déconnecté rattrape tout delete (racine ou cascade) à la
   reconnexion : tombstone dans le delta, purge immédiate ; le filet ferme les
   cas hors portée des tombstones.
+- **Reset de données :** un wipe suivi d'un ré-import avec les mêmes ids
+  déterministes doit vider `deletions` (`cleanup-pb.ts`). Une tombstone ne
+  porte pas d'incarnation : un id recréé resterait « supprimé » pour les
+  clients tant que le journal n'est pas nettoyé. `validate-migration.ts`
+  vérifie qu'aucune tombstone ne vise un record vivant.
 - Toute **nouvelle collection** syncée doit s'inscrire au mécanisme : hook
   `deletions` avec transporteurs remplis, clause de règle vérifiée,
   inscription au registre — checklist d'authoring (section `deletions` dans

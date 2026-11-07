@@ -430,6 +430,28 @@ bun run scripts_dev/cleanup-pb.ts --target=all        # supprime TOUT sauf ingre
 - **Confirmation** : demande un « yes » interactif avant toute purge ; `--yes` le
   court-circuite (requis en non-interactif — l'orchestrateur `migrate.ts` le passe toujours)
 - **Cible** : `PB_URL_OVERRIDE` > `.env.local` `PB_URL` > 8090 (convention commune au pipeline)
+- **Journal `deletions`** : après la purge, le script vide aussi `deletions`.
+  Les hooks `onRecordAfterDeleteSuccess` viennent d'y écrire une tombstone par
+  record supprimé (cascades comprises) ; un ré-import recrée les mêmes ids
+  déterministes. Sans cette purge, chaque record vivant porte une tombstone et
+  le client purge sa copie locale à la session suivante (ADR 0006). Un échec de
+  cette étape fait échouer le script.
+
+#### Réparer un journal de tombstones incohérent
+
+Sans relancer un wipe, le mode réparation supprime uniquement les tombstones
+qui visent un record encore vivant, et conserve celles dont la cible a réellement
+disparu :
+
+```bash
+bun run scripts_dev/cleanup-pb.ts --stale-tombstones-only --yes
+```
+
+L'invariant se vérifie ensuite sans les artefacts de migration :
+
+```bash
+bun run scripts_dev/validate-migration.ts --only=deletions
+```
 
 ### `reset-dev-passwords.ts`
 

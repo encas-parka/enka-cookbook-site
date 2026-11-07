@@ -1,5 +1,6 @@
 <script lang="ts">
   import { X, Users, Mail, Settings, Trash2 } from "@lucide/svelte";
+  import { untrack } from "svelte";
   import type { EnrichedNativeTeam as EnrichedTeam } from "$lib/types/aw_native_team.d";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -55,26 +56,32 @@
   let editName = $state("");
   let editDescription = $state("");
   let editCity = $state("");
-  let hasChanges = $state(false);
+  // Baseline d'ouverture : signature des champs au remplissage puis après
+  // save. Le dirty est dérivé, jamais recalculé par un effet (canon
+  // LoanReturnForm, docs/ui-conventions.md § Formulaires d'édition).
+  let baseline = $state("");
+  let initializedFor = $state<string | null>(null);
 
-  // Initialiser les valeurs d'édition
-  $effect(() => {
-    if (team) {
-      editName = team.name;
-      editDescription = team.description || "";
-      editCity = team.city || "";
-      hasChanges = false;
-    }
-  });
+  function editSignature(): string {
+    return JSON.stringify([editName, editDescription, editCity]);
+  }
 
-  // Détecter les changements
+  const hasChanges = $derived(baseline !== "" && editSignature() !== baseline);
+
+  // Remplissage une fois par ouverture (teamId). Une mise à jour de la team
+  // en cours d'édition (SSE, fetchTeam) ne doit pas écraser la saisie.
   $effect(() => {
-    if (team) {
-      hasChanges =
-        editName !== team.name ||
-        editDescription !== (team.description || "") ||
-        editCity !== (team.city || "");
+    if (teamId === null) {
+      initializedFor = null;
+      baseline = "";
+      return;
     }
+    if (!team || initializedFor === teamId) return;
+    initializedFor = teamId;
+    editName = team.name;
+    editDescription = team.description || "";
+    editCity = team.city || "";
+    baseline = untrack(editSignature);
   });
 
   // Sauvegarder les modifications
@@ -85,10 +92,19 @@
     loading = true;
     try {
       await teamsStore.updateTeam(team.id, editName.trim() || undefined, {
-        description: editDescription.trim() || undefined,
-        city: editCity.trim() || undefined,
+        // "" efface le champ ; `undefined` serait « non fourni » et le
+        // serveur conserverait l'ancienne valeur.
+        description: editDescription.trim(),
+        city: editCity.trim(),
       });
-      hasChanges = false;
+      // Relit l'état persisté : un nom vide n'est pas un renommage. La
+      // baseline recapturée rend le bouton Enregistrer inactif de façon
+      // fiable, même si la team a changé pendant l'await.
+      const saved = teamsStore.getTeamById(team.id) ?? team;
+      editName = saved.name;
+      editDescription = saved.description || "";
+      editCity = saved.city || "";
+      baseline = editSignature();
     } catch (err) {
       reportActionError(err, { context: "TeamDetailModal.saveSettings" });
     } finally {

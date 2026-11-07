@@ -19,6 +19,9 @@
  *    ramené à Membres
  *  - `isPublic` (dormant en base) et `location` (sans champ PB) absents des
  *    paramètres ; l'enregistrement transmet description/ville
+ *  - paramètres : dirty dérivé d'une baseline (save → Enregistrer inactif),
+ *    une mise à jour distante ne réinitialise pas la saisie ; vider
+ *    description/ville les efface côté serveur
  */
 
 const teamsStoreMock = vi.hoisted(() => ({
@@ -53,6 +56,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import { toastStub } from "$lib/test/toast-stub";
 import TeamDetailModal from "../TeamDetailModal.svelte";
 import { modalDialog } from "$lib/test/__tests__/modal-harness";
@@ -95,11 +99,14 @@ const MARION = makeTeamMember({
 const OWNER_TEAM = makeTeam({ members: [ME_OWNER, MARION] });
 const MEMBER_TEAM = makeTeam({ members: [ME_MEMBER, MARION] });
 
+/** Source réactive des teams : une mise à jour du mock invalide la dérivation. */
+const teamsById = new SvelteMap<string, EnrichedNativeTeam>();
+
 function mountModal(
   team: EnrichedNativeTeam = OWNER_TEAM,
   initialTab?: string,
 ) {
-  teamsStoreMock.getTeamById.mockReturnValue(team);
+  teamsById.set(TEST_TEAM_ID, team);
   const onClose = vi.fn();
   const target = mountSvelte(TeamDetailModal, {
     teamId: TEST_TEAM_ID,
@@ -120,8 +127,16 @@ beforeEach(() => {
   vi.restoreAllMocks();
   toastStub.reset();
   globalStateMock.isTeamOwner.mockReturnValue(true);
-  for (const fn of Object.values(teamsStoreMock)) fn.mockClear();
-  teamsStoreMock.getTeamById.mockReturnValue(OWNER_TEAM);
+  teamsById.clear();
+  for (const fn of Object.values(teamsStoreMock)) fn.mockReset();
+  teamsStoreMock.getTeamById.mockImplementation((id: string) =>
+    teamsById.get(id),
+  );
+  teamsStoreMock.fetchTeam.mockResolvedValue(undefined);
+  teamsStoreMock.inviteTeamMember.mockResolvedValue(undefined);
+  teamsStoreMock.updateTeam.mockResolvedValue(undefined);
+  teamsStoreMock.leaveTeam.mockResolvedValue(undefined);
+  teamsStoreMock.removeMember.mockResolvedValue(undefined);
 });
 afterEach(() => cleanupSvelte());
 
@@ -189,6 +204,116 @@ describe("TeamDetailModal — paramètres", () => {
         TEST_TEAM_ID,
         "Team One",
         { description: "Nouvelle brigade", city: "Lyon" },
+      );
+    });
+  });
+
+  it("après un save, le bouton Enregistrer redevient inactif", async () => {
+    const team = makeTeam({
+      members: [ME_OWNER, MARION],
+      description: "La brigade",
+      city: "Lyon",
+    });
+    teamsStoreMock.updateTeam.mockImplementation(
+      async (
+        id: string,
+        name: string | undefined,
+        prefs: { description?: string; city?: string } | undefined,
+      ) => {
+        const current = teamsById.get(id);
+        if (!current) return;
+        teamsById.set(id, {
+          ...current,
+          name: name ?? current.name,
+          description: prefs?.description ?? current.description,
+          city: prefs?.city ?? current.city,
+        });
+      },
+    );
+    const { target } = mountModal(team);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!description) throw new Error("Zone description introuvable");
+    setInputValue(description, "Nouvelle brigade");
+
+    const save = getByText(
+      target,
+      "button",
+      "Enregistrer",
+    ) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+
+    save.click();
+    await vi.waitFor(() => {
+      expect(teamsStoreMock.updateTeam).toHaveBeenCalled();
+    });
+    await vi.waitFor(() => {
+      expect(target.querySelector(".bg-warning")).toBeNull();
+    });
+
+    expect(save.disabled).toBe(true);
+  });
+
+  it("une mise à jour de la team pendant la saisie ne réinitialise pas le formulaire", () => {
+    const { target } = mountModal(OWNER_TEAM);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!description) throw new Error("Zone description introuvable");
+    setInputValue(description, "Saisie en cours");
+
+    // SSE / fetchTeam : la team est remplacée sous le formulaire.
+    teamsById.set(
+      TEST_TEAM_ID,
+      makeTeam({
+        members: [ME_OWNER, MARION],
+        description: "MAJ distante",
+        city: "Lyon",
+      }),
+    );
+    flushSync();
+
+    expect(description.value).toBe("Saisie en cours");
+    const save = getByText(
+      target,
+      "button",
+      "Enregistrer",
+    ) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+  });
+
+  it("vider description et ville les efface côté serveur", async () => {
+    const team = makeTeam({
+      members: [ME_OWNER, MARION],
+      description: "La brigade",
+      city: "Lyon",
+    });
+    const { target } = mountModal(team);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    const city = target.querySelector<HTMLInputElement>(
+      'input[placeholder="Ex: Paris"]',
+    );
+    if (!description || !city)
+      throw new Error("Champs paramètres introuvables");
+    setInputValue(description, "");
+    setInputValue(city, "");
+
+    getByText(target, "button", "Enregistrer").click();
+
+    await vi.waitFor(() => {
+      expect(teamsStoreMock.updateTeam).toHaveBeenCalledWith(
+        TEST_TEAM_ID,
+        "Team One",
+        { description: "", city: "" },
       );
     });
   });

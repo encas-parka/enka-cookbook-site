@@ -16,6 +16,7 @@ const session = vi.hoisted(() => ({
   userName: "ghald",
   userEmail: "ghald@enka-dev.local",
   userTeams: ["t12team00000001"],
+  isAuthenticated: true,
 }));
 
 vi.mock("$lib/services/pb-users", () => ({
@@ -72,6 +73,7 @@ async function serverMeals(): Promise<unknown[]> {
 
 beforeEach(async () => {
   currentFakePb().reset();
+  await eventsStore.loadCache();
   await seedEvent();
 });
 

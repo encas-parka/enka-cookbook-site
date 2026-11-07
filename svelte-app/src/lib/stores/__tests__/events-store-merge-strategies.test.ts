@@ -16,6 +16,7 @@ const session = vi.hoisted(() => ({
   userName: "ghald",
   userEmail: "ghald@enka-dev.local",
   userTeams: ["t12team00000001"],
+  isAuthenticated: true,
 }));
 
 vi.mock("$lib/services/pb-users", () => ({
@@ -77,8 +78,9 @@ async function serverContributors(): Promise<EventContributor[]> {
   return server.contributors as EventContributor[];
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   currentFakePb().reset();
+  await eventsStore.loadCache();
 });
 
 describe("eventsStore — merge write-side contributors", () => {

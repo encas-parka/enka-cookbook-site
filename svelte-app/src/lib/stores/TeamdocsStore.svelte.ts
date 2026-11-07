@@ -1,4 +1,5 @@
 import type { Teamdocs } from "$lib/types/pb";
+import { SvelteMap } from "svelte/reactivity";
 import { globalState } from "./GlobalState.svelte";
 import {
   createSyncCollection,
@@ -6,6 +7,7 @@ import {
   db,
   pb,
   syncRegistry,
+  type BridgeResult,
 } from "$lib/db-sync/pb-sync";
 import {
   createWithIntent,
@@ -13,13 +15,17 @@ import {
   type IntentKey,
 } from "$lib/db-sync/intent-key";
 
+/** Vue vide partagée tant que `loadCache()` n'a pas armé l'observation Dexie. */
+const EMPTY_TEAMDOCS = new SvelteMap<string, Teamdocs>();
+
 export class TeamdocsStore {
   #collection = createSyncCollection<Teamdocs>(pb, db.teamdocs, "teamdocs", {
     sessionCursor: true,
   });
 
-  #bridge = bridgeToMap<Teamdocs>(() => db.teamdocs.toArray());
-  #documents = this.#bridge.map;
+  /** Vue brute observée — armée par `loadCache()`, jamais au constructeur. */
+  #bridge: BridgeResult<Teamdocs> | null = $state.raw(null);
+  #documents = $derived(this.#bridge?.map ?? EMPTY_TEAMDOCS);
 
   #loading = $state(false);
   #error = $state<string | null>(null);
@@ -108,6 +114,7 @@ export class TeamdocsStore {
   // =============================================================================
 
   async loadCache(): Promise<void> {
+    this.#observeCache();
     // Déclaration de session depuis le chemin de données (boot/login).
     await this.setupRealtime().catch((err) =>
       console.error("[TeamdocsStore] Déclaration realtime échouée:", err),
@@ -132,6 +139,16 @@ export class TeamdocsStore {
     } finally {
       this.#loading = false;
     }
+  }
+
+  /**
+   * Arme l'observation Dexie (liveQuery → SvelteMap). Idempotent ; `destroy()`
+   * la rend de nouveau armable. Jamais au constructeur : le pont vivrait
+   * avant la purge d'identité du boot (ADR 0009 §1).
+   */
+  #observeCache(): void {
+    if (this.#bridge) return;
+    this.#bridge = bridgeToMap<Teamdocs>(() => db.teamdocs.toArray());
   }
 
   /**
@@ -383,7 +400,8 @@ export class TeamdocsStore {
 
   async destroy(): Promise<void> {
     // Unsubscribe bridge en premier pour arrêter le liveQuery Dexie
-    this.#bridge.subscription.unsubscribe();
+    this.#bridge?.subscription.unsubscribe();
+    this.#bridge = null;
     await this.#collection.unsubscribeAll();
     // Nettoyer IndexedDB pour éviter les fuites de données entre utilisateurs
     await this.#collection.clearLocal();

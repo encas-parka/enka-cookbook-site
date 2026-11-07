@@ -30,6 +30,7 @@ import type {
 } from "$lib/types/events.d";
 import type { RecettesTypeR } from "$lib/types/recipes.types";
 import { nanoid } from "nanoid";
+import { SvelteMap } from "svelte/reactivity";
 import { lookupUsersByEmails, resolveUserNames } from "$lib/services/pb-users";
 import { getOrCreateShareLink } from "$lib/services/pb-invitations";
 import {
@@ -63,6 +64,9 @@ import { EVENTS_EPOCH_FLOOR_DAYS } from "$lib/constants/sync";
 // STORE CLASS
 // =============================================================================
 
+/** Vue vide partagée tant que `loadCache()` n'a pas armé l'observation Dexie. */
+const EMPTY_EVENTS = new SvelteMap<string, Main>();
+
 export class EventsStore {
   // pb-sync collection for events (PocketBase 'events' table)
   #collection = createSyncCollection<Main>(pb, db.events, "events", {
@@ -75,9 +79,9 @@ export class EventsStore {
     mergeStrategies: { contributors: mergeByKey<EventContributor>("id") },
   });
 
-  // Bridge: liveQuery on db.events → SvelteMap of raw PB data
-  #bridge: BridgeResult<Main> = bridgeToMap<Main>(() => db.events.toArray());
-  #rawEvents = this.#bridge.map;
+  /** Vue brute observée — armée par `loadCache()`, jamais au constructeur. */
+  #bridge: BridgeResult<Main> | null = $state.raw(null);
+  #rawEvents = $derived(this.#bridge?.map ?? EMPTY_EVENTS);
 
   // UI state
   #loading = $state(false);
@@ -273,10 +277,11 @@ export class EventsStore {
   // =============================================================================
 
   /**
-   * Phase 1 : Charger depuis le cache Dexie
-   * Les données sont déjà disponibles via bridgeToMap (liveQuery)
+   * Phase 1 : Charger depuis le cache Dexie. L'observation est armée ici,
+   * après la purge d'identité et avant tout réseau (ADR 0009 §1).
    */
   async loadCache(): Promise<void> {
+    this.#observeCache();
     // Déclaration de session : le cache local est le point où une portée
     // s'ouvre (boot, login, retour de page), hors ligne compris. Idempotent —
     // un scope déjà déclaré n'est pas empilé. Best-effort : un échec de
@@ -303,7 +308,6 @@ export class EventsStore {
       // #userId et #userTeams sont maintenant des $derived de globalState,
       // pas besoin de les assigner manuellement
 
-      // Dexie data is already loaded via bridgeToMap liveQuery
       this.#isInitialized = true;
       console.log(
         `[EventsStore] Cache chargé: ${this.#rawEvents.size} événements`,
@@ -319,6 +323,16 @@ export class EventsStore {
     } finally {
       this.#loading = false;
     }
+  }
+
+  /**
+   * Arme l'observation Dexie (liveQuery → SvelteMap). Idempotent ; `destroy()`
+   * la rend de nouveau armable. Jamais au constructeur : le pont vivrait
+   * avant la purge d'identité du boot (ADR 0009 §1).
+   */
+  #observeCache(): void {
+    if (this.#bridge) return;
+    this.#bridge = bridgeToMap<Main>(() => db.events.toArray());
   }
 
   /**
@@ -1429,11 +1443,11 @@ export class EventsStore {
    * de données entre utilisateurs sur un même navigateur.
    */
   async destroy(): Promise<void> {
-    this.#bridge.subscription.unsubscribe();
+    this.#bridge?.subscription.unsubscribe();
+    this.#bridge = null;
     this.#collection.unsubscribeAll();
     // Nettoyer IndexedDB pour éviter les fuites de données entre utilisateurs
     await this.#collection.clearLocal();
-    this.#rawEvents.clear();
     this.#isInitialized = false;
     this.#syncFailed = null;
     console.log("[EventsStore] Ressources nettoyées");
@@ -1448,7 +1462,6 @@ export class EventsStore {
   async purgeLocal(): Promise<void> {
     await this.#collection.unsubscribeAll();
     await this.#collection.clearLocal();
-    this.#rawEvents.clear();
     this.#isInitialized = false;
     this.#syncFailed = null;
   }

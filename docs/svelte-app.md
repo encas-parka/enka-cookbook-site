@@ -31,6 +31,15 @@ await store.syncInitial(); // PB → Dexie (toggle #loading) ; variante silencie
 
 **Cache-first** : l'observation Dexie démarre dans `loadCache()` (stores de session), après la purge d'identité de l'orchestrateur et **avant** tout réseau — un boot hors ligne rend le cache. Elle est idempotente et n'est jamais relancée par une passe réseau ; `destroy()` la rend de nouveau armable. Pas de pont au constructeur pour un store à identité : il vivrait avant la purge au boot (ADR 0009 §1).
 
+**Forme canonique d'un store à identité** (`TeamsStore`, `EventsStore`, `TeamdocsStore`, `MaterielStore`) — même vocabulaire, même cycle de vie :
+
+- champ `#bridge: BridgeResult<T> | null = $state.raw(null)` (ou `#subscription` pour une observation multi-tables, `MaterielStore`) ;
+- vue dérivée `$derived(this.#bridge?.map ?? EMPTY)` — constante vide module-level, jamais mutée ;
+- `#observeCache()` idempotent, appelé **en tête** de `loadCache()` ;
+- `purgeLocal()` laisse l'observation armée (re-scope d'identité) ; `destroy()` la désarme (`unsubscribe`, puis `null`).
+
+Un store **public** (`RecipesStore`, `RecipeDataStore`) peut garder son pont au constructeur : ses tables ne sont jamais purgées aux transitions d'identité.
+
 **Verdict d'init d'une page event** (ADR 0009 §2) : `initializeForEvent(eventId)` (`EventMaterielStore`, `EventTodosStore`) et `ProductsStore.initialize(eventId)` posent le scope et l'observation, exécutent le réseau, puis rendent `ready` (cache + réseau), `stale` (cache rendu, réseau en échec) ou `failed` (ni cache ni réseau). La page ne marque le périmètre que pour `ready`/`stale`, via `createScopedInit` (`$lib/utils/scoped-init.svelte.ts`) : un essai par id, `failed` laisse le périmètre non marqué et affiche `RetryNotice` relié à `store.retry(eventId)`. Le helper re-marque au succès du retry ; le resync de l'orchestrateur reste le retry automatique. Le type `InitVerdict` vit dans `stores/init-verdict.ts`.
 
 Chaque store déclare **une fois** ses capacités de **données** de sync au registre (`syncRegistry.register(...)` dans son constructeur, wrapping des méthodes ci-dessus — ADR 0005, voir `db-sync/README.md` § Registre de sync). Le temps réel n'y figure pas : un store arme sa portée depuis son chemin de données (`loadCache` / `setupRealtime` / `subscribe`) et l'état se lit au superviseur (`peekSessionRealtime()`). L'orchestrateur de session (`db-sync/session-orchestrator.ts`, singleton câblé dans `GlobalState`) pilote boot/login/resync/purge par des requêtes du registre — **plus aucune liste nommée de stores** dans `App.svelte`/`GlobalState`/`main.ts` (la classe de bug « liste oubliée » est structurellement morte).

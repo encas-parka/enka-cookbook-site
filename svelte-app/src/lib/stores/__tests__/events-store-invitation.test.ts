@@ -76,8 +76,9 @@ async function seedEvent(overrides: Record<string, unknown> = {}) {
 }
 
 describe("EventsStore — invitation RSVP (write path)", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     currentFakePb().reset();
+    await eventsStore.loadCache();
     vi.mocked(lookupUsersByEmails).mockReset();
     vi.mocked(resolveUserNames).mockReset().mockResolvedValue(new Map());
   });

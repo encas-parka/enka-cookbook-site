@@ -54,6 +54,7 @@ describe("EventsStore — ensureEvent", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await clearDexie();
+    await eventsStore.loadCache();
     await waitForTick(1);
   });
 

@@ -23,6 +23,7 @@ const session = vi.hoisted(() => ({
   userName: "ghald",
   userEmail: "ghald@enka-dev.local",
   userTeams: ["t12team00000001"],
+  isAuthenticated: true,
 }));
 
 vi.mock("$lib/services/pb-users", () => ({
@@ -75,8 +76,9 @@ async function seedEvent(overrides: Record<string, unknown> = {}) {
   await waitForTick(3); // liveQuery → SvelteMap
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   currentFakePb().reset();
+  await eventsStore.loadCache();
 });
 
 describe("getRsvpStatus — invitation virtuelle dérivée", () => {

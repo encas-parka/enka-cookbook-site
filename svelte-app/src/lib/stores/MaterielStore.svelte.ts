@@ -381,12 +381,13 @@ export class MaterielStore {
   // =============================================================================
 
   /**
-   * Démarre la souscription liveQuery sur les 2 tables Dexie.
-   * Les données sont synchronisées (même transaction Dexie).
+   * Arme l'observation liveQuery sur les 2 tables Dexie (même transaction).
    * Idempotent : une souscription vivante n'est pas remplacée — la relance
    * depuis `loadCache` (boot, login) ne doit pas produire de second pont.
+   * Jamais au constructeur : l'observation vivrait avant la purge d'identité
+   * du boot (ADR 0009 §1).
    */
-  #startObservation() {
+  #observeCache() {
     if (this.#subscription) return;
 
     this.#subscription = liveQuery(async () => {
@@ -410,6 +411,10 @@ export class MaterielStore {
   // =============================================================================
 
   async loadCache(): Promise<void> {
+    // Cache-first (ADR 0009 §1) : l'observation démarre ici, après la purge
+    // d'identité de l'orchestrateur et avant tout réseau. Le contenu Dexie
+    // s'affiche même si la passe réseau échoue.
+    this.#observeCache();
     // Déclaration de session depuis le chemin de données (boot/login).
     await this.setupRealtime().catch((err) =>
       console.error("[MaterielStore] Déclaration realtime échouée:", err),
@@ -424,11 +429,6 @@ export class MaterielStore {
         this.#isInitialized = true;
         return;
       }
-
-      // Cache-first (ADR 0009 §1) : l'observation démarre ici, après la purge
-      // d'identité de l'orchestrateur et avant tout réseau. Le contenu Dexie
-      // s'affiche même si la passe réseau échoue.
-      this.#startObservation();
 
       console.log("[MaterielStore] Cache chargé (Dexie)");
     } catch (err) {
@@ -1202,7 +1202,7 @@ export class MaterielStore {
       await this.#loanCollection.initialFetch();
 
       // Restart liveQuery observation (may have been stopped by destroy())
-      this.#startObservation();
+      this.#observeCache();
 
       console.log("[MaterielStore] ✓ HARD RESET terminé");
     } catch (err) {

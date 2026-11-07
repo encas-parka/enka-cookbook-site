@@ -126,9 +126,12 @@ teams: Table<TeamsRow, string>;
 ```
 
 `TeamsRow = TeamsRecord & { expand?: { members?: UsersRecord[] } }` :
-`members`/`owners` restent des ids ; `expand.members` porte les noms/emails
-affichés. `expand` est un champ **de cache uniquement** : les écritures ne le
-construisent jamais, il n'est donc jamais envoyé à PocketBase.
+`members`/`owners` restent des ids ; `expand.members` porte les **noms**
+affichés. L'email n'est visible que pour l'utilisateur courant
+(`emailVisibility = false` le masque pour les autres) : il n'est jamais utilisé
+pour résoudre une invitation (le serveur résout par `userId`). `expand` est un
+champ **de cache uniquement** : les écritures ne le construisent jamais, il
+n'est donc jamais envoyé à PocketBase.
 
 Conséquences :
 

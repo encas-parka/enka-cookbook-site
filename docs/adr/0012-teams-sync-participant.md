@@ -69,6 +69,7 @@ Le périmètre est une poignée d'équipes par utilisateur : un full après
      rapporte `expand.members`.
 
    Aucune application brute de l'événement : pas de `collection.subscribe()`.
+
 5. **Écritures via la collection, puis full de revalidation** : `createTeam`
    (`createWithIntent`), `updateTeam`, `removeMember` et `updateMemberRole`
    passent par la collection et terminent par `revalidate(fetchOptions, true)` —
@@ -97,6 +98,21 @@ Le périmètre est une poignée d'équipes par utilisateur : un full après
    passent par `runFetch` et émettent `transport-failure`/`ok` ; la partie
    `teams` des backlogs d'observation est close. Seules les lectures
    `pb-invitations` et `pb-locks` restent hors seam.
+
+## Post-scriptum (07-11-2026) — version du pont étendue à `expand`
+
+Le pont `bridgeToMap` sautait les rows dont le couple `(updated, _rev)` était
+inchangé. Or `expand.members` change sans bump d'`updated` : la réponse d'un
+`create` n'en porte pas, le full borné qui suit la restaure ; un renommage
+côté `users` non plus. La vue restait donc sur la row brute jusqu'au reload —
+au lendemain d'un create, le propriétaire ne voyait ni l'onglet Invitations ni
+le formulaire d'invitation (`isTeamOwner` lit les membres expandus).
+
+`bridgeToMap` accepte désormais une clé `version` optionnelle ; `TeamsStore`
+l'étend aux `id:name` des membres expandus. Le défaut `(updated, _rev)` reste
+en place pour les autres stores. Conséquence : la limite « renommage périmé
+jusqu'au prochain full » devient « jusqu'au prochain fetch `teams` » — aucun
+SSE ne signale le renommage, le resync/reload reste la borne.
 
 ## Alternatives rejetées
 

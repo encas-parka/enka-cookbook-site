@@ -482,7 +482,8 @@ Risques :
 ## 9. Hors périmètre / séquencement
 
 - **Plan C** (refactor sync `teams`) : table `db.teams`, `createSyncCollection`,
-  vue dérivée Svelte, SSE → `revalidate()`. Ce lot B le précède.
+  vue dérivée Svelte, SSE → `revalidate()`. Ce lot B le précède. Spec :
+  [`../26-11-07_teams-sync/spec.md`](../26-11-07_teams-sync/spec.md).
 - **Nettoyage du modèle de vue** : `joinedAt`, `confirmed`, `total`, `prefs`,
   `location`/`region`, bouton resend. Peut être fusionné avec plan C.
 - **Renommage** `NativeTeamsStore` → `TeamsStore`.

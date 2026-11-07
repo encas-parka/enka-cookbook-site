@@ -303,12 +303,16 @@ Ancres UI : `TeamMembersList.svelte` L149 (filtre `confirmed`), L187
   curseur (garantie du moteur, testée via la génération).
 - Observations : un échec de transport sur le fetch `teams` émet
   `transport-failure` (badge), un succès émet `ok`.
+- Pont : une row dont seul `expand.members` change (même `updated`) rafraîchit
+  la vue — la version du pont inclut les noms expandus. Contrat de sortie :
+  après un `createTeam`, le propriétaire voit immédiatement l'UI d'invitation,
+  sans reload.
 
 ### 5.2 Migration Dexie
 
-- v12 : `teams` créée, `nativeTeams` supprimée ; une base v11 avec des lignes
-  enrichies s'ouvre sans erreur et repart vide (le premier full repeuple).
-- `ensureDbReady` reste le filet de reset défensif.
+- v12 : `teams` créée, `nativeTeams` supprimée. Pas de test d'upgrade
+  v11→v12 : aucune base de production en PocketBase (décision du 07-11) ; le
+  premier full repeuple, `ensureDbReady` reste le filet de reset défensif.
 
 ### 5.3 Architecture et cycles
 
@@ -329,23 +333,23 @@ Ancres UI : `TeamMembersList.svelte` L149 (filtre `confirmed`), L187
 
 ## 6. Critères d'acceptation
 
-- [ ] `db.teams` est la seule table de cache `teams` ; `nativeTeams` a disparu.
-- [ ] `teams` est déclarée par `createSyncCollection` et couverte par le
+- [x] `db.teams` est la seule table de cache `teams` ; `nativeTeams` a disparu.
+- [x] `teams` est déclarée par `createSyncCollection` et couverte par le
       participant du registre ; le test d'architecture passe.
-- [ ] Aucun `getFullList`/`getOne` direct de `teams` dans le store ; les
+- [x] Aucun `getFullList`/`getOne` direct de `teams` dans le store ; les
       lectures passent par `runFetch`.
-- [ ] SSE `teams/*` : `create`/`update` → `revalidate` ; `delete` → purge
+- [x] SSE `teams/*` : `create`/`update` → `revalidate` ; `delete` → purge
       locale ; aucune application brute d'événement.
-- [ ] Une équipe retirée côté serveur disparaît après reload ; un départ
+- [x] Une équipe retirée côté serveur disparaît après reload ; un départ
       volontaire disparaît immédiatement puis est confirmé par resync.
-- [ ] `removeMember`/`updateMemberRole` préservent la garde dernier owner et
+- [x] `removeMember`/`updateMemberRole` préservent la garde dernier owner et
       l'invariant `owners ⊆ members` (garde serveur en dernier ressort).
-- [ ] `joinedAt`, `confirmed`, `total`, `prefs`, `location`/`region` et le
+- [x] `joinedAt`, `confirmed`, `total`, `prefs`, `location`/`region` et le
       bouton resend ont disparu de la vue/UI ; `TeamPrefs` = description + city.
-- [ ] `NativeTeamsStore` → `TeamsStore` renommé, imports et baseline cycles à
+- [x] `NativeTeamsStore` → `TeamsStore` renommé, imports et baseline cycles à
       jour.
-- [ ] `bun run check`, suite complète et `check:cycles` verts.
-- [ ] Docs et ADR à jour ; backlogs `26-11-03` et partie `teams` de
+- [x] `bun run check`, suite complète et `check:cycles` verts.
+- [x] Docs et ADR à jour ; backlogs `26-11-03` et partie `teams` de
       `26-11-05`/`26-11-06` clos.
 
 ---

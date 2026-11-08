@@ -500,48 +500,12 @@ export function enrichLoanFromDb(loan: MaterielLoan): EnrichedMaterielLoan {
 // =============================================================================
 
 /**
- * Vérifie si un emprunt est planifié (futur)
- * @param loan - Emprunt à vérifier
- * @param date - Date de référence (défaut: maintenant)
- * @returns true si l'emprunt est planifié
- */
-export function isLoanPlanned(
-  loan: MaterielLoan,
-  date: Date = new Date(),
-): boolean {
-  if (loan.startDate === null) return false;
-  const startDate = new Date(loan.startDate);
-  return startDate > date;
-}
-
-/**
  * Vérifie si un emprunt est dans un état valide pour affecter les quantités
  * @param loan - Emprunt à vérifier
  * @returns true si l'emprunt est "asked" ou "accepted"
  */
 export function isLoanValid(loan: MaterielLoan): boolean {
   return loan.status !== null && ["asked", "accepted"].includes(loan.status);
-}
-
-/**
- * Extrait les IDs de matériels uniques depuis une liste d'emprunts
- * Utile pour savoir quels matériels mettre à jour quand un loan change
- * @param loans - Liste des emprunts
- * @returns Set des IDs de matériels uniques
- */
-export function extractMaterielIdsFromLoans(
-  loans: MaterielLoan[],
-): Set<string> {
-  const materielIds = new Set<string>();
-
-  loans.forEach((loan) => {
-    const loanItems = parseLoanItemsFromDb(loan.materiels);
-    loanItems.forEach((item) => {
-      materielIds.add(item.materielId);
-    });
-  });
-
-  return materielIds;
 }
 
 // =============================================================================

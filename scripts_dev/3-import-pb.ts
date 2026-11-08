@@ -71,7 +71,6 @@ const RELATION_FIELDS: Record<string, Record<string, "single" | "multi">> = {
   event_materiel: {
     eventId: "single",
     createdBy: "single",
-    groupId: "single",
   },
   materiel_loan: {
     eventId: "single",
@@ -124,7 +123,7 @@ const TEXT_REF_FIELDS: Record<string, string[]> = {
   share_links: ["target_id"],
   // Références faibles (ADR 0010) : la projection conserve la provenance, pas
   // une arête du graphe — la valeur reste l'id PB de la cible, remappé ici.
-  event_materiel: ["sourceMaterielId", "loanId"],
+  event_materiel: ["sourceMaterielId", "loanId", "groupId"],
 };
 
 // --- Env loading ---

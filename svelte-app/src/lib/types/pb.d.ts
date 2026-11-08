@@ -256,7 +256,8 @@ export type Teamdocs = PbDoc & {
   status: string | null;
   teamId: string | null;
   eventId: string | null;
-  // JSON field — array natif PB (sonde T02 : shape array côté API)
+  // JSON field — array natif PB (shape array côté API, cf.
+  // `scripts_dev/probe-t02-products.ts`)
   tags: string[] | null;
 };
 

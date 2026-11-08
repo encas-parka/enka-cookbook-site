@@ -86,6 +86,57 @@ describe("product-markdown-export", () => {
       expect(md).toContain("- Beurre: 500 gr.");
     });
 
+    it("renders displayTotalOverride as need and calculated need alongside", () => {
+      const md = exportProductsToMarkdown(
+        makeOptions({
+          groups: [
+            {
+              label: "Sec",
+              products: [
+                {
+                  productName: "Farine",
+                  formattedQuantities: "1 kg",
+                  displayTotalOverride: "2 kg",
+                  formattedCalculatedQuantities: "1 kg",
+                  acquiredQuantities: [],
+                  formattedAcquiredQuantities: "",
+                  missingQuantities: [],
+                  formattedMissingQuantities: "",
+                },
+              ],
+            },
+          ],
+        }),
+      );
+
+      expect(md).toContain("- Farine: 2 kg | besoin calculé 1 kg");
+    });
+
+    it("omits calculated need when no override exists", () => {
+      const md = exportProductsToMarkdown(
+        makeOptions({
+          groups: [
+            {
+              label: "Sec",
+              products: [
+                {
+                  productName: "Farine",
+                  formattedQuantities: "2 kg",
+                  acquiredQuantities: [],
+                  formattedAcquiredQuantities: "",
+                  missingQuantities: [],
+                  formattedMissingQuantities: "",
+                },
+              ],
+            },
+          ],
+        }),
+      );
+
+      expect(md).toContain("- Farine: 2 kg");
+      expect(md).not.toContain("besoin calculé");
+    });
+
     it("renders acquired and missing when present", () => {
       const md = exportProductsToMarkdown(
         makeOptions({

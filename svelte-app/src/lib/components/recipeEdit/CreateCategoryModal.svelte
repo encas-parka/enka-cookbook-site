@@ -118,16 +118,11 @@
     resetForm();
   }
 
-  // Reset du formulaire à l'ouverture du modal. Le focus différé est annulé
-  // par le cleanup de l'effet : sinon le timer survit au démontage (et, en
-  // test, à la destruction de `document` par jsdom).
-  $effect(() => {
-    if (!open) return;
-    const focusTimer = setTimeout(() => {
-      document.getElementById("category-name-input")?.focus();
-    }, 50);
-    return () => clearTimeout(focusTimer);
-  });
+  // Focus à l'attachement du champ : le modal est rendu conditionnellement
+  // (`{#if isOpen}`), donc l'attache se rejoue à chaque ouverture.
+  function focusOnAttach(node: HTMLInputElement) {
+    node.focus();
+  }
 </script>
 
 <ModalContainer isOpen={open} onClose={handleClose}>
@@ -168,6 +163,7 @@
               aria-required="true"
               minlength="2"
               maxlength="50"
+              {@attach focusOnAttach}
             />
           </label>
           {#if showErrors && validationErrors.name}

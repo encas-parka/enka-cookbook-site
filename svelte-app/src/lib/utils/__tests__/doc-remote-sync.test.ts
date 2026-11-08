@@ -11,7 +11,7 @@ const draft = (
   tags,
 });
 
-describe("resolveRemoteDocUpdate — propagation du contenu distant (T05)", () => {
+describe("resolveRemoteDocUpdate — propagation du contenu distant (cf. probe-t05)", () => {
   it("propage le contenu distant quand l'utilisateur local n'a rien modifié", () => {
     const snapshot = draft("Recette", "Version 1", ["produit"]);
     const local = snapshot;

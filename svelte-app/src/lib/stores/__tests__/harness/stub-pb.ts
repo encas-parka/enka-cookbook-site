@@ -425,7 +425,8 @@ function notFoundError(id: string): FakeRequestError {
   return err;
 }
 
-/** PB wire contract (measured, probe-t10): a create carrying an id that
+/** PB wire contract (measured, `scripts_dev/probe-t10-event-idempotency.ts`):
+ * a create carrying an id that
  * already exists is rejected with 400 + a field error on `id` — this is what
  * makes a client-provided id usable as an idempotency key. */
 function duplicateIdError(id: string): FakeRequestError {

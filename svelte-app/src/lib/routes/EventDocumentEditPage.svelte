@@ -71,7 +71,7 @@
   const currentEvent = $derived(eventsStore.getEventById(eventId));
 
   // ============================================================================
-  // PROPAGATION REALTIME DU CONTENU (T05)
+  // PROPAGATION REALTIME DU CONTENU (cf. scripts_dev/probe-t05-teamdocs-sse.ts)
   // ============================================================================
 
   // Les updates distants (saves des autres users) arrivent en Dexie via la

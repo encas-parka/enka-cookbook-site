@@ -97,11 +97,11 @@
 
   const paginatedGroupEntries = $derived(allGroupEntries.slice(0, currentPage));
 
-  const formatedStartDateRange = formatDateWdDayMonthShort(
-    productsStore.dateStore.start,
+  const formatedStartDateRange = $derived(
+    formatDateWdDayMonthShort(productsStore.dateStore.start),
   );
-  const formatedEndDateRange = formatDateWdDayMonthShort(
-    productsStore.dateStore.end,
+  const formatedEndDateRange = $derived(
+    formatDateWdDayMonthShort(productsStore.dateStore.end),
   );
 
   // Dérivé pour déterminer si les boutons d'action doivent être affichés

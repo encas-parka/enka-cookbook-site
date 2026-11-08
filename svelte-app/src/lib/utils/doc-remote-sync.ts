@@ -1,7 +1,8 @@
 /**
  * Décision de propagation du contenu distant d'un teamdoc vers les inputs
  * locaux des pages d'édition (EditDocumentPage, EventDocumentEditPage) —
- * logique extraite pour être testable au seam vitest (ticket T05).
+ * logique extraite pour être testable au seam vitest (cf.
+ * `scripts_dev/probe-t05-teamdocs-sse.ts`).
  *
  * Contrat :
  *  - l'utilisateur local non modifié (local == snapshot) reçoit le contenu

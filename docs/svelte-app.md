@@ -69,7 +69,7 @@ Checklist « ajouter un store » :
 ## Conventions
 
 - Ordre du `<script>` : imports → types → `$props()` → `$state` → `$derived` → `$effect` → fonctions.
-- Icônes : `@lucide/svelte`, tailles `size-3` (12px) à `size-6` (24px).
+- Icônes : `@lucide/svelte` — taille par prop numérique `size={n}` (px) ; classes `size-*` réservées aux icônes responsive (ex. `size-4 md:size-5`).
 - Types de matériel : source unique `getMaterielTypeConfig` (label, badge, couleurs, **icône**) + `MATERIEL_TYPE_ORDER` — jamais de mapping local. Regroupement par type : `MaterielTypeGroup` (en-tête compact desktop statique / accordéon mobile à état `openType` possédé par le parent) ; rangées de lecture d'emprunt : `LoanItemReadRow`. Vocabulaire des libellés encore double côté emprunt (`loanTypeLabel`) — backlog libellés.
 - Opérations async post-modal : `toastService.track()` (`$lib/services/toast.service.svelte`).
 - Échec d'action (écriture) : `reportActionError(err, { resolveDomainMessage, context })`

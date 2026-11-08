@@ -21,30 +21,29 @@ const storeState = vi.hoisted(() => ({
   hasData: false,
 }));
 
-vi.mock("$lib/stores/ProductsStore.svelte", () => ({
-  productsStore: {
-    get groupedProducts() {
-      return storeState.groups;
+vi.mock("$lib/stores/ProductsStore.svelte", async () => {
+  const { reactiveDateStore } = await import("./reactive-date-store.svelte");
+  return {
+    productsStore: {
+      get groupedProducts() {
+        return storeState.groups;
+      },
+      get filters() {
+        return { groupBy: "productType", completionStatus: "all" };
+      },
+      get orphanedPurchases() {
+        return [];
+      },
+      get currentMainId() {
+        return storeState.hasData ? "t12event00000001" : null;
+      },
+      hasDataFor: () => storeState.hasData,
+      get dateStore() {
+        return reactiveDateStore;
+      },
     },
-    get filters() {
-      return { groupBy: "productType", completionStatus: "all" };
-    },
-    get orphanedPurchases() {
-      return [];
-    },
-    get currentMainId() {
-      return storeState.hasData ? "t12event00000001" : null;
-    },
-    hasDataFor: () => storeState.hasData,
-    dateStore: {
-      start: null,
-      end: null,
-      isFullRange: false,
-      isEventPassed: false,
-      hasPastDatesInRange: false,
-    },
-  },
-}));
+  };
+});
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
   globalState: { isMobile: false },
@@ -52,8 +51,11 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
 }));
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { tick } from "svelte";
 import ProductsCards from "../ProductsCards.svelte";
 import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
+import { formatDateWdDayMonthShort } from "$lib/utils/date-helpers";
+import { reactiveDateStore } from "./reactive-date-store.svelte";
 
 const FILTERS_EMPTY_MESSAGE = "Aucun produit trouvé avec les filtres actuels";
 const NO_RECIPES_MESSAGE = "Aucune recette pour le moment";
@@ -84,6 +86,9 @@ function textOf(target: HTMLElement): string {
 beforeEach(() => {
   storeState.groups = {};
   storeState.hasData = false;
+  reactiveDateStore.start = null;
+  reactiveDateStore.end = null;
+  reactiveDateStore.isFullRange = false;
 });
 
 afterEach(() => {
@@ -116,5 +121,25 @@ describe("ProductsCards — état vide", () => {
     expect(textOf(target)).toContain(NO_RECIPES_MESSAGE);
     expect(textOf(target)).not.toContain(FILTERS_EMPTY_MESSAGE);
     expect(textOf(target)).not.toContain(EMPTY_SCOPE_MESSAGE);
+  });
+
+  it("met à jour l'en-tête d'impression quand la plage de dates change", async () => {
+    storeState.hasData = true;
+    storeState.groups = { Sec: [] };
+    reactiveDateStore.start = "2026-04-19";
+    reactiveDateStore.end = "2026-04-21";
+
+    const target = mountCards(eventWithRecipes);
+    const firstRange = `du ${formatDateWdDayMonthShort("2026-04-19")} au ${formatDateWdDayMonthShort("2026-04-21")}`;
+    expect(textOf(target)).toContain(firstRange);
+
+    reactiveDateStore.start = "2026-05-01";
+    reactiveDateStore.end = "2026-05-03";
+    await tick();
+
+    expect(textOf(target)).toContain(
+      `du ${formatDateWdDayMonthShort("2026-05-01")} au ${formatDateWdDayMonthShort("2026-05-03")}`,
+    );
+    expect(textOf(target)).not.toContain(firstRange);
   });
 });

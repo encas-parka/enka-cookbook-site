@@ -43,6 +43,7 @@
   // Focus différé du mode « garder ouvert » : annulé au démontage, sinon il
   // tire après la disparition du composant (et, en test, de `document`).
   let refocusTimer: ReturnType<typeof setTimeout> | undefined;
+  let productNameInput: HTMLInputElement | undefined;
   onDestroy(() => clearTimeout(refocusTimer));
   let validationErrors = $state<{
     productName?: string;
@@ -165,8 +166,7 @@
         // Focus on product name input
         clearTimeout(refocusTimer);
         refocusTimer = setTimeout(() => {
-          const input = document.getElementById("product-name");
-          input?.focus();
+          productNameInput?.focus();
         }, 100);
       } else {
         open = false;
@@ -201,15 +201,11 @@
     validationErrors = {};
   }
 
-  $effect(() => {
-    if (!open) return;
-    // Petit délai pour s'assurer que le modal est visible ; le cleanup évite
-    // un timer orphelin après fermeture/démontage.
-    const focusTimer = setTimeout(() => {
-      document.getElementById("product-name")?.focus();
-    }, 50);
-    return () => clearTimeout(focusTimer);
-  });
+  // Focus à l'attachement du champ : le modal est rendu conditionnellement
+  // (`{#if isOpen}`), donc l'attache se rejoue à chaque ouverture.
+  function focusOnAttach(node: HTMLInputElement) {
+    node.focus();
+  }
 
   function handleSuggestionClick(
     field: "productType" | "store" | "who",
@@ -268,11 +264,13 @@
               <PackagePlus class="text-base-content/50 h-5 w-5" />
               <input
                 id="product-name"
+                bind:this={productNameInput}
                 type="text"
                 placeholder="Nom du produit"
                 maxlength="60"
                 bind:value={formData.productName}
                 disabled={loading}
+                {@attach focusOnAttach}
               />
             </label>
             {#if showErrors && validationErrors.productName}
@@ -284,6 +282,7 @@
             bind:quantity={formData.quantity}
             bind:unit={formData.unit}
             disabled={loading}
+            required={false}
           />
         </div>
 

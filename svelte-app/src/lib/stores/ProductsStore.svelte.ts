@@ -1483,6 +1483,10 @@ class ProductsStore {
           productName: m.data.productName,
           mergedProductNames: m.data.mergedFrom.map((f) => f.name),
           formattedQuantities: m.stats.formattedQuantities,
+          displayTotalOverride: m.data.displayTotalOverride || undefined,
+          formattedCalculatedQuantities: m.data.displayTotalOverride
+            ? m.stats.formattedQuantities
+            : undefined,
           acquiredQuantities: m.stats.acquiredQuantities,
           formattedAcquiredQuantities: m.stats.formattedAcquiredQuantities,
           missingQuantities: m.stats.missingQuantities,

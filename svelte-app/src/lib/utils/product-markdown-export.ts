@@ -9,6 +9,10 @@ export interface MarkdownExportProduct {
   productName: string;
   mergedProductNames?: string[]; // Noms des produits fusionnés dans celui-ci
   formattedQuantities: string;
+  /** Quantité overwrite (besoin manuel) — prioritaire sur le besoin calculé. */
+  displayTotalOverride?: string;
+  /** Besoin calculé d'origine, affiché à côté quand un override existe. */
+  formattedCalculatedQuantities?: string;
   acquiredQuantities: NumericQuantity[];
   formattedAcquiredQuantities: string;
   missingQuantities: NumericQuantity[];
@@ -63,13 +67,21 @@ export function exportProductsToMarkdown(
         lines.push("");
       }
       for (const product of group.products) {
-        const total = product.formattedQuantities || "-";
+        const total =
+          product.displayTotalOverride || product.formattedQuantities || "-";
         const hasAcquired = product.acquiredQuantities.length > 0;
         const hasMissing = product.missingQuantities.length > 0;
         const name = product.mergedProductNames?.length
           ? `${product.productName} (inclut: ${product.mergedProductNames.join(", ")})`
           : product.productName;
         let line = `- ${name}: ${total}`;
+        if (product.displayTotalOverride) {
+          const calculated =
+            product.formattedCalculatedQuantities ||
+            product.formattedQuantities ||
+            "-";
+          line += ` | besoin calculé ${calculated}`;
+        }
         if (hasAcquired) {
           const acquired = product.formattedAcquiredQuantities || "-";
           line += ` | acquis ${acquired}`;

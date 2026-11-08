@@ -709,7 +709,8 @@ export class EventsStore {
    * Idempotence réseau : `submissionKey` (id PB [a-z0-9]{15}) rend la
    * re-soumission après un échec ambigu (requête partie, réponse perdue)
    * sans duplication — le serveur rejette un id déjà pris (400
-   * validation_not_unique, mesuré sonde T10) et l'event déjà créé est
+   * validation_not_unique, mesuré par la sonde
+   * `scripts_dev/probe-t10-event-idempotency.ts`) et l'event déjà créé est
    * réconcilié par relecture sous cette clé. La même clé doit être réutilisée
    * d'une tentative à l'autre (côté appelant : une par session de formulaire).
    */

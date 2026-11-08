@@ -9,8 +9,9 @@
  * fake-indexeddb pour le vrai Dexie. Même machinerie que
  * events-store-invitation / products-store-create.
  *
- * Contrat serveur mesuré par la sonde HTTP T10 (probe-t10-event-idempotency,
- * PB dev 0.37.5) : create accepte un id client (préservé tel quel) et rejette
+ * Contrat serveur mesuré par la sonde HTTP
+ * `scripts_dev/probe-t10-event-idempotency.ts` (PB dev 0.37.5) : create accepte
+ * un id client (préservé tel quel) et rejette
  * un second create portant le même id (400, validation_not_unique sur `id`).
  * C'est ce qui transforme un id client en clé d'idempotence : après un échec
  * ambigu (requête partie, réponse perdue), la re-soumission avec la même clé

@@ -37,6 +37,93 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 | `notifications`  | **aucun**                | self-only sur toutes les opérations                                               |
 | `deletions`      | canal `deletions`        | lecture par grant ; écriture `null`                                               |
 
+## Modèle de règles API
+
+Les règles sont écrites **exclusivement** par les migrations de
+`pocketbase/pb_migrations/`, rejouées dans l'ordre chronologique : c'est la
+source de vérité. La table ci-dessus résume ; cette section donne le modèle et
+les prédicats par famille.
+
+### Principes
+
+- **Authentification requise partout**, sauf la lecture publique de `recipes`,
+  `ingredients` et `categories` (`listRule`/`viewRule` vides = accès anonyme).
+- **Prédicat participant** (event et ses enfants) : membre d'une équipe
+  (`teams.members ~`), invité (`guestUsers ~`) ou créateur (`createdBy =`).
+  Les enfants le rejouent via `eventId.*` ; `teamdocs` ajoute `teamId.members`.
+- **Garde d'identité au create** : le client revendique sa propre identité
+  (`@request.body.createdBy = @request.auth.id`, ou `userId` /
+  `responsibleId` selon la collection).
+- **Aucun champ d'emails dénormalisé** : la visibilité invité est une relation
+  (`events.guestUsers`), l'état RSVP un json (`events.contributors`, non
+  traversable par le moteur de règles). `guestEmails` est supprimé par
+  `1792600000_events_drop_guest_emails.js` ; il n'y a pas de `joinToken` :
+  le partage est un record `share_links` dont l'`id` sert de token.
+
+### Règles par famille
+
+- **`events`** — `list`/`view`/`update` = prédicat participant ; `create` =
+  `@request.body.createdBy = auth` ; `delete` = `createdBy = auth`.
+- **`products`, `purchases`, `event_materiel`, `event_todos`** — les 5 règles :
+  `@request.auth.id != "" && (eventId.teams.members ~ auth || eventId.guestUsers
+~ auth || eventId.createdBy = auth)`.
+- **`teamdocs`** — 5 règles = `teamId.members ~ auth` OU prédicat participant
+  via `eventId` ; le `create` évalue la clause team sur `@request.body.teamId`
+  (le record n'existe pas encore).
+- **`recipes`** — lecture publique ; `create` = `@request.body.createdBy =
+auth` ; `update` = créateur ou `permissionWrite ~ auth` ; `delete` = créateur.
+- **`ingredients`** — lecture publique ; `create`/`update`/`delete` =
+  authentifié.
+- **`categories`** — lecture publique ; `create` = authentifié ; `update`/
+  `delete` = `null` (superuser/migrations).
+- **`teams`** — voir § Collection `teams` — autorité `owners`.
+- **`materiel`** — `list`/`view`/`update` = `ownerUser = auth || teamId.members
+~ auth` ; `create` = `@request.body.teamId.members ~ auth ||
+@request.body.ownerUser = auth`, plus la garde `@request.body.createdBy =
+auth` ; `delete` = `createdBy = auth || teamId.members ~ auth`.
+- **`materiel_loan`** — `list`/`view`/`update` = `borrowerUser = auth ||
+ownerId.members ~ auth` ; `create` = `@request.body.responsibleId = auth ||
+@request.body.ownerId.members ~ auth` ; `delete` = `createdBy = auth ||
+ownerId.members ~ auth`.
+- **`locks`** — `list`/`view`/`delete` = authentifié ; `create` =
+  `@request.body.userId = auth` ; `update` = détenteur, lock libéré (`userId =
+""`) ou expiré (`expiresAt < @now`).
+- **`share_links`** — strictement `createdBy = auth` sur les 5 règles ;
+  `create` ajoute `@request.body.createdBy = auth`.
+- **`notifications`** — `list`/`view`/`update`/`delete` = `userId = auth` ;
+  `create` = `@request.body.userId = auth`.
+- **`deletions`** — `list`/`view` = grant de lecture (users/teams/event/
+  `publicData`) ; `create`/`update`/`delete` = `null` (hooks serveur
+  uniquement).
+
+### Migrations qui font foi
+
+| Migration                                             | Effet sur les règles                                                                                                                               |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `1791277647_collections_snapshot.js`                  | État initial : collections, champs et règles de base                                                                                               |
+| `1791278800_rules_api_hardening.js`                   | `events` list/view participant ; `recipes` `permissionWrite` ; `share_links` strictement `createdBy` ; create `userId`/`responsibleId`/`ownerUser` |
+| `1791280500_teamdocs_team_scoped_rules.js`            | `teamdocs` : accès par `teamId.members`                                                                                                            |
+| `1791304200_create_identity_guards.js`                | Create `createdBy = auth` (events, recipes, teams, materiel)                                                                                       |
+| `1791400000_locks_takeover_rule.js`                   | `locks` update : reprise d'un lock libéré ou expiré                                                                                                |
+| `1791500000_teams_roles_and_materiel_delete_rules.js` | Delete `materiel`/`materiel_loan` : créateur ou équipe                                                                                             |
+| `1791700000_products_purchases_creator_rules.js`      | Enfants : clause `eventId.createdBy` sur les 5 règles                                                                                              |
+| `1791800000_event_materiel_creator_rules.js`          | Idem pour `event_materiel`                                                                                                                         |
+| `1791900000_teamdocs_creator_rules.js`                | `teamdocs` : clause `eventId.createdBy`                                                                                                            |
+| `1792600000_events_drop_guest_emails.js`              | Suppression du champ `guestEmails`                                                                                                                 |
+| `1793700000_event_todos_canon_and_taskon.js`          | `event_todos` : canon des enfants (clause créateur incluse)                                                                                        |
+| `1793930000_teams_owners.js`                          | `teams` : autorité `owners`, champs `createdBy`/`roles` supprimés                                                                                  |
+
+### Notes de lecture
+
+- `~` sur une relation multi se traduit en LIKE sur le JSON : non indexable.
+  Mesures et index de requête dans `1791333000_query_indexes.js`.
+- L'opérateur `?=` est cassé dans ce projet : les règles utilisent `~`.
+- Un update/delete refusé par une règle répond **404** (leak-protection) ;
+  côté client, `pb-sync` soft-delete la ligne (`RecordDeletedError`) au lieu
+  d'afficher un refus.
+- Les superusers (Admin UI) **contournent** les API rules : une règle `null`
+  signifie « superuser/migrations uniquement ».
+
 ## Collection `teams` — autorité `owners`
 
 Depuis la migration `1793930000_teams_owners.js`, l'autorité d'équipe est
@@ -406,6 +493,31 @@ JSVM sont sérialisés isolément, un helper déclaré au top-level de
    `(targetCollection, targetId)` sont contradictoires : le client purgerait la
    ligne à chaque session. `validate-migration.ts` échoue sur cet invariant
    (`deletions.coherence`, exécutable seul avec `--only=deletions`).
+
+## Hooks et routes serveur
+
+Runtime : **JSVM (ES5)** — tous les hooks vivent dans `pocketbase/pb_hooks/` en
+`.pb.js` (pas d'async/await, handlers isolés, `require()` CommonJS possible).
+Le choix Go a été écarté : image custom requise, hors du périmètre de
+déploiement.
+
+| Hook                                       | Déclencheur / route               | Rôle                                                                                                                                                                                                  |
+| ------------------------------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `join-event.pb.js`                         | POST `/api/enka/join-event`       | Vérifie le `share_links` (type, actif, expiration, `maxUses`), ajoute l'utilisateur à `guestUsers`, pose l'entrée `contributors` en `invited` (ou rattache l'entrée existante), incrémente `useCount` |
+| `send-emails.pb.js`                        | POST `/api/enka/send-emails`      | Envoi d'emails par template (invitations)                                                                                                                                                             |
+| `invite-to-team.pb.js`                     | POST `/api/enka/invite-to-team`   | Invitation d'un compte (`userId`) ou d'un email dans une équipe — owner-only                                                                                                                          |
+| `leave-team.pb.js`                         | POST `/api/enka/leave-team`       | Sortie volontaire d'un membre (contourne `updateRule` owner-only)                                                                                                                                     |
+| `lookup-user.pb.js` / `lookup-users.pb.js` | GET `/api/enka/lookup-user(s)`    | Résolution email → compte / ids → comptes (la `listRule` users est self-only)                                                                                                                         |
+| `teams-resync-events.pb.js`                | teams, after update               | Signale `team_joined` / `team_left` / `team_updated` en SSE ciblé — signal de refetch, plus aucune dénormalisation                                                                                    |
+| `teams-owners-guard.pb.js`                 | teams, model hooks                | Invariants `owners ⊆ members` / au moins un owner                                                                                                                                                     |
+| `cascade-delete-event.pb.js`               | events, before delete             | Purge les enfants, `share_links` et notifications de l'event                                                                                                                                          |
+| `cascade-delete-teams.pb.js`               | teams, before delete              | Purge materiel/teamdocs/share_links/loans de l'équipe et la retire des `events.teams`                                                                                                                 |
+| `materiel-delete-guard.pb.js`              | materiel, before delete           | Refuse la suppression d'un matériel prêté (référence faible json)                                                                                                                                     |
+| `tombstones.pb.js`                         | collections syncées, after delete | Écrit la tombstone `deletions`                                                                                                                                                                        |
+
+Les routes qui écrivent passent par `$app.save()`, qui contourne les API
+rules — la garde d'autorisation est donc portée par la route elle-même ;
+toutes vérifient `e.auth` (401 sans session).
 
 ## Checklist — ajouter une collection au sync
 

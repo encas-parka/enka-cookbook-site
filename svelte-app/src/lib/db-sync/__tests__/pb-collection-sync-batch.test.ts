@@ -26,6 +26,7 @@ import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import {
   makeProductRecord,
   makePurchaseRecord,
+  TEST_PRODUCT2_ID,
   TEST_PRODUCT_ID,
   TEST_PURCHASE_ID,
 } from "../../stores/__tests__/harness/fixtures";
@@ -51,6 +52,144 @@ function productPayload(overrides: Partial<Products> = {}) {
     ...payload
   } = makeProductRecord(overrides);
   return payload;
+}
+
+/** 15 chars, PB-id shaped — cible d'un upsert existant dans la parité. */
+const PARITY_UPSERT_ID = "sel_parity00001";
+/** 15 chars, PB-id shaped — id client d'un create dans la parité. */
+const PARITY_NEW_ID = "new_parity00001";
+
+/**
+ * Contrat minimal partagé par les deux builders — c'est exactement la surface
+ * dont la parité est testée, sans dépendre de leurs types publics distincts.
+ */
+interface ParityBuilder {
+  create(data: Record<string, unknown>): unknown;
+  upsert(data: Record<string, unknown>): unknown;
+  update(id: string, data: Record<string, unknown>): unknown;
+  delete(id: string): unknown;
+}
+
+interface RecordedCall {
+  kind: "create" | "upsert" | "update" | "delete";
+  collection: string;
+  id?: string;
+  data?: unknown;
+}
+
+/** Wraps the fake `createBatch` and records the queued sub-requests in order. */
+function recordServerCalls(
+  fake: ReturnType<typeof currentFakePb>,
+): RecordedCall[] {
+  const calls: RecordedCall[] = [];
+  const originalCreateBatch = fake.createBatch;
+  vi.spyOn(fake, "createBatch").mockImplementation(() => {
+    const inner = originalCreateBatch.call(fake);
+    const originalCollection = inner.collection.bind(inner);
+    inner.collection = (name: string) => {
+      const sub = originalCollection(name);
+      return {
+        create: (data?: Record<string, unknown>) => {
+          calls.push({ kind: "create", collection: name, data });
+          sub.create(data);
+        },
+        upsert: (data?: Record<string, unknown>) => {
+          calls.push({ kind: "upsert", collection: name, data });
+          sub.upsert(data);
+        },
+        update: (id: string, data?: Record<string, unknown>) => {
+          calls.push({ kind: "update", collection: name, id, data });
+          sub.update(id, data);
+        },
+        delete: (id: string) => {
+          calls.push({ kind: "delete", collection: name, id });
+          sub.delete(id);
+        },
+      } as typeof sub;
+    };
+    return inner;
+  });
+  return calls;
+}
+
+/** Champs stables entre deux exécutions (les timestamps serveur varient). */
+function stableRow(record: {
+  id: string;
+  productName?: unknown;
+  ingredientRef?: unknown;
+}) {
+  return {
+    id: record.id,
+    productName: record.productName,
+    ingredientRef: record.ingredientRef,
+  };
+}
+
+/**
+ * Joue les quatre opérations sur un builder donné, après avoir semé serveur et
+ * miroir à l'identique, et renvoie appels serveur + états finaux observables.
+ */
+async function runParityScenario(mode: "mono" | "multi") {
+  // Une spy réutilisée d'un scénario à l'autre se rappellerait elle-même.
+  vi.restoreAllMocks();
+  const fake = currentFakePb();
+  fake.reset();
+  await clearDexie();
+
+  const seed = [
+    makeProductRecord(),
+    makeProductRecord({
+      id: PARITY_UPSERT_ID,
+      ingredientRef: "sel",
+      productName: "Sel",
+    }),
+    makeProductRecord({
+      id: TEST_PRODUCT2_ID,
+      ingredientRef: "riz",
+      productName: "Riz",
+    }),
+  ];
+  fake.seed("products", seed);
+  await db.products.bulkPut(seed);
+
+  const calls = recordServerCalls(fake);
+
+  const applyOps = (builder: ParityBuilder) => {
+    builder.create({
+      ...productPayload({ ingredientRef: "poivre", productName: "Poivre" }),
+      id: PARITY_NEW_ID,
+    });
+    builder.upsert(
+      makeProductRecord({
+        id: PARITY_UPSERT_ID,
+        ingredientRef: "sel",
+        productName: "Sel fin",
+      }),
+    );
+    builder.update(TEST_PRODUCT_ID, { productName: "Eau gazeuse" });
+    builder.delete(TEST_PRODUCT2_ID);
+  };
+
+  if (mode === "mono") {
+    const collection = createSyncCollection<Products>(
+      pb,
+      db.products,
+      "products",
+    );
+    const builder = collection.createBatch();
+    applyOps(builder as unknown as ParityBuilder);
+    await builder.send();
+  } else {
+    const batch = createSyncBatch(pb);
+    applyOps(batch.collection("products"));
+    await batch.send();
+  }
+
+  const byId = (a: { id: string }, b: { id: string }) =>
+    a.id.localeCompare(b.id);
+  const local = (await db.products.toArray()).map(stableRow).sort(byId);
+  const server = fake.records("products").map(stableRow).sort(byId);
+  return { calls, local, server };
 }
 
 describe("pb-sync — lot multi-collections atomique", () => {
@@ -210,5 +349,24 @@ describe("pb-sync — lot multi-collections atomique", () => {
     await expect(batch.send()).rejects.toBeInstanceOf(SyncBatchLimitError);
     expect(spy).not.toHaveBeenCalled();
     expect(await db.products.count()).toBe(0);
+  });
+
+  it("parité mono/multi : mêmes appels serveur, mêmes écritures locales", async () => {
+    const mono = await runParityScenario("mono");
+    const multi = await runParityScenario("multi");
+
+    // Fabrique unique : les quatre branches produisent la même séquence.
+    expect(multi.calls).toEqual(mono.calls);
+    // Même cœur d'envoi : mêmes écritures locales et même état serveur.
+    expect(multi.local).toEqual(mono.local);
+    expect(multi.server).toEqual(mono.server);
+
+    // Garde-fou : le scénario a bien exercé les quatre opérations.
+    expect(mono.calls.map((call) => call.kind)).toEqual([
+      "create",
+      "upsert",
+      "update",
+      "delete",
+    ]);
   });
 });

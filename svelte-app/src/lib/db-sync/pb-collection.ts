@@ -57,7 +57,7 @@
 
 import type { Table, UpdateSpec } from "dexie";
 import type PocketBase from "pocketbase";
-import type { RecordModel } from "pocketbase";
+import type { RecordModel, SubBatchService } from "pocketbase";
 import { SESSION_FULL_SYNC_TTL_MS } from "../constants/sync";
 import { db, type SyncMetaRow } from "./aw-db";
 import { emitReadObservation, isTransportFailure } from "./read-observations";
@@ -625,6 +625,68 @@ export function localTableFor(collection: string): Table<PbDoc> | null {
   );
 }
 
+/**
+ * Unique construction site for batch operations. Both the mono-collection
+ * `createBatch()` and the multi-collection `createSyncBatch().collection()`
+ * append through it, so a new operation kind or a system field is handled
+ * once. Callers keep thin builder methods that only delegate and return
+ * themselves for chaining.
+ */
+function appendBatchOps(collection: PbCollectionName, ops: BatchOp[]) {
+  return {
+    create<T extends Record<string, unknown>>(data: Partial<T>) {
+      ops.push({
+        kind: "create",
+        collection,
+        data: stripSystemFields(toPlain(data), true),
+      });
+    },
+    upsert<T extends Record<string, unknown>>(data: Partial<T>) {
+      const stripped = stripSystemFields(toPlain(data), true);
+      ops.push({
+        kind: "upsert",
+        collection,
+        id: stripped.id as string | undefined,
+        data: stripped,
+      });
+    },
+    update<T extends Record<string, unknown>>(id: string, data: Partial<T>) {
+      ops.push({
+        kind: "update",
+        collection,
+        id,
+        data: stripSystemFields(toPlain(data)),
+      });
+    },
+    delete(id: string) {
+      ops.push({ kind: "delete", collection, id });
+    },
+  };
+}
+
+/**
+ * Queues one operation onto an SDK sub-batch. Send-side twin of
+ * `appendBatchOps`: the `op.kind` dispatch over `sub.*` exists here once for
+ * both builders. The optimistic local write keeps its own switch in
+ * `sendBatch` — snapshots and rollback are a different concern.
+ */
+function queueServerOp(sub: SubBatchService, op: BatchOp): void {
+  switch (op.kind) {
+    case "create":
+      sub.create(op.data!);
+      break;
+    case "upsert":
+      sub.upsert(op.data!);
+      break;
+    case "update":
+      sub.update(op.id!, op.data!);
+      break;
+    case "delete":
+      sub.delete(op.id!);
+      break;
+  }
+}
+
 /** Rows an operation needs a pre-batch snapshot for (rollback material). */
 function needsSnapshot(op: BatchOp): boolean {
   return (
@@ -719,23 +781,7 @@ async function sendBatch(
   try {
     // One request, one server transaction.
     const batch = pbClient.createBatch();
-    for (const op of ops) {
-      const sub = batch.collection(op.collection);
-      switch (op.kind) {
-        case "create":
-          sub.create(op.data!);
-          break;
-        case "upsert":
-          sub.upsert(op.data!);
-          break;
-        case "update":
-          sub.update(op.id!, op.data!);
-          break;
-        case "delete":
-          sub.delete(op.id!);
-          break;
-      }
-    }
+    for (const op of ops) queueServerOp(batch.collection(op.collection), op);
 
     const results = await batch.send();
 
@@ -807,36 +853,22 @@ export function createSyncBatch(pbClient: PocketBase): PbSyncBatch {
 
   const batch: PbSyncBatch = {
     collection(name) {
+      const append = appendBatchOps(name, ops);
       const sub: PbSyncBatchCollection = {
         create(data) {
-          ops.push({
-            kind: "create",
-            collection: name,
-            data: stripSystemFields(toPlain(data), true),
-          });
+          append.create(data);
           return sub;
         },
         upsert(data) {
-          const stripped = stripSystemFields(toPlain(data), true);
-          ops.push({
-            kind: "upsert",
-            collection: name,
-            id: stripped.id as string | undefined,
-            data: stripped,
-          });
+          append.upsert(data);
           return sub;
         },
         update(id, data) {
-          ops.push({
-            kind: "update",
-            collection: name,
-            id,
-            data: stripSystemFields(toPlain(data)),
-          });
+          append.update(id, data);
           return sub;
         },
         delete(id) {
-          ops.push({ kind: "delete", collection: name, id });
+          append.delete(id);
           return sub;
         },
       };
@@ -1804,37 +1836,23 @@ export function createSyncCollection<T extends PbDoc>(
   function createBatch(): CollectionBatch<T> {
     const ops: BatchOp[] = [];
     const tableFor = () => table as unknown as Table<PbDoc>;
+    const append = appendBatchOps(collectionName, ops);
 
     const builder: CollectionBatch<T> = {
       create(data) {
-        ops.push({
-          kind: "create",
-          collection: collectionName,
-          data: stripSystemFields(toPlain(data) as Partial<T>, true),
-        });
+        append.create(data);
         return builder;
       },
       upsert(data) {
-        const stripped = stripSystemFields(toPlain(data) as Partial<T>, true);
-        ops.push({
-          kind: "upsert",
-          collection: collectionName,
-          id: stripped.id as string | undefined,
-          data: stripped,
-        });
+        append.upsert(data);
         return builder;
       },
       update(id, data) {
-        ops.push({
-          kind: "update",
-          collection: collectionName,
-          id,
-          data: stripSystemFields(toPlain(data)),
-        });
+        append.update(id, data);
         return builder;
       },
       delete(id) {
-        ops.push({ kind: "delete", collection: collectionName, id });
+        append.delete(id);
         return builder;
       },
 

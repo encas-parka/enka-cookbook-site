@@ -1,35 +1,30 @@
 /**
  * write-guard — règle unique d'écriture hors ligne (ADR 0009 §5).
  *
- * Contrat : la connectivité vient du signal réactif du navigateur ; hors
- * ligne, le geste est refusé avec un toast explicite, sans rien écrire. La
- * lecture n'est pas concernée.
+ * Contrat : la connectivité vient de `presence` (propriétaire unique de
+ * l'évidence réseau) ; hors ligne, le geste est refusé avec un toast explicite,
+ * sans rien écrire. Seul le réseau local refuse : un serveur injoignable laisse
+ * tenter l'écriture. La lecture n'est pas concernée.
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-
-vi.mock("svelte/reactivity/window", () => ({
-  online: { current: true },
-}));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
   const { mockToastService } = await import("$lib/test/toast-stub");
   return mockToastService();
 });
 
-import { online } from "svelte/reactivity/window";
 import { toastStub } from "$lib/test/toast-stub";
+import { presence } from "$lib/db-sync/presence";
 import {
   OFFLINE_WRITE_MESSAGE,
   allowWrite,
   isOnline,
 } from "../write-guard.svelte";
 
-const onlineState = online as unknown as { current: boolean | undefined };
-
 describe("write-guard — écritures désactivées hors ligne", () => {
   beforeEach(() => {
-    onlineState.current = true;
+    presence.reset();
     toastStub.reset();
   });
 
@@ -40,7 +35,7 @@ describe("write-guard — écritures désactivées hors ligne", () => {
   });
 
   it("hors ligne : le geste est refusé avec le message unique", () => {
-    onlineState.current = false;
+    presence.recordNetwork(false);
 
     expect(isOnline()).toBe(false);
     expect(allowWrite()).toBe(false);
@@ -49,8 +44,30 @@ describe("write-guard — écritures désactivées hors ligne", () => {
     });
   });
 
-  it("un état indéterminé (avant hydratation) ne bloque pas la lecture ni l'écriture", () => {
-    onlineState.current = undefined;
+  it("serveur injoignable : le geste est tenté, seul le réseau local refuse", () => {
+    presence.recordPass("incomplete");
+
+    expect(presence.status).toBe("unreachable");
+    expect(isOnline()).toBe(true);
+    expect(allowWrite()).toBe(true);
+    expect(toastStub.warning).not.toHaveBeenCalled();
+  });
+
+  it("session expirée et réseau coupé : la coupure prime sur le statut affiché", () => {
+    presence.recordNetwork(false);
+    presence.recordAuthExpired();
+
+    // Le statut affichable priorise `expired` — la garde ne le lit pas.
+    expect(presence.status).toBe("expired");
+    expect(isOnline()).toBe(false);
+    expect(allowWrite()).toBe(false);
+  });
+
+  it("retour du réseau : le geste repasse sans message", () => {
+    presence.recordNetwork(false);
+    expect(allowWrite()).toBe(false);
+
+    presence.recordNetwork(true);
 
     expect(isOnline()).toBe(true);
     expect(allowWrite()).toBe(true);

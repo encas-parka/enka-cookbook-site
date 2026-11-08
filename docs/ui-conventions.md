@@ -82,6 +82,32 @@ Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
   l'écriture. Un verrou illisible (réseau) n'empêche pas l'écriture : elle est
   online-only et échouera d'elle-même.
 
+## Écriture hors ligne
+
+- **Refus au geste, pas grisage par défaut** : un handler d'écriture appelle
+  `allowWrite()` ([write-guard.svelte.ts](../svelte-app/src/lib/utils/write-guard.svelte.ts))
+  en tête. Hors ligne, le geste est refusé avec le toast unique « Connexion
+  requise pour enregistrer » et rien n'est écrit. Un bouton `disabled` sans
+  explication se confond avec un défaut de droits — et n'est pas focusable
+  (plancher WCAG 2.2).
+- **Exception : les modes d'édition.** Une carte ou une page qui *entre* en
+  édition grise son entrée quand `isOnline()` est faux, parce que le submit
+  serait un échec garanti (`canEdit` / `canUserEdit` des cartes matériel, page
+  affiche d'event, autosave d'un document). C'est le seul usage légitime de
+  `isOnline()` dans un `$derived`.
+- **« Hors ligne » = le réseau local, pas le serveur.** `isOnline()` lit
+  l'évidence réseau de `presence` (propriétaire unique de la connectivité,
+  cf. [CONTEXT.md](../CONTEXT.md) § Connectivité). Un serveur injoignable ne
+  bloque pas le geste : l'écriture est tentée — l'évidence peut être périmée,
+  et l'écriture est la meilleure sonde ; l'échec est couvert par le rollback du
+  moteur et le canal d'erreur d'action.
+- **La règle n'est pas imposée par le moteur.** `pb-collection` reste hors de
+  la garde (ADR 0009 §5) : un handler oublieux n'est pas bloqué
+  structurellement — il écrit en optimiste, échoue et rollbacke. C'est une
+  **politesse d'UX, pas un invariant de données** : elle vit au geste, où le
+  message tombe au bon moment. Le filet d'un oubli est le rollback + le test
+  composant exigé par l'ADR 0004.
+
 ## Actions navbar
 
 - Ordre : actions contextuelles/export à gauche, action primaire à droite.

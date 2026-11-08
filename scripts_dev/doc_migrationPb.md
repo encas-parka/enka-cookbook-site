@@ -1,5 +1,25 @@
 # Pipeline de migration Appwrite → PocketBase
 
+## Contrat de migrabilité — ce qu'un changement doit préserver
+
+Le cutover ne gèle rien : l'app continue d'évoluer (correctifs, UX, architecture)
+tant que la migration reste rejouable. Une modification est **sous contrainte de
+migrabilité** dès qu'un de ces trois points est vrai ; dans ce cas, le lot livre
+schéma, transform, sonde et scripts ensemble :
+
+1. **Forme des données** — elle change ce que `2-transform-data.ts` doit
+   produire (champ ajouté, renommé, retypé) : migration `pb_migrations/` +
+   transform + sonde de parité.
+2. **Identifiants** — elle touche la résolution des ids (`pb-import/id-map.json`,
+   ids sémantiques, références faibles — ADR 0010) : `3-import-pb.ts` et ses
+   consommateurs suivent.
+3. **Scripts post-import** — elle invalide une lecture SQL directe faite PB
+   arrêté (`4-fix-timestamps.ts`, `validate-migration.ts`) : ces scripts sont mis
+   à jour dans le même lot.
+
+Hors de ces trois cas — comportement client, UI, tests, documentation — aucun
+effet : le changement est libre.
+
 ## Vue d'ensemble
 
 4 phases, 8 scripts :

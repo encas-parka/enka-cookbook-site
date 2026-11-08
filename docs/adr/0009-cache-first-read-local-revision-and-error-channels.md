@@ -107,13 +107,14 @@ constat du click-through 09.5b.
 ## Mise en œuvre
 
 - **Garde hors ligne** : `svelte-app/src/lib/utils/write-guard.svelte.ts` —
-  `isOnline()` lit le signal réactif `online` de `svelte/reactivity/window`
-  (source unique : `navigator.onLine` + événements du navigateur) et
-  `allowWrite()` refuse un geste avec le toast « Connexion requise pour
-  enregistrer ». Les formulaires et boutons d'action l'appellent en tête de
-  handler ; le moteur `pb-collection` n'en dépend pas (les passes de sync et
-  les tests écrivent sans navigateur). Lecture, navigation, recherche et
-  filtres ne le traversent jamais.
+  `isOnline()` projette l'évidence réseau de `presence` (propriétaire unique de
+  la connectivité), et seul un réseau local absent (`offline`) refuse : un
+  serveur injoignable laisse tenter l'écriture, dont l'échec est couvert par le
+  rollback (§3) et le canal d'action (§7). `allowWrite()` refuse un geste avec
+  le toast « Connexion requise pour enregistrer ». Les formulaires et boutons
+  d'action l'appellent en tête de handler ; le moteur `pb-collection` n'en
+  dépend pas (les passes de sync et les tests écrivent sans navigateur).
+  Lecture, navigation, recherche et filtres ne le traversent jamais.
 - **Messages** : `svelte-app/src/lib/utils/sync-error-messages.ts` —
   `describeSyncError(err)` (canal de lecture) et `describeActionError(err)`
   (canal d'écriture) partagent la classification ; le statut 409 (`conflict`)

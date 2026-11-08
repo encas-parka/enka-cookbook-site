@@ -50,6 +50,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
+import { presence } from "$lib/db-sync/presence";
 import EventTodoModal from "../EventTodoModal.svelte";
 import {
   modalDialog,
@@ -285,11 +286,7 @@ describe("EventTodoModal — listes prédéfinies", () => {
   });
 
   it("hors ligne : la création en série est refusée avec le message, sans write", async () => {
-    Object.defineProperty(navigator, "onLine", {
-      configurable: true,
-      value: false,
-    });
-    window.dispatchEvent(new Event("offline"));
+    presence.recordNetwork(false);
 
     try {
       const { target } = mountModal();
@@ -306,11 +303,7 @@ describe("EventTodoModal — listes prédéfinies", () => {
       expect(eventTodosStoreMock.addTodos).not.toHaveBeenCalled();
       expect(modalDialog(target)).not.toBeNull();
     } finally {
-      Object.defineProperty(navigator, "onLine", {
-        configurable: true,
-        value: true,
-      });
-      window.dispatchEvent(new Event("online"));
+      presence.reset();
     }
   });
 });

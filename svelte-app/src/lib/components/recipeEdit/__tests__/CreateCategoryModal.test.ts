@@ -43,6 +43,7 @@ import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
 import { pb } from "$lib/db-sync/pb-sync";
+import { presence } from "$lib/db-sync/presence";
 import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import CreateCategoryModal from "../CreateCategoryModal.svelte";
@@ -184,20 +185,12 @@ describe("CreateCategoryModal — validation et annulation", () => {
 describe("CreateCategoryModal — garde hors ligne", () => {
   beforeEach(async () => {
     await resetState();
-    Object.defineProperty(navigator, "onLine", {
-      configurable: true,
-      value: false,
-    });
-    window.dispatchEvent(new Event("offline"));
+    presence.recordNetwork(false);
   });
 
   afterEach(() => {
     cleanupSvelte();
-    Object.defineProperty(navigator, "onLine", {
-      configurable: true,
-      value: true,
-    });
-    window.dispatchEvent(new Event("online"));
+    presence.reset();
   });
 
   it("le submit hors ligne est refusé avec un message, sans écrire ni fermer", async () => {

@@ -16,4 +16,5 @@ Conséquence : un échec de transport sur ces lectures n'alimente pas le statut
 du tout pour un verrou.
 
 Reco : router ces lectures par le seam (ou par un seam frère) — les deux sont
-de la même forme, un seul chantier.
+de la même forme, un seul chantier. Test de sortie : une lecture `pb-invitations`
+ou `pb-locks` en échec allume le badge « Serveur indisponible ».

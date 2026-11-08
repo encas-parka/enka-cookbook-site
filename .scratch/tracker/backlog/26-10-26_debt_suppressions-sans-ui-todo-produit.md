@@ -1,15 +1,16 @@
 > Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
 
-Tag: debt · Urgence: conditional · Source: passes click-through 20-10 + run tests composants (lots 4a/6) · Ancre: `eventsStore.deleteTodo()` (`EventsStore.svelte.ts` l.1341, zéro appelant) ; suppression produit : aucun bouton dans l'UI produit (seul l'achat se supprime, soft delete)
+Tag: debt · Urgence: conditional · Source: passes click-through 20-10 + run tests composants (lots 4a/6) · Ancre: `EventTodosStore.deleteTodo()` / `deleteTodos()` (`EventTodosStore.svelte.ts:449,465`, testés) — zéro appelant UI ; côté produit, aucun `deleteProduct` ni bouton de suppression
 
 # Suppressions sans UI : tâche d'event et produit
 
 **Constat** — deux entités n'ont aucun chemin de suppression dans l'UI, alors
-que le store (tâche) ou le métier (produit) le prévoient :
+que le store (tâche) ou le métier (produit) le prévoit :
 
-- **Tâche d'event** : `eventsStore.deleteTodo()` existe mais n'est appelé
-  nulle part ; aucun bouton dans `EventTodoItem`/`EventTodoModal`. La liste
-  ne peut que grossir (le statut « done » est l'unique issue).
+- **Tâche d'event** : `EventTodosStore.deleteTodo()` / `deleteTodos()` existent
+  et sont testés (`EventTodosStore.test.ts`), mais aucun composant ne les
+  appelle ; aucun bouton dans `EventTodoItem`/`EventTodoModal`. La liste ne
+  peut que grossir (le statut « done » est l'unique issue).
 - **Produit** : aucun `deleteProduct` ni bouton ; l'édition produit ne couvre
   que la création/édition, l'achat seul se supprime (soft delete
   `status: "deleted"`).

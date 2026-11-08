@@ -271,6 +271,34 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
     expect(enriched?.storeInfo?.storeName).toBe("Marché Plus");
   });
 
+  it("batchUpdateProducts(…, 'store', StoreInfo) → objet json natif, jamais une chaîne", async () => {
+    currentFakePb().seed("products", [makeProductRecord()]);
+    await seedProductNeeds([VIRTUAL_NEED]);
+
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const result = await productsStore.batchUpdateProducts(
+      [TEST_PRODUCT_ID, VIRTUAL_ID],
+      [],
+      "store",
+      { storeName: "Épicerie du coin" },
+    );
+    await waitForTick(5);
+
+    expect(result.success).toBe(true);
+
+    // Forme unique d'écriture : l'objet natif dans le champ json `store`,
+    // que le record soit patché ou matérialisé — pas de chaîne stringifiée
+    const products = await pb.collection("products").getFullList();
+    const byId = new Map(products.map((p) => [p.id as string, p]));
+    for (const id of [TEST_PRODUCT_ID, VIRTUAL_ID]) {
+      const record = byId.get(id) as Record<string, unknown>;
+      expect(record.store).toEqual({ storeName: "Épicerie du coin" });
+      expect(typeof record.store).not.toBe("string");
+    }
+  });
+
   it("updateProduct sur record absent du cache mais présent serveur → attach, pas de doublon", async () => {
     currentFakePb().seed("products", [makeProductRecord()]);
 

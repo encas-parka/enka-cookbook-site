@@ -2266,7 +2266,7 @@ class ProductsStore {
       pS?: boolean;
       status?: string;
       who?: string[];
-      store?: string;
+      store?: string | StoreInfo;
       stockReel?: string;
       /** Besoin déclaré hors recettes : normalisé en unité de base puis stocké dans specs.quantity — ne crée pas d'achat. */
       quantity?: number;
@@ -2297,7 +2297,8 @@ class ProductsStore {
         ingredientRef: null,
         productName: productData.productName,
         productType: productData.productType || "Autre",
-        store: productData.store || null,
+        store:
+          (productData.store as unknown as Partial<Products>["store"]) || null,
         who: productData.who || [],
         eventId: this.#currentEventId!,
         status: productData.status || "active",
@@ -2358,9 +2359,9 @@ class ProductsStore {
 
   /**
    * Traduit un patch de niveau enrichi en champs schéma PB : `storeInfo`
-   * (objet StoreInfo) part dans le champ json natif `store`. Parité
-   * ère-Appwrite (`upsertProductBatch` stringifiait — PB re-parse en json) ;
-   * `safeJsonParse` du rendu accepte les deux formes.
+   * (objet StoreInfo) part tel quel dans le champ json natif `store` — forme
+   * unique d'écriture ; le rendu tolère encore l'ancienne forme stringifiée
+   * via `safeJsonParse`.
    */
   #toSchemaUpdates(updates: Partial<EnrichedProduct>): Partial<Products> {
     const { storeInfo, ...schemaUpdates } = updates;
@@ -2430,7 +2431,9 @@ class ProductsStore {
       const patch: Partial<Products> =
         updateType === "who"
           ? { who: (updateData as { names?: string[] }).names || null }
-          : { store: JSON.stringify(updateData as StoreInfo) };
+          : {
+              store: updateData as unknown as Partial<Products>["store"],
+            };
 
       // Tri par item : patch pur pour un record déjà miroité, matérialisation
       // upsert pour un virtuel, patch brut pour un id sans empreinte locale —

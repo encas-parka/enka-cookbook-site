@@ -18,6 +18,7 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
+  import type { StoreInfo } from "$lib/types/store.types";
   import {
     getProductTypeInfo,
     getProductTypeRawKey,
@@ -122,8 +123,8 @@
       }
 
       const productName = formData.productName.trim();
-      const storeValue = formData.store.trim()
-        ? JSON.stringify({ storeName: formData.store.trim() })
+      const storeValue: StoreInfo | undefined = formData.store.trim()
+        ? { storeName: formData.store.trim() }
         : undefined;
 
       // Création de produit : clé persistée, effacée au succès (le mode

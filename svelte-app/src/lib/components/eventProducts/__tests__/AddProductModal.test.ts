@@ -154,6 +154,14 @@ function unitSelect(target: HTMLElement): HTMLSelectElement {
   return select;
 }
 
+function storeInput(target: HTMLElement): HTMLInputElement {
+  const input = target.querySelector<HTMLInputElement>(
+    'input[placeholder="Magasin"]',
+  );
+  if (!input) throw new Error("Champ magasin introuvable");
+  return input;
+}
+
 /** Tous les records produits côté serveur (polling au besoin). */
 async function serverProducts(): Promise<Record<string, unknown>[]> {
   for (let i = 0; i < 100; i++) {
@@ -199,6 +207,27 @@ describe("AddProductModal — création", () => {
     expect(toastStub.success).toHaveBeenCalledWith(
       'Produit "Huile d\'olive" ajouté',
     );
+  });
+
+  it("le magasin saisi part en objet store natif (pas une chaîne JSON)", async () => {
+    await initStore();
+    const { target } = mountModal();
+
+    setInputValue(nameInput(target), "Huile d'olive");
+    setInputValue(typeInput(target), "épicerie");
+    setInputValue(storeInput(target), "Épicerie du coin");
+    submitForm(target);
+
+    await waitForCondition(
+      () => modalDialog(target) === null,
+      "la modale se ferme après la création",
+      100,
+      flushSync,
+    );
+
+    const [record] = await serverProducts();
+    expect(record.store).toEqual({ storeName: "Épicerie du coin" });
+    expect(typeof record.store).not.toBe("string");
   });
 
   it("resoumission après rechargement : la clé persistée réconcilie au lieu de dupliquer", async () => {

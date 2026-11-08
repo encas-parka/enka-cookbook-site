@@ -104,6 +104,23 @@
   // du store effacerait les déclarations en cours de saisie.
   let initializedKey = $state<string | null>(null);
 
+  // --- Garde de navigation : signature de la déclaration courante ---
+  let baseline = $state("");
+
+  const isDirty = $derived(baseline !== "" && currentSignature() !== baseline);
+
+  // --- Regroupement et validation ---
+
+  const groupedReturns = $derived(
+    groupByTypeOrder(materielsReturns, (r) => r.materielType),
+  );
+
+  const undeclaredCount = $derived(
+    materielsReturns.filter((item) => !isRowDeclared(item)).length,
+  );
+
+  const isValid = $derived(undeclaredCount === 0);
+
   $effect(() => {
     const key = `${loan.id}:${loan.status}`;
     if (initializedKey === key) return;
@@ -149,9 +166,15 @@
     baseline = untrack(currentSignature);
   });
 
-  // --- Garde de navigation : signature de la déclaration courante ---
+  $effect(() => {
+    dirty = isDirty;
+  });
 
-  let baseline = $state("");
+  $effect(() => {
+    valid = isValid;
+  });
+
+  // --- Déclarations ---
 
   function currentSignature(): string {
     return JSON.stringify({
@@ -163,18 +186,6 @@
       ]),
     });
   }
-
-  const isDirty = $derived(baseline !== "" && currentSignature() !== baseline);
-
-  $effect(() => {
-    dirty = isDirty;
-  });
-
-  // --- Regroupement et validation ---
-
-  const groupedReturns = $derived(
-    groupByTypeOrder(materielsReturns, (r) => r.materielType),
-  );
 
   /** Valeurs de problème déclarées sur la rangée (manquants + à réparer). */
   function problemOf(item: ReturnRow): number {
@@ -188,18 +199,6 @@
   function isRowDeclared(item: ReturnRow): boolean {
     return item.okChecked || problemOf(item) > 0;
   }
-
-  const undeclaredCount = $derived(
-    materielsReturns.filter((item) => !isRowDeclared(item)).length,
-  );
-
-  const isValid = $derived(undeclaredCount === 0);
-
-  $effect(() => {
-    valid = isValid;
-  });
-
-  // --- Déclarations ---
 
   /** Résumé lisible des valeurs déclarées (« 1 manquant et 2 à réparer »). */
   function problemSummary(item: ReturnRow): string {

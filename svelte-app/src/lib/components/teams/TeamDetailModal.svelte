@@ -28,6 +28,7 @@
   // svelte-ignore state_referenced_locally
   let currentTab = $state<string>(initialTab);
   let confirmDeleteTeam = $state(false);
+  let confirmDiscardChanges = $state(false);
   let loading = $state(false);
 
   // État pour le formulaire d'invitation
@@ -62,11 +63,9 @@
   let baseline = $state("");
   let initializedFor = $state<string | null>(null);
 
-  function editSignature(): string {
-    return JSON.stringify([editName, editDescription, editCity]);
-  }
-
-  const hasChanges = $derived(baseline !== "" && editSignature() !== baseline);
+  const hasChanges = $derived(
+    baseline !== "" && currentSignature() !== baseline,
+  );
 
   // Remplissage une fois par ouverture (teamId). Une mise à jour de la team
   // en cours d'édition (SSE, fetchTeam) ne doit pas écraser la saisie.
@@ -78,33 +77,67 @@
     }
     if (!team || initializedFor === teamId) return;
     initializedFor = teamId;
-    editName = team.name;
-    editDescription = team.description || "";
-    editCity = team.city || "";
-    baseline = untrack(editSignature);
+    fillFormFrom(team);
+    baseline = untrack(currentSignature);
   });
+
+  function currentSignature(): string {
+    return JSON.stringify([editName, editDescription, editCity]);
+  }
+
+  function fillFormFrom(source: EnrichedTeam): void {
+    editName = source.name;
+    editDescription = source.description || "";
+    editCity = source.city || "";
+  }
+
+  /**
+   * Fermeture unique : conteneur, header et footer passent tous par ici.
+   * Le garde intégré de `ModalContainer` ne couvre qu'Échap ; une seule
+   * confirmation vaut mieux que deux dialogues selon le chemin.
+   */
+  function requestClose() {
+    if (hasChanges) {
+      confirmDiscardChanges = true;
+      return;
+    }
+    onClose();
+  }
+
+  function discardAndClose() {
+    confirmDiscardChanges = false;
+    onClose();
+  }
 
   // Sauvegarder les modifications
   async function saveSettings() {
     if (!allowWrite()) return;
     if (!team || !hasChanges) return;
 
+    // Baseline = valeurs d'ouverture. N'envoyer que les champs modifiés :
+    // un champ intact ne doit pas réécrire une mise à jour distante arrivée
+    // pendant l'édition (le formulaire ne se réinitialise plus sur SSE).
+    const opening = JSON.parse(baseline) as [string, string, string];
+    const name = editName.trim();
+    const description = editDescription.trim();
+    const city = editCity.trim();
+
     loading = true;
     try {
-      await teamsStore.updateTeam(team.id, editName.trim() || undefined, {
-        // "" efface le champ ; `undefined` serait « non fourni » et le
-        // serveur conserverait l'ancienne valeur.
-        description: editDescription.trim(),
-        city: editCity.trim(),
-      });
+      await teamsStore.updateTeam(
+        team.id,
+        name !== opening[0] ? name || undefined : undefined,
+        {
+          ...(description !== opening[1] ? { description } : {}),
+          ...(city !== opening[2] ? { city } : {}),
+        },
+      );
       // Relit l'état persisté : un nom vide n'est pas un renommage. La
       // baseline recapturée rend le bouton Enregistrer inactif de façon
       // fiable, même si la team a changé pendant l'await.
       const saved = teamsStore.getTeamById(team.id) ?? team;
-      editName = saved.name;
-      editDescription = saved.description || "";
-      editCity = saved.city || "";
-      baseline = editSignature();
+      fillFormFrom(saved);
+      baseline = currentSignature();
     } catch (err) {
       reportActionError(err, { context: "TeamDetailModal.saveSettings" });
     } finally {
@@ -171,9 +204,13 @@
   }
 </script>
 
-<ModalContainer isOpen={teamId !== null} {onClose}>
+<ModalContainer isOpen={teamId !== null} onClose={requestClose}>
   {#if team}
-    <ModalHeader title={team.name} subtitle={team.description} {onClose}>
+    <ModalHeader
+      title={team.name}
+      subtitle={team.description}
+      onClose={requestClose}
+    >
       <!-- {#if isOwner}
         <button
           class="btn btn-error btn-sm"
@@ -257,7 +294,7 @@
 
     <ModalFooter>
       {#if activeTab === "settings" && isOwner}
-        <button class="btn btn-ghost" onclick={onClose}>Annuler</button>
+        <button class="btn btn-ghost" onclick={requestClose}>Annuler</button>
         <button
           class="btn btn-primary"
           onclick={saveSettings}
@@ -270,7 +307,7 @@
           {/if}
         </button>
       {:else if activeTab === "invitations" && isOwner}
-        <button class="btn btn-ghost" onclick={onClose}>Fermer</button>
+        <button class="btn btn-ghost" onclick={requestClose}>Fermer</button>
         <button
           class="btn btn-primary"
           onclick={sendInvitations}
@@ -285,7 +322,7 @@
           {/if}
         </button>
       {:else}
-        <button class="btn btn-ghost" onclick={onClose}>Fermer</button>
+        <button class="btn btn-ghost" onclick={requestClose}>Fermer</button>
       {/if}
     </ModalFooter>
   {/if}
@@ -301,4 +338,15 @@
   cancelLabel="Annuler"
   onConfirm={deleteTeam}
   onCancel={() => (confirmDeleteTeam = false)}
+/>
+
+<!-- Garde de fermeture : saisie des paramètres non enregistrée -->
+<ConfirmModal
+  isOpen={confirmDiscardChanges}
+  title="Modifications non enregistrées"
+  message="Vous avez des modifications non enregistrées. Voulez-vous vraiment fermer ?"
+  confirmLabel="Fermer sans enregistrer"
+  cancelLabel="Continuer l'édition"
+  onConfirm={discardAndClose}
+  onCancel={() => (confirmDiscardChanges = false)}
 />

@@ -22,6 +22,7 @@
  *  - paramètres : dirty dérivé d'une baseline (save → Enregistrer inactif),
  *    une mise à jour distante ne réinitialise pas la saisie ; vider
  *    description/ville les efface côté serveur
+ *  - fermeture : dirty → confirmation (boutons et croix), propre → directe
  */
 
 const teamsStoreMock = vi.hoisted(() => ({
@@ -177,7 +178,7 @@ describe("TeamDetailModal — gating owner", () => {
 });
 
 describe("TeamDetailModal — paramètres", () => {
-  it("enregistre description et ville, sans location", async () => {
+  it("enregistre les champs modifiés, sans location", async () => {
     const team = makeTeam({
       members: [ME_OWNER, MARION],
       description: "La brigade",
@@ -202,8 +203,8 @@ describe("TeamDetailModal — paramètres", () => {
     await vi.waitFor(() => {
       expect(teamsStoreMock.updateTeam).toHaveBeenCalledWith(
         TEST_TEAM_ID,
-        "Team One",
-        { description: "Nouvelle brigade", city: "Lyon" },
+        undefined,
+        { description: "Nouvelle brigade" },
       );
     });
   });
@@ -255,6 +256,53 @@ describe("TeamDetailModal — paramètres", () => {
     });
 
     expect(save.disabled).toBe(true);
+  });
+
+  it("n'envoie pas les champs non modifiés (mise à jour distante préservée)", async () => {
+    const team = makeTeam({
+      members: [ME_OWNER, MARION],
+      description: "La brigade",
+      city: "Lyon",
+    });
+    const { target } = mountModal(team);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!description) throw new Error("Zone description introuvable");
+
+    // B change la description pendant que A édite le nom.
+    teamsById.set(
+      TEST_TEAM_ID,
+      makeTeam({
+        members: [ME_OWNER, MARION],
+        description: "MAJ distante",
+        city: "Lyon",
+      }),
+    );
+    flushSync();
+
+    const name = target.querySelector<HTMLInputElement>(
+      'input[placeholder="Ex: Équipe Marketing"]',
+    );
+    if (!name) throw new Error("Champ nom introuvable");
+    setInputValue(name, "Nouveau nom");
+
+    getByText(target, "button", "Enregistrer").click();
+
+    await vi.waitFor(() => {
+      expect(teamsStoreMock.updateTeam).toHaveBeenCalledWith(
+        TEST_TEAM_ID,
+        "Nouveau nom",
+        {},
+      );
+    });
+    // Les champs non envoyés sont relus depuis l'état persisté : la valeur
+    // distante n'a pas été écrasée par la valeur d'ouverture.
+    await vi.waitFor(() => {
+      expect(description.value).toBe("MAJ distante");
+    });
   });
 
   it("une mise à jour de la team pendant la saisie ne réinitialise pas le formulaire", () => {
@@ -312,10 +360,74 @@ describe("TeamDetailModal — paramètres", () => {
     await vi.waitFor(() => {
       expect(teamsStoreMock.updateTeam).toHaveBeenCalledWith(
         TEST_TEAM_ID,
-        "Team One",
+        undefined,
         { description: "", city: "" },
       );
     });
+  });
+});
+
+describe("TeamDetailModal — fermeture", () => {
+  it("fermeture propre : ferme sans confirmation", () => {
+    const { target, onClose } = mountModal(OWNER_TEAM);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    getByText(target, "button", "Annuler").click();
+    flushSync();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(queryByText(target, "button", "Fermer sans enregistrer")).toBeNull();
+  });
+
+  it("fermeture avec dirty : confirmation, annulation puis confirmation", () => {
+    const { target, onClose } = mountModal(OWNER_TEAM);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!description) throw new Error("Zone description introuvable");
+    setInputValue(description, "Saisie non enregistrée");
+
+    getByText(target, "button", "Annuler").click();
+    flushSync();
+
+    expect(onClose).not.toHaveBeenCalled();
+    getByText(target, "button", "Continuer l'édition").click();
+    flushSync();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(queryByText(target, "button", "Fermer sans enregistrer")).toBeNull();
+
+    getByText(target, "button", "Annuler").click();
+    flushSync();
+    getByText(target, "button", "Fermer sans enregistrer").click();
+    flushSync();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("la croix du header passe aussi par le garde", () => {
+    const { target, onClose } = mountModal(OWNER_TEAM);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!description) throw new Error("Zone description introuvable");
+    setInputValue(description, "Saisie non enregistrée");
+
+    const close = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Retour"]',
+    );
+    if (!close) throw new Error("Croix du header introuvable");
+    close.click();
+    flushSync();
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      queryByText(target, "button", "Fermer sans enregistrer"),
+    ).not.toBeNull();
   });
 });
 

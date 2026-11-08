@@ -5,12 +5,13 @@
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
-> **surprenants** du couplage schéma / règles / app. Il ne remplace pas
-> `.agents/plans/1_pocketbase-schema.md` (détail des règles par collection).
+> **surprenants** du couplage schéma / règles / app. Les règles font foi dans
+> `pocketbase/pb_migrations/` ; `.agents/plans/1_pocketbase-schema.md` en décrit
+> le modèle d'ensemble.
 
 ## Vue d'ensemble
 
-13 collections applicatives. Modèle d'accès dominant : règles OR
+16 collections applicatives (+ `users` built-in). Modèle d'accès dominant : règles OR
 `teams.members ~` / `guestUsers ~` / `createdBy =` (le `~` sur relation
 multi se traduit en LIKE sur JSON — non indexable, mesuré : voir
 `1791333000_query_indexes.js`). Index requêtes posés par cette même
@@ -34,6 +35,7 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 | `locks`          | pb-locks.ts (PK directe) | auth ; update = owner ou lock vide/expiré (takeover)                              |
 | `share_links`    | pb-invitations.ts        | strictement `createdBy =`                                                         |
 | `notifications`  | **aucun**                | self-only sur toutes les opérations                                               |
+| `deletions`      | canal `deletions`        | lecture par grant ; écriture `null`                                               |
 
 ## Collection `teams` — autorité `owners`
 
@@ -101,10 +103,13 @@ ses membres.
    lit ni ne l'écrit plus — les todos vivent dans la collection `event_todos`
    (un record par todo, ids conservés par l'import one-shot). Aucun dual-write :
    le JSON est figé à l'état de la bascule.
-2. **`categories.updateRule`/`deleteRule` = None** : personne (même
-   superuser via API rules) ne peut modifier une catégorie par l'API —
-   le create est ouvert à tout authentifié. Asymétrie create vs
-   update/delete à valider comme intentionnelle.
+2. **`categories` : asymétrie create vs update/delete assumée** —
+   `createRule = '@request.auth.id != ""'`, `updateRule`/`deleteRule` restent
+   `null` : la création est ouverte à tout authentifié, mais la modification et
+   la suppression sont réservées au superuser ou aux migrations (les
+   superusers contournent les API rules). L'app crée des catégories
+   (`CreateCategoryModal`) mais ne les modifie ni ne les supprime ;
+   la lecture reste publique (`listRule`/`viewRule` vides).
 3. **Lecture publique** `recipes` / `ingredients` / `categories` :
    `listRule`/`viewRule` vides = accessibles sans authentification.
    Héritage de l'ère Hugo (recettes = contenu public). `recipes` est en

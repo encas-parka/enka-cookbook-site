@@ -12,6 +12,7 @@
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import AuthModal from "$lib/components/AuthModal.svelte";
   import { PartyPopper, TriangleAlert } from "@lucide/svelte";
+  import { describeAuthError } from "$lib/utils/sync-error-messages";
 
   const SESSION_STORAGE_KEY = "pending_join_link";
 
@@ -106,8 +107,7 @@
       }, 1500);
     } catch (err: any) {
       step = "error";
-      errorMsg =
-        err.message || "Ce lien d'invitation est invalide ou a expiré.";
+      errorMsg = describeAuthError(err, "join");
     }
   }
 </script>

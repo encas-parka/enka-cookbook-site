@@ -220,7 +220,7 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
       () => false,
     );
 
-    expect(outcome).toBe(false);
+    expect(outcome).toBe("suspended");
     expect(revalidate).not.toHaveBeenCalled();
     expect(initial).not.toHaveBeenCalled();
     expect(await db.events.count()).toBe(1);

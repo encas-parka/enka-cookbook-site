@@ -7,6 +7,7 @@
     readResetTokenEmail,
   } from "$lib/services/pb-auth";
   import { navigate, route } from "$lib/router";
+  import { describeAuthError } from "$lib/utils/sync-error-messages";
 
   import {
     AlertCircle,
@@ -89,16 +90,7 @@
       }, 3000);
     } catch (error: any) {
       console.error("Erreur réinitialisation:", error);
-      if (
-        error.status === 400 ||
-        error.message?.includes("Invalid") ||
-        error.message?.includes("expired")
-      ) {
-        errorMessage =
-          "Ce lien est invalide ou a expiré. Veuillez refaire une demande.";
-      } else {
-        errorMessage = error.message || "Erreur lors de la réinitialisation";
-      }
+      errorMessage = describeAuthError(error, "reset-confirm");
     } finally {
       isLoading = false;
     }

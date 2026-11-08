@@ -7,6 +7,7 @@
   import { fade } from "svelte/transition";
   import { navigate, route } from "$lib/router";
   import { confirmVerification } from "$lib/services/pb-auth";
+  import { describeAuthError } from "$lib/utils/sync-error-messages";
 
   let status = $state<"loading" | "success" | "error">("loading");
   let message = $state("");
@@ -38,10 +39,7 @@
     } catch (error) {
       console.error("Erreur lors de la vérification:", error);
       status = "error";
-      message =
-        error instanceof Error
-          ? error.message
-          : "Une erreur est survenue lors de la vérification. Le lien a peut-être expiré.";
+      message = describeAuthError(error, "verify");
     }
   });
 

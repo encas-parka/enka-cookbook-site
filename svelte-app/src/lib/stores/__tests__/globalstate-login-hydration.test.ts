@@ -27,10 +27,10 @@
  *  - la promesse résout sans attendre la phase réseau (et avant les signaux
  *    SSE, qui n'ont pas à retarder l'affichage) ;
  *  - au point de résolution, la purge d'identité est terminée ;
- *  - une phase réseau en échec donne `hydration === false`, la session reste
- *    ouverte (mode hors ligne) ;
+ *  - une phase réseau en échec donne `hydration === "incomplete"`, la
+ *    session reste ouverte (mode hors ligne) ;
  *  - ce verdict survit à la fin de la phase : un lecteur tardif ne relit pas
- *    un `true` par défaut ;
+ *    un succès par défaut ;
  *  - un autre compte pendant l'hydratation repart d'une hydratation neuve
  *    (purge + fetch), au lieu de réutiliser celle du précédent ;
  *  - logout pendant l'hydratation : aucune souscription realtime ;
@@ -234,7 +234,7 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     expect(globalState.isAuthenticated).toBe(true);
 
     gate.resolve();
-    expect(await globalState.hydration).toBe(true);
+    expect(await globalState.hydration).toBe("complete");
     expect(openSessionRealtimeMock).toHaveBeenCalledTimes(1);
   });
 
@@ -255,11 +255,11 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     expect(localStorage.getItem(CACHE_OWNER_KEY)).toBe(authMock.USER_A.id);
 
     gate.resolve();
-    expect(await globalState.hydration).toBe(true);
+    expect(await globalState.hydration).toBe("complete");
     expect(globalState.authError).toBeNull();
   });
 
-  it("phase réseau en échec : hydration false, session conservée", async () => {
+  it("phase réseau en échec : hydration incomplete, session conservée", async () => {
     seedServerEventsForUserA();
     authMock.set(authMock.USER_A);
     vi.spyOn(materielStore, "syncInitial").mockRejectedValue(
@@ -268,7 +268,7 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
 
     await globalState.refreshAuthAfterLogin();
 
-    expect(await globalState.hydration).toBe(false);
+    expect(await globalState.hydration).toBe("incomplete");
     expect(globalState.isAuthenticated).toBe(true);
     // L'échec réseau n'est pas une erreur d'auth : l'issue se lit sur le
     // verdict d'hydratation (toast différé), authError reste réservé à l'auth.
@@ -291,11 +291,11 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     );
 
     await globalState.refreshAuthAfterLogin();
-    expect(await globalState.hydration).toBe(false);
+    expect(await globalState.hydration).toBe("incomplete");
 
     // Lecteur tardif (page rouverte une fois la sync terminée) : le verdict
-    // ne doit pas retomber sur un `true` par défaut.
-    expect(await globalState.hydration).toBe(false);
+    // ne doit pas retomber sur un succès par défaut.
+    expect(await globalState.hydration).toBe("incomplete");
   });
 
   it("un autre compte pendant l'hydratation repart d'une hydratation neuve", async () => {
@@ -322,7 +322,7 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     expect(localStorage.getItem(CACHE_OWNER_KEY)).toBe(authMock.USER_B.id);
 
     gate.resolve();
-    expect(await globalState.hydration).toBe(true);
+    expect(await globalState.hydration).toBe("complete");
     expect(syncSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -334,7 +334,7 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     await globalState.logout();
     await pending;
 
-    expect(await globalState.hydration).toBe(false);
+    expect(await globalState.hydration).toBe("superseded");
     expect(openSessionRealtimeMock).not.toHaveBeenCalled();
     expect(globalState.isAuthenticated).toBe(false);
   });

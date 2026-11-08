@@ -362,7 +362,7 @@ describe("resync — périmètres et réconciliation unique", () => {
 });
 
 describe("startSession — le même chemin boot = login", () => {
-  it("échec de la phase réseau → false, « unreachable », lot réconcilié quand même (C3)", async () => {
+  it("échec de la phase réseau → incomplete, « unreachable », lot réconcilié quand même (C3)", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {
       caps: {
@@ -378,14 +378,14 @@ describe("startSession — le même chemin boot = login", () => {
       () => false,
     );
 
-    expect(outcome).toBe(false);
+    expect(outcome).toBe("incomplete");
     expect(statuses).toEqual(["unreachable"]);
     // Un direct déclaré hors ligne portera les données du resync à venir :
     // le lot est réconcilié même quand la phase réseau échoue.
     expect(sessionState.reconciles).toBeGreaterThanOrEqual(1);
   });
 
-  it("succès → true, aucun statut écrit", async () => {
+  it("succès → complete, aucun statut écrit", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {
       caps: {
@@ -399,11 +399,11 @@ describe("startSession — le même chemin boot = login", () => {
       () => false,
     );
 
-    expect(outcome).toBe(true);
+    expect(outcome).toBe("complete");
     expect(statuses).toEqual([]);
   });
 
-  it("session remplacée en vol (isStale) → false, rien réconcilié, rien affiché", async () => {
+  it("session remplacée en vol (isStale) → superseded, rien réconcilié, rien affiché", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {
       caps: {
@@ -419,7 +419,7 @@ describe("startSession — le même chemin boot = login", () => {
       () => true,
     );
 
-    expect(outcome).toBe(false);
+    expect(outcome).toBe("superseded");
     // La session n'est plus la bonne : pas de verdict affiché pour elle.
     expect(statuses).toEqual([]);
     expect(sessionState.reconciles).toBe(0);
@@ -447,7 +447,7 @@ describe("startSession — le même chemin boot = login", () => {
       () => false,
     );
 
-    expect(outcome).toBe(true);
+    expect(outcome).toBe("complete");
     expect(publik.syncInitial).toHaveBeenCalledTimes(1);
     expect(prive.syncInitial).not.toHaveBeenCalled();
     expect(scoped.syncInitial).not.toHaveBeenCalled();
@@ -471,7 +471,7 @@ describe("startSession — le même chemin boot = login", () => {
       () => false,
     );
 
-    expect(outcome).toBe(false);
+    expect(outcome).toBe("incomplete");
     expect(statuses).toEqual(["unreachable"]);
   });
 
@@ -527,7 +527,7 @@ describe("startSession — le même chemin boot = login", () => {
       () => stale,
     );
 
-    expect(outcome).toBe(false);
+    expect(outcome).toBe("superseded");
     expect(participant.syncInitial).not.toHaveBeenCalled();
     expect(closeSessionRealtime).toHaveBeenCalledTimes(1);
   });
@@ -546,7 +546,7 @@ describe("startSession — le même chemin boot = login", () => {
       () => false,
     );
 
-    expect(outcome).toBe(true);
+    expect(outcome).toBe("complete");
     expect(statuses).toEqual(["realtime-unavailable"]);
   });
 
@@ -568,7 +568,7 @@ describe("startSession — le même chemin boot = login", () => {
       () => false,
     );
 
-    expect(outcome).toBe(false);
+    expect(outcome).toBe("incomplete");
     expect(statuses).toEqual(["unreachable"]);
   });
 });
@@ -902,7 +902,7 @@ describe("refresh proactif — préambule de session et de resync", () => {
     expect(refreshAuthToken).not.toHaveBeenCalled();
   });
 
-  it("startSession : refresh refusé → session avortée (false), aucune phase lancée", async () => {
+  it("startSession : refresh refusé → session avortée (refused), aucune phase lancée", async () => {
     const { registry, statuses, refreshAuthToken, onAuthError, orchestrator } =
       makeHarness();
     const participant = stubParticipant("a", {
@@ -919,13 +919,13 @@ describe("refresh proactif — préambule de session et de resync", () => {
       () => false,
     );
 
-    expect(outcome).toBe(false);
+    expect(outcome).toBe("refused");
     expect(onAuthError).toHaveBeenCalledTimes(1);
     expect(participant.syncInitial).not.toHaveBeenCalled();
     expect(statuses).toEqual([]);
   });
 
-  it("startSession : token en marge, refresh ok → phases nominales, issue true", async () => {
+  it("startSession : token en marge, refresh ok → phases nominales, issue complete", async () => {
     const { registry, statuses, refreshAuthToken, onAuthError, orchestrator } =
       makeHarness();
     const participant = stubParticipant("a", {
@@ -942,7 +942,7 @@ describe("refresh proactif — préambule de session et de resync", () => {
     );
 
     expect(refreshAuthToken).toHaveBeenCalledTimes(1);
-    expect(outcome).toBe(true);
+    expect(outcome).toBe("complete");
     expect(onAuthError).not.toHaveBeenCalled();
     expect(statuses).toEqual([]);
   });
@@ -995,7 +995,7 @@ describe("401 remontés par les fetchs de phase", () => {
     expect(statuses).toEqual(["unreachable"]);
   });
 
-  it("startSession : un syncInitial en 401 → onAuthError, false, aucun statut", async () => {
+  it("startSession : un syncInitial en 401 → onAuthError, refused, aucun statut", async () => {
     const { registry, statuses, onAuthError, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {
       caps: {
@@ -1011,7 +1011,7 @@ describe("401 remontés par les fetchs de phase", () => {
       () => false,
     );
 
-    expect(outcome).toBe(false);
+    expect(outcome).toBe("refused");
     expect(onAuthError).toHaveBeenCalledTimes(1);
     expect(statuses).toEqual([]);
   });
@@ -1141,9 +1141,9 @@ describe("400/403/404 — ni session expirée ni serveur injoignable", () => {
       () => false,
     );
 
-    // Session ouverte mais incomplète — la synchronisation d'arrière-plan ne
-    // doit pas interrompre l'utilisateur.
-    expect(outcome).toBe(false);
+    // Session ouverte malgré l'accès refusé — la synchronisation
+    // d'arrière-plan ne doit pas interrompre l'utilisateur.
+    expect(outcome).toBe("forbidden");
     expect(onAuthError).not.toHaveBeenCalled();
     expect(sessionState.reconciles).toBeGreaterThanOrEqual(1);
     expect(statuses).toEqual([]);
@@ -1404,7 +1404,7 @@ describe("suspension — transition d'identité externe", () => {
     );
     await orchestrator.performResync(false, "online");
 
-    expect(outcome).toBe(false);
+    expect(outcome).toBe("suspended");
     expect(participant.syncInitial).not.toHaveBeenCalled();
     expect(participant.syncRevalidate).not.toHaveBeenCalled();
     expect(statuses).toEqual([]);
@@ -1455,7 +1455,7 @@ describe("suspension — transition d'identité externe", () => {
       { userId: "user123456789" },
       () => false,
     );
-    expect(outcome).toBe(true);
+    expect(outcome).toBe("complete");
     expect(participant.syncInitial).toHaveBeenCalledTimes(1);
   });
 });
@@ -1539,5 +1539,118 @@ describe("fraîcheur — lastSyncAt et verdict de passe", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("startSession — union discriminée à la frontière", () => {
+  it("les quatre causes réseau sortent distinctes et sont enregistrées", async () => {
+    const cases: Array<{
+      label: string;
+      error: () => unknown;
+      expected: NetworkPhaseOutcome;
+    }> = [
+      { label: "transport", error: networkFailure, expected: "incomplete" },
+      { label: "401", error: () => authRefusal(401), expected: "refused" },
+      {
+        label: "403",
+        error: () => forbiddenFailure(403),
+        expected: "forbidden",
+      },
+    ];
+
+    for (const { label, error, expected } of cases) {
+      const { registry, passes, orchestrator } = makeHarness();
+      registry.register(
+        stubParticipant("a", {
+          caps: {
+            syncInitial: vi.fn(async () => {
+              throw error();
+            }),
+          },
+        }),
+      );
+
+      const outcome = await orchestrator.startSession(
+        { userId: "user123456789" },
+        () => false,
+      );
+
+      expect(outcome, label).toBe(expected);
+      expect(orchestrator.lastOutcome, label).toBe(expected);
+      expect(passes.at(-1)?.outcome, label).toBe(expected);
+    }
+
+    // Quatrième cause : la passe complète, sans erreur.
+    const { registry, passes, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncInitial: vi.fn(async () => {}) } }),
+    );
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+    expect(outcome).toBe("complete");
+    expect(orchestrator.lastOutcome).toBe("complete");
+    expect(passes.at(-1)?.outcome).toBe("complete");
+  });
+
+  it("session remplacée → superseded, sans passe ni écrasement de lastOutcome", async () => {
+    const { registry, passes, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncInitial: vi.fn(async () => {}) } }),
+    );
+
+    // Une première session complète pose le verdict de référence.
+    await orchestrator.startSession({ userId: "user123456789" }, () => false);
+    expect(orchestrator.lastOutcome).toBe("complete");
+    const passesBefore = passes.length;
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => true,
+    );
+
+    expect(outcome).toBe("superseded");
+    expect(orchestrator.lastOutcome).toBe("complete");
+    expect(passes).toHaveLength(passesBefore);
+  });
+
+  it("session suspendue → suspended, sans passe ni écrasement de lastOutcome", async () => {
+    const { registry, passes, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncInitial: vi.fn(async () => {}) } }),
+    );
+
+    await orchestrator.startSession({ userId: "user123456789" }, () => false);
+    expect(orchestrator.lastOutcome).toBe("complete");
+    const passesBefore = passes.length;
+
+    await orchestrator.suspend();
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe("suspended");
+    expect(orchestrator.lastOutcome).toBe("complete");
+    expect(passes).toHaveLength(passesBefore);
+  });
+
+  it("un refus de refresh proactif enregistre une passe refused", async () => {
+    const { registry, passes, refreshAuthToken, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", { caps: { syncInitial: vi.fn(async () => {}) } }),
+    );
+    authState.token = makeAuthToken(-24 * 3600);
+    refreshAuthToken.mockRejectedValue(authRefusal(401));
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe("refused");
+    expect(orchestrator.lastOutcome).toBe("refused");
+    expect(passes.at(-1)?.outcome).toBe("refused");
   });
 });

@@ -122,6 +122,16 @@ export type OrchestratorStatus =
 export type NetworkPhaseOutcome =
   "complete" | "refused" | "forbidden" | "incomplete";
 
+/**
+ * Issue d'un démarrage de session : le verdict réseau quand une passe a eu
+ * lieu, ou la cause de la sortie anticipée — `"suspended"` (session gelée par
+ * une transition d'identité externe) ou `"superseded"` (session remplacée en
+ * vol avant toute passe). Les sorties anticipées n'écrivent pas de verdict de
+ * passe : elles ne doivent pas être confondues avec un mode hors ligne.
+ */
+export type SessionStartOutcome =
+  NetworkPhaseOutcome | "suspended" | "superseded";
+
 /** Opération qui a produit l'erreur — la classification du `400` en dépend. */
 type AuthOperation = "authRefresh" | "fetch";
 
@@ -272,19 +282,22 @@ export class SessionOrchestrator {
    * se charge au flux page event), puis realtime et extensions pour une
    * session authentifiée.
    *
-   * Retourne l'issue de la phase réseau (`true` = complet) — consommée par
-   * le feedback d'hydratation de l'app ; une session incomplète est une
-   * session en mode hors ligne, pas un échec d'authentification.
-   * `isStale` discard une session remplacée en vol sans connaître
-   * l'identité : la suite est alors abandonnée sans souscrire ni afficher.
+   * Retourne l'issue : le verdict de la phase réseau (`complete`, `refused`,
+   * `forbidden`, `incomplete`) quand elle a eu lieu, ou la cause de la sortie
+   * anticipée (`suspended`, `superseded`) quand aucune passe n'a été
+   * enregistrée. Consommée par le feedback d'hydratation de l'app ; une
+   * session incomplète est un mode hors ligne, pas un échec
+   * d'authentification. `isStale` discard une session remplacée en vol sans
+   * connaître l'identité : la suite est alors abandonnée sans souscrire ni
+   * afficher.
    */
   async startSession(
     identity: { userId: string | null },
     isStale: () => boolean,
-  ): Promise<boolean> {
+  ): Promise<SessionStartOutcome> {
     if (this.#isSuspended) {
       console.warn("[sync] Session suspendue — démarrage ignoré");
-      return false;
+      return "suspended";
     }
     this.#sessionClosed = false;
     this.#sessionGeneration++;
@@ -302,9 +315,13 @@ export class SessionOrchestrator {
     // la modale via onAuthError ; armer le realtime d'un token mort ne
     // servirait à rien.
     if ((await this.#proactiveAuthRefresh(authenticated)) === "refused") {
-      return false;
+      // Le refus tient lieu de passe pour cette session : sans
+      // `#recordPass`, `lastOutcome` resterait celui d'une session
+      // précédente et le canal de fraîcheur mentirait sur celle-ci.
+      this.#recordPass("refused");
+      return "refused";
     }
-    if (isStale()) return false;
+    if (isStale()) return "superseded";
 
     // Signaux SSE : l'orchestrateur ouvre le cycle de vie de la connexion
     // (ADR 0007 §1). Branchés avant la phase réseau — donc avant toute
@@ -317,7 +334,7 @@ export class SessionOrchestrator {
       // avant que le subscribe `PB_CONNECT` ne se résolve.
       if (isStale()) {
         closeSessionRealtime();
-        return false;
+        return "superseded";
       }
     }
 
@@ -333,7 +350,7 @@ export class SessionOrchestrator {
 
     if (isStale()) {
       console.log("[sync] Session remplacée en vol — abandon sans souscrire");
-      return false;
+      return "superseded";
     }
 
     const outcome = this.#handleNetworkPhase(results, {
@@ -343,11 +360,11 @@ export class SessionOrchestrator {
         `[sync] Phase réseau de session incomplète: ${failures} participant(s) en échec`,
     });
     this.#recordPass(outcome);
-    if (outcome === "refused") return false;
+    if (outcome === "refused") return outcome;
     // `forbidden` ne coupe pas la session : un refus de permission sur
     // l'arrière-plan ne doit pas interrompre l'application — le realtime
-    // s'arme quand même et la passe se solde par `false` (session ouverte,
-    // données partielles).
+    // s'arme quand même et la passe se solde par `forbidden` (session
+    // ouverte, données partielles).
 
     // Phase 3 : realtime. Les déclarations de portée ont été créées par le
     // chemin de données des participants (`loadCache`, exécuté avant cette
@@ -368,7 +385,7 @@ export class SessionOrchestrator {
       }
     }
 
-    return outcome === "complete";
+    return outcome;
   }
 
   /**

@@ -135,6 +135,95 @@ export function describeActionError(err: unknown): string {
   return ACTION_MESSAGES[classifyError(err)];
 }
 
+// =============================================================================
+// CANAL D'AUTHENTIFICATION
+// =============================================================================
+
+/**
+ * Opération d'authentification en cours — le statut seul ne suffit pas à
+ * choisir un message : un `400` de login est un couple email/mot de passe
+ * invalide, un `400` de confirmation de lien est un lien mort.
+ */
+export type AuthErrorKind =
+  | "login"
+  | "register"
+  | "reset-request"
+  | "reset-confirm"
+  | "verify"
+  | "join"
+  | "generic";
+
+const AUTH_DUPLICATE_EMAIL_MESSAGE = "Un compte avec cet email existe déjà.";
+const AUTH_BAD_CREDENTIALS_MESSAGE = "Email ou mot de passe incorrect.";
+const AUTH_RESET_LINK_MESSAGE =
+  "Ce lien est invalide ou a expiré. Veuillez refaire une demande.";
+const AUTH_VERIFY_LINK_MESSAGE =
+  "Ce lien de vérification est invalide ou a expiré. Veuillez refaire une demande.";
+const AUTH_JOIN_LINK_MESSAGE = "Ce lien d'invitation est invalide ou a expiré.";
+const AUTH_NETWORK_MESSAGE = "Serveur injoignable — vérifiez votre connexion.";
+const AUTH_RATE_LIMIT_MESSAGE = "Trop de tentatives — réessayez plus tard.";
+const AUTH_SESSION_MESSAGE = "Votre session a expiré. Reconnectez-vous.";
+const AUTH_FORBIDDEN_MESSAGE = "Accès refusé.";
+const AUTH_SERVER_MESSAGE = "Erreur serveur — réessayez plus tard.";
+
+/** Repli du canal d'authentification : la cause est inconnue, pas le formulaire. */
+export const AUTH_FALLBACK_MESSAGE = "L'authentification a échoué. Réessayez.";
+
+/**
+ * Email déjà pris, lu sur le **code** de validation PocketBase et jamais sur le
+ * texte : `response.data` est un objet champ → erreur, où le conflit d'unicité
+ * porte `code === "validation_not_unique"`.
+ */
+export function isDuplicateEmailError(err: unknown): boolean {
+  if (statusOf(err) !== 400) return false;
+
+  const data = (err as { response?: { data?: unknown } } | null | undefined)
+    ?.response?.data;
+  if (data === null || typeof data !== "object") return false;
+
+  return Object.values(data as Record<string, unknown>).some(
+    (field) =>
+      (field as { code?: unknown } | null | undefined)?.code ===
+      "validation_not_unique",
+  );
+}
+
+/**
+ * Message utilisateur d'un échec d'authentification. Le statut et les codes
+ * PocketBase décident ; le message du SDK (`Invalid credentials.`) n'atteint
+ * jamais l'écran.
+ *
+ * L'ordre importe : l'annulation et le doublon d'email d'abord (ils portent une
+ * information métier), puis le transport, puis les statuts transverses, enfin
+ * les liens morts propres à l'opération.
+ */
+export function describeAuthError(
+  err: unknown,
+  kind: AuthErrorKind = "generic",
+): string {
+  if (isAbort(err)) return AUTH_FALLBACK_MESSAGE;
+  if (isDuplicateEmailError(err)) return AUTH_DUPLICATE_EMAIL_MESSAGE;
+
+  const status = statusOf(err);
+
+  if (status === 0 || (status === undefined && err instanceof TypeError)) {
+    return AUTH_NETWORK_MESSAGE;
+  }
+  if (status === 429) return AUTH_RATE_LIMIT_MESSAGE;
+  if (status === 401) return AUTH_SESSION_MESSAGE;
+  if (status === 403) return AUTH_FORBIDDEN_MESSAGE;
+  if (status !== undefined && status >= 500) return AUTH_SERVER_MESSAGE;
+
+  if (status === 400 && kind === "login") return AUTH_BAD_CREDENTIALS_MESSAGE;
+  if (status === 400 || status === 404) {
+    if (kind === "reset-confirm") return AUTH_RESET_LINK_MESSAGE;
+    if (kind === "verify") return AUTH_VERIFY_LINK_MESSAGE;
+    if (kind === "join") return AUTH_JOIN_LINK_MESSAGE;
+  }
+
+  return AUTH_FALLBACK_MESSAGE;
+}
+
 /**
  * Message de l'écran fatal de démarrage. Aucun cache n'est rendu à ce point :
  * les formulations de sync (« données du cache », « reconnectez-vous ») y

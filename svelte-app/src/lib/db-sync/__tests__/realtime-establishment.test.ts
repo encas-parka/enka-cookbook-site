@@ -178,7 +178,7 @@ describe("soumission en attente — le verdict de resync ne dégrade pas", () =>
       () => false,
     );
 
-    expect(outcome).toBe(true);
+    expect(outcome).toBe("complete");
     // Le premier `declare` a lancé le lot, le second est posé pendant le
     // vol : l'un est soumis, l'autre en file du second lot. Les deux sont
     // « en attente », aucun n'est mort.

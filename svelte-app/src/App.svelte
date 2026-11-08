@@ -55,7 +55,7 @@
               () => globalState.userId !== userId,
             );
           })
-          .then((complete) => {
+          .then((outcome) => {
             // Session expirée : le callback onAuthError a déjà ouvert la
             // modale bloquante — le toast « Mode hors ligne » serait un
             // mensonge (le serveur est joignable, il refuse la session).
@@ -68,8 +68,7 @@
               return;
             }
 
-            const outcome = sessionOrchestrator.lastOutcome;
-            if (complete) {
+            if (outcome === "complete") {
               toastService.update(syncToastId, {
                 state: "success",
                 message: "Données mises à jour",
@@ -89,12 +88,16 @@
                 message: "Session expirée",
                 autoCloseDelay: 3000,
               });
-            } else {
+            } else if (outcome === "incomplete") {
               toastService.update(syncToastId, {
                 state: "warning",
                 message: "Mode hors ligne : données mises en cache",
                 autoCloseDelay: 5000,
               });
+            } else {
+              // Session remplacée ou suspendue en vol : le toast d'attente
+              // n'a plus de sujet, aucun message ne doit s'afficher.
+              toastService.dismiss(syncToastId);
             }
 
             setTimeout(() => {
@@ -196,12 +199,19 @@
     }
 
     // Feedback différé : la navigation est immédiate, ce toast ne s'affiche
-    // qu'une fois les données réellement à jour (ou hors ligne assumé).
-    void globalState.hydration.then((complete) => {
+    // qu'une fois les données réellement à jour (ou hors ligne assumé, session
+    // morte, accès refusé). Une hydratation remplacée/suspendue n'annonce rien.
+    void globalState.hydration.then((outcome) => {
       if (!globalState.isAuthenticated) return;
-      if (complete) {
+      if (outcome === "complete") {
         toastService.success("Vos données sont à jour");
-      } else {
+      } else if (outcome === "forbidden") {
+        toastService.warning("Accès refusé : données mises en cache", {
+          autoCloseDelay: 5000,
+        });
+      } else if (outcome === "refused") {
+        toastService.warning("Session expirée", { autoCloseDelay: 3000 });
+      } else if (outcome === "incomplete") {
         toastService.warning("Mode hors ligne : données mises en cache", {
           autoCloseDelay: 5000,
         });

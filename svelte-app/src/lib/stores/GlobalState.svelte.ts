@@ -17,6 +17,7 @@ import {
   syncRegistry,
   SessionOrchestrator,
 } from "$lib/db-sync/pb-sync";
+import type { SessionStartOutcome } from "$lib/db-sync/session-orchestrator";
 import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import {
   getSessionRealtime,
@@ -24,6 +25,7 @@ import {
 } from "$lib/db-sync/session-realtime";
 import { wireRealtimePresence } from "./realtime-presence";
 import { route } from "$lib/router";
+import { describeAuthError } from "$lib/utils/sync-error-messages";
 
 /**
  * Marqueur localStorage de l'identité qui a produit le cache Dexie courant.
@@ -137,11 +139,11 @@ class GlobalState {
   // `#localReadyFor` = identité de l'hydratation en vol : une présence seule
   // ne suffit pas, un autre compte doit repartir d'une purge et d'un fetch
   // propres. `#hydrationOutcome` = dernière issue connue, pour qu'un lecteur
-  // tardif ne lise pas un `true` par défaut.
+  // tardif ne lise pas un succès par défaut.
   #localReady: Promise<void> | null = null;
   #localReadyFor: string | null = null;
-  #hydration: Promise<boolean> | null = null;
-  #hydrationOutcome: boolean | null = null;
+  #hydration: Promise<SessionStartOutcome | null> | null = null;
+  #hydrationOutcome: SessionStartOutcome | null = null;
   // Fermeture de session en cours : une hydratation qui atteint sa phase
   // réseau pendant le teardown est périmée (aucune souscription pour un
   // compte sortant), même si `#user` n'est pas encore remis à null.
@@ -293,8 +295,7 @@ class GlobalState {
       }
     } catch (error) {
       this.#user = null;
-      this.#authError =
-        error instanceof Error ? error.message : "Erreur d'authentification";
+      this.#authError = describeAuthError(error, "generic");
 
       console.log("[GlobalState] Utilisateur non connecté");
     } finally {
@@ -347,15 +348,22 @@ class GlobalState {
   }
 
   /**
-   * Résout à la fin de la phase réseau (`true` = tous les stores à jour).
-   * Ne rejette jamais : une sync incomplète se lit comme une session en mode
-   * hors ligne, pas comme un login raté.
+   * Résout à la fin de la phase réseau avec son issue (`complete` = tous les
+   * stores à jour ; `incomplete` = mode hors ligne assumé ; `refused` =
+   * session morte ; `forbidden` = accès refusé aux données). `null` quand
+   * aucune hydratation n'a eu lieu. Ne rejette jamais : une sync incomplète
+   * se lit comme une session en mode hors ligne, pas comme un login raté.
    *
    * L'issue reste lisible après coup : une fois la phase terminée, la
    * promesse n'existe plus mais `#hydrationOutcome` porte le même verdict.
    */
-  get hydration(): Promise<boolean> {
-    return this.#hydration ?? Promise.resolve(this.#hydrationOutcome ?? true);
+  get hydration(): Promise<SessionStartOutcome | null> {
+    return this.#hydration ?? Promise.resolve(this.#hydrationOutcome);
+  }
+
+  /** Dernière issue d'hydratation connue, ou null avant toute hydratation. */
+  get hydrationOutcome(): SessionStartOutcome | null {
+    return this.#hydrationOutcome;
   }
 
   /**
@@ -407,20 +415,19 @@ class GlobalState {
       // anticipées) : le `finally` ci-dessous le publie, et un `return`
       // prématuré hors du `try` laisserait la promesse et le flag de
       // chargement pendants pour toujours.
-      let outcome = true;
+      let outcome: SessionStartOutcome | null = null;
       try {
         if (!isCurrentUser()) {
-          outcome = false;
+          outcome = "superseded";
           return outcome;
         }
 
         // Phases réseau + realtime + extensions : le chemin unique du boot
-        // et du login (orchestrateur, requêtes registre). L'issue réseau
-        // (`false` = incomplet) est exposée par `hydration` — une session
-        // incomplète reste ouverte en mode hors ligne ; un échec réseau
-        // n'est pas une erreur d'auth, `#authError` reste réservé à
-        // l'authentification. `isStale` = session remplacée en vol (négatif
-        // du guard d'identité).
+        // et du login (orchestrateur, requêtes registre). L'issue est exposée
+        // telle quelle par `hydration` — une session incomplète reste ouverte
+        // en mode hors ligne ; un échec réseau n'est pas une erreur d'auth,
+        // `#authError` reste réservé à l'authentification. `isStale` = session
+        // remplacée en vol (négatif du guard d'identité).
         outcome = await sessionOrchestrator.startSession(
           { userId: user.id },
           () => !isCurrentUser(),
@@ -430,13 +437,14 @@ class GlobalState {
           `[GlobalState] Session prête: ${user.name} (${this.userTeams.length} équipes)`,
         );
       } catch (error) {
-        outcome = false;
+        // Session ouverte, phase réseau interrompue : l'app affiche le cache
+        // local (mode hors ligne), ce n'est pas une erreur d'authentification.
+        outcome = "incomplete";
         console.error(
           "[GlobalState] Synchronisation de session incomplète:",
           error,
         );
-        this.#authError =
-          error instanceof Error ? error.message : "Erreur de réinitialisation";
+        this.#authError = describeAuthError(error, "generic");
       } finally {
         if (this.#localReady === local) {
           this.#localReady = null;

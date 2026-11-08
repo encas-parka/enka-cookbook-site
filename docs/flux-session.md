@@ -262,14 +262,16 @@ de lecture : elle prouve la joignabilité, pas la fraîcheur ; le badge peut
 taire alors que la bannière reste levée. `endSession` remet l'état à zéro ;
 elle ne remplace jamais la StatusBar.
 
-Conséquence côté UI : `startSession` renvoie l'issue **réseau** (`false` =
-session incomplète, mode hors ligne — pas une erreur d'authentification). Une
-sync incomplète n'invalide pas la session ; l'utilisateur garde ses données en
-cache. L'app consulte aussi `lastOutcome` après l'appel : `forbidden` affiche
-un accès refusé (cache conservé), `incomplete` le mode hors ligne, `refused`
-la session expirée. Les sorties anticipées (`isStale`, refresh proactif refusé
-avant la phase réseau) n'ont pas de verdict de phase : la première est un
-abandon de session, la seconde est couverte par `authModal.expired`.
+Conséquence côté UI : `startSession` renvoie l'issue de la session —
+`NetworkPhaseOutcome` quand une passe réseau a eu lieu (`complete`,
+`forbidden`, `refused`, `incomplete`) ou la cause de la sortie anticipée
+(`suspended`, `superseded`). L'app en dérive son message directement :
+`complete` = données à jour, `forbidden` = accès refusé (cache conservé),
+`refused` = session expirée, `incomplete` = mode hors ligne,
+`suspended`/`superseded` = aucun message (session gelée ou remplacée en vol).
+Une sync incomplète n'invalide pas la session ; l'utilisateur garde ses
+données en cache. Plus de relecture de `lastOutcome` à la frontière : ce
+getter reste le canal de fraîcheur/statut, pas le verdict de démarrage.
 
 ## 6. Transitions d'identité inter-onglets
 
@@ -334,6 +336,7 @@ reset d'identité (`auth-mismatch`), recyclage de la socket, puis réconciliatio
 une fois par session ; l'heuristique « enregistrée mais non vivante » a
 disparu. Le registre ne porte plus de capacité realtime et les anciens
 protocoles (`pb-realtime`, wipe global, ré-armement par participant) sont
-supprimés. Reste l'écart `startSession` → booléen : l'union discriminée existe
-dans la lib, il reste à la remonter à la frontière pour que l'app distingue les
-quatre causes de `false`.
+supprimés. L'écart `startSession` → booléen est fermé : `SessionStartOutcome`
+remonte l'union discriminée à la frontière (`complete`, `incomplete`, `refused`,
+`forbidden`, plus `suspended`/`superseded` pour les sorties anticipées), et
+l'app en dérive son message sans reconstruire la cause depuis `lastOutcome`.

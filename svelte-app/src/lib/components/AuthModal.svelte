@@ -16,6 +16,10 @@
     User,
     CircleAlert,
   } from "@lucide/svelte";
+  import {
+    describeAuthError,
+    isDuplicateEmailError,
+  } from "$lib/utils/sync-error-messages";
 
   let {
     isOpen = $bindable(),
@@ -126,7 +130,7 @@
       await onAuth_success();
     } catch (error: any) {
       console.error("Erreur de connexion:", error);
-      errorMessage = error.message || "Erreur lors de la connexion";
+      errorMessage = describeAuthError(error, "login");
     } finally {
       isLoading = false;
     }
@@ -144,11 +148,7 @@
       console.error("Erreur d'inscription:", error);
 
       // Vérifier si l'email existe déjà
-      if (
-        error.response?.code === 400 &&
-        (error.message?.includes("already") ||
-          error.response?.data?.email?.code === "validation_not_unique")
-      ) {
+      if (isDuplicateEmailError(error)) {
         try {
           // L'email existe déjà : envoyer un email de récupération de mot de passe
           await requestPasswordReset(registerEmail);
@@ -165,7 +165,7 @@
             "Un compte avec cet email existe déjà, mais nous n'avons pas pu vous envoyer l'email de réinitialisation. Utilisez l'option 'Mot de passe oublié ?'.";
         }
       } else {
-        errorMessage = error.message || "Erreur lors de la création du compte";
+        errorMessage = describeAuthError(error, "register");
       }
     } finally {
       isLoading = false;
@@ -185,7 +185,7 @@
       }, 2000);
     } catch (error: any) {
       console.error("Erreur mot de passe oublié:", error);
-      errorMessage = error.message || "Erreur lors de l'envoi de l'email";
+      errorMessage = describeAuthError(error, "reset-request");
     } finally {
       isLoading = false;
     }

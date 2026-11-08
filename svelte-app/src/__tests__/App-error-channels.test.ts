@@ -69,7 +69,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => {
     isAuthenticated: true,
     userId: "apptestuser00001",
     user: { name: "Test" },
-    hydration: Promise.resolve(true),
+    hydration: Promise.resolve("complete"),
     authModal: {
       isOpen: false,
       expired: false,
@@ -89,8 +89,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => {
   return {
     globalState,
     sessionOrchestrator: {
-      startSession: vi.fn(async () => true),
-      lastOutcome: "complete",
+      startSession: vi.fn(async () => "complete"),
       notifyAuthSafety: vi.fn(),
       suspend: vi.fn(),
     },
@@ -102,9 +101,7 @@ describe("App — canaux d'erreur", () => {
     vi.mocked(globalState.initializeAuth).mockReset();
     vi.mocked(globalState.initializeAuth).mockResolvedValue(undefined);
     vi.mocked(sessionOrchestrator.startSession).mockReset();
-    vi.mocked(sessionOrchestrator.startSession).mockResolvedValue(true);
-    (sessionOrchestrator as unknown as { lastOutcome: string }).lastOutcome =
-      "complete";
+    vi.mocked(sessionOrchestrator.startSession).mockResolvedValue("complete");
     toastStub.reset();
   });
 
@@ -121,9 +118,9 @@ describe("App — canaux d'erreur", () => {
   });
 
   it("un refus de permission au boot n'est pas présenté comme une panne réseau", async () => {
-    vi.mocked(sessionOrchestrator.startSession).mockResolvedValueOnce(false);
-    (sessionOrchestrator as unknown as { lastOutcome: string }).lastOutcome =
-      "forbidden";
+    vi.mocked(sessionOrchestrator.startSession).mockResolvedValueOnce(
+      "forbidden",
+    );
 
     mountSvelte(App);
     await waitForCondition(

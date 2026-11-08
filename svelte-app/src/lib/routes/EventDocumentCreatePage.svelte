@@ -54,6 +54,13 @@
   // Événement
   const currentEvent = $derived(eventsStore.getEventById(eventId));
 
+  // Gate d'autorisation (RSVP, ADR 0002) : créateur ou participant confirmé.
+  // Pure autorisation — la connectivité reste portée par allowWrite côté
+  // handler, pour qu'un créateur hors ligne ne perde pas son brouillon.
+  const canEditEvent = $derived(
+    eventsStore.canUserEditEvent(eventId, globalState.userId || ""),
+  );
+
   // Validation
   const isValid = $derived(title.trim().length > 0);
 
@@ -80,9 +87,19 @@
     }
   });
 
+  // Gate URL directe : une page de création n'a pas de rôle de lecture,
+  // sans droit d'édition on rend au dossier. L'attente de currentEvent
+  // distingue « pas encore matérialisé » (guard borné, la réactivité
+  // prend le relais) d'un vrai refus d'autorisation.
+  $effect(() => {
+    if (!currentEvent) return;
+    if (!canEditEvent) navigate(`/event/${eventId}/documents`);
+  });
+
   // Création
   async function handleCreate() {
     if (!allowWrite()) return;
+    if (!canEditEvent) return;
     if (!isValid || isSaving) return;
     isSaving = true;
     try {
@@ -122,7 +139,7 @@
   <button
     class="btn btn-primary btn-sm"
     onclick={handleCreate}
-    disabled={!isValid || isSaving}
+    disabled={!canEditEvent || !isValid || isSaving}
   >
     {#if isSaving}
       <span class="loading loading-sm loading-spinner"></span>
@@ -205,7 +222,7 @@
       class="btn btn-primary btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
         'hidden'}"
       onclick={handleCreate}
-      disabled={!isValid || isSaving}
+      disabled={!canEditEvent || !isValid || isSaving}
     >
       <Save class="mr-1 size-4" />
       Créer

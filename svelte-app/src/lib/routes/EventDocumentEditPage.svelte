@@ -123,8 +123,17 @@
     if (!activeLock) return false;
     return activeLock.userId !== globalState.userId;
   });
+
+  // Gate d'autorisation (RSVP, ADR 0002) : créateur ou participant confirmé.
+  // Pure autorisation — la connectivité reste dans canEdit et allowWrite, le
+  // verrou ne porte que la concurrence. Sans elle, un invité par URL directe
+  // écrirait (les règles teamdocs serveur sont volontairement larges).
+  const canEditEvent = $derived(
+    eventsStore.canUserEditEvent(eventId, globalState.userId || ""),
+  );
   const canEdit = $derived(
     online.current &&
+      canEditEvent &&
       !isLockedByOthers &&
       !isLoading &&
       !isAcquiringLock &&
@@ -199,9 +208,10 @@
   const AUTOSAVE_DELAY = 300000; // 5 minutes
 
   async function performAutosave() {
-    // Sauvegarde de fond : hors ligne elle est simplement sautée, sans toast
-    // répété — le save manuel portera le message (ADR 0009 §5).
-    if (!isOnline()) return;
+    // Sauvegarde de fond : hors ligne ou sans droit d'édition (RSVP), elle
+    // est simplement sautée, sans toast répété — le save manuel portera le
+    // message (ADR 0009 §5).
+    if (!isOnline() || !canEditEvent) return;
     // 1. Heartbeat : rafraîchir le lock si on le détient (avant le early return)
     if (lockedResourceId && globalState.userId) {
       try {
@@ -271,6 +281,21 @@
   // LIFECYCLE
   // ============================================================================
 
+  /**
+   * La vue liveQuery peut accuser un tour sur l'écriture Dexie qui vient de
+   * terminer le full. Lire le store une seule fois juste après `initialize()`
+   * ferait naviguer hors de la page sur un document pourtant chargé.
+   */
+  async function resolveStoreDoc() {
+    const deadline = Date.now() + 1000;
+    while (Date.now() < deadline) {
+      const doc = teamdocsStore.getDocumentById(docId);
+      if (doc) return doc;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return undefined;
+  }
+
   onMount(async () => {
     if (!teamdocsStore.isInitialized) {
       await teamdocsStore.initialize();
@@ -278,7 +303,11 @@
 
     isLoading = true;
     try {
-      const doc = teamdocsStore.getDocumentById(docId);
+      const doc =
+        teamdocsStore.getDocumentById(docId) ??
+        (teamdocsStore.syncFailed === true
+          ? undefined
+          : await resolveStoreDoc());
       if (!doc) {
         toastService.error("Document introuvable");
         navigate(`/event/${eventId}/documents`);
@@ -333,6 +362,13 @@
   // Lock réactif au mode
   $effect(() => {
     if (isLoading || !storeDoc) return;
+
+    // Sans droit d'édition (RSVP), ne jamais quitter le preview ni prendre
+    // le verrou — la prise de verrou bloquerait les éditeurs légitimes.
+    if (!canEditEvent && mode === "edit") {
+      searchParams.set("mode", "preview");
+      return;
+    }
 
     // Forcer le mode preview quand le document est locké par un autre
     if (isLockedByOthers && mode === "edit") {
@@ -390,6 +426,7 @@
   // ============================================================================
 
   function handleModeChange(newMode: "edit" | "preview") {
+    if (newMode === "edit" && !canEditEvent) return;
     if (newMode === "edit" && isLockedByOthers) return;
     searchParams.set("mode", newMode);
   }
@@ -400,6 +437,7 @@
 
   async function handleSave() {
     if (!allowWrite()) return;
+    if (!canEditEvent) return;
     if (!isValid || !storeDoc) return;
     // Si un autosave est en cours, on mémorise la demande pour l'exécuter après
     if (isSaving) {
@@ -520,27 +558,34 @@
   <div class="mx-auto mt-6 max-w-5xl">
     {#if !isLoading && storeDoc}
       <div class="mb-4">
-        <div class="rounded-box px-4 py-1">
-          <div class="tabs tabs-border justify-center">
-            <button
-              class="tab gap-2 font-semibold"
-              class:tab-active={mode === "edit"}
-              onclick={() => handleModeChange("edit")}
-              disabled={isLockedByOthers}
-            >
-              <Edit3 class="h-4 w-4" />
-              Édition
-            </button>
-            <button
-              class="tab gap-2 font-semibold"
-              class:tab-active={mode === "preview"}
-              onclick={() => handleModeChange("preview")}
-            >
-              <Eye class="h-4 w-4" />
-              Aperçu
-            </button>
+        {#if canEditEvent}
+          <div class="rounded-box px-4 py-1">
+            <div class="tabs tabs-border justify-center">
+              <button
+                class="tab gap-2 font-semibold"
+                class:tab-active={mode === "edit"}
+                onclick={() => handleModeChange("edit")}
+                disabled={isLockedByOthers}
+              >
+                <Edit3 class="h-4 w-4" />
+                Édition
+              </button>
+              <button
+                class="tab gap-2 font-semibold"
+                class:tab-active={mode === "preview"}
+                onclick={() => handleModeChange("preview")}
+              >
+                <Eye class="h-4 w-4" />
+                Aperçu
+              </button>
+            </div>
           </div>
-        </div>
+        {:else}
+          <p class="text-base-content/60 text-center text-sm">
+            Lecture seule — seuls le créateur et les participants confirmés
+            peuvent modifier ce document.
+          </p>
+        {/if}
       </div>
     {/if}
 

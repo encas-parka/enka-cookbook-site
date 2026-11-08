@@ -1,0 +1,24 @@
+# Fabrique harness pour les mocks `eventsStore` des tests composants
+
+> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+
+Tag: debt · Urgence: someday · Source: code-review du lot document-gate (26-11-08) · Ancre: `svelte-app/src/lib/routes/__tests__/`
+
+## Constat
+
+Le mock `vi.mock("$lib/stores/EventsStore.svelte", …)` (objet `eventsStore`
+avec `getEventById` + `canUserEditEvent`) et le helper `setCanEditEvent`
+sont dupliqués à chaque fichier de test composant de page event — les tests
+gate document en sont les 4e et 5e occurrences, sur le modèle des tests
+init-failure existants (`EventDocumentsPage.init-failure.test.ts`,
+`EventTodosPage.init-failure.test.ts`, `EventInvitationBanner.test.ts`…).
+Chaque nouvelle page event ajoute sa copie ; un changement de forme du mock
+se répercute à la main partout.
+
+## Reco
+
+Une fabrique dans `$lib/stores/__tests__/harness/` (ex.
+`mock-events-store.ts`) exposant un `eventsStore` mocké paramétrable
+(`getEventById` fixe, `canUserEditEvent` pilotable) et consommée par les
+factories `vi.mock`. Migrer les fichiers existants opportunistement (pas de
+big-bang) ; les nouveau tests y recourent d'office.

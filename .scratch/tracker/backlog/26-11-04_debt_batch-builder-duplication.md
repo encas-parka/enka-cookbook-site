@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `light` · Source: review finale sync-hardening (04-11), axe Standards · Ancre: `svelte-app/src/lib/db-sync/pb-collection.ts` :: `createBatch`, `createSyncBatch`, `sendBatch`
+Tag: debt · Lane: quick-win · Urgence: light · Source: review finale sync-hardening (04-11), axe Standards · Ancre: svelte-app/src/lib/db-sync/pb-collection.ts :: createBatch, createSyncBatch, sendBatch
 
 # Deux builders de lot dupliquent les quatre branches d'opération
 

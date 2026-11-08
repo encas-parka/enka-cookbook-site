@@ -1,6 +1,6 @@
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: debt · Urgence: conditional · Source: passes click-through 20-10 + run tests composants (lots 4a/6) · Ancre: `EventTodosStore.deleteTodo()` / `deleteTodos()` (`EventTodosStore.svelte.ts:449,465`, testés) — zéro appelant UI ; côté produit, aucun `deleteProduct` ni bouton de suppression
+Tag: debt · Lane: decision-produit · Urgence: someday · Source: passes click-through 20-10 + run tests composants (lots 4a/6) · Ancre: EventTodosStore.deleteTodo() / deleteTodos() (EventTodosStore.svelte.ts:449,465, testés) — zéro appelant UI ; côté produit, aucun deleteProduct ni bouton de suppression
 
 # Suppressions sans UI : tâche d'event et produit
 

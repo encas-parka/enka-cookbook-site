@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: debt · Urgence: conditional · Source: code-review globale run 26-11-01 (02-11) · Ancre: `svelte-app/src/lib/db-sync/aw-db.ts`, `svelte-app/src/lib/db-sync/pb-sync.ts:17-34`, `svelte-app/src/lib/db-sync/pb-collection.ts:40`
+Tag: debt · Lane: chantier · Urgence: someday · Source: code-review globale run 26-11-01 (02-11) · Ancre: svelte-app/src/lib/db-sync/aw-db.ts, svelte-app/src/lib/db-sync/pb-sync.ts:17-34, svelte-app/src/lib/db-sync/pb-collection.ts:40
 
 ## Constat
 

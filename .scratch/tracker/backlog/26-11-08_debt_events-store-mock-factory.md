@@ -1,8 +1,8 @@
 # Fabrique harness pour les mocks `eventsStore` des tests composants
 
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: debt · Urgence: someday · Source: code-review du lot document-gate (26-11-08) · Ancre: `svelte-app/src/lib/routes/__tests__/`
+Tag: debt · Lane: quick-win · Urgence: someday · Source: code-review du lot document-gate (26-11-08) · Ancre: svelte-app/src/lib/routes/__tests__/
 
 ## Constat
 

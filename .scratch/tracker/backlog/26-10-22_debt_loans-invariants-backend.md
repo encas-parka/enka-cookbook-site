@@ -1,8 +1,8 @@
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
 # Invariants materielloans non garantis côté serveur
 
-Tag: debt · Urgence: conditional · Source: runs 26-10-22 dossier emprunt (it. 2 et 5) · Ancres: svelte-app/src/lib/components/teamMatos/loan/LoanForm.svelte (dérivée `isFrozen`), loan/LoanReturnForm.svelte (`onQty`), stores/MaterielStore.svelte.ts (`completeLoanWithReturn`)
+Tag: debt · Lane: decision-archi · Urgence: soon · Source: runs 26-10-22 dossier emprunt (it. 2 et 5) · Ancre: svelte-app/src/lib/components/teamMatos/loan/LoanForm.svelte (dérivée isFrozen), loan/LoanReturnForm.svelte (onQty), stores/MaterielStore.svelte.ts (completeLoanWithReturn)
 
 Deux invariants ne vivent que dans l'UI — un appel direct (script, autre
 client) peut les contourner :

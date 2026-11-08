@@ -1,6 +1,6 @@
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: debt · Urgence: conditional · Source: revue code du run tests composants (26-10-26, axe Standards, judgement call Duplicated Code) · Ancre: `svelte-app/src/lib/stores/__tests__/harness/seed-dexie.ts` (modèle de helper) ; `resetState()` défini dans 10 fichiers de test
+Tag: debt · Lane: quick-win · Urgence: light · Source: revue code du run tests composants (26-10-26, axe Standards, judgement call Duplicated Code) · Ancre: svelte-app/src/lib/stores/__tests__/harness/seed-dexie.ts (modèle de helper) ; resetState() défini dans 10 fichiers de test
 
 # Consolider le reset de test en helper harness (resetState dupliqué ×10)
 

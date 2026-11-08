@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `conditional` · Source: review intermédiaire puis finale sync-hardening (04-11) · Ancre: `svelte-app/src/lib/utils/write-guard.svelte.ts` (`isOnline`, `allowWrite`) ; ~40 sites `allowWrite` ; tests composants limités à `EventTodoModal` et `CreateCategoryModal`
+Tag: debt · Lane: decision-archi · Urgence: soon · Source: review intermédiaire puis finale sync-hardening (04-11) · Ancre: svelte-app/src/lib/utils/write-guard.svelte.ts (isOnline, allowWrite) ; ~40 sites allowWrite ; tests composants limités à EventTodoModal et CreateCategoryModal
 
 # Garde d'écriture hors ligne : règle dispersée dans chaque handler
 

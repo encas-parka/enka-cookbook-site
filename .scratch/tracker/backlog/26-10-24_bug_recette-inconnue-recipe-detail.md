@@ -1,6 +1,6 @@
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: bug · Urgence: soon · Source: note manuelle utilisateur, checklist click-through (24-10, commit 87147099) · Ancre: `svelte-app/src/lib/components/recipes/RecipeAlternatives.svelte:16` (« Recette inconnue »), rendu depuis RecipeDetailPage (route `/recipe/:uuid`)
+Tag: bug · Lane: chantier · Urgence: soon · Source: note manuelle utilisateur, checklist click-through (24-10, commit 87147099) · Ancre: svelte-app/src/lib/components/recipes/RecipeAlternatives.svelte:16 (« Recette inconnue »), rendu depuis RecipeDetailPage (route /recipe/:uuid)
 
 # « Recette inconnue » affiché sur certaines fiches recette
 

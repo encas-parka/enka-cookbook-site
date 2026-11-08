@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `bug` · Urgence: `soon` · Source: seam d'erreur d'action (04-11) · Ancre: `svelte-app/src/lib/components/AuthModal.svelte:129`, `svelte-app/src/lib/routes/ResetPassword.svelte:100`, `svelte-app/src/lib/routes/VerifyEmailPage.svelte:43`, `svelte-app/src/lib/routes/JoinPage.svelte:110`, `svelte-app/src/lib/stores/GlobalState.svelte.ts:314`
+Tag: bug · Lane: quick-win · Urgence: soon · Source: seam d'erreur d'action (04-11) · Ancre: svelte-app/src/lib/components/AuthModal.svelte:129, svelte-app/src/lib/routes/ResetPassword.svelte:100, svelte-app/src/lib/routes/VerifyEmailPage.svelte:43, svelte-app/src/lib/routes/JoinPage.svelte:110, svelte-app/src/lib/stores/GlobalState.svelte.ts:314
 
 # Le canal d'authentification affiche encore le texto anglais du SDK
 

@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: debt · Urgence: conditional · Source: analyse ticket 14 (run 26-11-01) · Ancre: `EventsStore.svelte.ts:60` (sync events), `docs/pocketbase_collections.md` (schéma JSON)
+Tag: debt · Lane: decision-archi · Urgence: someday · Source: analyse ticket 14 (run 26-11-01) · Ancre: EventsStore.svelte.ts:60 (sync events), docs/pocketbase_collections.md (schéma JSON)
 
 ## Constat
 

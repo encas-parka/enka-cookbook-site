@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `conditional` · Source: review finale sync-hardening (04-11) · Ancre: `svelte-app/src/lib/stores/*.svelte.ts` (`#error`/`get error`), `docs/adr/0009-cache-first-read-local-revision-and-error-channels.md` §4
+Tag: debt · Lane: decision-archi · Urgence: light · Source: review finale sync-hardening (04-11) · Ancre: svelte-app/src/lib/stores/*.svelte.ts (#error/get error), docs/adr/0009-cache-first-read-local-revision-and-error-channels.md §4
 
 # Le canal `#error` des stores n'a plus de consommateur
 

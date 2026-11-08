@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `light` · Source: doc de flux (`docs/flux-session.md` § 7) · Ancre: `svelte-app/src/lib/db-sync/session-orchestrator.ts :: startSession`
+Tag: debt · Lane: quick-win · Urgence: light · Source: doc de flux (docs/flux-session.md § 7) · Ancre: svelte-app/src/lib/db-sync/session-orchestrator.ts :: startSession
 
 # `startSession` rend un booléen alors que la lib distingue quatre causes
 

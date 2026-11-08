@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `conditional` · Source: review finale sync-hardening (04-11) · Ancre: `svelte-app/src/lib/stores/MaterielStore.svelte.ts` :: `completeLoanWithReturn`, `refuseLoan`, `cancelLoan`, `deleteLoan`
+Tag: debt · Lane: chantier · Urgence: light · Source: review finale sync-hardening (04-11) · Ancre: svelte-app/src/lib/stores/MaterielStore.svelte.ts :: completeLoanWithReturn, refuseLoan, cancelLoan, deleteLoan
 
 # Réponse perdue : réconciliation limitée à `createLoan` / `updateLoan`
 

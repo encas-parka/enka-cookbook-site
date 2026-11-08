@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `conditional` · Source: review finale sync-hardening (04-11), axe Standards · Ancre: `svelte-app/src/lib/stores/{EventsStore,RecipesStore,TeamdocsStore,MaterielStore,TeamsStore}.svelte.ts` (`syncFailed`, `retry`, `#runWithLoading`, garde `uid`) ; pages `DocumentListPage`, `EventDocumentsPage`, `LoansPage`, `MaterielPage`, `RecipesListPage`, cartes dashboard
+Tag: debt · Lane: chantier · Urgence: light · Source: review finale sync-hardening (04-11), axe Standards · Ancre: svelte-app/src/lib/stores/{EventsStore,RecipesStore,TeamdocsStore,MaterielStore,TeamsStore}.svelte.ts (syncFailed, retry, #runWithLoading, garde uid) ; pages DocumentListPage, EventDocumentsPage, LoansPage, MaterielPage, RecipesListPage, cartes dashboard
 
 # `syncFailed` / `retry()` / rendu vide : duplication entre stores et pages
 

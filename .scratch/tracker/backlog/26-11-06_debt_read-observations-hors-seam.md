@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `light` · Source: run superviseur temps réel (26-11-06), revue finale · Ancre: `svelte-app/src/lib/db-sync/read-observations.ts`
+Tag: debt · Lane: chantier · Urgence: light · Source: run superviseur temps réel (26-11-06), revue finale · Ancre: svelte-app/src/lib/db-sync/read-observations.ts
 
 # Lectures `pb-invitations` / `pb-locks` hors du seam d'observation
 

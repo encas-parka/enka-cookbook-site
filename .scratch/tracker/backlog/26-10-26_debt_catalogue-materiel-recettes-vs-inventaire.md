@@ -1,6 +1,6 @@
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: debt · Urgence: conditional · Source: commentaire dev (26-10-26) au fix `addMateriel` DataCloneError · Ancre: `svelte-app/src/lib/components/recipeEdit/CreateMaterielModal.svelte` (catalogue recettes) vs `svelte-app/src/lib/constants/materiel-catalog.ts` + `svelte-app/src/lib/components/eventMateriel/MaterielNameSuggest.svelte` (catalogue inventaire/event)
+Tag: debt · Lane: decision-produit · Urgence: someday · Source: commentaire dev (26-10-26) au fix addMateriel DataCloneError · Ancre: svelte-app/src/lib/components/recipeEdit/CreateMaterielModal.svelte (catalogue recettes) vs svelte-app/src/lib/constants/materiel-catalog.ts + svelte-app/src/lib/components/eventMateriel/MaterielNameSuggest.svelte (catalogue inventaire/event)
 
 # Coupler le matériel des recettes au catalogue inventaire/event ; suggérer depuis les recettes de l'event sur event/id/materiel
 

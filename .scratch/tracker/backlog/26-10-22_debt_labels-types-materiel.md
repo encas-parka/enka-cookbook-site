@@ -1,8 +1,8 @@
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
 # Libellés de types de matériel : le vocabulaire du flux emprunt reste à trancher
 
-Tag: debt · Urgence: conditional · Source: run 26-10-22 dossier emprunt, itérations 2 et 4 · Ancre: svelte-app/src/lib/utils/materiel-list.utils.ts (`loanTypeLabel`)
+Tag: debt · Lane: decision-produit · Urgence: light · Source: run 26-10-22 dossier emprunt, itérations 2 et 4 · Ancre: svelte-app/src/lib/utils/materiel-list.utils.ts (loanTypeLabel)
 
 **Réglé le 23-10 (run cohérence UI)** : l'ordre des types (`MATERIEL_TYPE_ORDER`)
 et les icônes (`getMaterielTypeConfig().icon`, qui corrigeait `tools` rendu en

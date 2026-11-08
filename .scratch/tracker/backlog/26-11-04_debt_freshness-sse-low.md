@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `conditional` · Source: review finale sync-hardening (04-11), ticket 13 · Ancre: `svelte-app/src/lib/stores/SyncFreshnessStore.svelte.ts` (`isStale`), `docs/adr/0009-...` §6
+Tag: debt · Lane: decision-produit · Urgence: someday · Source: review finale sync-hardening (04-11), ticket 13 · Ancre: svelte-app/src/lib/stores/SyncFreshnessStore.svelte.ts (isStale), docs/adr/0009-... §6
 
 # Bannière de fraîcheur : le cas « SSE bas sans passe réussie » n'est pas couvert
 

@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `conditional` · Source: revue faible-refs / ticket 14 (04-11) · Ancre: `scripts_dev/2-transform-data.ts` :: `resolveRelation`
+Tag: debt · Lane: decision-archi · Urgence: light · Source: revue faible-refs / ticket 14 (04-11) · Ancre: scripts_dev/2-transform-data.ts :: resolveRelation
 
 # Import : orphelins de références faibles encore résolus par `resolveRelation`
 

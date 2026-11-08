@@ -1,6 +1,6 @@
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: bug · Urgence: soon · Source: tests composants eventMateriel (lot 3, découvert en testant) · Ancre: `svelte-app/src/lib/stores/EventMaterielStore.svelte.ts:627` (`reattachAndCleanup`, re-vérification après `linkToHeader`)
+Tag: bug · Lane: chantier · Urgence: soon · Source: tests composants eventMateriel (lot 3, découvert en testant) · Ancre: svelte-app/src/lib/stores/EventMaterielStore.svelte.ts:627 (reattachAndCleanup, re-vérification après linkToHeader)
 
 # Course dans `reattachAndCleanup` : la branche « orphelin » est sensible au timing
 

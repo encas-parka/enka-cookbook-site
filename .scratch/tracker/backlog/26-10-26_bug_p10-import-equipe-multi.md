@@ -1,6 +1,6 @@
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: bug · Urgence: soon · Source: passe click-through 20-10 (item P10 checklist §6, clause conservée à la réduction du 24-10) · Ancre: import de membres depuis une équipe sur la page matériel d'event (contrôle « Importer depuis {équipe} »)
+Tag: bug · Lane: quick-win · Urgence: soon · Source: passe click-through 20-10 (item P10 checklist §6, clause conservée à la réduction du 24-10) · Ancre: import de membres depuis une équipe sur la page matériel d'event (contrôle « Importer depuis {équipe} »)
 
 # « Importer depuis {équipe} » sans effet dès que l'event a ≥ 2 équipes
 

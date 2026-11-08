@@ -1,8 +1,8 @@
 # Course TOCTOU sur le get-or-create du lien de partage
 
-> Backlog — open while this file exists. Delete when implemented or rejected (git history is the archive).
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: debt · Urgence: low · Source: code-review du ticket 02 participation-rsvp (commit eecb972e) · Ancre: `svelte-app/src/lib/services/pb-invitations.ts:38`
+Tag: debt · Lane: chantier · Urgence: light · Source: code-review du ticket 02 participation-rsvp (commit eecb972e) · Ancre: svelte-app/src/lib/services/pb-invitations.ts:38
 
 ## Constat
 

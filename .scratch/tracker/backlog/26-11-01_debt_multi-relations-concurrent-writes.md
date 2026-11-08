@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: debt · Urgence: conditional · Source: run 26-11-01 (analyse ticket 14, C6 famille) · Ancre: `EventsStore.svelte.ts:600` (`serialized.teams`), `EventsStore.svelte.ts:617` (`serialized.guestUsers`)
+Tag: debt · Lane: decision-archi · Urgence: someday · Source: run 26-11-01 (analyse ticket 14, C6 famille) · Ancre: EventsStore.svelte.ts:600 (serialized.teams), EventsStore.svelte.ts:617 (serialized.guestUsers)
 
 ## Constat
 

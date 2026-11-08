@@ -1,6 +1,6 @@
 > Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
 
-Tag: `debt` · Urgence: `conditional` · Source: click-through sync-hardening (04-11), item D2.5 · Ancre: `svelte-app/src/lib/db-sync/__tests__/pb-collection-queue.test.ts`, `pb-collection-local-revision.test.ts`
+Tag: debt · Lane: chantier · Urgence: light · Source: click-through sync-hardening (04-11), item D2.5 · Ancre: svelte-app/src/lib/db-sync/__tests__/pb-collection-queue.test.ts, pb-collection-local-revision.test.ts
 
 # Pas de test ciblé « écriture pendant un fetch lent »
 

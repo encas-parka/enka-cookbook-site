@@ -37,6 +37,7 @@ import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeEvent, T0, TEST_EVENT_ID } from "./harness/fixtures";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
+import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db, pb } from "$lib/db-sync/pb-sync";
 import { locksService, ResourceLockedError } from "$lib/services/pb-locks";
 
@@ -73,6 +74,7 @@ async function serverMeals(): Promise<unknown[]> {
 
 beforeEach(async () => {
   currentFakePb().reset();
+  await resetSessionRealtime("logout");
   await eventsStore.loadCache();
   await seedEvent();
 });

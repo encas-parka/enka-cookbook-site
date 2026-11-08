@@ -35,12 +35,13 @@ import { EventsStore } from "$lib/stores/EventsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 
 const USER_ID = "userboot0000001";
+const OTHER_USER_ID = "userother000001";
 const LEAKED_EVENT_ID = "eventboot000001";
 
-function bootEvent(id: string) {
+function bootEvent(id: string, createdBy = USER_ID) {
   return makeEvent({
     id,
-    createdBy: USER_ID,
+    createdBy,
     updated: pbDate(T1),
   });
 }
@@ -52,8 +53,9 @@ describe("EventsStore — observation au boot", () => {
   });
 
   it("un store neuf ne lit pas le cache Dexie avant loadCache", async () => {
-    // Cache d'un boot précédent, avant la purge d'identité de l'orchestrateur.
-    await db.events.put(bootEvent(LEAKED_EVENT_ID));
+    // Cache laissé par une autre identité, avant la purge d'identité de
+    // l'orchestrateur.
+    await db.events.put(bootEvent(LEAKED_EVENT_ID, OTHER_USER_ID));
     await waitForTick(5);
 
     const store = new EventsStore();
@@ -88,7 +90,7 @@ describe("EventsStore — observation au boot", () => {
   });
 
   it("destroy rend l'observation de nouveau armable", async () => {
-    await db.events.put(bootEvent(LEAKED_EVENT_ID));
+    await db.events.put(bootEvent(LEAKED_EVENT_ID, OTHER_USER_ID));
 
     const store = new EventsStore();
     await store.loadCache();
@@ -100,7 +102,7 @@ describe("EventsStore — observation au boot", () => {
     await store.destroy();
     expect(store.events).toEqual([]);
 
-    await db.events.put(bootEvent(LEAKED_EVENT_ID));
+    await db.events.put(bootEvent(LEAKED_EVENT_ID, OTHER_USER_ID));
     expect(store.events).toEqual([]);
 
     await store.loadCache();

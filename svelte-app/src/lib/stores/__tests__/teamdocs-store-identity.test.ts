@@ -50,7 +50,8 @@ describe("TeamdocsStore — observation au boot", () => {
   });
 
   it("un store neuf ne lit pas le cache Dexie avant loadCache", async () => {
-    // Cache d'un boot précédent, avant la purge d'identité de l'orchestrateur.
+    // Cache laissé par un boot précédent (autre identité en production),
+    // avant la purge d'identité de l'orchestrateur.
     await db.teamdocs.put(bootDoc(LEAKED_DOC_ID));
     await waitForTick(5);
 

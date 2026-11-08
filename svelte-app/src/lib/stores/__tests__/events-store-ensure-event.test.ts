@@ -48,11 +48,13 @@ import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { makeEvent } from "./harness/fixtures";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
+import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 
 describe("EventsStore — ensureEvent", () => {
   beforeEach(async () => {
     currentFakePb().reset();
+    await resetSessionRealtime("logout");
     await clearDexie();
     await eventsStore.loadCache();
     await waitForTick(1);

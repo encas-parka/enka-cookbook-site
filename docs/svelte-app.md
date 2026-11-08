@@ -34,7 +34,7 @@ await store.syncInitial(); // PB → Dexie (toggle #loading) ; variante silencie
 **Forme canonique d'un store à identité** (`TeamsStore`, `EventsStore`, `TeamdocsStore`, `MaterielStore`) — même vocabulaire, même cycle de vie :
 
 - champ `#bridge: BridgeResult<T> | null = $state.raw(null)` (ou `#subscription` pour une observation multi-tables, `MaterielStore`) ;
-- vue dérivée `$derived(this.#bridge?.map ?? EMPTY)` — constante vide module-level, jamais mutée ;
+- vue dérivée `$derived(this.#bridge?.map ?? EMPTY)` — constante vide module-level, jamais mutée ; pour une observation multi-tables (`MaterielStore`), `#raw = $state({ materiels, loans })` joue le même rôle, avec le même cycle `loadCache`/`destroy` ;
 - `#observeCache()` idempotent, appelé **en tête** de `loadCache()` ;
 - `purgeLocal()` laisse l'observation armée (re-scope d'identité) ; `destroy()` la désarme (`unsubscribe`, puis `null`).
 

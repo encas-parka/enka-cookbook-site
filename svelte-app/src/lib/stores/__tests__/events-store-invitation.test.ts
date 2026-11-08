@@ -59,6 +59,7 @@ import { currentFakePb } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeEvent, TEST_EVENT_ID } from "./harness/fixtures";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
+import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { lookupUsersByEmails, resolveUserNames } from "$lib/services/pb-users";
 import { db, pb } from "$lib/db-sync/pb-sync";
 
@@ -78,6 +79,7 @@ async function seedEvent(overrides: Record<string, unknown> = {}) {
 describe("EventsStore — invitation RSVP (write path)", () => {
   beforeEach(async () => {
     currentFakePb().reset();
+    await resetSessionRealtime("logout");
     await eventsStore.loadCache();
     vi.mocked(lookupUsersByEmails).mockReset();
     vi.mocked(resolveUserNames).mockReset().mockResolvedValue(new Map());

@@ -107,6 +107,7 @@ export function emitVerdicts(
 // the report tables and the emitted file stay consistent.
 export const VERDICT_CATEGORY = {
   orphanSourceRecord: "orphan-source-record",
+  skippedNoProduct: "skipped-no-product",
   orphanTeamRecreated: "orphan-team-recreated",
   duplicateIngredientUuid: "duplicate-ingredient-uuid",
   duplicateProductName: "duplicate-product-name",

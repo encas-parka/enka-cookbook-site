@@ -8,6 +8,9 @@
  *   - refId format: aw_${appwriteId} (deterministic, globally unique)
  *   - Relation fields contain refIds (resolved during import)
  *   - JSON fields preserve Appwrite format (app handles both)
+ *   - No-product purchases (not expense/deleted) are skipped and reported in
+ *     pb-import/skipped-purchases.json; a positive price becomes an autonomous
+ *     expense (invoiceId null) with an explicit note
  *   - Validation report with warnings/errors
  *
  * Usage:
@@ -872,6 +875,9 @@ function main() {
   console.log("🔄 Transforming purchases...");
   const pbPurchases: any[] = [];
   let purchSkipped = 0;
+  let purchSkippedNoProduct = 0;
+  let purchConvertedToExpense = 0;
+  const skippedPurchases: any[] = [];
 
   for (const awPurch of purchasesExport.rows) {
     const appwriteId = awPurch.$id;
@@ -887,6 +893,7 @@ function main() {
       continue;
     }
     const eventId = eventMap[awPurch.mainId].refId;
+    const eventName = eventNameByRefId.get(eventId) ?? null;
 
     const createdBy = resolveRelation(
       awPurch.createdBy,
@@ -897,7 +904,9 @@ function main() {
       "purchases.relation.createdBy",
     );
 
-    // products: array of Appwrite product $id → refIds
+    // products: array of Appwrite product $id → refIds. Les ids non résolus
+    // sont conservés pour le rapport : c'est la seule trace du produit perdu.
+    const danglingProducts: string[] = [];
     const products = (awPurch.products || [])
       .map((pid: string) => {
         const resolved = resolveRelation(
@@ -908,9 +917,81 @@ function main() {
           `Purchase ${appwriteId}`,
           "purchases.relation.products",
         );
+        if (!resolved) danglingProducts.push(pid);
         return resolved;
       })
       .filter(Boolean);
+
+    const status = awPurch.status || null;
+    const isProductLine = status !== "expense" && status !== "deleted";
+    if (products.length === 0 && isProductLine) {
+      const report = {
+        action: "skipped",
+        reason: "no-resolvable-product",
+        appwriteId,
+        refId,
+        eventId,
+        eventName,
+        status,
+        deleted: awPurch.deleted || false,
+        invoiceId: awPurch.invoiceId || null,
+        invoiceTotal: awPurch.invoiceTotal ?? null,
+        price: awPurch.price ?? null,
+        quantity: awPurch.quantity ?? 0,
+        unit: awPurch.unit || "",
+        who: awPurch.who || null,
+        store: awPurch.store || null,
+        notes: awPurch.notes || null,
+        orderDate: awPurch.orderDate || null,
+        deliveryDate: awPurch.deliveryDate || null,
+        createdBy,
+        created,
+        updated,
+        sourceProducts: awPurch.products || [],
+        danglingProducts,
+      };
+
+      if (Number(awPurch.price ?? 0) > 0) {
+        // Un prix positif sans produit : le montant ne doit pas disparaître.
+        // Expense autonome (invoiceId null) pour ne pas doubler une facture
+        // déjà portée par sa ligne expense.
+        purchConvertedToExpense++;
+        skippedPurchases.push({
+          ...report,
+          action: "converted-to-expense",
+          reason: "no-resolvable-product-price-defined",
+        });
+        pbPurchases.push({
+          eventId,
+          unit: awPurch.unit || "",
+          quantity: awPurch.quantity ?? 0,
+          notes: awPurch.notes
+            ? `${awPurch.notes} — erreur: produit introuvable`
+            : "erreur: produit introuvable",
+          price: awPurch.price,
+          who: awPurch.who || null,
+          createdBy,
+          created,
+          updated,
+          orderDate: awPurch.orderDate || null,
+          deliveryDate: awPurch.deliveryDate || null,
+          invoiceId: null,
+          invoiceTotal: null,
+          products: null,
+          status: "expense",
+          store: awPurch.store || null,
+          deleted: awPurch.deleted || false,
+          _refId: refId,
+          _appwriteId: appwriteId,
+        });
+        migrationMap.purchases[appwriteId] = { refId };
+        continue;
+      }
+
+      purchSkippedNoProduct++;
+      skippedPurchases.push(report);
+      continue;
+    }
 
     migrationMap.purchases[appwriteId] = { refId };
 
@@ -929,7 +1010,7 @@ function main() {
       invoiceId: awPurch.invoiceId || null,
       invoiceTotal: awPurch.invoiceTotal ?? null,
       products: products.length > 0 ? products : null,
-      status: awPurch.status || null,
+      status,
       store: awPurch.store || null,
       deleted: awPurch.deleted || false,
       _refId: refId,
@@ -937,9 +1018,30 @@ function main() {
     });
   }
   saveImport("purchases", pbPurchases);
+  saveImport("skipped-purchases", skippedPurchases);
+  if (purchSkippedNoProduct > 0) {
+    categorize("purchases.skipped-no-product", purchSkippedNoProduct);
+  }
+  if (purchConvertedToExpense > 0) {
+    categorize("purchases.converted-to-expense", purchConvertedToExpense);
+  }
+  const purchaseSummaryParts = [
+    purchSkipped ? `${purchSkipped} skipped (orphan eventId)` : "",
+    purchSkippedNoProduct
+      ? `${purchSkippedNoProduct} skipped (no product)`
+      : "",
+    purchConvertedToExpense
+      ? `${purchConvertedToExpense} converted to expense (no product, price > 0)`
+      : "",
+  ].filter(Boolean);
   console.log(
-    `   ✅ ${pbPurchases.length} purchases transformed${purchSkipped ? `, ${purchSkipped} skipped` : ""}\n`,
+    `   ✅ ${pbPurchases.length} purchases transformed${purchaseSummaryParts.length ? `, ${purchaseSummaryParts.join(", ")}` : ""}\n`,
   );
+  if (purchSkippedNoProduct + purchConvertedToExpense > 0) {
+    console.log(
+      `   📄 ${purchSkippedNoProduct + purchConvertedToExpense} purchase(s) without resolvable product → ${join(IMPORT_DIR, "skipped-purchases.json")}\n`,
+    );
+  }
 
   // =========================================================================
   // 7. MATERIEL LOAN (before event_materiel — needed for loanId refs)
@@ -1354,7 +1456,17 @@ function main() {
     [
       "purchases",
       pbPurchases.length,
-      purchSkipped ? `${purchSkipped} skipped (orphan eventId)` : "",
+      [
+        purchSkipped ? `${purchSkipped} skipped (orphan eventId)` : "",
+        purchSkippedNoProduct
+          ? `${purchSkippedNoProduct} skipped (no product)`
+          : "",
+        purchConvertedToExpense
+          ? `${purchConvertedToExpense} converted to expense`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(", "),
     ],
     ["materiel_loan", pbMaterielLoans.length, ""],
     [
@@ -1415,14 +1527,26 @@ function main() {
       reason: `products: ${productGapParts.join(" + ")}`,
     });
   }
-  if (purchSkipped > 0) {
+  // Un seul verdict par (type, collection) : le gap purchases fusionne les
+  // skips event absent et les lignes sans produit résolu — le reason porte
+  // le split exact. Les lignes converties en expense restent migrées, donc
+  // hors delta.
+  const purchaseGapParts: string[] = [];
+  if (purchSkipped > 0) purchaseGapParts.push(`${purchSkipped} orphan eventId`);
+  if (purchSkippedNoProduct > 0)
+    purchaseGapParts.push(
+      `${purchSkippedNoProduct} empty product relation (price <= 0)`,
+    );
+  if (purchaseGapParts.length > 0) {
     verdicts.push({
       type: "count-delta",
       collection: "purchases",
-      delta: -purchSkipped,
-      category: VERDICT_CATEGORY.orphanSourceRecord,
-      reason:
-        "purchases whose mainId references an event absent from the export — skipped (orphan tracker)",
+      delta: -(purchSkipped + purchSkippedNoProduct),
+      category:
+        purchSkippedNoProduct > 0
+          ? VERDICT_CATEGORY.skippedNoProduct
+          : VERDICT_CATEGORY.orphanSourceRecord,
+      reason: `purchases: ${purchaseGapParts.join(" + ")} — skipped`,
     });
   }
   if (emSkipped > 0) {

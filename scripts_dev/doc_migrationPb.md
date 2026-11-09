@@ -146,6 +146,22 @@ Transforme les données Appwrite en format PB-ready avec remappage d'IDs.
 bun run scripts_dev/2-transform-data.ts
 ```
 
+#### Achats sans produit (règle de skip)
+
+Un achat dont `products` ne résout aucun id après `resolveRelation`, et dont le
+statut n'est ni `expense` ni `deleted`, est **écarté de l'import** : on ne migre
+pas une relation morte que PocketBase ne peut pas stocker. Les lignes sont
+écrites dans `pb-import/skipped-purchases.json` (`action: "skipped"`, ids
+source, event, statut, facture, prix, notes, dates, ids morts). Le verdict
+`count-delta purchases` fusionne les skips « event absent » et « produit non
+résolu » (une seule entrée par collection, `reason` avec le split).
+
+Exception : si `price > 0`, la ligne est convertie en `expense` autonome
+(`invoiceId: null`, `invoiceTotal: null`) avec la note
+`— erreur: produit introuvable` et `action: "converted-to-expense"`. On ne
+convertit jamais sur `invoiceTotal` : ce champ répète le total de la facture
+et le doublerait.
+
 ### `3-import-pb.ts`
 
 Importe TOUTES les données dans PocketBase via HTTP API (pas de SDK).

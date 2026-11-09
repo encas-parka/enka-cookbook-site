@@ -4,6 +4,7 @@ import {
   getPickerTeams,
   isMemberAlreadyInvited,
   isTeamFullySelected,
+  teamMemberUserIds,
   type InvitationEvent,
   type InvitationTeam,
   type InvitationTeamMember,
@@ -97,6 +98,31 @@ describe("team-invitation-selection", () => {
           (m) => m.userId,
         ),
       ).toEqual(["u2"]);
+    });
+  });
+
+  describe("teamMemberUserIds", () => {
+    it("déduplique les membres présents dans plusieurs équipes", () => {
+      const shared = makeTeam("team-c", [member("u1"), member("u4")]);
+      const byId = new Map([...TEAMS, shared].map((team) => [team.id, team]));
+
+      expect(
+        teamMemberUserIds(
+          ["team-a", "team-c"],
+          (id) => byId.get(id),
+          undefined,
+        ),
+      ).toEqual(["u1", "u2", "u4"]);
+    });
+
+    it("exclut l'utilisateur courant", () => {
+      expect(teamMemberUserIds(["team-a"], getTeamById, "u2")).toEqual(["u1"]);
+    });
+
+    it("ignore une équipe inconnue du store", () => {
+      expect(
+        teamMemberUserIds(["team-inconnue", "team-b"], getTeamById, null),
+      ).toEqual(["u3"]);
     });
   });
 

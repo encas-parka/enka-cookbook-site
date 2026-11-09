@@ -348,6 +348,16 @@ teams (relation) = grant équipe vivant
     UI à la lecture, jamais persisté
 ```
 
+À la création d'un événement, l'écriture des équipes cochées sur `events.teams`
+(le grant) est suivie, si la case de notification est cochée, de l'expédition
+du même email d'invitation à leurs membres — par `userId`, hors organisateur,
+sans aucune écriture individuelle. L'envoi suit la création en
+fire-and-forget et reste keyé par la clé de soumission du formulaire : une
+re-soumission réconciliée déclenche le lot qu'aucune tentative précédente
+n'avait expédié, une seconde soumission du même formulaire ne le renvoie pas.
+Un échec du POST lui-même n'est pas rejoué — le toast le signale, l'accès
+reste posé par `teams`.
+
 ### Ce qui est design assumé (à préserver)
 
 - **Le registre ne porte jamais la visibilité** (invariant du glossaire) :

@@ -792,6 +792,14 @@ export class FakePocketBase {
   #fetchCalls = new Map<string, Array<{ filter?: string }>>();
   /** Compteur des `getOne` servis, par collection (seam de lecture ciblée). */
   #getOneCalls = new Map<string, number>();
+  /**
+   * Journal des appels `pb.send()` (routes custom), dans l'ordre d'appel.
+   * Les tests y lisent le corps expédié ; la réponse du stub reste neutre.
+   */
+  readonly sendCalls: Array<{
+    path: string;
+    options?: { method?: string; body?: unknown };
+  }> = [];
 
   // ===========================================================================
   // CUSTOM-TOPIC REALTIME — `pb.realtime.subscribe(topic, cb)` : topics hors
@@ -857,6 +865,24 @@ export class FakePocketBase {
     const subs = this.#topicSubs.get(topic);
     if (!subs) return;
     for (const cb of [...subs]) cb(structuredClone(payload));
+  }
+
+  /**
+   * Route custom : aucune réponse serveur simulée au-delà de l'enveloppe
+   * neutre. Un envoi non intercepté reste visible dans `sendCalls` — il ne
+   * passe pas silencieusement. L'enveloppe reprend les destinataires du body
+   * en succès pour ne pas fabriquer un échec que le code prendrait au sérieux.
+   */
+  async send(
+    path: string,
+    options?: { method?: string; body?: unknown },
+  ): Promise<{ success: true; results: Array<{ ok: true }> }> {
+    this.sendCalls.push({ path, options });
+    const body = options?.body as { recipients?: unknown[] } | undefined;
+    const results = Array.isArray(body?.recipients)
+      ? body.recipients.map(() => ({ ok: true as const }))
+      : [];
+    return { success: true, results };
   }
 
   /**
@@ -1285,6 +1311,7 @@ export class FakePocketBase {
     this.#fetchGates.clear();
     this.#fetchCalls.clear();
     this.#getOneCalls.clear();
+    this.sendCalls.length = 0;
     this.authStore.token = "";
     this.authStore.record = null;
     this.authStore.isValid = false;

@@ -101,6 +101,12 @@ export class EventsStore {
   // le même event en même temps partagent un seul fetch.
   #ensurePromises = new Map<string, Promise<EnrichedEvent | null>>();
 
+  /**
+   * Clés de soumission dont le lot de notifications est parti — une même clé
+   * n'envoie qu'une fois, y compris quand `createWithIntent` réconcilie.
+   */
+  #notifiedSubmissions = new Set<string>();
+
   constructor() {
     // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
     // idempotent par id. Le registre coexiste avec les listes d'orchestration
@@ -686,25 +692,85 @@ export class EventsStore {
 
   /**
    * Fait naître le lien de partage d'un event — chaque event en porte un dès
-   * sa création. Fire-and-forget : un échec (réseau, règles) n'annule pas la
-   * création ; le lien se matérialisera au premier get-or-create (invitation,
-   * section lien des éditeurs).
+   * sa création. Un échec (réseau, règles) n'annule pas la création : la
+   * promesse résout `null` et le lien se matérialisera au premier get-or-create
+   * (invitation, section lien des éditeurs). Les appelants qui expédient un
+   * email enchaînent sur cette promesse.
    */
-  #ensureEventShareLink(eventId: string): void {
+  #ensureEventShareLink(eventId: string): Promise<{ id: string } | null> {
     const userId = globalState.userId;
-    if (!userId) return;
-    getOrCreateShareLink(eventId, userId).catch((err) => {
+    if (!userId) return Promise.resolve(null);
+    return getOrCreateShareLink(eventId, userId).catch((err) => {
       console.warn(
         `[EventsStore] Lien de partage non créé pour ${eventId}:`,
         err,
       );
+      return null;
     });
+  }
+
+  /**
+   * Expédie une invitation groupée en fire-and-forget. Les destinataires
+   * connus partent par userId (le serveur résout l'email,
+   * `users.emailVisibility = false` oblige) ; les emails saisis à la main par
+   * email. Un échec partiel est remonté en toast, jamais bloquant : l'accès
+   * est déjà posé.
+   */
+  #sendInvitationEmails(
+    shareLinkId: string,
+    options: { userIds?: string[]; emails?: string[] },
+  ): void {
+    const userIds = [...new Set(options.userIds ?? [])];
+    const emails = [...new Set(options.emails ?? [])];
+    const recipients = [
+      ...userIds.map((userId) => ({ userId })),
+      ...emails.map((email) => ({ email })),
+    ];
+    if (recipients.length === 0) return;
+
+    pb.send("/api/enka/send-emails", {
+      method: "POST",
+      body: {
+        template: "invitation_to_event",
+        recipients: recipients.map((recipient) => ({
+          ...recipient,
+          shareLinkId,
+        })),
+      },
+    })
+      .then((result) => {
+        const okCount =
+          result.results?.filter((r: { ok: boolean }) => r.ok).length || 0;
+        const failCount = recipients.length - okCount;
+        if (failCount > 0) {
+          console.warn(
+            `[EventsStore] Emails envoyés : ${okCount}/${recipients.length} (${failCount} échec(s))`,
+          );
+          // L'invitation est posée, mais l'utilisateur doit savoir que le
+          // mail n'est pas parti (même traitement que TeamsStore).
+          toastService.warning(
+            `Emails d'invitation : ${okCount}/${recipients.length} envoyé(s)`,
+          );
+        } else {
+          console.log(
+            `[EventsStore] Emails envoyés : ${okCount}/${recipients.length}`,
+          );
+        }
+      })
+      .catch((err) => {
+        // Les invitations sont écrites : le message doit le dire, pas
+        // annoncer un enregistrement manqué.
+        console.error("[EventsStore] Erreur d'envoi des emails:", err);
+        toastService.warning(
+          "Invitations enregistrées — l'envoi des emails a échoué",
+        );
+      });
   }
 
   /**
    * Crée un nouvel événement avec des teams.
    * Avec PocketBase, la création est directe (pas de CF atomique).
-   * Le système d'invitation PB (étape 1.3) gère les emails.
+   * Les emails de notification partent après la création, si demandés.
    *
    * Idempotence réseau : `submissionKey` (id PB [a-z0-9]{15}) rend la
    * re-soumission après un échec ambigu (requête partie, réponse perdue)
@@ -713,11 +779,16 @@ export class EventsStore {
    * `scripts_dev/probe-t10-event-idempotency.ts`) et l'event déjà créé est
    * réconcilié par relecture sous cette clé. La même clé doit être réutilisée
    * d'une tentative à l'autre (côté appelant : une par session de formulaire).
+   *
+   * `notifyUserIds` : membres d'équipes à prévenir par email — l'accès est
+   * déjà posé par la relation `teams`, aucune écriture individuelle. Le lot
+   * part après la création, une seule fois par clé de soumission.
    */
   async createEventWithTeams(
     data: CreateEventData,
     teamIds: string[] = [],
     submissionKey?: string,
+    options: { notifyUserIds?: string[] } = {},
   ): Promise<EnrichedEvent> {
     if (!globalState.userId) throw new Error("Utilisateur non connecté");
 
@@ -734,18 +805,28 @@ export class EventsStore {
       status: data.status || "proposition",
     } as unknown as Omit<Main, "id" | "created" | "updated">;
 
-    const record = await createWithIntent(
-      this.#collection,
-      payload,
-      submissionKey ?? newPbId(),
-      { accept: (created) => created.createdBy === globalState.userId },
-    );
+    const key = submissionKey ?? newPbId();
+    const record = await createWithIntent(this.#collection, payload, key, {
+      accept: (created) => created.createdBy === globalState.userId,
+    });
 
     console.log(
       `[EventsStore] Événement créé avec ${teamIds.length} team(s): ${record.id}`,
     );
 
-    this.#ensureEventShareLink(record.id);
+    const shareLink = this.#ensureEventShareLink(record.id);
+    const notifyUserIds = [...new Set(options.notifyUserIds ?? [])];
+    if (notifyUserIds.length > 0) {
+      void shareLink.then((link) => {
+        // La clé de soumission rend l'envoi idempotent : une re-soumission
+        // réconciliée déclenche le lot qu'aucune tentative n'avait expédié ;
+        // une seconde soumission du même formulaire ne le renvoie pas. Un
+        // échec du POST lui-même n'est pas rejoué (toast informatif).
+        if (!link || this.#notifiedSubmissions.has(key)) return;
+        this.#notifiedSubmissions.add(key);
+        this.#sendInvitationEmails(link.id, { userIds: notifyUserIds });
+      });
+    }
 
     return this.#enrichEvent(record);
   }
@@ -1108,53 +1189,19 @@ export class EventsStore {
     }
 
     // --- 5. Expédition groupée (fire-and-forget) ---
-    // Les destinataires connus partent par userId (le serveur résout l'email,
-    // emailVisibility=false oblige) ; les emails saisis à la main par email.
     // Les listes notify* s'ajoutent aux invités individuels sans écriture.
-    const recipientUserIds = [...new Set([...userIds, ...notifyUserIds])];
-    const recipientEmails = [...new Set([...emails, ...notifyEmails])];
-    const recipients = [
-      ...recipientUserIds.map((userId) => ({ userId })),
-      ...recipientEmails.map((email) => ({ email })),
-    ];
-    if (shareLinkId && recipients.length > 0) {
-      pb.send("/api/enka/send-emails", {
-        method: "POST",
-        body: {
-          template: "invitation_to_event",
-          recipients: recipients.map((recipient) => ({
-            ...recipient,
-            shareLinkId,
-          })),
-        },
-      })
-        .then((result) => {
-          const okCount =
-            result.results?.filter((r: { ok: boolean }) => r.ok).length || 0;
-          const failCount = recipients.length - okCount;
-          if (failCount > 0) {
-            console.warn(
-              `[EventsStore] Emails envoyés : ${okCount}/${recipients.length} (${failCount} échec(s))`,
-            );
-            // L'invitation est posée, mais l'utilisateur doit savoir que le
-            // mail n'est pas parti (même traitement que TeamsStore).
-            toastService.warning(
-              `Emails d'invitation : ${okCount}/${recipients.length} envoyé(s)`,
-            );
-          } else {
-            console.log(
-              `[EventsStore] Emails envoyés : ${okCount}/${recipients.length}`,
-            );
-          }
-        })
-        .catch((err) => {
-          // Les invitations sont écrites : le message doit le dire, pas
-          // annoncer un enregistrement manqué.
-          console.error("[EventsStore] Erreur d'envoi des emails:", err);
-          toastService.warning(
-            "Invitations enregistrées — l'envoi des emails a échoué",
-          );
-        });
+    if (
+      shareLinkId &&
+      userIds.length +
+        emails.length +
+        notifyUserIds.length +
+        notifyEmails.length >
+        0
+    ) {
+      this.#sendInvitationEmails(shareLinkId, {
+        userIds: [...userIds, ...notifyUserIds],
+        emails: [...emails, ...notifyEmails],
+      });
 
       console.log(
         `[EventsStore] Invitation: ${userIds.length} utilisateur(s) individuel(s), ${emails.length} email(s), ${teamIds.length} équipe(s) entière(s) → event ${eventId}`,
@@ -1451,6 +1498,7 @@ export class EventsStore {
     await this.#collection.clearLocal();
     this.#isInitialized = false;
     this.#syncFailed = null;
+    this.#notifiedSubmissions.clear();
     console.log("[EventsStore] Ressources nettoyées");
   }
 
@@ -1465,6 +1513,7 @@ export class EventsStore {
     await this.#collection.clearLocal();
     this.#isInitialized = false;
     this.#syncFailed = null;
+    this.#notifiedSubmissions.clear();
   }
 }
 

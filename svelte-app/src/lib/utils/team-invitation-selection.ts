@@ -97,6 +97,25 @@ export function isTeamFullySelected<T extends InvitationTeamMember>(
 }
 
 /**
+ * Ids des membres des équipes données, dédupliqués et hors utilisateur exclu.
+ * Sert aux destinataires d'une notification : l'accès reste porté par la
+ * relation `teams`, ces ids ne décrivent aucune écriture individuelle.
+ */
+export function teamMemberUserIds(
+  teamIds: readonly string[],
+  getTeamById: TeamLookup,
+  excludeUserId?: string | null,
+): string[] {
+  const ids = new Set<string>();
+  for (const teamId of teamIds) {
+    for (const member of getTeamById(teamId)?.members ?? []) {
+      if (member.userId !== excludeUserId) ids.add(member.userId);
+    }
+  }
+  return [...ids];
+}
+
+/**
  * Équipes proposées dans le picker : pas déjà invitées comme équipe (par id),
  * et avec au moins un membre invitable.
  */

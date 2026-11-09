@@ -375,6 +375,30 @@ describe("stub-pb — surface de test", () => {
     await expect(batch.send()).resolves.toHaveLength(1);
   });
 
+  it("send journalise la route custom et répond un succès par destinataire", async () => {
+    const pb = new FakePocketBase();
+    const body = {
+      template: "invitation_to_event",
+      recipients: [{ userId: "user0000000001" }, { email: "a@b.test" }],
+    };
+
+    const result = await pb.send("/api/enka/send-emails", {
+      method: "POST",
+      body,
+    });
+
+    expect(pb.sendCalls).toEqual([
+      { path: "/api/enka/send-emails", options: { method: "POST", body } },
+    ]);
+    expect(result).toEqual({
+      success: true,
+      results: [{ ok: true }, { ok: true }],
+    });
+
+    pb.reset();
+    expect(pb.sendCalls).toEqual([]);
+  });
+
   it("currentFakePb expose la même instance aux tests de stores et de composants", () => {
     const pb = new FakePocketBase();
     expect(currentFakePb()).toBe(pb);

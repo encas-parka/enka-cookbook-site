@@ -15,6 +15,7 @@
   import { untrack } from "svelte";
   import { navigate, route, searchParams } from "$lib/router";
   import { newPbId } from "$lib/utils/pb-id";
+  import { teamMemberUserIds } from "$lib/utils/team-invitation-selection";
 
   import { navBarStore } from "../stores/NavBarStore.svelte";
 
@@ -150,6 +151,16 @@
   // pris et le store réconcilie l'event déjà créé).
   let submissionKey: string | null = null;
 
+  // Membres des équipes cochées à notifier — hors organisateur, qui est
+  // toujours membre de ses propres équipes.
+  function notifiableTeamMemberIds(): string[] {
+    return teamMemberUserIds(
+      selectedTeams,
+      (id) => teamsStore.getTeamById(id),
+      globalState.userId,
+    );
+  }
+
   async function saveEventData(): Promise<boolean> {
     const validation = validateEventData();
     if (!validation.isValid) {
@@ -190,14 +201,16 @@
     };
 
     try {
-      // Utiliser la nouvelle méthode unifiée qui crée l'événement ET invite les teams
-      // (l'envoi d'emails est géré par le système d'invitation PB — le flag
-      // sendEmailToExistingMembers de la checkbox est actuellement sans effet)
       if (submissionKey === null) submissionKey = newPbId();
       const savedEvent = await eventsStore.createEventWithTeams(
         eventData,
         selectedTeams,
         submissionKey,
+        {
+          notifyUserIds: sendEmailToExistingMembers
+            ? notifiableTeamMemberIds()
+            : [],
+        },
       );
 
       navigate(`/event/${savedEvent.id}`);

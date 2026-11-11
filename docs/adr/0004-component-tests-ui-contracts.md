@@ -22,7 +22,9 @@ repose sur la passe click-through manuelle, dont la checklist accumulée
 
 1. **Tout composant porteur d'un contrat de données a un test composant** :
    - toute écriture déclenchée depuis l'UI (gestes, submit, suppression) ;
-   - tout affichage d'état dérivé (badges, libellés conditionnels) ;
+   - tout affichage d'état dérivé **à conséquence** (badge de statut,
+     compteur, permission) — pas un libellé, un placeholder, un tooltip ou
+     une classe CSS décorative ;
    - tout contrat de validation (dirty/save, bornage de saisie).
      Les composants de présentation pure (layout, style) n'en ont pas besoin.
 2. **Outillage** : montage sans lib de rendu — `mount`/`unmount`/
@@ -44,6 +46,26 @@ repose sur la passe click-through manuelle, dont la checklist accumulée
    condensé par lot. La checklist click-through ne contient plus que ce qui
    n'est pas couvert automatiquement.
 
+### Gate de valeur
+
+Avant d'écrire un test composant, trois questions :
+
+1. **Quel bug concret cette assertion empêche-t-elle ?** Sans scénario
+   plausible, pas de test.
+2. **Est-ce un contrat de données/comportement ou de la présentation ?**
+   Copie, placeholder, tooltip, classe CSS décorative : présentation. On ne la
+   teste que si le produit en fait un contrat explicite, et à un seul endroit
+   (le test de page), jamais dupliquée par composant.
+3. **Le test survivrait-il à un refactor sans changement de comportement ?**
+   Sinon, il est couplé à l'implémentation.
+
+Les suites existantes se classent en quatre actions : **garder** (write
+paths, validation, dirty/save, état dérivé à conséquence), **réécrire**
+(assertion de copie remplacée par le comportement, le rôle ou la sémantique),
+**fusionner** (primitive feuille couverte par le test du parent), et
+**supprimer** (présentation pure). Le but est la confiance par coût de
+maintenance, pas un nombre de tests.
+
 ## Alternatives rejetées
 
 - **Couverture composants généralisée** (« tester tous les composants ») :
@@ -64,6 +86,9 @@ repose sur la passe click-through manuelle, dont la checklist accumulée
   § Canons de vérification ; `AGENTS.md` y renvoie avant toute UI.
 - Chaque nouveau lot UI réduit sa passe click-through à ses items visuels
   et produit.
+- Une assertion de copie ne fait pas partie du contrat par défaut : un
+  changement de wording ne doit pas rougir la suite sans régression de
+  comportement.
 - Le premier lot appliqué : MaterielForm (gestes, resync, rebut),
   MaterielCard (badge d'état dérivé), MaterielFilters (états dérivés) —
   16 tests.

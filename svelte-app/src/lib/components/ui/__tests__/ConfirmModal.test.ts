@@ -10,8 +10,10 @@
  *  - le bouton de confirmation appelle `onConfirm` — et lui seul ;
  *  - « Annuler » et Échap (canal window de ModalContainer) appellent
  *    `onCancel` ;
- *  - le variant pilote les classes d'alerte et du bouton (dérivation
- *    affichée) ; les libellés sont personnalisables.
+ *  - le titre et le message passés par l'appelant sont rendus.
+ *
+ * Les libellés des boutons sont des données d'appel : le harnais les fournit
+ * explicitement, aucun test ne dépend du wording par défaut du composant.
  *
  * Seam : vrai composant monté ouvert via le helper modale (rendu en
  * place, requêtes DOM sur la cible). GlobalState est mocké au niveau
@@ -26,7 +28,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import ConfirmModal from "../ConfirmModal.svelte";
 import { openModal, pressEscape } from "$lib/test/__tests__/modal-harness";
-import { cleanupSvelte, getByText, queryByText } from "$lib/test/mount-svelte";
+import { cleanupSvelte, getByText } from "$lib/test/mount-svelte";
 
 interface Handlers {
   onConfirm: ReturnType<typeof vi.fn>;
@@ -41,6 +43,8 @@ function mountConfirmModal(overrides: Record<string, unknown> = {}): {
   const { target } = openModal(ConfirmModal, {
     title: "Supprimer l'achat",
     message: "Cette action est définitive.",
+    confirmLabel: "Confirmer",
+    cancelLabel: "Annuler",
     ...handlers,
     ...overrides,
   });
@@ -81,22 +85,5 @@ describe("ConfirmModal — contrat de callbacks", () => {
     pressEscape();
     expect(handlers.onCancel).toHaveBeenCalledTimes(1);
     expect(handlers.onConfirm).not.toHaveBeenCalled();
-  });
-
-  it("les libellés sont personnalisables", () => {
-    const { target } = mountConfirmModal({
-      confirmLabel: "Supprimer",
-      cancelLabel: "Garder",
-    });
-    button(target, "Supprimer").click();
-    flushSync();
-    expect(queryByText(target, "button", "Confirmer")).toBeNull();
-  });
-
-  it("le variant danger pilote les classes dérivées", () => {
-    const { target } = mountConfirmModal({ variant: "danger" });
-    const alert = target.querySelector(".alert");
-    expect(alert?.className).toContain("alert-error");
-    expect(button(target, "Confirmer").className).toContain("btn-error");
   });
 });

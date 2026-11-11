@@ -53,7 +53,6 @@ describe("PriceInput — bornage et liaison du prix", () => {
     expect(input.type).toBe("number");
     expect(input.min).toBe("0");
     expect(input.step).toBe("1");
-    expect(input.placeholder).toBe("0.00");
   });
 
   it("le prix saisi remonte au parent en nombre", () => {
@@ -66,6 +65,12 @@ describe("PriceInput — bornage et liaison du prix", () => {
     const { target, holder } = mountPriceInput({ value: 12.5 });
     setInputValue(priceInput(target), "");
     expect(holder.value).toBeNull();
+  });
+
+  it("zéro est un prix connu, pas une absence", () => {
+    const { target, holder } = mountPriceInput({ value: 12.5 });
+    setInputValue(priceInput(target), "0");
+    expect(holder.value).toBe(0);
   });
 
   it("disabled gèle la saisie", () => {

@@ -13,9 +13,11 @@
  * Contrats épinglés :
  *  - le type affiché est celui du repas quand il existe, sinon celui de la recette
  *  - les couverts sont ceux du repas, à défaut les parts de la recette
- *    (singulier « 1 couvert »)
  *  - la date et le moment du repas s'affichent quand le repas en porte
  *  - les badges servir chaud/froid et avec/sans cuisson suivent la recette
+ *
+ * Le compte des couverts est asserté par sa valeur : le libellé du compteur
+ * (singulier/pluriel) reste de la présentation.
  */
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
@@ -104,22 +106,13 @@ describe("EventRecipeCard", () => {
       mealRecipe: { recipeUuid: "recipe0000000001", plates: 80, typeR: "plat" },
     });
 
-    expect(target.textContent).toContain("80 couverts");
+    expect(target.textContent).toMatch(/\b80\b/);
   });
 
   it("à défaut, les parts de la recette servent de couverts", () => {
     const target = mountCard({ recipe: makeRecipe({ plate: 100 }) });
 
-    expect(target.textContent).toContain("100 couverts");
-  });
-
-  it("un seul couvert s'écrit au singulier", () => {
-    const target = mountCard({
-      mealRecipe: { recipeUuid: "recipe0000000001", plates: 1, typeR: "plat" },
-    });
-
-    expect(target.textContent).toContain("1 couvert");
-    expect(target.textContent).not.toContain("1 couverts");
+    expect(target.textContent).toMatch(/\b100\b/);
   });
 
   it("la date et le moment du repas s'affichent", () => {

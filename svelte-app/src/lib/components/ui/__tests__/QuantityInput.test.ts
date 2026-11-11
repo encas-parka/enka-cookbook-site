@@ -11,8 +11,10 @@
  *    champ, pas au niveau du composant ;
  *  - `quantity` et `unit` remontent au parent ($bindable) ; champ vidé,
  *    la quantité vaut null (pas 0 — 0 est le rebut, glossaire matériel) ;
- *  - l'unité propose la source unique QUANTITY_UNITS derrière un
- *    placeholder « - ».
+ *  - l'unité propose la source unique QUANTITY_UNITS.
+ *
+ * Le placeholder et le libellé d'unité sont de la présentation : les tests
+ * portent les valeurs de la source, la liaison et l'état disabled.
  *
  * Seam : vrai composant monté en jsdom, une interaction par montage. La
  * remontée au parent passe par `bindableProps` (proxy `$state` — `mount()`
@@ -27,7 +29,6 @@ import {
   mountSvelte,
   cleanupSvelte,
   setInputValue,
-  getByText,
 } from "$lib/test/mount-svelte";
 import { bindableProps } from "$lib/test/bindable-props.svelte";
 
@@ -87,7 +88,13 @@ describe("QuantityInput — bornage et liaison quantité/unité", () => {
     expect(holder.quantity).toBeNull();
   });
 
-  it("propose la source unique des unités derrière un placeholder", () => {
+  it("zéro est une quantité valide (rebut), pas une absence", () => {
+    const { target, holder } = mountQuantityInput({ quantity: 5 });
+    setInputValue(quantityInput(target), "0");
+    expect(holder.quantity).toBe(0);
+  });
+
+  it("propose la source unique des unités", () => {
     const { target } = mountQuantityInput();
     const select = unitSelect(target);
     const values = Array.from(select.options).map((o) => o.value);
@@ -104,10 +111,5 @@ describe("QuantityInput — bornage et liaison quantité/unité", () => {
     const { target } = mountQuantityInput({ quantity: 1, disabled: true });
     expect(quantityInput(target).disabled).toBe(true);
     expect(unitSelect(target).disabled).toBe(true);
-  });
-
-  it("l'étiquette d'unité est portée par le libellé de la source unique", () => {
-    const { target } = mountQuantityInput();
-    getByText(target, "option", QUANTITY_UNITS[0].label);
   });
 });

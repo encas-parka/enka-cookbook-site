@@ -8,23 +8,16 @@
  * Seam : composant pur (pas de store) — l'index est passé en prop, une Map
  * minimale `{ n: string }` suffit (c'est le seul champ lu).
  *
- * Le fallback « Recette inconnue » est le symptôme du bug backlogé
- * `.scratch/tracker/backlog/26-10-24_recette-inconnue-recipe-detail.md` :
- * un uuid d'alternative absent de l'index au rendu (cache froid, recette
- * supprimée, ref cassée) affiche ce libellé sur la fiche publique. C'est le
- * COMPORTEMENT ACTUEL qui est épinglé — le fix futur (qualifier la cause et
- * corriger, cf. reco du backlog) mettra ce test à jour, pas l'inverse
- * (patron MaterielCard.test, décision checklist §12-8).
+ * Un uuid d'alternative absent de l'index au rendu (cache froid, recette
+ * supprimée, ref cassée) reste un lien vers sa fiche avec un libellé de repli.
+ * Le comportement est épinglé par le lien et son href, pas par la copie du
+ * repli ; le fix éventuel (backlog 26-10-24_recette-inconnue-recipe-detail)
+ * qualifiera la cause sans faire rougir un changement de wording.
  */
 
 import { describe, it, expect, afterEach } from "vitest";
 import RecipeAlternatives from "../RecipeAlternatives.svelte";
-import {
-  mountSvelte,
-  cleanupSvelte,
-  getByText,
-  queryByText,
-} from "$lib/test/mount-svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 
 const KNOWN_UUID = "banoffee_uw7nq3h3hzob";
 const UNKNOWN_UUID = "uuid_manquant_1";
@@ -44,25 +37,27 @@ describe("RecipeAlternatives — renvoi aux alternatives", () => {
 
   it("sans alternative, rien ne se rend", () => {
     const target = mountAlternatives([]);
-    expect(queryByText(target, "*", "Préparation(s) alternative(s) :")).toBe(
-      null,
-    );
+    expect(target.querySelector("a")).toBeNull();
+    expect(target.textContent?.trim()).toBe("");
   });
 
   it("un uuid connu de l'index affiche son nom et pointe vers la fiche", () => {
     const target = mountAlternatives([{ recetteAlt: KNOWN_UUID }]);
-    getByText(target, "h4", "Préparation(s) alternative(s) :");
-    const link = getByText(target, "a", KNOWN_NAME);
+    const link = target.querySelector<HTMLAnchorElement>("a");
+    if (!link) throw new Error("Lien d'alternative introuvable");
+    expect(link.textContent?.trim()).toBe(KNOWN_NAME);
     expect(link.getAttribute("href")).toBe(`/recipe/${KNOWN_UUID}`);
   });
 
-  it("BUG épinglé : un uuid absent de l'index affiche « Recette inconnue »", () => {
+  it("un uuid absent de l'index garde un lien vers sa fiche", () => {
     const target = mountAlternatives([{ recetteAlt: UNKNOWN_UUID }]);
-    // Comportement actuel (backlog 26-10-24_recette-inconnue-recipe-detail) :
-    // le fallback masque le lien réel — l'utilisateur ne sait PAS quelle
-    // préparation alternative la fiche propose. Le fix remontera le nom.
-    const link = getByText(target, "a", "Recette inconnue");
-    expect(link.getAttribute("href")).toBe(`/recipe/${UNKNOWN_UUID}`);
+    const links = Array.from(target.querySelectorAll("a"));
+
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute("href")).toBe(`/recipe/${UNKNOWN_UUID}`);
+    // Le repli doit rester un lien nommé (nom accessible), quel que soit
+    // le libellé choisi.
+    expect(links[0].textContent?.trim()).not.toBe("");
   });
 
   it("les alternatives mixtes (connue + inconnue) rendent une ligne chacune", () => {
@@ -71,9 +66,12 @@ describe("RecipeAlternatives — renvoi aux alternatives", () => {
       { recetteAlt: UNKNOWN_UUID },
     ]);
     const links = Array.from(target.querySelectorAll("a"));
-    expect(links.map((a) => a.textContent?.trim())).toEqual([
-      KNOWN_NAME,
-      "Recette inconnue",
+
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      `/recipe/${KNOWN_UUID}`,
+      `/recipe/${UNKNOWN_UUID}`,
     ]);
+    expect(links[0].textContent?.trim()).toBe(KNOWN_NAME);
+    expect(links[1].textContent?.trim()).not.toBe("");
   });
 });

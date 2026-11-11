@@ -34,7 +34,7 @@ vi.mock("$lib/utils/date-helpers", () => ({
 }));
 
 import LatestRecipesCard from "../LatestRecipesCard.svelte";
-import { mountSvelte, cleanupSvelte, getByText } from "$lib/test/mount-svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import {
   makeRecipeIndexEntry,
   TEST_USER_ID,
@@ -79,7 +79,7 @@ describe("LatestRecipesCard", () => {
     const target = mountSvelte(LatestRecipesCard, {});
     const text = target.textContent ?? "";
 
-    expect(target.textContent).toContain("Vos dernières recettes");
+    expect(target.querySelectorAll('[role="button"]')).toHaveLength(5);
     expect(text).toContain("Recette F");
     expect(text).toContain("Recette B");
     expect(text).not.toContain("Recette A");
@@ -114,13 +114,21 @@ describe("LatestRecipesCard", () => {
     );
   });
 
-  it("état vide : message et CTA de création", () => {
+  it("sans recette de l'utilisateur : aucune carte, CTA de création actif", () => {
     recipesStoreMock.count = 1;
 
     const target = mountSvelte(LatestRecipesCard, {});
 
-    expect(target.textContent).toContain("Aucune recette publiée");
-    expect(target.textContent).toContain("Créer une recette");
+    expect(target.querySelectorAll('[role="button"]')).toHaveLength(0);
+
+    const buttons = Array.from(
+      target.querySelectorAll<HTMLButtonElement>("button"),
+    );
+    const create = buttons.at(-1);
+    if (!create) throw new Error("CTA de création introuvable");
+    create.click();
+
+    expect(navigateMock).toHaveBeenCalledWith("/recipe/new");
   });
 
   it("les CTA routent vers la création et la liste", () => {
@@ -131,8 +139,14 @@ describe("LatestRecipesCard", () => {
 
     const target = mountSvelte(LatestRecipesCard, {});
 
-    getByText(target, "button", "Voir tout").click();
-    getByText(target, "button", "Créer une recette").click();
+    const buttons = Array.from(
+      target.querySelectorAll<HTMLButtonElement>("button"),
+    );
+    const viewAll = buttons[0];
+    const create = buttons.at(-1);
+    if (!viewAll || !create) throw new Error("CTA introuvable");
+    viewAll.click();
+    create.click();
 
     expect(navigateMock).toHaveBeenCalledWith("/recipe/my");
     expect(navigateMock).toHaveBeenCalledWith("/recipe/new");

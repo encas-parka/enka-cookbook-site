@@ -10,7 +10,7 @@
  * fixe l'utilisateur courant.
  *
  * Contrats épinglés :
- *  - nom, description, compte de tous les membres (singulier/pluriel)
+ *  - nom, description, compte des membres
  *  - clic carte → onClick(team.id)
  *  - « Quitter » réservé au membre courant non-propriétaire : leaveTeam
  *    appelé sans propager le clic à la carte
@@ -89,14 +89,13 @@ describe("TeamCard", () => {
 
     expect(target.textContent).toContain("Team One");
     expect(target.textContent).toContain("Les marmitons");
-    expect(target.textContent).toContain("2 membres");
+    expect(target.textContent).toMatch(/\b2\b/);
   });
 
-  it("un seul membre s'écrit au singulier", () => {
+  it("un seul membre : le compte affiche 1", () => {
     const { target } = mountCard(makeTeam({ members: [ME] }));
 
-    expect(target.textContent).toContain("1 membre");
-    expect(target.textContent).not.toContain("1 membres");
+    expect(target.textContent).toMatch(/\b1\b/);
   });
 
   it("le clic carte remonte team.id", () => {

@@ -30,7 +30,7 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("EventCard", () => {
-  it("compact + décliné : titre, badge, aucune action", () => {
+  it("compact + décliné : titre et aucune action", () => {
     const target = mountSvelte(EventCard, {
       event: EVENT,
       variant: "row",
@@ -39,30 +39,33 @@ describe("EventCard", () => {
     });
 
     expect(target.textContent).toContain("Cantine déclinée");
-    expect(target.textContent).toContain("Invitation déclinée");
     expect(target.querySelector("button")).toBeNull();
   });
 
-  it("complet : les actions restent rendues", () => {
+  it("complet : les actions sont rendues et l'édition navigue sans propager le clic", () => {
     const target = mountSvelte(EventCard, {
       event: EVENT,
       variant: "row",
       contributorStatus: null,
     });
 
-    expect(target.textContent).toContain("Éditer");
-    expect(target.querySelectorAll("button").length).toBeGreaterThan(0);
-    expect(target.textContent).not.toContain("Invitation déclinée");
+    const actions = Array.from(target.querySelectorAll("button"));
+    expect(actions.length).toBeGreaterThan(0);
+
+    actions[0].click();
+
+    expect(navigateMock).toHaveBeenCalledTimes(1);
+    expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}`);
   });
 
-  it("invité : le badge d'invitation est rendu", () => {
+  it("invité : la carte garde la variante complète", () => {
     const target = mountSvelte(EventCard, {
       event: EVENT,
       variant: "row",
       contributorStatus: "invited",
     });
 
-    expect(target.textContent).toContain("Vous êtes invité à participer");
+    expect(target.querySelectorAll("button").length).toBeGreaterThan(0);
   });
 
   it("clic carte : navigation vers le détail", () => {

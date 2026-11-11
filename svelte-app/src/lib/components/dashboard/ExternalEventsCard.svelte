@@ -94,8 +94,11 @@
     <!-- Actions : toggle invitations + accès à l'historique -->
     <div class="ms-auto flex flex-wrap items-center gap-1">
       {#if teamEvents.length > 0}
+        <!-- Expose le jeu de données affiché (tous / externes) : c'est
+             l'état du filtre, pas son libellé qui fait contrat. -->
         <button
           class="btn btn-link btn-secondary btn-sm"
+          data-scope={showAllEvents ? "all" : "external"}
           onclick={toggleEventsView}
         >
           {#if showAllEvents}

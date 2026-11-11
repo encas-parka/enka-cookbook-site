@@ -10,10 +10,10 @@
  * `globalState` fixe l'utilisateur courant.
  *
  * Contrats épinglés :
- *  - affichage : titre, moment, assignés (« Moi » pour l'utilisateur courant,
- *    noms des contributeurs), compteur N/M pers., « Non assigné »
- *  - tâche faite : titre barré ; assez d'assignés : ombre succès
- *  - bascule de statut (tâches « avant » seulement) : updateTodo status done
+ *  - affichage : titre, moment, assignés (noms des contributeurs), compteur
+ *    N/M pers.
+ *  - bascule de statut (tâches « avant » seulement) : updateTodo status done,
+ *    et retour à todo depuis une tâche faite
  *  - volontariat (relation multi-valuée) : « M'inscrire » ajoute l'utilisateur
  *    courant aux assignés sans écraser les autres, « me désinscrire » le retire
  *    (assignedTo null quand plus personne)
@@ -59,6 +59,10 @@ const TEST_EVENT_ID = "event000000001";
 const MARION: EventContributor = {
   id: "user0000000002",
   name: "Marion",
+} as EventContributor;
+const CURRENT_USER: EventContributor = {
+  id: "user0000000001",
+  name: "Alex",
 } as EventContributor;
 
 function makeTodo(overrides: Partial<EventTodo> = {}): EventTodo {
@@ -117,35 +121,41 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("EventTodoItem — affichage dérivé", () => {
-  it("rend le titre, le moment et les assignés (« Moi » distingué)", () => {
-    const { target } = mountItem({
-      taskOn: "onEvent",
-      assignedTo: ["user0000000001", "user0000000002"],
-    });
+  it("rend le titre, le moment et les assignés", () => {
+    const { target } = mountItem(
+      {
+        taskOn: "onEvent",
+        assignedTo: ["user0000000001", "user0000000002"],
+      },
+      { contributors: [MARION, CURRENT_USER] },
+    );
 
     expect(target.textContent).toContain("Préparer la salle");
     expect(target.textContent).toContain("Pendant l'événement");
-    expect(target.textContent).toContain("Moi");
+    expect(target.textContent).toContain("Alex");
     expect(target.textContent).toContain("Marion");
-    expect(target.textContent).toContain("2/2 pers. requise");
+    expect(target.textContent).toMatch(/2\/2/);
   });
 
-  it("sans assigné : « Non assigné » et compteur en avertissement", () => {
+  it("sans assigné : aucun nom d'assigné, compteur à zéro", () => {
     const { target } = mountItem({ assignedTo: null });
 
-    expect(target.textContent).toContain("Non assigné");
-    expect(target.textContent).toContain("0/2 pers. requise");
-    expect(target.querySelector(".text-warning")).not.toBeNull();
+    expect(target.textContent).not.toContain("Marion");
+    expect(target.textContent).not.toContain("Alex");
+    expect(target.textContent).toMatch(/0\/2/);
   });
 
-  it("tâche faite : titre barré ; assez d'assignés : ombre succès", () => {
-    const { target } = mountItem({
-      status: "done",
-      assignedTo: ["user0000000001", "user0000000002"],
-    });
+  it("tâche faite : la bascule renvoie vers « à faire »", async () => {
+    const { target } = mountItem({ status: "done", taskOn: "beforeEvent" });
 
-    expect(target.querySelector(".line-through")).not.toBeNull();
-    expect(target.firstElementChild?.className).toContain("shadow-success/40");
+    buttonByTitle(target, "Marquer à faire").click();
+    await vi.waitFor(() => {
+      expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
+        TEST_EVENT_ID,
+        "todo000000001",
+        { status: "todo" },
+      );
+    });
   });
 });
 

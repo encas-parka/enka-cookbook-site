@@ -32,7 +32,7 @@ vi.mock("$lib/stores/TeamsStore.svelte", () => ({
 }));
 
 import ExternalEventsCard from "../ExternalEventsCard.svelte";
-import { mountSvelte, cleanupSvelte, getByText } from "$lib/test/mount-svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import {
   makeEvent,
   TEST_TEAM_ID,
@@ -78,6 +78,17 @@ function mountCard(events = [EXTERNAL_EVENT, TEAM_EVENT, DECLINED_EVENT]) {
   });
 }
 
+/** Le compteur d'en-tête dérivé du jeu de données affiché. */
+function counter(target: HTMLElement): string {
+  return target.querySelector("h2 + p")?.textContent?.trim() ?? "";
+}
+
+function toggleButton(target: HTMLElement): HTMLButtonElement {
+  const toggle = target.querySelector<HTMLButtonElement>("button[data-scope]");
+  if (!toggle) throw new Error("Toggle du jeu de données introuvable");
+  return toggle;
+}
+
 beforeEach(() => {
   eventsStoreMock.count = 3;
   eventsStoreMock.syncFailed = false;
@@ -94,61 +105,56 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("ExternalEventsCard", () => {
-  it("affiche tous les événements et le compte du header", () => {
+  it("rend tous les événements et leur compte", () => {
     const target = mountCard();
 
-    expect(target.textContent).toContain("3 événements à venir");
+    expect(counter(target)).toMatch(/^3\b/);
     expect(target.textContent).toContain("Cantine externe");
     expect(target.textContent).toContain("Cantine équipe");
     expect(target.textContent).toContain("Cantine déclinée");
   });
 
-  it("un événement décliné est rendu en ligne compacte avec son badge", () => {
+  it("un événement décliné est rendu compact, sans action", () => {
     const target = mountCard();
 
-    const card = target.querySelector<HTMLElement>(
-      '[title="Voir les détails de Cantine déclinée"]',
-    );
+    const declined = Array.from(
+      target.querySelectorAll<HTMLElement>('[role="button"]'),
+    ).find((card) => card.textContent?.includes("Cantine déclinée"));
 
-    expect(card?.textContent).toContain("Invitation déclinée");
-    expect(card?.querySelector("button")).toBeNull();
+    expect(declined).toBeDefined();
+    expect(declined?.querySelector("button")).toBeNull();
   });
 
-  it("le toggle bascule sur les seules invitations externes", () => {
+  it("le toggle restreint le jeu de données aux invitations externes", () => {
     const target = mountCard();
+    const toggle = toggleButton(target);
 
-    const toggle = getByText(
-      target,
-      "button",
-      "Voir les invitations externes uniquement",
-    );
+    expect(toggle.dataset.scope).toBe("all");
+    expect(counter(target)).toMatch(/^3\b/);
+
     toggle.click();
     flushSync();
 
-    expect(target.textContent).toContain("Invitations externes");
-    expect(target.textContent).toContain("2 événements hors équipe");
-    expect(target.textContent).toContain("Voir tous mes événements");
+    expect(toggle.dataset.scope).toBe("external");
+    expect(counter(target)).toMatch(/^2\b/);
     // La disparition effective de la carte d'équipe est visuelle : `EventCard`
     // porte `transition:slide`, dont la sortie ne se termine pas sous jsdom.
-    // Le compteur et le titre prouvent le changement de jeu de données.
+    // Le marqueur de jeu de données et le compteur prouvent le changement.
   });
 
   it("le CTA de création reste présent dans tous les états", () => {
     const target = mountCard();
 
-    const createLink = target.querySelector<HTMLAnchorElement>(
-      'a[href="/dashboard/eventCreate"]',
-    );
-
-    expect(createLink).not.toBeNull();
-    expect(createLink?.textContent).toContain("Créer un événement");
+    expect(
+      target.querySelector('a[href="/dashboard/eventCreate"]'),
+    ).not.toBeNull();
   });
 
   it("état vide : l'alerte et le CTA sont rendus", () => {
     eventsStoreMock.count = 0;
     const target = mountCard([]);
 
-    expect(target.textContent).toContain("Aucun événement à venir");
+    expect(target.querySelector('[role="status"]')).not.toBeNull();
     expect(
       target.querySelector('a[href="/dashboard/eventCreate"]'),
     ).not.toBeNull();
@@ -159,9 +165,10 @@ describe("ExternalEventsCard", () => {
     eventsStoreMock.syncFailed = true;
     const target = mountCard([]);
 
-    expect(target.textContent).toContain(
-      "Impossible de charger les événements.",
-    );
-    expect(target.textContent).toContain("Réessayer");
+    const retry = target.querySelector<HTMLButtonElement>("button");
+    if (!retry) throw new Error("Bouton de relance introuvable");
+    retry.click();
+
+    expect(eventsStoreMock.retry).toHaveBeenCalledTimes(1);
   });
 });

@@ -13,8 +13,9 @@
 
   let { events = [], loading = false, cardClass = "" }: Props = $props();
 
-  function hasInvitation(eventId: string) {
-    return eventsStore.getRsvpStatus(eventId) === "invited";
+  function contributorStatus(eventId: string): "invited" | "declined" | null {
+    const status = eventsStore.getRsvpStatus(eventId);
+    return status === "invited" || status === "declined" ? status : null;
   }
 </script>
 
@@ -50,16 +51,17 @@
 {:else}
   <!-- Événements à venir -->
   {#if events.length > 0}
-    <div class="my-4">
-      <div class="space-y-6">
-        {#each events as event (event.id)}
-          <EventCard
-            {event}
-            {cardClass}
-            contributorStatus={hasInvitation(event.id) ? "invited" : null}
-          />
-        {/each}
-      </div>
+    <div class="space-y-2 max-md:space-y-3">
+      {#each events as event (event.id)}
+        {@const rsvp = contributorStatus(event.id)}
+        <EventCard
+          {event}
+          {cardClass}
+          variant="row"
+          contributorStatus={rsvp}
+          compact={rsvp === "declined"}
+        />
+      {/each}
     </div>
   {/if}
 {/if}

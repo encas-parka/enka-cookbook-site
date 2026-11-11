@@ -15,7 +15,7 @@
 </script>
 
 {#if !globalState.isMobile}
-  <div class="card border-base-200 bg-base-100 border shadow-sm">
+  <div class="card border-line bg-base-100 border shadow-sm">
     <div class="card-body">
       <div class="flex items-center gap-3">
         <div class="text-primary self-baseline stroke-3">{@render icon()}</div>
@@ -30,7 +30,7 @@
     </div>
   </div>
 {:else}
-  <div class="border-base-200 bg-base-100 rounded-lg border">
+  <div class="border-line bg-base-100 rounded-box border shadow-sm">
     <button
       class="flex w-full items-center gap-2 p-3 text-left"
       onclick={() => (open = !open)}
@@ -48,7 +48,7 @@
       />
     </button>
     {#if open}
-      <div class="border-base-200 border-t px-3 py-2">
+      <div class="border-line border-t px-3 py-2">
         <p class="text-base-content/60 text-sm">{description}</p>
       </div>
     {/if}

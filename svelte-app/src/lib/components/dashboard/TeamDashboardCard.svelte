@@ -4,8 +4,6 @@
     MapPin,
     Settings,
     Plus,
-    Package,
-    ShoppingCart,
     ArrowRight,
     Calendar,
     ScrollText,
@@ -72,7 +70,7 @@
   }
 </script>
 
-<div class="card border-base-200 bg-base-100/70 border shadow-xl">
+<div class="card border-line bg-base-100 border shadow-sm">
   <div class="card-body gap-4 max-sm:px-2">
     <!-- === HEADER PRINCIPAL === -->
     <div class="flex flex-wrap items-start justify-between gap-2">
@@ -91,6 +89,7 @@
       <!-- Bouton Paramètres -->
       <button
         class="btn btn-circle btn-ghost"
+        aria-label="Paramètres de l'équipe"
         onclick={openTeamModal}
         title="Paramètres de l'équipe"
       >
@@ -101,116 +100,108 @@
     <!-- === SOUS-CARD MEMBRES | materiel  -->
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
       <div
-        class="shoadow-sm card border-neutral/20 bg-base-100 card-sm self-start border shadow"
+        class="bg-base-200 rounded-box max-md:border-line self-start p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
       >
-        <div class="card-body">
-          <div
-            class="flex flex-wrap items-center justify-between gap-2 text-sm"
-          >
-            <div class=" flex items-center gap-2">
-              <div class="indicator bg-primary/20 rounded-full p-2">
-                <span class="indicator-item badge badge-sm badge-primary">
-                  {teamMembers.length}</span
-                >
-                <Users class=" text-primary inline size-5 shrink-0 " />
-              </div>
-              <!-- Liste des noms -->
-              <div class="text-base-content/70">{memberNamesDisplay}</div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <div class="flex items-center gap-2">
+            <div class="indicator bg-primary/20 rounded-full p-2">
+              <span class="indicator-item badge badge-sm badge-primary">
+                {teamMembers.length}</span
+              >
+              <Users class=" text-primary inline size-5 shrink-0 " />
             </div>
-            <button
-              class="btn btn-accent sm:btn-sm ms-auto"
-              onclick={inviteMember}
-            >
-              <Plus class="h-4 w-4" />
-              Inviter
-            </button>
+            <!-- Liste des noms -->
+            <div class="text-base-content/70">{memberNamesDisplay}</div>
           </div>
-          {#if team.description}
-            <blockquote
-              class="border-neutral/20 bg-base-200/50 text-base-content/70 mt-2 rounded-lg border-x-4 p-2"
-            >
-              {team.description.slice(0, 250)}
-              {#if team.description.length > 250}
-                ...
-              {/if}
-            </blockquote>
-          {/if}
+          <button
+            class="btn btn-accent sm:btn-sm ms-auto"
+            onclick={inviteMember}
+          >
+            <Plus class="h-4 w-4" />
+            Inviter
+          </button>
         </div>
+        {#if team.description}
+          <blockquote
+            class="border-neutral/20 bg-base-100 text-base-content/70 mt-2 rounded-lg border-x-4 p-2"
+          >
+            {team.description.slice(0, 250)}
+            {#if team.description.length > 250}
+              ...
+            {/if}
+          </blockquote>
+        {/if}
       </div>
 
       <div
-        class="card border-neutral/20 bg-base-100 card-sm mb-auto flex w-full justify-center border shadow-sm"
+        class="bg-base-200 rounded-box max-md:border-line mb-auto flex w-full flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
       >
         <!-- Actions Matériel -->
-        <div class="card-body place-content-center">
-          <div class="card bg-base-300/60 card-sm">
-            <div class="card-body text-center">
-              <p class="font-semibold">
-                Gérez le matériel collectif de cantine :
-              </p>
-              <p>inventaire, gestion des emprunt, partage, etc.</p>
-            </div>
-          </div>
-          <div class="flex w-full flex-wrap justify-around gap-2">
-            <a
-              class="btn btn-soft btn-primary flex-1"
-              href={p(`/dashboard/materiel/${team.id}`)}
-            >
-              <NotebookPen class="size-4" />
-              Inventaire
-            </a>
-            <a
-              class="btn btn-soft btn-primary flex-1"
-              href={p(`/dashboard/loans/${team.id}`)}
-            >
-              <ScrollText class="size-4" />
-              Réservations
-            </a>
-          </div>
+        <div class="bg-base-300/60 rounded-lg p-4 text-center">
+          <p class="font-semibold">Gérez le matériel collectif de cantine :</p>
+          <p>inventaire, gestion des emprunt, partage, etc.</p>
+        </div>
+        <div class="flex w-full flex-wrap justify-around gap-2">
+          <a
+            class="btn btn-outline btn-primary flex-1"
+            href={p(`/dashboard/materiel/${team.id}`)}
+          >
+            <NotebookPen class="size-4" />
+            Inventaire
+          </a>
+          <a
+            class="btn btn-outline btn-primary flex-1"
+            href={p(`/dashboard/loans/${team.id}`)}
+          >
+            <ScrollText class="size-4" />
+            Réservations
+          </a>
         </div>
       </div>
     </div>
 
-    <div class="card grid grid-cols-1 gap-6 text-sm lg:grid-cols-6">
+    <div class="grid grid-cols-1 gap-6 text-sm lg:grid-cols-6">
       <!-- === ÉVÉNEMENTS === -->
       <div
-        class="card border-neutral/20 bg-base-100 card-sm border shadow-sm lg:col-span-4"
+        class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 lg:col-span-4"
       >
-        <div class="card-body">
-          <div class="flex flex-wrap justify-between gap-2">
-            <h3 class="card-title items-center">
-              <Calendar class="text-primary inline size-5" /> Événements
-            </h3>
-            <a
-              class="btn btn-link btn-sm"
-              href={`${p("/eventList")}?team=${team.id}`}
-            >
-              Voir les événements passés
-              <ArrowRight class="ml-2 h-4 w-4" />
-            </a>
-          </div>
-          <!-- Événements à venir -->
-          <ListEventCard
-            events={teamCurrentEvents}
-            {loading}
-            cardClass="border-l-4 border-accent/60"
-          />
+        <div class="flex flex-wrap justify-between gap-2">
+          <h3 class="card-title items-center">
+            <Calendar class="text-primary inline size-5" /> Événements
+          </h3>
+          <a
+            class="btn btn-link btn-sm"
+            href={`${p("/eventList")}?team=${team.id}`}
+          >
+            Voir les événements passés
+            <ArrowRight class="ml-2 h-4 w-4" />
+          </a>
+        </div>
+        <!-- Événements à venir -->
+        <ListEventCard
+          events={teamCurrentEvents}
+          {loading}
+          cardClass="border-l-4 border-l-accent/60"
+        />
 
-          <!-- Événements récents -->
-          {#if teamPastEvents.length > 0}
-            <div class="fieldset-legend">Récents</div>
-            <ListEventCard events={teamPastEvents} {loading} />
-          {/if}
-          <div class="card-actions mt-auto items-center justify-end">
-            <!-- Bouton Créer un événement -->
-            <a
-              class="btn btn-soft btn-primary sm:btn-sm ml-auto"
-              href={p(`/dashboard/eventCreate/${team.id}`)}
-            >
-              <Plus class="h-4 w-4" />
-              Créer un événement
-            </a>
+        <!-- Événements récents -->
+        {#if teamPastEvents.length > 0}
+          <div
+            class="text-base-content/70 text-sm font-semibold tracking-wide uppercase"
+          >
+            Récents
           </div>
+          <ListEventCard events={teamPastEvents} {loading} />
+        {/if}
+        <div class="mt-auto flex items-center justify-end">
+          <!-- Bouton Créer un événement -->
+          <a
+            class="btn btn-primary sm:btn-sm"
+            href={p(`/dashboard/eventCreate/${team.id}`)}
+          >
+            <Plus class="h-4 w-4" />
+            Créer un événement
+          </a>
         </div>
       </div>
 

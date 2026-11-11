@@ -74,95 +74,94 @@
   }
 </script>
 
-<!-- Carte toujours rendue : les états vides parlent (alertes), les actions
-     restent accessibles (historique, création) quel que soit le contenu. -->
+<!-- Section N2 : la carte N1 est portée par DashboardActivityCard. Les états
+     vides parlent (alertes) et le CTA reste accessible quel que soit le
+     contenu. -->
 <div
-  class="card border-base-200 bg-base-100 max-sm:card-sm mb-6 border shadow-md"
+  class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-4 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
 >
-  <div class="card-body">
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-3">
-        <Calendar class="text-primary h-6 w-6 stroke-3" />
-        <div>
-          <h2 class="card-title mb-1">
-            {showAllEvents ? "Tous mes événements" : "Invitations externes"}
-          </h2>
-          <p class="text-base-content/60 text-sm">{subtitle}</p>
-        </div>
-      </div>
-
-      <!-- Actions : toggle invitations + accès à l'historique + création -->
-      <div class="ms-auto flex flex-wrap items-center gap-1">
-        {#if teamEvents.length > 0}
-          <button
-            class="btn btn-link btn-secondary btn-sm"
-            onclick={toggleEventsView}
-          >
-            {#if showAllEvents}
-              Voir les invitations externes uniquement
-            {:else}
-              Voir tous mes événements
-              <div class="badge badge-soft badge-sm badge-secondary">
-                {totalEventsCount}
-              </div>
-            {/if}
-          </button>
-        {/if}
-        <a class="btn btn-link btn-sm" href={p("/eventList")}>
-          Voir les événements passés
-          <ArrowRight class="ml-2 h-4 w-4" />
-        </a>
-        <a
-          class="btn btn-soft btn-primary sm:btn-sm"
-          href={p("/dashboard/eventCreate")}
-        >
-          <Plus class="h-4 w-4" />
-          Créer un événement
-        </a>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-3">
+      <Calendar class="text-primary h-6 w-6 stroke-3" />
+      <div>
+        <h2 class="card-title mb-1">
+          {showAllEvents ? "Tous vos événements" : "Invitations externes"}
+        </h2>
+        <p class="text-base-content/60 text-sm">{subtitle}</p>
       </div>
     </div>
 
-    {#if !loading && currentEvents.length === 0}
-      {#if eventsStore.count === 0 && eventsStore.syncFailed === null}
-        <div class="flex justify-center py-6">
-          <div class="text-center">
-            <div class="loading loading-lg loading-spinner text-primary"></div>
-            <p class="text-base-content/60 mt-4 text-sm">
-              Chargement des événements...
-            </p>
-          </div>
-        </div>
-      {:else if eventsStore.count === 0 && eventsStore.syncFailed === true}
-        <RetryNotice
-          message="Impossible de charger les événements."
-          retrying={eventsStore.loading}
-          onRetry={() => eventsStore.retry()}
-        />
-      {:else}
-        <!-- Pas d'événements du tout : alerte + portes de sortie (ci-dessus) -->
-        <div class="alert alert-info" role="status">
-          <Calendar class="size-5 shrink-0" />
-          <span>
-            Aucun événement à venir. Créez-en un pour préparer votre prochaine
-            cantine, ou retrouvez votre historique via « Événements passés ».
-          </span>
-        </div>
+    <!-- Actions : toggle invitations + accès à l'historique -->
+    <div class="ms-auto flex flex-wrap items-center gap-1">
+      {#if teamEvents.length > 0}
+        <button
+          class="btn btn-link btn-secondary btn-sm"
+          onclick={toggleEventsView}
+        >
+          {#if showAllEvents}
+            Voir les invitations externes uniquement
+          {:else}
+            Voir tous mes événements
+            <div class="badge badge-soft badge-sm badge-secondary">
+              {totalEventsCount}
+            </div>
+          {/if}
+        </button>
       {/if}
-    {:else if !loading && !showAllEvents && externalEvents.length === 0}
-      <!-- Toggle "invitations externes" actif, mais aucune invitation -->
+      <a class="btn btn-link btn-sm" href={p("/eventList")}>
+        Voir les événements passés
+        <ArrowRight class="ml-2 h-4 w-4" />
+      </a>
+    </div>
+  </div>
+
+  {#if !loading && currentEvents.length === 0}
+    {#if eventsStore.count === 0 && eventsStore.syncFailed === null}
+      <div class="flex justify-center py-6">
+        <div class="text-center">
+          <div class="loading loading-lg loading-spinner text-primary"></div>
+          <p class="text-base-content/60 mt-4 text-sm">
+            Chargement des événements...
+          </p>
+        </div>
+      </div>
+    {:else if eventsStore.count === 0 && eventsStore.syncFailed === true}
+      <RetryNotice
+        message="Impossible de charger les événements."
+        retrying={eventsStore.loading}
+        onRetry={() => eventsStore.retry()}
+      />
+    {:else}
+      <!-- Pas d'événements du tout : alerte + portes de sortie (ci-dessus) -->
       <div class="alert alert-info" role="status">
-        <Users class="size-5 shrink-0" />
+        <Calendar class="size-5 shrink-0" />
         <span>
-          Aucune invitation à participer à un événement hors de vos équipes.
+          Aucun événement à venir. Créez-en un pour préparer votre prochaine
+          cantine, ou retrouvez votre historique via « Événements passés ».
         </span>
       </div>
-    {:else}
-      <!-- Liste des événements -->
-      <ListEventCard
-        events={displayedEvents}
-        {loading}
-        cardClass={showAllEvents ? "" : "border-l-4 border-info"}
-      />
     {/if}
+  {:else if !loading && !showAllEvents && externalEvents.length === 0}
+    <!-- Toggle "invitations externes" actif, mais aucune invitation -->
+    <div class="alert alert-info" role="status">
+      <Users class="size-5 shrink-0" />
+      <span>
+        Aucune invitation à participer à un événement hors de vos équipes.
+      </span>
+    </div>
+  {:else}
+    <!-- Liste des événements -->
+    <ListEventCard
+      events={displayedEvents}
+      {loading}
+      cardClass={showAllEvents ? "" : "border-l-4 border-l-info"}
+    />
+  {/if}
+
+  <div class="mt-auto flex justify-end">
+    <a class="btn btn-primary sm:btn-sm" href={p("/dashboard/eventCreate")}>
+      <Plus class="h-4 w-4" />
+      Créer un événement
+    </a>
   </div>
 </div>

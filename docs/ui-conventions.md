@@ -90,7 +90,7 @@ Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
   requise pour enregistrer » et rien n'est écrit. Un bouton `disabled` sans
   explication se confond avec un défaut de droits — et n'est pas focusable
   (plancher WCAG 2.2).
-- **Exception : les modes d'édition.** Une carte ou une page qui *entre* en
+- **Exception : les modes d'édition.** Une carte ou une page qui _entre_ en
   édition grise son entrée quand `isOnline()` est faux, parce que le submit
   serait un échec garanti (`canEdit` / `canUserEdit` des cartes matériel, page
   affiche d'event, autosave d'un document). C'est le seul usage légitime de
@@ -142,16 +142,19 @@ fiche / liste / formulaire / fieldset / accordéon / bloc d'action).
 | N2     | groupe dans un objet          | `bg-base-200` + `rounded-box`, sans bordure ni ombre                          |
 | N3     | rangée                        | `bg-base-100` + `border-line` + `rounded-lg`, sans ombre                      |
 
-`border-line` est un jeton à créer (`oklch(91% 0.006 38.5)` en clair) :
+`border-line` est un jeton `@theme` défini dans
+[`app.css`](../svelte-app/src/app.css) (`--color-line: oklch(91% 0.006 38.5)`) :
 ≈1.28:1 sur `base-100`, ≈1.18:1 sur `base-200`. `border-base-200` est proscrit
-(1.06:1 sur une carte : invisible).
+(1.06:1 sur une carte : invisible). Le thème sombre n'est pas activé : sa
+valeur de `--color-line` reste à définir à son activation (le jeton actuel est
+calé pour le thème clair).
 
 ### Invariants
 
 1. **`btn-soft` hors `base-100`.** DaisyUI compose son fond sur `base-100` en
    dur (`color-mix(…, var(--color-base-100))`) : sur `base-200` il tombe à
-   1.05:1 et perd sa forme. Utiliser `btn` plein, `btn-outline`, ou
-   `[--btn-soft-bg:var(--color-base-200)]`.
+   1.05:1 et perd sa forme. Sur `base-200` et partout ailleurs hors
+   `base-100` : `btn` plein ou `btn-outline`.
 2. **`base-300` = bloc distinct**, jamais un regroupement. En clair c'est le
    seul cran teinté du thème (blanc chaud), d'où son intérêt pour un bloc
    d'action ou un matériau posé sur `base-100` (`bg-base-300/80` type
@@ -163,8 +166,9 @@ fiche / liste / formulaire / fieldset / accordéon / bloc d'action).
 5. **Toute classe CSS maison vit dans `@layer components`.** Hors couche, elle
    gagne sur _toutes_ les couches Tailwind, y compris `hover:*` — un
    `.border-line` non-layeré a rendu un survol inopérant, sans erreur.
-6. **Surfaces `rounded-box`, contrôles `rounded-field`** ; pas de `rounded-lg`
-   ou `rounded-xl` ad hoc sur une surface.
+6. **Rayons par niveau** : surfaces N1/N2 `rounded-box`, rangées N3
+   `rounded-lg`, contrôles `rounded-field` ; pas de `rounded-xl` ad hoc sur
+   une surface.
 7. **Un seul niveau d'ombre par écran** ; pas d'ombre sur une rangée en
    desktop. Exception : rangée sur surface plate en mobile (voir table).
 8. **Élément cliquable** : flèche `→` persistante + `hover:border-accent/60`.
@@ -174,22 +178,22 @@ fiche / liste / formulaire / fieldset / accordéon / bloc d'action).
 
 ### Table de décision
 
-| Situation                           | Défaut                                                     | Dévier quand                                                    |
-| ----------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------- |
-| Objet autonome (liste, fiche)       | N1                                                         | contenu très dense → retirer l'ombre                            |
-| Groupe dans une carte, desktop      | N2 `base-200`                                              | mobile → section + filet                                        |
-| Formulaire en modale                | groupes N2                                                 | modale plein écran étroite → sections + filets                  |
-| Formulaire pleine page              | sections + filets                                          | un groupe est une unité de saisie → N2                          |
-| Panneau latéral / drawer de filtres | fieldset **surface** (`bg-base-100`)                       | panneau déjà `base-100` → filet                                 |
-| Fiche de consultation               | fieldset **séparateur** (`bg-inherit` + filet)             | le bloc porte une décision (alerte, 24 h) → surface             |
-| Conteneur d'interaction (accordéon) | bordure franche + fond `base-200`                          | jamais la bordure seule (1.05:1) ; arbitrage mobile non tranché |
-| Rangée sur surface plate (mobile)   | bordure + `shadow-sm` + `space-y-3`                        | —                                                               |
-| Rangée cliquable                    | `border-accent` au survol + flèche                         | —                                                               |
-| Surface en mobile                   | bords retirés (padding réduit, pas de bordure de fieldset) | conserver N2 / N3 lisibles par bordure interne                  |
+| Situation                           | Défaut                                                     | Dévier quand                                                                       |
+| ----------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Objet autonome (liste, fiche)       | N1                                                         | contenu très dense → retirer l'ombre                                               |
+| Groupe dans une carte, desktop      | N2 `base-200`                                              | mobile → section + filet                                                           |
+| Formulaire en modale                | groupes N2                                                 | modale plein écran étroite → sections + filets                                     |
+| Formulaire pleine page              | sections + filets                                          | un groupe est une unité de saisie → N2                                             |
+| Panneau latéral / drawer de filtres | fieldset **surface** (`bg-base-100`)                       | panneau déjà `base-100` → filet                                                    |
+| Fiche de consultation               | fieldset **séparateur** (`bg-inherit` + filet)             | le bloc porte une décision (alerte, 24 h) → surface                                |
+| Conteneur d'interaction (accordéon) | bordure franche + fond `base-200`                          | au premier niveau (posé sur N0) → N1 `base-100` ; jamais la bordure seule (1.05:1) |
+| Rangée sur surface plate (mobile)   | bordure + `shadow-sm` + `space-y-3`                        | —                                                                                  |
+| Rangée cliquable                    | `border-accent` au survol + flèche                         | —                                                                                  |
+| Surface en mobile                   | bords retirés (padding réduit, pas de bordure de fieldset) | conserver N2 / N3 lisibles par bordure interne                                     |
 
 ### Mobile : les bords tombent
 
-Trois mécanismes retirent le bord des surfaces sur petit écran :
+Quatre mécanismes retirent le bord des surfaces sur petit écran :
 
 - **padding de page réduit** — `DashboardPage` : `px-1 sm:px-4` ;
 - **padding de carte réduit** — `max-sm:card-sm` / `card-xs`
@@ -197,7 +201,12 @@ Trois mécanismes retirent le bord des surfaces sur petit écran :
   `LoanReturnForm`, `LoanCard`) et `max-sm:px-2` sur le corps de
   `TeamDashboardCard` ;
 - **bordure retirée** — `Fieldset.svelte:25` : `p-4 md:border`, la bordure
-  n'existe qu'à partir de `md`.
+  n'existe qu'à partir de `md` ;
+- **creux N2 aplati** — sous `md`, le groupe perd fond, rayon et padding
+  (`max-md:bg-transparent max-md:rounded-none max-md:p-0`) et gagne un filet
+  en haut (`max-md:border-t max-md:border-line max-md:pt-4`) ; les rangées N3
+  reprennent `max-md:shadow-sm` et l'espacement `space-y-3`. Le seuil suit
+  `globalState.isMobile` (768 px).
 
 C'est un arbitrage assumé, pas un défaut à corriger : sur une largeur étroite,
 chaque bord coûte du contenu. Le prix est précis : **le fond de page (N0) n'est
@@ -238,12 +247,23 @@ repères de lisibilité, à confronter à l'écran.
 
 ### Dette connue
 
-Cinq dialectes coexistent, à migrer **au contact** plutôt qu'en passe globale :
+Six dialectes coexistent, à migrer **au contact** plutôt qu'en passe globale :
 
-| Dialecte                                       | Où                                            | Cible              |
-| ---------------------------------------------- | --------------------------------------------- | ------------------ |
-| `card bg-base-100` + `shadow-xl`, sans bordure | `RecipeHeaderForm`, `RecipePrepaForm`         | N1                 |
-| `card` + `border-base-200` + `shadow-sm/xl`    | listes (`LoanCard`, `RecipeCard`, `TeamCard`) | N1 (`border-line`) |
-| creux `base-200/60` + rangées `base-100`       | emprunts, dashboard                           | N2 / N3            |
-| `fieldset bg-base-100/50` + légende pastille   | `EventEditPage`                               | variante explicite |
-| `bg-base-300` en regroupement                  | `RecipeIngredientsEditor` (catégories)        | N2                 |
+| Dialecte                                       | Où                                            | Cible                                               |
+| ---------------------------------------------- | --------------------------------------------- | --------------------------------------------------- |
+| `card bg-base-100` + `shadow-xl`, sans bordure | `RecipeHeaderForm`, `RecipePrepaForm`         | N1                                                  |
+| `card` + `border-base-200` + `shadow-sm/xl`    | listes (`LoanCard`, `RecipeCard`, `TeamCard`) | N1 (`border-line`)                                  |
+| creux `base-200/60` + rangées `base-100`       | emprunts                                      | N2 / N3                                             |
+| `fieldset bg-base-100/50` + légende pastille   | `EventEditPage`                               | variante explicite                                  |
+| `bg-base-300` en regroupement                  | `RecipeIngredientsEditor` (catégories)        | N2                                                  |
+| variante de surface implicite                  | `EventListPage`, pages documents              | `variant="row"` au contact ; défaut `card` conservé |
+
+Première surface migrée : `DashboardPage` et ses cartes (`ActionCard`,
+`TeamDashboardCard`). Le dashboard personnel est une N1 unique
+(`DashboardActivityCard`) sans titre, avec trois sections N2 : événements,
+recettes et documents récents ; `ExternalEventsCard`, `LatestRecipesCard` et
+`DocQuickAccess` sont des contenus de section, pas des cartes. `DocQuickAccess`
+sans `teamId` liste les documents de toutes les équipes et affiche le contexte
+(événement / équipe) en badge. `EventCard` expose une variante `row` (N3) et un
+mode `compact` pour les invitations déclinées ; `DocCard` expose une variante
+`row`. Leur défaut `card` reste en place pour les pages listes.

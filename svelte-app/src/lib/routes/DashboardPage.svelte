@@ -12,9 +12,8 @@
   } from "@lucide/svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
 
-  import LatestRecipesCard from "$lib/components/dashboard/LatestRecipesCard.svelte";
+  import DashboardActivityCard from "../components/dashboard/DashboardActivityCard.svelte";
   import TeamDashboardCard from "../components/dashboard/TeamDashboardCard.svelte";
-  import ExternalEventsCard from "../components/dashboard/ExternalEventsCard.svelte";
   import { fade } from "svelte/transition";
   import EmailVerificationAlert from "../components/ui/EmailVerificationAlert.svelte";
   import ActionCard from "../components/ui/ActionCard.svelte";
@@ -56,7 +55,7 @@
   </div>
 {/snippet}
 
-<div class="bg-base-200 min-h-screen" in:fade>
+<div class="min-h-screen" in:fade>
   <!-- Alerte de vérification d'email -->
   <EmailVerificationAlert />
 
@@ -72,7 +71,7 @@
     {#if !globalState.isAuthenticated}
       <!-- État non connecté -->
       <div
-        class="border-base-200 bg-base-100 rounded-xl border p-8 text-center shadow-sm"
+        class="border-line bg-base-100 rounded-box border p-8 text-center shadow-sm"
       >
         <Settings class="mx-auto mb-4 h-16 w-16 opacity-20" />
         <h2 class="mb-2 text-xl font-semibold">
@@ -101,6 +100,8 @@
             {#snippet action()}
               <button
                 class="btn btn-primary btn-sm"
+                aria-label="Créer un événement"
+                title="Créer un événement"
                 onclick={() => navigate("/dashboard/eventCreate")}
               >
                 <Plus class="size-5" />
@@ -118,6 +119,8 @@
             {#snippet action()}
               <button
                 class="btn btn-primary btn-sm"
+                aria-label="Créer une recette"
+                title="Créer une recette"
                 onclick={() => navigate("/recipe/new")}
               >
                 <Plus class="size-5" />
@@ -135,6 +138,8 @@
             {#snippet action()}
               <button
                 class="btn btn-primary btn-sm"
+                aria-label="Créer une équipe"
+                title="Créer une équipe"
                 onclick={() => (createModalOpen = true)}
               >
                 <Plus class="size-5" />
@@ -144,27 +149,18 @@
         </div>
       </div>
 
-      <!-- SECTION 1: Événements personnels (invitations externes) -->
-      <section class="grid grid-cols-1 gap-x-8 gap-y-4 py-8 lg:grid-cols-6">
-        <div class="lg:col-span-4">
-          <ExternalEventsCard
-            currentEvents={eventsStore.currentEvents}
-            userTeamIds={globalState.userTeams}
-            loading={eventsStore.loading}
-          />
-        </div>
-        <div
-          class="card border-base-200 bg-base-100 card-sm border shadow-md lg:col-span-2"
-        >
-          <div class="card-body">
-            <LatestRecipesCard />
-          </div>
-        </div>
-      </section>
+      <!-- SECTION 1: Activité personnelle (événements, recettes, documents) -->
+      <div class="py-8">
+        <DashboardActivityCard
+          currentEvents={eventsStore.currentEvents}
+          userTeamIds={globalState.userTeams}
+          loading={eventsStore.loading}
+        />
+      </div>
 
       <!-- SECTION 2: Team Cards (uniquement si authentifié avec équipes) -->
       {#if globalState.userTeams.length > 0}
-        <section class="bg-base-200 py-8">
+        <section class="py-8">
           <div class="mx-auto">
             <div class="grid grid-cols-1 gap-16">
               {#each globalState.userTeams as teamId (teamId)}

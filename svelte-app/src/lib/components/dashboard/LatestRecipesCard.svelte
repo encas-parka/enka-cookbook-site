@@ -1,12 +1,5 @@
 <script lang="ts">
-  import {
-    BookOpen,
-    Clock,
-    ChefHat,
-    ArrowRight,
-    Users,
-    ArrowBigRight,
-  } from "@lucide/svelte";
+  import { BookOpen, ChefHat, ArrowRight } from "@lucide/svelte";
   import { formatDateRelative } from "$lib/utils/date-helpers";
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
   import { navigate } from "$lib/router";
@@ -17,12 +10,13 @@
 
   // Récupérer les dernières recettes créées par l'utilisateur
   const myLatestRecipes = $derived.by(() => {
-    if (!recipesStore.isInitialized) {
+    const userId = globalState.userId;
+    if (!userId || !recipesStore.isInitialized) {
       return [];
     }
 
     return recipesStore.recipesIndex
-      .filter((r) => r.auteur === globalState.userName)
+      .filter((r) => r.createdBy === userId)
       .sort((a, b) => {
         const dateA = a.updated ? new Date(a.updated).getTime() : 0;
         const dateB = b.updated ? new Date(b.updated).getTime() : 0;
@@ -32,24 +26,9 @@
   });
 
   function formatRecipeDate(recipe: RecipeIndexEntry) {
-    return recipe.updated
-      ? formatDateRelative(recipe.updated)
-      : recipe.created
-        ? formatDateRelative(recipe.updated)
-        : "Date inconnue";
-  }
-
-  function getRecipeTypeLabel(type: string): string {
-    switch (type) {
-      case "entree":
-        return "Entrée";
-      case "plat":
-        return "Plat";
-      case "dessert":
-        return "Dessert";
-      default:
-        return type;
-    }
+    if (recipe.updated) return formatDateRelative(recipe.updated);
+    if (recipe.created) return formatDateRelative(recipe.created);
+    return "Date inconnue";
   }
 
   function getRecipeIcon(recipe: RecipeIndexEntry) {
@@ -73,8 +52,8 @@
   {@const iconInfo = getRecipeIcon(recipe)}
   <div
     class="{withBorder
-      ? 'border-accent/60 border-l-2'
-      : ''} bg-base-200 hover:bg-base-300 flex cursor-pointer items-start gap-3 rounded-lg p-3 transition-colors"
+      ? 'border-l-accent/60 border-l-2'
+      : ''} border-line bg-base-100 group hover:border-accent/60 flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors max-md:shadow-sm"
     onclick={() => viewRecipe(recipe.id)}
     role="button"
     tabindex="0"
@@ -111,51 +90,52 @@
         {/if}
       </div>
     </div>
-    <ArrowRight class="mt-1 h-4 w-4 shrink-0 opacity-40" />
+    <ArrowRight
+      class="mt-1 h-4 w-4 shrink-0 opacity-40 transition-transform group-hover:translate-x-0.5 group-hover:opacity-70"
+    />
   </div>
 {/snippet}
 
-<div class="flex items-center justify-between">
-  <h2 class="card-title flex items-center gap-2">
-    <BookOpen class="text-primary h-5 w-5 stroke-3" />
-    Vos dernières Recettes
-  </h2>
-  <button
-    class="btn btn-link btn-sm"
-    onclick={viewAllRecipes}
-    title="Voir toutes les recettes"
-  >
-    Voir tout
-    <ArrowRight class="size-4" />
-  </button>
-</div>
-
-{#if recipesStore.count === 0 && recipesStore.syncFailed === null}
-  <!-- Première passe pas encore tranchée : pas de « vide » affirmé. -->
-  <div class="space-y-3 py-4">
-    <div class="skeleton h-32 w-full rounded-lg"></div>
-    <div class="skeleton h-32 w-full rounded-lg"></div>
-    <div class="skeleton h-32 w-full rounded-lg"></div>
-  </div>
-{:else if recipesStore.count === 0 && recipesStore.syncFailed === true}
-  <RetryNotice
-    message="Impossible de charger les recettes."
-    retrying={recipesStore.loading}
-    onRetry={() => recipesStore.retry()}
-  />
-{:else if myLatestRecipes.length === 0}
-  <div class="py-6 text-center">
-    <ChefHat class="mx-auto mb-3 h-12 w-12 opacity-20" />
-    <p class="text-base-content/60 mb-4 text-sm">Aucune recette publiée</p>
-    <button class="btn btn-primary btn-sm" onclick={createNewRecipe}>
-      <BookOpen class="mr-2 h-4 w-4" />
-      Créer une recette
+<!-- Section N2 : la carte N1 est portée par DashboardActivityCard. -->
+<div
+  class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+>
+  <div class="flex items-center justify-between">
+    <h2 class="card-title flex items-center gap-2">
+      <BookOpen class="text-primary h-5 w-5 stroke-3" />
+      Vos dernières recettes
+    </h2>
+    <button
+      class="btn btn-link btn-sm"
+      onclick={viewAllRecipes}
+      title="Voir toutes les recettes"
+    >
+      Voir tout
+      <ArrowRight class="size-4" />
     </button>
   </div>
-{:else}
-  <!-- Mes dernières recettes -->
-  {#if myLatestRecipes.length > 0}
-    <div class="space-y-2">
+
+  {#if recipesStore.count === 0 && recipesStore.syncFailed === null}
+    <!-- Première passe pas encore tranchée : pas de « vide » affirmé. -->
+    <div class="space-y-3 py-4">
+      <div class="skeleton h-32 w-full rounded-lg"></div>
+      <div class="skeleton h-32 w-full rounded-lg"></div>
+      <div class="skeleton h-32 w-full rounded-lg"></div>
+    </div>
+  {:else if recipesStore.count === 0 && recipesStore.syncFailed === true}
+    <RetryNotice
+      message="Impossible de charger les recettes."
+      retrying={recipesStore.loading}
+      onRetry={() => recipesStore.retry()}
+    />
+  {:else if myLatestRecipes.length === 0}
+    <div class="py-6 text-center">
+      <ChefHat class="mx-auto mb-3 h-12 w-12 opacity-20" />
+      <p class="text-base-content/60 text-sm">Aucune recette publiée</p>
+    </div>
+  {:else}
+    <!-- Mes dernières recettes -->
+    <div class="space-y-2 max-md:space-y-3">
       {#each myLatestRecipes as recipe (recipe.id)}
         {@render recipeCard(recipe, true)}
       {/each}
@@ -163,13 +143,10 @@
   {/if}
 
   <!-- Bouton création rapide -->
-  <div class="card-actions justify-end pt-4">
-    <button
-      class="btn btn-soft btn-primary sm:btn-sm"
-      onclick={createNewRecipe}
-    >
+  <div class="mt-auto flex justify-end">
+    <button class="btn btn-primary sm:btn-sm" onclick={createNewRecipe}>
       <BookOpen class="mr-2 h-4 w-4" />
       Créer une recette
     </button>
   </div>
-{/if}
+</div>

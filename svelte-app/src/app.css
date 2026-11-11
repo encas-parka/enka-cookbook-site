@@ -18,6 +18,8 @@
   --color-lavender-content: oklch(0.415 0.1018 298.69);
   --color-peach: oklch(88% 0.055 45.47);
   --color-cream: oklch(94% 0.035 85.43); /* Cream plus intense - jaune clair */
+  /* Filet de surface : ~1.28:1 sur base-100, ~1.18:1 sur base-200 (thème clair). */
+  --color-line: oklch(91% 0.006 38.5);
 }
 
 @layer base {

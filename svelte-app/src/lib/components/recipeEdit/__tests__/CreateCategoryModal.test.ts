@@ -42,9 +42,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
+import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { pb } from "$lib/db-sync/pb-sync";
 import { presence } from "$lib/db-sync/presence";
-import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
+
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import CreateCategoryModal from "../CreateCategoryModal.svelte";
 import { modalDialog } from "$lib/test/__tests__/modal-harness";
@@ -57,10 +58,7 @@ import {
 } from "$lib/test/mount-svelte";
 
 async function resetState() {
-  currentFakePb().reset();
-  vi.restoreAllMocks();
-  toastStub.reset();
-  await clearDexie();
+  await resetTestState();
 }
 
 /**

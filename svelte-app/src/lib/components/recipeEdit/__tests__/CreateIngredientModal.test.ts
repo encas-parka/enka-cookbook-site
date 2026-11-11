@@ -53,8 +53,9 @@ import {
 import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
+import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { db, pb } from "$lib/db-sync/pb-sync";
-import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
+
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { makeIngredientRecord } from "$lib/stores/__tests__/harness/fixtures";
 import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
@@ -81,9 +82,7 @@ function seedCatalogue(): void {
 }
 
 async function resetState() {
-  vi.restoreAllMocks();
-  toastStub.reset();
-  await clearDexie();
+  await resetTestState({ fakePb: false });
 }
 
 beforeAll(async () => {

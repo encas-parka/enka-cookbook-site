@@ -40,7 +40,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
-import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
+import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import {
@@ -68,11 +68,7 @@ import { bindableProps } from "$lib/test/bindable-props.svelte";
 const CATALOG_ITEM = "Gastro 1/1 (10cm)";
 
 async function resetState() {
-  currentFakePb().reset();
-  vi.restoreAllMocks();
-  toastStub.reset();
-  await eventMaterielStore.destroy();
-  await clearDexie();
+  await resetTestState({ stores: [eventMaterielStore] });
 }
 
 async function seedAndInit(records: EventMateriel[]) {

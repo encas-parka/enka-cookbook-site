@@ -19,12 +19,11 @@ vi.mock("$lib/router", () => ({
   navigateTo: vi.fn(),
 }));
 
-vi.mock("$lib/stores/EventsStore.svelte", () => ({
-  eventsStore: {
-    getEventById: vi.fn(),
-    canUserEditEvent: vi.fn(() => false),
-  },
-}));
+vi.mock("$lib/stores/EventsStore.svelte", async () => {
+  const { mockEventsStoreModule } =
+    await import("$lib/stores/__tests__/harness/mock-events-store");
+  return mockEventsStoreModule({ getEventById: () => undefined });
+});
 
 vi.mock("$lib/stores/NavBarStore.svelte", () => ({
   navBarStore: { setConfig: vi.fn() },

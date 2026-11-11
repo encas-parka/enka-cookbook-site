@@ -20,15 +20,16 @@ vi.mock("$lib/router", () => ({
   p: (path: string) => path,
 }));
 
-vi.mock("$lib/stores/EventsStore.svelte", () => ({
-  eventsStore: {
-    getEventById: vi.fn(() => ({
+vi.mock("$lib/stores/EventsStore.svelte", async () => {
+  const { mockEventsStoreModule } =
+    await import("$lib/stores/__tests__/harness/mock-events-store");
+  return mockEventsStoreModule({
+    getEventById: () => ({
       id: "t13evdocs00000001",
       name: "Événement test",
-    })),
-    canUserEditEvent: vi.fn(() => false),
-  },
-}));
+    }),
+  });
+});
 
 vi.mock("$lib/stores/NavBarStore.svelte", () => ({
   navBarStore: { setConfig: vi.fn() },

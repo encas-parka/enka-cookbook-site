@@ -62,7 +62,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
-import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
+import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import {
@@ -110,11 +110,7 @@ async function waitForStateToast(message: string): Promise<void> {
 }
 
 async function resetState() {
-  currentFakePb().reset();
-  vi.restoreAllMocks();
-  toastStub.reset();
-  await productsStore.softReset();
-  await clearDexie();
+  await resetTestState({ stores: [productsStore] });
   vi.mocked(eventsStore.getEventById).mockImplementation((id: string) =>
     id === TEST_EVENT_ID ? makeEvent({ date: [EVENT_DATE] }) : null,
   );

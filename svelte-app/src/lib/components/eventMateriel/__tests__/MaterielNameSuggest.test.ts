@@ -30,7 +30,7 @@ vi.mock("pocketbase", async () => {
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
-import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
+import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import {
   makeEventMaterielRecord,
@@ -50,10 +50,10 @@ import { bindableProps } from "$lib/test/bindable-props.svelte";
 const CATALOG_ITEM = "Gastro 1/1 (10cm)";
 
 async function resetState() {
-  currentFakePb().reset();
-  vi.restoreAllMocks();
-  await eventMaterielStore.destroy();
-  await clearDexie();
+  await resetTestState({
+    stores: [eventMaterielStore],
+    toast: false,
+  });
 }
 
 async function seedHeader(name: string, quantity = 5) {

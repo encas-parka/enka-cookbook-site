@@ -59,7 +59,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
-import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
+import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import {
@@ -85,16 +85,14 @@ import { bindableProps } from "$lib/test/bindable-props.svelte";
 const EVENT_DATE = "2026-12-19T18:00:00.000Z";
 
 async function resetState() {
-  currentFakePb().reset();
+  const fakePb = await resetTestState({
+    stores: [productsStore],
+    sessionStorage: true,
+  });
   // Unicité (event, nom) : le chemin de création est testé sous elle.
-  currentFakePb().defineUniqueIndexes({
+  fakePb?.defineUniqueIndexes({
     products: [["eventId", "productName"]],
   });
-  vi.restoreAllMocks();
-  sessionStorage.clear();
-  toastStub.reset();
-  await productsStore.softReset();
-  await clearDexie();
   vi.mocked(eventsStore.getEventById).mockImplementation((id: string) =>
     id === TEST_EVENT_ID ? makeEvent({ date: [EVENT_DATE] }) : null,
   );

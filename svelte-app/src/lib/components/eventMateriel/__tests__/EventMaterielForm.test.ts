@@ -52,7 +52,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
-import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
+import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import {
   makeEventMaterielRecord,
@@ -72,11 +72,7 @@ import { bindableProps } from "$lib/test/bindable-props.svelte";
 
 /** Reset complet : transport, mocks, store singleton et Dexie. */
 async function resetState() {
-  currentFakePb().reset();
-  vi.restoreAllMocks();
-  toastStub.reset();
-  await eventMaterielStore.destroy();
-  await clearDexie();
+  await resetTestState({ stores: [eventMaterielStore] });
 }
 
 /** Seed un besoin existant et initialise le store pour l'event test. */

@@ -42,11 +42,13 @@ vi.mock("$lib/router", () => ({
   blockNavigation: vi.fn(() => vi.fn()),
 }));
 
-vi.mock("$lib/stores/EventsStore.svelte", () => ({
-  eventsStore: {
+vi.mock("$lib/stores/EventsStore.svelte", async () => {
+  const { mockEventsStoreModule } =
+    await import("$lib/stores/__tests__/harness/mock-events-store");
+  return mockEventsStoreModule({
     createEventWithTeams: vi.fn(async () => ({ id: "t14event000000001" })),
-  },
-}));
+  });
+});
 
 vi.mock("$lib/stores/TeamsStore.svelte", () => ({
   teamsStore: {

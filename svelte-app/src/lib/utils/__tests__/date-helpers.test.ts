@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { toInputDate, extractDate } from "../date-helpers";
+import { toInputDate, extractDate, todayInputDate } from "../date-helpers";
 
 describe("toInputDate", () => {
   it("extrait la date du format PocketBase (séparateur espace)", () => {
@@ -31,5 +31,12 @@ describe("extractDate", () => {
 
   it("extrait aussi la date des records PocketBase (espace)", () => {
     expect(extractDate("2026-05-08 00:00:00.000Z")).toBe("2026-05-08");
+  });
+});
+
+describe("todayInputDate", () => {
+  it("rend le jour local au format input, sans bascule UTC", () => {
+    // 23 h 30 locales : toISOString() pourrait déjà être le lendemain en UTC.
+    expect(todayInputDate(new Date(2026, 10, 11, 23, 30))).toBe("2026-11-11");
   });
 });

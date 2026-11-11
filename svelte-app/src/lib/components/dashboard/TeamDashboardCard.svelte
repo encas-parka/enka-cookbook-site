@@ -6,13 +6,12 @@
     Plus,
     ArrowRight,
     Calendar,
-    ScrollText,
-    NotebookPen,
   } from "@lucide/svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { p } from "$lib/router";
   import TeamDetailModal from "$lib/components/teams/TeamDetailModal.svelte";
   import ListEventCard from "./ListEventCard.svelte";
+  import TeamMaterielCard from "./TeamMaterielCard.svelte";
   import type { EnrichedNativeTeam } from "$lib/types/aw_native_team.d";
   import type { EnrichedEvent } from "$lib/types/events.d";
   import DocQuickAccess from "$lib/components/documents/DocQuickAccess.svelte";
@@ -133,31 +132,7 @@
         {/if}
       </div>
 
-      <div
-        class="bg-base-200 rounded-box max-md:border-line mb-auto flex w-full flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
-      >
-        <!-- Actions Matériel -->
-        <div class="bg-base-300/60 rounded-lg p-4 text-center">
-          <p class="font-semibold">Gérez le matériel collectif de cantine :</p>
-          <p>inventaire, gestion des emprunt, partage, etc.</p>
-        </div>
-        <div class="flex w-full flex-wrap justify-around gap-2">
-          <a
-            class="btn btn-outline btn-primary flex-1"
-            href={p(`/dashboard/materiel/${team.id}`)}
-          >
-            <NotebookPen class="size-4" />
-            Inventaire
-          </a>
-          <a
-            class="btn btn-outline btn-primary flex-1"
-            href={p(`/dashboard/loans/${team.id}`)}
-          >
-            <ScrollText class="size-4" />
-            Réservations
-          </a>
-        </div>
-      </div>
+      <TeamMaterielCard teamId={team.id} />
     </div>
 
     <div class="grid grid-cols-1 gap-6 text-sm lg:grid-cols-6">

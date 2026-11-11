@@ -24,6 +24,19 @@ export function toInputDate(value: string | null | undefined): string {
 }
 
 /**
+ * Date locale du jour au format `YYYY-MM-DD`.
+ *
+ * `toISOString()` bascule en UTC et décale la journée près de minuit :
+ * les comparaisons de dates sans heure passent par ce jour local.
+ */
+export function todayInputDate(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Extrait la partie date d'un datetime ISO
  */
 export function extractDate(datetime: string): string {

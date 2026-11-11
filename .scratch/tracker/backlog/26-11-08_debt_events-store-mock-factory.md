@@ -8,12 +8,16 @@ Tag: debt · Lane: quick-win · Urgence: someday · Source: code-review du lot d
 
 Le mock `vi.mock("$lib/stores/EventsStore.svelte", …)` (objet `eventsStore`
 avec `getEventById` + `canUserEditEvent`) et le helper `setCanEditEvent`
-sont dupliqués à chaque fichier de test composant de page event — les tests
-gate document en sont les 4e et 5e occurrences, sur le modèle des tests
-init-failure existants (`EventDocumentsPage.init-failure.test.ts`,
-`EventTodosPage.init-failure.test.ts`, `EventInvitationBanner.test.ts`…).
-Chaque nouvelle page event ajoute sa copie ; un changement de forme du mock
-se répercute à la main partout.
+sont dupliqués à chaque fichier de test composant de page event. Grep du
+11-11 : **23 occurrences** de `vi.mock` sur ce module dans les tests (pages,
+composants et tests stores). Chaque nouvelle page event ajoute sa copie ; un
+changement de forme du mock se répercute à la main partout.
+
+**Fait le 11-11** — fabrique `svelte-app/src/lib/stores/__tests__/harness/mock-events-store.ts`
+(`createEventsStoreMock` / `mockEventsStoreModule`) ; 5 pages event migrées
+(`EventDocumentsPage`, `EventDocumentEditPage`, `EventDocumentCreatePage`,
+`EventTodosPage`, `EventCreatePage`). Reste 18 occurrences (tests stores,
+mocks hoisted de composants) : migration opportuniste, nouveau test d'abord.
 
 ## Reco
 

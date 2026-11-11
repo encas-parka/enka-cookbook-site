@@ -9,10 +9,12 @@
 
 ## État du monde
 
-- HEAD = base, arbre propre, `.scratch/wip/` vide (aucune concurrence).
-- Canon de test : suite complète **189 fichiers / 1412 tests verts, 156 s** au
-  run du 11-11 ; typecheck `217 fichiers, 0 erreur, 0 warning`.
-- Suite complète refaite **une fois** au HEAD final (portail).
+- **HEAD** : `ca04e72d` (ticket 01 résolu) ; base `89f9032b` ; seed `1dd2979a`.
+- Arbre propre, `.scratch/wip/` vide (aucune concurrence).
+- Canon de test : suite complète **189 fichiers / 1412 tests verts, 156 s** à
+  la base ; ticket 01 : 34/34 + 23/23 ciblés, typecheck `217 fichiers, 0 erreur`.
+  Suite complète refaite **une fois** au HEAD final (portail).
+- Tickets : 01 résolu (`9e1324b9`, `ed486a14`, `ca04e72d`) ; 02 open ; 03 bloqué.
 - Pas de push, pas de deploy.
 
 ## Faits et décisions

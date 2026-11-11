@@ -39,7 +39,7 @@
 
 | # | Ticket | État |
 |---|---|---|
-| 01 | Réécrire les assertions de copie (10 fichiers) | open |
+| 01 | Réécrire les assertions de copie (10 fichiers) | résolu |
 | 02 | Tests de page / parcours (2–3) | open |
 | 03 | Fusionner les tests feuilles (9 fichiers) | bloqué par 02 |
 
@@ -47,7 +47,39 @@ Ordre : 01 → 02 → 03.
 
 ## Décisions par ticket
 
-(à remplir par les implémenteurs)
+### 01 — Réécrire les assertions de copie (résolu)
+
+- **Une seule couture de composant** : `ExternalEventsCard.svelte` expose
+  `data-scope="all" | "external"` sur le bouton de bascule. La copie du
+  toggle ayant disparu du test, il fallait un sélecteur indépendant du
+  libellé : les autres candidats étaient une classe CSS (`btn-link`) ou
+  l'ordre des boutons, tous deux plus fragiles. Le marqueur est le « jeu de
+  données » explicitement visé par le ticket.
+- **Compteurs par valeur** : `ExternalEventsCard` (`h2 + p`, `^3` → `^2`),
+  `TeamCard` (`\b2\b` / `\b1\b`), `EventTodoItem` (`2/2`, `0/2`),
+  `EventRecipeCard` (`\b80\b`, `\b100\b`). Un changement de wording
+  (singulier/pluriel, « couverts », « membres ») ne rougit plus.
+- **Sélecteurs sans copie** : `[role="button"]` (cartes), `[role="status"]`
+  (alerte vide), `button` unique (relance en état d'erreur), ordre des
+  boutons d'en-tête/pied pour les CTA `LatestRecipesCard` et
+  `ConfirmModal` (libellés fournis en props par le harnais). Les titres
+  d'action (`Marquer fait`, `Modifier la tâche`, `Quitter l'équipe`) restent
+  des sélecteurs : ce sont des actions, pas des assertions de libellé.
+- **États dérivés conservés par le comportement** : dans `EventTodoItem`, les
+  assertions `.line-through` / `shadow-success/40` / `.text-warning` sont
+  parties ; la tâche faite est couverte par la bascule `done → todo`
+  (`updateTodo { status: "todo" }`), le sous-effectif par le compteur `0/2`.
+- **`null` vs `0` renforcé** : `PriceInput` et `QuantityInput` ont gagné un
+  cas « zéro saisi = 0, pas null » (5 et 8 tests). `ConfirmModal` passe de 6
+  à 4 tests (libellés personnalisables et variant `danger` retirés).
+- **Aucun seam parent nécessaire.** Les 10 fichiers se réécrivent sur place ;
+  les CTA `LatestRecipesCard` et les boutons `ConfirmModal` sont adressés par
+  position dans leur zone, les compteurs par valeur. Rien à créer pour le
+  ticket 02 de ce côté.
+- **Suites** : 6 fichiers / 34 tests (tier 1), 4 fichiers / 23 tests (tier 2),
+  typecheck 217 fichiers / 0 erreur. Logs :
+  `/tmp/agents/tests-01-tier1.log`, `/tmp/agents/tests-01-tier2.log`,
+  `/tmp/agents/check-01.log`.
 
 ## Constats différés
 
@@ -57,4 +89,6 @@ Ordre : 01 → 02 → 03.
 
 ## Journal du run
 
-(à remplir)
+- **11-11** — Ticket 01 : réécriture des 10 fichiers. Deux tiers commités :
+  `9e1324b9` (dashboard, eventTodo, recipes, teams) et `ed486a14` (ui,
+  eventEdit). Ticket passé `resolved`. Prochain : 02 (tests de page), puis 03.

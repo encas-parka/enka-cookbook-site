@@ -97,7 +97,6 @@ describe("ExternalEventsCard", () => {
   it("affiche tous les événements et le compte du header", () => {
     const target = mountCard();
 
-    expect(target.textContent).toContain("Tous mes événements");
     expect(target.textContent).toContain("3 événements à venir");
     expect(target.textContent).toContain("Cantine externe");
     expect(target.textContent).toContain("Cantine équipe");

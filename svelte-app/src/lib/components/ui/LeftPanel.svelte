@@ -22,9 +22,9 @@
 {#if globalState.isDesktop}
   <!-- Conteneur fixe ou sticky à gauche avec overflow -->
   <div
-    class="{bgClass} top-0 left-0 z-40 mt-12 h-dvh w-sm overflow-y-auto p-4 pb-28 print:hidden {sticky
-      ? 'sticky'
-      : 'fixed'}"
+    class="{bgClass} left-0 z-40 w-sm overflow-y-auto p-4 pb-28 print:hidden {sticky
+      ? 'sticky top-12 h-[calc(100dvh-3rem)]'
+      : 'fixed top-0 mt-12 h-dvh'}"
   >
     {@render children?.()}
   </div>

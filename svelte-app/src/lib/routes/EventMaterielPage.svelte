@@ -509,23 +509,23 @@
   </div>
 {/snippet}
 
-<div
-  class="mx-auto mt-4 overflow-x-hidden p-4 pb-20 sm:max-w-11/12 print:hidden"
->
+<div class="overflow-x-clip print:hidden">
   <div class="flex gap-4">
-    <LeftPanel>
-      <EventMaterielFilters
-        bind:filters
-        {availableTypes}
-        {availableWho}
-        {availableWhere}
-        {availableStatuses}
-        onReset={resetFilters}
-        disabled={eventMaterielStore.loading}
-      />
-    </LeftPanel>
+    <div class="shrink-0 print:hidden">
+      <LeftPanel sticky={true}>
+        <EventMaterielFilters
+          bind:filters
+          {availableTypes}
+          {availableWho}
+          {availableWhere}
+          {availableStatuses}
+          onReset={resetFilters}
+          disabled={eventMaterielStore.loading}
+        />
+      </LeftPanel>
+    </div>
 
-    <div class="mt-4 flex-1 lg:ml-96">
+    <div class="min-w-0 flex-1 p-4 pb-20">
       <!-- Header -->
       <div class="mb-4 flex flex-wrap items-center gap-4">
         <Package class="text-primary size-5" />

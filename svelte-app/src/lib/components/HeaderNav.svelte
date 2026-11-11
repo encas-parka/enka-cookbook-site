@@ -8,7 +8,6 @@
   import { recipesStore } from "../stores/RecipesStore.svelte";
   import { eventsStore } from "../stores/EventsStore.svelte";
   import { teamsStore } from "../stores/TeamsStore.svelte";
-  import EventTabs from "./eventEdit/EventTabs.svelte";
   import {
     allEventTabs,
     getEventActiveIndex,
@@ -176,14 +175,6 @@
   // 2 prochains événements de l'utilisateur (pour le dropdown)
   const upcomingEvents = $derived(
     eventsStore.getUpcomingEventsForUser().slice(0, 2),
-  );
-
-  // L'onglet actif a-t-il une LeftPanel ? (recettes=1, produits=2, affiches=5)
-  const hasLeftPanel = $derived(
-    eventActiveIdx === 1 ||
-      eventActiveIdx === 2 ||
-      eventActiveIdx === 4 ||
-      eventActiveIdx === 5,
   );
 
   // Obtenir le chemin pour la page matériel
@@ -582,22 +573,6 @@
     {/if}
   </div>
 </div>
-
-<!-- SECTION SOUS NAVBAR : tabs (non-sticky, tout le temps) -->
-{#if eventContext}
-  <div
-    class=" h-fit px-4 py-2 print:hidden {globalState.isDesktop &&
-    hasLeftPanel &&
-    !navBarStore.stickyLeftPanel
-      ? 'ml-96'
-      : ''}"
-  >
-    <EventTabs
-      eventId={eventContext.eventId}
-      basePath={eventContext.basePath}
-    />
-  </div>
-{/if}
 
 <style>
   /* On garde juste ce qui est nécessaire pour sticky ou transitions spécifiques si non géré par DaisyUI */

@@ -450,42 +450,46 @@
     </div>
   </div>
 {:else if event}
-  <!-- Left Panel for Configuration -->
-  <LeftPanel bgClass="bg-base-200">
-    <PosterConfiguration
-      bind:config
-      {versions}
-      {activeVersionId}
-      onSave={saveConfig}
-      onCreateVersion={createVersion}
-      onDeleteVersion={deleteVersion}
-      onLoadVersion={loadVersion}
-      disabled={!canEdit}
-    />
-  </LeftPanel>
+  <div class="flex">
+    <!-- Left Panel for Configuration -->
+    <div class="shrink-0 print:hidden">
+      <LeftPanel sticky={true} bgClass="bg-base-200">
+        <PosterConfiguration
+          bind:config
+          {versions}
+          {activeVersionId}
+          onSave={saveConfig}
+          onCreateVersion={createVersion}
+          onDeleteVersion={deleteVersion}
+          onLoadVersion={loadVersion}
+          disabled={!canEdit}
+        />
+      </LeftPanel>
+    </div>
 
-  <!-- Main Content Area with left margin for desktop -->
-  <div
-    class="bg-base-200 min-h-screen print:h-auto print:min-h-0"
-    transition:fade
-  >
-    <div class="print:m-0 print:p-0 {globalState.isDesktop ? 'ml-96' : ''}">
-      <PosterDisplay
-        {event}
-        {groupedMeals}
-        {config}
-        {currentPrintTarget}
-        {recipesDetails}
-        {recipeVisibility}
-        {recipeNames}
-        {editingRecipe}
-        {printThis}
-        {toggleRecipeVisibility}
-        {startEditingRecipe}
-        {finishEditingRecipe}
-        {updateRecipeName}
-        {getRecipeName}
-      />
+    <!-- Main Content Area, à droite de la sidebar sticky -->
+    <div
+      class="bg-base-200 min-h-screen min-w-0 flex-1 pb-20 print:h-auto print:min-h-0 print:pb-0"
+      transition:fade
+    >
+      <div class="print:m-0 print:p-0">
+        <PosterDisplay
+          {event}
+          {groupedMeals}
+          {config}
+          {currentPrintTarget}
+          {recipesDetails}
+          {recipeVisibility}
+          {recipeNames}
+          {editingRecipe}
+          {printThis}
+          {toggleRecipeVisibility}
+          {startEditingRecipe}
+          {finishEditingRecipe}
+          {updateRecipeName}
+          {getRecipeName}
+        />
+      </div>
     </div>
   </div>
 {/if}

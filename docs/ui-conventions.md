@@ -17,6 +17,23 @@ haute ; breadcrumbs inutiles sous 3 niveaux de profondeur), WCAG 2.2 AA
 | Drill-in (dossier / édition) | actions contextuelles en navbar            | **oui**              | `LoanEditPage`, `RecipeEditPage`, `CreateDocumentPage`, `EditDocumentPage` |
 | Page event à onglets         | barre interne (`EventTabs`)                | non (chrome interne) | `EventEditPage`, `EventRecipesPage`                                        |
 
+La barre `EventTabs` est rendue par `EventLayout`, au-dessus des panneaux
+latéraux contextuels : elle occupe toute la largeur de la page, y compris
+au-dessus d'une sidebar. Les sidebars des pages event sont `sticky` dans le
+flux, pas `fixed` ; les autres usages de `LeftPanel` gardent le mode `fixed`
+pour l'instant. Sous `md`, la barre est masquée : le dropdown central de la
+navbar reste le sélecteur de section.
+
+Les pages event à sidebar partagent la même assise verticale : la rangée
+démarre directement sous la barre, la colonne de contenu porte `p-4 pb-20`,
+et le `LeftPanel` garde son `p-4 pb-28` — le vide en bas du panneau évite
+qu'un dernier bouton ne paraisse collé au bord.
+
+Exception assumée sur `EventRecipesPage` : le calendrier — et lui seul — peut
+sortir au-dessus de la rangée pour disposer de toute la largeur. Le header de
+page (titre, stats, documents, filtre actif) reste dans la colonne de contenu,
+aligné sur les recettes, comme sur les autres onglets event.
+
 ## Geste retour
 
 Un composant, posé au-dessus du titre de la page :

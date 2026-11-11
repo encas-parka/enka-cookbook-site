@@ -26,6 +26,7 @@ export const allEventTabs: EventTab[] = [
 ];
 
 export function getEventActiveIndex(pathname: string): number {
+  if (!pathname) return 0;
   if (pathname.includes("/recipes")) return 1;
   if (pathname.includes("/products")) return 2;
   if (pathname.includes("/todos")) return 3;

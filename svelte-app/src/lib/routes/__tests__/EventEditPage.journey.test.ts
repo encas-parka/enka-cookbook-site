@@ -3,25 +3,23 @@
  */
 
 /**
- * EventEditPage — parcours d'édition d'un événement et de ses documents
- * (ADR 0002, ADR 0004).
+ * EventEditPage — parcours d'édition d'un événement (ADR 0002, ADR 0004).
  *
  * Contrats :
  *  - sans droit d'édition (invité non confirmé), la page ouvre en lecture :
  *    le titre et les gestes d'écriture sont inertes, aucun verrou n'est
- *    pris, et le document reste visible sans action de création ;
+ *    pris ;
  *  - un éditeur entre en édition, prend le verrou, renomme l'événement et
  *    l'enregistre : l'écriture est confirmée côté serveur, le store relaie
- *    l'état, la page le rend — et le document reste attaché.
+ *    l'état, la page le rend.
  *
- * Seam : vraies page, eventsStore, teamdocsStore, pb-sync et Dexie, sur le
- * transport PocketBase factice. Seuls la route, les stores de session,
- * d'équipes, de recettes, navbar et status bar sont doublés : ils portent
- * des contextes hors contrat de cette page.
+ * Seam : vraies page, eventsStore, pb-sync et Dexie, sur le transport
+ * PocketBase factice. Seuls la route, les stores de session, d'équipes, de
+ * recettes, navbar et status bar sont doublés : ils portent des contextes
+ * hors contrat de cette page.
  */
 
 const EVENT_ID = "t02evedit0000001";
-const DOC_ID = "t02evdoc0000001";
 const USER_ID = "t02user000000001";
 const OTHER_USER = "t02user000000002";
 
@@ -93,11 +91,7 @@ import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-conditi
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb, pbDate } from "$lib/stores/__tests__/harness/stub-pb";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
-import {
-  makeEvent,
-  makeTeamdocsRecord,
-  T0,
-} from "$lib/stores/__tests__/harness/fixtures";
+import { makeEvent, T0 } from "$lib/stores/__tests__/harness/fixtures";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
@@ -129,24 +123,6 @@ async function seedEvent(createdBy: string): Promise<void> {
   await waitForTick(3);
 }
 
-async function seedDocument(): Promise<void> {
-  currentFakePb().seed("teamdocs", [
-    makeTeamdocsRecord({
-      id: DOC_ID,
-      eventId: EVENT_ID,
-      teamId: null,
-      title: "Convocation des bénévoles",
-      content: "Samedi 8 h",
-    }),
-  ]);
-  await teamdocsStore.initialize();
-  await waitForCondition(
-    () => teamdocsStore.getDocumentById(DOC_ID) !== undefined,
-    "document dans le cache du store",
-    200,
-  );
-}
-
 async function mountPage(): Promise<HTMLElement> {
   const target = mountSvelte(EventEditPage);
   await waitForCondition(
@@ -166,7 +142,7 @@ function titleButton(target: HTMLElement): HTMLButtonElement {
   return button as HTMLButtonElement;
 }
 
-describe("EventEditPage — parcours d'édition et documents", () => {
+describe("EventEditPage — parcours d'édition", () => {
   beforeEach(async () => {
     await resetSessionRealtime("logout");
     await resetTestState({
@@ -181,12 +157,10 @@ describe("EventEditPage — parcours d'édition et documents", () => {
     await teamdocsStore.softReset();
   });
 
-  it("un invité non confirmé ouvre en lecture : aucun geste d'écriture, aucun verrou, document visible", async () => {
+  it("un invité non confirmé ouvre en lecture : aucun geste d'écriture, aucun verrou", async () => {
     await seedEvent(OTHER_USER);
-    await seedDocument();
     const target = await mountPage();
 
-    expect(target.textContent).toContain("Convocation des bénévoles");
     expect(queryByText(target, "button", "Créer un document")).toBeNull();
 
     const title = titleButton(target);
@@ -212,7 +186,6 @@ describe("EventEditPage — parcours d'édition et documents", () => {
 
   it("un éditeur prend le verrou, renomme et enregistre : serveur, store et page concordent", async () => {
     await seedEvent(USER_ID);
-    await seedDocument();
     const target = await mountPage();
 
     const title = titleButton(target);
@@ -293,7 +266,6 @@ describe("EventEditPage — parcours d'édition et documents", () => {
       400,
       flushSync,
     );
-    expect(target.textContent).toContain("Convocation des bénévoles");
 
     // Le verrou a bien été rendu après la sauvegarde.
     await waitForCondition(

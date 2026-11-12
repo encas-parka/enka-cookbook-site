@@ -84,7 +84,9 @@
   {/if}
 {/snippet}
 
-<div class="border-base-300 bg-base-200/60 rounded-lg border">
+<div
+  class="border-base-300 bg-base-200 h-fit min-w-0 flex-1 rounded-lg border sm:min-w-sm"
+>
   {#if interactive}
     <button
       class="flex w-full items-center gap-2 p-3 text-left text-base font-semibold"

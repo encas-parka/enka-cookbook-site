@@ -22,6 +22,7 @@
   import BtnGroupCheck from "$lib/components/ui/BtnGroupCheck.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
@@ -549,152 +550,148 @@
 {/snippet}
 
 <!-- svelte-ignore /a11y_no_noninteractive_element_interactions  -->
-<div
-  class="mx-auto max-w-5xl p-4"
-  onkeydown={handleKeydown}
-  role="region"
-  tabindex="-1"
-  transition:fade
->
-  <PageBack label="Retour aux documents" go={goBack} disabled={isSaving} />
+<div onkeydown={handleKeydown} role="region" tabindex="-1" transition:fade>
+  <PageContent width="reading">
+    <PageBack label="Retour aux documents" go={goBack} disabled={isSaving} />
 
-  <!-- Alertes -->
-  {#if isLockedByOthers}
-    <div class="alert alert-warning max-md:alert-vertical mb-4">
-      <LockIcon class="h-5 w-5" />
-      <div>
-        <h4 class="font-bold">Document verrouillé</h4>
-        <p class="text-sm">
-          Ce document est actuellement édité par
-          <span class="font-bold"
-            >{activeLock?.userName || "un autre utilisateur"}</span
-          >. Vous ne pouvez pas le modifier pour le moment.
-        </p>
-      </div>
-    </div>
-  {/if}
-
-  <!-- Tabs mode édition/aperçu -->
-  {#if !isLoading && storeDoc}
-    <div class="mb-4">
-      <div class=" px-4 py-1">
-        <div class="tabs tabs-border justify-center">
-          <button
-            class="tab gap-2 font-semibold"
-            class:tab-active={mode === "edit"}
-            onclick={() => handleModeChange("edit")}
-            disabled={isLockedByOthers}
-          >
-            <Edit3 class="h-4 w-4" />
-            Édition
-          </button>
-          <button
-            class="tab gap-2 font-semibold"
-            class:tab-active={mode === "preview"}
-            onclick={() => handleModeChange("preview")}
-          >
-            <Eye class="h-4 w-4" />
-            Aperçu
-          </button>
+    <!-- Alertes -->
+    {#if isLockedByOthers}
+      <div class="alert alert-warning max-md:alert-vertical mb-4">
+        <LockIcon class="h-5 w-5" />
+        <div>
+          <h4 class="font-bold">Document verrouillé</h4>
+          <p class="text-sm">
+            Ce document est actuellement édité par
+            <span class="font-bold"
+              >{activeLock?.userName || "un autre utilisateur"}</span
+            >. Vous ne pouvez pas le modifier pour le moment.
+          </p>
         </div>
       </div>
-    </div>
-  {/if}
+    {/if}
 
-  <!-- Contenu principal -->
-  {#if isLoading}
-    <div class="flex justify-center py-20">
-      <div class="loading loading-lg loading-spinner"></div>
-    </div>
-  {:else if storeDoc}
-    <div class="space-y-4">
-      {#if mode === "edit"}
-        <!-- Titre -->
-        <fieldset class="fieldset flex">
-          <label class="input input-lg w-full">
-            <span class="label">Nom</span>
-            <input
-              type="text"
-              bind:value={title}
-              placeholder="Titre du document"
-              disabled={!canEdit}
-              maxlength="50"
-              required
-            />
-          </label>
-        </fieldset>
+    <!-- Tabs mode édition/aperçu -->
+    {#if !isLoading && storeDoc}
+      <div class="mb-4">
+        <div class=" px-4 py-1">
+          <div class="tabs tabs-border justify-center">
+            <button
+              class="tab gap-2 font-semibold"
+              class:tab-active={mode === "edit"}
+              onclick={() => handleModeChange("edit")}
+              disabled={isLockedByOthers}
+            >
+              <Edit3 class="h-4 w-4" />
+              Édition
+            </button>
+            <button
+              class="tab gap-2 font-semibold"
+              class:tab-active={mode === "preview"}
+              onclick={() => handleModeChange("preview")}
+            >
+              <Eye class="h-4 w-4" />
+              Aperçu
+            </button>
+          </div>
+        </div>
+      </div>
+    {/if}
 
-        <!-- Contenu -->
-        <fieldset class="fieldset">
-          <MarkdownEditorAdvanced
-            bind:value={content}
-            placeholder="Commencez à rédiger votre document..."
-          />
-        </fieldset>
-
-        <!-- Tags -->
-        <fieldset class="fieldset">
-          <legend class="fieldset-legend">Tags</legend>
-          <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
-            {#if availableTags.length > 0}
-              <div class="">
-                <BtnGroupCheck
-                  items={availableTags}
-                  onToggleItem={(tagId) => toggleTag(tagId)}
-                  size="md"
-                  showStats={false}
-                />
-              </div>
-            {/if}
-            <label class="input w-80">
+    <!-- Contenu principal -->
+    {#if isLoading}
+      <div class="flex justify-center py-20">
+        <div class="loading loading-lg loading-spinner"></div>
+      </div>
+    {:else if storeDoc}
+      <div class="space-y-4">
+        {#if mode === "edit"}
+          <!-- Titre -->
+          <fieldset class="fieldset flex">
+            <label class="input input-lg w-full">
+              <span class="label">Nom</span>
               <input
                 type="text"
-                bind:value={newTag}
-                placeholder="Nouveau tag..."
-                onkeydown={handleTagKeydown}
+                bind:value={title}
+                placeholder="Titre du document"
                 disabled={!canEdit}
-                maxlength="30"
+                maxlength="50"
+                required
               />
-              <button
-                class="btn btn-primary btn-sm"
-                onclick={addTag}
-                disabled={!canEdit || !newTag.trim()}
-              >
-                <PlusIcon class="h-4 w-4" />
-                Ajouter
-              </button>
             </label>
-          </div>
-        </fieldset>
-      {:else}
-        <!-- Mode preview -->
-        <div class="mb-6 flex items-center justify-between">
-          <div class="flex-1">
-            <div
-              class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
-            >
-              <h1 class="text-2xl font-bold">{title}</h1>
-              <p class="text-sm opacity-70">
-                Équipe : <span class="font-medium">{team?.name}</span>
-              </p>
+          </fieldset>
+
+          <!-- Contenu -->
+          <fieldset class="fieldset">
+            <MarkdownEditorAdvanced
+              bind:value={content}
+              placeholder="Commencez à rédiger votre document..."
+            />
+          </fieldset>
+
+          <!-- Tags -->
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">Tags</legend>
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+              {#if availableTags.length > 0}
+                <div class="">
+                  <BtnGroupCheck
+                    items={availableTags}
+                    onToggleItem={(tagId) => toggleTag(tagId)}
+                    size="md"
+                    showStats={false}
+                  />
+                </div>
+              {/if}
+              <label class="input w-80">
+                <input
+                  type="text"
+                  bind:value={newTag}
+                  placeholder="Nouveau tag..."
+                  onkeydown={handleTagKeydown}
+                  disabled={!canEdit}
+                  maxlength="30"
+                />
+                <button
+                  class="btn btn-primary btn-sm"
+                  onclick={addTag}
+                  disabled={!canEdit || !newTag.trim()}
+                >
+                  <PlusIcon class="h-4 w-4" />
+                  Ajouter
+                </button>
+              </label>
             </div>
-            <div class="flex flex-wrap gap-2">
-              {#each tags as tag, index (index)}
-                <span class="badge badge-soft badge-secondary">#{tag}</span>
-              {/each}
+          </fieldset>
+        {:else}
+          <!-- Mode preview -->
+          <div class="mb-6 flex items-center justify-between">
+            <div class="flex-1">
+              <div
+                class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
+              >
+                <h1 class="text-2xl font-bold">{title}</h1>
+                <p class="text-sm opacity-70">
+                  Équipe : <span class="font-medium">{team?.name}</span>
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                {#each tags as tag, index (index)}
+                  <span class="badge badge-soft badge-secondary">#{tag}</span>
+                {/each}
+              </div>
             </div>
           </div>
-        </div>
-        <div class="prose bg-base-100 max-w-none rounded-lg p-6 shadow-lg">
-          {#if content}
-            <SvelteMarkdown source={content} />
-          {:else}
-            <p class="text-sm opacity-70">Aucun contenu</p>
-          {/if}
-        </div>
-      {/if}
-    </div>
-  {/if}
+          <div class="prose bg-base-100 max-w-none rounded-lg p-6 shadow-lg">
+            {#if content}
+              <SvelteMarkdown source={content} />
+            {:else}
+              <p class="text-sm opacity-70">Aucun contenu</p>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </PageContent>
 </div>
 
 <!-- Guard pour les modifications non sauvegardées -->

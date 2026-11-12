@@ -1,6 +1,8 @@
 <script lang="ts">
   import EventMealCard from "$lib/components/eventEdit/EventMealCard.svelte";
   import Fieldset from "$lib/components/ui/Fieldset.svelte";
+  import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
@@ -9,7 +11,14 @@
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import type { EventMeal } from "$lib/types/events";
   import type { MainStatus } from "$lib/types/pb";
-  import { Calendar, CalendarPlus2, Info, Plus, Save } from "@lucide/svelte";
+  import {
+    Calendar,
+    CalendarPlus2,
+    Info,
+    Plus,
+    Save,
+    Settings2,
+  } from "@lucide/svelte";
   import { nanoid } from "nanoid";
   import { flip } from "svelte/animate";
   import { untrack } from "svelte";
@@ -305,87 +314,7 @@
   </div>
 {/snippet}
 
-<div class="bg-base-200 min-h-lvh space-y-10 px-4 pt-4 pb-20 md:px-20">
-  <div class="card bg-base-100 card-sm">
-    <div class="card-body">
-      <div class="card-title mb-2">
-        <CalendarPlus2 /> Création d'un événement
-      </div>
-      <p>
-        La création d'événement permet d'organiser des menus sur plusieurs
-        jours, se répartir les taches (une fois l'événement crée), gérer une
-        liste de courses générées à partir des ingrédients des recettes, générer
-        des affiches de menus...
-      </p>
-    </div>
-  </div>
-
-  <div class="flex flex-col justify-between gap-6">
-    <div class="min-w-80 flex-1 gap-2">
-      <input
-        type="text"
-        class="input input-lg min-w-2/3 shadow-md"
-        value={eventName}
-        oninput={handleNameInput}
-        disabled={isBusy}
-        placeholder="Nom de l'événement"
-      />
-    </div>
-    <div class="flex flex-wrap gap-x-10 gap-y-6">
-      <div class="span-2 flex min-w-xs flex-1 flex-col">
-        <textarea
-          class="shamd-sm textarea w-full"
-          placeholder="Décrivez l'événement..."
-          bind:value={description}
-          maxlength="3000"
-          rows="9"></textarea>
-        <p class="label ms-auto me-2 text-end text-sm">
-          {description.length}/3000 caractères
-        </p>
-      </div>
-
-      <!-- Statut de l'événement -->
-      <div class=" max-sm:w-full md:min-w-96">
-        <Fieldset legend="Statut de l'événement">
-          <div class="space-y-3">
-            <label class="flex cursor-pointer items-center gap-3">
-              <input
-                type="radio"
-                bind:group={status}
-                value={"proposition"}
-                class="radio radio-primary"
-                onchange={() => (statusError = false)}
-              />
-              <div class="flex-1">
-                <div class="font-medium">Proposition</div>
-                <div class="text-sm opacity-70">En attente de confirmation</div>
-              </div>
-            </label>
-
-            <label class="flex cursor-pointer items-center gap-3">
-              <input
-                type="radio"
-                bind:group={status}
-                value={"confirmed"}
-                class="radio radio-primary"
-                onchange={() => (statusError = false)}
-              />
-              <div class="flex-1">
-                <div class="font-medium">Confirmé</div>
-                <div class="text-sm opacity-70">Événement validé</div>
-              </div>
-            </label>
-          </div>
-          {#if statusError}
-            <p class="text-error mt-2 text-sm">
-              Veuillez sélectionner un statut
-            </p>
-          {/if}
-        </Fieldset>
-      </div>
-    </div>
-  </div>
-
+<div class="bg-base-200 min-h-lvh overflow-x-clip">
   {#if isBusy}
     <div class="flex items-center justify-center py-20">
       <div class="flex flex-col items-center gap-4">
@@ -394,144 +323,237 @@
       </div>
     </div>
   {:else}
-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <!-- Colonne Gauche : Permissions -->
-      <div class="space-y-6 lg:col-span-1">
-        <!-- Sélection des teams -->
-        <Fieldset legend="Équipes participantes">
-          {#if teamsStore.myTeams.length > 0}
-            <fieldset class="fieldset mb-6">
-              <legend class="fieldset-legend">Minimum de participant·es</legend>
-              <label class="input">
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  bind:value={minContrib}
-                  placeholder="1"
-                />
-              </label>
-              <p class="fieldset-label text-base-content/60">
-                Combien faudrait-il être pour tout gérer ?
-              </p>
-            </fieldset>
-
-            <fieldset class="fieldset mb-4">
-              <legend class="fieldset-legend"
-                >Sélectionnez les équipes à inviter à l'événement :</legend
-              >
-              <div class="flex flex-wrap gap-2">
-                {#each teamsStore.myTeams as team (team.id)}
-                  <label
-                    class="bg-secondary/10 hover:bg-secondary/20 flex cursor-pointer items-center gap-3 rounded-lg px-4 py-2 {selectedTeams.includes(
-                      team.id,
-                    ) && 'ring-secondary ring-2'}"
+    <div class="flex">
+      <div class="shrink-0 print:hidden">
+        <LeftPanel
+          sticky={true}
+          icon={Settings2}
+          label="Ouvrir les réglages de l'événement"
+        >
+          <div class="space-y-6">
+            <Fieldset legend="Équipes participantes">
+              {#if teamsStore.myTeams.length > 0}
+                <fieldset class="fieldset mb-6">
+                  <legend class="fieldset-legend"
+                    >Minimum de participant·es</legend
                   >
+                  <label class="input">
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      bind:value={minContrib}
+                      placeholder="1"
+                    />
+                  </label>
+                  <p class="fieldset-label text-base-content/60">
+                    Combien faudrait-il être pour tout gérer ?
+                  </p>
+                </fieldset>
+
+                <fieldset class="fieldset mb-4">
+                  <legend class="fieldset-legend"
+                    >Sélectionnez les équipes à inviter à l'événement :</legend
+                  >
+                  <div class="flex flex-wrap gap-2">
+                    {#each teamsStore.myTeams as team (team.id)}
+                      <label
+                        class="bg-secondary/10 hover:bg-secondary/20 flex cursor-pointer items-center gap-3 rounded-lg px-4 py-2 {selectedTeams.includes(
+                          team.id,
+                        ) && 'ring-secondary ring-2'}"
+                      >
+                        <input
+                          type="checkbox"
+                          class="checkbox checkbox-sm checkbox-secondary"
+                          checked={selectedTeams.includes(team.id)}
+                          onchange={() => toggleTeam(team.id)}
+                        />
+                        <div class="flex flex-col">
+                          <span class="text-sm font-medium">
+                            {team.name}
+                            <span class="text-xs opacity-60">
+                              ({team.members.length} membre{team.members
+                                .length > 1
+                                ? "s"
+                                : ""})
+                            </span>
+                          </span>
+                          <div class="text-xs opacity-70">
+                            {teamsStore.getTeamMemberNames(team.id).join(", ")}
+                          </div>
+                        </div>
+                      </label>
+                    {/each}
+                  </div>
+                  <div
+                    class="alert alert-vertical text-base-content/70 mt-4 text-sm"
+                  >
+                    <Info class="size-4 shrink-0" />
+                    Une fois l'événement crée, il vous sera possible d'inviter des
+                    personnes individuellement, indépendamment des équipes.
+                  </div>
+                </fieldset>
+
+                <!-- Checkbox envoi d'emails -->
+                {#if selectedTeams.length > 0}
+                  <label class="cursor-pointer justify-center gap-4">
                     <input
                       type="checkbox"
-                      class="checkbox checkbox-sm checkbox-secondary"
-                      checked={selectedTeams.includes(team.id)}
-                      onchange={() => toggleTeam(team.id)}
+                      class="checkbox checkbox-sm"
+                      bind:checked={sendEmailToExistingMembers}
                     />
-                    <div class="flex flex-col">
-                      <span class="text-sm font-medium">
-                        {team.name}
-                        <span class="text-xs opacity-60">
-                          ({team.members.length} membre{team.members.length > 1
-                            ? "s"
-                            : ""})
-                        </span>
-                      </span>
-                      <div class="text-xs opacity-70">
-                        {teamsStore.getTeamMemberNames(team.id).join(", ")}
-                      </div>
-                    </div>
+                    <span class="ms-1">
+                      Envoyer un email de notification aux membres des équipes
+                    </span>
                   </label>
-                {/each}
-              </div>
-              <div
-                class="alert alert-vertical text-base-content/70 mt-4 text-sm"
-              >
-                <Info class="size-4 shrink-0" />
-                Une fois l'événement crée, il vous sera possible d'inviter des personnes
-                individuellement, indépendamment des équipes.
-              </div>
-            </fieldset>
+                  <p class="text-base-content/60 mt-1 text-xs">
+                    Si désactivé, les membres auront accès à l'événement mais ne
+                    recevront pas d'email.
+                  </p>
+                {/if}
+              {:else}
+                <p class="text-sm italic opacity-60">
+                  Vous ne faites partie d'aucune équipe.
+                </p>
+              {/if}
+            </Fieldset>
 
-            <!-- Checkbox envoi d'emails -->
-            {#if selectedTeams.length > 0}
-              <label class="cursor-pointer justify-center gap-4">
-                <input
-                  type="checkbox"
-                  class="checkbox checkbox-sm"
-                  bind:checked={sendEmailToExistingMembers}
-                />
-                <span class="ms-1">
-                  Envoyer un email de notification aux membres des équipes
-                </span>
-              </label>
-              <p class="text-base-content/60 mt-1 text-xs">
-                Si désactivé, les membres auront accès à l'événement mais ne
-                recevront pas d'email.
-              </p>
-            {/if}
-          {:else}
-            <p class="text-sm italic opacity-60">
-              Vous ne faites partie d'aucune équipe.
-            </p>
-          {/if}
-        </Fieldset>
+            <Fieldset legend="Statut de l'événement">
+              <div class="space-y-3">
+                <label class="flex cursor-pointer items-center gap-3">
+                  <input
+                    type="radio"
+                    bind:group={status}
+                    value={"proposition"}
+                    class="radio radio-primary"
+                    onchange={() => (statusError = false)}
+                  />
+                  <div class="flex-1">
+                    <div class="font-medium">Proposition</div>
+                    <div class="text-sm opacity-70">
+                      En attente de confirmation
+                    </div>
+                  </div>
+                </label>
+
+                <label class="flex cursor-pointer items-center gap-3">
+                  <input
+                    type="radio"
+                    bind:group={status}
+                    value={"confirmed"}
+                    class="radio radio-primary"
+                    onchange={() => (statusError = false)}
+                  />
+                  <div class="flex-1">
+                    <div class="font-medium">Confirmé</div>
+                    <div class="text-sm opacity-70">Événement validé</div>
+                  </div>
+                </label>
+              </div>
+              {#if statusError}
+                <p class="text-error mt-2 text-sm">
+                  Veuillez sélectionner un statut
+                </p>
+              {/if}
+            </Fieldset>
+          </div>
+        </LeftPanel>
       </div>
 
-      <!-- Colonne Droite : Repas -->
-      <div class="space-y-6 md:px-4 lg:col-span-2">
-        <div class="mb-6 flex items-center justify-between">
-          <h3 class="">
-            Repas & Menus ({sortedMeals.length})
-          </h3>
-          <button class="btn btn-primary btn-sm" onclick={addMeal}>
-            <Plus class="mr-1 h-4 w-4" />
-            Ajouter un repas
-          </button>
-        </div>
-
-        {#if sortedMeals.length === 0}
-          <div
-            class="rounded-box border-base-200 bg-base-200 text-base-content/60 flex flex-col items-center justify-center border-2 border-dashed py-12"
-          >
-            <div class="bg-base-200 mb-4 rounded-full p-4">
-              <Calendar class="h-8 w-8 opacity-50" />
-            </div>
-            <p class="font-medium">Aucun repas planifié</p>
-            <p class="mt-1 text-sm">
-              Commencez par ajouter un repas à votre événement
-            </p>
-          </div>
-        {:else}
-          <div class="space-y-4">
-            {#each sortedMeals as meal (meal.id)}
-              <div animate:flip={{ delay: 100, duration: 400 }}>
-                <EventMealCard
-                  bind:meal={meals[meals.findIndex((m) => m.id === meal.id)]}
-                  isEditing={editingMealIndex === meal.id}
-                  onEditToggle={() => toggleEditMeal(meal.id || "")}
-                  onDelete={() => removeMeal(meal.id || "")}
-                  allDates={meals.map((m) => m.date)}
-                  disabled={false}
-                />
+      <div class="min-w-0 flex-1">
+        <PageContent class="space-y-6">
+          <div class="card bg-base-100 card-sm">
+            <div class="card-body">
+              <div class="card-title mb-2">
+                <CalendarPlus2 /> Création d'un événement
               </div>
-            {/each}
+              <p>
+                La création d'événement permet d'organiser des menus sur
+                plusieurs jours, se répartir les taches (une fois l'événement
+                crée), gérer une liste de courses générées à partir des
+                ingrédients des recettes, générer des affiches de menus...
+              </p>
+            </div>
           </div>
-        {/if}
-        <div class="flex">
-          <button
-            class="btn btn-block btn-outline btn-primary mt-4"
-            onclick={addMeal}
-          >
-            <Plus class="mr-1 h-4 w-4" />
-            Ajouter un repas
-          </button>
-        </div>
+
+          <div class="flex flex-col justify-between gap-6">
+            <div class="min-w-80 flex-1 gap-2">
+              <input
+                type="text"
+                class="input input-lg min-w-2/3 shadow-md"
+                value={eventName}
+                oninput={handleNameInput}
+                disabled={isBusy}
+                placeholder="Nom de l'événement"
+              />
+            </div>
+            <div class="flex flex-wrap gap-x-10 gap-y-6">
+              <div class="span-2 flex min-w-xs flex-1 flex-col">
+                <textarea
+                  class="shamd-sm textarea w-full"
+                  placeholder="Décrivez l'événement..."
+                  bind:value={description}
+                  maxlength="3000"
+                  rows="9"></textarea>
+                <p class="label ms-auto me-2 text-end text-sm">
+                  {description.length}/3000 caractères
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-6">
+            <div class="mb-6 flex items-center justify-between">
+              <h3 class="">
+                Repas & Menus ({sortedMeals.length})
+              </h3>
+              <button class="btn btn-primary btn-sm" onclick={addMeal}>
+                <Plus class="mr-1 h-4 w-4" />
+                Ajouter un repas
+              </button>
+            </div>
+
+            {#if sortedMeals.length === 0}
+              <div
+                class="rounded-box border-base-200 bg-base-200 text-base-content/60 flex flex-col items-center justify-center border-2 border-dashed py-12"
+              >
+                <div class="bg-base-200 mb-4 rounded-full p-4">
+                  <Calendar class="h-8 w-8 opacity-50" />
+                </div>
+                <p class="font-medium">Aucun repas planifié</p>
+                <p class="mt-1 text-sm">
+                  Commencez par ajouter un repas à votre événement
+                </p>
+              </div>
+            {:else}
+              <div class="space-y-4">
+                {#each sortedMeals as meal (meal.id)}
+                  <div animate:flip={{ delay: 100, duration: 400 }}>
+                    <EventMealCard
+                      bind:meal={
+                        meals[meals.findIndex((m) => m.id === meal.id)]
+                      }
+                      isEditing={editingMealIndex === meal.id}
+                      onEditToggle={() => toggleEditMeal(meal.id || "")}
+                      onDelete={() => removeMeal(meal.id || "")}
+                      allDates={meals.map((m) => m.date)}
+                      disabled={false}
+                    />
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            <div class="flex">
+              <button
+                class="btn btn-block btn-outline btn-primary mt-4"
+                onclick={addMeal}
+              >
+                <Plus class="mr-1 h-4 w-4" />
+                Ajouter un repas
+              </button>
+            </div>
+          </div>
+        </PageContent>
       </div>
     </div>
   {/if}

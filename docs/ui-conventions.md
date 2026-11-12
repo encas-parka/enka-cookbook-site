@@ -19,20 +19,53 @@ haute ; breadcrumbs inutiles sous 3 niveaux de profondeur), WCAG 2.2 AA
 
 La barre `EventTabs` est rendue par `EventLayout`, au-dessus des panneaux
 latéraux contextuels : elle occupe toute la largeur de la page, y compris
-au-dessus d'une sidebar. Les sidebars des pages event sont `sticky` dans le
-flux, pas `fixed` ; les autres usages de `LeftPanel` gardent le mode `fixed`
-pour l'instant. Sous `md`, la barre est masquée : le dropdown central de la
-navbar reste le sélecteur de section.
+au-dessus d'une sidebar. La barre matériel (`MaterielTabs`, Inventaire /
+Réservation) suit le même chrome accent et le même placement. Sous `md`, la
+barre event est masquée : le dropdown central de la navbar reste le sélecteur
+de section.
 
-Les pages event à sidebar partagent la même assise verticale : la rangée
-démarre directement sous la barre, la colonne de contenu porte `p-4 pb-20`,
-et le `LeftPanel` garde son `p-4 pb-28` — le vide en bas du panneau évite
-qu'un dernier bouton ne paraisse collé au bord.
+Toutes les pages à leftBar partagent la même mécanique, quel que soit le
+domaine (event ou matériel) : `LeftPanel` en mode `sticky` dans une rangée
+`flex` sans `gap`, colonne de contenu `flex-1 min-w-0` portant `PageContent`.
+Le panneau garde `p-4 pb-28` — le vide en bas évite qu'un dernier bouton ne
+paraisse collé au bord.
+
+### Largeurs : deux familles, un cadre
+
+[`PageContent`](../svelte-app/src/lib/components/ui/PageContent.svelte) porte
+le centrage, la gouttière `p-4 pb-20` et le palier de largeur. Le palier suit
+l'archétype de contenu, jamais les données affichées :
+
+| Palier    | Classe      | Usage                                                     |
+| --------- | ----------- | --------------------------------------------------------- |
+| `reading` | `max-w-5xl` | rédaction et lecture longue (documents)                   |
+| `work`    | `max-w-6xl` | listes, colonnes, pages à leftBar                         |
+| `wide`    | `max-w-7xl` | variante à tester pour une page à leftBar plus large      |
+| `full`    | aucun max   | surfaces extensibles : calendrier, affiches, futur kanban |
+
+Règle : une page sans leftBar pose `PageContent` directement dans sa racine ;
+une page avec leftBar le pose dans `flex-1 min-w-0`. Le mode d'affichage
+décide du palier (ex. Tâches : liste = `work`, kanban = `full`), pas le
+nombre de colonnes rendues.
 
 Exception assumée sur `EventRecipesPage` : le calendrier — et lui seul — peut
 sortir au-dessus de la rangée pour disposer de toute la largeur. Le header de
 page (titre, stats, documents, filtre actif) reste dans la colonne de contenu,
 aligné sur les recettes, comme sur les autres onglets event.
+
+### Fiches et formulaires
+
+- Une fiche de consultation ou de validation place son contexte (guide,
+  équipe, responsable, période) dans une **N1 distincte** du contenu ; le
+  contenu (groupes, notes) vit dans sa propre N1.
+- Les titres de section portent `mb-4` : le `card-body` de DaisyUI n'espace
+  que de `0.5rem` (8 px), insuffisant entre un titre et son contenu.
+- Une `LeftPanel` de filtres n'est montée que si la surface filtre une liste
+  modifiable. Une fiche figée (retour effectué, date de fin passée) n'affiche
+  pas de filtres : il n'y a rien à filtrer.
+- Dans une rangée `flex-wrap` de groupes, la largeur minimale se pose en
+  `min-w-0 sm:min-w-sm` : deux colonnes à partir de `sm`, sans débordement
+  sur mobile ni dans les parents non flex.
 
 ## Geste retour
 
@@ -284,3 +317,63 @@ sans `teamId` liste les documents de toutes les équipes et affiche le contexte
 (événement / équipe) en badge. `EventCard` expose une variante `row` (N3) et un
 mode `compact` pour les invitations déclinées ; `DocCard` expose une variante
 `row`. Leur défaut `card` reste en place pour les pages listes.
+
+## Aide contextuelle (`InfoCollapse`)
+
+[`InfoCollapse`](../svelte-app/src/lib/components/ui/InfoCollapse.svelte)
+porte une aide repliée : un résumé visible, le détail à la demande. Une page
+qui gagne une aide suit cette convention.
+
+### Placement et surface
+
+- **Une seule aide de page**, dans `PageContent`, après l'en-tête (titre,
+  stats, onglets, documents) et avant le contenu. Si une barre d'actions
+  primaires ouvre le contenu, l'aide se pose juste après elle.
+- **`variant="page"`** : N1 sans bordure, `bg-base-100` + `shadow` ; l'appelant
+  choisit la couleur, `shadow-info` pour l'aide. L'ombre colorée est le signal
+  de découvrabilité, comme `shadow-accent` sur les cartes de documents. Elle
+  ne doit **jamais** être imprimée : le composant porte `print:hidden`.
+- **`variant="inline"`** : N2 `bg-base-200`, sans ombre, pour une aide dans une
+  modale ou une section dense (stock, achat groupé).
+- Replié par défaut. `defaultOpen` est réservé aux aides inline dont l'enjeu
+  justifie l'ouverture immédiate.
+
+### Contenu
+
+- `summary` : une à deux phrases, but de la page + invariant principal.
+- Puis des sections `h3` (deux ou trois maximum) et des listes : viser 4 à 8
+  puces, plafond 10. Une idée par puce, deux lignes maximum sur desktop, pas de
+  liste imbriquée.
+- Verbe d'action en tête ; **gras sur la conséquence**, pas sur le libellé du
+  contrôle.
+- Dernière section « Bon à savoir » pour les droits, l'offline, la synchro et
+  les cas limites.
+- Au-delà de 10 puces, ce n'est plus une aide : c'est un document.
+
+### Référencer un contrôle
+
+- `kbd` est réservé aux **touches du clavier**.
+- [`HelpAction`](../svelte-app/src/lib/components/ui/HelpAction.svelte) est le
+  jeton des contrôles cliquables :
+  - `label` = libellé **exact** visible du bouton ; ne jamais inventer un
+    libellé qui n'existe pas dans l'interface ;
+  - bouton icône seule → pas de `label`, la phrase nomme l'action et reste
+    compréhensible sans le jeton (ex. « le bouton export [icône] ») ; le jeton
+    reprend la forme du bouton (`shape="circle"` pour un `btn-circle`) ;
+  - l'icône est décorative (`aria-hidden`), le texte porte le sens.
+- Le libellé du jeton est en `text-xs` : c'est une référence, pas un titre de
+  section ni un libellé de champ.
+- Jamais d'icône nue dans la prose : soit un jeton bordé, soit un mot.
+
+### API
+
+| Prop          | Défaut                             | Rôle                                       |
+| ------------- | ---------------------------------- | ------------------------------------------ |
+| `variant`     | `"page"`                           | surface N1 ou N2                           |
+| `summary`     | —                                  | résumé visible sous le titre               |
+| `title`       | `"Aide"` en page, absent en inline | nom visible et nom accessible de la région |
+| `defaultOpen` | `false`                            | état initial                               |
+| `class`       | —                                  | placement et couleur d'ombre uniquement    |
+
+Pages équipées : `EventProductsPage`, `EventMaterielPage` et `EventEditPage`
+(références). Prochaines cibles : `MaterielPage`, `LoansPage`.

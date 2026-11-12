@@ -28,18 +28,23 @@
     CalendarPlus,
     XCircle,
     Download,
+    Settings2,
+    Trash2,
   } from "@lucide/svelte";
   import { nanoid } from "nanoid";
   import { flip } from "svelte/animate";
   import { untrack } from "svelte";
   import EventStats from "../components/EventStats.svelte";
-  import EventDocumentsFieldset from "../components/eventEdit/EventDocumentsFieldset.svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { locksService, type Lock } from "$lib/services/pb-locks";
   import { statusBarStore } from "../stores/StatusBarStore.svelte";
   import UnsavedChangesGuard from "../components/ui/UnsavedChangesGuard.svelte";
   import Fieldset from "../components/ui/Fieldset.svelte";
+  import LeftPanel from "../components/ui/LeftPanel.svelte";
+  import PageContent from "../components/ui/PageContent.svelte";
   import ConfirmModal from "../components/ui/ConfirmModal.svelte";
+  import HelpAction from "../components/ui/HelpAction.svelte";
+  import InfoCollapse from "../components/ui/InfoCollapse.svelte";
   import BadgeEventStatus from "../components/ui/BadgeEventStatus.svelte";
   import AssignDateModal from "../components/eventEdit/AssignDateModal.svelte";
   import { recipesStore } from "../stores/RecipesStore.svelte";
@@ -1020,134 +1025,7 @@
   </div>
 {/snippet}
 
-<div
-  class="bg-base-200 relative min-h-lvh space-y-6 overflow-x-clip px-4 pt-4 pb-20 md:px-20"
->
-  <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-    <div class="min-w-80 flex-1 gap-2">
-      {#if editingTitle}
-        <input
-          type="text"
-          class="input input-lg min-w-full shadow-md"
-          value={eventName}
-          oninput={handleNameInput}
-          onfocus={startEditing}
-          onblur={() => (editingTitle = false)}
-          disabled={!canEdit}
-          placeholder="Nom de l'événement"
-        />
-      {:else}
-        <button
-          class="btn btn-ghost"
-          onclick={() => (editingTitle = !editingTitle)}
-          disabled={!canEdit}
-        >
-          <div class="flex items-baseline gap-4">
-            <h1 class="">
-              {eventName || "Nom de l'événement"}
-            </h1>
-            <PencilLine class="h-4 w-4" />
-          </div>
-        </button>
-      {/if}
-    </div>
-    {#if currentEvent}
-      <EventStats {currentEvent} />
-    {/if}
-  </div>
-
-  <!-- Nouveaux champs : description, isConfirmed, minContrib -->
-  {#if isInitialised}
-    <div
-      class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:col-span-2 lg:grid-cols-3"
-    >
-      <!-- Description -->
-      <div class="col-span-2">
-        <Fieldset legend="Description">
-          {#if editingDescription}
-            <textarea
-              class="textarea w-full"
-              placeholder="Décrivez l'événement..."
-              bind:value={description}
-              onfocus={startEditing}
-              onblur={() => (editingDescription = false)}
-              disabled={!canEdit}
-              maxlength="3000"
-              rows="9"></textarea>
-            <p class="label">{description.length}/3000 caractères</p>
-          {:else}
-            <button
-              class="btn bg-base-100 btn-ghost h-auto justify-start py-4 text-left font-normal"
-              onclick={() => (editingDescription = true)}
-              disabled={!canEdit}
-            >
-              <div class="flex w-full items-start justify-between gap-4">
-                <div class="flex-1">
-                  {#if description}
-                    <p class="whitespace-pre-wrap">{description}</p>
-                  {:else}
-                    <p class="text-base-content/40 italic">
-                      Ajoutez une description...
-                    </p>
-                  {/if}
-                </div>
-                <PencilLine class="h-4 w-4 shrink-0" />
-              </div>
-            </button>
-          {/if}
-        </Fieldset>
-      </div>
-      <!-- status & minContrib -->
-      <div class="flex flex-col justify-start gap-4">
-        <!-- Statut de l'événement -->
-        <Fieldset legend="Statut de l'événement">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <!-- Affichage du statut actuel -->
-            <BadgeEventStatus {status} />
-
-            <!-- Bouton d'action -->
-            {#if status === "proposition"}
-              <button
-                class="btn btn-link btn-md btn-success"
-                onclick={() => (showConfirmStatusModal = true)}
-                disabled={!canEdit}
-              >
-                Confirmez l'événement
-              </button>
-              <button
-                class="btn btn-link btn-error btn-sm"
-                onclick={() => (showCancelStatusModal = true)}
-                disabled={!canEdit}
-              >
-                Annuler l'événement
-              </button>
-            {:else if status === "confirmed"}
-              <button
-                class="btn btn-link btn-error btn-sm"
-                onclick={() => (showCancelStatusModal = true)}
-                disabled={!canEdit}
-              >
-                Annuler l'événement
-              </button>
-            {:else}
-              <button
-                class="btn btn-link btn-sm"
-                onclick={async () => {
-                  if (await startEditing()) {
-                    status = "proposition";
-                  }
-                }}
-                disabled={!canEdit}
-              >
-                Réactiver
-              </button>
-            {/if}
-          </div>
-        </Fieldset>
-      </div>
-    </div>
-  {/if}
-
+<div class="bg-base-200 relative min-h-lvh overflow-x-clip">
   {#if isBusy && !isInitialised}
     <div class="flex items-center justify-center py-20">
       <div class="flex flex-col items-center gap-4">
@@ -1156,148 +1034,343 @@
       </div>
     </div>
   {:else}
-    <div class="grid grid-cols-1 gap-6 pb-20 lg:grid-cols-3">
-      <!-- Colonne Gauche : Infos & Permissions -->
-      <div class="space-y-6 lg:col-span-1">
-        <!-- Permissions -->
-        <PermissionsManager
-          {canEdit}
-          {contributors}
-          {teamsStore}
-          {eventsStore}
-          bind:minContrib
-          userId={globalState.userId || ""}
-          {eventId}
-          onStartEdit={startEditing}
-        />
+    <div class="flex">
+      <!-- Panneau de réglages : partage, participants, statut -->
+      <div class="shrink-0 print:hidden">
+        <LeftPanel
+          sticky={true}
+          icon={Settings2}
+          label="Ouvrir les réglages de l'événement"
+        >
+          <div class="space-y-6">
+            <PermissionsManager
+              {canEdit}
+              {contributors}
+              {teamsStore}
+              {eventsStore}
+              bind:minContrib
+              userId={globalState.userId || ""}
+              {eventId}
+              onStartEdit={startEditing}
+            />
 
-        <!-- Documents liés à l'événement -->
-        {#if currentEvent}
-          <EventDocumentsFieldset
-            eventId={currentEvent.id}
-            canEdit={canEdit && !isLockedByOthers}
-          />
-        {/if}
+            <Fieldset legend="Statut de l'événement">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <BadgeEventStatus {status} />
+
+                {#if status === "proposition"}
+                  <button
+                    class="btn btn-link btn-md btn-success"
+                    onclick={() => (showConfirmStatusModal = true)}
+                    disabled={!canEdit}
+                  >
+                    Confirmez l'événement
+                  </button>
+                  <button
+                    class="btn btn-link btn-error btn-sm"
+                    onclick={() => (showCancelStatusModal = true)}
+                    disabled={!canEdit}
+                  >
+                    Annuler l'événement
+                  </button>
+                {:else if status === "confirmed"}
+                  <button
+                    class="btn btn-link btn-error btn-sm"
+                    onclick={() => (showCancelStatusModal = true)}
+                    disabled={!canEdit}
+                  >
+                    Annuler l'événement
+                  </button>
+                {:else}
+                  <button
+                    class="btn btn-link btn-sm"
+                    onclick={async () => {
+                      if (await startEditing()) {
+                        status = "proposition";
+                      }
+                    }}
+                    disabled={!canEdit}
+                  >
+                    Réactiver
+                  </button>
+                {/if}
+              </div>
+            </Fieldset>
+          </div>
+        </LeftPanel>
       </div>
 
-      <!-- Colonne Droite : Repas -->
-      <div class="space-y-6 md:px-4 lg:col-span-2">
-        <!-- Alerte de verrouillage par un autre utilisateur -->
-        {#if isLockedByOthers}
-          <div class="alert alert-warning max-md:alert-vertical">
-            <LockIcon class="h-6 w-6 shrink-0" />
-            <div>
-              <h3 class="font-bold">Événement en cours de modification</h3>
-              <div class="text-xs">
-                Un autre utilisateur est en train de modifier cet événement. Les
-                contrôles sont temporairement désactivés.
-              </div>
-            </div>
-          </div>
-        {/if}
-
-        <div class="mb-6 flex items-center justify-between">
-          <h3 class="card-title text-lg">
-            Repas & Menus ({sortedDatedMeals.length})
-          </h3>
-          <button class="btn btn-primary" onclick={addMeal} disabled={!canEdit}>
-            <Plus class="mr-1 h-4 w-4" />
-            Ajouter un repas
-          </button>
-        </div>
-
-        <!-- Recettes à planifier (meals sans date) -->
-        {#if undatedMeals.length > 0}
-          <fieldset
-            class="fieldset rounded-box border-base-300 bg-base-100/50 mb-4 border p-4 shadow"
+      <div class="min-w-0 flex-1">
+        <PageContent class="space-y-6">
+          <div
+            class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
           >
-            <legend
-              class="fieldset-legend bg-base-100/70 rounded-2xl px-4 text-lg"
-              >Recettes à planifier</legend
-            >
-            <div class="flex flex-wrap gap-2 p-2">
-              {#each undatedMeals as undatedMeal (undatedMeal.id)}
-                {#each undatedMeal.recipes as recipe (recipe.recipeUuid)}
-                  {@const recipeIndex = recipesStore.getRecipeIndexByUuid(
-                    recipe.recipeUuid,
-                  )}
-                  {@const recipeName =
-                    recipeIndex?.title ?? recipe.recipeUuid.slice(0, 8)}
-                  <div
-                    class="badge badge-lg {getRecipeTypeColor(
-                      recipe.typeR,
-                    )} h-auto gap-3 border py-1 font-medium"
-                    transition:slide
-                  >
-                    <ChefHat class="size-4 shrink-0" />
-                    <span class="leading-none">{recipeName}</span>
-                    {#if sortedDatedMeals.length > 0}
-                      <button
-                        class="btn btn-square btn-outline btn-primary btn-sm"
-                        onclick={() =>
-                          openAssignDateModal(
-                            undatedMeal.id || "",
-                            recipe.recipeUuid,
-                            recipe.typeR,
-                          )}
-                        disabled={!canEdit}
-                        title="Assigner une date"
+            <div class="min-w-80 flex-1 gap-2">
+              {#if editingTitle}
+                <input
+                  type="text"
+                  class="input input-lg min-w-full shadow-md"
+                  value={eventName}
+                  oninput={handleNameInput}
+                  onfocus={startEditing}
+                  onblur={() => (editingTitle = false)}
+                  disabled={!canEdit}
+                  placeholder="Nom de l'événement"
+                />
+              {:else}
+                <button
+                  class="btn btn-ghost"
+                  onclick={() => (editingTitle = !editingTitle)}
+                  disabled={!canEdit}
+                >
+                  <div class="flex items-baseline gap-4">
+                    <h1 class="">
+                      {eventName || "Nom de l'événement"}
+                    </h1>
+                    <PencilLine class="h-4 w-4" />
+                  </div>
+                </button>
+              {/if}
+            </div>
+            {#if currentEvent}
+              <EventStats {currentEvent} />
+            {/if}
+          </div>
+
+          <InfoCollapse
+            summary="Modifier l'événement, planifier les repas et gérer les participants. Les modifications sont enregistrées explicitement, sous verrou d'édition."
+            class="shadow-info"
+          >
+            <h3>Modifier l'événement</h3>
+            <ul>
+              <li>
+                <strong>Cliquez sur le titre ou la description</strong> pour les éditer
+                ; le crayon indique les zones modifiables.
+              </li>
+              <li>
+                <strong>Changer le statut</strong> depuis le panneau de réglages
+                :
+                <HelpAction label="Confirmez l'événement" />,
+                <HelpAction label="Annuler l'événement" /> ou
+                <HelpAction label="Réactiver" /> selon l'état.
+              </li>
+              <li>
+                <strong>Participants et partage</strong> : invitez des membres, réglez
+                le nombre minimum de participants et copiez le lien de partage dans
+                le panneau de réglages.
+              </li>
+            </ul>
+
+            <h3>Planifier les repas</h3>
+            <ul>
+              <li>
+                <strong>Ajouter un repas</strong> avec
+                <HelpAction icon={Plus} label="Ajouter un repas" />, puis
+                complétez ses recettes et ses couverts.
+              </li>
+              <li>
+                <strong>Recettes à planifier</strong> : les recettes sans date
+                apparaissent dans cette section ; le bouton
+                <HelpAction icon={CalendarPlus} /> leur assigne une date.
+              </li>
+              <li>
+                <strong>Éditer un repas</strong> avec le crayon
+                <HelpAction icon={PencilLine} /> ; la corbeille
+                <HelpAction icon={Trash2} /> le supprime après confirmation.
+              </li>
+            </ul>
+
+            <h3>Enregistrer et exporter</h3>
+            <ul>
+              <li>
+                <strong>Enregistrer</strong> avec
+                <HelpAction icon={Save} label="Enregistrer" /> dans la barre de navigation,
+                ou le bouton flottant sur mobile. Le bouton reste désactivé tant qu'aucune
+                modification n'est en attente.
+              </li>
+              <li>
+                <strong>Annuler l'édition</strong> avec
+                <HelpAction icon={XCircle} label="Annuler" /> ; quitter avec des modifications
+                non enregistrées demande confirmation.
+              </li>
+              <li>
+                <strong>Exporter les recettes</strong> en Markdown avec le
+                bouton export <HelpAction icon={Download} shape="circle" /> de la
+                barre de navigation.
+              </li>
+            </ul>
+
+            <h3>Bon à savoir</h3>
+            <ul>
+              <li>
+                <strong>Un seul éditeur à la fois</strong> : si un autre utilisateur
+                détient le verrou, les contrôles sont désactivés jusqu'à sa libération.
+                L'édition nécessite une connexion.
+              </li>
+            </ul>
+          </InfoCollapse>
+
+          {#if isInitialised}
+            <Fieldset legend="Description">
+              {#if editingDescription}
+                <textarea
+                  class="textarea w-full"
+                  placeholder="Décrivez l'événement..."
+                  bind:value={description}
+                  onfocus={startEditing}
+                  onblur={() => (editingDescription = false)}
+                  disabled={!canEdit}
+                  maxlength="3000"
+                  rows="9"></textarea>
+                <p class="label">{description.length}/3000 caractères</p>
+              {:else}
+                <button
+                  class="btn bg-base-100 btn-ghost h-auto justify-start py-4 text-left font-normal"
+                  onclick={() => (editingDescription = true)}
+                  disabled={!canEdit}
+                >
+                  <div class="flex w-full items-start justify-between gap-4">
+                    <div class="flex-1">
+                      {#if description}
+                        <p class="whitespace-pre-wrap">{description}</p>
+                      {:else}
+                        <p class="text-base-content/40 italic">
+                          Ajoutez une description...
+                        </p>
+                      {/if}
+                    </div>
+                    <PencilLine class="h-4 w-4 shrink-0" />
+                  </div>
+                </button>
+              {/if}
+            </Fieldset>
+          {/if}
+
+          <div class="space-y-6">
+            <!-- Alerte de verrouillage par un autre utilisateur -->
+            {#if isLockedByOthers}
+              <div class="alert alert-warning max-md:alert-vertical">
+                <LockIcon class="h-6 w-6 shrink-0" />
+                <div>
+                  <h3 class="font-bold">Événement en cours de modification</h3>
+                  <div class="text-xs">
+                    Un autre utilisateur est en train de modifier cet événement.
+                    Les contrôles sont temporairement désactivés.
+                  </div>
+                </div>
+              </div>
+            {/if}
+
+            <div class="mb-6 flex items-center justify-between">
+              <h3 class="card-title text-lg">
+                Repas & Menus ({sortedDatedMeals.length})
+              </h3>
+              <button
+                class="btn btn-primary"
+                onclick={addMeal}
+                disabled={!canEdit}
+              >
+                <Plus class="mr-1 h-4 w-4" />
+                Ajouter un repas
+              </button>
+            </div>
+
+            <!-- Recettes à planifier (meals sans date) -->
+            {#if undatedMeals.length > 0}
+              <fieldset
+                class="fieldset rounded-box border-base-300 bg-base-100/50 mb-4 border p-4 shadow"
+              >
+                <legend
+                  class="fieldset-legend bg-base-100/70 rounded-2xl px-4 text-lg"
+                  >Recettes à planifier</legend
+                >
+                <div class="flex flex-wrap gap-2 p-2">
+                  {#each undatedMeals as undatedMeal (undatedMeal.id)}
+                    {#each undatedMeal.recipes as recipe (recipe.recipeUuid)}
+                      {@const recipeIndex = recipesStore.getRecipeIndexByUuid(
+                        recipe.recipeUuid,
+                      )}
+                      {@const recipeName =
+                        recipeIndex?.title ?? recipe.recipeUuid.slice(0, 8)}
+                      <div
+                        class="badge badge-lg {getRecipeTypeColor(
+                          recipe.typeR,
+                        )} h-auto gap-3 border py-1 font-medium"
+                        transition:slide
                       >
-                        <CalendarPlus class="" />
-                      </button>
-                    {/if}
+                        <ChefHat class="size-4 shrink-0" />
+                        <span class="leading-none">{recipeName}</span>
+                        {#if sortedDatedMeals.length > 0}
+                          <button
+                            class="btn btn-square btn-outline btn-primary btn-sm"
+                            onclick={() =>
+                              openAssignDateModal(
+                                undatedMeal.id || "",
+                                recipe.recipeUuid,
+                                recipe.typeR,
+                              )}
+                            disabled={!canEdit}
+                            title="Assigner une date"
+                          >
+                            <CalendarPlus class="" />
+                          </button>
+                        {/if}
+                      </div>
+                    {/each}
+                  {/each}
+                </div>
+              </fieldset>
+            {/if}
+
+            {#if sortedDatedMeals.length === 0}
+              <div
+                class="rounded-box border-base-200 bg-base-200 text-base-content/60 flex flex-col items-center justify-center border-2 border-dashed py-12"
+              >
+                <div class="bg-base-200 mb-4 rounded-full p-4">
+                  <Calendar class="h-8 w-8 opacity-50" />
+                </div>
+                <p class="font-medium">Aucun repas planifié</p>
+                <p class="mt-1 text-sm">
+                  Commencez par ajouter un repas à votre événement
+                </p>
+              </div>
+            {:else}
+              <div class="space-y-4">
+                {#each sortedDatedMeals as meal (meal.id + "-" + currentEvent?.updated)}
+                  <div
+                    id="meal-card-{meal.id}"
+                    animate:flip={{ delay: 100, duration: 400 }}
+                  >
+                    <EventMealCard
+                      bind:meal={
+                        meals[meals.findIndex((m) => m.id === meal.id)]
+                      }
+                      isEditing={editingMealIndex === meal.id}
+                      onEditToggle={async () => {
+                        if (!(await startEditing())) return;
+                        toggleEditMeal(meal.id || "");
+                      }}
+                      onDelete={() => removeMeal(meal.id || "")}
+                      allDates={meals.map((m) => m.date)}
+                      disabled={!canEdit || isLockedByOthers}
+                      onOpenReassignMealDate={openReassignModal}
+                    />
                   </div>
                 {/each}
-              {/each}
-            </div>
-          </fieldset>
-        {/if}
-
-        {#if sortedDatedMeals.length === 0}
-          <div
-            class="rounded-box border-base-200 bg-base-200 text-base-content/60 flex flex-col items-center justify-center border-2 border-dashed py-12"
-          >
-            <div class="bg-base-200 mb-4 rounded-full p-4">
-              <Calendar class="h-8 w-8 opacity-50" />
-            </div>
-            <p class="font-medium">Aucun repas planifié</p>
-            <p class="mt-1 text-sm">
-              Commencez par ajouter un repas à votre événement
-            </p>
-          </div>
-        {:else}
-          <div class="space-y-4">
-            {#each sortedDatedMeals as meal (meal.id + "-" + currentEvent?.updated)}
-              <div
-                id="meal-card-{meal.id}"
-                animate:flip={{ delay: 100, duration: 400 }}
-              >
-                <EventMealCard
-                  bind:meal={meals[meals.findIndex((m) => m.id === meal.id)]}
-                  isEditing={editingMealIndex === meal.id}
-                  onEditToggle={async () => {
-                    if (!(await startEditing())) return;
-                    toggleEditMeal(meal.id || "");
-                  }}
-                  onDelete={() => removeMeal(meal.id || "")}
-                  allDates={meals.map((m) => m.date)}
-                  disabled={!canEdit || isLockedByOthers}
-                  onOpenReassignMealDate={openReassignModal}
-                />
               </div>
-            {/each}
+            {/if}
+            <div class="flex">
+              <button
+                class="btn btn-block btn-outline btn-primary mt-4"
+                onclick={addMeal}
+                disabled={!canEdit}
+              >
+                <Plus class="mr-1 h-4 w-4" />
+                Ajouter un repas
+              </button>
+            </div>
           </div>
-        {/if}
-        <div class="flex">
-          <button
-            class="btn btn-block btn-outline btn-primary mt-4"
-            onclick={addMeal}
-            disabled={!canEdit}
-          >
-            <Plus class="mr-1 h-4 w-4" />
-            Ajouter un repas
-          </button>
-        </div>
+        </PageContent>
       </div>
     </div>
   {/if}

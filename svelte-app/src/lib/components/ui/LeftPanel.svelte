@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import type { Component, Snippet } from "svelte";
   import { FunnelIcon, PanelLeftClose } from "@lucide/svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import {
@@ -15,8 +15,17 @@
     children?: Snippet;
     bgClass?: string;
     sticky?: boolean;
+    /** Icône du FAB mobile — filtres par défaut, réglages ailleurs. */
+    icon?: Component;
+    label?: string;
   }
-  let { children, bgClass = "bg-base-200", sticky = false }: Props = $props();
+  let {
+    children,
+    bgClass = "bg-base-200",
+    sticky = false,
+    icon: Icon = FunnelIcon,
+    label = "Ouvrir les filtres",
+  }: Props = $props();
 </script>
 
 {#if globalState.isDesktop}
@@ -53,12 +62,13 @@
     <button
       class="btn btn-circle btn-primary"
       onclick={() => (filtersDrawerOpen = !filtersDrawerOpen)}
-      aria-label="Ouvrir les filtres"
+      aria-label={label}
+      title={label}
     >
       {#if filtersDrawerOpen}
         <PanelLeftClose class="h-6 w-6" />
       {:else}
-        <FunnelIcon class="h-6 w-6" />
+        <Icon class="h-6 w-6" />
       {/if}
     </button>
   </div>

@@ -47,7 +47,16 @@
   import MaterielTypeGroup from "../MaterielTypeGroup.svelte";
   import LoanItemReadRow from "./LoanItemReadRow.svelte";
   import ConfirmModal from "../../ui/ConfirmModal.svelte";
-  import { AlertTriangle, Check, Info, Package, X } from "@lucide/svelte";
+  import {
+    AlertTriangle,
+    Calendar,
+    Check,
+    Info,
+    Package,
+    User,
+    Users,
+    X,
+  } from "@lucide/svelte";
 
   interface ReturnRow {
     materielId: string;
@@ -395,279 +404,311 @@
   }
 </script>
 
-<div class="card bg-base-100 max-sm:card-xs mx-auto max-w-3xl shadow-sm">
-  <div class="card-body">
-    {#if !isReadOnly}
-      <!-- Guide de déclaration : la grammaire en une ligne, avant la liste -->
-      <div class="alert alert-soft alert-info mb-3">
-        <Info class="h-5 w-5" />
-        <span>
-          Vérifiez chaque matériel : « Ok » s'il est revenu intact, « Un
-          problème » pour déclarer du matériel manquant ou à réparer.
-        </span>
-      </div>
-    {/if}
-
-    {#if isReadOnly && returnedAt}
-      <div class="alert alert-info max-md:alert-vertical">
-        <Package class="h-5 w-5" />
-        <div>
-          <div class="font-bold">Retour enregistré</div>
-          <div class="text-sm">Le {returnedAt}</div>
+<div class="space-y-4">
+  <!-- N1 contexte : guide, équipe, emprunteur, période -->
+  <div class="card bg-base-100 max-sm:card-xs shadow-sm">
+    <div class="card-body gap-3">
+      {#if !isReadOnly}
+        <!-- Guide de déclaration : la grammaire en une ligne, avant la liste -->
+        <div class="alert alert-soft alert-info">
+          <Info class="h-5 w-5" />
+          <span>
+            Vérifiez chaque matériel : « Ok » s'il est revenu intact, « Un
+            problème » pour déclarer du matériel manquant ou à réparer.
+          </span>
         </div>
+      {/if}
+
+      {#if isReadOnly && returnedAt}
+        <div class="alert alert-info max-md:alert-vertical">
+          <Package class="h-5 w-5" />
+          <div>
+            <div class="font-bold">Retour enregistré</div>
+            <div class="text-sm">Le {returnedAt}</div>
+          </div>
+        </div>
+      {/if}
+
+      <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+        {#if loan.ownerName}
+          <span class="flex items-center gap-2">
+            <Users class="size-4 opacity-60" />
+            {loan.ownerName}
+          </span>
+        {/if}
+        {#if loan.responsibleName}
+          <span class="flex items-center gap-2">
+            <User class="size-4 opacity-60" />
+            {loan.responsibleName}
+          </span>
+        {/if}
+        {#if loan.startDate && loan.endDate}
+          <span class="flex items-center gap-2">
+            <Calendar class="size-4 opacity-60" />
+            du {formatDateDayMonthShort(loan.startDate)} au
+            {formatDateDayMonthShort(loan.endDate)}
+          </span>
+        {/if}
       </div>
-    {/if}
-
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <h2 class="card-title">
-        <Package class="h-5 w-5" />
-        Matériels empruntés
-      </h2>
     </div>
+  </div>
 
-    <!-- Groupes par type, tout déplié (lecture comme déclaration) -->
-    <div class="space-y-3">
-      {#each groupedReturns as group (group.type)}
-        <MaterielTypeGroup type={group.type} count={group.items.length}>
-          {#snippet headerRight()}
-            {#if !isReadOnly}
-              {@const undeclared = group.items.filter(
-                (item) => !isRowDeclared(item),
-              ).length}
-              {#if undeclared === 0}
-                <span class="badge badge-success gap-1">
-                  <Check class="h-3 w-3" />
-                  Conforme
-                </span>
-              {:else}
-                <span class="badge badge-warning">{undeclared} à déclarer</span>
-                <button
-                  class="btn btn-ghost text-success btn-sm ms-auto"
-                  onclick={() =>
-                    (confirmGroup = { type: group.type, rows: group.items })}
-                  title="Attester les rangées non déclarées du groupe"
-                >
-                  <Check class="h-3 w-3" />
-                  tout est ok
-                </button>
-              {/if}
-            {/if}
-          {/snippet}
+  <!-- N1 contenu : déclaration -->
+  <div class="card bg-base-100 max-sm:card-xs shadow-sm">
+    <div class="card-body">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="card-title">
+          <Package class="h-5 w-5" />
+          Matériels empruntés
+        </h2>
+      </div>
 
-          {#each group.items as item (item.materielId)}
-            <LoanItemReadRow
-              name={item.materielName}
-              quantity={item.quantity}
-              type={item.materielType}
-            >
-              {#snippet children()}
-                {#if isReadOnly}
-                  <!-- Lecture seule : l'état enregistré en badges -->
-                  {#if item.brokenQuantity > 0}
-                    <div class="badge badge-warning gap-1">
-                      <AlertTriangle class="h-3 w-3" />
-                      À réparer : {item.brokenQuantity}
-                    </div>
-                  {/if}
-                  {#if item.lostQuantity > 0}
-                    <div class="badge badge-error gap-1">
-                      <X class="h-3 w-3" />
-                      Manquant : {item.lostQuantity}
-                    </div>
-                  {/if}
-                  {#if item.quantity - item.lostQuantity - item.brokenQuantity > 0}
-                    <div class="badge badge-success gap-1">
-                      <Check class="h-3 w-3" />
-                      OK : {item.quantity -
-                        item.lostQuantity -
-                        item.brokenQuantity}
-                    </div>
-                  {/if}
+      <!-- Groupes par type, tout déplié (lecture comme déclaration) -->
+      <div class="flex flex-wrap gap-3">
+        {#each groupedReturns as group (group.type)}
+          <MaterielTypeGroup type={group.type} count={group.items.length}>
+            {#snippet headerRight()}
+              {#if !isReadOnly}
+                {@const undeclared = group.items.filter(
+                  (item) => !isRowDeclared(item),
+                ).length}
+                {#if undeclared === 0}
+                  <span class="badge badge-success gap-1">
+                    <Check class="h-3 w-3" />
+                    Conforme
+                  </span>
                 {:else}
-                  <!-- Deux toggles exclusifs, toujours actifs, en bout de
+                  <span class="badge badge-warning"
+                    >{undeclared} à déclarer</span
+                  >
+                  <button
+                    class="btn btn-ghost text-success btn-sm ms-auto"
+                    onclick={() =>
+                      (confirmGroup = { type: group.type, rows: group.items })}
+                    title="Attester les rangées non déclarées du groupe"
+                  >
+                    <Check class="h-3 w-3" />
+                    tout est ok
+                  </button>
+                {/if}
+              {/if}
+            {/snippet}
+
+            {#each group.items as item (item.materielId)}
+              <LoanItemReadRow
+                name={item.materielName}
+                quantity={item.quantity}
+                type={item.materielType}
+              >
+                {#snippet children()}
+                  {#if isReadOnly}
+                    <!-- Lecture seule : l'état enregistré en badges -->
+                    {#if item.brokenQuantity > 0}
+                      <div class="badge badge-warning gap-1">
+                        <AlertTriangle class="h-3 w-3" />
+                        À réparer : {item.brokenQuantity}
+                      </div>
+                    {/if}
+                    {#if item.lostQuantity > 0}
+                      <div class="badge badge-error gap-1">
+                        <X class="h-3 w-3" />
+                        Manquant : {item.lostQuantity}
+                      </div>
+                    {/if}
+                    {#if item.quantity - item.lostQuantity - item.brokenQuantity > 0}
+                      <div class="badge badge-success gap-1">
+                        <Check class="h-3 w-3" />
+                        OK : {item.quantity -
+                          item.lostQuantity -
+                          item.brokenQuantity}
+                      </div>
+                    {/if}
+                  {:else}
+                    <!-- Deux toggles exclusifs, toujours actifs, en bout de
                        lecture : « Un problème » pilote le panneau (plein
                        tant qu'il est ouvert ou déclaré — re-click
                        inopérant à valeurs saisies), « Ok ×N » atteste le
                        cas nominal (re-click décoche) et passe par une
                        confirmation pour retirer un problème déclaré. -->
-                  <div class="flex items-center gap-2">
-                    <button
-                      class="btn btn-sm {item.panelOpen
-                        ? 'btn-warning'
-                        : 'btn-outline btn-warning'}"
-                      type="button"
-                      aria-pressed={item.panelOpen}
-                      title={problemOf(item) > 0
-                        ? "Problème déclaré : « retirer le problème » dans le panneau pour l'annuler"
-                        : "Déclarer des exemplaires manquants ou à réparer"}
-                      onclick={() => toggleProblem(item)}
-                    >
-                      <AlertTriangle class="h-4 w-4" />
-                      Un problème
-                    </button>
-                    <button
-                      class="btn btn-sm {item.okChecked
-                        ? 'btn-success'
-                        : 'btn-outline btn-success'}"
-                      type="button"
-                      aria-pressed={item.okChecked}
-                      title={problemOf(item) > 0
-                        ? "Retirera le problème déclaré et attestera la ligne intacte"
-                        : "Attester que tout est revenu intact"}
-                      onclick={() => toggleOk(item)}
-                    >
-                      <Check class="h-4 w-4" />
-                      Ok{item.quantity > 1 ? ` ×${item.quantity}` : ""}
-                    </button>
-                  </div>
-                {/if}
-              {/snippet}
-              {#snippet details()}
-                {#if !isReadOnly && item.panelOpen}
-                  <!-- Panneau problème : les valeurs font foi — la rangée
+                    <div class="flex items-center gap-2">
+                      <button
+                        class="btn btn-sm {item.panelOpen
+                          ? 'btn-warning'
+                          : 'btn-outline btn-warning'}"
+                        type="button"
+                        aria-pressed={item.panelOpen}
+                        title={problemOf(item) > 0
+                          ? "Problème déclaré : « retirer le problème » dans le panneau pour l'annuler"
+                          : "Déclarer des exemplaires manquants ou à réparer"}
+                        onclick={() => toggleProblem(item)}
+                      >
+                        <AlertTriangle class="h-4 w-4" />
+                        Un problème
+                      </button>
+                      <button
+                        class="btn btn-sm {item.okChecked
+                          ? 'btn-success'
+                          : 'btn-outline btn-success'}"
+                        type="button"
+                        aria-pressed={item.okChecked}
+                        title={problemOf(item) > 0
+                          ? "Retirera le problème déclaré et attestera la ligne intacte"
+                          : "Attester que tout est revenu intact"}
+                        onclick={() => toggleOk(item)}
+                      >
+                        <Check class="h-4 w-4" />
+                        Ok{item.quantity > 1 ? ` ×${item.quantity}` : ""}
+                      </button>
+                    </div>
+                  {/if}
+                {/snippet}
+                {#snippet details()}
+                  {#if !isReadOnly && item.panelOpen}
+                    <!-- Panneau problème : les valeurs font foi — la rangée
                        est déclarée dès qu'une valeur est saisie. -->
-                  <div
-                    class="border-warning/40 mt-1 border-t border-dashed pt-2"
-                  >
-                    {#if item.quantity === 1}
-                      <!-- Une unité : deux bascules suffisent (recliquer
+                    <div
+                      class="border-warning/40 mt-1 border-t border-dashed pt-2"
+                    >
+                      {#if item.quantity === 1}
+                        <!-- Une unité : deux bascules suffisent (recliquer
                            la valeur active la démarque). -->
-                      <div class="flex flex-wrap items-center gap-1">
-                        <button
-                          class="btn btn-sm {item.brokenQuantity > 0
-                            ? 'btn-warning'
-                            : 'btn-outline btn-warning'}"
-                          type="button"
-                          aria-label="À réparer"
-                          onclick={() => setTri(item, "broken")}
-                        >
-                          <AlertTriangle class="h-4 w-4" />
-                          À réparer
-                        </button>
-                        <button
-                          class="btn btn-sm {item.lostQuantity > 0
-                            ? 'btn-error'
-                            : 'btn-outline btn-error'}"
-                          type="button"
-                          aria-label="Manquant"
-                          onclick={() => setTri(item, "lost")}
-                        >
-                          <X class="h-4 w-4" />
-                          Manquant
-                        </button>
-                      </div>
-                    {:else}
-                      <!-- Sélection au focus (frappe = remplacement),
+                        <div class="flex flex-wrap items-center gap-1">
+                          <button
+                            class="btn btn-sm {item.brokenQuantity > 0
+                              ? 'btn-warning'
+                              : 'btn-outline btn-warning'}"
+                            type="button"
+                            aria-label="À réparer"
+                            onclick={() => setTri(item, "broken")}
+                          >
+                            <AlertTriangle class="h-4 w-4" />
+                            À réparer
+                          </button>
+                          <button
+                            class="btn btn-sm {item.lostQuantity > 0
+                              ? 'btn-error'
+                              : 'btn-outline btn-error'}"
+                            type="button"
+                            aria-label="Manquant"
+                            onclick={() => setTri(item, "lost")}
+                          >
+                            <X class="h-4 w-4" />
+                            Manquant
+                          </button>
+                        </div>
+                      {:else}
+                        <!-- Sélection au focus (frappe = remplacement),
                            steppers masqués (.qty-input) ; la somme est
                            plafonnée par onQty. -->
-                      <div class="grid grid-cols-2 gap-2">
-                        <label class="input">
-                          <span class="label border-base-300 border-r pr-2"
-                            >Manquants</span
-                          >
-                          <input
-                            type="number"
-                            class="qty-input w-8 text-center font-semibold tabular-nums"
-                            inputmode="numeric"
-                            autocomplete="off"
-                            min="0"
-                            max={item.quantity}
-                            value={item.lostQuantity}
-                            aria-label="Quantité manquante"
-                            onfocus={(e) => e.currentTarget.select()}
-                            oninput={(e) =>
-                              onQty(
-                                item,
-                                "lost",
-                                parseInt(e.currentTarget.value),
-                              )}
-                          />
-                        </label>
-                        <label class="input">
-                          <span class="label border-base-300 border-r pr-2"
-                            >À réparer</span
-                          >
-                          <input
-                            type="number"
-                            class="qty-input w-8 text-center font-semibold tabular-nums"
-                            inputmode="numeric"
-                            autocomplete="off"
-                            min="0"
-                            max={item.quantity}
-                            value={item.brokenQuantity}
-                            aria-label="Quantité à réparer"
-                            onfocus={(e) => e.currentTarget.select()}
-                            oninput={(e) =>
-                              onQty(
-                                item,
-                                "broken",
-                                parseInt(e.currentTarget.value),
-                              )}
-                          />
-                        </label>
-                      </div>
-                    {/if}
-                    {#if problemOf(item) > 0}
-                      <div
-                        class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1"
-                      >
-                        <button
-                          class="link link-hover text-base-content/60 text-xs"
-                          type="button"
-                          onclick={() => retractProblem(item)}
+                        <div class="grid grid-cols-2 gap-2">
+                          <label class="input">
+                            <span class="label border-base-300 border-r pr-2"
+                              >Manquants</span
+                            >
+                            <input
+                              type="number"
+                              class="qty-input w-8 text-center font-semibold tabular-nums"
+                              inputmode="numeric"
+                              autocomplete="off"
+                              min="0"
+                              max={item.quantity}
+                              value={item.lostQuantity}
+                              aria-label="Quantité manquante"
+                              onfocus={(e) => e.currentTarget.select()}
+                              oninput={(e) =>
+                                onQty(
+                                  item,
+                                  "lost",
+                                  parseInt(e.currentTarget.value),
+                                )}
+                            />
+                          </label>
+                          <label class="input">
+                            <span class="label border-base-300 border-r pr-2"
+                              >À réparer</span
+                            >
+                            <input
+                              type="number"
+                              class="qty-input w-8 text-center font-semibold tabular-nums"
+                              inputmode="numeric"
+                              autocomplete="off"
+                              min="0"
+                              max={item.quantity}
+                              value={item.brokenQuantity}
+                              aria-label="Quantité à réparer"
+                              onfocus={(e) => e.currentTarget.select()}
+                              oninput={(e) =>
+                                onQty(
+                                  item,
+                                  "broken",
+                                  parseInt(e.currentTarget.value),
+                                )}
+                            />
+                          </label>
+                        </div>
+                      {/if}
+                      {#if problemOf(item) > 0}
+                        <div
+                          class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1"
                         >
-                          retirer le problème
-                        </button>
-                        <button
-                          class="link text-warning ms-auto text-xs"
-                          type="button"
-                          onclick={focusNotes}
-                        >
-                          préciser dans les notes
-                        </button>
-                      </div>
-                    {/if}
-                  </div>
-                {/if}
-              {/snippet}
-            </LoanItemReadRow>
-          {/each}
-        </MaterielTypeGroup>
-      {/each}
-    </div>
+                          <button
+                            class="link link-hover text-base-content/60 text-xs"
+                            type="button"
+                            onclick={() => retractProblem(item)}
+                          >
+                            retirer le problème
+                          </button>
+                          <button
+                            class="link text-warning ms-auto text-xs"
+                            type="button"
+                            onclick={focusNotes}
+                          >
+                            préciser dans les notes
+                          </button>
+                        </div>
+                      {/if}
+                    </div>
+                  {/if}
+                {/snippet}
+              </LoanItemReadRow>
+            {/each}
+          </MaterielTypeGroup>
+        {/each}
+      </div>
 
-    {#if !isReadOnly && undeclaredCount > 0}
-      <p class="text-base-content/70 mt-3 text-sm">
-        {undeclaredCount}
-        matériel{undeclaredCount > 1 ? "s" : ""}
-        {undeclaredCount > 1 ? "restent" : "reste"} à déclarer.
-      </p>
-    {/if}
-
-    <!-- Notes de retour -->
-    <fieldset class="fieldset bg-base-100 mt-4">
-      <legend class="fieldset-legend">Notes de retour (optionnel)</legend>
-      {#if isReadOnly}
-        <!-- Mode lecture seule -->
-        {#if returnNotes}
-          <div class="alert">
-            <p class="whitespace-pre-wrap">{returnNotes}</p>
-          </div>
-        {:else}
-          <p class="text-sm italic opacity-50">Aucune note</p>
-        {/if}
-      {:else}
-        <!-- Mode édition -->
-        <textarea
-          class="textarea-bordered textarea w-full"
-          rows="2"
-          bind:value={returnNotes}
-          bind:this={notesEl}
-          placeholder="Remarques sur l'état du matériel, problèmes constatés…"
-          maxlength="500"
-          disabled={saving}></textarea>
+      {#if !isReadOnly && undeclaredCount > 0}
+        <p class="text-base-content/70 mt-3 text-sm">
+          {undeclaredCount}
+          matériel{undeclaredCount > 1 ? "s" : ""}
+          {undeclaredCount > 1 ? "restent" : "reste"} à déclarer.
+        </p>
       {/if}
-    </fieldset>
+
+      <!-- Notes de retour -->
+      <fieldset class="fieldset mt-4">
+        <legend class="fieldset-legend">Notes de retour (optionnel)</legend>
+        {#if isReadOnly}
+          <!-- Mode lecture seule -->
+          {#if returnNotes}
+            <div class="alert">
+              <p class="whitespace-pre-wrap">{returnNotes}</p>
+            </div>
+          {:else}
+            <p class="text-sm italic opacity-50">Aucune note</p>
+          {/if}
+        {:else}
+          <!-- Mode édition -->
+          <textarea
+            class="textarea-bordered textarea w-full"
+            rows="2"
+            bind:value={returnNotes}
+            bind:this={notesEl}
+            placeholder="Remarques sur l'état du matériel, problèmes constatés…"
+            maxlength="500"
+            disabled={saving}></textarea>
+        {/if}
+      </fieldset>
+    </div>
   </div>
 </div>
 

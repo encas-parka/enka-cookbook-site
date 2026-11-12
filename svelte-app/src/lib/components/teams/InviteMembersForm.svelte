@@ -13,7 +13,6 @@
   import type { EnrichedNativeTeam as EnrichedTeam } from "$lib/types/aw_native_team.d";
   import { isValidEmail } from "@/lib/utils/utils";
   import { toastService } from "$lib/services/toast.service.svelte";
-  import InfoCollapse from "../ui/InfoCollapse.svelte";
   import { globalState } from "@/lib/stores/GlobalState.svelte";
   interface Props {
     team: EnrichedTeam;

@@ -90,9 +90,9 @@
           </h4>
           <div class="mb-4">
             <InfoCollapse
-              initiallyOpen={true}
-              contentVisible="Cette section permet de gérer le stock réel de l'ingrédient.
-            "
+              variant="inline"
+              defaultOpen={true}
+              summary="Cette section permet de gérer le stock réel de l'ingrédient."
             >
               Le stock réel est la quantité réelle du produit constaté dans le
               stock: <strong

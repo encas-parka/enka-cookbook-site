@@ -8,6 +8,7 @@
   import RecipeCard from "$lib/components/recipes/RecipeCard.svelte";
   import RecipeSortControls from "$lib/components/recipes/RecipeSortControls.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { filterRecipesForViewer } from "$lib/utils/recipeUtils";
@@ -324,129 +325,136 @@
 {/snippet}
 
 <!-- Filtres - Sidebar Desktop / Drawer Mobile -->
-<LeftPanel>
-  <RecipeFilters
-    bind:filters
-    disabled={filtersDisabled}
-    {availableCategories}
-    {availableRegimes}
-    {availableIngredients}
-    onReset={resetFilters}
-  />
-</LeftPanel>
-
-<!-- Contenu principal -->
-<div class="relative z-0 p-4 lg:ml-96" in:fade>
-  <div class="mx-auto h-full max-w-4xl">
-    <!-- header -->
-    <div class="mb-10 space-y-6">
-      <!-- Tabs de filtrage par type -->
-      <div class="tabs tabs-border sm:tabs-lg mb-6 flex-wrap font-bold">
-        <button
-          class="tab {filters.typeR === '' ? 'tab-active' : ''}"
-          onclick={() => setTypeR("")}
-        >
-          Toutes
-        </button>
-        <button
-          class="tab {filters.typeR === 'entree' ? 'tab-active' : ''}"
-          onclick={() => setTypeR("entree")}
-        >
-          Entrées
-        </button>
-        <button
-          class="tab {filters.typeR === 'plat' ? 'tab-active' : ''}"
-          onclick={() => setTypeR("plat")}
-        >
-          Plats
-        </button>
-        <button
-          class="tab {filters.typeR === 'dessert' ? 'tab-active' : ''}"
-          onclick={() => setTypeR("dessert")}
-        >
-          Desserts
-        </button>
-      </div>
-
-      <!-- Barre de recherche -->
-      <div class="mb-4">
-        <RecipeSearchBar
-          {searchQuery}
-          onUpdate={updateSearchQuery}
-          onReset={resetSearch}
-        />
-      </div>
-      <!-- Résumé des filtres actifs -->
-      <div class="mb-6">
-        <ActiveFiltersDisplay
-          {searchQuery}
-          {filters}
-          resultCount={filteredRecipes.length}
-          onResetFilters={resetFilters}
-        />
-      </div>
-
-      <!-- Boutons de tri -->
-      <RecipeSortControls
-        {sortBy}
-        {sortOrder}
-        onSortChange={(s, o) => {
-          sortBy = s;
-          sortOrder = o;
-        }}
-        scope={filters.scope}
+<div class="flex">
+  <div class="shrink-0 print:hidden">
+    <LeftPanel sticky={true}>
+      <RecipeFilters
+        bind:filters
+        disabled={filtersDisabled}
+        {availableCategories}
+        {availableRegimes}
+        {availableIngredients}
+        onReset={resetFilters}
       />
-    </div>
+    </LeftPanel>
+  </div>
 
-    <!-- Liste des recettes -->
-    {#if recipesStore.count === 0 && recipesStore.syncFailed === null}
-      <!-- Première passe pas encore tranchée : pas de « vide » affirmé. -->
-      <div class="my-8 space-y-10">
-        {#each Array(5) as _, i (i)}
-          <div class="skeleton h-40 w-full rounded-lg"></div>
-        {/each}
-      </div>
-    {:else if recipesStore.count === 0 && recipesStore.syncFailed === true}
-      <RetryNotice
-        message="Impossible de charger les recettes."
-        retrying={recipesStore.loading}
-        onRetry={() => recipesStore.retry()}
-      />
-    {:else if recipesStore.loading && paginatedRecipes.length === 0}
-      <!-- Chargement en cours (après initialisation) -->
-      <div class="flex justify-center py-12">
-        <div class="text-center">
-          <div class="loading loading-lg loading-spinner text-primary"></div>
-          <p class="text-base-content/60 mt-4 text-sm">
-            Chargement des recettes...
-          </p>
+  <!-- Contenu principal -->
+  <div class="relative z-0 min-w-0 flex-1" in:fade>
+    <PageContent class="h-full">
+      <!-- header -->
+      <div class="mb-10 space-y-6">
+        <!-- Tabs de filtrage par type -->
+        <div class="tabs tabs-border sm:tabs-lg mb-6 flex-wrap font-bold">
+          <button
+            class="tab {filters.typeR === '' ? 'tab-active' : ''}"
+            onclick={() => setTypeR("")}
+          >
+            Toutes
+          </button>
+          <button
+            class="tab {filters.typeR === 'entree' ? 'tab-active' : ''}"
+            onclick={() => setTypeR("entree")}
+          >
+            Entrées
+          </button>
+          <button
+            class="tab {filters.typeR === 'plat' ? 'tab-active' : ''}"
+            onclick={() => setTypeR("plat")}
+          >
+            Plats
+          </button>
+          <button
+            class="tab {filters.typeR === 'dessert' ? 'tab-active' : ''}"
+            onclick={() => setTypeR("dessert")}
+          >
+            Desserts
+          </button>
         </div>
+
+        <!-- Barre de recherche -->
+        <div class="mb-4">
+          <RecipeSearchBar
+            {searchQuery}
+            onUpdate={updateSearchQuery}
+            onReset={resetSearch}
+          />
+        </div>
+        <!-- Résumé des filtres actifs -->
+        <div class="mb-6">
+          <ActiveFiltersDisplay
+            {searchQuery}
+            {filters}
+            resultCount={filteredRecipes.length}
+            onResetFilters={resetFilters}
+          />
+        </div>
+
+        <!-- Boutons de tri -->
+        <RecipeSortControls
+          {sortBy}
+          {sortOrder}
+          onSortChange={(s, o) => {
+            sortBy = s;
+            sortOrder = o;
+          }}
+          scope={filters.scope}
+        />
       </div>
-    {:else}
-      <!-- Contenu normal -->
-      <div class="my-8 space-y-10">
-        {#each paginatedRecipes as recipe (recipe.id)}
-          <div transition:fade={{ duration: 300 }}>
-            <RecipeCard {recipe} highlightedIngredients={filters.ingredients} />
+
+      <!-- Liste des recettes -->
+      {#if recipesStore.count === 0 && recipesStore.syncFailed === null}
+        <!-- Première passe pas encore tranchée : pas de « vide » affirmé. -->
+        <div class="my-8 space-y-10">
+          {#each Array(5) as _, i (i)}
+            <div class="skeleton h-40 w-full rounded-lg"></div>
+          {/each}
+        </div>
+      {:else if recipesStore.count === 0 && recipesStore.syncFailed === true}
+        <RetryNotice
+          message="Impossible de charger les recettes."
+          retrying={recipesStore.loading}
+          onRetry={() => recipesStore.retry()}
+        />
+      {:else if recipesStore.loading && paginatedRecipes.length === 0}
+        <!-- Chargement en cours (après initialisation) -->
+        <div class="flex justify-center py-12">
+          <div class="text-center">
+            <div class="loading loading-lg loading-spinner text-primary"></div>
+            <p class="text-base-content/60 mt-4 text-sm">
+              Chargement des recettes...
+            </p>
           </div>
-        {/each}
-      </div>
-
-      <!-- Sentinelle pour lazy loading -->
-      {#if paginatedRecipes.length < filteredRecipes.length}
-        <div bind:this={sentinel} class="py-8 text-center">
-          <span class="loading loading-md loading-spinner"></span>
         </div>
-      {/if}
-
-      <!-- Message si aucun résultat -->
-      {#if filteredRecipes.length === 0 && recipesStore.isInitialized}
-        <div class="py-12 text-center">
-          <p class="text-base-content/60 text-lg">
-            Aucune recette ne correspond aux critères...
-          </p>
+      {:else}
+        <!-- Contenu normal -->
+        <div class="my-8 space-y-10">
+          {#each paginatedRecipes as recipe (recipe.id)}
+            <div transition:fade={{ duration: 300 }}>
+              <RecipeCard
+                {recipe}
+                highlightedIngredients={filters.ingredients}
+              />
+            </div>
+          {/each}
         </div>
+
+        <!-- Sentinelle pour lazy loading -->
+        {#if paginatedRecipes.length < filteredRecipes.length}
+          <div bind:this={sentinel} class="py-8 text-center">
+            <span class="loading loading-md loading-spinner"></span>
+          </div>
+        {/if}
+
+        <!-- Message si aucun résultat -->
+        {#if filteredRecipes.length === 0 && recipesStore.isInitialized}
+          <div class="py-12 text-center">
+            <p class="text-base-content/60 text-lg">
+              Aucune recette ne correspond aux critères...
+            </p>
+          </div>
+        {/if}
       {/if}
-    {/if}
+    </PageContent>
   </div>
 </div>

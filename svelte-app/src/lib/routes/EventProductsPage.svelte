@@ -13,6 +13,7 @@
     MessageCircleQuestionMark,
     Package,
     PackageCheck,
+    Plus,
     Printer,
     ShoppingCart,
     Store,
@@ -48,6 +49,7 @@
   import { UnitConverter } from "$lib/utils/UnitConverter";
 
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
 
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { fade } from "svelte/transition";
@@ -58,6 +60,7 @@
   import { formatDateShort } from "../utils/products-display";
 
   import BadgeEventStatus from "../components/ui/BadgeEventStatus.svelte";
+  import HelpAction from "../components/ui/HelpAction.svelte";
   import InfoCollapse from "../components/ui/InfoCollapse.svelte";
   import { online } from "svelte/reactivity/window";
   import {
@@ -393,379 +396,359 @@
     </LeftPanel>
   </div>
 
-  <div
-    class="min-w-0 flex-1 space-y-6 overflow-x-clip p-4 pb-20 md:px-16"
-    transition:fade
-  >
-    {#if isLoading && !(eventId && productsStore.hasDataFor(eventId))}
-      <!-- Skeletons pendant le chargement — levés dès que le cache du périmètre
+  <div class="min-w-0 flex-1 overflow-x-clip" transition:fade>
+    <PageContent class="space-y-6">
+      {#if isLoading && !(eventId && productsStore.hasDataFor(eventId))}
+        <!-- Skeletons pendant le chargement — levés dès que le cache du périmètre
          est rendu (cache-first), sans attendre la fin de la passe réseau. -->
-      <div class="space-y-6">
-        <!-- Skeleton header -->
-        <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
-          <div class="flex w-full flex-wrap justify-between gap-6">
-            <div class="skeleton h-8 w-48 shrink-0"></div>
-            <div class="skeleton h-6 w-40 shrink-0"></div>
+        <div class="space-y-6">
+          <!-- Skeleton header -->
+          <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
+            <div class="flex w-full flex-wrap justify-between gap-6">
+              <div class="skeleton h-8 w-48 shrink-0"></div>
+              <div class="skeleton h-6 w-40 shrink-0"></div>
+            </div>
+            <div class="skeleton mt-4 h-20 w-full"></div>
           </div>
-          <div class="skeleton mt-4 h-20 w-full"></div>
-        </div>
 
-        <!-- Skeleton barre résumé -->
-        <div class="flex w-full flex-wrap justify-center gap-10 md:justify-end">
-          <div class="skeleton h-14 w-72"></div>
-        </div>
-
-        <!-- Skeleton aide collapse -->
-        <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
-          <div class="skeleton mb-2 h-6 w-32"></div>
-          <div class="space-y-2">
-            <div class="skeleton h-4 w-full"></div>
-            <div class="skeleton h-4 w-5/6"></div>
-            <div class="skeleton h-4 w-4/6"></div>
+          <!-- Skeleton barre résumé -->
+          <div
+            class="flex w-full flex-wrap justify-center gap-10 md:justify-end"
+          >
+            <div class="skeleton h-14 w-72"></div>
           </div>
-        </div>
 
-        <!-- Skeleton produits list -->
-        <div class="space-y-4">
-          {#each Array(3) as _, i (i)}
-            <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
-              <div class="mb-3 flex items-center justify-between">
-                <div class="skeleton h-6 w-48"></div>
-                <div class="flex gap-2">
-                  <div class="skeleton h-8 w-8 rounded-full"></div>
-                  <div class="skeleton h-8 w-8 rounded-full"></div>
+          <!-- Skeleton aide collapse -->
+          <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
+            <div class="skeleton mb-2 h-6 w-32"></div>
+            <div class="space-y-2">
+              <div class="skeleton h-4 w-full"></div>
+              <div class="skeleton h-4 w-5/6"></div>
+              <div class="skeleton h-4 w-4/6"></div>
+            </div>
+          </div>
+
+          <!-- Skeleton produits list -->
+          <div class="space-y-4">
+            {#each Array(3) as _, i (i)}
+              <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
+                <div class="mb-3 flex items-center justify-between">
+                  <div class="skeleton h-6 w-48"></div>
+                  <div class="flex gap-2">
+                    <div class="skeleton h-8 w-8 rounded-full"></div>
+                    <div class="skeleton h-8 w-8 rounded-full"></div>
+                  </div>
+                </div>
+                <div
+                  class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+                >
+                  {#each Array(3) as __, j (j)}
+                    <div class="card-compact card bg-base-200">
+                      <div class="card-body">
+                        <div class="skeleton mb-2 h-5 w-32"></div>
+                        <div class="skeleton h-4 w-full"></div>
+                        <div class="skeleton mt-1 h-4 w-3/4"></div>
+                      </div>
+                    </div>
+                  {/each}
                 </div>
               </div>
-              <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {#each Array(3) as __, j (j)}
-                  <div class="card-compact card bg-base-200">
-                    <div class="card-body">
-                      <div class="skeleton mb-2 h-5 w-32"></div>
-                      <div class="skeleton h-4 w-full"></div>
-                      <div class="skeleton mt-1 h-4 w-3/4"></div>
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            </div>
-          {/each}
-        </div>
-      </div>
-    {:else}
-      <!-- Contenu une fois chargé -->
-      {#if eventInit.failedFor === eventId && !(eventId && productsStore.hasDataFor(eventId))}
-        <div class="mb-4">
-          <RetryNotice
-            message="Impossible de charger les produits et aucune copie locale n'est disponible."
-            retrying={eventInit.retrying}
-            onRetry={() => eventInit.retry()}
-          />
-        </div>
-      {/if}
-      <div
-        class="rounded-box border-base-300 bg-base-100 flex flex-wrap items-baseline justify-between gap-4 border-2 p-4 print:hidden"
-      >
-        <div class="flex w-full flex-wrap justify-between gap-6">
-          <div class="flex flex-wrap items-center gap-8">
-            <h1>
-              {eventName}
-            </h1>
-            {#if currentEvent}
-              <BadgeEventStatus status={currentEvent.status} />
-            {/if}
-          </div>
-          <div class="text-base-content/70 text-base">
-            {#if startDate && endDate}
-              <Calendar class="inline h-4 w-4" />
-              {formatDateShort(startDate)} au {formatDateShort(endDate)}
-            {:else if startDate}
-              <Calendar class="inline h-4 w-4" />
-              {formatDateShort(startDate)}
-            {/if}
+            {/each}
           </div>
         </div>
-        <!-- Stats -->
-        {#if currentEvent}
-          <div class="grow py-4 print:hidden">
-            <EventStats {currentEvent} />
+      {:else}
+        <!-- Contenu une fois chargé -->
+        {#if eventInit.failedFor === eventId && !(eventId && productsStore.hasDataFor(eventId))}
+          <div class="mb-4">
+            <RetryNotice
+              message="Impossible de charger les produits et aucune copie locale n'est disponible."
+              retrying={eventInit.retrying}
+              onRetry={() => eventInit.retry()}
+            />
           </div>
         {/if}
-
-        {#if hasUndatedRecipes}
-          <div
-            class="alert alert-soft alert-warning max-sm:alert-vertical mb-4 w-full"
-          >
-            <CircleAlert class="size-5 shrink-0" />
-            <div>
-              <span class="font-bold">Recettes non planifiées</span>
-              <p class="text-sm">
-                Cet événement contient des recettes « mise de côté » sans date
-                attribuée. Leurs ingrédients ne sont pas comptabilisés dans les
-                besoins affichés ci-dessous.
-              </p>
+        <div
+          class="rounded-box border-base-300 bg-base-100 flex flex-wrap items-baseline justify-between gap-4 border-2 p-4 print:hidden"
+        >
+          <div class="flex w-full flex-wrap justify-between gap-6">
+            <div class="flex flex-wrap items-center gap-8">
+              <h1>
+                {eventName}
+              </h1>
+              {#if currentEvent}
+                <BadgeEventStatus status={currentEvent.status} />
+              {/if}
+            </div>
+            <div class="text-base-content/70 text-base">
+              {#if startDate && endDate}
+                <Calendar class="inline h-4 w-4" />
+                {formatDateShort(startDate)} au {formatDateShort(endDate)}
+              {:else if startDate}
+                <Calendar class="inline h-4 w-4" />
+                {formatDateShort(startDate)}
+              {/if}
             </div>
           </div>
-        {/if}
+          <!-- Stats -->
+          {#if currentEvent}
+            <div class="grow py-4 print:hidden">
+              <EventStats {currentEvent} />
+            </div>
+          {/if}
 
-        <!-- card deense et produits ok/manquant -->
-        <div class="flex w-full flex-wrap justify-center gap-10 md:justify-end">
-          {#if eventIsPassed}
+          {#if hasUndatedRecipes}
             <div
-              class="alert alert-soft alert-warning max-sm:alert-vertical self-center"
-              id="info-past-event"
+              class="alert alert-soft alert-warning max-sm:alert-vertical mb-4 w-full"
             >
               <CircleAlert class="size-5 shrink-0" />
-              Toutes les dates de cet événement sont passées. Il n'est plus possible
-              de modifier les produits.
+              <div>
+                <span class="font-bold">Recettes non planifiées</span>
+                <p class="text-sm">
+                  Cet événement contient des recettes « mise de côté » sans date
+                  attribuée. Leurs ingrédients ne sont pas comptabilisés dans
+                  les besoins affichés ci-dessous.
+                </p>
+              </div>
             </div>
           {/if}
-          <!-- Barre résumé produits/dépenses (segment produits masqué si event passé) -->
-          <SummaryBar
-            completed={productsStore.completionStats.completed}
-            missing={productsStore.completionStats.missing}
-            total={productsStore.completionStats.total}
-            totalGlobal={productsStore.financialStats.totalGlobal}
+
+          <!-- card deense et produits ok/manquant -->
+          <div
+            class="flex w-full flex-wrap justify-center gap-10 md:justify-end"
+          >
+            {#if eventIsPassed}
+              <div
+                class="alert alert-soft alert-warning max-sm:alert-vertical self-center"
+                id="info-past-event"
+              >
+                <CircleAlert class="size-5 shrink-0" />
+                Toutes les dates de cet événement sont passées. Il n'est plus possible
+                de modifier les produits.
+              </div>
+            {/if}
+            <!-- Barre résumé produits/dépenses (segment produits masqué si event passé) -->
+            <SummaryBar
+              completed={productsStore.completionStats.completed}
+              missing={productsStore.completionStats.missing}
+              total={productsStore.completionStats.total}
+              totalGlobal={productsStore.financialStats.totalGlobal}
+              canEdit={!!canEdit}
+              showProducts={!eventIsPassed}
+              onAddProduct={handleOpenAddProductModal}
+              onOpenPurchases={() => (GlobalPurchasesModalisOpen = true)}
+            />
+          </div>
+          <!-- Achats groupés -->
+          <GroupedInvoicesBar
             canEdit={!!canEdit}
-            showProducts={!eventIsPassed}
-            onAddProduct={handleOpenAddProductModal}
-            onOpenPurchases={() => (GlobalPurchasesModalisOpen = true)}
+            onInvoiceClick={(id) => (openInvoiceId = id)}
           />
         </div>
-        <!-- Achats groupés -->
-        <GroupedInvoicesBar
-          canEdit={!!canEdit}
-          onInvoiceClick={(id) => (openInvoiceId = id)}
-        />
-      </div>
 
-      <!-- Bloc Documents attachés -->
-      <EventDocumentsBloc
-        eventId={eventId ?? ""}
-        tag="produit"
-        tagLabel="Produits"
-        canEdit={!!canEdit}
+        <!-- Bloc Documents attachés -->
+        <EventDocumentsBloc
+          eventId={eventId ?? ""}
+          tag="produit"
+          tagLabel="Produits"
+          canEdit={!!canEdit}
+        />
+
+        <InfoCollapse
+          variant="page"
+          class="shadow-info"
+          summary="Gérer les produits nécessaires à l'événement, les achats et les dépenses. La liste se met à jour dès que les menus changent."
+        >
+          <h3>Ajouter et filtrer</h3>
+          <ul>
+            <li>
+              <strong>Ajouter un produit hors recettes</strong> avec
+              <HelpAction icon={Plus} label="Ajouter" /> dans la barre de résumé.
+            </li>
+            <li>
+              <strong>Filtrer</strong> par type, température, date, manquant ou
+              magasin — le bouton filtres
+              <HelpAction icon={Funnel} shape="circle" /> en bas à gauche sur mobile,
+              panneau de gauche sur desktop.
+            </li>
+          </ul>
+
+          <h3>Achats, magasins et responsables</h3>
+          <ul>
+            <li>
+              <strong>Déclarer un achat</strong> en cliquant dans la zone
+              d'achat d'un produit, ou via
+              <HelpAction label="manque : …" /> pour la quantité manquante ; pour
+              tout un groupe, utilisez
+              <HelpAction icon={ShoppingCart} label="Achat groupé" />. Un achat
+              peut être une commande avec une date de réception.
+            </li>
+            <li>
+              <strong>Affecter un magasin ou un responsable</strong> avec les
+              boutons magasin <HelpAction icon={Store} /> et responsable
+              <HelpAction icon={Users} />, produit par produit ou pour tout un
+              groupe depuis l'en-tête.
+            </li>
+          </ul>
+
+          <h3>Quantités, dépenses et exports</h3>
+          <ul>
+            <li>
+              <strong>Ajuster la quantité réclamée</strong> d'un produit, et éventuellement
+              le remplacer ; la carte des besoins signale si les quantités calculées
+              ont changé depuis cet ajustement.
+            </li>
+            <li>
+              <strong>Consulter ou ajouter une dépense</strong> via
+              <HelpAction label="Voir, ajouter" /> dans la barre de résumé. Les dépenses
+              sont indépendantes des achats et restent possibles après l'événement.
+            </li>
+            <li>
+              <strong>Exporter</strong> la liste via le bouton export
+              <HelpAction icon={Download} shape="circle" /> (Texte, Excel / Calc)
+              et <strong>l'imprimer</strong> via le bouton impression
+              <HelpAction icon={Printer} shape="circle" />. Les exports
+              reprennent la liste filtrée telle qu'affichée.
+            </li>
+          </ul>
+
+          <h3>Bon à savoir</h3>
+          <ul>
+            <li>
+              Tous les participants invités peuvent modifier les produits, les
+              achats et les dépenses.
+            </li>
+          </ul>
+        </InfoCollapse>
+
+        <!-- header print -->
+        <div class="print-only">
+          <h2 class="text-lg font-bold">
+            Produits pour {eventName}, du {formatDateShort(
+              productsStore.dateStore.start ?? startDate ?? "",
+            )} au {formatDateShort(
+              productsStore.dateStore.end ?? endDate ?? "",
+            )}
+          </h2>
+        </div>
+
+        {#if !globalState.isDesktop}
+          <div class="flex items-center gap-2 px-4">
+            <div class="input input-lg flex flex-1 items-center gap-2">
+              <Search class="size-4 shrink-0" />
+              <input
+                type="text"
+                placeholder="Rechercher un produit, une recette..."
+                class="grow"
+                value={productsStore.filters.searchQuery}
+                oninput={(e) =>
+                  productsStore.setSearchQuery(e.currentTarget.value)}
+              />
+              {#if productsStore.filters.searchQuery}
+                <button
+                  class="btn btn-circle btn-outline btn-error btn-xs opacity-60"
+                  onclick={() => productsStore.setSearchQuery("")}
+                >
+                  <X class="size-4" />
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/if}
+
+        <ProductsCards
+          {currentEvent}
+          loaded={eventInit.doneFor === eventId}
+          onOpenModal={openModal}
+          onOpenGroupEditModal={openGroupEditModal}
+          onOpenGroupPurchaseModal={openGroupPurchaseModal}
+          onQuickValidation={handleQuickValidation}
+          disabled={!canEdit}
+        />
+      {/if}
+
+      <!-- Vue Mobile Cards -->
+
+      <ProductModal
+        productId={openModalProductId || ""}
+        initialTab={openModalTab}
+        onClose={closeModal}
+      />
+      <RecipeDetailDrawer />
+      <InvoiceDetailModal
+        invoiceId={openInvoiceId}
+        onClose={() => (openInvoiceId = null)}
       />
 
-      <InfoCollapse
-        title="Aide"
-        contentVisible="Page de gestion des produits nécéssaire pour l'événement. Cliquer pour découvrir ce que vous pouvez y faire..."
-        class="shadow-info shadow print:hidden"
-      >
-        <p class="">
-          Cette page liste l'ensemble des produits présents dans les recettes de
-          l'événement. La liste est <span class="font-semibold"
-            >mise à jour dès que les menus sont modifiés</span
+      {#if whoEditModalOpen}
+        <WhoBatchEditModal
+          productIds={groupEditProductIds}
+          products={groupEditProducts}
+          onClose={() => closeGroupEditModal("who")}
+          onSuccess={handleGroupEditSuccess}
+        />
+      {/if}
+
+      {#if storeEditModalOpen}
+        <StoreBatchEditModal
+          productIds={groupEditProductIds}
+          products={groupEditProducts}
+          onClose={() => closeGroupEditModal("store")}
+          onSuccess={handleGroupEditSuccess}
+        />
+      {/if}
+
+      {#if groupPurchaseModalOpen}
+        <GroupPurchaseModal
+          products={groupPurchaseProducts}
+          onClose={closeGroupPurchaseModal}
+          onSuccess={handleGroupPurchaseSuccess}
+        />
+      {/if}
+
+      <AddProductModal bind:open={isAddProductModalOpen} />
+
+      <GlobalPurchasesModal bind:isOpen={GlobalPurchasesModalisOpen} />
+
+      {#if globalState.isDesktop}
+        <div class="fixed bottom-0 left-0 z-50 transition-all print:hidden">
+          <div
+            class="rounded-tr-box bg-blue-100 text-blue-800 {hoverHelp.isExpanded
+              ? ' w-fit px-4 py-2'
+              : '  cursor-pointer px-3 py-2'}"
           >
-          (recettes ajoutées, supprimées, nombre de couverts modifié, etc.). Vous
-          pouvez :
-        </p>
-        <ul>
-          <li>
-            Ajouter des produits non présents dans les recettes grâce au bouton <kbd
-              class="kbd kbd-sm">+ Produit</kbd
-            > dans l'encart "Produits".
-          </li>
-          <li>
-            Filtrer les produits par type, température, date, manquant, etc.
-            {#if globalState.isMobile}
-              grâce au bouton en bas à gauche <Funnel size={14} />
+            {#if hoverHelp.isExpanded}
+              <div class="flex items-center justify-center">
+                <Info class="me-2 size-5" />
+                {hoverHelp.msg}
+
+                <button
+                  class="btn btn-circle btn-ghost btn-xs ms-3"
+                  onclick={() => hoverHelp.collapse()}
+                >
+                  <X class="h-4 w-4" />
+                </button>
+              </div>
             {:else}
-              grâce au menu de droite.
-            {/if}
-          </li>
-          <li>
-            Déclarer des achats soit en cliquant dans la zone d'achat d'un
-            produit, soit via le bouton <kbd class="kbd kbd-sm">manque ...</kbd> dans
-            la colonne des besoins (déclare acheté la quantité manquante). Les achats
-            peuvent être déclarés comme des 'commandes', et vous pouvez préciser la
-            date de réception.
-          </li>
-          <li>
-            Déclarer tout un groupe de produits achetés via le bouton <kbd
-              class="kbd kbd-sm">Achat groupé</kbd
-            > dans l'entête de chaque groupe.
-          </li>
-          <li>
-            Définir des magasins où vous mandater pour l'achat de produits
-            (individuel ou par groupe) → <Store
-              size={14}
-              class="text-primary inline"
-            />
-            <Users size={14} class="text-primary inline" />
-          </li>
-          <li>
-            Modifier la quantité réclamée pour un produit. Si les recettes et
-            menus sont modifiés entre temps, la carte des besoins du produit
-            indiquera que les quantités calculées ont changé depuis la
-            modification manuelle des besoins déclarés pour ce produit.
-            <p>
-              Cela peut aussi servir à <span class="font-semibold"
-                >remplacer un produit par un autre</span
-              > sans modifier les recettes.
-            </p>
-          </li>
-          <li>
-            Déclarer des dépenses indépendamment des achats (possible y compris
-            après que l'événement soit fini).
-          </li>
-          <li>
-            Visualiser l'ensemble des dépenses effectuées, et par qui, en
-            cliquant sur <kbd class="kbd">Dépenses</kbd> dans l'entête.
-          </li>
-          <li>
-            <span class="font-semibold">Exporter la liste</span> via les boutons
-            en haut à droite de la barre de navigation :
-            <ul>
-              <li>
-                <Download size={14} class="inline" />
-                <span class="font-medium">Texte</span>
-                ou <span class="font-medium">Excel / Calc</span> — télécharge un fichier
-                avec la liste des produits.
-              </li>
-              <li>
-                <Printer size={14} class="inline" />
-                <span class="font-medium">Imprimer / PDF</span>
-                — ouvre la boîte d'impression du navigateur. Pour obtenir un PDF,
-                sélectionnez « Enregistrer au format PDF » comme imprimante.
-              </li>
-            </ul>
-            Les exports correspondent à la liste telle qu'affichée à l'écran, filtres
-            inclus (dates, type, magasin, responsable…).
-          </li>
-        </ul>
-        <p>
-          Tous les membres des équipes ou individus invités à participer à
-          l'événement peuvent modifier les produits, ajouter des achats,
-          dépenses, etc.
-        </p>
-      </InfoCollapse>
-
-      <!-- header print -->
-      <div class="print-only">
-        <h2 class="text-lg font-bold">
-          Produits pour {eventName}, du {formatDateShort(
-            productsStore.dateStore.start ?? startDate ?? "",
-          )} au {formatDateShort(productsStore.dateStore.end ?? endDate ?? "")}
-        </h2>
-      </div>
-
-      {#if !globalState.isDesktop}
-        <div class="flex items-center gap-2 px-4">
-          <div class="input input-lg flex flex-1 items-center gap-2">
-            <Search class="size-4 shrink-0" />
-            <input
-              type="text"
-              placeholder="Rechercher un produit, une recette..."
-              class="grow"
-              value={productsStore.filters.searchQuery}
-              oninput={(e) =>
-                productsStore.setSearchQuery(e.currentTarget.value)}
-            />
-            {#if productsStore.filters.searchQuery}
-              <button
-                class="btn btn-circle btn-outline btn-error btn-xs opacity-60"
-                onclick={() => productsStore.setSearchQuery("")}
+              <div
+                class="flex items-center justify-center"
+                role="button"
+                tabindex="0"
+                onclick={() => hoverHelp.expand()}
+                onkeydown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    hoverHelp.expand();
+                  }
+                }}
+                aria-label="Aide"
               >
-                <X class="size-4" />
-              </button>
+                <Info class="size-6" />
+              </div>
             {/if}
           </div>
         </div>
       {/if}
-
-      <ProductsCards
-        {currentEvent}
-        loaded={eventInit.doneFor === eventId}
-        onOpenModal={openModal}
-        onOpenGroupEditModal={openGroupEditModal}
-        onOpenGroupPurchaseModal={openGroupPurchaseModal}
-        onQuickValidation={handleQuickValidation}
-        disabled={!canEdit}
-      />
-    {/if}
-
-    <!-- Vue Mobile Cards -->
-
-    <ProductModal
-      productId={openModalProductId || ""}
-      initialTab={openModalTab}
-      onClose={closeModal}
-    />
-    <RecipeDetailDrawer />
-    <InvoiceDetailModal
-      invoiceId={openInvoiceId}
-      onClose={() => (openInvoiceId = null)}
-    />
-
-    {#if whoEditModalOpen}
-      <WhoBatchEditModal
-        productIds={groupEditProductIds}
-        products={groupEditProducts}
-        onClose={() => closeGroupEditModal("who")}
-        onSuccess={handleGroupEditSuccess}
-      />
-    {/if}
-
-    {#if storeEditModalOpen}
-      <StoreBatchEditModal
-        productIds={groupEditProductIds}
-        products={groupEditProducts}
-        onClose={() => closeGroupEditModal("store")}
-        onSuccess={handleGroupEditSuccess}
-      />
-    {/if}
-
-    {#if groupPurchaseModalOpen}
-      <GroupPurchaseModal
-        products={groupPurchaseProducts}
-        onClose={closeGroupPurchaseModal}
-        onSuccess={handleGroupPurchaseSuccess}
-      />
-    {/if}
-
-    <AddProductModal bind:open={isAddProductModalOpen} />
-
-    <GlobalPurchasesModal bind:isOpen={GlobalPurchasesModalisOpen} />
-
-    {#if globalState.isDesktop}
-      <div class="fixed bottom-0 left-0 z-50 transition-all print:hidden">
-        <div
-          class="rounded-tr-box bg-blue-100 text-blue-800 {hoverHelp.isExpanded
-            ? ' w-fit px-4 py-2'
-            : '  cursor-pointer px-3 py-2'}"
-        >
-          {#if hoverHelp.isExpanded}
-            <div class="flex items-center justify-center">
-              <Info class="me-2 size-5" />
-              {hoverHelp.msg}
-
-              <button
-                class="btn btn-circle btn-ghost btn-xs ms-3"
-                onclick={() => hoverHelp.collapse()}
-              >
-                <X class="h-4 w-4" />
-              </button>
-            </div>
-          {:else}
-            <div
-              class="flex items-center justify-center"
-              role="button"
-              tabindex="0"
-              onclick={() => hoverHelp.expand()}
-              onkeydown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  hoverHelp.expand();
-                }
-              }}
-              aria-label="Aide"
-            >
-              <Info class="size-6" />
-            </div>
-          {/if}
-        </div>
-      </div>
-    {/if}
+    </PageContent>
   </div>
 </div>
 
@@ -784,15 +767,3 @@
   }}
   onCancel={() => (printModalOpen = false)}
 />
-
-<style>
-  ul {
-    list-style-type: disc;
-
-    margin: 1rem;
-  }
-
-  li {
-    margin-bottom: 0.5rem;
-  }
-</style>

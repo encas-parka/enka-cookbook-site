@@ -11,6 +11,7 @@
   import { allowWrite, isOnline } from "$lib/utils/write-guard.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import LeftPanel from "../components/ui/LeftPanel.svelte";
+  import PageContent from "../components/ui/PageContent.svelte";
 
   import PosterDisplay from "../components/eventPoster/PosterDisplay.svelte";
   import PosterConfiguration from "../components/eventPoster/PosterConfiguration.svelte";
@@ -468,28 +469,27 @@
     </div>
 
     <!-- Main Content Area, à droite de la sidebar sticky -->
-    <div
-      class="bg-base-200 min-h-screen min-w-0 flex-1 pb-20 print:h-auto print:min-h-0 print:pb-0"
-      transition:fade
-    >
-      <div class="print:m-0 print:p-0">
-        <PosterDisplay
-          {event}
-          {groupedMeals}
-          {config}
-          {currentPrintTarget}
-          {recipesDetails}
-          {recipeVisibility}
-          {recipeNames}
-          {editingRecipe}
-          {printThis}
-          {toggleRecipeVisibility}
-          {startEditingRecipe}
-          {finishEditingRecipe}
-          {updateRecipeName}
-          {getRecipeName}
-        />
-      </div>
+    <div class="min-w-0 flex-1 print:min-h-0" transition:fade>
+      <PageContent width="full" padded={false} class="pb-20 print:pb-0">
+        <div class="print:m-0 print:p-0">
+          <PosterDisplay
+            {event}
+            {groupedMeals}
+            {config}
+            {currentPrintTarget}
+            {recipesDetails}
+            {recipeVisibility}
+            {recipeNames}
+            {editingRecipe}
+            {printThis}
+            {toggleRecipeVisibility}
+            {startEditingRecipe}
+            {finishEditingRecipe}
+            {updateRecipeName}
+            {getRecipeName}
+          />
+        </div>
+      </PageContent>
     </div>
   </div>
 {/if}

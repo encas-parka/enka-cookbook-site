@@ -8,7 +8,6 @@
     PencilLine,
     Plus,
     X,
-    Link as LinkIcon,
     Copy,
     RefreshCw,
     Info,
@@ -387,6 +386,65 @@
   });
 </script>
 
+{#if eventId && canEdit}
+  <Fieldset legend="Lien de partage">
+    <div class="alert alert-info">
+      <div class="text-sm">
+        <p>
+          Le lien permet de rejoindre l'événement en tant qu'invité — les
+          personnes qui l'utilisent reçoivent une invitation et confirment
+          ensuite leur participation. Partagez-le uniquement avec des personnes
+          de confiance : il reste valable jusqu'à régénération.
+        </p>
+      </div>
+    </div>
+
+    <!-- Liste des liens déjà générés (chargée depuis la collection share_links) -->
+    {#if shareLinkIds.length > 0}
+      <div class="mt-4 space-y-2">
+        {#each shareLinkIds as linkId (linkId)}
+          <div
+            class="bg-base-200 flex items-center justify-between gap-2 rounded-md p-2"
+          >
+            <div
+              class="text-base-content/80 flex-1 overflow-auto font-mono text-xs"
+            >
+              {window.location.origin}/join/{linkId}
+            </div>
+            <button
+              class="btn btn-ghost text-primary btn-xs"
+              aria-label="Copier"
+              title="Copier le lien"
+              onclick={() => copyToClipboard(linkId)}
+            >
+              <Copy class="h-4 w-4" />
+            </button>
+          </div>
+        {/each}
+      </div>
+      <button
+        class="btn btn-outline btn-warning mt-4 w-full"
+        onclick={() => (showRegenerateConfirm = true)}
+        disabled={isGenerating}
+      >
+        {#if isGenerating}
+          <span
+            class="loading loading-xs loading-spinner hidden md:inline-block"
+          ></span>
+          Régénération...
+        {:else}
+          <RefreshCw class="mr-1 h-4 w-4" />
+          Régénérer le lien
+        {/if}
+      </button>
+    {:else}
+      <p class="text-base-content/50 mt-2 py-4 text-sm italic">
+        Lien de partage indisponible — réessayez en rouvrant cette page.
+      </p>
+    {/if}
+  </Fieldset>
+{/if}
+
 <Fieldset legend="Participants">
   <!-- Équipe minimale -->
   <fieldset class="fieldset mb-4">
@@ -537,70 +595,6 @@
         Inviter des participant·es
       </button>
     </div>
-  {/if}
-
-  <!-- Section Lien de partage (pouvoir d'éditeur : lecture, copie, régénération) -->
-  {#if eventId && canEdit}
-    <div class="divider"></div>
-
-    <div class="flex items-center gap-2 text-base font-medium">
-      <LinkIcon class="inline size-4 shrink-0" /> Lien de partage
-    </div>
-
-    <div class="alert alert-info mt-6">
-      <div class="text-sm">
-        <p>
-          Le lien permet de rejoindre l'événement en tant qu'invité — les
-          personnes qui l'utilisent reçoivent une invitation et confirment
-          ensuite leur participation. Partagez-le uniquement avec des personnes
-          de confiance : il reste valable jusqu'à régénération.
-        </p>
-      </div>
-    </div>
-
-    <!-- Liste des liens déjà générés (chargée depuis la collection share_links) -->
-    {#if shareLinkIds.length > 0}
-      <div class="mt-4 space-y-2">
-        {#each shareLinkIds as linkId (linkId)}
-          <div
-            class="bg-base-200 flex items-center justify-between gap-2 rounded-md p-2"
-          >
-            <div
-              class="text-base-content/80 flex-1 overflow-auto font-mono text-xs"
-            >
-              {window.location.origin}/join/{linkId}
-            </div>
-            <button
-              class="btn btn-ghost text-primary btn-xs"
-              aria-label="Copier"
-              title="Copier le lien"
-              onclick={() => copyToClipboard(linkId)}
-            >
-              <Copy class="h-4 w-4" />
-            </button>
-          </div>
-        {/each}
-      </div>
-      <button
-        class="btn btn-outline btn-warning mt-4 w-full"
-        onclick={() => (showRegenerateConfirm = true)}
-        disabled={isGenerating}
-      >
-        {#if isGenerating}
-          <span
-            class="loading loading-xs loading-spinner hidden md:inline-block"
-          ></span>
-          Régénération...
-        {:else}
-          <RefreshCw class="mr-1 h-4 w-4" />
-          Régénérer le lien
-        {/if}
-      </button>
-    {:else}
-      <p class="text-base-content/50 mt-2 py-4 text-sm italic">
-        Lien de partage indisponible — réessayez en rouvrant cette page.
-      </p>
-    {/if}
   {/if}
 </Fieldset>
 

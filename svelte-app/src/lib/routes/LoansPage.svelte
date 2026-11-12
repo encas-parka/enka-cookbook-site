@@ -7,6 +7,8 @@
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import LoanCard from "$lib/components/teamMatos/LoanCard.svelte";
+  import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { route, navigate, navigateTo } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
@@ -176,20 +178,12 @@
   });
 </script>
 
-<div class="container mx-auto p-4 pb-20" transition:fade>
-  <div class="mx-auto max-w-7xl sm:px-4 sm:py-8">
-    <!-- Tabs Inventaire / Réservation -->
-    <div class="tabs tabs-border bg-base-200 sm:tabs-lg mb-6 font-semibold">
-      <button
-        class="tab"
-        onclick={() => navigate(`/dashboard/materiel/${activeTeamId}`)}
-        disabled={!activeTeamId}
-      >
-        Inventaire
-      </button>
-      <button class="tab tab-active"> Réservation </button>
-    </div>
+{#if activeTeamId}
+  <MaterielTabs teamId={activeTeamId} />
+{/if}
 
+<div transition:fade>
+  <PageContent>
     <!-- Contenu -->
     {#if !globalState.isAuthenticated}
       <div class="alert alert-warning">
@@ -267,5 +261,5 @@
         </div>
       {/if}
     {/if}
-  </div>
+  </PageContent>
 </div>

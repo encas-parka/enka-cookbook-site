@@ -13,6 +13,7 @@
   import BtnGroupCheck from "$lib/components/ui/BtnGroupCheck.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { online } from "svelte/reactivity/window";
 
@@ -223,88 +224,84 @@
 />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div
-  class="mx-auto max-w-5xl p-4"
-  onkeydown={handleKeydown}
-  role="region"
-  tabindex="-1"
-  transition:fade
->
-  <PageBack label="Retour aux documents" go={goBack} disabled={isSaving} />
+<div onkeydown={handleKeydown} role="region" tabindex="-1" transition:fade>
+  <PageContent width="reading">
+    <PageBack label="Retour aux documents" go={goBack} disabled={isSaving} />
 
-  <!-- Formulaire -->
-  <div class="space-y-4">
-    <!-- Titre -->
-    <fieldset class="fieldset flex">
-      <label class="input input-lg w-full">
-        <span class="label">Nom</span>
-        <input
-          type="text"
-          bind:value={title}
-          placeholder="Titre du document"
-          disabled={isSaving}
-          maxlength="50"
-          required
-        />
-      </label>
-    </fieldset>
-
-    <!-- Contenu -->
-    <fieldset class="fieldset">
-      <MarkdownEditorAdvanced
-        bind:value={content}
-        placeholder="Commencez à rédiger votre document..."
-      />
-    </fieldset>
-
-    <!-- Tags -->
-    <fieldset class="fieldset">
-      <legend class="fieldset-legend">Tags</legend>
-      <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
-        {#if availableTags.length > 0}
-          <div class="">
-            <BtnGroupCheck
-              items={availableTags}
-              onToggleItem={(tagId) => toggleTag(tagId)}
-              size="md"
-              showStats={false}
-            />
-          </div>
-        {/if}
-        <label class="input w-80">
+    <!-- Formulaire -->
+    <div class="space-y-4">
+      <!-- Titre -->
+      <fieldset class="fieldset flex">
+        <label class="input input-lg w-full">
+          <span class="label">Nom</span>
           <input
             type="text"
-            bind:value={newTag}
-            placeholder="Nouveau tag..."
-            onkeydown={handleTagKeydown}
+            bind:value={title}
+            placeholder="Titre du document"
             disabled={isSaving}
-            maxlength="30"
+            maxlength="50"
+            required
           />
-          <button
-            class="btn btn-primary btn-sm"
-            onclick={addTag}
-            disabled={isSaving || !newTag.trim()}
-          >
-            <PlusIcon class="h-4 w-4" />
-            Ajouter
-          </button>
         </label>
-      </div>
-    </fieldset>
+      </fieldset>
 
-    <!-- Bouton flottant Créer (mobile uniquement) -->
-    {#if hasUnsavedChanges && !isSaving}
-      <button
-        class="btn btn-primary btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
-          'hidden'}"
-        onclick={handleCreate}
-        disabled={!canEdit || !isValid || isSaving}
-      >
-        <Save class="mr-1 size-4" />
-        Créer
-      </button>
-    {/if}
-  </div>
+      <!-- Contenu -->
+      <fieldset class="fieldset">
+        <MarkdownEditorAdvanced
+          bind:value={content}
+          placeholder="Commencez à rédiger votre document..."
+        />
+      </fieldset>
+
+      <!-- Tags -->
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Tags</legend>
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+          {#if availableTags.length > 0}
+            <div class="">
+              <BtnGroupCheck
+                items={availableTags}
+                onToggleItem={(tagId) => toggleTag(tagId)}
+                size="md"
+                showStats={false}
+              />
+            </div>
+          {/if}
+          <label class="input w-80">
+            <input
+              type="text"
+              bind:value={newTag}
+              placeholder="Nouveau tag..."
+              onkeydown={handleTagKeydown}
+              disabled={isSaving}
+              maxlength="30"
+            />
+            <button
+              class="btn btn-primary btn-sm"
+              onclick={addTag}
+              disabled={isSaving || !newTag.trim()}
+            >
+              <PlusIcon class="h-4 w-4" />
+              Ajouter
+            </button>
+          </label>
+        </div>
+      </fieldset>
+
+      <!-- Bouton flottant Créer (mobile uniquement) -->
+      {#if hasUnsavedChanges && !isSaving}
+        <button
+          class="btn btn-primary btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
+            'hidden'}"
+          onclick={handleCreate}
+          disabled={!canEdit || !isValid || isSaving}
+        >
+          <Save class="mr-1 size-4" />
+          Créer
+        </button>
+      {/if}
+    </div>
+  </PageContent>
 </div>
 
 <style>

@@ -11,6 +11,7 @@
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
   import EventRecipeCard from "$lib/components/eventEdit/EventRecipeCard.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import AutocompleteInput from "$lib/components/ui/AutocompleteInput.svelte";
   import { formatDateShort } from "$lib/utils/products-display";
   import EventCalendar from "$lib/components/EventCalendar.svelte";
@@ -814,7 +815,7 @@
 
         <!-- Contenu principal, à droite de la sidebar sticky -->
         <div class="min-w-0 flex-1">
-          <div class="mx-auto max-w-6xl p-4 pb-20">
+          <PageContent>
             {@render eventHeader()}
 
             {#if urlFilter.ingredient}
@@ -982,7 +983,7 @@
                 </p>
               </div>
             {/if}
-          </div>
+          </PageContent>
         </div>
       </div>
     {:else}
@@ -1209,7 +1210,7 @@
 
         <!-- Contenu principal, à droite de la sidebar sticky -->
         <div class="min-w-0 flex-1">
-          <div class="mx-auto max-w-6xl p-4 pb-20">
+          <PageContent>
             {@render eventHeader()}
 
             {#if loading}
@@ -1486,7 +1487,7 @@
                 </div>
               {/if}
             {/if}
-          </div>
+          </PageContent>
         </div>
       </div>
     {/if}

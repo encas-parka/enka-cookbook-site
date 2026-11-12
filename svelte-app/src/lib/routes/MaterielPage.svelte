@@ -7,6 +7,8 @@
   import MaterielModal from "$lib/components/teamMatos/MaterielModal.svelte";
   import QuickAddCatalogModal from "$lib/components/teamMatos/QuickAddCatalogModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
+  import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -183,122 +185,122 @@
   });
 </script>
 
-<!-- Filtres - Sidebar Desktop / Drawer Mobile -->
-<LeftPanel>
-  <MaterielFilters
-    bind:filters
-    disabled={false}
-    {availableTypes}
-    {availableLocations}
-    {availableDisplayStates}
-    onReset={resetFilters}
-  />
-</LeftPanel>
+{#if activeTeamId}
+  <MaterielTabs teamId={activeTeamId} />
+{/if}
 
-<!-- Contenu principal -->
-<div class="p-4 pb-20 lg:ml-96" transition:fade>
-  <div class="mx-auto max-w-7xl sm:px-4 sm:py-8">
-    <!-- Tabs Inventaire / Réservation -->
-    <div class="tabs tabs-border bg-base-200 sm:tabs-lg mb-6 font-semibold">
-      <button class="tab tab-active"> Inventaire </button>
-      <button
-        class="tab"
-        onclick={() => navigate(`/dashboard/loans/${activeTeamId}`)}
-        disabled={!activeTeamId}
-      >
-        Réservation
-      </button>
-    </div>
-
-    <div class="mb-6 flex justify-end gap-2">
-      <button
-        class="btn btn-outline btn-primary btn-sm"
-        onclick={() => (catalogModalOpen = true)}
-      >
-        <ListPlus class="h-4 w-4" />
-        Catalogue
-      </button>
-      <button class="btn btn-primary btn-sm" onclick={openCreateModal}>
-        <Plus class="h-4 w-4" />
-        Ajouter
-      </button>
-    </div>
-
-    <!-- Contenu -->
-    {#if !globalState.isAuthenticated}
-      <div class="alert alert-warning">
-        <span>Vous devez être connecté pour voir le matériel.</span>
-      </div>
-    {:else if !activeTeamId}
-      <div class="alert alert-info">
-        <span>Sélectionnez une équipe pour voir son matériel.</span>
-      </div>
-    {:else}
-      <!-- Liste du matériel -->
-      {#if teamMateriels.length === 0 && materielStore.syncFailed === null}
-        <div class="flex justify-center py-12">
-          <div class="text-center">
-            <div class="loading loading-lg loading-spinner text-primary"></div>
-            <p class="text-base-content/60 mt-4 text-sm">
-              Chargement du matériel...
-            </p>
-          </div>
-        </div>
-      {:else if teamMateriels.length === 0 && materielStore.syncFailed === true}
-        <RetryNotice
-          message="Impossible de charger le matériel."
-          retrying={materielStore.loading}
-          onRetry={() => materielStore.retry()}
+<div class="overflow-x-clip">
+  <div class="flex">
+    <!-- Filtres - Sidebar Desktop / Drawer Mobile -->
+    <div class="shrink-0 print:hidden">
+      <LeftPanel sticky={true}>
+        <MaterielFilters
+          bind:filters
+          disabled={false}
+          {availableTypes}
+          {availableLocations}
+          {availableDisplayStates}
+          onReset={resetFilters}
         />
-      {:else if filteredMateriels.length === 0}
-        <!-- Vérifier si c'est à cause des filtres ou vraiment vide -->
-        {#if filters.types.length > 0 || filters.locations.length > 0 || filters.statuses.length > 0}
-          <!-- Aucun résultat avec les filtres -->
-          <div class="py-12 text-center">
-            <p class="text-base-content/60 mb-4 text-lg">
-              Aucun matériel ne correspond aux critères de filtrage...
-            </p>
-            <button class="btn btn-sm btn-warning" onclick={resetFilters}>
-              Effacer les filtres
-            </button>
+      </LeftPanel>
+    </div>
+
+    <!-- Contenu principal -->
+    <div class="min-w-0 flex-1" transition:fade>
+      <PageContent>
+        <div class="mb-6 flex justify-end gap-2">
+          <button
+            class="btn btn-outline btn-primary btn-sm"
+            onclick={() => (catalogModalOpen = true)}
+          >
+            <ListPlus class="h-4 w-4" />
+            Catalogue
+          </button>
+          <button class="btn btn-primary btn-sm" onclick={openCreateModal}>
+            <Plus class="h-4 w-4" />
+            Ajouter
+          </button>
+        </div>
+
+        <!-- Contenu -->
+        {#if !globalState.isAuthenticated}
+          <div class="alert alert-warning">
+            <span>Vous devez être connecté pour voir le matériel.</span>
+          </div>
+        {:else if !activeTeamId}
+          <div class="alert alert-info">
+            <span>Sélectionnez une équipe pour voir son matériel.</span>
           </div>
         {:else}
-          <!-- Empty state -->
-          <div
-            class="rounded-box border-base-200 bg-base-200 border-2 border-dashed py-20 text-center"
-          >
-            <div class="bg-base-200 mb-4 inline-block rounded-full p-4">
-              <Package class="h-8 w-8 opacity-50" />
+          <!-- Liste du matériel -->
+          {#if teamMateriels.length === 0 && materielStore.syncFailed === null}
+            <div class="flex justify-center py-12">
+              <div class="text-center">
+                <div
+                  class="loading loading-lg loading-spinner text-primary"
+                ></div>
+                <p class="text-base-content/60 mt-4 text-sm">
+                  Chargement du matériel...
+                </p>
+              </div>
             </div>
-            <h3 class="mb-2 text-lg font-bold">Aucun matériel</h3>
-            <p class="text-base-content/60 mb-6">
-              Cette équipe n'a pas encore de matériel.
-            </p>
-          </div>
-        {/if}
-      {:else}
-        <!-- Groupes par type : desktop en-têtes statiques, mobile accordéon
+          {:else if teamMateriels.length === 0 && materielStore.syncFailed === true}
+            <RetryNotice
+              message="Impossible de charger le matériel."
+              retrying={materielStore.loading}
+              onRetry={() => materielStore.retry()}
+            />
+          {:else if filteredMateriels.length === 0}
+            <!-- Vérifier si c'est à cause des filtres ou vraiment vide -->
+            {#if filters.types.length > 0 || filters.locations.length > 0 || filters.statuses.length > 0}
+              <!-- Aucun résultat avec les filtres -->
+              <div class="py-12 text-center">
+                <p class="text-base-content/60 mb-4 text-lg">
+                  Aucun matériel ne correspond aux critères de filtrage...
+                </p>
+                <button class="btn btn-sm btn-warning" onclick={resetFilters}>
+                  Effacer les filtres
+                </button>
+              </div>
+            {:else}
+              <!-- Empty state -->
+              <div
+                class="rounded-box border-base-200 bg-base-200 border-2 border-dashed py-20 text-center"
+              >
+                <div class="bg-base-200 mb-4 inline-block rounded-full p-4">
+                  <Package class="h-8 w-8 opacity-50" />
+                </div>
+                <h3 class="mb-2 text-lg font-bold">Aucun matériel</h3>
+                <p class="text-base-content/60 mb-6">
+                  Cette équipe n'a pas encore de matériel.
+                </p>
+              </div>
+            {/if}
+          {:else}
+            <!-- Groupes par type : desktop en-têtes statiques, mobile accordéon
              (replié par défaut, tout ouvert quand des filtres sont actifs) -->
-        <div class="space-y-3">
-          {#each groupedMateriels as group (group.type)}
-            <MaterielTypeGroup
-              type={group.type}
-              count={group.items.length}
-              collapsible
-              forcedOpen={hasActiveFilters}
-              bind:openType
-            >
-              {#each group.items as materiel (materiel.id)}
-                <MaterielCard
-                  {materiel}
-                  onEdit={(materielId) => openEditModal(materielId)}
-                />
+            <div class="space-y-3">
+              {#each groupedMateriels as group (group.type)}
+                <MaterielTypeGroup
+                  type={group.type}
+                  count={group.items.length}
+                  collapsible
+                  forcedOpen={hasActiveFilters}
+                  bind:openType
+                >
+                  {#each group.items as materiel (materiel.id)}
+                    <MaterielCard
+                      {materiel}
+                      onEdit={(materielId) => openEditModal(materielId)}
+                    />
+                  {/each}
+                </MaterielTypeGroup>
               {/each}
-            </MaterielTypeGroup>
-          {/each}
-        </div>
-      {/if}
-    {/if}
+            </div>
+          {/if}
+        {/if}
+      </PageContent>
+    </div>
   </div>
 </div>
 

@@ -20,6 +20,7 @@
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import LoanForm from "$lib/components/teamMatos/loan/LoanForm.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import LoanReturnForm from "$lib/components/teamMatos/loan/LoanReturnForm.svelte";
   import LoanMaterielFilters from "$lib/components/teamMatos/loan/LoanMaterielFilters.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
@@ -48,6 +49,16 @@
   );
 
   const loan = $derived(loanId ? materielStore.getLoanById(loanId) : undefined);
+
+  /** Fiche figée : retour effectué ou date de fin passée (même règle que LoanForm). */
+  const isLoanFrozen = $derived.by(() => {
+    if (!loan) return false;
+    if (loan.status === "completed") return true;
+    if (!loan.endDate) return false;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return new Date(loan.endDate) < today;
+  });
 
   /** La fiche de retour n'a de sens que sur un prêt en cours ou rendu. */
   const canReturn = $derived(
@@ -241,117 +252,126 @@
   message="Vous avez des modifications non sauvegardées. Voulez-vous quitter sans enregistrer ?"
 />
 
-{#if tab === "reservation"}
-  <!-- Facettes : sidebar desktop / drawer mobile -->
-  <LeftPanel>
-    <LoanMaterielFilters
-      bind:filters={listFilters}
-      {availableTypes}
-      onReset={resetListFilters}
-    />
-  </LeftPanel>
-{/if}
-
-<!-- Contenu principal -->
-<div
-  class="p-4 pb-20 {tab === 'reservation' ? 'lg:ml-96' : ''}"
-  transition:fade
->
-  <div class="mx-auto max-w-7xl">
-    <!-- Geste retour conventionnel : parent canonique = liste des
-         réservations ; le guard de navigation confirme si dirty. -->
-    <PageBack
-      label="Retour aux réservations"
-      go={goBack}
-      disabled={busy || returnSaving}
-    />
-
-    <!-- En-tête sobre : les gestes vivent dans la navbar -->
-    <div class="mb-4">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 class="text-xl font-bold sm:text-2xl">
-          {isCreate ? "Nouvelle réservation" : "Réservation de matériel"}
-        </h1>
-        {#if loan}
-          <span class="badge badge-sm {statusConfig.badgeClass}">
-            {statusConfig.label}
-          </span>
-        {/if}
-      </div>
-      <p class="text-sm opacity-70">
-        {#if team}
-          {team.name}
-        {/if}
-        {#if loan}
-          · Emprunt du {formatDateDayMonthShort(loan.startDate)} au
-          {formatDateDayMonthShort(loan.endDate)}
-        {/if}
-      </p>
-    </div>
-
-    <!-- Onglets -->
-    {#if canReturn}
-      <div class="tabs tabs-border bg-base-200 sm:tabs-lg mb-6 font-semibold">
+<!-- Onglets Réservation / Retour — même chrome que la barre de section -->
+{#if canReturn}
+  <div class="px-4 py-2 print:hidden">
+    <div class="rounded-box bg-accent/10 px-2 py-1">
+      <div class="tabs flex-wrap justify-center">
         <button
-          class="tab"
-          class:tab-active={tab === "reservation"}
+          class="tab rounded-box font-medium {tab === 'reservation'
+            ? 'bg-accent/30 text-base-content/80 font-bold'
+            : 'text-accent'}"
           onclick={() => (tab = "reservation")}
         >
           Réservation
         </button>
         <button
-          class="tab"
-          class:tab-active={tab === "return"}
+          class="tab rounded-box font-medium {tab === 'return'
+            ? 'bg-accent/30 text-base-content/80 font-bold'
+            : 'text-accent'}"
           onclick={() => (tab = "return")}
         >
           Fiche de retour
         </button>
       </div>
-    {/if}
+    </div>
+  </div>
+{/if}
 
-    <!-- Contenu -->
-    {#if tab === "return" && loan}
-      <LoanReturnForm
-        bind:this={returnForm}
-        {loan}
-        bind:valid={returnValid}
-        bind:saving={returnSaving}
-        bind:dirty={returnDirty}
-        bind:isReadOnly={returnReadOnly}
+<div class="flex">
+  {#if tab === "reservation" && !isLoanFrozen && (isCreate || loan)}
+    <!-- Facettes : sidebar desktop / drawer mobile -->
+    <div class="shrink-0 print:hidden">
+      <LeftPanel sticky={true}>
+        <LoanMaterielFilters
+          bind:filters={listFilters}
+          {availableTypes}
+          onReset={resetListFilters}
+        />
+      </LeftPanel>
+    </div>
+  {/if}
+
+  <!-- Contenu principal -->
+  <div class="min-w-0 flex-1" transition:fade>
+    <PageContent>
+      <!-- Geste retour conventionnel : parent canonique = liste des
+         réservations ; le guard de navigation confirme si dirty. -->
+      <PageBack
+        label="Retour aux réservations"
+        go={goBack}
+        disabled={busy || returnSaving}
       />
-    {:else if isCreate || loan}
-      <LoanForm
-        bind:this={form}
-        bind:valid
-        bind:busy
-        bind:dirty
-        bind:summary
-        bind:existingLoanStatus={loanStatus}
-        bind:frozen
-        framed
-        bind:listFilter={listFilters}
-        stickyTopClass="top-12"
-        ownerId={teamId}
-        ownerName={team?.name ?? ""}
-        {loanId}
-        onSaved={handleSaved}
-        onCancelled={handleCancelled}
-        onCancel={goBack}
-      />
-    {:else if missing}
-      <div class="alert alert-warning">
-        <span>Emprunt introuvable.</span>
-        <button class="btn btn-sm" onclick={goBack}>Retour</button>
-      </div>
-    {:else}
-      <div class="flex items-center justify-center py-12">
-        <div class="text-center">
-          <LoaderCircle
-            class="text-primary mx-auto mb-4 h-10 w-10 animate-spin"
-          />
-          <p class="text-base-content/70">Chargement de la réservation...</p>
+
+      <!-- En-tête sobre : les gestes vivent dans la navbar -->
+      <div class="mb-4">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 class="text-xl font-bold sm:text-2xl">
+            {isCreate ? "Nouvelle réservation" : "Réservation de matériel"}
+          </h1>
+          {#if loan}
+            <span class="badge badge-sm {statusConfig.badgeClass}">
+              {statusConfig.label}
+            </span>
+          {/if}
         </div>
+        {#if tab !== "return"}
+          <p class="text-sm opacity-70">
+            {#if team}
+              {team.name}
+            {/if}
+            {#if loan}
+              · Emprunt du {formatDateDayMonthShort(loan.startDate)} au
+              {formatDateDayMonthShort(loan.endDate)}
+            {/if}
+          </p>
+        {/if}
       </div>
-    {/if}
+
+      <!-- Contenu -->
+      {#if tab === "return" && loan}
+        <LoanReturnForm
+          bind:this={returnForm}
+          {loan}
+          bind:valid={returnValid}
+          bind:saving={returnSaving}
+          bind:dirty={returnDirty}
+          bind:isReadOnly={returnReadOnly}
+        />
+      {:else if isCreate || loan}
+        <LoanForm
+          bind:this={form}
+          bind:valid
+          bind:busy
+          bind:dirty
+          bind:summary
+          bind:existingLoanStatus={loanStatus}
+          bind:frozen
+          framed
+          bind:listFilter={listFilters}
+          stickyTopClass="top-12"
+          ownerId={teamId}
+          ownerName={team?.name ?? ""}
+          {loanId}
+          onSaved={handleSaved}
+          onCancelled={handleCancelled}
+          onCancel={goBack}
+        />
+      {:else if missing}
+        <div class="alert alert-warning">
+          <span>Emprunt introuvable.</span>
+          <button class="btn btn-sm" onclick={goBack}>Retour</button>
+        </div>
+      {:else}
+        <div class="flex items-center justify-center py-12">
+          <div class="text-center">
+            <LoaderCircle
+              class="text-primary mx-auto mb-4 h-10 w-10 animate-spin"
+            />
+            <p class="text-base-content/70">Chargement de la réservation...</p>
+          </div>
+        </div>
+      {/if}
+    </PageContent>
   </div>
 </div>

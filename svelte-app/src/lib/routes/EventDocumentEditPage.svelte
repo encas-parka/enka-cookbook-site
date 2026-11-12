@@ -11,6 +11,7 @@
   import { fade } from "svelte/transition";
   import { Save, Lock as LockIcon, Edit3, Eye, Download } from "@lucide/svelte";
   import MarkdownEditorAdvanced from "$lib/components/MarkdownEditorAdvanced.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
@@ -549,13 +550,13 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
-  class="bg-base-200 min-h-lvh px-4 pt-4 pb-20 md:px-20"
+  class="bg-base-200 min-h-lvh"
   onkeydown={handleKeydown}
   role="region"
   tabindex="-1"
   transition:fade
 >
-  <div class="mx-auto mt-6 max-w-5xl">
+  <PageContent width="reading">
     {#if !isLoading && storeDoc}
       <div class="mb-4">
         {#if canEditEvent}
@@ -686,7 +687,7 @@
         {/if}
       </div>
     {/if}
-  </div>
+  </PageContent>
 </div>
 
 <UnsavedChangesGuard

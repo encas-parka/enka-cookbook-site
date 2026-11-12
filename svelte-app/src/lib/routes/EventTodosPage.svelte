@@ -6,10 +6,10 @@
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { route } from "$lib/router";
   import { getContributors } from "$lib/utils/event-stats-helpers";
-  import { normalizeTaskOn } from "$lib/utils/event-todo.utils";
   import { createScopedInit } from "$lib/utils/scoped-init.svelte";
   import EventTodoList from "$lib/components/eventTodo/EventTodoList.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { ListTodo } from "@lucide/svelte";
   import { online } from "svelte/reactivity/window";
@@ -32,13 +32,6 @@
       currentEvent?.status !== "canceled",
   );
 
-  // Nombre de moments distincts présents — même normalisation que la liste,
-  // pour que la largeur suive les colonnes réellement rendues.
-  const momentCount = $derived(
-    new Set(eventTodosStore.todos.map((todo) => normalizeTaskOn(todo.taskOn)))
-      .size,
-  );
-
   // Init keyée sur l'id — « init par id, jamais par montage » : sv-router
   // réutilise le composant entre /event/A et /event/B. Le verdict décide du
   // marquage : ready/stale seulement ; failed ouvre « Réessayer » sans
@@ -50,15 +43,6 @@
     onError: (error) =>
       console.error("[EventTodosPage] Erreur lors de l'initialisation:", error),
   });
-
-  // Max-width based on number of types
-  const maxWidthClass = $derived(
-    momentCount >= 3
-      ? "max-w-5xl"
-      : momentCount >= 2
-        ? "max-w-4xl"
-        : "max-w-3xl",
-  );
 
   // Navbar configuration
   $effect(() => {
@@ -75,24 +59,10 @@
   <!-- Pas d'actions spécifiques pour cette page -->
 {/snippet}
 
-<div class="bg-base-200 min-h-lvh px-4 pt-4 pb-20 md:px-20" transition:fade>
-  <!-- Header -->
-
-  <!-- Bloc Documents attachés -->
-  {#if eventId}
-    <div class="mx-auto mt-4 {maxWidthClass}">
-      <EventDocumentsBloc
-        {eventId}
-        tag="tache"
-        tagLabel="Tâches"
-        canEdit={!!canEdit}
-      />
-    </div>
-  {/if}
-
-  <!-- Todo List -->
-  {#if currentEvent}
-    <div class="mx-auto mt-6 {maxWidthClass}">
+<div class="bg-base-200 min-h-lvh" transition:fade>
+  <PageContent class="space-y-6">
+    <!-- Todo List -->
+    {#if currentEvent}
       <div class="mb-4 flex items-center gap-4">
         <ListTodo class="text-primary size-5" />
         <h2 class="text-xl font-bold">
@@ -108,16 +78,25 @@
           />
         </div>
       {/if}
+      <!-- Bloc Documents attachés -->
+      {#if eventId}
+        <EventDocumentsBloc
+          {eventId}
+          tag="tache"
+          tagLabel="Tâches"
+          canEdit={!!canEdit}
+        />
+      {/if}
       <EventTodoList
         eventId={currentEvent.id}
         todos={eventTodosStore.todos}
         {contributors}
         disabled={!canEdit}
       />
-    </div>
-  {:else}
-    <div class="flex items-center justify-center py-20">
-      <span class="loading loading-lg loading-spinner text-primary"></span>
-    </div>
-  {/if}
+    {:else}
+      <div class="flex items-center justify-center py-20">
+        <span class="loading loading-lg loading-spinner text-primary"></span>
+      </div>
+    {/if}
+  </PageContent>
 </div>

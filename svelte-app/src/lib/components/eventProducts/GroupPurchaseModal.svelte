@@ -275,8 +275,8 @@
       <!-- InfoCollapse -->
       <div>
         <InfoCollapse
-          contentVisible="Un 'achat' sera créé avec les quantités manquantes pour chaque produit sur la période sélectionnée."
-          class="bg-base-200"
+          variant="inline"
+          summary="Un 'achat' sera créé avec les quantités manquantes pour chaque produit sur la période sélectionnée."
         >
           <p>
             Cette fonctionnalité permet de créer un achat groupé pour plusieurs

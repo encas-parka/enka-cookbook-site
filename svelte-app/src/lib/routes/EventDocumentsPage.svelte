@@ -9,6 +9,7 @@
   import { PlusIcon } from "@lucide/svelte";
   import DocCard from "$lib/components/documents/DocCard.svelte";
   import DocumentSearchBar from "$lib/components/documents/DocumentSearchBar.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { online } from "svelte/reactivity/window";
 
@@ -114,8 +115,8 @@
 
 {#snippet navActions()}{/snippet}
 
-<div class="bg-base-200 min-h-lvh px-4 pt-4 pb-20 md:px-20" transition:fade>
-  <div class="mx-auto mt-6 max-w-4xl">
+<div class="bg-base-200 min-h-lvh" transition:fade>
+  <PageContent width="reading">
     <!-- Header -->
     <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
       {#if currentEvent}
@@ -189,5 +190,5 @@
         </div>
       {/if}
     {/if}
-  </div>
+  </PageContent>
 </div>

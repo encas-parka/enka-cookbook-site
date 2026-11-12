@@ -891,7 +891,7 @@
         <!-- Lecture seule groupée : même anatomie que la fiche de retour -->
         <div
           class="mx-auto space-y-3 {isFrozen
-            ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
+            ? 'flex flex-wrap gap-3'
             : 'max-w-3xl'}"
         >
           {#each frozenGroups as group (group.type)}
@@ -977,7 +977,7 @@
     {#if framed}
       <div class="card bg-base-100 max-sm:card-xs shadow-sm">
         <div class="card-body">
-          <h2 class="card-title">
+          <h2 class="card-title mb-4">
             <Calendar class="h-5 w-5" />
             Période &amp; événement
           </h2>
@@ -1002,7 +1002,7 @@
 
       <div class="card bg-base-100 max-sm:card-xs shadow-sm">
         <div class="card-body">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 class="card-title">
               <Sparkles class="h-5 w-5" />
               Matériel à emprunter

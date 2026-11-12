@@ -6,26 +6,44 @@
     children?: Snippet;
     icon?: Component<LucideProps>;
     title?: string;
-    contentVisible?: string;
-    style?: string;
+    summary?: string;
+    /**
+     * `page` : N1 sur le fond de page, ombre colorée au choix de l'appelant
+     * (`shadow-info`). `inline` : N2 dans une carte ou une modale.
+     */
+    variant?: "page" | "inline";
+    defaultOpen?: boolean;
     class?: string;
-    initiallyOpen?: boolean;
   }
 
   let {
     children,
     icon = Info,
     title,
-    contentVisible,
-    style,
+    summary,
+    variant = "page",
+    defaultOpen = false,
     class: className = "",
-    initiallyOpen = false,
   }: Props = $props();
 
   let Icon = $derived(icon);
+  const uid = $props.id();
+  const titleId = `${uid}-title`;
+  const summaryId = `${uid}-summary`;
+  const contentId = `${uid}-content`;
+
+  // Une aide de page garde un titre stable ; une aide inline est nommée par
+  // son contexte et n'affiche pas de titre.
+  const visibleTitle = $derived(
+    title ?? (variant === "page" ? "Aide" : undefined),
+  );
+  const hasChildren = $derived(!!children);
+  const surfaceClass = $derived(
+    variant === "page" ? "bg-base-100 shadow" : "bg-base-200",
+  );
+
   // svelte-ignore state_referenced_locally
-  let isOpen = $state(initiallyOpen);
-  let hasChildren = $derived.by(() => !!children);
+  let isOpen = $state(defaultOpen);
 
   function toggle() {
     isOpen = !isOpen;
@@ -33,64 +51,76 @@
 </script>
 
 <div
-  class={`border-base-200 bg-base-100 relative min-w-0 rounded-2xl border ${className}`}
-  {style}
+  class="rounded-box min-w-0 overflow-hidden print:hidden {surfaceClass} {className}"
 >
-  <button
-    type="button"
-    class="flex w-full items-center justify-between p-4 text-left transition-colors duration-200 focus:outline-none {hasChildren &&
-      'hover:cursor-pointer'}"
-    onclick={toggle}
-    aria-expanded={isOpen}
-    aria-controls="collapse-content"
-  >
-    <div class="flex gap-6 max-md:flex-col">
-      <div class=" flex items-center gap-3 self-start">
-        <Icon class="text-base-content size-6 shrink-0" />
-        {#if title}
-          <span class="text-base-content font-semibold">{title}</span>
+  {#snippet headerBody(interactive: boolean)}
+    <span class="flex min-w-0 flex-1 items-start gap-3">
+      <Icon class="text-info mt-0.5 size-6 shrink-0" aria-hidden="true" />
+      <span class="flex min-w-0 flex-1 flex-col gap-1">
+        {#if visibleTitle}
+          <span id={titleId} class="text-base font-semibold">
+            {visibleTitle}
+          </span>
         {/if}
-      </div>
-      {#if contentVisible}
-        <div class="text-base-content/80 flex-1 md:max-w-4/5">
-          {contentVisible}
-        </div>
-      {/if}
-    </div>
-    {#if hasChildren}
-      <div class="absolute right-2 bottom-1 flex items-center gap-1">
-        <div class="text-base-content/70 text-sm italic">
-          {#if !isOpen}
-            en savoir plus
-          {:else}
-            masquer
-          {/if}
-        </div>
+        {#if summary}
+          <span
+            id={summaryId}
+            class="text-base-content/80 block text-sm leading-relaxed"
+          >
+            {summary}
+          </span>
+        {/if}
+      </span>
+    </span>
+    {#if interactive}
+      <span
+        class="text-base-content/70 flex shrink-0 items-center gap-1 pt-0.5 text-sm italic"
+      >
+        <span class="hidden sm:inline">
+          {isOpen ? "masquer" : "en savoir plus"}
+        </span>
         <ChevronDown
-          class={`text-base-content h-4 w-4 shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
+          class="size-4 transition-transform duration-200 motion-reduce:transition-none {isOpen
+            ? 'rotate-180'
+            : ''}"
+          aria-hidden="true"
         />
-      </div>
+      </span>
     {/if}
-  </button>
+  {/snippet}
 
   {#if hasChildren}
-    <div
-      id="collapse-content"
-      role="button"
-      tabindex="0"
-      class={`overflow-hidden transition-all duration-200 ${isOpen ? "opacity-100" : "max-h-0 opacity-0"} hover:cursor-pointer`}
+    <button
+      type="button"
+      class="hover:bg-base-300/30 focus-visible:ring-primary flex w-full items-start gap-3 p-4 text-left transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
       onclick={toggle}
-      onkeydown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          toggle();
-        }
-      }}
-      aria-label="Afficher/Masquer le contenu"
+      aria-expanded={isOpen}
+      aria-controls={contentId}
+      aria-label={visibleTitle ? undefined : "Aide"}
+      aria-labelledby={visibleTitle ? titleId : undefined}
+      aria-describedby={summary ? summaryId : undefined}
     >
-      <div class="text-base-content p-4 pt-0 text-sm">
-        {@render children?.()}
+      {@render headerBody(true)}
+    </button>
+
+    <div
+      id={contentId}
+      role="region"
+      aria-label={visibleTitle ? undefined : "Aide"}
+      aria-labelledby={visibleTitle ? titleId : undefined}
+      class="grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none {isOpen
+        ? 'grid-rows-[1fr]'
+        : 'grid-rows-[0fr]'}"
+    >
+      <div class="min-h-0 overflow-hidden" inert={!isOpen}>
+        <div class="prose prose-sm text-base-content max-w-none px-4 pb-4">
+          {@render children?.()}
+        </div>
       </div>
+    </div>
+  {:else}
+    <div class="flex w-full items-start gap-3 p-4 text-left">
+      {@render headerBody(false)}
     </div>
   {/if}
 </div>

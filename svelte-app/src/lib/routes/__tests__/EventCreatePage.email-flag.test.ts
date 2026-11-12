@@ -81,6 +81,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
     userName: "organisateur",
     isAuthenticated: true,
     isMobile: true,
+    isDesktop: true,
   },
 }));
 

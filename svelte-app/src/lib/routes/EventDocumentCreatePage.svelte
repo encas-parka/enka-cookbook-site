@@ -10,6 +10,7 @@
   import { fade } from "svelte/transition";
   import { Save } from "@lucide/svelte";
   import MarkdownEditorAdvanced from "$lib/components/MarkdownEditorAdvanced.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { route, searchParams } from "$lib/router";
@@ -158,13 +159,13 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
-  class="bg-base-200 min-h-lvh px-4 pt-4 pb-20 md:px-20"
+  class="bg-base-200 min-h-lvh"
   onkeydown={handleKeydown}
   role="region"
   tabindex="-1"
   transition:fade
 >
-  <div class="mx-auto mt-6 max-w-5xl">
+  <PageContent width="reading">
     <div class="space-y-4">
       <fieldset class="fieldset flex">
         <label class="input input-lg w-full">
@@ -214,7 +215,7 @@
         </p>
       </fieldset>
     </div>
-  </div>
+  </PageContent>
 
   <!-- Bouton flottant Créer (mobile uniquement) -->
   {#if hasUnsavedChanges && !isSaving}

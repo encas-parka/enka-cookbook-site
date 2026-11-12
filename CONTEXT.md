@@ -92,8 +92,8 @@ _Avoid_: hors service, HS
 _Avoid_: rupture, stock mort
 
 **Fiche de retour**:
-L'export Markdown de l'état de retour, reflétant la saisie en cours (déclarations non encore enregistrées) autant que l'état persisté.
-_Avoid_: bon de retour, inventaire de retour
+L'écran de déclaration de l'état du matériel rendu, item par item et en quantités — rendu, à réparer, manquant — complétée de notes de retour. L'export Markdown est l'export de cette fiche ; il reflète la saisie en cours (déclarations non encore enregistrées) autant que l'état persisté.
+_Avoid_: bon de retour, inventaire de retour, export (pour l'écran)
 
 ## Connectivité et synchronisation
 

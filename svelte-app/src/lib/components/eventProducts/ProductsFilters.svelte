@@ -14,6 +14,7 @@
   import { getProductTypeInfo } from "$lib/utils/products-display";
   import TimelineRange from "../ui/TimelineRange.svelte";
   import Fieldset from "../ui/Fieldset.svelte";
+  import FilterChips from "../ui/FilterChips.svelte";
   import { slide } from "svelte/transition";
   import { hoverHelp } from "@/lib/stores/GlobalState.svelte";
 
@@ -21,6 +22,12 @@
   const uniqueStores = $derived(productsStore.uniqueStores);
   const uniqueWho = $derived(productsStore.uniqueWho);
   const uniqueProductTypes = $derived(productsStore.uniqueProductTypes);
+  const productTypeItems = $derived(
+    uniqueProductTypes.map((type) => {
+      const info = getProductTypeInfo(type);
+      return { id: type, label: info.displayName, icon: info.icon };
+    }),
+  );
   const uniqueDeliveryDates = $derived(productsStore.uniqueDeliveryDates);
   const isSearchActive = $derived(productsStore.isSearchActive);
 
@@ -215,32 +222,15 @@
     <!-- Filtres par type, température, magasin et qui -->
     {#if uniqueProductTypes.length > 0}
       <Fieldset legend="Types & Température" iconComponent={Thermometer}>
-        <div class="mb-2 flex flex-wrap items-center gap-2" role="group">
-          <button
-            class="btn btn-sm uppercase {filters.selectedProductTypes.length ===
-            0
-              ? 'btn-secondary'
-              : 'btn-soft btn-secondary'}"
-            onclick={() => productsStore.clearTypeAndTemperatureFilters()}
-            type="button"
-          >
-            Tous
-          </button>
-          {#each uniqueProductTypes as type (type)}
-            {@const typeInfo = getProductTypeInfo(type)}
-            <button
-              class="btn btn-sm {filters.selectedProductTypes.length === 0
-                ? 'btn-soft btn-secondary'
-                : filters.selectedProductTypes.includes(type)
-                  ? 'btn-secondary'
-                  : 'btn-dash btn-secondary'}"
-              onclick={() => productsStore.toggleProductType(type)}
-            >
-              <typeInfo.icon class="mr-1 h-5 w-5" />
-              {typeInfo.displayName}
-            </button>
-          {/each}
-        </div>
+        <FilterChips
+          ariaLabel="Filtrer par type"
+          items={productTypeItems}
+          selected={filters.selectedProductTypes}
+          onToggle={(type) => productsStore.toggleProductType(type)}
+          allLabel="Tous"
+          allActive={filters.selectedProductTypes.length === 0}
+          onAll={() => productsStore.clearTypeAndTemperatureFilters()}
+        />
         <!-- Filtres température -->
         <div class="mt-4 opacity-60">Température :</div>
         <div

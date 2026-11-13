@@ -9,6 +9,8 @@
     legendSize?: string;
     legendFont?: string;
     iconSize?: number;
+    /** Nom stable de la section, exposé en `data-section` (seam de test). */
+    section?: string;
   }
   let {
     legend,
@@ -18,11 +20,13 @@
     legendSize = "text-base",
     legendFont = "font-medium",
     iconSize = 16,
+    section,
   }: Props = $props();
 </script>
 
 <fieldset
   class="text-sm {bgClass}  rounded-box border-neutral/20 border-y-2 p-4 md:border print:p-2"
+  data-section={section}
 >
   <legend
     class="fieldset-legend {legendFont} {bgClass} rounded-box border-neutral/20 text-base-content/80 border-t px-4 py-1 print:text-sm {legendSize}"

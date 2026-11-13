@@ -68,6 +68,7 @@
             class={getSortButtonClasses(option.field)}
             onclick={() => handleSortClick(option.field)}
             aria-label="Trier par {option.label}"
+            data-sort={option.field}
           >
             {#if option.icon}<ArrowDownAZ class="inline size-4" />{/if}
             {option.label}
@@ -89,6 +90,7 @@
           class="badge {badge.color} cursor-pointer gap-1 hover:opacity-80"
           onclick={() => onRemoveBadge(badge.id)}
           title="Retirer ce filtre"
+          data-filter-badge={badge.id}
         >
           {badge.label}
           <X class="h-3 w-3" />

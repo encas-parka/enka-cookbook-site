@@ -49,6 +49,18 @@ function recipe(
   return makeRecipeIndexEntry({ id, title, updated, createdBy });
 }
 
+/** Le CTA porteur d'une action nommée. */
+function action(
+  target: HTMLElement,
+  name: "view-all" | "create",
+): HTMLButtonElement {
+  const button = target.querySelector<HTMLButtonElement>(
+    `[data-action="${name}"]`,
+  );
+  if (!button) throw new Error(`Action « ${name} » introuvable`);
+  return button;
+}
+
 beforeEach(() => {
   navigateMock.mockClear();
   formatDateRelativeMock.mockClear();
@@ -121,12 +133,7 @@ describe("LatestRecipesCard", () => {
 
     expect(target.querySelectorAll('[role="button"]')).toHaveLength(0);
 
-    const buttons = Array.from(
-      target.querySelectorAll<HTMLButtonElement>("button"),
-    );
-    const create = buttons.at(-1);
-    if (!create) throw new Error("CTA de création introuvable");
-    create.click();
+    action(target, "create").click();
 
     expect(navigateMock).toHaveBeenCalledWith("/recipe/new");
   });
@@ -139,14 +146,8 @@ describe("LatestRecipesCard", () => {
 
     const target = mountSvelte(LatestRecipesCard, {});
 
-    const buttons = Array.from(
-      target.querySelectorAll<HTMLButtonElement>("button"),
-    );
-    const viewAll = buttons[0];
-    const create = buttons.at(-1);
-    if (!viewAll || !create) throw new Error("CTA introuvable");
-    viewAll.click();
-    create.click();
+    action(target, "view-all").click();
+    action(target, "create").click();
 
     expect(navigateMock).toHaveBeenCalledWith("/recipe/my");
     expect(navigateMock).toHaveBeenCalledWith("/recipe/new");

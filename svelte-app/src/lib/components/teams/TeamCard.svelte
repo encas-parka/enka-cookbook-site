@@ -92,7 +92,7 @@
     <div class="text-base-content/70 mt-2 flex items-center gap-4 text-sm">
       <div class="flex items-center gap-1">
         <Users class="h-4 w-4" />
-        <span
+        <span data-count="members"
           >{team.members.length} membre{team.members.length > 1
             ? "s"
             : ""}</span

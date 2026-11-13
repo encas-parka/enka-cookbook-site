@@ -91,6 +91,7 @@
   class="group card card-side border-base-200 bg-base-100 card-xs border text-left shadow-sm transition-all {canEdit
     ? 'hover:border-primary/50 cursor-pointer hover:shadow-md'
     : ''}"
+  data-materiel-card={materiel.id}
   role="button"
   tabindex={canEdit ? 0 : -1}
   onclick={() => canEdit && onEdit?.(materiel.id)}

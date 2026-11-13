@@ -87,7 +87,7 @@
         <h2 class="card-title mb-1">
           {showAllEvents ? "Tous vos événements" : "Invitations externes"}
         </h2>
-        <p class="text-base-content/60 text-sm">{subtitle}</p>
+        <p class="text-base-content/60 text-sm" data-subtitle>{subtitle}</p>
       </div>
     </div>
 

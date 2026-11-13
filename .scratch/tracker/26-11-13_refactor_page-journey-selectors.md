@@ -2,7 +2,7 @@
 > fichier (l'historique git est l'archive). Ce ticket remplace l'entrée de
 > backlog `26-11-13_debt_page-journey-selectors.md`.
 
-Status: open
+Status: done
 Type: refactor
 Source: revue de fin de run `26-11-11_audit-suite-tests` (13-11)
 Ancre: `svelte-app/src/lib/routes/__tests__/EventMaterielPage.journey.test.ts`
@@ -102,20 +102,20 @@ Chemins relatifs à `svelte-app/src/lib/`.
 
 ## Critères d'acceptation
 
-- [ ] `EventMaterielPage.journey` ne dépend plus des classes DaisyUI, des
+- [x] `EventMaterielPage.journey` ne dépend plus des classes DaisyUI, des
       libellés de filtres recopiés, des placeholders, du texte `Filtres` ni
       des légendes de section.
-- [ ] `MaterielPage.journey` ne dépend plus des classes `.card`/`.label-text`,
+- [x] `MaterielPage.journey` ne dépend plus des classes `.card`/`.label-text`,
       des libellés de states recopiés ni du texte `Filtres`.
-- [ ] `EventEditPage.journey` ne dépend plus du placeholder
+- [x] `EventEditPage.journey` ne dépend plus du placeholder
       `Nom de l'événement`.
-- [ ] Les sélecteurs de la « même famille » sont soit corrigés, soit
+- [x] Les sélecteurs de la « même famille » sont soit corrigés, soit
       explicitement documentés comme acceptés (avec la raison).
-- [ ] Les modifications de production sont limitées à l'accessibilité/sémantique ;
+- [x] Les modifications de production sont limitées à l'accessibilité/sémantique ;
       aucun comportement ne change.
-- [ ] `docs/svelte-app.md` § Canons porte la convention de sélecteur retenue
+- [x] `docs/svelte-app.md` § Canons porte la convention de sélecteur retenue
       (rôle/label/config stable ; copie tolérée comme localisateur seulement).
-- [ ] Suites ciblées vertes, `bun run check` vert, suite complète une fois au
+- [x] Suites ciblées vertes, `bun run check` vert, suite complète une fois au
       HEAD final ; commits path-scoped ; ticket supprimé à la clôture.
 
 ## Vérification
@@ -132,6 +132,24 @@ bunx vitest run   # une fois, au HEAD final
 
 Logs : `/tmp/agents/tests-selectors-<slug>.log`. Une commande une fois,
 sortie complète dans le log, puis lecture par `grep`/`tail`.
+
+## Décisions de mise en œuvre
+
+- **Même famille** : les cinq cas listés sont corrigés par le marqueur
+  minimal, pas repoussés — `data-action` sur les CTA (`LatestRecipesCard`,
+  `EventCard`), `data-subtitle` sur le compteur d'`ExternalEventsCard`,
+  `data-count` sur les compteurs de `TeamCard` et `EventRecipeCard`. Le test
+  « invité » d'`EventCard` asserte désormais l'action rendue, plus un simple
+  compte de boutons.
+- **RSVP** : conservé tel quel. Les boutons sont visés par leur nom
+  d'action (« Accepter », « Refuser »), un localisateur d'accessibilité
+  tolérable au sens du canon ; aucune assertion de copie n'y subsiste.
+- **Marqueurs exposés** : `Fieldset` (`data-section`), `CheckboxBadge`
+  (`data-value`), `EventMaterielControls` (`data-sort`, `data-filter-badge`),
+  `EventMaterielGroupCard` (`data-materiel-group` + `role="heading"`),
+  `MaterielCard` (`data-materiel-card`). Le titre de groupe garde son
+  apparence : `role="heading"` plutôt qu'un `h3` (pas de changement
+  typographique).
 
 ## Références
 

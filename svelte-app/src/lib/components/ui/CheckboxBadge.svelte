@@ -16,6 +16,8 @@
     badge?: string | null;
     size?: "xs" | "sm" | "lg" | "md";
     title?: string; // Tooltip optionnel
+    /** Valeur métier de la case, exposée en `data-value` (jamais en `value`). */
+    value?: string;
     onchange: () => void;
   }
 
@@ -29,6 +31,7 @@
     badge = null,
     size = "sm",
     title,
+    value,
     onchange,
   }: Props = $props();
 
@@ -109,6 +112,7 @@
   <input
     type="checkbox"
     class="checkbox {sizeClass} bg-base-100"
+    data-value={value}
     {checked}
     {onchange}
     {disabled}

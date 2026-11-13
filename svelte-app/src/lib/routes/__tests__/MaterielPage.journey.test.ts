@@ -66,7 +66,6 @@ import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { makeMaterielRecord } from "$lib/stores/__tests__/harness/fixtures";
-import { getMaterielDisplayStateShortLabel } from "$lib/utils/materiel.utils";
 import type { MaterielDisplayState } from "$lib/types/materiel.types";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import MaterielPage from "../MaterielPage.svelte";
@@ -82,25 +81,22 @@ const ALL_STATES: MaterielDisplayState[] = [
 
 /** Noms des cartes de l'inventaire, triés pour ignorer l'ordre des groupes. */
 function cardNames(target: HTMLElement): string[] {
-  return Array.from(target.querySelectorAll(".card h3"))
+  return Array.from(target.querySelectorAll("[data-materiel-card] h3"))
     .map((heading) => heading.textContent?.trim() ?? "")
     .filter(Boolean)
     .sort();
 }
 
-/** L'input checkbox porté par le libellé court d'un état dérivé. */
+/** L'input checkbox d'un état dérivé, désigné par sa valeur métier. */
 function stateCheckbox(
   target: HTMLElement,
   state: MaterielDisplayState,
 ): HTMLInputElement {
-  const label = getByText(
-    target,
-    ".label-text",
-    getMaterielDisplayStateShortLabel(state),
+  const input = target.querySelector<HTMLInputElement>(
+    `fieldset[data-section="state"] input[data-value="${state}"]`,
   );
-  const input = label.closest("label")?.querySelector("input");
   if (!input) throw new Error(`Checkbox de l'état « ${state} » introuvable`);
-  return input as HTMLInputElement;
+  return input;
 }
 
 async function seedAndMount(): Promise<HTMLElement> {
@@ -132,7 +128,7 @@ async function seedAndMount(): Promise<HTMLElement> {
   const target = mountSvelte(MaterielPage);
   await waitForCondition(
     () =>
-      target.textContent?.includes("Filtres") === true &&
+      target.querySelector('fieldset[data-section="type"]') !== null &&
       cardNames(target).length === 3,
     "page inventaire rendue",
     800,

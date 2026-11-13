@@ -99,6 +99,7 @@ import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
+import { getMaterielTypeConfig } from "$lib/utils/materiel.utils";
 import EventMaterielPage from "../EventMaterielPage.svelte";
 
 /** Sème l'événement côté serveur ET dans Dexie (bridge liveQuery → store). */
@@ -116,41 +117,35 @@ async function seedEvent(): Promise<void> {
 
 /** Noms des groupes rendus, dans l'ordre du DOM. */
 function headerNames(target: HTMLElement): string[] {
-  return Array.from(target.querySelectorAll("div.card.card-xs"))
-    .map(
-      (card) =>
-        card.querySelector("span.text-base.font-medium")?.textContent?.trim() ??
-        "",
-    )
+  return Array.from(
+    target.querySelectorAll('[data-materiel-group] [role="heading"]'),
+  )
+    .map((heading) => heading.textContent?.trim() ?? "")
     .filter(Boolean);
 }
 
-/** L'input checkbox porté par le libellé d'un badge de filtre. */
-function filterCheckbox(
-  target: HTMLElement,
-  label: string,
-  scope?: HTMLElement,
-): HTMLInputElement {
-  const span = Array.from(
-    (scope ?? target).querySelectorAll(".label-text"),
-  ).find((candidate) => candidate.textContent?.trim() === label);
-  const input = span?.closest("label")?.querySelector("input");
-  if (!input) throw new Error(`Filtre « ${label} » introuvable`);
-  return input as HTMLInputElement;
+/** Le fieldset d'une facette (type, status, who, where). */
+function filterSection(target: HTMLElement, section: string): HTMLElement {
+  const fieldset = target.querySelector<HTMLElement>(
+    `fieldset[data-section="${section}"]`,
+  );
+  if (!fieldset)
+    throw new Error(`Section de filtre « ${section} » introuvable`);
+  return fieldset;
 }
 
-/** Le fieldset d'une section de facettes (Type, Statut, Qui ?, Où ?). */
-function filterSection(target: HTMLElement, legend: string): HTMLElement {
-  const fieldset = Array.from(target.querySelectorAll("legend"))
-    .find((candidate) => candidate.textContent?.trim() === legend)
-    ?.closest("fieldset");
-  if (!fieldset) throw new Error(`Section « ${legend} » introuvable`);
-  return fieldset;
+/** La checkbox d'une facette, désignée par sa valeur métier. */
+function filterCheckbox(scope: HTMLElement, value: string): HTMLInputElement {
+  const input = scope.querySelector<HTMLInputElement>(
+    `input[data-value="${value}"]`,
+  );
+  if (!input) throw new Error(`Filtre « ${value} » introuvable`);
+  return input;
 }
 
 function searchInput(target: HTMLElement): HTMLInputElement {
   const input = target.querySelector<HTMLInputElement>(
-    'input[placeholder="Rechercher..."]',
+    'input[aria-label="Rechercher dans le matériel"]',
   );
   if (!input) throw new Error("Recherche introuvable");
   return input;
@@ -199,7 +194,7 @@ describe("EventMaterielPage — parcours de page", () => {
     expect(headerNames(target)).toEqual(["Ampoule"]);
 
     const addConfirmed = target.querySelector<HTMLButtonElement>(
-      'button[title="Ajouter une allocation confirmée"]',
+      'button[aria-label="Ajouter une allocation confirmée"]',
     );
     if (!addConfirmed) throw new Error("Action d'allocation introuvable");
     addConfirmed.click();
@@ -207,14 +202,14 @@ describe("EventMaterielPage — parcours de page", () => {
 
     await waitForCondition(
       () =>
-        target.querySelector('input[placeholder="Personne responsable"]') !==
+        target.querySelector('input[aria-label="Personne responsable"]') !==
         null,
       "modale d'allocation ouverte",
       400,
       flushSync,
     );
     const who = target.querySelector<HTMLInputElement>(
-      'input[placeholder="Personne responsable"]',
+      'input[aria-label="Personne responsable"]',
     )!;
     setInputValue(who, "Gérard");
 
@@ -289,27 +284,27 @@ describe("EventMaterielPage — parcours de page", () => {
     // Tri par type (défaut) : dish avant electronic.
     expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
 
-    const sortBy = (label: string) => {
+    const sortBy = (field: "type" | "name" | "where") => {
       const button = target.querySelector<HTMLButtonElement>(
-        `button[aria-label="Trier par ${label}"]`,
+        `button[data-sort="${field}"]`,
       );
-      if (!button) throw new Error(`Tri « ${label} » introuvable`);
+      if (!button) throw new Error(`Tri « ${field} » introuvable`);
       button.click();
       flushSync();
     };
 
-    sortBy("Abc");
+    sortBy("name");
     expect(headerNames(target)).toEqual(["Ampoule", "Verres"]);
 
-    sortBy("Type");
+    sortBy("type");
     expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
 
     // Lieu : « Cave » avant « Réserve ».
-    sortBy("Lieu");
+    sortBy("where");
     expect(headerNames(target)).toEqual(["Ampoule", "Verres"]);
 
     // Le snippet addAction de la barre de contrôles est rendu pour un éditeur.
-    expect(target.querySelector('[role="button"]')).not.toBeNull();
+    expect(target.querySelector('[data-action="add-materiel"]')).not.toBeNull();
   });
 
   it("cocher un type filtre la liste et produit un badge retirable", async () => {
@@ -331,11 +326,9 @@ describe("EventMaterielPage — parcours de page", () => {
     ]);
     const target = await mountPage();
     // Sans filtre actif, aucune rangée de badges n'est rendue.
-    expect(
-      target.querySelectorAll('button[title="Retirer ce filtre"]'),
-    ).toHaveLength(0);
+    expect(target.querySelectorAll("[data-filter-badge]")).toHaveLength(0);
 
-    filterCheckbox(target, "Électronique").click();
+    filterCheckbox(filterSection(target, "type"), "electronic").click();
     flushSync();
     await waitForCondition(
       () => headerNames(target).join("|") === "Ampoule",
@@ -344,12 +337,16 @@ describe("EventMaterielPage — parcours de page", () => {
       flushSync,
     );
     // La case reste cochée : son état vient de l'état de filtre du parent.
-    expect(filterCheckbox(target, "Électronique").checked).toBe(true);
+    expect(
+      filterCheckbox(filterSection(target, "type"), "electronic").checked,
+    ).toBe(true);
 
     const badge = target.querySelector<HTMLButtonElement>(
-      'button[title="Retirer ce filtre"]',
+      '[data-filter-badge="type:electronic"]',
     );
-    expect(badge?.textContent).toContain("Électronique");
+    expect(badge?.textContent).toContain(
+      getMaterielTypeConfig("electronic").label,
+    );
     badge!.click();
     flushSync();
 
@@ -380,7 +377,7 @@ describe("EventMaterielPage — parcours de page", () => {
     ]);
     const target = await mountPage();
 
-    filterCheckbox(target, "Électronique").click();
+    filterCheckbox(filterSection(target, "type"), "electronic").click();
     flushSync();
     await waitForCondition(
       () => headerNames(target).join("|") === "Ampoule",
@@ -391,12 +388,10 @@ describe("EventMaterielPage — parcours de page", () => {
     // À un seul filtre, la remise à zéro globale n'est pas proposée.
     expect(queryByText(target, "button", "Réinitialiser")).toBeNull();
 
-    filterCheckbox(target, "Vaisselle").click();
+    filterCheckbox(filterSection(target, "type"), "dish").click();
     flushSync();
     await waitForCondition(
-      () =>
-        target.querySelectorAll('button[title="Retirer ce filtre"]').length ===
-        2,
+      () => target.querySelectorAll("[data-filter-badge]").length === 2,
       "second filtre actif",
       400,
       flushSync,
@@ -408,15 +403,14 @@ describe("EventMaterielPage — parcours de page", () => {
     await waitForCondition(
       () =>
         headerNames(target).length === 2 &&
-        target.querySelectorAll('button[title="Retirer ce filtre"]').length ===
-          0,
+        target.querySelectorAll("[data-filter-badge]").length === 0,
       "remise à zéro des filtres",
       400,
       flushSync,
     );
 
     // Le bouton « Effacer » du panneau de filtres remet aussi à zéro.
-    filterCheckbox(target, "Électronique").click();
+    filterCheckbox(filterSection(target, "type"), "electronic").click();
     flushSync();
     await waitForCondition(
       () => headerNames(target).join("|") === "Ampoule",
@@ -429,8 +423,7 @@ describe("EventMaterielPage — parcours de page", () => {
     await waitForCondition(
       () =>
         headerNames(target).length === 2 &&
-        target.querySelectorAll('button[title="Retirer ce filtre"]').length ===
-          0,
+        target.querySelectorAll("[data-filter-badge]").length === 0,
       "remise à zéro par Effacer",
       400,
       flushSync,
@@ -457,8 +450,8 @@ describe("EventMaterielPage — parcours de page", () => {
     const target = await mountPage();
 
     // Aucun item n'a de qui/où : les sections vides ne se rendent pas.
-    expect(queryByText(target, "legend", "Qui ?")).toBeNull();
-    expect(queryByText(target, "legend", "Où ?")).toBeNull();
+    expect(target.querySelector('fieldset[data-section="who"]')).toBeNull();
+    expect(target.querySelector('fieldset[data-section="where"]')).toBeNull();
 
     setInputValue(searchInput(target), "amp");
     expect(headerNames(target)).toEqual(["Ampoule"]);
@@ -488,7 +481,7 @@ describe("EventMaterielPage — parcours de page", () => {
     ]);
     const target = await mountPage();
 
-    filterCheckbox(target, "À vérifier").click();
+    filterCheckbox(filterSection(target, "status"), "to_check").click();
     flushSync();
     await waitForCondition(
       () => headerNames(target).join("|") === "Ampoule",
@@ -497,7 +490,7 @@ describe("EventMaterielPage — parcours de page", () => {
       flushSync,
     );
 
-    filterCheckbox(target, "À vérifier").click();
+    filterCheckbox(filterSection(target, "status"), "to_check").click();
     flushSync();
     await waitForCondition(
       () => headerNames(target).join("|") === "Verres|Ampoule",
@@ -529,10 +522,12 @@ describe("EventMaterielPage — parcours de page", () => {
     const target = await mountPage();
 
     // Les facettes existent : des valeurs sont présentes dans les items.
-    expect(getByText(target, "legend", "Qui ?")).toBeTruthy();
-    expect(getByText(target, "legend", "Où ?")).toBeTruthy();
+    expect(target.querySelector('fieldset[data-section="who"]')).not.toBeNull();
+    expect(
+      target.querySelector('fieldset[data-section="where"]'),
+    ).not.toBeNull();
 
-    filterCheckbox(target, "Personne").click();
+    filterCheckbox(filterSection(target, "who"), "__none__").click();
     flushSync();
     await waitForCondition(
       () => headerNames(target).join("|") === "Verres",
@@ -541,7 +536,7 @@ describe("EventMaterielPage — parcours de page", () => {
       flushSync,
     );
 
-    filterCheckbox(target, "Personne").click();
+    filterCheckbox(filterSection(target, "who"), "__none__").click();
     flushSync();
     await waitForCondition(
       () => headerNames(target).join("|") === "Verres|Ampoule",
@@ -550,8 +545,8 @@ describe("EventMaterielPage — parcours de page", () => {
       flushSync,
     );
 
-    // « À trouver » existe aussi comme statut : scoper à la section Où ?.
-    filterCheckbox(target, "À trouver", filterSection(target, "Où ?")).click();
+    // « À trouver » existe aussi comme statut : scoper à la section where.
+    filterCheckbox(filterSection(target, "where"), "__none__").click();
     flushSync();
     await waitForCondition(
       () => headerNames(target).join("|") === "Verres",

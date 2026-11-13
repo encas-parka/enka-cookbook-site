@@ -144,7 +144,7 @@
       >
         <div class="text-base-content/80 flex items-center gap-2 py-2 text-lg">
           <Users class="h-4 w-4" />
-          <span>{formatPlates(recipePlates)}</span>
+          <span data-count="plates">{formatPlates(recipePlates)}</span>
         </div>
         <div class="flex flex-wrap gap-1">
           {#if recipe.serveHot}

@@ -76,7 +76,10 @@
   }
 </script>
 
-<div class="card border-base-200 bg-base-100 card-xs border shadow-sm">
+<div
+  class="card border-base-200 bg-base-100 card-xs border shadow-sm"
+  data-materiel-group={header.id}
+>
   <div class="card-body">
     <!-- Header row -->
     <div class="flex flex-wrap items-center gap-3">
@@ -89,8 +92,10 @@
             />
 
             <!-- Name -->
-            <span class="truncate text-base font-medium"
-              >{header.name || ""}</span
+            <span
+              class="truncate text-base font-medium"
+              role="heading"
+              aria-level={2}>{header.name || ""}</span
             >
             {#if canEdit}
               <button

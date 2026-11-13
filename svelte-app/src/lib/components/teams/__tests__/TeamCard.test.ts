@@ -71,6 +71,13 @@ function mountCard(team = makeTeam({ members: [ME, MARION] })) {
   return { target, onClick };
 }
 
+/** Le compteur de membres de la carte, isolé du reste du texte. */
+function memberCount(target: HTMLElement): string {
+  return (
+    target.querySelector('[data-count="members"]')?.textContent?.trim() ?? ""
+  );
+}
+
 beforeEach(() => {
   vi.restoreAllMocks();
   teamsStoreMock.leaveTeam.mockClear();
@@ -89,13 +96,13 @@ describe("TeamCard", () => {
 
     expect(target.textContent).toContain("Team One");
     expect(target.textContent).toContain("Les marmitons");
-    expect(target.textContent).toMatch(/\b2\b/);
+    expect(memberCount(target)).toMatch(/^2\b/);
   });
 
   it("un seul membre : le compte affiche 1", () => {
     const { target } = mountCard(makeTeam({ members: [ME] }));
 
-    expect(target.textContent).toMatch(/\b1\b/);
+    expect(memberCount(target)).toMatch(/^1\b/);
   });
 
   it("le clic carte remonte team.id", () => {

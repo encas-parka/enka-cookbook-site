@@ -78,18 +78,20 @@
       type="text"
       class="input w-full"
       placeholder="Rechercher..."
+      aria-label="Rechercher dans le matériel"
       bind:value={filters.search}
       {disabled}
     />
   </div>
 
   <!-- Types -->
-  <Fieldset legend="Type" iconComponent={Package}>
+  <Fieldset legend="Type" section="type" iconComponent={Package}>
     <div class="flex flex-wrap gap-3">
       {#each availableTypes as type (type)}
         <CheckboxBadge
           checked={filters.types.includes(type)}
           label={getTypeLabel(type)}
+          value={type}
           onchange={() => toggleArrayItem(filters.types, type)}
           {disabled}
           color="secondary"
@@ -100,12 +102,13 @@
   </Fieldset>
 
   <!-- Statuts -->
-  <Fieldset legend="Statut" iconComponent={CircleDot}>
+  <Fieldset legend="Statut" section="status" iconComponent={CircleDot}>
     <div class="flex flex-wrap gap-3">
       {#each availableStatuses as status (status)}
         <CheckboxBadge
           checked={filters.statuses.includes(status)}
           label={getStatusLabel(status)}
+          value={status}
           onchange={() => toggleArrayItem(filters.statuses, status)}
           {disabled}
           color="secondary"
@@ -117,12 +120,13 @@
 
   <!-- Who (Personne) -->
   {#if availableWho.length > 0}
-    <Fieldset legend="Qui ?" iconComponent={User}>
+    <Fieldset legend="Qui ?" section="who" iconComponent={User}>
       <div class="flex flex-wrap gap-3">
         <!-- Option "Personne" (sans who) -->
         <CheckboxBadge
           checked={filters.who.includes("__none__")}
           label="Personne"
+          value="__none__"
           onchange={() => toggleArrayItem(filters.who, "__none__")}
           {disabled}
           color="warning"
@@ -132,6 +136,7 @@
           <CheckboxBadge
             checked={filters.who.includes(who)}
             label={who}
+            value={who}
             onchange={() => toggleArrayItem(filters.who, who)}
             {disabled}
             color="secondary"
@@ -144,12 +149,13 @@
 
   <!-- Where (Lieu) -->
   {#if availableWhere.length > 0}
-    <Fieldset legend="Où ?" iconComponent={MapPin}>
+    <Fieldset legend="Où ?" section="where" iconComponent={MapPin}>
       <div class="flex flex-wrap gap-3">
         <!-- Option "À trouver" (sans where) -->
         <CheckboxBadge
           checked={filters.where.includes("__none__")}
           label="À trouver"
+          value="__none__"
           onchange={() => toggleArrayItem(filters.where, "__none__")}
           {disabled}
           color="warning"
@@ -159,6 +165,7 @@
           <CheckboxBadge
             checked={filters.where.includes(where)}
             label={where}
+            value={where}
             onchange={() => toggleArrayItem(filters.where, where)}
             {disabled}
             color="secondary"

@@ -464,7 +464,12 @@
 
 {#snippet addDropDown()}
   <div class="dropdown dropdown-end ms-auto">
-    <div tabindex="0" role="button" class="btn btn-primary btn-sm">
+    <div
+      tabindex="0"
+      role="button"
+      class="btn btn-primary btn-sm"
+      data-action="add-materiel"
+    >
       <Plus class="size-4" />
       Ajouter
       <ChevronDown size={14} class="opacity-50" />

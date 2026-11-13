@@ -141,6 +141,13 @@ function titleButton(target: HTMLElement): HTMLButtonElement {
   return button as HTMLButtonElement;
 }
 
+/** Le champ d'édition du titre, nommé pour l'accessibilité. */
+function titleInput(target: HTMLElement): HTMLInputElement | null {
+  return target.querySelector<HTMLInputElement>(
+    'input[aria-label="Nom de l\'événement"]',
+  );
+}
+
 describe("EventEditPage — parcours d'édition", () => {
   beforeEach(async () => {
     await resetSessionRealtime("logout");
@@ -163,9 +170,7 @@ describe("EventEditPage — parcours d'édition", () => {
     expect(title.disabled).toBe(true);
     title.click();
     flushSync();
-    expect(
-      target.querySelector('input[placeholder="Nom de l\'événement"]'),
-    ).toBeNull();
+    expect(titleInput(target)).toBeNull();
 
     const addMeal = getByText(
       target,
@@ -194,9 +199,7 @@ describe("EventEditPage — parcours d'édition", () => {
     title.click();
     flushSync();
 
-    const nameInput = target.querySelector<HTMLInputElement>(
-      'input[placeholder="Nom de l\'événement"]',
-    );
+    const nameInput = titleInput(target);
     if (!nameInput) throw new Error("Champ nom introuvable");
     nameInput.focus();
     flushSync();

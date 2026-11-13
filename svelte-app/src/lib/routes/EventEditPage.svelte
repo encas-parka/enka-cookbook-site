@@ -1122,6 +1122,7 @@
                     onblur={() => (editingTitle = false)}
                     disabled={!canEdit}
                     placeholder="Nom de l'événement"
+                    aria-label="Nom de l'événement"
                   />
                 {:else}
                   <button

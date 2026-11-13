@@ -121,6 +121,7 @@
           min="1"
           bind:value={quantity}
           placeholder="Quantité"
+          aria-label="Quantité"
           class="grow"
           required
         />
@@ -153,6 +154,7 @@
           type="text"
           bind:value={who}
           placeholder="Personne responsable"
+          aria-label="Personne responsable"
           class="grow"
         />
       </label>
@@ -167,6 +169,7 @@
           type="text"
           bind:value={where}
           placeholder="Lieu de stockage"
+          aria-label="Lieu de stockage"
           class="grow"
         />
       </label>
@@ -178,6 +181,7 @@
         rows="2"
         bind:value={notes}
         placeholder="Notes supplémentaires..."
+        aria-label="Notes supplémentaires"
         class="textarea w-full"
         maxlength="255"></textarea>
     </fieldset>

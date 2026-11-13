@@ -109,6 +109,7 @@
       class="btn btn-link btn-sm"
       onclick={viewAllRecipes}
       title="Voir toutes les recettes"
+      data-action="view-all"
     >
       Voir tout
       <ArrowRight class="size-4" />
@@ -144,7 +145,11 @@
 
   <!-- Bouton création rapide -->
   <div class="mt-auto flex justify-end">
-    <button class="btn btn-primary sm:btn-sm" onclick={createNewRecipe}>
+    <button
+      class="btn btn-primary sm:btn-sm"
+      onclick={createNewRecipe}
+      data-action="create"
+    >
       <BookOpen class="mr-2 h-4 w-4" />
       Créer une recette
     </button>

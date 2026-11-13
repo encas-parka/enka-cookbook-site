@@ -77,6 +77,13 @@ function mountCard(props: Record<string, unknown> = {}) {
   });
 }
 
+/** Le compteur de couverts de la carte, isolé du reste du texte. */
+function plates(target: HTMLElement): string {
+  return (
+    target.querySelector('[data-count="plates"]')?.textContent?.trim() ?? ""
+  );
+}
+
 afterEach(() => cleanupSvelte());
 
 describe("EventRecipeCard", () => {
@@ -106,13 +113,13 @@ describe("EventRecipeCard", () => {
       mealRecipe: { recipeUuid: "recipe0000000001", plates: 80, typeR: "plat" },
     });
 
-    expect(target.textContent).toMatch(/\b80\b/);
+    expect(plates(target)).toMatch(/\b80\b/);
   });
 
   it("à défaut, les parts de la recette servent de couverts", () => {
     const target = mountCard({ recipe: makeRecipe({ plate: 100 }) });
 
-    expect(target.textContent).toMatch(/\b100\b/);
+    expect(plates(target)).toMatch(/\b100\b/);
   });
 
   it("la date et le moment du repas s'affichent", () => {

@@ -76,12 +76,13 @@
   </div>
 
   <!-- Types -->
-  <Fieldset legend="Type" iconComponent={Package}>
+  <Fieldset legend="Type" section="type" iconComponent={Package}>
     <div class="flex flex-wrap gap-3">
       {#each availableTypes as type (type)}
         <CheckboxBadge
           checked={filters.types.includes(type)}
           label={getTypeLabel(type)}
+          value={type}
           onchange={() => toggleArrayItem(filters.types, type)}
           {disabled}
           color="secondary"
@@ -92,12 +93,13 @@
   </Fieldset>
 
   <!-- Lieux -->
-  <Fieldset legend="Lieu" iconComponent={MapPin}>
+  <Fieldset legend="Lieu" section="location" iconComponent={MapPin}>
     <div class="flex flex-wrap gap-3">
       {#each availableLocations as location (location)}
         <CheckboxBadge
           checked={filters.locations.includes(location)}
           label={location}
+          value={location}
           onchange={() => toggleArrayItem(filters.locations, location)}
           {disabled}
           color="secondary"
@@ -108,12 +110,13 @@
   </Fieldset>
 
   <!-- États dérivés -->
-  <Fieldset legend="État" iconComponent={AlertCircle}>
+  <Fieldset legend="État" section="state" iconComponent={AlertCircle}>
     <div class="flex flex-wrap gap-3">
       {#each availableDisplayStates as status (status)}
         <CheckboxBadge
           checked={filters.statuses.includes(status)}
           label={getMaterielDisplayStateShortLabel(status)}
+          value={status}
           onchange={() => toggleArrayItem(filters.statuses, status)}
           {disabled}
           color="secondary"

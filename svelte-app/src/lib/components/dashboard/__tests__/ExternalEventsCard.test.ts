@@ -80,7 +80,7 @@ function mountCard(events = [EXTERNAL_EVENT, TEAM_EVENT, DECLINED_EVENT]) {
 
 /** Le compteur d'en-tête dérivé du jeu de données affiché. */
 function counter(target: HTMLElement): string {
-  return target.querySelector("h2 + p")?.textContent?.trim() ?? "";
+  return target.querySelector("[data-subtitle]")?.textContent?.trim() ?? "";
 }
 
 function toggleButton(target: HTMLElement): HTMLButtonElement {

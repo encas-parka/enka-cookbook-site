@@ -49,23 +49,24 @@ describe("EventCard", () => {
       contributorStatus: null,
     });
 
-    const actions = Array.from(target.querySelectorAll("button"));
-    expect(actions.length).toBeGreaterThan(0);
-
-    actions[0].click();
+    const edit = target.querySelector<HTMLButtonElement>(
+      'button[data-action="edit"]',
+    );
+    if (!edit) throw new Error("Action d'édition introuvable");
+    edit.click();
 
     expect(navigateMock).toHaveBeenCalledTimes(1);
     expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}`);
   });
 
-  it("invité : la carte garde la variante complète", () => {
+  it("invité : la carte garde ses actions (variante complète)", () => {
     const target = mountSvelte(EventCard, {
       event: EVENT,
       variant: "row",
       contributorStatus: "invited",
     });
 
-    expect(target.querySelectorAll("button").length).toBeGreaterThan(0);
+    expect(target.querySelector('button[data-action="edit"]')).not.toBeNull();
   });
 
   it("clic carte : navigation vers le détail", () => {

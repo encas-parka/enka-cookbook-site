@@ -136,6 +136,7 @@
       <div class="mt-6 flex flex-wrap justify-center gap-2 sm:justify-end">
         <button
           class="btn btn-outline btn-secondary btn-sm"
+          data-action="edit"
           onclick={(e) => {
             e.stopPropagation();
             navigate(`/event/${event.id}`);

@@ -1,7 +1,7 @@
 # 03 — Fusionner les tests feuilles
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 02
 
 ## Goal
@@ -16,26 +16,47 @@ rapport de run (mapping feuille → parent laissé par le ticket 02).
 
 ## Acceptance criteria
 
-- [ ] `eventMateriel/__tests__/EventMaterielControls.test.ts` → assertion
+> **13-11 — résolu.** Les neuf feuilles sont supprimées ; aucune n'est
+> conservée. Mapping as-built et preuves de rouge : `../run.md` § 03.
+> Commits : `77f14a10` (page matériel event + CheckboxBadge), `cb684946`
+> (TeamFormFields, RadioBadge/Group, Suggestions), `4878469d` (RetryNotice,
+> MaterielFilters + nouveau parcours `MaterielPage`). Typecheck 223 fichiers /
+> 0 erreur à chaque tier.
+>
+> Assertions de présentation retirées sans report (gate ADR 0004) : classe
+> `btn-active`, libellé « Filtres : », compteurs de caractères, bandeau
+> admins, badge numérique, tooltip, coche/trait discontinu, titre
+> `Suggestions`. Branches `disabled` sans chemin de production mesuré,
+> retirées : `RadioBadge`/`RadioBadgeGroup` (`MaterielForm` ne passe jamais
+> `loading = true`) et `EventMaterielFilters` (chargement transitoire de la
+> page, sans conséquence de données). La branche `disabled` de
+> `CheckboxBadge` reste couverte par `BtnGroupCheck` ; celle de `RetryNotice`
+> par la relance en vol.
+>
+> **`[!]` Suggestions** : `maxSuggestions` et `disabled` sont portés par des
+> parents réels (`MaterielForm`, `AddProductModal` via `StoreInput`) ; la prop
+> `title` n'a aucun parent de production (prop morte) et n'est plus assertée.
+
+- [x] `eventMateriel/__tests__/EventMaterielControls.test.ts` → assertion
       tri/filtre dans le test de page matériel.
-- [ ] `eventMateriel/__tests__/EventMaterielFilters.test.ts` → assertion
+- [x] `eventMateriel/__tests__/EventMaterielFilters.test.ts` → assertion
       d'état des filtres dans le test de page matériel.
-- [ ] `teamMatos/__tests__/MaterielFilters.test.ts` → assertion de filtre dans
+- [x] `teamMatos/__tests__/MaterielFilters.test.ts` → assertion de filtre dans
       le test de page matériel d'équipe.
-- [ ] `teams/__tests__/TeamFormFields.test.ts` → assertion de binding dans
+- [x] `teams/__tests__/TeamFormFields.test.ts` → assertion de binding dans
       `TeamDetailModal` / `CreateTeamModal`.
-- [ ] `ui/__tests__/CheckboxBadge.test.ts` → assertion coché/onchange dans un
+- [x] `ui/__tests__/CheckboxBadge.test.ts` → assertion coché/onchange dans un
       parent (filtre ou formulaire).
-- [ ] `ui/__tests__/RadioBadge.test.ts` → couvert par `RadioBadgeGroup`/parent.
-- [ ] `ui/__tests__/RadioBadgeGroup.test.ts` → assertion de sélection dans le
+- [x] `ui/__tests__/RadioBadge.test.ts` → couvert par `RadioBadgeGroup`/parent.
+- [x] `ui/__tests__/RadioBadgeGroup.test.ts` → assertion de sélection dans le
       parent filtre.
-- [ ] `ui/__tests__/RetryNotice.test.ts` → états d'erreur des cartes/pages déjà
+- [x] `ui/__tests__/RetryNotice.test.ts` → états d'erreur des cartes/pages déjà
       couverts ; vérifier avant suppression.
-- [ ] `ui/__tests__/Suggestions.test.ts` → max/disabled/titre dans
+- [!] `ui/__tests__/Suggestions.test.ts` → max/disabled/titre dans
       `AutocompleteInput`.
-- [ ] Chaque suppression est justifiée dans le rapport par l'assertion parente
+- [x] Chaque suppression est justifiée dans le rapport par l'assertion parente
       et une preuve de rouge sans le comportement.
-- [ ] Suites ciblées vertes, `bun run check` vert, commits path-scoped,
+- [x] Suites ciblées vertes, `bun run check` vert, commits path-scoped,
       attestation.
 
 ## Notes
@@ -45,3 +66,9 @@ rapport de run (mapping feuille → parent laissé par le ticket 02).
   sous un autre nom).
 - Un fichier feuille peut rester si le parent ne peut pas porter le contrat
   sans devenir artificiel ; le justifier dans le rapport.
+- `AutocompleteInput` n'est pas le parent de `Suggestions` (erreur d'audit) :
+  les vrais parents sont `StoreInput`/`WhoInput` (via `AddProductModal` et les
+  modales produits), `MaterielForm` et `InviteMembersForm` — ce dernier
+  importait `Suggestions` sans le rendre (import mort retiré, `10761c94`).
+- `MaterielFilters` importait `RadioBadgeGroup` sans le rendre : import mort
+  retiré au même commit ; le seul parent réel du groupe est `MaterielForm`.

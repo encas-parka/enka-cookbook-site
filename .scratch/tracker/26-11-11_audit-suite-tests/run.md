@@ -9,7 +9,8 @@
 
 ## État du monde
 
-- **HEAD** : `4075ab5b` (`docs(tracker): record documents suite verification at head`) ; base `89f9032b` ; seed `1dd2979a`.
+- **HEAD** : `10761c94` (chore imports) avant le commit de ce rapport —
+  tickets 01–03 posés ; base `89f9032b`.
 - **WIP utilisateur commité hors tickets** : de `78ab9c3b` à `b601e3af`
   (9 commits, après le tier 1 `64e590d9`) — cadres de page, barre d'onglets
   event (`78ab9c3b`), `FilterChips`, aide contextuelle, cycle de vie des
@@ -27,7 +28,7 @@
   ici ; suite complète **déférée au portail**.
 - Tickets : 01 résolu (`9e1324b9`, `ed486a14`, `ca04e72d`) ; 02 résolu
   (`64e590d9`, `f8ada471`, `31445db6`, `13f6a227`, `9910f19b`, `d65d8fbf`,
-  `4075ab5b`) ; 03 débloqué.
+  `4075ab5b`) ; 03 résolu (`77f14a10`, `cb684946`, `4878469d`, `10761c94`).
 - Pas de push, pas de deploy.
 
 ## Faits et décisions
@@ -56,7 +57,7 @@
 |---|---|---|
 | 01 | Réécrire les assertions de copie (10 fichiers) | résolu |
 | 02 | Tests de page / parcours (2–3) | résolu (édition, matériel, RSVP ; `[!]` documents) |
-| 03 | Fusionner les tests feuilles (9 fichiers) | débloqué par 02 |
+| 03 | Fusionner les tests feuilles (9 fichiers) | résolu |
 
 Ordre : 01 → 02 → 03.
 
@@ -152,19 +153,73 @@ Ordre : 01 → 02 → 03.
 | `ui/RadioBadge` | sélection unique dans le groupe (coche/trait = présentation) | `teamMatos/__tests__/MaterielForm.test.ts` (existant, à compléter : il n'asserte pas encore le groupe) |
 | `ui/RadioBadgeGroup` | cliquer un item sélectionne son id ; disabled | `teamMatos/__tests__/MaterielForm.test.ts` (à compléter) |
 | `ui/RetryNotice` | état d'erreur → `Réessayer` → reprise (message = copie, click-through) | `routes/__tests__/EventDocumentsPage.init-failure.test.ts`, `EventTodosPage.init-failure.test.ts` (existants) |
-| `ui/Suggestions` | **correction d'audit confirmée** : parent ≠ `AutocompleteInput`. Parents réels : `StoreInput`/`WhoInput` (via `EventMaterielForm`), `AddProductModal`, `InviteMembersForm`, `MaterielForm`. Aucun ne pinte `maxSuggestions`/`disabled` : ticket 03 ajoute ces assertions à un parent ou garde la feuille | `eventMateriel/__tests__/EventMaterielForm.test.ts` / `teams/__tests__/InviteMembersForm.test.ts` / `eventProducts/__tests__/AddProductModal.test.ts` |
+| `ui/Suggestions` | **correction d'audit confirmée** : parent ≠ `AutocompleteInput`. Parents réels : `StoreInput`/`WhoInput` (via `EventMaterielForm`), `AddProductModal`, `InviteMembersForm`, `MaterielForm`. Aucun ne peint `maxSuggestions`/`disabled` : ticket 03 ajoute ces assertions à un parent ou garde la feuille | `eventMateriel/__tests__/EventMaterielForm.test.ts` / `teams/__tests__/InviteMembersForm.test.ts` / `eventProducts/__tests__/AddProductModal.test.ts` |
+
+> **As-built (03)** : deux erreurs dans ce mapping — `InviteMembersForm`
+> importe `Suggestions` sans le rendre (pas un parent) et `EventMaterielForm`
+> utilise `MaterielNameSuggest`, pas `StoreInput`/`WhoInput`. `MaterielFilters`
+> importe `RadioBadgeGroup` sans le rendre : le seul parent réel du groupe est
+> `MaterielForm`. Voir le mapping as-built du § 03.
 
 - **`FilterChips` ne supersède pas les feuilles.** Le nouveau primitif contrôlé
   (testé par `ui/__tests__/FilterChips.test.ts`) sert les facettes de
   `ProductsFilters` et `LoanFilters`, mais `CheckboxBadge` reste utilisé dans
   `EventMaterielFilters`, `EventTodoItem`, `RecipeFilters`, `MaterielFilters`,
   `LoanMaterielFilters`, `LoanFilters` et `BtnGroupCheck` ; `RadioBadgeGroup`
-  reste utilisé dans `MaterielForm` et `MaterielFilters`. Aucune des deux
+  reste utilisé dans `MaterielForm` (seul parent réel ; `MaterielFilters`
+  l'importait sans le rendre, import mort retiré au 03). Aucune des deux
   feuilles ne peut être supprimée au motif que `FilterChips` existe.
 - **Suites et logs** : 3 fichiers / 8 tests verts —
   `/tmp/agents/tests-02-all.log` ; pages documents existantes 3 fichiers /
   6 tests verts — `/tmp/agents/tests-02-docs.log` ; typecheck `223 fichiers,
   0 erreur` — `/tmp/agents/check-02.log`.
+
+### 03 — Fusionner les tests feuilles (résolu)
+
+- **Neuf feuilles supprimées, aucune conservée.** Chaque assertion parente a
+  été ajoutée (ou vérifiée) avant la suppression, puis le comportement a été
+  cassé dans le composant pour prouver le rouge du parent, puis restauré
+  (fichiers source identiques à HEAD après restauration, vérifié par `git diff`).
+- **Mapping as-built** — feuille → assertion parente → fichier parent →
+  preuve de rouge :
+
+| Feuille | Assertion parente | Fichier parent | Preuve de rouge |
+|---|---|---|---|
+| `eventMateriel/EventMaterielControls` | tri type/nom/lieu réordonne ; `Réinitialiser` absent à 1 filtre, présent à 2 et opérant ; `addAction` rendu ; badges retirables | `routes/__tests__/EventMaterielPage.journey.test.ts` | `tests-03-tier1-red.log` |
+| `eventMateriel/EventMaterielFilters` | recherche filtre ; type/statut/qui/où filtrent ; case cochée ; sections vides absentes ; `Effacer` restaure | idem | idem |
+| `teamMatos/MaterielFilters` | six états proposés ; un état filtre puis se retire ; cumul (OU) ; `Effacer` restaure | `routes/__tests__/MaterielPage.journey.test.ts` (nouveau) | `tests-03-tier3-red.log`, `tests-03-tier3-red-reset.log` |
+| `teams/TeamFormFields` | nom/description/ville dans le payload ; Entrée ; pas d'`isPublic` ; champs verrouillés non-owner | `teams/__tests__/CreateTeamModal.test.ts`, `TeamDetailModal.test.ts` | `tests-03-tier2-red1.log` |
+| `ui/CheckboxBadge` | coché, délégation unique, désactivé ; onchange → filtre appliqué | `ui/__tests__/BtnGroupCheck.test.ts`, `EventMaterielPage.journey.test.ts` | `tests-03-tier1-red.log` |
+| `ui/RadioBadge` | sélection unique dans le groupe → type du payload | `teamMatos/__tests__/MaterielForm.test.ts` | `tests-03-tier2-red1.log` |
+| `ui/RadioBadgeGroup` | clic sélectionne l'id → type du payload | idem | `tests-03-tier2-red2.log` |
+| `ui/RetryNotice` | message + relance ; bouton verrouillé pendant la relance (`deferFetch`) | `routes/__tests__/EventTodosPage.init-failure.test.ts`, `EventDocumentsPage.init-failure.test.ts` | `tests-03-tier3-red.log` |
+| `ui/Suggestions` | clic → champ lieu/magasin ; `maxSuggestions` défaut 15 ; valeur courante désactivée | `teamMatos/__tests__/MaterielForm.test.ts`, `eventProducts/__tests__/AddProductModal.test.ts` | `tests-03-tier2-red3.log`, `tests-03-tier2-red4.log` |
+
+- **Assertions retirées au gate ADR 0004** (présentation, sans conséquence) :
+  classe `btn-active`, libellé « Filtres : », compteurs de caractères,
+  bandeau admins, badge numérique, tooltip, coche/trait discontinu, titre de
+  `Suggestions`.
+- **Branches `disabled` sans chemin de production** : `RadioBadge`/
+  `RadioBadgeGroup` (`MaterielForm` ne passe jamais `loading = true` — aucune
+  affectation mesurée ; `MaterielFilters` importait le groupe sans le rendre)
+  et `EventMaterielFilters` (le parent page ne passe que le `loading`
+  transitoire ; filtrer pendant le chargement n'a pas de conséquence de
+  données). `CheckboxBadge.disabled` reste couvert par `BtnGroupCheck` ;
+  `RetryNotice.retrying` par la relance en vol des todos.
+- **`Suggestions` : `[!]` sur le `title`** — aucun parent de production ne
+  passe `title` (prop morte) ; l'assertion de copie est retirée.
+  `maxSuggestions` est porté par le défaut de `MaterielForm` (20 lieux →
+  15 puces) et `disabled` par la valeur courante de `StoreInput` dans
+  `AddProductModal`.
+- **Imports morts corrigés** (`10761c94`) : `RadioBadgeGroup` dans
+  `MaterielFilters.svelte` et `Suggestions` dans `InviteMembersForm.svelte`
+  n'étaient importés par aucun template.
+- **Suites et logs** : tier 1 — 2 fichiers / 12 tests verts
+  (`/tmp/agents/tests-03-tier1-green.log`) ; tier 2 — 4 fichiers / 34 tests
+  (`...-tier2-green.log`) ; tier 3 — 3 fichiers / 4 tests
+  (`...-tier3-green.log`, documents inclus) ; chore — 2 fichiers / 14 tests
+  (`...-chore.log`). Typecheck `223 fichiers, 0 erreur` à chaque tier
+  (`check-03-tier1.log` … `check-03-tier3.log`).
 
 ## Constats différés
 
@@ -187,3 +242,8 @@ Ordre : 01 → 02 → 03.
   layout, tier 1 nettoyé des restes documents, mapping ticket 03 requalifié.
   Commits `f8ada471`, `31445db6`, `13f6a227`. Ticket passé `resolved` avec
   `[!]` documents (fieldset supprimé par `32510452`).
+- **13-11** — Ticket 03 : les neuf feuilles fusionnées en trois tiers,
+  preuves de rouge par composant, aucune feuille conservée. Commits
+  `77f14a10`, `cb684946`, `4878469d`, puis `10761c94` (imports morts).
+  Parcours `MaterielPage.journey.test.ts` créé pour la seam inventaire ;
+  ticket passé `resolved`.

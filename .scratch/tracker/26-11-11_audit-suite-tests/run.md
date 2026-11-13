@@ -9,8 +9,9 @@
 
 ## État du monde
 
-- **HEAD** : `10761c94` (chore imports) avant le commit de ce rapport —
-  tickets 01–03 posés ; base `89f9032b`.
+- **HEAD final** : ce commit de rapport, après `4a50c069` ; base
+  `89f9032b`. Commits du run : `77f14a10`, `cb684946`, `4878469d`,
+  `10761c94`, `2125c79c`, `0a0d2acc`, `18380937`, `0f2d5b0d`, `4a50c069`.
 - **WIP utilisateur commité hors tickets** : de `78ab9c3b` à `b601e3af`
   (9 commits, après le tier 1 `64e590d9`) — cadres de page, barre d'onglets
   event (`78ab9c3b`), `FilterChips`, aide contextuelle, cycle de vie des
@@ -22,13 +23,16 @@
   `.scratch/tracker/26-11-12_emprunts-cycle-de-vie/implementation-notes.md` —
   laissé tel quel, non commité.
 - **Arbre** : propre hors ce doc utilisateur ; aucun claim WIP.
-- **Canon ciblé** : 3 fichiers de parcours `routes` (`2 + 4 + 2` tests, verts),
-  3 suites documents existantes (6 tests, vertes), typecheck complet
-  **223 fichiers / 0 erreur**. Les tests du WIP utilisateur ne sont pas rejoués
-  ici ; suite complète **déférée au portail**.
+- **Canon complet à HEAD final** : **194 fichiers / 1508 tests / 157,5 s**
+  (`/tmp/agents/tests-03-full.log`) — mesure de revue 1506 tests / 165 s
+  avant les deux assertions ajoutées. Typecheck **223 fichiers / 0 erreur**
+  (`check-03-review-fix.log`). Cycles : 0 nouveau runtime.
+- **Comptes de parcours** : `EventEditPage.journey` 2, `EventMaterielPage.journey`
+  7, `EventLayout.rsvp-journey` 2, `MaterielPage.journey` 2.
 - Tickets : 01 résolu (`9e1324b9`, `ed486a14`, `ca04e72d`) ; 02 résolu
   (`64e590d9`, `f8ada471`, `31445db6`, `13f6a227`, `9910f19b`, `d65d8fbf`,
-  `4075ab5b`) ; 03 résolu (`77f14a10`, `cb684946`, `4878469d`, `10761c94`).
+  `4075ab5b`) ; 03 résolu (`77f14a10`, `cb684946`, `4878469d`, `10761c94`,
+  `18380937`, `0f2d5b0d`, `4a50c069`).
 - Pas de push, pas de deploy.
 
 ## Faits et décisions
@@ -86,7 +90,7 @@ Ordre : 01 → 02 → 03.
   parties ; la tâche faite est couverte par la bascule `done → todo`
   (`updateTodo { status: "todo" }`), le sous-effectif par le compteur `0/2`.
 - **`null` vs `0` renforcé** : `PriceInput` et `QuantityInput` ont gagné un
-  cas « zéro saisi = 0, pas null » (5 et 8 tests). `ConfirmModal` passe de 6
+  cas « zéro saisi = 0, pas null » (5 et 7 tests). `ConfirmModal` passe de 6
   à 4 tests (libellés personnalisables et variant `danger` retirés).
 - **Aucun seam parent nécessaire.** Les 10 fichiers se réécrivent sur place ;
   les CTA `LatestRecipesCard` et les boutons `ConfirmModal` sont adressés par
@@ -193,24 +197,26 @@ Ordre : 01 → 02 → 03.
 | `ui/RadioBadge` | sélection unique dans le groupe → type du payload | `teamMatos/__tests__/MaterielForm.test.ts` | `tests-03-tier2-red1.log` |
 | `ui/RadioBadgeGroup` | clic sélectionne l'id → type du payload | idem | `tests-03-tier2-red2.log` |
 | `ui/RetryNotice` | message + relance ; bouton verrouillé pendant la relance (`deferFetch`) | `routes/__tests__/EventTodosPage.init-failure.test.ts`, `EventDocumentsPage.init-failure.test.ts` | `tests-03-tier3-red.log` |
-| `ui/Suggestions` | clic → champ lieu/magasin ; `maxSuggestions` défaut 15 ; valeur courante désactivée | `teamMatos/__tests__/MaterielForm.test.ts`, `eventProducts/__tests__/AddProductModal.test.ts` | `tests-03-tier2-red3.log`, `tests-03-tier2-red4.log` |
+| `ui/Suggestions` | clic → champ lieu/magasin ; `maxSuggestions` défaut 15 ; chemin `Infinity` (20 types) ; valeur courante désactivée ; toutes les puces de type désactivées pendant une soumission en vol | `teamMatos/__tests__/MaterielForm.test.ts`, `eventProducts/__tests__/AddProductModal.test.ts` | `tests-03-tier2-red3.log`, `tests-03-tier2-red4.log`, `tests-03-review-red-disabled.log`, `tests-03-review-red-cap.log` |
 
 - **Assertions retirées au gate ADR 0004** (présentation, sans conséquence) :
   classe `btn-active`, libellé « Filtres : », compteurs de caractères,
   bandeau admins, badge numérique, tooltip, coche/trait discontinu, titre de
   `Suggestions`.
-- **Branches `disabled` sans chemin de production** : `RadioBadge`/
-  `RadioBadgeGroup` (`MaterielForm` ne passe jamais `loading = true` — aucune
-  affectation mesurée ; `MaterielFilters` importait le groupe sans le rendre)
-  et `EventMaterielFilters` (le parent page ne passe que le `loading`
-  transitoire ; filtrer pendant le chargement n'a pas de conséquence de
-  données). `CheckboxBadge.disabled` reste couvert par `BtnGroupCheck` ;
-  `RetryNotice.retrying` par la relance en vol des todos.
-- **`Suggestions` : `[!]` sur le `title`** — aucun parent de production ne
-  passe `title` (prop morte) ; l'assertion de copie est retirée.
-  `maxSuggestions` est porté par le défaut de `MaterielForm` (20 lieux →
-  15 puces) et `disabled` par la valeur courante de `StoreInput` dans
-  `AddProductModal`.
+- **Branches `disabled`** : `EventMaterielFilters.disabled` est atteignable
+  (page en chargement) mais sans conséquence de données — non asserté.
+  `RadioBadge`/`RadioBadgeGroup` : aucun parent ne passe `disabled = true`
+  (`MaterielForm` ne modifie jamais `loading` ; `MaterielFilters` importait le
+  groupe sans le rendre) — non asserté. `CheckboxBadge.disabled` est couvert
+  par `BtnGroupCheck` ; `RetryNotice.retrying` par la relance en vol des
+  todos ; `Suggestions.disabled` global par `AddProductModal` pendant une
+  soumission en vol.
+- **`Suggestions`** : `maxSuggestions` est porté par le défaut de
+  `MaterielForm` (20 lieux → 15 puces) et par le chemin `Infinity`
+  d'`AddProductModal` (20 types → 20 puces) ; `disabled` global couvert
+  pendant la soumission (write en vol), valeur courante désactivée dans
+  `StoreInput`. **`[!]` sur le `title`** : aucun parent de production ne le
+  passe (prop morte), l'assertion de copie est retirée.
 - **Imports morts corrigés** (`10761c94`) : `RadioBadgeGroup` dans
   `MaterielFilters.svelte` et `Suggestions` dans `InviteMembersForm.svelte`
   n'étaient importés par aucun template.
@@ -218,8 +224,22 @@ Ordre : 01 → 02 → 03.
   (`/tmp/agents/tests-03-tier1-green.log`) ; tier 2 — 4 fichiers / 34 tests
   (`...-tier2-green.log`) ; tier 3 — 3 fichiers / 4 tests
   (`...-tier3-green.log`, documents inclus) ; chore — 2 fichiers / 14 tests
-  (`...-chore.log`). Typecheck `223 fichiers, 0 erreur` à chaque tier
-  (`check-03-tier1.log` … `check-03-tier3.log`).
+  (`...-chore.log`) ; revue — 4 fichiers / 24 tests (`...-review-fix.log`) ;
+  suite complète 194 / 1508 (`...-full.log`). Typecheck `223 fichiers,
+  0 erreur` à chaque tier et à la revue.
+- **Revue de fin de run** (`18380937`, `0f2d5b0d`, `4a50c069`) :
+  `Suggestions.disabled` global et chemin `Infinity` couverts au parent
+  (`AddProductModal`), preuves de rouge
+  `tests-03-review-red-disabled.log` / `...-red-cap.log` ; set complet des
+  options de type asserté dans `MaterielForm` — 8 libellés réels (la consigne
+  de revue disait « les 4 ») ; imports morts `pbDate`/`T0` retirés
+  d'`EventEditPage.journey` ; référence de ticket retirée du commentaire
+  `RecipeAlternatives` (intention conservée) ; canons : « état dérivé **à
+  conséquence** » restauré, pièges `LeftPanel` desktop et `EventEditPage`
+  mode édition/dirty ajoutés. Comptes corrigés : `QuantityInput` 7 (pas 8),
+  « 10 fichiers de copie » (pas 9) dans le plan d'audit et le backlog.
+- **Commits 03** : `77f14a10`, `cb684946`, `4878469d`, `10761c94`,
+  `18380937`, `0f2d5b0d`, `4a50c069`.
 
 ## Constats différés
 
@@ -247,3 +267,9 @@ Ordre : 01 → 02 → 03.
   `77f14a10`, `cb684946`, `4878469d`, puis `10761c94` (imports morts).
   Parcours `MaterielPage.journey.test.ts` créé pour la seam inventaire ;
   ticket passé `resolved`.
+- **13-11** — Revue de fin de run : couverture `Suggestions` complétée au
+  parent (`disabled` global pendant la soumission, chemin `Infinity`),
+  set complet des options de type, hygiène des imports/commentaires,
+  canons complétés (`à conséquence`, pièges `LeftPanel` et `EventEditPage`).
+  Commits `18380937`, `0f2d5b0d`, `4a50c069` + ce rapport ; suite complète
+  194 / 1508 / 157,5 s.

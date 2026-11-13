@@ -33,7 +33,7 @@ localisée (copie, granularité feuille, harnais). Déjà fait : resetState
 consolidé, fabrique `eventsStore` + 5 pages migrées, gate de valeur dans
 l'ADR 0004.
 
-**Suite** — P1 : réécrire les 9 fichiers de copie, fusionner les 9 feuilles
+**Suite** — P1 : réécrire les 10 fichiers de copie, fusionner les 9 feuilles
 après assertion parente, ajouter 2–3 tests de page. P2 : outlier
 `QuickAddEventCatalogModal` (10,7 s), `isolate: false` avec test de pollution.
 Ne pas supprimer de tests pour la vitesse.

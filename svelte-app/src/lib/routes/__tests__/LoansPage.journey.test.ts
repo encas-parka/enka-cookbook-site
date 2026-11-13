@@ -1,0 +1,350 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * LoansPage — parcours de la liste des réservations.
+ *
+ * Contrats : le défaut actionnable masque retours et annulations ; les
+ * facettes les révèlent ; « Mes réservations » filtre sur le responsable ;
+ * annulation et suppression passent par une confirmation ; l'action de
+ * création est portée par la navbar.
+ *
+ * Seam : vraie page, vrai store, vrai pb-sync et Dexie, transport PB factice.
+ * Sont doublés : routeur, session, équipes, navbar et toasts.
+ */
+
+const NAV = vi.hoisted(() => ({
+  config: null as { title?: string; actions?: unknown } | null,
+}));
+
+vi.mock("$lib/router", () => ({
+  route: {
+    params: { teamId: "t12team00000001" },
+    pathname: "/dashboard/loans/t12team00000001",
+  },
+  navigate: vi.fn(),
+  navigateTo: vi.fn(),
+  p: (path: string) => path,
+  searchParams: { get: () => null, set: () => {} },
+  blockNavigation: vi.fn(() => vi.fn()),
+}));
+
+vi.mock("$lib/stores/GlobalState.svelte", () => ({
+  globalState: {
+    userId: "t12user00000001",
+    userName: "Camille",
+    isAuthenticated: true,
+    isDesktop: true,
+  },
+}));
+
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: {
+    myTeams: [{ id: "t12team00000001", name: "Team One" }],
+    getTeamById: () => undefined,
+  },
+}));
+
+vi.mock("$lib/stores/NavBarStore.svelte", () => ({
+  navBarStore: {
+    setConfig: (config: { title?: string; actions?: unknown }) => {
+      NAV.config = config;
+    },
+    get actions() {
+      return NAV.config?.actions;
+    },
+  },
+}));
+
+vi.mock("$lib/services/toast.service.svelte", async () => {
+  const { mockToastService } = await import("$lib/test/toast-stub");
+  return mockToastService();
+});
+
+vi.mock("pocketbase", async () => {
+  const { FakePocketBase } =
+    await import("$lib/stores/__tests__/harness/stub-pb");
+  return { default: FakePocketBase };
+});
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { flushSync } from "svelte";
+import {
+  mountSvelte,
+  cleanupSvelte,
+  getByText,
+  queryByText,
+} from "$lib/test/mount-svelte";
+import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
+import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
+import { resetTestState } from "$lib/stores/__tests__/harness/reset";
+import {
+  makeLoanRecord,
+  makeMaterielRecord,
+  TEST_TEAM_ID,
+} from "$lib/stores/__tests__/harness/fixtures";
+import { addCalendarDays, todayInputDate } from "$lib/utils/date-helpers";
+import { materielStore } from "$lib/stores/MaterielStore.svelte";
+import { navigateTo } from "$lib/router";
+import type { Materiel, MaterielLoan } from "$lib/types/pb";
+import LoansPage from "../LoansPage.svelte";
+import NavActionsProbe from "./NavActionsProbe.svelte";
+
+const TODAY = todayInputDate();
+const TOMORROW = addCalendarDays(TODAY, 1);
+const IN_FIVE_DAYS = addCalendarDays(TODAY, 5);
+const FIVE_DAYS_AGO = addCalendarDays(TODAY, -5);
+const TWO_DAYS_AGO = addCalendarDays(TODAY, -2);
+
+let loanSeq = 0;
+function nextLoanId(): string {
+  loanSeq += 1;
+  return `t12loan${String(loanSeq).padStart(8, "0")}`;
+}
+
+function upcomingLoan(overrides: Partial<MaterielLoan> = {}): MaterielLoan {
+  return makeLoanRecord({
+    id: nextLoanId(),
+    startDate: TOMORROW,
+    endDate: IN_FIVE_DAYS,
+    responsibleId: "t12user00000001",
+    responsibleName: "Alice",
+    ownerId: TEST_TEAM_ID,
+    ...overrides,
+  });
+}
+
+async function seedAndMount(
+  loans: MaterielLoan[],
+  materiels: Materiel[] = [makeMaterielRecord({ quantity: 12 })],
+): Promise<HTMLElement> {
+  currentFakePb().seed("materiel", materiels);
+  currentFakePb().seed("materiel_loan", loans);
+  await materielStore.initialize();
+  await waitForTick(5);
+
+  const target = mountSvelte(LoansPage);
+  await waitForCondition(
+    () => target.textContent?.includes("Filtres") === true,
+    "leftbar rendue",
+    800,
+    flushSync,
+  );
+  return target;
+}
+
+function checkboxFor(target: HTMLElement, label: string): HTMLInputElement {
+  const labelEl = Array.from(target.querySelectorAll("label")).find((el) =>
+    el.textContent?.includes(label),
+  );
+  const input = labelEl?.querySelector<HTMLInputElement>(
+    'input[type="checkbox"]',
+  );
+  if (!input) throw new Error(`Case « ${label} » introuvable`);
+  return input;
+}
+
+async function toggleFilter(target: HTMLElement, label: string): Promise<void> {
+  checkboxFor(target, label).click();
+  flushSync();
+  await waitForTick(2);
+  flushSync();
+}
+
+describe("LoansPage — filtres et actions du cycle de vie", () => {
+  beforeEach(async () => {
+    loanSeq = 0;
+    NAV.config = null;
+    await resetTestState({
+      stores: [materielStore],
+      sessionStorage: true,
+    });
+  });
+
+  afterEach(() => {
+    cleanupSvelte();
+  });
+
+  it("le défaut actionnable montre les prêts actifs et masque les archives", async () => {
+    const active = upcomingLoan({ responsibleName: "Alice" });
+    const returned = upcomingLoan({
+      responsibleName: "Bob",
+      status: "completed",
+      returnedAt: `${TODAY}T09:00:00.000Z`,
+    });
+    const canceled = upcomingLoan({
+      responsibleName: "Cara",
+      status: "canceled",
+    });
+
+    const target = await seedAndMount([active, returned, canceled]);
+    await waitForCondition(
+      () => target.textContent?.includes("Alice") === true,
+      "prêt actif rendu",
+      800,
+      flushSync,
+    );
+
+    expect(target.textContent).toContain("Alice");
+    expect(target.textContent).not.toContain("Bob");
+    expect(target.textContent).not.toContain("Cara");
+    expect(queryByText(target, ".badge", "Retourné")).toBeNull();
+    expect(queryByText(target, ".badge", "Annulée")).toBeNull();
+  });
+
+  it("les facettes Retourné et Annulée révèlent les archives", async () => {
+    const returned = upcomingLoan({
+      responsibleName: "Bob",
+      status: "completed",
+      returnedAt: `${TODAY}T09:00:00.000Z`,
+    });
+    const canceled = upcomingLoan({
+      responsibleName: "Cara",
+      status: "canceled",
+    });
+    const target = await seedAndMount([returned, canceled]);
+
+    await toggleFilter(target, "Retourné");
+    await toggleFilter(target, "Annulée");
+    expect(target.textContent).toContain("Bob");
+    expect(target.textContent).toContain("Cara");
+  });
+
+  it("« Mes réservations » ne garde que le responsable courant", async () => {
+    const mine = upcomingLoan({ responsibleName: "Alice" });
+    const other = upcomingLoan({
+      responsibleName: "Benoit",
+      responsibleId: "t12user00000002",
+    });
+    const target = await seedAndMount([mine, other]);
+    await waitForCondition(
+      () => target.textContent?.includes("Benoit") === true,
+      "les deux prêts rendus",
+      800,
+      flushSync,
+    );
+
+    await toggleFilter(target, "Mes réservations");
+    expect(target.textContent).toContain("Alice");
+    expect(target.textContent).not.toContain("Benoit");
+  });
+
+  it("l'annulation passe par une confirmation puis persiste canceled", async () => {
+    const loan = upcomingLoan({ responsibleName: "Alice" });
+    const target = await seedAndMount([loan]);
+    await waitForCondition(
+      () => target.textContent?.includes("Annuler") === true,
+      "action d'annulation rendue",
+      800,
+      flushSync,
+    );
+
+    getByText(target, "button", "Annuler").click();
+    flushSync();
+    expect(target.textContent).toContain("Annuler la réservation");
+
+    getByText(target, "button", "Confirmer l'annulation").click();
+    await waitForCondition(
+      () => currentFakePb().records("materiel_loan")[0]?.status === "canceled",
+      "statut annulé persisté",
+      800,
+      flushSync,
+    );
+    expect(target.textContent).not.toContain("Alice");
+  });
+
+  it("la suppression n'est proposée qu'aux annulées, dans le menu secondaire", async () => {
+    const canceled = upcomingLoan({
+      responsibleName: "Cara",
+      status: "canceled",
+    });
+    const target = await seedAndMount([canceled]);
+
+    // Aucune action destructive sur un prêt actif.
+    expect(target.textContent).not.toContain("Supprimer");
+
+    await toggleFilter(target, "Annulée");
+    await waitForCondition(
+      () => target.textContent?.includes("Cara") === true,
+      "archive rendue",
+      800,
+      flushSync,
+    );
+    expect(target.textContent).toContain("Supprimer");
+    expect(target.querySelector('[title="Exporter en Markdown"]')).toBeNull();
+
+    getByText(target, "button", "Supprimer").click();
+    flushSync();
+    expect(target.textContent).toContain("Supprimer la réservation");
+
+    const confirmButtons = Array.from(target.querySelectorAll("button")).filter(
+      (button) => button.textContent?.trim() === "Supprimer",
+    );
+    confirmButtons.at(-1)?.click();
+    await waitForCondition(
+      () => currentFakePb().records("materiel_loan").length === 0,
+      "suppression persistée",
+      800,
+      flushSync,
+    );
+  });
+
+  it("l'état vide filtré invite à réinitialiser", async () => {
+    const returned = upcomingLoan({
+      responsibleName: "Bob",
+      status: "completed",
+      returnedAt: `${TODAY}T09:00:00.000Z`,
+    });
+    const target = await seedAndMount([returned]);
+    await waitForCondition(
+      () =>
+        target.textContent?.includes("Aucune réservation pour ces filtres") ===
+        true,
+      "état vide filtré",
+      800,
+      flushSync,
+    );
+    expect(
+      getByText(target, "button", "Réinitialiser les filtres"),
+    ).toBeTruthy();
+  });
+
+  it("« Voir la réservation » ouvre le dossier sur l'onglet réservation", async () => {
+    const returned = upcomingLoan({
+      responsibleName: "Bob",
+      status: "completed",
+      returnedAt: `${TODAY}T09:00:00.000Z`,
+    });
+    const target = await seedAndMount([returned]);
+
+    await toggleFilter(target, "Retourné");
+    await waitForCondition(
+      () => target.textContent?.includes("Bob") === true,
+      "archive rendue",
+      800,
+      flushSync,
+    );
+
+    vi.mocked(navigateTo).mockClear();
+    getByText(target, "button", "Voir la réservation").click();
+    expect(navigateTo).toHaveBeenCalledWith(
+      `/dashboard/loans/${TEST_TEAM_ID}/loan/${returned.id}`,
+      { search: { tab: "reservation" } },
+    );
+  });
+
+  it("la navbar porte l'action de création de réservation", async () => {
+    await seedAndMount([upcomingLoan()]);
+    expect(NAV.config?.title).toBe("Team One");
+    expect(typeof NAV.config?.actions).toBe("function");
+
+    vi.mocked(navigateTo).mockClear();
+    const probe = mountSvelte(NavActionsProbe);
+    getByText(probe, "button", "Nouvelle réservation").click();
+    expect(navigateTo).toHaveBeenCalledWith(
+      `/dashboard/loans/${TEST_TEAM_ID}/new`,
+    );
+  });
+});

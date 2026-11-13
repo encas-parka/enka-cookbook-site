@@ -1,37 +1,59 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  /**
+   * Liste des réservations : leftbar de filtres (phase, responsable, retours
+   * avec pertes/casses), tri par urgence, actions contextuelles par phase et
+   * création depuis la navbar.
+   */
   import { fade } from "svelte/transition";
-  import { Plus, Users, LoaderCircle } from "@lucide/svelte";
+  import { Plus, Users } from "@lucide/svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import LoanCard from "$lib/components/teamMatos/LoanCard.svelte";
+  import LoanFilters from "$lib/components/teamMatos/loan/LoanFilters.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
+  import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { route, navigate, navigateTo } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import {
+    countLoansByPhase,
+    filterLoans,
+    isLoanInScope,
+    resetLoanFilters,
+    sortLoansByUrgency,
+    type LoanFilters as LoanFiltersState,
+  } from "$lib/utils/loan-list.utils";
+  import { getLoanPhase } from "$lib/utils/loan-lifecycle";
 
-  // État de la page
   let activeTeamId = $state<string | null>(null);
   let isRedirecting = $state(false);
+  let filters = $state<LoanFiltersState>(resetLoanFilters());
+  let pendingCancelId = $state<string | null>(null);
+  let pendingDeleteId = $state<string | null>(null);
 
-  // Ouvrir la page de création d'emprunt
   function openCreateLoanPage() {
     if (!activeTeamId) return;
     navigateTo(`/dashboard/loans/${activeTeamId}/new`);
   }
 
-  // Ouvrir le dossier d'un emprunt (modification, fiche de retour)
   function openLoanDossier(loanId: string) {
     if (!activeTeamId) return;
     navigateTo(`/dashboard/loans/${activeTeamId}/loan/${loanId}`);
   }
 
-  // Ouvrir la fiche de retour (onglet du dossier emprunt)
+  function openReservationView(loanId: string) {
+    if (!activeTeamId) return;
+    navigateTo(`/dashboard/loans/${activeTeamId}/loan/${loanId}`, {
+      search: { tab: "reservation" },
+    });
+  }
+
   function openReturnForm(loanId: string) {
     if (!activeTeamId) return;
     navigateTo(`/dashboard/loans/${activeTeamId}/loan/${loanId}`, {
@@ -39,227 +61,255 @@
     });
   }
 
-  // Actions sur les emprunts
+  function openAdjustReturn(loanId: string) {
+    if (!activeTeamId) return;
+    navigateTo(`/dashboard/loans/${activeTeamId}/loan/${loanId}`, {
+      search: { tab: "reservation" },
+    });
+  }
+
+  function openAnnounceLate(loanId: string) {
+    if (!activeTeamId) return;
+    navigateTo(`/dashboard/loans/${activeTeamId}/loan/${loanId}`, {
+      search: { tab: "return", announce: "1" },
+    });
+  }
+
   async function handleAcceptLoan(loanId: string) {
     if (!allowWrite()) return;
     try {
       await materielStore.acceptLoan(loanId);
-      toastService.success("Emprunt accepté avec succès");
+      toastService.success("Réservation confirmée");
     } catch (error) {
       reportActionError(error, { context: "LoansPage.accept" });
     }
   }
 
-  async function handleCancelLoan(loanId: string) {
+  async function confirmCancelLoan() {
+    if (!pendingCancelId) return;
     if (!allowWrite()) return;
+    const loanId = pendingCancelId;
+    const pendingLoan = materielStore.getLoanById(loanId);
+    const phase = pendingLoan ? getLoanPhase(pendingLoan) : null;
+    pendingCancelId = null;
     try {
       await materielStore.cancelLoan(loanId);
-      toastService.success("Emprunt annulé avec succès");
+      toastService.success(
+        phase === "asked" ? "Réservation retirée" : "Réservation annulée",
+      );
     } catch (error) {
       reportActionError(error, { context: "LoansPage.cancel" });
     }
   }
 
-  async function handleCompleteLoan(loanId: string) {
+  async function confirmDeleteLoan() {
+    if (!pendingDeleteId) return;
     if (!allowWrite()) return;
-    try {
-      await materielStore.completeLoan(loanId);
-      toastService.success("Emprunt terminé avec succès");
-    } catch (error) {
-      reportActionError(error, { context: "LoansPage.complete" });
-    }
-  }
-
-  async function handleDeleteLoan(loanId: string) {
-    if (!allowWrite()) return;
+    const loanId = pendingDeleteId;
+    pendingDeleteId = null;
     try {
       await materielStore.deleteLoan(loanId);
-      toastService.success("Emprunt supprimé avec succès");
+      toastService.success("Réservation supprimée");
     } catch (error) {
       reportActionError(error, { context: "LoansPage.delete" });
     }
   }
 
-  // Équipes de l'utilisateur
-  const userTeams = $derived(teamsStore.myTeams);
+  function resetFilters() {
+    filters = resetLoanFilters();
+  }
 
-  // Équipe active
+  const userTeams = $derived(teamsStore.myTeams);
   const activeTeam = $derived(
     activeTeamId ? userTeams.find((t) => t.id === activeTeamId) : null,
   );
 
-  // Emprunts filtrés pour l'équipe active
-  const teamLoans = $derived.by(() => {
-    if (!activeTeamId) {
-      console.log("[LoansPage] teamLoans: pas d'activeTeamId");
-      return [];
-    }
-    const filtered = materielStore.loans.filter((loan) => {
-      // Vérifier si l'emprunt concerne l'équipe (owner)
-      return loan.ownerId === activeTeamId;
-    });
-    console.log("[LoansPage] teamLoans filtrés:", {
-      activeTeamId,
-      totalLoans: materielStore.loans.length,
-      filteredCount: filtered.length,
-      allLoans: materielStore.loans.map((l) => ({
-        id: l.id,
-        ownerId: l.ownerId,
-      })),
-    });
-    return filtered;
-  });
-
-  // =============================================================================
-  // FILTRAGE : masquer les réservations terminées depuis +7 jours
-  // =============================================================================
-
-  const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-  let showOldCompleted = $state(false);
-
-  function isOldCompleted(loan: {
-    status: string | null;
-    completedAt: string | null;
-  }): boolean {
-    if (loan.status !== "completed" || !loan.completedAt) return false;
-    return Date.now() - new Date(loan.completedAt).getTime() >= SEVEN_DAYS_MS;
-  }
-
-  const oldCompletedCount = $derived(teamLoans.filter(isOldCompleted).length);
-
-  const visibleLoans = $derived(
-    showOldCompleted
-      ? teamLoans
-      : teamLoans.filter((loan) => !isOldCompleted(loan)),
+  const teamLoans = $derived(
+    activeTeamId
+      ? materielStore.loans.filter((loan) => loan.ownerId === activeTeamId)
+      : [],
   );
 
-  // Surveiller les changements de teamId dans l'URL pour mettre à jour activeTeamId
+  /** Périmètre responsable / pertes, avant la sélection de phase. */
+  const scopedLoans = $derived(
+    teamLoans.filter((loan) =>
+      isLoanInScope(loan, filters, globalState.userId),
+    ),
+  );
+
+  const counts = $derived(countLoansByPhase(scopedLoans));
+  const visibleLoans = $derived(
+    sortLoansByUrgency(filterLoans(teamLoans, filters, globalState.userId)),
+  );
+  const filteredEmpty = $derived(
+    teamLoans.length > 0 && visibleLoans.length === 0,
+  );
+
+  const pendingCancelLoan = $derived(
+    pendingCancelId ? materielStore.getLoanById(pendingCancelId) : undefined,
+  );
+  const pendingCancelPhase = $derived(
+    pendingCancelLoan ? getLoanPhase(pendingCancelLoan) : null,
+  );
+  const pendingDeleteLoan = $derived(
+    pendingDeleteId ? materielStore.getLoanById(pendingDeleteId) : undefined,
+  );
+
   $effect(() => {
     const teamIdFromParams = route.params.teamId;
 
     if (teamIdFromParams && teamIdFromParams !== activeTeamId) {
-      console.log("[LoansPage] teamIdFromParams:", teamIdFromParams);
-      // Vérifier que l'utilisateur appartient à cette équipe
       const team = userTeams.find((t) => t.id === teamIdFromParams);
-      console.log("[LoansPage] équipe trouvée:", team);
-      if (team) {
-        console.log("[LoansPage] Mise à jour activeTeamId:", teamIdFromParams);
-        activeTeamId = teamIdFromParams;
-      }
+      if (team) activeTeamId = teamIdFromParams;
     } else if (
       !teamIdFromParams &&
       !activeTeamId &&
       !isRedirecting &&
       userTeams.length > 0
     ) {
-      // Premier chargement sans teamId : rediriger vers la première équipe
-      console.log(
-        "[LoansPage] Redirection vers première équipe:",
-        userTeams[0].id,
-      );
       isRedirecting = true;
       navigate(`/dashboard/loans/${userTeams[0].id}`);
     }
   });
 
-  // =============================================================================
-  // NAVBAR CONFIGURATION
-  // =============================================================================
-
   $effect(() => {
     const team = activeTeamId
       ? userTeams.find((t) => t.id === activeTeamId)
       : null;
-    const teamName = team?.name || "Emprunts";
-
     navBarStore.setConfig({
-      title: teamName,
+      title: team?.name || "Réservations",
+      actions: navActions,
     });
   });
 </script>
+
+{#snippet navActions()}
+  <button
+    class="btn btn-primary btn-sm gap-2"
+    onclick={openCreateLoanPage}
+    disabled={!activeTeamId}
+    title="Nouvelle réservation"
+  >
+    <Plus class="h-4 w-4" />
+    <span class="hidden sm:inline">Nouvelle réservation</span>
+  </button>
+{/snippet}
 
 {#if activeTeamId}
   <MaterielTabs teamId={activeTeamId} />
 {/if}
 
-<div transition:fade>
-  <PageContent>
-    <!-- Contenu -->
-    {#if !globalState.isAuthenticated}
-      <div class="alert alert-warning">
-        <span>Vous devez être connecté pour voir les emprunts.</span>
-      </div>
-    {:else if !activeTeamId}
-      <div class="alert alert-info">
-        <span>Sélectionnez une équipe pour voir ses emprunts.</span>
-      </div>
-    {:else}
-      <!-- Liste des emprunts -->
-      {#if teamLoans.length === 0 && materielStore.syncFailed === null}
-        <div class="flex justify-center py-12">
-          <div class="text-center">
-            <div class="loading loading-lg loading-spinner text-primary"></div>
-            <p class="text-base-content/60 mt-4 text-sm">
-              Chargement des réservations...
-            </p>
+<div class="overflow-x-clip" transition:fade>
+  <div class="flex">
+    <!-- Filtres : sidebar desktop / drawer mobile -->
+    <div class="shrink-0 print:hidden">
+      <LeftPanel sticky={true}>
+        <LoanFilters bind:filters {counts} onReset={resetFilters} />
+      </LeftPanel>
+    </div>
+
+    <!-- Contenu principal -->
+    <div class="min-w-0 flex-1">
+      <PageContent>
+        {#if !globalState.isAuthenticated}
+          <div class="alert alert-warning">
+            <span>Vous devez être connecté pour voir les réservations.</span>
           </div>
-        </div>
-      {:else if teamLoans.length === 0 && materielStore.syncFailed === true}
-        <RetryNotice
-          message="Impossible de charger les réservations."
-          retrying={materielStore.loading}
-          onRetry={() => materielStore.retry()}
-        />
-      {:else if teamLoans.length === 0}
-        <!-- Empty state -->
-        <div
-          class="rounded-box border-base-200 bg-base-200 border-2 border-dashed py-20 text-center"
-        >
-          <Users class="mx-auto mb-4 h-12 w-12  text-center opacity-50" />
-          <h3 class="mb-2 text-lg font-bold">Aucune réservation</h3>
-          <p class="text-base-content/60 mb-6">
-            Cette équipe n'a pas encore d'emprunt.
-          </p>
-          <button class="btn btn-primary btn-sm" onclick={openCreateLoanPage}>
-            Créer une réservation
-          </button>
-        </div>
-      {:else}
-        <!-- Liste des emprunts -->
-        <div class="space-y-4">
-          <div class="mb-6 flex justify-end">
-            <button
-              class="btn btn-primary btn-sm flex gap-2"
-              onclick={openCreateLoanPage}
-            >
-              <Plus class="size-4" />
-              Ajouter une reservation
+        {:else if !activeTeamId}
+          <div class="alert alert-info">
+            <span>Sélectionnez une équipe pour voir ses réservations.</span>
+          </div>
+        {:else if teamLoans.length === 0 && materielStore.syncFailed === null}
+          <div class="flex justify-center py-12">
+            <div class="text-center">
+              <div
+                class="loading loading-lg loading-spinner text-primary"
+              ></div>
+              <p class="text-base-content/60 mt-4 text-sm">
+                Chargement des réservations...
+              </p>
+            </div>
+          </div>
+        {:else if teamLoans.length === 0 && materielStore.syncFailed === true}
+          <RetryNotice
+            message="Impossible de charger les réservations."
+            retrying={materielStore.loading}
+            onRetry={() => materielStore.retry()}
+          />
+        {:else if teamLoans.length === 0}
+          <div
+            class="rounded-box border-base-200 bg-base-200 border-2 border-dashed py-20 text-center"
+          >
+            <Users class="mx-auto mb-4 h-12 w-12 text-center opacity-50" />
+            <h3 class="mb-2 text-lg font-bold">Aucune réservation</h3>
+            <p class="text-base-content/60 mb-6">
+              Cette équipe n'a pas encore de réservation.
+            </p>
+            <button class="btn btn-primary btn-sm" onclick={openCreateLoanPage}>
+              <Plus class="h-4 w-4" />
+              Nouvelle réservation
             </button>
           </div>
-          {#each visibleLoans as loan (loan.id)}
-            <LoanCard
-              {loan}
-              onReturn={openReturnForm}
-              onAccept={handleAcceptLoan}
-              onCancel={handleCancelLoan}
-              onDelete={handleDeleteLoan}
-              onEdit={openLoanDossier}
-            />
-          {/each}
-          {#if oldCompletedCount > 0}
-            <div class="text-center">
-              <button
-                class="btn btn-link btn-secondary btn-sm"
-                onclick={() => (showOldCompleted = !showOldCompleted)}
-              >
-                {showOldCompleted
-                  ? "Masquer les réservations terminées"
-                  : `${oldCompletedCount} réservation${oldCompletedCount > 1 ? "s" : ""} terminée${oldCompletedCount > 1 ? "s" : ""} (+ 7j)`}
-              </button>
-            </div>
-          {/if}
-        </div>
-      {/if}
-    {/if}
-  </PageContent>
+        {:else if filteredEmpty}
+          <div class="py-16 text-center">
+            <Users class="mx-auto mb-4 h-12 w-12 opacity-40" />
+            <p class="text-base-content/70 mb-4">
+              Aucune réservation pour ces filtres.
+            </p>
+            <button class="btn btn-primary btn-sm" onclick={resetFilters}>
+              Réinitialiser les filtres
+            </button>
+          </div>
+        {:else}
+          <div class="space-y-4">
+            {#each visibleLoans as loan (loan.id)}
+              <LoanCard
+                {loan}
+                onReturn={openReturnForm}
+                onAdjustReturn={openAdjustReturn}
+                onAnnounceLate={openAnnounceLate}
+                onAccept={handleAcceptLoan}
+                onCancel={(loanId) => (pendingCancelId = loanId)}
+                onDelete={(loanId) => (pendingDeleteId = loanId)}
+                onEdit={openLoanDossier}
+                onViewReservation={openReservationView}
+              />
+            {/each}
+          </div>
+        {/if}
+      </PageContent>
+    </div>
+  </div>
 </div>
+
+{#if pendingCancelLoan}
+  <ConfirmModal
+    isOpen={!!pendingCancelLoan}
+    title={pendingCancelPhase === "asked"
+      ? "Retirer la réservation"
+      : "Annuler la réservation"}
+    message={pendingCancelPhase === "in_progress"
+      ? "Aucun matériel n'a été retiré aujourd'hui : confirmez-vous l'annulation ? Elle est irréversible."
+      : pendingCancelPhase === "asked"
+        ? "Cette demande en attente sera annulée. Cette action est irréversible."
+        : "Êtes-vous sûr de vouloir annuler cette réservation ? Cette action est irréversible."}
+    variant="danger"
+    confirmLabel={pendingCancelPhase === "asked"
+      ? "Retirer"
+      : "Confirmer l'annulation"}
+    onConfirm={confirmCancelLoan}
+    onCancel={() => (pendingCancelId = null)}
+  />
+{/if}
+
+{#if pendingDeleteLoan}
+  <ConfirmModal
+    isOpen={!!pendingDeleteLoan}
+    title="Supprimer la réservation"
+    message="Cette réservation annulée sera supprimée définitivement. Cette action est irréversible."
+    variant="danger"
+    confirmLabel="Supprimer"
+    onConfirm={confirmDeleteLoan}
+    onCancel={() => (pendingDeleteId = null)}
+  />
+{/if}

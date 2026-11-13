@@ -48,6 +48,12 @@
     materielModalEditId = null;
   }
 
+  /** Création de réservation depuis l'inventaire (action navbar). */
+  function openCreateLoan() {
+    if (!activeTeamId) return;
+    navigate(`/dashboard/loans/${activeTeamId}/new`);
+  }
+
   // Types disponibles
   const availableTypes = [
     "electronic",
@@ -181,9 +187,22 @@
 
     navBarStore.setConfig({
       title: teamName,
+      actions: navActions,
     });
   });
 </script>
+
+{#snippet navActions()}
+  <button
+    class="btn btn-primary btn-sm gap-2"
+    onclick={openCreateLoan}
+    disabled={!activeTeamId}
+    title="Nouvelle réservation"
+  >
+    <Plus class="h-4 w-4" />
+    <span class="hidden sm:inline">Nouvelle réservation</span>
+  </button>
+{/snippet}
 
 {#if activeTeamId}
   <MaterielTabs teamId={activeTeamId} />
@@ -218,7 +237,7 @@
           </button>
           <button class="btn btn-primary btn-sm" onclick={openCreateModal}>
             <Plus class="h-4 w-4" />
-            Ajouter
+            Ajouter du matériel
           </button>
         </div>
 

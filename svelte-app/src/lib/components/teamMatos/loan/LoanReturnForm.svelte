@@ -41,15 +41,29 @@
     type LoanReturnItem,
   } from "$lib/utils/loan-return-markdown";
   import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
-  import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
+  import {
+    addCalendarDays,
+    formatDateDayMonthShort,
+    toInputDate,
+    todayInputDate,
+  } from "$lib/utils/date-helpers";
   import { groupByTypeOrder } from "$lib/utils/materiel-list.utils";
-  import { getMaterielTypeConfig } from "$lib/utils/materiel.utils";
+  import {
+    getMaterielTypeConfig,
+    getLoanPhaseConfig,
+  } from "$lib/utils/materiel.utils";
+  import {
+    getImpactedLoans,
+    getLoanEditPolicy,
+  } from "$lib/utils/loan-lifecycle";
   import MaterielTypeGroup from "../MaterielTypeGroup.svelte";
   import LoanItemReadRow from "./LoanItemReadRow.svelte";
   import ConfirmModal from "../../ui/ConfirmModal.svelte";
   import {
     AlertTriangle,
+    Ban,
     Calendar,
+    CalendarClock,
     Check,
     Info,
     Package,
@@ -79,6 +93,8 @@
     loan: EnrichedMaterielLoan;
     /** Appelé après un retour enregistré. */
     onCompleted?: () => void;
+    /** Appelé après un « Emprunt non effectué » (prêt clôturé). */
+    onNonOccurrence?: () => void;
     /** Le prêt est déjà clôturé : la fiche est en lecture seule. */
     isReadOnly?: boolean;
     /** La déclaration est-elle complète ? */
@@ -92,6 +108,7 @@
   let {
     loan,
     onCompleted,
+    onNonOccurrence,
     isReadOnly = $bindable(false),
     valid = $bindable(false),
     saving = $bindable(false),
@@ -99,15 +116,54 @@
   }: Props = $props();
 
   let showEarlyReturnModal = $state(false);
+  let showNonOccurrenceConfirm = $state(false);
   let returnNotes = $state("");
   let returnedAt = $state<string | null>(null);
   let materielsReturns = $state<ReturnRow[]>([]);
+  /** Date de retour tardive annoncée (brouillon du geste d'annonce). */
+  let announceDate = $state("");
+  let announceSaving = $state(false);
+  let nonOccurrenceSaving = $state(false);
+  /** Champ date, ciblé par le bouton de header « Annoncer un retour tardif ». */
+  let announceEl = $state<HTMLInputElement | null>(null);
   /** Groupe en cours d'attestation via le raccourci « tout est ok ». */
   let confirmGroup = $state<{ type: string; rows: ReturnRow[] } | null>(null);
   /** Ligne dont l'attestation « Ok » doit retirer un problème déclaré. */
   let confirmOkRow = $state<ReturnRow | null>(null);
   /** Champ notes, ciblé par le lien « préciser dans les notes ». */
   let notesEl = $state<HTMLTextAreaElement | null>(null);
+
+  const policy = $derived(getLoanEditPolicy(loan));
+  const canNonOccurrence = $derived(policy.canNonOccurrence && !isReadOnly);
+
+  /** Première date annonçable : strictement après la fin, et au moins aujourd'hui. */
+  const minAnnounceDate = $derived.by(() => {
+    const today = todayInputDate();
+    const end = toInputDate(loan.endDate);
+    const afterEnd = end ? addCalendarDays(end, 1) : today;
+    return afterEnd > today ? afterEnd : today;
+  });
+  const announceValid = $derived(
+    announceDate !== "" && announceDate >= minAnnounceDate,
+  );
+  const announceDirty = $derived(
+    announceDate !== toInputDate(loan.expectedReturnDate),
+  );
+
+  /**
+   * Réservations impactées par l'extension effective. Le brouillon de date
+   * annoncée fait foi : la liste se resserre à mesure que l'emprunteur choisit
+   * une date, et reste « toutes les futures » tant que le prêt est unbounded.
+   */
+  const impactedLoans = $derived(
+    getImpactedLoans(
+      {
+        ...loan,
+        expectedReturnDate: announceDate || loan.expectedReturnDate,
+      },
+      materielStore.loans,
+    ),
+  );
 
   // Init : une fois par (emprunt, statut). Rejouer l'init à chaque mise à jour
   // du store effacerait les déclarations en cours de saisie.
@@ -135,11 +191,14 @@
     if (initializedKey === key) return;
     initializedKey = key;
 
-    isReadOnly = loan.status === "completed";
+    // La phase fait foi : `returned`, `archived` et `accepted` portant
+    // `returnedAt` sont tous des retours enregistrés — fiche en lecture seule.
+    isReadOnly = getLoanEditPolicy(loan).phase === "returned";
     returnedAt = loan.returnedAt
       ? new Date(loan.returnedAt).toLocaleDateString("fr-FR")
       : null;
     returnNotes = loan.returnNotes || "";
+    announceDate = toInputDate(loan.expectedReturnDate);
 
     materielsReturns = loan.materielItems.map((item) => {
       const materiel = materielStore.getMaterielById(item.materielId);
@@ -320,6 +379,49 @@
     notesEl?.focus();
   }
 
+  // --- Retour annoncé ---
+
+  /**
+   * Annonce (ou ajuste) la date de retour tardive. Geste distinct de la
+   * prolongation : il ne déplace pas `endDate`, il déclare une prévision qui
+   * bloque la disponibilité jusqu'à cette date.
+   */
+  async function saveAnnouncement() {
+    if (!allowWrite() || !announceValid || announceSaving) return;
+    announceSaving = true;
+    try {
+      await materielStore.updateLoan(loan.id, {
+        expectedReturnDate: announceDate,
+      });
+      toastService.success("Date de retour annoncée");
+    } catch (error) {
+      reportActionError(error, { context: "LoanReturnForm.announce" });
+    } finally {
+      announceSaving = false;
+    }
+  }
+
+  // --- Emprunt non effectué ---
+
+  /**
+   * Clôture un prêt où rien n'a été retiré : même chemin que l'annulation
+   * (`canceled` + retrait des projections event), sans déclarer un faux retour.
+   */
+  async function confirmNonOccurrence() {
+    if (!allowWrite()) return;
+    showNonOccurrenceConfirm = false;
+    nonOccurrenceSaving = true;
+    try {
+      await materielStore.cancelLoan(loan.id);
+      toastService.success("Emprunt non effectué : matériel libéré");
+      onNonOccurrence?.();
+    } catch (error) {
+      reportActionError(error, { context: "LoanReturnForm.nonOccurrence" });
+    } finally {
+      nonOccurrenceSaving = false;
+    }
+  }
+
   // --- Validation du retour ---
 
   function handleSubmit() {
@@ -402,6 +504,12 @@
   export function exportSheet() {
     handleExport();
   }
+
+  /** Cible le champ de date annoncée depuis le bouton de header du dossier. */
+  export function focusAnnounce() {
+    announceEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+    announceEl?.focus();
+  }
 </script>
 
 <div class="space-y-4">
@@ -411,7 +519,7 @@
       {#if !isReadOnly}
         <!-- Guide de déclaration : la grammaire en une ligne, avant la liste -->
         <div class="alert alert-soft alert-info">
-          <Info class="h-5 w-5" />
+          <Info size={20} />
           <span>
             Vérifiez chaque matériel : « Ok » s'il est revenu intact, « Un
             problème » pour déclarer du matériel manquant ou à réparer.
@@ -421,9 +529,9 @@
 
       {#if isReadOnly && returnedAt}
         <div class="alert alert-info max-md:alert-vertical">
-          <Package class="h-5 w-5" />
+          <Package size={20} />
           <div>
-            <div class="font-bold">Retour enregistré</div>
+            <div class="font-bold">Retourné</div>
             <div class="text-sm">Le {returnedAt}</div>
           </div>
         </div>
@@ -450,15 +558,139 @@
           </span>
         {/if}
       </div>
+
+      {#if canNonOccurrence}
+        <div
+          class="border-base-200 flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+        >
+          <p class="text-sm opacity-70">Le matériel n'a pas été retiré ?</p>
+          <button
+            class="btn btn-outline btn-error btn-sm"
+            onclick={() => (showNonOccurrenceConfirm = true)}
+            disabled={saving || nonOccurrenceSaving}
+          >
+            <Ban size={16} />
+            Emprunt non effectué
+          </button>
+        </div>
+      {/if}
     </div>
   </div>
+
+  {#if policy.canViewAnnouncedReturn}
+    <div class="card bg-base-100 max-sm:card-xs shadow-sm">
+      <div class="card-body">
+        <h2 class="card-title mb-4">
+          <CalendarClock size={20} />
+          Retour annoncé
+        </h2>
+        {#if isReadOnly}
+          <p class="text-sm">
+            {#if loan.expectedReturnDate}
+              Retour annoncé le {formatDateDayMonthShort(
+                loan.expectedReturnDate,
+              )}.
+            {:else}
+              Aucune date de retour annoncée.
+            {/if}
+          </p>
+        {:else}
+          <p class="text-base-content/70 text-sm">
+            La date de retour initialement prévue est le {formatDateDayMonthShort(
+              loan.endDate,
+            )}. Indiquez la date à laquelle vous pensez le rendre : elle bloque
+            la disponibilité jusqu'à cette date, sans modifier la date initiale.
+          </p>
+          <div class="mt-3 flex flex-wrap items-end gap-2">
+            <label class="input flex-1">
+              <span class="label"><Calendar size={16} /> Date annoncée</span>
+              <input
+                bind:this={announceEl}
+                type="date"
+                class="grow"
+                bind:value={announceDate}
+                min={minAnnounceDate}
+                disabled={announceSaving}
+              />
+            </label>
+            <button
+              class="btn btn-primary btn-sm"
+              onclick={saveAnnouncement}
+              disabled={!announceValid || !announceDirty || announceSaving}
+            >
+              {#if announceSaving}
+                <span class="loading loading-sm loading-spinner"></span>
+              {:else}
+                <CalendarClock size={16} />
+              {/if}
+              {toInputDate(loan.expectedReturnDate)
+                ? "Ajuster la date annoncée"
+                : "Annoncer le retour"}
+            </button>
+          </div>
+          {#if !announceValid}
+            <p class="text-warning mt-2 text-sm">
+              La date doit être postérieure au {formatDateDayMonthShort(
+                loan.endDate,
+              )} et au moins aujourd'hui.
+            </p>
+          {/if}
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if impactedLoans.length > 0}
+    <div class="card bg-base-100 max-sm:card-xs shadow-sm">
+      <div class="card-body">
+        <h2 class="card-title mb-2">
+          <AlertTriangle size={20} />
+          Réservations impactées
+        </h2>
+        <p class="text-base-content/70 mb-3 text-sm">
+          Ces réservations chevauchent la période pendant laquelle le matériel
+          reste sorti. La quantité indiquée est celle en conflit avec votre
+          prolongation. Prévenez leurs responsables.
+        </p>
+        <div class="space-y-2">
+          {#each impactedLoans as impacted (impacted.loan.id)}
+            {@const impactedPhase = getLoanPhaseConfig(impacted.loan)}
+            <div class="border-base-200 rounded-box border p-3">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span class="flex items-center gap-1 font-medium">
+                  <User size={16} />
+                  {impacted.loan.responsibleName || "Responsable inconnu"}
+                </span>
+                <span class="badge badge-sm {impactedPhase.badgeClass}">
+                  {impactedPhase.label}
+                </span>
+                <span class="flex items-center gap-1 text-sm opacity-70">
+                  <Calendar size={16} />
+                  {formatDateDayMonthShort(impacted.loan.startDate)} -
+                  {formatDateDayMonthShort(impacted.loan.endDate)}
+                </span>
+              </div>
+              <div class="mt-2 flex flex-wrap gap-1">
+                {#each impacted.items as item (item.materielId)}
+                  <span class="badge badge-soft">
+                    {item.materielName}
+                    <span class="badge badge-sm">× {item.quantity}</span>
+                  </span>
+                {/each}
+              </div>
+            </div>
+          {/each}
+        </div>
+      </div>
+    </div>
+  {/if}
 
   <!-- N1 contenu : déclaration -->
   <div class="card bg-base-100 max-sm:card-xs shadow-sm">
     <div class="card-body">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 class="card-title">
-          <Package class="h-5 w-5" />
+          <Package size={20} />
           Matériels empruntés
         </h2>
       </div>
@@ -474,7 +706,7 @@
                 ).length}
                 {#if undeclared === 0}
                   <span class="badge badge-success gap-1">
-                    <Check class="h-3 w-3" />
+                    <Check size={12} />
                     Conforme
                   </span>
                 {:else}
@@ -487,7 +719,7 @@
                       (confirmGroup = { type: group.type, rows: group.items })}
                     title="Attester les rangées non déclarées du groupe"
                   >
-                    <Check class="h-3 w-3" />
+                    <Check size={12} />
                     tout est ok
                   </button>
                 {/if}
@@ -505,19 +737,19 @@
                     <!-- Lecture seule : l'état enregistré en badges -->
                     {#if item.brokenQuantity > 0}
                       <div class="badge badge-warning gap-1">
-                        <AlertTriangle class="h-3 w-3" />
+                        <AlertTriangle size={12} />
                         À réparer : {item.brokenQuantity}
                       </div>
                     {/if}
                     {#if item.lostQuantity > 0}
                       <div class="badge badge-error gap-1">
-                        <X class="h-3 w-3" />
+                        <X size={12} />
                         Manquant : {item.lostQuantity}
                       </div>
                     {/if}
                     {#if item.quantity - item.lostQuantity - item.brokenQuantity > 0}
                       <div class="badge badge-success gap-1">
-                        <Check class="h-3 w-3" />
+                        <Check size={12} />
                         OK : {item.quantity -
                           item.lostQuantity -
                           item.brokenQuantity}
@@ -542,7 +774,7 @@
                           : "Déclarer des exemplaires manquants ou à réparer"}
                         onclick={() => toggleProblem(item)}
                       >
-                        <AlertTriangle class="h-4 w-4" />
+                        <AlertTriangle size={16} />
                         Un problème
                       </button>
                       <button
@@ -556,7 +788,7 @@
                           : "Attester que tout est revenu intact"}
                         onclick={() => toggleOk(item)}
                       >
-                        <Check class="h-4 w-4" />
+                        <Check size={16} />
                         Ok{item.quantity > 1 ? ` ×${item.quantity}` : ""}
                       </button>
                     </div>
@@ -581,7 +813,7 @@
                             aria-label="À réparer"
                             onclick={() => setTri(item, "broken")}
                           >
-                            <AlertTriangle class="h-4 w-4" />
+                            <AlertTriangle size={16} />
                             À réparer
                           </button>
                           <button
@@ -592,7 +824,7 @@
                             aria-label="Manquant"
                             onclick={() => setTri(item, "lost")}
                           >
-                            <X class="h-4 w-4" />
+                            <X size={16} />
                             Manquant
                           </button>
                         </div>
@@ -722,6 +954,19 @@
     confirmLabel="Confirmer le retour"
     onConfirm={confirmSubmit}
     onCancel={() => (showEarlyReturnModal = false)}
+  />
+{/if}
+
+<!-- Clôture sans retour : le prêt n'a pas eu lieu -->
+{#if showNonOccurrenceConfirm}
+  <ConfirmModal
+    isOpen={showNonOccurrenceConfirm}
+    title="Emprunt non effectué"
+    message="Le prêt n'a pas eu lieu : aucun matériel n'a été retiré, le stock est libéré et la réservation sera annulée. Cette action est irréversible."
+    variant="danger"
+    confirmLabel="Clôturer l'emprunt"
+    onConfirm={confirmNonOccurrence}
+    onCancel={() => (showNonOccurrenceConfirm = false)}
   />
 {/if}
 

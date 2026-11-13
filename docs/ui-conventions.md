@@ -30,6 +30,11 @@ domaine (event ou matériel) : `LeftPanel` en mode `sticky` dans une rangée
 Le panneau garde `p-4 pb-28` — le vide en bas évite qu'un dernier bouton ne
 paraisse collé au bord.
 
+La liste des réservations suit la même rangée : `LoanFilters` en leftbar
+(phases, responsable, retours avec pertes/casses) et cartes dans la colonne
+`work`. Les retours et annulations sont opt-in dans les facettes, pas masqués
+par un toggle implicite.
+
 ### Largeurs : deux familles, un cadre
 
 [`PageContent`](../svelte-app/src/lib/components/ui/PageContent.svelte) porte
@@ -62,7 +67,13 @@ aligné sur les recettes, comme sur les autres onglets event.
   que de `0.5rem` (8 px), insuffisant entre un titre et son contenu.
 - Une `LeftPanel` de filtres n'est montée que si la surface filtre une liste
   modifiable. Une fiche figée (retour effectué, date de fin passée) n'affiche
-  pas de filtres : il n'y a rien à filtrer.
+  pas de filtres : il n'y a rien à filtrer. Le dossier d'emprunt applique la
+  règle aux items : la leftbar disparaît dès qu'ils sont figés.
+- **Dossier d'emprunt piloté par la phase** : la vue par défaut est la
+  réservation avant et le jour du début, la fiche de retour ensuite. Un bouton
+  dans le header bascule vers l'autre vue ; les onglets internes « Réservation /
+  Fiche de retour » ont disparu. La phase affichée (En attente, À venir, En
+  cours, En retard, Retourné, Annulée) est dérivée, jamais un statut persisté.
 - Dans une rangée `flex-wrap` de groupes, la largeur minimale se pose en
   `min-w-0 sm:min-w-sm` : deux colonnes à partir de `sm`, sans débordement
   sur mobile ni dans les parents non flex.
@@ -225,6 +236,11 @@ calé pour le thème clair).
    Élément non cliquable : ni l'un ni l'autre. Le ring
    (`hover:ring-2 hover:ring-accent/60`) est réservé aux blocs **sans bordure**
    (type `ProductCard`).
+9. **Carte cliquable** : au minimum `cursor-pointer` + un effet `hover`
+   (bordure accentuée). Si elle contient des actions, la surface d'ouverture est
+   un bouton superposé (`absolute inset-0`, nom accessible), les actions passent
+   au-dessus en `relative` — jamais `role="button"` sur un conteneur qui porte
+   déjà des boutons.
 
 ### Table de décision
 

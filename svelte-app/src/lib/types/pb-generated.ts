@@ -322,6 +322,7 @@ export type MaterielLoanRecord<Tmateriels = unknown> = {
 	endDate?: IsoDateString
 	eventId?: RecordIdString
 	eventName?: string
+	expectedReturnDate?: IsoDateString
 	id: string
 	materiels?: null | Tmateriels
 	notes?: string

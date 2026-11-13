@@ -1114,6 +1114,7 @@ function main() {
       eventId,
       startDate: awLoan.startDate || null,
       endDate: awLoan.endDate || null,
+      expectedReturnDate: awLoan.expectedReturnDate || null,
       status: awLoan.status || "asked",
       createdBy,
       responsibleId,

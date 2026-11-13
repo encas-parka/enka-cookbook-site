@@ -64,8 +64,28 @@ Item d'un emprunt dont le matériel a disparu de l'inventaire. L'emprunt conserv
 _Avoid_: item supprimé, matériel orphelin
 
 **Retour**:
-Déclaration de l'état du matériel rendu, item par item et en quantités — rendu, à réparer, manquant — complétée de notes de retour. Peut être anticipé (avant la date de fin) après confirmation ; enregistré, il clôt l'emprunt (statut « completed »).
+Déclaration de l'état du matériel rendu, item par item et en quantités — rendu, à réparer, manquant — complétée de notes de retour. Peut être anticipé (avant la date de fin) après confirmation ; enregistré, il clôt l'emprunt (statut « completed ») et libère le matériel le jour même.
 _Avoid_: annulation (le retour n'annule pas la réservation), restitution
+
+**Phase d'emprunt**:
+État d'affichage dérivé du statut, des dates et de la journée courante — En attente, À venir, En cours, En retard, Retourné, Annulée. Jamais persistée : le statut PocketBase reste une donnée interne.
+_Avoid_: statut (pour la phase affichée)
+
+**Retour annoncé**:
+Prévision de retour tardive portée par `expectedReturnDate`, distincte de la promesse `endDate` et du fait `returnedAt`. Bloque la disponibilité jusqu'à la date annoncée incluse, sans déplacer la promesse ; la première journée réservable est le lendemain.
+_Avoid_: date de retour (sans qualifier promesse, annonce ou fait), report de la fin
+
+**Annulation**:
+Clôture une réservation qui n'a pas eu lieu, jusqu'au jour de début inclus. Libère le matériel et retire les projections d'événement dans le même lot ; le statut devient `canceled`.
+_Avoid_: suppression (l'annulation conserve la trace), retour
+
+**Emprunt non effectué**:
+Clôture, après le jour de début, un prêt où rien n'a été retiré. Même effet technique que l'annulation (`canceled`) ; le libellé et la confirmation distinguent ce cas d'un faux retour.
+_Avoid_: annulation (pour le geste d'après le début), retour
+
+**Fin effective**:
+Dernière journée pendant laquelle un emprunt occupe le matériel : la plus tardive entre `endDate` et `expectedReturnDate`, ou la veille de `returnedAt` ; un prêt échu sans retour ni date annoncée future est `unbounded` et bloque toutes les périodes futures.
+_Avoid_: date de fin (pour la fin effective), disponibilité brute
 
 **Manquant**:
 Exemplaire d'un matériel déclaré non revenu au retour, quelle que soit la cause — perdu, ou cassé puis jeté. Au niveau du stock, un manquant n'existe plus : sa disparition est définitive et diminue le stock ; l'emprunt qui l'a déclaré en conserve la trace.

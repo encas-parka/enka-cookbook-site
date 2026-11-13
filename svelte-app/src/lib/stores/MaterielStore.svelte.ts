@@ -78,6 +78,7 @@ const LOAN_APPLIED_REPAIR_FAILED_MESSAGE =
 interface LoanUpdateInput {
   startDate?: string;
   endDate?: string;
+  expectedReturnDate?: string | null;
   materiels?: MaterielLoanItem[];
   status?: MaterielLoanStatusUnion;
   notes?: string;
@@ -109,7 +110,12 @@ function toLoanWriteError(err: unknown): EventMaterielSyncError {
   );
 }
 
-const LOAN_DATE_FIELDS = new Set(["startDate", "endDate", "returnedAt"]);
+const LOAN_DATE_FIELDS = new Set([
+  "startDate",
+  "endDate",
+  "expectedReturnDate",
+  "returnedAt",
+]);
 
 /** Égalité sémantique des lignes d'un prêt (les ids sont la clé). */
 function loanItemsMatch(server: unknown, expected: unknown): boolean {
@@ -349,9 +355,8 @@ export class MaterielStore {
     startDate: string,
     endDate: string,
     excludeLoanId?: string,
+    now: Date = new Date(),
   ): Array<EnrichedMateriel & { availableForPeriod: number }> {
-    const periodStart = new Date(startDate);
-    const periodEnd = new Date(endDate);
     const allLoans = this.#liveLoans;
 
     return this.#enrichedMateriels
@@ -360,9 +365,10 @@ export class MaterielStore {
         const loanedQuantity = calculateLoanedQuantityForPeriod(
           materiel.id,
           allLoans,
-          periodStart,
-          periodEnd,
+          startDate,
+          endDate,
           excludeLoanId,
+          now,
         );
         // Stock inconnu (null) traité comme 0 — conservateur. La réparation
         // se soustrait ici directement, PAS via availableQuantity : celui-ci
@@ -862,6 +868,8 @@ export class MaterielStore {
     const updateData: Record<string, unknown> = {};
     if (data.startDate !== undefined) updateData.startDate = data.startDate;
     if (data.endDate !== undefined) updateData.endDate = data.endDate;
+    if (data.expectedReturnDate !== undefined)
+      updateData.expectedReturnDate = data.expectedReturnDate;
     if (data.materiels !== undefined)
       updateData.materiels = [...data.materiels];
     if (data.status !== undefined) updateData.status = data.status as string;

@@ -32,6 +32,7 @@
   import { untrack } from "svelte";
   import {
     toInputDate,
+    todayInputDate,
     formatDateDayMonthShort,
   } from "$lib/utils/date-helpers";
   import {
@@ -42,6 +43,7 @@
     groupByTypeOrder,
     loanTypeLabel,
   } from "$lib/utils/materiel-list.utils";
+  import { getLoanEditPolicy } from "$lib/utils/loan-lifecycle";
   import LoanMaterielList from "../LoanMaterielList.svelte";
   import MaterielTypeGroup from "../MaterielTypeGroup.svelte";
   import LoanItemReadRow from "./LoanItemReadRow.svelte";
@@ -87,13 +89,13 @@
     busy?: boolean;
     /** Compteur de la sélection courante. */
     summary?: LoanSelectionSummary;
-    /** Statut de l'emprunt chargé (édition) ; null en création. */
-    existingLoanStatus?: string | null;
     /**
-     * Fiche figée (édition) : date de fin passée ou retour effectué —
-     * plus modifiable, pas d'enregistrement.
+     * Fiche figée (édition) : plus aucun champ modifiable — pas
+     * d'enregistrement.
      */
     frozen?: boolean;
+    /** Annulation / retrait autorisé dans la phase courante. */
+    canCancel?: boolean;
     /** L'utilisateur a-t-il modifié le formulaire ? */
     dirty?: boolean;
     /** Mode carte (page dossier) : les sections sont portées par des cards. */
@@ -127,8 +129,8 @@
     valid = $bindable(false),
     busy = $bindable(false),
     summary = $bindable({ itemCount: 0, totalUnits: 0 }),
-    existingLoanStatus = $bindable(null),
     frozen = $bindable(false),
+    canCancel = $bindable(false),
     dirty = $bindable(false),
     framed = false,
     listFilter = $bindable({ ...EMPTY_LOAN_FILTERS }),
@@ -250,28 +252,32 @@
     });
   }) as MaterielWithAvailability[];
 
-  const isEndDatePast = $derived.by(() => {
-    if (mode !== "edit" || !existingLoan) return false;
-    if (!endDate) return false;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return new Date(endDate) < today;
-  });
-
-  /** Retour déjà effectué : la réservation est conservée en lecture seule. */
-  const loanReturned = $derived(
-    mode === "edit" && existingLoan?.status === "completed",
-  );
-
   /**
-   * Fiche figée (retour effectué ou date de fin passée) : plus aucune
-   * modification — l'historique doit refléter ce qui a réellement eu lieu.
+   * Politique de la phase courante : le gel est champ par champ. En création,
+   * tout est libre ; en édition, la politique est dérivée de l'emprunt chargé.
    */
-  const isFrozen = $derived(mode === "edit" && (isEndDatePast || loanReturned));
+  const policy = $derived(
+    mode === "edit" && existingLoan ? getLoanEditPolicy(existingLoan) : null,
+  );
+  const canEditStartDate = $derived(
+    mode === "create" || !!policy?.canEditStartDate,
+  );
+  const canEditEndDate = $derived(
+    mode === "create" || !!policy?.canEditEndDate,
+  );
+  const canEditItems = $derived(mode === "create" || !!policy?.canEditItems);
+  const canEditNotes = $derived(mode === "create" || !!policy?.canEditNotes);
+  const canEditEvent = $derived(mode === "create" || !!policy?.canEditEvent);
+  const canCancelReservation = $derived(mode === "edit" && !!policy?.canCancel);
+  const formFrozen = $derived(
+    mode === "edit" && !!policy && !policy.canEditAny,
+  );
 
   /** Réservation figée : items groupés par type (ordre canonique). */
   const frozenGroups = $derived(
-    isFrozen ? groupByTypeOrder(selectedMateriels, (m) => m.type) : [],
+    !canEditItems && mode === "edit"
+      ? groupByTypeOrder(selectedMateriels, (m) => m.type)
+      : [],
   );
 
   // Utilise allMaterielsWithAvailability pour avoir TOUS les matériels
@@ -316,13 +322,34 @@
 
   const flatSummary = $derived(summarizeSelection(quantities));
 
+  /**
+   * Sélection effective : la liste plate quand elle est montée (items
+   * éditables), sinon l'emprunt chargé. Le dossier après le début n'affiche
+   * plus la liste mais garde ses items, et les conflits de prolongation se
+   * jugent sur eux.
+   */
+  const loadedSelection = $derived(
+    selectedMateriels
+      .filter((m) => m.quantity >= 1)
+      .map((m) => ({ materielId: m.materielId, quantity: m.quantity })),
+  );
+  const effectiveSelected = $derived(
+    useFlat && materielList ? flatSelected : loadedSelection,
+  );
+  const effectiveSummary = $derived.by(() => {
+    if (useFlat && materielList) return flatSummary;
+    return {
+      itemCount: loadedSelection.length,
+      totalUnits: loadedSelection.reduce((sum, item) => sum + item.quantity, 0),
+    };
+  });
+
   const conflictSummary = $derived.by(() => {
-    // Liste plate : les rows viennent des quantités ; sinon de l'ancienne
-    // sélection. materielId est porté pour une résolution par id (le nom n'est
-    // pas unique dans l'inventaire).
+    // materielId est porté pour une résolution par id (le nom n'est pas
+    // unique dans l'inventaire).
     const rows = (
       useFlat
-        ? flatSelected.map(({ materielId, quantity }) => ({
+        ? effectiveSelected.map(({ materielId, quantity }) => ({
             materielId,
             materielName: flatNameById.get(materielId) ?? "",
             quantity,
@@ -379,10 +406,7 @@
     startDate !== "" &&
       endDate !== "" &&
       startDate < endDate &&
-      (useFlat
-        ? flatSummary.itemCount > 0
-        : selectedMateriels.length > 0 &&
-          selectedMateriels.some((m) => m.quantity >= 1)) &&
+      effectiveSummary.itemCount > 0 &&
       globalState.userId !== null &&
       globalState.userId !== undefined &&
       !loading &&
@@ -391,10 +415,7 @@
 
   const isStartDatePast = $derived.by(() => {
     if (!existingLoan) return false;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    // startDate null → epoch : comportement runtime historique conservé
-    return new Date(existingLoan.startDate ?? 0) <= today;
+    return toInputDate(existingLoan.startDate) <= todayInputDate();
   });
 
   // État exposé aux enveloppes (modal, page) : validity, activité, compteur.
@@ -406,13 +427,13 @@
   });
   $effect(() => {
     summary = {
-      itemCount: flatSummary.itemCount,
-      totalUnits: flatSummary.totalUnits,
+      itemCount: effectiveSummary.itemCount,
+      totalUnits: effectiveSummary.totalUnits,
     };
   });
   $effect(() => {
-    existingLoanStatus = existingLoan?.status ?? null;
-    frozen = isFrozen;
+    frozen = formFrozen;
+    canCancel = canCancelReservation;
   });
 
   // Modifications non sauvegardées : signature courante vs baseline
@@ -476,7 +497,7 @@
             };
           });
         } else {
-          toastService.error("Emprunt introuvable");
+          toastService.error("Réservation introuvable");
           onCancel?.();
         }
         loadingLoan = false;
@@ -580,6 +601,14 @@
     }
 
     if (hasConflicts) {
+      // Items figés : la prolongation ne peut pas être résolue en retirant ou
+      // réduisant les items du prêt courant — elle est refusée.
+      if (mode === "edit" && !canEditItems) {
+        toastService.error(
+          "La prolongation entre en conflit avec une autre réservation. Choisissez une date de fin plus proche.",
+        );
+        return;
+      }
       showConflictConfirm = true;
       return;
     }
@@ -673,14 +702,30 @@
         ? availableEvents.find((e) => e.id === selectedEventId)
         : null;
 
-      await materielStore.updateLoan(loanId, {
-        startDate,
-        endDate,
-        materiels: materielItems,
-        notes: notes.trim() || undefined,
-        eventId: selectedEventId,
-        eventName: evt?.name || null,
-      });
+      // Patch champ par champ : après le début, seuls la fin et les champs
+      // encore éditables partent — une projection event inutile est évitée.
+      const patch: {
+        startDate?: string;
+        endDate?: string;
+        materiels?: {
+          materielId: string;
+          materielName: string;
+          quantity: number;
+        }[];
+        notes?: string;
+        eventId?: string | null;
+        eventName?: string | null;
+      } = {};
+      if (canEditStartDate) patch.startDate = startDate;
+      if (canEditEndDate) patch.endDate = endDate;
+      if (canEditItems) patch.materiels = materielItems;
+      if (canEditNotes) patch.notes = notes.trim();
+      if (canEditEvent) {
+        patch.eventId = selectedEventId;
+        patch.eventName = evt?.name || null;
+      }
+
+      await materielStore.updateLoan(loanId, patch);
 
       toastService.success("Réservation modifiée avec succès");
       // Pas de reset ici : la page dossier reste affichée après enregistrement,
@@ -709,7 +754,11 @@
     loading = true;
     try {
       await materielStore.cancelLoan(loanId);
-      toastService.success("Réservation annulée");
+      toastService.success(
+        policy?.phase === "asked"
+          ? "Réservation retirée"
+          : "Réservation annulée",
+      );
       resetForm();
       // Recapture : sinon le reset relèverait `dirty` et le guard de
       // navigation demanderait confirmation pour une navigation voulue.
@@ -765,23 +814,36 @@
       </div>
     </div>
   {:else}
-    {#if mode === "edit" && loanReturned}
+    {#if mode === "edit" && policy?.phase === "returned"}
       <div class="alert alert-soft alert-info">
         <Info class="h-5 w-5" />
         <span>
-          Retour effectué
+          Retourné
           {#if existingLoan?.returnedAt}
             le {formatDateDayMonthShort(existingLoan.returnedAt)}
           {/if}
           : la réservation est conservée en lecture seule.
         </span>
       </div>
-    {:else if mode === "edit" && isEndDatePast}
+    {:else if mode === "edit" && policy?.phase === "canceled"}
+      <div class="alert alert-soft alert-info">
+        <Info class="h-5 w-5" />
+        <span>Réservation annulée : lecture seule.</span>
+      </div>
+    {:else if mode === "edit" && policy?.phase === "late"}
+      <div class="alert alert-soft alert-warning">
+        <Info class="h-5 w-5" />
+        <span>
+          Le prêt est échu : les items et les dates sont figés. Annoncez un
+          retour tardif ou enregistrez le retour.
+        </span>
+      </div>
+    {:else if mode === "edit" && policy && !policy.canEditItems}
       <div class="alert alert-soft alert-info">
         <Info class="h-5 w-5" />
         <span>
-          La date de fin est passée : la réservation est figée, elle ne peut
-          plus être modifiée.
+          Le prêt a commencé : seules la date de fin et la date de retour
+          annoncée restent ajustables.
         </span>
       </div>
     {/if}
@@ -794,7 +856,7 @@
         >
         <select
           disabled={loading ||
-            (mode === "edit" && isFrozen) ||
+            (mode === "edit" && !canEditEvent) ||
             !!preselectedEventId}
           value={selectedEventId || ""}
           onchange={(e) => {
@@ -820,7 +882,7 @@
             class="grow"
             bind:value={startDate}
             oninput={() => (userHasModifiedDates = true)}
-            disabled={loading || (mode === "edit" && isFrozen)}
+            disabled={loading || (mode === "edit" && !canEditStartDate)}
           />
         </label>
 
@@ -834,7 +896,7 @@
             class="grow"
             bind:value={endDate}
             oninput={() => (userHasModifiedDates = true)}
-            disabled={loading || (mode === "edit" && isFrozen)}
+            disabled={loading || (mode === "edit" && !canEditEndDate)}
             min={startDate}
           />
         </label>
@@ -860,7 +922,9 @@
         <input
           type="text"
           class="grow"
-          value={globalState.userName || "Utilisateur actuel"}
+          value={mode === "edit"
+            ? existingLoan?.responsibleName || "Responsable inconnu"
+            : globalState.userName || "Utilisateur actuel"}
           disabled
         />
       </label>
@@ -871,9 +935,9 @@
           class="textarea w-full"
           rows="2"
           bind:value={notes}
-          placeholder="Informations complémentaires sur l'emprunt...Vous pouvez notamment y indiquer du matériel emprunté qui ne figure pas dans l'inventaire."
+          placeholder="Informations complémentaires sur la réservation...Vous pouvez notamment y indiquer du matériel emprunté qui ne figure pas dans l'inventaire."
           maxlength="500"
-          disabled={loading || (mode === "edit" && isFrozen)}></textarea>
+          disabled={loading || (mode === "edit" && !canEditNotes)}></textarea>
       </fieldset>
     {/snippet}
 
@@ -887,13 +951,9 @@
             période.
           </span>
         </div>
-      {:else if mode === "edit" && isFrozen}
+      {:else if mode === "edit" && !canEditItems}
         <!-- Lecture seule groupée : même anatomie que la fiche de retour -->
-        <div
-          class="mx-auto space-y-3 {isFrozen
-            ? 'flex flex-wrap gap-3'
-            : 'max-w-3xl'}"
-        >
+        <div class="mx-auto flex flex-wrap gap-3">
           {#each frozenGroups as group (group.type)}
             <MaterielTypeGroup
               type={group.type}
@@ -931,7 +991,7 @@
         />
       {/if}
 
-      {#if hasConflicts && !(mode === "edit" && isFrozen)}
+      {#if hasConflicts}
         <div class="alert alert-soft alert-warning">
           <AlertCircle class="h-5 w-5" />
           <div>
@@ -982,7 +1042,7 @@
             Période &amp; événement
           </h2>
           {@render periodFields()}
-          {#if mode === "edit" && existingLoanStatus === "accepted"}
+          {#if mode === "edit" && canCancelReservation}
             <!-- Geste destructif gardé près de son contexte ; la confirmation
                  vit dans ce composant. Le modal, lui, porte ce bouton dans son
                  footer. -->
@@ -993,7 +1053,9 @@
                 disabled={loading}
               >
                 <Trash2 class="h-4 w-4" />
-                Annuler la réservation
+                {policy?.phase === "asked"
+                  ? "Retirer la réservation"
+                  : "Annuler la réservation"}
               </button>
             </div>
           {/if}
@@ -1004,8 +1066,8 @@
         <div class="card-body">
           <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 class="card-title">
-              <Sparkles class="h-5 w-5" />
-              Matériel à emprunter
+              <Sparkles size={20} />
+              Matériel à réserver
             </h2>
             {#if summary.itemCount > 0}
               <span class="badge badge-outline badge-primary tabular-nums">
@@ -1029,10 +1091,8 @@
         <h4
           class="flex items-center gap-2 text-sm font-semibold uppercase opacity-70"
         >
-          <Sparkles class="h-4 w-4" />
-          Matériel à emprunter ({useFlat
-            ? flatSummary.itemCount
-            : selectedMateriels.length})
+          <Sparkles size={16} />
+          Matériel à réserver ({effectiveSummary.itemCount})
         </h4>
         {@render materielBlock()}
       </div>
@@ -1055,12 +1115,18 @@
 {#if showCancelConfirm}
   <ConfirmModal
     isOpen={showCancelConfirm}
-    title="Annuler la réservation"
-    message={isStartDatePast
-      ? "Confirmez qu'aucun matériel n'a été effectivement emprunté. L'annulation est irréversible."
-      : "Êtes-vous sûr de vouloir annuler cette réservation ?"}
+    title={policy?.phase === "asked"
+      ? "Retirer la réservation"
+      : "Annuler la réservation"}
+    message={policy?.phase === "asked"
+      ? "Cette demande en attente sera retirée. Cette action est irréversible."
+      : isStartDatePast
+        ? "Vous annulez le jour du début : confirmez qu'aucun matériel n'a été retiré aujourd'hui. L'annulation est irréversible."
+        : "Êtes-vous sûr de vouloir annuler cette réservation ? Cette action est irréversible."}
     variant="danger"
-    confirmLabel="Confirmer l'annulation"
+    confirmLabel={policy?.phase === "asked"
+      ? "Retirer"
+      : "Confirmer l'annulation"}
     onConfirm={confirmCancelReservation}
     onCancel={() => (showCancelConfirm = false)}
   />

@@ -23,6 +23,21 @@ export function toInputDate(value: string | null | undefined): string {
   return value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? "";
 }
 
+/** Journée locale au format `YYYY-MM-DD`, sans passage UTC. */
+function formatLocalDay(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Parse une journée `YYYY-MM-DD` dans le fuseau local, sans passer par UTC. */
+function parseInputDay(day: string): Date | null {
+  const match = day.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
 /**
  * Date locale du jour au format `YYYY-MM-DD`.
  *
@@ -30,10 +45,15 @@ export function toInputDate(value: string | null | undefined): string {
  * les comparaisons de dates sans heure passent par ce jour local.
  */
 export function todayInputDate(now: Date = new Date()): string {
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return formatLocalDay(now);
+}
+
+/** Décale une journée calendaire locale (`YYYY-MM-DD`), sans passer par UTC. */
+export function addCalendarDays(day: string, delta: number): string {
+  const date = parseInputDay(day);
+  if (!date) return day;
+  date.setDate(date.getDate() + delta);
+  return formatLocalDay(date);
 }
 
 /**
@@ -128,6 +148,17 @@ export function formatDateMinimal(dateStr: string | null): string {
     day: "numeric",
     month: "short",
   });
+}
+
+/**
+ * Formate une journée `YYYY-MM-DD` en jour/mois court, en restant dans le
+ * fuseau local : `new Date("2026-11-12")` bascule en UTC et peut reculer d'un
+ * jour près de minuit.
+ */
+export function formatInputDayMonth(day: string | null): string {
+  const date = day ? parseInputDay(day) : null;
+  if (!date) return "";
+  return date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 }
 
 export function formatDateWdDayMonth(dateStr: string | null): string {

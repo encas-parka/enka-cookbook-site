@@ -5,12 +5,13 @@
    *
    * Deux urls, un même écran :
    * - `/dashboard/loans/:teamId/new` → création ;
-   * - `/dashboard/loans/:teamId/loan/:loanId` → dossier (édition + retour).
+   * - `/dashboard/loans/:teamId/loan/:loanId` → dossier (réservation + retour).
    *
-   * Chrome uniquement : les actions vivent dans la navbar (contextuelles à
-   * l'onglet actif), les facettes de la liste dans la sidebar (desktop) ou
-   * le drawer (mobile). Le formulaire vit dans `loan/LoanForm.svelte`, la
-   * fiche de retour dans `loan/LoanReturnForm.svelte`.
+   * La vue par défaut est pilotée par la phase : réservation avant et le jour
+   * du début, fiche de retour ensuite. Un bouton de header bascule vers
+   * l'autre vue ; les onglets internes ont disparu. Les actions vivent dans la
+   * navbar, les facettes de la liste dans la sidebar (desktop) ou le drawer
+   * (mobile), et seulement tant que les items sont éditables.
    */
   import { Check, Download, LoaderCircle, RotateCcw } from "@lucide/svelte";
   import { fade } from "svelte/transition";
@@ -26,16 +27,24 @@
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
+  import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
   import type { LoanSelectionSummary } from "$lib/components/teamMatos/loan/loan.types";
   import {
     EMPTY_LOAN_FILTERS,
     type LoanListFilters,
   } from "$lib/utils/materiel-list.utils";
   import {
-    getLoanStatusConfig,
+    getLoanEditPolicy,
+    type LoanEditPolicy,
+  } from "$lib/utils/loan-lifecycle";
+  import {
+    getLoanPhaseConfig,
     MATERIEL_TYPE_ORDER,
   } from "$lib/utils/materiel.utils";
-  import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
+  import {
+    formatDateDayMonthShort,
+    toInputDate,
+  } from "$lib/utils/date-helpers";
   import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
 
   type Tab = "reservation" | "return";
@@ -49,36 +58,21 @@
   );
 
   const loan = $derived(loanId ? materielStore.getLoanById(loanId) : undefined);
-
-  /** Fiche figée : retour effectué ou date de fin passée (même règle que LoanForm). */
-  const isLoanFrozen = $derived.by(() => {
-    if (!loan) return false;
-    if (loan.status === "completed") return true;
-    if (!loan.endDate) return false;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return new Date(loan.endDate) < today;
-  });
-
-  /** La fiche de retour n'a de sens que sur un prêt en cours ou rendu. */
-  const canReturn = $derived(
-    !!loan && (loan.status === "accepted" || loan.status === "completed"),
+  const policy = $derived<LoanEditPolicy | null>(
+    loan ? getLoanEditPolicy(loan) : null,
   );
-
-  const statusConfig = $derived(getLoanStatusConfig(loan?.status));
+  const phaseConfig = $derived(loan ? getLoanPhaseConfig(loan) : null);
 
   let tab = $state<Tab>("reservation");
   /** L'onglet par défaut n'est décidé qu'une fois (le store peut tarder). */
   let tabDecided = $state(false);
+  let announceFocusRequested = $state(false);
 
   let form = $state<ReturnType<typeof LoanForm>>();
   let valid = $state(false);
   let busy = $state(false);
   let dirty = $state(false);
   let summary = $state<LoanSelectionSummary>({ itemCount: 0, totalUnits: 0 });
-  let loanStatus = $state<string | null>(null);
-  /** Date de fin passée ou retour effectué : la réservation est figée. */
-  let frozen = $state(false);
 
   let returnForm = $state<ReturnType<typeof LoanReturnForm>>();
   let returnValid = $state(false);
@@ -107,15 +101,9 @@
     listFilters = { ...EMPTY_LOAN_FILTERS };
   }
 
-  // Onglet par défaut : ?tab= explicite gagne ; sinon un prêt rendu ou échu
-  // s'ouvre sur sa fiche de retour ; sinon la réservation.
+  // Vue par défaut : `?tab=` explicite quand il est légitime, sinon la phase
+  // décide (réservation avant / jour J, fiche de retour après).
   $effect(() => {
-    const explicit = route.search?.tab;
-    if (explicit === "return" || explicit === "reservation") {
-      tab = explicit;
-      tabDecided = true;
-      return;
-    }
     if (tabDecided) return;
     if (isCreate) {
       tab = "reservation";
@@ -123,13 +111,66 @@
       return;
     }
     if (!loan) return;
-    const endDatePassed =
-      !!loan.endDate && Date.now() > new Date(loan.endDate).getTime();
-    tab =
-      loan.status === "completed" || (endDatePassed && canReturn)
-        ? "return"
-        : "reservation";
+
+    const explicit = route.search?.tab;
+    const currentPolicy = getLoanEditPolicy(loan);
+    if (explicit === "reservation") {
+      tab = "reservation";
+    } else if (explicit === "return" && currentPolicy.canViewReturn) {
+      tab = "return";
+    } else {
+      tab = currentPolicy.defaultView;
+    }
     tabDecided = true;
+    if (route.search?.announce === "1" && tab === "return") {
+      announceFocusRequested = true;
+    }
+  });
+
+  // Le formulaire de retour n'est monté qu'après la décision de vue : le
+  // focus d'annonce attend son bind:this.
+  $effect(() => {
+    if (!announceFocusRequested || tab !== "return" || !returnForm) return;
+    announceFocusRequested = false;
+    returnForm.focusAnnounce();
+  });
+
+  /** Bouton de header : bascule ou geste attendu selon la phase. */
+  const headerAction = $derived.by(() => {
+    if (isCreate || !loan || !policy) return null;
+
+    if (tab === "return") {
+      if (policy.canEditEndDate) {
+        return {
+          label: "Ajuster la date de retour",
+          primary: false,
+          run: () => (tab = "reservation"),
+        };
+      }
+      if (policy.canAnnounceLateReturn) {
+        return {
+          label: toInputDate(loan.expectedReturnDate)
+            ? "Ajuster la date annoncée"
+            : "Annoncer un retour tardif",
+          primary: true,
+          run: () => returnForm?.focusAnnounce(),
+        };
+      }
+      return {
+        label: "Voir la réservation",
+        primary: false,
+        run: () => (tab = "reservation"),
+      };
+    }
+
+    if (policy.canViewReturn) {
+      return {
+        label: "Fiche de retour",
+        primary: false,
+        run: () => (tab = "return"),
+      };
+    }
+    return null;
   });
 
   // Le store peut être en retard sur une url profonde : on patiente avant de
@@ -176,6 +217,11 @@
     goBack();
   }
 
+  function handleNonOccurrence() {
+    toastService.success("Emprunt non effectué : matériel libéré");
+    goBack();
+  }
+
   function handleExportLoan() {
     if (!loan) return;
     const markdown = materielStore.exportLoanToMarkdown(loan.id);
@@ -199,6 +245,7 @@
         onclick={() => returnForm?.exportSheet()}
         disabled={returnSaving}
         title="Exporter la fiche de retour en Markdown"
+        aria-label="Exporter la fiche de retour en Markdown"
       >
         <Download class="h-4 w-4" />
       </button>
@@ -222,11 +269,12 @@
           class="btn btn-circle btn-primary btn-sm"
           onclick={handleExportLoan}
           title="Exporter la réservation en Markdown"
+          aria-label="Exporter la réservation en Markdown"
         >
           <Download class="h-4 w-4" />
         </button>
       {/if}
-      {#if !frozen}
+      {#if isCreate || policy?.canEditAny}
         <button
           class="btn btn-primary btn-sm"
           onclick={() => form?.submit()}
@@ -252,34 +300,12 @@
   message="Vous avez des modifications non sauvegardées. Voulez-vous quitter sans enregistrer ?"
 />
 
-<!-- Onglets Réservation / Retour — même chrome que la barre de section -->
-{#if canReturn}
-  <div class="px-4 py-2 print:hidden">
-    <div class="rounded-box bg-accent/10 px-2 py-1">
-      <div class="tabs flex-wrap justify-center">
-        <button
-          class="tab rounded-box font-medium {tab === 'reservation'
-            ? 'bg-accent/30 text-base-content/80 font-bold'
-            : 'text-accent'}"
-          onclick={() => (tab = "reservation")}
-        >
-          Réservation
-        </button>
-        <button
-          class="tab rounded-box font-medium {tab === 'return'
-            ? 'bg-accent/30 text-base-content/80 font-bold'
-            : 'text-accent'}"
-          onclick={() => (tab = "return")}
-        >
-          Fiche de retour
-        </button>
-      </div>
-    </div>
-  </div>
+{#if !isCreate && teamId}
+  <MaterielTabs {teamId} />
 {/if}
 
 <div class="flex">
-  {#if tab === "reservation" && !isLoanFrozen && (isCreate || loan)}
+  {#if tab === "reservation" && (isCreate || policy?.canEditItems)}
     <!-- Facettes : sidebar desktop / drawer mobile -->
     <div class="shrink-0 print:hidden">
       <LeftPanel sticky={true}>
@@ -305,14 +331,24 @@
 
       <!-- En-tête sobre : les gestes vivent dans la navbar -->
       <div class="mb-4">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 class="text-xl font-bold sm:text-2xl">
             {isCreate ? "Nouvelle réservation" : "Réservation de matériel"}
           </h1>
-          {#if loan}
-            <span class="badge badge-sm {statusConfig.badgeClass}">
-              {statusConfig.label}
+          {#if phaseConfig}
+            <span class="badge {phaseConfig.badgeClass} h-auto py-1">
+              {phaseConfig.label}
             </span>
+          {/if}
+          {#if headerAction}
+            <button
+              class="btn btn-sm {headerAction.primary
+                ? 'btn-primary'
+                : 'btn-outline btn-primary'}"
+              onclick={headerAction.run}
+            >
+              {headerAction.label}
+            </button>
           {/if}
         </div>
         {#if tab !== "return"}
@@ -321,7 +357,7 @@
               {team.name}
             {/if}
             {#if loan}
-              · Emprunt du {formatDateDayMonthShort(loan.startDate)} au
+              · Réservation du {formatDateDayMonthShort(loan.startDate)} au
               {formatDateDayMonthShort(loan.endDate)}
             {/if}
           </p>
@@ -337,6 +373,7 @@
           bind:saving={returnSaving}
           bind:dirty={returnDirty}
           bind:isReadOnly={returnReadOnly}
+          onNonOccurrence={handleNonOccurrence}
         />
       {:else if isCreate || loan}
         <LoanForm
@@ -345,8 +382,6 @@
           bind:busy
           bind:dirty
           bind:summary
-          bind:existingLoanStatus={loanStatus}
-          bind:frozen
           framed
           bind:listFilter={listFilters}
           stickyTopClass="top-12"
@@ -359,7 +394,7 @@
         />
       {:else if missing}
         <div class="alert alert-warning">
-          <span>Emprunt introuvable.</span>
+          <span>Réservation introuvable.</span>
           <button class="btn btn-sm" onclick={goBack}>Retour</button>
         </div>
       {:else}

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Url historique « fiche de retour » : la fiche vit désormais dans le
-   * dossier emprunt (onglet Retour) — cette page ne fait que rediriger.
+   * dossier emprunt (vue fiche de retour) — cette page ne fait que rediriger.
    */
   import { LoaderCircle } from "@lucide/svelte";
   import { navigate, navigateTo, route } from "$lib/router";
@@ -39,7 +39,7 @@
 <div class="flex items-center justify-center py-12">
   {#if missing}
     <div class="alert alert-warning">
-      <span>Emprunt introuvable.</span>
+      <span>Réservation introuvable.</span>
       <button class="btn btn-sm" onclick={goBack}>Retour</button>
     </div>
   {:else}

@@ -42,7 +42,8 @@
   let busy = $state(false);
   let summary = $state<LoanSelectionSummary>({ itemCount: 0, totalUnits: 0 });
   /** La réservation existe-t-elle encore ? (bouton d'annulation) */
-  let existingLoanStatus = $state<string | null>(null);
+  /** Annulation / retrait autorisé dans la phase courante. */
+  let canCancel = $state(false);
   /** Fiche figée (date de fin passée ou retour effectué) : pas d'enregistrement. */
   let frozen = $state(false);
   /** Filtres de la liste, partagés avec le sélecteur compact sous la recherche. */
@@ -78,8 +79,8 @@
       bind:valid
       bind:busy
       bind:summary
-      bind:existingLoanStatus
       bind:frozen
+      bind:canCancel
       bind:listFilter
       showSegmentInline
       {ownerId}
@@ -93,7 +94,7 @@
   </ModalContent>
 
   <ModalFooter>
-    {#if mode === "edit" && existingLoanStatus === "accepted"}
+    {#if mode === "edit" && canCancel}
       <button
         class="btn btn-outline btn-error btn-sm"
         onclick={() => form?.cancelReservation()}
@@ -115,7 +116,7 @@
 
     <button class="btn btn-ghost btn-sm" onclick={handleClose} disabled={busy}>
       <X class="h-5 w-5" />
-      Annuler
+      Fermer
     </button>
     {#if !frozen}
       <button

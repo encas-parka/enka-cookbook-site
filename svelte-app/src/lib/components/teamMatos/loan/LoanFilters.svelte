@@ -1,0 +1,93 @@
+<script lang="ts">
+  /**
+   * Leftbar de filtres de la liste des réservations : phases (multi-sélection,
+   * archives opt-in), responsable et retours avec pertes/casses. Même
+   * mécanique que les facettes de l'inventaire (`LeftPanel` sticky, drawer
+   * mobile).
+   */
+  import {
+    AlertTriangle,
+    CalendarClock,
+    Funnel,
+    FunnelX,
+    User,
+  } from "@lucide/svelte";
+  import Fieldset from "$lib/components/ui/Fieldset.svelte";
+  import CheckboxBadge from "$lib/components/ui/CheckboxBadge.svelte";
+  import {
+    LOAN_PHASE_ORDER,
+    toggleLoanPhase,
+    type LoanFilters,
+  } from "$lib/utils/loan-list.utils";
+  import { getLoanPhaseLabel } from "$lib/utils/materiel.utils";
+  import type { LoanPhase } from "$lib/utils/loan-lifecycle";
+
+  interface Props {
+    filters: LoanFilters;
+    /** Compteurs par phase sur le périmètre responsable/pertes. */
+    counts: Record<LoanPhase, number>;
+    onReset: () => void;
+    disabled?: boolean;
+  }
+
+  let {
+    filters = $bindable(),
+    counts,
+    onReset,
+    disabled = false,
+  }: Props = $props();
+</script>
+
+<div class="space-y-4" class:opacity-30={disabled}>
+  <div class="mb-4 flex items-center justify-between">
+    <h4 class="text-lg font-bold">
+      <Funnel class="inline size-4 align-baseline" /> Filtres
+    </h4>
+    <button class="btn btn-sm btn-warning" onclick={onReset} {disabled}>
+      <FunnelX size={16} />
+      Réinitialiser
+    </button>
+  </div>
+
+  <Fieldset legend="Statut" iconComponent={CalendarClock}>
+    <div class="flex flex-wrap gap-3">
+      {#each LOAN_PHASE_ORDER as phase (phase)}
+        <CheckboxBadge
+          checked={filters.phases.includes(phase)}
+          label={getLoanPhaseLabel(phase)}
+          badge={String(counts[phase])}
+          onchange={() => (filters = toggleLoanPhase(filters, phase))}
+          {disabled}
+          color="secondary"
+          size="md"
+        />
+      {/each}
+    </div>
+    <p class="text-base-content/60 mt-2 text-xs">
+      Les retours et les annulations sont masqués par défaut.
+    </p>
+  </Fieldset>
+
+  <Fieldset legend="Responsable" iconComponent={User}>
+    <CheckboxBadge
+      checked={filters.mineOnly}
+      label="Mes réservations"
+      onchange={() => (filters = { ...filters, mineOnly: !filters.mineOnly })}
+      {disabled}
+      color="secondary"
+      size="md"
+    />
+  </Fieldset>
+
+  <Fieldset legend="Retour" iconComponent={AlertTriangle}>
+    <CheckboxBadge
+      checked={filters.withIssuesOnly}
+      label="Avec pertes/casses"
+      onchange={() =>
+        (filters = { ...filters, withIssuesOnly: !filters.withIssuesOnly })}
+      {disabled}
+      color="secondary"
+      size="md"
+    />
+  </Fieldset>
+</div>

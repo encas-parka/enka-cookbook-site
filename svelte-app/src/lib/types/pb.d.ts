@@ -210,6 +210,8 @@ export type MaterielLoan = PbDoc & {
   eventId: string | null;
   startDate: string | null;
   endDate: string | null;
+  /** Prévision de retour annoncée par l'emprunteur, au-delà de la promesse. */
+  expectedReturnDate?: string | null;
   status: MaterielLoanStatusOptions | null;
   createdBy: string | null;
   responsibleId: string | null;

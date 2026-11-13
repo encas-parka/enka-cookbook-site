@@ -1,0 +1,338 @@
+/**
+ * Cycle de vie des emprunts de matériel — règles pures, sans UI ni store.
+ *
+ * La phase est **dérivée** de `status`, des dates et de la journée locale :
+ * aucun statut « en retard » n'est persisté. Le gel est **champ par champ** :
+ * début, fin, items, notes, annulation, retour et suppression ont chacun leur
+ * fenêtre, au lieu du gel tout-ou-rien historique.
+ *
+ * `endDate` est la promesse de retour ; `expectedReturnDate` la prévision
+ * annoncée par l'emprunteur ; `returnedAt` le fait. La fin effective — celle
+ * qui pilote la phase, la disponibilité et les réservations impactées — est la
+ * plus tardive des deux premières.
+ */
+import type { MaterielLoanItem } from "$lib/types/materiel.types";
+import { addCalendarDays, toInputDate, todayInputDate } from "./date-helpers";
+
+export type LoanPhase =
+  "asked" | "upcoming" | "in_progress" | "late" | "returned" | "canceled";
+
+export interface LoanLifecycleInput {
+  status: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  expectedReturnDate?: string | null;
+  returnedAt?: string | null;
+}
+
+export interface LoanWithLifecycleItems extends LoanLifecycleInput {
+  id: string;
+  responsibleName?: string | null;
+  materielItems: MaterielLoanItem[];
+}
+
+export interface LoanEditPolicy {
+  phase: LoanPhase;
+  canEditStartDate: boolean;
+  canEditEndDate: boolean;
+  canEditItems: boolean;
+  canEditNotes: boolean;
+  canEditEvent: boolean;
+  /** Annulation (ou retrait d'une demande) jusqu'au jour de début inclus. */
+  canCancel: boolean;
+  /** « Emprunt non effectué » : après le jour de début, avant tout retour. */
+  canNonOccurrence: boolean;
+  /** Déclarer un retour (le prêt est accepté et non rendu). */
+  canReturn: boolean;
+  /** Ouvrir la fiche de retour (prêt accepté ou déjà rendu). */
+  canViewReturn: boolean;
+  /** Annoncer / ajuster une date de retour tardive. */
+  canAnnounceLateReturn: boolean;
+  /** Carte « Retour annoncé » visible : geste ouvert ou date déjà consignée. */
+  canViewAnnouncedReturn: boolean;
+  /** Suppression réservée aux archives annulées / refusées. */
+  canDelete: boolean;
+  /** Au moins un champ est modifiable : le dossier peut enregistrer. */
+  canEditAny: boolean;
+  defaultView: "reservation" | "return";
+}
+
+/**
+ * Fenêtre pendant laquelle un prêt occupe le matériel.
+ * - `none` : aucun blocage (annulé, refusé, rendu sans date…).
+ * - `until` : dernier jour bloqué inclus ; la première journée disponible est
+ *   le lendemain.
+ * - `unbounded` : prêt échu sans retour ni date annoncée future — rien n'est
+ *   réservable tant qu'il n'est pas rendu ou qu'une date n'est pas annoncée.
+ */
+export type LoanBlockingWindow =
+  { kind: "none" } | { kind: "until"; lastDay: string } | { kind: "unbounded" };
+
+export interface ImpactedLoan {
+  loan: LoanWithLifecycleItems;
+  /** Items partagés avec le prêt courant, dans les quantités de l'autre prêt. */
+  items: MaterielLoanItem[];
+}
+
+const RETURNED_STATUSES = new Set(["completed", "returned", "archived"]);
+const CANCELED_STATUSES = new Set(["canceled", "refused"]);
+
+function latestDay(a: string, b: string): string {
+  return a >= b ? a : b;
+}
+
+/**
+ * Fin effective du prêt : la plus tardive entre la promesse (`endDate`) et la
+ * prévision (`expectedReturnDate`). Une date annoncée ne raccourcit jamais la
+ * promesse, même si la donnée est incohérente.
+ */
+export function getLoanEffectiveEndDay(
+  loan: LoanLifecycleInput,
+): string | null {
+  const end = toInputDate(loan.endDate);
+  const announced = toInputDate(loan.expectedReturnDate);
+  if (end && announced) return latestDay(end, announced);
+  return announced || end || null;
+}
+
+/** Phase d'affichage dérivée — jamais persistée. */
+export function getLoanPhase(
+  loan: LoanLifecycleInput,
+  now: Date = new Date(),
+): LoanPhase {
+  const status = loan.status;
+
+  if (status && CANCELED_STATUSES.has(status)) return "canceled";
+  if (loan.returnedAt) return "returned";
+  if (status && RETURNED_STATUSES.has(status)) return "returned";
+  if (status === "asked") return "asked";
+
+  // Statut inconnu : on le traite comme une préparation, jamais comme un prêt
+  // actif — la disponibilité, elle, ne bloque que `asked` et `accepted`.
+  if (status !== "accepted" && status !== null) return "asked";
+
+  const today = todayInputDate(now);
+  const start = toInputDate(loan.startDate);
+  const end = getLoanEffectiveEndDay(loan);
+
+  if (start && today < start) return "upcoming";
+  if (!start && !end) return "in_progress";
+  if (end && today > end) return "late";
+  return "in_progress";
+}
+
+/**
+ * Politique d'édition champ par champ.
+ *
+ * - avant le début : dates, items, notes et événement libres ;
+ * - jour de début : items et annulation encore ouverts, début figé ;
+ * - après le début : seuls `endDate` et le retour annoncé restent ajustables ;
+ * - échu : plus rien n'est éditable, le retour ou « Emprunt non effectué »
+ *   clôturent ;
+ * - retourné / annulé / refusé : lecture seule.
+ */
+export function getLoanEditPolicy(
+  loan: LoanLifecycleInput,
+  now: Date = new Date(),
+): LoanEditPolicy {
+  const phase = getLoanPhase(loan, now);
+  const status = loan.status;
+  const accepted = status === "accepted";
+  const start = toInputDate(loan.startDate);
+  const today = todayInputDate(now);
+  const asked = phase === "asked";
+  const upcoming = phase === "upcoming";
+  const inProgress = phase === "in_progress";
+  const late = phase === "late";
+  const startDay = accepted && inProgress && start === today;
+  const afterStart =
+    accepted && ((inProgress && !!start && today > start) || late);
+  // Un prêt confirmé sans date de début est une donnée incomplète : on laisse
+  // le formulaire la réparer tant que la fin ne l'a pas rendu échu.
+  const missingStart = accepted && !start;
+  const reservationEditable = asked || upcoming || (missingStart && !late);
+
+  const canEditStartDate = reservationEditable;
+  const canEditEndDate = reservationEditable || (accepted && inProgress);
+  const canEditItems = reservationEditable || startDay;
+  const canEditNotes = reservationEditable;
+  const canEditEvent = reservationEditable;
+  const canCancel = reservationEditable || startDay;
+  const canNonOccurrence = afterStart;
+  const canReturn = accepted;
+  const canViewReturn = accepted || phase === "returned";
+  // L'annonce est une prévision : elle est ouverte dès après le jour de début,
+  // pas seulement une fois la promesse dépassée.
+  const canAnnounceLateReturn = accepted && afterStart;
+  const canViewAnnouncedReturn =
+    canAnnounceLateReturn || !!toInputDate(loan.expectedReturnDate);
+  const canDelete = phase === "canceled";
+
+  return {
+    phase,
+    canEditStartDate,
+    canEditEndDate,
+    canEditItems,
+    canEditNotes,
+    canEditEvent,
+    canCancel,
+    canNonOccurrence,
+    canReturn,
+    canViewReturn,
+    canAnnounceLateReturn,
+    canViewAnnouncedReturn,
+    canDelete,
+    canEditAny:
+      canEditStartDate ||
+      canEditEndDate ||
+      canEditItems ||
+      canEditNotes ||
+      canEditEvent,
+    defaultView: phase === "returned" || afterStart ? "return" : "reservation",
+  };
+}
+
+/**
+ * Journée locale d'un horodatage de retour. `returnedAt` est un fait horodaté,
+ * contrairement aux dates sans heure (`startDate`/`endDate`) : on lit la
+ * journée locale de l'instant, pas la date lexicale UTC.
+ */
+function returnedLocalDay(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? toInputDate(value)
+    : todayInputDate(date);
+}
+
+/**
+ * Fenêtre d'occupation utilisée par la disponibilité. Un prêt rendu libère le
+ * matériel le jour même de `returnedAt` (dernier jour bloqué : la veille).
+ */
+export function getLoanBlockingWindow(
+  loan: LoanLifecycleInput,
+  now: Date = new Date(),
+): LoanBlockingWindow {
+  const status = loan.status;
+  if (status && CANCELED_STATUSES.has(status)) return { kind: "none" };
+
+  const start = toInputDate(loan.startDate);
+  if (!start) return { kind: "none" };
+
+  const returned = returnedLocalDay(loan.returnedAt ?? null);
+  if (returned) {
+    const lastDay = addCalendarDays(returned, -1);
+    return lastDay >= start ? { kind: "until", lastDay } : { kind: "none" };
+  }
+
+  if (status && RETURNED_STATUSES.has(status)) return { kind: "none" };
+  if (status !== "asked" && status !== "accepted") return { kind: "none" };
+
+  const end = getLoanEffectiveEndDay(loan);
+  if (!end) {
+    // Un prêt confirmé sans date de fin est une occupation ouverte : bloquer
+    // toute période future est la lecture conservatrice. Une demande en
+    // attente sans date ne bloque rien (aucune période calculable).
+    return status === "accepted" ? { kind: "unbounded" } : { kind: "none" };
+  }
+
+  if (status === "asked") return { kind: "until", lastDay: end };
+
+  const today = todayInputDate(now);
+  return end < today ? { kind: "unbounded" } : { kind: "until", lastDay: end };
+}
+
+/**
+ * Le prêt occupe-t-il la période demandée ? Remplace le chevauchement
+ * brut `startDate..endDate` : un prêt échu non rendu bloque toute période
+ * future, une date annoncée repousse la libération.
+ */
+export function loanBlocksPeriod(
+  loan: LoanLifecycleInput,
+  periodStart: string,
+  periodEnd: string,
+  now: Date = new Date(),
+): boolean {
+  const blockingWindow = getLoanBlockingWindow(loan, now);
+  if (blockingWindow.kind === "none") return false;
+
+  const start = toInputDate(loan.startDate);
+  if (!start) return false;
+  if (periodEnd < start) return false;
+  if (blockingWindow.kind === "unbounded") return true;
+  return periodStart <= blockingWindow.lastDay;
+}
+
+/**
+ * Réservations impactées par le prolongement effectif du prêt courant.
+ *
+ * La fenêtre d'impact commence le lendemain de la promesse (`endDate + 1`) et
+ * court jusqu'à la fin effective : date annoncée, ou infini pour un prêt échu
+ * sans annonce. Seuls les prêts `accepted` puis `asked` qui partagent au moins
+ * un matériel sont retenus ; le prêt courant est exclu. Les quantités portées
+ * sont celles **en conflit** — le minimum des deux demandes sur le matériel —,
+ * pas la demande de l'autre prêt. Tri : acceptés avant demandes, puis date de
+ * début.
+ */
+export function getImpactedLoans(
+  loan: LoanWithLifecycleItems,
+  allLoans: LoanWithLifecycleItems[],
+  now: Date = new Date(),
+): ImpactedLoan[] {
+  const currentWindow = getLoanBlockingWindow(loan, now);
+  if (currentWindow.kind === "none") return [];
+
+  const promiseEnd = toInputDate(loan.endDate);
+  const loanStart = toInputDate(loan.startDate);
+  const extensionStart = promiseEnd
+    ? addCalendarDays(promiseEnd, 1)
+    : loanStart;
+  if (!extensionStart) return [];
+
+  const extensionEnd =
+    currentWindow.kind === "unbounded" ? null : currentWindow.lastDay;
+  if (extensionEnd && extensionEnd < extensionStart) return [];
+
+  const currentItems = new Map(
+    loan.materielItems.map((item) => [item.materielId, item]),
+  );
+
+  const impacted: ImpactedLoan[] = [];
+  for (const other of allLoans) {
+    if (other.id === loan.id) continue;
+    if (other.status !== "accepted" && other.status !== "asked") continue;
+
+    const otherStart = toInputDate(other.startDate);
+    if (!otherStart) continue;
+
+    const otherWindow = getLoanBlockingWindow(other, now);
+    if (otherWindow.kind === "none") continue;
+    const otherEnd =
+      otherWindow.kind === "unbounded" ? null : otherWindow.lastDay;
+
+    // Chevauchement avec [extensionStart, extensionEnd] (infini si null).
+    if (extensionEnd && otherStart > extensionEnd) continue;
+    if (otherEnd && otherEnd < extensionStart) continue;
+
+    const items: MaterielLoanItem[] = [];
+    for (const item of other.materielItems) {
+      const current = currentItems.get(item.materielId);
+      if (!current) continue;
+      const quantity = Math.min(current.quantity, item.quantity);
+      if (quantity > 0) items.push({ ...item, quantity });
+    }
+    if (items.length === 0) continue;
+
+    impacted.push({ loan: other, items });
+  }
+
+  return impacted.sort((a, b) => {
+    const acceptedRank = (status: string | null) =>
+      status === "accepted" ? 0 : 1;
+    const byStatus = acceptedRank(a.loan.status) - acceptedRank(b.loan.status);
+    if (byStatus !== 0) return byStatus;
+    const aStart = toInputDate(a.loan.startDate) ?? "";
+    const bStart = toInputDate(b.loan.startDate) ?? "";
+    return aStart.localeCompare(bStart) || a.loan.id.localeCompare(b.loan.id);
+  });
+}

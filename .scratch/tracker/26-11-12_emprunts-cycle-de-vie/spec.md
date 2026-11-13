@@ -243,6 +243,10 @@ Fin de disponibilité effective (`lastDay`), puis première journée réservable
 | échu sans retour ni date future | **unbounded** | bloqué jusqu'au retour ou à une nouvelle date |
 
 - `asked` continue de bloquer sa période (comportement actuel).
+- Un prêt `accepted` sans `endDate` (donnée incomplète, hors parcours
+  nominal) est une occupation ouverte : il bloque toutes les périodes futures
+  (`unbounded`). L'UI le tolère en attendant la contrainte non-null côté
+  PocketBase.
 - `completed` ne bloque pas : le retour est enregistré au moment du geste, le
   matériel est disponible le jour même.
 - `canceled` et `refused` ne bloquent pas.

@@ -252,6 +252,32 @@ Le stock est purement quantitatif (décision
   l'état affiché (`displayState` : complete/partial/repair/depleted +
   loan/reserved) est dérivé à la lecture, jamais persisté.
 
+## Cycle de vie des emprunts : `expectedReturnDate`
+
+`materiel_loan` porte trois dates aux rôles distincts :
+
+- `endDate` : la **promesse** de retour ;
+- `endDate` est aujourd'hui **nullable en base** : le formulaire l'exige à la
+  création, mais une donnée importée ou éditée hors UI peut en être dépourvue.
+  Un prêt `accepted` sans fin est traité comme une occupation ouverte
+  (`unbounded`) ; la contrainte non-null côté PocketBase reste à poser.
+- `expectedReturnDate` (date nullable, migration `1794400000`) : la
+  **prévision** annoncée par l'emprunteur, strictement postérieure à `endDate`
+  et au moins égale à la journée courante. Elle ne réécrit jamais la promesse ;
+- `returnedAt` : le **fait**, posé au retour.
+
+La phase affichée (`En attente`, `À venir`, `En cours`, `En retard`,
+`Retourné`, `Annulée`) est dérivée côté client, jamais persistée.
+La **fin effective** qui pilote la disponibilité est la plus tardive entre
+`endDate` et `expectedReturnDate` ; `returnedAt` libère le jour même, et un
+prêt `accepted` échu sans retour ni annonce future bloque toutes les périodes
+futures (`unbounded`). La règle vit dans
+`svelte-app/src/lib/utils/loan-lifecycle.ts` et sert à la fois aux sélecteurs
+de disponibilité et à la liste des réservations impactées.
+
+Le champ est optionnel et rétrocompatible : les prêts existants restent
+`null`, l'import le copie tel quel, aucune résolution d'id.
+
 ## Le flux `ingredients.ref` ↔ `recipes.ingredients` ↔ `products.ingredientRef`
 
 Le chaînage catalogue → recettes → produits ne passe par **aucune relation

@@ -71,6 +71,7 @@ Checklist « ajouter un store » :
 - Ordre du `<script>` : imports → types → `$props()` → `$state` → `$derived` → `$effect` → fonctions.
 - Icônes : `@lucide/svelte` — taille par prop numérique `size={n}` (px) ; classes `size-*` réservées aux icônes responsive (ex. `size-4 md:size-5`).
 - Types de matériel : source unique `getMaterielTypeConfig` (label, badge, couleurs, **icône**) + `MATERIEL_TYPE_ORDER` — jamais de mapping local. Regroupement par type : `MaterielTypeGroup` (en-tête compact desktop statique / accordéon mobile à état `openType` possédé par le parent) ; rangées de lecture d'emprunt : `LoanItemReadRow`. Vocabulaire des libellés encore double côté emprunt (`loanTypeLabel`) — backlog libellés.
+- Phases d'emprunt : libellés et badges via `getLoanPhaseConfig` / `getLoanPhaseLabel` (`utils/materiel.utils`) — jamais de mapping local.
 - Opérations async post-modal : `toastService.track()` (`$lib/services/toast.service.svelte`).
 - Échec d'action (écriture) : `reportActionError(err, { resolveDomainMessage, context })`
   (`$lib/utils/report-action-error`) — résolveur métier → `describeActionError`
@@ -86,7 +87,7 @@ Checklist « ajouter un store » :
   l'information, pas un repli.
 - Création idempotente : tout `create` d'écran porte une clé d'intention (`IntentKey`, `$lib/db-sync/intent-key`) passée au store ; la primitive `createWithIntent` en fait l'id client et relit sous la clé après un échec ambigu. La clé appartient à l'écran (`clear()` au succès), en mémoire pour les flux anodins, en `sessionStorage` pour les flux coûteux — le scope porte la cible (événement, équipe, facture), le slot l'identité de ligne (`intentSlot`), jamais sa position. Détail : `db-sync/README.md` § Seam d'idempotence de création.
 - Jamais copier de données store dans un état local — toujours `$derived`. Fichiers en kebab-case, stores en singletons importés directement.
-- Dates de prêt (`materiel_loan.startDate`/`endDate`) : jours sans heure. Les comparer via `toInputDate` et le jour local (`todayInputDate`), jamais via `new Date("YYYY-MM-DD")` en UTC — un prêt qui se termine aujourd'hui reste en cours, il ne bascule en retard qu'au jour suivant.
+- Dates de prêt (`materiel_loan.startDate`/`endDate`) : jours sans heure. Les comparer via `toInputDate` et le jour local (`todayInputDate`), jamais via `new Date("YYYY-MM-DD")` en UTC — un prêt qui se termine aujourd'hui reste en cours, il ne bascule en retard qu'au jour suivant. L'arithmétique de journée passe par `addCalendarDays`.
 - Jamais un sync (ni une écriture Dexie) déclenché depuis un `$effect` qui lit aussi ces données : cycle lecture→écriture = boucle de sync (CreateLoanModal, 22-10). Déclencheurs valides : handler, `onMount`, orchestrateur `main.ts` — ou `untrack()` + garde d'ouverture si l'effet est le point d'entrée voulu. La fraîcheur en session vient du SSE et de l'orchestrateur de resync, pas des composants.
 - Timer programmé par un `$effect` (focus différé, debounce visuel) : **retourner son `clearTimeout`** depuis l'effet — sinon il survit au démontage et, en test, tire après la destruction de `document` par jsdom (`ReferenceError` non gérée → run rouge alors que tous les tests passent). Timer armé depuis un handler : id stocké, `clearTimeout` avant ré-armement et `onDestroy`.
 

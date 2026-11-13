@@ -24,6 +24,18 @@ import {
   Zap,
 } from "@lucide/svelte";
 import type { Component } from "svelte";
+import {
+  getLoanBlockingWindow,
+  getLoanPhase,
+  loanBlocksPeriod,
+  type LoanLifecycleInput,
+  type LoanPhase,
+} from "./loan-lifecycle";
+import {
+  formatInputDayMonth,
+  toInputDate,
+  todayInputDate,
+} from "./date-helpers";
 
 /**
  * Ordre canonique d'affichage des types (groupes, facettes, tris) —
@@ -167,26 +179,54 @@ export function getMaterielTypeConfig(
   return configs[type || "other"] || configs.other;
 }
 
-/** Libellé + badge d'affichage du statut d'un emprunt (liste et dossier). */
-export function getLoanStatusConfig(status: string | null | undefined): {
+/** Libellés des phases — source unique (badge de carte et filtres). */
+const LOAN_PHASE_LABELS: Record<LoanPhase, string> = {
+  asked: "En attente",
+  upcoming: "À venir",
+  in_progress: "En cours",
+  late: "En retard",
+  returned: "Retourné",
+  canceled: "Annulée",
+};
+
+const LOAN_PHASE_BADGES: Record<LoanPhase, string> = {
+  asked: "badge-warning",
+  upcoming: "badge-info",
+  in_progress: "badge-accent",
+  late: "badge-error",
+  returned: "badge-success",
+  canceled: "badge-neutral",
+};
+
+export function getLoanPhaseLabel(phase: LoanPhase): string {
+  return LOAN_PHASE_LABELS[phase];
+}
+
+/** Libellé + badge de la phase d'un emprunt (liste et dossier). */
+export function getLoanPhaseConfig(
+  loan: LoanLifecycleInput,
+  now: Date = new Date(),
+): {
   label: string;
   badgeClass: string;
 } {
-  const configs: Record<string, { label: string; badgeClass: string }> = {
-    asked: { label: "En attente", badgeClass: "badge-warning" },
-    accepted: { label: "Confirmée", badgeClass: "badge-info" },
-    refused: { label: "Refusée", badgeClass: "badge-error" },
-    canceled: { label: "Annulée", badgeClass: "badge-neutral" },
-    completed: { label: "Retour effectué", badgeClass: "badge-success" },
-    archived: { label: "Archivée", badgeClass: "badge-neutral" },
-    returned: { label: "Retournée", badgeClass: "badge-success" },
+  const phase = getLoanPhase(loan, now);
+  const config = {
+    label: LOAN_PHASE_LABELS[phase],
+    badgeClass: LOAN_PHASE_BADGES[phase],
   };
-  return (
-    (status && configs[status]) || {
-      label: "Statut inconnu",
-      badgeClass: "badge-neutral",
-    }
-  );
+
+  if (phase === "late") {
+    const announced = toInputDate(loan.expectedReturnDate);
+    return {
+      ...config,
+      label: announced
+        ? `En retard — retour annoncé le ${formatInputDayMonth(announced)}`
+        : "En retard — retour non annoncé",
+    };
+  }
+
+  return config;
 }
 
 /**
@@ -355,6 +395,8 @@ export function enrichMateriel(
   // 1. Calculer les emprunts actifs/planifiés pour ce matériel
   const loanDetails: MaterielLoanDetail[] = [];
   let totalLoanedQuantity = 0;
+  let hasActiveLoans = false;
+  let hasFutureLoans = false;
 
   allLoans.forEach((loan) => {
     // Parser les items du loan
@@ -369,57 +411,45 @@ export function enrichMateriel(
       return;
     }
 
-    // Un emprunt sans dates n'est ni actif ni planifié (champs PB nullables ;
-    // new Date(null) donnerait l'epoch et fausserait les comparaisons)
-    if (loan.startDate === null || loan.endDate === null) {
-      return;
-    }
+    const startDate = toInputDate(loan.startDate);
+    if (!startDate) return;
 
-    // Snapshots narrowés : le narrowing TS ne traverse pas les callbacks imbriqués
-    const loanStartDate: string = loan.startDate;
-    const loanEndDate: string = loan.endDate;
+    // La fin effective remplace la date de fin brute : un prêt échu non rendu
+    // reste actif (le matériel est encore sorti), une date annoncée repousse
+    // la libération, un retour libère le jour même.
+    const blockingWindow = getLoanBlockingWindow(loan, now);
+    if (blockingWindow.kind === "none") return;
 
-    // Vérifier si l'emprunt est actif ou planifié
-    const startDate = new Date(loanStartDate);
-    const endDate = new Date(loanEndDate);
+    const today = todayInputDate(now);
+    const isActive =
+      startDate <= today &&
+      (blockingWindow.kind === "unbounded" || today <= blockingWindow.lastDay);
+    const isPlanned = startDate > today;
 
-    const isActive = startDate <= now && endDate >= now;
-    const isPlanned = startDate > now;
-    const isAcceptedOrAsked =
-      loan.status !== null && ["accepted", "asked"].includes(loan.status);
-
-    // Ajouter aux loanDetails si actif OU planifié
-    if ((isActive || isPlanned) && isAcceptedOrAsked) {
+    if (isActive || isPlanned) {
+      const displayEnd =
+        toInputDate(loan.endDate) ??
+        (blockingWindow.kind === "until" ? blockingWindow.lastDay : startDate);
       itemsForThisMateriel.forEach((item) => {
         loanDetails.push({
           loanId: loan.id,
           responsibleName: loan.responsibleName || "",
-          startDate: loanStartDate,
-          endDate: loanEndDate,
+          startDate,
+          endDate: displayEnd,
           quantity: item.quantity,
           status: loan.status as "asked" | "accepted" | "canceled",
         });
       });
     }
 
-    // N'ajouter à totalLoanedQuantity QUE si actif (pas planifié)
-    if (isActive && isAcceptedOrAsked) {
+    if (isActive) {
+      hasActiveLoans = true;
       itemsForThisMateriel.forEach((item) => {
         totalLoanedQuantity += item.quantity;
       });
+    } else if (isPlanned) {
+      hasFutureLoans = true;
     }
-  });
-
-  // 3. Emprunts actifs / planifiés — l'activité prime sur l'état de stock
-  const hasActiveLoans = loanDetails.some((detail) => {
-    const start = new Date(detail.startDate);
-    const end = new Date(detail.endDate);
-    return start <= now && end >= now;
-  });
-
-  const hasFutureLoans = loanDetails.some((detail) => {
-    const start = new Date(detail.startDate);
-    return start > now;
   });
 
   // Exemplaires actuellement en réparation (champ PB optionnel → 0) ;
@@ -496,56 +526,38 @@ export function enrichLoanFromDb(loan: MaterielLoan): EnrichedMaterielLoan {
 }
 
 // =============================================================================
-// HELPERS - Validation et calculs
+// HELPERS - Disponibilité sur une période
 // =============================================================================
 
 /**
- * Vérifie si un emprunt est dans un état valide pour affecter les quantités
- * @param loan - Emprunt à vérifier
- * @returns true si l'emprunt est "asked" ou "accepted"
+ * Normalise une journée de calcul : une date PB/ISO par extraction lexicale,
+ * un `Date` par la journée locale (évite le passage UTC de `new Date("YYYY-MM-DD")`).
  */
-export function isLoanValid(loan: MaterielLoan): boolean {
-  return loan.status !== null && ["asked", "accepted"].includes(loan.status);
-}
-
-// =============================================================================
-// HELPERS - Vérification de disponibilité sur une période
-// =============================================================================
-
-/**
- * Vérifie si deux périodes de temps se chevauchent
- * @param start1 - Date de début de la première période
- * @param end1 - Date de fin de la première période
- * @param start2 - Date de début de la deuxième période
- * @param end2 - Date de fin de la deuxième période
- * @returns true si les périodes se chevauchent
- */
-export function doPeriodsOverlap(
-  start1: Date,
-  end1: Date,
-  start2: Date,
-  end2: Date,
-): boolean {
-  return start1 <= end2 && end1 >= start2;
+function toCalendarDay(value: string | Date): string {
+  return typeof value === "string" ? toInputDate(value) : todayInputDate(value);
 }
 
 /**
  * Calcule la quantité empruntée pour un matériel sur une période donnée
  * @param materielId - ID du matériel
  * @param loans - Liste des emprunts
- * @param periodStart - Date de début de la période
- * @param periodEnd - Date de fin de la période
+ * @param periodStart - Début de la période (Date ou `YYYY-MM-DD`)
+ * @param periodEnd - Fin de la période (Date ou `YYYY-MM-DD`)
  * @param excludeLoanId - Optionnel : ID d'un emprunt à exclure du calcul (pour l'édition)
+ * @param now - Journée de référence (fin effective et retard)
  * @returns Quantité totale empruntée sur la période
  */
 export function calculateLoanedQuantityForPeriod(
   materielId: string,
   loans: MaterielLoan[],
-  periodStart: Date,
-  periodEnd: Date,
+  periodStart: string | Date,
+  periodEnd: string | Date,
   excludeLoanId?: string,
+  now: Date = new Date(),
 ): number {
   let total = 0;
+  const periodStartDay = toCalendarDay(periodStart);
+  const periodEndDay = toCalendarDay(periodEnd);
 
   loans.forEach((loan) => {
     // Exclure le loan spécifié (pour l'édition)
@@ -553,21 +565,9 @@ export function calculateLoanedQuantityForPeriod(
       return;
     }
 
-    // Vérifier si le loan est valide
-    if (!isLoanValid(loan)) {
-      return;
-    }
-
-    // Comparaison de période sans sens si les dates manquent
-    if (loan.startDate === null || loan.endDate === null) {
-      return;
-    }
-
-    // Vérifier si les périodes se chevauchent
-    const loanStart = new Date(loan.startDate);
-    const loanEnd = new Date(loan.endDate);
-
-    if (!doPeriodsOverlap(loanStart, loanEnd, periodStart, periodEnd)) {
+    // La fin effective décide du chevauchement : un prêt échu non rendu
+    // bloque les périodes futures, une date annoncée repousse la libération.
+    if (!loanBlocksPeriod(loan, periodStartDay, periodEndDay, now)) {
       return;
     }
 

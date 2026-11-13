@@ -8,7 +8,6 @@
     AlertCircle,
     Info,
   } from "@lucide/svelte";
-  import Suggestions from "$lib/components/ui/Suggestions.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import type { EnrichedNativeTeam as EnrichedTeam } from "$lib/types/aw_native_team.d";
   import { isValidEmail } from "@/lib/utils/utils";

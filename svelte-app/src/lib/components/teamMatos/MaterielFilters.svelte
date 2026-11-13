@@ -9,7 +9,6 @@
   } from "@lucide/svelte";
   import Fieldset from "$lib/components/ui/Fieldset.svelte";
   import CheckboxBadge from "$lib/components/ui/CheckboxBadge.svelte";
-  import RadioBadgeGroup from "$lib/components/ui/RadioBadgeGroup.svelte";
   import type { MaterielDisplayState } from "$lib/types/materiel.types";
   import { getMaterielDisplayStateShortLabel } from "$lib/utils/materiel.utils";
 

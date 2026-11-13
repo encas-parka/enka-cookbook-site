@@ -121,8 +121,8 @@ Ordre : 01 → 02 → 03.
   blocs `EventDocumentsBloc` des pages (`materiel` notamment). Cette surface
   est déjà couverte au niveau page par `EventDocumentsPage.init-failure`
   (ouverture + relance), `EventDocumentEditPage.edit-gate` (gate + refus
-  d'écriture) et `EventDocumentCreatePage.create-gate`. Aucun composant ni
-  test supprimé n'a été restauré.
+  d'écriture) et `EventDocumentCreatePage.create-gate` — vérifiés verts à HEAD
+  (3 fichiers / 6 tests). Aucun composant ni test supprimé n'a été restauré.
 - **Tier 2 — allocation + liveQuery** (4 tests, `4/4` verts) : allocation
   confirmée depuis la modale de la page → store + serveur + rendu ; row
   distante livrée par `emit("event_materiel", "create", …)` → cache + bridge +
@@ -161,8 +161,9 @@ Ordre : 01 → 02 → 03.
   reste utilisé dans `MaterielForm` et `MaterielFilters`. Aucune des deux
   feuilles ne peut être supprimée au motif que `FilterChips` existe.
 - **Suites et logs** : 3 fichiers / 8 tests verts —
-  `/tmp/agents/tests-02-all.log` ; typecheck `223 fichiers, 0 erreur` —
-  `/tmp/agents/check-02.log`.
+  `/tmp/agents/tests-02-all.log` ; pages documents existantes 3 fichiers /
+  6 tests verts — `/tmp/agents/tests-02-docs.log` ; typecheck `223 fichiers,
+  0 erreur` — `/tmp/agents/check-02.log`.
 
 ## Constats différés
 

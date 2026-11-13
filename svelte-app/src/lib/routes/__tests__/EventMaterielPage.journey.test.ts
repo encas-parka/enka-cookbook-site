@@ -83,6 +83,7 @@ import {
   mountSvelte,
   cleanupSvelte,
   getByText,
+  queryByText,
   setInputValue,
 } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
@@ -125,13 +126,34 @@ function headerNames(target: HTMLElement): string[] {
 }
 
 /** L'input checkbox porté par le libellé d'un badge de filtre. */
-function filterCheckbox(target: HTMLElement, label: string): HTMLInputElement {
-  const span = Array.from(target.querySelectorAll(".label-text")).find(
-    (candidate) => candidate.textContent?.trim() === label,
-  );
+function filterCheckbox(
+  target: HTMLElement,
+  label: string,
+  scope?: HTMLElement,
+): HTMLInputElement {
+  const span = Array.from(
+    (scope ?? target).querySelectorAll(".label-text"),
+  ).find((candidate) => candidate.textContent?.trim() === label);
   const input = span?.closest("label")?.querySelector("input");
   if (!input) throw new Error(`Filtre « ${label} » introuvable`);
   return input as HTMLInputElement;
+}
+
+/** Le fieldset d'une section de facettes (Type, Statut, Qui ?, Où ?). */
+function filterSection(target: HTMLElement, legend: string): HTMLElement {
+  const fieldset = Array.from(target.querySelectorAll("legend"))
+    .find((candidate) => candidate.textContent?.trim() === legend)
+    ?.closest("fieldset");
+  if (!fieldset) throw new Error(`Section « ${legend} » introuvable`);
+  return fieldset;
+}
+
+function searchInput(target: HTMLElement): HTMLInputElement {
+  const input = target.querySelector<HTMLInputElement>(
+    'input[placeholder="Rechercher..."]',
+  );
+  if (!input) throw new Error("Recherche introuvable");
+  return input;
 }
 
 async function mountPage(): Promise<HTMLElement> {
@@ -244,7 +266,7 @@ describe("EventMaterielPage — parcours de page", () => {
     );
   });
 
-  it("trier par nom réordonne les groupes rendus", async () => {
+  it("chaque tri de la barre réordonne les groupes rendus", async () => {
     currentFakePb().seed("event_materiel", [
       makeEventMaterielRecord({
         id: HEADER_ID,
@@ -252,6 +274,7 @@ describe("EventMaterielPage — parcours de page", () => {
         name: "Verres",
         type: "dish",
         quantity: 6,
+        where: "Réserve",
       }),
       makeEventMaterielRecord({
         id: HEADER2_ID,
@@ -259,25 +282,32 @@ describe("EventMaterielPage — parcours de page", () => {
         name: "Ampoule",
         type: "electronic",
         quantity: 3,
+        where: "Cave",
       }),
     ]);
     const target = await mountPage();
     // Tri par type (défaut) : dish avant electronic.
     expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
 
-    const sortByName = target.querySelector<HTMLButtonElement>(
-      'button[aria-label="Trier par Abc"]',
-    );
-    if (!sortByName) throw new Error("Tri par nom introuvable");
-    sortByName.click();
-    flushSync();
+    const sortBy = (label: string) => {
+      const button = target.querySelector<HTMLButtonElement>(
+        `button[aria-label="Trier par ${label}"]`,
+      );
+      if (!button) throw new Error(`Tri « ${label} » introuvable`);
+      button.click();
+      flushSync();
+    };
 
-    await waitForCondition(
-      () => headerNames(target).join("|") === "Ampoule|Verres",
-      "tri par nom appliqué",
-      400,
-      flushSync,
-    );
+    sortBy("Abc");
+    expect(headerNames(target)).toEqual(["Ampoule", "Verres"]);
+
+    sortBy("Type");
+    expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
+
+    // Lieu : « Cave » avant « Réserve ».
+    sortBy("Lieu");
+    expect(headerNames(target)).toEqual(["Ampoule", "Verres"]);
+
     // Le snippet addAction de la barre de contrôles est rendu pour un éditeur.
     expect(target.querySelector('[role="button"]')).not.toBeNull();
   });
@@ -300,6 +330,10 @@ describe("EventMaterielPage — parcours de page", () => {
       }),
     ]);
     const target = await mountPage();
+    // Sans filtre actif, aucune rangée de badges n'est rendue.
+    expect(
+      target.querySelectorAll('button[title="Retirer ce filtre"]'),
+    ).toHaveLength(0);
 
     filterCheckbox(target, "Électronique").click();
     flushSync();
@@ -309,6 +343,8 @@ describe("EventMaterielPage — parcours de page", () => {
       400,
       flushSync,
     );
+    // La case reste cochée : son état vient de l'état de filtre du parent.
+    expect(filterCheckbox(target, "Électronique").checked).toBe(true);
 
     const badge = target.querySelector<HTMLButtonElement>(
       'button[title="Retirer ce filtre"]',
@@ -325,7 +361,7 @@ describe("EventMaterielPage — parcours de page", () => {
     );
   });
 
-  it("deux filtres actifs ouvrent Réinitialiser et la remise à zéro restaure la liste", async () => {
+  it("deux filtres actifs ouvrent Réinitialiser ; Réinitialiser et Effacer restaurent", async () => {
     currentFakePb().seed("event_materiel", [
       makeEventMaterielRecord({
         id: HEADER_ID,
@@ -352,6 +388,8 @@ describe("EventMaterielPage — parcours de page", () => {
       400,
       flushSync,
     );
+    // À un seul filtre, la remise à zéro globale n'est pas proposée.
+    expect(queryByText(target, "button", "Réinitialiser")).toBeNull();
 
     filterCheckbox(target, "Vaisselle").click();
     flushSync();
@@ -373,6 +411,151 @@ describe("EventMaterielPage — parcours de page", () => {
         target.querySelectorAll('button[title="Retirer ce filtre"]').length ===
           0,
       "remise à zéro des filtres",
+      400,
+      flushSync,
+    );
+
+    // Le bouton « Effacer » du panneau de filtres remet aussi à zéro.
+    filterCheckbox(target, "Électronique").click();
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).join("|") === "Ampoule",
+      "filtre réappliqué",
+      400,
+      flushSync,
+    );
+    (getByText(target, "button", "Effacer") as HTMLButtonElement).click();
+    flushSync();
+    await waitForCondition(
+      () =>
+        headerNames(target).length === 2 &&
+        target.querySelectorAll('button[title="Retirer ce filtre"]').length ===
+          0,
+      "remise à zéro par Effacer",
+      400,
+      flushSync,
+    );
+  });
+
+  it("la recherche filtre la liste ; les facettes sans valeurs sont absentes", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: HEADER_ID,
+        eventId: EVENT_ID,
+        name: "Verres",
+        type: "dish",
+        quantity: 6,
+      }),
+      makeEventMaterielRecord({
+        id: HEADER2_ID,
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        quantity: 3,
+      }),
+    ]);
+    const target = await mountPage();
+
+    // Aucun item n'a de qui/où : les sections vides ne se rendent pas.
+    expect(queryByText(target, "legend", "Qui ?")).toBeNull();
+    expect(queryByText(target, "legend", "Où ?")).toBeNull();
+
+    setInputValue(searchInput(target), "amp");
+    expect(headerNames(target)).toEqual(["Ampoule"]);
+
+    setInputValue(searchInput(target), "");
+    expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
+  });
+
+  it("un statut filtre la liste et se retire à la bascule", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: HEADER_ID,
+        eventId: EVENT_ID,
+        name: "Verres",
+        type: "dish",
+        quantity: 6,
+        status: "to_find",
+      }),
+      makeEventMaterielRecord({
+        id: HEADER2_ID,
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        quantity: 3,
+        status: "to_check",
+      }),
+    ]);
+    const target = await mountPage();
+
+    filterCheckbox(target, "À vérifier").click();
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).join("|") === "Ampoule",
+      "filtre statut appliqué",
+      400,
+      flushSync,
+    );
+
+    filterCheckbox(target, "À vérifier").click();
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).join("|") === "Verres|Ampoule",
+      "filtre statut retiré",
+      400,
+      flushSync,
+    );
+  });
+
+  it("« Personne » et le lieu « À trouver » filtrent sur l'absence", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: HEADER_ID,
+        eventId: EVENT_ID,
+        name: "Verres",
+        type: "dish",
+        quantity: 6,
+      }),
+      makeEventMaterielRecord({
+        id: HEADER2_ID,
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        quantity: 3,
+        who: "Gérard",
+        where: "Réserve",
+      }),
+    ]);
+    const target = await mountPage();
+
+    // Les facettes existent : des valeurs sont présentes dans les items.
+    expect(getByText(target, "legend", "Qui ?")).toBeTruthy();
+    expect(getByText(target, "legend", "Où ?")).toBeTruthy();
+
+    filterCheckbox(target, "Personne").click();
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).join("|") === "Verres",
+      "filtre personne appliqué",
+      400,
+      flushSync,
+    );
+
+    filterCheckbox(target, "Personne").click();
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).join("|") === "Verres|Ampoule",
+      "filtre personne retiré",
+      400,
+      flushSync,
+    );
+
+    // « À trouver » existe aussi comme statut : scoper à la section Où ?.
+    filterCheckbox(target, "À trouver", filterSection(target, "Où ?")).click();
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).join("|") === "Verres",
+      "filtre lieu absent appliqué",
       400,
       flushSync,
     );

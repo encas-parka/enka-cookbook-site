@@ -26,14 +26,20 @@ run du 11-11 (189/189 verts) ; à surveiller s'il réapparaît.
   migrées ; reste 18 occurrences en migration opportuniste.
 
 **Audit livré le 11-11** — `.agents/plans/26-11-11_audit-suite-tests.md` :
-44 fichiers composants à garder, 10 à réécrire (assertions de copie), 9 à
+43 fichiers composants à garder à HEAD (44 à l'audit ; `EventDocumentsFieldset`
+supprimé par le WIP `32510452`), 10 à réécrire (assertions de copie), 9 à
 fusionner (feuilles couvertes par le parent), 0 à supprimer en bloc. Le volume
 n'est pas le problème : 7 % du temps seulement en assertions, la dérive est
-localisée (copie, granularité feuille, harnais). Déjà fait : resetState
-consolidé, fabrique `eventsStore` + 5 pages migrées, gate de valeur dans
-l'ADR 0004.
+localisée (copie, granularité feuille, harnais).
 
-**Suite** — P1 : réécrire les 10 fichiers de copie, fusionner les 9 feuilles
-après assertion parente, ajouter 2–3 tests de page. P2 : outlier
-`QuickAddEventCatalogModal` (10,7 s), `isolate: false` avec test de pollution.
-Ne pas supprimer de tests pour la vitesse.
+**P1 livré le 13-11** (run `26-11-11_audit-suite-tests`) : 10 réécritures,
+9 fusions avec preuves de rouge, 3 parcours de page (édition, matériel+resync,
+RSVP) + `MaterielPage`. Canon final : **194 fichiers / 1508 tests / 157,5 s**,
+typecheck 223/0. Le `[!]` documents est justifié par la suppression du fieldset
+par le WIP ; `Suggestions.title` reste une prop morte (entrée dédiée).
+
+**Reste** — P2 : outlier `QuickAddEventCatalogModal` (10,7 s), `isolate: false`
+avec test de pollution. 18 occurrences `eventsStore` en migration opportuniste.
+Constats de revue : sélecteurs des parcours de page (copie/markup/ordre),
+`MaterielForm.loading` mort, `EventDocumentsBloc` inline sans test dédié,
+`Suggestions.title` morte. Ne pas supprimer de tests pour la vitesse.

@@ -9,12 +9,24 @@
 
 ## État du monde
 
-- **HEAD** : `ca04e72d` (ticket 01 résolu) ; base `89f9032b` ; seed `1dd2979a`.
-- Arbre propre, `.scratch/wip/` vide (aucune concurrence).
-- Canon de test : suite complète **189 fichiers / 1412 tests verts, 156 s** à
-  la base ; ticket 01 : 34/34 + 23/23 ciblés, typecheck `217 fichiers, 0 erreur`.
-  Suite complète refaite **une fois** au HEAD final (portail).
-- Tickets : 01 résolu (`9e1324b9`, `ed486a14`, `ca04e72d`) ; 02 open ; 03 bloqué.
+- **HEAD** : `b601e3af` (`feat(ui): ajouter l'aide contextuelle inventaire et réservations`) ; base `89f9032b` ; seed `1dd2979a`.
+- **WIP utilisateur commité hors tickets** : de `78ab9c3b` à `b601e3af`
+  (9 commits, après le tier 1 `64e590d9`) — cadres de page, barre d'onglets
+  event (`78ab9c3b`), `FilterChips`, aide contextuelle, cycle de vie des
+  emprunts. Tests associés : `LoansPage.journey`, `LoanEditPage.journey`,
+  `LoanCard`, `LoanFilters`, `LoanReturnForm`, `FilterChips`, `PageHeader`,
+  `InfoCollapse`. `32510452` a retiré `EventDocumentsFieldset` (et son test)
+  et la partie documents de `EventEditPage.journey.test.ts`.
+- **WIP doc utilisateur non commité** :
+  `.scratch/tracker/26-11-12_emprunts-cycle-de-vie/implementation-notes.md` —
+  laissé tel quel, non commité.
+- Arbre à la reprise : mes deux parcours non commités + les amendements
+  ticket/run ; aucune autre modification.
+- **Canon ciblé** : 3 fichiers de parcours `routes` (`2 + 4 + 2` tests, verts),
+  typecheck complet **223 fichiers / 0 erreur**. Les tests du WIP utilisateur
+  ne sont pas rejoués ici ; suite complète **déférée au portail**.
+- Tickets : 01 résolu (`9e1324b9`, `ed486a14`, `ca04e72d`) ; 02 résolu
+  (`64e590d9`, `f8ada471`, `31445db6`, `13f6a227`) ; 03 débloqué.
 - Pas de push, pas de deploy.
 
 ## Faits et décisions
@@ -42,8 +54,8 @@
 | # | Ticket | État |
 |---|---|---|
 | 01 | Réécrire les assertions de copie (10 fichiers) | résolu |
-| 02 | Tests de page / parcours (2–3) | open |
-| 03 | Fusionner les tests feuilles (9 fichiers) | bloqué par 02 |
+| 02 | Tests de page / parcours (2–3) | résolu (édition, matériel, RSVP ; `[!]` documents) |
+| 03 | Fusionner les tests feuilles (9 fichiers) | débloqué par 02 |
 
 Ordre : 01 → 02 → 03.
 
@@ -83,6 +95,75 @@ Ordre : 01 → 02 → 03.
   `/tmp/agents/tests-01-tier1.log`, `/tmp/agents/tests-01-tier2.log`,
   `/tmp/agents/check-01.log`.
 
+### 02 — Tests de page / parcours (résolu)
+
+- **Trois fichiers de parcours**, un par tier :
+  `routes/__tests__/EventEditPage.journey.test.ts` (`64e590d9` + nettoyage
+  `13f6a227`), `routes/__tests__/EventMaterielPage.journey.test.ts`
+  (`f8ada471`), `routes/__tests__/EventLayout.rsvp-journey.test.ts`
+  (`31445db6`).
+- **Seams réelles** : vraie page/layout, vrais `eventsStore`,
+  `eventMaterielStore`, pb-sync et Dexie, sur `stub-pb`. Doublés uniquement :
+  route, session, équipes, recettes, navbar, status bar, toast (tiers 1–2),
+  `MaterielStore` (inventaire d'équipe, hors contrat). Aucun mock
+  `eventsStore` écrit à la main ; `teamdocsStore` a quitté le tier 1 avec le
+  retrait du fieldset documents.
+- **Tier 1 — édition** (2 tests, `2/2` verts) : invité non confirmé → lecture
+  seule, aucun verrou créé ; éditeur → verrou pris, renommage, écriture
+  confirmée côté serveur ET dans le store, titre relu, verrou rendu. Piège
+  mesuré : `handleNameInput` attend `startEditing()`, donc une saisie pendant
+  l'acquisition du verrou est perdue — attendre le mode édition (bouton
+  Enregistrer rendu) puis l'état dirty (bouton actif) avant de cliquer.
+- **Critère « édition + documents » : `[!]`.** `32510452` a supprimé
+  `EventDocumentsFieldset` et son test, et l'a retiré d'`EventEditPage` : le
+  parcours combiné n'existe plus. Les documents vivent désormais dans l'onglet
+  « Documents » (`/event/:id/documents`, `EventDocumentsPage`) et dans les
+  blocs `EventDocumentsBloc` des pages (`materiel` notamment). Cette surface
+  est déjà couverte au niveau page par `EventDocumentsPage.init-failure`
+  (ouverture + relance), `EventDocumentEditPage.edit-gate` (gate + refus
+  d'écriture) et `EventDocumentCreatePage.create-gate`. Aucun composant ni
+  test supprimé n'a été restauré.
+- **Tier 2 — allocation + liveQuery** (4 tests, `4/4` verts) : allocation
+  confirmée depuis la modale de la page → store + serveur + rendu ; row
+  distante livrée par `emit("event_materiel", "create", …)` → cache + bridge +
+  page ; tri par nom, filtre type + retrait du badge, deux filtres + remise à
+  zéro. Piège mesuré : `LeftPanel` portale le drawer si
+  `globalState.isDesktop` est faux — la session de test doit être desktop pour
+  que les filtres soient dans la cible montée. Les deux clics de filtre dans
+  un même montage sont fiables sur cette page (état possédé par la page).
+- **Tier 3 — RSVP** (2 tests, `2/2` verts) : layout de route réel (barre
+  d'onglets comprise) + vrai store ; accepter → entrée `accepted` confirmée
+  côté serveur, statut `accepted`, bandeau fermé, édition ouverte ; refuser →
+  `declined`, bandeau conservé (retour possible), édition refusée. La
+  sous-page est un snippet inerte. Deux ajustements de reprise : le mock de
+  route fournit `pathname` (`EventTabs` lit l'onglet actif) et l'attente porte
+  sur l'entrée **confirmée côté serveur**, pas seulement sur l'optimiste du
+  store.
+- **Mapping ticket 03** (feuille → assertion parente → fichier parent) :
+
+| Fichier feuille | Assertion parente | Fichier de test parent |
+|---|---|---|
+| `eventMateriel/EventMaterielControls` | tri par nom réordonne ; badge retiré ; `Réinitialiser` à 2 filtres ; snippet `addAction` rendu | `routes/__tests__/EventMaterielPage.journey.test.ts` (`f8ada471`) |
+| `eventMateriel/EventMaterielFilters` | cocher un type filtre la liste ; retrait du badge restaure ; remise à zéro à 2 filtres | `routes/__tests__/EventMaterielPage.journey.test.ts` |
+| `teamMatos/MaterielFilters` | **seam toujours absente** : `MaterielPage` existe (avec `MaterielTabs`) mais n'a pas de test de page ; ticket 03 crée ce parcours ou garde la feuille | `routes/__tests__/MaterielPage…` (à créer) |
+| `teams/TeamFormFields` | nom/description/ville remontés, compteurs, disabled, Entrée, bandeau admins | `teams/__tests__/CreateTeamModal.test.ts` / `TeamDetailModal.test.ts` (existants) |
+| `ui/CheckboxBadge` | coché → filtre appliqué ; clic → parent ; désactivé à couvrir | `routes/__tests__/EventMaterielPage.journey.test.ts` ; `teamMatos/__tests__/LoanFilters.test.ts` (WIP utilisateur) couvre deux cases contrôlées au parent emprunts |
+| `ui/RadioBadge` | sélection unique dans le groupe (coche/trait = présentation) | `teamMatos/__tests__/MaterielForm.test.ts` (existant, à compléter : il n'asserte pas encore le groupe) |
+| `ui/RadioBadgeGroup` | cliquer un item sélectionne son id ; disabled | `teamMatos/__tests__/MaterielForm.test.ts` (à compléter) |
+| `ui/RetryNotice` | état d'erreur → `Réessayer` → reprise (message = copie, click-through) | `routes/__tests__/EventDocumentsPage.init-failure.test.ts`, `EventTodosPage.init-failure.test.ts` (existants) |
+| `ui/Suggestions` | **correction d'audit confirmée** : parent ≠ `AutocompleteInput`. Parents réels : `StoreInput`/`WhoInput` (via `EventMaterielForm`), `AddProductModal`, `InviteMembersForm`, `MaterielForm`. Aucun ne pinte `maxSuggestions`/`disabled` : ticket 03 ajoute ces assertions à un parent ou garde la feuille | `eventMateriel/__tests__/EventMaterielForm.test.ts` / `teams/__tests__/InviteMembersForm.test.ts` / `eventProducts/__tests__/AddProductModal.test.ts` |
+
+- **`FilterChips` ne supersède pas les feuilles.** Le nouveau primitif contrôlé
+  (testé par `ui/__tests__/FilterChips.test.ts`) sert les facettes de
+  `ProductsFilters` et `LoanFilters`, mais `CheckboxBadge` reste utilisé dans
+  `EventMaterielFilters`, `EventTodoItem`, `RecipeFilters`, `MaterielFilters`,
+  `LoanMaterielFilters`, `LoanFilters` et `BtnGroupCheck` ; `RadioBadgeGroup`
+  reste utilisé dans `MaterielForm` et `MaterielFilters`. Aucune des deux
+  feuilles ne peut être supprimée au motif que `FilterChips` existe.
+- **Suites et logs** : 3 fichiers / 8 tests verts —
+  `/tmp/agents/tests-02-all.log` ; typecheck `223 fichiers, 0 erreur` —
+  `/tmp/agents/check-02.log`.
+
 ## Constats différés
 
 - P2 : outlier `QuickAddEventCatalogModal` (10,7 s) ; `isolate: false` avec test
@@ -94,3 +175,13 @@ Ordre : 01 → 02 → 03.
 - **11-11** — Ticket 01 : réécriture des 10 fichiers. Deux tiers commités :
   `9e1324b9` (dashboard, eventTodo, recipes, teams) et `ed486a14` (ui,
   eventEdit). Ticket passé `resolved`. Prochain : 02 (tests de page), puis 03.
+- **11-11** — Ticket 02 : trois parcours écrits. Tier 1 commité (`64e590d9`,
+  `EventEditPage.journey.test.ts`), typecheck vert. Tier 2 vert mais non commité.
+  Tier 3 rouge. **STOP** : des modifications tierces non commitées sont
+  apparues pendant le run sur les pages/layout testés ; reprise après
+  arbitrage de la concurrence.
+- **13-11** — Ticket 02 repris après décision A : le WIP utilisateur est
+  commité (`78ab9c3b..b601e3af`). Tiers 2–3 rejoués verts sur le nouveau
+  layout, tier 1 nettoyé des restes documents, mapping ticket 03 requalifié.
+  Commits `f8ada471`, `31445db6`, `13f6a227`. Ticket passé `resolved` avec
+  `[!]` documents (fieldset supprimé par `32510452`).

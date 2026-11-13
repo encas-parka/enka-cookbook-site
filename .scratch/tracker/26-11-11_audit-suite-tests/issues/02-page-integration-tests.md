@@ -1,7 +1,7 @@
 # 02 — Tests de page / parcours
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -18,18 +18,31 @@ de page existants comme modèles :
 
 ## Acceptance criteria
 
-- [ ] **Édition d'événement + documents** : un parcours réel couvre l'ouverture
-      de la page, la gate d'édition, une écriture (ou son refus) et le retour
-      d'état visible — au niveau comportement, pas de copie décorative.
-- [ ] **Allocation matériel + resync** : un parcours réel couvre l'ajout d'une
+> **13-11 — résolu.** WIP utilisateur commité (`78ab9c3b..b601e3af`) ; tiers 2–3
+> rejoués verts sur le nouveau layout. Commits : `64e590d9` + `13f6a227`
+> (édition), `f8ada471` (matériel), `31445db6` (RSVP). Détail, mapping ticket
+> 03 et canon ciblé : `../run.md`.
+>
+> **`[!]` documents** : `32510452` a supprimé `EventDocumentsFieldset` et son
+> test, et l'a retiré d'`EventEditPage`. Le parcours combiné n'existe plus ;
+> les documents vivent dans l'onglet « Documents » et les blocs
+> `EventDocumentsBloc`, déjà couverts au niveau page par
+> `EventDocumentsPage.init-failure`, `EventDocumentEditPage.edit-gate` et
+> `EventDocumentCreatePage.create-gate`. Rien n'a été restauré.
+
+- [!] **Édition d'événement + documents** : le parcours d'édition (ouverture,
+      gate, écriture, retour d'état) est couvert ; la composante documents a
+      quitté la page en `32510452` et reste couverte par les tests de page de
+      l'onglet Documents.
+- [x] **Allocation matériel + resync** : un parcours réel couvre l'ajout d'une
       allocation depuis la page, la mise à jour du store et la reprise après
       resync/liveQuery (attente par condition).
-- [ ] **Invitation / RSVP** : un parcours réel couvre la décision d'invitation
+- [x] **Invitation / RSVP** : un parcours réel couvre la décision d'invitation
       (accepter/refuser) et l'état affiché, avec le vrai store.
-- [ ] Les trois tests suivent le harnais existant (`mountSvelte`, `stub-pb`,
+- [x] Les trois tests suivent le harnais existant (`mountSvelte`, `stub-pb`,
       `resetTestState`, `waitForCondition`) et ne dupliquent pas un mock
       `eventsStore` à la main (utiliser `mockEventsStoreModule` si nécessaire).
-- [ ] Suites ciblées vertes, `bun run check` vert, commits path-scoped,
+- [x] Suites ciblées vertes, `bun run check` vert, commits path-scoped,
       rapport de run amendé (seams parentes créées, fichiers feuilles
       débloqués), attestation.
 

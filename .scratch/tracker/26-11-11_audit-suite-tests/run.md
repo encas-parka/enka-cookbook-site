@@ -9,7 +9,7 @@
 
 ## État du monde
 
-- **HEAD** : `b601e3af` (`feat(ui): ajouter l'aide contextuelle inventaire et réservations`) ; base `89f9032b` ; seed `1dd2979a`.
+- **HEAD** : `4075ab5b` (`docs(tracker): record documents suite verification at head`) ; base `89f9032b` ; seed `1dd2979a`.
 - **WIP utilisateur commité hors tickets** : de `78ab9c3b` à `b601e3af`
   (9 commits, après le tier 1 `64e590d9`) — cadres de page, barre d'onglets
   event (`78ab9c3b`), `FilterChips`, aide contextuelle, cycle de vie des
@@ -20,13 +20,14 @@
 - **WIP doc utilisateur non commité** :
   `.scratch/tracker/26-11-12_emprunts-cycle-de-vie/implementation-notes.md` —
   laissé tel quel, non commité.
-- Arbre à la reprise : mes deux parcours non commités + les amendements
-  ticket/run ; aucune autre modification.
+- **Arbre** : propre hors ce doc utilisateur ; aucun claim WIP.
 - **Canon ciblé** : 3 fichiers de parcours `routes` (`2 + 4 + 2` tests, verts),
-  typecheck complet **223 fichiers / 0 erreur**. Les tests du WIP utilisateur
-  ne sont pas rejoués ici ; suite complète **déférée au portail**.
+  3 suites documents existantes (6 tests, vertes), typecheck complet
+  **223 fichiers / 0 erreur**. Les tests du WIP utilisateur ne sont pas rejoués
+  ici ; suite complète **déférée au portail**.
 - Tickets : 01 résolu (`9e1324b9`, `ed486a14`, `ca04e72d`) ; 02 résolu
-  (`64e590d9`, `f8ada471`, `31445db6`, `13f6a227`) ; 03 débloqué.
+  (`64e590d9`, `f8ada471`, `31445db6`, `13f6a227`, `9910f19b`, `d65d8fbf`,
+  `4075ab5b`) ; 03 débloqué.
 - Pas de push, pas de deploy.
 
 ## Faits et décisions

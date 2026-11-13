@@ -308,6 +308,74 @@ describe("AddProductModal — suggestions", () => {
     // La valeur courante est proposée désactivée : re-cliquer ne fait rien.
     expect(suggestion()?.disabled).toBe(true);
   });
+
+  it("pendant la soumission, toutes les puces de type sont désactivées", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: "t03prodload00001",
+        productName: "Poivre",
+        productType: "épicerie",
+      }),
+      makeProductRecord({
+        id: "t03prodload00002",
+        productName: "Jus",
+        productType: "boissons",
+      }),
+    ]);
+    await initStore();
+    // La création reste en vol : `loading` verrouille les puces le temps du
+    // write (même forme qu'un réseau lent, sans dépendre du stub de fetch).
+    vi.spyOn(productsStore, "createProduct").mockReturnValue(
+      new Promise<never>(() => {}),
+    );
+
+    const { target } = mountModal();
+    const chip = (label: string) =>
+      Array.from(target.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.textContent?.trim() === label,
+      );
+
+    // Le type saisi ne correspond à aucune suggestion : la désactivation
+    // observée ne peut venir que du `disabled` global du parent.
+    setInputValue(nameInput(target), "Huile d'olive");
+    setInputValue(typeInput(target), "divers");
+    expect(chip("épicerie")?.disabled).toBe(false);
+    expect(chip("boissons")?.disabled).toBe(false);
+
+    submitForm(target);
+
+    expect(chip("épicerie")?.disabled).toBe(true);
+    expect(chip("boissons")?.disabled).toBe(true);
+  });
+
+  it("le parent passe Infinity : plus de 15 types restent tous proposés", async () => {
+    const types = Array.from(
+      { length: 20 },
+      (_, index) => `type-${String(index + 1).padStart(2, "0")}`,
+    );
+    currentFakePb().seed(
+      "products",
+      types.map((productType, index) =>
+        makeProductRecord({
+          id: `t03prodinf${String(index + 1).padStart(5, "0")}`,
+          productName: `Produit ${index + 1}`,
+          productType,
+        }),
+      ),
+    );
+    await initStore();
+    const { target } = mountModal();
+
+    const typeChips = Array.from(
+      target.querySelectorAll<HTMLButtonElement>("button"),
+    ).filter((button) => /^type-\d{2}$/.test(button.textContent?.trim() ?? ""));
+
+    // `maxSuggestions={Infinity}` : le plafond par défaut (15) ne s'applique pas.
+    expect(typeChips).toHaveLength(20);
+    expect(typeChips.map((button) => button.textContent?.trim())).toContain(
+      "type-20",
+    );
+  });
 });
 
 describe("AddProductModal — enchaînement et besoin déclaré", () => {

@@ -216,6 +216,20 @@ describe("MaterielForm — type et suggestions", () => {
       onSubmit: (data: { type: string | null }) => submitted.push(data),
     });
 
+    // Le groupe propose le set complet des options de type.
+    for (const label of [
+      "Électronique",
+      "Ustensile",
+      "Outils",
+      "Vaisselle",
+      "Matériel de Cuisine",
+      "Gaz",
+      "Hygiène",
+      "Autre",
+    ]) {
+      expect(getByText(target, "button", label)).toBeTruthy();
+    }
+
     getByText(target, "button", "Électronique").click();
     flushSync();
 

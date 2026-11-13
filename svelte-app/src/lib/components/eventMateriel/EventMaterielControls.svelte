@@ -6,8 +6,11 @@
   import type { Snippet } from "svelte";
   import { ArrowDownNarrowWide, ArrowDownAZ, X } from "@lucide/svelte";
 
+  export type ActiveBadgeFacet = "type" | "status" | "who" | "where";
+
   export interface ActiveBadge {
-    id: string;
+    facet: ActiveBadgeFacet;
+    value: string;
     label: string;
     color: string;
   }
@@ -18,7 +21,7 @@
     sort: EventMaterielSort;
     onSortChange: (sort: EventMaterielSort) => void;
     activeBadges: ActiveBadge[];
-    onRemoveBadge: (id: string) => void;
+    onRemoveBadge: (badge: ActiveBadge) => void;
     onResetFilters: () => void;
     addAction?: Snippet;
   }
@@ -84,13 +87,14 @@
   {#if activeBadges.length > 0}
     <div class="flex flex-wrap items-center gap-2">
       <span class="text-base-content/50 text-sm">Filtres :</span>
-      {#each activeBadges as badge (badge.id)}
+      {#each activeBadges as badge (`${badge.facet}:${badge.value}`)}
         <button
           type="button"
           class="badge {badge.color} cursor-pointer gap-1 hover:opacity-80"
-          onclick={() => onRemoveBadge(badge.id)}
+          onclick={() => onRemoveBadge(badge)}
           title="Retirer ce filtre"
-          data-filter-badge={badge.id}
+          data-facet={badge.facet}
+          data-value={badge.value}
         >
           {badge.label}
           <X class="h-3 w-3" />
@@ -100,6 +104,7 @@
         <button
           class="btn btn-ghost text-error btn-xs"
           onclick={onResetFilters}
+          data-action="reset-filters"
         >
           Réinitialiser
         </button>

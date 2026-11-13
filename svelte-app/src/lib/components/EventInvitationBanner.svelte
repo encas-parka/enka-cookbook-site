@@ -60,6 +60,7 @@
         class="btn btn-sm"
         onclick={() => respond(false)}
         disabled={isBusy}
+        data-action="rsvp-decline"
       >
         Refuser
       </button>
@@ -67,6 +68,7 @@
         class="btn btn-primary btn-sm"
         onclick={() => respond(true)}
         disabled={isBusy}
+        data-action="rsvp-accept"
       >
         Accepter
       </button>
@@ -85,6 +87,7 @@
       class="btn btn-primary btn-sm"
       onclick={() => respond(true)}
       disabled={isBusy}
+      data-action="rsvp-accept"
     >
       Je participe finalement
     </button>

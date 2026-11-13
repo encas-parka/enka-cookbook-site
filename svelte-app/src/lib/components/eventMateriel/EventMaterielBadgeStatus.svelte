@@ -48,7 +48,7 @@
       onEditHeader(headerId);
     }}
     title="Éditer le besoin"
-    aria-label="Éditer le besoin"
+    data-action="edit-need"
   >
     <CircleAlert size="16" class="sm:hidden" />
     <span class="hidden font-normal sm:inline"
@@ -66,7 +66,7 @@
       onAddAllocation(headerId, "to_check");
     }}
     title="Ajouter une allocation à vérifier"
-    aria-label="Ajouter une allocation à vérifier"
+    data-action="add-allocation-to-check"
   >
     <BadgeQuestionMark size="16" class="sm:hidden" />
     <span class="hidden font-normal sm:inline"
@@ -85,7 +85,7 @@
       onAddAllocation(headerId, "confirmed");
     }}
     title="Ajouter une allocation confirmée"
-    aria-label="Ajouter une allocation confirmée"
+    data-action="add-allocation-confirmed"
   >
     <Check size="16" class="sm:hidden" />
     <span class="hidden font-normal sm:inline"

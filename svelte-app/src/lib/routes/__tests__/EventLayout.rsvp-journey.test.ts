@@ -58,7 +58,7 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync, createRawSnippet } from "svelte";
-import { mountSvelte, cleanupSvelte, getByText } from "$lib/test/mount-svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
@@ -105,6 +105,18 @@ function eventsContributorStatus(): string | undefined {
   return contributors?.find((entry) => entry.id === USER_ID)?.status;
 }
 
+/** L'action du bandeau RSVP, désignée par son marqueur. */
+function rsvpAction(
+  target: HTMLElement,
+  action: "rsvp-accept" | "rsvp-decline",
+): HTMLButtonElement {
+  const button = target.querySelector<HTMLButtonElement>(
+    `button[data-action="${action}"]`,
+  );
+  if (!button) throw new Error(`Action RSVP « ${action} » introuvable`);
+  return button;
+}
+
 describe("EventLayout — décision d'invitation", () => {
   beforeEach(async () => {
     await resetSessionRealtime("logout");
@@ -121,7 +133,7 @@ describe("EventLayout — décision d'invitation", () => {
     const target = await mountLayout();
     expect(eventsStore.getRsvpStatus(EVENT_ID)).toBe("invited");
 
-    (getByText(target, "button", "Accepter") as HTMLButtonElement).click();
+    rsvpAction(target, "rsvp-accept").click();
     flushSync();
 
     await waitForCondition(
@@ -142,7 +154,7 @@ describe("EventLayout — décision d'invitation", () => {
   it("refuser enregistre la réponse, laisse le retour possible et ferme l'édition", async () => {
     const target = await mountLayout();
 
-    (getByText(target, "button", "Refuser") as HTMLButtonElement).click();
+    rsvpAction(target, "rsvp-decline").click();
     flushSync();
 
     await waitForCondition(
@@ -155,7 +167,7 @@ describe("EventLayout — décision d'invitation", () => {
     );
     expect(eventsStore.canUserEditEvent(EVENT_ID, USER_ID)).toBe(false);
     expect(target.querySelector('[role="status"]')).not.toBeNull();
-    getByText(target, "button", "Je participe finalement");
+    expect(target.querySelector('[data-action="rsvp-accept"]')).not.toBeNull();
     expect(
       target.querySelector('[data-testid="event-subpage"]'),
     ).not.toBeNull();

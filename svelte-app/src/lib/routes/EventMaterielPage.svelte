@@ -189,7 +189,8 @@
 
     filters.types.forEach((type) => {
       badges.push({
-        id: `type:${type}`,
+        facet: "type",
+        value: type,
         label: getMaterielTypeConfig(type).label,
         color: "badge-secondary",
       });
@@ -197,7 +198,8 @@
 
     filters.statuses.forEach((status) => {
       badges.push({
-        id: `status:${status}`,
+        facet: "status",
+        value: status,
         label: getEventMaterielStatusConfig(status).label,
         color: "badge-accent",
       });
@@ -205,7 +207,8 @@
 
     filters.who.forEach((who) => {
       badges.push({
-        id: `who:${who}`,
+        facet: "who",
+        value: who,
         label: who === "__none__" ? "Personne" : who,
         color: "badge-info",
       });
@@ -213,7 +216,8 @@
 
     filters.where.forEach((where) => {
       badges.push({
-        id: `where:${where}`,
+        facet: "where",
+        value: where,
         label: where === "__none__" ? "À trouver" : where,
         color: "badge-warning",
       });
@@ -222,20 +226,19 @@
     return badges;
   });
 
-  function removeBadge(id: string) {
-    const [prefix, value] = id.split(":");
-    switch (prefix) {
+  function removeBadge(badge: ActiveBadge) {
+    switch (badge.facet) {
       case "type":
-        filters.types = filters.types.filter((t) => t !== value);
+        filters.types = filters.types.filter((t) => t !== badge.value);
         break;
       case "status":
-        filters.statuses = filters.statuses.filter((s) => s !== value);
+        filters.statuses = filters.statuses.filter((s) => s !== badge.value);
         break;
       case "who":
-        filters.who = filters.who.filter((w) => w !== value);
+        filters.who = filters.who.filter((w) => w !== badge.value);
         break;
       case "where":
-        filters.where = filters.where.filter((w) => w !== value);
+        filters.where = filters.where.filter((w) => w !== badge.value);
         break;
     }
   }

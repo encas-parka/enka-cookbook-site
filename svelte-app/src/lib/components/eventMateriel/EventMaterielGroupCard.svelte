@@ -94,8 +94,8 @@
             <!-- Name -->
             <span
               class="truncate text-base font-medium"
-              role="heading"
-              aria-level={2}>{header.name || ""}</span
+              role={header.name ? "heading" : undefined}
+              aria-level={header.name ? 2 : undefined}>{header.name || ""}</span
             >
             {#if canEdit}
               <button

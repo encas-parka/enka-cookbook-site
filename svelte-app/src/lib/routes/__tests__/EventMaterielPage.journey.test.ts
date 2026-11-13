@@ -83,7 +83,6 @@ import {
   mountSvelte,
   cleanupSvelte,
   getByText,
-  queryByText,
   setInputValue,
 } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
@@ -100,6 +99,7 @@ import { db } from "$lib/db-sync/pb-sync";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
 import { getMaterielTypeConfig } from "$lib/utils/materiel.utils";
+import type { EventMaterielSortField } from "$lib/types/event-materiel.types";
 import EventMaterielPage from "../EventMaterielPage.svelte";
 
 /** Sème l'événement côté serveur ET dans Dexie (bridge liveQuery → store). */
@@ -194,7 +194,7 @@ describe("EventMaterielPage — parcours de page", () => {
     expect(headerNames(target)).toEqual(["Ampoule"]);
 
     const addConfirmed = target.querySelector<HTMLButtonElement>(
-      'button[aria-label="Ajouter une allocation confirmée"]',
+      'button[data-action="add-allocation-confirmed"]',
     );
     if (!addConfirmed) throw new Error("Action d'allocation introuvable");
     addConfirmed.click();
@@ -284,7 +284,7 @@ describe("EventMaterielPage — parcours de page", () => {
     // Tri par type (défaut) : dish avant electronic.
     expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
 
-    const sortBy = (field: "type" | "name" | "where") => {
+    const sortBy = (field: EventMaterielSortField) => {
       const button = target.querySelector<HTMLButtonElement>(
         `button[data-sort="${field}"]`,
       );
@@ -326,7 +326,7 @@ describe("EventMaterielPage — parcours de page", () => {
     ]);
     const target = await mountPage();
     // Sans filtre actif, aucune rangée de badges n'est rendue.
-    expect(target.querySelectorAll("[data-filter-badge]")).toHaveLength(0);
+    expect(target.querySelectorAll("[data-facet]")).toHaveLength(0);
 
     filterCheckbox(filterSection(target, "type"), "electronic").click();
     flushSync();
@@ -342,7 +342,7 @@ describe("EventMaterielPage — parcours de page", () => {
     ).toBe(true);
 
     const badge = target.querySelector<HTMLButtonElement>(
-      '[data-filter-badge="type:electronic"]',
+      '[data-facet="type"][data-value="electronic"]',
     );
     expect(badge?.textContent).toContain(
       getMaterielTypeConfig("electronic").label,
@@ -386,24 +386,28 @@ describe("EventMaterielPage — parcours de page", () => {
       flushSync,
     );
     // À un seul filtre, la remise à zéro globale n'est pas proposée.
-    expect(queryByText(target, "button", "Réinitialiser")).toBeNull();
+    expect(target.querySelector('[data-action="reset-filters"]')).toBeNull();
 
     filterCheckbox(filterSection(target, "type"), "dish").click();
     flushSync();
     await waitForCondition(
-      () => target.querySelectorAll("[data-filter-badge]").length === 2,
+      () => target.querySelectorAll("[data-facet]").length === 2,
       "second filtre actif",
       400,
       flushSync,
     );
 
-    (getByText(target, "button", "Réinitialiser") as HTMLButtonElement).click();
+    const reset = target.querySelector<HTMLButtonElement>(
+      '[data-action="reset-filters"]',
+    );
+    if (!reset) throw new Error("Remise à zéro introuvable");
+    reset.click();
     flushSync();
 
     await waitForCondition(
       () =>
         headerNames(target).length === 2 &&
-        target.querySelectorAll("[data-filter-badge]").length === 0,
+        target.querySelectorAll("[data-facet]").length === 0,
       "remise à zéro des filtres",
       400,
       flushSync,
@@ -423,7 +427,7 @@ describe("EventMaterielPage — parcours de page", () => {
     await waitForCondition(
       () =>
         headerNames(target).length === 2 &&
-        target.querySelectorAll("[data-filter-badge]").length === 0,
+        target.querySelectorAll("[data-facet]").length === 0,
       "remise à zéro par Effacer",
       400,
       flushSync,

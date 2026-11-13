@@ -10,8 +10,10 @@
   import EventTodoList from "$lib/components/eventTodo/EventTodoList.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
+  import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
-  import { ListTodo } from "@lucide/svelte";
+  import { formatDateRange } from "$lib/utils/date-helpers";
   import { online } from "svelte/reactivity/window";
 
   // Event data — le guard matérialise l'event (ensureEvent) ; la lecture
@@ -24,6 +26,7 @@
 
   // Contributors derived from currentEvent
   const contributors = $derived(getContributors(currentEvent));
+  const todoCount = $derived(eventTodosStore.todos.length);
 
   // Permissions
   const canEdit = $derived(
@@ -48,7 +51,6 @@
   $effect(() => {
     if (currentEvent) {
       navBarStore.setConfig({
-        title: `Tâches : ${currentEvent.name}`,
         actions: navActions,
       });
     }
@@ -59,16 +61,27 @@
   <!-- Pas d'actions spécifiques pour cette page -->
 {/snippet}
 
-<div class="bg-base-200 min-h-lvh" transition:fade>
+<div class="min-h-lvh" transition:fade>
   <PageContent class="space-y-6">
     <!-- Todo List -->
     {#if currentEvent}
-      <div class="mb-4 flex items-center gap-4">
-        <ListTodo class="text-primary size-5" />
-        <h2 class="text-xl font-bold">
-          Tâches ({eventTodosStore.todos.length}) - {currentEvent.name}
-        </h2>
-      </div>
+      <PageHeader
+        title={currentEvent.name}
+        dateRange={formatDateRange(
+          currentEvent.dateStart,
+          currentEvent.dateEnd,
+        )}
+      >
+        {#snippet badge()}
+          <BadgeEventStatus status={currentEvent.status} />
+        {/snippet}
+
+        {#snippet meta()}
+          <span class="text-sm">
+            {todoCount} tâche{todoCount > 1 ? "s" : ""}
+          </span>
+        {/snippet}
+      </PageHeader>
       {#if eventInit.failedFor === eventId && eventTodosStore.todos.length === 0}
         <div class="mb-4">
           <RetryNotice

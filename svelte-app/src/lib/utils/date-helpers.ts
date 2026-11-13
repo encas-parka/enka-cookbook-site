@@ -131,6 +131,74 @@ export function formatDateDayMonthShort(dateStr: string | null): string {
 }
 
 /**
+ * Formate une période en français, sans jour de semaine :
+ * « Le 12 mars », « Du 12 au 14 mars 2026 ».
+ *
+ * L'année n'est affichée que si la période sort de l'année courante ou
+ * chevauche deux années. Les valeurs sont lues via `toInputDate` (journée
+ * locale, sans bascule UTC).
+ */
+export function formatDateRange(
+  start: string | null | undefined,
+  end: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  const startDay = toInputDate(start);
+  const endDay = toInputDate(end);
+  if (!startDay && !endDay) return "";
+
+  const startDate = startDay ? parseInputDay(startDay) : null;
+  const endDate = endDay ? parseInputDay(endDay) : null;
+  if ((startDay && !startDate) || (endDay && !endDate)) return "";
+
+  const currentYear = now.getFullYear();
+  const startYear = startDate?.getFullYear();
+  const endYear = endDate?.getFullYear();
+  const sameYear =
+    startYear !== undefined && endYear !== undefined && startYear === endYear;
+  const spansYears =
+    startYear !== undefined && endYear !== undefined && startYear !== endYear;
+
+  const startIncludesYear =
+    spansYears ||
+    (startYear !== undefined && startYear !== currentYear && !sameYear);
+  const endIncludesYear =
+    spansYears || (endYear !== undefined && endYear !== currentYear);
+
+  if (!startDate && endDate) {
+    return `Jusqu'au ${formatRangeDay(endDate, endIncludesYear)}`;
+  }
+  if (startDate && !endDate) {
+    return `Le ${formatRangeDay(startDate, startIncludesYear)}`;
+  }
+  if (startDate && endDate) {
+    if (startDay === endDay) {
+      return `Le ${formatRangeDay(startDate, endIncludesYear)}`;
+    }
+    const sameMonth = sameYear && startDate.getMonth() === endDate.getMonth();
+    if (sameMonth) {
+      return `Du ${startDate.getDate()} au ${formatRangeDay(
+        endDate,
+        endIncludesYear,
+      )}`;
+    }
+    return `Du ${formatRangeDay(startDate, startIncludesYear)} au ${formatRangeDay(
+      endDate,
+      endIncludesYear,
+    )}`;
+  }
+  return "";
+}
+
+function formatRangeDay(date: Date, includeYear: boolean): string {
+  return date.toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    ...(includeYear ? { year: "numeric" } : {}),
+  });
+}
+
+/**
  * Formate une date pour l'affichage (français) - jour de semaine, jour et mois court
  */
 export function formatDateWdDayMonthShort(dateStr: string | null): string {

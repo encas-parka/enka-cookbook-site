@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   addCalendarDays,
   extractDate,
+  formatDateRange,
   toInputDate,
   todayInputDate,
 } from "../date-helpers";
@@ -59,5 +60,60 @@ describe("addCalendarDays", () => {
 
   it("laisse une valeur non datée inchangée", () => {
     expect(addCalendarDays("pas-une-date", 1)).toBe("pas-une-date");
+  });
+});
+
+describe("formatDateRange", () => {
+  const NOW = new Date(2026, 0, 1);
+
+  it("même jour : « Le … »", () => {
+    expect(formatDateRange("2026-03-12", "2026-03-12", NOW)).toBe("Le 12 mars");
+    expect(formatDateRange("2027-03-12", "2027-03-12", NOW)).toBe(
+      "Le 12 mars 2027",
+    );
+  });
+
+  it("même mois : le mois n'est écrit qu'une fois", () => {
+    expect(formatDateRange("2026-03-12", "2026-03-14", NOW)).toBe(
+      "Du 12 au 14 mars",
+    );
+    expect(formatDateRange("2027-03-12", "2027-03-14", NOW)).toBe(
+      "Du 12 au 14 mars 2027",
+    );
+  });
+
+  it("mois différents : les deux mois, l'année sur la fin si utile", () => {
+    expect(formatDateRange("2026-03-12", "2026-04-14", NOW)).toBe(
+      "Du 12 mars au 14 avr.",
+    );
+    expect(formatDateRange("2027-03-12", "2027-04-14", NOW)).toBe(
+      "Du 12 mars au 14 avr. 2027",
+    );
+  });
+
+  it("années différentes : les deux années", () => {
+    expect(formatDateRange("2026-12-30", "2027-01-02", NOW)).toBe(
+      "Du 30 déc. 2026 au 2 janv. 2027",
+    );
+  });
+
+  it("borne unique : « Le … » ou « Jusqu'au … »", () => {
+    expect(formatDateRange("2026-03-12", null, NOW)).toBe("Le 12 mars");
+    expect(formatDateRange(null, "2026-03-14", NOW)).toBe("Jusqu'au 14 mars");
+  });
+
+  it("extrait la journée des datetimes PocketBase", () => {
+    expect(
+      formatDateRange(
+        "2026-03-12 00:00:00.000Z",
+        "2026-03-14 00:00:00.000Z",
+        NOW,
+      ),
+    ).toBe("Du 12 au 14 mars");
+  });
+
+  it("rend une chaîne vide sans date exploitable", () => {
+    expect(formatDateRange(null, undefined, NOW)).toBe("");
+    expect(formatDateRange("", "", NOW)).toBe("");
   });
 });

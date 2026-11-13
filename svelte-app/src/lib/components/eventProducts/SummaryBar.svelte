@@ -1,7 +1,8 @@
 <!--
-  Barre résumé compacte de la page Produits : segment Produits (manquants / total)
-  et segment Dépenses (total €) côte à côte sur desktop, empilés sur 2 lignes
-  sur mobile. `showProducts={false}` masque le segment Produits (event passé).
+  Barre résumé compacte de la carte de synthèse de la page Produits :
+  segment Produits (manquants / total) et segment Dépenses (total €) côte à
+  côte sur desktop, empilés sur 2 lignes sur mobile. `showProducts={false}`
+  masque le segment Produits (event passé).
 -->
 <script lang="ts">
   import { BadgeEuro, PackageCheck, Plus } from "@lucide/svelte";
@@ -30,9 +31,9 @@
   }: Props = $props();
 </script>
 
-<div class="card border-warning/60 bg-base-100 card-xs border shadow-sm">
+<div class="rounded-box bg-base-200 p-3">
   <div
-    class="card-body flex-row items-center gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2"
+    class="flex flex-row items-center gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2"
   >
     {#if showProducts}
       <!-- Segment produits -->
@@ -67,7 +68,7 @@
 
       <!-- Séparateur : vertical sur desktop, horizontal (2e ligne) sur mobile -->
       <div
-        class="border-warning/30 self-stretch border-s max-sm:border-s-0 max-sm:border-t"
+        class="border-line self-stretch border-s max-sm:border-s-0 max-sm:border-t"
         aria-hidden="true"
       ></div>
     {/if}
@@ -81,7 +82,7 @@
         </span>
       </div>
       <button
-        class="btn btn-soft btn-primary btn-sm"
+        class="btn btn-outline btn-primary btn-sm"
         onclick={onOpenPurchases}
         onmouseenter={() =>
           (hoverHelp.msg = "Consulter ou modifie le détail des dépenses")}

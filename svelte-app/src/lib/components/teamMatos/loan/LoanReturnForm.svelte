@@ -4,7 +4,8 @@
    * matériel (ok / à réparer / manquant), notes de retour et validation.
    *
    * Cœur sans chrome : la page dossier (onglet Retour) est son enveloppe
-   * et déclenche `submit()` / `exportSheet()` depuis la navbar. Le parent
+   * et déclenche `submit()` / `exportSheet()` depuis la navbar, et
+   * `requestNonOccurrence()` depuis les actions L3 du header. Le parent
    * fournit l'emprunt, reçoit `onCompleted` et lit `valid` / `saving` /
    * `dirty`.
    *
@@ -61,14 +62,12 @@
   import ConfirmModal from "../../ui/ConfirmModal.svelte";
   import {
     AlertTriangle,
-    Ban,
     Calendar,
     CalendarClock,
     Check,
     Info,
     Package,
     User,
-    Users,
     X,
   } from "@lucide/svelte";
 
@@ -510,73 +509,15 @@
     announceEl?.scrollIntoView({ behavior: "smooth", block: "center" });
     announceEl?.focus();
   }
+
+  /** Ouvre la confirmation « Emprunt non effectué » (action L3 du header). */
+  export function requestNonOccurrence() {
+    if (!canNonOccurrence || nonOccurrenceSaving) return;
+    showNonOccurrenceConfirm = true;
+  }
 </script>
 
 <div class="space-y-4">
-  <!-- N1 contexte : guide, équipe, emprunteur, période -->
-  <div class="card bg-base-100 max-sm:card-xs shadow-sm">
-    <div class="card-body gap-3">
-      {#if !isReadOnly}
-        <!-- Guide de déclaration : la grammaire en une ligne, avant la liste -->
-        <div class="alert alert-soft alert-info">
-          <Info size={20} />
-          <span>
-            Vérifiez chaque matériel : « Ok » s'il est revenu intact, « Un
-            problème » pour déclarer du matériel manquant ou à réparer.
-          </span>
-        </div>
-      {/if}
-
-      {#if isReadOnly && returnedAt}
-        <div class="alert alert-info max-md:alert-vertical">
-          <Package size={20} />
-          <div>
-            <div class="font-bold">Retourné</div>
-            <div class="text-sm">Le {returnedAt}</div>
-          </div>
-        </div>
-      {/if}
-
-      <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-        {#if loan.ownerName}
-          <span class="flex items-center gap-2">
-            <Users class="size-4 opacity-60" />
-            {loan.ownerName}
-          </span>
-        {/if}
-        {#if loan.responsibleName}
-          <span class="flex items-center gap-2">
-            <User class="size-4 opacity-60" />
-            {loan.responsibleName}
-          </span>
-        {/if}
-        {#if loan.startDate && loan.endDate}
-          <span class="flex items-center gap-2">
-            <Calendar class="size-4 opacity-60" />
-            du {formatDateDayMonthShort(loan.startDate)} au
-            {formatDateDayMonthShort(loan.endDate)}
-          </span>
-        {/if}
-      </div>
-
-      {#if canNonOccurrence}
-        <div
-          class="border-base-200 flex flex-wrap items-center justify-between gap-2 border-t pt-3"
-        >
-          <p class="text-sm opacity-70">Le matériel n'a pas été retiré ?</p>
-          <button
-            class="btn btn-outline btn-error btn-sm"
-            onclick={() => (showNonOccurrenceConfirm = true)}
-            disabled={saving || nonOccurrenceSaving}
-          >
-            <Ban size={16} />
-            Emprunt non effectué
-          </button>
-        </div>
-      {/if}
-    </div>
-  </div>
-
   {#if policy.canViewAnnouncedReturn}
     <div class="card bg-base-100 max-sm:card-xs shadow-sm">
       <div class="card-body">
@@ -614,7 +555,7 @@
               />
             </label>
             <button
-              class="btn btn-primary btn-sm"
+              class="btn btn-primary ms-auto"
               onclick={saveAnnouncement}
               disabled={!announceValid || !announceDirty || announceSaving}
             >
@@ -694,6 +635,25 @@
           Matériels empruntés
         </h2>
       </div>
+
+      {#if !isReadOnly}
+        <!-- Guide de déclaration : la grammaire en une ligne, avant la liste -->
+        <div class="alert alert-soft alert-info mb-4">
+          <Info size={20} />
+          <span>
+            Vérifiez chaque matériel : « Ok » s'il est revenu intact, « Un
+            problème » pour déclarer du matériel manquant ou à réparer.
+          </span>
+        </div>
+      {:else if returnedAt}
+        <div class="alert alert-info max-md:alert-vertical mb-4">
+          <Package size={20} />
+          <div>
+            <div class="font-bold">Retourné</div>
+            <div class="text-sm">Le {returnedAt}</div>
+          </div>
+        </div>
+      {/if}
 
       <!-- Groupes par type, tout déplié (lecture comme déclaration) -->
       <div class="flex flex-wrap gap-3">

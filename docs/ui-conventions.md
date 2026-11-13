@@ -70,12 +70,64 @@ aligné sur les recettes, comme sur les autres onglets event.
   règle aux items : la leftbar disparaît dès qu'ils sont figés.
 - **Dossier d'emprunt piloté par la phase** : la vue par défaut est la
   réservation avant et le jour du début, la fiche de retour ensuite. Un bouton
-  dans le header bascule vers l'autre vue ; les onglets internes « Réservation /
+  en L3 du header bascule vers l'autre vue ; les onglets internes « Réservation /
   Fiche de retour » ont disparu. La phase affichée (En attente, À venir, En
   cours, En retard, Retourné, Annulée) est dérivée, jamais un statut persisté.
 - Dans une rangée `flex-wrap` de groupes, la largeur minimale se pose en
   `min-w-0 sm:min-w-sm` : deux colonnes à partir de `sm`, sans débordement
   sur mobile ni dans les parents non flex.
+
+## Header de page
+
+Un seul contrat pour les pages drill-in et les onglets event : **N0**, trois
+rangées, jamais une carte.
+
+```text
+[ PageBack (drill-in) ]
+[ L1 — titre h1 + badge de statut ......... dates à droite ]
+[ L2 — contexte : stats / compteur / responsable + équipe ]
+[ L3 — actions de page, alignées à droite ]
+```
+
+- **L1 — identité.** Le `h1` nomme l'objet, pas le chrome :
+  - page event : nom de l'event ;
+  - dossier emprunt lié à un event : nom de l'event (résolu depuis
+    `eventsStore`, fallback `loan.eventName`), sinon « Réservation de
+    matériel » ;
+  - page drill-in sans event : nom de la page.
+    Un seul badge de statut. Badge et dates forment un bloc aligné à droite :
+    la date (lorsqu'elle existe), puis le badge à sa droite. Le titre garde la
+    priorité de wrap ; le bloc badge/dates passe à la ligne. Les dates sont
+    formatées par `formatDateRange` (année affichée si différente de l'année
+    courante ou si la période change d'année), en `text-base font-medium`
+    (jamais `text-sm opacity-70`).
+- **L2 — contexte.** Une rangée de méta en lecture seule : `EventStats` pour
+  Products / Recipes / Edit, compteur pour Documents / Todos / Materiel,
+  responsable + équipe pour le dossier emprunt. Si la rangée dépasse une ligne
+  desktop, ce n'est plus du header : le bloc descend dans une carte N1.
+- **L3 — actions de page.** Alignées à droite, `flex-wrap`, taille `btn`
+  normale (pas `btn-sm`), un seul primaire. Le split avec le reste du chrome :
+  - navbar : actions globales persistantes (enregistrer, exporter, imprimer) ;
+  - L3 : actions locales de page (créer un document, basculer la vue,
+    annoncer un retard) ;
+  - contenu / carte N1 : actions de contenu (ajouter un produit, achats,
+    filtres).
+- **Surfaces.** Le header est N0 : ni fond `base-100`, ni bordure. Si une
+  synthèse interactive existe (Products), elle vit dans une carte N1 sous le
+  header. Pas de N1 dans N1 : un composant déjà carté (`SummaryBar`) descend en
+  N2/rangée, et ses `btn-soft` deviennent `btn-outline`/`btn` sur `base-200`.
+- **Chargement et impression.** Le header suit l'état de chargement de la page
+  (squelette quand la page en a un) ; `print:hidden` sur le header interactif,
+  blocs `print-only` conservés pour les pages qui impriment (Products, Materiel).
+- **Composant.** `PageHeader.svelte` (N0, `mb-10`, snippets `badge`, `meta`,
+  `actions`, `titleSnippet` pour le titre éditable) ; `PageBack` reste
+  au-dessus, hors du header.
+
+Listes top-level : le titre reste porté par le chrome (navbar/onglets), pas de
+header N0 — archétype distinct.
+
+Déjà migrés : `LoanEditPage`, `EventProductsPage`, `EventRecipesPage`,
+`EventEditPage`, `EventDocumentsPage`, `EventTodosPage`, `EventMaterielPage`.
 
 ## Geste retour
 
@@ -170,6 +222,9 @@ Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
 
 ## Actions navbar
 
+- Le header de page porte les **actions locales** (L3) ; la navbar garde les
+  actions globales et persistantes (enregistrer, exporter, imprimer). Le
+  contenu porte les actions de contenu. Voir § Header de page.
 - Ordre : actions contextuelles/export à gauche, action primaire à droite.
 - Spinner sur le primaire en cours (`loading loading-sm loading-spinner`).
 - Libellés masqués en mobile (`hidden sm:inline`) mais **un bouton icône
@@ -349,9 +404,10 @@ qui gagne une aide suit cette convention.
 
 ### Placement et surface
 
-- **Une seule aide de page**, dans `PageContent`, après l'en-tête (titre,
-  stats, onglets, documents) et avant le contenu. Si une barre d'actions
-  primaires ouvre le contenu, l'aide se pose juste après elle.
+- **Une seule aide de page**, dans `PageContent`, après le header et, le cas
+  échéant, la carte de synthèse (titre, stats, onglets, documents) et avant le
+  contenu. Si une barre d'actions primaires ouvre le contenu, l'aide se pose
+  juste après elle.
 - **`variant="page"`** : N1 sans bordure, `bg-base-100` + `shadow` ; l'appelant
   choisit la couleur, `shadow-info` pour l'aide. L'ombre colorée est le signal
   de découvrabilité, comme `shadow-accent` sur les cartes de documents. Elle

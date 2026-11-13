@@ -1,6 +1,6 @@
 <!--
   Barre de badges cliquables représentant les achats groupés (FACTURE_*)
-  dans le header de EventProductsPage.
+  dans la carte de synthèse de EventProductsPage.
 -->
 <script lang="ts">
   import {
@@ -26,7 +26,7 @@
 </script>
 
 {#if hasInvoices}
-  <div class="ms-auto mt-auto">
+  <div>
     <span
       class="text-base-content/60 text-xs font-medium tracking-wider uppercase"
     >

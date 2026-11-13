@@ -8,16 +8,26 @@
    * - `/dashboard/loans/:teamId/loan/:loanId` → dossier (réservation + retour).
    *
    * La vue par défaut est pilotée par la phase : réservation avant et le jour
-   * du début, fiche de retour ensuite. Un bouton de header bascule vers
-   * l'autre vue ; les onglets internes ont disparu. Les actions vivent dans la
-   * navbar, les facettes de la liste dans la sidebar (desktop) ou le drawer
-   * (mobile), et seulement tant que les items sont éditables.
+   * du début, fiche de retour ensuite. Un bouton en L3 du header bascule vers
+   * l'autre vue ; les onglets internes ont disparu. Les actions globales
+   * vivent dans la navbar, les facettes de la liste dans la sidebar (desktop)
+   * ou le drawer (mobile), et seulement tant que les items sont éditables.
    */
-  import { Check, Download, LoaderCircle, RotateCcw } from "@lucide/svelte";
+  import {
+    Ban,
+    CalendarClock,
+    Check,
+    Download,
+    LoaderCircle,
+    RotateCcw,
+    User,
+    Users,
+  } from "@lucide/svelte";
   import { fade } from "svelte/transition";
   import { navigate, route } from "$lib/router";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
+  import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import LoanForm from "$lib/components/teamMatos/loan/LoanForm.svelte";
@@ -27,6 +37,7 @@
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
+  import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
   import type { LoanSelectionSummary } from "$lib/components/teamMatos/loan/loan.types";
   import {
@@ -41,7 +52,7 @@
     getLoanPhaseConfig,
     MATERIEL_TYPE_ORDER,
   } from "$lib/utils/materiel.utils";
-  import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
+  import { formatDateRange } from "$lib/utils/date-helpers";
   import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
 
   type Tab = "reservation" | "return";
@@ -59,6 +70,30 @@
     loan ? getLoanEditPolicy(loan) : null,
   );
   const phaseConfig = $derived(loan ? getLoanPhaseConfig(loan) : null);
+
+  /** Event lié : le nom courant prime sur le `eventName` dénormalisé. */
+  const loanEvent = $derived(
+    loan?.eventId ? eventsStore.getEventById(loan.eventId) : null,
+  );
+  const loanEventName = $derived(loanEvent?.name ?? loan?.eventName ?? "");
+  const headerTitle = $derived(
+    isCreate
+      ? "Nouvelle réservation"
+      : loanEventName || "Réservation de matériel",
+  );
+  const loanDateRange = $derived(
+    loan ? formatDateRange(loan.startDate, loan.endDate) : "",
+  );
+  const expectedReturn = $derived(
+    loan?.expectedReturnDate
+      ? formatDateRange(loan.expectedReturnDate, null)
+      : "",
+  );
+  const expectedReturnLabel = $derived(
+    expectedReturn
+      ? `Retour annoncé le ${expectedReturn.replace(/^Le /, "")}`
+      : "",
+  );
 
   let tab = $state<Tab>("reservation");
   /** L'onglet par défaut n'est décidé qu'une fois (le store peut tarder). */
@@ -168,6 +203,11 @@
     return null;
   });
 
+  /** « Emprunt non effectué » : action L3, après le début et avant retour. */
+  const canNonOccurrence = $derived(
+    tab === "return" && !!policy?.canNonOccurrence && !returnReadOnly,
+  );
+
   // Le store peut être en retard sur une url profonde : on patiente avant de
   // conclure à l'absence.
   $effect(() => {
@@ -186,7 +226,6 @@
 
   $effect(() => {
     navBarStore.setConfig({
-      title: isCreate ? "Nouvelle réservation" : "Réservation de matériel",
       actions: navActions,
     });
   });
@@ -213,7 +252,6 @@
   }
 
   function handleNonOccurrence() {
-    toastService.success("Emprunt non effectué : matériel libéré");
     goBack();
   }
 
@@ -324,20 +362,55 @@
         disabled={busy || returnSaving}
       />
 
-      <!-- En-tête sobre : les gestes vivent dans la navbar -->
-      <div class="mb-4">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 class="text-xl font-bold sm:text-2xl">
-            {isCreate ? "Nouvelle réservation" : "Réservation de matériel"}
-          </h1>
+      <!-- En-tête sobre : identité en L1, contexte en L2, gestes en L3. -->
+      <PageHeader title={headerTitle} dateRange={loanDateRange}>
+        {#snippet badge()}
           {#if phaseConfig}
-            <span class="badge {phaseConfig.badgeClass} h-auto py-1">
+            <span class="badge {phaseConfig.badgeClass} badge-lg">
               {phaseConfig.label}
             </span>
           {/if}
+        {/snippet}
+
+        {#snippet meta()}
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {#if loan?.responsibleName}
+              <span class="flex items-center gap-1.5">
+                <User class="size-4 opacity-60" aria-hidden="true" />
+                Responsable :
+                <span class="font-medium">{loan.responsibleName}</span>
+              </span>
+            {/if}
+            {#if team || loan?.ownerName}
+              <span class="flex items-center gap-1.5">
+                <Users class="size-4 opacity-60" aria-hidden="true" />
+                Équipe :
+                <span class="font-medium">{team?.name ?? loan?.ownerName}</span>
+              </span>
+            {/if}
+            {#if expectedReturnLabel}
+              <span class="flex items-center gap-1.5">
+                <CalendarClock class="size-4 opacity-60" aria-hidden="true" />
+                {expectedReturnLabel}
+              </span>
+            {/if}
+          </div>
+        {/snippet}
+
+        {#snippet actions()}
+          {#if canNonOccurrence}
+            <button
+              class="btn btn-outline btn-error"
+              onclick={() => returnForm?.requestNonOccurrence()}
+              disabled={returnSaving}
+            >
+              <Ban class="size-4" aria-hidden="true" />
+              Emprunt non effectué
+            </button>
+          {/if}
           {#if headerAction}
             <button
-              class="btn btn-sm {headerAction.primary
+              class="btn {headerAction.primary
                 ? 'btn-primary'
                 : 'btn-outline btn-primary'}"
               onclick={headerAction.run}
@@ -345,19 +418,8 @@
               {headerAction.label}
             </button>
           {/if}
-        </div>
-        {#if tab !== "return"}
-          <p class="text-sm opacity-70">
-            {#if team}
-              {team.name}
-            {/if}
-            {#if loan}
-              · Réservation du {formatDateDayMonthShort(loan.startDate)} au
-              {formatDateDayMonthShort(loan.endDate)}
-            {/if}
-          </p>
-        {/if}
-      </div>
+        {/snippet}
+      </PageHeader>
 
       <!-- Contenu -->
       {#if tab === "return" && loan}

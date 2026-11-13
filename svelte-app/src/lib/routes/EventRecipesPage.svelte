@@ -12,12 +12,13 @@
   import EventRecipeCard from "$lib/components/eventEdit/EventRecipeCard.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
+  import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import AutocompleteInput from "$lib/components/ui/AutocompleteInput.svelte";
   import { formatDateShort } from "$lib/utils/products-display";
   import EventCalendar from "$lib/components/EventCalendar.svelte";
   import {
     ArrowLeft,
-    Calendar,
     CalendarDays,
     CookingPot,
     Utensils,
@@ -29,6 +30,7 @@
   } from "@lucide/svelte";
   import {
     extractTime,
+    formatDateRange,
     formatDateWdDayMonth,
     extractDate,
     formatDateWdDayMonthShort,
@@ -497,25 +499,23 @@
 {/snippet}
 
 {#snippet eventHeader()}
-  <div class="mb-8 space-y-4 print:hidden">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="">{eventName}</h1>
-        <div class="text-base-content/60 text-sm">
-          {#if startDate && endDate}
-            <Calendar class="inline h-4 w-4" />
-            {formatDateShort(startDate)} au {formatDateShort(endDate)}
-          {:else if startDate}
-            <Calendar class="inline h-4 w-4" />
-            {formatDateShort(startDate)}
-          {/if}
-        </div>
-      </div>
-    </div>
+  <div class="space-y-6 print:hidden">
+    <PageHeader
+      title={eventName}
+      dateRange={formatDateRange(startDate, endDate)}
+    >
+      {#snippet badge()}
+        {#if currentEvent}
+          <BadgeEventStatus status={currentEvent.status} />
+        {/if}
+      {/snippet}
 
-    <div class="flex justify-end p-4">
-      <EventStats {currentEvent} />
-    </div>
+      {#snippet meta()}
+        {#if currentEvent}
+          <EventStats {currentEvent} />
+        {/if}
+      {/snippet}
+    </PageHeader>
 
     {#if hasActiveFilter}
       <div class="flex flex-wrap items-center justify-center gap-2">
@@ -561,7 +561,7 @@
   </div>
 {/snippet}
 
-<div class="bg-base-200 overflow-x-clip" in:fade>
+<div class="overflow-x-clip" in:fade>
   {#if !loading && eventName}
     <!-- Toggle calendrier -->
     {#if !showCalendar}

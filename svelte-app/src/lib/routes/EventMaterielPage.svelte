@@ -32,6 +32,8 @@
   import QuickAddEventCatalogModal from "$lib/components/eventMateriel/QuickAddEventCatalogModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
+  import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
@@ -59,6 +61,7 @@
     toSlug,
   } from "$lib/utils/share-utils";
   import { createScopedInit } from "$lib/utils/scoped-init.svelte";
+  import { formatDateRange } from "$lib/utils/date-helpers";
   import {
     getMaterielTypeConfig,
     getEventMaterielStatusConfig,
@@ -69,6 +72,7 @@
   const currentEvent = $derived(
     eventId ? eventsStore.getEventById(eventId) : null,
   );
+  const materielCount = $derived(eventMaterielStore.count);
 
   // Permissions
   const canEdit = $derived(
@@ -240,7 +244,6 @@
   $effect(() => {
     if (currentEvent) {
       navBarStore.setConfig({
-        title: `Matériel : ${currentEvent.name}`,
         actions: navActions,
       });
     }
@@ -530,12 +533,27 @@
     <div class="min-w-0 flex-1">
       <PageContent>
         <!-- Header -->
-        <div class="mb-4 flex flex-wrap items-center gap-4">
-          <Package class="text-primary size-5" />
-          <h2 class="text-xl font-bold">
-            Matériel ({eventMaterielStore?.count})- {currentEvent?.name}
-          </h2>
-        </div>
+        <PageHeader
+          title={currentEvent?.name ?? "Matériel"}
+          dateRange={formatDateRange(
+            currentEvent?.dateStart,
+            currentEvent?.dateEnd,
+          )}
+        >
+          {#snippet badge()}
+            {#if currentEvent}
+              <BadgeEventStatus status={currentEvent.status} />
+            {/if}
+          {/snippet}
+
+          {#snippet meta()}
+            {#if currentEvent}
+              <span class="text-sm">
+                {materielCount} élément{materielCount > 1 ? "s" : ""}
+              </span>
+            {/if}
+          {/snippet}
+        </PageHeader>
 
         {#if eventInit.failedFor === eventId && eventMaterielStore.count === 0}
           <div class="mb-4">

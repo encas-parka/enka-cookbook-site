@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    Calendar,
     CircleAlert,
     CircleCheck,
     CircleX,
@@ -50,6 +49,7 @@
 
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
+  import PageHeader from "$lib/components/ui/PageHeader.svelte";
 
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { fade } from "svelte/transition";
@@ -57,6 +57,7 @@
   import { route } from "$lib/router";
 
   import { navBarStore } from "../stores/NavBarStore.svelte";
+  import { formatDateRange } from "$lib/utils/date-helpers";
   import { formatDateShort } from "../utils/products-display";
 
   import BadgeEventStatus from "../components/ui/BadgeEventStatus.svelte";
@@ -402,24 +403,27 @@
         <!-- Skeletons pendant le chargement — levés dès que le cache du périmètre
          est rendu (cache-first), sans attendre la fin de la passe réseau. -->
         <div class="space-y-6">
-          <!-- Skeleton header -->
-          <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
-            <div class="flex w-full flex-wrap justify-between gap-6">
-              <div class="skeleton h-8 w-48 shrink-0"></div>
-              <div class="skeleton h-6 w-40 shrink-0"></div>
+          <!-- Skeleton header N0 -->
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="skeleton h-8 w-64"></div>
+              <div class="skeleton h-6 w-40"></div>
             </div>
-            <div class="skeleton mt-4 h-20 w-full"></div>
+            <div class="flex flex-wrap gap-2">
+              <div class="skeleton h-6 w-24"></div>
+              <div class="skeleton h-6 w-24"></div>
+              <div class="skeleton h-6 w-24"></div>
+            </div>
           </div>
 
-          <!-- Skeleton barre résumé -->
-          <div
-            class="flex w-full flex-wrap justify-center gap-10 md:justify-end"
-          >
+          <!-- Skeleton carte de synthèse -->
+          <div class="rounded-box border-line bg-base-100 border p-4 shadow-sm">
             <div class="skeleton h-14 w-72"></div>
+            <div class="skeleton mt-3 h-6 w-48"></div>
           </div>
 
           <!-- Skeleton aide collapse -->
-          <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
+          <div class="rounded-box border-line bg-base-100 border p-4 shadow-sm">
             <div class="skeleton mb-2 h-6 w-32"></div>
             <div class="space-y-2">
               <div class="skeleton h-4 w-full"></div>
@@ -431,7 +435,9 @@
           <!-- Skeleton produits list -->
           <div class="space-y-4">
             {#each Array(3) as _, i (i)}
-              <div class="rounded-box border-base-300 bg-base-100 border-2 p-4">
+              <div
+                class="rounded-box border-line bg-base-100 border p-4 shadow-sm"
+              >
                 <div class="mb-3 flex items-center justify-between">
                   <div class="skeleton h-6 w-48"></div>
                   <div class="flex gap-2">
@@ -467,58 +473,46 @@
             />
           </div>
         {/if}
-        <div
-          class="rounded-box border-base-300 bg-base-100 flex flex-wrap items-baseline justify-between gap-4 border-2 p-4 print:hidden"
+        <PageHeader
+          class="print:hidden"
+          title={eventName || "Produits"}
+          dateRange={formatDateRange(startDate, endDate)}
         >
-          <div class="flex w-full flex-wrap justify-between gap-6">
-            <div class="flex flex-wrap items-center gap-8">
-              <h1>
-                {eventName}
-              </h1>
-              {#if currentEvent}
-                <BadgeEventStatus status={currentEvent.status} />
-              {/if}
-            </div>
-            <div class="text-base-content/70 text-base">
-              {#if startDate && endDate}
-                <Calendar class="inline h-4 w-4" />
-                {formatDateShort(startDate)} au {formatDateShort(endDate)}
-              {:else if startDate}
-                <Calendar class="inline h-4 w-4" />
-                {formatDateShort(startDate)}
-              {/if}
-            </div>
-          </div>
-          <!-- Stats -->
-          {#if currentEvent}
-            <div class="grow py-4 print:hidden">
+          {#snippet badge()}
+            {#if currentEvent}
+              <BadgeEventStatus status={currentEvent.status} />
+            {/if}
+          {/snippet}
+
+          {#snippet meta()}
+            {#if currentEvent}
               <EventStats {currentEvent} />
-            </div>
-          {/if}
+            {/if}
+          {/snippet}
+        </PageHeader>
 
-          {#if hasUndatedRecipes}
-            <div
-              class="alert alert-soft alert-warning max-sm:alert-vertical mb-4 w-full"
-            >
-              <CircleAlert class="size-5 shrink-0" />
-              <div>
-                <span class="font-bold">Recettes non planifiées</span>
-                <p class="text-sm">
-                  Cet événement contient des recettes « mise de côté » sans date
-                  attribuée. Leurs ingrédients ne sont pas comptabilisés dans
-                  les besoins affichés ci-dessous.
-                </p>
+        <!-- Synthèse interactive : carte N1, SummaryBar en N2. -->
+        <div
+          class="rounded-box border-line bg-base-100 border p-4 shadow-sm print:hidden"
+        >
+          <div class="space-y-4">
+            {#if hasUndatedRecipes}
+              <div class="alert alert-soft alert-warning max-sm:alert-vertical">
+                <CircleAlert class="size-5 shrink-0" />
+                <div>
+                  <span class="font-bold">Recettes non planifiées</span>
+                  <p class="text-sm">
+                    Cet événement contient des recettes « mise de côté » sans
+                    date attribuée. Leurs ingrédients ne sont pas comptabilisés
+                    dans les besoins affichés ci-dessous.
+                  </p>
+                </div>
               </div>
-            </div>
-          {/if}
+            {/if}
 
-          <!-- card deense et produits ok/manquant -->
-          <div
-            class="flex w-full flex-wrap justify-center gap-10 md:justify-end"
-          >
             {#if eventIsPassed}
               <div
-                class="alert alert-soft alert-warning max-sm:alert-vertical self-center"
+                class="alert alert-soft alert-warning max-sm:alert-vertical"
                 id="info-past-event"
               >
                 <CircleAlert class="size-5 shrink-0" />
@@ -526,23 +520,29 @@
                 de modifier les produits.
               </div>
             {/if}
+
             <!-- Barre résumé produits/dépenses (segment produits masqué si event passé) -->
-            <SummaryBar
-              completed={productsStore.completionStats.completed}
-              missing={productsStore.completionStats.missing}
-              total={productsStore.completionStats.total}
-              totalGlobal={productsStore.financialStats.totalGlobal}
+            <div
+              class="flex w-full flex-wrap justify-center gap-10 md:justify-end"
+            >
+              <SummaryBar
+                completed={productsStore.completionStats.completed}
+                missing={productsStore.completionStats.missing}
+                total={productsStore.completionStats.total}
+                totalGlobal={productsStore.financialStats.totalGlobal}
+                canEdit={!!canEdit}
+                showProducts={!eventIsPassed}
+                onAddProduct={handleOpenAddProductModal}
+                onOpenPurchases={() => (GlobalPurchasesModalisOpen = true)}
+              />
+            </div>
+
+            <!-- Achats groupés -->
+            <GroupedInvoicesBar
               canEdit={!!canEdit}
-              showProducts={!eventIsPassed}
-              onAddProduct={handleOpenAddProductModal}
-              onOpenPurchases={() => (GlobalPurchasesModalisOpen = true)}
+              onInvoiceClick={(id) => (openInvoiceId = id)}
             />
           </div>
-          <!-- Achats groupés -->
-          <GroupedInvoicesBar
-            canEdit={!!canEdit}
-            onInvoiceClick={(id) => (openInvoiceId = id)}
-          />
         </div>
 
         <!-- Bloc Documents attachés -->

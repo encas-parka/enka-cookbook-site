@@ -35,6 +35,8 @@
   import { flip } from "svelte/animate";
   import { untrack } from "svelte";
   import EventStats from "../components/EventStats.svelte";
+  import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import { formatDateRange } from "$lib/utils/date-helpers";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { locksService, type Lock } from "$lib/services/pb-locks";
   import { statusBarStore } from "../stores/StatusBarStore.svelte";
@@ -1025,7 +1027,7 @@
   </div>
 {/snippet}
 
-<div class="bg-base-200 relative min-h-lvh overflow-x-clip">
+<div class="relative min-h-lvh overflow-x-clip">
   {#if isBusy && !isInitialised}
     <div class="flex items-center justify-center py-20">
       <div class="flex flex-col items-center gap-4">
@@ -1102,40 +1104,54 @@
 
       <div class="min-w-0 flex-1">
         <PageContent class="space-y-6">
-          <div
-            class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
+          <PageHeader
+            dateRange={formatDateRange(
+              currentEvent?.dateStart,
+              currentEvent?.dateEnd,
+            )}
           >
-            <div class="min-w-80 flex-1 gap-2">
-              {#if editingTitle}
-                <input
-                  type="text"
-                  class="input input-lg min-w-full shadow-md"
-                  value={eventName}
-                  oninput={handleNameInput}
-                  onfocus={startEditing}
-                  onblur={() => (editingTitle = false)}
-                  disabled={!canEdit}
-                  placeholder="Nom de l'événement"
-                />
-              {:else}
-                <button
-                  class="btn btn-ghost"
-                  onclick={() => (editingTitle = !editingTitle)}
-                  disabled={!canEdit}
-                >
-                  <div class="flex items-baseline gap-4">
-                    <h1 class="">
-                      {eventName || "Nom de l'événement"}
-                    </h1>
-                    <PencilLine class="h-4 w-4" />
-                  </div>
-                </button>
+            {#snippet titleSnippet()}
+              <div class="min-w-0 flex-1">
+                {#if editingTitle}
+                  <input
+                    type="text"
+                    class="input input-lg w-full shadow-md"
+                    value={eventName}
+                    oninput={handleNameInput}
+                    onfocus={startEditing}
+                    onblur={() => (editingTitle = false)}
+                    disabled={!canEdit}
+                    placeholder="Nom de l'événement"
+                  />
+                {:else}
+                  <button
+                    class="btn btn-ghost -ms-2 h-auto min-h-0 justify-start px-2 py-1"
+                    onclick={() => (editingTitle = !editingTitle)}
+                    disabled={!canEdit}
+                  >
+                    <div class="flex items-baseline gap-4">
+                      <h1 class="text-xl font-bold text-balance sm:text-2xl">
+                        {eventName || "Nom de l'événement"}
+                      </h1>
+                      <PencilLine class="h-4 w-4" />
+                    </div>
+                  </button>
+                {/if}
+              </div>
+            {/snippet}
+
+            {#snippet badge()}
+              {#if currentEvent}
+                <BadgeEventStatus status={currentEvent.status} />
               {/if}
-            </div>
-            {#if currentEvent}
-              <EventStats {currentEvent} />
-            {/if}
-          </div>
+            {/snippet}
+
+            {#snippet meta()}
+              {#if currentEvent}
+                <EventStats {currentEvent} />
+              {/if}
+            {/snippet}
+          </PageHeader>
 
           <InfoCollapse
             summary="Modifier l'événement, planifier les repas et gérer les participants. Les modifications sont enregistrées explicitement, sous verrou d'édition."

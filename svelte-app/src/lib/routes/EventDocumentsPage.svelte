@@ -10,8 +10,11 @@
   import DocCard from "$lib/components/documents/DocCard.svelte";
   import DocumentSearchBar from "$lib/components/documents/DocumentSearchBar.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
+  import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { online } from "svelte/reactivity/window";
+  import { formatDateRange } from "$lib/utils/date-helpers";
 
   import { route } from "$lib/router";
 
@@ -68,6 +71,8 @@
     ),
   );
 
+  const docCount = $derived(filteredDocs.length);
+
   const paginatedDocs = $derived(sortedDocs.slice(0, currentPage * pageSize));
 
   // Lazy loading
@@ -97,7 +102,6 @@
   // Navbar
   $effect(() => {
     navBarStore.setConfig({
-      title: `Documents - ${currentEvent?.name || "Événement"}`,
       actions: navActions,
     });
   });
@@ -115,25 +119,42 @@
 
 {#snippet navActions()}{/snippet}
 
-<div class="bg-base-200 min-h-lvh" transition:fade>
+<div class="min-h-lvh" transition:fade>
   <PageContent width="reading">
     <!-- Header -->
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
-      {#if currentEvent}
-        <h2 class="text-xl font-bold">
-          {paginatedDocs?.length} Documents - {currentEvent.name}
-        </h2>
-      {/if}
-      {#if canEdit}
-        <button
-          class="btn btn-primary btn-sm ms-auto"
-          onclick={() => navigate(`/event/${eventId}/document/create`)}
-        >
-          <PlusIcon class="mr-1 size-4" />
-          Créer un document
-        </button>
-      {/if}
-    </div>
+    <PageHeader
+      title={currentEvent?.name ?? "Documents"}
+      dateRange={formatDateRange(
+        currentEvent?.dateStart,
+        currentEvent?.dateEnd,
+      )}
+    >
+      {#snippet badge()}
+        {#if currentEvent}
+          <BadgeEventStatus status={currentEvent.status} />
+        {/if}
+      {/snippet}
+
+      {#snippet meta()}
+        {#if allDocs.length > 0}
+          <span class="text-sm">
+            {docCount} document{docCount > 1 ? "s" : ""}
+          </span>
+        {/if}
+      {/snippet}
+
+      {#snippet actions()}
+        {#if canEdit}
+          <button
+            class="btn btn-primary"
+            onclick={() => navigate(`/event/${eventId}/document/create`)}
+          >
+            <PlusIcon class="size-4" />
+            Créer un document
+          </button>
+        {/if}
+      {/snippet}
+    </PageHeader>
 
     <div class="mb-6">
       <DocumentSearchBar

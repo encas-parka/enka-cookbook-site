@@ -16,29 +16,36 @@
   (UI), « Retour », « Fiche de retour », « Manquant ».
 - Le **schéma et les règles API** sont `docs/pocketbase_collections.md` ; les
   types générés `svelte-app/src/lib/types/pb-generated.ts` font foi.
-- Le **working tree contient déjà un lot UI non commité** (largeurs, leftbars,
-  `PageContent`, `MaterielTabs`, fiches matériel). Ne pas le revert : construire
-  dessus. Lire `git status --short` et `git diff` avant la première édition.
+- Le **lot UI antérieur est commité** dans `32510452` (largeurs/`PageContent`,
+  `MaterielTabs`, `HelpAction`/`InfoCollapse`, pages event/document/matériel,
+  fiche de retour). La **spec et ces notes** sont commitées dans `89cdf579`
+  avec la mise à jour du glossaire. Construire sur cette base ; ne pas reverter
+  ces commits. Lire `git status --short` et `git diff` avant la première
+  édition.
 
 ## 1. État du working tree — ce qui ne nous appartient pas
 
-Au moment de la rédaction (12-11) :
+État attendu au démarrage (vérifié après `32510452` et `89cdf579`) : le working
+tree ne doit contenir que le WIP tiers ci-dessous.
 
-- Modifiés/non commités par le lot précédent : `LoanEditPage`, `LoansPage`,
-  `MaterielPage`, `LoanForm`, `LoanReturnForm`, `MaterielTypeGroup`,
-  `LeftPanel`, `PageContent` (nouveau), `MaterielTabs` (nouveau), de nombreuses
-  pages event, `CONTEXT.md`, `docs/ui-conventions.md`.
-- WIP tiers à ne pas toucher : `.scratch/tracker/26-11-11_audit-suite-tests/`
-  (`issues/02-page-integration-tests.md`, `run.md`).
+- WIP tiers à ne pas toucher :
+  `.scratch/tracker/26-11-11_audit-suite-tests/`
+  (`issues/02-page-integration-tests.md`, `run.md`) — modifications non
+  commitées.
 - Non suivis, hors périmètre :
   `svelte-app/src/lib/routes/__tests__/EventLayout.rsvp-journey.test.ts`
-  (instable, échec préexistant), `EventMaterielPage.journey.test.ts`,
-  `components/ui/HelpAction.svelte`, `components/ui/__tests__/InfoCollapse.test.ts`.
+  (instable, échec préexistant) et
+  `svelte-app/src/lib/routes/__tests__/EventMaterielPage.journey.test.ts`.
+- `git status` doit donc montrer ces deux modifications et ces deux fichiers
+  non suivis — plus, le cas échéant, la modification de ce fichier. Tout autre
+  écart est un travail tiers : le signaler avant d'éditer.
 - `.scratch/wip/` est vide. Si un autre agent travaille en parallèle, poser un
   claim avant d'éditer et ne jamais toucher le WIP tiers.
 - Ne pas committer ni pusher sans demande explicite. Si commit demandé :
   `git commit --only -- <chemins>`, vérifier `git show --stat HEAD`, exclure les
   fichiers tiers ci-dessus.
+- Ce fichier est désormais suivi par git : sa modification est un changement
+  comme un autre, à inclure dans le commit path-scoped du lot.
 
 ## 2. Carte du code
 

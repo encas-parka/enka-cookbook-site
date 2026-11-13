@@ -1,0 +1,7 @@
+> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
+
+Tag: debt · Lane: decision-archi · Urgence: someday · Source: analyse sous-agent 13-11 (primitives UI / lot aide contextuelle) · Ancre: svelte-app/src/lib/components/ui/modal/ModalContainer.svelte:104, svelte-app/src/lib/components/ui/Tooltip.svelte:16
+
+- **Constat** : les primitives interactives maison portent une dette a11y réelle — `ModalContainer` n'a ni focus trap, ni focus initial, ni retour du focus, ni `aria-labelledby` ; `Tooltip` est survol-only (`data-tip`) ; `MultiSelect` a un id `options-list` codé en dur. `InfoCollapse` est corrigé (ids uniques, `inert`, focus visible) et n'a pas besoin de bibliothèque.
+- **Option bits-ui** (2.21.0, Svelte 5 natif, headless, MIT) : `Collapsible` ≈ 8,2 Ko gzip — inutile pour `InfoCollapse` seul ; `Dialog` ≈ 17,7 Ko, `Tooltip` ≈ 33,4 Ko, `Select` ≈ 37,7 Ko. Gains principaux : `Dialog` d'abord, puis `Tooltip`, puis `Select`/`Combobox`. Alternative zéro-dépendance : `<dialog>` natif + Popover API comme stopgap.
+- **Reco** : garder `InfoCollapse` maison ; si adoption, version figée, wrappers fins dans `ui/` conservant les classes DaisyUI, migration `Dialog` d'abord (`ModalContainer`, `ConfirmModal`, `UnsavedChangesModal`, `IdentityConflictModal`, `OverrideConflictModal`), puis `Tooltip`, puis `Select`/`Combobox`. Surveiller le doublon `runed` (projet 0.37 vs bits-ui ^0.35). À trancher après clôture du WIP / cutover.

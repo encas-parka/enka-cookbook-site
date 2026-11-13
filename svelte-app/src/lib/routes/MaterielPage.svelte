@@ -8,6 +8,8 @@
   import QuickAddCatalogModal from "$lib/components/teamMatos/QuickAddCatalogModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
+  import HelpAction from "$lib/components/ui/HelpAction.svelte";
+  import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { navigate, route } from "$lib/router";
@@ -16,7 +18,7 @@
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { groupByTypeOrder } from "$lib/utils/materiel-list.utils";
   import type { MaterielDisplayState } from "$lib/types/materiel.types";
-  import { ListPlus, Package, Plus } from "@lucide/svelte";
+  import { Funnel, ListPlus, Package, Plus } from "@lucide/svelte";
   import { fade } from "svelte/transition";
   import { navBarStore } from "../stores/NavBarStore.svelte";
 
@@ -240,6 +242,72 @@
             Ajouter du matériel
           </button>
         </div>
+
+        <InfoCollapse
+          summary="Inventaire du matériel de l'équipe : ce qu'elle possède, son état et sa disponibilité. Les états sont calculés à partir du stock et des réservations."
+          class="shadow-info mb-6"
+        >
+          <h3>Ajouter du matériel</h3>
+          <ul>
+            <li>
+              <strong>Ajouter un item</strong> avec
+              <HelpAction icon={Plus} label="Ajouter du matériel" />.
+            </li>
+            <li>
+              <strong>Ajouter plusieurs items d'un coup</strong> avec
+              <HelpAction icon={ListPlus} label="Catalogue" />.
+            </li>
+          </ul>
+
+          <h3>Retrouver et modifier</h3>
+          <ul>
+            <li>
+              <strong>Filtrer</strong> par type, lieu ou état
+              {#if globalState.isMobile}
+                — le bouton filtres
+                <HelpAction icon={Funnel} shape="circle" /> en bas à gauche
+              {:else}
+                — panneau de gauche
+              {/if}.
+            </li>
+            <li>
+              <strong>Cliquez sur une carte</strong> pour ouvrir sa fiche et modifier
+              le nom, le type, la quantité, le lieu ou le partage.
+            </li>
+            <li>
+              Sur mobile, les groupes par type sont repliés ; les filtres actifs
+              les ouvrent tous. Sur desktop, chaque groupe a son en-tête.
+            </li>
+          </ul>
+
+          <h3>Comprendre les états</h3>
+          <ul>
+            <li>
+              <strong>Complet</strong>, <strong>Partiel</strong> (exemplaires à
+              réparer), <strong>En réparation</strong>,
+              <strong>Stock épuisé</strong>, <strong>Emprunté</strong> ou
+              <strong>Réservé</strong> : ces états sont calculés à partir du stock
+              et des réservations, jamais saisis à la main.
+            </li>
+            <li>
+              La carte affiche le stock <strong>disponible</strong> et le nombre
+              d'exemplaires <strong>en prêt</strong> sur la période.
+            </li>
+          </ul>
+
+          <h3>Bon à savoir</h3>
+          <ul>
+            <li>
+              L'inventaire est <strong>propre à l'équipe</strong> ; le matériel partagé
+              par une autre équipe y apparaît aussi.
+            </li>
+            <li>
+              L'onglet <strong>Réservation</strong> suit les prêts et retours ; une
+              réservation confirmée bloque le matériel sur sa période.
+            </li>
+            <li>L'édition est désactivée hors ligne.</li>
+          </ul>
+        </InfoCollapse>
 
         <!-- Contenu -->
         {#if !globalState.isAuthenticated}

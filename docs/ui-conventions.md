@@ -454,5 +454,5 @@ qui gagne une aide suit cette convention.
 | `defaultOpen` | `false`                            | état initial                               |
 | `class`       | —                                  | placement et couleur d'ombre uniquement    |
 
-Pages équipées : `EventProductsPage`, `EventMaterielPage` et `EventEditPage`
-(références). Prochaines cibles : `MaterielPage`, `LoansPage`.
+Pages équipées : `EventProductsPage`, `EventMaterielPage`, `EventEditPage`,
+`MaterielPage` et `LoansPage`.

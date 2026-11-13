@@ -5,7 +5,7 @@
    * création depuis la navbar.
    */
   import { fade } from "svelte/transition";
-  import { Plus, Users } from "@lucide/svelte";
+  import { Download, Funnel, Plus, Users } from "@lucide/svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
@@ -16,6 +16,8 @@
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
+  import HelpAction from "$lib/components/ui/HelpAction.svelte";
+  import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { route, navigate, navigateTo } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
@@ -230,6 +232,83 @@
     <!-- Contenu principal -->
     <div class="min-w-0 flex-1">
       <PageContent>
+        <InfoCollapse
+          summary="Suivre les réservations de matériel de l'équipe, de la demande au retour. Les actions disponibles dépendent de la phase de chaque réservation."
+          class="shadow-info mb-6"
+        >
+          <h3>Créer et confirmer</h3>
+          <ul>
+            <li>
+              <strong>Créer une réservation</strong> avec
+              <HelpAction icon={Plus} label="Nouvelle réservation" /> dans la barre
+              de navigation.
+            </li>
+            <li>
+              <strong>En attente</strong> : <HelpAction label="Confirmer" /> pour
+              la rendre ferme, ou <HelpAction label="Retirer" /> pour l'annuler.
+            </li>
+          </ul>
+
+          <h3>Suivre le cycle de vie</h3>
+          <ul>
+            <li>
+              <strong>À venir</strong> : <HelpAction label="Modifier" /> la réservation
+              ou <HelpAction label="Annuler" />.
+            </li>
+            <li>
+              <strong>En cours</strong> : <HelpAction label="Fiche de retour" />
+              pour enregistrer le retour, ou
+              <HelpAction label="Ajuster la date de retour" />.
+            </li>
+            <li>
+              <strong>En retard</strong> :
+              <HelpAction label="Annoncer un retard" /> pour prévenir d'une nouvelle
+              date, puis <HelpAction label="Fiche de retour" /> au retour effectif.
+            </li>
+            <li>
+              <strong>Retourné</strong> :
+              <HelpAction label="Voir la fiche de retour" /> pour consulter les pertes
+              et casses. <strong>Annulée</strong> :
+              <HelpAction label="Supprimer" /> pour retirer définitivement la réservation.
+            </li>
+          </ul>
+
+          <h3>Filtrer et ouvrir</h3>
+          <ul>
+            <li>
+              <strong>Filtrer</strong> par phase, par « Mes réservations » ou
+              par retours avec pertes/casses
+              {#if globalState.isMobile}
+                — le bouton filtres
+                <HelpAction icon={Funnel} shape="circle" /> en bas à gauche
+              {:else}
+                — panneau de gauche
+              {/if}.
+            </li>
+            <li>
+              <strong>Ouvrir le dossier</strong> via le lien « Vue détaillée → »
+              de la carte, ou <strong>exporter</strong> la réservation en
+              Markdown avec le bouton export
+              <HelpAction icon={Download} /> de la carte (hors demandes en attente
+              et annulations).
+            </li>
+          </ul>
+
+          <h3>Bon à savoir</h3>
+          <ul>
+            <li>
+              Une réservation confirmée <strong>bloque le matériel</strong> sur sa
+              période ; un retour le libère le jour même. Un prêt échu non rendu bloque
+              les périodes futures jusqu'au retour ou à une date annoncée.
+            </li>
+            <li>
+              Si le matériel n'a pas été retiré après le début, utilisez
+              <HelpAction label="Emprunt non effectué" /> : le prêt est clôturé et
+              le matériel libéré.
+            </li>
+          </ul>
+        </InfoCollapse>
+
         {#if !globalState.isAuthenticated}
           <div class="alert alert-warning">
             <span>Vous devez être connecté pour voir les réservations.</span>

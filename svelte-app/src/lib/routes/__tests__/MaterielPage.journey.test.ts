@@ -1,0 +1,191 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * MaterielPage — parcours des facettes d'inventaire (ADR 0004).
+ *
+ * Contrat : les six états dérivés sont proposés ; cocher un état filtre les
+ * cartes, décocher le retire ; deux états se cumulent (OU) et « Effacer »
+ * restaure l'inventaire complet.
+ *
+ * Seam : vraie page, vrai materielStore, vrai pb-sync et Dexie, transport PB
+ * factice. Sont doublés : routeur, session, équipes, navbar et toasts.
+ */
+
+vi.mock("$lib/router", () => ({
+  route: {
+    params: { teamId: "t12team00000001" },
+    pathname: "/dashboard/materiel/t12team00000001",
+  },
+  navigate: vi.fn(),
+  navigateTo: vi.fn(),
+  p: (path: string) => path,
+  searchParams: { get: () => null, set: () => {} },
+  blockNavigation: vi.fn(() => vi.fn()),
+}));
+
+vi.mock("$lib/stores/GlobalState.svelte", () => ({
+  globalState: {
+    userId: "t12user00000001",
+    userName: "Camille",
+    isAuthenticated: true,
+    isDesktop: true,
+    isMobile: false,
+  },
+}));
+
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: {
+    myTeams: [{ id: "t12team00000001", name: "Team One" }],
+    getTeamById: (id: string) =>
+      id === "t12team00000001" ? { id, name: "Team One" } : undefined,
+  },
+}));
+
+vi.mock("$lib/stores/NavBarStore.svelte", () => ({
+  navBarStore: { setConfig: vi.fn() },
+}));
+
+vi.mock("$lib/services/toast.service.svelte", async () => {
+  const { mockToastService } = await import("$lib/test/toast-stub");
+  return mockToastService();
+});
+
+vi.mock("pocketbase", async () => {
+  const { FakePocketBase } =
+    await import("$lib/stores/__tests__/harness/stub-pb");
+  return { default: FakePocketBase };
+});
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { flushSync } from "svelte";
+import { mountSvelte, cleanupSvelte, getByText } from "$lib/test/mount-svelte";
+import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
+import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
+import { resetTestState } from "$lib/stores/__tests__/harness/reset";
+import { makeMaterielRecord } from "$lib/stores/__tests__/harness/fixtures";
+import { getMaterielDisplayStateShortLabel } from "$lib/utils/materiel.utils";
+import type { MaterielDisplayState } from "$lib/types/materiel.types";
+import { materielStore } from "$lib/stores/MaterielStore.svelte";
+import MaterielPage from "../MaterielPage.svelte";
+
+const ALL_STATES: MaterielDisplayState[] = [
+  "complete",
+  "partial",
+  "repair",
+  "depleted",
+  "loan",
+  "reserved",
+];
+
+/** Noms des cartes de l'inventaire, triés pour ignorer l'ordre des groupes. */
+function cardNames(target: HTMLElement): string[] {
+  return Array.from(target.querySelectorAll(".card h3"))
+    .map((heading) => heading.textContent?.trim() ?? "")
+    .filter(Boolean)
+    .sort();
+}
+
+/** L'input checkbox porté par le libellé court d'un état dérivé. */
+function stateCheckbox(
+  target: HTMLElement,
+  state: MaterielDisplayState,
+): HTMLInputElement {
+  const label = getByText(
+    target,
+    ".label-text",
+    getMaterielDisplayStateShortLabel(state),
+  );
+  const input = label.closest("label")?.querySelector("input");
+  if (!input) throw new Error(`Checkbox de l'état « ${state} » introuvable`);
+  return input as HTMLInputElement;
+}
+
+async function seedAndMount(): Promise<HTMLElement> {
+  currentFakePb().seed("materiel", [
+    makeMaterielRecord({
+      id: "t03matcomplete01",
+      name: "Gastro",
+      type: "other",
+      quantity: 5,
+    }),
+    makeMaterielRecord({
+      id: "t03matrepair001",
+      name: "Mixeur",
+      type: "electronic",
+      quantity: 2,
+      repairQuantity: 2,
+    }),
+    makeMaterielRecord({
+      id: "t03matdepleted1",
+      name: "Table",
+      type: "dish",
+      quantity: 0,
+    }),
+  ]);
+  currentFakePb().seed("materiel_loan", []);
+  await materielStore.initialize();
+  await waitForTick(5);
+
+  const target = mountSvelte(MaterielPage);
+  await waitForCondition(
+    () =>
+      target.textContent?.includes("Filtres") === true &&
+      cardNames(target).length === 3,
+    "page inventaire rendue",
+    800,
+    flushSync,
+  );
+  return target;
+}
+
+describe("MaterielPage — facettes d'inventaire", () => {
+  beforeEach(async () => {
+    await resetTestState({
+      stores: [materielStore],
+      sessionStorage: true,
+    });
+  });
+
+  afterEach(() => cleanupSvelte());
+
+  it("propose les six états ; un état filtre les cartes et se retire", async () => {
+    const target = await seedAndMount();
+    expect(cardNames(target)).toEqual(["Gastro", "Mixeur", "Table"]);
+
+    for (const state of ALL_STATES) {
+      expect(stateCheckbox(target, state)).toBeTruthy();
+    }
+
+    stateCheckbox(target, "repair").click();
+    flushSync();
+
+    expect(cardNames(target)).toEqual(["Mixeur"]);
+    expect(stateCheckbox(target, "repair").checked).toBe(true);
+
+    stateCheckbox(target, "repair").click();
+    flushSync();
+
+    expect(cardNames(target)).toEqual(["Gastro", "Mixeur", "Table"]);
+  });
+
+  it("deux états se cumulent et « Effacer » restaure l'inventaire", async () => {
+    const target = await seedAndMount();
+
+    stateCheckbox(target, "repair").click();
+    flushSync();
+    stateCheckbox(target, "depleted").click();
+    flushSync();
+
+    expect(cardNames(target)).toEqual(["Mixeur", "Table"]);
+
+    getByText(target, "button", "Effacer").click();
+    flushSync();
+
+    expect(cardNames(target)).toEqual(["Gastro", "Mixeur", "Table"]);
+    expect(stateCheckbox(target, "repair").checked).toBe(false);
+    expect(stateCheckbox(target, "depleted").checked).toBe(false);
+  });
+});

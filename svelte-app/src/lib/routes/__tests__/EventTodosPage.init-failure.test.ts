@@ -145,8 +145,16 @@ describe("EventTodosPage — initialisation en échec", () => {
 
     // Le réseau revient : le clic relance et le contenu arrive sans navigation.
     fake.seed("event_todos", [makeTodoRecord()]);
+    const retryGate = fake.deferFetch("event_todos");
     (getByText(target, "button", "Réessayer") as HTMLButtonElement).click();
     flushSync();
+
+    // Une relance en vol verrouille le bouton : pas de double relance.
+    expect(
+      (getByText(target, "button", "Réessayer") as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    retryGate.release();
 
     await waitForCondition(
       () => target.textContent?.includes("Acheter du pain") === true,

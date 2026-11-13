@@ -95,7 +95,6 @@ import { makeEvent, T0 } from "$lib/stores/__tests__/harness/fixtures";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
 import EventEditPage from "../EventEditPage.svelte";
 
 const MEAL = {
@@ -146,22 +145,19 @@ describe("EventEditPage — parcours d'édition", () => {
   beforeEach(async () => {
     await resetSessionRealtime("logout");
     await resetTestState({
-      stores: [eventsStore, teamdocsStore],
+      stores: [eventsStore],
       sessionStorage: true,
     });
     await eventsStore.loadCache();
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     cleanupSvelte();
-    await teamdocsStore.softReset();
   });
 
   it("un invité non confirmé ouvre en lecture : aucun geste d'écriture, aucun verrou", async () => {
     await seedEvent(OTHER_USER);
     const target = await mountPage();
-
-    expect(queryByText(target, "button", "Créer un document")).toBeNull();
 
     const title = titleButton(target);
     expect(title.disabled).toBe(true);

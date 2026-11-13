@@ -11,8 +11,8 @@
  * Un uuid d'alternative absent de l'index au rendu (cache froid, recette
  * supprimée, ref cassée) reste un lien vers sa fiche avec un libellé de repli.
  * Le comportement est épinglé par le lien et son href, pas par la copie du
- * repli ; le fix éventuel (backlog 26-10-24_recette-inconnue-recipe-detail)
- * qualifiera la cause sans faire rougir un changement de wording.
+ * repli ; un correctif éventuel qualifiera la cause sans faire rougir un
+ * changement de wording.
  */
 
 import { describe, it, expect, afterEach } from "vitest";

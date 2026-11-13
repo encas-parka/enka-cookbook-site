@@ -89,9 +89,9 @@ import {
 } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
-import { currentFakePb, pbDate } from "$lib/stores/__tests__/harness/stub-pb";
+import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
-import { makeEvent, T0 } from "$lib/stores/__tests__/harness/fixtures";
+import { makeEvent } from "$lib/stores/__tests__/harness/fixtures";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";

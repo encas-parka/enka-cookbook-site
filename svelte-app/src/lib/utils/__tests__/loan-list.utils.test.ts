@@ -4,7 +4,6 @@ import {
   DEFAULT_LOAN_FILTERS,
   filterLoans,
   hasLoanIssues,
-  isDefaultLoanFilters,
   resetLoanFilters,
   sortLoansByUrgency,
   toggleLoanPhase,
@@ -45,27 +44,34 @@ function makeLoan(
 }
 
 describe("filtres de la liste des réservations", () => {
-  it("le défaut est actionnable : demandes, à venir, en cours et retards", () => {
-    expect(DEFAULT_LOAN_FILTERS.phases).toEqual([
-      "asked",
-      "upcoming",
-      "in_progress",
-      "late",
-    ]);
-    expect(isDefaultLoanFilters(resetLoanFilters())).toBe(true);
+  it("le défaut ne contraint aucune phase", () => {
+    expect(DEFAULT_LOAN_FILTERS.phases).toEqual([]);
   });
 
   it("le toggle conserve l'ordre canonique des phases", () => {
-    const filters = toggleLoanPhase(resetLoanFilters(), "returned");
-    expect(filters.phases).toEqual([
-      "late",
-      "in_progress",
-      "asked",
-      "upcoming",
-      "returned",
-    ]);
-    const withoutLate = toggleLoanPhase(filters, "late");
-    expect(withoutLate.phases).not.toContain("late");
+    const withReturned = toggleLoanPhase(resetLoanFilters(), "returned");
+    expect(withReturned.phases).toEqual(["returned"]);
+
+    const together = toggleLoanPhase(withReturned, "late");
+    expect(together.phases).toEqual(["late", "returned"]);
+
+    expect(toggleLoanPhase(together, "late").phases).toEqual(["returned"]);
+  });
+
+  it("une sélection de phases vide laisse passer toutes les phases", () => {
+    const loans = [
+      makeLoan({ id: "late", endDate: "2026-11-05" }),
+      makeLoan({ id: "current", startDate: "2026-11-10" }),
+      makeLoan({
+        id: "returned",
+        status: "completed",
+        returnedAt: "2026-11-10T09:00:00.000Z",
+      }),
+      makeLoan({ id: "canceled", status: "canceled" }),
+    ];
+    expect(
+      filterLoans(loans, resetLoanFilters(), USER_ID, NOW).map((l) => l.id),
+    ).toEqual(["late", "current", "returned", "canceled"]);
   });
 
   it("filtre par phase et par responsable", () => {

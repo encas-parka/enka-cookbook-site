@@ -7,7 +7,7 @@ import { toInputDate } from "./date-helpers";
 import { getLoanPhase, type LoanPhase } from "./loan-lifecycle";
 
 export interface LoanFilters {
-  /** Phases affichées ; les archives sont opt-in. */
+  /** Phases affichées ; vide = aucune contrainte (toutes les phases). */
   phases: LoanPhase[];
   /** Restreindre aux réservations dont l'utilisateur est responsable. */
   mineOnly: boolean;
@@ -25,24 +25,15 @@ export const LOAN_PHASE_ORDER: LoanPhase[] = [
   "canceled",
 ];
 
-/** Défaut actionnable : tout ce qui demande encore un geste. */
+/** Défaut : aucune contrainte de statut — la liste montre tout, triée. */
 export const DEFAULT_LOAN_FILTERS: LoanFilters = {
-  phases: ["asked", "upcoming", "in_progress", "late"],
+  phases: [],
   mineOnly: false,
   withIssuesOnly: false,
 };
 
 export function resetLoanFilters(): LoanFilters {
   return { ...DEFAULT_LOAN_FILTERS, phases: [...DEFAULT_LOAN_FILTERS.phases] };
-}
-
-export function isDefaultLoanFilters(filters: LoanFilters): boolean {
-  return (
-    !filters.mineOnly &&
-    !filters.withIssuesOnly &&
-    filters.phases.length === DEFAULT_LOAN_FILTERS.phases.length &&
-    DEFAULT_LOAN_FILTERS.phases.every((phase) => filters.phases.includes(phase))
-  );
 }
 
 export function toggleLoanPhase(
@@ -84,10 +75,11 @@ export function filterLoans(
   userId: string | null,
   now: Date = new Date(),
 ): EnrichedMaterielLoan[] {
+  const noPhaseConstraint = filters.phases.length === 0;
   return loans.filter(
     (loan) =>
       isLoanInScope(loan, filters, userId) &&
-      filters.phases.includes(getLoanPhase(loan, now)),
+      (noPhaseConstraint || filters.phases.includes(getLoanPhase(loan, now))),
   );
 }
 

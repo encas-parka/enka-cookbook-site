@@ -3,8 +3,8 @@
  */
 
 /**
- * LoanFilters — facettes de la liste : phases multi-sélection (archives
- * opt-in, compteurs), responsable et retours avec pertes/casses (ADR 0004).
+ * LoanFilters — facettes de la liste : statut (chips multi-sélection, vide =
+ * toutes les phases), responsable et retours avec pertes/casses (ADR 0004).
  *
  * Les props `$bindable` passent par `bindableProps` et toutes les props y
  * figurent ; un scénario d'interaction par montage.
@@ -50,6 +50,14 @@ function mountFilters(
   return { target, holder };
 }
 
+function chipFor(target: HTMLElement, label: string): HTMLButtonElement {
+  const button = Array.from(
+    target.querySelectorAll<HTMLButtonElement>("button"),
+  ).find((el) => el.textContent?.includes(label));
+  if (!button) throw new Error(`Chip « ${label} » introuvable`);
+  return button;
+}
+
 function checkboxFor(target: HTMLElement, label: string): HTMLInputElement {
   const labelEl = Array.from(target.querySelectorAll("label")).find((el) =>
     el.textContent?.includes(label),
@@ -61,47 +69,82 @@ function checkboxFor(target: HTMLElement, label: string): HTMLInputElement {
   return input;
 }
 
-describe("LoanFilters — phases, responsable, retours", () => {
+describe("LoanFilters — statut, responsable, retours", () => {
   afterEach(() => cleanupSvelte());
 
-  it("le défaut actionnable coche les quatre phases et laisse les archives décochées", () => {
-    const { target } = mountFilters();
-    expect(checkboxFor(target, "En attente").checked).toBe(true);
-    expect(checkboxFor(target, "À venir").checked).toBe(true);
-    expect(checkboxFor(target, "En cours").checked).toBe(true);
-    expect(checkboxFor(target, "En retard").checked).toBe(true);
-    expect(checkboxFor(target, "Retourné").checked).toBe(false);
-    expect(checkboxFor(target, "Annulée").checked).toBe(false);
-  });
-
-  it("les compteurs sont portés par les facettes", () => {
-    const { target } = mountFilters();
-    expect(
-      checkboxFor(target, "Retourné").closest("label")?.textContent,
-    ).toContain("2");
-    expect(
-      checkboxFor(target, "En retard").closest("label")?.textContent,
-    ).toContain("3");
-  });
-
-  it("cliquer une phase archive l'active", () => {
+  it("le défaut n'impose aucun statut", () => {
     const { target, holder } = mountFilters();
 
-    checkboxFor(target, "Retourné").click();
-    flushSync();
-
-    expect(holder.filters.phases).toContain("returned");
-    expect(checkboxFor(target, "Retourné").checked).toBe(true);
+    expect(holder.filters.phases).toEqual([]);
+    expect(chipFor(target, "Tous").getAttribute("aria-pressed")).toBe("true");
+    for (const label of [
+      "En attente",
+      "À venir",
+      "En cours",
+      "En retard",
+      "Retourné",
+      "Annulée",
+    ]) {
+      expect(chipFor(target, label).getAttribute("aria-pressed")).toBe("false");
+      expect(chipFor(target, label).classList.contains("btn-soft")).toBe(true);
+    }
   });
 
-  it("cliquer une phase active la retire", () => {
+  it("les compteurs sont portés par les chips", () => {
+    const { target } = mountFilters();
+    expect(chipFor(target, "Retourné").textContent).toContain("2");
+    expect(chipFor(target, "En retard").textContent).toContain("3");
+  });
+
+  it("cliquer un statut filtre sur lui", () => {
     const { target, holder } = mountFilters();
 
-    checkboxFor(target, "En retard").click();
+    chipFor(target, "Retourné").click();
     flushSync();
 
-    expect(holder.filters.phases).not.toContain("late");
-    expect(checkboxFor(target, "En retard").checked).toBe(false);
+    expect(holder.filters.phases).toEqual(["returned"]);
+    expect(chipFor(target, "Retourné").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(chipFor(target, "En attente").classList.contains("btn-dash")).toBe(
+      true,
+    );
+    expect(chipFor(target, "Tous").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("cliquer deux statuts conserve l'ordre canonique", () => {
+    const { target, holder } = mountFilters();
+
+    chipFor(target, "Retourné").click();
+    flushSync();
+    chipFor(target, "En retard").click();
+    flushSync();
+
+    expect(holder.filters.phases).toEqual(["late", "returned"]);
+  });
+
+  it("désélectionner le dernier statut ramène à toutes les phases", () => {
+    const { target, holder } = mountFilters();
+
+    chipFor(target, "Retourné").click();
+    flushSync();
+    chipFor(target, "Retourné").click();
+    flushSync();
+
+    expect(holder.filters.phases).toEqual([]);
+    expect(chipFor(target, "Tous").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("« Tous » remet la facette statut à zéro", () => {
+    const { target, holder } = mountFilters({
+      ...resetLoanFilters(),
+      phases: ["returned"],
+    });
+
+    chipFor(target, "Tous").click();
+    flushSync();
+
+    expect(holder.filters.phases).toEqual([]);
   });
 
   it("le filtre responsable est indépendant des phases", () => {
@@ -111,7 +154,7 @@ describe("LoanFilters — phases, responsable, retours", () => {
     flushSync();
 
     expect(holder.filters.mineOnly).toBe(true);
-    expect(holder.filters.phases).toEqual(resetLoanFilters().phases);
+    expect(holder.filters.phases).toEqual([]);
   });
 
   it("le filtre pertes/casses est indépendant des phases", () => {

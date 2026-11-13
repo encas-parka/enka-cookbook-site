@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
-   * Leftbar de filtres de la liste des réservations : phases (multi-sélection,
-   * archives opt-in), responsable et retours avec pertes/casses. Même
-   * mécanique que les facettes de l'inventaire (`LeftPanel` sticky, drawer
-   * mobile).
+   * Leftbar de filtres de la liste des réservations : statut (facettes
+   * multi-sélection, vide = toutes), responsable et retours avec
+   * pertes/casses. Même mécanique que les facettes de l'inventaire
+   * (`LeftPanel` sticky, drawer mobile).
    */
   import {
     AlertTriangle,
@@ -14,6 +14,7 @@
   } from "@lucide/svelte";
   import Fieldset from "$lib/components/ui/Fieldset.svelte";
   import CheckboxBadge from "$lib/components/ui/CheckboxBadge.svelte";
+  import FilterChips from "$lib/components/ui/FilterChips.svelte";
   import {
     LOAN_PHASE_ORDER,
     toggleLoanPhase,
@@ -36,6 +37,14 @@
     onReset,
     disabled = false,
   }: Props = $props();
+
+  const phaseItems = $derived(
+    LOAN_PHASE_ORDER.map((phase) => ({
+      id: phase,
+      label: getLoanPhaseLabel(phase),
+      count: counts[phase],
+    })),
+  );
 </script>
 
 <div class="space-y-4" class:opacity-30={disabled}>
@@ -50,22 +59,16 @@
   </div>
 
   <Fieldset legend="Statut" iconComponent={CalendarClock}>
-    <div class="flex flex-wrap gap-3">
-      {#each LOAN_PHASE_ORDER as phase (phase)}
-        <CheckboxBadge
-          checked={filters.phases.includes(phase)}
-          label={getLoanPhaseLabel(phase)}
-          badge={String(counts[phase])}
-          onchange={() => (filters = toggleLoanPhase(filters, phase))}
-          {disabled}
-          color="secondary"
-          size="md"
-        />
-      {/each}
-    </div>
-    <p class="text-base-content/60 mt-2 text-xs">
-      Les retours et les annulations sont masqués par défaut.
-    </p>
+    <FilterChips
+      ariaLabel="Filtrer par statut"
+      items={phaseItems}
+      selected={filters.phases}
+      onToggle={(phase) => (filters = toggleLoanPhase(filters, phase))}
+      allLabel="Tous"
+      allActive={filters.phases.length === 0}
+      onAll={() => (filters = { ...filters, phases: [] })}
+      {disabled}
+    />
   </Fieldset>
 
   <Fieldset legend="Responsable" iconComponent={User}>

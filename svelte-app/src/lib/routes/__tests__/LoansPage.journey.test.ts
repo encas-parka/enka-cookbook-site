@@ -5,8 +5,8 @@
 /**
  * LoansPage — parcours de la liste des réservations.
  *
- * Contrats : le défaut actionnable masque retours et annulations ; les
- * facettes les révèlent ; « Mes réservations » filtre sur le responsable ;
+ * Contrats : la liste montre tous les statuts par défaut, triés par urgence ;
+ * un chip de statut filtre ; « Mes réservations » filtre sur le responsable ;
  * annulation et suppression passent par une confirmation ; l'action de
  * création est portée par la navbar.
  *
@@ -147,11 +147,39 @@ function checkboxFor(target: HTMLElement, label: string): HTMLInputElement {
   return input;
 }
 
-async function toggleFilter(target: HTMLElement, label: string): Promise<void> {
-  checkboxFor(target, label).click();
+function chipFor(target: HTMLElement, label: string): HTMLButtonElement {
+  const button = Array.from(
+    target.querySelectorAll<HTMLButtonElement>("button"),
+  ).find((el) => el.textContent?.includes(label));
+  if (!button) throw new Error(`Chip « ${label} » introuvable`);
+  return button;
+}
+
+function cardFor(target: HTMLElement, text: string): HTMLElement {
+  const card = Array.from(target.querySelectorAll<HTMLElement>(".card")).find(
+    (el) => el.textContent?.includes(text),
+  );
+  if (!card) throw new Error(`Carte « ${text} » introuvable`);
+  return card;
+}
+
+async function settle(): Promise<void> {
   flushSync();
   await waitForTick(2);
   flushSync();
+}
+
+async function toggleChip(target: HTMLElement, label: string): Promise<void> {
+  chipFor(target, label).click();
+  await settle();
+}
+
+async function toggleCheckbox(
+  target: HTMLElement,
+  label: string,
+): Promise<void> {
+  checkboxFor(target, label).click();
+  await settle();
 }
 
 describe("LoansPage — filtres et actions du cycle de vie", () => {
@@ -168,7 +196,7 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
     cleanupSvelte();
   });
 
-  it("le défaut actionnable montre les prêts actifs et masque les archives", async () => {
+  it("la liste montre tous les statuts par défaut", async () => {
     const active = upcomingLoan({ responsibleName: "Alice" });
     const returned = upcomingLoan({
       responsibleName: "Bob",
@@ -189,28 +217,33 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
     );
 
     expect(target.textContent).toContain("Alice");
-    expect(target.textContent).not.toContain("Bob");
-    expect(target.textContent).not.toContain("Cara");
-    expect(queryByText(target, ".badge", "Retourné")).toBeNull();
-    expect(queryByText(target, ".badge", "Annulée")).toBeNull();
+    expect(target.textContent).toContain("Bob");
+    expect(target.textContent).toContain("Cara");
+    expect(queryByText(target, ".badge", "Retourné")).not.toBeNull();
+    expect(queryByText(target, ".badge", "Annulée")).not.toBeNull();
   });
 
-  it("les facettes Retourné et Annulée révèlent les archives", async () => {
+  it("un chip de statut filtre la liste", async () => {
+    const active = upcomingLoan({ responsibleName: "Alice" });
     const returned = upcomingLoan({
       responsibleName: "Bob",
       status: "completed",
       returnedAt: `${TODAY}T09:00:00.000Z`,
     });
-    const canceled = upcomingLoan({
-      responsibleName: "Cara",
-      status: "canceled",
-    });
-    const target = await seedAndMount([returned, canceled]);
+    const target = await seedAndMount([active, returned]);
+    await waitForCondition(
+      () =>
+        target.textContent?.includes("Alice") === true &&
+        target.textContent?.includes("Bob") === true,
+      "les deux cartes rendues",
+      800,
+      flushSync,
+    );
 
-    await toggleFilter(target, "Retourné");
-    await toggleFilter(target, "Annulée");
+    await toggleChip(target, "Retourné");
+
     expect(target.textContent).toContain("Bob");
-    expect(target.textContent).toContain("Cara");
+    expect(target.textContent).not.toContain("Alice");
   });
 
   it("« Mes réservations » ne garde que le responsable courant", async () => {
@@ -227,7 +260,7 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
       flushSync,
     );
 
-    await toggleFilter(target, "Mes réservations");
+    await toggleCheckbox(target, "Mes réservations");
     expect(target.textContent).toContain("Alice");
     expect(target.textContent).not.toContain("Benoit");
   });
@@ -253,30 +286,37 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
       800,
       flushSync,
     );
-    expect(target.textContent).not.toContain("Alice");
+    const card = cardFor(target, "Alice");
+    expect(card.textContent).toContain("Annulée");
+    expect(card.textContent).not.toContain("Annuler");
   });
 
   it("la suppression n'est proposée qu'aux annulées, dans le menu secondaire", async () => {
+    const active = upcomingLoan({ responsibleName: "Alice" });
     const canceled = upcomingLoan({
       responsibleName: "Cara",
       status: "canceled",
     });
-    const target = await seedAndMount([canceled]);
+    const target = await seedAndMount([active, canceled]);
 
-    // Aucune action destructive sur un prêt actif.
-    expect(target.textContent).not.toContain("Supprimer");
-
-    await toggleFilter(target, "Annulée");
     await waitForCondition(
-      () => target.textContent?.includes("Cara") === true,
-      "archive rendue",
+      () =>
+        target.textContent?.includes("Alice") === true &&
+        target.textContent?.includes("Cara") === true,
+      "les deux cartes rendues",
       800,
       flushSync,
     );
-    expect(target.textContent).toContain("Supprimer");
-    expect(target.querySelector('[title="Exporter en Markdown"]')).toBeNull();
 
-    getByText(target, "button", "Supprimer").click();
+    const activeCard = cardFor(target, "Alice");
+    const canceledCard = cardFor(target, "Cara");
+    expect(activeCard.textContent).not.toContain("Supprimer");
+    expect(canceledCard.textContent).toContain("Supprimer");
+    expect(
+      canceledCard.querySelector('[title="Exporter en Markdown"]'),
+    ).toBeNull();
+
+    getByText(canceledCard, "button", "Supprimer").click();
     flushSync();
     expect(target.textContent).toContain("Supprimer la réservation");
 
@@ -285,11 +325,18 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
     );
     confirmButtons.at(-1)?.click();
     await waitForCondition(
-      () => currentFakePb().records("materiel_loan").length === 0,
+      () => currentFakePb().records("materiel_loan").length === 1,
       "suppression persistée",
       800,
       flushSync,
     );
+    await waitForCondition(
+      () => target.textContent?.includes("Cara") !== true,
+      "carte retirée de la liste",
+      800,
+      flushSync,
+    );
+    expect(target.textContent).toContain("Alice");
   });
 
   it("l'état vide filtré invite à réinitialiser", async () => {
@@ -299,6 +346,14 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
       returnedAt: `${TODAY}T09:00:00.000Z`,
     });
     const target = await seedAndMount([returned]);
+    await waitForCondition(
+      () => target.textContent?.includes("Bob") === true,
+      "archive rendue",
+      800,
+      flushSync,
+    );
+
+    await toggleChip(target, "En attente");
     await waitForCondition(
       () =>
         target.textContent?.includes("Aucune réservation pour ces filtres") ===
@@ -319,8 +374,6 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
       returnedAt: `${TODAY}T09:00:00.000Z`,
     });
     const target = await seedAndMount([returned]);
-
-    await toggleFilter(target, "Retourné");
     await waitForCondition(
       () => target.textContent?.includes("Bob") === true,
       "archive rendue",

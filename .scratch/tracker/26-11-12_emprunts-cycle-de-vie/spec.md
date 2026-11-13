@@ -91,8 +91,8 @@ notifications, les conflits détaillés, la perte hors emprunt, le lien
    pour savoir quoi faire sans ouvrir le dossier.
 6. En tant que membre d'équipe, je veux voir les retards clairement signalés,
    pour relancer le responsable.
-7. En tant que membre d'équipe, je veux voir les réservations annulées via un
-   filtre, pour les consulter sans encombrer la liste principale.
+7. En tant que membre d'équipe, je veux voir toutes les réservations, archives
+   comprises, triées par urgence, pour ne rien perdre de l'historique.
 8. En tant que membre d'équipe, je veux un tri par statut puis date de début,
    pour que les réservations les plus critiques passent devant.
 9. En tant que membre d'équipe, je veux filtrer par phase, pour me concentrer
@@ -332,8 +332,9 @@ Fin de disponibilité effective (`lastDay`), puis première journée réservable
   « En retard — retour non annoncé ».
 - Leftbar `LoanFilters`, même mécanique que l'inventaire (`LeftPanel` sticky,
   colonne `PageContent` famille `work`, drawer mobile).
-  - **Phase** : multi-sélection. Défaut actionnable : `En attente`, `À venir`,
-    `En cours`, `En retard`. `Retourné` et `Annulée` opt-in, avec compteurs.
+  - **Statut** : facettes multi-sélection (`FilterChips`), avec compteurs.
+    Défaut : aucune sélection — toutes les phases sont affichées, triées par
+    urgence. Une sélection filtre ; « Tous » ramène à l'ensemble.
   - **Responsable** : « Mes réservations » (`responsibleId === utilisateur
     courant`). Défaut : tous.
   - **Retour** : « Avec pertes/casses »

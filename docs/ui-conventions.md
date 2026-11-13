@@ -31,9 +31,8 @@ Le panneau garde `p-4 pb-28` — le vide en bas évite qu'un dernier bouton ne
 paraisse collé au bord.
 
 La liste des réservations suit la même rangée : `LoanFilters` en leftbar
-(phases, responsable, retours avec pertes/casses) et cartes dans la colonne
-`work`. Les retours et annulations sont opt-in dans les facettes, pas masqués
-par un toggle implicite.
+(statut, responsable, retours avec pertes/casses) et cartes dans la colonne
+`work`.
 
 ### Largeurs : deux familles, un cadre
 
@@ -303,6 +302,14 @@ valeur dépend du fond du parent.
 - `btn-outline` / `btn` plein : partout ailleurs.
 - Un seul CTA plein par zone ; les actions secondaires restent `ghost` ou
   `link`.
+
+### Facettes
+
+Un groupe de facettes multi-sélection suit la grammaire de `FilterChips` :
+chip plein = valeur incluse, chip en pointillés = valeur exclue (une sélection
+existe), chip soft = aucune contrainte. Une sélection vide vaut « toutes les
+valeurs » ; le chip « Tous » y ramène. Ce que cet état neutre signifie
+appartient à l'appelant, pas au composant.
 
 ### Mesurer un écart
 

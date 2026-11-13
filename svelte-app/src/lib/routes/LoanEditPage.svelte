@@ -41,10 +41,7 @@
     getLoanPhaseConfig,
     MATERIEL_TYPE_ORDER,
   } from "$lib/utils/materiel.utils";
-  import {
-    formatDateDayMonthShort,
-    toInputDate,
-  } from "$lib/utils/date-helpers";
+  import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
   import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
 
   type Tab = "reservation" | "return";
@@ -149,9 +146,7 @@
       }
       if (policy.canAnnounceLateReturn) {
         return {
-          label: toInputDate(loan.expectedReturnDate)
-            ? "Ajuster la date annoncée"
-            : "Annoncer un retour tardif",
+          label: "Annoncer un retard",
           primary: true,
           run: () => returnForm?.focusAnnounce(),
         };

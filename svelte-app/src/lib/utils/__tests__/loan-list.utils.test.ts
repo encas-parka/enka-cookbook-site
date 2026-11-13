@@ -200,7 +200,7 @@ describe("tri par urgence", () => {
     ]);
   });
 
-  it("les retards les plus anciens passent devant, les fins proches devant", () => {
+  it("dans un même statut, la date de début la plus ancienne passe devant", () => {
     const loans = [
       makeLoan({
         id: "late-recent",
@@ -213,44 +213,48 @@ describe("tri par urgence", () => {
         endDate: "2026-11-01",
       }),
       makeLoan({
-        id: "current-near",
-        startDate: "2026-11-01",
-        endDate: "2026-11-13",
-      }),
-      makeLoan({
-        id: "current-far",
+        id: "current-early",
         startDate: "2026-11-01",
         endDate: "2026-11-20",
+      }),
+      makeLoan({
+        id: "current-late",
+        startDate: "2026-11-05",
+        endDate: "2026-11-13",
       }),
     ];
     expect(sortLoansByUrgency(loans, NOW).map((loan) => loan.id)).toEqual([
       "late-old",
       "late-recent",
-      "current-near",
-      "current-far",
+      "current-early",
+      "current-late",
     ]);
   });
 
-  it("les retours et annulations les plus récents passent devant", () => {
+  it("les archives les plus récentes passent devant", () => {
     const loans = [
       makeLoan({
         id: "old-return",
         status: "completed",
+        startDate: "2026-10-01",
         returnedAt: "2026-11-01T09:00:00.000Z",
       }),
       makeLoan({
         id: "new-return",
         status: "completed",
+        startDate: "2026-11-09",
         returnedAt: "2026-11-11T09:00:00.000Z",
       }),
       makeLoan({
         id: "old-cancel",
         status: "canceled",
+        startDate: "2026-10-15",
         updated: "2026-11-01 10:00:00.000Z",
       }),
       makeLoan({
         id: "new-cancel",
         status: "canceled",
+        startDate: "2026-11-08",
         updated: "2026-11-10 10:00:00.000Z",
       }),
     ];

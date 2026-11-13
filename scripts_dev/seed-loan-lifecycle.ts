@@ -177,7 +177,7 @@ const SCENARIOS: Scenario[] = [
     endOffset: -3,
     items: [{ materiel: "tente", quantity: 3 }],
     notes:
-      "Badge « retour non annoncé », occupation unbounded : la disponibilité future est bloquée ; annoncer un retour tardif.",
+      "Badge « retour non annoncé », occupation unbounded : la disponibilité future est bloquée ; annoncer un retard.",
   },
   {
     key: "late-announced-past",
@@ -193,7 +193,7 @@ const SCENARIOS: Scenario[] = [
   },
   {
     key: "announced-future",
-    label: "Annoncé futur",
+    label: "En retard — annonce future",
     status: "accepted",
     responsible: "marion",
     startOffset: -8,
@@ -201,7 +201,7 @@ const SCENARIOS: Scenario[] = [
     expectedOffset: 2,
     items: [{ materiel: "glaciere", quantity: 1 }],
     notes:
-      "Phase En cours ; disponibilité bloquée jusqu'à la date annoncée incluse, libérée le lendemain.",
+      "Statut En retard ; disponibilité bloquée jusqu'à la date annoncée incluse, libérée le lendemain.",
   },
   {
     key: "impacted-accepted",
@@ -248,8 +248,7 @@ const SCENARIOS: Scenario[] = [
     startOffset: 1,
     endOffset: 3,
     items: [{ materiel: "rechaud", quantity: 1 }],
-    notes:
-      "Voir la réservation ; Supprimer dans le menu secondaire, pas d'export.",
+    notes: "Vue détaillée ; Supprimer dans le menu secondaire, pas d'export.",
   },
   {
     key: "event-cancel",

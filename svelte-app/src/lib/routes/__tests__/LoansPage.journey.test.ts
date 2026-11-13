@@ -93,6 +93,7 @@ import LoansPage from "../LoansPage.svelte";
 import NavActionsProbe from "./NavActionsProbe.svelte";
 
 const TODAY = todayInputDate();
+const YESTERDAY = addCalendarDays(TODAY, -1);
 const TOMORROW = addCalendarDays(TODAY, 1);
 const IN_FIVE_DAYS = addCalendarDays(TODAY, 5);
 const FIVE_DAYS_AGO = addCalendarDays(TODAY, -5);
@@ -311,7 +312,7 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
     ).toBeTruthy();
   });
 
-  it("« Voir la réservation » ouvre le dossier sur l'onglet réservation", async () => {
+  it("« Vue détaillée » ouvre le dossier sur l'onglet réservation", async () => {
     const returned = upcomingLoan({
       responsibleName: "Bob",
       status: "completed",
@@ -328,10 +329,66 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
     );
 
     vi.mocked(navigateTo).mockClear();
-    getByText(target, "button", "Voir la réservation").click();
+    getByText(target, "button", "Vue détaillée →").click();
     expect(navigateTo).toHaveBeenCalledWith(
       `/dashboard/loans/${TEST_TEAM_ID}/loan/${returned.id}`,
       { search: { tab: "reservation" } },
+    );
+  });
+
+  it("« Emprunt non effectué » est proposé après le début et clôture le prêt", async () => {
+    const inProgress = upcomingLoan({
+      responsibleName: "Alice",
+      startDate: YESTERDAY,
+      endDate: TOMORROW,
+    });
+    const target = await seedAndMount([inProgress]);
+    await waitForCondition(
+      () => target.textContent?.includes("Emprunt non effectué") === true,
+      "action de clôture rendue",
+      800,
+      flushSync,
+    );
+
+    getByText(target, "button", "Emprunt non effectué").click();
+    flushSync();
+    expect(target.textContent).toContain("Clôturer l'emprunt");
+    getByText(target, "button", "Clôturer l'emprunt").click();
+
+    await waitForCondition(
+      () => currentFakePb().records("materiel_loan")[0]?.status === "canceled",
+      "prêt clôturé",
+      800,
+      flushSync,
+    );
+  });
+
+  it("la confirmation d'une demande passe par une modale puis persiste accepted", async () => {
+    const asked = upcomingLoan({
+      responsibleName: "Alice",
+      status: "asked",
+    });
+    const target = await seedAndMount([asked]);
+    await waitForCondition(
+      () => target.textContent?.includes("Confirmer") === true,
+      "action de confirmation rendue",
+      800,
+      flushSync,
+    );
+
+    getByText(target, "button", "Confirmer").click();
+    flushSync();
+
+    const dialog = target.querySelector<HTMLElement>('[role="dialog"]');
+    if (!dialog) throw new Error("modale de confirmation introuvable");
+    expect(dialog.textContent).toContain("Confirmer la réservation");
+    getByText(dialog, "button", "Confirmer").click();
+
+    await waitForCondition(
+      () => currentFakePb().records("materiel_loan")[0]?.status === "accepted",
+      "statut confirmé persisté",
+      800,
+      flushSync,
     );
   });
 

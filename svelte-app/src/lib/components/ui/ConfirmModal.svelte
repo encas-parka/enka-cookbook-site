@@ -58,7 +58,7 @@
 
   <ModalContent>
     <!-- Contenu avec alerte -->
-    <div class="alert alert-soft {alertClass} max-md:alert-vertical">
+    <div class="alert alert-soft {alertClass} max-md:alert-vertical text-base">
       <IconComponent class="h-5 w-5" />
       <span>{message}</span>
     </div>

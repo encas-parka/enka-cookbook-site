@@ -48,9 +48,9 @@ Un cycle de vie **piloté par la phase**, avec un gel **champ par champ** :
   donnée interne.
 - **Politique d'édition** : avant le début, dates et items éditables ; jusqu'au
   jour de début inclus, les items restent éditables pour le pickup partiel et
-  les changements de dernière minute ; après le début, seuls `endDate` et la
-  date de retour annoncée restent ajustables. `completed`, `canceled` et
-  `refused` sont figés.
+  les changements de dernière minute ; après le début, seuls `endDate` (tant
+  que la promesse n'est pas dépassée) et la date de retour annoncée restent
+  ajustables. `completed`, `canceled` et `refused` sont figés.
 - **Annulation** : accessible et visible jusqu'au jour de début inclus. Après
   le début, le retour est le geste principal ; l'action attestée « Emprunt non
   effectué » permet de clôturer un prêt où rien n'a été retiré, sans déclarer
@@ -67,8 +67,8 @@ Un cycle de vie **piloté par la phase**, avec un gel **champ par champ** :
   internes. La barre de section `MaterielTabs` et le geste retour restent
   visibles sur le dossier pour ce premier lot, à tester.
 - **Liste** : badge de phase, leftbar de filtres (phase, responsable,
-  pertes/casses), tri par urgence, actions contextuelles, suppression réservée
-  aux archives annulées/refusées dans un menu secondaire.
+  pertes/casses), tri par statut puis date de début, actions contextuelles,
+  suppression réservée aux archives annulées/refusées dans un menu secondaire.
 - **Création** : action primaire « Nouvelle réservation » dans la navbar, depuis
   l'inventaire et depuis la liste. « Ajouter » devient « Ajouter du matériel ».
 
@@ -93,8 +93,8 @@ notifications, les conflits détaillés, la perte hors emprunt, le lien
    pour relancer le responsable.
 7. En tant que membre d'équipe, je veux voir les réservations annulées via un
    filtre, pour les consulter sans encombrer la liste principale.
-8. En tant que membre d'équipe, je veux un tri par urgence, pour que les
-   réservations les plus critiques passent devant.
+8. En tant que membre d'équipe, je veux un tri par statut puis date de début,
+   pour que les réservations les plus critiques passent devant.
 9. En tant que membre d'équipe, je veux filtrer par phase, pour me concentrer
    sur les actions ou sur les archives.
 10. En tant que membre d'équipe, je veux filtrer sur mes réservations, pour
@@ -184,8 +184,9 @@ notifications, les conflits détaillés, la perte hors emprunt, le lien
 ### Cycle de vie et phases
 
 - Les phases sont **dérivées** de `status`, `startDate`, `endDate`,
-  `expectedReturnDate`, `returnedAt` et de la journée courante. Aucun nouveau
-  statut persisté pour « non retourné ».
+  `returnedAt` et de la journée courante. `expectedReturnDate` pilote la fin
+  effective de disponibilité, pas la phase. Aucun nouveau statut persisté pour
+  « non retourné ».
 - `asked` reste un statut de préparation : la création est auto-confirmée en
   `accepted`, il n'y a pas d'UI d'acceptation/refus dans ce lot. Un
   enregistrement `asked` existant peut être retiré (annulé) et reste affiché
@@ -196,8 +197,9 @@ notifications, les conflits détaillés, la perte hors emprunt, le lien
   **prévision** annoncée par l'emprunteur. `returnedAt` est le **fait**.
 - Le retard annoncé ne réécrit pas `endDate` ; il se lit comme un écart entre
   la promesse et la prévision, puis entre la promesse et le fait.
-- « Non retourné » est un état dérivé :
-  `accepted && !returnedAt && today > (expectedReturnDate ?? endDate)`.
+- « Non retourné » (statut **En retard**) est un état dérivé :
+  `accepted && !returnedAt && today > endDate`. La date annoncée ne supprime
+  pas le retard ; elle pilote la fin effective de disponibilité.
   Il bloque la disponibilité sans changer le statut.
 - Un retour déclaré « ok » vaut un non-emprunt pour le stock : aucune
   décrémentation, matériel disponible. La distinction historique avec
@@ -223,9 +225,11 @@ notifications, les conflits détaillés, la perte hors emprunt, le lien
 - Le jour de début est la dernière fenêtre pour modifier les items et annuler.
   À partir du lendemain, les items sont figés et le retour est le geste
   principal.
-- Après le début, `endDate` reste ajustable pour prolonger ; la prolongation
-  rejoue les conflits de disponibilité. `expectedReturnDate` sert à annoncer un
-  retard lorsque `endDate` est dépassé ou va l'être.
+- Après le début, `endDate` reste ajustable pour prolonger tant que la
+  promesse n'est pas dépassée ; la prolongation rejoue les conflits de
+  disponibilité. Une fois `endDate` dépassée, le prêt est « En retard » :
+  `endDate` est figée, `expectedReturnDate` sert à annoncer ou ajuster la
+  prévision.
 - La prolongation qui créerait un conflit est refusée ou résolue en retirant /
   réduisant les items de la réservation courante, jamais en touchant l'autre
   réservation. Le détail « nommer R2 et son responsable, contacter » est hors
@@ -338,9 +342,9 @@ Fin de disponibilité effective (`lastDay`), puis première journée réservable
   - Le toggle « terminées + 7 jours » est supprimé ; le filtre `Retourné` le
     remplace.
   - État vide filtré : « Aucune réservation pour ces filtres » + réinitialiser.
-- Tri par urgence : retard (fin la plus ancienne), en cours (fin la plus
-  proche), à venir (début le plus proche), retourné (plus récent), annulée
-  (plus récente).
+- Tri : rang de statut, puis date de début — croissante pour les statuts
+  actifs (le plus ancien d'abord), décroissante pour retourné/annulé (le plus
+  récent d'abord).
 - Actions de carte :
   - `asked` : « Retirer » ; « Confirmer » existant conservé pour un
     enregistrement legacy. Pas de « Refuser ».

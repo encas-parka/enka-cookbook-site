@@ -67,13 +67,13 @@ describe("getLoanPhase — phase dérivée du statut, des dates et de la journé
     expect(getLoanPhase(loan, NOW)).toBe("late");
   });
 
-  it("une date annoncée future repousse le retard et garde le prêt En cours", () => {
+  it("une date annoncée future ne supprime pas le retard : la promesse est dépassée", () => {
     const loan = makeLoan({
       startDate: "2026-11-01",
       endDate: "2026-11-05",
       expectedReturnDate: "2026-11-20",
     });
-    expect(getLoanPhase(loan, NOW)).toBe("in_progress");
+    expect(getLoanPhase(loan, NOW)).toBe("late");
   });
 
   it("une date annoncée passée laisse le prêt En retard", () => {
@@ -215,6 +215,22 @@ describe("getLoanEditPolicy — gel champ par champ", () => {
     expect(policy.canReturn).toBe(true);
     expect(policy.canAnnounceLateReturn).toBe(true);
     expect(policy.canEditAny).toBe(false);
+    expect(policy.defaultView).toBe("return");
+  });
+
+  it("échu avec une date annoncée future : la promesse est figée, l'annonce ajustable", () => {
+    const policy = getLoanEditPolicy(
+      makeLoan({
+        startDate: "2026-11-01",
+        endDate: "2026-11-05",
+        expectedReturnDate: "2026-11-20",
+      }),
+      NOW,
+    );
+    expect(policy.phase).toBe("late");
+    expect(policy.canEditEndDate).toBe(false);
+    expect(policy.canAnnounceLateReturn).toBe(true);
+    expect(policy.canNonOccurrence).toBe(true);
     expect(policy.defaultView).toBe("return");
   });
 

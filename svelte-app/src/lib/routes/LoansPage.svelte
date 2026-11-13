@@ -29,11 +29,12 @@
     sortLoansByUrgency,
     type LoanFilters as LoanFiltersState,
   } from "$lib/utils/loan-list.utils";
-  import { getLoanPhase } from "$lib/utils/loan-lifecycle";
+  import { getLoanEditPolicy, getLoanPhase } from "$lib/utils/loan-lifecycle";
 
   let activeTeamId = $state<string | null>(null);
   let isRedirecting = $state(false);
   let filters = $state<LoanFiltersState>(resetLoanFilters());
+  let pendingAcceptId = $state<string | null>(null);
   let pendingCancelId = $state<string | null>(null);
   let pendingDeleteId = $state<string | null>(null);
 
@@ -75,8 +76,11 @@
     });
   }
 
-  async function handleAcceptLoan(loanId: string) {
+  async function confirmAcceptLoan() {
+    if (!pendingAcceptId) return;
     if (!allowWrite()) return;
+    const loanId = pendingAcceptId;
+    pendingAcceptId = null;
     try {
       await materielStore.acceptLoan(loanId);
       toastService.success("Réservation confirmée");
@@ -91,11 +95,18 @@
     const loanId = pendingCancelId;
     const pendingLoan = materielStore.getLoanById(loanId);
     const phase = pendingLoan ? getLoanPhase(pendingLoan) : null;
+    const isNonOccurrence = pendingLoan
+      ? getLoanEditPolicy(pendingLoan).canNonOccurrence
+      : false;
     pendingCancelId = null;
     try {
       await materielStore.cancelLoan(loanId);
       toastService.success(
-        phase === "asked" ? "Réservation retirée" : "Réservation annulée",
+        isNonOccurrence
+          ? "Emprunt non effectué : matériel libéré"
+          : phase === "asked"
+            ? "Réservation retirée"
+            : "Réservation annulée",
       );
     } catch (error) {
       reportActionError(error, { context: "LoansPage.cancel" });
@@ -145,11 +156,19 @@
     teamLoans.length > 0 && visibleLoans.length === 0,
   );
 
+  const pendingAcceptLoan = $derived(
+    pendingAcceptId ? materielStore.getLoanById(pendingAcceptId) : undefined,
+  );
   const pendingCancelLoan = $derived(
     pendingCancelId ? materielStore.getLoanById(pendingCancelId) : undefined,
   );
   const pendingCancelPhase = $derived(
     pendingCancelLoan ? getLoanPhase(pendingCancelLoan) : null,
+  );
+  const pendingCancelIsNonOccurrence = $derived(
+    pendingCancelLoan
+      ? getLoanEditPolicy(pendingCancelLoan).canNonOccurrence
+      : false,
   );
   const pendingDeleteLoan = $derived(
     pendingDeleteId ? materielStore.getLoanById(pendingDeleteId) : undefined,
@@ -268,7 +287,7 @@
                 onReturn={openReturnForm}
                 onAdjustReturn={openAdjustReturn}
                 onAnnounceLate={openAnnounceLate}
-                onAccept={handleAcceptLoan}
+                onAccept={(loanId) => (pendingAcceptId = loanId)}
                 onCancel={(loanId) => (pendingCancelId = loanId)}
                 onDelete={(loanId) => (pendingDeleteId = loanId)}
                 onEdit={openLoanDossier}
@@ -282,21 +301,39 @@
   </div>
 </div>
 
+{#if pendingAcceptLoan}
+  <ConfirmModal
+    isOpen={!!pendingAcceptLoan}
+    title="Confirmer la réservation"
+    message="Cette demande en attente va être confirmée : la réservation devient ferme sur la période indiquée."
+    variant="info"
+    confirmLabel="Confirmer"
+    onConfirm={confirmAcceptLoan}
+    onCancel={() => (pendingAcceptId = null)}
+  />
+{/if}
+
 {#if pendingCancelLoan}
   <ConfirmModal
     isOpen={!!pendingCancelLoan}
-    title={pendingCancelPhase === "asked"
-      ? "Retirer la réservation"
-      : "Annuler la réservation"}
-    message={pendingCancelPhase === "in_progress"
-      ? "Aucun matériel n'a été retiré aujourd'hui : confirmez-vous l'annulation ? Elle est irréversible."
+    title={pendingCancelIsNonOccurrence
+      ? "Emprunt non effectué"
       : pendingCancelPhase === "asked"
-        ? "Cette demande en attente sera annulée. Cette action est irréversible."
-        : "Êtes-vous sûr de vouloir annuler cette réservation ? Cette action est irréversible."}
+        ? "Retirer la réservation"
+        : "Annuler la réservation"}
+    message={pendingCancelIsNonOccurrence
+      ? "Aucun matériel n'a été retiré ? Le prêt sera clôturé et le matériel libéré. Cette action est irréversible."
+      : pendingCancelPhase === "in_progress"
+        ? "Aucun matériel n'a été retiré aujourd'hui : confirmez-vous l'annulation ? Elle est irréversible."
+        : pendingCancelPhase === "asked"
+          ? "Cette demande en attente sera annulée. Cette action est irréversible."
+          : "Êtes-vous sûr de vouloir annuler cette réservation ? Cette action est irréversible."}
     variant="danger"
-    confirmLabel={pendingCancelPhase === "asked"
-      ? "Retirer"
-      : "Confirmer l'annulation"}
+    confirmLabel={pendingCancelIsNonOccurrence
+      ? "Clôturer l'emprunt"
+      : pendingCancelPhase === "asked"
+        ? "Retirer"
+        : "Confirmer l'annulation"}
     onConfirm={confirmCancelLoan}
     onCancel={() => (pendingCancelId = null)}
   />

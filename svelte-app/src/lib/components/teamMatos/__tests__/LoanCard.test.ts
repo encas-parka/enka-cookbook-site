@@ -3,7 +3,7 @@
  */
 
 /**
- * LoanCard — actions contextuelles par phase et corps cliquable (ADR 0004).
+ * LoanCard — actions contextuelles par phase et carte non cliquable (ADR 0004).
  *
  * Seam : vrai composant, fixtures d'emprunt enrichi ; le store et le routeur
  * sont doublés (la carte ne lit que les dates, les items et la phase).
@@ -97,7 +97,7 @@ describe("LoanCard — actions par phase", () => {
     expect(getByText(target, ".badge", "En attente")).toBeTruthy();
     expect(getByText(target, "button", "Confirmer")).toBeTruthy();
     expect(getByText(target, "button", "Retirer")).toBeTruthy();
-    expect(getByText(target, "button", "Voir la réservation")).toBeTruthy();
+    expect(getByText(target, "button", "Vue détaillée →")).toBeTruthy();
     expect(exportButton(target)).toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe("LoanCard — actions par phase", () => {
     expect(getByText(target, "button", "Fiche de retour")).toBeTruthy();
   });
 
-  it("après le début, non échu : Fiche de retour et Ajuster la date, pas d'annulation", () => {
+  it("après le début, non échu : fiche de retour, ajustement et clôture sans retrait", () => {
     const target = mountCard(
       makeLoan({ startDate: YESTERDAY, endDate: TOMORROW }),
       { onReturn: vi.fn(), onAdjustReturn: vi.fn(), onCancel: vi.fn() },
@@ -135,6 +135,7 @@ describe("LoanCard — actions par phase", () => {
     expect(
       getByText(target, "button", "Ajuster la date de retour"),
     ).toBeTruthy();
+    expect(getByText(target, "button", "Emprunt non effectué")).toBeTruthy();
     expect(queryByText(target, "button", "Annuler")).toBeNull();
     expect(queryByText(target, "button", "Modifier")).toBeNull();
   });
@@ -150,11 +151,9 @@ describe("LoanCard — actions par phase", () => {
       getByText(target, ".badge", "En retard — retour non annoncé"),
     ).toBeTruthy();
     expect(getByText(target, "button", "Fiche de retour")).toBeTruthy();
-    expect(
-      getByText(target, "button", "Annoncer un retour tardif"),
-    ).toBeTruthy();
+    expect(getByText(target, "button", "Annoncer un retard")).toBeTruthy();
 
-    getByText(target, "button", "Voir la réservation").click();
+    getByText(target, "button", "Vue détaillée →").click();
     expect(onViewReservation).toHaveBeenCalledWith("loan-a");
   });
 
@@ -190,12 +189,12 @@ describe("LoanCard — actions par phase", () => {
 
     expect(getByText(target, ".badge", "Retourné")).toBeTruthy();
     expect(getByText(target, "button", "Voir la fiche de retour")).toBeTruthy();
-    expect(getByText(target, "button", "Voir la réservation")).toBeTruthy();
+    expect(getByText(target, "button", "Vue détaillée →")).toBeTruthy();
     expect(queryByText(target, "button", "Modifier")).toBeNull();
     expect(queryByText(target, "button", "Supprimer")).toBeNull();
     expect(exportButton(target)).toBeTruthy();
 
-    getByText(target, "button", "Voir la réservation").click();
+    getByText(target, "button", "Vue détaillée →").click();
     expect(onViewReservation).toHaveBeenCalledWith("loan-a");
     expect(onEdit).not.toHaveBeenCalled();
   });
@@ -207,19 +206,19 @@ describe("LoanCard — actions par phase", () => {
     });
 
     expect(getByText(target, ".badge", "Annulée")).toBeTruthy();
-    expect(getByText(target, "button", "Voir la réservation")).toBeTruthy();
+    expect(getByText(target, "button", "Vue détaillée →")).toBeTruthy();
     expect(getByText(target, "button", "Supprimer")).toBeTruthy();
     expect(exportButton(target)).toBeNull();
   });
 
-  it("sans onViewReservation : « Voir la réservation » retombe sur onEdit", () => {
+  it("sans onViewReservation : « Vue détaillée » retombe sur onEdit", () => {
     const onEdit = vi.fn();
     const target = mountCard(makeLoan({ status: "canceled" }), {
       onEdit,
       onDelete: vi.fn(),
     });
 
-    getByText(target, "button", "Voir la réservation").click();
+    getByText(target, "button", "Vue détaillée →").click();
     expect(onEdit).toHaveBeenCalledWith("loan-a");
   });
 

@@ -4,11 +4,7 @@
  */
 import type { EnrichedMaterielLoan } from "$lib/types/materiel.types";
 import { toInputDate } from "./date-helpers";
-import {
-  getLoanEffectiveEndDay,
-  getLoanPhase,
-  type LoanPhase,
-} from "./loan-lifecycle";
+import { getLoanPhase, type LoanPhase } from "./loan-lifecycle";
 
 export interface LoanFilters {
   /** Phases affichées ; les archives sont opt-in. */
@@ -113,31 +109,10 @@ export function countLoansByPhase(
   return counts;
 }
 
-function sortKeyForPhase(loan: EnrichedMaterielLoan, phase: LoanPhase): string {
-  switch (phase) {
-    case "late":
-    case "in_progress":
-      return getLoanEffectiveEndDay(loan) ?? "";
-    case "asked":
-    case "upcoming":
-      return toInputDate(loan.startDate) ?? "";
-    case "returned":
-      return (
-        toInputDate(loan.returnedAt) ??
-        toInputDate(loan.completedAt) ??
-        toInputDate(loan.endDate) ??
-        ""
-      );
-    case "canceled":
-      return loan.updated ?? "";
-  }
-}
-
 /**
- * Tri par urgence : retard, demandes en attente (rangées juste après le
- * retard, avant l'en cours), en cours, à venir, retournées, annulées. `asked`
- * n'apparaît pas dans l'ordre de la spec : il est rangé avec les prêts à
- * traiter, avant les à venir.
+ * Tri : rang de statut, puis date de début — croissante pour les statuts actifs
+ * (le plus ancien d'abord), décroissante pour les archives (le plus récent
+ * d'abord). `asked` est rangé entre le retard et l'en cours.
  */
 export function sortLoansByUrgency(
   loans: EnrichedMaterielLoan[],
@@ -157,8 +132,8 @@ export function sortLoansByUrgency(
     const phaseB = getLoanPhase(b, now);
     if (phaseA !== phaseB) return rank[phaseA] - rank[phaseB];
 
-    const keyA = sortKeyForPhase(a, phaseA);
-    const keyB = sortKeyForPhase(b, phaseB);
+    const keyA = toInputDate(a.startDate) ?? "";
+    const keyB = toInputDate(b.startDate) ?? "";
     const descending = phaseA === "returned" || phaseA === "canceled";
     const byKey = descending
       ? keyB.localeCompare(keyA)

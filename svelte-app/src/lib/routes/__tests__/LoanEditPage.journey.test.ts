@@ -298,9 +298,7 @@ describe("LoanEditPage — retard annoncé et réservations impactées", () => {
     expect(
       getByText(target, ".badge", "En retard — retour non annoncé"),
     ).toBeTruthy();
-    expect(
-      getByText(target, "button", "Annoncer un retour tardif"),
-    ).toBeTruthy();
+    expect(getByText(target, "button", "Annoncer un retard")).toBeTruthy();
     expect(target.textContent).toContain("Réservations impactées");
     expect(target.textContent).toContain("Bob");
 

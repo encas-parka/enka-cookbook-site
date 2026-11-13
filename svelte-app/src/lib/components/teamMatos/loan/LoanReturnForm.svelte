@@ -124,7 +124,7 @@
   let announceDate = $state("");
   let announceSaving = $state(false);
   let nonOccurrenceSaving = $state(false);
-  /** Champ date, ciblé par le bouton de header « Annoncer un retour tardif ». */
+  /** Champ date, ciblé par le bouton de header « Annoncer un retard ». */
   let announceEl = $state<HTMLInputElement | null>(null);
   /** Groupe en cours d'attestation via le raccourci « tout est ok ». */
   let confirmGroup = $state<{ type: string; rows: ReturnRow[] } | null>(null);

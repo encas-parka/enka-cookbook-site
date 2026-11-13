@@ -6,6 +6,7 @@
    */
   import {
     AlertCircle,
+    Ban,
     Calendar,
     CalendarClock,
     Check,
@@ -70,6 +71,7 @@
   const policy = $derived(getLoanEditPolicy(loan));
   const phase = $derived<LoanPhase>(getLoanPhase(loan));
   const phaseConfig = $derived(getLoanPhaseConfig(loan));
+  const viewReservation = $derived(onViewReservation ?? onEdit);
 
   const PhaseIcon = $derived.by(() => {
     switch (phase) {
@@ -114,7 +116,7 @@
           label: "Confirmer",
           icon: Check,
           run: onAccept,
-          class: "btn-success",
+          class: "btn-outline btn-success",
         });
       }
       if (onCancel) {
@@ -125,22 +127,13 @@
           class: "btn-outline btn-error",
         });
       }
-      const viewReservation = onViewReservation ?? onEdit;
-      if (viewReservation) {
-        list.push({
-          label: "Voir la réservation",
-          icon: ClipboardPen,
-          run: viewReservation,
-          class: "btn-outline",
-        });
-      }
     } else if (phase === "upcoming") {
       if (onEdit) {
         list.push({
           label: "Modifier",
           icon: Pencil,
           run: onEdit,
-          class: "btn-primary",
+          class: "btn-soft btn-primary",
         });
       }
       if (onCancel) {
@@ -158,7 +151,7 @@
             label: "Modifier",
             icon: Pencil,
             run: onEdit,
-            class: "btn-primary",
+            class: "btn-soft",
           });
         }
         if (onCancel) {
@@ -175,7 +168,7 @@
           label: "Fiche de retour",
           icon: ClipboardPen,
           run: onReturn,
-          class: policy.canCancel ? "" : "btn-primary",
+          class: "btn-soft btn-primary",
         });
       }
       if (!policy.canCancel && policy.canEditEndDate && onAdjustReturn) {
@@ -183,27 +176,24 @@
           label: "Ajuster la date de retour",
           icon: CalendarClock,
           run: onAdjustReturn,
-          class: "",
+          class: "btn-soft",
+        });
+      }
+      if (!policy.canCancel && policy.canNonOccurrence && onCancel) {
+        list.push({
+          label: "Emprunt non effectué",
+          icon: Ban,
+          run: onCancel,
+          class: "btn-outline btn-error",
         });
       }
       if (!policy.canCancel && phase === "late" && onAnnounceLate) {
         list.push({
-          label: "Annoncer un retour tardif",
+          label: "Annoncer un retard",
           icon: CalendarClock,
           run: onAnnounceLate,
-          class: "btn-warning",
+          class: "btn-soft btn-warning",
         });
-      }
-      if (phase === "late") {
-        const viewReservation = onViewReservation ?? onEdit;
-        if (viewReservation) {
-          list.push({
-            label: "Voir la réservation",
-            icon: ClipboardPen,
-            run: viewReservation,
-            class: "btn-outline",
-          });
-        }
       }
     } else if (phase === "returned") {
       if (onReturn) {
@@ -211,26 +201,7 @@
           label: "Voir la fiche de retour",
           icon: ClipboardList,
           run: onReturn,
-          class: "",
-        });
-      }
-      const viewReservation = onViewReservation ?? onEdit;
-      if (viewReservation) {
-        list.push({
-          label: "Voir la réservation",
-          icon: ClipboardPen,
-          run: viewReservation,
-          class: "btn-outline",
-        });
-      }
-    } else if (phase === "canceled") {
-      const viewReservation = onViewReservation ?? onEdit;
-      if (viewReservation) {
-        list.push({
-          label: "Voir la réservation",
-          icon: ClipboardPen,
-          run: viewReservation,
-          class: "",
+          class: "btn-soft",
         });
       }
     }
@@ -326,14 +297,22 @@
       </div>
     {/if}
 
-    <!-- Ligne 2 : matériels -->
-    <div class="flex flex-wrap gap-2">
+    <!-- Ligne 2 : matériels et accès au détail -->
+    <div class="flex flex-wrap items-center gap-2">
       {#each loan.materielItems as m (m.materielId)}
         <span class="badge badge-soft h-auto {getBadgeClass(m)}">
           <span>{m.materielName}</span>
           <span class="badge badge-sm">× {m.quantity}</span>
         </span>
       {/each}
+      {#if viewReservation}
+        <button
+          class="btn btn-link btn-primary btn-xs px-0"
+          onclick={() => viewReservation?.(loan.id)}
+        >
+          Vue détaillée →
+        </button>
+      {/if}
     </div>
 
     <!-- Ligne 3 : actions -->

@@ -95,7 +95,9 @@ export function getLoanEffectiveEndDay(
   return announced || end || null;
 }
 
-/** Phase d'affichage dérivée — jamais persistée. */
+/** Phase d'affichage dérivée — jamais persistée. Le retard se lit sur la
+ * promesse (`endDate`) : une date annoncée future ne supprime pas le statut
+ * « En retard », elle pilote la disponibilité. */
 export function getLoanPhase(
   loan: LoanLifecycleInput,
   now: Date = new Date(),
@@ -113,11 +115,11 @@ export function getLoanPhase(
 
   const today = todayInputDate(now);
   const start = toInputDate(loan.startDate);
-  const end = getLoanEffectiveEndDay(loan);
+  const promiseEnd = toInputDate(loan.endDate);
 
   if (start && today < start) return "upcoming";
-  if (!start && !end) return "in_progress";
-  if (end && today > end) return "late";
+  if (!start && !promiseEnd) return "in_progress";
+  if (promiseEnd && today > promiseEnd) return "late";
   return "in_progress";
 }
 

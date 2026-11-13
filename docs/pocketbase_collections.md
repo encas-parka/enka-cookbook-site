@@ -267,7 +267,9 @@ Le stock est purement quantitatif (décision
 - `returnedAt` : le **fait**, posé au retour.
 
 La phase affichée (`En attente`, `À venir`, `En cours`, `En retard`,
-`Retourné`, `Annulée`) est dérivée côté client, jamais persistée.
+`Retourné`, `Annulée`) est dérivée côté client, jamais persistée. Le statut
+**En retard** se lit sur `endDate` (la promesse) : une date annoncée future ne
+le supprime pas, elle pilote la fin effective.
 La **fin effective** qui pilote la disponibilité est la plus tardive entre
 `endDate` et `expectedReturnDate` ; `returnedAt` libère le jour même, et un
 prêt `accepted` échu sans retour ni annonce future bloque toutes les périodes

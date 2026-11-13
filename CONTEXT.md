@@ -68,8 +68,8 @@ Déclaration de l'état du matériel rendu, item par item et en quantités — r
 _Avoid_: annulation (le retour n'annule pas la réservation), restitution
 
 **Phase d'emprunt**:
-État d'affichage dérivé du statut, des dates et de la journée courante — En attente, À venir, En cours, En retard, Retourné, Annulée. Jamais persistée : le statut PocketBase reste une donnée interne.
-_Avoid_: statut (pour la phase affichée)
+État d'affichage dérivé du statut, des dates et de la journée courante — En attente, À venir, En cours, En retard, Retourné, Annulée. Jamais persistée : le statut PocketBase reste une donnée interne. Libellé UI : « Statut ».
+_Avoid_: statut (pour la phase affichée dans le code et les docs de domaine)
 
 **Retour annoncé**:
 Prévision de retour tardive portée par `expectedReturnDate`, distincte de la promesse `endDate` et du fait `returnedAt`. Bloque la disponibilité jusqu'à la date annoncée incluse, sans déplacer la promesse ; la première journée réservable est le lendemain.

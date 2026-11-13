@@ -278,6 +278,38 @@ describe("AddProductModal — création", () => {
   });
 });
 
+describe("AddProductModal — suggestions", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("une suggestion de magasin écrit le champ et se désactive une fois choisie", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: "t03prodstore00001",
+        store: { storeName: "Épicerie du coin" } as never,
+      }),
+    ]);
+    await initStore();
+    const { target } = mountModal();
+
+    const suggestion = () =>
+      Array.from(target.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.textContent?.trim() === "Épicerie du coin",
+      );
+
+    const chip = suggestion();
+    if (!chip) throw new Error("Suggestion de magasin introuvable");
+    expect(chip.disabled).toBe(false);
+
+    chip.click();
+    flushSync();
+
+    expect(storeInput(target).value).toBe("Épicerie du coin");
+    // La valeur courante est proposée désactivée : re-cliquer ne fait rien.
+    expect(suggestion()?.disabled).toBe(true);
+  });
+});
+
 describe("AddProductModal — enchaînement et besoin déclaré", () => {
   beforeEach(resetState);
   afterEach(() => cleanupSvelte());

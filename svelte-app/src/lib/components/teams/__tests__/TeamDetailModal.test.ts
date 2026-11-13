@@ -166,6 +166,21 @@ describe("TeamDetailModal — gating owner", () => {
     expect(queryByText(target, "button", "Enregistrer")).toBeNull();
     expect(target.querySelector('input[type="checkbox"]')).toBeNull();
     expect(target.textContent?.toLowerCase()).not.toContain("public");
+
+    // Les champs restent visibles mais verrouillés pour un non-owner.
+    const name = target.querySelector<HTMLInputElement>(
+      'input[placeholder="Ex: Équipe Marketing"]',
+    );
+    const city = target.querySelector<HTMLInputElement>(
+      'input[placeholder="Ex: Paris"]',
+    );
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!name || !city || !description) {
+      throw new Error("Champs paramètres introuvables");
+    }
+    expect(name.disabled).toBe(true);
+    expect(city.disabled).toBe(true);
+    expect(description.disabled).toBe(true);
   });
 
   it("non-owner ouvert sur l'onglet Invitations : ramené à Membres", () => {

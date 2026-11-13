@@ -204,6 +204,57 @@ describe("MaterielForm — gestes de réparation", () => {
   });
 });
 
+describe("MaterielForm — type et suggestions", () => {
+  beforeEach(resetMaterielState);
+
+  afterEach(() => cleanupSvelte());
+
+  it("le type choisi dans le groupe part dans le payload", () => {
+    const submitted: Array<{ type: string | null }> = [];
+    const target = mountSvelte(MaterielForm, {
+      initialValues: makeInitialValues({ type: "other" }),
+      onSubmit: (data: { type: string | null }) => submitted.push(data),
+    });
+
+    getByText(target, "button", "Électronique").click();
+    flushSync();
+
+    getByText(target, "button", "Enregistrer").click();
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0].type).toBe("electronic");
+  });
+
+  it("les suggestions de lieu sont plafonnées et la sélection alimente le champ", () => {
+    const locations = Array.from(
+      { length: 20 },
+      (_, index) => `Lieu ${String(index + 1).padStart(2, "0")}`,
+    );
+    const target = mountSvelte(MaterielForm, {
+      initialValues: makeInitialValues({ location: null }),
+      availableLocations: locations,
+    });
+
+    const chip = (label: string) =>
+      Array.from(target.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.textContent?.trim() === label,
+      );
+
+    expect(chip("Lieu 01")).toBeTruthy();
+    expect(chip("Lieu 15")).toBeTruthy();
+    // Défaut `maxSuggestions = 15` : au-delà, la puce n'est pas rendue.
+    expect(chip("Lieu 16")).toBeUndefined();
+
+    chip("Lieu 03")!.click();
+    flushSync();
+
+    const location = target.querySelector<HTMLInputElement>(
+      'input[placeholder="Où c\'est stocké"]',
+    );
+    if (!location) throw new Error("Champ lieu introuvable");
+    expect(location.value).toBe("Lieu 03");
+  });
+});
+
 describe("MaterielForm — rebut et validation", () => {
   beforeEach(resetMaterielState);
 

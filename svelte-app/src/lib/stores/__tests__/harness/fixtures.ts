@@ -17,6 +17,8 @@ import type {
   CategoriesRecord,
   IngredientsRecord,
   LocksRecord,
+  RecipeReviewsRecord,
+  RecipeStatsRecord,
   RecipesStatusOptions,
   RecipesTypeROptions,
   UsersRecord,
@@ -402,6 +404,39 @@ export function makeRecipeRecord(overrides: Partial<Recettes> = {}): Recettes {
     status: "public" as RecipesStatusOptions,
     rootRecipeId: null,
     versionLabel: null,
+    ...overrides,
+  };
+}
+
+/** A PB "recipe_reviews" record (server-posed `authorName`, native fields). */
+export function makeRecipeReviewRecord(
+  overrides: Partial<RecipeReviewsRecord> = {},
+): RecipeReviewsRecord {
+  return {
+    id: "t12review000001",
+    created: pbDate(T0),
+    updated: pbDate(T0),
+    recipe: TEST_RECIPE_ID,
+    createdBy: TEST_USER_ID,
+    authorName: "Test User",
+    rating: 4,
+    comment: "Très bon",
+    ...overrides,
+  };
+}
+
+/** A PB "recipe_stats" projection row (one per recipe). */
+export function makeRecipeStatsRecord(
+  overrides: Partial<RecipeStatsRecord> = {},
+): RecipeStatsRecord {
+  return {
+    id: "t12stats0000001",
+    created: pbDate(T0),
+    updated: pbDate(T0),
+    recipe: TEST_RECIPE_ID,
+    ratingCount: 1,
+    ratingSum: 4,
+    reviewCount: 1,
     ...overrides,
   };
 }

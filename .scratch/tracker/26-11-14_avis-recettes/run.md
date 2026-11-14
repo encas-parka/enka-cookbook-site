@@ -1,6 +1,6 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 08** : `8fa5c676` · **HEAD après 09** : `afae2a74` (docs) + commit tracker de clôture · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 08** : `8fa5c676` · **HEAD après 09** : `775a0836` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
 > **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
 > **État à la clôture de 08** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** ; l'instance jetable du probe 08 (8091) a été arrêtée et sa copie purgée. Le critère impression du ticket 05 reste `[!]` (passe humaine, ticket 09).
@@ -549,6 +549,6 @@ Canon attendu au prochain run complet : **208 fichiers / 1632 tests** (207/1621 
 - `doc_migrationPb.md` n'a reçu aucune modification : la relecture n'a trouvé aucun manque (les trois collections hors import, l'ordre de purge et l'ignorance volontaire du validateur y sont déjà écrits).
 - Le cron est resté désactivé en dev pendant la passe ; aucun email réel n'a été envoyé. Le contenu et le curseur restent couverts par les tests purs et le probe 08.
 
-**Commits.** `cd68fc36` (ADR + CONTEXT + index), `ac722ca8` (docs techniques), `afae2a74` (gate + backlog), puis le commit tracker de clôture.
+**Commits.** `cd68fc36` (ADR + CONTEXT + index), `ac722ca8` (docs techniques), `afae2a74` (gate + backlog), `49cb92fe` (commit tracker de clôture), puis deux correctifs de doc : `3dc198b9` (accent dans l'ADR 0013), `775a0836` (logs de la passe dans le gate).
 
 **Pointeurs durables.** Décision : `docs/adr/0013-recipe-reviews.md`. Glossaire : `CONTEXT.md` § Avis et notes. Exception no-sync et contrats client : `docs/svelte-app.md` § Architecture, `docs/pocketbase_collections.md` § Collections `recipe_reviews` et `recipe_stats`. Gate et finding : `.scratch/tracker/26-11-14_avis-recettes/clickthrough-09.md`, `.scratch/tracker/backlog/26-11-14_bug_moderation-avis-sans-ui.md`.

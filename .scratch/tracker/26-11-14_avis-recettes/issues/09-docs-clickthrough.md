@@ -38,7 +38,7 @@ Préparer la checklist depuis les user stories (visiteur, deux utilisateurs, aut
 - [x] Checklist click-through exécutée côté agent ; points humains restants listés avec `[!]` (mobile réel, impression réelle, navigateur croisé, modération après P1). Gate : `clickthrough-09.md`.
 - [x] Aucun lien mort vers `.scratch` dans les docs durables.
 - [x] Check complet + tests verts — docs uniquement : canon HEAD code `8be722d9` (208 fichiers / 1632 tests, check 228/0/0, check racine vert).
-- [x] Commit path-scoped (`cd68fc36`, `ac722ca8`, `afae2a74`).
+- [x] Commit path-scoped (`cd68fc36`, `ac722ca8`, `afae2a74`, `49cb92fe`, `3dc198b9`, `775a0836`).
 
 ## Résultat
 

@@ -28,6 +28,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb } from "../../stores/__tests__/harness/stub-pb";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import { waitForTick } from "../../stores/__tests__/harness/wait-for-tick";
+import { waitForCondition } from "../../stores/__tests__/harness/wait-for-condition";
 import {
   createDeletionsChannel,
   type DeletionsChannel,
@@ -133,7 +134,17 @@ describe("canal deletions", () => {
   it("purge SSE — une tombstone reçue en direct purge la cible, via le superviseur", async () => {
     await putRow("products", { id: "product00000003" });
     await channel.loadCache();
-    await waitForTick(2);
+    await waitForCondition(
+      () =>
+        deletionsDeclared() &&
+        getSessionRealtime()
+          .diagnostics()
+          .some(
+            (diagnostic) =>
+              diagnostic.key === "deletions" && diagnostic.state === "acked",
+          ),
+      "la déclaration deletions est accusée",
+    );
 
     // La cible est déclarée à la session (topic fixe, clé stable) et accusée.
     const declaration = getSessionRealtime()
@@ -150,7 +161,12 @@ describe("canal deletions", () => {
       targetId: "product00000003",
     });
     currentFakePb().emit("deletions", "create", stone);
-    await waitForTick(5);
+    await waitForCondition(
+      async () =>
+        (await db.deletions.get(stone.id)) !== undefined &&
+        (await rowExists("products", "product00000003")) === false,
+      "la tombstone reçue en direct purge la cible",
+    );
 
     expect(await rowExists("products", "product00000003")).toBe(false);
     // Le miroir garde la tombstone : une réponse de fetch en vol la lit dans
@@ -179,6 +195,8 @@ describe("canal deletions", () => {
     try {
       await channel.loadCache();
       currentFakePb().emit("deletions", "create", stone);
+      // Observation bornée : la livraison tardive doit rester sans effet sur
+      // la cible comme sur le miroir.
       await waitForTick(5);
     } finally {
       spy.mockRestore();
@@ -216,8 +234,10 @@ describe("canal deletions", () => {
 
     try {
       await channel.loadCache();
+      // Amorçage : la déclaration doit être posée avant l'emit.
       await waitForTick(2);
       currentFakePb().emit("deletions", "create", stone);
+      // Laisse la livraison atteindre le miroir (put bloqué) avant la purge.
       await waitForTick(2);
 
       // Logout d'identité : voie fermée, miroir et déclaration retirés.
@@ -227,12 +247,17 @@ describe("canal deletions", () => {
 
       // Login B : la même déclaration est réinstallée et la voie rouverte.
       await channel.loadCache();
-      await waitForTick(2);
+      await waitForCondition(
+        () => deletionsDeclared(),
+        "la déclaration de la session B est posée",
+      );
       expect(deletionsDeclared()).toBe(true);
 
       // B possède une ligne au même id : elle vient d'un autre grant.
       await putRow("products", { id: targetId });
       release();
+      // Observation bornée : la tombstone de A ne doit ni purger la cible de B
+      // ni réapparaître dans le miroir.
       await waitForTick(5);
     } finally {
       spy.mockRestore();
@@ -303,7 +328,10 @@ describe("canal deletions", () => {
     });
 
     await channel.loadCache();
-    await waitForTick(2);
+    await waitForCondition(
+      () => deletionsDeclared(),
+      "la déclaration deletions est posée",
+    );
     expect(deletionsDeclared()).toBe(true);
 
     await resetSessionRealtime("logout");
@@ -318,6 +346,7 @@ describe("canal deletions", () => {
 
     // Livraison tardive : plus d'écouteur, ni miroir ni cible touchés.
     currentFakePb().emit("deletions", "create", stone);
+    // Observation bornée : la livraison tardive doit rester sans effet.
     await waitForTick(5);
 
     expect(await rowExists("products", "product00000012")).toBe(true);
@@ -326,7 +355,10 @@ describe("canal deletions", () => {
 
   it("purge d'identité — vide la table deletions et ferme la voie de données", async () => {
     await channel.loadCache();
-    await waitForTick(2);
+    await waitForCondition(
+      () => deletionsDeclared(),
+      "la déclaration deletions est posée",
+    );
     expect(deletionsDeclared()).toBe(true);
 
     // Des tombstones présentes avant la purge sont effacées avec la table.
@@ -346,6 +378,8 @@ describe("canal deletions", () => {
       targetId: "product00000013",
     });
     currentFakePb().emit("deletions", "create", stone);
+    // Observation bornée : la voie fermée doit rester sans effet sur la cible
+    // comme sur le miroir.
     await waitForTick(5);
 
     expect(await rowExists("products", "product00000013")).toBe(true);
@@ -367,6 +401,7 @@ describe("canal deletions", () => {
     await db.deletions.put(stone);
 
     currentFakePb().emit("deletions", "delete", stone);
+    // Observation bornée : le retrait du miroir est une absence.
     await waitForTick(5);
 
     expect(await db.deletions.get(stone.id)).toBeUndefined();

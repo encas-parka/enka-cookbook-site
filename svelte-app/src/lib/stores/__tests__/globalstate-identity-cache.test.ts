@@ -142,6 +142,7 @@ vi.mock("pocketbase", async () => {
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import { makeEvent, T1 } from "./harness/fixtures";
 import {
   globalState,
@@ -234,7 +235,14 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     await authMock.loginWithPassword("ghald@dev.local", "x");
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
-    await waitForTick(3);
+    await waitForCondition(
+      async () =>
+        (await db.events.get(EV_A1)) !== undefined &&
+        (await db.events.get(EV_A2)) !== undefined &&
+        eventsStore.events.length === 2 &&
+        (await db.syncMeta.get("events"))?.lastSync === pbDate(T1),
+      "les events du user A sont chargés et propagés",
+    );
 
     // Les events du user atterrissent en cache (full fetch, curseur vierge)
     expect(await db.events.get(EV_A1)).toBeTruthy();
@@ -278,6 +286,8 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     expect(await db.events.count()).toBe(2);
 
     await globalState.logout();
+    // Observation bornée : la purge se prouve par des absences (table vide,
+    // curseur et marqueur retirés) — aucune propagation positive à attendre.
     await waitForTick(2);
 
     expect(await db.events.count()).toBe(0);
@@ -335,6 +345,7 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     });
 
     await globalState.logout();
+    // Observation bornée : la livraison tardive doit rester sans effet.
     await waitForTick(3);
 
     expect(await db.events.get(lateId)).toBeUndefined();
@@ -346,13 +357,17 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     authMock.set(authMock.USER_A);
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
-    await waitForTick(2);
 
     const key = `user_${authMock.USER_A.id}`;
     const userDeclarations = () =>
       peekSessionRealtime()
         ?.diagnostics()
         .filter((declaration) => declaration.key.startsWith("user_")) ?? [];
+
+    await waitForCondition(
+      () => userDeclarations().some((declaration) => declaration.key === key),
+      "la déclaration de session est posée",
+    );
 
     expect(userDeclarations().map((declaration) => declaration.key)).toEqual([
       key,
@@ -382,7 +397,12 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     authMock.set(authMock.USER_A);
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
-    await waitForTick(2);
+    await waitForCondition(
+      () =>
+        userDeclarations().length === 1 &&
+        userDeclarations()[0] === `user_${authMock.USER_A.id}`,
+      "la déclaration de A est posée",
+    );
     expect(userDeclarations()).toEqual([`user_${authMock.USER_A.id}`]);
 
     // B prend la place de A sans `logout()` : le chemin de l'expiration de
@@ -390,7 +410,12 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     authMock.set(authMock.USER_B);
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
-    await waitForTick(2);
+    await waitForCondition(
+      () =>
+        userDeclarations().length === 1 &&
+        userDeclarations()[0] === `user_${authMock.USER_B.id}`,
+      "seule la déclaration de B reste",
+    );
 
     // Une seule identité déclarée : le topic de A est retiré, pas empilé.
     expect(userDeclarations()).toEqual([`user_${authMock.USER_B.id}`]);
@@ -401,6 +426,7 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     authMock.set(authMock.USER_A);
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
+    // Amorçage : la déclaration doit être posée avant d'observer son retrait.
     await waitForTick(2);
 
     const key = `user_${authMock.USER_A.id}`;
@@ -416,6 +442,7 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     });
 
     await globalState.logout();
+    // Observation bornée : aucun déclenchement ne doit survenir après le logout.
     await waitForTick(3);
 
     expect(activeAtAuth).toBe(false);
@@ -428,9 +455,11 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     authMock.set(authMock.USER_A);
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
+    // Amorçage : la session A doit être posée avant sa clôture.
     await waitForTick(2);
 
     await globalState.logout();
+    // Observation bornée : le retrait de la déclaration est une absence.
     await waitForTick(2);
     expect(
       peekSessionRealtime()
@@ -442,6 +471,7 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     await authMock.loginWithPassword("old@dev.local", "x");
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
+    // Amorçage : la session B doit être armée avant les livraisons.
     await waitForTick(2);
 
     const forceRefresh = vi.spyOn(eventsStore, "forceRefresh");
@@ -449,6 +479,7 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     currentFakePb().emitToTopic(`user_${authMock.USER_A.id}`, {
       action: "team_updated",
     });
+    // Observation bornée : le topic de A ne doit rien déclencher.
     await waitForTick(3);
     expect(forceRefresh).not.toHaveBeenCalled();
 
@@ -456,7 +487,10 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     currentFakePb().emitToTopic(`user_${authMock.USER_B.id}`, {
       action: "team_updated",
     });
-    await waitForTick(3);
+    await waitForCondition(
+      () => forceRefresh.mock.calls.length === 1,
+      "le topic de B déclenche le rafraîchissement",
+    );
     expect(forceRefresh).toHaveBeenCalledTimes(1);
     forceRefresh.mockRestore();
   });
@@ -469,6 +503,7 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
     expect(await db.events.count()).toBe(2);
 
     await globalState.logout();
+    // Observation bornée : la purge de la transition est une absence.
     await waitForTick(2);
     // Aucune donnée de A ne survit à la transition.
     expect(await db.events.count()).toBe(0);
@@ -489,7 +524,12 @@ describe("GlobalState — cache local mono-identité (login sans Ctrl-R)", () =>
       "create",
       makeEvent({ id: liveId, createdBy: authMock.USER_B.id }),
     );
-    await waitForTick(3);
+    await waitForCondition(
+      async () =>
+        (await db.events.get(liveId)) !== undefined &&
+        eventsStore.events.some((event) => event.id === liveId),
+      "l'événement SSE de B est miroité et propagé",
+    );
 
     expect(await db.events.get(liveId)).toBeTruthy();
     expect(eventsStore.events.map((e) => e.id)).toContain(liveId);

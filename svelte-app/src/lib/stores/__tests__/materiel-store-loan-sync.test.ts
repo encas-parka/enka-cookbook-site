@@ -46,6 +46,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeLoanRecord,
   makeMaterielRecord,
@@ -94,6 +95,7 @@ async function seedAndInitialize(): Promise<void> {
   currentFakePb().seed("materiel_loan", []);
   await materielStore.initialize();
   await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+  // Amorçage : laisse le miroir du seed se propager avant le scénario.
   await waitForTick(5);
 }
 
@@ -137,7 +139,10 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     expect(allocation?.loanId).toBe(loan.id);
     expect(allocation?.sourceMaterielId).toBe(TEST_MATERIEL_ID);
 
-    await waitForTick(5);
+    await waitForCondition(
+      () => eventMaterielStore.items.length === 2,
+      "la projection locale de la création est propagée",
+    );
     const localItems = eventMaterielStore.items;
     expect(localItems).toHaveLength(2);
     const alloc = localItems.find((i) => i.groupId);
@@ -159,7 +164,10 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     // Le rejeu retrouve la projection du premier lot (même appariement) —
     // il ne la recrée pas.
     expect(await serverItems()).toHaveLength(2);
-    await waitForTick(5);
+    await waitForCondition(
+      () => eventMaterielStore.items.length === 2,
+      "la projection du premier lot est propagée",
+    );
     expect(eventMaterielStore.items).toHaveLength(2);
   });
 
@@ -173,6 +181,8 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
       materielStore.createLoan(loanPayload()),
     ).rejects.toBeInstanceOf(EventMaterielSyncError);
 
+    // Observation bornée : l'atomicité se prouve par l'absence de prêt et de
+    // projection des deux côtés — aucune propagation positive à attendre.
     await waitForTick(5);
 
     // Aucun prêt fantôme : ni serveur ni Dexie, et aucune projection.
@@ -189,12 +199,17 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
+    // Amorçage : laisse la création se poser avant l'update observé.
     await waitForTick(5);
 
     await materielStore.updateLoan(loan.id, {
       materiels: [{ ...LOAN_ITEM, quantity: 3 }],
     });
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        eventMaterielStore.items.find((item) => item.groupId)?.quantity === 3,
+      "la projection mise à jour est propagée",
+    );
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.materiels).toEqual([{ ...LOAN_ITEM, quantity: 3 }]);
@@ -207,10 +222,17 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        materielStore.getLoanById(loan.id)?.eventId === TEST_EVENT_ID &&
+        eventMaterielStore.items.length === 2,
+      "le prêt et sa projection de la création sont propagés",
+    );
     expect(await serverItems()).toHaveLength(2);
 
     await materielStore.updateLoan(loan.id, { materiels: [] });
+    // Observation bornée : la projection retirée se prouve par des absences
+    // (serveur et miroir) — aucune propagation positive à attendre.
     await waitForTick(5);
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
@@ -228,6 +250,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
       eventId: null,
       eventName: null,
     });
+    // Amorçage : laisse la création se poser avant l'échec injecté.
     await waitForTick(5);
 
     currentFakePb().failBatchAt("event_materiel", 0);
@@ -246,6 +269,8 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     // Erreur typée : l'appelant porte le message métier
     expect(thrown).toBeInstanceOf(EventMaterielSyncError);
 
+    // Observation bornée : le prêt annulé et l'absence de projection sont des
+    // non-changements — aucune propagation positive à attendre.
     await waitForTick(5);
 
     // Le prêt N'EST PAS mis à jour : rien ne diverge de la projection.
@@ -264,6 +289,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
+    // Amorçage : laisse la création se poser avant la réponse perdue.
     await waitForTick(5);
 
     // Le prochain lot committe côté serveur mais sa réponse est perdue :
@@ -286,7 +312,11 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     const items = await serverItems();
     expect(items).toHaveLength(2);
     expect(items.find((i) => i.groupId)?.quantity).toBe(3);
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        eventMaterielStore.items.find((item) => item.groupId)?.quantity === 3,
+      "la projection réconciliée est propagée",
+    );
     expect(eventMaterielStore.items.find((i) => i.groupId)?.quantity).toBe(3);
     expect(await db.eventMateriels.toArray()).toHaveLength(2);
     expect(materielStore.error).toBeNull();
@@ -297,6 +327,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
+    // Amorçage : laisse la création se poser avant la réponse perdue.
     await waitForTick(5);
 
     currentFakePb().loseNextBatchResponse();
@@ -308,7 +339,13 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
         materiels: [LOAN_ITEM],
       }),
     ).resolves.toBeUndefined();
-    await waitForTick(5);
+    await waitForCondition(async () => {
+      const local = await db.eventMateriels.toArray();
+      return (
+        local.length === 2 &&
+        local.every((item) => item.eventId === otherEventId)
+      );
+    }, "le miroir suit la vérité serveur après la réponse perdue");
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.eventId).toBe(otherEventId);
@@ -356,13 +393,17 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("completeLoanWithReturn : stock, prêt et projection dans le même lot", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
+    // Amorçage : laisse la création se poser avant le retour observé.
     await waitForTick(5);
 
     await materielStore.completeLoanWithReturn(loan.id, {
       materiels: [{ ...LOAN_ITEM, lostQuantity: 1, brokenQuantity: 1 }],
       returnNotes: "Un perdu, un cassé",
     });
-    await waitForTick(5);
+    await waitForCondition(async () => {
+      const stock = await db.materiels.get(TEST_MATERIEL_ID);
+      return stock?.quantity === 4 && stock?.repairQuantity === 1;
+    }, "le stock local reflète le retour");
 
     const stock = await db.materiels.get(TEST_MATERIEL_ID);
     expect(stock?.quantity).toBe(4);
@@ -376,6 +417,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("completeLoanWithReturn : échec du prêt → le stock est restauré", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
+    // Amorçage : laisse la création se poser avant l'échec injecté.
     await waitForTick(5);
 
     // Index 0 = mise à jour de stock, 1 = prêt, 2 = projection.
@@ -398,10 +440,17 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("deleteLoan : prêt et projections retirés dans le même lot", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        materielStore.getLoanById(loan.id)?.eventId === TEST_EVENT_ID &&
+        eventMaterielStore.items.length === 2,
+      "le prêt et sa projection de la création sont propagés",
+    );
     expect(await serverItems()).toHaveLength(2);
 
     await materielStore.deleteLoan(loan.id);
+    // Observation bornée : le prêt et ses projections retirés se prouvent par
+    // des absences — aucune propagation positive à attendre.
     await waitForTick(5);
 
     expect(await serverLoans()).toHaveLength(0);
@@ -412,6 +461,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("deleteLoan : échec du delete → les projections sont restaurées, le prêt reste", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
+    // Amorçage : laisse la création se poser avant l'échec injecté.
     await waitForTick(5);
 
     // Les retraits de projection occupent les premiers index ; le delete du
@@ -423,6 +473,8 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     );
     // L'appelant porte le message : `#error` reste hors contrat (ADR 0009 §4).
     expect(materielStore.error).toBeNull();
+    // Observation bornée : la restauration des projections est un
+    // non-changement — aucune propagation positive à attendre.
     await waitForTick(5);
 
     expect(await serverLoans()).toHaveLength(1);
@@ -433,10 +485,17 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("refuseLoan : statut refusé et projections retirés ensemble", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
+    // Amorçage : laisse la création se poser avant le refus observé.
     await waitForTick(5);
 
     await materielStore.refuseLoan(loan.id);
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        currentFakePb()
+          .records("materiel_loan")
+          .find((record) => record.id === loan.id)?.status === "refused",
+      "le prêt est refusé côté serveur",
+    );
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.status).toBe("refused");
@@ -447,6 +506,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("cancelLoan : échec de la mise à jour du prêt → projections conservées", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
+    // Amorçage : laisse la création se poser avant l'échec injecté.
     await waitForTick(5);
 
     currentFakePb().failBatchAt("materiel_loan", 0);
@@ -454,6 +514,8 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await expect(materielStore.cancelLoan(loan.id)).rejects.toBeInstanceOf(
       EventMaterielSyncError,
     );
+    // Observation bornée : les projections conservées sont un non-changement
+    // — aucune propagation positive à attendre.
     await waitForTick(5);
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
@@ -484,7 +546,17 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     expect(avail?.availableForPeriod).toBe(5);
 
     await materielStore.syncRevalidate();
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        materielStore
+          .getAvailableMaterielsForPeriod(
+            TEST_TEAM_ID,
+            "2026-12-18",
+            "2026-12-22",
+          )
+          .find((m) => m.id === TEST_MATERIEL_ID)?.availableForPeriod === 2,
+      "la revalidation ramène le prêt serveur dans le socle",
+    );
     avail = materielStore
       .getAvailableMaterielsForPeriod(TEST_TEAM_ID, "2026-12-18", "2026-12-22")
       .find((m) => m.id === TEST_MATERIEL_ID);

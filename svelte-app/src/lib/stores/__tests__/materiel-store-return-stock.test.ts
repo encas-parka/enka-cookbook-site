@@ -43,6 +43,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, type FakePocketBase } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeLoanRecord,
   makeMaterielRecord,
@@ -124,6 +125,7 @@ async function seedAndInitialize(
   currentFakePb().seed("materiel", materiels);
   currentFakePb().seed("materiel_loan", loans);
   await materielStore.initialize();
+  // Amorçage : laisse le miroir du seed se propager avant l'action testée.
   await waitForTick(5);
 }
 
@@ -145,7 +147,12 @@ describe("MaterielStore — retour qui met le stock à la vérité", () => {
     await materielStore.completeLoanWithReturn(TEST_LOAN_ID, {
       materiels: [item],
     });
-    await waitForTick(5);
+    await waitForCondition(() => {
+      const server = currentFakePb()
+        .records("materiel")
+        .find((record) => record.id === TEST_MATERIEL_ID);
+      return server?.repairQuantity === 2 && server?.quantity === 12;
+    }, "le retour met le stock serveur à la vérité");
 
     // Les cassés n'enlèvent rien au stock : ils basculent en réparation
     const server = await pb.collection("materiel").getOne(TEST_MATERIEL_ID);
@@ -164,7 +171,12 @@ describe("MaterielStore — retour qui met le stock à la vérité", () => {
     await materielStore.completeLoanWithReturn(TEST_LOAN_ID, {
       materiels: [item],
     });
-    await waitForTick(5);
+    await waitForCondition(() => {
+      const server = currentFakePb()
+        .records("materiel")
+        .find((record) => record.id === TEST_MATERIEL_ID);
+      return server?.quantity === 10 && server?.repairQuantity === 1;
+    }, "les manquants décrémentent le stock serveur");
 
     const server = await pb.collection("materiel").getOne(TEST_MATERIEL_ID);
     expect(server.quantity).toBe(10);
@@ -215,7 +227,10 @@ describe("MaterielStore — retour qui met le stock à la vérité", () => {
     await materielStore.completeLoanWithReturn(TEST_LOAN_ID, {
       materiels: [damagedItem, intactItem],
     });
-    await waitForTick(5);
+    await waitForCondition(
+      () => updates.length === 1 && updates[0].id === TEST_MATERIEL_ID,
+      "seule l'écriture materiel de l'item endommagé est émise",
+    );
 
     expect(updates.map((u) => u.id)).toEqual([TEST_MATERIEL_ID]);
 
@@ -247,7 +262,10 @@ describe("MaterielStore — retour qui met le stock à la vérité", () => {
     await materielStore.completeLoanWithReturn(TEST_LOAN_ID, {
       materiels: [ghostItem, damagedItem],
     });
-    await waitForTick(5);
+    await waitForCondition(
+      () => updates.length === 1 && updates[0].id === TEST_MATERIEL_ID,
+      "l'item fantôme n'émet aucune écriture materiel",
+    );
 
     expect(updates.map((u) => u.id)).toEqual([TEST_MATERIEL_ID]);
 
@@ -307,7 +325,13 @@ describe("MaterielStore — sélecteurs et gestes (disponibilité calculée)", (
     await materielStore.completeLoanWithReturn(TEST_LOAN_ID, {
       materiels: [item],
     });
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        materielStore
+          .getAvailableMaterielsByOwner(TEST_TEAM_ID)
+          .find((m) => m.id === TEST_MATERIEL_ID)?.availableQuantity === 10,
+      "le retour libère la disponibilité calculée",
+    );
 
     // Prêt complété ⇒ plus d'emprunté : 12 − 0 − 2 en réparation = 10
     const byOwner = materielStore
@@ -358,7 +382,12 @@ describe("MaterielStore — sélecteurs et gestes (disponibilité calculée)", (
     const { updates } = trackMaterielUpdates(currentFakePb());
 
     await materielStore.returnToService(TEST_MATERIEL_ID, 2);
-    await waitForTick(5);
+    await waitForCondition(() => {
+      const server = currentFakePb()
+        .records("materiel")
+        .find((record) => record.id === TEST_MATERIEL_ID);
+      return server?.repairQuantity === 0 && server?.quantity === 12;
+    }, "la remise en service met le stock serveur à jour");
 
     const server = await pb.collection("materiel").getOne(TEST_MATERIEL_ID);
     expect(server.repairQuantity).toBe(0);
@@ -381,7 +410,12 @@ describe("MaterielStore — sélecteurs et gestes (disponibilité calculée)", (
     ]);
 
     await materielStore.scrapUnits(TEST_MATERIEL_ID, 2);
-    await waitForTick(5);
+    await waitForCondition(() => {
+      const server = currentFakePb()
+        .records("materiel")
+        .find((record) => record.id === TEST_MATERIEL_ID);
+      return server?.repairQuantity === 0 && server?.quantity === 10;
+    }, "la réforme décrémente le stock serveur");
 
     const server = await pb.collection("materiel").getOne(TEST_MATERIEL_ID);
     expect(server.repairQuantity).toBe(0);
@@ -399,7 +433,13 @@ describe("MaterielStore — sélecteurs et gestes (disponibilité calculée)", (
     ).toHaveLength(0);
 
     await materielStore.returnToService(TEST_MATERIEL_ID, 5);
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        materielStore
+          .getAvailableMaterielsByOwner(TEST_TEAM_ID)
+          .find((m) => m.id === TEST_MATERIEL_ID)?.availableQuantity === 5,
+      "l'item remis en service redevient disponible",
+    );
 
     const avail = materielStore.getAvailableMaterielsByOwner(TEST_TEAM_ID);
     expect(avail.map((m) => m.id)).toEqual([TEST_MATERIEL_ID]);

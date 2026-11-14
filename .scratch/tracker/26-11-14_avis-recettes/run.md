@@ -32,7 +32,7 @@
 | 02 | Domaine pur : agrégat et digest | none | livré — `f0cb4012` |
 | 03 | Hooks : authorName, garde d'édition, agrégat | 01, 02 | livré — `8be14ca4` |
 | 04 | Service `pb-reviews` et stores mémoire | 01 | livré — `c89e1460…7a4962a0` |
-| 05 | Fiche recette : section « Avis et notes » | 04 | open |
+| 05 | Fiche recette : section « Avis et notes » | 04 | livré — `855760f7…0d2e8fd1` |
 | 06 | Badge de note sur les cartes recette | 04 | open |
 | 07 | Mon compte : préférence de résumé quotidien | 01 | open |
 | 08 | Résumé quotidien par email | 01, 02 | open |
@@ -342,3 +342,47 @@ Canon attendu au prochain run complet : **201 fichiers / 1579 tests** (198/1547 
 - Le stub n'applique pas les règles API : l'acceptation d'un avis avec note seule (sans commentaire) est couverte par le service et le schéma PB, pas par une règle simulée.
 
 **Pointeurs durables.** Exception « lecture à la demande, pas de sync Dexie » : `docs/pocketbase_collections.md` § Collections `recipe_reviews`/`recipe_stats`, point 3. Le rationnel du détecteur dupliqué vit dans l'en-tête de `services/pb-reviews.ts`. Le double contrat d'identité (authStore + store) est à câbler au ticket 05.
+
+## 16. Ticket 05 — Fiche recette : section « Avis et notes » (clos)
+
+**Livré.** `components/reviews/` : `RecipeReviewsSection.svelte` (en-tête, liste, formulaire/CTA, orchestration), `ReviewForm.svelte`, `ReviewList.svelte`, `RatingStars.svelte` (lecture seule et saisie). Insertion dans `RecipeDetailPage.svelte` après la carte principale, avant `<RecipeAlternatives>` ; racine de section en `print:hidden`. Stub réactif `$lib/test/global-state-stub.svelte.ts` pour les tests d'identité.
+
+**Contrats retenus.**
+
+| Point | Contrat |
+| --- | --- |
+| En-tête | Moyenne = `ratingSum / ratingCount` à une décimale, virgule française (`4,3/5`) ; `ratingCount` en « note(s) » ; `reviewCount` prioritaire sur le total PB pour « N avis ». `ratingCount = 0` → « Pas encore de note », aucune étoile de moyenne. |
+| Zéro étoile | Re-cliquer l'étoile sélectionnée remet la note à 0 ; affordance « Sans note » quand une note est posée. Un commentaire seul est soumissible. |
+| Formulaire | Prérempli depuis « mon avis » ; textarea `maxlength=2000` ; submit désactivé si note = 0 et commentaire blanc, ou écriture en cours. Un avis existant ne peut pas être vidé par édition (submit désactivé) : retrait par suppression. |
+| Resynchronisation | Un `$effect` sur la seule prop `review` resynchronise les champs quand l'identité de l'avis change, via `untrack` : une saisie dirty n'est jamais écrasée par un avis chargé en retard. |
+| Identité | Effet keyé sur `(globalState.userId, recipeId)` avec garde de contexte ; `setIdentity(userId)` + `load(recipeId, 1)` dans `untrack` (le cache réactif n'entre pas dans les dépendances — pas de boucle). Le service lit `pb.authStore.record.id`, le test de connexion met les deux à jour ensemble. |
+| Écriture | `allowWrite()` en tête des handlers du formulaire (submit et delete) ; `saving` local verrouille champs et actions ; `toastService.track` (loading/success/erreur) ; `recipeReviewsStore.save`/`remove` puis `recipeStatsStore.refresh(recipeId)` ; pas d'écriture optimiste. Suppression : `window.confirm` avant l'appel parent. |
+| Visiteur | Liste et moyenne visibles ; formulaire remplacé par « Se connecter pour laisser un avis » → `globalState.openAuthModal()`. Après connexion, l'effet d'identité recharge « mon avis ». |
+| Liste | Avis personnel épinglé même hors de la page chargée, sans doublon ; autres triés `created` décroissant ; nom = `expand.createdBy.name` sinon `authorName` ; date relative ; commentaire en texte brut `whitespace-pre-line`, jamais `{@html}` ; note affichée seulement si > 0 ; état vide explicite ; « Voir plus » via `hasMore`/`nextPage`. |
+| Erreurs | Échec de lecture : indisponibilité affichée par la liste (et non l'état vide), section et formulaire restent utilisables. Échec d'écriture : alerte dans le formulaire, saisie conservée, toast d'erreur via `track`. `recipeStatsStore.error` → bandeau « notes indisponibles ». |
+
+**Preuves mesurées.**
+
+| Vérification | Mesure |
+| --- | --- |
+| `bunx vitest run src/lib/components/reviews` | exit 0 — 3 fichiers / 31 tests verts (9,26 s) (`/tmp/agents/tests-reviews-ui-detail.log`) |
+| `cd svelte-app && bun run check` | exit 0 — 227 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-ui-t05.log`) |
+| `bun fmt` (9 fichiers du diff) | 0 reformaté |
+| `bun run check:cycles` | exit 0 — 563 fichiers (226 `.svelte`), 4 SCC tolérés, aucun nouveau cycle (`/tmp/agents/cycles-reviews-ui-t05.log`) |
+| `git show --stat` | `855760f7` 3 fichiers (étoiles, liste, test liste) ; `0d2e8fd1` 7 fichiers (formulaire, section, page, stub, tests, doc client) ; aucun fichier étranger |
+
+Canon attendu au prochain run complet : **204 fichiers / 1610 tests** (201/1579 + 3 fichiers / 31 tests). Suite complète laissée au portail.
+
+**Commits.** `855760f7` (lecture : étoiles + liste), `0d2e8fd1` (écriture : formulaire + section + insertion page + doc), puis le commit tracker de clôture.
+
+**Écarts / pièges.**
+
+- `[!]` Masquage à l'impression : `print:hidden` posé sur la racine de section, vérification visuelle laissée à la passe humaine du ticket 09 (jsdom ne fait pas de layout).
+- Le test de connexion utilise un stub `globalState` réactif (`$state` dans un `.svelte.ts` de `$lib/test`) : le vrai `GlobalState` traîne orchestrateur et session, hors contrat de la section. Les stores et le service restent réels sur le transport factice.
+- La garde hors ligne est dans le formulaire (le geste), pas dupliquée dans la section : un refus ne déclenche ni `save` ni `remove`, et le message est celui de `write-guard`.
+- `readError` n'est affiché que si la liste est vide et « mon avis » absent : un échec d'écriture (qui salit aussi `recipeReviewsStore.error`) ne fait pas passer la liste pour morte ; il vit dans l'alerte du formulaire.
+- Les assertions de toast portent sur les options passées à `toastStub.track` (le stub est transparent : il ne simule pas la mise à jour succès/erreur du vrai service).
+- `rating` d'un avis sans note est `0` : la fixture `makeRecipeReviewRecord` a un défaut à 4, les tests qui veulent un commentaire seul doivent l'écraser explicitement (piège rencontré et corrigé dans `ReviewList.test.ts`).
+- La moyenne affichée peut précéder le chargement des stats d'une recette créée après le chargement complet du store (TTL 60 s) ; toute écriture d'avis passe par `refresh(recipeId)`, qui la corrige.
+
+**Pointeurs durables.** Contrat client (double identité authStore/store, rechargement de « mon avis » sur cache frais, orchestration écriture → `RecipeStatsStore.refresh`) : `docs/pocketbase_collections.md` § Collections `recipe_reviews` et `recipe_stats` — « Contrat client ».

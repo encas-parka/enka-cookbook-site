@@ -1,6 +1,6 @@
 # 05 — Fiche recette : section « Avis et notes »
 
-Type: feat · Status: open · Blocked by: 04
+Type: feat · Status: closed · Blocked by: 04
 
 ## But
 
@@ -33,12 +33,13 @@ Formulaire : vide refusé, préremplissage, dirty, édition, suppression confirm
 
 ## Critères
 
-- [ ] Section visible sur la fiche publiée, masquée à l'impression.
-- [ ] Lecture publique, écriture authentifiée, CTA visiteur fonctionnel.
-- [ ] Création/édition/suppression avec confirmation et toasts.
-- [ ] Avis personnel épinglé ; pagination ; état vide.
-- [ ] Tests composants verts + check complet.
-- [ ] Commits path-scoped (lecture, puis écriture).
+- [x] Section rendue sur la fiche recette publiée (test composant).
+- [!] Masquage à l'impression — vérification visuelle à la passe humaine du ticket 09 (`print:hidden` posé).
+- [x] Lecture publique, écriture authentifiée, CTA visiteur fonctionnel.
+- [x] Création/édition/suppression avec confirmation et toasts.
+- [x] Avis personnel épinglé ; pagination ; état vide.
+- [x] Tests composants verts + check complet.
+- [x] Commits path-scoped (lecture, puis écriture).
 
 ## Validation
 

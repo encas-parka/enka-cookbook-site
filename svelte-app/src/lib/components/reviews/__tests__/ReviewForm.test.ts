@@ -99,6 +99,21 @@ function click(target: HTMLElement, selector: string): void {
   flushSync();
 }
 
+function confirmDialog(target: HTMLElement): HTMLElement | null {
+  return target.querySelector<HTMLElement>('[role="dialog"]');
+}
+
+function clickDialogButton(target: HTMLElement, label: string): void {
+  const dialog = confirmDialog(target);
+  if (!dialog) throw new Error("Boîte de confirmation absente");
+  const button = Array.from(dialog.querySelectorAll("button")).find(
+    (candidate) => candidate.textContent?.trim() === label,
+  );
+  if (!button) throw new Error(`Bouton « ${label} » introuvable`);
+  button.click();
+  flushSync();
+}
+
 beforeEach(() => {
   presence.reset();
   toastStub.reset();
@@ -283,13 +298,18 @@ describe("ReviewForm — états et suppression", () => {
 
   it("la suppression n'appelle le parent qu'après confirmation", () => {
     const { target, ondelete } = mountForm({ review: review() });
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
 
     click(target, "[data-action='delete-review']");
+    expect(confirmDialog(target)).not.toBeNull();
     expect(ondelete).not.toHaveBeenCalled();
 
-    confirmSpy.mockReturnValue(true);
+    clickDialogButton(target, "Annuler");
+    expect(confirmDialog(target)).toBeNull();
+    expect(ondelete).not.toHaveBeenCalled();
+
     click(target, "[data-action='delete-review']");
+    clickDialogButton(target, "Supprimer");
+    expect(confirmDialog(target)).toBeNull();
     expect(ondelete).toHaveBeenCalledTimes(1);
   });
 

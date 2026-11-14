@@ -3,6 +3,7 @@
   import { Trash2 } from "@lucide/svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import type { RecipeReview, ReviewInput } from "$lib/services/pb-reviews";
+  import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import RatingStars from "./RatingStars.svelte";
 
   interface Props {
@@ -27,6 +28,7 @@
   let baseline = $state<ReviewInput>({ rating: 0, comment: "" });
   /** Avis dont les champs sont le reflet ; `null` = formulaire vierge. */
   let syncedReviewId: string | null = null;
+  let confirmingDelete = $state(false);
 
   const isEdit = $derived(review !== null);
 
@@ -79,18 +81,18 @@
     }
   }
 
-  async function handleDelete(): Promise<void> {
+  function handleDelete(): void {
     if (!allowWrite()) return;
     if (saving || !review) return;
-    if (
-      !window.confirm("Supprimer votre avis ? Cette action est définitive.")
-    ) {
-      return;
-    }
+    confirmingDelete = true;
+  }
+
+  async function confirmDelete(): Promise<void> {
+    confirmingDelete = false;
     try {
       await ondelete();
     } catch {
-      // Idem : erreur affichée par la section.
+      // L'erreur est affichée par la section (prop `error` et toast).
     }
   }
 </script>
@@ -156,4 +158,17 @@
       {/if}
     </div>
   </form>
+
+  {#if isEdit}
+    <ConfirmModal
+      isOpen={confirmingDelete}
+      title="Supprimer votre avis ?"
+      message="Votre avis sera définitivement supprimé."
+      variant="danger"
+      confirmLabel="Supprimer"
+      cancelLabel="Annuler"
+      onConfirm={confirmDelete}
+      onCancel={() => (confirmingDelete = false)}
+    />
+  {/if}
 </section>

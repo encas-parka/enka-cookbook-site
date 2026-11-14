@@ -694,14 +694,16 @@ describe("RecipeReviewsSection — écriture", () => {
       flushSync,
     );
 
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     target
       .querySelector<HTMLButtonElement>("[data-action='delete-review']")!
       .click();
     flushSync();
+    expect(confirmDialog(target)).not.toBeNull();
+
+    clickDialogButton(target, "Annuler");
+    expect(confirmDialog(target)).toBeNull();
     expect(currentFakePb().records("recipe_reviews")).toHaveLength(1);
 
-    confirmSpy.mockReturnValue(true);
     currentFakePb().putRecord(
       "recipe_stats",
       makeRecipeStatsRecord({
@@ -715,6 +717,7 @@ describe("RecipeReviewsSection — écriture", () => {
       .querySelector<HTMLButtonElement>("[data-action='delete-review']")!
       .click();
     flushSync();
+    clickDialogButton(target, "Supprimer");
 
     await waitForCondition(
       () => currentFakePb().records("recipe_reviews").length === 0,

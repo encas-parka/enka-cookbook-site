@@ -346,7 +346,10 @@
     </div>
 
     <!-- Avis et notes (masqués à l'impression) -->
-    <RecipeReviewsSection recipeId={recipeDetails.id} />
+    <RecipeReviewsSection
+      recipeId={recipeDetails.id}
+      recipeAuthorId={recipeDetails.createdBy}
+    />
 
     <!-- Préparations alternatives (prepAlt → recettes liées) -->
     <div class="mt-8">

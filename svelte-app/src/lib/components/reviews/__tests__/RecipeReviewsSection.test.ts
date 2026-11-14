@@ -59,9 +59,11 @@ import { toastStub } from "$lib/test/toast-stub";
 import RecipeReviewsSection from "../RecipeReviewsSection.svelte";
 
 const OTHER_USER_ID = "t12user00000002";
+const AUTHOR_ID = "t12user00000003";
 const MINE_ID = "t12review000010";
 const RECENT_ID = "t12review000011";
 const OLDER_ID = "t12review000012";
+const AUTHOR_REVIEW_ID = "t12review000013";
 
 function review(
   id: string,
@@ -95,6 +97,16 @@ const OLDER = review(OLDER_ID, pbDate(new Date("2026-06-08T08:00:00.000Z")), {
   rating: 4,
   comment: "Bon",
 });
+const AUTHOR_REVIEW = review(
+  AUTHOR_REVIEW_ID,
+  pbDate(new Date("2026-06-08T10:00:00.000Z")),
+  {
+    createdBy: AUTHOR_ID,
+    authorName: "Auteur",
+    rating: 4,
+    comment: "Mon avis d'auteur",
+  },
+);
 
 function seedStats(overrides: Partial<RecipeStatsRecord> = {}): void {
   currentFakePb().seed("recipe_stats", [
@@ -123,8 +135,13 @@ function signOut(): void {
   globalStateStub.userId = null;
 }
 
-function mountSection(): HTMLElement {
-  return mountSvelte(RecipeReviewsSection, { recipeId: TEST_RECIPE_ID });
+function mountSection(
+  overrides: { recipeAuthorId?: string | null } = {},
+): HTMLElement {
+  return mountSvelte(RecipeReviewsSection, {
+    recipeId: TEST_RECIPE_ID,
+    ...overrides,
+  });
 }
 
 function normalize(element: Element | null): string {
@@ -145,6 +162,35 @@ function setComment(target: HTMLElement, value: string): void {
   const field = textarea(target);
   field.value = value;
   field.dispatchEvent(new Event("input", { bubbles: true }));
+  flushSync();
+}
+
+function reviewItem(target: HTMLElement, id: string): HTMLElement {
+  const item = target.querySelector<HTMLElement>(`[data-review-id="${id}"]`);
+  if (!item) throw new Error(`Avis ${id} introuvable`);
+  return item;
+}
+
+function moderationButtons(target: HTMLElement): HTMLButtonElement[] {
+  return Array.from(
+    target.querySelectorAll<HTMLButtonElement>(
+      "[data-action='moderate-review']",
+    ),
+  );
+}
+
+function confirmDialog(target: HTMLElement): HTMLElement | null {
+  return target.querySelector<HTMLElement>('[role="dialog"]');
+}
+
+function clickDialogButton(target: HTMLElement, label: string): void {
+  const dialog = confirmDialog(target);
+  if (!dialog) throw new Error("Boîte de confirmation absente");
+  const button = Array.from(dialog.querySelectorAll("button")).find(
+    (candidate) => candidate.textContent?.trim() === label,
+  );
+  if (!button) throw new Error(`Bouton « ${label} » introuvable`);
+  button.click();
   flushSync();
 }
 
@@ -329,6 +375,181 @@ describe("RecipeReviewsSection — lecture et identité", () => {
       target.querySelector("[data-section='recipe-reviews']"),
     ).not.toBeNull();
     expect(target.querySelector("[data-section='review-form']")).not.toBeNull();
+  });
+});
+
+describe("RecipeReviewsSection — modération", () => {
+  it("auteur : action sur l'avis d'autrui, jamais sur le sien", async () => {
+    signIn(AUTHOR_ID, "Auteur");
+    seedStats({ ratingSum: 8, ratingCount: 2, reviewCount: 2 });
+    currentFakePb().seed("recipe_reviews", [RECENT, AUTHOR_REVIEW]);
+
+    const target = mountSection({ recipeAuthorId: AUTHOR_ID });
+    await waitForCondition(
+      () =>
+        items(target).length === 2 &&
+        textarea(target).value === "Mon avis d'auteur",
+      "les avis et « mon avis » sont rendus",
+      100,
+      flushSync,
+    );
+
+    expect(
+      reviewItem(target, RECENT_ID).querySelector(
+        "[data-action='moderate-review']",
+      ),
+    ).not.toBeNull();
+    expect(
+      reviewItem(target, AUTHOR_REVIEW_ID).querySelector(
+        "[data-action='moderate-review']",
+      ),
+    ).toBeNull();
+  });
+
+  it("non-auteur : aucune action de modération", async () => {
+    signIn(TEST_USER_ID, "Camille");
+    seedStats();
+    currentFakePb().seed("recipe_reviews", [RECENT]);
+
+    const target = mountSection({ recipeAuthorId: AUTHOR_ID });
+    await waitForCondition(
+      () => items(target).length === 1,
+      "la liste est rendue",
+      100,
+      flushSync,
+    );
+
+    expect(moderationButtons(target)).toHaveLength(0);
+  });
+
+  it("visiteur : aucune action de modération", async () => {
+    signOut();
+    seedStats();
+    currentFakePb().seed("recipe_reviews", [RECENT]);
+
+    const target = mountSection({ recipeAuthorId: AUTHOR_ID });
+    await waitForCondition(
+      () => items(target).length === 1,
+      "la liste est rendue",
+      100,
+      flushSync,
+    );
+
+    expect(moderationButtons(target)).toHaveLength(0);
+  });
+
+  it("modération confirmée : retire l'avis d'autrui et rafraîchit l'agrégat", async () => {
+    signIn(AUTHOR_ID, "Auteur");
+    seedStats({ ratingSum: 8, ratingCount: 2, reviewCount: 2 });
+    currentFakePb().seed("recipe_reviews", [RECENT, AUTHOR_REVIEW]);
+
+    const target = mountSection({ recipeAuthorId: AUTHOR_ID });
+    await waitForCondition(
+      () => items(target).length === 2,
+      "les deux avis sont rendus",
+      100,
+      flushSync,
+    );
+
+    // Effet attendu du hook serveur après la suppression.
+    currentFakePb().putRecord(
+      "recipe_stats",
+      makeRecipeStatsRecord({
+        recipe: TEST_RECIPE_ID,
+        ratingSum: 4,
+        ratingCount: 1,
+        reviewCount: 1,
+      }),
+    );
+
+    reviewItem(target, RECENT_ID)
+      .querySelector<HTMLButtonElement>("[data-action='moderate-review']")!
+      .click();
+    flushSync();
+    expect(confirmDialog(target)).not.toBeNull();
+
+    clickDialogButton(target, "Supprimer");
+
+    await waitForCondition(
+      () => currentFakePb().records("recipe_reviews").length === 1,
+      "l'avis modéré est supprimé côté serveur",
+      100,
+      flushSync,
+    );
+    await waitForCondition(
+      () =>
+        normalize(target.querySelector("[data-role='review-count']")) ===
+        "1 avis",
+      "l'agrégat est rafraîchi après la modération",
+      100,
+      flushSync,
+    );
+
+    expect(currentFakePb().records("recipe_reviews")[0].id).toBe(
+      AUTHOR_REVIEW_ID,
+    );
+    expect(items(target).map((item) => item.dataset.reviewId)).toEqual([
+      AUTHOR_REVIEW_ID,
+    ]);
+    expect(toastStub.track).toHaveBeenCalledWith(
+      expect.any(Promise),
+      expect.objectContaining({
+        loading: "Suppression de l'avis...",
+        success: "Avis supprimé",
+      }),
+    );
+  });
+
+  it("modération annulée : aucun retrait", async () => {
+    signIn(AUTHOR_ID, "Auteur");
+    seedStats({ ratingSum: 8, ratingCount: 2, reviewCount: 2 });
+    currentFakePb().seed("recipe_reviews", [RECENT, AUTHOR_REVIEW]);
+
+    const target = mountSection({ recipeAuthorId: AUTHOR_ID });
+    await waitForCondition(
+      () => items(target).length === 2,
+      "les deux avis sont rendus",
+      100,
+      flushSync,
+    );
+
+    reviewItem(target, RECENT_ID)
+      .querySelector<HTMLButtonElement>("[data-action='moderate-review']")!
+      .click();
+    flushSync();
+    clickDialogButton(target, "Annuler");
+
+    expect(confirmDialog(target)).toBeNull();
+    expect(currentFakePb().records("recipe_reviews")).toHaveLength(2);
+    expect(toastStub.track).not.toHaveBeenCalled();
+  });
+
+  it("hors ligne, la modération est refusée sans écriture", async () => {
+    signIn(AUTHOR_ID, "Auteur");
+    seedStats({ ratingSum: 8, ratingCount: 2, reviewCount: 2 });
+    currentFakePb().seed("recipe_reviews", [RECENT, AUTHOR_REVIEW]);
+
+    const target = mountSection({ recipeAuthorId: AUTHOR_ID });
+    await waitForCondition(
+      () => items(target).length === 2,
+      "les deux avis sont rendus",
+      100,
+      flushSync,
+    );
+
+    presence.recordNetwork(false);
+    reviewItem(target, RECENT_ID)
+      .querySelector<HTMLButtonElement>("[data-action='moderate-review']")!
+      .click();
+    flushSync();
+    clickDialogButton(target, "Supprimer");
+
+    expect(toastStub.warning).toHaveBeenCalledWith(OFFLINE_WRITE_MESSAGE, {
+      autoCloseDelay: 3000,
+    });
+    expect(confirmDialog(target)).toBeNull();
+    expect(currentFakePb().records("recipe_reviews")).toHaveLength(2);
+    expect(toastStub.track).not.toHaveBeenCalled();
   });
 });
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatDateRelative } from "$lib/utils/date-helpers";
   import type { RecipeReview } from "$lib/services/pb-reviews";
+  import { Trash2 } from "@lucide/svelte";
   import RatingStars from "./RatingStars.svelte";
 
   interface Props {
@@ -13,6 +14,11 @@
     loading?: boolean;
     /** Échec de lecture : message d'indisponibilité, jamais d'exception. */
     error?: string | null;
+    /** L'identité courante peut modérer les avis des autres (auteur recette). */
+    canModerate?: boolean;
+    /** Identité courante : son propre avis n'est jamais modéré ici. */
+    currentUserId?: string | null;
+    onmoderate?: (review: RecipeReview) => void | Promise<void>;
     onloadmore?: () => void | Promise<void>;
   }
 
@@ -22,6 +28,9 @@
     hasMore = false,
     loading = false,
     error = null,
+    canModerate = false,
+    currentUserId = null,
+    onmoderate,
     onloadmore,
   }: Props = $props();
 
@@ -77,13 +86,27 @@
                 <span class="badge badge-primary badge-sm">Votre avis</span>
               {/if}
             </div>
-            <time
-              class="text-base-content/60 text-xs"
-              datetime={review.created}
-              data-role="review-date"
-            >
-              {formatDateRelative(review.created)}
-            </time>
+            <div class="flex items-center gap-2">
+              <time
+                class="text-base-content/60 text-xs"
+                datetime={review.created}
+                data-role="review-date"
+              >
+                {formatDateRelative(review.created)}
+              </time>
+              {#if canModerate && review.id !== myReview?.id && review.createdBy !== currentUserId}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-square btn-xs text-error"
+                  data-action="moderate-review"
+                  title="Supprimer cet avis"
+                  aria-label={`Supprimer l'avis de ${authorName(review)}`}
+                  onclick={() => onmoderate?.(review)}
+                >
+                  <Trash2 class="size-4" />
+                </button>
+              {/if}
+            </div>
           </div>
 
           {#if (review.rating ?? 0) > 0}

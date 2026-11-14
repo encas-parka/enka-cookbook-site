@@ -5,19 +5,24 @@
   import { recipeReviewsStore } from "$lib/stores/RecipeReviewsStore.svelte";
   import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
-  import type { ReviewInput } from "$lib/services/pb-reviews";
+  import type { RecipeReview, ReviewInput } from "$lib/services/pb-reviews";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import RatingStars from "./RatingStars.svelte";
   import ReviewForm from "./ReviewForm.svelte";
   import ReviewList from "./ReviewList.svelte";
 
   interface Props {
     recipeId: string;
+    /** Auteur de la recette : la règle delete lui ouvre la modération. */
+    recipeAuthorId?: string | null;
   }
 
-  let { recipeId }: Props = $props();
+  let { recipeId, recipeAuthorId = null }: Props = $props();
 
   let saving = $state(false);
   let writeError = $state<string | null>(null);
+  let moderationTarget = $state<RecipeReview | null>(null);
   /** Contexte (identité + recette) déjà chargé — évite tout refetch en boucle. */
   let loadedContext: string | null = null;
 
@@ -45,6 +50,11 @@
       : null,
   );
   const statsUnavailable = $derived(recipeStatsStore.error !== null);
+  const canModerate = $derived(
+    globalState.userId !== null &&
+      recipeAuthorId !== null &&
+      globalState.userId === recipeAuthorId,
+  );
 
   /**
    * Le service lit l'identité dans `pb.authStore`, le store la reçoit par
@@ -126,6 +136,40 @@
       recipeReviewsStore.nextPage(recipeId),
     );
   }
+
+  function requestModeration(review: RecipeReview): void {
+    if (!canModerate || saving) return;
+    moderationTarget = review;
+  }
+
+  async function confirmModeration(): Promise<void> {
+    if (!allowWrite()) {
+      moderationTarget = null;
+      return;
+    }
+    const target = moderationTarget;
+    moderationTarget = null;
+    if (!target) return;
+
+    saving = true;
+    try {
+      await toastService.track(
+        (async () => {
+          await recipeReviewsStore.remove(recipeId, target.id);
+          await recipeStatsStore.refresh(recipeId);
+        })(),
+        {
+          loading: "Suppression de l'avis...",
+          success: "Avis supprimé",
+        },
+      );
+    } catch (err) {
+      // Le toast d'erreur est porté par `track` ; le détail reste en console.
+      console.error("[RecipeReviewsSection] Modération échouée:", err);
+    } finally {
+      saving = false;
+    }
+  }
 </script>
 
 <section class="mt-8 print:hidden" data-section="recipe-reviews">
@@ -173,6 +217,9 @@
     {hasMore}
     {loading}
     error={readError}
+    {canModerate}
+    currentUserId={globalState.userId}
+    onmoderate={requestModeration}
     onloadmore={handleLoadMore}
   />
 
@@ -198,4 +245,15 @@
       </button>
     </div>
   {/if}
+
+  <ConfirmModal
+    isOpen={moderationTarget !== null}
+    title="Supprimer cet avis ?"
+    message="Cet avis sera définitivement supprimé de la recette."
+    variant="danger"
+    confirmLabel="Supprimer"
+    cancelLabel="Annuler"
+    onConfirm={confirmModeration}
+    onCancel={() => (moderationTarget = null)}
+  />
 </section>

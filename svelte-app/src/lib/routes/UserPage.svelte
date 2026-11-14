@@ -3,6 +3,7 @@
   import { route, navigate, p } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { changePassword, updateUserName } from "$lib/services/pb-auth";
+  import NotificationPreferencesCard from "$lib/components/account/NotificationPreferencesCard.svelte";
   import { onMount } from "svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
 
@@ -247,4 +248,9 @@
       </form>
     </div>
   </section>
+
+  <!-- Section 3 : Notifications -->
+  <NotificationPreferencesCard
+    enabled={globalState.user?.notifyRecipeReviews ?? false}
+  />
 </div>

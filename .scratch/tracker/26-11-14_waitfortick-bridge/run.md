@@ -13,6 +13,16 @@ Le helper `waitForCondition` accepte désormais une condition asynchrone
 - Dernier run complet : **195 fichiers / 1514 tests verts, 132,66 s**
   (HEAD `6d414e15`, `/tmp/agents/tests-final-head-2.log`). Le test du harnais
   ajoute 5 cas : canon attendu **195 fichiers / 1519 tests** au portail.
+- Portail de la passe ciblée (HEAD `20016b96`) : **3 runs complets consécutifs
+  verts, 196 fichiers / 1519 tests**, 121,16 s / 124,34 s / 118,40 s
+  (`/tmp/agents/tests-waitfortick-run{1,2,3}.log`). Check complet
+  **223 fichiers / 0 erreur / 0 warning**
+  (`/tmp/agents/check-waitfortick-final.log`).
+- Bilan de conversion : **104 attentes converties** (52 + 23 + 29), **78
+  conservées** (absences, amorçages, souscriptions). Inventaire post-passe :
+  **219** occurrences restantes — 73 positives, 44 d'absence, 94
+  amorçages/autres, 6 déjà conditionnelles. Le résidu vit dans l'entrée de
+  backlog.
 - Check complet : 223 fichiers / 0 erreur / 0 warning (dernier run
   `/tmp/agents/check-flakes-fixed.log`).
 - WIP étranger : `svelte-app/src/lib/components/teamMatos/CatalogItemRow.svelte`
@@ -158,6 +168,37 @@ Commit `6e0d488a` · suites ciblées **4 fichiers / 53 tests verts**
   à HEAD sur les quatre fichiers), aucun fichier de production.
 - WIP étranger (`CatalogItemRow.svelte` modifié, tracker `avis-recettes`
   untracked) laissé intact et hors commit.
+
+## Correctif de revue — ticket 03 (prêt local consommé)
+
+Commit `f1d11da5` (14-11) · suite ciblée **16 tests verts**
+(`/tmp/agents/tests-waitfortick-review-loan-sync.log`) · check complet
+**223/0/0** (`/tmp/agents/check-waitfortick-review-loan-sync.log`).
+
+- **Finding** : les tests d'échec attendaient `waitForTick(5)` après
+  `createLoan`. Si le prêt local n'était pas propagé, `deleteLoan`,
+  `cancelLoan`, `refuseLoan` et `completeLoanWithReturn` lisaient
+  `getLoanById()` sans `eventId`, sautaient `stageLoanRemoval` et les
+  assertions « projections restaurées » passaient sans avoir tenté le retrait
+  (mesuré par la revue avec `getLoanById` forcé à `undefined`).
+- **Correctif** : deux helpers près de `seedAndInitialize` —
+  `waitForLocalLoan` (prêt créé sans event) et `waitForLoanProjection`
+  (`getLoanById().eventId === TEST_EVENT_ID` + 2 lignes de projection) — dont
+  la condition est l'état consommé par l'action, pas un délai. **11 sites** :
+  `updateLoan` succès, liste vidée, échec de projection (`waitForLocalLoan`),
+  deux réponses perdues ; `completeLoanWithReturn` succès et échec ;
+  `deleteLoan` succès et échec ; `refuseLoan` ; `cancelLoan` échec. Les deux
+  réponses perdues, hors liste initiale, consomment aussi le prêt local et
+  sont couvertes pour la même raison.
+- **Vérification** : la précondition établit `eventId` avant l'action, donc la
+  branche `stageLoanRemoval` est exercée par construction ; une mutation du
+  type « `getLoanById` undefined » ferait désormais échouer la condition au
+  lieu de laisser le test vert. Les **7 attentes bornées restantes** sont le
+  seed et les observations **après** action (absences/non-changements),
+  conservées avec leur commentaire. Aucune assertion modifiée.
+- `run.md` porte déjà des ajouts tiers non commités (état du monde, portail) ;
+  ce correctif ne les touche pas et n'est pas commité ici. Claim de revue
+  laissé actif.
 
 ## Constats différés
 

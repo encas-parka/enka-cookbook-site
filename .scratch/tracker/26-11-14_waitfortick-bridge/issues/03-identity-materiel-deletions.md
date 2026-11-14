@@ -48,3 +48,10 @@ Log : `/tmp/agents/tests-waitfortick-identity-materiel.log`.
 Commit `6e0d488a` (14-11). 29 attentes converties, 36 conservées ; détail et
 écarts d'estimation dans `.scratch/tracker/26-11-14_waitfortick-bridge/run.md`
 § Ticket 03.
+
+## Correctif de revue
+
+Commit `f1d11da5` (14-11). Préconditions d'action extraites en helpers
+`waitForLocalLoan` / `waitForLoanProjection` : les chemins d'échec attendent
+le prêt local (et sa projection) consommé par l'action, plus un délai. Détail :
+`run.md` § Correctif de revue — ticket 03.

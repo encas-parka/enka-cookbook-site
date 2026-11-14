@@ -365,15 +365,15 @@ Canon attendu au prochain run complet : **201 fichiers / 1579 tests** (198/1547 
 
 | Vérification | Mesure |
 | --- | --- |
-| `bunx vitest run src/lib/components/reviews` | exit 0 — 3 fichiers / 31 tests verts (9,26 s) (`/tmp/agents/tests-reviews-ui-detail.log`) |
-| `cd svelte-app && bun run check` | exit 0 — 227 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-ui-t05.log`) |
+| `bunx vitest run src/lib/components/reviews` | exit 0 — 3 fichiers / 32 tests verts (9,67 s) (`/tmp/agents/tests-reviews-ui-detail-fix.log`) |
+| `cd svelte-app && bun run check` | exit 0 — 227 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-ui-t05-fix.log`) |
 | `bun fmt` (9 fichiers du diff) | 0 reformaté |
-| `bun run check:cycles` | exit 0 — 563 fichiers (226 `.svelte`), 4 SCC tolérés, aucun nouveau cycle (`/tmp/agents/cycles-reviews-ui-t05.log`) |
+| `bun run check:cycles` | exit 0 — 563 fichiers (226 `.svelte`), 4 SCC tolérés, aucun nouveau cycle (`/tmp/agents/cycles-reviews-ui-t05-fix.log`) |
 | `git show --stat` | `855760f7` 3 fichiers (étoiles, liste, test liste) ; `0d2e8fd1` 7 fichiers (formulaire, section, page, stub, tests, doc client) ; aucun fichier étranger |
 
-Canon attendu au prochain run complet : **204 fichiers / 1610 tests** (201/1579 + 3 fichiers / 31 tests). Suite complète laissée au portail.
+Canon attendu au prochain run complet : **204 fichiers / 1611 tests** (201/1579 + 3 fichiers / 32 tests). Suite complète laissée au portail.
 
-**Commits.** `855760f7` (lecture : étoiles + liste), `0d2e8fd1` (écriture : formulaire + section + insertion page + doc), puis le commit tracker de clôture.
+**Commits.** `855760f7` (lecture : étoiles + liste), `0d2e8fd1` (écriture : formulaire + section + insertion page + doc), `8d594b12` (correctif : remontage du formulaire au changement de recette), puis le commit tracker de clôture.
 
 **Écarts / pièges.**
 
@@ -384,5 +384,6 @@ Canon attendu au prochain run complet : **204 fichiers / 1610 tests** (201/1579 
 - Les assertions de toast portent sur les options passées à `toastStub.track` (le stub est transparent : il ne simule pas la mise à jour succès/erreur du vrai service).
 - `rating` d'un avis sans note est `0` : la fixture `makeRecipeReviewRecord` a un défaut à 4, les tests qui veulent un commentaire seul doivent l'écraser explicitement (piège rencontré et corrigé dans `ReviewList.test.ts`).
 - La moyenne affichée peut précéder le chargement des stats d'une recette créée après le chargement complet du store (TTL 60 s) ; toute écriture d'avis passe par `refresh(recipeId)`, qui la corrige.
+- Le formulaire est remonté par `{#key recipeId}` dans la section : sans cela, un brouillon dirty restait affiché après une navigation vers une autre recette (le garde-fou `dirty` de la resynchronisation aurait refusé de l'écraser). Le test de changement de recette épingle ce contrat.
 
 **Pointeurs durables.** Contrat client (double identité authStore/store, rechargement de « mon avis » sur cache frais, orchestration écriture → `RecipeStatsStore.refresh`) : `docs/pocketbase_collections.md` § Collections `recipe_reviews` et `recipe_stats` — « Contrat client ».

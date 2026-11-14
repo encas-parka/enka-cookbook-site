@@ -1,22 +1,25 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 08** : `5431a366` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 08** : `8fa5c676` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
 > **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
 > **État à la clôture de 08** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** ; l'instance jetable du probe 08 (8091) a été arrêtée et sa copie purgée. Le critère impression du ticket 05 reste `[!]` (passe humaine, ticket 09).
 
 ## 1. État du monde (vérifié)
 
-- HEAD `2cfb20dd` (`chore(tracker): close 06 rating badge`) ; arbre propre, index vide, `.scratch/wip/` vide.
-- Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; les tickets 01 à 06 sont clos.
+- HEAD `8fa5c676` (`chore(tracker): close 08 daily digest`) ; arbre propre, index vide, `.scratch/wip/` vide.
+- Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; les tickets 01 à 08 sont clos.
 - **Canon de vérification** (une exécution par question) :
 
 | Commande | Log | Verdict |
 | --- | --- | --- |
 | `cd svelte-app && bun run test` | `/tmp/agents/tests-reviews-canon.log` | exit 0 — **196 fichiers / 1519 tests verts**, 122,99 s |
 | `cd svelte-app && bun run check` | `/tmp/agents/check-reviews-canon.log` | exit 0 — **223 fichiers, 0 erreur, 0 warning** (`svelte-check-native` + `tsc`) |
+| `cd svelte-app && bun run test` (final) | `/tmp/agents/tests-reviews-full-head.log` | exit 0 — **208 fichiers / 1632 tests verts**, 100,72 s (HEAD `8fa5c676`) |
+| `cd svelte-app && bun run check` (final) | `/tmp/agents/check-reviews-t08-t1.log` | exit 0 — **228 fichiers, 0 erreur, 0 warning** |
+| `bun run check` (racine) | `/tmp/agents/check-reviews-root-after-stub-fix.log` | exit 0 — filet TS vert après l'annotation du stub |
 
-- **Delta après 06** : +10 fichiers de test / +97 tests (tickets 02, 04, 05, 06) → au prochain run complet, canon attendu **206 fichiers / 1616 tests**.
+- **Canon final mesuré** : 208 fichiers / 1632 tests, check complet 228/0/0, check racine vert. Le ticket 09 ne touche que des docs : pas de nouveau run complet nécessaire, le portail final fait foi.
 
 - **PocketBase** : binaire `0.41.1` ; `pocketbase/pb_data/data.db` présent ; le serveur **est arrêté** depuis le ticket 01 (instance 8090 stoppée pour appliquer la migration). Relancer `bun run dev:pb` avant toute passe runtime.
 - **SDK** : `pocketbase@0.28.1` (`svelte-app/package.json`).

@@ -1,8 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 /**
- * Tombstones `deletions` — hooks `onRecordAfterDeleteSuccess` (ADR 0006,
- * spec §8.1, ticket 11).
+ * Tombstones `deletions` — hooks `onRecordAfterDeleteSuccess` (ADR 0006).
  *
  * PocketBase n'a aucun tracking natif des deletes : un hard delete pendant une
  * coupure SSE laisse des lignes fantômes locales. Chaque collection syncée
@@ -45,6 +44,7 @@ onRecordAfterDeleteSuccess(function (e) {
     users: users,
     teams: teamsArray,
   });
+  e.next();
 }, "events");
 
 // --- products / purchases / event_materiel / event_todos : event ---
@@ -53,6 +53,7 @@ onRecordAfterDeleteSuccess(function (e) {
   tombstones.createTombstone("products", e.record.id, {
     event: e.record.getString("eventId"),
   });
+  e.next();
 }, "products");
 
 onRecordAfterDeleteSuccess(function (e) {
@@ -60,6 +61,7 @@ onRecordAfterDeleteSuccess(function (e) {
   tombstones.createTombstone("purchases", e.record.id, {
     event: e.record.getString("eventId"),
   });
+  e.next();
 }, "purchases");
 
 onRecordAfterDeleteSuccess(function (e) {
@@ -67,6 +69,7 @@ onRecordAfterDeleteSuccess(function (e) {
   tombstones.createTombstone("event_materiel", e.record.id, {
     event: e.record.getString("eventId"),
   });
+  e.next();
 }, "event_materiel");
 
 onRecordAfterDeleteSuccess(function (e) {
@@ -74,6 +77,7 @@ onRecordAfterDeleteSuccess(function (e) {
   tombstones.createTombstone("event_todos", e.record.id, {
     event: e.record.getString("eventId"),
   });
+  e.next();
 }, "event_todos");
 
 // --- teamdocs : teams et/ou event ---
@@ -84,6 +88,7 @@ onRecordAfterDeleteSuccess(function (e) {
     teams: teamId ? [teamId] : [],
     event: e.record.getString("eventId"),
   });
+  e.next();
 }, "teamdocs");
 
 // --- materiel : users et/ou teams (ownerUser / teamId) ---
@@ -95,6 +100,7 @@ onRecordAfterDeleteSuccess(function (e) {
     users: ownerUser ? [ownerUser] : [],
     teams: teamId ? [teamId] : [],
   });
+  e.next();
 }, "materiel");
 
 // --- materiel_loan : users et/ou teams (borrowerUser / ownerId), PAS event ---
@@ -106,6 +112,7 @@ onRecordAfterDeleteSuccess(function (e) {
     users: borrowerUser ? [borrowerUser] : [],
     teams: ownerId ? [ownerId] : [],
   });
+  e.next();
 }, "materiel_loan");
 
 // --- share_links : users (auteur-only) ---
@@ -115,22 +122,26 @@ onRecordAfterDeleteSuccess(function (e) {
   tombstones.createTombstone("share_links", e.record.id, {
     users: createdBy ? [createdBy] : [],
   });
+  e.next();
 }, "share_links");
 
 // --- recipes / ingredients / categories : publicData ---
 onRecordAfterDeleteSuccess(function (e) {
   var tombstones = require(__hooks + "/lib/tombstones.js");
   tombstones.createTombstone("recipes", e.record.id, { publicData: true });
+  e.next();
 }, "recipes");
 
 onRecordAfterDeleteSuccess(function (e) {
   var tombstones = require(__hooks + "/lib/tombstones.js");
   tombstones.createTombstone("ingredients", e.record.id, { publicData: true });
+  e.next();
 }, "ingredients");
 
 onRecordAfterDeleteSuccess(function (e) {
   var tombstones = require(__hooks + "/lib/tombstones.js");
   tombstones.createTombstone("categories", e.record.id, { publicData: true });
+  e.next();
 }, "categories");
 
 // --- Purge 90 jours (aligné epochFilter) ---

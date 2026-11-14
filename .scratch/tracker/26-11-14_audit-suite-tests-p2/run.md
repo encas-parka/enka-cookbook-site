@@ -15,6 +15,9 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
   post-configuration **194 fichiers / 1508 verts, 151,00 s**
   (`/tmp/agents/tests-pool-threads.log`) ; A/B contrôlé du 14-11 : 155,8 →
   121,9 s, l'écart du run frais relevant du bruit machine.
+- Canon post-ticket 02 : **194 fichiers / 1509 tests verts, 120,64 s** — le
+  test de garde de `MaterielForm` ajoute un cas
+  (`/tmp/agents/tests-ticket02-full-rerun.log`).
 - Variante rejetée : `--no-isolate` = 38,07 s mais **26 fichiers / 84 tests
   rouges** (`/tmp/agents/tests-no-isolate.log`).
 - Typecheck : `cd svelte-app && bun run check` (svelte-check-native + tsc).
@@ -68,11 +71,20 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 | # | Ticket | État |
 |---|---|---|
 | 01 | `issues/01-cout-execution.md` | résolu (`5ae5c0f6`) |
-| 02 | `issues/02-surfaces-mortes.md` | ouvert |
+| 02 | `issues/02-surfaces-mortes.md` | résolu (`e9550767`, `809d2335`) |
 | 03 | `issues/03-event-documents-bloc.md` | ouvert |
 | 04 | `issues/04-selecteurs-parcours.md` | ouvert |
 | 05 | `issues/05-fabrique-events-store.md` | ouvert |
 
 ## Constats différés
 
-Aucun à la base.
+- Aucun à la base.
+- **Flakes sous charge (ticket 02, mesurés)** : au premier run complet
+  post-ticket, 2 tests hors zone ont échoué — `LoansPage.journey.test.ts`
+  (« l'annulation ... persiste canceled », texte « Annulée » absent) et
+  `pb-sync-fullchain.test.ts` (« ingredients ... 845 records », 0 observé).
+  Tous deux verts au rejeu isolé (13/13,
+  `/tmp/agents/tests-ticket02-failures-isolated.log`) et au run complet
+  rejoué (194/1509, `/tmp/agents/tests-ticket02-full-rerun.log`) : flake de
+  charge, pas une régression du ticket. À reproductibiliser avant classement
+  dans l'inventaire de flakes du run.

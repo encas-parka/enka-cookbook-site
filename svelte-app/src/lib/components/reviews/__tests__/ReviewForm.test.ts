@@ -173,10 +173,39 @@ describe("ReviewForm — préremplissage et édition", () => {
 
     expect(textarea(target).value).toBe("Très bon");
     expect(star(target, 3).getAttribute("aria-pressed")).toBe("true");
-    expect(saveButton(target).disabled).toBe(false);
+    expect(saveButton(target).disabled).toBe(true);
     expect(
       target.querySelector("[data-action='delete-review']"),
     ).not.toBeNull();
+  });
+
+  it("en édition, le save reste désactivé tant que rien n'a changé", () => {
+    const target = mountForm({
+      review: review({ rating: 3, comment: "Très bon" }),
+    }).target;
+
+    expect(saveButton(target).disabled).toBe(true);
+
+    // Un blanc ajouté ne rend pas le formulaire dirty (commentaire trimé).
+    setComment(target, "Très bon  ");
+    expect(saveButton(target).disabled).toBe(true);
+
+    setComment(target, "Très bon !");
+    expect(saveButton(target).disabled).toBe(false);
+
+    setComment(target, "Très bon");
+    expect(saveButton(target).disabled).toBe(true);
+
+    star(target, 4).click();
+    flushSync();
+    expect(saveButton(target).disabled).toBe(false);
+
+    // Retour à la note d'origine : plus de modification.
+    star(target, 4).click();
+    flushSync();
+    star(target, 3).click();
+    flushSync();
+    expect(saveButton(target).disabled).toBe(true);
   });
 
   it("un avis chargé après le rendu préremplit le formulaire vierge", () => {

@@ -28,8 +28,19 @@
   /** Avis dont les champs sont le reflet ; `null` = formulaire vierge. */
   let syncedReviewId: string | null = null;
 
-  const canSubmit = $derived(!saving && (rating > 0 || comment.trim() !== ""));
   const isEdit = $derived(review !== null);
+
+  /** Les champs diffèrent-ils de l'état synchronisé (commentaire trimé) ? */
+  function fieldsDirty(): boolean {
+    return (
+      rating !== baseline.rating || comment.trim() !== baseline.comment.trim()
+    );
+  }
+
+  const dirty = $derived(fieldsDirty());
+  const canSubmit = $derived(
+    !saving && (rating > 0 || comment.trim() !== "") && (!isEdit || dirty),
+  );
 
   /**
    * « Mon avis » arrive du store après le premier rendu. On resynchronise
@@ -41,9 +52,7 @@
     const currentId = current?.id ?? null;
     if (currentId === syncedReviewId) return;
     untrack(() => {
-      const currentDirty =
-        rating !== baseline.rating || comment !== baseline.comment;
-      if (currentDirty) return;
+      if (fieldsDirty()) return;
       syncedReviewId = currentId;
       const next: ReviewInput = {
         rating: current?.rating ?? 0,

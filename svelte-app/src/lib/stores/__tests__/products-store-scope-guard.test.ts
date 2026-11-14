@@ -11,12 +11,14 @@
  * que le ré-armement du scope courant fonctionne.
  */
 
-vi.mock("$lib/stores/EventsStore.svelte", () => ({
-  eventsStore: {
+vi.mock("$lib/stores/EventsStore.svelte", async () => {
+  const { mockEventsStoreModule } =
+    await import("$lib/stores/__tests__/harness/mock-events-store");
+  return mockEventsStoreModule({
     getEventById: vi.fn(),
     initialize: vi.fn(),
-  },
-}));
+  });
+});
 
 vi.mock("$lib/stores/RecipesStore.svelte", () => ({
   recipesStore: {

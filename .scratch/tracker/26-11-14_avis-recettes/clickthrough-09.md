@@ -32,7 +32,7 @@ n'a été créée en base avant la passe ; les fixtures créées en cours de rou
 | 4 | Utilisateur : édition de l'avis | **Coché** | 5 étoiles + commentaire corrigé → « 5,0/5 », API `5/1/1`, pas de doublon |
 | 5 | Utilisateur : suppression de l'avis | **Coché** | confirmation acceptée → état vide restauré, 0 avis en API, ligne `recipe_stats` conservée à `0/0/0` |
 | 6 | Deux utilisateurs : voisinage de la fiche | **Coché** | ghald voit l'avis de Marion ; son avis à 2 étoiles donne « 2,5/5 / 2 notes / 2 avis », son avis est épinglé, API `5/2/2` avec deux auteurs |
-| 7 | Auteur de recette : modération d'un avis | **Partiel** | aucune affordance UI sur l'avis d'autrui ; suppression par ghald via l'API → `204`, stats `2/1/1`, puis « 2,0/5 / 1 avis » après rechargement. Finding **P1** |
+| 7 | Auteur de recette : modération d'un avis | **Corrigé en revue, humain à rejouer** | la règle serveur autorisait déjà (`204`, stats `2/1/1`) ; l'UI manquait. `b10c867d` ajoute l'action sur l'avis d'autrui pour l'auteur de la recette (`ConfirmModal`, `allowWrite`, `remove` + `refresh`) et 6 tests composants. Rejouer la suppression à l'écran. |
 | 8 | Toggle de notification | **Coché** | Marion off→on : case cochée, DB `notifyRecipeReviews=1` + curseur posé ; ghald on→off : DB `1` puis `0`, curseur re-posé. Retour de Marion à off fait en cleanup admin |
 | 9 | Badge de note sur les cartes | **Coché** | `/recipe` : 1 badge sur 24 cartes, texte « 2,5 (2) », uniquement la recette notée ; aucune requête depuis la carte |
 | 10 | Mobile | **[!] humain** | agent : viewport 390×844, `scrollWidth=390` (pas de débordement), section 364 px, moyenne et compteur visibles ; captures ci-dessous. Qualité visuelle à rejouer à l'écran |
@@ -40,7 +40,7 @@ n'a été créée en base avant la passe ; les fixtures créées en cours de rou
 | 12 | Cron / email | **[-] exclu** | `ENKA_REVIEW_DIGEST_ENABLED` absent en dev : aucun envoi. Contenu et curseur couverts par les tests purs + probe 08 |
 | 13 | Non-régression `recipes.updated` | **Coché** | inchangé à `2026-05-21 10:04:59.902Z` après création, édition, suppression et modération |
 
-**Compte** : 9 cochés, 1 partiel (P1), 2 points humains `[!]`, 1 exclusion.
+**Compte** : 9 cochés, P1 corrigé en revue (humain à rejouer), 3 points humains `[!]` (mobile, impression, navigateur croisé), 1 exclusion.
 Aucun blocage pilote : tous les gestes prévus ont été exécutés dans Chromium.
 
 ## Détail des preuves
@@ -89,7 +89,7 @@ Mesures agent : viewport 390×844, `scrollWidth=390`, section de 364 px, moyenne
 
 ## Findings
 
-### P1 — La modération par l'auteur n'a pas d'affordance UI
+### P1 — La modération par l'auteur n'a pas d'affordance UI (corrigé en revue par `b10c867d`)
 
 - **Constat** : `RecipeReviewsSection.svelte` ne passe à `ReviewForm` que `myReview` ; `ReviewList.svelte` ne porte aucune action. Un auteur de recette ne peut donc pas supprimer l'avis d'un autre utilisateur depuis l'interface, alors que la règle `delete` de `recipe_reviews` l'autorise (`createdBy = auth || recipe.createdBy = auth`) et que la suppression API répond `204`.
 - **Impact** : l'histoire utilisateur 30 de la spec (« supprimer un avis inapproprié sur ma recette ») n'est pas couverte ; la modération exige l'API ou l'Admin UI.
@@ -106,7 +106,7 @@ Mesures agent : viewport 390×844, `scrollWidth=390`, section de 364 px, moyenne
 1. **Mobile réel** — rejouer `/recipe/accras-de-patate-douce_9ap8enawymli` sur un appareil ou en DevTools responsive (390×844) : lisibilité de la moyenne, retour à la ligne du commentaire, place du compteur de notes dans le badge, absence de débordement. Commande : `cd svelte-app && bun run dev` + `bun run dev:pb`.
 2. **Impression réelle** — sur la même fiche, `Ctrl+P` (ou Aperçu avant impression) : la section « Avis et notes » doit être absente. Le contrat `print:hidden` est posé sur la racine et l'émulation média le confirme (`display:none`), mais le rendu papier réel reste à voir.
 3. **Navigateur croisé** — la passe agent est Chromium uniquement ; rejouer les sections 1–9 dans Firefox (ou Safari) si le support multi-navigateur est requis pour la release.
-4. **Modération** — après l'entrée backlog P1, rejouer la suppression d'un avis d'autrui par l'auteur de la recette depuis l'UI (confirmation et toast inclus).
+4. **Modération** — la correction `b10c867d` ajoute l'affordance ; rejouer la suppression d'un avis d'autrui par l'auteur de la recette depuis l'UI (confirmation et toast inclus).
 
 ## Logs et scripts
 

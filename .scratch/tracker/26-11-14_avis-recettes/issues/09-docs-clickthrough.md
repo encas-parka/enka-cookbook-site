@@ -42,8 +42,8 @@ Préparer la checklist depuis les user stories (visiteur, deux utilisateurs, aut
 
 ## Résultat
 
-- Finding **P1** : la modération par l'auteur n'a pas d'affordance UI alors que la règle serveur répond `204` ; backlog `26-11-14_bug_moderation-avis-sans-ui.md`. Aucune correction dans ce ticket.
-- Passe agent : 9 cochés, 1 partiel (P1), 2 points humains `[!]`, 1 exclusion (cron/email). Base dev restaurée à son état initial.
+- Finding **P1** : la modération par l'auteur n'a pas d'affordance UI alors que la règle serveur répond `204` ; backlog `26-11-14_bug_moderation-avis-sans-ui.md`. **Résolu en revue** par `b10c867d` (action sur l'avis d'autrui pour l'auteur, `ConfirmModal`, 6 tests composants) ; l'entrée backlog est supprimée.
+- Passe agent : 9 cochés, P1 résolu en revue, 3 points humains `[!]` (mobile réel, impression réelle, navigateur croisé), 1 exclusion (cron/email). Base dev restaurée à son état initial. Rejouer la modération à l'écran pendant la passe humaine.
 - Rapport de run : § 20.
 
 ## Validation
@@ -53,4 +53,4 @@ bun run check:app
 cd svelte-app && bun run test
 ```
 
-Log : `/tmp/agents/tests-reviews-final.log`.
+Logs : `/tmp/agents/tests-reviews-full-head.log` (208 fichiers / 1632 tests), `/tmp/agents/check-reviews-t08-t1.log` (228 fichiers, 0/0), `/tmp/agents/check-reviews-root-after-stub-fix.log` (check racine). Docs uniquement : le canon du HEAD code fait foi ; les correctifs de revue ajoutent des tests (voir `run.md` § 21).

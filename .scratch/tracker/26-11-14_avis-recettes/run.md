@@ -81,7 +81,7 @@ Tous les symboles et fichiers cités par les notes existent et jouent le rôle a
 | `validate-migration` itère seulement sa liste `COLLECTIONS` ; une collection hors liste est ignorée (pas de contrôle d'exhaustivité) | `scripts_dev/validate-migration.ts::COLLECTIONS` | mesuré |
 | Patrons de migration : collection complète (`new Collection`), champs (`fields.add`), index (`collection.indexes = next`) | `1793600000_deletions_collection.js`, `1791278601_teams_fields.js`, `1791333000_query_indexes.js` | mesuré |
 | `recipes.draft` est un booléen ; id de collection `pbc_842702175` | snapshot `1791277647_collections_snapshot.js`, `pb-generated.ts` | mesuré |
-| `recipe_reviews` et `recipe_stats` sont absentes de `pb-generated.ts` | `svelte-app/src/lib/types/pb-generated.ts` | mesuré |
+| À la base `3f5f37dc`, `recipe_reviews` et `recipe_stats` étaient absentes de `pb-generated.ts` ; présentes depuis le ticket 01 (`9a10b487`) | `svelte-app/src/lib/types/pb-generated.ts` | mesuré |
 
 ### Hooks, email, probes et harnais
 
@@ -89,7 +89,7 @@ Tous les symboles et fichiers cités par les notes existent et jouent le rôle a
 | --- | --- | --- |
 | Cron enregistré au top-level ; helpers chargés par `require(__hooks + "/lib/…")` **dans** le handler | `tombstones.pb.js::cronAdd("purge_deletions", …)` | mesuré |
 | `teams-owners-guard` lit `e.record.original()` et appelle `e.next()` ; `materiel-delete-guard` fait `$app.save` puis `e.next()` ; `teams-resync-events` (AfterUpdateSuccess) appelle `e.next()` | hooks cités | mesuré |
-| Les handlers `onRecordAfterDeleteSuccess` de `tombstones.pb.js` **n'appellent pas** `e.next()` | `tombstones.pb.js` | mesuré |
+| Les 12 handlers `onRecordAfterDeleteSuccess` de `tombstones.pb.js` appellent désormais `e.next()` (corrigé au close, voir § 10) | `tombstones.pb.js` | mesuré |
 | `mailer.getSenderAddress` lève une `InternalServerError` hors du `try` de `sendEmail` ; une erreur SMTP d'envoi retourne `{ ok: false }` | `pb_hooks/lib/mailer.js` | mesuré |
 | `email-templates.js` exporte `buildInvitationEmail`, `buildTeamInvitationEmail`, `escapeHtml` — **pas** `getBaseUrl` | `pb_hooks/lib/email-templates.js` (`module.exports`) | mesuré |
 | Le probe T19 refuse explicitement le port 8090 et exige une URL jetable | `scripts_dev/probe-t19-materiel-delete.ts` | mesuré |
@@ -104,7 +104,7 @@ Tous les symboles et fichiers cités par les notes existent et jouent le rôle a
 | --- | --- |
 | ADR « 0012 » pour la feature | **0012 est pris** (`docs/adr/0012-teams-sync-participant.md`) ; le prochain libre est **0013** (aucun fichier `0013*`). Le ticket 09 est déjà corrigé. |
 | `docs/adr/0004-component-tests.md` | Le fichier réel est `docs/adr/0004-component-tests-ui-contracts.md` (trois occurrences dans les notes). |
-| « Le projet n'appelle pas `e.next()` ; suivre ce pattern local » | **Faux** : `teams-owners-guard`, `materiel-delete-guard` et `teams-resync-events` appellent `e.next()`. Seuls les handlers `AfterDeleteSuccess` de `tombstones.pb.js` l'omettent. Le skill impose `e.next()` dans les hooks chaînables, y compris `AfterCreateSuccess`/`AfterUpdateSuccess` ; l'appeler même sur une sortie anticipée. |
+| « Le projet n'appelle pas `e.next()` ; suivre ce pattern local » | **Faux** : `teams-owners-guard`, `materiel-delete-guard` et `teams-resync-events` appellent `e.next()`. Les handlers `AfterDeleteSuccess` de `tombstones.pb.js` l'omettaient ; corrigé au close. Le skill impose `e.next()` dans les hooks chaînables, y compris `AfterCreateSuccess`/`AfterUpdateSuccess` ; l'appeler même sur une sortie anticipée. |
 | `getBaseUrl` utilisable depuis `email-templates.js` | `getBaseUrl` est **interne** et n'est pas exporté. |
 | `UserPage` : nom L108-151, mot de passe L153-198, conteneur L200 | Sections déplacées : nom = bloc `<!-- Section 1 : Nom d'utilisateur -->`, mot de passe = `<!-- Section 2 : Mot de passe -->`, fermeture du conteneur après la section 2. Ancrer par ces symboles. |
 | `GlobalState.openAuthModal` L820-855 | La méthode commence à L844 (fin de bloc inchangée). |
@@ -149,7 +149,7 @@ Les `FAIL`/`failed` présents dans le log de tests sont des sorties `stdout` de 
 ## 7. Pièges
 
 - **JSVM** : ES5 (`var`, `function`, pas d'arrow), handler sérialisé isolément → `require(__hooks + "/lib/…")` **dans** le handler. Un champ JSON lu par `record.get()` peut arriver en `[]uint8` (mesuré sur `materiel-delete-guard`) ; non concerné en V1, à reprendre pour les likes.
-- **Chaîne de hooks** : `e.next()` est requis dans les hooks chaînables (`onRecordCreate`, `onRecordUpdateRequest`, `onRecordAfterCreateSuccess`, `onRecordAfterUpdateSuccess`), y compris sur une sortie anticipée. La consigne des notes « ne pas appeler `e.next()` » est fausse et casserait la création/l'édition.
+- **Chaîne de hooks** : `e.next()` est requis dans les hooks chaînables (`onRecordCreate`, `onRecordUpdateRequest`, `onRecordAfterCreateSuccess`, `onRecordAfterUpdateSuccess`, `onRecordAfterDeleteSuccess`), y compris sur une sortie anticipée. La consigne des notes « ne pas appeler `e.next()` » est fausse et casserait la création/l'édition.
 - **Transaction** : dans un hook exécuté dans la transaction du save, écrire avec `e.app` (transactionnel), pas avec `$app` (risque de deadlock). `$app.save`/`$app.delete` existent dans les hooks *before* du projet, mais l'agrégat en `AfterSuccess` est précisément le cas signalé par le skill.
 - **Opérateurs** : `?=` est cassé dans ce projet ; utiliser `=` pour les relations mono et `~` pour les multi, comme les règles existantes.
 - **Textes** : `max: 0` applique 5000 par défaut ; poser `comment.max = 2000` explicitement.
@@ -188,7 +188,7 @@ Aucun doublon de ticket ; les recouvrements 01/09 (doc de schéma puis relecture
 
 ## 10. Constats différés
 
-- `?` **`tombstones.pb.js` omet `e.next()` dans ses handlers `AfterDeleteSuccess`.** Cela fonctionne aujourd'hui car il n'y a qu'un handler par collection, mais un second handler serait silencieusement ignoré. À aligner sur le skill lors d'une prochaine touche à ce fichier.
+- **`tombstones.pb.js` — corrigé au close.** Les 12 handlers `onRecordAfterDeleteSuccess` appellent désormais `e.next()` ; la règle durable « tous les hooks chaînables appellent `e.next()` » est vraie. Commit de housekeeping du close.
 - **Dette légère (non taggée)** : l'index ADR de `AGENTS.md` s'arrête à 0011 alors que `docs/adr/0012-teams-sync-participant.md` existe ; celui de `docs/agents/domain.md` est à jour. Correction de housekeeping au close.
 - **Dette légère (non taggée)** : la liste « Hooks JSVM actifs » de `docs/pocketbase_collections.md` est plus courte que le tableau des hooks du même document (elle omet `leave-team`, `lookup-user(s)`, `teams-resync`, `teams-owners`, `materiel-delete-guard`, `tombstones`). À corriger opportunément lors de la passe doc des tickets 03/08.
 - `S2` **Digest en production** : le cron exige `ENKA_REVIEW_DIGEST_ENABLED=1`, `ENKA_BASE_URL`, un sender SMTP configuré et un `TZ` de conteneur documenté. À porter dans la checklist de déploiement (1.8 / Dokploy), pas dans ce run.
@@ -529,7 +529,7 @@ Canon attendu au prochain run complet : **208 fichiers / 1632 tests** (207/1621 
 
 **Passe click-through agent.** Gate : `.scratch/tracker/26-11-14_avis-recettes/clickthrough-09.md`. Navigateur : Chromium 1243 via Playwright-core 1.64.0 (headless), app `localhost:5173`, PB `127.0.0.1:8090`. Scénario : visiteur (moyenne + liste + état vide + CTA), Marion (connexion par le CTA, création 4 étoiles, édition 5 étoiles, suppression), ghald (voisinage et second avis), badge sur la liste, toggle de notification des deux comptes. Résultat : **9 cochés, 1 partiel, 2 points humains `[!]`, 1 exclusion** (cron/email).
 
-**Finding P1 — modération par l'auteur sans affordance UI.** La règle `delete` de `recipe_reviews` autorise le créateur de la recette (`createdBy = auth || recipe.createdBy = auth`) et la suppression API par ghald d'un avis de Marion répond `204` (stats recalculées `2/1/1`). Mais `ReviewList` n'expose aucune action sur l'avis d'autrui et `RecipeForm` n'est monté que pour `myReview` : l'histoire utilisateur 30 de la spec n'est pas couverte à l'écran. Consigné au backlog : `.scratch/tracker/backlog/26-11-14_bug_moderation-avis-sans-ui.md` (`bug`, `decision-produit`, `soon`). Aucune correction dans ce ticket docs, conformément au périmètre.
+**Finding P1 — modération par l'auteur sans affordance UI.** La règle `delete` de `recipe_reviews` autorise le créateur de la recette (`createdBy = auth || recipe.createdBy = auth`) et la suppression API par ghald d'un avis de Marion répond `204` (stats recalculées `2/1/1`). Mais `ReviewList` n'expose aucune action sur l'avis d'autrui et `ReviewForm` n'est monté que pour `myReview` : l'histoire utilisateur 30 de la spec n'est pas couverte à l'écran. Consigné au backlog puis **résolu en revue** : `b10c867d` ajoute l'action sur l'avis d'autrui (auteur de la recette uniquement), avec `ConfirmModal`, `allowWrite`, `remove` + `refresh` et 6 tests composants. L'entrée backlog est supprimée ; les points humains restants (mobile, impression, navigateur croisé) sont inchangés.
 
 **Points humains restants `[!]`.** (1) Mobile réel : lisibilité de la moyenne, commentaire long, compteur du badge, absence de débordement — l'agent a mesuré 390×844 sans débordement (`scrollWidth=390`) et laissé des captures, mais le rendu visuel reste humain. (2) Impression réelle : `print:hidden` confirmé en émulation (`display:none`), aperçu papier à rejouer (`Ctrl+P`). (3) Navigateur croisé : passe agent Chromium uniquement ; rejouer dans Firefox si requis. (4) Après l'incrément P1, rejouer la modération depuis l'UI.
 

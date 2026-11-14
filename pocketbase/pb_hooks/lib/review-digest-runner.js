@@ -15,10 +15,11 @@
  *   - curseur (`users.recipeReviewsNotifiedAt`) absent ou illisible → traité
  *     comme `runStart` : au plus le run en cours, jamais de rattrapage
  *     historique massif ;
- *   - compte sans email réel ignoré (les comptes de migration n'ont pas
- *     d'adresse) ; préférence désactivée → aucun email mais curseur avancé
- *     (le toggle remet déjà le curseur à maintenant ; ceci couvre les
- *     activations hors UI) ;
+ *   - la requête users ne ramène que les comptes à email réel et à préférence
+ *     active (`email != "" && notifyRecipeReviews = true`) ; une garde
+ *     défensive double le filtre. Le toggle de « Mon compte » remet le curseur
+ *     à maintenant à l'activation ; une activation hors UI avec un curseur
+ *     absent est traitée comme `runStart` ;
  *   - aucun avis éligible → aucun email, curseur avancé ;
  *   - un seul email par auteur et par run, groupé par recette ; les avis de
  *     l'auteur sont exclus par `selectReviewsForDigest` ;
@@ -313,7 +314,13 @@ function runReviewDigest(options) {
 
   var users;
   try {
-    users = listRecords(app, "users", 'email != ""', {}, "id");
+    users = listRecords(
+      app,
+      "users",
+      'email != "" && notifyRecipeReviews = true',
+      {},
+      "id",
+    );
   } catch (err) {
     summary.failures++;
     log(logger, "error", "review digest: lecture users echouee", {
@@ -326,12 +333,11 @@ function runReviewDigest(options) {
     var user = users[u];
     var email = user.getString("email");
     if (!email) continue;
-    summary.users++;
 
-    if (!user.getBool("notifyRecipeReviews")) {
-      advanceCursor(app, user, runStart, logger, summary);
-      continue;
-    }
+    // La requête filtre déjà les préférences off ; garde défensive pour un
+    // faux app de test qui ignorerait le filtre ou un filtre ajusté.
+    if (!user.getBool("notifyRecipeReviews")) continue;
+    summary.users++;
 
     try {
       processUser(

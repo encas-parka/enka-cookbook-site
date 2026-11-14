@@ -84,11 +84,12 @@ La version initiale exclut explicitement le pouce up sur les avis.
    uniquement aux comptes à email réel dont `notifyRecipeReviews = true`. Le
    flag `ENKA_REVIEW_DIGEST_ENABLED=1` conditionne l'exécution ; `ENKA_BASE_URL`
    fournit les liens et le `TZ` du conteneur décide de l'heure. Le curseur
-   `users.recipeReviewsNotifiedAt` est écrit au début du run : il avance sur
-   envoi, sur absence d'avis et sur préférence désactivée, mais **pas** sur échec
-   du mailer (retour `{ ok: false }` ou exception de `getSenderAddress`). La
-   sémantique est « au moins une fois » : un doublon reste possible si l'écriture
-   du curseur échoue après un envoi réussi.
+   `users.recipeReviewsNotifiedAt` est écrit au début du run pour les comptes à
+   préférence active : il avance sur envoi et sur absence d'avis, mais **pas**
+   sur échec du mailer (retour `{ ok: false }` ou exception de
+   `getSenderAddress`). Les comptes à préférence désactivée sont ignorés
+   (aucune écriture). La sémantique est « au moins une fois » : un doublon
+   reste possible si l'écriture du curseur échoue après un envoi réussi.
 9. **Le pouce up est différé.** Il n'y a ni compteur de likes, ni table dédiée,
    ni champ dans `recipe_reviews` dans cette version.
 

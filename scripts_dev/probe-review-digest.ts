@@ -634,7 +634,7 @@ async function main(): Promise<void> {
       `outbox=${thrown.outbox.length}, failures=${thrown.result.failures}, curseur=${thrownUser.recipeReviewsNotifiedAt}`,
     );
 
-    // --- 7. Préférence désactivée : curseur avancé sans email -----------
+    // --- 7. Préférence désactivée : compte ignoré -----------------------
     // Le compte du scénario d'échec est encore éligible (curseur intact) :
     // le désactiver pour que l'outbox ne mesure que le compte préférence off.
     await updateRecord("users", ownerDigest.id, {
@@ -654,12 +654,9 @@ async function main(): Promise<void> {
     const prefOffUser = await getUser(ownerPrefOff.id);
     check(
       failures,
-      "preference-off-advances-cursor",
+      "preference-off-ignored",
       prefOffRun.outbox.length === 0 &&
-        sameInstant(
-          prefOffUser.recipeReviewsNotifiedAt,
-          prefOffRun.result.runStart,
-        ),
+        sameInstant(prefOffUser.recipeReviewsNotifiedAt, oldCursor),
       `outbox=${prefOffRun.outbox.length}, curseur=${prefOffUser.recipeReviewsNotifiedAt}`,
     );
 

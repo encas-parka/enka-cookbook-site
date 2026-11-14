@@ -288,7 +288,7 @@ describe("runReviewDigest — garde et curseur", () => {
     expect(user.recipeReviewsNotifiedAt).toBe(OLD_CURSOR);
   });
 
-  it("préférence désactivée : aucun email, curseur avancé", () => {
+  it("préférence désactivée : compte ignoré, aucune écriture", () => {
     const user = ownerWithRecipe({ notifyRecipeReviews: false });
     const review = makeReview({
       id: "review-1",
@@ -301,8 +301,8 @@ describe("runReviewDigest — garde et curseur", () => {
     run(app, mailer);
 
     expect(mailer.sent).toHaveLength(0);
-    expect(user.recipeReviewsNotifiedAt).toBe(NOW);
-    expect(app.saved).toEqual([{ id: OWNER, cursor: NOW }]);
+    expect(user.recipeReviewsNotifiedAt).toBe(OLD_CURSOR);
+    expect(app.saved).toHaveLength(0);
   });
 
   it("aucun avis : aucun email, curseur avancé", () => {

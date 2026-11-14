@@ -651,17 +651,20 @@ une copie jetable de `pb_data` (port ≠ 8090, procédure en tête du script).
   charger ses helpers — aucun email possible depuis un serveur de dev.
   `ENKA_BASE_URL` fournit les liens des emails (repli prod bruyant, cf.
   `getBaseUrl`), et le `TZ` du conteneur décide de l'heure réelle du run.
-- Un run couvre les comptes à email réel : un seul email par auteur et par
-  jour, groupé par recette, avis de l'auteur exclus. Les comptes sans email
-  (migration) ne sont jamais notifiés.
+- Un run couvre les comptes à email réel **et à préférence active**
+  (`notifyRecipeReviews = true`) : un seul email par auteur et par jour,
+  groupé par recette, avis de l'auteur exclus. Les comptes sans email
+  (migration) ne sont jamais notifiés ; les comptes à préférence désactivée
+  sont ignorés (aucun email, aucune requête d'avis, aucune écriture).
 - Curseur `users.recipeReviewsNotifiedAt`, écrit au **début du run**
-  (`runStart`) : avancé quand un email part ou quand il n'y a aucun avis ;
-  **non avancé** sur échec du mailer, sous ses deux formes — retour
-  `{ ok: false }` et exception levée par `getSenderAddress` (hors du `try` de
-  `sendEmail`). Un curseur absent ou illisible est traité comme `runStart` :
-  aucun rattrapage historique massif. Une préférence désactivée n'envoie rien
-  mais avance le curseur (le toggle remet déjà le curseur à maintenant ; ceci
-  couvre une activation hors UI).
+  (`runStart`) pour les comptes à préférence active : avancé quand un email
+  part ou quand il n'y a aucun avis ; **non avancé** sur échec du mailer, sous
+  ses deux formes — retour `{ ok: false }` et exception levée par
+  `getSenderAddress` (hors du `try` de `sendEmail`). Un curseur absent ou
+  illisible est traité comme `runStart` : aucun rattrapage historique massif.
+  Le toggle de « Mon compte » remet le curseur à maintenant à l'activation ;
+  une activation hors UI avec un curseur absent ne rattrape donc pas
+  l'historique.
 - Sémantique « au moins une fois » : un échec d'envoi repart au run suivant ;
   un doublon reste possible si l'écriture du curseur échoue après un envoi
   réussi.
@@ -672,7 +675,8 @@ une copie jetable de `pb_data` (port ≠ 8090, procédure en tête du script).
   `scripts_dev/probe-review-digest.ts` (instance jetable, faux mailer, aucun
   SMTP réel).
 - Déploiement : le flag, `ENKA_BASE_URL`, l'expéditeur SMTP et le `TZ` du
-  conteneur relèvent de la checklist 1.8 / Dokploy, pas de ce document.
+  conteneur relèvent de la checklist S2 (point S2-8) du plan de migration,
+  pas de ce document.
 
 ## Hooks et routes serveur
 

@@ -1,14 +1,14 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD (tiers 01)** : `ca240f3c` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 01** : `6e66942a` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
 > **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
 > **État à la clôture de 01** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** (l'instance 8090 a été stoppée pour appliquer la migration et générer les types).
 
 ## 1. État du monde (vérifié)
 
-- HEAD `3f5f37dc` (`chore(tracker): draft recipe reviews spec`) ; arbre propre, index vide, `.scratch/wip/` vide.
-- Les 9 tickets sont **non suivis** (`?? .scratch/tracker/26-11-14_avis-recettes/issues/`) : ils ont été créés après le commit de base.
+- HEAD `6e66942a` (`chore(tracker): close 01 schema migration pipeline`) ; arbre propre, index vide, `.scratch/wip/` vide.
+- Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; le ticket 01 est clos.
 - **Canon de vérification** (une exécution par question) :
 
 | Commande | Log | Verdict |
@@ -16,17 +16,17 @@
 | `cd svelte-app && bun run test` | `/tmp/agents/tests-reviews-canon.log` | exit 0 — **196 fichiers / 1519 tests verts**, 122,99 s |
 | `cd svelte-app && bun run check` | `/tmp/agents/check-reviews-canon.log` | exit 0 — **223 fichiers, 0 erreur, 0 warning** (`svelte-check-native` + `tsc`) |
 
-- **PocketBase** : binaire `0.41.1` ; `pocketbase/pb_data/data.db` présent (5 808 128 octets) ; le serveur **tourne déjà** sur `127.0.0.1:8090` (pid 71888, `/api/health` → 200). Ne pas en démarrer un second.
+- **PocketBase** : binaire `0.41.1` ; `pocketbase/pb_data/data.db` présent ; le serveur **est arrêté** depuis le ticket 01 (instance 8090 stoppée pour appliquer la migration). Relancer `bun run dev:pb` avant toute passe runtime.
 - **SDK** : `pocketbase@0.28.1` (`svelte-app/package.json`).
-- **Migration la plus récente** : `1794400000_loan_add_expected_return_date.js` ; aucun fichier `17946*` → `1794600000` est **libre**.
-- **Application d'une migration** : PocketBase applique les migrations en attente au démarrage, pas à chaud. Ajouter le fichier puis **redémarrer** le serveur (arrêt/reprise, ou `bun run dev:pb` après arrêt). La procédure existante `bun run dev:pb` ne peut pas être lancée telle quelle tant que l'instance tourne.
+- **Migration la plus récente** : `1794600000_recipe_reviews_stats.js` (appliquée, puis testée en `down`/`up`).
+- **Application d'une migration** : PocketBase applique les migrations en attente au démarrage ; à froid, `./pocketbase/pocketbase migrate up` les applique aussi. Un serveur déjà lancé ne recharge ni le schéma ni les hooks à chaud.
 - **Génération de types** : `cd svelte-app && bun run generate-types` (`pocketbase-typegen --db ../pocketbase/pb_data/data.db`) lit la base directement ; si elle est verrouillée, arrêter PB d'abord.
 
 ## 2. Tickets
 
 | # | Titre | Blocked by | État |
 | --- | --- | --- | --- |
-| 01 | Schéma, migration et pipeline | none | open |
+| 01 | Schéma, migration et pipeline | none | livré — `6e66942a` |
 | 02 | Domaine pur : agrégat et digest | none | open |
 | 03 | Hooks : authorName, garde d'édition, agrégat | 01, 02 | open |
 | 04 | Service `pb-reviews` et stores mémoire | 01 | open |

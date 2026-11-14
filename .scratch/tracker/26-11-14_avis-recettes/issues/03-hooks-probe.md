@@ -54,3 +54,9 @@ cd svelte-app && bun run check
 ```
 
 Logs : `/tmp/agents/`.
+
+## Review fixes (14-11)
+
+- **P-F2** (`c64b6205`) : `onRecordUpdateRequest` refuse en 400 un update qui viderait l'avis (`rating ≤ 0` et commentaire blanc) ; note seule et commentaire seul restent acceptés. Probe + ADR 0013 + doc durable à jour.
+- **P-F6** (`4a131f86`) : bornes du commentaire prouvées — 2000 accepté, 2001 refusé au create et à l'update, agrégat intact.
+- **S-F6** (`65b3721c`) : en-tête de `reviews.pb.js` renvoyé à la doc durable (plus de « spec § »).

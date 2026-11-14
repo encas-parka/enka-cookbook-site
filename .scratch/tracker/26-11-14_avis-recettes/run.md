@@ -596,6 +596,16 @@ Deux reviewers read-only sur `3f5f37dc..07d38d96` (standards et spec). Verdict g
 
 **Mesures.** `bunx vitest run src/lib/components/reviews` : 41 tests verts (logs `/tmp/agents/tests-reviews-ui-fix-{sf3,sf5,pf1,pf3,conv1}.log`) ; `bun run check` : 228 fichiers, 0 erreur, 0 warning (mêmes suffixes) ; `bun run check:cycles` : 568 fichiers (227 `.svelte`), 4 SCC tolérés, aucun nouveau cycle (`/tmp/agents/cycles-reviews-ui-fix-round.log`). Canon attendu au prochain run complet : **208 fichiers / 1641 tests** (+9).
 
+**Passe de correction du ticket 03 (hooks avis)** — `P-F2`, `P-F6` et `S-F6` (volet `reviews.pb.js`) sont appliqués :
+
+| # | Commit | Contrat livré | Test / verdict |
+| --- | --- | --- | --- |
+| P-F2 | `c64b6205` | `onRecordUpdateRequest` refuse en 400 (`BadRequestError`) un update qui laisse `rating ≤ 0` et un commentaire blanc après trim ; note seule et commentaire seul restent acceptés. ADR 0013 et doc durable à jour. | Probe : PATCH vide → 400 « Un avis ne peut pas être vide… », record `4`/commentaire intact, stats `(4,1,1)` ; PATCH note seule → 200 (`(0,0,1)`) ; PATCH commentaire seul → 200 (`(4,1,1)`). Log `/tmp/agents/probe-reviews-t03-pf2.log` — 37 vérifications, 0 FAIL. |
+| P-F6 | `4a131f86` | Bornes du commentaire prouvées : 2000 accepté, 2001 refusé au create **et** à l'update ; aucune ligne créée, agrégat intact. | Probe : create 2001 → 400 `validation_max_text_constraint` ; create 2000 → 200, stats `(0,0,2)` ; PATCH 2001 → 400, commentaire conservé à 2000. Log `/tmp/agents/probe-reviews-t03-pf6.log` — 43 vérifications, 0 FAIL. |
+| S-F6 | `65b3721c` | L'en-tête de `reviews.pb.js` renvoie à `docs/pocketbase_collections.md` et à l'ADR 0013 au lieu de la spec transitoire. | `node --check` vert ; aucune référence `spec §` restante dans le fichier. |
+
+**Mesures de la passe.** `bun run check` : 228 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-t03-fixround.log`). Aucun changement de schéma, de service ou d'UI ; le canon Vitest ne bouge pas (le probe n'est pas exécuté par Vitest). Probe rejoué deux fois sur copie jetable (`127.0.0.1:8091`, instance arrêtée après chaque passe) ; base dev 8090 jamais touchée.
+
 ### Confirmés sans changement
 
 - **Préférence désactivée → curseur avancé** : autorisé par `Testing Decisions` seam 5 ; coût assumé (une écriture `users` par compte et par jour), à revoir dans la checklist S2 (batch / écriture si valeur changée).

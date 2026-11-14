@@ -49,3 +49,16 @@ bun run check
 ```
 
 Log : `/tmp/agents/tests-reviews-ui-detail.log`.
+
+## Note — review fix round (14-11)
+
+Findings de la revue appliqués dans la zone de la fiche recette :
+
+- `21e083c8` — **S-F3** : libellé accessible de la moyenne à une décimale (`RatingStars.label`), plus de valeur brute.
+- `99c5cac2` — **S-F5** : `dirty` (commentaire trimé) gate le submit d'édition ; « Mettre à jour mon avis » désactivé sans modification.
+- `b10c867d` — **P-F1** : modération par l'auteur de la recette (US 30) — action sur l'avis d'autrui, `ConfirmModal`, garde d'écriture, agrégat rafraîchi ; `RecipeDetailPage` passe `recipeAuthorId`.
+- `185b7aae` — **P-F3** : en-tête en attente (squelette) avant résolution des chargements ; état vide seulement après ; stats indisponibles sans « Pas encore de note ».
+- `2713b434` — **CONV-1** : confirmation de suppression via `ConfirmModal` (fin de `window.confirm`).
+- `5f88e9cc` — doc durable : modération et états de chargement dans `docs/pocketbase_collections.md`.
+
+Mesures : `components/reviews` 41 tests verts (`/tmp/agents/tests-reviews-ui-fix-conv1.log`) ; `bun run check` 228 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-ui-fix-conv1.log`) ; cycles sans nouveauté. Le critère « modération par l'auteur » (US 30) est couvert par l'UI ; la vérification à l'écran reste à la passe humaine du ticket 09.

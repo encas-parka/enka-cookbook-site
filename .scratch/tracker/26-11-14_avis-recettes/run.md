@@ -385,7 +385,7 @@ Canon attendu au prochain run complet : **204 fichiers / 1611 tests** (201/1579 
 - `[!]` Masquage à l'impression : `print:hidden` posé sur la racine de section, vérification visuelle laissée à la passe humaine du ticket 09 (jsdom ne fait pas de layout).
 - Le test de connexion utilise un stub `globalState` réactif (`$state` dans un `.svelte.ts` de `$lib/test`) : le vrai `GlobalState` traîne orchestrateur et session, hors contrat de la section. Les stores et le service restent réels sur le transport factice.
 - La garde hors ligne est dans le formulaire (le geste), pas dupliquée dans la section : un refus ne déclenche ni `save` ni `remove`, et le message est celui de `write-guard`.
-- `readError` n'est affiché que si la liste est vide et « mon avis » absent : un échec d'écriture (qui salit aussi `recipeReviewsStore.error`) ne fait pas passer la liste pour morte ; il vit dans l'alerte du formulaire.
+- `readError` n'est affiché que si la liste est vide et « mon avis » absent : un échec d'écriture (qui alimente `recipeReviewsStore.writeError`) ne fait pas passer la liste pour morte ; il vit dans l'alerte du formulaire.
 - Les assertions de toast portent sur les options passées à `toastStub.track` (le stub est transparent : il ne simule pas la mise à jour succès/erreur du vrai service).
 - `rating` d'un avis sans note est `0` : la fixture `makeRecipeReviewRecord` a un défaut à 4, les tests qui veulent un commentaire seul doivent l'écraser explicitement (piège rencontré et corrigé dans `ReviewList.test.ts`).
 - La moyenne affichée peut précéder le chargement des stats d'une recette créée après le chargement complet du store (TTL 60 s) ; toute écriture d'avis passe par `refresh(recipeId)`, qui la corrige.
@@ -582,6 +582,19 @@ Deux reviewers read-only sur `3f5f37dc..07d38d96` (standards et spec). Verdict g
 | S-F1 | `f8409e8d` | `readError` (écrit par `load`) séparé de `writeError` (écrit par `save`/`remove`) ; `RecipeReviewsSection` ne lit que `readError`. | « échec d'écriture sur liste vide → `writeError` seul, pas de `readError` ». |
 | S-F2 | `1dc6d270` | Identité capturée avant l'await ; `save` ne commit `#myReviews` que si elle n'a pas changé ; `remove` garde la même condition avant d'effacer l'avis personnel. | Update différé + `setIdentity` : l'avis de l'ancien compte ne devient pas celui du nouveau ; le cache public reste à jour. |
 | S-F4 | `cb5c7562` | `save` n'incrémente `totalItems` que si aucun avis personnel ne préexistait ; une édition hors page n'entre pas dans la liste ; `remove` décrémente dès l'acceptation serveur, même hors page. | 13 avis dont un avis personnel ancien hors page : total 13 après save, 12 après remove, liste à 10. |
+
+**Passe de correction du ticket 05 (UI fiche recette)** — `S-F3`, `S-F5`, `P-F1`, `P-F3` et `CONV-1` sont appliqués (le manque US 30 est comblé par `P-F1`) :
+
+| # | Commit | Contrat livré | Test |
+| --- | --- | --- | --- |
+| S-F3 | `21e083c8` | `RatingStars` formate son libellé lecture seule (une décimale, virgule française ; entier conservé) et accepte `label` ; la section passe « Note moyenne : 4,3 sur 5 ». | `RecipeReviewsSection` : `aria-label` de la moyenne sans valeur brute ; libellé d'un avis entier dans la liste. |
+| S-F5 | `99c5cac2` | `ReviewForm` dérive `dirty` (rating/comment trimé vs baseline) et l'inclut dans `canSubmit` en édition : « Mettre à jour mon avis » désactivé sans modification. | « en édition, le save reste désactivé tant que rien n'a changé » (blanc ignoré, retour à la baseline). |
+| P-F1 | `b10c867d` | `RecipeDetailPage` passe `recipeAuthorId` ; l'auteur voit la suppression sur l'avis d'autrui (jamais le sien, ni visiteur/non-auteur), confirmation `ConfirmModal`, `allowWrite`, `remove` + `refresh`, toast. | 6 tests section : auteur/non-auteur/visiteur, avis propre exclu, confirmation, annulation, hors ligne. |
+| P-F3 | `185b7aae` | En-tête en squelette tant que `ensureLoaded()`/`load()` n'ont pas résolu ; état vide seulement ensuite ; stats indisponibles sans « Pas encore de note » ; liste `loaded` distingue attente et vide. | Réponses retardées (`deferFetch` + `getList` suspendu) : ni « Pas encore de note »/« 0 avis » ni état vide avant release. |
+| CONV-1 | `2713b434` | Suppression de « mon avis » via `ConfirmModal` (plus de `window.confirm`) ; confirmation réutilisée pour la modération. | `ReviewForm` : annulation sans appel, confirmation → `ondelete` ; parcours section adapté au modal. |
+| — | `5f88e9cc` | Doc durable : modération et états de chargement dans `docs/pocketbase_collections.md`. | — |
+
+**Mesures.** `bunx vitest run src/lib/components/reviews` : 41 tests verts (logs `/tmp/agents/tests-reviews-ui-fix-{sf3,sf5,pf1,pf3,conv1}.log`) ; `bun run check` : 228 fichiers, 0 erreur, 0 warning (mêmes suffixes) ; `bun run check:cycles` : 568 fichiers (227 `.svelte`), 4 SCC tolérés, aucun nouveau cycle (`/tmp/agents/cycles-reviews-ui-fix-round.log`). Canon attendu au prochain run complet : **208 fichiers / 1641 tests** (+9).
 
 ### Confirmés sans changement
 

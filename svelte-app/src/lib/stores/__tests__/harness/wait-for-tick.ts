@@ -1,13 +1,14 @@
 /**
- * Wait for microtasks and macrotasks to settle.
+ * Laisse passer N tours de boucle (microtâches puis macrotâche).
  *
- * `$effect`, Dexie `liveQuery`, and `bridgeToMap` all propagate changes
- * asynchronously. After triggering a Dexie write or a fake-PB event in a
- * test, you must wait several ticks before asserting on the SvelteMap /
- * `$derived` outputs, otherwise you'll observe stale state.
+ * Usages légitimes :
+ * - amorçage : laisser une souscription realtime s'enregistrer avant un `emit` ;
+ * - observation bornée d'une absence (« rien ne doit arriver »), commentée.
  *
- * Default 3 iterations handles most cases. Pass a higher `times` for chained
- * async operations (e.g. write → recalc → re-render).
+ * Ne pas l'utiliser pour attendre une propagation positive (Dexie → liveQuery
+ * → SvelteMap → $derived) : la durée n'est pas bornée et la suite flake sous
+ * charge. Utiliser `waitForCondition` sur l'état que l'opération testée
+ * consomme.
  */
 export async function waitForTick(times = 3): Promise<void> {
   for (let i = 0; i < times; i++) {

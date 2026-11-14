@@ -39,8 +39,11 @@ repose sur la passe click-through manuelle, dont la checklist accumulée
    interaction par montage** (état initial via props). Les chaînes async
    **déclenchées par une interaction** (update optimiste + liveQuery +
    resync) s'attendent par **condition (polling)**, jamais par un nombre
-   de ticks figé — le seed de setup, lui, garde la convention
-   `waitForTick` du harness.
+   de ticks figé. Le seed de setup attend lui aussi l'état que l'action
+   suivante consomme (`waitForCondition`) : un délai fixe peut laisser le
+   test passer à vide (mesuré sur `deleteLoan`). `waitForTick` reste
+   réservé aux tours de souscription realtime et aux observations
+   d'absence bornées et commentées.
 4. **Le click-through manuel garde** : la cohérence visuelle (jsdom ne fait
    aucun layout), les décisions produit, et un parcours de bout en bout
    condensé par lot. La checklist click-through ne contient plus que ce qui

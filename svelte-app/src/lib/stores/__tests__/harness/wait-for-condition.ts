@@ -14,6 +14,12 @@
  * alors attendue avant chaque tick. Les prédicats synchrones restent le cas
  * nominal.
  *
+ * Deux règles de rédaction :
+ * - la condition observe l'état que l'opération testée consomme, pas un état
+ *   voisin (ex. `deleteLoan` lit `getLoanById().eventId` avant les projections) ;
+ * - une assertion d'absence ne se convertit pas en condition positive : garder
+ *   un budget de `waitForTick` borné et commenté.
+ *
  * @param flush appelé après chaque tick — les tests composants passent
  *   `flushSync` (Svelte) pour vider les effets de rendu ; les tests store
  *   n'en ont pas besoin.

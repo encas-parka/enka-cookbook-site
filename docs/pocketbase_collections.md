@@ -1,7 +1,8 @@
 # Schéma PocketBase ↔ API rules ↔ svelte-app
 
 > État des lieux au 24-10-2026 (worktree `enka-cookbook-mig`, phase 1) ;
-> sync `teams` mise à jour le 07-11-2026.
+> sync `teams` mise à jour le 07-11-2026 ; avis et notes de recettes le
+> 14-11-2026.
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
@@ -11,31 +12,33 @@
 
 ## Vue d'ensemble
 
-16 collections applicatives (+ `users` built-in). Modèle d'accès dominant : règles OR
+18 collections applicatives (+ `users` built-in). Modèle d'accès dominant : règles OR
 `teams.members ~` / `guestUsers ~` / `createdBy =` (le `~` sur relation
 multi se traduit en LIKE sur JSON — non indexable, mesuré : voir
 `1791333000_query_indexes.js`). Index requêtes posés par cette même
 migration (delta sync `updated`, composites `(eventId, updated)`,
 `share_links (target_id, link_type)`).
 
-| Collection       | Sync app                 | Règles (résumé)                                                                   |
-| ---------------- | ------------------------ | --------------------------------------------------------------------------------- |
-| `events`         | EventsStore              | membres/guests/créateur sur list/view/update ; create = self ; delete = créateur  |
-| `teams`          | TeamsStore (table brute) | lecture = membres ; update/delete = owners ; create = owners + membres = self     |
-| `products`       | ProductsStore            | via `eventId.*` ; unique `(eventId, productName)`                                 |
-| `purchases`      | ProductsStore            | via `eventId.*`                                                                   |
-| `event_materiel` | EventMaterielStore       | via `eventId.*`                                                                   |
-| `event_todos`    | EventTodosStore          | via `eventId.*` (membre/invité/créateur)                                          |
-| `materiel`       | MaterielStore            | owner ou équipe                                                                   |
-| `materiel_loan`  | MaterielStore            | emprunteur / équipe propriétaire ; create = responsable ou équipe                 |
-| `recipes`        | RecipesStore             | **lecture publique** (list/view vides) ; update = créateur ou `permissionWrite ~` |
-| `ingredients`    | RecipeDataStore          | **lecture publique** ; écriture authentifiée                                      |
-| `categories`     | RecipeDataStore          | **lecture publique** ; create authentifié ; **update/delete : None**              |
-| `teamdocs`       | TeamdocsStore            | team OU event (membres/guests/créateur)                                           |
-| `locks`          | pb-locks.ts (PK directe) | auth ; update = owner ou lock vide/expiré (takeover)                              |
-| `share_links`    | pb-invitations.ts        | strictement `createdBy =`                                                         |
-| `notifications`  | **aucun**                | self-only sur toutes les opérations                                               |
-| `deletions`      | canal `deletions`        | lecture par grant ; écriture `null`                                               |
+| Collection       | Sync app                 | Règles (résumé)                                                                                                            |
+| ---------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `events`         | EventsStore              | membres/guests/créateur sur list/view/update ; create = self ; delete = créateur                                           |
+| `teams`          | TeamsStore (table brute) | lecture = membres ; update/delete = owners ; create = owners + membres = self                                              |
+| `products`       | ProductsStore            | via `eventId.*` ; unique `(eventId, productName)`                                                                          |
+| `purchases`      | ProductsStore            | via `eventId.*`                                                                                                            |
+| `event_materiel` | EventMaterielStore       | via `eventId.*`                                                                                                            |
+| `event_todos`    | EventTodosStore          | via `eventId.*` (membre/invité/créateur)                                                                                   |
+| `materiel`       | MaterielStore            | owner ou équipe                                                                                                            |
+| `materiel_loan`  | MaterielStore            | emprunteur / équipe propriétaire ; create = responsable ou équipe                                                          |
+| `recipes`        | RecipesStore             | **lecture publique** (list/view vides) ; update = créateur ou `permissionWrite ~`                                          |
+| `recipe_reviews` | service `pb-reviews`     | lecture publique hors brouillon ; create = auteur revendiqué ; update = auteur ; delete = auteur ou créateur de la recette |
+| `recipe_stats`   | service `pb-reviews`     | **lecture publique** ; écriture serveur uniquement (`null`)                                                                |
+| `ingredients`    | RecipeDataStore          | **lecture publique** ; écriture authentifiée                                                                               |
+| `categories`     | RecipeDataStore          | **lecture publique** ; create authentifié ; **update/delete : None**                                                       |
+| `teamdocs`       | TeamdocsStore            | team OU event (membres/guests/créateur)                                                                                    |
+| `locks`          | pb-locks.ts (PK directe) | auth ; update = owner ou lock vide/expiré (takeover)                                                                       |
+| `share_links`    | pb-invitations.ts        | strictement `createdBy =`                                                                                                  |
+| `notifications`  | **aucun**                | self-only sur toutes les opérations                                                                                        |
+| `deletions`      | canal `deletions`        | lecture par grant ; écriture `null`                                                                                        |
 
 ## Modèle de règles API
 
@@ -47,7 +50,9 @@ les prédicats par famille.
 ### Principes
 
 - **Authentification requise partout**, sauf la lecture publique de `recipes`,
-  `ingredients` et `categories` (`listRule`/`viewRule` vides = accès anonyme).
+  `ingredients` et `categories` (`listRule`/`viewRule` vides = accès anonyme),
+  la lecture des `recipe_stats`, et celle des avis de recettes publiées
+  (`@request.auth.id != "" || recipe.draft != true`).
 - **Prédicat participant** (event et ses enfants) : membre d'une équipe
   (`teams.members ~`), invité (`guestUsers ~`) ou créateur (`createdBy =`).
   Les enfants le rejouent via `eventId.*` ; `teamdocs` ajoute `teamId.members`.
@@ -72,6 +77,13 @@ les prédicats par famille.
   (le record n'existe pas encore).
 - **`recipes`** — lecture publique ; `create` = `@request.body.createdBy =
 auth` ; `update` = créateur ou `permissionWrite ~ auth` ; `delete` = créateur.
+- **`recipe_reviews`** — `list`/`view` = `@request.auth.id != "" ||
+recipe.draft != true` (les brouillons restent réservés aux connectés) ;
+  `create` = garde d'identité (`@request.body.createdBy = auth`) et exigence
+  d'un contenu (`rating > 0 || comment != ""`) ; `update` = `createdBy = auth` ;
+  `delete` = `createdBy = auth || recipe.createdBy = auth`.
+- **`recipe_stats`** — `list`/`view` vides (public) ; `create`/`update`/
+  `delete` = `null` (hooks serveur uniquement).
 - **`ingredients`** — lecture publique ; `create`/`update`/`delete` =
   authentifié.
 - **`categories`** — lecture publique ; `create` = authentifié ; `update`/
@@ -112,6 +124,7 @@ ownerId.members ~ auth`.
 | `1792600000_events_drop_guest_emails.js`              | Suppression du champ `guestEmails`                                                                                                                 |
 | `1793700000_event_todos_canon_and_taskon.js`          | `event_todos` : canon des enfants (clause créateur incluse)                                                                                        |
 | `1793930000_teams_owners.js`                          | `teams` : autorité `owners`, champs `createdBy`/`roles` supprimés                                                                                  |
+| `1794600000_recipe_reviews_stats.js`                  | Collections `recipe_reviews`/`recipe_stats` ; champs users `notifyRecipeReviews`/`recipeReviewsNotifiedAt`                                         |
 
 ### Notes de lecture
 
@@ -532,6 +545,57 @@ JSVM sont sérialisés isolément, un helper déclaré au top-level de
    ligne à chaque session. `validate-migration.ts` échoue sur cet invariant
    (`deletions.coherence`, exécutable seul avec `--only=deletions`).
 
+## Collections `recipe_reviews` et `recipe_stats` — avis et notes
+
+Feature « avis et notes » (ADR 0013) : un avis unique par `(recette,
+utilisateur)` et une projection d'agrégat séparée, pour ne jamais réécrire
+`recipes.updated` (le tri « dernières recettes » en dépend).
+
+`recipe_reviews` :
+
+| Champ        | Type                  | Rôle                                             |
+| ------------ | --------------------- | ------------------------------------------------ |
+| `recipe`     | relation mono, requis | Recette visée ; `cascadeDelete: true`            |
+| `createdBy`  | relation mono, requis | Auteur ; `cascadeDelete: false`                  |
+| `authorName` | texte, max 255        | Snapshot du nom, posé côté serveur               |
+| `rating`     | nombre entier 0–5     | `0` = pas de note                                |
+| `comment`    | texte, max 2000       | Texte brut (le `max` est explicite : `0` → 5000) |
+
+Index : unique `(recipe, createdBy)` ; `(recipe, created)` ; `(created)`.
+
+`recipe_stats` :
+
+| Champ         | Type                  | Rôle                                         |
+| ------------- | --------------------- | -------------------------------------------- |
+| `recipe`      | relation mono, requis | Unique ; `cascadeDelete: true`               |
+| `ratingSum`   | nombre entier ≥ 0     | Somme des notes > 0                          |
+| `ratingCount` | nombre entier ≥ 0     | Nombre de notes > 0                          |
+| `reviewCount` | nombre entier ≥ 0     | Nombre d'avis, notes et commentaires compris |
+
+Index unique sur `recipe`. La ligne est **conservée à zéro** quand le dernier
+avis disparaît (`reviewCount = 0` = « pas encore d'avis ») et supprimée par
+cascade avec la recette.
+
+**Règles spécifiques :**
+
+1. **Lecture des avis** conditionnée au statut de la recette : publique si
+   `recipe.draft != true`, réservée aux connectés sinon. `recipe_stats` est
+   publique.
+2. **Écriture des avis** réservée à l'auteur (`createdBy = auth`), à
+   l'exception du delete ouvert au créateur de la recette. `recipe_stats`
+   n'accepte aucune écriture cliente : les hooks serveur la composent.
+3. **Pas de sync Dexie** : les deux collections sont hors `syncRegistry`, hors
+   des tables `EnkaDB`, et n'émettent pas de tombstone `deletions` — l'absence
+   de ligne locale est l'état normal. Elles sont lues à la demande par le
+   service `pb-reviews`, avec cache mémoire. La checklist « ajouter une
+   collection au sync » ne s'y applique pas.
+4. **Purge** : `cleanup-pb.ts` place les deux collections en tête de
+   `DYNAMIC_COLLECTIONS`, avant `users` et `recipes` (ce sont elles qui les
+   référencent).
+5. **Suppression de compte** : `createdBy` en `cascadeDelete: false` fait
+   refuser la suppression d'un compte porteur d'avis ; la politique
+   d'anonymisation/suppression reste à trancher.
+
 ## Hooks et routes serveur
 
 Runtime : **JSVM (ES5)** — tous les hooks vivent dans `pocketbase/pb_hooks/` en
@@ -596,6 +660,7 @@ Toute nouvelle collection synchronisée passe cette liste avant de fusionner
 | `materiel`, `materiel_loan`                              | users + teams (PAS event) |
 | `share_links`                                            | users                     |
 | `recipes`, `ingredients`, `categories`                   | publicData                |
+| `recipe_reviews`, `recipe_stats`                         | exclus (hors sync)        |
 | `locks`, `teams`                                         | exclus                    |
 
 ### Rappels

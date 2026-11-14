@@ -94,9 +94,19 @@ APPWRITE_ENDPOINT=https://aw.oupla.net/v1
 
 Les migrations dans `pocketbase/pb_migrations/` sont appliquées automatiquement au démarrage de PB.
 
-- **27 migrations** : 15 collections + 12 fixups
-- **13 collections** + `users` built-in : teams, events, products, purchases, materiel, materiel_loan, event_materiel, teamdocs, locks, notifications, event_todos, share_links, ingredients, categories, recipes
+- **39 migrations** ; l'état courant fait foi dans `_collections`
+- **18 collections applicatives** + `users` built-in : teams, events, products, purchases, materiel, materiel_loan, event_materiel, teamdocs, locks, notifications, event_todos, share_links, ingredients, categories, recipes, deletions, recipe_reviews, recipe_stats
 - Voir `pocketbase/pb_migrations/` pour le détail
+
+### Collections hors pipeline
+
+Trois collections ne sont jamais peuplées par l'import : `deletions` (journal
+de tombstones alimenté par les hooks serveur, ADR 0006), `recipe_reviews` et
+`recipe_stats` (avis et notes, ADR 0013). Elles sont absentes de
+`migration-map.json`, délibérément ignorées par `validate-migration.ts` (elles
+ne figurent ni dans `COLLECTIONS` ni dans `RELATION_FIELDS`, faute de source
+Appwrite/Hugo) et purgées par `cleanup-pb.ts`. Ne pas les ajouter aux listes du
+validateur : il n'existe aucune source à laquelle comparer leurs comptes.
 
 ### Démarrage
 
@@ -460,9 +470,10 @@ bun run scripts_dev/cleanup-pb.ts --target=all        # supprime TOUT sauf ingre
 ```
 
 - **Mode `migrated`** (défaut) : supprime uniquement les records listés dans `migration-map.json`
-- **Mode `all`** : supprime tous les records des collections dynamiques (users, teams, events, products, purchases, materiel, materiel_loan, event_materiel, teamdocs, event_todos, share_links, locks, recipes)
+- **Mode `all`** : supprime tous les records des collections dynamiques (recipe_reviews, recipe_stats, locks, share_links, event_todos, teamdocs, materiel_loan, event_materiel, purchases, products, events, materiel, teams, users, recipes)
 - **Collections statiques préservées** : `ingredients`, `categories` (jamais supprimées)
-- **Suppression** : ordre inverse des dépendances (records référençants d'abord)
+- **Suppression** : ordre inverse des dépendances (records référençants d'abord) ;
+  `recipe_reviews` et `recipe_stats` passent avant `users` et `recipes`
 - **Confirmation** : demande un « yes » interactif avant toute purge ; `--yes` le
   court-circuite (requis en non-interactif — l'orchestrateur `migrate.ts` le passe toujours)
 - **Cible** : `PB_URL_OVERRIDE` > `.env.local` `PB_URL` > 8090 (convention commune au pipeline)

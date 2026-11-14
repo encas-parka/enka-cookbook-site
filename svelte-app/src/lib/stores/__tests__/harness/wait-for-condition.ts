@@ -10,6 +10,10 @@
  *
  * Échoue avec `description` en message si `maxTicks` est dépassé.
  *
+ * La condition peut être asynchrone (lecture Dexie, par exemple) : elle est
+ * alors attendue avant chaque tick. Les prédicats synchrones restent le cas
+ * nominal.
+ *
  * @param flush appelé après chaque tick — les tests composants passent
  *   `flushSync` (Svelte) pour vider les effets de rendu ; les tests store
  *   n'en ont pas besoin.
@@ -17,13 +21,13 @@
 import { waitForTick } from "./wait-for-tick";
 
 export async function waitForCondition(
-  condition: () => boolean,
+  condition: () => boolean | Promise<boolean>,
   description: string,
   maxTicks = 100,
   flush?: () => void,
 ): Promise<void> {
   for (let i = 0; i < maxTicks; i++) {
-    if (condition()) return;
+    if (await condition()) return;
     await waitForTick(1);
     flush?.();
   }

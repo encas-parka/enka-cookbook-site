@@ -54,14 +54,21 @@ class RecipeReviewsStore {
   #myReviews = new SvelteMap<string, RecipeReview | null>();
   #identityUserId: string | null = null;
   #loading = $state(false);
-  #error = $state<string | null>(null);
+  /** Échec de lecture — seul `load` l'écrit. */
+  #readError = $state<string | null>(null);
+  /** Échec d'écriture — seul `save`/`remove` l'écrit. */
+  #writeError = $state<string | null>(null);
 
   get loading(): boolean {
     return this.#loading;
   }
 
-  get error(): string | null {
-    return this.#error;
+  get readError(): string | null {
+    return this.#readError;
+  }
+
+  get writeError(): string | null {
+    return this.#writeError;
   }
 
   /** Avis chargés pour la recette, dans l'ordre serveur (`-created`). */
@@ -100,7 +107,8 @@ class RecipeReviewsStore {
    * évite le fetch ; « mon avis » manquant est rattrapé séparément après un
    * changement d'identité, sans recharger la liste.
    *
-   * Échec de lecture : état `error`, cache précédent conservé, pas d'exception.
+   * Échec de lecture : état `readError`, cache précédent conservé, pas
+   * d'exception.
    */
   async load(recipeId: string, page = 1): Promise<void> {
     const entry = this.#entries.get(recipeId);
@@ -115,7 +123,7 @@ class RecipeReviewsStore {
     if (pageLoaded && !needsMyReview) return;
 
     this.#loading = true;
-    this.#error = null;
+    this.#readError = null;
     try {
       if (!pageLoaded) {
         const result = await listReviews(recipeId, page, REVIEWS_PAGE_SIZE);
@@ -129,7 +137,7 @@ class RecipeReviewsStore {
         }
       }
     } catch (err) {
-      this.#error =
+      this.#readError =
         err instanceof Error ? err.message : "Erreur de chargement des avis";
       console.error("[RecipeReviewsStore] Chargement des avis échoué:", err);
     } finally {
@@ -181,14 +189,14 @@ class RecipeReviewsStore {
    */
   async save(recipeId: string, input: ReviewInput): Promise<RecipeReview> {
     this.#loading = true;
-    this.#error = null;
+    this.#writeError = null;
     try {
       const saved = await saveReview(recipeId, input);
       this.#myReviews.set(recipeId, saved);
       this.#upsertReview(recipeId, saved);
       return saved;
     } catch (err) {
-      this.#error =
+      this.#writeError =
         err instanceof Error
           ? err.message
           : "Erreur d'enregistrement de l'avis";
@@ -229,7 +237,7 @@ class RecipeReviewsStore {
    */
   async remove(recipeId: string, reviewId: string): Promise<void> {
     this.#loading = true;
-    this.#error = null;
+    this.#writeError = null;
     try {
       await deleteReview(reviewId);
 
@@ -251,7 +259,7 @@ class RecipeReviewsStore {
         this.#myReviews.set(recipeId, null);
       }
     } catch (err) {
-      this.#error =
+      this.#writeError =
         err instanceof Error ? err.message : "Erreur de suppression de l'avis";
       throw err;
     } finally {
@@ -280,7 +288,8 @@ class RecipeReviewsStore {
     this.#myReviews.clear();
     this.#identityUserId = null;
     this.#loading = false;
-    this.#error = null;
+    this.#readError = null;
+    this.#writeError = null;
   }
 }
 

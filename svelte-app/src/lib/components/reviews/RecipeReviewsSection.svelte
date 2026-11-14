@@ -40,7 +40,9 @@
    * formulaire et son toast, il ne doit pas faire passer la liste pour morte.
    */
   const readError = $derived(
-    reviews.length === 0 && myReview === null ? recipeReviewsStore.error : null,
+    reviews.length === 0 && myReview === null
+      ? recipeReviewsStore.readError
+      : null,
   );
   const statsUnavailable = $derived(recipeStatsStore.error !== null);
 

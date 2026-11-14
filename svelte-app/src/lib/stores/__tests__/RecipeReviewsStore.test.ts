@@ -201,7 +201,8 @@ describe("RecipeReviewsStore — pagination et cache", () => {
       recipeReviewsStore.load(TEST_RECIPE_ID),
     ).resolves.toBeUndefined();
 
-    expect(recipeReviewsStore.error).toContain("réseau indisponible");
+    expect(recipeReviewsStore.readError).toContain("réseau indisponible");
+    expect(recipeReviewsStore.writeError).toBeNull();
     expect(recipeReviewsStore.loading).toBe(false);
     expect(recipeReviewsStore.reviews(TEST_RECIPE_ID)).toEqual([]);
   });
@@ -271,7 +272,8 @@ describe("RecipeReviewsStore — écriture", () => {
       recipeReviewsStore.save(TEST_RECIPE_ID, { rating: 0, comment: "  " }),
     ).rejects.toBeInstanceOf(EmptyReviewError);
 
-    expect(recipeReviewsStore.error).not.toBeNull();
+    expect(recipeReviewsStore.writeError).not.toBeNull();
+    expect(recipeReviewsStore.readError).toBeNull();
     expect(fake.records("recipe_reviews")).toHaveLength(1);
   });
 
@@ -294,8 +296,12 @@ describe("RecipeReviewsStore — écriture", () => {
     expect(recipeReviewsStore.myReview(TEST_RECIPE_ID)).toBeNull();
   });
 
-  it("un échec d'écriture est relancé après enregistrement de l'erreur", async () => {
+  it("un échec d'écriture sur liste vide pose writeError seul", async () => {
     const fake = currentFakePb();
+    await recipeReviewsStore.load(TEST_RECIPE_ID);
+    expect(recipeReviewsStore.reviews(TEST_RECIPE_ID)).toEqual([]);
+    expect(recipeReviewsStore.readError).toBeNull();
+
     const original = fake.collection.bind(fake);
     vi.spyOn(fake, "collection").mockImplementation((name: string) => {
       const api = original(name);
@@ -311,7 +317,10 @@ describe("RecipeReviewsStore — écriture", () => {
       recipeReviewsStore.save(TEST_RECIPE_ID, { rating: 5, comment: "Top" }),
     ).rejects.toThrow("réseau indisponible");
 
-    expect(recipeReviewsStore.error).toContain("réseau indisponible");
+    expect(recipeReviewsStore.writeError).toContain("réseau indisponible");
+    // Une liste vide sans échec de lecture ne doit pas être présentée comme
+    // indisponible : le canal d'écriture est distinct.
+    expect(recipeReviewsStore.readError).toBeNull();
     expect(recipeReviewsStore.loading).toBe(false);
   });
 

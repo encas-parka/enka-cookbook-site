@@ -36,12 +36,14 @@ vi.mock("pocketbase", async () => {
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import { bindableProps } from "$lib/test/bindable-props.svelte";
 import { currentFakePb, pbDate } from "$lib/stores/__tests__/harness/stub-pb";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import {
   makeRecipeReviewRecord,
   makeRecipeStatsRecord,
   TEST_RECIPE_ID,
+  TEST_RECIPE2_ID,
   TEST_USER_ID,
 } from "$lib/stores/__tests__/harness/fixtures";
 import type {
@@ -267,6 +269,32 @@ describe("RecipeReviewsSection — lecture et identité", () => {
         .querySelector("[data-mine='true']")
         ?.getAttribute("data-review-id"),
     ).toBe(MINE_ID);
+  });
+
+  it("changer de recette remonte le formulaire sans reporter le brouillon", async () => {
+    signIn();
+    seedStats({ ratingSum: 4, ratingCount: 1, reviewCount: 1 });
+    currentFakePb().seed("recipe_reviews", [RECENT]);
+
+    const holder = bindableProps({ recipeId: TEST_RECIPE_ID });
+    const target = mountSvelte(RecipeReviewsSection, holder as never);
+    await waitForCondition(
+      () => target.querySelector("[data-section='review-form']") !== null,
+      "le formulaire de la première recette est rendu",
+      100,
+      flushSync,
+    );
+    setComment(target, "Brouillon de la recette A");
+
+    holder.recipeId = TEST_RECIPE2_ID;
+    flushSync();
+
+    await waitForCondition(
+      () => textarea(target).value === "",
+      "le brouillon n'est pas reporté sur la nouvelle recette",
+      100,
+      flushSync,
+    );
   });
 
   it("une lecture en échec affiche l'indisponibilité sans casser la section", async () => {

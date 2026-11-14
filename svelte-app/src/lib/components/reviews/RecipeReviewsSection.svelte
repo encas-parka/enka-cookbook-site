@@ -60,6 +60,8 @@
     loadedContext = context;
 
     untrack(() => {
+      saving = false;
+      writeError = null;
       recipeReviewsStore.setIdentity(userId);
       void recipeReviewsStore.load(currentRecipeId, 1);
     });
@@ -168,13 +170,15 @@
   />
 
   {#if globalState.isAuthenticated}
-    <ReviewForm
-      review={myReview}
-      {saving}
-      error={writeError}
-      onsave={handleSave}
-      ondelete={handleDelete}
-    />
+    {#key recipeId}
+      <ReviewForm
+        review={myReview}
+        {saving}
+        error={writeError}
+        onsave={handleSave}
+        ondelete={handleDelete}
+      />
+    {/key}
   {:else}
     <div class="mt-4">
       <button

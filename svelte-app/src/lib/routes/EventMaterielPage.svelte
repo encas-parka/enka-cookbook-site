@@ -900,6 +900,7 @@
           type="button"
           class="btn btn-primary btn-sm"
           onclick={handleAllocFormFooterSubmit}
+          data-action="save"
         >
           <Check class="size-4" />
           Enregistrer

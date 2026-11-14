@@ -1016,6 +1016,7 @@
       class="btn btn-accent btn-sm"
       onclick={handleSave}
       disabled={isBusy || !isDirty || !canEdit}
+      data-action="save"
     >
       {#if isBusy}
         <span class="loading loading-xs loading-spinner text-primary"></span>
@@ -1129,6 +1130,7 @@
                     class="btn btn-ghost -ms-2 h-auto min-h-0 justify-start px-2 py-1"
                     onclick={() => (editingTitle = !editingTitle)}
                     disabled={!canEdit}
+                    data-action="edit-title"
                   >
                     <div class="flex items-baseline gap-4">
                       <h1 class="text-xl font-bold text-balance sm:text-2xl">
@@ -1286,6 +1288,7 @@
                 class="btn btn-primary"
                 onclick={addMeal}
                 disabled={!canEdit}
+                data-action="add-meal"
               >
                 <Plus class="mr-1 h-4 w-4" />
                 Ajouter un repas
@@ -1381,6 +1384,7 @@
                 class="btn btn-block btn-outline btn-primary mt-4"
                 onclick={addMeal}
                 disabled={!canEdit}
+                data-action="add-meal"
               >
                 <Plus class="mr-1 h-4 w-4" />
                 Ajouter un repas
@@ -1399,6 +1403,7 @@
         'hidden'}"
       onclick={handleSave}
       disabled={!isDirty || !canEdit}
+      data-action="save"
     >
       <Save class="mr-1 size-4" />
       Enregistrer

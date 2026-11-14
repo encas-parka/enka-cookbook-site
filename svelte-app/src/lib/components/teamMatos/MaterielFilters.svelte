@@ -69,7 +69,12 @@
     <h4 class="text-lg font-bold">
       <Funnel class="inline size-4 align-baseline" /> Filtres
     </h4>
-    <button class="btn btn-sm btn-warning" onclick={onReset} {disabled}>
+    <button
+      class="btn btn-sm btn-warning"
+      onclick={onReset}
+      {disabled}
+      data-action="clear-filters"
+    >
       <FunnelX class="h-4 w-4" />
       Effacer
     </button>

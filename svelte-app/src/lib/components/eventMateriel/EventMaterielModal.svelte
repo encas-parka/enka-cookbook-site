@@ -446,6 +446,7 @@
       class="btn btn-primary btn-sm"
       onclick={handleFooterSubmit}
       disabled={submitting}
+      data-action="save"
     >
       {#if submitting}
         <span class="loading loading-xs loading-spinner"></span>

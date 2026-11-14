@@ -83,8 +83,6 @@ import { flushSync } from "svelte";
 import {
   mountSvelte,
   cleanupSvelte,
-  getByText,
-  queryByText,
   setInputValue,
 } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
@@ -135,10 +133,16 @@ async function mountPage(): Promise<HTMLElement> {
 
 /** Le bouton qui porte le titre — seule porte d'entrée en édition. */
 function titleButton(target: HTMLElement): HTMLButtonElement {
-  const heading = target.querySelector("h1");
-  const button = heading?.closest("button");
+  const button = target.querySelector<HTMLButtonElement>(
+    'button[data-action="edit-title"]',
+  );
   if (!button) throw new Error("Titre de l'événement introuvable");
-  return button as HTMLButtonElement;
+  return button;
+}
+
+/** Le bouton d'enregistrement de la barre ou, sur mobile, le flottant. */
+function saveButton(target: HTMLElement): HTMLButtonElement | null {
+  return target.querySelector<HTMLButtonElement>('button[data-action="save"]');
 }
 
 /** Le champ d'édition du titre, nommé pour l'accessibilité. */
@@ -172,11 +176,10 @@ describe("EventEditPage — parcours d'édition", () => {
     flushSync();
     expect(titleInput(target)).toBeNull();
 
-    const addMeal = getByText(
-      target,
-      "button",
-      "Ajouter un repas",
-    ) as HTMLButtonElement;
+    const addMeal = target.querySelector<HTMLButtonElement>(
+      'button[data-action="add-meal"]',
+    );
+    if (!addMeal) throw new Error("Action « Ajouter un repas » introuvable");
     expect(addMeal.disabled).toBe(true);
     addMeal.click();
     flushSync();
@@ -208,7 +211,7 @@ describe("EventEditPage — parcours d'édition", () => {
     // mode édition avant de saisir, sinon le handler de saisie se retire
     // pendant l'acquisition en vol.
     await waitForCondition(
-      () => queryByText(target, "button", "Enregistrer") !== null,
+      () => saveButton(target) !== null,
       "mode édition actif",
       400,
       flushSync,
@@ -223,11 +226,8 @@ describe("EventEditPage — parcours d'édition", () => {
 
     setInputValue(nameInput, "Fête du hameau");
 
-    const save = getByText(
-      target,
-      "button",
-      "Enregistrer",
-    ) as HTMLButtonElement;
+    const save = saveButton(target);
+    if (!save) throw new Error("Bouton Enregistrer introuvable");
     await waitForCondition(
       () => save.disabled === false,
       "sauvegarde disponible (état dirty propagé)",

@@ -345,7 +345,11 @@
                 <p class="text-base-content/60 mb-4 text-lg">
                   Aucun matériel ne correspond aux critères de filtrage...
                 </p>
-                <button class="btn btn-sm btn-warning" onclick={resetFilters}>
+                <button
+                  class="btn btn-sm btn-warning"
+                  onclick={resetFilters}
+                  data-action="clear-filters"
+                >
                   Effacer les filtres
                 </button>
               </div>

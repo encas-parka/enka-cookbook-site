@@ -82,7 +82,6 @@ import { flushSync } from "svelte";
 import {
   mountSvelte,
   cleanupSvelte,
-  getByText,
   setInputValue,
 } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
@@ -213,7 +212,11 @@ describe("EventMaterielPage — parcours de page", () => {
     )!;
     setInputValue(who, "Gérard");
 
-    (getByText(target, "button", "Enregistrer") as HTMLButtonElement).click();
+    const save = target.querySelector<HTMLButtonElement>(
+      'button[data-action="save"]',
+    );
+    if (!save) throw new Error("Enregistrer de la modale introuvable");
+    save.click();
     flushSync();
 
     await waitForCondition(
@@ -422,7 +425,11 @@ describe("EventMaterielPage — parcours de page", () => {
       400,
       flushSync,
     );
-    (getByText(target, "button", "Effacer") as HTMLButtonElement).click();
+    const clear = target.querySelector<HTMLButtonElement>(
+      'button[data-action="clear-filters"]',
+    );
+    if (!clear) throw new Error("Effacer du panneau introuvable");
+    clear.click();
     flushSync();
     await waitForCondition(
       () =>

@@ -60,7 +60,7 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
-import { mountSvelte, cleanupSvelte, getByText } from "$lib/test/mount-svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
@@ -177,7 +177,11 @@ describe("MaterielPage — facettes d'inventaire", () => {
 
     expect(cardNames(target)).toEqual(["Mixeur", "Table"]);
 
-    getByText(target, "button", "Effacer").click();
+    const clear = target.querySelector<HTMLButtonElement>(
+      'button[data-action="clear-filters"]',
+    );
+    if (!clear) throw new Error("Effacer les filtres introuvable");
+    clear.click();
     flushSync();
 
     expect(cardNames(target)).toEqual(["Gastro", "Mixeur", "Table"]);

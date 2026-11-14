@@ -72,7 +72,9 @@
         {/if}
       </div>
     {:else}
-      <p class="text-base-content/60 text-sm">Aucun document pour cette page</p>
+      <p class="text-base-content/60 text-sm" data-state="empty">
+        Aucun document pour cette page
+      </p>
     {/if}
   </div>
 {/if}

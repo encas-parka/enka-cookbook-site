@@ -159,7 +159,7 @@ describe("EventDocumentsBloc", () => {
     );
   });
 
-  it("canEdit=false : rien n'est rendu ; état vide : message affiché", () => {
+  it("canEdit=false : rien n'est rendu ; état vide marqué", () => {
     const hidden = mountSvelte(EventDocumentsBloc, {
       ...PROPS,
       canEdit: false,
@@ -168,7 +168,7 @@ describe("EventDocumentsBloc", () => {
     expect(hidden.textContent).toBe("");
 
     const empty = mountSvelte(EventDocumentsBloc, PROPS);
-    expect(empty.textContent).toContain("Aucun document pour cette page");
+    expect(empty.querySelector('[data-state="empty"]')).not.toBeNull();
     expect(empty.querySelector("[data-doc-id]")).toBeNull();
   });
 });

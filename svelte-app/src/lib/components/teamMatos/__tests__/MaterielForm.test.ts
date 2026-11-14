@@ -304,7 +304,10 @@ describe("MaterielForm — garde de soumission", () => {
       (getByText(target, "button", "Annuler") as HTMLButtonElement).disabled,
     ).toBe(true);
 
-    // Non-réentrance : un second clic pendant l'attente ne re-soumet pas.
+    // Non-réentrance : la garde doit tenir même si le DOM n'a pas encore
+    // répercuté le disabled (fenêtre avant re-rendu). On retire l'attribut
+    // pour que jsdom délivre réellement le clic.
+    save.removeAttribute("disabled");
     save.click();
     flushSync();
     expect(submitted).toHaveLength(1);

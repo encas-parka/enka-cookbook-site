@@ -348,7 +348,7 @@
                 <button
                   class="btn btn-sm btn-warning"
                   onclick={resetFilters}
-                  data-action="clear-filters"
+                  data-action="clear-filters-empty"
                 >
                   Effacer les filtres
                 </button>

@@ -552,3 +552,40 @@ Canon attendu au prochain run complet : **208 fichiers / 1632 tests** (207/1621 
 **Commits.** `cd68fc36` (ADR + CONTEXT + index), `ac722ca8` (docs techniques), `afae2a74` (gate + backlog), `49cb92fe` (commit tracker de clôture), puis deux correctifs de doc : `3dc198b9` (accent dans l'ADR 0013), `775a0836` (logs de la passe dans le gate).
 
 **Pointeurs durables.** Décision : `docs/adr/0013-recipe-reviews.md`. Glossaire : `CONTEXT.md` § Avis et notes. Exception no-sync et contrats client : `docs/svelte-app.md` § Architecture, `docs/pocketbase_collections.md` § Collections `recipe_reviews` et `recipe_stats`. Gate et finding : `.scratch/tracker/26-11-14_avis-recettes/clickthrough-09.md`, `.scratch/tracker/backlog/26-11-14_bug_moderation-avis-sans-ui.md`.
+
+## 21. Review findings et triage (14-11)
+
+Deux reviewers read-only sur `3f5f37dc..07d38d96` (standards et spec). Verdict global : code solide, invariants tenus, canon 208/1632 vert ; **un manque spec réel** (US 30, modération UI) et des findings mineurs, tous localisés. Les corrections retournent aux sessions de leur zone ; un commit par finding.
+
+### Appliqués (revue)
+
+| # | Finding | Ancre | Décision |
+| --- | --- | --- | --- |
+| S-F1 | Un échec d'écriture est présenté comme une indisponibilité de lecture | `RecipeReviewsStore` (`error` écrit par `save`/`remove`), `RecipeReviewsSection` (`readError`) | Séparer `readError` (posé par `load`) et `writeError` (posé par `save`/`remove`) ; la section ne lit que `readError`. Test « échec de création sur liste vide → alerte formulaire, pas de bandeau lecture ». |
+| S-F2 | `save`/`remove` ne gardent pas l'identité après l'await | `RecipeReviewsStore` | Capturer l'identité au début ; ne committer `#myReviews` que si elle n'a pas changé. Test avec écriture différée + changement d'identité. |
+| S-F3 | `aria-label` des étoiles de moyenne expose la valeur brute | `RatingStars` (lecture seule), `RecipeReviewsSection` | Formater le libellé à une décimale (ou passer `averageLabel`). Test d'accessibilité. |
+| S-F4 | Compteurs faussés quand « mon avis » est hors de la page chargée | `RecipeReviewsStore` (`#upsertReview`, `remove`) | Ne pas incrémenter `totalItems` si l'avis existait déjà ; décrémenter sur suppression acceptée même si l'avis n'est pas dans `items`. Test > 10 avis avec avis personnel ancien. |
+| S-F5 | Submit d'édition non gaté par `dirty` | `ReviewForm` | Ajouter `dirty` (rating/comment vs baseline) au `canSubmit` en édition ; aligne `docs/ui-conventions.md` sans contredire la spec. Test « save désactivé sans modification ». |
+| S-F6 | Commentaires référençant des docs transitoires | `reviews.pb.js`, `review-digest.pb.js`, `review-digest-runner.js` | Remplacer par un renvoi durable (`docs/pocketbase_collections.md`, ADR 0013) ou supprimer. |
+| P-F1 | US 30 — modération par l'auteur sans affordance UI | `RecipeReviewsSection`, `ReviewList`, `ReviewForm` | Ajouter l'action de suppression sur l'avis d'autrui quand l'utilisateur est `recipe.createdBy` ; confirmation via `ConfirmModal`, `allowWrite`, `reviewsStore.remove`, `statsStore.refresh`, toast. Test composant et `[!]` humain levé. L'entrée backlog est supprimée une fois livrée. |
+| P-F2 | Un avis existant peut être vidé par un PATCH direct | `reviews.pb.js` (`onRecordUpdateRequest`) | Ajouter une garde serveur : après réinitialisation d'identité, refuser `rating = 0 && comment` blanc (400). Cas de probe « PATCH vide → 400, agrégat intact ». Mettre à jour l'ADR 0013. |
+| P-F3 | En-tête « Pas encore de note / 0 avis » avant chargement | `RecipeReviewsSection` | Placeholder neutre ou squelette tant que `stats`/`reviews` sont en chargement ; état vide seulement après chargement. Test avec réponse retardée. |
+| P-F4 | Règle `e.next()` absolue contredite par `tombstones.pb.js` | `docs/pocketbase_collections.md`, `tombstones.pb.js` | Ajouter `e.next()` aux handlers `AfterDeleteSuccess` de `tombstones.pb.js` (housekeeping) et compléter la liste du § 7 du rapport (`onRecordAfterDeleteSuccess`). La doc durable reste vraie. |
+| P-F5 | Faits périmés du rapport et log de validation mort | `run.md` § 3, `issues/09` § Validation | Libeller le § 3 « état à la base `3f5f37dc` » ou corriger la ligne `pb-generated` ; pointer la validation du ticket 09 vers les logs du canon réellement utilisés. |
+| P-F6 | Point de probe 11 (texte 2000) non prouvé | `scripts_dev/probe-reviews.ts` | Ajouter le cas 2000 accepté / 2001 refusé (400) sur create et update, ou clore le point comme couvert par le schéma + `maxlength`. |
+| CONV-1 | `window.confirm` pour la suppression, hors convention du dépôt | `ReviewForm` | Remplacer par `ConfirmModal` (déjà utilisé partout) et l'utiliser aussi pour la modération. |
+
+### Confirmés sans changement
+
+- **Préférence désactivée → curseur avancé** : autorisé par `Testing Decisions` seam 5 ; coût assumé (une écriture `users` par compte et par jour), à revoir dans la checklist S2 (batch / écriture si valeur changée).
+- **`recipe_stats` à zéro non créée** : la spec demande de conserver une ligne existante à zéro, pas d'en créer une absente ; ADR 0013 le documente.
+- **`getBaseUrl` exporté**, **`global-state-stub`**, **`reviewCount` prioritaire sur le total PB**, **duplication `escapeHtml`/`hasUniqueFieldError`**, **`softReset`** : confirmés conformes.
+- **`authorName` avec repli email/chaîne vide** : conforme à la spec et à l'ADR ; point produit à garder en tête.
+
+### Différés / humains
+
+- **Mobile réel, impression réelle, navigateur croisé** : points `[!]` du ticket 09, gate `clickthrough-09.md` ; l'agent a mesuré 390×844 et `print:hidden` en émulation, sans valider le rendu visuel.
+- **Email du digest sur mobile (US 32)** : template responsive (`max-width:600px`, styles inline) mais aucune validation visuelle ; à vérifier au déploiement S2, pas de finding code.
+- **Suppression d'un compte porteur d'avis** : `recipe_reviews.createdBy` en `cascadeDelete: false` bloque la suppression ; politique de suppression/anonymisation hors spec → backlog `decision-archi`.
+- **Écriture `users` quotidienne pour les comptes à préférence off** : coût accepté à l'échelle actuelle, à revoir au S2 → backlog `decision-archi` / note de déploiement.
+- **S2 digest** : `ENKA_REVIEW_DIGEST_ENABLED`, `ENKA_BASE_URL`, `TZ` à porter dans la checklist de déploiement 1.8 / Dokploy (fait durable déjà dans `docs/pocketbase_collections.md`).

@@ -24,9 +24,11 @@ const eventsStoreMock = vi.hoisted(() => ({
   respondToInvitation: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("$lib/stores/EventsStore.svelte", () => ({
-  eventsStore: eventsStoreMock,
-}));
+vi.mock("$lib/stores/EventsStore.svelte", async () => {
+  const { mockEventsStoreModule } =
+    await import("$lib/stores/__tests__/harness/mock-events-store");
+  return mockEventsStoreModule(eventsStoreMock);
+});
 
 vi.mock("$lib/router", () => ({
   route: { params: { id: "event000000001" } },

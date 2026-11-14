@@ -21,9 +21,15 @@ vi.mock("$lib/router", () => ({
   navigate: navigateMock,
   p: (path: string) => path,
 }));
-vi.mock("$lib/stores/EventsStore.svelte", () => ({
-  eventsStore: eventsStoreMock,
-}));
+vi.mock("$lib/stores/EventsStore.svelte", async () => {
+  const { mockEventsStoreModule } =
+    await import("$lib/stores/__tests__/harness/mock-events-store");
+  // Le test mute les scalaires du mock entre deux cas : les méthodes de
+  // contrat sont fusionnées dans l'objet hoisted pour garder son identité
+  // (une copie figerait count/syncFailed à leur valeur d'import).
+  Object.assign(eventsStoreMock, mockEventsStoreModule().eventsStore);
+  return { eventsStore: eventsStoreMock };
+});
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
   globalState: globalStateMock,
 }));

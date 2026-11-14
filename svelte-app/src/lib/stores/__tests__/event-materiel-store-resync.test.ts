@@ -211,7 +211,10 @@ describe("EventMaterielStore.syncRevalidate — event actif", () => {
       }),
     ]);
     await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
-    await waitForTick(5); // liveQuery → bridge → SvelteMap (async)
+    await waitForCondition(
+      () => eventMaterielStore.items.length === 1,
+      "le header du scope est propagé",
+    );
     expect(eventMaterielStore.items.length).toBe(1);
 
     // Pendant la coupure (SSE mort, pas de push) : un autre participant
@@ -238,7 +241,10 @@ describe("EventMaterielStore.syncRevalidate — event actif", () => {
 
     const logs = captureConsole("log");
     await eventMaterielStore.syncRevalidate();
-    await waitForTick(5); // liveQuery → bridge → SvelteMap (async)
+    await waitForCondition(
+      () => eventMaterielStore.items.length === 2,
+      "la row manquée entre dans les items",
+    );
     logs.restore();
 
     // La row manquée est visible dans les items que rend la page…
@@ -281,7 +287,10 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     ]);
 
     await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
-    await waitForTick(5);
+    await waitForCondition(
+      () => eventMaterielStore.isRealtimeActive,
+      "la souscription du scope est vivante",
+    );
     expect(eventMaterielStore.isRealtimeActive).toBe(true);
     // Le fetch est scoppé : la row de l'autre event n'est pas dans le cache.
     expect(await db.eventMateriels.get(OTHER_ROW_ID)).toBeUndefined();
@@ -308,7 +317,11 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
         updated: T1,
       }),
     );
-    await waitForTick(5);
+    await waitForCondition(
+      async () =>
+        (await db.eventMateriels.get("t07evem00000004")) !== undefined,
+      "la row du scope est miroitée",
+    );
 
     expect(await db.eventMateriels.get(OTHER_ROW_ID)).toBeUndefined();
     expect(await db.eventMateriels.get("t07evem00000004")).toBeDefined();
@@ -326,7 +339,13 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
     const first = failFirstSubscription(fake, "event_materiel");
     try {
       await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
-      await waitForTick(2);
+      await waitForCondition(
+        () =>
+          materielDeclarations().some(
+            (declaration) => declaration.state === "unacked",
+          ),
+        "la souscription rejetée est enregistrée (unacked)",
+      );
       // Rejet de protocole : enregistrée mais non vivante.
       expect(materielDeclarations().length).toBeGreaterThan(0);
       expect(materielLive()).toBe(false);
@@ -336,7 +355,10 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
 
     // Le superviseur rejoue la déclaration à la réconciliation suivante.
     await reconcileSessionRealtime();
-    await waitForTick(2);
+    await waitForCondition(
+      () => materielLive(),
+      "le participant redevient vivant",
+    );
     expect(materielDeclarations().length).toBeGreaterThan(0);
     expect(materielLive()).toBe(true);
 
@@ -350,7 +372,11 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
         updated: T1,
       }),
     );
-    await waitForTick(5);
+    await waitForCondition(
+      async () =>
+        (await db.eventMateriels.get("t07evem00000007")) !== undefined,
+      "la row émise par le serveur est miroitée",
+    );
     expect(await db.eventMateriels.get("t07evem00000007")).toBeDefined();
 
     // Un reset de session invalide la déclaration ; le ré-armement la
@@ -379,7 +405,10 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
 
     try {
       await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
-      await waitForTick(5);
+      await waitForCondition(
+        () => subs.calls.length === 1,
+        "la souscription du scope est posée",
+      );
       expect(subs.calls).toHaveLength(1);
       expect(subs.calls[0].filter).toBe(
         pb.filter("eventId = {:eventId}", { eventId: TEST_EVENT_ID }),
@@ -391,7 +420,10 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
 
       // Changement d'event : une seule nouvelle inscription, au filtre de B.
       await eventMaterielStore.initializeForEvent(OTHER_EVENT_ID);
-      await waitForTick(5);
+      await waitForCondition(
+        () => subs.calls.length === 2,
+        "le réabonnement au nouveau scope est posé",
+      );
       expect(subs.calls).toHaveLength(2);
       expect(subs.calls[1].filter).toBe(
         pb.filter("eventId = {:eventId}", { eventId: OTHER_EVENT_ID }),
@@ -421,7 +453,11 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
         updated: T1,
       }),
     );
-    await waitForTick(5);
+    await waitForCondition(
+      async () =>
+        (await db.eventMateriels.get("t07evem00000006")) !== undefined,
+      "la row du nouveau scope est miroitée",
+    );
 
     expect(await db.eventMateriels.get("t07evem00000005")).toBeUndefined();
     expect(await db.eventMateriels.get("t07evem00000006")).toBeDefined();
@@ -467,7 +503,7 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
 
     try {
       const first = eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
-      await waitForTick(1);
+      await waitForTick(1); // laisse la première init atteindre son fetch différé
       const second = eventMaterielStore.initializeForEvent(OTHER_EVENT_ID);
       await second;
       expect(calls).toEqual([
@@ -562,7 +598,10 @@ describe("EventMaterielStore — verdict d'initialisation (ADR 0009 §2)", () =>
     await expect(
       eventMaterielStore.initializeForEvent(TEST_EVENT_ID),
     ).resolves.toBe("ready");
-    await waitForTick(5);
+    await waitForCondition(
+      () => eventMaterielStore.items.length === 1,
+      "le périmètre ready est propagé",
+    );
     expect(eventMaterielStore.items).toHaveLength(1);
     expect(eventMaterielStore.isInitialized).toBe(true);
   });
@@ -841,13 +880,16 @@ describe("EventMaterielStore — projection de prêt à cache froid", () => {
 
     // Prêt + matériels chargés, mais aucune ligne event_materiel en cache.
     await materielStore.initialize();
-    await waitForTick(5);
+    await waitForTick(5); // observation bornée : aucune ligne en cache
     expect(await db.eventMateriels.toArray()).toHaveLength(0);
 
     await materielStore.updateLoan(TEST_LOAN_ID, {
       materiels: [{ ...loanItem, quantity: 3 }],
     });
-    await waitForTick(5);
+    await waitForCondition(
+      async () => (await db.eventMateriels.toArray()).length === 2,
+      "la projection est miroitée en Dexie",
+    );
 
     const items = await pb.collection("event_materiel").getFullList();
     expect(items).toHaveLength(2);

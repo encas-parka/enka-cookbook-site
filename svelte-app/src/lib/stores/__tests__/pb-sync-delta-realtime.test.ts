@@ -96,7 +96,7 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     );
 
     await productsStore.initialize(TEST_EVENT_ID);
-    await waitForTick(5);
+    await waitForTick(5); // amorçage : le bridge publie l'état initial
   });
 
   it("mutation serveur (updated bumpé) → delta initialFetch → store mis à jour", async () => {
@@ -113,7 +113,12 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     );
 
     await productsStore.syncRevalidate();
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.productName ===
+        "Eau minérale",
+      "le delta est propagé au store",
+    );
 
     const model = productsStore.getEnrichedProductById(TEST_PRODUCT_ID);
     expect(model!.productName).toBe("Eau minérale");
@@ -129,7 +134,7 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     );
 
     await productsStore.syncRevalidate();
-    await waitForTick(5);
+    await waitForTick(5); // observation bornée : le delta ne doit rien ramener
 
     expect(
       productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!.productName,
@@ -146,7 +151,12 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
       updated: pbDate(T1),
     });
     currentFakePb().emit("purchases", "create", emitted);
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!.purchases
+          .length === 2,
+      "la livraison realtime est propagée au store",
+    );
 
     const model = productsStore.getEnrichedProductById(TEST_PRODUCT_ID);
     expect(model!.purchases).toHaveLength(2);
@@ -166,7 +176,7 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
         updated: pbDate(new Date("2026-06-08T09:00:00.000Z")),
       }),
     );
-    await waitForTick(5);
+    await waitForTick(5); // observation bornée : la livraison périmée est ignorée
 
     expect((await db.products.get(TEST_PRODUCT_ID))!.productName).toBe("Eau");
   });
@@ -184,7 +194,7 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     );
 
     await productsStore.syncRevalidate();
-    await waitForTick(5);
+    await waitForTick(5); // observation bornée : le delta périmé est ignoré
 
     expect((await db.products.get(TEST_PRODUCT_ID))!.productName).toBe(
       "Écriture locale",
@@ -204,7 +214,11 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     );
 
     await productsStore.syncRevalidate();
-    await waitForTick(5);
+    await waitForCondition(
+      async () =>
+        (await db.products.get(TEST_PRODUCT_ID))?.productName === "Égalité",
+      "le record frontière est écrit",
+    );
 
     expect((await db.products.get(TEST_PRODUCT_ID))!.productName).toBe(
       "Égalité",
@@ -232,7 +246,7 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
       }),
     );
     await productsStore.syncRevalidate();
-    await waitForTick(5);
+    await waitForTick(5); // observation bornée : la ligne ne doit pas resurgir
 
     expect(await db.products.get(TEST_PRODUCT_ID)).toBeUndefined();
     // Le miroir conserve la tombstone : le drain suivant la retrouve.
@@ -250,7 +264,7 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
         updated: pbDate(T1),
       }),
     );
-    await waitForTick(5);
+    await waitForTick(5); // observation bornée : le filtre serveur rejette l'autre scope
 
     expect(await db.purchases.get("t12purchase0009")).toBeUndefined();
     expect(
@@ -288,7 +302,7 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     ]);
 
     await productsStore.initialize(otherEventId);
-    await waitForTick(5);
+    await waitForTick(5); // laisse les souscriptions du nouveau scope s'enregistrer
 
     // Mutation de l'ancien scope : rejetée par le filtre serveur.
     currentFakePb().emit(
@@ -311,7 +325,10 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
         updated: pbDate(T1),
       }),
     );
-    await waitForTick(5);
+    await waitForCondition(
+      async () => (await db.purchases.get("t12purchase0011")) !== undefined,
+      "la mutation du scope courant est miroitée",
+    );
 
     expect(await db.purchases.get("t12purchase0010")).toBeUndefined();
     expect(await db.purchases.get("t12purchase0011")).toBeDefined();
@@ -319,7 +336,12 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
 
   it("createPurchase → create() PB → dates système au format PB + miroir Dexie", async () => {
     await productsStore.createPurchase(TEST_PRODUCT_ID, [{ q: 3, u: "l" }], {});
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!.purchases
+          .length >= 2,
+      "l'achat créé est propagé au store",
+    );
 
     // Server side: the fake stamped native PB system fields
     const serverRecords = currentFakePb().records("purchases");
@@ -355,7 +377,12 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     const pending = productsStore.syncRevalidate();
     expect(productsStore.loading).toBe(false); // pendant le fetch
     await pending;
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.productName ===
+        "Silencieux",
+      "la revalidation silencieuse est propagée",
+    );
     expect(productsStore.loading).toBe(false); // après
 
     // ...et la revalidation a bien livré la donnée
@@ -374,7 +401,12 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     // runWithLoading pose #loading = true de façon synchrone
     expect(productsStore.loading).toBe(true);
     await pending;
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.productName ===
+        "Avec loading",
+      "le chargement initial est propagé",
+    );
     expect(productsStore.loading).toBe(false); // finally
     expect(
       productsStore.getEnrichedProductById(TEST_PRODUCT_ID)!.productName,
@@ -402,7 +434,10 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
 
     gate.release();
     await Promise.all([first, second]);
-    await waitForTick(5);
+    await waitForCondition(
+      () => fakePb.fetchCalls("products").length === callsBefore + 2,
+      "la seconde passe est partie",
+    );
     // Chaque appel exécute sa passe : aucun n'est joint ni annulé.
     expect(fakePb.fetchCalls("products")).toHaveLength(callsBefore + 2);
 
@@ -432,7 +467,7 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
     try {
       gate.release();
       await pending;
-      await waitForTick(5);
+      await waitForTick(5); // observation bornée : lastSync ne doit pas avancer
 
       // Le résultat de la passe de l'utilisateur précédent est discardé : il
       // ne doit pas marquer la cache fraîche (lastSync inchangé).
@@ -440,7 +475,10 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
 
       // La file est bien relâchée : une passe suivante marche.
       await productsStore.syncRevalidate();
-      await waitForTick(5);
+      await waitForCondition(
+        () => productsStore.lastSync !== lastSyncBefore,
+        "la passe suivante marque le cache frais",
+      );
       expect(productsStore.lastSync).not.toBe(lastSyncBefore);
     } finally {
       setMockUserId("test-user");

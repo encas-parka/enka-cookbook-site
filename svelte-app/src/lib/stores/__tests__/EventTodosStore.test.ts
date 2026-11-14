@@ -217,7 +217,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.isInitialized && eventTodosStore.count === 2,
+      "les rows du scope sont propagées",
+    );
 
     expect(eventTodosStore.isInitialized).toBe(true);
     expect(eventTodosStore.count).toBe(2);
@@ -248,14 +251,20 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.taskOn === "onEvent",
+      "la row sans moment est propagée",
+    );
 
     expect(eventTodosStore.todos[0].taskOn).toBe("onEvent");
   });
 
   it("initializeForEvent sur un event vide laisse todos vide", async () => {
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.isInitialized,
+      "le scope vide est initialisé",
+    );
 
     expect(eventTodosStore.isInitialized).toBe(true);
     expect(eventTodosStore.todos).toEqual([]);
@@ -269,11 +278,17 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.id === TODO_ID_1,
+      "le scope A est propagé",
+    );
     expect(eventTodosStore.todos.map((t) => t.id)).toEqual([TODO_ID_1]);
 
     await eventTodosStore.initializeForEvent(EVENT_B);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.id === TODO_ID_2,
+      "le scope B est propagé",
+    );
     expect(eventTodosStore.todos.map((t) => t.id)).toEqual([TODO_ID_2]);
   });
 
@@ -289,7 +304,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.isRealtimeActive,
+      "la souscription du scope est vivante",
+    );
     expect(eventTodosStore.isRealtimeActive).toBe(true);
     expect(await db.eventTodos.get(TODO_ID_3)).toBeUndefined();
 
@@ -315,7 +333,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
         updated: pbDate(T1),
       }),
     );
-    await waitForTick(5);
+    await waitForCondition(
+      async () => (await db.eventTodos.get(TODO_ID_2)) !== undefined,
+      "la row du scope est miroitée",
+    );
 
     expect(await db.eventTodos.get(TODO_ID_3)).toBeUndefined();
     expect(await db.eventTodos.get(TODO_ID_2)).toBeDefined();
@@ -328,7 +349,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     const first = failFirstSubscription(fake, "event_todos");
     try {
       await eventTodosStore.initializeForEvent(EVENT_A);
-      await waitForTick(2);
+      await waitForCondition(
+        () => todoDeclarations().some((d) => d.state === "unacked"),
+        "la souscription rejetée est enregistrée (unacked)",
+      );
       // Rejet de protocole : la déclaration reste enregistrée (`unacked`),
       // mais le participant n'est pas vivant et l'erreur est exposée.
       expect(todoDeclarations().length).toBeGreaterThan(0);
@@ -340,7 +364,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     // La réconciliation suivante re-soumet (aucun écouteur orphelin) et le
     // participant redevient vivant.
     await reconcileSessionRealtime();
-    await waitForTick(2);
+    await waitForCondition(() => todoLive(), "le participant redevient vivant");
     expect(todoDeclarations().length).toBeGreaterThan(0);
     expect(todoLive()).toBe(true);
 
@@ -354,7 +378,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
         updated: pbDate(T1),
       }),
     );
-    await waitForTick(5);
+    await waitForCondition(
+      async () => (await db.eventTodos.get("t13todo000000099")) !== undefined,
+      "la row émise par le serveur est miroitée",
+    );
     expect(await db.eventTodos.get("t13todo000000099")).toBeDefined();
 
     await resetSessionRealtime("logout");
@@ -387,13 +414,19 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
 
     try {
       await eventTodosStore.initializeForEvent(EVENT_A);
-      await waitForTick(5);
+      await waitForCondition(
+        () => calls.length === 1,
+        "la souscription du scope A est posée",
+      );
       expect(calls).toEqual([
         pb.filter("eventId = {:eventId}", { eventId: EVENT_A }),
       ]);
 
       await eventTodosStore.initializeForEvent(EVENT_B);
-      await waitForTick(5);
+      await waitForCondition(
+        () => calls.length === 2,
+        "le réabonnement au scope B est posé",
+      );
       expect(calls).toEqual([
         pb.filter("eventId = {:eventId}", { eventId: EVENT_A }),
         pb.filter("eventId = {:eventId}", { eventId: EVENT_B }),
@@ -421,7 +454,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
         updated: pbDate(T1),
       }),
     );
-    await waitForTick(5);
+    await waitForCondition(
+      async () => (await db.eventTodos.get("t13todo000000004")) !== undefined,
+      "la row du nouveau scope est miroitée",
+    );
 
     expect(await db.eventTodos.get(TODO_ID_2)).toBeUndefined();
     expect(await db.eventTodos.get("t13todo000000004")).toBeDefined();
@@ -520,7 +556,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
         assignedTo: [USER_ID],
       }),
     );
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos.some((t) => t.id === created.id),
+      "la row créée entre dans le store",
+    );
 
     // L'id UI a été ignoré : PB a généré son propre id de row.
     expect(created.id).not.toBe("ui-nanoid-ignored");
@@ -556,7 +595,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
       makeUiTodo({ taskName: "Tâche 2" }),
       makeUiTodo({ taskName: "Tâche 3" }),
     ]);
-    await waitForTick();
+    await waitForCondition(
+      () => currentFakePb().records("event_todos").length === 3,
+      "les trois rows sont committées",
+    );
 
     expect(created).toHaveLength(3);
     const server = currentFakePb().records("event_todos");
@@ -735,7 +777,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     await db.eventTodos.clear();
 
     const second = await eventTodosStore.addTodo(EVENT_A, todo, intent);
-    await waitForTick();
+    await waitForCondition(
+      async () => (await db.eventTodos.get(first.id)) !== undefined,
+      "le record relu est remiroité",
+    );
 
     expect(second.id).toBe(first.id);
     expect(currentFakePb().records("event_todos")).toHaveLength(1);
@@ -763,7 +808,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
       todo,
       new IntentKey(scope, { persist: true }),
     );
-    await waitForTick();
+    await waitForCondition(
+      () => currentFakePb().records("event_todos").length === 1,
+      "le rejeu n'a créé qu'une row",
+    );
 
     expect(second.id).toBe(first.id);
     expect(currentFakePb().records("event_todos")).toHaveLength(1);
@@ -821,11 +869,17 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.status === "todo",
+      "la row initiale est propagée",
+    );
     expect(eventTodosStore.todos[0].status).toBe("todo");
 
     await eventTodosStore.updateTodo(EVENT_A, TODO_ID_1, { status: "done" });
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.status === "done",
+      "le statut mis à jour est propagé",
+    );
 
     const server = currentFakePb().records("event_todos");
     expect((server[0] as EventTodoRecord).status).toBe("done");
@@ -848,7 +902,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     await eventTodosStore.updateTodo(EVENT_A, TODO_ID_1, {
       assignedTo: [USER_ID],
     });
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.assignedTo?.includes(USER_ID) === true,
+      "la relation assignée est propagée",
+    );
 
     const server = currentFakePb().records("event_todos");
     expect((server[0] as EventTodoRecord).assignedTo).toEqual([USER_ID]);
@@ -869,7 +926,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     await waitForTick();
 
     await eventTodosStore.updateTodo(EVENT_A, TODO_ID_1, { assignedTo: null });
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.assignedTo === null,
+      "l'effacement de la relation est propagé",
+    );
 
     const server = currentFakePb().records("event_todos");
     expect((server[0] as EventTodoRecord).assignedTo).toEqual([]);
@@ -888,11 +948,19 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos.length === 2,
+      "les deux rows du scope sont propagées",
+    );
     expect(eventTodosStore.todos).toHaveLength(2);
 
     await eventTodosStore.deleteTodo(EVENT_A, TODO_ID_1);
-    await waitForTick();
+    await waitForCondition(
+      () =>
+        eventTodosStore.todos.length === 1 &&
+        eventTodosStore.todos[0]?.id === TODO_ID_2,
+      "la suppression est propagée",
+    );
 
     const server = currentFakePb().records("event_todos");
     expect(server.map((r) => r.id)).toEqual([TODO_ID_2]);
@@ -915,7 +983,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.taskName === "Initiale",
+      "la row initiale est propagée",
+    );
     expect(eventTodosStore.todos.map((t) => t.taskName)).toEqual(["Initiale"]);
 
     // Mutation serveur hors SSE (autre client) : row mise à jour après T0.
@@ -935,7 +1006,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.syncRevalidate();
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos.length === 2,
+      "les rows du delta sont propagées",
+    );
 
     expect(eventTodosStore.todos.map((t) => t.taskName).sort()).toEqual([
       "Mise à jour distante",
@@ -965,12 +1039,18 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.id === TODO_ID_1,
+      "le scope A initial est propagé",
+    );
     expect(eventTodosStore.todos.map((t) => t.id)).toEqual([TODO_ID_1]);
 
     // Le scope B est initialisé après : son curseur démarre à T0.
     await eventTodosStore.initializeForEvent(EVENT_B);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos[0]?.id === TODO_ID_2,
+      "le scope B initial est propagé",
+    );
     expect(eventTodosStore.todos.map((t) => t.id)).toEqual([TODO_ID_2]);
 
     // Mutations distantes dans les deux events après T0.
@@ -997,14 +1077,22 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
 
     // Revalidation sur B : le delta ne doit ramener que B.
     await eventTodosStore.syncRevalidate();
-    await waitForTick();
+    await waitForCondition(
+      () =>
+        eventTodosStore.todos.length === 1 &&
+        eventTodosStore.todos[0]?.taskName === "B distante",
+      "le delta du scope B est propagé",
+    );
     expect(eventTodosStore.todos.map((t) => t.taskName).sort()).toEqual([
       "B distante",
     ]);
 
     // Retour sur A : initializeForEvent recharge le scope A (rows A de T1).
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos.length === 2,
+      "le scope A rechargé est propagé",
+    );
     expect(eventTodosStore.todos.map((t) => t.taskName).sort()).toEqual([
       "A distante",
       "A nouvelle",
@@ -1022,7 +1110,10 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     ]);
 
     await eventTodosStore.initializeForEvent(EVENT_A);
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.todos.length === 1,
+      "le cache du scope est propagé",
+    );
     expect(eventTodosStore.todos).toHaveLength(1);
 
     await eventTodosStore.purgeLocal();
@@ -1075,7 +1166,10 @@ describe("EventTodosStore — verdict d'initialisation (ADR 0009 §2)", () => {
     await expect(eventTodosStore.initializeForEvent(EVENT_A)).resolves.toBe(
       "ready",
     );
-    await waitForTick();
+    await waitForCondition(
+      () => eventTodosStore.count === 1 && eventTodosStore.isInitialized,
+      "le périmètre ready est propagé",
+    );
     expect(eventTodosStore.count).toBe(1);
     expect(eventTodosStore.isInitialized).toBe(true);
   });

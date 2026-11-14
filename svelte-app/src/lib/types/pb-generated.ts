@@ -23,6 +23,8 @@ export const Collections = {
 	Notifications: "notifications",
 	Products: "products",
 	Purchases: "purchases",
+	RecipeReviews: "recipe_reviews",
+	RecipeStats: "recipe_stats",
 	Recipes: "recipes",
 	ShareLinks: "share_links",
 	Teamdocs: "teamdocs",
@@ -398,6 +400,27 @@ export type PurchasesRecord<Tstore = unknown> = {
 	who?: string
 }
 
+export type RecipeReviewsRecord = {
+	authorName?: string
+	comment?: string
+	created: IsoAutoDateString
+	createdBy: RecordIdString
+	id: string
+	rating?: number
+	recipe: RecordIdString
+	updated: IsoAutoDateString
+}
+
+export type RecipeStatsRecord = {
+	created: IsoAutoDateString
+	id: string
+	ratingCount?: number
+	ratingSum?: number
+	recipe: RecordIdString
+	reviewCount?: number
+	updated: IsoAutoDateString
+}
+
 export const RecipesTypeROptions = {
 	"entree": "entree",
 	"plat": "plat",
@@ -492,7 +515,9 @@ export type UsersRecord = {
 	emailVisibility?: boolean
 	id: string
 	name?: string
+	notifyRecipeReviews?: boolean
 	password: string
+	recipeReviewsNotifiedAt?: IsoDateString
 	tokenKey: string
 	updated: IsoAutoDateString
 	verified?: boolean
@@ -516,6 +541,8 @@ export type MaterielLoanResponse<Tmateriels = unknown, Texpand = unknown> = Requ
 export type NotificationsResponse<Tdata = unknown, Texpand = unknown> = Required<NotificationsRecord<Tdata>> & BaseSystemFields<Texpand>
 export type ProductsResponse<TmergedFrom = unknown, TpreviousNames = unknown, Tspecs = unknown, TstockReel = unknown, Tstore = unknown, TtotalNeededOverride = unknown, Twho = unknown, Texpand = unknown> = Required<ProductsRecord<TmergedFrom, TpreviousNames, Tspecs, TstockReel, Tstore, TtotalNeededOverride, Twho>> & BaseSystemFields<Texpand>
 export type PurchasesResponse<Tstore = unknown, Texpand = unknown> = Required<PurchasesRecord<Tstore>> & BaseSystemFields<Texpand>
+export type RecipeReviewsResponse<Texpand = unknown> = Required<RecipeReviewsRecord> & BaseSystemFields<Texpand>
+export type RecipeStatsResponse<Texpand = unknown> = Required<RecipeStatsRecord> & BaseSystemFields<Texpand>
 export type RecipesResponse<Tastuces = unknown, Tcategories = unknown, Tingredients = unknown, Tmateriel = unknown, TprepAlt = unknown, Tregime = unknown, Tsaison = unknown, Tteams = unknown, Texpand = unknown> = Required<RecipesRecord<Tastuces, Tcategories, Tingredients, Tmateriel, TprepAlt, Tregime, Tsaison, Tteams>> & BaseSystemFields<Texpand>
 export type ShareLinksResponse<Texpand = unknown> = Required<ShareLinksRecord> & BaseSystemFields<Texpand>
 export type TeamdocsResponse<Ttags = unknown, Texpand = unknown> = Required<TeamdocsRecord<Ttags>> & BaseSystemFields<Texpand>
@@ -542,6 +569,8 @@ export type CollectionRecords = {
 	notifications: NotificationsRecord
 	products: ProductsRecord
 	purchases: PurchasesRecord
+	recipe_reviews: RecipeReviewsRecord
+	recipe_stats: RecipeStatsRecord
 	recipes: RecipesRecord
 	share_links: ShareLinksRecord
 	teamdocs: TeamdocsRecord
@@ -567,6 +596,8 @@ export type CollectionResponses = {
 	notifications: NotificationsResponse
 	products: ProductsResponse
 	purchases: PurchasesResponse
+	recipe_reviews: RecipeReviewsResponse
+	recipe_stats: RecipeStatsResponse
 	recipes: RecipesResponse
 	share_links: ShareLinksResponse
 	teamdocs: TeamdocsResponse

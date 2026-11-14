@@ -1,6 +1,6 @@
 # 04 — Service `pb-reviews` et stores mémoire
 
-Type: feat · Status: open · Blocked by: 01
+Type: feat · Status: closed · Blocked by: 01
 
 ## But
 
@@ -36,11 +36,11 @@ Vérifier : stats chargées une fois, partagées entre deux consommateurs, TTL, 
 
 ## Critères
 
-- [ ] Service et stores implémentés, types PB générés utilisés.
-- [ ] Tests ciblés verts ; `db.tables` inchangées, aucune table `recipeReviews`/`recipeStats`.
-- [ ] Test d'architecture (`EXPECTED_COLLECTIONS`) inchangé et vert.
-- [ ] Check complet vert.
-- [ ] Commits path-scoped.
+- [x] Service et stores implémentés, types PB générés utilisés.
+- [x] Tests ciblés verts ; `db.tables` inchangées, aucune table `recipeReviews`/`recipeStats`.
+- [x] Test d'architecture (`EXPECTED_COLLECTIONS`) inchangé et vert.
+- [x] Check complet vert.
+- [x] Commits path-scoped.
 
 ## Validation
 

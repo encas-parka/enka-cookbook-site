@@ -31,7 +31,7 @@
 | 01 | Schéma, migration et pipeline | none | livré — `6e66942a` |
 | 02 | Domaine pur : agrégat et digest | none | livré — `f0cb4012` |
 | 03 | Hooks : authorName, garde d'édition, agrégat | 01, 02 | livré — `8be14ca4` |
-| 04 | Service `pb-reviews` et stores mémoire | 01 | open |
+| 04 | Service `pb-reviews` et stores mémoire | 01 | livré — `c89e1460…7a4962a0` |
 | 05 | Fiche recette : section « Avis et notes » | 04 | open |
 | 06 | Badge de note sur les cartes recette | 04 | open |
 | 07 | Mon compte : préférence de résumé quotidien | 01 | open |
@@ -299,3 +299,46 @@ Le découpage en tickets et les arbitrages restent la propriété de l'orchestra
 - Branches `authorName` non exercées en runtime : utilisateur sans `name` (fallback email) et `createdBy` sans record utilisateur (fallback `""`) — inatteignables par l'API sur un modèle de données sain (relation requise, FK contrôlée) ; couvertes par le code uniquement.
 
 **Pointeurs durables.** Garanties des hooks, `e.next()` obligatoire, `e.app` transactionnel, comportement 403 de `recipe_stats` et preuve runtime : `docs/pocketbase_collections.md` § Collections `recipe_reviews`/`recipe_stats` et § Hooks et routes serveur.
+
+## 15. Ticket 04 — Service `pb-reviews` et stores mémoire (clos)
+
+**Livré.** `services/pb-reviews.ts` (`listReviews`, `getMyReview`, `saveReview`, `deleteReview`, `listStats`, `getStats`), `stores/RecipeStatsStore.svelte.ts` (singleton, `SvelteMap<string, RecipeStats>`, TTL court), `stores/RecipeReviewsStore.svelte.ts` (cache par recette, pagination, avis personnel). Fixtures `makeRecipeReviewRecord` / `makeRecipeStatsRecord` ajoutées au harnais. Aucune table Dexie, aucun `createSyncCollection`, aucun participant au registre, aucune tombstone.
+
+**Contrats retenus.**
+
+| Point | Contrat |
+| --- | --- |
+| TTL | 60 s pour les deux stores (`STATS_CACHE_TTL_MS`, `REVIEWS_CACHE_TTL_MS`) ; `ensureLoaded` respecte le TTL, `refresh(recipeId)` le contourne pour une seule recette. |
+| Pagination | `REVIEWS_PAGE_SIZE = 10` ; `load(recipeId, page)` : page 1 remplace le cache, page > 1 fusionne par id ; `hasMore` / `nextPage` exposés ; `totalItems` / `totalPages` viennent de PB. |
+| Identité | `setIdentity(userId)` / `clearIdentity()` vident « mon avis » (map séparée) sans toucher la liste publique ; un `load(recipeId, 1)` sur cache frais ne refetche que l'avis personnel. Le service lit `pb.authStore.record.id` : le ticket 05 doit mettre à jour authStore **et** le store ensemble. |
+| Erreurs | Écriture : `ReviewAuthRequiredError` sans session, `EmptyReviewError` sur avis vide (create **et** update), erreurs serveur relancées après enregistrement dans `error`. Lecture : état `error` affichable, jamais d'exception (`load`, `ensureLoaded`, `refresh`). |
+| Upsert | Lecture préalable de « mon avis », puis create (`recipe` + `createdBy` explicites) ou update (`rating` / `comment` seuls) ; sur `validation_not_unique`, relecture et update. L'update n'envoie jamais les champs d'identité. |
+| Unicité | Détecteur `validation_not_unique` **dupliqué** dans le service (six lignes, prédicat d'enveloppe) plutôt qu'exporter `hasUniqueFieldError` : même choix que `ProductsStore.isUniqueNameRejection`, surface publique de `pb-collection` inchangée. |
+| Stats | `RecipeStats` normalisé (`recipe`, `ratingCount`, `ratingSum`, `reviewCount` non optionnels) ; chargement complet une fois par TTL (promesse en vol partagée), `refresh(recipeId)` best-effort après écriture. Public, pas de reset à l'identité. |
+| Harnais | Aucune extension du stub : `getFirstListItem` évité par `getList(1, 1)` ; `expand` ignoré (aucune assertion sur des records expandus) ; `defineUniqueIndexes([["recipe", "createdBy"]])` pour le conflit. |
+
+**Preuves mesurées.**
+
+| Vérification | Mesure |
+| --- | --- |
+| `bunx vitest run` (3 suites + architecture) | 4 fichiers / 48 tests verts — service 12, stats 9, avis 11, architecture 16 (`/tmp/agents/tests-reviews-client.log`) |
+| `cd svelte-app && bun run check` | exit 0 — 223 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-client-t0{1,2,3}.log`) |
+| `db.tables` | inchangées dans les trois suites ; `recipeReviews` / `recipeStats` absents de `db` |
+| `git show --stat` | `c89e1460` 3 fichiers, `abe52242` 2 fichiers, `7a4962a0` 2 fichiers ; aucun fichier étranger |
+| `bun fmt` | 7 fichiers, 0 reformaté |
+| `bun run check:cycles` | exit 0 — 555 fichiers (222 `.svelte`), 4 SCC tolérés, aucun nouveau cycle (`/tmp/agents/cycles-reviews-client-t04.log`) |
+
+Canon attendu au prochain run complet : **201 fichiers / 1579 tests** (198/1547 + 3 fichiers / 32 tests). Suite complète laissée au portail.
+
+**Commits.** `c89e1460` (service + tests + fixtures), `abe52242` (store de stats + test), `7a4962a0` (store d'avis + test), puis le commit tracker de clôture.
+
+**Écarts / pièges.**
+
+- Avis vide : un commentaire blanc (`"   "`) est refusé côté service alors que la règle create PB l'accepte (`comment != ""`). Choix assumé pour qu'un avis visuellement vide ne soit jamais créé ; le serveur reste l'arbitre du texte.
+- `saveReview` fait une lecture préalable (existence de « mon avis ») ; le retry sur conflit coûte une relecture supplémentaire, uniquement dans la course create/create.
+- `getMyReview` n'a pas de tri : l'unicité `(recipe, createdBy)` garantit un seul résultat. Un test a d'abord semé deux avis de la même identité — corrigé côté test, pas côté code.
+- `softReset()` ajouté aux deux stores pour l'isolation des tests ; les stats n'ont pas de reset d'identité par conception.
+- La réactivité `SvelteMap` (point 9 de § 6) n'est pas prouvée par un test composant ici : elle reste au ticket 06 (badge `RecipeCard`), conformément au « 04/06 » du rapport.
+- Le stub n'applique pas les règles API : l'acceptation d'un avis avec note seule (sans commentaire) est couverte par le service et le schéma PB, pas par une règle simulée.
+
+**Pointeurs durables.** Exception « lecture à la demande, pas de sync Dexie » : `docs/pocketbase_collections.md` § Collections `recipe_reviews`/`recipe_stats`, point 3. Le rationnel du détecteur dupliqué vit dans l'en-tête de `services/pb-reviews.ts`. Le double contrat d'identité (authStore + store) est à câbler au ticket 05.

@@ -1,0 +1,500 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * RecipeReviewsSection — orchestration de la fiche recette (ADR 0004).
+ *
+ * Seam : vrais `RecipeReviewsStore` / `RecipeStatsStore` et vrai service sur le
+ * transport PocketBase factice ; seuls `globalState` (réactif, pour simuler la
+ * connexion) et le service de toasts sont doublés.
+ *
+ * Contrats : en-tête (moyenne à une décimale, notes, avis), avis personnel
+ * épinglé, identité keyée sur `globalState.userId` (rechargement de « mon
+ * avis » après connexion), CTA visiteur, écriture puis rafraîchissement de
+ * l'agrégat, suppression confirmée, refus hors ligne, lecture en échec sans
+ * crash.
+ */
+
+vi.mock("$lib/stores/GlobalState.svelte", async () => {
+  const { globalStateStub } =
+    await import("$lib/test/global-state-stub.svelte");
+  return { globalState: globalStateStub };
+});
+
+vi.mock("$lib/services/toast.service.svelte", async () => {
+  const { mockToastService } = await import("$lib/test/toast-stub");
+  return mockToastService();
+});
+
+vi.mock("pocketbase", async () => {
+  const { FakePocketBase } =
+    await import("$lib/stores/__tests__/harness/stub-pb");
+  return { default: FakePocketBase };
+});
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { flushSync } from "svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import { currentFakePb, pbDate } from "$lib/stores/__tests__/harness/stub-pb";
+import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import {
+  makeRecipeReviewRecord,
+  makeRecipeStatsRecord,
+  TEST_RECIPE_ID,
+  TEST_USER_ID,
+} from "$lib/stores/__tests__/harness/fixtures";
+import type {
+  RecipeReviewsRecord,
+  RecipeStatsRecord,
+} from "$lib/types/pb-generated";
+import { recipeReviewsStore } from "$lib/stores/RecipeReviewsStore.svelte";
+import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
+import { presence } from "$lib/db-sync/presence";
+import { OFFLINE_WRITE_MESSAGE } from "$lib/utils/write-guard.svelte";
+import { globalStateStub } from "$lib/test/global-state-stub.svelte";
+import { toastStub } from "$lib/test/toast-stub";
+import RecipeReviewsSection from "../RecipeReviewsSection.svelte";
+
+const OTHER_USER_ID = "t12user00000002";
+const MINE_ID = "t12review000010";
+const RECENT_ID = "t12review000011";
+const OLDER_ID = "t12review000012";
+
+function review(
+  id: string,
+  created: string,
+  overrides: Partial<RecipeReviewsRecord> = {},
+): RecipeReviewsRecord {
+  return makeRecipeReviewRecord({
+    id,
+    recipe: TEST_RECIPE_ID,
+    created,
+    updated: created,
+    ...overrides,
+  });
+}
+
+const MINE = review(MINE_ID, pbDate(new Date("2026-06-08T09:00:00.000Z")), {
+  createdBy: TEST_USER_ID,
+  authorName: "Camille",
+  rating: 5,
+  comment: "Mon avis à moi",
+});
+const RECENT = review(RECENT_ID, pbDate(new Date("2026-06-08T12:00:00.000Z")), {
+  createdBy: OTHER_USER_ID,
+  authorName: "Aline",
+  rating: 4,
+  comment: "Très bon",
+});
+const OLDER = review(OLDER_ID, pbDate(new Date("2026-06-08T08:00:00.000Z")), {
+  createdBy: OTHER_USER_ID,
+  authorName: "Benoît",
+  rating: 4,
+  comment: "Bon",
+});
+
+function seedStats(overrides: Partial<RecipeStatsRecord> = {}): void {
+  currentFakePb().seed("recipe_stats", [
+    makeRecipeStatsRecord({ recipe: TEST_RECIPE_ID, ...overrides }),
+  ]);
+}
+
+function signIn(userId = TEST_USER_ID, name = "Camille"): void {
+  const fake = currentFakePb();
+  fake.authStore.token = "test-token";
+  fake.authStore.isValid = true;
+  fake.authStore.record = {
+    id: userId,
+    created: pbDate(),
+    updated: pbDate(),
+  };
+  globalStateStub.userId = userId;
+  globalStateStub.userName = name;
+}
+
+function signOut(): void {
+  const fake = currentFakePb();
+  fake.authStore.token = "";
+  fake.authStore.isValid = false;
+  fake.authStore.record = null;
+  globalStateStub.userId = null;
+}
+
+function mountSection(): HTMLElement {
+  return mountSvelte(RecipeReviewsSection, { recipeId: TEST_RECIPE_ID });
+}
+
+function normalize(element: Element | null): string {
+  return (element?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+function items(target: HTMLElement): HTMLElement[] {
+  return Array.from(target.querySelectorAll<HTMLElement>("[data-review-id]"));
+}
+
+function textarea(target: HTMLElement): HTMLTextAreaElement {
+  const field = target.querySelector<HTMLTextAreaElement>("textarea");
+  if (!field) throw new Error("Textarea de l'avis introuvable");
+  return field;
+}
+
+function setComment(target: HTMLElement, value: string): void {
+  const field = textarea(target);
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  flushSync();
+}
+
+beforeEach(() => {
+  const fake = currentFakePb();
+  vi.restoreAllMocks();
+  fake.reset();
+  recipeReviewsStore.softReset();
+  recipeStatsStore.softReset();
+  presence.reset();
+  toastStub.reset();
+  globalStateStub.reset();
+});
+
+afterEach(() => cleanupSvelte());
+
+describe("RecipeReviewsSection — lecture et identité", () => {
+  it("affiche moyenne, notes, avis et épingle l'avis personnel", async () => {
+    signIn();
+    seedStats({ ratingSum: 13, ratingCount: 3, reviewCount: 4 });
+    currentFakePb().seed("recipe_reviews", [RECENT, MINE, OLDER]);
+
+    const target = mountSection();
+    await waitForCondition(
+      () => items(target).length === 3,
+      "les trois avis sont rendus",
+      100,
+      flushSync,
+    );
+
+    expect(
+      normalize(target.querySelector("[data-role='rating-average']")),
+    ).toBe("4,3/5 3 notes");
+    expect(normalize(target.querySelector("[data-role='review-count']"))).toBe(
+      "4 avis",
+    );
+
+    const rendered = items(target);
+    expect(rendered[0].dataset.reviewId).toBe(MINE_ID);
+    expect(rendered[0].dataset.mine).toBe("true");
+    expect(rendered[1].dataset.reviewId).toBe(RECENT_ID);
+    expect(rendered[2].dataset.reviewId).toBe(OLDER_ID);
+  });
+
+  it("sans note, aucune moyenne n'est affichée", async () => {
+    signIn();
+    seedStats({ ratingSum: 0, ratingCount: 0, reviewCount: 1 });
+    currentFakePb().seed("recipe_reviews", [
+      review(MINE_ID, pbDate(new Date("2026-06-08T09:00:00.000Z")), {
+        createdBy: TEST_USER_ID,
+        rating: 0,
+        comment: "Astuce sans note",
+      }),
+    ]);
+
+    const target = mountSection();
+    await waitForCondition(
+      () => items(target).length === 1,
+      "l'avis sans note est rendu",
+      100,
+      flushSync,
+    );
+
+    expect(target.querySelector("[data-role='rating-average']")).toBeNull();
+    expect(normalize(target.querySelector("[data-role='rating-none']"))).toBe(
+      "Pas encore de note",
+    );
+  });
+
+  it("visiteur : liste et moyenne visibles, formulaire remplacé par le CTA", async () => {
+    signOut();
+    seedStats({ ratingSum: 4, ratingCount: 1, reviewCount: 1 });
+    currentFakePb().seed("recipe_reviews", [RECENT]);
+
+    const target = mountSection();
+    await waitForCondition(
+      () => items(target).length === 1,
+      "la liste est visible sans session",
+      100,
+      flushSync,
+    );
+
+    expect(
+      normalize(target.querySelector("[data-role='rating-average']")),
+    ).toBe("4,0/5 1 note");
+    expect(target.querySelector("[data-section='review-form']")).toBeNull();
+
+    const cta = target.querySelector<HTMLButtonElement>(
+      "[data-action='sign-in']",
+    );
+    if (!cta) throw new Error("CTA de connexion introuvable");
+    cta.click();
+    flushSync();
+    expect(globalStateStub.openAuthModal).toHaveBeenCalledTimes(1);
+  });
+
+  it("après connexion, l'effet d'identité recharge et préremplit « mon avis »", async () => {
+    signOut();
+    seedStats({ ratingSum: 5, ratingCount: 1, reviewCount: 2 });
+    currentFakePb().seed("recipe_reviews", [RECENT, MINE]);
+
+    const target = mountSection();
+    await waitForCondition(
+      () => items(target).length === 2,
+      "la liste visiteur est rendue",
+      100,
+      flushSync,
+    );
+    expect(target.querySelector("[data-section='review-form']")).toBeNull();
+
+    signIn();
+    flushSync();
+
+    await waitForCondition(
+      () => textarea(target).value === "Mon avis à moi",
+      "« mon avis » préremplit le formulaire après connexion",
+      100,
+      flushSync,
+    );
+    expect(
+      target
+        .querySelector("[data-mine='true']")
+        ?.getAttribute("data-review-id"),
+    ).toBe(MINE_ID);
+  });
+
+  it("une lecture en échec affiche l'indisponibilité sans casser la section", async () => {
+    signIn();
+    seedStats();
+    currentFakePb().seed("recipe_reviews", [RECENT]);
+    const fake = currentFakePb();
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "recipe_reviews") return api;
+      return {
+        ...api,
+        getList: () => Promise.reject(new TypeError("réseau indisponible")),
+      };
+    });
+
+    const target = mountSection();
+    await waitForCondition(
+      () => target.querySelector("[data-state='unavailable']") !== null,
+      "l'indisponibilité des avis est affichée",
+      100,
+      flushSync,
+    );
+
+    expect(
+      target.querySelector("[data-section='recipe-reviews']"),
+    ).not.toBeNull();
+    expect(target.querySelector("[data-section='review-form']")).not.toBeNull();
+  });
+});
+
+describe("RecipeReviewsSection — écriture", () => {
+  it("enregistre l'avis puis rafraîchit l'agrégat et les toasts", async () => {
+    signIn();
+    seedStats({ ratingSum: 4, ratingCount: 1, reviewCount: 1 });
+    currentFakePb().seed("recipe_reviews", [RECENT]);
+
+    const target = mountSection();
+    await waitForCondition(
+      () =>
+        normalize(
+          target.querySelector("[data-role='rating-average']"),
+        ).includes("1 note"),
+      "les statistiques initiales sont chargées",
+      100,
+      flushSync,
+    );
+
+    // Le hook serveur recalculerait l'agrégat : on simule son effet avant le refresh UI.
+    currentFakePb().putRecord(
+      "recipe_stats",
+      makeRecipeStatsRecord({
+        recipe: TEST_RECIPE_ID,
+        ratingSum: 9,
+        ratingCount: 2,
+        reviewCount: 2,
+      }),
+    );
+
+    target.querySelector<HTMLButtonElement>("button[data-rating='5']")!.click();
+    flushSync();
+    setComment(target, "Excellent");
+
+    const save = target.querySelector<HTMLButtonElement>(
+      "[data-action='save-review']",
+    );
+    if (!save) throw new Error("Bouton d'enregistrement introuvable");
+    save.click();
+    flushSync();
+
+    await waitForCondition(
+      () => currentFakePb().records("recipe_reviews").length === 2,
+      "l'avis est créé côté serveur",
+      100,
+      flushSync,
+    );
+    await waitForCondition(
+      () =>
+        normalize(target.querySelector("[data-role='rating-average']")) ===
+        "4,5/5 2 notes",
+      "l'agrégat est rafraîchi après l'écriture",
+      100,
+      flushSync,
+    );
+
+    expect(items(target)[0].dataset.mine).toBe("true");
+    expect(items(target)[0].textContent).toContain("Excellent");
+    expect(
+      target.querySelector("[data-action='delete-review']"),
+    ).not.toBeNull();
+    expect(toastStub.track).toHaveBeenCalledWith(
+      expect.any(Promise),
+      expect.objectContaining({
+        loading: "Enregistrement de votre avis...",
+        success: "Votre avis est enregistré",
+      }),
+    );
+  });
+
+  it("supprime l'avis après confirmation puis rafraîchit l'agrégat", async () => {
+    signIn();
+    seedStats({ ratingSum: 5, ratingCount: 1, reviewCount: 1 });
+    currentFakePb().seed("recipe_reviews", [MINE]);
+
+    const target = mountSection();
+    await waitForCondition(
+      () => textarea(target).value === "Mon avis à moi",
+      "« mon avis » est prérempli",
+      100,
+      flushSync,
+    );
+
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    target
+      .querySelector<HTMLButtonElement>("[data-action='delete-review']")!
+      .click();
+    flushSync();
+    expect(currentFakePb().records("recipe_reviews")).toHaveLength(1);
+
+    confirmSpy.mockReturnValue(true);
+    currentFakePb().putRecord(
+      "recipe_stats",
+      makeRecipeStatsRecord({
+        recipe: TEST_RECIPE_ID,
+        ratingSum: 0,
+        ratingCount: 0,
+        reviewCount: 0,
+      }),
+    );
+    target
+      .querySelector<HTMLButtonElement>("[data-action='delete-review']")!
+      .click();
+    flushSync();
+
+    await waitForCondition(
+      () => currentFakePb().records("recipe_reviews").length === 0,
+      "l'avis est supprimé côté serveur",
+      100,
+      flushSync,
+    );
+    await waitForCondition(
+      () =>
+        target.querySelector("[data-role='rating-none']") !== null &&
+        target.querySelector("[data-action='delete-review']") === null,
+      "l'agrégat retombe à zéro et le formulaire se vide",
+      100,
+      flushSync,
+    );
+
+    expect(textarea(target).value).toBe("");
+    expect(toastStub.track).toHaveBeenCalledWith(
+      expect.any(Promise),
+      expect.objectContaining({
+        loading: "Suppression de votre avis...",
+        success: "Votre avis est supprimé",
+      }),
+    );
+  });
+
+  it("hors ligne, le geste est refusé et rien n'est écrit", async () => {
+    signIn();
+    seedStats({ ratingSum: 4, ratingCount: 1, reviewCount: 1 });
+    currentFakePb().seed("recipe_reviews", [RECENT]);
+
+    const target = mountSection();
+    await waitForCondition(
+      () => target.querySelector("[data-section='review-form']") !== null,
+      "le formulaire est rendu",
+      100,
+      flushSync,
+    );
+
+    presence.recordNetwork(false);
+    setComment(target, "Hors ligne");
+    target
+      .querySelector<HTMLButtonElement>("[data-action='save-review']")!
+      .click();
+    flushSync();
+
+    expect(toastStub.warning).toHaveBeenCalledWith(OFFLINE_WRITE_MESSAGE, {
+      autoCloseDelay: 3000,
+    });
+    expect(currentFakePb().records("recipe_reviews")).toHaveLength(1);
+  });
+
+  it("un échec d'écriture affiche l'erreur du formulaire sans perdre la saisie", async () => {
+    signIn();
+    seedStats({ ratingSum: 4, ratingCount: 1, reviewCount: 1 });
+    currentFakePb().seed("recipe_reviews", [RECENT]);
+    const fake = currentFakePb();
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "recipe_reviews") return api;
+      return {
+        ...api,
+        create: () => Promise.reject(new TypeError("réseau indisponible")),
+      };
+    });
+
+    const target = mountSection();
+    await waitForCondition(
+      () => target.querySelector("[data-section='review-form']") !== null,
+      "le formulaire est rendu",
+      100,
+      flushSync,
+    );
+
+    setComment(target, "Ne doit pas se perdre");
+    target
+      .querySelector<HTMLButtonElement>("[data-action='save-review']")!
+      .click();
+    flushSync();
+
+    await waitForCondition(
+      () =>
+        target.querySelector("[data-section='review-form'] [role='alert']") !==
+        null,
+      "l'erreur d'écriture est affichée",
+      100,
+      flushSync,
+    );
+
+    expect(
+      target.querySelector("[data-section='review-form'] [role='alert']")
+        ?.textContent,
+    ).toContain("n'a pas pu être enregistré");
+    expect(textarea(target).value).toBe("Ne doit pas se perdre");
+  });
+});

@@ -599,6 +599,14 @@ cascade avec la recette.
    refuser la suppression d'un compte porteur d'avis ; la politique
    d'anonymisation/suppression reste à trancher.
 
+**Contrat client** : le service lit l'identité dans `pb.authStore.record.id`,
+le store d'avis la reçoit par `setIdentity(userId)`. La fiche recette met les
+deux à jour dans un effet keyé sur `globalState.userId` (garde de contexte,
+`untrack` sur le cache — jamais de boucle), puis recharge « mon avis » : sur un
+cache frais, seule la requête personnelle repart. L'orchestration
+écriture → agrégat appartient à l'UI : après `save`/`remove`, elle appelle
+`RecipeStatsStore.refresh(recipeId)` ; les deux stores s'ignorent.
+
 **Hooks serveur** (`pocketbase/pb_hooks/reviews.pb.js`) :
 
 1. **`authorName` est un snapshot serveur** posé à la création depuis le

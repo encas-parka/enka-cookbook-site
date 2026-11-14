@@ -18,6 +18,7 @@
   import { route } from "$lib/router";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import AddRecipeToEventModal from "$lib/components/recipes/AddRecipeToEventModal.svelte";
+  import RecipeReviewsSection from "$lib/components/reviews/RecipeReviewsSection.svelte";
 
   // ✅ sv-router : les params sont accessibles via route.params
   let recipeId = $derived(route.params.uuid);
@@ -343,6 +344,9 @@
         </div>
       </div>
     </div>
+
+    <!-- Avis et notes (masqués à l'impression) -->
+    <RecipeReviewsSection recipeId={recipeDetails.id} />
 
     <!-- Préparations alternatives (prepAlt → recettes liées) -->
     <div class="mt-8">

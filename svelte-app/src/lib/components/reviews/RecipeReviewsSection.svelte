@@ -1,0 +1,190 @@
+<script lang="ts">
+  import { onMount, untrack } from "svelte";
+  import { MessageSquare } from "@lucide/svelte";
+  import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { recipeReviewsStore } from "$lib/stores/RecipeReviewsStore.svelte";
+  import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
+  import { toastService } from "$lib/services/toast.service.svelte";
+  import type { ReviewInput } from "$lib/services/pb-reviews";
+  import RatingStars from "./RatingStars.svelte";
+  import ReviewForm from "./ReviewForm.svelte";
+  import ReviewList from "./ReviewList.svelte";
+
+  interface Props {
+    recipeId: string;
+  }
+
+  let { recipeId }: Props = $props();
+
+  let saving = $state(false);
+  let writeError = $state<string | null>(null);
+  /** Contexte (identité + recette) déjà chargé — évite tout refetch en boucle. */
+  let loadedContext: string | null = null;
+
+  const stats = $derived(recipeStatsStore.get(recipeId));
+  const average = $derived(
+    stats && stats.ratingCount > 0 ? stats.ratingSum / stats.ratingCount : null,
+  );
+  const averageLabel = $derived(
+    average === null ? null : average.toFixed(1).replace(".", ","),
+  );
+  const reviews = $derived(recipeReviewsStore.reviews(recipeId));
+  const myReview = $derived(recipeReviewsStore.myReview(recipeId));
+  const reviewCount = $derived(
+    stats?.reviewCount ?? recipeReviewsStore.totalItems(recipeId),
+  );
+  const hasMore = $derived(recipeReviewsStore.hasMore(recipeId));
+  const loading = $derived(recipeReviewsStore.loading);
+  /**
+   * Erreur de lecture seulement : un échec d'écriture est déjà porté par le
+   * formulaire et son toast, il ne doit pas faire passer la liste pour morte.
+   */
+  const readError = $derived(
+    reviews.length === 0 && myReview === null ? recipeReviewsStore.error : null,
+  );
+  const statsUnavailable = $derived(recipeStatsStore.error !== null);
+
+  /**
+   * Le service lit l'identité dans `pb.authStore`, le store la reçoit par
+   * `setIdentity` : les deux sont mis à jour ensemble, keyés sur `userId`.
+   * `untrack` empêche la lecture du cache réactif de devenir une dépendance de
+   * l'effet (sinon la boucle fetch → écriture du cache → effet).
+   */
+  $effect(() => {
+    const userId = globalState.userId;
+    const currentRecipeId = recipeId;
+    if (!currentRecipeId) return;
+
+    const context = `${userId ?? "anonymous"}:${currentRecipeId}`;
+    if (context === loadedContext) return;
+    loadedContext = context;
+
+    untrack(() => {
+      recipeReviewsStore.setIdentity(userId);
+      void recipeReviewsStore.load(currentRecipeId, 1);
+    });
+  });
+
+  onMount(() => {
+    void recipeStatsStore.ensureLoaded();
+  });
+
+  async function handleSave(input: ReviewInput): Promise<void> {
+    saving = true;
+    writeError = null;
+    try {
+      await toastService.track(
+        (async () => {
+          await recipeReviewsStore.save(recipeId, input);
+          await recipeStatsStore.refresh(recipeId);
+        })(),
+        {
+          loading: "Enregistrement de votre avis...",
+          success: "Votre avis est enregistré",
+        },
+      );
+    } catch (err) {
+      writeError = "Votre avis n'a pas pu être enregistré. Réessayez.";
+      throw err;
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function handleDelete(): Promise<void> {
+    const mine = recipeReviewsStore.myReview(recipeId);
+    if (!mine) return;
+
+    saving = true;
+    writeError = null;
+    try {
+      await toastService.track(
+        (async () => {
+          await recipeReviewsStore.remove(recipeId, mine.id);
+          await recipeStatsStore.refresh(recipeId);
+        })(),
+        {
+          loading: "Suppression de votre avis...",
+          success: "Votre avis est supprimé",
+        },
+      );
+    } catch (err) {
+      writeError = "La suppression n'a pas pu aboutir. Réessayez.";
+      throw err;
+    } finally {
+      saving = false;
+    }
+  }
+
+  function handleLoadMore(): void {
+    void recipeReviewsStore.load(
+      recipeId,
+      recipeReviewsStore.nextPage(recipeId),
+    );
+  }
+</script>
+
+<section class="mt-8 print:hidden" data-section="recipe-reviews">
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <h2 class="text-primary flex items-center gap-2 text-xl font-semibold">
+      <MessageSquare class="size-5" />
+      Avis et notes
+    </h2>
+
+    <div
+      class="text-base-content/70 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
+    >
+      {#if averageLabel !== null}
+        <span class="flex items-center gap-2" data-role="rating-average">
+          <RatingStars value={average ?? 0} readonly size={16} />
+          <span class="font-semibold">{averageLabel}/5</span>
+          <span data-role="rating-count">
+            {stats?.ratingCount ?? 0}
+            note{(stats?.ratingCount ?? 0) > 1 ? "s" : ""}
+          </span>
+        </span>
+      {:else}
+        <span class="font-medium" data-role="rating-none"
+          >Pas encore de note</span
+        >
+      {/if}
+      <span data-role="review-count">{reviewCount} avis</span>
+    </div>
+  </div>
+
+  {#if statsUnavailable}
+    <div class="alert alert-warning mb-3" data-state="stats-unavailable">
+      Les notes sont momentanément indisponibles.
+    </div>
+  {/if}
+
+  <ReviewList
+    {reviews}
+    {myReview}
+    {hasMore}
+    {loading}
+    error={readError}
+    onloadmore={handleLoadMore}
+  />
+
+  {#if globalState.isAuthenticated}
+    <ReviewForm
+      review={myReview}
+      {saving}
+      error={writeError}
+      onsave={handleSave}
+      ondelete={handleDelete}
+    />
+  {:else}
+    <div class="mt-4">
+      <button
+        type="button"
+        class="btn btn-outline btn-primary btn-sm"
+        data-action="sign-in"
+        onclick={() => globalState.openAuthModal()}
+      >
+        Se connecter pour laisser un avis
+      </button>
+    </div>
+  {/if}
+</section>

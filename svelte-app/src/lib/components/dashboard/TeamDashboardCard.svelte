@@ -25,22 +25,28 @@
 
   let { team, currentEvents, pastEvents, loading = false }: Props = $props();
 
+  /** Nombre d'événements à venir rendus avant dépliage. */
+  const UPCOMING_LIMIT = 4;
+  /** Nombre de noms affichés dans l'en-tête avant le « +N ». */
+  const MEMBER_PREVIEW_LIMIT = 4;
+
   // État local
   let showTeamModal = $state(false);
   let teamModalTab = $state("");
+  let showAllUpcoming = $state(false);
 
   // Dérivés - Informations équipe
   const teamCity = $derived(team.city || null);
 
-  const teamMembers = $derived.by(() => {
-    return team.members || [];
-  });
+  const teamMembers = $derived(team.members || []);
 
   const memberNames = $derived(teamsStore.getTeamMemberNames(team.id));
 
-  const memberNamesDisplay = $derived.by(() => {
-    if (memberNames.length <= 20) return memberNames.join(", ");
-    return `${memberNames.slice(0, 20).join(", ")} +${memberNames.length - 20}`;
+  const memberNamesPreview = $derived.by(() => {
+    if (memberNames.length === 0) return "";
+    const shown = memberNames.slice(0, MEMBER_PREVIEW_LIMIT).join(", ");
+    const hidden = memberNames.length - MEMBER_PREVIEW_LIMIT;
+    return hidden > 0 ? `${shown} +${hidden}` : shown;
   });
 
   // Dérivés - Événements filtrés par équipe
@@ -48,6 +54,11 @@
   // Le filtre préserve l'ordre établi
   const teamCurrentEvents = $derived.by(() => {
     return currentEvents.filter((event) => event.teams?.includes(team.id));
+  });
+
+  const visibleCurrentEvents = $derived.by(() => {
+    if (showAllUpcoming) return teamCurrentEvents;
+    return teamCurrentEvents.slice(0, UPCOMING_LIMIT);
   });
 
   const teamPastEvents = $derived.by(() => {
@@ -70,94 +81,99 @@
 </script>
 
 <div class="card border-line bg-base-100 border shadow-sm">
-  <div class="card-body gap-4 max-sm:px-2">
-    <!-- === HEADER PRINCIPAL === -->
-    <div class="flex flex-wrap items-start justify-between gap-2">
-      <!-- Nom + Localisation -->
-      <div class="flex items-center gap-2">
-        <Users class="text-primary size-6 shrink-0 stroke-3" />
-        <h2>{team.name}</h2>
-        {#if teamCity}
-          <div class="badge badge-soft badge-secondary gap-1">
-            <MapPin class="h-3 w-3" />
-            {teamCity}
-          </div>
-        {/if}
-      </div>
-
-      <!-- Bouton Paramètres -->
-      <button
-        class="btn btn-circle btn-ghost"
-        aria-label="Paramètres de l'équipe"
-        onclick={openTeamModal}
-        title="Paramètres de l'équipe"
-      >
-        <Settings />
-      </button>
-    </div>
-
-    <!-- === SOUS-CARD MEMBRES | materiel  -->
-    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-      <div
-        class="bg-base-200 rounded-box max-md:border-line self-start p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <div class="flex items-center gap-2">
-            <div class="indicator bg-primary/20 rounded-full p-2">
-              <span class="indicator-item badge badge-sm badge-primary">
-                {teamMembers.length}</span
-              >
-              <Users class=" text-primary inline size-5 shrink-0 " />
+  <div class="card-body gap-4 max-sm:px-2 md:gap-6">
+    <!-- === EN-TÊTE IDENTITÉ === -->
+    <header class="flex flex-col gap-2">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="flex min-w-0 flex-wrap gap-2">
+          <Users class="text-primary size-6 shrink-0 stroke-3" />
+          <h2 class="min-w-0 truncate">{team.name}</h2>
+          {#if teamCity}
+            <div class="badge badge-soft badge-secondary gap-1">
+              <MapPin class="h-3 w-3" />
+              {teamCity}
             </div>
-            <!-- Liste des noms -->
-            <div class="text-base-content/70">{memberNamesDisplay}</div>
-          </div>
-          <button
-            class="btn btn-accent sm:btn-sm ms-auto"
-            onclick={inviteMember}
-          >
-            <Plus class="h-4 w-4" />
-            Inviter
-          </button>
+          {/if}
         </div>
-        {#if team.description}
-          <blockquote
-            class="border-neutral/20 bg-base-100 text-base-content/70 mt-2 rounded-lg border-x-4 p-2"
-          >
-            {team.description.slice(0, 250)}
-            {#if team.description.length > 250}
-              ...
-            {/if}
-          </blockquote>
-        {/if}
+
+        <button
+          class="btn btn-circle btn-ghost"
+          aria-label="Paramètres de l'équipe"
+          onclick={openTeamModal}
+          title="Paramètres de l'équipe"
+        >
+          <Settings />
+        </button>
       </div>
 
-      <TeamMaterielCard teamId={team.id} />
-    </div>
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        <span class="text-primary flex items-center gap-1 font-medium">
+          <Users class="size-4" />
+          {teamMembers.length}
+          {teamMembers.length > 1 ? "membres" : "membre"}
+        </span>
+        {#if memberNamesPreview}
+          <span
+            class="text-base-content/70 min-w-0 truncate"
+            title={memberNames.join(", ")}
+          >
+            {memberNamesPreview}
+          </span>
+        {/if}
+        <button class="btn btn-accent btn-sm ms-auto" onclick={inviteMember}>
+          <Plus class="size-4" />
+          Inviter
+        </button>
+      </div>
 
-    <div class="grid grid-cols-1 gap-6 text-sm lg:grid-cols-6">
-      <!-- === ÉVÉNEMENTS === -->
-      <div
-        class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 lg:col-span-4"
+      {#if team.description}
+        <p
+          class="text-base-content/70 line-clamp-2 text-sm"
+          title={team.description}
+        >
+          {team.description}
+        </p>
+      {/if}
+    </header>
+
+    <div class="flex flex-col gap-4 text-sm md:gap-6">
+      <!-- === ÉVÉNEMENTS (pleine largeur) === -->
+      <section
+        class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
       >
-        <div class="flex flex-wrap justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="card-title items-center">
-            <Calendar class="text-primary inline size-5" /> Événements
+            <Calendar class="text-primary size-5" /> Événements
           </h3>
           <a
             class="btn btn-link btn-sm"
             href={`${p("/eventList")}?team=${team.id}`}
           >
             Voir les événements passés
-            <ArrowRight class="ml-2 h-4 w-4" />
+            <ArrowRight class="size-4" />
           </a>
         </div>
+
         <!-- Événements à venir -->
         <ListEventCard
-          events={teamCurrentEvents}
+          events={visibleCurrentEvents}
           {loading}
           cardClass="border-l-4 border-l-accent/60"
         />
+
+        {#if teamCurrentEvents.length > UPCOMING_LIMIT}
+          <button
+            class="btn btn-link btn-sm self-start"
+            aria-expanded={showAllUpcoming}
+            onclick={() => (showAllUpcoming = !showAllUpcoming)}
+          >
+            {#if showAllUpcoming}
+              Réduire
+            {:else}
+              Voir les {teamCurrentEvents.length - UPCOMING_LIMIT} autres événements
+            {/if}
+          </button>
+        {/if}
 
         <!-- Événements récents -->
         {#if teamPastEvents.length > 0}
@@ -168,6 +184,7 @@
           </div>
           <ListEventCard events={teamPastEvents} {loading} />
         {/if}
+
         <div class="mt-auto flex items-center justify-end">
           <!-- Bouton Créer un événement -->
           <a
@@ -178,14 +195,14 @@
             Créer un événement
           </a>
         </div>
-      </div>
+      </section>
 
-      <div class="lg:col-span-2">
+      <!-- === MATÉRIEL | DOCUMENTS === -->
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
+        <TeamMaterielCard teamId={team.id} />
         <DocQuickAccess teamId={team.id} />
       </div>
     </div>
-
-    <div class="flex justify-center"></div>
   </div>
 </div>
 

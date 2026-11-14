@@ -396,6 +396,23 @@ sans `teamId` liste les documents de toutes les équipes et affiche le contexte
 mode `compact` pour les invitations déclinées ; `DocCard` expose une variante
 `row`. Leur défaut `card` reste en place pour les pages listes.
 
+### Carte équipe (`TeamDashboardCard`)
+
+L'identité d'équipe est un **en-tête N1**, pas une section N2 : nom, ville,
+compteur de membres avec quatre noms puis `+N`, bouton Inviter, et description
+limitée à deux lignes (`line-clamp-2`, texte complet dans le `title`).
+
+Le contenu suit un seul axe vertical : **événements en pleine largeur**, puis
+deux colonnes égales **matériel / documents**. Les listes sont bornées — quatre
+événements à venir avec dépliage local (`aria-expanded`), trois passés, trois
+actifs + deux retards, cinq documents. Une section non bornée impose sa hauteur
+et creuse des vides dans les autres : tout nouveau contenu de carte équipe
+arrive avec son plafond et sa sortie (dépliage ou lien de liste).
+
+`ListEventCard` ne remplace jamais des rangées en cache par un squelette :
+celui-ci ne s'affiche que si la liste est vide. Les événements annulés restent
+visibles ; leur badge sert d'avertissement.
+
 ## Aide contextuelle (`InfoCollapse`)
 
 [`InfoCollapse`](../svelte-app/src/lib/components/ui/InfoCollapse.svelte)

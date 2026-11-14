@@ -69,10 +69,10 @@
 >
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
-      <h2 class="card-title flex items-center gap-2">
+      <h3 class="card-title flex items-center gap-2">
         <FileText class="text-primary h-5 w-5" />
         Documents récents
-      </h2>
+      </h3>
       {#if !teamId}
         <p class="text-base-content/60 text-sm">Toutes équipes</p>
       {/if}

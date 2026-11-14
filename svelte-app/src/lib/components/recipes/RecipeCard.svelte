@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
   import { p } from "$lib/router";
+  import { Star } from "@lucide/svelte";
   import RecipeRegimeBadges from "./RecipeRegimeBadges.svelte";
   import { getTypeDisplay } from "$lib/utils/recipeUtils";
   import { globalState } from "@/lib/stores/GlobalState.svelte";
+  import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
 
   interface Props {
     recipe: RecipeIndexEntry;
@@ -16,6 +18,20 @@
   const typeDisplay = $derived(
     getTypeDisplay(recipe.typeR, recipe.categories || undefined),
   );
+
+  // Agrégat lu dans le store réactif : la carte montée avant le chargement
+  // gagne son badge sans remontage (SvelteMap). Aucune note = aucun badge.
+  const ratingBadge = $derived.by(() => {
+    const stats = recipeStatsStore.get(recipe.id);
+    if (!stats || stats.ratingCount <= 0) return null;
+    return {
+      average: (stats.ratingSum / stats.ratingCount)
+        .toFixed(1)
+        .replace(".", ","),
+      count: stats.ratingCount,
+      notes: `${stats.ratingCount} note${stats.ratingCount > 1 ? "s" : ""}`,
+    };
+  });
 </script>
 
 <a
@@ -111,6 +127,22 @@
 
     <!-- Badges -->
     <div class="ms-auto flex flex-col justify-end gap-2">
+      {#if ratingBadge}
+        <div class="flex flex-wrap justify-end gap-1 sm:pt-1">
+          <span
+            class="badge badge-soft badge-warning gap-1"
+            role="img"
+            data-role="recipe-rating"
+            title={`${ratingBadge.average}/5 — ${ratingBadge.notes}`}
+            aria-label={`Note moyenne : ${ratingBadge.average} sur 5, ${ratingBadge.notes}`}
+          >
+            <Star size={12} class="fill-current" aria-hidden="true" />
+            {ratingBadge.average}
+            <span class="hidden sm:inline">({ratingBadge.count})</span>
+          </span>
+        </div>
+      {/if}
+
       <div class=" flex flex-wrap justify-end gap-1 sm:pt-1">
         {#if recipe.categories}
           {#if recipe.region}

@@ -13,7 +13,6 @@
     suggestions: SuggestionItem[];
     onSuggestionClick: (suggestion: SuggestionItem) => void;
     maxSuggestions?: number;
-    title?: string;
     buttonSize?: "btn-xs" | "btn-sm" | "btn-md" | "btn-lg";
     buttonVariant?: "btn-soft" | "btn-outline" | "btn-ghost";
     disabled?: boolean;
@@ -23,7 +22,6 @@
     suggestions,
     onSuggestionClick,
     maxSuggestions = 15,
-    title,
     buttonSize = "btn-xs",
     buttonVariant = "btn-soft",
     disabled = false,
@@ -41,9 +39,6 @@
 
 {#if displaySuggestions.length > 0}
   <div>
-    {#if title}
-      <div class="mb-1 text-xs opacity-70">{title}</div>
-    {/if}
     <div class="ms-1 flex flex-wrap items-center gap-1">
       <PencilLine class="text-base-content/70 mr-1" size={14} />
       {#each displaySuggestions as suggestion (suggestion.id)}

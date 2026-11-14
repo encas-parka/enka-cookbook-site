@@ -26,6 +26,12 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
   (`/tmp/agents/tests-journey-selectors.log`) ; check complet **223 fichiers /
   0 erreur / 0 warning** (`/tmp/agents/check-journey-selectors.log`). Aucun cas
   ajouté : canon complet inchangé, **195 fichiers / 1514 tests**, portail.
+- Post-ticket 05 : suites ciblées **11 fichiers / 93 tests verts** (stores,
+  `/tmp/agents/tests-ticket05-stores.log`) et **7 fichiers / 40 tests verts**
+  (composants, `/tmp/agents/tests-ticket05-components-rerun.log`) ; check
+  complet **223 fichiers / 0 erreur / 0 warning**
+  (`/tmp/agents/check-ticket05-full.log`). Aucun cas ajouté : canon complet
+  inchangé, **195 fichiers / 1514 tests**, portail.
 - Variante rejetée : `--no-isolate` = 38,07 s mais **26 fichiers / 84 tests
   rouges** (`/tmp/agents/tests-no-isolate.log`).
 - Typecheck : `cd svelte-app && bun run check` (svelte-check-native + tsc).
@@ -82,7 +88,7 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 | 02 | `issues/02-surfaces-mortes.md` | résolu (`e9550767`, `809d2335`) |
 | 03 | `issues/03-event-documents-bloc.md` | résolu (`9547c26b`) |
 | 04 | `issues/04-selecteurs-parcours.md` | résolu (`30417256`) |
-| 05 | `issues/05-fabrique-events-store.md` | ouvert |
+| 05 | `issues/05-fabrique-events-store.md` | résolu (`066d5afe`, `1673d346`) |
 
 ## Détail ticket 03 — `EventDocumentsBloc`
 
@@ -115,6 +121,27 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
   `h1`, ordre DOM des groupes (contrat de tri) et assertions `reset-filters` du
   badge.
 - Tests ciblés 3 fichiers / 11 verts ; check 223/0/0. Commit `30417256`.
+
+## Détail ticket 05 — fabrique `eventsStore`
+
+- 18 fichiers migrés (11 stores, 7 composants). Grep de contrôle : plus aucun
+  `vi.mock("$lib/stores/EventsStore.svelte", () =>` inline ; les 23 occurrences
+  `async` restantes sont les 18 fichiers migrés + les 5 fichiers déjà migrés
+  des tickets 03/04.
+- Écart mesuré : `ExternalEventsCard` mute `count`/`syncFailed` sur l'objet
+  hoisted entre deux cas. La copie faite par `mockEventsStoreModule` fige ces
+  scalaires à l'évaluation du factory → 2 rouges au premier run composants
+  (`/tmp/agents/tests-ticket05-components.log`). Correction locale : fusion des
+  méthodes de contrat **dans** l'objet vivant
+  (`Object.assign(eventsStoreMock, mockEventsStoreModule().eventsStore)`) puis
+  retour de cet objet — overrides, mutations et assertions inchangés.
+- Piège durable consigné : `docs/svelte-app.md` § Canons de vérification
+  (fabrique `eventsStore` : copie à l'évaluation, identité requise pour les
+  scalaires mutés).
+- Aucun test ajouté ni retiré (diff limité aux blocs de mock) ; canon complet
+  attendu 195 fichiers / 1514 tests, portail.
+- Commits : `066d5afe` (`test(stores): …`), `1673d346`
+  (`test(components): …`).
 
 ## Constats différés
 

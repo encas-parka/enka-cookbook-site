@@ -1,6 +1,6 @@
 # 05 — Fabrique `eventsStore` : migrer les 18 occurrences
 
-Type: task · Status: open · Blocked by: none
+Type: task · Status: resolved · Blocked by: none
 
 ## But
 
@@ -54,11 +54,11 @@ Composants :
 
 ## Critères
 
-- [ ] 18 fichiers migrés, plus aucun mock inline du module (grep de contrôle).
-- [ ] Overrides et assertions préservés (les `vi.fn` hoisted restent les mêmes
+- [x] 18 fichiers migrés, plus aucun mock inline du module (grep de contrôle).
+- [x] Overrides et assertions préservés (les `vi.fn` hoisted restent les mêmes
   instances quand le test les asserte).
-- [ ] Deux paliers committables : stores (1–11), composants (12–18), chacun vert.
-- [ ] Suites ciblées vertes + typecheck ; run complet au portail.
+- [x] Deux paliers committables : stores (1–11), composants (12–18), chacun vert.
+- [x] Suites ciblées vertes + typecheck ; run complet au portail.
 
 ## Pièges
 
@@ -69,3 +69,29 @@ Composants :
   défaut (`false`), inoffensif.
 - Les tests stores utilisent parfois `eventsStore.getEventById` directement :
   la valeur de retour doit rester identique.
+
+## Résultat
+
+- 18 fichiers migrés sur la fabrique. Les 15 fichiers sans référence aux mocks
+  passent `mockEventsStoreModule({...overrides})` en import dynamique ; les 3
+  composants qui gardent un `vi.hoisted` (`EventInvitationBanner`,
+  `ExternalEventsCard`, `DocQuickAccess`) la consomment aussi.
+- Écart mesuré : `ExternalEventsCard` mute `count`/`syncFailed` sur l'objet
+  hoisted entre deux cas. `mockEventsStoreModule(eventsStoreMock)` copie ces
+  scalaires à l'évaluation du factory → 2 rouges (« état vide », « erreur de
+  première passe », premier run `/tmp/agents/tests-ticket05-components.log`).
+  Le fichier fusionne donc les méthodes de contrat dans l'objet vivant
+  (`Object.assign(eventsStoreMock, mockEventsStoreModule().eventsStore)`) et
+  retourne cet objet : overrides, mutations et assertions inchangés. Piège
+  consigné dans `docs/svelte-app.md` § Canons de vérification.
+- Suites ciblées : stores 11 fichiers / 93 verts
+  (`/tmp/agents/tests-ticket05-stores.log`) ; composants 7 fichiers / 40 verts
+  (`/tmp/agents/tests-ticket05-components-rerun.log`).
+- Check complet : 223 fichiers / 0 erreur / 0 warning
+  (`/tmp/agents/check-ticket05-full.log`).
+- Grep de contrôle : plus aucun `vi.mock("$lib/stores/EventsStore.svelte", () =>`
+  inline ; les 23 occurrences `async` restantes sont les 18 fichiers migrés et
+  les 5 fichiers déjà migrés (tickets 03/04).
+- Aucun test ajouté ni retiré : canon complet attendu 195 fichiers / 1514
+  tests, réservé au portail.
+- Commits : `066d5afe` (stores), `1673d346` (composants).

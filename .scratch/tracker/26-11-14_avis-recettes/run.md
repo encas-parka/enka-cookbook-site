@@ -1,9 +1,10 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 08** : `8fa5c676` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 08** : `8fa5c676` · **HEAD après 09** : `afae2a74` (docs) + commit tracker de clôture · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
 > **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
 > **État à la clôture de 08** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** ; l'instance jetable du probe 08 (8091) a été arrêtée et sa copie purgée. Le critère impression du ticket 05 reste `[!]` (passe humaine, ticket 09).
+> **État à la clôture de 09** : docs durables livrées, click-through agent exécuté (Chromium), base dev restaurée à son état initial, arbre propre après le commit tracker. PocketBase relancé pour la passe puis **arrêté** (l'app dev 5173, déjà en marche avant la passe, est laissée telle quelle).
 
 ## 1. État du monde (vérifié)
 
@@ -39,7 +40,7 @@
 | 06 | Badge de note sur les cartes recette | 04 | livré — `b8a24722…c54cfe38` |
 | 07 | Mon compte : préférence de résumé quotidien | 01 | livré — `8e87882e…b112b02b` |
 | 08 | Résumé quotidien par email | 01, 02 | livré — `dbc2158b…5431a366` |
-| 09 | Documentation durable et passe click-through | 01–08 | open |
+| 09 | Documentation durable et passe click-through | 01–08 | livré — `cd68fc36…afae2a74` + tracker |
 
 ## 3. Faits localisés au HEAD
 
@@ -521,3 +522,33 @@ Canon attendu au prochain run complet : **208 fichiers / 1632 tests** (207/1621 
 - Ajout d'export d'une ligne dans `email-templates.js` ; aucun autre hook n'est modifié.
 
 **Pointeurs durables.** Cron, flag, variables d'environnement (`ENKA_REVIEW_DIGEST_ENABLED`, `ENKA_BASE_URL`, `TZ`), contrats de curseur et « au moins une fois » : `docs/pocketbase_collections.md` § Collections `recipe_reviews`/`recipe_stats` — « Résumé quotidien » et tableau des hooks. Checklist de déploiement 1.8 / Dokploy : hors ticket, pointée dans la doc.
+
+## 20. Ticket 09 — Documentation durable et passe click-through (clos)
+
+**Livré.** ADR 0013 (`docs/adr/0013-recipe-reviews.md`) : avis unique `(recipe, createdBy)`, projection `recipe_stats`, lecture à la demande sans Dexie/sync, digest opt-in, pouce up différé, options rejetées et conditions de réouverture. `CONTEXT.md` gagne « Avis », « Note », « Moyenne », « Agrégat de notes » et « Résumé quotidien ». Index ADR complété dans `docs/agents/domain.md` (0013) et dans `AGENTS.md` (0012 + 0013). `docs/svelte-app.md` documente l'exception assumée des accès directs (`pb-reviews` + stores mémoire) à côté de `pb-auth`, `pb-invitations`, `pb-locks`, `pb-users`. `docs/pocketbase_collections.md` : lien vers l'ADR et précision « une projection absente n'est pas créée à zéro ». `scripts_dev/doc_migrationPb.md` relu : collections hors pipeline, ordre de purge et absence de `validate-migration` déjà complets depuis les tickets 01/03/08 — aucun manque.
+
+**Passe click-through agent.** Gate : `.scratch/tracker/26-11-14_avis-recettes/clickthrough-09.md`. Navigateur : Chromium 1243 via Playwright-core 1.64.0 (headless), app `localhost:5173`, PB `127.0.0.1:8090`. Scénario : visiteur (moyenne + liste + état vide + CTA), Marion (connexion par le CTA, création 4 étoiles, édition 5 étoiles, suppression), ghald (voisinage et second avis), badge sur la liste, toggle de notification des deux comptes. Résultat : **9 cochés, 1 partiel, 2 points humains `[!]`, 1 exclusion** (cron/email).
+
+**Finding P1 — modération par l'auteur sans affordance UI.** La règle `delete` de `recipe_reviews` autorise le créateur de la recette (`createdBy = auth || recipe.createdBy = auth`) et la suppression API par ghald d'un avis de Marion répond `204` (stats recalculées `2/1/1`). Mais `ReviewList` n'expose aucune action sur l'avis d'autrui et `RecipeForm` n'est monté que pour `myReview` : l'histoire utilisateur 30 de la spec n'est pas couverte à l'écran. Consigné au backlog : `.scratch/tracker/backlog/26-11-14_bug_moderation-avis-sans-ui.md` (`bug`, `decision-produit`, `soon`). Aucune correction dans ce ticket docs, conformément au périmètre.
+
+**Points humains restants `[!]`.** (1) Mobile réel : lisibilité de la moyenne, commentaire long, compteur du badge, absence de débordement — l'agent a mesuré 390×844 sans débordement (`scrollWidth=390`) et laissé des captures, mais le rendu visuel reste humain. (2) Impression réelle : `print:hidden` confirmé en émulation (`display:none`), aperçu papier à rejouer (`Ctrl+P`). (3) Navigateur croisé : passe agent Chromium uniquement ; rejouer dans Firefox si requis. (4) Après l'incrément P1, rejouer la modération depuis l'UI.
+
+**Preuves mesurées.**
+
+| Vérification | Mesure |
+| --- | --- |
+| `bun fmt` sur les docs modifiés | 5 fichiers, 0 reformaté |
+| Canon de vérification | docs uniquement — pas de nouveau run complet ; canon HEAD code `8be722d9` : `cd svelte-app && bun run test` → 208 fichiers / 1632 tests verts ; `bun run check` → 228 fichiers, 0 erreur, 0 warning ; `bun run check` racine vert |
+| `git show --stat` | `cd68fc36` (ADR + CONTEXT + index), `ac722ca8` (svelte-app + pocketbase_collections), `afae2a74` (gate + backlog) ; aucun fichier étranger |
+| État base dev après nettoyage | `recipe_reviews = 0`, `recipe_stats = 0`, notifications off + curseur vide, `recipes.updated = 2026-05-21 10:04:59.902Z` (inchangé) |
+
+**Écarts.**
+
+- `AGENTS.md` est **gitignoré** (`.gitignore:27` : `git check-ignore -v AGENTS.md` le confirme). L'index 0012 + 0013 y est écrit localement mais ne peut pas être commité ; l'index durable est `docs/agents/domain.md`. Le critère du ticket est satisfait dans le worktree, avec cette limite de traçabilité.
+- La modération par l'auteur reste un finding produit (P1), pas une régression du ticket : la règle serveur et l'agrégat sont corrects.
+- `doc_migrationPb.md` n'a reçu aucune modification : la relecture n'a trouvé aucun manque (les trois collections hors import, l'ordre de purge et l'ignorance volontaire du validateur y sont déjà écrits).
+- Le cron est resté désactivé en dev pendant la passe ; aucun email réel n'a été envoyé. Le contenu et le curseur restent couverts par les tests purs et le probe 08.
+
+**Commits.** `cd68fc36` (ADR + CONTEXT + index), `ac722ca8` (docs techniques), `afae2a74` (gate + backlog), puis le commit tracker de clôture.
+
+**Pointeurs durables.** Décision : `docs/adr/0013-recipe-reviews.md`. Glossaire : `CONTEXT.md` § Avis et notes. Exception no-sync et contrats client : `docs/svelte-app.md` § Architecture, `docs/pocketbase_collections.md` § Collections `recipe_reviews` et `recipe_stats`. Gate et finding : `.scratch/tracker/26-11-14_avis-recettes/clickthrough-09.md`, `.scratch/tracker/backlog/26-11-14_bug_moderation-avis-sans-ui.md`.

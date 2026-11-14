@@ -1,6 +1,6 @@
 # 09 — Documentation durable et passe click-through
 
-Type: docs · Status: open · Blocked by: 01, 02, 03, 04, 05, 06, 07, 08
+Type: docs · Status: closed · Blocked by: 01, 02, 03, 04, 05, 06, 07, 08
 
 ## But
 
@@ -31,14 +31,20 @@ Préparer la checklist depuis les user stories (visiteur, deux utilisateurs, aut
 
 ## Critères
 
-- [ ] ADR 0013 écrit et référencé depuis `docs/agents/domain.md`, `docs/pocketbase_collections.md` / `docs/svelte-app.md`.
-- [ ] `CONTEXT.md` à jour.
-- [ ] Exception no-sync documentée (pas prise pour un oubli).
-- [ ] Index ADR de `AGENTS.md` complété (0012 préexistant + 0013).
-- [ ] Checklist click-through exécutée côté agent ; points humains restants listés avec `[!]` si non faits.
-- [ ] Aucun lien mort vers `.scratch` dans les docs durables.
-- [ ] Check complet + tests verts.
-- [ ] Commit path-scoped.
+- [x] ADR 0013 écrit et référencé depuis `docs/agents/domain.md`, `docs/pocketbase_collections.md` / `docs/svelte-app.md`.
+- [x] `CONTEXT.md` à jour.
+- [x] Exception no-sync documentée (pas prise pour un oubli).
+- [x] Index ADR de `AGENTS.md` complété (0012 préexistant + 0013) — fichier gitignoré, édition locale non commitable ; index durable dans `docs/agents/domain.md`.
+- [x] Checklist click-through exécutée côté agent ; points humains restants listés avec `[!]` (mobile réel, impression réelle, navigateur croisé, modération après P1). Gate : `clickthrough-09.md`.
+- [x] Aucun lien mort vers `.scratch` dans les docs durables.
+- [x] Check complet + tests verts — docs uniquement : canon HEAD code `8be722d9` (208 fichiers / 1632 tests, check 228/0/0, check racine vert).
+- [x] Commit path-scoped (`cd68fc36`, `ac722ca8`, `afae2a74`).
+
+## Résultat
+
+- Finding **P1** : la modération par l'auteur n'a pas d'affordance UI alors que la règle serveur répond `204` ; backlog `26-11-14_bug_moderation-avis-sans-ui.md`. Aucune correction dans ce ticket.
+- Passe agent : 9 cochés, 1 partiel (P1), 2 points humains `[!]`, 1 exclusion (cron/email). Base dev restaurée à son état initial.
+- Rapport de run : § 20.
 
 ## Validation
 

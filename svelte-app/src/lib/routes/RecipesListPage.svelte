@@ -11,6 +11,7 @@
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
+  import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
   import { filterRecipesForViewer } from "$lib/utils/recipeUtils";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { PlusIcon } from "@lucide/svelte";
@@ -297,6 +298,10 @@
 
   onMount(() => {
     // Note: recipesStore est déjà initialisé via App.svelte (loadCache + syncInitial)
+
+    // Les badges de note des cartes : une passe pour toute la page, partagée
+    // avec la fiche et les navigations suivantes (TTL du store).
+    void recipeStatsStore.ensureLoaded();
 
     // recipeDataStore est initialisé à la demande (pas global)
     if (!recipeDataStore.isInitialized) {

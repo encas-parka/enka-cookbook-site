@@ -38,6 +38,8 @@ const MAP_FILE = join(import.meta.dir, "migration-map.json");
 
 // Collections in reverse dependency order (delete referencing collections first)
 const DYNAMIC_COLLECTIONS = [
+  "recipe_reviews", // ← référencent recipes et users
+  "recipe_stats", // ← référencent recipes
   "locks",
   "share_links",
   "event_todos",

@@ -736,6 +736,86 @@ async function main(): Promise<void> {
       reviewCount: 1,
     });
 
+    // --- 10bis. Bornes du commentaire : 2000 accepté, 2001 refusé -------
+    // L'utilisateur A n'a plus d'avis sur la recette publiée depuis l'étape 10.
+    const commentTooLong = await pbFetch(
+      env.base,
+      "/api/collections/recipe_reviews/records",
+      {
+        method: "POST",
+        token: userAToken,
+        body: {
+          recipe: published.id,
+          createdBy: userAId,
+          comment: "y".repeat(2001),
+        },
+      },
+    );
+    check(
+      failures,
+      "comment-2001-create-refused",
+      commentTooLong.status === 400,
+      `POST commentaire 2001 → ${commentTooLong.status} ${JSON.stringify(commentTooLong.json?.data ?? {}).slice(0, 200)}`,
+    );
+    await expectStats("stats-unchanged-after-too-long-create", published.id, {
+      ratingSum: 0,
+      ratingCount: 0,
+      reviewCount: 1,
+    });
+
+    const atLimitComment = "x".repeat(2000);
+    const reviewAtLimit = await createRecord(
+      "recipe_reviews",
+      {
+        recipe: published.id,
+        createdBy: userAId,
+        comment: atLimitComment,
+      },
+      userAToken,
+      { list: created.reviews },
+    );
+    if (!reviewAtLimit) return;
+    check(
+      failures,
+      "comment-2000-create-accepted",
+      reviewAtLimit.comment === atLimitComment &&
+        reviewAtLimit.comment.length === 2000,
+      `${reviewAtLimit.comment?.length} caractères (attendu 2000)`,
+    );
+    await expectStats("stats-after-2000-comment-create", published.id, {
+      ratingSum: 0,
+      ratingCount: 0,
+      reviewCount: 2,
+    });
+
+    const tooLongPatch = await pbFetch(
+      env.base,
+      `/api/collections/recipe_reviews/records/${reviewAtLimit.id}`,
+      {
+        method: "PATCH",
+        token: userAToken,
+        body: { comment: "z".repeat(2001) },
+      },
+    );
+    const afterTooLongPatch = await pbFetch(
+      env.base,
+      `/api/collections/recipe_reviews/records/${reviewAtLimit.id}`,
+      { token: adminToken },
+    );
+    check(
+      failures,
+      "comment-2001-update-refused",
+      tooLongPatch.status === 400 &&
+        afterTooLongPatch.status === 200 &&
+        afterTooLongPatch.json?.comment === atLimitComment,
+      `PATCH 2001 → ${tooLongPatch.status}, commentaire conservé à ${afterTooLongPatch.json?.comment?.length ?? "?"} caractères`,
+    );
+    await expectStats("stats-unchanged-after-too-long-update", published.id, {
+      ratingSum: 0,
+      ratingCount: 0,
+      reviewCount: 2,
+    });
+
     // --- 11. Cascade recette : avis + stats, hook tolérant --------------
     const deletedRecipe = await pbFetch(
       env.base,

@@ -1,6 +1,6 @@
 # 01 — Schéma, migration et pipeline
 
-Type: feat · Status: open · Blocked by: none
+Type: feat · Status: closed · Blocked by: none
 
 ## But
 
@@ -40,13 +40,13 @@ Suivre `spec.md` § Schéma et `implementation-notes.md` § 4. Résumé exécuta
 
 ## Critères
 
-- [ ] Migration appliquée sur la base locale ; schéma conforme (collections, champs, index, règles).
-- [ ] `down` relu et exécutable ; remise en état après un éventuel test.
-- [ ] Ordre de purge vérifié : `recipe_reviews` et `recipe_stats` avant `users` et `recipes` (lecture de `DYNAMIC_COLLECTIONS`, et reset réel uniquement sur une base jetable). `--dry-run` n'est pas supporté avec `--target=all` ; ne pas lancer un reset sur la base de dev.
-- [ ] `pb-generated.ts` régénéré et contient les deux collections et les deux champs users.
-- [ ] `docs/pocketbase_collections.md` et `scripts_dev/doc_migrationPb.md` à jour.
-- [ ] Check complet vert depuis `svelte-app/` (`bun run check`).
-- [ ] Commits path-scoped, un par tier.
+- [x] Migration appliquée sur la base locale ; schéma conforme (collections, champs, index, règles).
+- [x] `down` relu et exécutable ; remise en état après un éventuel test.
+- [x] Ordre de purge vérifié : `recipe_reviews` et `recipe_stats` avant `users` et `recipes` (lecture de `DYNAMIC_COLLECTIONS`, et reset réel uniquement sur une base jetable). `--dry-run` n'est pas supporté avec `--target=all` ; ne pas lancer un reset sur la base de dev.
+- [x] `pb-generated.ts` régénéré et contient les deux collections et les deux champs users.
+- [x] `docs/pocketbase_collections.md` et `scripts_dev/doc_migrationPb.md` à jour.
+- [x] Check complet vert depuis `svelte-app/` (`bun run check`).
+- [x] Commits path-scoped, un par tier.
 
 ## Validation
 

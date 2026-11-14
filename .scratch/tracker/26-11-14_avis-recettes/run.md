@@ -1,8 +1,9 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base** : `3f5f37dc` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD (tiers 01)** : `ca240f3c` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
-> **Périmètre** : investigation en lecture seule ; seule écriture autorisée : ce fichier.
+> **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
+> **État à la clôture de 01** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** (l'instance 8090 a été stoppée pour appliquer la migration et générer les types).
 
 ## 1. État du monde (vérifié)
 
@@ -190,3 +191,32 @@ Aucun doublon de ticket ; les recouvrements 01/09 (doc de schéma puis relecture
 ## 11. Limite de propriété
 
 Le découpage en tickets et les arbitrages restent la propriété de l'orchestrateur. Ce rapport ne modifie ni `spec.md`, ni `implementation-notes.md`, ni les tickets ; il consigne les vérifications, les corrections de faits et les points à trancher.
+
+## 12. Ticket 01 — Schéma, migration et pipeline (clos)
+
+**Livré.** Migration `1794600000_recipe_reviews_stats.js` : collections `recipe_reviews` et `recipe_stats`, champs `users.notifyRecipeReviews` / `users.recipeReviewsNotifiedAt` ; `down` symétrique (champs puis collections). Types régénérés depuis la base locale ; purge ordonnée par lecture, sans reset.
+
+**Preuves mesurées.**
+
+| Vérification | Mesure |
+| --- | --- |
+| `./pocketbase/pocketbase migrate up` | `Applied 1794600000_recipe_reviews_stats.js` |
+| `printf 'y\n' \| ./pocketbase/pocketbase migrate down 1` | `Reverted 1794600000_recipe_reviews_stats.js` ; 0 collection et 0 champ users restants (sqlite) |
+| Ré-`migrate up` | `Applied …` ; collections présentes |
+| Règles `recipe_reviews` (sqlite `_collections`) | list/view `recipe.draft != true`, create/update/delete conformes à la spec |
+| Règles `recipe_stats` | list/view `''` (public), create/update/delete `NULL` |
+| Champs / index (sqlite `_collections`, `sqlite_master`) | `comment.max = 2000`, `rating` 0–5 entier, `authorName` 255, autodates ; 3 index reviews + 1 unique stats |
+| `bun run generate-types` | `RecipeReviewsRecord`/`RecipeStatsRecord` + 2 champs users dans `pb-generated.ts` (31 lignes ajoutées) |
+| `grep -n` sur `DYNAMIC_COLLECTIONS` | `recipe_reviews` et `recipe_stats` en tête, avant `users` puis `recipes` |
+| `cd svelte-app && bun run check` | exit 0 — 223 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-t01.log`) |
+
+**Commits.** `9a10b487` (migration + types), `a856f7cf` (ordre de purge), `ca240f3c` (docs), puis le commit tracker de clôture. Un seul commit pour migration + types : le diff de `pb-generated.ts` est purement généré.
+
+**Écarts / pièges.**
+
+- L'instance PB 8090 (pid 71888) a été arrêtée par SIGTERM pour libérer `data.db` ; elle est **laissée arrêtée** — relancer `bun run dev:pb` avant toute passe runtime.
+- `pb migrate down` est interactif et n'a pas de `--yes` : pipe `printf 'y\n'` (commande visible, sans substitution).
+- La section Phase A de `doc_migrationPb.md` était périmée (`27 migrations`, `13 collections` alors que la liste en nommait 15) : recalée sur le mesuré (39 migrations, 18 collections applicatives) dans le fichier déjà touché.
+- Les règles sont acceptées par le parseur PB au `app.save` ; leur **comportement** (`recipe.draft` en list/view, unicité composite `(recipe, createdBy)`, refus client sur `recipe_stats`) reste à prouver en runtime aux tickets 03/04, comme prévu par le run.
+
+**Pointeurs durables.** Schéma, règles et purge : `docs/pocketbase_collections.md` § Collections `recipe_reviews` et `recipe_stats`. Collections hors import : `scripts_dev/doc_migrationPb.md` § Collections hors pipeline. L'ADR 0013 est écrit au ticket 09.

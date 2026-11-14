@@ -42,7 +42,10 @@ La version initiale exclut explicitement le pouce up sur les avis.
    est donc le snapshot, sans second périmètre de synchronisation utilisateurs.
 3. **Seuls `rating` et `comment` sont modifiables** par le client.
    `onRecordUpdateRequest` réinitialise `createdBy`, `recipe` et `authorName`
-   depuis l'original ; la garde couvre les updates API, superuser compris.
+   depuis l'original ; la garde couvre les updates API, superuser compris. Un
+   update qui aboutirait à un avis vide (note ≤ 0 et commentaire blanc après
+   trim) est refusé en 400 : l'invariant « au moins l'un des deux » vaut aussi
+   après édition, et le formulaire désactive déjà l'envoi dans cet état.
 4. **L'auteur de la recette peut supprimer un avis sur sa recette** ; l'auteur
    d'un avis peut toujours le modifier ou le supprimer. La règle de delete est
    `createdBy = auth || recipe.createdBy = auth`. La V1 livrée ouvre ce droit

@@ -321,13 +321,14 @@ async function main(): Promise<void> {
     if (!published || !draft) return;
 
     // --- 1. Création avec note, authorName imposé par le serveur --------
+    const reviewA1Comment = `Très bon ${suffix}`;
     const reviewA1 = await createRecord(
       "recipe_reviews",
       {
         recipe: published.id,
         createdBy: userAId,
         rating: 4,
-        comment: `Très bon ${suffix}`,
+        comment: reviewA1Comment,
         authorName: "Intrus",
       },
       userAToken,
@@ -341,6 +342,92 @@ async function main(): Promise<void> {
       `authorName="${reviewA1.authorName}" (attendu "${userAName}")`,
     );
     await expectStats("stats-after-rated-create", published.id, {
+      ratingSum: 4,
+      ratingCount: 1,
+      reviewCount: 1,
+    });
+
+    // --- 1bis. Un PATCH ne peut pas vider un avis existant ---------------
+    const emptyPatch = await pbFetch(
+      env.base,
+      `/api/collections/recipe_reviews/records/${reviewA1.id}`,
+      { method: "PATCH", token: userAToken, body: { rating: 0, comment: "" } },
+    );
+    const afterEmptyPatch = await pbFetch(
+      env.base,
+      `/api/collections/recipe_reviews/records/${reviewA1.id}`,
+      { token: adminToken },
+    );
+    check(
+      failures,
+      "empty-update-refused",
+      emptyPatch.status === 400 &&
+        typeof emptyPatch.json?.message === "string" &&
+        emptyPatch.json.message.includes("note ou un commentaire"),
+      `PATCH note 0 + commentaire vide → ${emptyPatch.status} "${emptyPatch.json?.message ?? ""}"`,
+    );
+    check(
+      failures,
+      "empty-update-record-intact",
+      afterEmptyPatch.status === 200 &&
+        afterEmptyPatch.json?.rating === 4 &&
+        afterEmptyPatch.json?.comment === reviewA1Comment,
+      `GET → ${afterEmptyPatch.status}, rating=${afterEmptyPatch.json?.rating}, comment="${afterEmptyPatch.json?.comment ?? ""}"`,
+    );
+    await expectStats("stats-after-refused-empty-update", published.id, {
+      ratingSum: 4,
+      ratingCount: 1,
+      reviewCount: 1,
+    });
+
+    // Note seule : le commentaire existant est conservé.
+    const noteOnlyPatch = await pbFetch(
+      env.base,
+      `/api/collections/recipe_reviews/records/${reviewA1.id}`,
+      { method: "PATCH", token: userAToken, body: { rating: 0 } },
+    );
+    check(
+      failures,
+      "note-only-update-accepted",
+      noteOnlyPatch.status === 200 &&
+        noteOnlyPatch.json?.rating === 0 &&
+        noteOnlyPatch.json?.comment === reviewA1Comment,
+      `${noteOnlyPatch.status} rating=${noteOnlyPatch.json?.rating} comment="${noteOnlyPatch.json?.comment ?? ""}"`,
+    );
+    await expectStats("stats-after-note-zero-update", published.id, {
+      ratingSum: 0,
+      ratingCount: 0,
+      reviewCount: 1,
+    });
+
+    const restorePatch = await pbFetch(
+      env.base,
+      `/api/collections/recipe_reviews/records/${reviewA1.id}`,
+      { method: "PATCH", token: userAToken, body: { rating: 4 } },
+    );
+    check(
+      failures,
+      "rating-restored",
+      restorePatch.status === 200 && restorePatch.json?.rating === 4,
+      `${restorePatch.status} rating=${restorePatch.json?.rating}`,
+    );
+
+    // Commentaire seul : la note existante est conservée.
+    const editedComment = `Commentaire édité ${suffix}`;
+    const commentOnlyPatch = await pbFetch(
+      env.base,
+      `/api/collections/recipe_reviews/records/${reviewA1.id}`,
+      { method: "PATCH", token: userAToken, body: { comment: editedComment } },
+    );
+    check(
+      failures,
+      "comment-only-update-accepted",
+      commentOnlyPatch.status === 200 &&
+        commentOnlyPatch.json?.rating === 4 &&
+        commentOnlyPatch.json?.comment === editedComment,
+      `${commentOnlyPatch.status} rating=${commentOnlyPatch.json?.rating} comment="${commentOnlyPatch.json?.comment ?? ""}"`,
+    );
+    await expectStats("stats-after-comment-only-update", published.id, {
       ratingSum: 4,
       ratingCount: 1,
       reviewCount: 1,
@@ -409,6 +496,7 @@ async function main(): Promise<void> {
         tampered.json?.createdBy === userAId &&
         tampered.json?.recipe === published.id &&
         tampered.json?.authorName === userAName &&
+        tampered.json?.comment === editedComment &&
         tampered.json?.rating === 5,
       `${tampered.status} createdBy=${tampered.json?.createdBy} recipe=${tampered.json?.recipe} authorName="${tampered.json?.authorName}" rating=${tampered.json?.rating}`,
     );

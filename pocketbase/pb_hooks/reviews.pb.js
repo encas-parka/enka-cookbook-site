@@ -8,6 +8,8 @@
  *     email, puis chaîne vide) ; une valeur soumise est écrasée ;
  *   - seuls `rating` et `comment` traversent une mise à jour : `createdBy`,
  *     `recipe` et `authorName` sont réinitialisés depuis l'original ;
+ *   - un update qui viderait l'avis (note ≤ 0 et commentaire blanc) est refusé
+ *     en 400 : l'invariant « note ou commentaire » vaut aussi après édition ;
  *   - `recipe_stats` est recalculée en entier après chaque create/update/delete
  *     (auto-réparateur, pas de delta), dans la transaction du save de l'avis.
  *
@@ -55,6 +57,15 @@ onRecordUpdateRequest(function (e) {
     record.set("createdBy", original.getString("createdBy"));
     record.set("recipe", original.getString("recipe"));
     record.set("authorName", original.getString("authorName"));
+  }
+
+  var rating = record.getInt("rating");
+  var comment = (record.getString("comment") || "").trim();
+
+  if (rating <= 0 && comment === "") {
+    throw new BadRequestError(
+      "Un avis ne peut pas être vide : ajoutez une note ou un commentaire.",
+    );
   }
 
   e.next();

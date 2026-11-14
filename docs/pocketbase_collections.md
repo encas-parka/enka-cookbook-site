@@ -628,9 +628,11 @@ stats ne se double pas d'un « Pas encore de note ».
    soumise par le client est écrasée. Un visiteur lit ce snapshot sans
    pouvoir `expand` l'auteur (la `viewRule` de `users` exige une session).
 2. **Seuls `rating` et `comment` sont modifiables** : `onRecordUpdateRequest`
-   réinitialise `createdBy`, `recipe` et `authorName` depuis l'original. La
-   garde couvre les updates API (superuser compris) ; un `$app.save` interne
-   n'est pas concerné.
+   réinitialise `createdBy`, `recipe` et `authorName` depuis l'original. Un
+   update qui viderait l'avis (note ≤ 0 et commentaire blanc après trim) est
+   refusé en `400` ; la règle `create` couvre la création et le formulaire
+   client désactive déjà l'envoi dans cet état. La garde couvre les updates
+   API (superuser compris) ; un `$app.save` interne n'est pas concerné.
 3. **`recipe_stats` est recalculée en entier** après chaque create/update/
    delete d'avis, dans la transaction du save (`e.app`, jamais `$app` :
    l'app parente risque le deadlock sur le verrou SQLite). Le recalcul est

@@ -22,6 +22,11 @@ export interface PBAuthUser {
   email: string;
   /** Reflète `users.verified` de PocketBase (bannière « email non vérifié »). */
   emailVerification: boolean;
+  /**
+   * Préférence de résumé quotidien des avis (`users.notifyRecipeReviews`).
+   * Portée par le record de session : la page compte l'affiche sans fetch.
+   */
+  notifyRecipeReviews: boolean;
 }
 
 // =============================================================================
@@ -39,6 +44,9 @@ function normalizeUser(record: Record<string, unknown>): PBAuthUser {
     // PocketBase expose `verified` — `emailVerification` est le champ Appwrite
     // (toujours undefined en PB → bannière « email non vérifié » pour tous)
     emailVerification: Boolean(record.verified),
+    // Absent d'un record antérieur à la migration : le défaut du schéma est
+    // `false`, la valeur affichée est donc juste sans fetch supplémentaire.
+    notifyRecipeReviews: Boolean(record.notifyRecipeReviews),
   };
 }
 
@@ -245,6 +253,23 @@ export async function changePassword(
 export async function updateUserName(name: string): Promise<void> {
   const { id } = requireCurrentUser();
   await pb.collection("users").update(id, { name });
+}
+
+/**
+ * Active ou désactive le résumé quotidien des avis sur ses recettes.
+ *
+ * Le curseur `recipeReviewsNotifiedAt` est remis à maintenant : sans cela,
+ * réactiver la préférence ferait rattraper à l'auteur tous les avis créés
+ * pendant la désactivation (et la désactivation en laisserait un lot en attente).
+ */
+export async function updateReviewNotifications(
+  enabled: boolean,
+): Promise<void> {
+  const { id } = requireCurrentUser();
+  await pb.collection("users").update(id, {
+    notifyRecipeReviews: enabled,
+    recipeReviewsNotifiedAt: new Date().toISOString(),
+  });
 }
 
 /**

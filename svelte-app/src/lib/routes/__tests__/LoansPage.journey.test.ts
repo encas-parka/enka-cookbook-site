@@ -281,13 +281,14 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
 
     getByText(target, "button", "Confirmer l'annulation").click();
     await waitForCondition(
-      () => currentFakePb().records("materiel_loan")[0]?.status === "canceled",
-      "statut annulé persisté",
+      () =>
+        currentFakePb().records("materiel_loan")[0]?.status === "canceled" &&
+        cardFor(target, "Alice").textContent?.includes("Annulée") === true,
+      "statut annulé persisté et carte rendue",
       800,
       flushSync,
     );
     const card = cardFor(target, "Alice");
-    expect(card.textContent).toContain("Annulée");
     expect(card.textContent).not.toContain("Annuler");
   });
 

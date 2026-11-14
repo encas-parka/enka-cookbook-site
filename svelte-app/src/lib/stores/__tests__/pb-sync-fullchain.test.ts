@@ -25,7 +25,6 @@ vi.mock("pocketbase", async () => {
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
-import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { deferNextUpdate } from "./harness/defer-update";
 import {
@@ -120,7 +119,10 @@ describe("Chaîne complète sync → bridge → store (volumes réels)", () => {
     const bridge = bridgeToMap<Recettes>(() => db.recipes.toArray());
 
     await recipesCollection.initialFetch();
-    await waitForTick(5);
+    await waitForCondition(
+      () => bridge.map.size === RECIPE_COUNT,
+      "le pont charge les recettes",
+    );
 
     const localCount = await db.recipes.count();
     expect(localCount).toBe(RECIPE_COUNT);
@@ -139,7 +141,10 @@ describe("Chaîne complète sync → bridge → store (volumes réels)", () => {
     );
 
     await ingredientsCollection.initialFetch();
-    await waitForTick(5);
+    await waitForCondition(
+      () => bridge.map.size === INGREDIENT_COUNT,
+      "le pont charge les ingrédients",
+    );
 
     const localCount = await db.ingredients.count();
     expect(localCount).toBe(INGREDIENT_COUNT);

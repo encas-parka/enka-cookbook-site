@@ -183,12 +183,16 @@ class RecipeReviewsStore {
   /**
    * Crée ou met à jour l'avis de l'identité courante, puis met le cache à
    * jour sans refetch : l'écriture renvoie le record complet. Un nouvel avis
-   * entre en tête (`-created`) et incrémente le total serveur.
+   * entre en tête (`-created`) et incrémente le total serveur ; l'édition d'un
+   * avis hors de la page chargée ne touche ni la liste ni le total.
    *
    * @throws les erreurs du service (auth, avis vide, refus serveur)
    */
   async save(recipeId: string, input: ReviewInput): Promise<RecipeReview> {
     const identityUserId = this.#identityUserId;
+    // Un avis personnel déjà connu — même hors page — est une édition : son
+    // compteur ne doit pas être incrémenté.
+    const previousMine = this.#myReviews.get(recipeId) ?? null;
     this.#loading = true;
     this.#writeError = null;
     try {
@@ -198,7 +202,7 @@ class RecipeReviewsStore {
       if (this.#identityUserId === identityUserId) {
         this.#myReviews.set(recipeId, saved);
       }
-      this.#upsertReview(recipeId, saved);
+      this.#upsertReview(recipeId, saved, previousMine === null);
       return saved;
     } catch (err) {
       this.#writeError =
@@ -211,7 +215,7 @@ class RecipeReviewsStore {
     }
   }
 
-  #upsertReview(recipeId: string, saved: RecipeReview): void {
+  #upsertReview(recipeId: string, saved: RecipeReview, isNew: boolean): void {
     const entry = this.#entries.get(recipeId);
     if (!entry) return;
 
@@ -223,6 +227,10 @@ class RecipeReviewsStore {
       this.#entries.set(recipeId, { ...entry, items });
       return;
     }
+
+    // Édition d'un avis absent de la page chargée : rien à insérer, le total
+    // serveur ne change pas.
+    if (!isNew) return;
 
     const totalItems = entry.totalItems + 1;
     this.#entries.set(recipeId, {
@@ -250,15 +258,15 @@ class RecipeReviewsStore {
       const entry = this.#entries.get(recipeId);
       if (entry) {
         const items = entry.items.filter((review) => review.id !== reviewId);
-        if (items.length !== entry.items.length) {
-          const totalItems = Math.max(0, entry.totalItems - 1);
-          this.#entries.set(recipeId, {
-            ...entry,
-            items,
-            totalItems,
-            totalPages: Math.max(1, Math.ceil(totalItems / REVIEWS_PAGE_SIZE)),
-          });
-        }
+        // Le serveur a accepté la suppression : le total décroît même quand
+        // l'avis n'était pas dans la page chargée (avis personnel ancien).
+        const totalItems = Math.max(0, entry.totalItems - 1);
+        this.#entries.set(recipeId, {
+          ...entry,
+          items,
+          totalItems,
+          totalPages: Math.max(1, Math.ceil(totalItems / REVIEWS_PAGE_SIZE)),
+        });
       }
 
       if (

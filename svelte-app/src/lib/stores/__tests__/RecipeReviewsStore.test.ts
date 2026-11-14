@@ -363,6 +363,55 @@ describe("RecipeReviewsStore — écriture", () => {
     );
   });
 
+  it("compteurs exacts quand « mon avis » est hors de la page chargée", async () => {
+    const fake = currentFakePb();
+    const mine = reviewRecord(0, {
+      createdBy: TEST_USER_ID,
+      comment: "Ancien",
+    });
+    fake.seed("recipe_reviews", [
+      mine,
+      ...Array.from({ length: 12 }, (_, i) => reviewRecord(i + 1)),
+    ]);
+    await recipeReviewsStore.load(TEST_RECIPE_ID);
+
+    expect(recipeReviewsStore.myReview(TEST_RECIPE_ID)?.id).toBe(mine.id);
+    expect(recipeReviewsStore.reviews(TEST_RECIPE_ID)).toHaveLength(
+      REVIEWS_PAGE_SIZE,
+    );
+    expect(
+      recipeReviewsStore.reviews(TEST_RECIPE_ID).some((r) => r.id === mine.id),
+    ).toBe(false);
+    expect(recipeReviewsStore.totalItems(TEST_RECIPE_ID)).toBe(13);
+
+    // L'avis personnel existe déjà (hors page) : l'édition ne crée pas de
+    // ligne dans la page et n'incrémente pas le total.
+    await recipeReviewsStore.save(TEST_RECIPE_ID, {
+      rating: 5,
+      comment: "Ancien modifié",
+    });
+
+    expect(recipeReviewsStore.totalItems(TEST_RECIPE_ID)).toBe(13);
+    expect(recipeReviewsStore.reviews(TEST_RECIPE_ID)).toHaveLength(
+      REVIEWS_PAGE_SIZE,
+    );
+    expect(
+      recipeReviewsStore.reviews(TEST_RECIPE_ID).some((r) => r.id === mine.id),
+    ).toBe(false);
+    expect(recipeReviewsStore.myReview(TEST_RECIPE_ID)?.comment).toBe(
+      "Ancien modifié",
+    );
+
+    // La suppression acceptée décrémente le total même hors page.
+    await recipeReviewsStore.remove(TEST_RECIPE_ID, mine.id);
+
+    expect(recipeReviewsStore.totalItems(TEST_RECIPE_ID)).toBe(12);
+    expect(recipeReviewsStore.reviews(TEST_RECIPE_ID)).toHaveLength(
+      REVIEWS_PAGE_SIZE,
+    );
+    expect(recipeReviewsStore.myReview(TEST_RECIPE_ID)).toBeNull();
+  });
+
   it("aucune table Dexie : les avis restent en mémoire", async () => {
     const tablesBefore = db.tables.map((table) => table.name).sort();
     seedReviews(2);

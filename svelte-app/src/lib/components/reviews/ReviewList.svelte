@@ -12,6 +12,8 @@
     /** Une page suivante existe côté serveur. */
     hasMore?: boolean;
     loading?: boolean;
+    /** La première lecture a-t-elle abouti ? Sinon : chargement, pas vide. */
+    loaded?: boolean;
     /** Échec de lecture : message d'indisponibilité, jamais d'exception. */
     error?: string | null;
     /** L'identité courante peut modérer les avis des autres (auteur recette). */
@@ -27,6 +29,7 @@
     myReview = null,
     hasMore = false,
     loading = false,
+    loaded = true,
     error = null,
     canModerate = false,
     currentUserId = null,
@@ -59,7 +62,7 @@
     <div class="alert alert-warning" data-state="unavailable">
       Les avis ne sont pas disponibles pour le moment.
     </div>
-  {:else if loading && ordered.length === 0}
+  {:else if !loaded || (loading && ordered.length === 0)}
     <div class="text-base-content/60 flex items-center gap-2 text-sm">
       <span class="loading loading-spinner loading-xs"></span>
       Chargement des avis…

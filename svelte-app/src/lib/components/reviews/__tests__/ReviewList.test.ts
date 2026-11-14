@@ -78,6 +78,13 @@ describe("ReviewList — état et contenu", () => {
     expect(items(target)).toHaveLength(0);
   });
 
+  it("avant la première résolution, affiche le chargement et pas l'état vide", () => {
+    const target = mountList({ reviews: [], loaded: false });
+
+    expect(target.textContent).toContain("Chargement des avis");
+    expect(target.querySelector("[data-state='empty']")).toBeNull();
+  });
+
   it("affiche le nom expandu, sinon le snapshot authorName, et la date", () => {
     const expanded = review(
       "t12review000013",

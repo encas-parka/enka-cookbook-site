@@ -220,6 +220,14 @@ describe("RecipeReviewsSection — lecture et identité", () => {
       100,
       flushSync,
     );
+    await waitForCondition(
+      () =>
+        normalize(target.querySelector("[data-role='rating-average']")) ===
+        "4,3/5 3 notes",
+      "l'en-tête chargé affiche la moyenne et les compteurs",
+      100,
+      flushSync,
+    );
 
     expect(
       normalize(target.querySelector("[data-role='rating-average']")),
@@ -253,8 +261,10 @@ describe("RecipeReviewsSection — lecture et identité", () => {
 
     const target = mountSection();
     await waitForCondition(
-      () => items(target).length === 1,
-      "l'avis sans note est rendu",
+      () =>
+        items(target).length === 1 &&
+        target.querySelector("[data-role='rating-none']") !== null,
+      "l'avis sans note et l'en-tête sont rendus",
       100,
       flushSync,
     );
@@ -265,6 +275,53 @@ describe("RecipeReviewsSection — lecture et identité", () => {
     );
   });
 
+  it("avant la résolution des chargements, aucun état vide n'est affiché", async () => {
+    signIn();
+    const statsGate = currentFakePb().deferFetch("recipe_stats");
+    let releaseReviews!: () => void;
+    const reviewsGate = new Promise<void>((resolve) => {
+      releaseReviews = resolve;
+    });
+    const fake = currentFakePb();
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "recipe_reviews") return api;
+      return {
+        ...api,
+        getList: async (...args: unknown[]) => {
+          await reviewsGate;
+          return Reflect.apply(api.getList, api, args);
+        },
+      };
+    });
+
+    const target = mountSection();
+
+    expect(target.querySelector("[data-role='rating-pending']")).not.toBeNull();
+    expect(
+      target.querySelector("[data-role='review-count-pending']"),
+    ).not.toBeNull();
+    expect(target.querySelector("[data-role='rating-none']")).toBeNull();
+    expect(target.querySelector("[data-role='review-count']")).toBeNull();
+    expect(target.querySelector("[data-state='empty']")).toBeNull();
+
+    statsGate.release();
+    releaseReviews();
+    flushSync();
+
+    await waitForCondition(
+      () =>
+        target.querySelector("[data-role='rating-none']") !== null &&
+        normalize(target.querySelector("[data-role='review-count']")) ===
+          "0 avis" &&
+        target.querySelector("[data-state='empty']") !== null,
+      "l'état vide réel apparaît après les chargements",
+      100,
+      flushSync,
+    );
+  });
+
   it("visiteur : liste et moyenne visibles, formulaire remplacé par le CTA", async () => {
     signOut();
     seedStats({ ratingSum: 4, ratingCount: 1, reviewCount: 1 });
@@ -272,8 +329,11 @@ describe("RecipeReviewsSection — lecture et identité", () => {
 
     const target = mountSection();
     await waitForCondition(
-      () => items(target).length === 1,
-      "la liste est visible sans session",
+      () =>
+        items(target).length === 1 &&
+        normalize(target.querySelector("[data-role='rating-average']")) ===
+          "4,0/5 1 note",
+      "la liste et la moyenne sont visibles sans session",
       100,
       flushSync,
     );

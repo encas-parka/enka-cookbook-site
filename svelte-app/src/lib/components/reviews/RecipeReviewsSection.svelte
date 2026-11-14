@@ -23,8 +23,13 @@
   let saving = $state(false);
   let writeError = $state<string | null>(null);
   let moderationTarget = $state<RecipeReview | null>(null);
+  /** Première résolution des chargements : l'état vide n'est réel qu'après. */
+  let statsSettled = $state(false);
+  let reviewsSettled = $state(false);
   /** Contexte (identité + recette) déjà chargé — évite tout refetch en boucle. */
   let loadedContext: string | null = null;
+  /** Jeton de chargement : une résolution d'un contexte antérieur est ignorée. */
+  let loadToken = 0;
 
   const stats = $derived(recipeStatsStore.get(recipeId));
   const average = $derived(
@@ -50,6 +55,12 @@
       : null,
   );
   const statsUnavailable = $derived(recipeStatsStore.error !== null);
+  const statsPending = $derived(
+    !statsSettled || (recipeStatsStore.loading && stats === undefined),
+  );
+  const reviewsPending = $derived(
+    !reviewsSettled || (loading && reviews.length === 0 && myReview === null),
+  );
   const canModerate = $derived(
     globalState.userId !== null &&
       recipeAuthorId !== null &&
@@ -74,13 +85,23 @@
     untrack(() => {
       saving = false;
       writeError = null;
+      reviewsSettled = false;
+      const token = ++loadToken;
       recipeReviewsStore.setIdentity(userId);
-      void recipeReviewsStore.load(currentRecipeId, 1);
+      void recipeReviewsStore.load(currentRecipeId, 1).finally(() => {
+        if (token === loadToken) reviewsSettled = true;
+      });
     });
   });
 
   onMount(() => {
-    void recipeStatsStore.ensureLoaded();
+    let active = true;
+    void recipeStatsStore.ensureLoaded().then(() => {
+      if (active) statsSettled = true;
+    });
+    return () => {
+      active = false;
+    };
   });
 
   async function handleSave(input: ReviewInput): Promise<void> {
@@ -182,7 +203,15 @@
     <div
       class="text-base-content/70 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
     >
-      {#if averageLabel !== null}
+      {#if statsPending}
+        <span
+          class="skeleton h-4 w-32"
+          data-role="rating-pending"
+          aria-label="Chargement de la note moyenne"
+        ></span>
+      {:else if statsUnavailable}
+        <!-- Le bandeau ci-dessous porte le message d'indisponibilité. -->
+      {:else if averageLabel !== null}
         <span class="flex items-center gap-2" data-role="rating-average">
           <RatingStars
             value={average ?? 0}
@@ -201,7 +230,16 @@
           >Pas encore de note</span
         >
       {/if}
-      <span data-role="review-count">{reviewCount} avis</span>
+
+      {#if reviewsPending}
+        <span
+          class="skeleton h-4 w-16"
+          data-role="review-count-pending"
+          aria-label="Chargement des avis"
+        ></span>
+      {:else if readError === null}
+        <span data-role="review-count">{reviewCount} avis</span>
+      {/if}
     </div>
   </div>
 
@@ -216,6 +254,7 @@
     {myReview}
     {hasMore}
     {loading}
+    loaded={reviewsSettled}
     error={readError}
     {canModerate}
     currentUserId={globalState.userId}

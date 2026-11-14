@@ -189,7 +189,7 @@ Aucun doublon de ticket ; les recouvrements 01/09 (doc de schéma puis relecture
 - **Dette légère (non taggée)** : la liste « Hooks JSVM actifs » de `docs/pocketbase_collections.md` est plus courte que le tableau des hooks du même document (elle omet `leave-team`, `lookup-user(s)`, `teams-resync`, `teams-owners`, `materiel-delete-guard`, `tombstones`). À corriger opportunément lors de la passe doc des tickets 03/08.
 - `S2` **Digest en production** : le cron exige `ENKA_REVIEW_DIGEST_ENABLED=1`, `ENKA_BASE_URL`, un sender SMTP configuré et un `TZ` de conteneur documenté. À porter dans la checklist de déploiement (1.8 / Dokploy), pas dans ce run.
 - `?` **Suppression de compte** : `recipe_reviews.createdBy` en `cascadeDelete: false` bloque la suppression d'un utilisateur porteur d'avis. La spec l'exclut explicitement ; à rouvrir avec la politique de suppression/anonymisation des comptes.
-- `?` **Check rapide racine cassé (préexistant, constaté au ticket 07)** : `bun run check` (typescript-go) échoue sur `test/global-state-stub.svelte.ts` — TS2883, type `Procedure` de vitest non portable. Le fichier n'est pas touché par ce run et le gate `cd svelte-app && bun run check` est vert (228 fichiers). À trier en housekeeping (annotation de type ou périmètre tsconfig).
+- **Check rapide racine — corrigé le 14-11.** Le stub `test/global-state-stub.svelte.ts`, créé au ticket 05, portait un `vi.fn()` sans annotation : TS2883 sur le type `Procedure` de Vitest. Annotation `Mock<() => void>` ajoutée ; `bun run check` racine vert (`/tmp/agents/check-reviews-root-after-stub-fix.log`). Le gate `cd svelte-app && bun run check` reste vert.
 
 ## 11. Limite de propriété
 
@@ -465,4 +465,4 @@ Canon attendu au prochain run complet : **207 fichiers / 1621 tests** (206/1616 
 - Un record de session antérieur à la migration n'expose pas `notifyRecipeReviews` : normalisé à `false`, le défaut du schéma. Une bascule faite sur un autre appareil n'arrive qu'au prochain login/refresh (pas de fetch à l'ouverture de la carte, conformément au delta du ticket).
 - Le toast d'erreur est la traduction d'action de `track` (réseau, session, refus…), sans message spécifique au geste ; le test épingle le rollback et l'appel `track`, pas le texte d'erreur (le stub est transparent).
 - Pas de test de page `UserPage` : la carte extraite borne le contrat d'écriture ; le test monte le vrai service sur le transport factice, seuls `globalState` et les toasts sont doublés.
-- Le check rapide racine échoue sur un helper préexistant (voir § 10) ; le gate complet du projet est vert.
+- Le check rapide racine est vert après l'annotation du stub (voir § 10) ; le gate complet du projet est vert.

@@ -7,13 +7,13 @@
  * Vitest isole les modules par fichier de test : l'instance ci-dessous est
  * propre à chaque fichier.
  */
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 
 class GlobalStateStub {
   userId = $state<string | null>(null);
   userName = $state<string | null>(null);
   isMobile = $state(false);
-  openAuthModal = vi.fn();
+  openAuthModal: Mock<() => void> = vi.fn();
 
   get isAuthenticated(): boolean {
     return this.userId !== null;

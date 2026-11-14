@@ -39,6 +39,11 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
   (`/tmp/agents/tests-portal-retry-targeted.log`) ; run complet rejoué
   **195 fichiers / 1514 verts, 120,93 s**
   (`/tmp/agents/tests-portal-final-retry.log`).
+- Clôture (HEAD `6d414e15`) : les deux flakes observés sont corrigés (attente
+  de l'état rendu et de la propagation bridge, plus de budget de ticks figé) ;
+  run complet **195 fichiers / 1514 tests verts, 132,66 s**
+  (`/tmp/agents/tests-final-head-2.log`). Le motif `waitForTick` restant dans
+  les tests de store sort en backlog (`26-11-14_debt_waitfortick-bridge.md`).
 - Variante rejetée : `--no-isolate` = 38,07 s mais **26 fichiers / 84 tests
   rouges** (`/tmp/agents/tests-no-isolate.log`).
 - Typecheck : `cd svelte-app && bun run check` (svelte-check-native + tsc).
@@ -175,13 +180,20 @@ corrigés dans le correctif de revue.
   l'attribution des 5 fichiers déjà migrés est corrigée (`5f155267`).
 - **Guard redondant** (nit, standards) : `if (!isValid || loading)` conservé
   comme garde défensive explicite ; le test couvre désormais la branche.
+- **Flakes de clôture** : `LoansPage.journey` attendait l'écriture transport
+  sans attendre le rendu ; `pb-sync-fullchain` attendait un nombre de ticks
+  figé après `initialFetch`. Les deux passent à une attente par condition
+  (commit `6d414e15`) ; le motif `waitForTick` restant est inventorié en
+  backlog.
+- Correctifs de revue : `bdfe7b56` (tests), `5d68c5ab` (docs), `34ba567f`
+  (tracker), `6d414e15` (flakes).
 
 ## Constats différés
 
-- **Flakes sous charge** — sortis en backlog :
-  `.scratch/tracker/backlog/26-11-14_debt_flakes-suite-charge.md`.
-  Reproductibles au portail : `LoansPage.journey` (« Annulée » absent) et
-  `pb-sync-fullchain` (`recipes`, 0/456) rouges au premier run complet, verts
-  au rejeu ciblé et au run complet rejoué. Le run post-ticket 02 avait déjà
-  vu `LoansPage.journey` et le cas frère `ingredients`/845 de
-  `pb-sync-fullchain`. Aucun test supprimé.
+- **Attentes par ticks fixes après le bridge** — sorti en backlog :
+  `.scratch/tracker/backlog/26-11-14_debt_waitfortick-bridge.md`. Les deux
+  flakes observés au portail (`LoansPage.journey`, `pb-sync-fullchain`) sont
+  corrigés par une attente conditionnelle au HEAD `6d414e15` ; restent les
+  `waitForTick(5)` suivis d'assertions sur le bridge/store dans les autres
+  suites de stores (motif latent, non observé après correctif). Aucun test
+  supprimé.

@@ -18,6 +18,8 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate, type FakePocketBase } from "./harness/stub-pb";
+import { deferNextUpdate } from "./harness/defer-update";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeRecipeReviewRecord,
   TEST_RECIPE_ID,
@@ -322,6 +324,43 @@ describe("RecipeReviewsStore — écriture", () => {
     // indisponible : le canal d'écriture est distinct.
     expect(recipeReviewsStore.readError).toBeNull();
     expect(recipeReviewsStore.loading).toBe(false);
+  });
+
+  it("une écriture différée ne pose pas l'avis de l'ancien compte sur la nouvelle identité", async () => {
+    const fake = currentFakePb();
+    fake.seed("recipe_reviews", [
+      reviewRecord(5, { createdBy: TEST_USER_ID, comment: "Avant" }),
+    ]);
+    await recipeReviewsStore.load(TEST_RECIPE_ID);
+    expect(recipeReviewsStore.myReview(TEST_RECIPE_ID)?.comment).toBe("Avant");
+
+    const held = deferNextUpdate(fake, "recipe_reviews");
+    try {
+      const pending = recipeReviewsStore.save(TEST_RECIPE_ID, {
+        rating: 3,
+        comment: "Après",
+      });
+      await waitForCondition(
+        () => held.payload !== undefined,
+        "l'update atteint le transport",
+      );
+
+      signIn(OTHER_USER_ID);
+      recipeReviewsStore.setIdentity(OTHER_USER_ID);
+      expect(recipeReviewsStore.myReview(TEST_RECIPE_ID)).toBeNull();
+
+      held.release();
+      await pending;
+    } finally {
+      held.restore();
+    }
+
+    // L'avis de l'ancien compte n'est pas devenu « mon avis » du nouveau.
+    expect(recipeReviewsStore.myReview(TEST_RECIPE_ID)).toBeNull();
+    // Le cache public reste à jour : la ligne éditée est visible.
+    expect(recipeReviewsStore.reviews(TEST_RECIPE_ID)[0]?.comment).toBe(
+      "Après",
+    );
   });
 
   it("aucune table Dexie : les avis restent en mémoire", async () => {

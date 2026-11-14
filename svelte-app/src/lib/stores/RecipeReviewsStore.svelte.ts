@@ -188,11 +188,16 @@ class RecipeReviewsStore {
    * @throws les erreurs du service (auth, avis vide, refus serveur)
    */
   async save(recipeId: string, input: ReviewInput): Promise<RecipeReview> {
+    const identityUserId = this.#identityUserId;
     this.#loading = true;
     this.#writeError = null;
     try {
       const saved = await saveReview(recipeId, input);
-      this.#myReviews.set(recipeId, saved);
+      // Une session qui change pendant l'écriture ne doit pas hériter de
+      // l'avis de la précédente ; la liste publique, elle, reste à jour.
+      if (this.#identityUserId === identityUserId) {
+        this.#myReviews.set(recipeId, saved);
+      }
       this.#upsertReview(recipeId, saved);
       return saved;
     } catch (err) {
@@ -236,6 +241,7 @@ class RecipeReviewsStore {
    * @throws les erreurs du service (refus serveur, réseau)
    */
   async remove(recipeId: string, reviewId: string): Promise<void> {
+    const identityUserId = this.#identityUserId;
     this.#loading = true;
     this.#writeError = null;
     try {
@@ -255,7 +261,10 @@ class RecipeReviewsStore {
         }
       }
 
-      if (this.#myReviews.get(recipeId)?.id === reviewId) {
+      if (
+        this.#identityUserId === identityUserId &&
+        this.#myReviews.get(recipeId)?.id === reviewId
+      ) {
         this.#myReviews.set(recipeId, null);
       }
     } catch (err) {

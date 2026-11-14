@@ -1,0 +1,76 @@
+# Run — Audit suite de tests, P2 (coût + dette résiduelle)
+
+Profil : **delegated**. Base : `1e362b1693f145043cc5cc05ffa7ebecfcb98ccc`
+(`mig/pocketbase`, 14-11-2026). Investigation préalable faite par l'orchestrateur
+(pas d'agent Investigator) : les faits ci-dessous viennent des runs du 14-11.
+
+Source : `.scratch/tracker/backlog/26-11-08_debt_audit-suite-tests.md` et son
+annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
+
+## État du monde
+
+- Canon tests à la base : **194 fichiers / 1508 tests verts, 155,82 s**
+  (`/tmp/agents/tests-baseline.log`, `bunx vitest run`).
+- Variante mesurée : **121,94 s, 1508 verts** avec `--pool=threads`
+  (`/tmp/agents/tests-threads.log`).
+- Variante rejetée : `--no-isolate` = 38,07 s mais **26 fichiers / 84 tests
+  rouges** (`/tmp/agents/tests-no-isolate.log`).
+- Typecheck : `cd svelte-app && bun run check` (svelte-check-native + tsc).
+  Dernier canon P1 : 223/0, à rejouer au portail.
+- WIP étranger : `.scratch/tracker/26-11-14_avis-recettes/` (untracked, hors
+  zone). Ne pas toucher, ne pas committer.
+
+## Faits localisés
+
+| # | Fait | Ancrage | Certitude | Preuve |
+|---|---|---|---|---|
+| 1 | L'outlier `QuickAdd` n'est pas le fichier : le premier fichier d'un worker paie le graphe partagé | `components/eventMateriel/__tests__/QuickAddEventCatalogModal.test.ts` | mesuré | seul 13,47 s (transform 44 %, import 26 %, tests 20 %) ; `EventMaterielForm.test.ts` seul 12,07 s ; les deux ensemble 13,99 s |
+| 2 | `isolate: false` pollue mocks de module et singletons | `svelte-app/vitest.config.ts` | mesuré | 26 fichiers / 84 tests rouges ; `session-realtime-signals` 12, `globalstate-identity-cache` 11, `pb-collection-subscribe` 10… |
+| 3 | `pool: "threads"` est vert et plus rapide | `svelte-app/vitest.config.ts` | mesuré | 121,94 s, 1508/1508 |
+| 4 | `Suggestions.title` n'est passée par aucun parent | `components/ui/Suggestions.svelte` | mesuré | 4 usages de `<Suggestions`, aucun `title=` |
+| 5 | `MaterielForm.loading` et `error` ne sont jamais assignés | `components/teamMatos/MaterielForm.svelte` | mesuré | grep : lectures seules ; seul appelant `MaterielModal.svelte`, `handleSubmit` async |
+| 6 | `EventDocumentsBloc` est monté par 4 pages, sans test dédié | `components/documents/EventDocumentsBloc.svelte` | mesuré | `EventMaterielPage`, `EventProductsPage`, `EventRecipesPage`, `EventTodosPage` |
+| 7 | 18 mocks `eventsStore` restent hors fabrique | `svelte-app/src/lib/**/__tests__/` | mesuré | liste au ticket 05 |
+| 8 | Les parcours de page sélectionnent par copie/markup | `routes/__tests__/*.journey.test.ts` | mesuré | `getByText(..., "Enregistrer"/"Ajouter un repas"/"Effacer")`, `h1.closest("button")` |
+| 9 | Le canon de sélection est déjà écrit | `docs/svelte-app.md` § Canons de vérification | doc | rôle, `aria-label`, `role="heading"`, `data-section`/`data-value`/`data-action`/`data-sort`/`data-facet` |
+
+## Pièges
+
+- `vi.restoreAllMocks()` ne restaure pas les mocks de module : c'est la cause
+  principale des 84 rouges en `isolate: false`.
+- Dans `svelte-app/`, `bun check` exécute le script local ; le check TS seul est
+  `bun run check` depuis la racine.
+- Formatter = `bun fmt <fichiers>` (natif bun), jamais le format global.
+- `data-action="reset-filters"` existe déjà sur le badge de remise à zéro
+  (`EventMaterielControls`) : les boutons de panneau prennent `clear-filters`
+  pour rester ciblables séparément.
+- Un `data-action="save"` peut exister deux fois dans `EventEditPage` (barre de
+  navigation + bouton flottant mobile) : le premier du DOM est celui de la barre.
+
+## Décisions du run
+
+- **Coût** : adopter `pool: "threads"` ; rejeter `isolate: false` avec la
+  mesure écrite dans le canon. Aucun test supprimé.
+- **`MaterielForm.loading`** : câbler sur la soumission (`onSubmit` peut être
+  async) plutôt que retirer — la surface (disabled + spinner) était voulue et
+  la garde anti-double-submit a une valeur réelle ; `error` mort est retiré.
+- **`Suggestions.title`** : retirer la prop et son rendu.
+- **`EventDocumentsBloc`** : test dédié au seam composant, marqueurs stables.
+- **Parcours de page** : marqueurs `data-action`, copie réservée aux assertions
+  de contenu rendu ; l'ordre DOM reste réservé au contrat de tri.
+- **Fabrique `eventsStore`** : migrer les 18 occurrences maintenant, en deux
+  paliers committables (stores puis composants).
+
+## Tickets
+
+| # | Ticket | État |
+|---|---|---|
+| 01 | `issues/01-cout-execution.md` | ouvert |
+| 02 | `issues/02-surfaces-mortes.md` | ouvert |
+| 03 | `issues/03-event-documents-bloc.md` | ouvert |
+| 04 | `issues/04-selecteurs-parcours.md` | ouvert |
+| 05 | `issues/05-fabrique-events-store.md` | ouvert |
+
+## Constats différés
+
+Aucun à la base.

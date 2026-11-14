@@ -32,6 +32,13 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
   complet **223 fichiers / 0 erreur / 0 warning**
   (`/tmp/agents/check-ticket05-full.log`). Aucun cas ajouté : canon complet
   inchangé, **195 fichiers / 1514 tests**, portail.
+- Portail (HEAD `da717d80`) : premier run **2 rouges / 1512 verts** (195
+  fichiers, 125,54 s, `/tmp/agents/tests-portal-final.log`) —
+  `LoansPage.journey` (« Annulée » absent) et `pb-sync-fullchain`
+  (`recipes`, 0/456). Rejeu ciblé **2 fichiers / 13 verts**
+  (`/tmp/agents/tests-portal-retry-targeted.log`) ; run complet rejoué
+  **195 fichiers / 1514 verts, 120,93 s**
+  (`/tmp/agents/tests-portal-final-retry.log`).
 - Variante rejetée : `--no-isolate` = 38,07 s mais **26 fichiers / 84 tests
   rouges** (`/tmp/agents/tests-no-isolate.log`).
 - Typecheck : `cd svelte-app && bun run check` (svelte-check-native + tsc).
@@ -88,7 +95,7 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 | 02 | `issues/02-surfaces-mortes.md` | résolu (`e9550767`, `809d2335`) |
 | 03 | `issues/03-event-documents-bloc.md` | résolu (`9547c26b`) |
 | 04 | `issues/04-selecteurs-parcours.md` | résolu (`30417256`) |
-| 05 | `issues/05-fabrique-events-store.md` | résolu (`066d5afe`, `1673d346`) |
+| 05 | `issues/05-fabrique-events-store.md` | résolu (`066d5afe`, `1673d346`, `0493f554`) |
 
 ## Détail ticket 03 — `EventDocumentsBloc`
 
@@ -127,7 +134,7 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 - 18 fichiers migrés (11 stores, 7 composants). Grep de contrôle : plus aucun
   `vi.mock("$lib/stores/EventsStore.svelte", () =>` inline ; les 23 occurrences
   `async` restantes sont les 18 fichiers migrés + les 5 fichiers déjà migrés
-  des tickets 03/04.
+  antérieurement (`5f155267`, ancêtre de la base du run).
 - Écart mesuré : `ExternalEventsCard` mute `count`/`syncFailed` sur l'objet
   hoisted entre deux cas. La copie faite par `mockEventsStoreModule` fige ces
   scalaires à l'évaluation du factory → 2 rouges au premier run composants
@@ -141,17 +148,40 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 - Aucun test ajouté ni retiré (diff limité aux blocs de mock) ; canon complet
   attendu 195 fichiers / 1514 tests, portail.
 - Commits : `066d5afe` (`test(stores): …`), `1673d346`
-  (`test(components): …`).
+  (`test(components): …`), `0493f554` (`docs(test): …`).
+
+## Revue de fin de run
+
+Deux reviewers (standards et spec) sur `9ed73acb..HEAD`, lecture seule.
+Verdict : spec satisfaite sur le fond, aucun bloquant ; écarts mineurs, tous
+corrigés dans le correctif de revue.
+
+- **Traçabilité du portail** (majeur, standards) : le rouge du premier run et le
+  vert au rejeu sont désormais dans l'état du monde ci-dessus ; la flakiness
+  sort en backlog (voir Constats différés).
+- **Assertion de copie** (mineur, standards) : l'état vide d'`EventDocumentsBloc`
+  porte `data-state="empty"` ; le test asserte le marqueur, plus le message.
+- **Garde non exercée** (mineur, deux reviewers) : le test de non-réentrance
+  retire `disabled` avant le second clic — jsdom délivre alors réellement
+  l'événement et la garde `loading` est prouvée.
+- **Marqueur ambigu** (mineur, deux reviewers) : le CTA d'état vide de
+  `MaterielPage` prend `data-action="clear-filters-empty"` ; `clear-filters`
+  reste unique au panneau. Canon complété (unicité du marqueur dans l'état
+  testé).
+- **Doc de fabrique** (mineur, deux reviewers) : la note ne promet plus
+  l'identité des deux méthodes de contrat (enveloppées dans un nouveau
+  `vi.fn`) et signale l'écrasement possible par `Object.assign`.
+- **Traçabilité des commits** (mineur, standards) : `0493f554` ajouté ;
+  l'attribution des 5 fichiers déjà migrés est corrigée (`5f155267`).
+- **Guard redondant** (nit, standards) : `if (!isValid || loading)` conservé
+  comme garde défensive explicite ; le test couvre désormais la branche.
 
 ## Constats différés
 
-- Aucun à la base.
-- **Flakes sous charge (ticket 02, mesurés)** : au premier run complet
-  post-ticket, 2 tests hors zone ont échoué — `LoansPage.journey.test.ts`
-  (« l'annulation ... persiste canceled », texte « Annulée » absent) et
-  `pb-sync-fullchain.test.ts` (« ingredients ... 845 records », 0 observé).
-  Tous deux verts au rejeu isolé (13/13,
-  `/tmp/agents/tests-ticket02-failures-isolated.log`) et au run complet
-  rejoué (194/1509, `/tmp/agents/tests-ticket02-full-rerun.log`) : flake de
-  charge, pas une régression du ticket. À reproductibiliser avant classement
-  dans l'inventaire de flakes du run.
+- **Flakes sous charge** — sortis en backlog :
+  `.scratch/tracker/backlog/26-11-14_debt_flakes-suite-charge.md`.
+  Reproductibles au portail : `LoansPage.journey` (« Annulée » absent) et
+  `pb-sync-fullchain` (`recipes`, 0/456) rouges au premier run complet, verts
+  au rejeu ciblé et au run complet rejoué. Le run post-ticket 02 avait déjà
+  vu `LoansPage.journey` et le cas frère `ingredients`/845 de
+  `pb-sync-fullchain`. Aucun test supprimé.

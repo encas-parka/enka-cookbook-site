@@ -91,7 +91,9 @@ Composants :
   (`/tmp/agents/check-ticket05-full.log`).
 - Grep de contrôle : plus aucun `vi.mock("$lib/stores/EventsStore.svelte", () =>`
   inline ; les 23 occurrences `async` restantes sont les 18 fichiers migrés et
-  les 5 fichiers déjà migrés (tickets 03/04).
+  les 5 fichiers déjà migrés antérieurement (`5f155267`, ancêtre de la base du
+  run).
 - Aucun test ajouté ni retiré : canon complet attendu 195 fichiers / 1514
   tests, réservé au portail.
-- Commits : `066d5afe` (stores), `1673d346` (composants).
+- Commits : `066d5afe` (stores), `1673d346` (composants), `0493f554` (note
+  durable).

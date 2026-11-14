@@ -64,12 +64,15 @@ Supprimer la surface morte de `Suggestions` et réactiver la garde d'envoi de
   `StoreBatchEditModal`, `ManageMemberModal`).
 - Test : `describe « MaterielForm — garde de soumission »` — promesse différée,
   clic Enregistrer, bouton + champ quantité + Annuler désactivés pendant
-  l'attente, second clic sans re-soumission, réactivation après résolution.
-  Rouge avant câblage sur `save.disabled` seul
+  l'attente, second clic délivré après retrait de `disabled` (la garde
+  `loading` est réellement exercée), réactivation après résolution. Rouge avant
+  câblage sur `save.disabled` seul
   (`/tmp/agents/tests-materielform-loading-red.log`, 8 verts / 1 rouge) ; vert
   après (`/tmp/agents/tests-materielform-loading.log`, 9/9).
-- Suites `Suggestions` : `AddProductModal` 10/10 et les 8 tests préexistants de
-  `MaterielForm` verts (`/tmp/agents/tests-suggestions-title.log`).
+- Suites `Suggestions` : `AddProductModal` 10/10 ; les 8 tests préexistants de
+  `MaterielForm` verts ; le 9e (garde) était le rouge attendu de l'étape TDD
+  (`/tmp/agents/tests-suggestions-title.log`), vert après câblage
+  (`/tmp/agents/tests-materielform-loading.log`).
 - Check complet : 223 fichiers, 0 erreur, 0 warning (paliers 1 et 2,
   `/tmp/agents/check-ticket02-palier{1,2}.log`). Run complet rejoué :
   194 fichiers / 1509 tests verts, 120,64 s

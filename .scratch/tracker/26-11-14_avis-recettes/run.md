@@ -1,9 +1,9 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 06** : `2cfb20dd` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 08** : `5431a366` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
 > **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
-> **État à la clôture de 06** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** depuis le ticket 01 (l'instance 8090 a été stoppée pour appliquer la migration et générer les types) ; l'instance jetable du probe (8091) a été arrêtée. Le critère impression du ticket 05 reste `[!]` (passe humaine, ticket 09).
+> **État à la clôture de 08** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** ; l'instance jetable du probe 08 (8091) a été arrêtée et sa copie purgée. Le critère impression du ticket 05 reste `[!]` (passe humaine, ticket 09).
 
 ## 1. État du monde (vérifié)
 
@@ -35,7 +35,7 @@
 | 05 | Fiche recette : section « Avis et notes » | 04 | livré — `855760f7…0d2e8fd1` |
 | 06 | Badge de note sur les cartes recette | 04 | livré — `b8a24722…c54cfe38` |
 | 07 | Mon compte : préférence de résumé quotidien | 01 | livré — `8e87882e…b112b02b` |
-| 08 | Résumé quotidien par email | 01, 02 | open |
+| 08 | Résumé quotidien par email | 01, 02 | livré — `dbc2158b…5431a366` |
 | 09 | Documentation durable et passe click-through | 01–08 | open |
 
 ## 3. Faits localisés au HEAD
@@ -138,7 +138,7 @@ Les `FAIL`/`failed` présents dans le log de tests sont des sorties `stdout` de 
 | 7 | Filtres relation : `findRecordsByFilter("recipe_reviews", "recipe = {:id}")`, `findFirstRecordByFilter("recipe_stats", …)` | **mesuré** : usage existant de filtres relation mono (`storeIn = {:materielId}`) et de `findFirstRecordByFilter` dans les hooks. Plafond et pagination **à prouver au ticket 03**. |
 | 8 | Index unique : réponse d'un create en doublon | **doc** : PB répond `400 validation_not_unique` sur un champ ; le stub épingle la forme « dernière colonne du groupe » pour les index déclarés. **À prouver au ticket 03/04** pour la forme exacte de l'index composite `(recipe, createdBy)`. |
 | 9 | Store de stats et liste : mise à jour après chargement tardif | **mesuré** au ticket 06 : `RecipeCard.test.ts` monte la carte avant `ensureLoaded()`, le badge apparaît sans remontage puis suit `refresh` (`SvelteMap` + `$derived`, patron de `RecipesStore`). |
-| 10 | Cron : flag d'environnement, erreur de sender | **mesuré** : `cronAdd` et `$os.getenv` existent (`tombstones.pb.js`, `email-templates.js`) ; `getSenderAddress` lève une erreur et `sendEmail` retourne `{ ok: false }` sur échec d'envoi. **À prouver au ticket 08** en runtime (flag, cron, curseur). |
+| 10 | Cron : flag d'environnement, erreur de sender | **mesuré au ticket 08** : `review_digest` visible par `GET /api/crons` (`0 7 * * *`) ; sans `ENKA_REVIEW_DIGEST_ENABLED=1`, le déclenchement réel du cron ne fait rien (curseur intact, aucun log) ; avec le flag et un sender vidé, le runner s'exécute et l'exception de `getSenderAddress` laisse le curseur intact. |
 | 11 | Texte 2000 : rejet serveur et feedback UI | **mesuré** : `types.d.ts` documente `max: 0` → limite par défaut de 5000, d'où le `max: 2000` explicite. **doc** : PB rejette au-delà de `max`. **À prouver au ticket 03/05** pour le 400 réel et l'affichage de l'erreur. |
 | 12 | Cleanup : avis et stats supprimés avant users/recipes | **mesuré** : `DYNAMIC_COLLECTIONS` itère dans l'ordre de la liste, référençants d'abord. **À prouver au ticket 01** par `--dry-run` puis un reset réel. |
 
@@ -151,7 +151,7 @@ Les `FAIL`/`failed` présents dans le log de tests sont des sorties `stdout` de 
 - **Textes** : `max: 0` applique 5000 par défaut ; poser `comment.max = 2000` explicitement.
 - **ADR** : le numéro 0012 est pris ; écrire `docs/adr/0013-recipe-reviews.md`.
 - **Dérive des lignes** : plusieurs références des notes ont bougé (`UserPage`, `GlobalState.openAuthModal`, zones de badges/tri). Ancrer par symbole à l'implémentation.
-- **`getBaseUrl`** : non exporté par `email-templates.js` ; le digest doit soit l'exporter, soit dupliquer le fallback et son log d'erreur.
+- **`getBaseUrl`** : non exporté au HEAD initial ; exporté par `email-templates.js` au ticket 08 (une ligne, aucun changement de comportement), avec un repli prod toujours bruyant. Le runner reçoit `baseUrl` explicitement.
 - **Probe** : le probe T19 refuse le port 8090 ; toute sonde d'intégration doit tourner sur une copie jetable de `pb_data` (autre port). `.env.local` existe et fournit les comptes superuser/user.
 - **Harnais de test** : le stub n'a pas `getFirstListItem` (utiliser `getList(1, 1, { filter })` ou l'étendre), ignore `expand` (ne pas asserter les records expandus), ne simule pas les règles API (l'écriture refusée dans `recipe_stats` se prouve au probe), et n'applique les uniques que par `defineUniqueIndexes`. Son `authStore` n'a pas `onChange` : piloter l'identité explicitement dans les tests.
 - **Serveur déjà en marche** : une migration ajoutée n'est pas appliquée par l'instance courante ; redémarrer. Ne pas lancer un second `dev:pb` sur 8090.
@@ -166,7 +166,7 @@ Les `FAIL`/`failed` présents dans le log de tests sont des sorties `stdout` de 
 - **Probe** : cible jetable ≠ 8090, conformément au contrat de `probe-t19-materiel-delete.ts`.
 - **Ordre de purge** : `recipe_reviews` et `recipe_stats` en tête de `DYNAMIC_COLLECTIONS`, avant `users` et `recipes`.
 
-Restent ouverts (arbitrage orchestrateur) : l'export de `getBaseUrl` vs duplication dans le digest ; le nom du seam d'orchestration testable du digest ; le sort d'un avis vidé par update ; l'affordance « retirer ma note » ; le seam de rechargement de « mon avis » après login.
+Restent ouverts (arbitrage orchestrateur) : le sort d'un avis vidé par update ; l'affordance « retirer ma note » ; le seam de rechargement de « mon avis » après login. Tranché au ticket 08 : `getBaseUrl` est exporté et le seam d'orchestration s'appelle `runReviewDigest` (`review-digest-runner.js`).
 
 ## 9. Revue du découpage
 
@@ -466,3 +466,55 @@ Canon attendu au prochain run complet : **207 fichiers / 1621 tests** (206/1616 
 - Le toast d'erreur est la traduction d'action de `track` (réseau, session, refus…), sans message spécifique au geste ; le test épingle le rollback et l'appel `track`, pas le texte d'erreur (le stub est transparent).
 - Pas de test de page `UserPage` : la carte extraite borne le contrat d'écriture ; le test monte le vrai service sur le transport factice, seuls `globalState` et les toasts sont doublés.
 - Le check rapide racine est vert après l'annotation du stub (voir § 10) ; le gate complet du projet est vert.
+
+## 19. Ticket 08 — Résumé quotidien par email (clos)
+
+**Livré.** `pocketbase/pb_hooks/review-digest.pb.js` (cron `review_digest`, `0 7 * * *`, handler mince) ; `lib/review-digest-runner.js` (orchestration testable recevant `app`, `mailer`, `digest`, `now`, `baseUrl`, `enabled`, `logger`) ; export `getBaseUrl` depuis `email-templates.js` ; `scripts_dev/probe-review-digest.ts` (instance jetable). Aucun schéma, aucune UI, aucun store touchés.
+
+**Contrats retenus.**
+
+| Point | Contrat |
+| --- | --- |
+| Flag | `ENKA_REVIEW_DIGEST_ENABLED === "1"` ; sans lui le handler sort avant tout `require` — aucun email depuis un serveur de dev. |
+| Curseur | `runStart` = `now` capturé une fois, écrit au début du run. Avancé sur succès, sur absence d'avis et sur préférence désactivée (couvre une activation hors UI) ; **pas avancé** sur échec mailer. |
+| Curseur absent/illisible | Traité comme `runStart` : aucun rattrapage historique massif. Le contrat « curseur absent = rattrapage » de `selectReviewsForDigest` reste celui de la fonction pure ; l'orchestrateur lui fournit toujours une borne lisible. |
+| Échecs mailer | Deux formes couvertes : retour `{ ok: false }` et exception de `getSenderAddress` (levée hors du `try` de `sendEmail`). Dans les deux cas : log d'erreur, curseur intact, nouvel essai au run suivant. |
+| Groupement | Un seul email par auteur et par run ; `selectReviewsForDigest` exclut les avis de l'auteur ; `groupReviewsForDigest` regroupe par recette (`RecipesRecord.title` → `title`) ; avis sans recette connue ignorés. |
+| Comptes | Email réel requis : les comptes sans email ne sont ni notifiés ni écrits. |
+| Frontière de date | La borne SQL est normalisée au format de stockage PB (`YYYY-MM-DD HH:MM:SS.mmmZ`) : une borne ISO « T » ferait exclure à tort les avis du même jour (comparaison texte espace < T). |
+| At-least-once | Un échec d'envoi repart le lendemain ; un doublon reste possible si l'écriture du curseur échoue après un envoi réussi. |
+| Dépendances | Le runner reçoit le module pur `review-digest.js` en dépendance : sous Vitest, un `require()` relatif chargerait le `.js` comme ESM (piège du ticket 02). |
+
+**Preuves mesurées.**
+
+| Vérification | Mesure |
+| --- | --- |
+| `bunx vitest run …/review-digest.test.ts …/review-digest-runner.test.ts` | 2 fichiers / 32 tests verts (21 purs + 11 runner) (`/tmp/agents/tests-reviews-digest.log`) |
+| `cd svelte-app && bun run check` | exit 0 — 228 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-t08-t1.log`, `…-t2.log`) |
+| `bun run scripts_dev/probe-review-digest.ts` | 12 verdicts `ok`, 0 `FAIL` (`/tmp/agents/probe-review-digest.log`) |
+| Cron | `GET /api/crons` → `{"id":"review_digest","expression":"0 7 * * *"}` |
+| Flag absent | `POST /api/crons/review_digest` → 204 ; curseur intact ; logs du runner 0 → 0 |
+| Flag présent (sender vidé) | cron → 204 ; logs d'échec 2 → 3 ; curseur intact — le runner s'exécute et l'exception sender ne l'avance pas |
+| Groupement | 1 email, sujet « 2 nouveaux avis sur vos recettes », deux titres présents, avis de l'auteur absent |
+| Frontière même jour | curseur à minuit UTC, avis créé le jour même → inclus (outbox 1) |
+| Échecs mailer | `{ ok: false }` et exception → outbox 0, `failures=1`, curseur `2026-01-01` inchangé |
+| Curseur absent | `runStart` futur, avis antérieur → aucun email, curseur = `runStart` |
+| Préférence off / aucun avis | aucun email, curseur avancé à `runStart` |
+| Avis de l'auteur | avis unique de l'auteur → aucun email, curseur avancé |
+| Isolation | copie jetable : préférences des comptes existants désactivées, `senderAddress` vidée, aucun SMTP réel |
+
+Canon attendu au prochain run complet : **208 fichiers / 1632 tests** (207/1621 du ticket 07 + 1 fichier / 11 tests). Suite complète laissée au portail.
+
+**Commits.** `dbc2158b` (runner + tests), `5431a366` (cron + export `getBaseUrl` + probe), puis le commit tracker de clôture.
+
+**Écarts / pièges.**
+
+- Le runner reçoit le module pur en dépendance plutôt que de le `require` : seule forme qui fonctionne à la fois sous JSVM et sous Vitest (piège ESM du ticket 02).
+- `getBaseUrl` est exporté sans changement de comportement ; le repli prod reste bruyant.
+- Le probe vide `meta.senderAddress` **dans la copie SQLite** avant démarrage : le `PATCH /api/settings` de PB 0.41.1 refuse un corps repris de `GET /api/settings` (`meta.appName` manquant à la validation). Aucun SMTP réel, aucun email réel.
+- Le probe désactive la préférence de tous les comptes copiés et rend inerte chaque compte de scénario après sa vérification : l'outbox ne mesure que le scénario courant.
+- La frontière de date a été mesurée : sans normalisation « T » → « espace », la comparaison texte exclut les avis du jour du curseur. Le runner normalise la borne SQL et la fonction pure garde la comparaison stricte en JS.
+- « Préférence désactivée → curseur avancé » (spec § Testing Decisions) est implémenté littéralement : les comptes à email réel sont parcourus même préférence off ; le toggle du ticket 07 remet déjà le curseur à maintenant, ceci couvre une activation hors UI. Coût : une écriture `users` par compte et par jour (collection hors sync Dexie).
+- Ajout d'export d'une ligne dans `email-templates.js` ; aucun autre hook n'est modifié.
+
+**Pointeurs durables.** Cron, flag, variables d'environnement (`ENKA_REVIEW_DIGEST_ENABLED`, `ENKA_BASE_URL`, `TZ`), contrats de curseur et « au moins une fois » : `docs/pocketbase_collections.md` § Collections `recipe_reviews`/`recipe_stats` — « Résumé quotidien » et tableau des hooks. Checklist de déploiement 1.8 / Dokploy : hors ticket, pointée dans la doc.

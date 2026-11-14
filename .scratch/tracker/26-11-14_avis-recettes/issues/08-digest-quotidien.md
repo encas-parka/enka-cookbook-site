@@ -1,6 +1,6 @@
 # 08 — Résumé quotidien par email
 
-Type: feat · Status: open · Blocked by: 01, 02
+Type: feat · Status: closed · Blocked by: 01, 02
 
 ## But
 
@@ -33,13 +33,13 @@ Envoyer un email quotidien unique par auteur, regroupant les nouveaux avis sur s
 
 ## Critères
 
-- [ ] Cron enregistré (vérifiable par `GET /api/crons` en superuser ou par le log de démarrage), flag d'environnement effectif.
-- [ ] Un seul email par auteur et par jour, groupé par recette.
-- [ ] Curseur avancé sur succès et sur absence d'avis, pas sur échec SMTP.
-- [ ] Avis de l'auteur exclus ; comptes sans email ignorés.
-- [ ] Tests purs + probe mince verts ; pas de SMTP réel.
-- [ ] Check complet vert.
-- [ ] Commit path-scoped.
+- [x] Cron enregistré (vérifiable par `GET /api/crons` en superuser ou par le log de démarrage), flag d'environnement effectif.
+- [x] Un seul email par auteur et par jour, groupé par recette.
+- [x] Curseur avancé sur succès et sur absence d'avis, pas sur échec SMTP.
+- [x] Avis de l'auteur exclus ; comptes sans email ignorés.
+- [x] Tests purs + probe mince verts ; pas de SMTP réel.
+- [x] Check complet vert.
+- [x] Commit path-scoped.
 
 ## Validation
 

@@ -606,6 +606,12 @@ Deux reviewers read-only sur `3f5f37dc..07d38d96` (standards et spec). Verdict g
 
 **Mesures de la passe.** `bun run check` : 228 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-t03-fixround.log`). Aucun changement de schéma, de service ou d'UI ; le canon Vitest ne bouge pas (le probe n'est pas exécuté par Vitest). Probe rejoué deux fois sur copie jetable (`127.0.0.1:8091`, instance arrêtée après chaque passe) ; base dev 8090 jamais touchée.
 
+**Passe de correction du ticket 08 (digest)** — `S-F6` (volet digest) est appliqué :
+
+| # | Commit | Contrat livré | Vérification |
+| --- | --- | --- | --- |
+| S-F6 | `be2463b3` | En-têtes de `review-digest.pb.js` et `review-digest-runner.js` : renvoi vers `docs/pocketbase_collections.md` § Résumé quotidien et l'ADR 0013 au lieu de la spec et du ticket transitoires. Aucun changement de comportement. | `node --check` vert sur les deux fichiers ; aucune référence `ticket`/`spec §`/`.scratch` restante dans ces fichiers ; `bun fmt` 0 reformaté. |
+
 ### Confirmés sans changement
 
 - **Préférence désactivée → curseur avancé** : autorisé par `Testing Decisions` seam 5 ; coût assumé (une écriture `users` par compte et par jour), à revoir dans la checklist S2 (batch / écriture si valeur changée).

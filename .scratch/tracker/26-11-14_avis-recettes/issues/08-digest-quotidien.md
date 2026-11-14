@@ -49,3 +49,7 @@ bun run check
 ```
 
 Log : `/tmp/agents/tests-reviews-digest.log`.
+
+## Revue
+
+- S-F6 (revue du 14-11) : en-têtes du digest (handler et runner) renvoyant à `docs/pocketbase_collections.md` § Résumé quotidien et à `docs/adr/0013-recipe-reviews.md` — aucun changement de comportement (`be2463b3`).

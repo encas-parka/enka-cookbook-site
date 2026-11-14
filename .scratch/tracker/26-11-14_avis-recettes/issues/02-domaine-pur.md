@@ -1,6 +1,6 @@
 # 02 — Domaine pur : agrégat et digest
 
-Type: feat · Status: open · Blocked by: none
+Type: feat · Status: closed · Blocked by: none
 
 ## But
 
@@ -35,12 +35,12 @@ Type: feat · Status: open · Blocked by: none
 
 ## Critères
 
-- [ ] `computeRecipeStats` : notes 0, notes 1–5, mélange, aucun avis, `reviewCount` incluant les avis sans note.
-- [ ] `selectReviewsForDigest` : curseur, exclusion de l'auteur, avis supprimés absents.
-- [ ] `groupReviewsForDigest` : regroupement par recette, recette disparue, titre manquant.
-- [ ] `buildReviewDigestEmail` : sujet singulier/pluriel, extrait tronqué, échappement HTML, lien recette, pied de page.
-- [ ] Suites ciblées vertes + check complet.
-- [ ] Commit path-scoped.
+- [x] `computeRecipeStats` : notes 0, notes 1–5, mélange, aucun avis, `reviewCount` incluant les avis sans note.
+- [x] `selectReviewsForDigest` : curseur, exclusion de l'auteur, avis supprimés absents.
+- [x] `groupReviewsForDigest` : regroupement par recette, recette disparue, titre manquant.
+- [x] `buildReviewDigestEmail` : sujet singulier/pluriel, extrait tronqué, échappement HTML, lien recette, pied de page.
+- [x] Suites ciblées vertes + check complet.
+- [x] Commit path-scoped.
 
 ## Validation
 

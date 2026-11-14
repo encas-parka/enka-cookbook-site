@@ -27,7 +27,7 @@
 | # | Titre | Blocked by | État |
 | --- | --- | --- | --- |
 | 01 | Schéma, migration et pipeline | none | livré — `6e66942a` |
-| 02 | Domaine pur : agrégat et digest | none | open |
+| 02 | Domaine pur : agrégat et digest | none | livré — `f0cb4012` |
 | 03 | Hooks : authorName, garde d'édition, agrégat | 01, 02 | open |
 | 04 | Service `pb-reviews` et stores mémoire | 01 | open |
 | 05 | Fiche recette : section « Avis et notes » | 04 | open |
@@ -220,3 +220,39 @@ Le découpage en tickets et les arbitrages restent la propriété de l'orchestra
 - Les règles sont acceptées par le parseur PB au `app.save` ; leur **comportement** (`recipe.draft` en list/view, unicité composite `(recipe, createdBy)`, refus client sur `recipe_stats`) reste à prouver en runtime aux tickets 03/04, comme prévu par le run.
 
 **Pointeurs durables.** Schéma, règles et purge : `docs/pocketbase_collections.md` § Collections `recipe_reviews` et `recipe_stats`. Collections hors import : `scripts_dev/doc_migrationPb.md` § Collections hors pipeline. L'ADR 0013 est écrit au ticket 09.
+
+## 13. Ticket 02 — Domaine pur : agrégat et digest (clos)
+
+**Livré.** `pocketbase/pb_hooks/lib/review-stats.js` (`computeRecipeStats`) et `review-digest.js` (`selectReviewsForDigest`, `groupReviewsForDigest`, `buildReviewDigestEmail`), modules CommonJS ES5 sans accès `$app`/`$os`/mailer/DOM. Tests Vitest par import du module réel, modèle `materiel-delete-guard.test.ts`.
+
+**Contrats retenus (zones que la spec laissait ouvertes).**
+
+| Point | Contrat |
+| --- | --- |
+| Retour du builder | `{ subject, html }` ; pas de variante texte (le mailer n'envoie que `html`). |
+| Sujet | 0 avis → « Aucun nouvel avis sur vos recettes » ; 1 → « 1 nouvel avis sur vos recettes » ; n → « n nouveaux avis sur vos recettes ». |
+| Extrait | espaces compactés, tronqué à 200 caractères bruts puis `…` (U+2026), échappé après troncature. |
+| Sélection | `created` strictement > curseur ; curseur vide **ou illisible** traité comme absent (rattrapage, « au moins une fois » assumé par la spec) ; `created` illisible exclu. |
+| Groupement | ordre d'apparition conservé (recettes et avis) ; avis sans recette ignoré ; titre vide/blanc → « Recette sans titre » ; auteur sans nom → « Un membre ». |
+| Liens | recette : `baseUrl + "/recipe/" + id` (l'`id` PB sert d'`uuid` de route) ; pied de page : `baseUrl + "/dashboard/user"` (« Mon compte »). |
+| `baseUrl` | requis, slash final toléré ; absent → `Error` (pas de lien mort silencieux). |
+
+**Preuves mesurées.**
+
+| Vérification | Mesure |
+| --- | --- |
+| `bunx vitest run …/review-stats.test.ts …/review-digest.test.ts` | 2 fichiers / 28 tests verts (`/tmp/agents/tests-reviews-domain.log`) |
+| `cd svelte-app && bun run check` | exit 0 — 223 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-t02.log`) |
+| `bun fmt` sur les 5 fichiers | 0 reformaté (5 unchanged) |
+| grep ES5 des deux modules | aucun `=>`, `let`, `const`, template literal |
+
+**Commits.** `f0cb4012` (modules + tests + doc), puis le commit tracker de clôture.
+
+**Écarts / pièges.**
+
+- `require("./email-templates.js")` depuis `review-digest.js` a été essayé puis abandonné : sous Vitest, Node traite le `.js` requis comme ESM (`type: module` à la racine) et lève `module is not defined in ES module scope`. `escapeHtml` est donc dupliqué (option prévue par le ticket), commenté sur place et couvert par le test d'échappement.
+- Les dates PocketBase arrivent avec un espace (`2026-11-10 08:00:00.000Z`) : `parseTimestamp` normalise l'espace en `T` avant `Date.parse`, les parseurs JS n'acceptant pas tous la forme PB.
+- Aucune instance PB requise ; PB reste arrêté depuis le ticket 01.
+- Tests : 21 cas digest + 7 cas stats, y compris les contrats de bord (curseur illisible, `created` illisible, note non numérique, entrée absente).
+
+**Pointeurs durables.** Contrats dans les en-têtes des modules ; pitfall de test des modules `pb_hooks/lib` : `docs/svelte-app.md` § Canons de vérification.

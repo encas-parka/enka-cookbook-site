@@ -236,6 +236,8 @@ describe("ProductsStore — sync filtres↔URL (G)", () => {
       () => window.location.search.includes("types=boissons"),
       "l'écriture URL survit au reset",
     );
+    // Observation bornée : le read-side détruit ne doit pas hydrater les filtres.
+    await waitForTick(3);
     // Write-side vivante (URL écrite)…
     expect(window.location.search).toContain("types=boissons");
     // …mais sans read-side (filtres intacts)

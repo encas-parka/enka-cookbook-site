@@ -265,6 +265,8 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
       () => eventTodosStore.isInitialized,
       "le scope vide est initialisé",
     );
+    // Observation bornée : aucune ligne ne doit arriver après l'init.
+    await waitForTick();
 
     expect(eventTodosStore.isInitialized).toBe(true);
     expect(eventTodosStore.todos).toEqual([]);

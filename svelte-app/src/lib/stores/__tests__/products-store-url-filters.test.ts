@@ -50,6 +50,7 @@ import { searchParams } from "sv-router";
 import { currentFakePb } from "./harness/stub-pb";
 import { clearDexie, seedProductNeeds } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEvent,
   makeNeedRow,
@@ -145,7 +146,10 @@ describe("ProductsStore — sync filtres↔URL (G)", () => {
   it("setter → URL + filtres (passage read-side)", async () => {
     productsStore.setCompletionStatus("incomplete");
     expect(window.location.search).toContain("status=incomplete");
-    await waitForTick(3);
+    await waitForCondition(
+      () => productsStore.filters.completionStatus === "incomplete",
+      "le statut est hydraté depuis l'URL",
+    );
     expect(productsStore.filters.completionStatus).toBe("incomplete");
   });
 
@@ -164,7 +168,10 @@ describe("ProductsStore — sync filtres↔URL (G)", () => {
     productsStore.setDeliveryDateFilter("2026-12-19");
     expect(push).toHaveBeenCalledTimes(1);
     expect(replace).not.toHaveBeenCalled();
-    await waitForTick(3);
+    await waitForCondition(
+      () => productsStore.filters.deliveryDateFilter === "2026-12-19",
+      "la date de livraison est hydratée depuis l'URL",
+    );
     expect(productsStore.filters.deliveryDateFilter).toBe("2026-12-19");
     // 2 changements réels (status + suppression delivery) = 1 push + 1 replace
     productsStore.setCompletionStatus("incomplete");
@@ -192,17 +199,26 @@ describe("ProductsStore — sync filtres↔URL (G)", () => {
 
   it("back simulé : suppression du param → retour au défaut", async () => {
     productsStore.setCompletionStatus("incomplete");
-    await waitForTick(3);
+    await waitForCondition(
+      () => productsStore.filters.completionStatus === "incomplete",
+      "le statut est hydraté depuis l'URL",
+    );
     expect(productsStore.filters.completionStatus).toBe("incomplete");
     // Équivalent exact de syncSearchParams au popstate (le Router n'est pas monté ici)
     searchParams.delete("status", undefined, { replace: true });
-    await waitForTick(3);
+    await waitForCondition(
+      () => productsStore.filters.completionStatus === "all",
+      "le retour au défaut est hydraté depuis l'URL",
+    );
     expect(productsStore.filters.completionStatus).toBe("all");
   });
 
   it("clearFilters vide l'URL (vue) + reset mémoire (search/tri)", async () => {
     productsStore.toggleProductType("boissons");
-    await waitForTick(3);
+    await waitForCondition(
+      () => window.location.search.includes("types="),
+      "le type sélectionné est écrit dans l'URL",
+    );
     expect(window.location.search).toContain("types=");
     productsStore.clearFilters();
     await waitForTick(3);
@@ -216,7 +232,10 @@ describe("ProductsStore — sync filtres↔URL (G)", () => {
     await productsStore.softReset();
     clearUrl();
     productsStore.toggleProductType("boissons");
-    await waitForTick(3);
+    await waitForCondition(
+      () => window.location.search.includes("types=boissons"),
+      "l'écriture URL survit au reset",
+    );
     // Write-side vivante (URL écrite)…
     expect(window.location.search).toContain("types=boissons");
     // …mais sans read-side (filtres intacts)

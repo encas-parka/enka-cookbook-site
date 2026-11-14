@@ -67,6 +67,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { clearDexie, seedProductNeeds } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEvent,
   makeNeedRow,
@@ -155,7 +156,10 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
     const mirrored = await db.products.get(id);
     expect(mirrored?.productName).toBe("Huile d'olive");
 
-    await waitForTick(5);
+    await waitForCondition(
+      () => productsStore.getEnrichedProductById(id)?.isSynced === true,
+      "le produit créé est propagé dans le store",
+    );
     const model = productsStore.getEnrichedProductById(id);
     expect(model?.productName).toBe("Huile d'olive");
     expect(model?.isSynced).toBe(true);
@@ -213,7 +217,10 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
     await seedProductNeeds([VIRTUAL_NEED]);
 
     await productsStore.initialize(TEST_EVENT_ID);
-    await waitForTick(5);
+    await waitForCondition(
+      () => productsStore.getEnrichedProductById(VIRTUAL_ID) !== null,
+      "le virtuel est projeté dans le store",
+    );
     expect(productsStore.getEnrichedProductById(VIRTUAL_ID)).not.toBeNull();
 
     let caught: unknown = null;
@@ -260,7 +267,15 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
     expect(purchases).toHaveLength(0);
 
     // Le lecteur existant du besoin affiche la quantité normalisée
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore
+          .getEnrichedProductById(id)
+          ?.totalNeededArray.some(
+            (entry) => entry.q === 1000 && entry.u === "gr.",
+          ) === true,
+      "la quantité du besoin est propagée dans le store",
+    );
     const model = productsStore.getEnrichedProductById(id);
     expect(model?.totalNeededArray).toContainEqual({ q: 1000, u: "gr." });
   });
@@ -299,7 +314,10 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
         notes: "rapide",
       },
     );
-    await waitForTick(5);
+    await waitForCondition(
+      () => currentFakePb().records("purchases").length === 1,
+      "l'achat est committé côté transport",
+    );
 
     const purchases = await pb.collection("purchases").getFullList();
     expect(purchases).toHaveLength(1);
@@ -383,7 +401,10 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
     await seedProductNeeds([VIRTUAL_NEED]);
 
     await productsStore.initialize(TEST_EVENT_ID);
-    await waitForTick(5);
+    await waitForCondition(
+      () => productsStore.getEnrichedProductById(VIRTUAL_ID) !== null,
+      "le besoin virtuel est projeté dans le store",
+    );
 
     // État initial : produit virtuel (besoin calculé, aucun record serveur)
     const virtualBefore = productsStore.getEnrichedProductById(VIRTUAL_ID);
@@ -393,7 +414,10 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
       notes: "",
       invoiceId: "VALID_1",
     });
-    await waitForTick(5);
+    await waitForCondition(
+      async () => (await db.products.get(VIRTUAL_ID))?.isSynced === true,
+      "le produit matérialisé est miroité",
+    );
 
     // Le produit implicite existe côté serveur sous SON id sémantique,
     // marqué synchronisé
@@ -439,7 +463,10 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
       ],
       { invoiceId: "INV_GROUP_1" },
     );
-    await waitForTick(5);
+    await waitForCondition(
+      () => productsStore.getEnrichedProductById(VIRTUAL_ID)?.isSynced === true,
+      "le produit matérialisé est propagé dans le store",
+    );
 
     expect(result.success).toBe(true);
     expect(result.totalProductsCreated).toBe(1);
@@ -817,7 +844,15 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
     currentFakePb().seed("purchases", [makePurchaseRecord()]);
 
     await productsStore.initialize(TEST_EVENT_ID);
-    await waitForTick(5);
+    await waitForCondition(async () => {
+      const needs = await db.productNeeds.toArray();
+      const eau = needs.find((row) => row.productName === "Eau");
+      const cannelle = needs.find((row) => row.productName === "Cannelle");
+      return (
+        eau?.id === TEST_PRODUCT_ID &&
+        cannelle?.id === `cannelle_${TEST_EVENT_ID}`
+      );
+    }, "le recalcul des besoins est miroité");
 
     const rows = await db.productNeeds.toArray();
     const byName = new Map(rows.map((r) => [r.productName, r]));
@@ -830,7 +865,15 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
     // désormais au format complet : slug entier + eventId entier
     expect(byName.get("Cannelle")?.id).toBe(`cannelle_${TEST_EVENT_ID}`);
 
-    await waitForTick(5);
+    await waitForCondition(() => {
+      const eau = productsStore.getEnrichedProductById(TEST_PRODUCT_ID);
+      return (
+        eau !== null &&
+        eau.isSynced &&
+        eau.purchases.length === 1 &&
+        eau.totalNeededArray.some((entry) => entry.q === 2 && entry.u === "l")
+      );
+    }, "la fusion besoin + achat est propagée dans le store");
     const eau = productsStore.getEnrichedProductById(TEST_PRODUCT_ID);
     expect(eau?.isSynced).toBe(true);
     expect(eau?.purchases).toHaveLength(1);
@@ -893,7 +936,13 @@ describe("ProductsStore — création produit & achat (write paths)", () => {
     ]);
 
     await productsStore.initialize(TEST_EVENT_ID);
-    await waitForTick(5);
+    await waitForCondition(async () => {
+      const need = await db.productNeeds.get(OLD_FORMAT_ID);
+      return (
+        need?.productName === "Cannelle" &&
+        productsStore.getEnrichedProductById(OLD_FORMAT_ID)?.isSynced === true
+      );
+    }, "le besoin recollé à l'ancien id est propagé");
 
     const rows = await db.productNeeds.toArray();
     const cannelle = rows.find((r) => r.productName === "Cannelle");

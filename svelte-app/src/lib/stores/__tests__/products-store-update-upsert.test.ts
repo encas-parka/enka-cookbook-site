@@ -72,6 +72,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb } from "./harness/stub-pb";
 import { clearDexie, seedProductNeeds } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEvent,
   makeNeedRow,
@@ -129,7 +130,10 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
     await seedProductNeeds([VIRTUAL_NEED]);
 
     await productsStore.initialize(TEST_EVENT_ID);
-    await waitForTick(5);
+    await waitForCondition(
+      () => productsStore.getEnrichedProductById(VIRTUAL_ID) !== null,
+      "le besoin virtuel est projeté dans le store",
+    );
 
     // État initial : produit virtuel (besoin calculé, aucun record serveur)
     const virtualBefore = productsStore.getEnrichedProductById(VIRTUAL_ID);
@@ -139,7 +143,10 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
       storeInfo: { storeName: "Épicerie du coin" },
       who: ["Geo"],
     });
-    await waitForTick(5);
+    await waitForCondition(
+      () => productsStore.getEnrichedProductById(VIRTUAL_ID)?.isSynced === true,
+      "le produit matérialisé est propagé dans le store",
+    );
 
     // Le produit existe côté serveur sous SON id sémantique, updates appliqués
     const products = await pb.collection("products").getFullList();
@@ -181,7 +188,10 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
       "who",
       { names: ["Geo"] },
     );
-    await waitForTick(5);
+    await waitForCondition(
+      () => productsStore.getEnrichedProductById(VIRTUAL_ID)?.isSynced === true,
+      "la matérialisation du virtuel est propagée dans le store",
+    );
 
     expect(result.success).toBe(true);
     // Le compteur reflète les confirmations serveur (2 records), pas la
@@ -262,7 +272,12 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
     await productsStore.updateProductBatch(TEST_PRODUCT_ID, {
       storeInfo: { storeName: "Marché Plus" },
     });
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.storeInfo
+          ?.storeName === "Marché Plus",
+      "le magasin converti est propagé dans le store",
+    );
 
     // Le champ schéma `store` porte l'objet natif — pas de champ junk `storeInfo`
     const server = await pb.collection("products").getOne(TEST_PRODUCT_ID);
@@ -286,7 +301,14 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
       "store",
       { storeName: "Épicerie du coin" },
     );
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.storeInfo
+          ?.storeName === "Épicerie du coin" &&
+        productsStore.getEnrichedProductById(VIRTUAL_ID)?.storeInfo
+          ?.storeName === "Épicerie du coin",
+      "les deux produits portent le magasin dans le store",
+    );
 
     expect(result.success).toBe(true);
 
@@ -314,7 +336,12 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
 
     // Ne doit pas throw « Record not found in Dexie » : attach puis update
     await productsStore.updateProduct(TEST_PRODUCT_ID, { who: ["Geo"] });
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.who?.[0] ===
+        "Geo",
+      "le produit rattaché porte l'update dans le store",
+    );
 
     // Aucun doublon créé ; l'update est appliqué côté serveur
     const products = await pb.collection("products").getFullList();
@@ -349,7 +376,12 @@ describe("ProductsStore — update produit (contrat identité stable, upsert mê
     await productsStore.updateProduct(TEST_PRODUCT_ID, {
       stockReel: JSON.stringify({ quantity: "4", unit: "l" }),
     });
-    await waitForTick(5);
+    await waitForCondition(
+      () =>
+        productsStore.getEnrichedProductById(TEST_PRODUCT_ID)?.stockReel ===
+        JSON.stringify({ quantity: "4", unit: "l" }),
+      "le stock mis à jour est propagé dans le store",
+    );
 
     const server = await pb.collection("products").getOne(TEST_PRODUCT_ID);
     expect(server.stockReel).toBe(JSON.stringify({ quantity: "4", unit: "l" }));

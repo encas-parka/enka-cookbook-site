@@ -52,3 +52,13 @@ bun run check
 ```
 
 Log : `/tmp/agents/tests-reviews-client.log`.
+
+## Note — review fix round (14-11)
+
+Findings de la revue appliqués dans la zone du ticket :
+
+- `f8409e8d` — **S-F1** : `readError` / `writeError` séparés dans `RecipeReviewsStore` ; la section lit `readError`. Test store « échec d'écriture sur liste vide → pas de `readError` ».
+- `1dc6d270` — **S-F2** : identité capturée avant l'await de `save`/`remove` ; l'avis de l'ancien compte n'est pas commité sur la nouvelle identité. Test avec update différé + `setIdentity`.
+- `cb5c7562` — **S-F4** : compteurs exacts quand « mon avis » est hors page (pas d'incrément sur édition, décrément sur suppression acceptée). Test 13 avis dont un personnel ancien.
+
+Mesures : `RecipeReviewsStore.test.ts` 13 tests verts ; `RecipeReviewsSection.test.ts` 10 verts ; `bun run check` 228 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-fix-sf1.log`, `-sf2`, `-sf4`). Détail : `run.md` § 21.

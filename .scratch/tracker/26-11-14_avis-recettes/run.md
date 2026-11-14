@@ -575,6 +575,14 @@ Deux reviewers read-only sur `3f5f37dc..07d38d96` (standards et spec). Verdict g
 | P-F6 | Point de probe 11 (texte 2000) non prouvé | `scripts_dev/probe-reviews.ts` | Ajouter le cas 2000 accepté / 2001 refusé (400) sur create et update, ou clore le point comme couvert par le schéma + `maxlength`. |
 | CONV-1 | `window.confirm` pour la suppression, hors convention du dépôt | `ReviewForm` | Remplacer par `ConfirmModal` (déjà utilisé partout) et l'utiliser aussi pour la modération. |
 
+**Passe de correction du ticket 04 (stores avis)** — `S-F1`, `S-F2` et `S-F4` sont appliqués :
+
+| # | Commit | Contrat livré | Test |
+| --- | --- | --- | --- |
+| S-F1 | `f8409e8d` | `readError` (écrit par `load`) séparé de `writeError` (écrit par `save`/`remove`) ; `RecipeReviewsSection` ne lit que `readError`. | « échec d'écriture sur liste vide → `writeError` seul, pas de `readError` ». |
+| S-F2 | `1dc6d270` | Identité capturée avant l'await ; `save` ne commit `#myReviews` que si elle n'a pas changé ; `remove` garde la même condition avant d'effacer l'avis personnel. | Update différé + `setIdentity` : l'avis de l'ancien compte ne devient pas celui du nouveau ; le cache public reste à jour. |
+| S-F4 | `cb5c7562` | `save` n'incrémente `totalItems` que si aucun avis personnel ne préexistait ; une édition hors page n'entre pas dans la liste ; `remove` décrémente dès l'acceptation serveur, même hors page. | 13 avis dont un avis personnel ancien hors page : total 13 après save, 12 après remove, liste à 10. |
+
 ### Confirmés sans changement
 
 - **Préférence désactivée → curseur avancé** : autorisé par `Testing Decisions` seam 5 ; coût assumé (une écriture `users` par compte et par jour), à revoir dans la checklist S2 (batch / écriture si valeur changée).

@@ -626,3 +626,21 @@ Deux reviewers read-only sur `3f5f37dc..07d38d96` (standards et spec). Verdict g
 - **Suppression d'un compte porteur d'avis** : `recipe_reviews.createdBy` en `cascadeDelete: false` bloque la suppression ; politique de suppression/anonymisation hors spec → backlog `decision-archi`.
 - **Écriture `users` quotidienne pour les comptes à préférence off** : coût accepté à l'échelle actuelle, à revoir au S2 → backlog `decision-archi` / note de déploiement.
 - **S2 digest** : `ENKA_REVIEW_DIGEST_ENABLED`, `ENKA_BASE_URL`, `TZ` à porter dans la checklist de déploiement 1.8 / Dokploy (fait durable déjà dans `docs/pocketbase_collections.md`).
+
+## 22. Clôture (14-11)
+
+**Gates finaux au HEAD `7990fc72`.**
+
+| Commande | Log | Verdict |
+| --- | --- | --- |
+| `cd svelte-app && bun run test` | `/tmp/agents/tests-reviews-final-head.log` | exit 0 — **208 fichiers / 1643 tests verts**, 134,63 s |
+| `cd svelte-app && bun run check` | `/tmp/agents/check-reviews-final-head.log` | exit 0 — **228 fichiers, 0 erreur, 0 warning** |
+| `bun run check` (racine) | `/tmp/agents/check-reviews-final-root.log` | exit 0 — filet TS vert |
+
+**Revue.** Deux reviewers read-only (`3f5f37dc..07d38d96`) : code solide, un manque spec (US 30) et des findings mineurs. Tous les findings applicables ont été corrigés dans les sessions de zone — S-F1 à S-F6, P-F1 à P-F6, CONV-1. La modération par l'auteur est livrée (`b10c867d`) et son entrée backlog supprimée ; `tombstones.pb.js` chaîne désormais `e.next()` (`9a9d41b1`).
+
+**Backlog ouvert.** `26-11-14_debt_suppression-compte-avis.md` (`decision-archi`, `someday`) et `26-11-14_debt_digest-curseur-comptes-off.md` (`decision-archi`, `light`). Aucun autre finding ouvert.
+
+**Humain restant.** Mobile réel, impression réelle, navigateur croisé ; rejouer la modération à l'écran après `b10c867d` ; lisibilité de l'email du digest sur mobile au déploiement S2.
+
+**Clôture.** Dossier de feature supprimé ; l'historique git (`3f5f37dc..`) est l'archive. Les décisions durables vivent dans `docs/adr/0013-recipe-reviews.md`, `CONTEXT.md`, `docs/svelte-app.md`, `docs/pocketbase_collections.md` et `docs/agents/domain.md`.

@@ -56,7 +56,7 @@ Top 10 par assertions positives : `EventTodosStore` 27,
 |---|---|---|---|
 | 01 | `issues/01-event-scoped.md` | EventTodosStore, event-materiel-store-resync, pb-sync-delta-realtime | livré — `dbeda59a` |
 | 02 | `issues/02-products.md` | products-store-create, products-store-update-upsert, products-store-url-filters | livré — `8f21a7b7` |
-| 03 | `issues/03-identity-materiel-deletions.md` | globalstate-identity-cache, materiel-store-return-stock, materiel-store-loan-sync, deletions-channel | ouvert |
+| 03 | `issues/03-identity-materiel-deletions.md` | globalstate-identity-cache, materiel-store-return-stock, materiel-store-loan-sync, deletions-channel | livré — `6e0d488a` |
 
 ## Ticket 01 — suites event-scoped (livré 14-11)
 
@@ -119,6 +119,45 @@ Commit `8f21a7b7` · suites ciblées **3 fichiers / 40 tests verts**
 - Rien de durable à ajouter : le canon `waitForCondition` (ADR 0004 §3,
   `docs/svelte-app.md` § Canons de vérification) couvre déjà les conditions
   asynchrones.
+
+## Ticket 03 — suites identité, matériel, suppressions (livré 14-11)
+
+Commit `6e0d488a` · suites ciblées **4 fichiers / 53 tests verts**
+(`/tmp/agents/tests-waitfortick-identity-materiel.log`) · check complet **223/0/0**
+(`/tmp/agents/check-waitfortick-identity-materiel.log`).
+
+- **29 attentes converties** en `waitForCondition` : 6
+  `globalstate-identity-cache` (Dexie + store au chargement, déclarations
+  `user_*` de la session, rafraîchissement du topic B), 8
+  `materiel-store-return-stock` (stock serveur après retour/gestes, journal
+  des écritures, sélecteurs de disponibilité), 10
+  `materiel-store-loan-sync` (projection locale, miroir Dexie après réponse
+  perdue, statut serveur refusé, sélecteur après revalidation), 5
+  `deletions-channel` (déclaration accusée, tombstone miroitée et cible
+  purgée).
+- **36 attentes conservées** : tours d'amorçage avant action (seeds, création
+  de prêt avant update ou échec injecté), assertions d'absence (atomicité,
+  purge d'identité, voie fermée, tombstone tardive), non-changements (rollback
+  de `deleteLoan`/`cancelLoan`, projection conservée) et tours de
+  souscription (`waitForTick(1)` après `hydration`, `loadCache` avant `emit`).
+  Les attentes bornées dont l'intention n'était pas évidente portent un
+  commentaire d'une ligne.
+- Écart avec l'estimation du ticket (10/8/7/7) : 6 dans
+  `globalstate-identity-cache` (les attentes de purge et de non-déclenchement
+  restent des absences bornées), 10 dans `materiel-store-loan-sync` (les
+  préconditions positives — création propagée avant update/delete — comptent
+  comme attentes observées), 5 dans `deletions-channel` (survie de la cible
+  et retrait du miroir sont des absences/non-changements).
+  `materiel-store-return-stock` correspond (8/9).
+- Piège mesuré : `deleteLoan` lit `getLoanById().eventId` ; attendre la seule
+  projection (`eventMaterielStore.items`) laissait le prêt local non propagé,
+  la suppression sautait `stageLoanRemoval` et le serveur conservait les
+  projections. La condition couvre désormais le prêt local et la projection.
+  Fait durable noté dans `docs/svelte-app.md` § Canons de vérification.
+- Aucun test supprimé, aucune assertion retirée (comptes `expect(` identiques
+  à HEAD sur les quatre fichiers), aucun fichier de production.
+- WIP étranger (`CatalogItemRow.svelte` modifié, tracker `avis-recettes`
+  untracked) laissé intact et hors commit.
 
 ## Constats différés
 

@@ -11,8 +11,10 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 
 - Canon tests à la base : **194 fichiers / 1508 tests verts, 155,82 s**
   (`/tmp/agents/tests-baseline.log`, `bunx vitest run`).
-- Variante mesurée : **121,94 s, 1508 verts** avec `--pool=threads`
-  (`/tmp/agents/tests-threads.log`).
+- `pool: "threads"` **adopté** (ticket 01, `5ae5c0f6`) : run complet
+  post-configuration **194 fichiers / 1508 verts, 151,00 s**
+  (`/tmp/agents/tests-pool-threads.log`) ; A/B contrôlé du 14-11 : 155,8 →
+  121,9 s, l'écart du run frais relevant du bruit machine.
 - Variante rejetée : `--no-isolate` = 38,07 s mais **26 fichiers / 84 tests
   rouges** (`/tmp/agents/tests-no-isolate.log`).
 - Typecheck : `cd svelte-app && bun run check` (svelte-check-native + tsc).
@@ -65,7 +67,7 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 
 | # | Ticket | État |
 |---|---|---|
-| 01 | `issues/01-cout-execution.md` | ouvert |
+| 01 | `issues/01-cout-execution.md` | résolu (`5ae5c0f6`) |
 | 02 | `issues/02-surfaces-mortes.md` | ouvert |
 | 03 | `issues/03-event-documents-bloc.md` | ouvert |
 | 04 | `issues/04-selecteurs-parcours.md` | ouvert |

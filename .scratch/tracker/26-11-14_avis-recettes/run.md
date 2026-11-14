@@ -258,3 +258,44 @@ Le découpage en tickets et les arbitrages restent la propriété de l'orchestra
 - Tests : 21 cas digest + 7 cas stats, y compris les contrats de bord (curseur illisible, `created` illisible, note non numérique, entrée absente).
 
 **Pointeurs durables.** Contrats dans les en-têtes des modules ; pitfall de test des modules `pb_hooks/lib` : `docs/svelte-app.md` § Canons de vérification.
+
+## 14. Ticket 03 — Hooks : authorName, garde d'édition, agrégat (clos)
+
+**Livré.** `pocketbase/pb_hooks/reviews.pb.js` : `onRecordCreate` (snapshot `authorName`), `onRecordUpdateRequest` (réinitialise `createdBy`/`recipe`/`authorName`), et les trois `After*Success` qui recalent `recipe_stats` via `e.app`. `lib/review-stats.js` gagne `refreshRecipeStats` : lecture paginée des avis (1000 par page, log au-delà), `computeRecipeStats` inchangé, upsert par `recipe`, sortie silencieuse si la recette a disparu, création d'une ligne seulement s'il reste des avis. `scripts_dev/probe-reviews.ts` : 29 vérifications runtime sur copie jetable. Doc : hooks, garanties et preuve runtime dans `docs/pocketbase_collections.md`.
+
+**Preuves mesurées.**
+
+| Vérification | Mesure |
+| --- | --- |
+| Instance jetable `127.0.0.1:8091` sur copie de `pb_data` | `health=200` ; hooks chargés sans erreur (log serveur vide hors bannière) |
+| `PB_PROBE_URL=http://127.0.0.1:8091 bun run scripts_dev/probe-reviews.ts` | 29 verdicts `ok`, 0 `FAIL`, verdict global ok (`/tmp/agents/probe-reviews-t03.log`) |
+| Agrégat, recette publiée | `(4,1,1)` après note 4 → `(4,1,2)` après commentaire sans note (rating absent) → `(5,1,2)` après update 4→5 |
+| Agrégat, draft et suppressions | draft note 0 : `(0,0,1)` ; modération par le créateur : `(0,0,1)` ; create note 2 puis self-delete : `(2,1,2)` → `(0,0,1)` |
+| `authorName` | client `"Intrus"` écrasé par `"ghald"` ; utilisateur sans avis préalable `"Probe B"` ; update avec `"Hacked"` → `"ghald"` |
+| Garde d'identité | update avec `createdBy`/`recipe`/`authorName` falsifiés → 200 mais valeurs d'origine ; la recette cible du détournement reste sans stats |
+| Index unique `(recipe, createdBy)` | doublon → 400 `validation_not_unique` sur `createdBy` **et** `recipe` |
+| Règle create | avis vide → 400 ; `rating: 0` + `comment: ""` → 400 ; commentaire seul ou note 0 + commentaire → 200 (aucune migration de règle nécessaire) |
+| `recipe_stats` cliente | POST / PATCH / DELETE authentifiés → 403 / 403 / 403 ; valeurs intactes après tentative |
+| Lecture publique | stats 200 (1 ligne) ; avis publiés 200 (2) ; `expand=createdBy` anonyme → 200, `expand` absent |
+| Brouillon | visiteur : liste 200 / 0 avis, vue 404 ; connecté : liste 200 / 1 avis, vue 200 |
+| Modération | DELETE par le créateur de la recette → 204, stats recalées |
+| Cascade recette | DELETE → 204 ; avis 404, stats 0 ligne, recette 404 ; aucun 500 (hook tolérant) |
+| `cd svelte-app && bun run check` | exit 0 — 223 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-t03.log`) |
+| `bunx vitest run …/review-stats.test.ts` | 7/7 verts (`/tmp/agents/tests-reviews-t03-stats.log`) |
+| `bun fmt` | 3 fichiers de code inchangés ; doc realignée (tableau des hooks, churn neutre) |
+
+**Commits.** `82c9b872` (hooks + helper), `b5a1aa6e` (probe), `e68d772e` (docs), puis le commit tracker de clôture.
+
+**Écarts / pièges.**
+
+- Aucune migration de règle n'a été nécessaire : `@request.body.rating > 0 || @request.body.comment != ""` évalue un champ absent à faux sans erreur de parseur, et le doublon de contenu vide est bien refusé.
+- L'agrégat a été ajouté à `lib/review-stats.js` (`refreshRecipeStats`) plutôt qu'à un nouveau module : un seul helper, la fonction pure de 02 reste inchangée et couverte.
+- Une projection absente n'est pas créée quand le recalcul vaut zéro (dernier avis supprimé sans ligne) : cela évite de fabriquer une ligne orpheline pendant la cascade de la recette. Une ligne existante reste conservée à zéro, conformément à la spec.
+- `e.app` fonctionne dans les cinq handlers (aucun deadlock, écritures effectives). Le probe ne prouve pas la sémantique de rollback (aucun échec induit) ; le choix `e.app` suit le skill et le run report.
+- `e.next()` est appelé dans les cinq handlers, y compris `AfterDeleteSuccess` ; l'exécution des handlers est prouvée par les effets (agrégat décrémenté, cascade tolérante), pas par instrumentation.
+- `bun fmt docs/pocketbase_collections.md` a réaligné tout le tableau des hooks (churn neutre accepté).
+- La liste « Hooks JSVM actifs » du § products, signalée incomplète, a été remplacée par un pointeur vers le tableau des hooks : une seule source.
+- Instance jetable arrêtée après le probe (pid 280401 tué, port 8091 libre) ; copie laissée à `/tmp/orchestrate/pb-reviews`, jamais la base dev 8090.
+- Branches `authorName` non exercées en runtime : utilisateur sans `name` (fallback email) et `createdBy` sans record utilisateur (fallback `""`) — inatteignables par l'API sur un modèle de données sain (relation requise, FK contrôlée) ; couvertes par le code uniquement.
+
+**Pointeurs durables.** Garanties des hooks, `e.next()` obligatoire, `e.app` transactionnel, comportement 403 de `recipe_stats` et preuve runtime : `docs/pocketbase_collections.md` § Collections `recipe_reviews`/`recipe_stats` et § Hooks et routes serveur.

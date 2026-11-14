@@ -1,6 +1,6 @@
 # 03 — Hooks : authorName, garde d'édition, agrégat
 
-Type: feat · Status: open · Blocked by: 01, 02
+Type: feat · Status: closed · Blocked by: 01, 02
 
 ## But
 
@@ -36,14 +36,14 @@ Créer un probe réel sur une copie jetable (superuser + utilisateurs de test) :
 
 ## Critères
 
-- [ ] Hooks chargés sans erreur au démarrage de PB ; `e.next()` appelé dans tous les hooks chaînables.
-- [ ] Probe vert : agrégat exact après create/update/delete, y compris avis sans note.
-- [ ] Cascade recette : avis et stats supprimés, hook de delete tolérant.
-- [ ] `authorName` posé côté serveur ; champs d'identité non modifiables par le client.
-- [ ] `recipe_stats` non écrivable par un client authentifié.
-- [ ] `docs/pocketbase_collections.md` § hooks à jour.
-- [ ] Check complet vert.
-- [ ] Commits path-scoped.
+- [x] Hooks chargés sans erreur au démarrage de PB ; `e.next()` appelé dans tous les hooks chaînables.
+- [x] Probe vert : agrégat exact après create/update/delete, y compris avis sans note.
+- [x] Cascade recette : avis et stats supprimés, hook de delete tolérant.
+- [x] `authorName` posé côté serveur ; champs d'identité non modifiables par le client.
+- [x] `recipe_stats` non écrivable par un client authentifié.
+- [x] `docs/pocketbase_collections.md` § hooks à jour.
+- [x] Check complet vert.
+- [x] Commits path-scoped.
 
 ## Validation
 

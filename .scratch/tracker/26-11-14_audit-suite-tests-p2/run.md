@@ -22,6 +22,10 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
   (`/tmp/agents/tests-ticket03-targeted.log`) ; check complet **223 fichiers /
   0 erreur / 0 warning** (`/tmp/agents/check-ticket03.log`) ; run complet attendu
   **195 fichiers / 1514 tests**, réservé au portail.
+- Post-ticket 04 : parcours ciblés **3 fichiers / 11 tests verts, 11,45 s**
+  (`/tmp/agents/tests-journey-selectors.log`) ; check complet **223 fichiers /
+  0 erreur / 0 warning** (`/tmp/agents/check-journey-selectors.log`). Aucun cas
+  ajouté : canon complet inchangé, **195 fichiers / 1514 tests**, portail.
 - Variante rejetée : `--no-isolate` = 38,07 s mais **26 fichiers / 84 tests
   rouges** (`/tmp/agents/tests-no-isolate.log`).
 - Typecheck : `cd svelte-app && bun run check` (svelte-check-native + tsc).
@@ -77,7 +81,7 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 | 01 | `issues/01-cout-execution.md` | résolu (`5ae5c0f6`) |
 | 02 | `issues/02-surfaces-mortes.md` | résolu (`e9550767`, `809d2335`) |
 | 03 | `issues/03-event-documents-bloc.md` | résolu (`9547c26b`) |
-| 04 | `issues/04-selecteurs-parcours.md` | ouvert |
+| 04 | `issues/04-selecteurs-parcours.md` | résolu (`30417256`) |
 | 05 | `issues/05-fabrique-events-store.md` | ouvert |
 
 ## Détail ticket 03 — `EventDocumentsBloc`
@@ -93,6 +97,24 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
   copie de date ; la copie n'apparaît que pour le message d'état vide.
 - Document durable : aucun ajout — les marqueurs relèvent du canon déjà écrit
   (`docs/svelte-app.md` § Canons de vérification, sélecteurs de test).
+
+## Détail ticket 04 — sélecteurs des parcours
+
+- Marqueurs posés : `data-action="edit-title"` (bouton porteur du `h1`),
+  `data-action="save"` (barre de navigation + flottant mobile),
+  `data-action="add-meal"` (les deux boutons) dans `EventEditPage` ;
+  `data-action="clear-filters"` sur les panneaux `EventMaterielFilters` et
+  `MaterielFilters` ainsi que sur l'état vide de `MaterielPage` ;
+  `data-action="save"` sur le footer d'`EventMaterielModal`.
+- Écart ticket : le « Enregistrer » du parcours d'allocation appartient au footer
+  de la modale inline d'`EventMaterielPage`, pas à `EventMaterielModal`. Le
+  marqueur `save` y est posé aussi (même sémantique ; modales montées à la
+  demande, donc sélecteur unique au clic).
+- Trois parcours migrés sur les marqueurs : plus de `h1.closest("button")`, plus
+  de `getByText` d'action. Conservés : titre relu, libellé de badge, valeur du
+  `h1`, ordre DOM des groupes (contrat de tri) et assertions `reset-filters` du
+  badge.
+- Tests ciblés 3 fichiers / 11 verts ; check 223/0/0. Commit `30417256`.
 
 ## Constats différés
 

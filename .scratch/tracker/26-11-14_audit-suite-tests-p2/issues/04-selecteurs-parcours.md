@@ -1,6 +1,6 @@
 # 04 — Sélecteurs des parcours de page : marqueurs stables
 
-Type: task · Status: open · Blocked by: none
+Type: task · Status: resolved · Blocked by: none
 
 ## But
 
@@ -44,11 +44,11 @@ par un marqueur quand il porte déjà le contrat.
 
 ## Critères
 
-- [ ] Marqueurs ajoutés aux composants ci-dessus.
-- [ ] Trois parcours mis à jour, plus aucune sélection par `h1.closest` ni par
+- [x] Marqueurs ajoutés aux composants ci-dessus.
+- [x] Trois parcours mis à jour, plus aucune sélection par `h1.closest` ni par
   copie d'action.
-- [ ] Tests ciblés des trois parcours verts + typecheck.
-- [ ] Commit conventionnel (`test(routes): ...`).
+- [x] Tests ciblés des trois parcours verts + typecheck.
+- [x] Commit conventionnel (`test(routes): ...`).
 
 ## Seam et validation
 
@@ -67,3 +67,27 @@ Log : `/tmp/agents/tests-journey-selectors.log`.
 - `reset-filters` (badge) et `clear-filters` (panneau) sont volontairement
   distincts : ne pas fusionner.
 - `flushSync()` après chaque clic avant lecture du DOM.
+
+## Résultat
+
+- Marqueurs posés : `edit-title` (bouton du `h1`), `save` (barre de navigation
+  et flottant mobile), `add-meal` (les deux boutons) dans `EventEditPage` ;
+  `clear-filters` sur les panneaux de filtres (`EventMaterielFilters`,
+  `MaterielFilters`) et sur l'état vide de `MaterielPage` ; `save` sur le footer
+  de `EventMaterielModal`.
+- Écart signalé : le « Enregistrer » cliqué par le parcours d'allocation n'est
+  pas celui d'`EventMaterielModal` mais le footer de la modale inline de
+  `EventMaterielPage` (l. 899-906). Le marqueur `save` y est aussi posé — sans
+  quoi le critère « plus aucune sélection par copie d'action » reste
+  inatteignable. Les modales étant montées à la demande, `[data-action="save"]`
+  reste unique à l'instant du clic.
+- Trois parcours migrés sur les marqueurs ; `h1.closest` et les copies d'action
+  (« Enregistrer », « Ajouter un repas », « Effacer ») ont disparu. Les
+  assertions de contenu rendu (titre relu, libellé de badge, valeur du titre
+  dans le `h1`) et l'ordre DOM du tri sont conservés.
+- Tests ciblés : 3 fichiers / 11 verts
+  (`/tmp/agents/tests-journey-selectors.log`). Check complet : 223 fichiers /
+  0 erreur / 0 warning (`/tmp/agents/check-journey-selectors.log`). Aucun test
+  ajouté ni retiré : le canon complet reste 195 fichiers / 1514 tests, réservé
+  au portail.
+- Commit : `30417256` — `test(routes): target journey actions by stable markers`.

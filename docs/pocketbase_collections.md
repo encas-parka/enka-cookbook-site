@@ -633,6 +633,36 @@ Preuve runtime des trois garanties (authorName, garde d'identité, agrégat,
 modération, brouillon, cascade) : `scripts_dev/probe-reviews.ts`, à lancer sur
 une copie jetable de `pb_data` (port ≠ 8090, procédure en tête du script).
 
+**Résumé quotidien (cron `review_digest`)** :
+
+- Cron `0 7 * * *`, heure du serveur. Il ne s'exécute que si
+  `ENKA_REVIEW_DIGEST_ENABLED=1` ; sans le flag, le handler sort avant de
+  charger ses helpers — aucun email possible depuis un serveur de dev.
+  `ENKA_BASE_URL` fournit les liens des emails (repli prod bruyant, cf.
+  `getBaseUrl`), et le `TZ` du conteneur décide de l'heure réelle du run.
+- Un run couvre les comptes à email réel : un seul email par auteur et par
+  jour, groupé par recette, avis de l'auteur exclus. Les comptes sans email
+  (migration) ne sont jamais notifiés.
+- Curseur `users.recipeReviewsNotifiedAt`, écrit au **début du run**
+  (`runStart`) : avancé quand un email part ou quand il n'y a aucun avis ;
+  **non avancé** sur échec du mailer, sous ses deux formes — retour
+  `{ ok: false }` et exception levée par `getSenderAddress` (hors du `try` de
+  `sendEmail`). Un curseur absent ou illisible est traité comme `runStart` :
+  aucun rattrapage historique massif. Une préférence désactivée n'envoie rien
+  mais avance le curseur (le toggle remet déjà le curseur à maintenant ; ceci
+  couvre une activation hors UI).
+- Sémantique « au moins une fois » : un échec d'envoi repart au run suivant ;
+  un doublon reste possible si l'écriture du curseur échoue après un envoi
+  réussi.
+- La sélection, le groupement et la construction sont purs
+  (`lib/review-digest.js`) ; l'orchestration testable vit dans
+  `lib/review-digest-runner.js` (reçoit `app`, `mailer`, `digest`, `baseUrl`,
+  `now`, `enabled`) et le handler reste mince. Preuve runtime :
+  `scripts_dev/probe-review-digest.ts` (instance jetable, faux mailer, aucun
+  SMTP réel).
+- Déploiement : le flag, `ENKA_BASE_URL`, l'expéditeur SMTP et le `TZ` du
+  conteneur relèvent de la checklist 1.8 / Dokploy, pas de ce document.
+
 ## Hooks et routes serveur
 
 Runtime : **JSVM (ES5)** — tous les hooks vivent dans `pocketbase/pb_hooks/` en
@@ -658,6 +688,7 @@ le handler : les handlers sont sérialisés puis rejoués isolément.
 | `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel/teamdocs/share_links/loans de l'équipe et la retire des `events.teams`                                                                                                                 |
 | `materiel-delete-guard.pb.js`              | materiel, before delete                         | Refuse la suppression d'un matériel prêté (référence faible json)                                                                                                                                     |
 | `reviews.pb.js`                            | recipe_reviews, model / request / after success | Pose `authorName` (nom → email → chaîne vide) ; réinitialise `createdBy`/`recipe`/`authorName` sur update ; recale `recipe_stats` après create/update/delete (recette absente tolérée)                |
+| `review-digest.pb.js`                      | cron `review_digest`, 07:00                     | Résumé quotidien opt-in des avis, un email groupé par auteur et par jour ; inactif sans `ENKA_REVIEW_DIGEST_ENABLED=1`                                                                                |
 | `tombstones.pb.js`                         | collections syncées, after delete               | Écrit la tombstone `deletions`                                                                                                                                                                        |
 
 Les routes qui écrivent passent par `$app.save()`, qui contourne les API

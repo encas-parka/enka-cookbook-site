@@ -1,6 +1,6 @@
 # 07 — Mon compte : préférence de résumé quotidien
 
-Type: feat · Status: open · Blocked by: 01
+Type: feat · Status: closed · Blocked by: 01
 
 ## But
 
@@ -29,11 +29,11 @@ Chargement de la valeur, sauvegarde, rollback en cas d'échec, état désactivé
 
 ## Critères
 
-- [ ] Carte visible et accessible dans « Mon compte ».
-- [ ] Valeur chargée, sauvegarde immédiate, rollback.
-- [ ] `recipeReviewsNotifiedAt` remis à maintenant au changement.
-- [ ] Tests composants verts + check complet.
-- [ ] Commit path-scoped.
+- [x] Carte visible et accessible dans « Mon compte ».
+- [x] Valeur chargée, sauvegarde immédiate, rollback.
+- [x] `recipeReviewsNotifiedAt` remis à maintenant au changement.
+- [x] Tests composants verts + check complet.
+- [x] Commit path-scoped.
 
 ## Validation
 

@@ -34,7 +34,7 @@
 | 04 | Service `pb-reviews` et stores mémoire | 01 | livré — `c89e1460…7a4962a0` |
 | 05 | Fiche recette : section « Avis et notes » | 04 | livré — `855760f7…0d2e8fd1` |
 | 06 | Badge de note sur les cartes recette | 04 | livré — `b8a24722…c54cfe38` |
-| 07 | Mon compte : préférence de résumé quotidien | 01 | open |
+| 07 | Mon compte : préférence de résumé quotidien | 01 | livré — `8e87882e…b112b02b` |
 | 08 | Résumé quotidien par email | 01, 02 | open |
 | 09 | Documentation durable et passe click-through | 01–08 | open |
 
@@ -189,6 +189,7 @@ Aucun doublon de ticket ; les recouvrements 01/09 (doc de schéma puis relecture
 - **Dette légère (non taggée)** : la liste « Hooks JSVM actifs » de `docs/pocketbase_collections.md` est plus courte que le tableau des hooks du même document (elle omet `leave-team`, `lookup-user(s)`, `teams-resync`, `teams-owners`, `materiel-delete-guard`, `tombstones`). À corriger opportunément lors de la passe doc des tickets 03/08.
 - `S2` **Digest en production** : le cron exige `ENKA_REVIEW_DIGEST_ENABLED=1`, `ENKA_BASE_URL`, un sender SMTP configuré et un `TZ` de conteneur documenté. À porter dans la checklist de déploiement (1.8 / Dokploy), pas dans ce run.
 - `?` **Suppression de compte** : `recipe_reviews.createdBy` en `cascadeDelete: false` bloque la suppression d'un utilisateur porteur d'avis. La spec l'exclut explicitement ; à rouvrir avec la politique de suppression/anonymisation des comptes.
+- `?` **Check rapide racine cassé (préexistant, constaté au ticket 07)** : `bun run check` (typescript-go) échoue sur `test/global-state-stub.svelte.ts` — TS2883, type `Procedure` de vitest non portable. Le fichier n'est pas touché par ce run et le gate `cd svelte-app && bun run check` est vert (228 fichiers). À trier en housekeeping (annotation de type ou périmètre tsconfig).
 
 ## 11. Limite de propriété
 
@@ -427,3 +428,41 @@ Canon attendu au prochain run complet : **206 fichiers / 1616 tests** (204/1611 
 - `RecipeCard.test.ts` vérifie aussi qu'aucun fetch `recipe_stats` ne part du montage de la carte (la responsabilité est dans la page).
 
 **Pointeurs durables.** Contrat du badge et préchargement de la liste : `docs/pocketbase_collections.md` § Contrat client.
+
+## 18. Ticket 07 — Mon compte : préférence de résumé quotidien (clos)
+
+**Livré.** `components/account/NotificationPreferencesCard.svelte` : carte « Notifications » (toggle DaisyUI, sauvegarde immédiate, rollback, verrou pendant l'écriture), insérée dans `UserPage` après la carte mot de passe. `PBAuthUser`/`normalizeUser` portent `notifyRecipeReviews` (booléen, défaut `false`) ; `updateReviewNotifications(enabled)` dans `pb-auth.ts` écrit la préférence et remet `recipeReviewsNotifiedAt` à maintenant.
+
+**Contrats retenus.**
+
+| Point | Contrat |
+| --- | --- |
+| Valeur initiale | Portée par le record de session (`PBAuthUser.notifyRecipeReviews`, défaut `false`) et passée par `UserPage` à la carte : aucun fetch supplémentaire. Un record antérieur à la migration n'a pas le champ → `false`, qui est le défaut du schéma. |
+| Écriture | `pb.collection("users").update(id, { notifyRecipeReviews, recipeReviewsNotifiedAt: new Date().toISOString() })` ; le curseur est remis à maintenant pour éviter tout rattrapage massif à la réactivation comme à la désactivation. |
+| Fraîcheur | Le SDK 0.28.1 réécrit `authStore.record` après l'update du record de session (source `pocketbase.es.mjs`, `RecordService.update` : merge du record puis `authStore.save`). La carte appelle ensuite `globalState.refreshAuthAfterLogin()`, comme `UserPage` pour le nom. |
+| UI | Optimiste : la case suit le clic, rollback sur la valeur précédente en échec ; toast loading/succès via `track`, toast d'erreur via sa traduction d'action ; contrôle `disabled` (et `aria-busy`) pendant l'écriture. |
+| Hors ligne | `allowWrite()` en tête du handler : refus → toast « Connexion requise pour enregistrer », case remise sur la valeur persistée, aucune écriture, état local intact. |
+| Accessibilité | Case dans un `<label>` qui porte le texte ; titre de carte `h2` « Notifications ». |
+
+**Preuves mesurées.**
+
+| Vérification | Mesure |
+| --- | --- |
+| `bunx vitest run src/lib/components/account/__tests__/NotificationPreferencesCard.test.ts` | 1 fichier / 5 tests verts (`/tmp/agents/tests-reviews-ui-account.log`) |
+| `bunx vitest run src/lib/services/__tests__/pb-auth-account-flows.test.ts` | 7/7 verts (`/tmp/agents/tests-reviews-ui-account-service.log`) |
+| `cd svelte-app && bun run check` | exit 0 — 228 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-ui-account-t3.log`) |
+| `bun fmt` (4 fichiers du diff) | 0 reformaté |
+| `git show --stat` | `8e87882e` 1 fichier ; `ed774c3a` 2 fichiers ; `b112b02b` 1 fichier ; aucun fichier étranger |
+
+Canon attendu au prochain run complet : **207 fichiers / 1621 tests** (206/1616 + 1 fichier / 5 tests). Suite complète laissée au portail.
+
+**Commits.** `8e87882e` (type + service), `ed774c3a` (carte + insertion), `b112b02b` (test composant), puis le commit tracker de clôture.
+
+**Écarts / pièges.**
+
+- La fraîcheur du record de session est vérifiée **en source SDK**, pas en runtime : PocketBase est arrêté et ce ticket n'en a pas besoin. Le transport factice ne réécrit pas `authStore.record` ; le contrat testé est le payload (`notifyRecipeReviews` + curseur) et le rollback.
+- `refreshAuthAfterLogin()` reste le mécanisme d'état global (dispatch). Il est idempotent mais relance une hydratation quand la précédente est terminée (`#localReady` remis à null) : conséquence acceptée pour un geste rare, identique au chemin de mise à jour du nom. L'appel est non attendu ; son échec éventuel ne remet pas la préférence en cause.
+- Un record de session antérieur à la migration n'expose pas `notifyRecipeReviews` : normalisé à `false`, le défaut du schéma. Une bascule faite sur un autre appareil n'arrive qu'au prochain login/refresh (pas de fetch à l'ouverture de la carte, conformément au delta du ticket).
+- Le toast d'erreur est la traduction d'action de `track` (réseau, session, refus…), sans message spécifique au geste ; le test épingle le rollback et l'appel `track`, pas le texte d'erreur (le stub est transparent).
+- Pas de test de page `UserPage` : la carte extraite borne le contrat d'écriture ; le test monte le vrai service sur le transport factice, seuls `globalState` et les toasts sont doublés.
+- Le check rapide racine échoue sur un helper préexistant (voir § 10) ; le gate complet du projet est vert.

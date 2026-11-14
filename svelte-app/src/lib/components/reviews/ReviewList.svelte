@@ -78,7 +78,7 @@
     <ul class="space-y-3">
       {#each ordered as review (review.id)}
         <li
-          class="border-base-300 rounded-box border p-3"
+          class="border-neutral/20 rounded-box border p-3"
           data-review-id={review.id}
           data-mine={review.id === myReview?.id ? "true" : undefined}
         >

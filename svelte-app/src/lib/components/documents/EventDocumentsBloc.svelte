@@ -32,16 +32,15 @@
         <FileText size={22} />
         Documents {tagLabel}
       </h3>
-      {#if canEdit}
-        <button
-          class="btn btn-soft btn-primary btn-sm"
-          onclick={() =>
-            navigate(`/event/${eventId}/document/create`, { search: { tag } })}
-        >
-          <Plus class="h-3 w-3" />
-          Nouveau
-        </button>
-      {/if}
+      <button
+        class="btn btn-soft btn-primary btn-sm"
+        data-action="create-document"
+        onclick={() =>
+          navigate(`/event/${eventId}/document/create`, { search: { tag } })}
+      >
+        <Plus class="h-3 w-3" />
+        Nouveau
+      </button>
     </div>
 
     {#if sortedDocs.length > 0}
@@ -49,6 +48,7 @@
         {#each sortedDocs.slice(0, 5) as doc (doc.id)}
           <a
             class="bg-base-200/60 hover:bg-base-200 flex cursor-pointer items-center gap-2 rounded-lg p-3 text-sm shadow-sm transition-colors"
+            data-doc-id={doc.id}
             href={`/event/${eventId}/document/${doc.id}`}
           >
             <FileText class="text-primary h-3 w-3 shrink-0" />
@@ -64,6 +64,7 @@
         {#if sortedDocs.length > 5}
           <a
             class="link-sm link link-primary"
+            data-action="see-all-documents"
             href={`/event/${eventId}/documents`}
           >
             Voir les {sortedDocs.length} documents →

@@ -17,7 +17,7 @@ Fournir la couche d'accès aux avis et aux stats, avec des stores mémoire réac
 
 - `listReviews(recipeId, page, perPage)` : `pb.collection("recipe_reviews").getList(page, perPage, { filter: pb.filter("recipe = {:recipe}", { recipe: recipeId }), sort: "-created", expand: "createdBy" })`.
 - `getMyReview(recipeId)` : filtre `recipe = ... && createdBy = ...`, retourne le premier ou `null`. Le harnais n'a pas `getFirstListItem` : utiliser `getList(1, 1, { filter })` (ou étendre le stub explicitement).
-- `saveReview(recipeId, { rating, comment })` : update si un avis existe, create sinon ; sur `validation_not_unique`, retenter en update. Refuser côté service un avis vide (`rating = 0 && comment` vide) en création **comme en update** : la règle `updateRule` ne l'interdit pas, l'UI ne doit pas pouvoir vider un avis par édition.
+- `saveReview(recipeId, { rating, comment })` : update si un avis existe, create sinon ; sur `validation_not_unique`, retenter en update. Sur **create**, envoyer `recipe: recipeId` et `createdBy: pb.authStore.record.id` (la règle create l'exige) ; sur **update**, n'envoyer que `rating` et `comment` (les champs d'identité sont verrouillés par le hook). Si aucun utilisateur connecté, lever une erreur typée « authentification requise ». Refuser côté service un avis vide (`rating = 0 && comment` vide) en création **comme en update** : la règle `updateRule` ne l'interdit pas, l'UI ne doit pas pouvoir vider un avis par édition.
 - `deleteReview(reviewId)`.
 - `listStats()` / `getStats(recipeId)` : lecture publique de `recipe_stats`.
 - `pb` importé depuis `$lib/db-sync/pb-sync` ; `pb.filter('champ = {:val}', { val })` ; noms PB natifs (`id`, `created`, `updated`).

@@ -269,6 +269,56 @@ describe("MaterielForm — type et suggestions", () => {
   });
 });
 
+describe("MaterielForm — garde de soumission", () => {
+  beforeEach(resetMaterielState);
+
+  afterEach(() => cleanupSvelte());
+
+  it("pendant l'envoi : champs et boutons désactivés, second clic sans re-soumission", async () => {
+    // L'envoi reste en vol tant que la promesse différée n'est pas résolue.
+    let resolveSubmit!: () => void;
+    const pending = new Promise<void>((resolve) => (resolveSubmit = resolve));
+    const submitted: unknown[] = [];
+    const target = mountSvelte(MaterielForm, {
+      initialValues: makeInitialValues(),
+      onSubmit: (data: unknown) => {
+        submitted.push(data);
+        return pending;
+      },
+    });
+
+    const save = getByText(
+      target,
+      "button",
+      "Enregistrer",
+    ) as HTMLButtonElement;
+    save.click();
+    flushSync();
+
+    // Le callback part avant le premier await : l'envoi est bien déclenché.
+    expect(submitted).toHaveLength(1);
+    // Pendant l'attente, le formulaire se verrouille.
+    expect(save.disabled).toBe(true);
+    expect(quantityInput(target).disabled).toBe(true);
+    expect(
+      (getByText(target, "button", "Annuler") as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    // Non-réentrance : un second clic pendant l'attente ne re-soumet pas.
+    save.click();
+    flushSync();
+    expect(submitted).toHaveLength(1);
+
+    resolveSubmit();
+    await waitForCondition(
+      () => !save.disabled && !quantityInput(target).disabled,
+      "le formulaire se réactive après la résolution",
+      100,
+      flushSync,
+    );
+  });
+});
+
 describe("MaterielForm — rebut et validation", () => {
   beforeEach(resetMaterielState);
 

@@ -55,7 +55,7 @@
       location: string | null;
       shareableWith: string[] | null;
       teamId: string | null;
-    }) => void;
+    }) => void | Promise<void>;
     onCancel?: () => void;
     onExistingSelected?: (materielId: string) => void;
     onDelete?: (() => void) | null;
@@ -101,7 +101,6 @@
   );
 
   let loading = $state(false);
-  let error = $state<string | null>(null);
   let showDeleteConfirm = $state(false);
 
   // L'owner est-il verrouillé (pré-rempli depuis les props) ?
@@ -157,8 +156,13 @@
   }
 
   // Soumission
-  function handleSubmit() {
-    if (!isValid) return;
+  /**
+   * L'envoi peut être async (le parent écrit via le store) : `loading`
+   * verrouille le formulaire, y compris la fenêtre avant le re-rendu
+   * désactivé — un second clic ne re-soumet pas.
+   */
+  async function handleSubmit() {
+    if (!isValid || loading) return;
 
     const data = {
       name: name.trim(),
@@ -171,7 +175,12 @@
       teamId: ownerId || null,
     };
 
-    onSubmit?.(data);
+    loading = true;
+    try {
+      await onSubmit?.(data);
+    } finally {
+      loading = false;
+    }
   }
 
   function handleCancel() {
@@ -443,13 +452,6 @@
       />
     </div>
   </fieldset> -->
-
-  <!-- Message d'erreur -->
-  {#if error}
-    <div class="alert-sm alert alert-error">
-      <span class="text-sm">{error}</span>
-    </div>
-  {/if}
 </div>
 <div>
   <!-- Boutons -->

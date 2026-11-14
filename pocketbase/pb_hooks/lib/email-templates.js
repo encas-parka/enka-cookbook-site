@@ -205,6 +205,7 @@ function escapeHtml(str) {
 
 // CommonJS export
 module.exports = {
+  getBaseUrl: getBaseUrl,
   buildInvitationEmail: buildInvitationEmail,
   buildTeamInvitationEmail: buildTeamInvitationEmail,
   escapeHtml: escapeHtml,

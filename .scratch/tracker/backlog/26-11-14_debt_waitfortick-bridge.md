@@ -36,4 +36,6 @@ asynchrone ou log après la fin du test).
 
 **Reco** — poursuivre la même règle : condition observée pour une propagation
 positive, budget de ticks borné et commenté pour une assertion d'absence,
-tours d'amorçage conservés. Ne pas supprimer de test pour la vitesse.
+tours d'amorçage conservés. Procédure canonique : `docs/svelte-app.md`
+§ « Procédure d'attente dans les tests » ; JSDoc de `wait-for-tick.ts` et
+`wait-for-condition.ts` à jour. Ne pas supprimer de test pour la vitesse.

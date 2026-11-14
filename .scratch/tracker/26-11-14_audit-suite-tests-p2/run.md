@@ -18,6 +18,10 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 - Canon post-ticket 02 : **194 fichiers / 1509 tests verts, 120,64 s** — le
   test de garde de `MaterielForm` ajoute un cas
   (`/tmp/agents/tests-ticket02-full-rerun.log`).
+- Post-ticket 03 : suite ciblée **1 fichier / 5 tests verts**
+  (`/tmp/agents/tests-ticket03-targeted.log`) ; check complet **223 fichiers /
+  0 erreur / 0 warning** (`/tmp/agents/check-ticket03.log`) ; run complet attendu
+  **195 fichiers / 1514 tests**, réservé au portail.
 - Variante rejetée : `--no-isolate` = 38,07 s mais **26 fichiers / 84 tests
   rouges** (`/tmp/agents/tests-no-isolate.log`).
 - Typecheck : `cd svelte-app && bun run check` (svelte-check-native + tsc).
@@ -72,9 +76,23 @@ annexe `.agents/plans/26-11-11_audit-suite-tests.md`.
 |---|---|---|
 | 01 | `issues/01-cout-execution.md` | résolu (`5ae5c0f6`) |
 | 02 | `issues/02-surfaces-mortes.md` | résolu (`e9550767`, `809d2335`) |
-| 03 | `issues/03-event-documents-bloc.md` | ouvert |
+| 03 | `issues/03-event-documents-bloc.md` | résolu (`9547c26b`) |
 | 04 | `issues/04-selecteurs-parcours.md` | ouvert |
 | 05 | `issues/05-fabrique-events-store.md` | ouvert |
+
+## Détail ticket 03 — `EventDocumentsBloc`
+
+- Marqueurs posés : `data-action="create-document"` (bouton Nouveau),
+  `data-action="see-all-documents"` (lien de liste), `data-doc-id={doc.id}`
+  (chaque lien de document). Garde `{#if canEdit}` interne retirée ; la garde
+  externe du composant porte `canEdit=false` (les 4 pages montantes passent la
+  prop, aucune ne double la condition).
+- Test `components/documents/__tests__/EventDocumentsBloc.test.ts` : 5 cas au
+  seam composant (store `teamdocsStore` hoisted + `navigate` mocké), assertions
+  sur les marqueurs (`data-doc-id`, `data-action`) et l'ordre DOM, jamais sur la
+  copie de date ; la copie n'apparaît que pour le message d'état vide.
+- Document durable : aucun ajout — les marqueurs relèvent du canon déjà écrit
+  (`docs/svelte-app.md` § Canons de vérification, sélecteurs de test).
 
 ## Constats différés
 

@@ -1,6 +1,6 @@
 # 03 — `EventDocumentsBloc` : marqueurs + test dédié
 
-Type: task · Status: open · Blocked by: none
+Type: task · Status: resolved · Blocked by: none
 
 ## But
 
@@ -38,10 +38,10 @@ Cas à couvrir :
 
 ## Critères
 
-- [ ] Marqueurs ajoutés, garde redondante retirée.
-- [ ] 5 cas verts au seam composant.
-- [ ] Tests ciblés + typecheck verts.
-- [ ] Commit conventionnel (`test(documents): ...`).
+- [x] Marqueurs ajoutés, garde redondante retirée.
+- [x] 5 cas verts au seam composant.
+- [x] Tests ciblés + typecheck verts.
+- [x] Commit conventionnel (`test(documents): ...`).
 
 ## Pièges
 
@@ -50,3 +50,18 @@ Cas à couvrir :
 - `formatDateRelative` est réel : ne pas asserter la copie de date, seulement la
   présence/ordre des titres.
 - `makeTeamdocsRecord` accepte `tags` et `eventId` en overrides.
+
+## Résultat
+
+- `EventDocumentsBloc.svelte` : `data-action="create-document"` sur le bouton
+  Nouveau, `data-action="see-all-documents"` sur le lien de liste,
+  `data-doc-id={doc.id}` sur chaque lien ; garde `{#if canEdit}` interne
+  retirée (l'extérieure porte le cas `canEdit=false`, les 4 pages montantes
+  passent la prop sans doubler la condition).
+- `__tests__/EventDocumentsBloc.test.ts` : 5 cas (filtre event + tag,
+  tri `updated` décroissant, plafond 5 + lien de liste, navigation création,
+  `canEdit=false` / état vide). Assertions sur marqueurs et ordre DOM.
+- Tests ciblés : 1 fichier / 5 verts (`/tmp/agents/tests-ticket03-targeted.log`).
+  Check complet : 223 fichiers / 0 erreur / 0 warning
+  (`/tmp/agents/check-ticket03.log`). Run complet délégué au portail.
+- Commit : `9547c26b` — `test(documents): cover EventDocumentsBloc inline block`.

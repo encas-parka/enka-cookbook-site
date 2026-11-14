@@ -8,7 +8,7 @@
  * Appelé par `review-digest.pb.js` DANS le handler cron (les helpers JSVM sont
  * chargés par `require`) ; ES5 comme tout `pb_hooks` (var, pas d'arrow).
  *
- * Contrats (spec § Résumé quotidien) :
+ * Contrats (`docs/pocketbase_collections.md` § Résumé quotidien, ADR 0013) :
  *   - `enabled` faux → aucune lecture ni écriture, retour immédiat ;
  *   - `runStart` = `now`, capturé une fois et écrit tel quel : tous les comptes
  *     d'un run partagent le même curseur ;

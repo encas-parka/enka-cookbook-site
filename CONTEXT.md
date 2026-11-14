@@ -115,6 +115,28 @@ _Avoid_: rupture, stock mort
 L'écran de déclaration de l'état du matériel rendu, item par item et en quantités — rendu, à réparer, manquant — complétée de notes de retour. L'export Markdown est l'export de cette fiche ; il reflète la saisie en cours (déclarations non encore enregistrées) autant que l'état persisté.
 _Avoid_: bon de retour, inventaire de retour, export (pour l'écran)
 
+## Avis et notes
+
+**Avis**:
+Retour d'un utilisateur sur une recette : une note, un commentaire, ou les deux. Un seul avis par couple (recette, utilisateur) ; un second geste met à jour le premier. L'avis est public en lecture, écrit et modifiable par son auteur, supprimable par son auteur ou par le créateur de la recette.
+_Avoid_: commentaire (pour l'objet complet), review, feedback
+
+**Note**:
+Entier de 1 à 5 porté par un avis ; 0 ou absent signifie « pas de note ». Une note contribue à la moyenne ; un avis sans note compte dans le nombre d'avis mais pas dans le nombre de notes.
+_Avoid_: étoiles (pour la donnée), score
+
+**Moyenne**:
+Quotient de la somme des notes par leur nombre, affiché à une décimale. Jamais stockée : elle se lit sur l'agrégat de notes et n'existe pas quand aucune note n'a été posée.
+_Avoid_: note globale, score
+
+**Agrégat de notes**:
+Projection par recette (`recipe_stats`) de la somme et du nombre de notes, et du nombre total d'avis. Publique en lecture, recalculée par le serveur après chaque écriture d'avis ; elle ne modifie jamais la recette. Une recette sans note n'affiche pas de moyenne ; une projection absente n'est pas créée à zéro.
+_Avoid_: stats (seul), cache de notes
+
+**Résumé quotidien**:
+Email opt-in envoyé au plus une fois par jour et par auteur, groupant les nouveaux avis laissés sur ses recettes depuis le dernier envoi ; il exclut les avis de l'auteur et n'envoie rien sans activité. Le curseur de notification est remis à maintenant à chaque changement de préférence.
+_Avoid_: digest (dans la doc de domaine), notification par avis, alerte
+
 ## Connectivité et synchronisation
 
 **Badge de connectivité**:

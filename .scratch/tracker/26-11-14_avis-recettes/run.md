@@ -1,14 +1,14 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 03** : `8be14ca4` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 04** : `9751eb26` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
 > **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
-> **État à la clôture de 03** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** depuis le ticket 01 (l'instance 8090 a été stoppée pour appliquer la migration et générer les types) ; l'instance jetable du probe (8091) a été arrêtée.
+> **État à la clôture de 04** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** depuis le ticket 01 (l'instance 8090 a été stoppée pour appliquer la migration et générer les types) ; l'instance jetable du probe (8091) a été arrêtée.
 
 ## 1. État du monde (vérifié)
 
-- HEAD `8be14ca4` (`chore(tracker): close 03 hooks probe`) ; arbre propre, index vide, `.scratch/wip/` vide.
-- Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; les tickets 01, 02 et 03 sont clos.
+- HEAD `9751eb26` (`chore(tracker): close 04 service stores`) ; arbre propre, index vide, `.scratch/wip/` vide.
+- Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; les tickets 01 à 04 sont clos.
 - **Canon de vérification** (une exécution par question) :
 
 | Commande | Log | Verdict |
@@ -16,7 +16,7 @@
 | `cd svelte-app && bun run test` | `/tmp/agents/tests-reviews-canon.log` | exit 0 — **196 fichiers / 1519 tests verts**, 122,99 s |
 | `cd svelte-app && bun run check` | `/tmp/agents/check-reviews-canon.log` | exit 0 — **223 fichiers, 0 erreur, 0 warning** (`svelte-check-native` + `tsc`) |
 
-- **Delta après 02** : +2 fichiers de test / +28 tests → au prochain run complet, canon attendu **198 fichiers / 1547 tests**.
+- **Delta après 04** : +5 fichiers de test / +60 tests → au prochain run complet, canon attendu **201 fichiers / 1579 tests**.
 
 - **PocketBase** : binaire `0.41.1` ; `pocketbase/pb_data/data.db` présent ; le serveur **est arrêté** depuis le ticket 01 (instance 8090 stoppée pour appliquer la migration). Relancer `bun run dev:pb` avant toute passe runtime.
 - **SDK** : `pocketbase@0.28.1` (`svelte-app/package.json`).

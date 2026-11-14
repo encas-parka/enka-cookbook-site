@@ -31,7 +31,7 @@
     existingLabel = "déjà possédé",
     sourcedBatches = [],
     onchange,
-    size = "xs",
+    size = "md",
     maxQuantity,
     showTakeAll = false,
     showClear = false,

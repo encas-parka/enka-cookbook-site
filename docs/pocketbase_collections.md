@@ -613,6 +613,14 @@ un chargement tardif remplit les badges sans remontage. Un agrégat absent ou
 `ratingCount = 0` n'affiche aucun badge ; `RecipeIndexEntry` et
 `recipes.updated` restent intacts.
 
+**Modération et états de chargement.** L'auteur de la recette (`recipe.createdBy`)
+voit l'action de suppression sur l'avis d'autrui — jamais sur le sien, que le
+formulaire gère —, confirmée par `ConfirmModal`, puis suivie du même
+rafraîchissement d'agrégat. Sur la fiche, l'en-tête n'affiche un état vide
+(« Pas encore de note », « N avis ») qu'après résolution de `ensureLoaded()` et
+de `load()` ; un squelette neutre couvre l'attente, et l'indisponibilité des
+stats ne se double pas d'un « Pas encore de note ».
+
 **Hooks serveur** (`pocketbase/pb_hooks/reviews.pb.js`) :
 
 1. **`authorName` est un snapshot serveur** posé à la création depuis le

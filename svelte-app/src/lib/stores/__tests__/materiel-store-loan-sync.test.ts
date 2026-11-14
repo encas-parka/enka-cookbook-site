@@ -99,6 +99,24 @@ async function seedAndInitialize(): Promise<void> {
   await waitForTick(5);
 }
 
+/** Précondition d'action : l'état consommé par le store, pas un simple délai. */
+async function waitForLocalLoan(loanId: string): Promise<void> {
+  await waitForCondition(
+    () => materielStore.getLoanById(loanId) !== undefined,
+    "le prêt local est propagé",
+  );
+}
+
+/** Précondition d'action : le prêt local et sa projection, pas un simple délai. */
+async function waitForLoanProjection(loanId: string): Promise<void> {
+  await waitForCondition(
+    () =>
+      materielStore.getLoanById(loanId)?.eventId === TEST_EVENT_ID &&
+      eventMaterielStore.items.length === 2,
+    "le prêt et sa projection sont propagés",
+  );
+}
+
 async function serverLoans(): Promise<Array<Record<string, unknown>>> {
   return pb.collection("materiel_loan").getFullList();
 }
@@ -199,8 +217,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
-    // Amorçage : laisse la création se poser avant l'update observé.
-    await waitForTick(5);
+    await waitForLoanProjection(loan.id);
 
     await materielStore.updateLoan(loan.id, {
       materiels: [{ ...LOAN_ITEM, quantity: 3 }],
@@ -222,12 +239,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForCondition(
-      () =>
-        materielStore.getLoanById(loan.id)?.eventId === TEST_EVENT_ID &&
-        eventMaterielStore.items.length === 2,
-      "le prêt et sa projection de la création sont propagés",
-    );
+    await waitForLoanProjection(loan.id);
     expect(await serverItems()).toHaveLength(2);
 
     await materielStore.updateLoan(loan.id, { materiels: [] });
@@ -250,8 +262,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
       eventId: null,
       eventName: null,
     });
-    // Amorçage : laisse la création se poser avant l'échec injecté.
-    await waitForTick(5);
+    await waitForLocalLoan(loan.id);
 
     currentFakePb().failBatchAt("event_materiel", 0);
 
@@ -289,8 +300,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
-    // Amorçage : laisse la création se poser avant la réponse perdue.
-    await waitForTick(5);
+    await waitForLoanProjection(loan.id);
 
     // Le prochain lot committe côté serveur mais sa réponse est perdue :
     // le client ne sait pas si l'écriture a eu lieu.
@@ -327,8 +337,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
-    // Amorçage : laisse la création se poser avant la réponse perdue.
-    await waitForTick(5);
+    await waitForLoanProjection(loan.id);
 
     currentFakePb().loseNextBatchResponse();
 
@@ -393,8 +402,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("completeLoanWithReturn : stock, prêt et projection dans le même lot", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    // Amorçage : laisse la création se poser avant le retour observé.
-    await waitForTick(5);
+    await waitForLoanProjection(loan.id);
 
     await materielStore.completeLoanWithReturn(loan.id, {
       materiels: [{ ...LOAN_ITEM, lostQuantity: 1, brokenQuantity: 1 }],
@@ -417,8 +425,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("completeLoanWithReturn : échec du prêt → le stock est restauré", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    // Amorçage : laisse la création se poser avant l'échec injecté.
-    await waitForTick(5);
+    await waitForLoanProjection(loan.id);
 
     // Index 0 = mise à jour de stock, 1 = prêt, 2 = projection.
     currentFakePb().failBatchAt("materiel_loan", 0);
@@ -440,12 +447,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("deleteLoan : prêt et projections retirés dans le même lot", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForCondition(
-      () =>
-        materielStore.getLoanById(loan.id)?.eventId === TEST_EVENT_ID &&
-        eventMaterielStore.items.length === 2,
-      "le prêt et sa projection de la création sont propagés",
-    );
+    await waitForLoanProjection(loan.id);
     expect(await serverItems()).toHaveLength(2);
 
     await materielStore.deleteLoan(loan.id);
@@ -461,8 +463,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("deleteLoan : échec du delete → les projections sont restaurées, le prêt reste", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    // Amorçage : laisse la création se poser avant l'échec injecté.
-    await waitForTick(5);
+    await waitForLoanProjection(loan.id);
 
     // Les retraits de projection occupent les premiers index ; le delete du
     // prêt est la dernière sous-requête.
@@ -485,8 +486,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("refuseLoan : statut refusé et projections retirés ensemble", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    // Amorçage : laisse la création se poser avant le refus observé.
-    await waitForTick(5);
+    await waitForLoanProjection(loan.id);
 
     await materielStore.refuseLoan(loan.id);
     await waitForCondition(
@@ -506,8 +506,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
   it("cancelLoan : échec de la mise à jour du prêt → projections conservées", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    // Amorçage : laisse la création se poser avant l'échec injecté.
-    await waitForTick(5);
+    await waitForLoanProjection(loan.id);
 
     currentFakePb().failBatchAt("materiel_loan", 0);
 

@@ -549,7 +549,7 @@ JSVM sont sérialisés isolément, un helper déclaré au top-level de
 
 ## Collections `recipe_reviews` et `recipe_stats` — avis et notes
 
-Feature « avis et notes » (ADR 0013) : un avis unique par `(recette,
+Feature « avis et notes » ([ADR 0013](adr/0013-recipe-reviews.md)) : un avis unique par `(recette,
 utilisateur)` et une projection d'agrégat séparée, pour ne jamais réécrire
 `recipes.updated` (le tri « dernières recettes » en dépend).
 
@@ -574,9 +574,10 @@ Index : unique `(recipe, createdBy)` ; `(recipe, created)` ; `(created)`.
 | `ratingCount` | nombre entier ≥ 0     | Nombre de notes > 0                          |
 | `reviewCount` | nombre entier ≥ 0     | Nombre d'avis, notes et commentaires compris |
 
-Index unique sur `recipe`. La ligne est **conservée à zéro** quand le dernier
-avis disparaît (`reviewCount = 0` = « pas encore d'avis ») et supprimée par
-cascade avec la recette.
+Index unique sur `recipe`. Une ligne existante est **conservée à zéro** quand le
+dernier avis disparaît (`reviewCount = 0` = « pas encore d'avis ») ; une
+projection absente n'est pas créée à zéro. Elle est supprimée par cascade avec
+la recette.
 
 **Règles spécifiques :**
 

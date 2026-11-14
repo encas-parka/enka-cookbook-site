@@ -1,13 +1,13 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 06** : `c54cfe38` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 06** : `2cfb20dd` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
 > **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
 > **État à la clôture de 06** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** depuis le ticket 01 (l'instance 8090 a été stoppée pour appliquer la migration et générer les types) ; l'instance jetable du probe (8091) a été arrêtée. Le critère impression du ticket 05 reste `[!]` (passe humaine, ticket 09).
 
 ## 1. État du monde (vérifié)
 
-- HEAD `c54cfe38` (`feat(recipes): précharger les agrégats au montage de la liste`) ; arbre propre, index vide, `.scratch/wip/` vide.
+- HEAD `2cfb20dd` (`chore(tracker): close 06 rating badge`) ; arbre propre, index vide, `.scratch/wip/` vide.
 - Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; les tickets 01 à 06 sont clos.
 - **Canon de vérification** (une exécution par question) :
 

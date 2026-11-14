@@ -1,6 +1,6 @@
 # 06 — Badge de note sur les cartes recette
 
-Type: feat · Status: open · Blocked by: 04
+Type: feat · Status: closed · Blocked by: 04
 
 ## But
 
@@ -22,11 +22,11 @@ Afficher une note compacte sur les cartes recette et charger les stats une fois 
 
 ## Critères
 
-- [ ] Badge absent si `ratingCount = 0`.
-- [ ] Moyenne formatée, mise à jour après chargement du store.
-- [ ] `ensureLoaded()` appelé une fois au montage de la liste.
-- [ ] Tests composants verts + check complet.
-- [ ] Commit path-scoped.
+- [x] Badge absent si `ratingCount = 0`.
+- [x] Moyenne formatée, mise à jour après chargement du store.
+- [x] `ensureLoaded()` appelé une fois au montage de la liste.
+- [x] Tests composants verts + check complet.
+- [x] Commit path-scoped.
 
 ## Validation
 

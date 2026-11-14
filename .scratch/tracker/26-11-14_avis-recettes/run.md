@@ -1,14 +1,14 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 05** : `23ee5826` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 06** : `c54cfe38` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
 > **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
-> **État à la clôture de 05** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** depuis le ticket 01 (l'instance 8090 a été stoppée pour appliquer la migration et générer les types) ; l'instance jetable du probe (8091) a été arrêtée. Le critère impression du ticket 05 reste `[!]` (passe humaine, ticket 09).
+> **État à la clôture de 06** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** depuis le ticket 01 (l'instance 8090 a été stoppée pour appliquer la migration et générer les types) ; l'instance jetable du probe (8091) a été arrêtée. Le critère impression du ticket 05 reste `[!]` (passe humaine, ticket 09).
 
 ## 1. État du monde (vérifié)
 
-- HEAD `23ee5826` (`chore(tracker): record 05 follow-up fix`) ; arbre propre, index vide, `.scratch/wip/` vide.
-- Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; les tickets 01 à 05 sont clos.
+- HEAD `c54cfe38` (`feat(recipes): précharger les agrégats au montage de la liste`) ; arbre propre, index vide, `.scratch/wip/` vide.
+- Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; les tickets 01 à 06 sont clos.
 - **Canon de vérification** (une exécution par question) :
 
 | Commande | Log | Verdict |
@@ -16,7 +16,7 @@
 | `cd svelte-app && bun run test` | `/tmp/agents/tests-reviews-canon.log` | exit 0 — **196 fichiers / 1519 tests verts**, 122,99 s |
 | `cd svelte-app && bun run check` | `/tmp/agents/check-reviews-canon.log` | exit 0 — **223 fichiers, 0 erreur, 0 warning** (`svelte-check-native` + `tsc`) |
 
-- **Delta après 05** : +8 fichiers de test / +92 tests (tickets 02, 04, 05) → au prochain run complet, canon attendu **204 fichiers / 1611 tests**.
+- **Delta après 06** : +10 fichiers de test / +97 tests (tickets 02, 04, 05, 06) → au prochain run complet, canon attendu **206 fichiers / 1616 tests**.
 
 - **PocketBase** : binaire `0.41.1` ; `pocketbase/pb_data/data.db` présent ; le serveur **est arrêté** depuis le ticket 01 (instance 8090 stoppée pour appliquer la migration). Relancer `bun run dev:pb` avant toute passe runtime.
 - **SDK** : `pocketbase@0.28.1` (`svelte-app/package.json`).
@@ -33,7 +33,7 @@
 | 03 | Hooks : authorName, garde d'édition, agrégat | 01, 02 | livré — `8be14ca4` |
 | 04 | Service `pb-reviews` et stores mémoire | 01 | livré — `c89e1460…7a4962a0` |
 | 05 | Fiche recette : section « Avis et notes » | 04 | livré — `855760f7…0d2e8fd1` |
-| 06 | Badge de note sur les cartes recette | 04 | open |
+| 06 | Badge de note sur les cartes recette | 04 | livré — `b8a24722…c54cfe38` |
 | 07 | Mon compte : préférence de résumé quotidien | 01 | open |
 | 08 | Résumé quotidien par email | 01, 02 | open |
 | 09 | Documentation durable et passe click-through | 01–08 | open |
@@ -137,7 +137,7 @@ Les `FAIL`/`failed` présents dans le log de tests sont des sorties `stdout` de 
 | 6 | Fraîcheur de `pb.authStore.record` après `users.update` | **doc** : le SDK 0.28.1 fusionne la réponse dans `authStore.record` et appelle `authStore.save` quand le record est celui de la session (source SDK). **À prouver au ticket 07** si l'on veut une preuve runtime ; `authRefresh` n'est pas nécessaire a priori. |
 | 7 | Filtres relation : `findRecordsByFilter("recipe_reviews", "recipe = {:id}")`, `findFirstRecordByFilter("recipe_stats", …)` | **mesuré** : usage existant de filtres relation mono (`storeIn = {:materielId}`) et de `findFirstRecordByFilter` dans les hooks. Plafond et pagination **à prouver au ticket 03**. |
 | 8 | Index unique : réponse d'un create en doublon | **doc** : PB répond `400 validation_not_unique` sur un champ ; le stub épingle la forme « dernière colonne du groupe » pour les index déclarés. **À prouver au ticket 03/04** pour la forme exacte de l'index composite `(recipe, createdBy)`. |
-| 9 | Store de stats et liste : mise à jour après chargement tardif | **inféré** : `SvelteMap` + `$derived` est le patron de `RecipesStore`. **À prouver au ticket 04/06** par un test composant de réactivité. |
+| 9 | Store de stats et liste : mise à jour après chargement tardif | **mesuré** au ticket 06 : `RecipeCard.test.ts` monte la carte avant `ensureLoaded()`, le badge apparaît sans remontage puis suit `refresh` (`SvelteMap` + `$derived`, patron de `RecipesStore`). |
 | 10 | Cron : flag d'environnement, erreur de sender | **mesuré** : `cronAdd` et `$os.getenv` existent (`tombstones.pb.js`, `email-templates.js`) ; `getSenderAddress` lève une erreur et `sendEmail` retourne `{ ok: false }` sur échec d'envoi. **À prouver au ticket 08** en runtime (flag, cron, curseur). |
 | 11 | Texte 2000 : rejet serveur et feedback UI | **mesuré** : `types.d.ts` documente `max: 0` → limite par défaut de 5000, d'où le `max: 2000` explicite. **doc** : PB rejette au-delà de `max`. **À prouver au ticket 03/05** pour le 400 réel et l'affichage de l'erreur. |
 | 12 | Cleanup : avis et stats supprimés avant users/recipes | **mesuré** : `DYNAMIC_COLLECTIONS` itère dans l'ordre de la liste, référençants d'abord. **À prouver au ticket 01** par `--dry-run` puis un reset réel. |
@@ -387,3 +387,43 @@ Canon attendu au prochain run complet : **204 fichiers / 1611 tests** (201/1579 
 - Le formulaire est remonté par `{#key recipeId}` dans la section : sans cela, un brouillon dirty restait affiché après une navigation vers une autre recette (le garde-fou `dirty` de la resynchronisation aurait refusé de l'écraser). Le test de changement de recette épingle ce contrat.
 
 **Pointeurs durables.** Contrat client (double identité authStore/store, rechargement de « mon avis » sur cache frais, orchestration écriture → `RecipeStatsStore.refresh`) : `docs/pocketbase_collections.md` § Collections `recipe_reviews` et `recipe_stats` — « Contrat client ».
+
+## 17. Ticket 06 — Badge de note sur les cartes recette (clos)
+
+**Livré.** Badge compact dans la zone badges de `RecipeCard` : icône étoile, moyenne à une décimale en virgule française, nombre de notes (masqué sous `sm` faute de place). Aucun rendu sans agrégat ni quand `ratingCount = 0`. `RecipesListPage` réchauffe le store une fois au montage. Aucun champ ajouté à `RecipeIndexEntry`/`Recipes`, `recipes.updated` intact, aucun fetch depuis la carte.
+
+**Contrats retenus.**
+
+| Point | Contrat |
+| --- | --- |
+| Source | `recipeStatsStore.get(recipe.id)` dans un `$derived.by` : la carte ne fetch jamais, la page porte `ensureLoaded()`. |
+| Absence | `undefined` ou `ratingCount <= 0` → aucun nœud `[data-role="recipe-rating"]`. Une ligne d'agrégat à zéro (avis sans note) ne fabrique pas de badge. |
+| Format | `ratingSum / ratingCount` à une décimale, point remplacé par la virgule (même convention que la fiche) ; badge = étoile + moyenne + `(n)`, le compteur masqué sous `sm`, la formule complète dans `title`/`aria-label`. |
+| Réactivité | `SvelteMap` + `$derived` : montage avant chargement, badge présent après `ensureLoaded()` sans remontage, puis suit `refresh(recipeId)`. Épingle le point 9 de § 6. |
+| Liste | `ensureLoaded()` en tête de l'`onMount` de `RecipesListPage`, une seule fois ; les badges suivent ensuite la map partagée. |
+| Périmètre | `RecipeCard` n'est utilisé que par la liste (le poster a son composant) : pas de fuite sur le poster d'événement ni sur le dashboard. |
+
+**Preuves mesurées.**
+
+| Vérification | Mesure |
+| --- | --- |
+| `bunx vitest run …/RecipeCard.test.ts` | 4/4 verts (`/tmp/agents/tests-reviews-ui-cards-t1.log`) |
+| `bunx vitest run …/RecipesListPage.stats.test.ts` | 1/1 vert (`/tmp/agents/tests-reviews-ui-cards-t2.log`) |
+| `bunx vitest run …/RecipeCard.test.ts …/RecipesListPage.stats.test.ts` | 2 fichiers / 5 tests verts (`/tmp/agents/tests-reviews-ui-cards.log`) |
+| `cd svelte-app && bun run check` | exit 0 — 227 fichiers, 0 erreur, 0 warning (`/tmp/agents/check-reviews-ui-cards.log`, deux passes) |
+| `bun run check:cycles` | exit 0 — 565 fichiers (226 `.svelte`), 4 SCC tolérés, aucun nouveau cycle (`/tmp/agents/cycles-reviews-ui-cards.log`) |
+| `bun fmt` (4 fichiers du diff) | 0 reformaté |
+| `git show --stat` | `b8a24722` 2 fichiers ; `c54cfe38` 2 fichiers ; aucun fichier étranger |
+
+Canon attendu au prochain run complet : **206 fichiers / 1616 tests** (204/1611 + 2 fichiers / 5 tests). Suite complète laissée au portail.
+
+**Commits.** `b8a24722` (badge + test), `c54cfe38` (préchargement liste + test), puis le commit tracker de clôture.
+
+**Écarts / pièges.**
+
+- Le squelette de premier chargement des notes (optionnel au ticket) n'a pas été posé : les cartes se rendent déjà depuis Dexie, et un squelette par badge aurait ajouté du bruit visuel sans contrat testable. L'absence de badge est l'état normal pendant le fetch.
+- Le test de page monte la vraie page et ses enfants ; seuls les stores (recettes, recipeData, stats, navbar, globalState) et le routeur sont doublés. `isDesktop: true` évite le drawer mobile de `LeftPanel` (jsdom sans layout).
+- Le compteur de notes est masqué sous `sm` pour la place — exigence visuelle, pas un contrat composant : l'assertion porte sur le texte présent au DOM.
+- `RecipeCard.test.ts` vérifie aussi qu'aucun fetch `recipe_stats` ne part du montage de la carte (la responsabilité est dans la page).
+
+**Pointeurs durables.** Contrat du badge et préchargement de la liste : `docs/pocketbase_collections.md` § Contrat client.

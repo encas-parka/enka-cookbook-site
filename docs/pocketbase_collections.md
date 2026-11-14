@@ -605,7 +605,12 @@ deux à jour dans un effet keyé sur `globalState.userId` (garde de contexte,
 `untrack` sur le cache — jamais de boucle), puis recharge « mon avis » : sur un
 cache frais, seule la requête personnelle repart. L'orchestration
 écriture → agrégat appartient à l'UI : après `save`/`remove`, elle appelle
-`RecipeStatsStore.refresh(recipeId)` ; les deux stores s'ignorent.
+`RecipeStatsStore.refresh(recipeId)` ; les deux stores s'ignorent. La liste des
+recettes réchauffe les agrégats une fois au montage (`ensureLoaded()`) ; chaque
+carte lit `recipeStatsStore.get(recipe.id)` dans un dérivé (`SvelteMap`), donc
+un chargement tardif remplit les badges sans remontage. Un agrégat absent ou
+`ratingCount = 0` n'affiche aucun badge ; `RecipeIndexEntry` et
+`recipes.updated` restent intacts.
 
 **Hooks serveur** (`pocketbase/pb_hooks/reviews.pb.js`) :
 

@@ -1,6 +1,6 @@
 # 02 — Suites products : attentes conditionnelles
 
-Type: task · Status: open · Blocked by: none
+Type: task · Status: resolved · Blocked by: none
 
 ## But
 
@@ -23,9 +23,9 @@ Convertir les attentes positives de propagation des stores produits en
 
 ## Critères
 
-- [ ] Attentes positives converties sur les trois fichiers.
-- [ ] Suites ciblées vertes + check complet (223/0).
-- [ ] Commit path-scoped `test(stores): await observable state in products suites`.
+- [x] Attentes positives converties sur les trois fichiers.
+- [x] Suites ciblées vertes + check complet (223/0).
+- [x] Commit path-scoped `test(stores): await observable state in products suites`.
 
 ## Validation
 
@@ -36,3 +36,9 @@ bunx vitest run src/lib/stores/__tests__/products-store-create.test.ts \
 ```
 
 Log : `/tmp/agents/tests-waitfortick-products.log`.
+
+## Résolution
+
+Commit `8f21a7b7` (14-11). 23 attentes converties, 28 conservées ; détail et
+écarts d'estimation dans `.scratch/tracker/26-11-14_waitfortick-bridge/run.md`
+§ Ticket 02.

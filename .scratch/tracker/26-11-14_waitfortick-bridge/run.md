@@ -55,7 +55,7 @@ Top 10 par assertions positives : `EventTodosStore` 27,
 | # | Ticket | Fichiers | État |
 |---|---|---|---|
 | 01 | `issues/01-event-scoped.md` | EventTodosStore, event-materiel-store-resync, pb-sync-delta-realtime | livré — `dbeda59a` |
-| 02 | `issues/02-products.md` | products-store-create, products-store-update-upsert, products-store-url-filters | ouvert |
+| 02 | `issues/02-products.md` | products-store-create, products-store-update-upsert, products-store-url-filters | livré — `8f21a7b7` |
 | 03 | `issues/03-identity-materiel-deletions.md` | globalstate-identity-cache, materiel-store-return-stock, materiel-store-loan-sync, deletions-channel | ouvert |
 
 ## Ticket 01 — suites event-scoped (livré 14-11)
@@ -87,6 +87,38 @@ Commit `dbeda59a` · suites ciblées **3 fichiers / 61 tests verts**
   ADR 0004 §3) : rien de durable à ajouter.
 - WIP étranger (`CatalogItemRow.svelte` modifié, tracker `avis-recettes`
   untracked) laissé intact et hors commit.
+
+## Ticket 02 — suites products (livré 14-11)
+
+Commit `8f21a7b7` · suites ciblées **3 fichiers / 40 tests verts**
+(`/tmp/agents/tests-waitfortick-products.log`) · check complet **223/0/0**
+(`/tmp/agents/check-waitfortick-products.log`).
+
+- **23 attentes converties** en `waitForCondition` : 10 dans
+  `products-store-create` (store, transport, Dexie asynchrone), 7 dans
+  `products-store-update-upsert` (store), 6 dans
+  `products-store-url-filters` (filtres hydratés, URL écrite, retour au
+  défaut).
+- **28 attentes conservées** : tours d'amorçage avant action
+  (`initialize` puis `createProduct` / `createPurchase` / `batchUpdateProducts`,
+  deux `initialize` entrelacés du rejeu cross-event), tour du helper
+  `initFresh`, non-changements de la convergence d'effet (test « non-boucle »)
+  et assertions d'absence (`toBeNull` après `db.products.clear`, params URL
+  vidés, pas de record fantôme après échec de lot, id inconnu).
+- Écart avec l'estimation du ticket (10/9/6) : deux attentes de
+  `products-store-update-upsert` comptées « positives » par l'inventaire sont
+  restées bornées — la première (`batchUpdateProducts` sur id inconnu) n'est
+  suivie que d'assertions d'absence de création fantôme, et la seconde
+  (`updateProduct` sur id inconnu) est un amorçage avant l'assertion `rejects`.
+  Les attentes mixtes (existence + non-synchronisé, URL écrite + filtres
+  intacts) ont été converties par leur côté positif, conformément au
+  précédent du ticket 01.
+- Aucun test supprimé, aucune assertion retirée, aucun fichier de production.
+- WIP étranger (`CatalogItemRow.svelte` modifié, tracker `avis-recettes`
+  untracked) laissé intact et hors commit.
+- Rien de durable à ajouter : le canon `waitForCondition` (ADR 0004 §3,
+  `docs/svelte-app.md` § Canons de vérification) couvre déjà les conditions
+  asynchrones.
 
 ## Constats différés
 

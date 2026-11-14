@@ -360,9 +360,11 @@ déduplication du catalogue, qui est une autre opération (cf. ci-dessus).
   JSVM [join-event.pb.js](../pocketbase/pb_hooks/join-event.pb.js)
   (race read-modify-save assumée, débordement d'une unité possible) ;
   expiresAt vérifié côté hook, pas dans les règles.
-- **Hooks JSVM actifs** : `join-event`, `send-emails`, `cascade-delete-event`,
-  `cascade-delete-teams`, `invite-to-team` — les cascades delete
-  `share_links` sont la raison du composite `(target_id, link_type)`.
+- **Hooks JSVM actifs** : la liste de référence est le tableau de
+  § [Hooks et routes serveur](#hooks-et-routes-serveur) — elle dérive au fil
+  des tickets et n'est pas dupliquée ici. Les cascades delete de `share_links`
+  (`cascade-delete-event`, `cascade-delete-teams`) sont la raison du composite
+  `(target_id, link_type)`.
 
 ## Le flux d'invitation RSVP : registre, visibilité, grant équipe
 
@@ -583,7 +585,8 @@ cascade avec la recette.
    publique.
 2. **Écriture des avis** réservée à l'auteur (`createdBy = auth`), à
    l'exception du delete ouvert au créateur de la recette. `recipe_stats`
-   n'accepte aucune écriture cliente : les hooks serveur la composent.
+   n'accepte aucune écriture cliente (mesuré : `403` sur POST/PATCH/DELETE
+   authentifiés) : les hooks serveur la composent.
 3. **Pas de sync Dexie** : les deux collections sont hors `syncRegistry`, hors
    des tables `EnkaDB`, et n'émettent pas de tombstone `deletions` — l'absence
    de ligne locale est l'état normal. Elles sont lues à la demande par le
@@ -596,6 +599,27 @@ cascade avec la recette.
    refuser la suppression d'un compte porteur d'avis ; la politique
    d'anonymisation/suppression reste à trancher.
 
+**Hooks serveur** (`pocketbase/pb_hooks/reviews.pb.js`) :
+
+1. **`authorName` est un snapshot serveur** posé à la création depuis le
+   compte `createdBy` (nom, puis email, puis chaîne vide) ; une valeur
+   soumise par le client est écrasée. Un visiteur lit ce snapshot sans
+   pouvoir `expand` l'auteur (la `viewRule` de `users` exige une session).
+2. **Seuls `rating` et `comment` sont modifiables** : `onRecordUpdateRequest`
+   réinitialise `createdBy`, `recipe` et `authorName` depuis l'original. La
+   garde couvre les updates API (superuser compris) ; un `$app.save` interne
+   n'est pas concerné.
+3. **`recipe_stats` est recalculée en entier** après chaque create/update/
+   delete d'avis, dans la transaction du save (`e.app`, jamais `$app` :
+   l'app parente risque le deadlock sur le verrou SQLite). Le recalcul est
+   auto-réparateur, paginé au-delà de 1000 avis, et sort sans erreur si la
+   recette a déjà disparu (cascade). Une ligne à zéro est mise à jour mais
+   jamais créée : la projection n'existe que s'il reste un avis.
+
+Preuve runtime des trois garanties (authorName, garde d'identité, agrégat,
+modération, brouillon, cascade) : `scripts_dev/probe-reviews.ts`, à lancer sur
+une copie jetable de `pb_data` (port ≠ 8090, procédure en tête du script).
+
 ## Hooks et routes serveur
 
 Runtime : **JSVM (ES5)** — tous les hooks vivent dans `pocketbase/pb_hooks/` en
@@ -603,19 +627,25 @@ Runtime : **JSVM (ES5)** — tous les hooks vivent dans `pocketbase/pb_hooks/` e
 Le choix Go a été écarté : image custom requise, hors du périmètre de
 déploiement.
 
-| Hook                                       | Déclencheur / route               | Rôle                                                                                                                                                                                                  |
-| ------------------------------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `join-event.pb.js`                         | POST `/api/enka/join-event`       | Vérifie le `share_links` (type, actif, expiration, `maxUses`), ajoute l'utilisateur à `guestUsers`, pose l'entrée `contributors` en `invited` (ou rattache l'entrée existante), incrémente `useCount` |
-| `send-emails.pb.js`                        | POST `/api/enka/send-emails`      | Envoi d'emails par template (invitations)                                                                                                                                                             |
-| `invite-to-team.pb.js`                     | POST `/api/enka/invite-to-team`   | Invitation d'un compte (`userId`) ou d'un email dans une équipe — owner-only                                                                                                                          |
-| `leave-team.pb.js`                         | POST `/api/enka/leave-team`       | Sortie volontaire d'un membre (contourne `updateRule` owner-only)                                                                                                                                     |
-| `lookup-user.pb.js` / `lookup-users.pb.js` | GET `/api/enka/lookup-user(s)`    | Résolution email → compte / ids → comptes (la `listRule` users est self-only)                                                                                                                         |
-| `teams-resync-events.pb.js`                | teams, after update               | Signale `team_joined` / `team_left` / `team_updated` en SSE ciblé — signal de refetch, plus aucune dénormalisation                                                                                    |
-| `teams-owners-guard.pb.js`                 | teams, model hooks                | Invariants `owners ⊆ members` / au moins un owner                                                                                                                                                     |
-| `cascade-delete-event.pb.js`               | events, before delete             | Purge les enfants, `share_links` et notifications de l'event                                                                                                                                          |
-| `cascade-delete-teams.pb.js`               | teams, before delete              | Purge materiel/teamdocs/share_links/loans de l'équipe et la retire des `events.teams`                                                                                                                 |
-| `materiel-delete-guard.pb.js`              | materiel, before delete           | Refuse la suppression d'un matériel prêté (référence faible json)                                                                                                                                     |
-| `tombstones.pb.js`                         | collections syncées, after delete | Écrit la tombstone `deletions`                                                                                                                                                                        |
+Tous les hooks chaînables appellent `e.next()`, y compris sur une sortie
+anticipée (un handler qui l'omet coupe silencieusement le reste de la chaîne).
+Les helpers partagés sont chargés par `require(__hooks + "/lib/…")` **dans**
+le handler : les handlers sont sérialisés puis rejoués isolément.
+
+| Hook                                       | Déclencheur / route                             | Rôle                                                                                                                                                                                                  |
+| ------------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `join-event.pb.js`                         | POST `/api/enka/join-event`                     | Vérifie le `share_links` (type, actif, expiration, `maxUses`), ajoute l'utilisateur à `guestUsers`, pose l'entrée `contributors` en `invited` (ou rattache l'entrée existante), incrémente `useCount` |
+| `send-emails.pb.js`                        | POST `/api/enka/send-emails`                    | Envoi d'emails par template (invitations)                                                                                                                                                             |
+| `invite-to-team.pb.js`                     | POST `/api/enka/invite-to-team`                 | Invitation d'un compte (`userId`) ou d'un email dans une équipe — owner-only                                                                                                                          |
+| `leave-team.pb.js`                         | POST `/api/enka/leave-team`                     | Sortie volontaire d'un membre (contourne `updateRule` owner-only)                                                                                                                                     |
+| `lookup-user.pb.js` / `lookup-users.pb.js` | GET `/api/enka/lookup-user(s)`                  | Résolution email → compte / ids → comptes (la `listRule` users est self-only)                                                                                                                         |
+| `teams-resync-events.pb.js`                | teams, after update                             | Signale `team_joined` / `team_left` / `team_updated` en SSE ciblé — signal de refetch, plus aucune dénormalisation                                                                                    |
+| `teams-owners-guard.pb.js`                 | teams, model hooks                              | Invariants `owners ⊆ members` / au moins un owner                                                                                                                                                     |
+| `cascade-delete-event.pb.js`               | events, before delete                           | Purge les enfants, `share_links` et notifications de l'event                                                                                                                                          |
+| `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel/teamdocs/share_links/loans de l'équipe et la retire des `events.teams`                                                                                                                 |
+| `materiel-delete-guard.pb.js`              | materiel, before delete                         | Refuse la suppression d'un matériel prêté (référence faible json)                                                                                                                                     |
+| `reviews.pb.js`                            | recipe_reviews, model / request / after success | Pose `authorName` (nom → email → chaîne vide) ; réinitialise `createdBy`/`recipe`/`authorName` sur update ; recale `recipe_stats` après create/update/delete (recette absente tolérée)                |
+| `tombstones.pb.js`                         | collections syncées, after delete               | Écrit la tombstone `deletions`                                                                                                                                                                        |
 
 Les routes qui écrivent passent par `$app.save()`, qui contourne les API
 rules — la garde d'autorisation est donc portée par la route elle-même ;

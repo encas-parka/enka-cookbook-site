@@ -1,14 +1,14 @@
 # Run — Avis et notes sur les recettes
 
-> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 02** : `8908f0c8` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Profil** : `delegated` · **Base du run** : `3f5f37dc` · **HEAD après 03** : `8be14ca4` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
 > **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
 > **Périmètre** : rapport de run — mémoire des faits, pièges et décisions. Chaque ticket porte son propre périmètre d'écriture.
-> **État à la clôture de 02** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** depuis le ticket 01 (l'instance 8090 a été stoppée pour appliquer la migration et générer les types).
+> **État à la clôture de 03** : arbre propre, index vide, aucun WIP tiers, aucun claim. PocketBase **arrêté** depuis le ticket 01 (l'instance 8090 a été stoppée pour appliquer la migration et générer les types) ; l'instance jetable du probe (8091) a été arrêtée.
 
 ## 1. État du monde (vérifié)
 
-- HEAD `8908f0c8` (`chore(tracker): close 02 domain`) ; arbre propre, index vide, `.scratch/wip/` vide.
-- Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; les tickets 01 et 02 sont clos.
+- HEAD `8be14ca4` (`chore(tracker): close 03 hooks probe`) ; arbre propre, index vide, `.scratch/wip/` vide.
+- Les 9 tickets et ce rapport sont **suivis** depuis le seed `d2328247` ; les tickets 01, 02 et 03 sont clos.
 - **Canon de vérification** (une exécution par question) :
 
 | Commande | Log | Verdict |
@@ -30,7 +30,7 @@
 | --- | --- | --- | --- |
 | 01 | Schéma, migration et pipeline | none | livré — `6e66942a` |
 | 02 | Domaine pur : agrégat et digest | none | livré — `f0cb4012` |
-| 03 | Hooks : authorName, garde d'édition, agrégat | 01, 02 | open |
+| 03 | Hooks : authorName, garde d'édition, agrégat | 01, 02 | livré — `8be14ca4` |
 | 04 | Service `pb-reviews` et stores mémoire | 01 | open |
 | 05 | Fiche recette : section « Avis et notes » | 04 | open |
 | 06 | Badge de note sur les cartes recette | 04 | open |

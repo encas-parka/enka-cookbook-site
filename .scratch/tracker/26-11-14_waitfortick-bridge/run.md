@@ -54,9 +54,39 @@ Top 10 par assertions positives : `EventTodosStore` 27,
 
 | # | Ticket | Fichiers | État |
 |---|---|---|---|
-| 01 | `issues/01-event-scoped.md` | EventTodosStore, event-materiel-store-resync, pb-sync-delta-realtime | ouvert |
+| 01 | `issues/01-event-scoped.md` | EventTodosStore, event-materiel-store-resync, pb-sync-delta-realtime | livré — `dbeda59a` |
 | 02 | `issues/02-products.md` | products-store-create, products-store-update-upsert, products-store-url-filters | ouvert |
 | 03 | `issues/03-identity-materiel-deletions.md` | globalstate-identity-cache, materiel-store-return-stock, materiel-store-loan-sync, deletions-channel | ouvert |
+
+## Ticket 01 — suites event-scoped (livré 14-11)
+
+Commit `dbeda59a` · suites ciblées **3 fichiers / 61 tests verts**
+(`/tmp/agents/tests-waitfortick-event-scoped.log`) · check complet **223/0/0**
+(`/tmp/agents/check-waitfortick-event-scoped.log`).
+
+- **52 attentes converties** en `waitForCondition` : 31 `EventTodosStore`,
+  12 `event-materiel-store-resync`, 9 `pb-sync-delta-realtime`. Conditions
+  prises sur le store, Dexie (forme asynchrone), le transport et les
+  déclarations realtime (`state === "unacked"` pour les rejets de
+  souscription).
+- **14 attentes conservées** : tours d'amorçage/souscription (entrelacement
+  des deux `initializeForEvent` dans les deux suites de store, réabonnement
+  avant `emit`, `beforeEach` de `pb-sync`), assertions d'absence
+  (`toHaveLength(0)`, `toBeUndefined`, ligne non ressuscitée) et
+  non-changements (`.toBe("Eau")`, `.toBe("Écriture locale")`, `lastSync`
+  inchangé, second fetch non parti). Les attentes bornées dont l'intention
+  n'était pas évidente portent un commentaire d'une ligne.
+- Écart avec l'estimation du ticket (27/9/12) : les attentes mixtes
+  (absence + présence) ont été converties via leur côté positif ; les quatre
+  attentes de journal/transport de `EventTodosStore` (rejet `unacked`, retour
+  vivant après réconciliation, longueur du lot, rejeu après rechargement)
+  relèvent de la même règle. Symétriquement, trois assertions de
+  non-changement de `pb-sync` sont restées bornées, non converties.
+- Aucun test supprimé, aucune assertion retirée, aucun fichier de production.
+- Canon déjà documenté (`docs/svelte-app.md` § Canons de vérification,
+  ADR 0004 §3) : rien de durable à ajouter.
+- WIP étranger (`CatalogItemRow.svelte` modifié, tracker `avis-recettes`
+  untracked) laissé intact et hors commit.
 
 ## Constats différés
 

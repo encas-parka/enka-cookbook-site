@@ -1,6 +1,6 @@
 # 01 — Suites event-scoped : attentes conditionnelles
 
-Type: task · Status: open · Blocked by: none
+Type: task · Status: resolved · Blocked by: none
 
 ## But
 
@@ -28,10 +28,10 @@ souscription realtime.
 
 ## Critères
 
-- [ ] Attentes positives converties sur les trois fichiers.
-- [ ] Assertions d'absence et tours de souscription conservés.
-- [ ] Suites ciblées vertes + check complet (223/0).
-- [ ] Commit path-scoped `test(stores): await observable state in event-scoped suites`.
+- [x] Attentes positives converties sur les trois fichiers.
+- [x] Assertions d'absence et tours de souscription conservés.
+- [x] Suites ciblées vertes + check complet (223/0).
+- [x] Commit path-scoped `test(stores): await observable state in event-scoped suites`.
 
 ## Validation
 
@@ -42,3 +42,9 @@ bunx vitest run src/lib/stores/__tests__/EventTodosStore.test.ts \
 ```
 
 Log : `/tmp/agents/tests-waitfortick-event-scoped.log`.
+
+## Résolution
+
+Commit `dbeda59a` (14-11). 52 attentes converties, 14 conservées ; détail et
+écarts d'estimation dans `.scratch/tracker/26-11-14_waitfortick-bridge/run.md`
+§ Ticket 01.

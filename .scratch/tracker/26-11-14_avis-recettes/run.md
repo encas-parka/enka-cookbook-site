@@ -1,0 +1,192 @@
+# Run — Avis et notes sur les recettes
+
+> **Profil** : `delegated` · **Base** : `3f5f37dc` · **Branche** : `mig/pocketbase` · **Date** : 14-11-2026
+> **Sources** : `spec.md` (`Status: ready-for-agent`), `implementation-notes.md` (écrit à `1e362b16`), `issues/01…09`.
+> **Périmètre** : investigation en lecture seule ; seule écriture autorisée : ce fichier.
+
+## 1. État du monde (vérifié)
+
+- HEAD `3f5f37dc` (`chore(tracker): draft recipe reviews spec`) ; arbre propre, index vide, `.scratch/wip/` vide.
+- Les 9 tickets sont **non suivis** (`?? .scratch/tracker/26-11-14_avis-recettes/issues/`) : ils ont été créés après le commit de base.
+- **Canon de vérification** (une exécution par question) :
+
+| Commande | Log | Verdict |
+| --- | --- | --- |
+| `cd svelte-app && bun run test` | `/tmp/agents/tests-reviews-canon.log` | exit 0 — **196 fichiers / 1519 tests verts**, 122,99 s |
+| `cd svelte-app && bun run check` | `/tmp/agents/check-reviews-canon.log` | exit 0 — **223 fichiers, 0 erreur, 0 warning** (`svelte-check-native` + `tsc`) |
+
+- **PocketBase** : binaire `0.41.1` ; `pocketbase/pb_data/data.db` présent (5 808 128 octets) ; le serveur **tourne déjà** sur `127.0.0.1:8090` (pid 71888, `/api/health` → 200). Ne pas en démarrer un second.
+- **SDK** : `pocketbase@0.28.1` (`svelte-app/package.json`).
+- **Migration la plus récente** : `1794400000_loan_add_expected_return_date.js` ; aucun fichier `17946*` → `1794600000` est **libre**.
+- **Application d'une migration** : PocketBase applique les migrations en attente au démarrage, pas à chaud. Ajouter le fichier puis **redémarrer** le serveur (arrêt/reprise, ou `bun run dev:pb` après arrêt). La procédure existante `bun run dev:pb` ne peut pas être lancée telle quelle tant que l'instance tourne.
+- **Génération de types** : `cd svelte-app && bun run generate-types` (`pocketbase-typegen --db ../pocketbase/pb_data/data.db`) lit la base directement ; si elle est verrouillée, arrêter PB d'abord.
+
+## 2. Tickets
+
+| # | Titre | Blocked by | État |
+| --- | --- | --- | --- |
+| 01 | Schéma, migration et pipeline | none | open |
+| 02 | Domaine pur : agrégat et digest | none | open |
+| 03 | Hooks : authorName, garde d'édition, agrégat | 01, 02 | open |
+| 04 | Service `pb-reviews` et stores mémoire | 01 | open |
+| 05 | Fiche recette : section « Avis et notes » | 04 | open |
+| 06 | Badge de note sur les cartes recette | 04 | open |
+| 07 | Mon compte : préférence de résumé quotidien | 01 | open |
+| 08 | Résumé quotidien par email | 01, 02 | open |
+| 09 | Documentation durable et passe click-through | 01–08 | open |
+
+## 3. Faits localisés au HEAD
+
+Tous les symboles et fichiers cités par les notes existent et jouent le rôle annoncé. Les faits qui suivent sont ancrés par symbole ou chemin, jamais par numéro de ligne.
+
+### UI recette
+
+| Fait | Ancre | Étiquette |
+| --- | --- | --- |
+| `/recipe/:uuid` est une route publique sans guard | `svelte-app/src/lib/router/routes.ts` | mesuré |
+| Point d'insertion de la section : après la carte principale, avant `RecipeAlternatives` | `RecipeDetailPage.svelte` (`<!-- Préparations alternatives -->`, `<RecipeAlternatives>`) | mesuré |
+| `getRecipeByUuid` lit le bridge d'abord ; le fallback remote n'existe que si `globalState.userId` | `RecipesStore.svelte.ts::getRecipeByUuid` | mesuré |
+| Le store recettes est public (`scope: "public"`), jamais purgé ; full de session au boot via l'orchestrateur (`startSession` → `syncInitial`) | `RecipesStore.svelte.ts` (constructeur), `session-orchestrator.ts::startSession`, `docs/flux-session.md` § Boot visiteur | mesuré |
+| `RecipeCard` consomme `RecipeIndexEntry` et possède une zone badges (`<!-- Badges -->`) | `components/recipes/RecipeCard.svelte` | mesuré |
+| `RecipeCard` n'est utilisé que par `RecipesListPage` (le poster a son propre composant) | `routes/RecipesListPage.svelte`, `components/eventPoster/RecipeCard.svelte` | mesuré |
+| `RecipesListPage` expose `allRecipes`, `visibleRecipes` (`filterRecipesForViewer`), `sortedRecipes` et un `onMount` | `routes/RecipesListPage.svelte` | mesuré |
+| `recipes.updated` pilote le tri « dernières recettes » ; ne pas le bumper pour une note | `components/dashboard/LatestRecipesCard.svelte::myLatestRecipes` | mesuré |
+
+### Auth, compte et écriture
+
+| Fait | Ancre | Étiquette |
+| --- | --- | --- |
+| Modale de connexion publique | `GlobalState.svelte.ts::openAuthModal({ showLogin?, prefillEmail?, expired? })` | mesuré |
+| `userId` / `isAuthenticated` sont dérivés de `#user` | `GlobalState.svelte.ts` (getters) | mesuré |
+| Garde d'écriture unique, message « Connexion requise pour enregistrer » | `utils/write-guard.svelte.ts::allowWrite` / `OFFLINE_WRITE_MESSAGE` | mesuré |
+| `PBAuthUser` n'expose que `id`, `name`, `email`, `emailVerification` ; `normalizeUser` jette les autres champs | `services/pb-auth.ts::PBAuthUser` / `normalizeUser` | mesuré |
+| Après `pb.collection("users").update`, le SDK 0.28.1 réécrit `authStore.record` et déclenche `save` si le record mis à jour est celui de la session | source SDK `pocketbase/dist/pocketbase.es.mjs` (`RecordService.update`) | doc (source SDK) ; preuve runtime à 07 si souhaitée |
+| `users.updateRule = id = @request.auth.id` ; `viewRule = @request.auth.id != ""` | `1791277647_collections_snapshot.js` | mesuré |
+
+### Sync, schéma et pipeline
+
+| Fait | Ancre | Étiquette |
+| --- | --- | --- |
+| Client PB unique exporté par le barrel sync | `db-sync/pb-sync.ts` (`export { pb }`) | mesuré |
+| Le test d'architecture attend 13 collections + 2 participants hors collection ; il ne faut pas y ajouter les avis | `db-sync/__tests__/architecture.test.ts::EXPECTED_COLLECTIONS` / `EXPECTED_PARTICIPANTS` | mesuré |
+| Dexie est en version 12 ; aucune table à ajouter | `db-sync/aw-db.ts` (`this.version(12)`) | mesuré |
+| `DYNAMIC_COLLECTIONS` est une liste en dur, ordre référençant → référencé ; `users` y précède `recipes` | `scripts_dev/cleanup-pb.ts` | mesuré |
+| `validate-migration` itère seulement sa liste `COLLECTIONS` ; une collection hors liste est ignorée (pas de contrôle d'exhaustivité) | `scripts_dev/validate-migration.ts::COLLECTIONS` | mesuré |
+| Patrons de migration : collection complète (`new Collection`), champs (`fields.add`), index (`collection.indexes = next`) | `1793600000_deletions_collection.js`, `1791278601_teams_fields.js`, `1791333000_query_indexes.js` | mesuré |
+| `recipes.draft` est un booléen ; id de collection `pbc_842702175` | snapshot `1791277647_collections_snapshot.js`, `pb-generated.ts` | mesuré |
+| `recipe_reviews` et `recipe_stats` sont absentes de `pb-generated.ts` | `svelte-app/src/lib/types/pb-generated.ts` | mesuré |
+
+### Hooks, email, probes et harnais
+
+| Fait | Ancre | Étiquette |
+| --- | --- | --- |
+| Cron enregistré au top-level ; helpers chargés par `require(__hooks + "/lib/…")` **dans** le handler | `tombstones.pb.js::cronAdd("purge_deletions", …)` | mesuré |
+| `teams-owners-guard` lit `e.record.original()` et appelle `e.next()` ; `materiel-delete-guard` fait `$app.save` puis `e.next()` ; `teams-resync-events` (AfterUpdateSuccess) appelle `e.next()` | hooks cités | mesuré |
+| Les handlers `onRecordAfterDeleteSuccess` de `tombstones.pb.js` **n'appellent pas** `e.next()` | `tombstones.pb.js` | mesuré |
+| `mailer.getSenderAddress` lève une `InternalServerError` hors du `try` de `sendEmail` ; une erreur SMTP d'envoi retourne `{ ok: false }` | `pb_hooks/lib/mailer.js` | mesuré |
+| `email-templates.js` exporte `buildInvitationEmail`, `buildTeamInvitationEmail`, `escapeHtml` — **pas** `getBaseUrl` | `pb_hooks/lib/email-templates.js` (`module.exports`) | mesuré |
+| Le probe T19 refuse explicitement le port 8090 et exige une URL jetable | `scripts_dev/probe-t19-materiel-delete.ts` | mesuré |
+| Le test du helper importe le module JS réel par `require()` | `db-sync/__tests__/materiel-delete-guard.test.ts` | mesuré |
+| Médias de test : `stub-pb.ts` (getFullList/getList/getOne/create/update/delete/subscribe), `wait-for-condition.ts`, `fixtures.ts` (`makeRecipeRecord`, `makeRecipeIndexEntry`) | `stores/__tests__/harness/` | mesuré |
+| Le stub **n'implémente pas** `getFirstListItem`, ignore `expand`, ne simule pas les règles API et n'applique les uniques que par `defineUniqueIndexes` | `stores/__tests__/harness/stub-pb.ts` (en-tête et API de collection) | mesuré |
+| L'`authStore` du stub est un objet minimal (`token`, `record`, `isValid`), sans `onChange` | `stores/__tests__/harness/stub-pb.ts` | mesuré |
+
+## 4. Corrections des notes (faits périmés ou faux)
+
+| Dans les notes | Réalité au HEAD |
+| --- | --- |
+| ADR « 0012 » pour la feature | **0012 est pris** (`docs/adr/0012-teams-sync-participant.md`) ; le prochain libre est **0013** (aucun fichier `0013*`). Le ticket 09 est déjà corrigé. |
+| `docs/adr/0004-component-tests.md` | Le fichier réel est `docs/adr/0004-component-tests-ui-contracts.md` (trois occurrences dans les notes). |
+| « Le projet n'appelle pas `e.next()` ; suivre ce pattern local » | **Faux** : `teams-owners-guard`, `materiel-delete-guard` et `teams-resync-events` appellent `e.next()`. Seuls les handlers `AfterDeleteSuccess` de `tombstones.pb.js` l'omettent. Le skill impose `e.next()` dans les hooks chaînables, y compris `AfterCreateSuccess`/`AfterUpdateSuccess` ; l'appeler même sur une sortie anticipée. |
+| `getBaseUrl` utilisable depuis `email-templates.js` | `getBaseUrl` est **interne** et n'est pas exporté. |
+| `UserPage` : nom L108-151, mot de passe L153-198, conteneur L200 | Sections déplacées : nom = bloc `<!-- Section 1 : Nom d'utilisateur -->`, mot de passe = `<!-- Section 2 : Mot de passe -->`, fermeture du conteneur après la section 2. Ancrer par ces symboles. |
+| `GlobalState.openAuthModal` L820-855 | La méthode commence à L844 (fin de bloc inchangée). |
+| `RecipeCard` badges L110-143 | Zone `<!-- Badges -->` (environ L112-144). |
+| `RecipesListPage` tri L176-195 | Bloc `sortedRecipes` (environ L177-197). |
+| `LatestRecipesCard` L12-20 | Bloc `myLatestRecipes` (environ L12-26). |
+| Ticket 03 : `bun run dev:pb` puis probe | Le probe modèle refuse le port 8090 ; utiliser une copie jetable de `pb_data` sur un autre port (procédure en tête de `probe-t19-materiel-delete.ts`). |
+
+Les autres ancres numériques vérifiées sont restées stables (`RecipeDetailPage` fin de carte/`RecipeAlternatives`, `RecipesStore::getRecipeByUuid` et `#recipesIndex`, `architecture.test.ts`, `tombstones.pb.js`, `mailer.js`, `email-templates.js`), mais elles doivent aussi être converties en ancres symboliques à l'implémentation.
+
+## 5. Vérifications empiriques
+
+| Commande | Constat | Verdict |
+| --- | --- | --- |
+| `git --no-pager log -1 --format=%H%n%s` | `3f5f37dc…` + `chore(tracker): draft recipe reviews spec` | conforme à la base du run |
+| `git --no-optional-locks status --short` ; `git diff --cached --name-status` ; `ls -la .scratch/wip` | seul `?? …/issues/` ; index vide ; WIP vide | aucun WIP tiers |
+| `./pocketbase/pocketbase --version` | `pocketbase version 0.41.1` | conforme |
+| `ss -ltnp \| grep 8090` ; `curl … /api/health` | `LISTEN 127.0.0.1:8090` (pid 71888) ; HTTP 200 | PB déjà en marche |
+| `ls pocketbase/pb_migrations \| grep 17946` | aucun résultat | `1794600000` libre |
+| `cd svelte-app && bun run test` | 196 fichiers / 1519 tests verts, 122,99 s | canon vert |
+| `cd svelte-app && bun run check` | 223 fichiers, 0 erreur, 0 warning | canon vert |
+
+Les `FAIL`/`failed` présents dans le log de tests sont des sorties `stdout` de scénarios d'échec intentionnels (batchs, offline, erreurs de sync), pas des tests rouges.
+
+## 6. Les 12 points « à vérifier par probe »
+
+| # | Point | Classement au HEAD |
+| --- | --- | --- |
+| 1 | `onRecordUpdateRequest` : signature, `e.record.original()`, réinitialisation avant save | **mesuré** : types `onRecordUpdateRequest` et `original(): Record` présents dans `pb_data/types.d.ts` ; usage d'`original()` mesuré en hook modèle (`teams-owners-guard`). Comportement exact en hook de requête **à prouver au ticket 03** ; fallback `onRecordUpdate` (model hook) documenté par le skill. |
+| 2 | Transaction de l'agrégat : `$app.save(stats)` dans un `AfterCreateSuccess` | **doc** : le skill impose `e.app` (app transactionnelle) dans un hook et signale le deadlock d'un `$app` parent ; `RecordEvent.app` existe dans les types. **À prouver au ticket 03** : commencer par `e.app`, mesurer la participation à la transaction et l'absence de deadlock. |
+| 3 | Cascade recette → avis + stats ; hooks de delete appelés ; recette absente tolérée | **doc** : `cascadeDelete: true` est le mécanisme déclaré ; PB refuse un delete référencé sans cascade (ADR 0010). **À prouver au ticket 03** : les hooks de delete d'avis sont-ils appelés pendant la cascade, et le handler tolère-t-il une recette absente. |
+| 4 | Règle `recipe.draft` en `listRule`/`viewRule` | **mesuré** : la traversée de relation mono est déjà utilisée (`eventId.createdBy`, `eventId.teams.members`) et `draft` est un booléen de `recipes`. **À prouver au ticket 01/03** par l'API pour la forme exacte `recipe.draft != true`. |
+| 5 | `expand=createdBy` anonyme : omission ou erreur | **mesuré** : `users.viewRule` exige une session, donc un visiteur ne peut pas expandre `createdBy`. **doc/inféré** : PB omet l'expand inaccessible plutôt que d'échouer ; le fallback `authorName` couvre les deux. **À prouver au ticket 03/05** si l'on veut une preuve runtime. |
+| 6 | Fraîcheur de `pb.authStore.record` après `users.update` | **doc** : le SDK 0.28.1 fusionne la réponse dans `authStore.record` et appelle `authStore.save` quand le record est celui de la session (source SDK). **À prouver au ticket 07** si l'on veut une preuve runtime ; `authRefresh` n'est pas nécessaire a priori. |
+| 7 | Filtres relation : `findRecordsByFilter("recipe_reviews", "recipe = {:id}")`, `findFirstRecordByFilter("recipe_stats", …)` | **mesuré** : usage existant de filtres relation mono (`storeIn = {:materielId}`) et de `findFirstRecordByFilter` dans les hooks. Plafond et pagination **à prouver au ticket 03**. |
+| 8 | Index unique : réponse d'un create en doublon | **doc** : PB répond `400 validation_not_unique` sur un champ ; le stub épingle la forme « dernière colonne du groupe » pour les index déclarés. **À prouver au ticket 03/04** pour la forme exacte de l'index composite `(recipe, createdBy)`. |
+| 9 | Store de stats et liste : mise à jour après chargement tardif | **inféré** : `SvelteMap` + `$derived` est le patron de `RecipesStore`. **À prouver au ticket 04/06** par un test composant de réactivité. |
+| 10 | Cron : flag d'environnement, erreur de sender | **mesuré** : `cronAdd` et `$os.getenv` existent (`tombstones.pb.js`, `email-templates.js`) ; `getSenderAddress` lève une erreur et `sendEmail` retourne `{ ok: false }` sur échec d'envoi. **À prouver au ticket 08** en runtime (flag, cron, curseur). |
+| 11 | Texte 2000 : rejet serveur et feedback UI | **mesuré** : `types.d.ts` documente `max: 0` → limite par défaut de 5000, d'où le `max: 2000` explicite. **doc** : PB rejette au-delà de `max`. **À prouver au ticket 03/05** pour le 400 réel et l'affichage de l'erreur. |
+| 12 | Cleanup : avis et stats supprimés avant users/recipes | **mesuré** : `DYNAMIC_COLLECTIONS` itère dans l'ordre de la liste, référençants d'abord. **À prouver au ticket 01** par `--dry-run` puis un reset réel. |
+
+## 7. Pièges
+
+- **JSVM** : ES5 (`var`, `function`, pas d'arrow), handler sérialisé isolément → `require(__hooks + "/lib/…")` **dans** le handler. Un champ JSON lu par `record.get()` peut arriver en `[]uint8` (mesuré sur `materiel-delete-guard`) ; non concerné en V1, à reprendre pour les likes.
+- **Chaîne de hooks** : `e.next()` est requis dans les hooks chaînables (`onRecordCreate`, `onRecordUpdateRequest`, `onRecordAfterCreateSuccess`, `onRecordAfterUpdateSuccess`), y compris sur une sortie anticipée. La consigne des notes « ne pas appeler `e.next()` » est fausse et casserait la création/l'édition.
+- **Transaction** : dans un hook exécuté dans la transaction du save, écrire avec `e.app` (transactionnel), pas avec `$app` (risque de deadlock). `$app.save`/`$app.delete` existent dans les hooks *before* du projet, mais l'agrégat en `AfterSuccess` est précisément le cas signalé par le skill.
+- **Opérateurs** : `?=` est cassé dans ce projet ; utiliser `=` pour les relations mono et `~` pour les multi, comme les règles existantes.
+- **Textes** : `max: 0` applique 5000 par défaut ; poser `comment.max = 2000` explicitement.
+- **ADR** : le numéro 0012 est pris ; écrire `docs/adr/0013-recipe-reviews.md`.
+- **Dérive des lignes** : plusieurs références des notes ont bougé (`UserPage`, `GlobalState.openAuthModal`, zones de badges/tri). Ancrer par symbole à l'implémentation.
+- **`getBaseUrl`** : non exporté par `email-templates.js` ; le digest doit soit l'exporter, soit dupliquer le fallback et son log d'erreur.
+- **Probe** : le probe T19 refuse le port 8090 ; toute sonde d'intégration doit tourner sur une copie jetable de `pb_data` (autre port). `.env.local` existe et fournit les comptes superuser/user.
+- **Harnais de test** : le stub n'a pas `getFirstListItem` (utiliser `getList(1, 1, { filter })` ou l'étendre), ignore `expand` (ne pas asserter les records expandus), ne simule pas les règles API (l'écriture refusée dans `recipe_stats` se prouve au probe), et n'applique les uniques que par `defineUniqueIndexes`. Son `authStore` n'a pas `onChange` : piloter l'identité explicitement dans les tests.
+- **Serveur déjà en marche** : une migration ajoutée n'est pas appliquée par l'instance courante ; redémarrer. Ne pas lancer un second `dev:pb` sur 8090.
+- **Suppression de compte** : `recipe_reviews.createdBy` en `cascadeDelete: false` fera refuser la suppression d'un utilisateur qui porte des avis (contrôle applicatif PB, ADR 0010). C'est hors périmètre de la spec ; ne pas le traiter comme un bug.
+
+## 8. Décisions déjà tranchées
+
+- **ADR 0013** pour la feature (0012 occupé par `teams-sync-participant`).
+- **Timestamp de migration** `1794600000` (`1794600000_recipe_reviews_stats.js`) : libre et postérieur au dernier connu.
+- **Application de migration** : redémarrer l'instance PB existante, puis `cd svelte-app && bun run generate-types`.
+- **Hooks** : suivre le skill et les guards existants (`e.next()` obligatoire ; `e.app` pour la sauvegarde d'agrégat en `AfterSuccess`).
+- **Probe** : cible jetable ≠ 8090, conformément au contrat de `probe-t19-materiel-delete.ts`.
+- **Ordre de purge** : `recipe_reviews` et `recipe_stats` en tête de `DYNAMIC_COLLECTIONS`, avant `users` et `recipes`.
+
+Restent ouverts (arbitrage orchestrateur) : l'export de `getBaseUrl` vs duplication dans le digest ; le nom du seam d'orchestration testable du digest ; le sort d'un avis vidé par update ; l'affordance « retirer ma note » ; le seam de rechargement de « mon avis » après login.
+
+## 9. Revue du découpage
+
+- **01** : dépendances correctes. Deux points opérationnels à ajouter au ticket : PB tourne déjà (redémarrer, pas `bun run dev:pb` en parallèle) et `comment.max = 2000` est indispensable (`max: 0` → 5000). `validate-migration` doit rester volontairement aveugle aux deux collections ; ne pas les ajouter à `COLLECTIONS`/`RELATION_FIELDS`.
+- **02** : rien à signaler. Le `require()` de `email-templates.js` depuis un module pur est sûr (aucune exécution de `$app`/`$os` au chargement) ; `escapeHtml` est bien exporté.
+- **03** : trois corrections avant implémentation — (a) `e.next()` obligatoire (contredit la note), (b) `e.app` plutôt que `$app` pour l'agrégat, (c) probe sur copie jetable, pas sur le port 8090. Le hook `authorName` doit tolérer un `createdBy` sans record utilisateur (fallback).
+- **04** : le harnais impose `getList(1,1,…)` pour « mon avis » (pas de `getFirstListItem`), pas d'assertion sur `expand`, et `defineUniqueIndexes` pour le conflit. `hasUniqueFieldError` est privé dans `pb-collection.ts` : choisir exporter ou dupliquer le test à six lignes. La validation contient un placeholder `<nouvelles suites>`.
+- **05** : ticket gros mais déjà tiersé lecture/écriture. Deux contrats à préciser : le rechargement de « mon avis » après login (handler/effet keyé avec garde d'identité, pas un `$effect` qui boucle) et le retrait d'une note existante (étoiles 1–5 sans affordance de remise à zéro). Le `print:hidden` n'est pas un contrat de test composant : le laisser à la passe humaine du ticket 09. `updateRule` n'interdit pas un avis vidé par édition (seul `createRule` le fait) : décision à prendre.
+- **06** : dépendance 04 correcte ; `RecipeCard` n'est utilisé que par la liste, donc le badge ne fuit pas sur le poster. La validation contient un placeholder `<test liste>` ; nommer le test de page.
+- **07** : la fraîcheur du record auth est couverte par le SDK (doc). `PBAuthUser` ne porte pas les nouveaux champs : soit l'étendre, soit lire `pb.authStore.record`. La validation contient un placeholder `<toggle test>`.
+- **08** : trois manques — `getBaseUrl` non exporté ; aucun module/test nommé pour l'orchestration `app` + `mailer` que le ticket demande de factoriser ; critère « cron enregistré » sans commande de vérification. Ajouter aussi la gestion des deux formes d'échec du mailer (`{ ok: false }` et levée de `getSenderAddress`) pour ne pas avancer le curseur à tort.
+- **09** : ajouter `docs/agents/domain.md` à la liste des fichiers (index des ADR, à compléter avec 0013). `AGENTS.md` s'arrête à 0011 (0012 manquant) — dérive préexistante à corriger en housekeeping. Le chemin réel de l'ADR 0004 est `0004-component-tests-ui-contracts.md`. Les points impression/mobile restent humains.
+
+Aucun doublon de ticket ; les recouvrements 01/09 (doc de schéma puis relecture finale) et 03/08 (doc des hooks) sont des dépendances normales, pas des doublons.
+
+## 10. Constats différés
+
+- `?` **`tombstones.pb.js` omet `e.next()` dans ses handlers `AfterDeleteSuccess`.** Cela fonctionne aujourd'hui car il n'y a qu'un handler par collection, mais un second handler serait silencieusement ignoré. À aligner sur le skill lors d'une prochaine touche à ce fichier.
+- **Dette légère (non taggée)** : l'index ADR de `AGENTS.md` s'arrête à 0011 alors que `docs/adr/0012-teams-sync-participant.md` existe ; celui de `docs/agents/domain.md` est à jour. Correction de housekeeping au close.
+- **Dette légère (non taggée)** : la liste « Hooks JSVM actifs » de `docs/pocketbase_collections.md` est plus courte que le tableau des hooks du même document (elle omet `leave-team`, `lookup-user(s)`, `teams-resync`, `teams-owners`, `materiel-delete-guard`, `tombstones`). À corriger opportunément lors de la passe doc des tickets 03/08.
+- `S2` **Digest en production** : le cron exige `ENKA_REVIEW_DIGEST_ENABLED=1`, `ENKA_BASE_URL`, un sender SMTP configuré et un `TZ` de conteneur documenté. À porter dans la checklist de déploiement (1.8 / Dokploy), pas dans ce run.
+- `?` **Suppression de compte** : `recipe_reviews.createdBy` en `cascadeDelete: false` bloque la suppression d'un utilisateur porteur d'avis. La spec l'exclut explicitement ; à rouvrir avec la politique de suppression/anonymisation des comptes.
+
+## 11. Limite de propriété
+
+Le découpage en tickets et les arbitrages restent la propriété de l'orchestrateur. Ce rapport ne modifie ni `spec.md`, ni `implementation-notes.md`, ni les tickets ; il consigne les vérifications, les corrections de faits et les points à trancher.

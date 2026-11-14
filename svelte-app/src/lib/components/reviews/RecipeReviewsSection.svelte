@@ -140,7 +140,12 @@
     >
       {#if averageLabel !== null}
         <span class="flex items-center gap-2" data-role="rating-average">
-          <RatingStars value={average ?? 0} readonly size={16} />
+          <RatingStars
+            value={average ?? 0}
+            readonly
+            size={16}
+            label={`Note moyenne : ${averageLabel} sur 5`}
+          />
           <span class="font-semibold">{averageLabel}/5</span>
           <span data-role="rating-count">
             {stats?.ratingCount ?? 0}

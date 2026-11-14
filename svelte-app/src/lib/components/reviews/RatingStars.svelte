@@ -10,6 +10,8 @@
     disabled?: boolean;
     /** Taille des icônes en pixels. */
     size?: number;
+    /** Libellé accessible de l'affichage lecture seule (défaut dérivé). */
+    label?: string;
     /** Appelé avec la note choisie ; re-cliquer la note courante remet 0. */
     onchange?: (value: number) => void;
   }
@@ -19,11 +21,21 @@
     readonly = false,
     disabled = false,
     size = 20,
+    label,
     onchange,
   }: Props = $props();
 
   const interactive = $derived(!readonly && onchange !== undefined);
   const filledStars = $derived(readonly ? Math.round(value) : value);
+
+  /** Une décimale pour une moyenne, entier pour une note d'avis. */
+  function formatRating(rating: number): string {
+    return Number.isInteger(rating)
+      ? String(rating)
+      : rating.toFixed(1).replace(".", ",");
+  }
+
+  const displayLabel = $derived(label ?? `Note : ${formatRating(value)} sur 5`);
 
   function select(rating: number): void {
     onchange?.(rating === value ? 0 : rating);
@@ -70,7 +82,7 @@
   <span
     class="inline-flex items-center gap-0.5"
     role="img"
-    aria-label={`Note : ${value} sur 5`}
+    aria-label={displayLabel}
   >
     {#each [1, 2, 3, 4, 5] as rating (rating)}
       <Star

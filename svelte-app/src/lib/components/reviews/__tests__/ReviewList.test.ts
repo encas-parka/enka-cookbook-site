@@ -116,6 +116,11 @@ describe("ReviewList — état et contenu", () => {
     const [rated, commentOnly] = items(target);
 
     expect(rated.querySelector("[data-role='review-rating']")).not.toBeNull();
+    expect(
+      rated
+        .querySelector("[data-role='review-rating'] [role='img']")
+        ?.getAttribute("aria-label"),
+    ).toBe("Note : 4 sur 5");
     expect(commentOnly.querySelector("[data-role='review-rating']")).toBeNull();
   });
 });

@@ -178,6 +178,11 @@ describe("RecipeReviewsSection — lecture et identité", () => {
     expect(
       normalize(target.querySelector("[data-role='rating-average']")),
     ).toBe("4,3/5 3 notes");
+    expect(
+      target
+        .querySelector("[data-role='rating-average'] [role='img']")
+        ?.getAttribute("aria-label"),
+    ).toBe("Note moyenne : 4,3 sur 5");
     expect(normalize(target.querySelector("[data-role='review-count']"))).toBe(
       "4 avis",
     );

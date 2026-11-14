@@ -23,5 +23,11 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     setupFiles: ["./src/lib/stores/__tests__/harness/setup.ts"],
+    // Mesure : 155,8 s (forks, défaut Vitest 5) → 121,9 s, 1508 tests verts —
+    // le gain vient du démarrage des workers, pas d'un partage de modules.
+    // Isolation maintenue : `isolate: false` laisse fuiter mocks de module
+    // (`vi.restoreAllMocks` ne les restaure pas) et singletons — 26 fichiers /
+    // 84 tests rouges. Module natif un jour : revenir à `forks`.
+    pool: "threads",
   },
 });

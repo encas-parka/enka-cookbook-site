@@ -108,6 +108,11 @@ Mesures agent : viewport 390×844, `scrollWidth=390`, section de 364 px, moyenne
 3. **Navigateur croisé** — la passe agent est Chromium uniquement ; rejouer les sections 1–9 dans Firefox (ou Safari) si le support multi-navigateur est requis pour la release.
 4. **Modération** — après l'entrée backlog P1, rejouer la suppression d'un avis d'autrui par l'auteur de la recette depuis l'UI (confirmation et toast inclus).
 
+## Logs et scripts
+
+- Scripts de la passe : `.scratch/clickthrough-reviews/` (gitignoré, jetable) — `t1-marion.mjs` (22 contrôles), `t2-ghald.mjs` (23), `t3-mobile-print.mjs` (4), `cleanup.mjs`.
+- Logs : `/tmp/agents/clickthrough-t1.log`, `/tmp/agents/clickthrough-t2.log`, `/tmp/agents/clickthrough-t3.log`, `/tmp/agents/clickthrough-cleanup.log` — **0 `FAIL`** sur les trois passes ; la base est restaurée après le cleanup.
+
 ## Nettoyage
 
 | Artefact | État |

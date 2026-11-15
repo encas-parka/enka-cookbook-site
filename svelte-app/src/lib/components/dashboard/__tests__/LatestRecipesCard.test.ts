@@ -75,6 +75,15 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("LatestRecipesCard", () => {
+  it("rend son titre en h3 sous le titre de la carte", () => {
+    const target = mountSvelte(LatestRecipesCard, {});
+
+    expect(target.querySelector("h3")?.textContent).toContain(
+      "Vos dernières recettes",
+    );
+    expect(target.querySelector("h2")).toBeNull();
+  });
+
   it("filtre l'auteur, trie par updated et plafonne à cinq", () => {
     const recipes = [
       recipe("r1", "Recette A", "2026-01-01T00:00:00.000Z"),

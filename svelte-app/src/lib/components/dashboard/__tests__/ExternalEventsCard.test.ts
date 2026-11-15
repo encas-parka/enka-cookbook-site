@@ -111,6 +111,15 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("ExternalEventsCard", () => {
+  it("rend son titre en h3 sous le titre de la carte", () => {
+    const target = mountCard();
+
+    expect(target.querySelector("h3")?.textContent).toContain(
+      "Tous vos événements",
+    );
+    expect(target.querySelector("h2")).toBeNull();
+  });
+
   it("rend tous les événements et leur compte", () => {
     const target = mountCard();
 
@@ -123,12 +132,12 @@ describe("ExternalEventsCard", () => {
   it("un événement décliné est rendu compact, sans action", () => {
     const target = mountCard();
 
-    const declined = Array.from(
-      target.querySelectorAll<HTMLElement>('[role="button"]'),
-    ).find((card) => card.textContent?.includes("Cantine déclinée"));
+    const declined = target.querySelector<HTMLElement>(
+      `[data-event-id="${DECLINED_EVENT.id}"]`,
+    );
 
-    expect(declined).toBeDefined();
-    expect(declined?.querySelector("button")).toBeNull();
+    expect(declined).not.toBeNull();
+    expect(declined?.querySelector("[data-action]")).toBeNull();
   });
 
   it("le toggle restreint le jeu de données aux invitations externes", () => {

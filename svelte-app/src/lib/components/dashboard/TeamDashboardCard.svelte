@@ -85,7 +85,7 @@
     <!-- === EN-TÊTE IDENTITÉ === -->
     <header class="flex flex-col gap-2">
       <div class="flex flex-wrap items-start justify-between gap-2">
-        <div class="flex min-w-0 flex-wrap gap-2">
+        <div class="flex min-w-0 flex-wrap items-center gap-3">
           <Users class="text-primary size-6 shrink-0 stroke-3" />
           <h2 class="min-w-0 truncate">{team.name}</h2>
           {#if teamCity}

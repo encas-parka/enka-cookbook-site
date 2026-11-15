@@ -84,15 +84,15 @@
     <div class="flex items-center gap-3">
       <Calendar class="text-primary h-6 w-6 stroke-3" />
       <div>
-        <h2 class="card-title mb-1">
+        <h3 class="card-title mb-1">
           {showAllEvents ? "Tous vos événements" : "Invitations externes"}
-        </h2>
+        </h3>
         <p class="text-base-content/60 text-sm" data-subtitle>{subtitle}</p>
       </div>
     </div>
 
     <!-- Actions : toggle invitations + accès à l'historique -->
-    <div class="ms-auto flex flex-wrap items-center gap-1">
+    <div class="ms-auto flex flex-wrap items-center justify-end gap-1">
       {#if teamEvents.length > 0}
         <!-- Expose le jeu de données affiché (tous / externes) : c'est
              l'état du filtre, pas son libellé qui fait contrat. -->

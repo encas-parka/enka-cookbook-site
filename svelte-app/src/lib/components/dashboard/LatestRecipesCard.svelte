@@ -101,10 +101,10 @@
   class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
 >
   <div class="flex items-center justify-between">
-    <h2 class="card-title flex items-center gap-2">
+    <h3 class="card-title flex items-center gap-2">
       <BookOpen class="text-primary h-5 w-5 stroke-3" />
       Vos dernières recettes
-    </h2>
+    </h3>
     <button
       class="btn btn-link btn-sm"
       onclick={viewAllRecipes}

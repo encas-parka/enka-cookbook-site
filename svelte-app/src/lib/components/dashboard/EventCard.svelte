@@ -2,10 +2,10 @@
   import {
     Calendar,
     Users,
+    UserCheck,
     ChefHat,
     ArrowRight,
     Rocket,
-    Edit,
     FileText,
     Image,
     ShoppingCart,
@@ -24,6 +24,7 @@
   import { slide } from "svelte/transition";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import BadgeEventStatus from "../ui/BadgeEventStatus.svelte";
+  import ActionMenu from "../ui/ActionMenu.svelte";
 
   interface Props {
     event: EnrichedEvent;
@@ -45,48 +46,106 @@
 
   const surfaceClass = $derived(
     variant === "row"
-      ? "border-line bg-base-100 group flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors hover:border-accent/60 max-md:shadow-sm"
-      : "bg-base-200/60 hover:bg-base-200 flex cursor-pointer items-start gap-3 rounded-lg p-3 shadow-sm transition-colors",
+      ? "border-line bg-base-100 group relative flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors hover:border-accent/60 max-md:shadow-sm"
+      : "bg-base-200/60 hover:bg-base-200 group relative flex cursor-pointer items-start gap-3 rounded-lg p-3 shadow-sm transition-colors",
+  );
+
+  // `btn-soft` est réservé aux surfaces `base-100` ; la variante carte, posée
+  // sur `base-200/60`, garde l'outline.
+  const actionButtonClass = $derived(
+    variant === "row"
+      ? "btn btn-soft btn-secondary btn-sm"
+      : "btn btn-outline btn-secondary btn-sm",
   );
 
   // Dates dérivées du JSON `date` (fallback : dates des repas)
   const eventDates = $derived(getEventDates(event));
+
+  const dateLabel = $derived.by(() => {
+    const start = event.dateStart || eventDates[0] || "";
+    const end = event.dateEnd || eventDates[eventDates.length - 1] || "";
+    if (!start) return "";
+    if (!end || start === end) return formatDateShort(start);
+    return `${formatDateShort(start)} au ${formatDateShort(end)}`;
+  });
+
+  const teamLabel = $derived(
+    event.teams && event.teams.length > 0
+      ? teamsStore.teamNames(event.teams).join(", ")
+      : "",
+  );
 </script>
 
-<div
-  class="{surfaceClass} {cardClass} @container"
-  onclick={() => navigate(`/event/${event.id}`)}
-  role="button"
-  tabindex="0"
-  title="Voir les détails de {event.name}"
-  onkeydown={(e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      navigate(`/event/${event.id}`);
-    }
-  }}
-  transition:slide
->
-  <div class="min-w-0 flex-1 space-y-4">
-    <div class="flex flex-wrap items-center gap-4">
-      <div class="text-primary truncate text-base font-semibold">
+<div class="{surfaceClass} {cardClass} @container" data-event-id={event.id}>
+  <!-- Surface d'ouverture : elle couvre la carte, les textes sont en
+       `pointer-events-none` et les actions passent au-dessus (z-10). -->
+  <button
+    type="button"
+    class="focus-visible:ring-accent/60 absolute inset-0 z-0 cursor-pointer rounded-lg border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:outline-none"
+    aria-label="Voir les détails de {event.name}"
+    title="Voir les détails de {event.name}"
+    onclick={() => navigate(`/event/${event.id}`)}
+  ></button>
+
+  <div class="pointer-events-none relative flex min-w-0 flex-1 flex-col gap-6">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div
+        class="text-primary min-w-0 truncate text-base font-semibold"
+        title={event.name}
+      >
         {event.name}
       </div>
-      <div class="badge h-auto font-medium">
-        {#if eventDates.length > 1 && event.dateStart && event.dateEnd}
+
+      {#if dateLabel}
+        <div
+          class="flex shrink-0 items-center gap-2 font-medium"
+          data-role="event-date"
+        >
           <Calendar class="h-4 w-4" />
-          {formatDateShort(event.dateStart)} au {formatDateShort(event.dateEnd)}
-        {:else if event.dateStart}
-          <Calendar class="h-4 w-4" />
-          {formatDateShort(event.dateStart)}
-        {/if}
-      </div>
+          {dateLabel}
+        </div>
+      {/if}
 
       <BadgeEventStatus
         status={event.status}
         size="badge-sm"
-        class="badge-outline font-medium"
+        class="badge-outline shrink-0 font-medium"
       />
+
+      {#if !compact}
+        <div
+          class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+        >
+          {#if teamLabel}
+            <div
+              class="text-base-content/90 flex min-w-0 items-center gap-1 font-medium"
+            >
+              <Users class="h-3 w-3 shrink-0 stroke-3" />
+              <span class="truncate" title={teamLabel}>{teamLabel}</span>
+            </div>
+          {/if}
+
+          {#if event.contributors && event.contributors.length > 0}
+            {@const acceptedCount = event.contributors.filter(
+              (c) => c.status === "accepted",
+            ).length}
+            <div class="text-base-content/90 flex items-center gap-1">
+              <UserCheck class="h-3 w-3 shrink-0" />
+              <span
+                >{acceptedCount} participant{acceptedCount > 1 ? "s" : ""}</span
+              >
+              {#if event.minContrib != null}
+                <span>({event.minContrib} requis)</span>
+              {/if}
+            </div>
+          {/if}
+
+          <div class="text-base-content/70 flex items-center gap-1">
+            <ChefHat class="h-3 w-3 shrink-0" />
+            <span>{getMealsCount(event)} repas</span>
+          </div>
+        </div>
+      {/if}
 
       {#if contributorStatus === "invited"}
         <div class="badge badge-lg badge-info ms-auto h-auto">
@@ -102,120 +161,79 @@
     </div>
 
     {#if !compact}
-      <!-- Métadonnées -->
       <div
-        class="text-base-content/70 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+        class="pointer-events-none relative z-10 flex flex-wrap justify-end gap-2"
       >
-        {#if event.teams && event.teams.length > 0}
-          <div class="text-primary flex items-center gap-1 font-semibold">
-            <Users class="h-3 w-3 stroke-3" />
-            <span>{teamsStore.teamNames(event.teams).join(", ")}</span>
-          </div>
-        {/if}
-
-        {#if event.contributors && event.contributors.length > 0}
-          {@const acceptedCount = event.contributors.filter(
-            (c) => c.status === "accepted",
-          ).length}
-          <div class="text-base-content/90 flex items-center gap-1">
-            <Users class="h-3 w-3" />
-            <span
-              >{acceptedCount} participant{acceptedCount > 1 ? "s" : ""}</span
-            >
-            <span>({event.minContrib} requis)</span>
-          </div>
-        {/if}
-
-        <div class="flex items-center gap-1">
-          <ChefHat class="h-3 w-3" />
-          <span>{getMealsCount(event)} repas</span>
-        </div>
-      </div>
-
-      <!-- Actions -->
-      <div class="mt-6 flex flex-wrap justify-center gap-2 sm:justify-end">
         <button
-          class="btn btn-outline btn-secondary btn-sm"
-          data-action="edit"
-          onclick={(e) => {
-            e.stopPropagation();
-            navigate(`/event/${event.id}`);
-          }}
-        >
-          <Edit class="size-4 @max-xs:size-3" />
-          Éditer
-        </button>
-
-        <button
-          class="btn btn-outline btn-secondary btn-sm"
-          onclick={(e) => {
-            e.stopPropagation();
-            navigate(`/event/${event.id}/recipes`);
-          }}
+          class="pointer-events-auto {actionButtonClass}"
+          data-action="recipes"
+          onclick={() => navigate(`/event/${event.id}/recipes`)}
         >
           <FileText class="size-4 @max-xs:size-3" />
           Recettes ({getTotalRecipes(event)})
         </button>
 
         <button
-          class="btn btn-outline btn-secondary btn-sm"
-          onclick={(e) => {
-            e.stopPropagation();
-            navigate(`/event/${event.id}/products`);
-          }}
+          class="pointer-events-auto {actionButtonClass}"
+          data-action="products"
+          onclick={() => navigate(`/event/${event.id}/products`)}
         >
           <ShoppingCart class="size-4 @max-xs:size-3" />
           Produits
         </button>
 
         <button
-          class="btn btn-outline btn-secondary btn-sm"
-          onclick={(e) => {
-            e.stopPropagation();
-            navigate(`/event/${event.id}/posters`);
-          }}
-        >
-          <Image class="size-4 @max-xs:size-3" />
-          Affiches
-        </button>
-
-        <button
-          class="btn btn-outline btn-secondary btn-sm"
-          onclick={(e) => {
-            e.stopPropagation();
-            navigate(`/event/${event.id}/documents`);
-          }}
-        >
-          <FileText class="size-4 @max-xs:size-3" />
-          Documents
-        </button>
-
-        <button
-          class="btn btn-outline btn-secondary btn-sm"
-          onclick={(e) => {
-            e.stopPropagation();
-            navigate(`/event/${event.id}/todos`);
-          }}
+          class="pointer-events-auto {actionButtonClass}"
+          data-action="todos"
+          onclick={() => navigate(`/event/${event.id}/todos`)}
         >
           <ListTodo class="size-4 @max-xs:size-3" />
           Tâches
         </button>
 
         <button
-          class="btn btn-outline btn-secondary btn-sm"
-          onclick={(e) => {
-            e.stopPropagation();
-            navigate(`/event/${event.id}/materiel`);
-          }}
+          class="pointer-events-auto {actionButtonClass}"
+          data-action="materiel"
+          onclick={() => navigate(`/event/${event.id}/materiel`)}
         >
           <Package class="size-4 @max-xs:size-3" />
           Matériel
         </button>
+
+        <ActionMenu label="Plus d'actions" triggerClass={actionButtonClass}>
+          {#snippet items(close)}
+            <li>
+              <button
+                data-action="posters"
+                onclick={() => {
+                  close();
+                  navigate(`/event/${event.id}/posters`);
+                }}
+              >
+                <Image class="size-4" />
+                Affiches
+              </button>
+            </li>
+            <li>
+              <button
+                data-action="documents"
+                onclick={() => {
+                  close();
+                  navigate(`/event/${event.id}/documents`);
+                }}
+              >
+                <FileText class="size-4" />
+                Documents
+              </button>
+            </li>
+          {/snippet}
+        </ActionMenu>
       </div>
     {/if}
   </div>
 
   <ArrowRight
-    class="mt-1 h-4 w-4 shrink-0 opacity-40 transition-transform group-hover:translate-x-0.5 group-hover:opacity-70"
+    class="pointer-events-none mt-1 h-4 w-4 shrink-0 opacity-40 transition-transform group-hover:translate-x-0.5 group-hover:opacity-70"
+    aria-hidden="true"
   />
 </div>

@@ -22,6 +22,7 @@ vi.mock("$lib/utils/share-utils", () => ({
 }));
 
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { flushSync } from "svelte";
 import type { EnrichedMaterielLoan } from "$lib/types/materiel.types";
 import { addCalendarDays, todayInputDate } from "$lib/utils/date-helpers";
 import LoanCard from "../LoanCard.svelte";
@@ -209,6 +210,26 @@ describe("LoanCard — actions par phase", () => {
     expect(getByText(target, "button", "Vue détaillée →")).toBeTruthy();
     expect(getByText(target, "button", "Supprimer")).toBeTruthy();
     expect(exportButton(target)).toBeNull();
+  });
+
+  it("le menu secondaire se ferme après suppression", () => {
+    const onDelete = vi.fn();
+    const target = mountCard(makeLoan({ status: "canceled" }), {
+      onEdit: vi.fn(),
+      onDelete,
+    });
+    const details = target.querySelector<HTMLDetailsElement>("details");
+    if (!details) throw new Error("Menu introuvable");
+
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    flushSync();
+
+    getByText(target, "button", "Supprimer").click();
+    flushSync();
+
+    expect(onDelete).toHaveBeenCalledWith("loan-a");
+    expect(details.open).toBe(false);
   });
 
   it("sans onViewReservation : « Vue détaillée » retombe sur onEdit", () => {

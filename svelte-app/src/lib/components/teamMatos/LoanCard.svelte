@@ -16,7 +16,6 @@
     ClockArrowUp,
     ClockFading,
     Download,
-    Ellipsis,
     Link,
     Pencil,
     Trash2,
@@ -38,6 +37,7 @@
     type LoanPhase,
   } from "$lib/utils/loan-lifecycle";
   import { getLoanPhaseConfig } from "$lib/utils/materiel.utils";
+  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
 
   interface Props {
     loan: EnrichedMaterielLoan;
@@ -340,25 +340,22 @@
       {/each}
 
       {#if policy.canDelete && onDelete}
-        <details class="dropdown dropdown-end">
-          <summary
-            class="btn btn-ghost btn-sm"
-            aria-label="Autres actions"
-            title="Autres actions"
-          >
-            <Ellipsis size={16} />
-          </summary>
-          <ul
-            class="menu dropdown-content bg-base-100 rounded-box z-10 w-52 p-2 shadow"
-          >
+        <ActionMenu label="Autres actions">
+          {#snippet items(close)}
             <li>
-              <button class="text-error" onclick={() => onDelete?.(loan.id)}>
+              <button
+                class="text-error"
+                onclick={() => {
+                  close();
+                  onDelete?.(loan.id);
+                }}
+              >
                 <Trash2 size={16} />
                 Supprimer
               </button>
             </li>
-          </ul>
-        </details>
+          {/snippet}
+        </ActionMenu>
       {/if}
     </div>
   </div>

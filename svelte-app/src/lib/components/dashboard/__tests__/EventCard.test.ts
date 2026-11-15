@@ -2,6 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { flushSync } from "svelte";
+import { formatDateShort } from "$lib/utils/products-display";
 
 const navigateMock = vi.hoisted(() => vi.fn());
 const teamsStoreMock = vi.hoisted(() => ({
@@ -15,22 +17,45 @@ vi.mock("$lib/stores/TeamsStore.svelte", () => ({
 
 import EventCard from "../EventCard.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
-import { makeEvent } from "$lib/stores/__tests__/harness/fixtures";
+import {
+  makeEvent,
+  TEST_USER_ID,
+} from "$lib/stores/__tests__/harness/fixtures";
 
+const TEAM_ID = "t12team00000001";
 const EVENT = makeEvent({
   name: "Cantine déclinée",
   dateStart: "2026-11-20",
   dateEnd: "2026-11-21",
 });
 
+function overlay(target: HTMLElement): HTMLButtonElement {
+  const button = target.querySelector<HTMLButtonElement>(
+    'button[aria-label="Voir les détails de Cantine déclinée"]',
+  );
+  if (!button) throw new Error("Bouton d'ouverture introuvable");
+  return button;
+}
+
+function openMenu(target: HTMLElement): HTMLDetailsElement {
+  const details = target.querySelector<HTMLDetailsElement>("details");
+  if (!details) throw new Error("Menu introuvable");
+
+  details.open = true;
+  details.dispatchEvent(new Event("toggle"));
+  flushSync();
+  return details;
+}
+
 beforeEach(() => {
   navigateMock.mockClear();
+  teamsStoreMock.teamNames.mockReturnValue(["Team One"]);
 });
 
 afterEach(() => cleanupSvelte());
 
 describe("EventCard", () => {
-  it("compact + décliné : titre et aucune action", () => {
+  it("compact + décliné : titre, ouverture, aucune action", () => {
     const target = mountSvelte(EventCard, {
       event: EVENT,
       variant: "row",
@@ -39,40 +64,100 @@ describe("EventCard", () => {
     });
 
     expect(target.textContent).toContain("Cantine déclinée");
-    expect(target.querySelector("button")).toBeNull();
+    expect(overlay(target)).not.toBeNull();
+    expect(target.querySelector("[data-action]")).toBeNull();
   });
 
-  it("complet : les actions sont rendues et l'édition navigue sans propager le clic", () => {
-    const target = mountSvelte(EventCard, {
-      event: EVENT,
-      variant: "row",
-      contributorStatus: null,
-    });
+  it("n'expose plus role=button sur le conteneur", () => {
+    const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
 
-    const edit = target.querySelector<HTMLButtonElement>(
-      'button[data-action="edit"]',
-    );
-    if (!edit) throw new Error("Action d'édition introuvable");
-    edit.click();
-
-    expect(navigateMock).toHaveBeenCalledTimes(1);
-    expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}`);
+    expect(target.querySelector('[role="button"]')).toBeNull();
+    expect(overlay(target)).not.toBeNull();
   });
 
-  it("invité : la carte garde ses actions (variante complète)", () => {
+  it("affiche la plage de dates sans dépendre des repas", () => {
+    const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
+    const date = target.querySelector('[data-role="event-date"]');
+
+    expect(date?.textContent).toContain(formatDateShort("2026-11-20"));
+    expect(date?.textContent).toContain(formatDateShort("2026-11-21"));
+  });
+
+  it("n'affiche pas de badge de date quand l'événement n'a pas de date", () => {
     const target = mountSvelte(EventCard, {
-      event: EVENT,
+      event: makeEvent({ name: "Sans date" }),
       variant: "row",
-      contributorStatus: "invited",
     });
 
-    expect(target.querySelector('button[data-action="edit"]')).not.toBeNull();
+    expect(target.querySelector('[data-role="event-date"]')).toBeNull();
+  });
+
+  it("rend les métadonnées sur la ligne d'identité", () => {
+    const event = makeEvent({
+      name: "Cantine",
+      teams: [TEAM_ID],
+      contributors: [
+        {
+          id: TEST_USER_ID,
+          status: "accepted",
+          invitedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      minContrib: 2,
+    });
+
+    const target = mountSvelte(EventCard, { event, variant: "row" });
+    const text = target.textContent ?? "";
+
+    expect(text).toContain("Team One");
+    expect(text).toContain("1 participant");
+    expect(text).toContain("(2 requis)");
+    expect(text).toContain("0 repas");
+  });
+
+  it("ne rend pas « requis » quand minContrib est absent", () => {
+    const event = makeEvent({
+      name: "Cantine",
+      contributors: [
+        {
+          id: TEST_USER_ID,
+          status: "accepted",
+          invitedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+
+    const target = mountSvelte(EventCard, { event, variant: "row" });
+
+    expect(target.textContent).not.toContain(" requis)");
+  });
+
+  it("les actions visibles naviguent vers leur sous-page", () => {
+    const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
+
+    target.querySelector<HTMLButtonElement>('[data-action="recipes"]')?.click();
+
+    expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}/recipes`);
+  });
+
+  it("le menu Plus contient Affiches et Documents et se ferme après une action", () => {
+    const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
+    const details = openMenu(target);
+
+    expect(target.querySelector('[data-action="posters"]')).not.toBeNull();
+    expect(target.querySelector('[data-action="documents"]')).not.toBeNull();
+
+    target.querySelector<HTMLButtonElement>('[data-action="posters"]')?.click();
+    flushSync();
+
+    expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}/posters`);
+    expect(details.open).toBe(false);
   });
 
   it("clic carte : navigation vers le détail", () => {
     const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
 
-    target.querySelector<HTMLElement>('[role="button"]')?.click();
+    overlay(target).click();
 
     expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}`);
   });

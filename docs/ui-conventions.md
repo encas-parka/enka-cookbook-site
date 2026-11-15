@@ -358,6 +358,16 @@ valeur dépend du fond du parent.
 - Un seul CTA plein par zone ; les actions secondaires restent `ghost` ou
   `link`.
 
+### Menus d'actions
+
+Un menu secondaire (« … ») passe par `ActionMenu.svelte` : `<details>` +
+`summary` pour le disclosure, et l'attachement `dismissable` pour fermer sur
+clic extérieur ou `Échap`, avec retour du focus au déclencheur. Les entrées
+reçoivent `close` du snippet et l'appellent avant leur action. L'attachement
+est le seam Svelte 5 (`{@attach}`), pas un `$effect` avec listeners ; il est
+réutilisable seul (HeaderNav, popovers) et ne suppose ni `<details>` ni
+DaisyUI.
+
 ### Facettes
 
 Un groupe de facettes multi-sélection suit la grammaire de `FilterChips` :
@@ -388,13 +398,20 @@ Six dialectes coexistent, à migrer **au contact** plutôt qu'en passe globale :
 
 Première surface migrée : `DashboardPage` et ses cartes (`ActionCard`,
 `TeamDashboardCard`). Le dashboard personnel est une N1 unique
-(`DashboardActivityCard`) sans titre, avec trois sections N2 : événements,
-recettes et documents récents ; `ExternalEventsCard`, `LatestRecipesCard` et
-`DocQuickAccess` sont des contenus de section, pas des cartes. `DocQuickAccess`
-sans `teamId` liste les documents de toutes les équipes et affiche le contexte
-(événement / équipe) en badge. `EventCard` expose une variante `row` (N3) et un
-mode `compact` pour les invitations déclinées ; `DocCard` expose une variante
-`row`. Leur défaut `card` reste en place pour les pages listes.
+(`DashboardActivityCard`) avec un en-tête `h2` « Vos activités » et un lien
+« Mon compte » vers `/dashboard/user` ; ses trois sections N2 sont en `h3` :
+événements en pleine largeur, puis documents récents et recettes en deux
+colonnes. `ExternalEventsCard`, `LatestRecipesCard` et `DocQuickAccess` sont des
+contenus de section, pas des cartes. `DocQuickAccess` sans `teamId` liste les
+documents de toutes les équipes et affiche le contexte (événement / équipe) en
+badge. `EventCard` expose une variante `row` (N3), un mode `compact` pour les
+invitations déclinées et suit l'invariant 9 (bouton d'ouverture superposé,
+actions au-dessus) ; `DocCard` expose une variante `row`. Leur défaut `card`
+reste en place pour les pages listes.
+
+La liste d'événements personnelle n'est pas plafonnée : elle est seule sur sa
+ligne, donc son volume n'écrase aucune colonne. Le plafonnement reste propre
+aux sections qui partagent une rangée (carte équipe).
 
 ### Carte équipe (`TeamDashboardCard`)
 

@@ -11,8 +11,16 @@ const items = createRawSnippet(() => ({
     '<li><button type="button" data-action="test">Tester</button></li>',
 }));
 
-function mountMenu(): HTMLElement {
-  return mountSvelte(ActionMenu, { label: "Plus d'actions", items });
+const customTrigger = createRawSnippet(() => ({
+  render: () => '<span data-trigger="custom">Onglets</span>',
+}));
+
+function mountMenu(overrides: Record<string, unknown> = {}): HTMLElement {
+  return mountSvelte(ActionMenu, {
+    label: "Plus d'actions",
+    items,
+    ...overrides,
+  });
 }
 
 function openMenu(target: HTMLElement): HTMLDetailsElement {
@@ -63,5 +71,22 @@ describe("ActionMenu", () => {
 
     expect(details.open).toBe(false);
     expect(document.activeElement).toBe(summary);
+  });
+
+  it("accepte un déclencheur personnalisé sans aria-label", () => {
+    const target = mountMenu({ trigger: customTrigger, label: undefined });
+    const summary = target.querySelector("summary");
+
+    expect(target.querySelector('[data-trigger="custom"]')).not.toBeNull();
+    expect(summary?.hasAttribute("aria-label")).toBe(false);
+  });
+
+  it("applique l'ancrage et la classe du menu", () => {
+    const target = mountMenu({ align: "center", menuClass: "w-48" });
+
+    expect(
+      target.querySelector("details")?.classList.contains("dropdown-center"),
+    ).toBe(true);
+    expect(target.querySelector("ul")?.classList.contains("w-48")).toBe(true);
   });
 });

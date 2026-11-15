@@ -1,0 +1,141 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, it, expect, afterEach, vi } from "vitest";
+
+const globalStateMock = vi.hoisted(() => ({
+  isAuthenticated: true,
+  isDesktop: false,
+  userId: "user1",
+  user: { name: "Test", email: "test@example.org" },
+  userTeams: [] as string[],
+  logout: vi.fn(),
+  openAuthModal: vi.fn(),
+}));
+
+const navBarStoreMock = vi.hoisted(() => ({
+  title: "Dashboard",
+  actions: undefined as unknown,
+}));
+
+const recipesStoreMock = vi.hoisted(() => ({
+  forceReloadAllRecipes: vi.fn(() => Promise.resolve()),
+}));
+
+const eventsStoreMock = vi.hoisted(() => ({
+  getEventById: vi.fn(() => null),
+  getUpcomingEventsForUser: vi.fn(() => []),
+}));
+
+const teamsStoreMock = vi.hoisted(() => ({
+  myTeams: [] as unknown[],
+  getTeamById: vi.fn(() => null),
+}));
+
+vi.mock("$lib/router", () => ({
+  p: (path: string) => path,
+  navigate: vi.fn(),
+  route: { pathname: "/dashboard", params: {} },
+}));
+vi.mock("$lib/utils/storesReload", () => ({ refreshAllStores: vi.fn() }));
+vi.mock("$lib/services/toast.service.svelte", () => ({
+  toastService: { error: vi.fn() },
+}));
+vi.mock("$lib/utils/report-read-error", () => ({ reportReadError: vi.fn() }));
+vi.mock("$lib/stores/GlobalState.svelte", () => ({
+  globalState: globalStateMock,
+}));
+vi.mock("$lib/stores/NavBarStore.svelte", () => ({
+  navBarStore: navBarStoreMock,
+}));
+vi.mock("$lib/stores/RecipesStore.svelte", () => ({
+  recipesStore: recipesStoreMock,
+}));
+vi.mock("$lib/stores/EventsStore.svelte", () => ({
+  eventsStore: eventsStoreMock,
+}));
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: teamsStoreMock,
+}));
+
+import HeaderNav from "../HeaderNav.svelte";
+import { flushSync } from "svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+
+function userMenu(target: HTMLElement): HTMLDetailsElement {
+  const details = target.querySelector<HTMLDetailsElement>(
+    "details.dropdown-end",
+  );
+  if (!details) throw new Error("Menu utilisateur introuvable");
+  return details;
+}
+
+/** jsdom ne déclenche pas `toggle` au clic : on pose l'état puis on notifie. */
+function openMenu(details: HTMLDetailsElement): void {
+  details.open = true;
+  details.dispatchEvent(new Event("toggle"));
+  flushSync();
+}
+
+afterEach(() => cleanupSvelte());
+
+describe("HeaderNav", () => {
+  it("n'expose plus role=button ni tabindex sur les déclencheurs", () => {
+    const target = mountSvelte(HeaderNav, {});
+
+    expect(target.querySelector('[role="button"]')).toBeNull();
+    expect(target.querySelector('[tabindex="0"]')).toBeNull();
+    expect(target.querySelectorAll("summary").length).toBeGreaterThan(0);
+  });
+
+  it("ferme le menu utilisateur sur Échap et rend le focus", () => {
+    const target = mountSvelte(HeaderNav, {});
+    const details = userMenu(target);
+    openMenu(details);
+    const summary = details.querySelector("summary");
+
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    flushSync();
+
+    expect(details.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+  });
+
+  it("ferme le menu utilisateur sur un clic extérieur", () => {
+    const target = mountSvelte(HeaderNav, {});
+    const details = userMenu(target);
+    openMenu(details);
+
+    document.body.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true }),
+    );
+    flushSync();
+
+    expect(details.open).toBe(false);
+  });
+
+  it("referme le menu après une action de navigation", () => {
+    const target = mountSvelte(HeaderNav, {});
+    target.addEventListener("click", (event) => event.preventDefault(), true);
+    const details = userMenu(target);
+    openMenu(details);
+
+    const link = details.querySelector<HTMLAnchorElement>(
+      'a[href="/dashboard/user"]',
+    );
+    expect(link).not.toBeNull();
+
+    link!.click();
+    flushSync();
+
+    expect(details.open).toBe(false);
+  });
+
+  it("ancre le menu utilisateur à droite", () => {
+    const target = mountSvelte(HeaderNav, {});
+
+    expect(userMenu(target).classList.contains("dropdown-end")).toBe(true);
+  });
+});

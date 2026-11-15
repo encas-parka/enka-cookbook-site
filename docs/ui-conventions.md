@@ -366,7 +366,18 @@ clic extérieur et sur `Échap`. `Échap` rend le focus au déclencheur ; un cli
 extérieur le laisse où l'utilisateur l'a posé. Les entrées reçoivent `close`
 du snippet et l'appellent avant leur action. L'attachement est le seam Svelte 5
 (`{@attach}`), pas un `$effect` avec listeners ; il est réutilisable seul
-(HeaderNav, popovers) et ne suppose ni `<details>` ni DaisyUI.
+(popovers) et ne suppose ni `<details>` ni DaisyUI.
+
+Le déclencheur n'est pas forcément un « … » : `trigger` reçoit un snippet
+(avatar du menu utilisateur, libellé d'onglet) et `align` choisit l'ancrage
+(`start`, `center`, `end`). Quand le déclencheur porte du texte visible, on
+omet `label` — le contenu fait le nom accessible ; `label` est requis pour une
+icône seule. L'ancrage se choisit par position, pas par bascule automatique :
+un menu centré sous un déclencheur centré (`center`) et un menu de bord droit
+(`end`) tiennent à 320 px, alors que `start` et `end` y débordent.
+
+`HeaderNav` consomme ce composant pour ses trois menus ; les autres `.dropdown`
+CSS-focus des pages restent à migrer au contact.
 
 ### Facettes
 

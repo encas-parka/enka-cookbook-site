@@ -14,6 +14,7 @@
     getEventTabPath,
   } from "./eventEdit/event-tabs-config";
   import InstallButton from "./ui/InstallButton.svelte";
+  import ActionMenu from "./ui/ActionMenu.svelte";
 
   import {
     BookOpenIcon,
@@ -33,7 +34,6 @@
 
   import { formatDateShort } from "$lib/utils/products-display";
 
-  let showDropdown = $state(false);
   let isReloading = $state(false);
   let isRefreshingAll = $state(false);
 
@@ -215,18 +215,6 @@
     return "/dashboard/loans";
   }
 
-  function toggleDropdown() {
-    showDropdown = !showDropdown;
-  }
-
-  function closeDropdown() {
-    showDropdown = false;
-  }
-
-  function closeAllCssDropdowns() {
-    (document.activeElement as HTMLElement)?.blur();
-  }
-
   async function handleLogout() {
     try {
       await globalState.logout();
@@ -246,7 +234,6 @@
     isReloading = true;
     try {
       await recipesStore.forceReloadAllRecipes();
-      closeDropdown();
     } catch (error) {
       reportReadError(error, { context: "HeaderNav.reloadRecipes" });
     } finally {
@@ -265,7 +252,6 @@
         console.log(
           "[HeaderNav] Tous les stores ont été rechargés avec succès",
         );
-        closeDropdown();
       } else {
         console.error(
           "[HeaderNav] Erreur lors du rechargement des stores:",
@@ -279,21 +265,6 @@
       isRefreshingAll = false;
     }
   }
-
-  // Fermer le dropdown au clic extérieur
-  function handleClickOutside(event: MouseEvent) {
-    const target = event.target as HTMLElement;
-    if (!target.closest(".svelte-user-dropdown")) {
-      closeDropdown();
-    }
-  }
-
-  $effect(() => {
-    if (showDropdown) {
-      document.addEventListener("click", handleClickOutside);
-      return () => document.removeEventListener("click", handleClickOutside);
-    }
-  });
 </script>
 
 <div
@@ -326,24 +297,24 @@
   </div>
 
   <!-- navbar-center : onglet actif + dropdown des autres routes -->
-  <div class="navbar-center mx-auto min-w-0 flex-1 items-center px-2">
+  <div
+    class="navbar-center mx-auto min-w-0 flex-1 items-center justify-center px-2"
+  >
     {#if eventContext && eventActiveTab}
-      <div class="dropdown mx-auto">
-        <div
-          tabindex="0"
-          role="button"
-          class="btn btn-ghost font-family-fredoka max-sm:btn-sm gap-2 font-bold uppercase"
-        >
+      <ActionMenu
+        triggerClass="btn btn-ghost font-family-fredoka max-sm:btn-sm gap-2 font-bold uppercase"
+        menuClass="w-48 mt-3 border border-base-200"
+        align="center"
+      >
+        {#snippet trigger()}
           {#if globalState.isDesktop && eventTitle}
             <span class="max-w-28 truncate opacity-70">{eventTitle}</span>
             <span class="text-xs opacity-40">›</span>
           {/if}
           <span class="opacity-80">{eventActiveTab.label}</span>
           <ChevronDown class="size-4 opacity-50" />
-        </div>
-        <ul
-          class="menu dropdown-content border-base-200 bg-base-100 z-1 mt-3 w-48 rounded-xl border p-2 font-medium shadow-xl"
-        >
+        {/snippet}
+        {#snippet items(close)}
           {#each eventOtherTabs as tab (tab.relativePath)}
             {@const TabIcon = tab.icon}
             <li>
@@ -353,23 +324,23 @@
                   eventContext.eventId,
                   eventContext.basePath,
                 )}
-                onclick={closeAllCssDropdowns}
+                onclick={close}
               >
                 <TabIcon class="size-4" />
                 {tab.label}
               </a>
             </li>
           {/each}
-        </ul>
-      </div>
+        {/snippet}
+      </ActionMenu>
     {:else if context?.type === "materiel" || context?.type === "loans"}
-      <!-- Dropdown Inventaire/Réservations avec nom d'équipe (pattern events) -->
-      <div class="dropdown mx-auto">
-        <div
-          tabindex="0"
-          role="button"
-          class="btn btn-ghost font-family-fredoka max-sm:btn-sm gap-2 font-bold uppercase"
-        >
+      <!-- Inventaire / Réservations, avec le nom d'équipe (pattern events) -->
+      <ActionMenu
+        triggerClass="btn btn-ghost font-family-fredoka max-sm:btn-sm gap-2 font-bold uppercase"
+        menuClass="w-48 mt-3 border border-base-200"
+        align="center"
+      >
+        {#snippet trigger()}
           {#if globalState.isDesktop && matosTeamName}
             <span class="max-w-28 truncate opacity-70">{matosTeamName}</span>
             <span class="text-xs opacity-40">›</span>
@@ -378,27 +349,25 @@
             {context?.type === "loans" ? "Réservations" : "Inventaire"}
           </span>
           <ChevronDown class="size-4 opacity-50" />
-        </div>
-        <ul
-          class="menu dropdown-content border-base-200 bg-base-100 z-1 mt-3 w-48 rounded-xl border p-2 shadow-xl"
-        >
+        {/snippet}
+        {#snippet items(close)}
           {#if context?.type === "loans"}
             <li>
-              <a href={getMaterielPath()} onclick={closeAllCssDropdowns}>
+              <a href={getMaterielPath()} onclick={close}>
                 <Package class="size-4" />
                 Inventaire
               </a>
             </li>
           {:else}
             <li>
-              <a href={getLoansPath()} onclick={closeAllCssDropdowns}>
+              <a href={getLoansPath()} onclick={close}>
                 <Users class="size-4" />
                 Réservations
               </a>
             </li>
           {/if}
-        </ul>
-      </div>
+        {/snippet}
+      </ActionMenu>
     {:else if context?.type === "documentEdit"}
       <span class="btn btn-ghost btn-sm font-medium">Documents</span>
     {:else if navBarStore.title}
@@ -421,21 +390,20 @@
 
     <!-- User dropdown -->
     {#if globalState.isAuthenticated}
-      <div class="dropdown dropdown-end">
-        <div
-          tabindex="0"
-          role="button"
-          class="btn avatar btn-circle border-primary/20 bg-primary/10 btn-ghost text-primary sm:btn-sm border"
-        >
+      <ActionMenu
+        label="Menu utilisateur"
+        triggerClass="btn avatar btn-circle border-primary/20 bg-primary/10 btn-ghost text-primary sm:btn-sm border"
+        menuClass="w-60 mt-3 border border-base-200"
+      >
+        {#snippet trigger()}
           <div
             class="flex w-10 items-center justify-center rounded-full text-lg font-bold"
           >
             {globalState.user?.name?.charAt(0).toUpperCase() || "U"}
           </div>
-        </div>
-        <ul
-          class="menu dropdown-content border-base-200 bg-base-100 z-1 mt-3 w-60 rounded-xl border p-2 shadow-xl"
-        >
+        {/snippet}
+
+        {#snippet items(close)}
           <!-- Email -->
           <li class="border-base-100 mb-1 border-b px-4 py-2">
             <span
@@ -450,7 +418,7 @@
             <a
               href={p("/dashboard")}
               class="flex items-center gap-2"
-              onclick={closeAllCssDropdowns}
+              onclick={close}
             >
               <LayoutDashboardIcon class="size-4" /> Dashboard
             </a>
@@ -459,7 +427,7 @@
             <a
               href={p("/dashboard/user")}
               class="flex items-center gap-2"
-              onclick={closeAllCssDropdowns}
+              onclick={close}
             >
               <UserIcon class="size-4" /> Mon compte
             </a>
@@ -471,7 +439,7 @@
             <a
               href={p("/dashboard/eventCreate")}
               class="flex items-center gap-2"
-              onclick={closeAllCssDropdowns}
+              onclick={close}
             >
               <PlusIcon class="size-4" /> Nouvel événement
             </a>
@@ -480,7 +448,7 @@
             <a
               href={p("/recipe/new")}
               class="flex items-center gap-2"
-              onclick={closeAllCssDropdowns}
+              onclick={close}
             >
               <PlusIcon class="size-4" /> Nouvelle recette
             </a>
@@ -489,7 +457,7 @@
             <a
               href={p("/recipe")}
               class="flex items-center gap-2"
-              onclick={closeAllCssDropdowns}
+              onclick={close}
             >
               <BookOpenIcon class="size-4" /> Recettes
             </a>
@@ -508,7 +476,7 @@
                 <a
                   href={`/event/${event.id}`}
                   class="flex items-center gap-2"
-                  onclick={closeAllCssDropdowns}
+                  onclick={close}
                 >
                   <Calendar class="size-4 shrink-0 opacity-60" />
                   <div class="flex min-w-0 flex-col gap-0.5">
@@ -530,7 +498,10 @@
           <li class="border-base-100 my-1 border-t"></li>
           <li>
             <button
-              onclick={handleReloadRecipes}
+              onclick={async () => {
+                await handleReloadRecipes();
+                close();
+              }}
               disabled={isReloading}
               class="disabled:opacity-50"
             >
@@ -544,7 +515,10 @@
           {#if isDev}
             <li>
               <button
-                onclick={handleRefreshAllStores}
+                onclick={async () => {
+                  await handleRefreshAllStores();
+                  close();
+                }}
                 disabled={isRefreshingAll}
                 class="text-info disabled:opacity-50"
               >
@@ -563,8 +537,8 @@
               ><LogOutIcon class="size-4" /> Se déconnecter</button
             >
           </li>
-        </ul>
-      </div>
+        {/snippet}
+      </ActionMenu>
     {:else}
       <button class="btn btn-primary sm:btn-sm shadow-md" onclick={handleLogin}>
         <LogInIcon class="size-4" />

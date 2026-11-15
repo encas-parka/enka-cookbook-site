@@ -1,7 +1,0 @@
-> Backlog — ouvert tant que ce fichier existe. Supprimer quand implémenté ou rejeté (l'historique git est l'archive).
-
-Tag: debt · Lane: quick-win · Urgence: soon · Source: lot event-card-layout 15-11 · Ancre: svelte-app/src/lib/components/HeaderNav.svelte:36, svelte-app/src/lib/components/HeaderNav.svelte:243
-
-- **Constat** : le menu utilisateur et les menus de contexte utilisent la méthode CSS focus de DaisyUI (`tabindex="0"` + `.dropdown` + `.dropdown-content`). Le code `showDropdown` / `toggleDropdown()` / `closeDropdown()` / `handleClickOutside()` / `$effect` document est mort : aucun markup ne lit `showDropdown`, `toggleDropdown` n'est jamais appelé, `.svelte-user-dropdown` n'existe pas. Les boutons de rechargement appellent `closeDropdown()` (no-op pour le CSS focus) ; la fermeture observée dépend du `disabled` qui fait perdre le focus. `Échap` n'est pas géré ; le clic extérieur dépend du blur implicite ; les déclencheurs sont des `div role="button"`.
-- **Impact** : clavier sans fermeture fiable, menu qui peut rester ouvert après une action de rechargement, code mort trompeur, dette `role=button`.
-- **Reco** : attacher `dismissable` aux conteneurs `.dropdown` (retour du focus au déclencheur), remplacer les appels `closeDropdown()` par la fermeture réelle (`closeAllCssDropdowns` ou blur ciblé), supprimer le code mort, ajouter un test `Échap`/clic extérieur. `ActionMenu` n'est pas obligatoire ici : l'attachement est réutilisable seul.

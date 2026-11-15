@@ -127,10 +127,10 @@
 
     <!-- Badges -->
     <div class="ms-auto flex flex-col justify-end gap-2">
-      {#if ratingBadge}
-        <div class="flex flex-wrap justify-end gap-1 sm:pt-1">
+      <div class=" flex flex-wrap justify-end gap-1 sm:pt-1">
+        {#if ratingBadge}
           <span
-            class="badge badge-soft badge-warning gap-1"
+            class="badge gap-1 bg-amber-300/60 text-amber-900"
             role="img"
             data-role="recipe-rating"
             title={`${ratingBadge.average}/5 — ${ratingBadge.notes}`}
@@ -140,10 +140,7 @@
             {ratingBadge.average}
             <span class="hidden sm:inline">({ratingBadge.count})</span>
           </span>
-        </div>
-      {/if}
-
-      <div class=" flex flex-wrap justify-end gap-1 sm:pt-1">
+        {/if}
         {#if recipe.categories}
           {#if recipe.region}
             <span class="badge badge-ghost">{recipe.region}</span>

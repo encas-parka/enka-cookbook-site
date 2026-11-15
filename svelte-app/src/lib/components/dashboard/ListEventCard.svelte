@@ -37,9 +37,18 @@
 {:else if loading}
   <!-- Skeleton loader -->
   <div class="space-y-6 py-4">
-    <div class="skeleton h-40 w-full rounded-lg"></div>
-    <div class="skeleton h-40 w-full rounded-lg"></div>
-    <div class="skeleton h-40 w-full rounded-lg"></div>
+    <div
+      class="skeleton h-40 w-full rounded-lg"
+      data-role="loading-skeleton"
+    ></div>
+    <div
+      class="skeleton h-40 w-full rounded-lg"
+      data-role="loading-skeleton"
+    ></div>
+    <div
+      class="skeleton h-40 w-full rounded-lg"
+      data-role="loading-skeleton"
+    ></div>
   </div>
 {:else if eventsStore.count === 0 && eventsStore.syncFailed === null}
   <div class="flex justify-center py-6">

@@ -53,12 +53,16 @@ describe("ListEventCard", () => {
     });
 
     expect(target.textContent).toContain("Cantine en cache");
-    expect(target.querySelectorAll(".skeleton")).toHaveLength(0);
+    expect(
+      target.querySelectorAll('[data-role="loading-skeleton"]'),
+    ).toHaveLength(0);
   });
 
   it("montre le squelette seulement quand la liste est vide", () => {
     const target = mountSvelte(ListEventCard, { events: [], loading: true });
 
-    expect(target.querySelectorAll(".skeleton")).toHaveLength(3);
+    expect(
+      target.querySelectorAll('[data-role="loading-skeleton"]'),
+    ).toHaveLength(3);
   });
 });

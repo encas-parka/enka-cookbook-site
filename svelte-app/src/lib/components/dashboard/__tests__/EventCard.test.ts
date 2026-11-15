@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
-import { formatDateShort } from "$lib/utils/products-display";
+import { formatDateRange } from "$lib/utils/date-helpers";
 
 const navigateMock = vi.hoisted(() => vi.fn());
 const teamsStoreMock = vi.hoisted(() => ({
@@ -79,8 +79,26 @@ describe("EventCard", () => {
     const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
     const date = target.querySelector('[data-role="event-date"]');
 
-    expect(date?.textContent).toContain(formatDateShort("2026-11-20"));
-    expect(date?.textContent).toContain(formatDateShort("2026-11-21"));
+    expect(date?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      formatDateRange("2026-11-20", "2026-11-21"),
+    );
+  });
+
+  it("replie sur les dates des repas quand l'événement n'en porte pas", () => {
+    const event = makeEvent({
+      name: "Cantine sans dates",
+      meals: [
+        { date: "2026-12-03", guests: 10, recipes: [] },
+        { date: "2026-12-05", guests: 10, recipes: [] },
+      ],
+    });
+
+    const target = mountSvelte(EventCard, { event, variant: "row" });
+    const date = target.querySelector('[data-role="event-date"]');
+
+    expect(date?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      formatDateRange("2026-12-03", "2026-12-05"),
+    );
   });
 
   it("n'affiche pas de badge de date quand l'événement n'a pas de date", () => {
@@ -133,11 +151,24 @@ describe("EventCard", () => {
   });
 
   it("les actions visibles naviguent vers leur sous-page", () => {
-    const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
+    const cases = [
+      { action: "recipes", suffix: "recipes" },
+      { action: "products", suffix: "products" },
+      { action: "todos", suffix: "todos" },
+      { action: "materiel", suffix: "materiel" },
+    ];
 
-    target.querySelector<HTMLButtonElement>('[data-action="recipes"]')?.click();
+    for (const { action, suffix } of cases) {
+      navigateMock.mockClear();
+      const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
 
-    expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}/recipes`);
+      target
+        .querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+        ?.click();
+
+      expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}/${suffix}`);
+      cleanupSvelte();
+    }
   });
 
   it("le menu Plus contient Affiches et Documents et se ferme après une action", () => {

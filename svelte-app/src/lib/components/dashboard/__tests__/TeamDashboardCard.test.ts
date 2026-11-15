@@ -135,7 +135,12 @@ describe("TeamDashboardCard", () => {
     expect(text).toContain("Membre 1, Membre 2, Membre 3, Membre 4 +8");
     expect(text).not.toContain("Membre 5");
     expect(target.querySelector("blockquote")).toBeNull();
-    expect(target.querySelector("p.line-clamp-2")?.getAttribute("title")).toBe(
+
+    const description = target.querySelector('[data-role="team-description"]');
+    expect(description?.textContent?.trim()).toBe(
+      "Une équipe de cuisine collective.",
+    );
+    expect(description?.getAttribute("title")).toBe(
       "Une équipe de cuisine collective.",
     );
   });
@@ -145,34 +150,33 @@ describe("TeamDashboardCard", () => {
       makeTeamEvent(`event${index}`, `Événement ${index + 1}`),
     );
     const target = mountCard({ currentEvents: events });
+    const rows = () => target.querySelectorAll("[data-event-id]").length;
 
-    expect(target.textContent).toContain("Événement 1");
-    expect(target.textContent).toContain("Événement 4");
-    expect(target.textContent).not.toContain("Événement 5");
+    expect(rows()).toBe(4);
 
-    const expand = target.querySelector<HTMLButtonElement>(
+    const toggle = target.querySelector<HTMLButtonElement>(
       "button[aria-expanded]",
     );
-    expect(expand).not.toBeNull();
-    expect(expand?.textContent).toContain("Voir les 2 autres événements");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
 
-    expand!.click();
+    toggle!.click();
     flushSync();
 
-    expect(target.textContent).toContain("Événement 5");
-    expect(target.textContent).toContain("Événement 6");
-    expect(expand?.getAttribute("aria-expanded")).toBe("true");
-    expect(expand?.textContent).toContain("Réduire");
+    expect(rows()).toBe(6);
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
 
-    // Les rangées retirées sortent avec la transition `slide` : on vérifie
-    // l'état du bouton, pas la disparition immédiate du DOM.
-    const collapse = target.querySelector<HTMLButtonElement>(
-      "button[aria-expanded]",
-    );
-    collapse!.click();
+    toggle!.click();
     flushSync();
-    expect(collapse?.getAttribute("aria-expanded")).toBe("false");
-    expect(collapse?.textContent).toContain("Voir les 2 autres événements");
+
+    expect(rows()).toBe(4);
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("état vide : aucune rangée et aucun repli", () => {
+    const target = mountCard();
+
+    expect(target.querySelectorAll("[data-event-id]")).toHaveLength(0);
+    expect(target.querySelector("button[aria-expanded]")).toBeNull();
   });
 
   it("ne propose pas de dépliage quand le plafond n'est pas atteint", () => {
@@ -188,13 +192,12 @@ describe("TeamDashboardCard", () => {
     const target = mountCard({
       currentEvents: [makeTeamEvent("event1", "Événement 1")],
     });
-    const headings = Array.from(target.querySelectorAll("h2, h3"))
-      .map((heading) => heading.textContent?.trim() ?? "")
-      .filter((label) =>
-        ["Événements", "Matériel", "Documents récents"].includes(label),
-      );
+    const sections = Array.from(target.querySelectorAll("[data-section]")).map(
+      (section) => section.getAttribute("data-section"),
+    );
 
-    expect(headings).toEqual(["Événements", "Matériel", "Documents récents"]);
+    expect(sections).toEqual(["events", "materiel", "documents"]);
+    expect(target.querySelectorAll("h2")).toHaveLength(1);
   });
 
   it("conserve les liens d'action de la carte", () => {

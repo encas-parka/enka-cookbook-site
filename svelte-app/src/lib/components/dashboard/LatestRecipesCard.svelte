@@ -99,6 +99,7 @@
 <!-- Section N2 : la carte N1 est portée par DashboardActivityCard. -->
 <div
   class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+  data-section="recipes"
 >
   <div class="flex items-center justify-between">
     <h3 class="card-title flex items-center gap-2">

@@ -361,12 +361,12 @@ valeur dépend du fond du parent.
 ### Menus d'actions
 
 Un menu secondaire (« … ») passe par `ActionMenu.svelte` : `<details>` +
-`summary` pour le disclosure, et l'attachement `dismissable` pour fermer sur
-clic extérieur ou `Échap`, avec retour du focus au déclencheur. Les entrées
-reçoivent `close` du snippet et l'appellent avant leur action. L'attachement
-est le seam Svelte 5 (`{@attach}`), pas un `$effect` avec listeners ; il est
-réutilisable seul (HeaderNav, popovers) et ne suppose ni `<details>` ni
-DaisyUI.
+`summary` pour le disclosure, et l'attachement `dismissable` pour fermer au
+clic extérieur et sur `Échap`. `Échap` rend le focus au déclencheur ; un clic
+extérieur le laisse où l'utilisateur l'a posé. Les entrées reçoivent `close`
+du snippet et l'appellent avant leur action. L'attachement est le seam Svelte 5
+(`{@attach}`), pas un `$effect` avec listeners ; il est réutilisable seul
+(HeaderNav, popovers) et ne suppose ni `<details>` ni DaisyUI.
 
 ### Facettes
 

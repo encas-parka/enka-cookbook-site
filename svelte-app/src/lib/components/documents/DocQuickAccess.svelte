@@ -66,6 +66,7 @@
      TeamDashboardCard. -->
 <div
   class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+  data-section="documents"
 >
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>

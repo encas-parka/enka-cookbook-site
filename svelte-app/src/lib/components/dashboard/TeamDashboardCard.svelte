@@ -129,6 +129,7 @@
       {#if team.description}
         <p
           class="text-base-content/70 line-clamp-2 text-sm"
+          data-role="team-description"
           title={team.description}
         >
           {team.description}
@@ -140,6 +141,7 @@
       <!-- === ÉVÉNEMENTS (pleine largeur) === -->
       <section
         class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+        data-section="events"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="card-title items-center">

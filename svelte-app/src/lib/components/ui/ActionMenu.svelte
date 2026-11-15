@@ -6,17 +6,11 @@
   interface Props {
     label: string;
     triggerClass?: string;
-    menuClass?: string;
     /** Entrées du menu ; reçoit `close` à appeler avant l'action. */
     items: Snippet<[() => void]>;
   }
 
-  let {
-    label,
-    triggerClass = "btn btn-ghost btn-sm",
-    menuClass = "w-52",
-    items,
-  }: Props = $props();
+  let { label, triggerClass = "btn btn-ghost btn-sm", items }: Props = $props();
 
   let open = $state(false);
 
@@ -34,7 +28,7 @@
     <Ellipsis class="size-4 @max-xs:size-3" />
   </summary>
   <ul
-    class="menu dropdown-content bg-base-100 rounded-box z-10 {menuClass} p-2 shadow"
+    class="menu dropdown-content bg-base-100 rounded-box z-10 w-52 p-2 shadow"
   >
     {@render items(close)}
   </ul>

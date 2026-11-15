@@ -15,13 +15,12 @@
   } from "@lucide/svelte";
   import type { EnrichedEvent } from "$lib/types/events.d";
   import { navigate } from "$lib/router";
-  import { formatDateShort } from "@/lib/utils/products-display";
+  import { formatDateRange } from "$lib/utils/date-helpers";
   import { getEventDates } from "$lib/utils/events.utils";
   import {
     getMealsCount,
     getTotalRecipes,
   } from "$lib/utils/event-stats-helpers";
-  import { slide } from "svelte/transition";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import BadgeEventStatus from "../ui/BadgeEventStatus.svelte";
   import ActionMenu from "../ui/ActionMenu.svelte";
@@ -62,11 +61,9 @@
   const eventDates = $derived(getEventDates(event));
 
   const dateLabel = $derived.by(() => {
-    const start = event.dateStart || eventDates[0] || "";
-    const end = event.dateEnd || eventDates[eventDates.length - 1] || "";
-    if (!start) return "";
-    if (!end || start === end) return formatDateShort(start);
-    return `${formatDateShort(start)} au ${formatDateShort(end)}`;
+    const start = event.dateStart || eventDates[0] || null;
+    const end = event.dateEnd || eventDates[eventDates.length - 1] || null;
+    return formatDateRange(start, end);
   });
 
   const teamLabel = $derived(

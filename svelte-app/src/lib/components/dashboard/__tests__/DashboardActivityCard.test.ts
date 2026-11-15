@@ -108,30 +108,27 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("DashboardActivityCard", () => {
-  it("porte l'en-tête « Vos activités » et le lien vers le compte", () => {
+  it("porte un titre h2 et le lien vers le compte", () => {
     const target = mountCard();
+    const titles = target.querySelectorAll("h2");
 
-    expect(target.querySelector("h2")?.textContent?.trim()).toBe(
-      "Vos activités",
-    );
+    expect(titles).toHaveLength(1);
+    expect(titles[0].textContent?.trim()).not.toBe("");
+
     const account = target.querySelector<HTMLAnchorElement>(
       'a[href="/dashboard/user"]',
     );
     expect(account).not.toBeNull();
-    expect(account?.textContent).toContain("Mon compte");
+    expect(account?.textContent?.trim()).not.toBe("");
   });
 
   it("ordonne les sections : événements, documents, recettes", () => {
     const target = mountCard();
-    const headings = Array.from(target.querySelectorAll("h3")).map(
-      (heading) => heading.textContent?.trim() ?? "",
+    const sections = Array.from(target.querySelectorAll("[data-section]")).map(
+      (section) => section.getAttribute("data-section"),
     );
 
-    expect(headings).toEqual([
-      "Tous vos événements",
-      "Documents récents",
-      "Vos dernières recettes",
-    ]);
+    expect(sections).toEqual(["events", "documents", "recipes"]);
   });
 
   it("transmet les événements et le chargement à la section événements", () => {

@@ -23,7 +23,7 @@
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="card-title">Vos activités</h2>
       <a class="btn btn-ghost btn-sm" href={p("/dashboard/user")}>
-        <Settings class="size-4" />
+        <Settings size={16} />
         Mon compte
       </a>
     </header>

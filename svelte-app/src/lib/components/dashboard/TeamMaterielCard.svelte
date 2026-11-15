@@ -124,6 +124,7 @@
 
 <div
   class="bg-base-200 rounded-box max-md:border-line mb-auto flex w-full flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+  data-section="materiel"
 >
   <h3 class="card-title items-center">
     <Package class="text-primary size-5" />

@@ -32,7 +32,6 @@ const COLLECTIONS: { id: string; name: string }[] = [
   { id: "eventTodo", name: "event_todos" },
   { id: "share_links", name: "share_links" },
   { id: "locks", name: "locks" },
-  { id: "user_notifications", name: "user_notifications" },
 ];
 
 // --- Env loading ---

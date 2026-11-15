@@ -17,14 +17,6 @@
  *   5. teamdocs       (eventId)
  *   6. share_links    (link_type = "event" AND target_id = event.id)
  *   7. materiel_loan  (eventId)
- *   8. notifications  (id de l'event present dans link OU data)
- *
- * Limite purge notifications : match par sous-chaine de l'id dans
- * link/data — un id d'event reapparaissant par hasard dans une
- * notification sans rapport serait supprime aussi (probabilite
- * negligeable, ids PB aleatoires de 15 chars) ; une notification
- * referencant l'event autrement que par son id dans ces champs
- * echapperait a la purge (pas de relation dedicatee au schema).
  *
  * Fail-closed : pas d'avalage d'erreur — tout echec de cascade
  * propage et ANNULE la suppression de l'event (pas de delete partiel,
@@ -90,30 +82,6 @@ onRecordDelete(function (e) {
       eventId,
       "deleted",
       String(shareLinks.length),
-    );
-
-  // --- 8. Purger les notifications referencant l'event ---
-  // Pas de relation dedicatee : match pragmatique par sous-chaine sur
-  // link (texte) et data (json serialise). ~ = LIKE sous-chaine.
-  var notifs = $app.findRecordsByFilter(
-    "notifications",
-    "link ~ {:eventId} || data ~ {:eventId}",
-    undefined,
-    999,
-    0,
-    { eventId: eventId },
-  );
-  for (var q = 0; q < notifs.length; q++) {
-    $app.delete(notifs[q]);
-  }
-  $app
-    .logger()
-    .info(
-      "Cascade delete notifications",
-      "eventId",
-      eventId,
-      "deleted",
-      String(notifs.length),
     );
 
   e.next();

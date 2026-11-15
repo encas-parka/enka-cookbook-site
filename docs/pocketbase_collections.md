@@ -37,7 +37,6 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 | `teamdocs`       | TeamdocsStore            | team OU event (membres/guests/créateur)                                                                                    |
 | `locks`          | pb-locks.ts (PK directe) | auth ; update = owner ou lock vide/expiré (takeover)                                                                       |
 | `share_links`    | pb-invitations.ts        | strictement `createdBy =`                                                                                                  |
-| `notifications`  | **aucun**                | self-only sur toutes les opérations                                                                                        |
 | `deletions`      | canal `deletions`        | lecture par grant ; écriture `null`                                                                                        |
 
 ## Modèle de règles API
@@ -102,8 +101,6 @@ ownerId.members ~ auth`.
 ""`) ou expiré (`expiresAt < @now`).
 - **`share_links`** — strictement `createdBy = auth` sur les 5 règles ;
   `create` ajoute `@request.body.createdBy = auth`.
-- **`notifications`** — `list`/`view`/`update`/`delete` = `userId = auth` ;
-  `create` = `@request.body.userId = auth`.
 - **`deletions`** — `list`/`view` = grant de lecture (users/teams/event/
   `publicData`) ; `create`/`update`/`delete` = `null` (hooks serveur
   uniquement).
@@ -189,12 +186,6 @@ ses membres.
 | `token`                  | share_links | Écrit à `""` à la création (`pb-invitations.ts`), jamais lu ; l'ID du record sert de token.                                                                                                                                            |
 | `collection`, `recordId` | locks       | Vestiges de l'ancien schéma : jamais remplis ni requêtés. Le client locks travaille exclusivement par PK (`id = resourceId`).                                                                                                          |
 | `lockedBy`               | recipes     | Texte coexistant avec la collection `locks` ; lu pour affichage mais le verrouillage effectif passe par `locks`. Statut ambigu, à clarifier (champ d'affichage dénormalisé ou vestige ?).                                              |
-
-## Collections inutilisées
-
-- **`notifications`** — aucune référence runtime (`NotificationStore` a été
-  supprimé lors de la migration, PB SSE natif l'a remplacée). Les règles
-  self-only la rendent inoffensive, mais la collection est morte.
 
 ## Points surprenants / asymétries notables
 
@@ -699,7 +690,7 @@ le handler : les handlers sont sérialisés puis rejoués isolément.
 | `lookup-user.pb.js` / `lookup-users.pb.js` | GET `/api/enka/lookup-user(s)`                  | Résolution email → compte / ids → comptes (la `listRule` users est self-only)                                                                                                                         |
 | `teams-resync-events.pb.js`                | teams, after update                             | Signale `team_joined` / `team_left` / `team_updated` en SSE ciblé — signal de refetch, plus aucune dénormalisation                                                                                    |
 | `teams-owners-guard.pb.js`                 | teams, model hooks                              | Invariants `owners ⊆ members` / au moins un owner                                                                                                                                                     |
-| `cascade-delete-event.pb.js`               | events, before delete                           | Purge les enfants, `share_links` et notifications de l'event                                                                                                                                          |
+| `cascade-delete-event.pb.js`               | events, before delete                           | Purge les enfants et `share_links` de l'event                                                                                                                                                         |
 | `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel/teamdocs/share_links/loans de l'équipe et la retire des `events.teams`                                                                                                                 |
 | `materiel-delete-guard.pb.js`              | materiel, before delete                         | Refuse la suppression d'un matériel prêté (référence faible json)                                                                                                                                     |
 | `reviews.pb.js`                            | recipe_reviews, model / request / after success | Pose `authorName` (nom → email → chaîne vide) ; réinitialise `createdBy`/`recipe`/`authorName` sur update ; recale `recipe_stats` après create/update/delete (recette absente tolérée)                |

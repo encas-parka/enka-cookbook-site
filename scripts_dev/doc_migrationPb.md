@@ -95,7 +95,7 @@ APPWRITE_ENDPOINT=https://aw.oupla.net/v1
 Les migrations dans `pocketbase/pb_migrations/` sont appliquées automatiquement au démarrage de PB.
 
 - **39 migrations** ; l'état courant fait foi dans `_collections`
-- **18 collections applicatives** + `users` built-in : teams, events, products, purchases, materiel, materiel_loan, event_materiel, teamdocs, locks, notifications, event_todos, share_links, ingredients, categories, recipes, deletions, recipe_reviews, recipe_stats
+- **17 collections applicatives** + `users` built-in : teams, events, products, purchases, materiel, materiel_loan, event_materiel, teamdocs, locks, event_todos, share_links, ingredients, categories, recipes, deletions, recipe_reviews, recipe_stats
 - Voir `pocketbase/pb_migrations/` pour le détail
 
 ### Collections hors pipeline
@@ -125,7 +125,7 @@ Exporte 11 collections Appwrite en JSON brut via REST API (pas de SDK).
 - **Source** : Appwrite REST API (`/v1/databases/{id}/collections/{id}/documents`)
 - **Output** : `appwrite-export/*.json` (un fichier par collection)
 - **Config** : `.env.local` (`APPWRITE_*`)
-- **Collections exportées** : events, products, purchases, materiel, event_materiel, materiel_loan, teamdocs, event_todos, share_links, locks, user_notifications
+- **Collections exportées** : events, products, purchases, materiel, event_materiel, materiel_loan, teamdocs, event_todos, share_links, locks
 - **Pagination** : 500 par page
 - **Note** : les users sont exportés séparément via `/v1/users` (endpoint global)
 

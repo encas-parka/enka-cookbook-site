@@ -7,7 +7,7 @@
   import { reportReadError } from "$lib/utils/report-read-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { navigate } from "$lib/router";
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import {
     Save,
     Lock as LockIcon,
@@ -27,7 +27,7 @@
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
   import { online } from "svelte/reactivity/window";
-  import { locksService, type Lock } from "$lib/services/pb-locks";
+  import { createEditLock } from "$lib/locks/edit-lock.svelte";
   import {
     resolveRemoteDocUpdate,
     type DocDraftState,
@@ -43,6 +43,15 @@
   let teamId = $derived(route.params.teamId);
   let docId = $derived(route.params.docId);
 
+  // Ressource fixe pour ce montage : le wrapper {#key} remonte la page au
+  // changement d'id. L'observation vit au bail, pas dans un effet de page.
+  const lock = createEditLock({
+    resourceId: `doc_${untrack(() => docId)}`,
+    userId: () => globalState.userId,
+    userName: () => globalState.userName || "",
+    enabled: () => true,
+  });
+
   // ============================================================================
   // ÉTAT LOCAL
   // ============================================================================
@@ -54,16 +63,13 @@
 
   let isLoading = $state(true);
   let isSaving = $state(false);
-  let heartbeatInterval: ReturnType<typeof setInterval> | null = null;
   let initialDocumentSnapshot = $state<string>("");
-
-  // Lock state (locksService)
-  let activeLock = $state<Lock | null>(null);
-  let lockUnsub: (() => void) | null = null;
-  let isAcquiringLock = $state(false);
-  // resourceId non-réactif capturé au moment de l'acquisition du lock
-  // pour garantir sa disponibilité lors du cleanup (onDestroy)
-  let lockedResourceId: string | null = null;
+  let unmounted = false;
+  let pendingBegin: Promise<boolean> | null = null;
+  let unmountClosed = false;
+  // Verrou d'ouverture de session : l'état du bail ne déclenche jamais une
+  // acquisition (pas de retry après échec) ; seul un retour en édition le fait.
+  let beginIssued = false;
 
   // ============================================================================
   // LECTURE RÉACTIVE DU STORE (pour le lock)
@@ -137,19 +143,13 @@
   // DERIVED STATES
   // ============================================================================
 
-  const isLockedByOthers = $derived.by(() => {
-    if (!activeLock) return false;
-    return activeLock.userId !== globalState.userId;
-  });
-  const isLockedByMe = $derived.by(() => {
-    if (!activeLock) return false;
-    return activeLock.userId === globalState.userId;
-  });
+  const isLockedByOthers = $derived(lock.observation.state === "other");
+  const isLockedByMe = $derived(lock.lease.held);
   const canEdit = $derived(
     online.current &&
-      !isLockedByOthers &&
+      team !== undefined &&
+      lock.lease.held &&
       !isLoading &&
-      !isAcquiringLock &&
       !isSaving,
   );
 
@@ -157,89 +157,41 @@
   const isValid = $derived(title.trim().length > 0 && team !== undefined);
 
   // ============================================================================
-  // LOCK LIFECYCLE (locksService)
+  // SESSION D'ÉDITION (bail)
   // ============================================================================
 
-  async function acquireLock(): Promise<boolean> {
-    if (!docId || !globalState.userId || isAcquiringLock) return false;
+  function closeAfterUnmount(): void {
+    if (unmountClosed) return;
+    unmountClosed = true;
+    // End puis destroy : l'acquisition périmée rend elle-même le verrou, sans
+    // que destroy() n'enfile un second release.
+    void lock.end();
+    lock.destroy();
+  }
 
-    isAcquiringLock = true;
+  async function beginEditSession(): Promise<void> {
+    const begun = lock.begin();
+    pendingBegin = begun;
+    let acquired: boolean;
     try {
-      const resourceId = `doc_${docId}`;
-      const lock = await locksService.acquireLock(
-        resourceId,
-        globalState.userId,
-        globalState.userName || "",
-      );
-      // L'état du verrou est posé immédiatement (le realtime confirmera)
-      activeLock = lock;
-
-      if (lock.userId === globalState.userId) {
-        lockedResourceId = resourceId;
-        startHeartbeat();
-        console.log(`[EditDocumentPage] Lock acquis pour ${resourceId}`);
-        return true;
-      }
-      toastService.warning(
-        `Ce document est en cours de modification par ${lock.userName || "un autre utilisateur"}`,
-      );
-      return false;
-    } catch (error) {
-      console.error("[EditDocumentPage] Erreur acquisition lock:", error);
-      // L'échec peut masquer une prise concurrente (la règle update répond
-      // 404 quand le verrou vient d'être repris par autrui) : relire l'état
-      // réel du verrou avant quoi que ce soit — l'alerte de page suivra.
-      try {
-        activeLock = await locksService.getLock(`doc_${docId}`);
-      } catch {
-        toastService.error("Impossible de vérifier le verrou du document");
-      }
-      return false;
+      acquired = await begun;
     } finally {
-      isAcquiringLock = false;
+      if (pendingBegin === begun) pendingBegin = null;
     }
-  }
-
-  async function releaseLock(): Promise<void> {
-    const resourceIdToRelease = lockedResourceId;
-    if (!resourceIdToRelease || !globalState.userId) return;
-
-    // 1. Cleanup local IMMÉDIAT (synchrone)
-    stopHeartbeat();
-    lockedResourceId = null;
-
-    // 2. Release serveur
-    try {
-      await locksService.releaseLock(resourceIdToRelease, globalState.userId);
-    } catch (error) {
-      console.error("[EditDocumentPage] Erreur libération lock:", error);
+    if (unmounted) {
+      closeAfterUnmount();
+      return;
     }
-    // activeLock sera mis à jour par le realtime
-  }
+    // Une acquisition résolue après le démontage est rendue par le bail ; la
+    // page ne touche plus ni URL ni toast.
+    if (acquired || searchParams.get("mode") !== "edit") return;
 
-  // Heartbeat pour maintenir le lock en édition prolongée
-  function startHeartbeat() {
-    stopHeartbeat();
-    heartbeatInterval = setInterval(async () => {
-      if (lockedResourceId && globalState.userId) {
-        try {
-          await locksService.acquireLock(
-            lockedResourceId,
-            globalState.userId,
-            globalState.userName || "",
-          );
-        } catch (e) {
-          console.error("[EditDocumentPage] Erreur heartbeat lock:", e);
-        }
-      }
-    }, 240000); // 4 minutes (lock expire à 7 min)
-  }
-
-  function stopHeartbeat() {
-    if (heartbeatInterval) {
-      clearInterval(heartbeatInterval);
-      heartbeatInterval = null;
-    }
+    searchParams.set("mode", "preview");
+    toastService.warning(
+      lock.observation.holderName
+        ? `Ce document est en cours de modification par ${lock.observation.holderName}`
+        : "Impossible d'obtenir le verrou du document",
+    );
   }
 
   // ============================================================================
@@ -287,24 +239,8 @@
         tags,
       });
 
-      // Charger le lock en arrière-plan + souscription realtime
-      try {
-        const resourceId = `doc_${docId}`;
-        activeLock = await locksService.getLock(resourceId);
-        lockUnsub = await locksService.subscribeToLock(resourceId, (lock) => {
-          console.log("[EditDocumentPage] 🔒 Verrou mis à jour:", {
-            lockedBy: lock?.userName,
-            userId: lock?.userId,
-            expiresAt: lock?.expiresAt,
-          });
-          activeLock = lock;
-        });
-      } catch (error) {
-        console.error("[EditDocumentPage] Erreur chargement lock:", error);
-      }
-
-      // Le lock est acquis réactivement via le $effect ci-dessous,
-      // uniquement si le mode initial est "edit"
+      // L'observation du verrou est possédée par le bail ; l'effet de mode
+      // ci-dessous décide seulement de l'ouverture de la session.
     } catch (error) {
       reportReadError(error, { context: "EditDocumentPage.load" });
     } finally {
@@ -312,34 +248,36 @@
     }
   });
 
-  // Libérer le lock à la destruction
   onDestroy(() => {
-    // Désabonner du realtime des locks
-    if (lockUnsub) {
-      lockUnsub();
-      lockUnsub = null;
+    unmounted = true;
+    if (pendingBegin) {
+      void pendingBegin.then(closeAfterUnmount, closeAfterUnmount);
+    } else {
+      lock.destroy();
     }
-    // Libérer le lock si détenu
-    releaseLock();
     statusBarStore.clearLockStatus();
   });
 
-  // Lock réactif au mode
+  // Le mode décide de la session, jamais l'état du bail : après un échec,
+  // aucune reprise automatique — le retour explicite en édition la relance.
   $effect(() => {
     if (isLoading || !storeDoc) return;
 
-    // Forcer le mode preview quand le document est locké par un autre
-    if (isLockedByOthers && mode === "edit") {
-      searchParams.set("mode", "preview");
+    if (mode === "preview") {
+      beginIssued = false;
+      if (!isDirty) void lock.end();
       return;
     }
 
-    if (mode === "edit" && !isLockedByOthers && !isLockedByMe) {
-      acquireLock();
+    if (isLockedByOthers || lock.lease.state === "other") {
+      searchParams.set("mode", "preview");
+      beginIssued = false;
+      return;
     }
 
-    if (mode === "preview" && isLockedByMe && !isDirty) {
-      releaseLock();
+    if (!beginIssued) {
+      beginIssued = true;
+      void beginEditSession();
     }
   });
 
@@ -356,24 +294,10 @@
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   });
 
-  // Rafraîchir le lock quand l'onglet redevient visible (mobile/tab arrière-plan)
+  // Le bail possède son heartbeat ; la visibilité ne fait que le relancer.
   $effect(() => {
-    const handleVisibility = async () => {
-      if (document.visibilityState !== "visible") return;
-      if (!lockedResourceId || !globalState.userId) return;
-
-      const lock = await locksService.acquireLock(
-        lockedResourceId,
-        globalState.userId,
-        globalState.userName || "",
-      );
-      activeLock = lock;
-
-      if (lock.userId !== globalState.userId) {
-        toastService.warning(
-          `Ce document est maintenant édité par ${lock.userName || "un autre utilisateur"}`,
-        );
-      }
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") void lock.refresh();
     };
 
     document.addEventListener("visibilitychange", handleVisibility);
@@ -430,8 +354,12 @@
    * Sauvegarde le document
    */
   async function handleSave() {
-    if (!allowWrite()) return;
+    // Jeton capturé avant toute écriture : un bail rendu pendant l'await
+    // n'autorise plus la mise à jour ni la fin de session.
+    const token = lock.token();
+    if (!token || !allowWrite()) return;
     if (!isValid || isSaving || !storeDoc || !docId) return;
+    if (!lock.holds(token)) return;
 
     isSaving = true;
 
@@ -441,17 +369,14 @@
         content,
         tags: tags.length > 0 ? [...tags] : null,
       });
+      if (!lock.holds(token)) return;
 
-      // Mettre à jour le snapshot → isDirty passe à false
       initialDocumentSnapshot = JSON.stringify({
         title,
         content,
         tags,
       });
-
-      // Basculer en mode preview
-      // Le $effect réactif libérera le lock automatiquement
-      // (condition : mode === "preview" && isLockedByMe && !isDirty)
+      void lock.end();
       searchParams.set("mode", "preview");
 
       toastService.success("Document enregistré avec succès");
@@ -505,7 +430,7 @@
     if (isLockedByOthers) {
       statusBarStore.setLockStatus({
         type: "locked-by-other",
-        userName: activeLock?.userName || "un autre utilisateur",
+        userName: lock.observation.holderName || "un autre utilisateur",
       });
     } else if (isLockedByMe) {
       statusBarStore.setLockStatus({ type: "locked-by-me" });
@@ -563,7 +488,7 @@
           <p class="text-sm">
             Ce document est actuellement édité par
             <span class="font-bold"
-              >{activeLock?.userName || "un autre utilisateur"}</span
+              >{lock.observation.holderName || "un autre utilisateur"}</span
             >. Vous ne pouvez pas le modifier pour le moment.
           </p>
         </div>
@@ -699,10 +624,7 @@
   routeKey={`editdocument/${teamId}/${docId}`}
   shouldProtect={() => isDirty && isLockedByMe}
   onLeaveWithoutSave={() => {
-    // Libérer le lock si on le détient
-    if (isLockedByMe) {
-      releaseLock();
-    }
+    void lock.end();
   }}
   message="Vous avez des modifications non sauvegardées. Voulez-vous quitter sans sauvegarder ?"
 />

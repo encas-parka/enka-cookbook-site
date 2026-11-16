@@ -20,7 +20,6 @@ export const Collections = {
 	Locks: "locks",
 	Materiel: "materiel",
 	MaterielLoan: "materiel_loan",
-	Notifications: "notifications",
 	Products: "products",
 	Purchases: "purchases",
 	RecipeReviews: "recipe_reviews",
@@ -339,19 +338,6 @@ export type MaterielLoanRecord<Tmateriels = unknown> = {
 	updated: IsoAutoDateString
 }
 
-export type NotificationsRecord<Tdata = unknown> = {
-	created: IsoAutoDateString
-	data?: null | Tdata
-	id: string
-	link?: string
-	message?: string
-	read?: boolean
-	title?: string
-	type?: string
-	updated: IsoAutoDateString
-	userId: RecordIdString
-}
-
 export type ProductsRecord<TmergedFrom = unknown, TpreviousNames = unknown, Tspecs = unknown, TstockReel = unknown, Tstore = unknown, TtotalNeededOverride = unknown, Twho = unknown> = {
 	created: IsoAutoDateString
 	deleted?: boolean
@@ -404,7 +390,7 @@ export type RecipeReviewsRecord = {
 	authorName?: string
 	comment?: string
 	created: IsoAutoDateString
-	createdBy: RecordIdString
+	createdBy?: RecordIdString
 	id: string
 	rating?: number
 	recipe: RecordIdString
@@ -538,7 +524,6 @@ export type IngredientsResponse<Tallergens = unknown, Tsaisons = unknown, Texpan
 export type LocksResponse<Texpand = unknown> = Required<LocksRecord> & BaseSystemFields<Texpand>
 export type MaterielResponse<Texpand = unknown> = Required<MaterielRecord> & BaseSystemFields<Texpand>
 export type MaterielLoanResponse<Tmateriels = unknown, Texpand = unknown> = Required<MaterielLoanRecord<Tmateriels>> & BaseSystemFields<Texpand>
-export type NotificationsResponse<Tdata = unknown, Texpand = unknown> = Required<NotificationsRecord<Tdata>> & BaseSystemFields<Texpand>
 export type ProductsResponse<TmergedFrom = unknown, TpreviousNames = unknown, Tspecs = unknown, TstockReel = unknown, Tstore = unknown, TtotalNeededOverride = unknown, Twho = unknown, Texpand = unknown> = Required<ProductsRecord<TmergedFrom, TpreviousNames, Tspecs, TstockReel, Tstore, TtotalNeededOverride, Twho>> & BaseSystemFields<Texpand>
 export type PurchasesResponse<Tstore = unknown, Texpand = unknown> = Required<PurchasesRecord<Tstore>> & BaseSystemFields<Texpand>
 export type RecipeReviewsResponse<Texpand = unknown> = Required<RecipeReviewsRecord> & BaseSystemFields<Texpand>
@@ -566,7 +551,6 @@ export type CollectionRecords = {
 	locks: LocksRecord
 	materiel: MaterielRecord
 	materiel_loan: MaterielLoanRecord
-	notifications: NotificationsRecord
 	products: ProductsRecord
 	purchases: PurchasesRecord
 	recipe_reviews: RecipeReviewsRecord
@@ -593,7 +577,6 @@ export type CollectionResponses = {
 	locks: LocksResponse
 	materiel: MaterielResponse
 	materiel_loan: MaterielLoanResponse
-	notifications: NotificationsResponse
 	products: ProductsResponse
 	purchases: PurchasesResponse
 	recipe_reviews: RecipeReviewsResponse

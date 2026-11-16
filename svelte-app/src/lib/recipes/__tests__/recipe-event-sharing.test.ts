@@ -68,6 +68,7 @@ import {
   findEventFork,
   findEventsReferencingRecipe,
   forkRecipeForEvent,
+  hasMultiplePotentialEditors,
   linkRecipeToEvent,
   resolveRecipeDeleteError,
   unlinkRecipeFromEvent,
@@ -337,6 +338,48 @@ describe("canEditRecipe — miroir de l'updateRule", () => {
   it("sans session, aucun droit", () => {
     session.userId = null as unknown as string;
     expect(canEditRecipe({ createdBy: SESSION_USER })).toBe(false);
+  });
+});
+
+// =============================================================================
+// Verrou d'édition — smart lock mono-éditeur
+// =============================================================================
+
+describe("hasMultiplePotentialEditors — critère du verrou d'édition", () => {
+  it("auteur seul (permissionWrite = [auteur]) : smart lock", () => {
+    expect(
+      hasMultiplePotentialEditors({
+        permissionWrite: [SESSION_USER],
+        eventIds: [],
+      }),
+    ).toBe(false);
+  });
+
+  it("collaborateur explicite : verrou", () => {
+    expect(
+      hasMultiplePotentialEditors({
+        permissionWrite: [SESSION_USER, OTHER_USER],
+        eventIds: [],
+      }),
+    ).toBe(true);
+  });
+
+  it("event lié, même avec permissionWrite = [auteur] : verrou", () => {
+    expect(
+      hasMultiplePotentialEditors({
+        permissionWrite: [SESSION_USER],
+        eventIds: [TEST_EVENT_ID],
+      }),
+    ).toBe(true);
+  });
+
+  it("recette importée sans permissionWrite ni event : smart lock (auteur seul)", () => {
+    expect(
+      hasMultiplePotentialEditors({
+        permissionWrite: [],
+        eventIds: [],
+      }),
+    ).toBe(false);
   });
 });
 

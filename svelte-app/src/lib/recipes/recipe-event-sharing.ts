@@ -67,6 +67,22 @@ export function canEditRecipe(
 }
 
 /**
+ * Plusieurs éditeurs potentiels ? `permissionWrite` liste l'auteur et ses
+ * collaborateurs explicites (création, duplication et fork y posent l'auteur).
+ * Un event lié ouvre en plus l'écriture à tous ses participants : ils ne sont
+ * pas énumérables côté client (les membres des équipes invitées sont
+ * illisibles), donc tout event lié suffit à exiger le verrou d'édition.
+ */
+export function hasMultiplePotentialEditors(
+  recipe: Pick<RecipeEditRights, "permissionWrite" | "eventIds">,
+): boolean {
+  return (
+    (recipe.eventIds?.length ?? 0) > 0 ||
+    (recipe.permissionWrite?.length ?? 0) > 1
+  );
+}
+
+/**
  * Slug du nom d'event pour le label : la validation de `versionLabel`
  * n'accepte que `[a-zA-Z0-9\s-]` (RecipeEditPage), donc translittération
  * NFD (accents retirés), apostrophes supprimées, espaces et tirets

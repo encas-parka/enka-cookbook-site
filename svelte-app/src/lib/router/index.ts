@@ -20,6 +20,7 @@
 import { createRouter, Router as SvRouter, searchParams } from "sv-router";
 import type { NavigateOptions, Navigation } from "sv-router";
 import { routes } from "./routes";
+import { splitRuntimeTarget } from "./runtime-target";
 
 /**
  * Création du routeur avec toutes les routes
@@ -53,13 +54,21 @@ const navigateRuntime = navigate as (
 
 /**
  * Navigation vers un chemin construit à l'exécution (intention mémorisée par
- * un guard, cible de redirection post-login).
+ * un guard, cible de redirection post-login). Une cible portant sa query
+ * (`/recipe/abc?event=e1`) est découpée comme le fait le routeur pour un clic
+ * sur `<a href>` — `navigate()` ne matche que le pathname. Une `search`
+ * explicite dans `options` reste prioritaire.
  */
 export function navigateTo(
   path: string,
   options?: NavigateOptions,
 ): Promise<Navigation> {
-  return navigateRuntime(path, options);
+  const target = splitRuntimeTarget(path);
+  const search = options?.search ?? target.search;
+  return navigateRuntime(
+    target.pathname,
+    search === undefined ? options : { ...options, search },
+  );
 }
 
 /**

@@ -38,6 +38,7 @@
   import {
     canEditRecipe,
     findEventsReferencingRecipe,
+    hasMultiplePotentialEditors,
     resolveRecipeDeleteError,
     unlinkRecipeFromEvent,
   } from "$lib/recipes/recipe-event-sharing";
@@ -380,11 +381,12 @@
     if (!recipeId || !globalState.userId || !recipe || isAcquiringLock)
       return false;
 
-    // Smart Lock: on ne verrouille que s'il y a plus d'un contributeur potentiel
-    const contributors = recipe.permissionWrite || [];
-    if (contributors.length <= 1) {
+    // Smart lock : aucun verrou si la recette n'a qu'un éditeur potentiel.
+    // Un event lié ouvre l'écriture à tous ses participants, non énumérables
+    // côté client — le verrou est alors obligatoire.
+    if (!hasMultiplePotentialEditors(recipe)) {
       smartLock = true;
-      console.log("ℹ️ Verrou ignoré (contributeur unique)");
+      console.log("ℹ️ Verrou ignoré (éditeur unique)");
       return true;
     }
 

@@ -135,24 +135,64 @@ Checklist « ajouter un store » :
 
 ## Parcours compte (suppression) — lot 2
 
-Le socle serveur est livré ([ADR 0014](adr/0014-suppression-de-compte.md)) ; la
-page compte ne portera que le geste et le rendu, aucune règle.
+Le socle serveur ([ADR 0014](adr/0014-suppression-de-compte.md)) et le parcours
+UI sont livrés ; la page compte ne porte que le geste et le rendu, aucune
+règle — le refus reste autoritaire au serveur (`onRecordDelete`), la modale ne
+recalcule aucun bloqueur.
 
-- **Lecture avant geste** : `GET /api/enka/account-deletion-audit` →
-  `{ blockers, warnings }`, entrées `{ kind, id, label }` avec `kind` ∈
-  `active_loan`, `team_without_successor`, `owned_materiel`, `team_deleted`.
-  Les `label` sont prêts à afficher (nom d'équipe, libellé de prêt).
+- **Service** `services/pb-account-deletion.ts` (seule couche qui parle à
+  l'audit) : `fetchDeletionAudit()` (`GET
+/api/enka/account-deletion-audit` → `{ blockers, warnings }`, entrées
+  `{ kind, id, label }` avec `kind` ∈ `active_loan`,
+  `team_without_successor`, `owned_materiel`, `team_deleted` ; libellés prêts
+  à afficher, présents dans les deux branches refus comme proceed),
+  `verifyPassword()` (`authWithPassword` dédié : même identité, transition
+  idempotente pour GlobalState, aucun chemin de login ni store d'identité
+  muté ; échec → `false` sans toucher l'authStore), `designateSuccessor()`
+  (relit `owners` avant d'écrire : `owners = [successeur]` seulement si le
+  compte est le dernier owner — le seul cas bloquant —, ne touche à rien
+  d'autre ; `members` reste intact, la sortie du compte est le travail du
+  hook serveur au delete), `deleteAccount()` (`pb.collection("users").delete`
+  sans try/catch : l'appelant distingue 400 (refus métier) / 404 (déjà
+  parti) / autres via `status`).
+- **Modale** `components/account/AccountDeletionModal.svelte` : machine à
+  états `$state` `consequences` → `resolve` → `confirm`, composition
+  ModalContainer/Header/Content/Footer. Étape 2 : fetch d'audit au passage
+  (spinner `loading-sm`) ; bloqueurs — prêts à clôturer (liste des `label`,
+  aucun geste) et équipe dernier owner → select des membres **moins
+  l'utilisateur** (source : `teamsStore.getTeamById`, cache enrichi avec les
+  noms ; repli `teamsStore.fetchTeam`, l'équivalent store du `getOne` avec
+  `expand: "members"`) + « Désigner » → `designateSuccessor` → refetch de
+  l'audit — et avertissements (`owned_materiel`, `team_deleted`) ; «
+  Réactualiser » relance l'audit ; erreur réseau → inline + Réessayer.
+  Étape 3 : mot de passe + mot « supprimer » (comparaison insensible à la
+  casse) ; un `400` au delete relance l'audit et revient à l'étape 2 avec le
+  message serveur (nomme prêts et équipes) rendu inline dans la zone
+  bloqueurs ; un `404` est traité comme un succès (même sortie). Fermeture
+  (X, Échap) possible à tout instant — le clic hors n'est pas câblé dans
+  `ModalContainer` (fait documenté dans le harnais de test) ; les
+  désignations de successeur sont déjà commitées, c'est voulu (Q20).
+- **Carte** « Zone de danger » dans `routes/UserPage.svelte` : paragraphe
+  sobre + bouton `btn-outline btn-error` qui ouvre la modale ; aucune
+  logique métier dans la page.
 - **Geste** : `pb.collection("users").delete(id)` (règle
-  `id = @request.auth.id`). `400` = refus métier — la `message` nomme les prêts et
-  équipes à régler ; `204` = compte supprimé. Le refus est autoritaire côté
-  serveur (`onRecordDelete`), l'UI ne duplique pas les règles (prêt actif,
-  dernier owner, équipe à membre unique).
+  `id = @request.auth.id`). `400` = refus métier — la `message` nomme les
+  prêts et équipes à régler ; `204` = compte supprimé.
 - **Après un 204** : `globalState.logout()` (seul chemin autorisé pour la
-  purge d'identité, ordre ADR 0007), puis rediriger. Aucune tombstone `users`
-  n'existe (collection hors sync) : la purge locale est la seule voie de
-  nettoyage côté client.
+  purge d'identité, ordre ADR 0007) puis `navigate("/")` et toast de
+  confirmation. Aucune tombstone `users` n'existe (collection hors sync) : la
+  purge locale est la seule voie de nettoyage côté client.
 - Les avertissements de matériel possédé (`materiel.ownerUser`) ne bloquent
   pas le geste : le matériel garde son snapshot de nom.
+- **Tests** :
+  `components/account/__tests__/AccountDeletionModal.test.ts` — les 7 cas
+  du contrat (conséquences + fetch, prêt listé et Continuer désactivé,
+  select + Désigner + refetch, passage en confirmation et désactivations,
+  204 → logout avant navigate, 400 → retour étape 2 avec refetch, mot de
+  passe faux → inline sans write). Seam : service `pb-account-deletion`,
+  `teamsStore`, `globalState`, routeur et toasts espionnés ; les journaux
+  `vi.fn` des writes (`designateSuccessor`, `deleteAccount`) font office de
+  preuve zéro écriture.
 
 ## Layout `src/lib/`
 

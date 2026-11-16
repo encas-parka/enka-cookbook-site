@@ -1,13 +1,21 @@
 <script lang="ts">
   import { globalState } from "$lib/stores/GlobalState.svelte";
-  import { route, navigate, p } from "$lib/router";
+  import { navigate } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { changePassword, updateUserName } from "$lib/services/pb-auth";
   import NotificationPreferencesCard from "$lib/components/account/NotificationPreferencesCard.svelte";
+  import AccountDeletionModal from "$lib/components/account/AccountDeletionModal.svelte";
   import { onMount } from "svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
 
-  import { User, Lock, Key, Save, ArrowLeft } from "@lucide/svelte";
+  import {
+    User,
+    Lock,
+    Key,
+    Save,
+    ArrowLeft,
+    TriangleAlert,
+  } from "@lucide/svelte";
 
   onMount(() => {
     navBarStore.reset();
@@ -26,6 +34,11 @@
   let newPassword = $state("");
   let confirmPassword = $state("");
   let isUpdatingPassword = $state(false);
+
+  // Zone de danger — la modale est montée conditionnellement : un démontage
+  // remet la machine à états au début (étape conséquences, audit refetché au
+  // passage à l'étape 2).
+  let showDeletionModal = $state(false);
 
   // =============================================================================
   // DERIVED
@@ -253,4 +266,36 @@
   <NotificationPreferencesCard
     enabled={globalState.user?.notifyRecipeReviews ?? false}
   />
+
+  <!-- Section 4 : Zone de danger -->
+  <section class="card bg-base-100 shadow-xl">
+    <div class="card-body">
+      <h2 class="card-title mb-4 flex items-center gap-2">
+        <TriangleAlert class="size-5" />
+        Zone de danger
+      </h2>
+
+      <p class="mb-4 text-sm">
+        Cette action est définitive. Vos recettes, avis et participations sont
+        conservés ; votre compte, votre email et votre avatar sont supprimés.
+      </p>
+
+      <div class="card-actions justify-end">
+        <button
+          class="btn btn-outline btn-error"
+          onclick={() => (showDeletionModal = true)}
+        >
+          <TriangleAlert class="size-4" />
+          Supprimer mon compte
+        </button>
+      </div>
+    </div>
+  </section>
 </div>
+
+{#if showDeletionModal}
+  <AccountDeletionModal
+    isOpen={showDeletionModal}
+    onClose={() => (showDeletionModal = false)}
+  />
+{/if}

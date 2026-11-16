@@ -86,7 +86,10 @@ Trois contraintes bornent la solution :
    invitation encore en attente (aucun id de compte) garde son email. Le filtre
    d'import (`scripts_dev/2-transform-data.ts`) résout email → **nom** sur
    `products.who` (tableau), `purchases.who` et `event_materiel.who` (textes),
-   et retire `email` des `events.contributors` importés.
+   et sur `events.contributors` : clé `email` retirée, `name` email résolu en nom
+   d'affichage (ou retiré si le compte est inconnu de la map — le RSVP reste porté
+   par `id`/`status`/dates). `validate-migration.ts` (check `noEmailInImportSnapshots`)
+   vérifie l'absence de `@` dans ces quatre snapshots de la sortie du transform.
 7. **Route d'audit `GET /api/enka/account-deletion-audit`** (`$apis.requireAuth()`)
    : mêmes faits pour `e.auth.id`, sans écriture, renvoie
    `{ blockers: [{ kind, id, label }], warnings: [{ kind, id, label }] }`. Les

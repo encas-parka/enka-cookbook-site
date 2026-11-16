@@ -134,7 +134,10 @@ Dans `scripts_dev/2-transform-data.ts`, la valeur de `who` est recopiée telle q
   l'email est inconnu.
 - `purchases.who`, `event_materiel.who` (textes) : remplacer par le nom résolu, sinon
   `null`.
-- `events.contributors` : retirer la clé `email` des entrées importées.
+- `events.contributors` : retirer la clé `email` des entrées importées ; résoudre
+  aussi `name` (l'export Appwrite y met parfois un email) via `resolveWhoName` —
+  nom d'affichage si le compte est connu, clé retirée sinon (fuite révélée par le
+  check `noEmailInImportSnapshots` du validateur, 16-11).
 
 *Fini quand* : aucun import produit ne contient d'email dans ces champs, et les noms
 résolus sont conservés.

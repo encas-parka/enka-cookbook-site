@@ -52,6 +52,10 @@ export const routes: Routes = {
   // Reset password
   "/reset-password": () => import("$lib/routes/ResetPassword.svelte"),
 
+  // PROTOTYPE (jetable) — barre d'actions au-dessus des listes.
+  "/prototype/action-bar": () =>
+    import("$lib/routes/PrototypeActionBarPage.svelte"),
+
   // ============================================
   // ROUTES PRIVÉES (protégées par authGuard)
   // ============================================

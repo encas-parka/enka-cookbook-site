@@ -227,18 +227,18 @@
           <div class="flex flex-col gap-2">
             {#each REASON_OPTIONS as option (option.value)}
               <label
-                class="hover:bg-base-200 flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2"
+                class="hover:bg-base-200 rounded-box border-primary/30 flex cursor-pointer items-start gap-3 border px-2 py-2"
               >
                 <input
                   type="radio"
                   name="fork-reason"
-                  class="radio radio-sm radio-primary mt-1"
+                  class="radio radio-primary mt-1"
                   value={option.value}
                   bind:group={reason}
                 />
                 <span class="flex flex-col">
-                  <span class="font-medium">{option.label}</span>
-                  <span class="text-base-content/60 text-xs">{option.hint}</span
+                  <span class="text-base font-medium">{option.label}</span>
+                  <span class="text-base-content/60 text-sm">{option.hint}</span
                   >
                 </span>
               </label>

@@ -1,5 +1,4 @@
-# Config bun fmt (remplace .prettierrc, supprimé avec la migration bun 1.4.4).
-# .prettierignore reste lu.
+# Config bun fmt (bun 1.4.4). `.prettierignore` reste lu.
 #
 # Tri Tailwind natif : ordre canonique Tailwind, SANS contexte daisyUI (pas
 # d'équivalent de tailwindStylesheet). A nécessité une normalisation one-shot

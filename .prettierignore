@@ -15,7 +15,7 @@ content
 static
 
 # Fichiers locaux, non versionnés (les dotfiles racine sont des périphériques
-# de masquage du sandbox : illisibles pour prettier)
+# de masquage du sandbox).
 AGENTS.md
 .claude
 .opencode

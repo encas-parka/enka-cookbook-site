@@ -1635,7 +1635,7 @@
               <!-- Message si pas de recettes du tout -->
               {#if !urlFilter.ingredient && recipesDetails.length === 0 && !loading}
                 <div
-                  class="border-base-300 bg-base-100 rounded-xl border p-8 text-center"
+                  class="border-base-300 bg-base-100 my-10 rounded-xl border p-8 text-center"
                 >
                   <p class="text-base-content/60 text-lg">
                     Aucune recette n'a encore été ajoutée à cet événement.

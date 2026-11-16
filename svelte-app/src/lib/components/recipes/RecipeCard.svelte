@@ -130,7 +130,7 @@
       <div class=" flex flex-wrap justify-end gap-1 sm:pt-1">
         {#if ratingBadge}
           <span
-            class="badge gap-1 bg-amber-300/60 text-amber-900"
+            class="badge bg-cream gap-1 text-orange-700"
             role="img"
             data-role="recipe-rating"
             title={`${ratingBadge.average}/5 — ${ratingBadge.notes}`}

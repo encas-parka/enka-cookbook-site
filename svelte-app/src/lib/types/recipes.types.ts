@@ -6,6 +6,7 @@ import type { Recettes } from "./pb";
 import {
   RecipesTypeROptions,
   RecipesStatusOptions,
+  RecipesForkReasonOptions,
   type IngredientsRecord,
   type IngredientsTypeOptions,
   type CategoriesRecord,
@@ -16,6 +17,7 @@ import type { PbDoc } from "$lib/db-sync/aw-types";
 export {
   RecipesTypeROptions as RecettesTypeR,
   RecipesStatusOptions as RecettesStatus,
+  RecipesForkReasonOptions as RecettesForkReason,
 };
 
 // Types étendus pour bridgeToMap + delta sync (nécessitent id, created, updated)

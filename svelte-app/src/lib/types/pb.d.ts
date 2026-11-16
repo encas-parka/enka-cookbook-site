@@ -17,6 +17,7 @@ import type {
   EventTodosStatusOptions,
   MaterielTypeOptions,
   MaterielLoanStatusOptions,
+  RecipesForkReasonOptions,
   RecipesTypeROptions,
   RecipesStatusOptions,
 } from "./pb-generated";
@@ -40,6 +41,7 @@ export {
   EventTodosStatusOptions,
   MaterielTypeOptions,
   MaterielLoanStatusOptions,
+  RecipesForkReasonOptions,
   RecipesTypeROptions,
   RecipesStatusOptions,
 } from "./pb-generated";
@@ -164,6 +166,8 @@ export type Recettes = PbDoc & {
   check: boolean;
   preparation24h: string | null;
   permissionWrite: string[] | null;
+  /** Events liés portant le droit d'écriture (participants implicites). */
+  eventIds: string[] | null;
   serveHot: boolean;
   lockedBy: string | null;
   saison: string[] | null;
@@ -172,6 +176,9 @@ export type Recettes = PbDoc & {
   status: RecipesStatusOptions | null;
   rootRecipeId: string | null;
   versionLabel: string | null;
+  /** Métadonnées de fork (raison `corriger`|`adapter` + note libre). */
+  forkReason: RecipesForkReasonOptions | null;
+  forkNote: string | null;
 };
 
 /** @deprecated Alias — will be renamed in Phase 2 */

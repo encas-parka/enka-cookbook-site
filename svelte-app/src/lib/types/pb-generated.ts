@@ -23,6 +23,7 @@ export const Collections = {
 	Products: "products",
 	Purchases: "purchases",
 	RecipeReviews: "recipe_reviews",
+	RecipeRevisions: "recipe_revisions",
 	RecipeStats: "recipe_stats",
 	Recipes: "recipes",
 	ShareLinks: "share_links",
@@ -397,6 +398,14 @@ export type RecipeReviewsRecord = {
 	updated: IsoAutoDateString
 }
 
+export type RecipeRevisionsRecord<Tsnapshot = unknown> = {
+	created: IsoAutoDateString
+	id: string
+	recipeId: RecordIdString
+	snapshot: null | Tsnapshot
+	userId?: RecordIdString
+}
+
 export type RecipeStatsRecord = {
 	created: IsoAutoDateString
 	id: string
@@ -421,6 +430,12 @@ export const RecipesStatusOptions = {
 	"deleted": "deleted",
 } as const
 export type RecipesStatusOptions = typeof RecipesStatusOptions[keyof typeof RecipesStatusOptions]
+
+export const RecipesForkReasonOptions = {
+	"corriger": "corriger",
+	"adapter": "adapter",
+} as const
+export type RecipesForkReasonOptions = typeof RecipesForkReasonOptions[keyof typeof RecipesForkReasonOptions]
 export type RecipesRecord<Tastuces = unknown, Tcategories = unknown, Tingredients = unknown, Tmateriel = unknown, TprepAlt = unknown, Tregime = unknown, Tsaison = unknown, Tteams = unknown> = {
 	astuces?: null | Tastuces
 	auteur?: string
@@ -431,6 +446,9 @@ export type RecipesRecord<Tastuces = unknown, Tcategories = unknown, Tingredient
 	cuisson?: boolean
 	description?: string
 	draft?: boolean
+	eventIds?: RecordIdString[]
+	forkNote?: string
+	forkReason?: RecipesForkReasonOptions
 	id: string
 	ingredients?: null | Tingredients
 	lockedBy?: string
@@ -527,6 +545,7 @@ export type MaterielLoanResponse<Tmateriels = unknown, Texpand = unknown> = Requ
 export type ProductsResponse<TmergedFrom = unknown, TpreviousNames = unknown, Tspecs = unknown, TstockReel = unknown, Tstore = unknown, TtotalNeededOverride = unknown, Twho = unknown, Texpand = unknown> = Required<ProductsRecord<TmergedFrom, TpreviousNames, Tspecs, TstockReel, Tstore, TtotalNeededOverride, Twho>> & BaseSystemFields<Texpand>
 export type PurchasesResponse<Tstore = unknown, Texpand = unknown> = Required<PurchasesRecord<Tstore>> & BaseSystemFields<Texpand>
 export type RecipeReviewsResponse<Texpand = unknown> = Required<RecipeReviewsRecord> & BaseSystemFields<Texpand>
+export type RecipeRevisionsResponse<Tsnapshot = unknown, Texpand = unknown> = Required<RecipeRevisionsRecord<Tsnapshot>> & BaseSystemFields<Texpand>
 export type RecipeStatsResponse<Texpand = unknown> = Required<RecipeStatsRecord> & BaseSystemFields<Texpand>
 export type RecipesResponse<Tastuces = unknown, Tcategories = unknown, Tingredients = unknown, Tmateriel = unknown, TprepAlt = unknown, Tregime = unknown, Tsaison = unknown, Tteams = unknown, Texpand = unknown> = Required<RecipesRecord<Tastuces, Tcategories, Tingredients, Tmateriel, TprepAlt, Tregime, Tsaison, Tteams>> & BaseSystemFields<Texpand>
 export type ShareLinksResponse<Texpand = unknown> = Required<ShareLinksRecord> & BaseSystemFields<Texpand>
@@ -554,6 +573,7 @@ export type CollectionRecords = {
 	products: ProductsRecord
 	purchases: PurchasesRecord
 	recipe_reviews: RecipeReviewsRecord
+	recipe_revisions: RecipeRevisionsRecord
 	recipe_stats: RecipeStatsRecord
 	recipes: RecipesRecord
 	share_links: ShareLinksRecord
@@ -580,6 +600,7 @@ export type CollectionResponses = {
 	products: ProductsResponse
 	purchases: PurchasesResponse
 	recipe_reviews: RecipeReviewsResponse
+	recipe_revisions: RecipeRevisionsResponse
 	recipe_stats: RecipeStatsResponse
 	recipes: RecipesResponse
 	share_links: ShareLinksResponse

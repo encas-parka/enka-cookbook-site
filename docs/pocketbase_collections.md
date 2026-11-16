@@ -32,6 +32,7 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 | `recipes`        | RecipesStore             | **lecture publique** (list/view vides) ; update = créateur ou `permissionWrite ~`                                          |
 | `recipe_reviews` | service `pb-reviews`     | lecture publique hors brouillon ; create = auteur revendiqué ; update = auteur ; delete = auteur ou créateur de la recette |
 | `recipe_stats`   | service `pb-reviews`     | **lecture publique** ; écriture serveur uniquement (`null`)                                                                |
+| `recipe_revisions` | lecture à la demande (éditeur) | lecture = authentifié ; écriture serveur uniquement (`null`) — hook d'update des recettes                              |
 | `ingredients`    | RecipeDataStore          | **lecture publique** ; écriture authentifiée                                                                               |
 | `categories`     | RecipeDataStore          | **lecture publique** ; create authentifié ; **update/delete : None**                                                       |
 | `teamdocs`       | TeamdocsStore            | team OU event (membres/guests/créateur)                                                                                    |
@@ -66,7 +67,9 @@ les prédicats par famille.
 
 ### Règles par famille
 
-- **`events`** — `list`/`view`/`update` = prédicat participant ; `create` =
+- **`events`** — `list`/`view`/`update` = prédicat participant
+  (`teams.members ?~ auth` — `?~` car la racine `teams` est multi ; `~` serait
+  match-all sur un event multi-équipes) ; `create` =
   `@request.body.createdBy = auth` ; `delete` = `createdBy = auth`.
 - **`products`, `purchases`, `event_materiel`, `event_todos`** — les 5 règles :
   `@request.auth.id != "" && (eventId.teams.members ~ auth || eventId.guestUsers
@@ -75,7 +78,12 @@ les prédicats par famille.
   via `eventId` ; le `create` évalue la clause team sur `@request.body.teamId`
   (le record n'existe pas encore).
 - **`recipes`** — lecture publique ; `create` = `@request.body.createdBy =
-auth` ; `update` = créateur ou `permissionWrite ~ auth` ; `delete` = créateur.
+auth` (peut pré-remplir `eventIds`) ; `update` = créateur, collaborateur
+  (`permissionWrite ~ auth`) ou participant d'un event lié
+  (`eventIds.guestUsers ?~ auth || eventIds.teams.members ?~ auth`), avec
+  gardes `:changed` sur `createdBy`/`permissionWrite`/`eventIds` pour les
+  non-auteurs (compatibles avec l'envoi du record complet) ; `delete` =
+  créateur, plus la garde de menu (hook `recipe-delete-guard.pb.js`).
 - **`recipe_reviews`** — `list`/`view` = `@request.auth.id != "" ||
 recipe.draft != true` (les brouillons restent réservés aux connectés) ;
   `create` = garde d'identité (`@request.body.createdBy = auth`) et exigence
@@ -124,6 +132,7 @@ ownerId.members ~ auth`.
 | `1794600000_recipe_reviews_stats.js`                  | Collections `recipe_reviews`/`recipe_stats` ; champs users `notifyRecipeReviews`/`recipeReviewsNotifiedAt`                                         |
 | `1794778075_deleted_notifications.js`                 | Suppression de la collection `notifications`                                                                                                       |
 | `1795000000_recipe_reviews_createdby_optional.js`     | `recipe_reviews.createdBy` optionnel ; index unique `(recipe, createdBy)` partiel (`WHERE createdBy != ''`), ADR 0014                              |
+| `1795100000_recipes_event_sharing_revisions.js`       | `recipes` : `eventIds`/`forkReason`/`forkNote`, updateRule ouverte aux participants d'events liés ; `events` : `teams.members ?~` ; collection `recipe_revisions` (hors sync) |
 
 ### Notes de lecture
 
@@ -348,7 +357,10 @@ déduplication du catalogue, qui est une autre opération (cf. ci-dessus).
 
 - **recipes (versions/permissions)** : `rootRecipeId` (arbre de versions,
   détection de cycle côté client), `permissionWrite` (relation partage
-  d'écriture, reflétée dans la règle update), `versionLabel`, `draft`.
+  d'écriture, reflétée dans la règle update), `versionLabel`, `draft`,
+  `eventIds` (consentement de partage par event, relation traversée par la
+  règle — ADR 0010 ; non requise, la suppression d'un event nettoie le champ),
+  `forkReason`/`forkNote` (métadonnées de fork).
 - **share_links** : `maxUses`/`useCount` uniquement consommés par le hook
   JSVM [join-event.pb.js](../pocketbase/pb_hooks/join-event.pb.js)
   (race read-modify-save assumée, débordement d'une unité possible) ;
@@ -710,6 +722,29 @@ une copie jetable de `pb_data` (port ≠ 8090, procédure en tête du script).
   conteneur relèvent de la checklist S2 (point S2-8) du plan de migration,
   pas de ce document.
 
+## Collection `recipe_revisions` — historique attribué
+
+Une ligne par update de contenu d'une recette, écrite par le hook serveur
+`recipe-revisions.pb.js`. Hors sync Dexie, pas de tombstone (ADR 0006) ;
+lecture à la demande, cache TTL côté client (précédent ADR 0013).
+
+| Champ      | Type                     | Rôle                                                                                                                                 |
+| ---------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `recipeId` | relation mono, requis    | Recette révisée ; `cascadeDelete: true` (l'historique meurt avec elle)                                                                |
+| `userId`   | relation mono, optionnel | Auteur de la modification ; `cascadeDelete: false` — la suppression de compte nullifie l'attribution sans détruire l'historique (ADR 0014) |
+| `snapshot` | json, requis             | **Contenu seul** : exclut `createdBy`, `permissionWrite`, `eventIds` et les champs système/autodate — un revert ne peut jamais restaurer des droits |
+| `created`  | autodate                 | Horodatage de la révision                                                                                                            |
+
+Index `(recipeId, created)`. Règles : `list`/`view` = `@request.auth.id != ""` ;
+`create`/`update`/`delete` = `null` (hook serveur seulement ; un POST client
+répond 403).
+
+Le snapshot est l'**état après changement**. Un update limité aux champs de
+droits ne crée pas de révision ; le revert (update de contenu ordinaire) crée
+la sienne. Les écritures superuser (Admin UI, imports) ne créent rien.
+L'écriture est best-effort : un échec de révision est journalisé, il ne
+refuse jamais l'update de contenu.
+
 ## Hooks et routes serveur
 
 Runtime : **JSVM (ES5)** — tous les hooks vivent dans `pocketbase/pb_hooks/` en
@@ -734,6 +769,8 @@ le handler : les handlers sont sérialisés puis rejoués isolément.
 | `cascade-delete-event.pb.js`               | events, before delete                           | Purge les enfants et `share_links` de l'event                                                                                                                                                         |
 | `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel/teamdocs/share_links/loans de l'équipe et la retire des `events.teams`                                                                                                                 |
 | `materiel-delete-guard.pb.js`              | materiel, before delete                         | Refuse la suppression d'un matériel prêté (référence faible json)                                                                                                                                     |
+| `recipe-delete-guard.pb.js`                | recipes, before delete (requête)                | Refuse (400 + noms) la suppression d'une recette référencée dans `meals` d'un event `proposition`/`confirmed` ; fail-closed sur tout autre statut, tolérance `archive`/`canceled`                      |
+| `recipe-revisions.pb.js`                   | recipes, after update (requête)                 | Écrit une `recipe_revisions` attribuée (snapshot contenu seul) après un update réussi ; ignore superuser et les écritures de droits seuls                                                               |
 | `account-deletion.pb.js`                   | users, before delete                            | Refuse un prêt actif ou un dernier owner sans successeur ; sinon supprime ou re-sauve les équipes (`team_left`) et nettoie les snapshots `events` ; route d'audit `account-deletion-audit` (ADR 0014) |
 | `reviews.pb.js`                            | recipe_reviews, model / request / after success | Pose `authorName` (nom → email → chaîne vide) ; réinitialise `createdBy`/`recipe`/`authorName` sur update ; recale `recipe_stats` après create/update/delete (recette absente tolérée)                |
 | `review-digest.pb.js`                      | cron `review_digest`, 07:00                     | Résumé quotidien opt-in des avis, un email groupé par auteur et par jour ; inactif sans `ENKA_REVIEW_DIGEST_ENABLED=1`                                                                                |

@@ -7,8 +7,9 @@
  *
  * La migration du lock recette (ex-champ `recipes.lockedBy`) repose sur ce
  * contrat : TTL via `expiresAt`, refus du lock actif d'autrui, takeover du
- * lock expiré, heartbeat = ré-acquisition, release idempotent (404 → no-op).
- * Le fake PB transporte les mêmes sémantiques 404/CRUD que le serveur.
+ * lock expiré, heartbeat = ré-acquisition, release typé (ReleaseOutcome :
+ * 404 → freed:false, succès → freed:true, panne → ok:false). Le fake PB
+ * transporte les mêmes sémantiques 404/CRUD que le serveur.
  */
 
 vi.mock("pocketbase", async () => {
@@ -141,15 +142,73 @@ describe("locksService — contrat du verrou", () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 
-  it("releaseLock : réinitialise le verrou", async () => {
+  it("releaseLock : réinitialise le verrou → {ok:true, freed:true}", async () => {
     currentFakePb().seed("locks", [lockRecord()]);
-    await locksService.releaseLock("recipe_r1", "user_a");
+    await expect(
+      locksService.releaseLock("recipe_r1", "user_a"),
+    ).resolves.toEqual({ ok: true, freed: true });
     expect(await locksService.getLock("recipe_r1")).toBeNull();
   });
 
-  it("releaseLock : verrou absent → no-op sans erreur", async () => {
+  it("releaseLock : verrou absent (404) → {ok:true, freed:false}", async () => {
     await expect(
       locksService.releaseLock("recipe_absent", "user_a"),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ ok: true, freed: false });
+  });
+
+  /** Fait échouer l'update PB de la collection `locks` avec le statut donné. */
+  function failReleaseWith(status: number): void {
+    const fakePb = currentFakePb();
+    const original = fakePb.collection.bind(fakePb);
+    vi.spyOn(fakePb, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name === "locks") {
+        return {
+          ...api,
+          update: async () => {
+            throw { status, message: "boom" };
+          },
+        };
+      }
+      return api;
+    });
+  }
+
+  it("releaseLock : panne réseau (status 0) → {ok:false, reason:network}", async () => {
+    currentFakePb().seed("locks", [lockRecord()]);
+    failReleaseWith(0);
+    await expect(
+      locksService.releaseLock("recipe_r1", "user_a"),
+    ).resolves.toEqual({ ok: false, reason: "network" });
+  });
+
+  it("releaseLock : 5xx → {ok:false, reason:network}", async () => {
+    currentFakePb().seed("locks", [lockRecord()]);
+    failReleaseWith(503);
+    await expect(
+      locksService.releaseLock("recipe_r1", "user_a"),
+    ).resolves.toEqual({ ok: false, reason: "network" });
+  });
+
+  it("releaseLock : 401 et 403 → {ok:false, reason:denied}", async () => {
+    currentFakePb().seed("locks", [lockRecord()]);
+    failReleaseWith(401);
+    await expect(
+      locksService.releaseLock("recipe_r1", "user_a"),
+    ).resolves.toEqual({ ok: false, reason: "denied" });
+    vi.restoreAllMocks();
+    currentFakePb().seed("locks", [lockRecord()]);
+    failReleaseWith(403);
+    await expect(
+      locksService.releaseLock("recipe_r1", "user_a"),
+    ).resolves.toEqual({ ok: false, reason: "denied" });
+  });
+
+  it("releaseLock : autre statut → {ok:false, reason:unknown}", async () => {
+    currentFakePb().seed("locks", [lockRecord()]);
+    failReleaseWith(400);
+    await expect(
+      locksService.releaseLock("recipe_r1", "user_a"),
+    ).resolves.toEqual({ ok: false, reason: "unknown" });
   });
 });

@@ -45,6 +45,15 @@ export interface Lock {
   updated: string;
 }
 
+/**
+ * Résultat d'une libération : le bail local se ferme sur `ok: false` aussi
+ * (aucune reprise automatique), mais l'appelant sait pourquoi le release
+ * réseau n'a pas abouti.
+ */
+export type ReleaseOutcome =
+  | { ok: true; freed: boolean }
+  | { ok: false; reason: "network" | "denied" | "unknown" };
+
 /** @deprecated Use Lock directly */
 export type AppwriteLock = Lock;
 
@@ -156,24 +165,36 @@ export const locksService = {
   /**
    * Libère un verrou (réinitialise les valeurs).
    * userId est mis à null pour vider la relation PB.
+   *
+   * Ne lève plus : 404 = déjà libre ou non-détenteur (la règle update la
+   * masque), pas de retry ; succès = `freed:true` ; panne réseau/5xx =
+   * `network` ; refus d'autorisation = `denied` ; reste = `unknown`.
    */
-  async releaseLock(resourceId: string, _userId: string): Promise<void> {
+  async releaseLock(
+    resourceId: string,
+    _userId: string,
+  ): Promise<ReleaseOutcome> {
     try {
       await pb.collection("locks").update(resourceId, {
         userId: null,
         userName: "",
         expiresAt: new Date(0).toISOString(),
       });
-      console.log(`[locksService] Verrou libéré pour ${resourceId}`);
+      return { ok: true, freed: true };
     } catch (err: any) {
-      if (err.status === 404) {
-        console.log(`[locksService] Verrou déjà libéré pour ${resourceId}`);
-        return;
+      const status = err?.status;
+      if (status === 404) {
+        // Déjà libéré ou verrou d'autrui : pas de retry, simple constat.
+        console.debug(`[locksService] Verrou déjà libéré pour ${resourceId}`);
+        return { ok: true, freed: false };
       }
-      console.warn(
-        "[locksService] Impossible de libérer le verrou:",
-        err.message,
-      );
+      if (status === 401 || status === 403) {
+        return { ok: false, reason: "denied" };
+      }
+      if (status === 0 || status === undefined || status >= 500) {
+        return { ok: false, reason: "network" };
+      }
+      return { ok: false, reason: "unknown" };
     }
   },
 

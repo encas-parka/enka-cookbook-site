@@ -292,12 +292,21 @@ export function createEditLock(options: EditLockOptions): EditLock {
 
   function releaseNow(uid: string): Promise<ReleaseOutcome> {
     return runQueued(async () => {
+      let outcome: ReleaseOutcome;
       try {
-        return await locksService.releaseLock(options.resourceId, uid);
+        outcome = await locksService.releaseLock(options.resourceId, uid);
       } catch {
         // Le contrat de service ne lève plus ; filet pour un ancien service.
-        return { ok: false, reason: "unknown" };
+        outcome = { ok: false, reason: "unknown" };
       }
+      if (!outcome.ok) {
+        // Aucune reprise, pas de toast ici (décision ADR 0015) ; au moins
+        // une trace actionnable si le verrou survit jusqu'au TTL.
+        console.warn(
+          `[editLock] Libération impossible pour ${options.resourceId} (${outcome.reason})`,
+        );
+      }
+      return outcome;
     });
   }
 
@@ -305,6 +314,10 @@ export function createEditLock(options: EditLockOptions): EditLock {
 
   function begin(): Promise<boolean> {
     if (destroyed) return Promise.resolve(false);
+
+    // Aucune session, même en smart lock, sans identité résolue (règle 8).
+    const uid = options.userId();
+    if (!uid) return Promise.resolve(false);
 
     // Smart lock : tenu sans réseau. `enabled()` est relu à chaque begin().
     if (isSmart()) {
@@ -315,8 +328,6 @@ export function createEditLock(options: EditLockOptions): EditLock {
       return Promise.resolve(true);
     }
 
-    const uid = options.userId();
-    if (!uid) return Promise.resolve(false);
     if (leaseState === "held") return Promise.resolve(true);
     // Acquisition déjà en vol pour cette session : la même promesse, un seul
     // acquire réseau (end() pendant le vol ayant clearé inFlightBegin).

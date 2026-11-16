@@ -462,6 +462,19 @@ describe("createEditLock — bail et file sérialisée (P1–P10)", () => {
     await expect(lock.end()).resolves.toEqual({ ok: true, freed: false });
     expect(network()).toEqual([]);
   });
+
+  it("P10c — smart lock sans userId : begin false, aucun jeton", async () => {
+    const lock = createEditLock({
+      resourceId: "recipe_r1",
+      userId: () => null,
+      userName: () => ME.userName,
+      enabled: () => false,
+    });
+    await expect(lock.begin()).resolves.toBe(false);
+    expect(lock.lease.held).toBe(false);
+    expect(lock.token()).toBeNull();
+    expect(h.calls).toEqual([]);
+  });
 });
 
 describe("createEditLock — jeton d'écriture", () => {

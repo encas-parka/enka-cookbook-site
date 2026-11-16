@@ -74,7 +74,7 @@ vi.mock("$lib/services/pb-locks", () => ({
       userName: "test-user",
       expiresAt: "2030-01-01 00:00:00.000Z",
     })),
-    releaseLock: vi.fn(async () => {}),
+    releaseLock: vi.fn(async () => ({ ok: true, freed: true })),
   },
 }));
 

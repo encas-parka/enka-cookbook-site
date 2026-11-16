@@ -8,7 +8,8 @@
  *   - `authorName` est un snapshot serveur du compte `createdBy` (nom, puis
  *     email, puis chaîne vide) ; une valeur soumise est écrasée ;
  *   - seuls `rating` et `comment` traversent une mise à jour : `createdBy`,
- *     `recipe` et `authorName` sont réinitialisés depuis l'original ;
+ *     `recipe` et `authorName` sont réinitialisés depuis l'original (sauf
+ *     superuser : l'Admin UI peut anonymiser un avis à la main, ADR 0014) ;
  *   - un update qui viderait l'avis (note ≤ 0 et commentaire blanc) est refusé
  *     en 400 : l'invariant « note ou commentaire » vaut aussi après édition ;
  *   - `recipe_stats` est recalculée en entier après chaque create/update/delete
@@ -25,8 +26,8 @@
  *
  * Limite : un update serveur qui déplacerait un avis d'une recette à l'autre
  * ne recalculerait que la recette cible. Aucun chemin applicatif ne le fait
- * (la garde d'édition bloque les updates API, et les seules écritures internes
- * sont des creates/deletes).
+ * (la garde d'édition bloque les updates API hors superuser, et les seules
+ * écritures internes sont des creates/deletes).
  *
  * ES5 (var, pas d'arrow) : contrainte JSVM.
  */
@@ -51,6 +52,14 @@ onRecordCreate(function (e) {
 }, "recipe_reviews");
 
 onRecordUpdateRequest(function (e) {
+  // Admin UI : le superuser peut anonymiser un avis a la main (createdBy vide)
+  // ou corriger un avis vide. Le protocole de suppression de compte passe par
+  // `$app.save` (model hook) et n'est pas concerne par ce handler.
+  if (e.hasSuperuserAuth()) {
+    e.next();
+    return;
+  }
+
   var record = e.record;
   var original = record.original();
 

@@ -133,6 +133,27 @@ Checklist « ajouter un store » :
 - **Confirm natif** (suppressions, `UnsavedChangesGuard`/`PermissionsManager`/`ProductModalState`) : `vi.spyOn(window, "confirm").mockReturnValue(true)` posé dans le test, restauré par `vi.restoreAllMocks()` ; `ConfirmModal`, elle, est une modale Svelte pilotable par boutons — pas de spy.
 - Preuve « zéro écriture » au transport factice : `vi.spyOn(fakePb, "collection")` posé mid-test pour capter les updates émis (pattern `rejectEventMaterielWrites` / `trackMaterielUpdates` des tests store materiel). Le stub ne journalise pas les mutations `collection()` ; les routes custom `pb.send` sont journalisées dans `sendCalls` (contrat : `harness/stub-pb.test.ts`).
 
+## Parcours compte (suppression) — lot 2
+
+Le socle serveur est livré ([ADR 0014](adr/0014-suppression-de-compte.md)) ; la
+page compte ne portera que le geste et le rendu, aucune règle.
+
+- **Lecture avant geste** : `GET /api/enka/account-deletion-audit` →
+  `{ blockers, warnings }`, entrées `{ kind, id, label }` avec `kind` ∈
+  `active_loan`, `team_without_successor`, `owned_materiel`, `team_deleted`.
+  Les `label` sont prêts à afficher (nom d'équipe, libellé de prêt).
+- **Geste** : `pb.collection("users").delete(id)` (règle
+  `id = @request.auth.id`). `400` = refus métier — la `message` nomme les prêts et
+  équipes à régler ; `204` = compte supprimé. Le refus est autoritaire côté
+  serveur (`onRecordDelete`), l'UI ne duplique pas les règles (prêt actif,
+  dernier owner, équipe à membre unique).
+- **Après un 204** : `globalState.logout()` (seul chemin autorisé pour la
+  purge d'identité, ordre ADR 0007), puis rediriger. Aucune tombstone `users`
+  n'existe (collection hors sync) : la purge locale est la seule voie de
+  nettoyage côté client.
+- Les avertissements de matériel possédé (`materiel.ownerUser`) ne bloquent
+  pas le geste : le matériel garde son snapshot de nom.
+
 ## Layout `src/lib/`
 
 `router/` (routes, guards) · `routes/` (pages) · `stores/` · `db-sync/` · `services/` (`pb-auth`, `pb-invitations`, `pb-locks`, `pb-reviews`, `pb-users`, `toast.service.svelte`) · `components/` (`ui/` + par feature) · `models/` · `types/` · `constants/` · `utils/` · `data/` · `attachments/` · `test/`.

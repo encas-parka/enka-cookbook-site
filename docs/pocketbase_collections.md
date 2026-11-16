@@ -122,6 +122,8 @@ ownerId.members ~ auth`.
 | `1793700000_event_todos_canon_and_taskon.js`          | `event_todos` : canon des enfants (clause créateur incluse)                                                                                        |
 | `1793930000_teams_owners.js`                          | `teams` : autorité `owners`, champs `createdBy`/`roles` supprimés                                                                                  |
 | `1794600000_recipe_reviews_stats.js`                  | Collections `recipe_reviews`/`recipe_stats` ; champs users `notifyRecipeReviews`/`recipeReviewsNotifiedAt`                                         |
+| `1794778075_deleted_notifications.js`                 | Suppression de la collection `notifications`                                                                                                       |
+| `1795000000_recipe_reviews_createdby_optional.js`     | `recipe_reviews.createdBy` optionnel ; index unique `(recipe, createdBy)` partiel (`WHERE createdBy != ''`), ADR 0014                              |
 
 ### Notes de lecture
 
@@ -494,6 +496,40 @@ fonction de décision décode les deux formes ; le probe
 vérifie le branchement réel (refus, tombstone, détachement, projection
 conservée).
 
+## Suppression de compte — politique des relations `users`
+
+[ADR 0014](adr/0014-suppression-de-compte.md). Le hook
+[`account-deletion.pb.js`](../pocketbase/pb_hooks/account-deletion.pb.js)
+(`onRecordDelete("users")`, model hook transactionnel) tranche **avant** le
+delete :
+
+1. un prêt `asked`/`accepted` dont `responsibleId` **ou** `borrowerUser` porte
+   le compte → `400` métier, transaction annulée ;
+2. le dernier owner d'une équipe qui garde d'autres membres → `400` (désigner un
+   successeur par une écriture normale sur `teams` ; le hook revérifie) ;
+3. une équipe dont le compte est le seul membre → supprimée (cascade `teams`) ;
+   les autres sont re-sauvées sans le compte (`updated` bumpé → `team_left`) ;
+4. `events.guestUsers` (relation) et `events.contributors` (json) sont nettoyés
+   par le hook — le json n'est pas requêtable côté serveur.
+
+Les autres relations `users` sont laissées au **nettoyage implicite de
+PocketBase** : nullification des mono, retrait des ids des multi. Conséquences :
+`recipe_reviews.createdBy` doit rester optionnel (sinon le nettoyage échoue et
+l'avis part avec le compte), et la nullification d'une relation **mono**
+bumpe `updated` du record référent (mesuré sur PB 0.41.1 ; le retrait d'un id
+dans une relation multi n'a pas de mesure équivalente, cf. ADR 0014) sans
+qu'aucun hook de collection ne tourne. Les
+snapshots de noms (`authorName`, `responsibleName`, `ownerName`, `who`,
+`userName`) restent : ils portent l'historique, jamais d'email en production. Pas
+de tombstone `users` : la collection n'est pas synchronisée.
+
+Route d'audit `GET /api/enka/account-deletion-audit` (auth requise) : mêmes
+faits sans écriture, `{ blockers, warnings }`. L'avertissement de matériel
+possédé (`materiel.ownerUser`, `kind: "owned_materiel"`) ne bloque pas ;
+`kind: "team_deleted"` liste les équipes qui partiront une fois les bloqueurs
+résolus (présent aussi dans la réponse `refuse` — la décision calcule les
+suppressions avant de refuser).
+
 ## Collection `deletions` (tombstones)
 
 Collection technique alimentée exclusivement par les hooks serveur
@@ -546,15 +582,17 @@ utilisateur)` et une projection d'agrégat séparée, pour ne jamais réécrire
 
 `recipe_reviews` :
 
-| Champ        | Type                  | Rôle                                             |
-| ------------ | --------------------- | ------------------------------------------------ |
-| `recipe`     | relation mono, requis | Recette visée ; `cascadeDelete: true`            |
-| `createdBy`  | relation mono, requis | Auteur ; `cascadeDelete: false`                  |
-| `authorName` | texte, max 255        | Snapshot du nom, posé côté serveur               |
-| `rating`     | nombre entier 0–5     | `0` = pas de note                                |
-| `comment`    | texte, max 2000       | Texte brut (le `max` est explicite : `0` → 5000) |
+| Champ        | Type                     | Rôle                                                                         |
+| ------------ | ------------------------ | ---------------------------------------------------------------------------- |
+| `recipe`     | relation mono, requis    | Recette visée ; `cascadeDelete: true`                                        |
+| `createdBy`  | relation mono, optionnel | Auteur ; `cascadeDelete: false` ; vidé à la suppression du compte (ADR 0014) |
+| `authorName` | texte, max 255           | Snapshot du nom, posé côté serveur                                           |
+| `rating`     | nombre entier 0–5        | `0` = pas de note                                                            |
+| `comment`    | texte, max 2000          | Texte brut (le `max` est explicite : `0` → 5000)                             |
 
-Index : unique `(recipe, createdBy)` ; `(recipe, created)` ; `(created)`.
+Index : unique partiel `(recipe, createdBy) WHERE createdBy != ''` (plusieurs
+avis anonymisés par recette, unicité conservée pour les avis rattachés) ;
+`(recipe, created)` ; `(created)`.
 
 `recipe_stats` :
 
@@ -587,9 +625,12 @@ la recette.
 4. **Purge** : `cleanup-pb.ts` place les deux collections en tête de
    `DYNAMIC_COLLECTIONS`, avant `users` et `recipes` (ce sont elles qui les
    référencent).
-5. **Suppression de compte** : `createdBy` en `cascadeDelete: false` fait
-   refuser la suppression d'un compte porteur d'avis ; la politique
-   d'anonymisation/suppression reste à trancher.
+5. **Suppression de compte** (ADR 0014) : `createdBy` est optionnel, le hook
+   `account-deletion.pb.js` laisse PocketBase vider la relation — l'avis
+   survit avec son `authorName` et sa note, `recipe_stats` ne bouge pas (aucun
+   hook d'avis ne tourne sur le nettoyage) et l'auteur de la recette peut
+   toujours le supprimer. L'Admin UI peut anonymiser un avis à la main
+   (`onRecordUpdateRequest` laisse passer `e.hasSuperuserAuth()`).
 
 **Contrat client** : le service lit l'identité dans `pb.authStore.record.id`,
 le store d'avis la reçoit par `setIdentity(userId)`. La fiche recette met les
@@ -693,6 +734,7 @@ le handler : les handlers sont sérialisés puis rejoués isolément.
 | `cascade-delete-event.pb.js`               | events, before delete                           | Purge les enfants et `share_links` de l'event                                                                                                                                                         |
 | `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel/teamdocs/share_links/loans de l'équipe et la retire des `events.teams`                                                                                                                 |
 | `materiel-delete-guard.pb.js`              | materiel, before delete                         | Refuse la suppression d'un matériel prêté (référence faible json)                                                                                                                                     |
+| `account-deletion.pb.js`                   | users, before delete                            | Refuse un prêt actif ou un dernier owner sans successeur ; sinon supprime ou re-sauve les équipes (`team_left`) et nettoie les snapshots `events` ; route d'audit `account-deletion-audit` (ADR 0014) |
 | `reviews.pb.js`                            | recipe_reviews, model / request / after success | Pose `authorName` (nom → email → chaîne vide) ; réinitialise `createdBy`/`recipe`/`authorName` sur update ; recale `recipe_stats` après create/update/delete (recette absente tolérée)                |
 | `review-digest.pb.js`                      | cron `review_digest`, 07:00                     | Résumé quotidien opt-in des avis, un email groupé par auteur et par jour ; inactif sans `ENKA_REVIEW_DIGEST_ENABLED=1`                                                                                |
 | `tombstones.pb.js`                         | collections syncées, after delete               | Écrit la tombstone `deletions`                                                                                                                                                                        |

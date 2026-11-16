@@ -112,7 +112,12 @@ function remapContributors(contributors: string[], userMap: UserMap): any[] {
   return (contributors || []).map((cStr) => {
     try {
       const c = typeof cStr === "string" ? JSON.parse(cStr) : cStr;
+      if (!c || typeof c !== "object") return c;
       if (c.id && userMap[c.id]) c.id = userMap[c.id].refId;
+      // L'email ne sert qu'au matching runtime des invitations en attente
+      // (`join-event`) : l'import le retire de toute entrée, rattachée ou
+      // non (purge d'identité, ADR 0014).
+      if ("email" in c) delete c.email;
       return c; // Return object, not string!
     } catch {
       return cStr;
@@ -183,16 +188,61 @@ function resolveRelation(
   return mapped.refId;
 }
 
+/** Find the userMap entry by email (source index, exact match) */
+function findUserRecordByEmail(
+  email: string | null | undefined,
+  userMap: UserMap,
+): UserMap[string] | null {
+  if (!email || typeof email !== "string") return null;
+  for (const u of Object.values(userMap)) {
+    if (u.email === email) return u;
+  }
+  return null;
+}
+
 /** Find user by email */
 function findUserByEmail(
   email: string | null | undefined,
   userMap: UserMap,
 ): string | null {
-  if (!email || typeof email !== "string") return null;
-  for (const u of Object.values(userMap)) {
-    if (u.email === email) return u.refId;
+  const user = findUserRecordByEmail(email, userMap);
+  return user ? user.refId : null;
+}
+
+/** Resolve an email to the account display name (names survive deletions, emails do not) */
+function findUserNameByEmail(
+  email: string | null | undefined,
+  userMap: UserMap,
+): string | null {
+  const user = findUserRecordByEmail(email, userMap);
+  return user ? user.name || null : null;
+}
+
+/** Free-text `who` snapshot: an email becomes the account name (unknown email drops out),
+ *  a value that is not an email (already a name) is kept as-is. */
+function resolveWhoName(
+  value: string | null | undefined,
+  userMap: UserMap,
+): string | null {
+  if (!value || typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!trimmed.includes("@")) return trimmed;
+  return findUserNameByEmail(trimmed, userMap);
+}
+
+/** `products.who` array form: resolve every entry, drop unknown emails */
+function resolveWhoArray(value: unknown, userMap: UserMap): string[] | null {
+  const entries = Array.isArray(value) ? value : [];
+  const resolved: string[] = [];
+  for (const entry of entries) {
+    const name = resolveWhoName(
+      typeof entry === "string" ? entry : null,
+      userMap,
+    );
+    if (name) resolved.push(name);
   }
-  return null;
+  return resolved.length > 0 ? resolved : null;
 }
 
 /** Find user by email, or by display name (case-insensitive) — for free-text author fields (updatedBy) */
@@ -772,7 +822,7 @@ function main() {
       status: awProd.status || null,
       deleted: awProd.deleted || false,
       stockReel: awProd.stockReel || null,
-      who: awProd.who || null,
+      who: resolveWhoArray(awProd.who, userMap),
       previousNames: awProd.previousNames || null,
       isMerged: awProd.isMerged || false,
       mergedFrom: awProd.mergedFrom || null,
@@ -939,7 +989,7 @@ function main() {
         price: awPurch.price ?? null,
         quantity: awPurch.quantity ?? 0,
         unit: awPurch.unit || "",
-        who: awPurch.who || null,
+        who: resolveWhoName(awPurch.who, userMap),
         store: awPurch.store || null,
         notes: awPurch.notes || null,
         orderDate: awPurch.orderDate || null,
@@ -969,7 +1019,7 @@ function main() {
             ? `${awPurch.notes} — erreur: produit introuvable`
             : "erreur: produit introuvable",
           price: awPurch.price,
-          who: awPurch.who || null,
+          who: resolveWhoName(awPurch.who, userMap),
           createdBy,
           created,
           updated,
@@ -1001,7 +1051,7 @@ function main() {
       quantity: awPurch.quantity ?? 0,
       notes: awPurch.notes || null,
       price: awPurch.price ?? null,
-      who: awPurch.who || null,
+      who: resolveWhoName(awPurch.who, userMap),
       createdBy,
       created, // Mappé depuis $createdAt
       updated, // Mappé depuis $updatedAt
@@ -1197,7 +1247,7 @@ function main() {
       deleted: awEm.deleted || false,
       name: awEm.name || null,
       quantity: awEm.quantity ?? null,
-      who: awEm.who || null,
+      who: resolveWhoName(awEm.who, userMap),
       where: awEm.where || null,
       sourceMaterielId,
       loanId,

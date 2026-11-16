@@ -20,7 +20,9 @@
 //      depuis le bandeau ; dedoublonnage par id OU email (insensible a la
 //      casse) : une entree existante (invitation par userId sans email, ou
 //      nanoid pose par inviteParticipants) est rattachee au vrai userId, son
-//      statut est preserve (le RSVP cote client reste maitre)
+//      statut est preserve (le RSVP cote client reste maitre) ; une entree
+//      rattachee a un compte perd sa cle email — l'email n'identifie que les
+//      invitations encore en attente (purge de compte, ADR 0014)
 //   6. Incrementer useCount (premier join uniquement) — read-modify-save sans
 //      verrou : race JSVM assumee, deux joins concurrents peuvent deborder
 //      maxUses d'une unite
@@ -176,10 +178,15 @@ routerAdd(
 
     if (matchIndex === -1) {
       // Le lien invite, il ne confirme pas : l'entree nait "invited", la
-      // personne repond depuis le bandeau (RSVP cote client)
-      var entry = { id: userId, email: userEmail, status: "invited" };
+      // personne repond depuis le bandeau (RSVP cote client). Pas d'email :
+      // l'entree porte un vrai compte, l'email n'est qu'un identifiant
+      // d'invitation en attente (purge de compte, ADR 0014). Un compte sans
+      // nom garde un libelle lisible : la partie locale de son email.
+      var entry = { id: userId, status: "invited" };
       if (userName) {
         entry.name = userName;
+      } else {
+        entry.name = String(userEmail || "").split("@")[0] || userId;
       }
       contributorArray.push(entry);
       contributorsChanged = true;
@@ -188,6 +195,12 @@ routerAdd(
       if (String(match.id || "") !== userId) {
         // id temporaire (nanoid pose par inviteParticipants) → vrai userId
         match.id = userId;
+        contributorsChanged = true;
+      }
+      // Entree rattachee a un compte : l'email d'invitation disparait. Une
+      // invitation encore en attente (aucun id de compte) garde le sien.
+      if (typeof match.email === "string" && match.email !== "") {
+        delete match.email;
         contributorsChanged = true;
       }
       if (!match.name && userName) {

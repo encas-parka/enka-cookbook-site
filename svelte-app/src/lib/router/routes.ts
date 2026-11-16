@@ -133,7 +133,9 @@ export const routes: Routes = {
     hooks: eventGuard,
     // Bandeau d'invitation partagé : monté une fois pour toute la branche.
     layout: () => import("$lib/routes/EventLayout.svelte"),
-    "/": () => import("$lib/routes/EventEditPage.svelte"),
+    // Wrapper keyé sur l'id : la page suppose un montage par event (bail,
+    // shadow draft, heartbeat). Sans lui, B serait édité sous le verrou de A.
+    "/": () => import("$lib/routes/EventEditRoute.svelte"),
     "/recipes": () => import("$lib/routes/EventRecipesPage.svelte"),
     "/products": () => import("$lib/routes/EventProductsPage.svelte"),
     "/materiel": () => import("$lib/routes/EventMaterielPage.svelte"),

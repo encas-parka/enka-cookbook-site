@@ -33,12 +33,12 @@
   } from "@lucide/svelte";
   import { nanoid } from "nanoid";
   import { flip } from "svelte/animate";
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import EventStats from "../components/EventStats.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import { formatDateRange } from "$lib/utils/date-helpers";
   import { navBarStore } from "../stores/NavBarStore.svelte";
-  import { locksService, type Lock } from "$lib/services/pb-locks";
+  import { createEditLock } from "$lib/locks/edit-lock.svelte";
   import { statusBarStore } from "../stores/StatusBarStore.svelte";
   import UnsavedChangesGuard from "../components/ui/UnsavedChangesGuard.svelte";
   import Fieldset from "../components/ui/Fieldset.svelte";
@@ -62,6 +62,16 @@
 
   // Rendre eventId entièrement réactif aux changements de params
   const eventId = $derived(route.params.id ?? "");
+
+  // Ressource fixe pour ce montage : le wrapper {#key route.params.id} remonte
+  // la page au changement d'id. L'observation et le bail vivent ici, pas dans
+  // un effet de page keyé à la main.
+  const lock = createEditLock({
+    resourceId: `event_${untrack(() => eventId)}`,
+    userId: () => globalState.userId,
+    userName: () => globalState.userName || "",
+    enabled: () => true,
+  });
 
   // Shadow Draft permanent (jamais null)
   // NOTE: meals est un $state brut (non trié) pour permettre les mutations
@@ -87,19 +97,12 @@
   const sortedMeals = $derived([...sortedDatedMeals, ...undatedMeals]);
 
   // État UI
-  let isBusy = $state(false); // Quand on sauvegarde/charge (maître)
-  let isAcquiringLock = $state(false); // Quand on acquiert le lock
-  let isEditing = $state(false); // Mode édition (shadow draft actif)
+  let isBusy = $state(false); // Quand on sauvegarde (maître)
+  let unmounted = false;
+  let pendingBegin: Promise<boolean> | null = null;
   let editingMealIndex = $state<string | null>(null);
   let editingTitle = $state(false);
 
-  // « Init par id, jamais par montage » : la clé d'idempotence est l'eventId,
-  // pas la vie du composant (sv-router réutilise le composant entre /event/A
-  // et /event/B — un init one-shot par montage éditerait B sous le lock de A).
-  let initialisedFor = $state<string | null>(null);
-  const isInitialised = $derived(
-    initialisedFor !== null && initialisedFor === eventId,
-  );
   let editingDescription = $state(false);
 
   // États des modales de confirmation
@@ -124,15 +127,6 @@
     }
     return sortedDatedMeals;
   });
-
-  // État du verrou externe (via locksService)
-  let activeLock = $state<Lock | null>(null);
-  let lockUnsub: (() => void) | null = null;
-
-  // eventId non-réactif capturé au moment de l'acquisition du lock
-  // pour garantir sa disponibilité lors du cleanup du cycle de vie
-  // car eventId ($derived de route.params) peut déjà être vide après navigation
-  let lockedEventId: string | null = null;
 
   // isDirty est calculé par comparaison avec currentEvent (la référence)
   const isDirty = $derived.by(() => {
@@ -172,25 +166,34 @@
   });
 
   /**
-   * Démarre le mode édition en acquérant le verrou.
+   * Ouvre une session d'édition : le bail possède l'acquisition, le heartbeat
+   * et la libération. Un refus laisse la page consultable ; seul un nouveau
+   * geste (bouton « Réessayer » ou champ d'édition) relance `begin()`.
    */
   async function startEditing(): Promise<boolean> {
-    if (isEditing) return true; // Déjà en édition
+    if (lock.lease.held) return true;
+    if (!globalState.userId || unmounted) return false;
 
-    if (isLockedByOthers) {
-      toastService.warning(
-        `Cet événement est verrouillé par ${lockedByUserName}`,
-      );
-      return false;
-    }
-
-    // Acquérir le verrou
-    const success = await acquireLock();
-    if (success) {
-      isEditing = true; // ✅ Activer le mode édition après acquisition du lock
-    }
-
-    return success;
+    if (pendingBegin) return pendingBegin;
+    const begun = lock.begin();
+    pendingBegin = begun;
+    void begun
+      .then((acquired) => {
+        if (unmounted) return;
+        if (acquired) {
+          scheduleAutoSave();
+        } else {
+          toastService.warning(
+            lock.observation.holderName
+              ? `Cet événement est en cours de modification par ${lock.observation.holderName}`
+              : "Impossible d'obtenir le verrou de l'événement",
+          );
+        }
+      })
+      .finally(() => {
+        if (pendingBegin === begun) pendingBegin = null;
+      });
+    return begun;
   }
 
   // ============================================================================
@@ -200,31 +203,35 @@
   // currentEvent directement depuis eventsStore
   const currentEvent = $derived(eventsStore.getEventById(eventId));
 
+  // Le wrapper {#key} garantit un montage par event : l'id est fixe pour ce
+  // bail, il n'y a plus d'init à rékeyer ni de cleanup manuel à déclencher.
+  const isInitialised = $derived(!!currentEvent);
+
   // DONNÉES RÉACTIVES DÉRIVÉES EN LECTURE SEULE (Single Source of Truth depuis currentEvent)
   // Note: eventName est maintenant un $state local (shadow draft), pas un $derived
   const contributors = $derived(getContributors(currentEvent));
 
-  const isLockedByOthers = $derived.by(() => {
-    if (!activeLock) return false;
-    return activeLock.userId !== globalState.userId;
-  });
-
-  const isLockedByMe = $derived.by(() => {
-    if (!activeLock) return false;
-    return activeLock.userId === globalState.userId;
-  });
-
+  const isAcquiringLock = $derived(lock.lease.acquiring);
+  // Le mode édition inline est le reflet du bail : l'autosave ne le ferme pas,
+  // `end()` (save manuel, annulation, sortie) le ferme localement avant réseau.
+  const isEditing = $derived(lock.lease.held);
+  const isLockedByMe = $derived(lock.lease.held);
+  const isLockedByOthers = $derived(
+    lock.observation.state === "other" || lock.lease.state === "other",
+  );
+  const isLockError = $derived(lock.lease.state === "error");
   const canEdit = $derived(
-    // Mode normal : vérifier les permissions + en ligne
+    // Mode normal : permissions + en ligne + verrou non confisqué.
     !!online.current &&
       eventsStore.canUserEditEvent(eventId, globalState.userId || "") &&
       !isLockedByOthers &&
+      !isLockError &&
       !isAcquiringLock &&
       !isBusy,
   );
 
   const lockedByUserName = $derived(
-    activeLock?.userName || "un autre utilisateur",
+    lock.observation.holderName || "un autre utilisateur",
   );
 
   // ============================================================================
@@ -302,209 +309,18 @@
   });
 
   // ============================================================================
-  // CYCLE DE VIE PAR EVENT — « init par id, jamais par montage »
+  // FIN DE SESSION — le bail ferme localement avant le réseau
   // ============================================================================
 
-  /**
-   * Cleanup du cycle de vie : tourne au CHANGEMENT d'eventId et au démontage,
-   * jamais aux mutations de l'event (seul `eventId` est une dépendance — un
-   * effet sans dépendance ne rejouant jamais, lire `eventId` ici est ce qui
-   * donne au cleanup son déclencheur).
-   *
-   * C'est ce cleanup qui rend l'init par id sûre : naviguer A→B libère le
-   * verrou de A, désabonne son SSE et repart d'un état d'édition vierge —
-   * sinon B serait affiché puis sauvé sous le verrou de A.
-   *
-   * Ordre de déclaration : ce bloc DOIT précéder l'effet d'init — Svelte
-   * exécute le cleanup d'un effet avant son propre re-run, dans l'ordre de
-   * création ; l'init de B doit voir l'état déjà nettoyé de A.
-   */
-  $effect(() => {
-    const id = eventId;
-    if (!id) return;
-
-    return () => {
-      if (autoSaveTimeout) {
-        clearTimeout(autoSaveTimeout);
-        autoSaveTimeout = null;
-      }
-      if (lockUnsub) {
-        lockUnsub();
-        lockUnsub = null;
-      }
-      // Libération réseau fire-and-forget (un cleanup est synchrone) :
-      // releaseLock() toucherait isEditing après l'await, au risque de
-      // couper une édition déjà relancée sur le nouvel event.
-      const heldId = lockedEventId;
-      lockedEventId = null;
-      if (heldId) {
-        void untrack(() => releaseLockRequest(heldId));
-      }
-      activeLock = null;
-      isEditing = false;
-      initialisedFor = null;
-      editingMealIndex = null;
-      editingTitle = false;
-      showAssignDateModal = false;
-      assigningRecipe = null;
-      showConfirmStatusModal = false;
-      showCancelStatusModal = false;
-      showCancelEditModal = false;
-      statusBarStore.clearLockStatus();
-    };
+  onDestroy(() => {
+    unmounted = true;
+    if (autoSaveTimeout) {
+      clearTimeout(autoSaveTimeout);
+      autoSaveTimeout = null;
+    }
+    lock.destroy();
+    statusBarStore.clearLockStatus();
   });
-
-  /**
-   * Charge le verrou de l'événement en arrière-plan (non bloquant : le shadow
-   * draft reste utilisable). Isolé de l'effet pour que ses lectures ne
-   * deviennent pas des dépendances réactives.
-   */
-  async function initializeLock(id: string): Promise<void> {
-    isBusy = true;
-    try {
-      activeLock = await locksService.getLock(`event_${id}`);
-      lockUnsub = await locksService.subscribeToLock(`event_${id}`, (lock) => {
-        console.log("[EventEditPage] 🔒 Verrou mis à jour:", {
-          lockedBy: lock?.userName,
-          userId: lock?.userId,
-          expiresAt: lock?.expiresAt,
-        });
-        activeLock = lock;
-      });
-    } catch (err) {
-      console.error("[EventEditPage] Verrou indisponible:", err);
-    } finally {
-      isBusy = false;
-      console.log("[Init] Lock chargé, isBusy = false");
-    }
-  }
-
-  $effect(() => {
-    // Guard 1 : une seule initialisation par id.
-    if (initialisedFor === eventId || isBusy) {
-      return;
-    }
-
-    if (!eventId) {
-      return;
-    }
-
-    // Dépendance volontaire : l'ARRIVÉE de l'event relance l'effet. Sans elle,
-    // un montage sur cache froid (login après purge, deep link) sortait ici
-    // pour toujours — le shadow draft ne se peuplait jamais (meals vides).
-    if (!currentEvent) {
-      return;
-    }
-
-    initialisedFor = eventId;
-    void untrack(() => initializeLock(eventId));
-  });
-
-  // ============================================================================
-  // LOCK MANAGEMENT
-  // ============================================================================
-
-  async function acquireLock(): Promise<boolean> {
-    if (!eventId || !globalState.userId || isBusy || isAcquiringLock)
-      return false;
-
-    isAcquiringLock = true;
-    const requestedId = eventId;
-    try {
-      const lock = await locksService.acquireLock(
-        `event_${requestedId}`,
-        globalState.userId,
-        globalState.userName,
-      );
-      // Navigation pendant l'acquisition : le verrou ne concerne plus la
-      // page courante — le libérer aussitôt, ne jamais l'afficher comme nôtre.
-      if (eventId !== requestedId) {
-        void releaseLockRequest(requestedId);
-        return false;
-      }
-      // L'état du verrou est posé immédiatement (le realtime confirmera)
-      activeLock = lock;
-
-      if (lock.userId === globalState.userId) {
-        // Capturer l'ID de manière non-réactive pour le cleanup
-        lockedEventId = eventId;
-        scheduleAutoSave();
-        return true;
-      }
-      toastService.warning(
-        `Cet événement est en cours de modification par ${lockedByUserName}`,
-      );
-      return false;
-    } catch (error) {
-      console.error("❌ Erreur acquisition verrou:", error);
-      // L'échec peut masquer une prise concurrente (la règle update répond
-      // 404 quand le verrou vient d'être repris par autrui) : relire l'état
-      // réel du verrou avant quoi que ce soit — l'alerte de page suivra.
-      try {
-        activeLock = await locksService.getLock(`event_${eventId}`);
-      } catch {
-        toastService.error("Impossible de vérifier le verrou de l'événement");
-      }
-      return false;
-    } finally {
-      isAcquiringLock = false;
-    }
-  }
-
-  /**
-   * Libération réseau seule — sans toucher aux états d'édition : utilisable
-   * depuis le cleanup du cycle de vie, où les états sont déjà réinitialisés.
-   */
-  async function releaseLockRequest(eventIdToRelease: string): Promise<void> {
-    if (!globalState.userId) return;
-    try {
-      await locksService.releaseLock(
-        `event_${eventIdToRelease}`,
-        globalState.userId,
-      );
-      console.log("🔓 Verrou libéré");
-    } catch (error) {
-      console.error("❌ Erreur libération verrou:", error);
-    }
-  }
-
-  async function releaseLock(): Promise<void> {
-    const eventIdToRelease = lockedEventId;
-    if (!eventIdToRelease || !globalState.userId) return;
-
-    await releaseLockRequest(eventIdToRelease);
-    lockedEventId = null;
-    isEditing = false; // ✅ Désactiver le mode édition après libération du lock
-    // activeLock sera mis à jour par le realtime
-  }
-
-  // ============================================================================
-  // NAVIGATION GUARD
-  // ============================================================================
-
-  /**
-   * Handler pour "Quitter sans sauvegarder"
-   */
-  async function handleLeaveWithoutSave() {
-    // Libérer le lock si on l'a
-    if (isEditing) {
-      await releaseLock();
-    }
-    // Plus besoin de reset isDirty manuellement, le $derived s'en charge
-  }
-
-  /**
-   * Handler pour "Enregistrer et quitter"
-   */
-  async function handleSaveAndLeave() {
-    if (!allowWrite()) return;
-    const success = await saveEventData();
-    if (success) {
-      // On libère le verrou impérativement après le succès de la sauvegarde
-      await releaseLock();
-    }
-    return success;
-  }
 
   // ============================================================================
   // SAUVEGARDE
@@ -556,10 +372,13 @@
   }
 
   /**
-   * Fonction générique de sauvegarde de l'événement
-   * @returns true si succès, false si échec
+   * Écriture guarded par le jeton du bail : capturé avant l'await, revérifié
+   * après. Un takeover ou un `end()` pendant l'écriture la rend sans effet.
    */
   async function saveEventData(): Promise<boolean> {
+    const token = lock.token();
+    if (!token || !lock.holds(token)) return false;
+
     const validation = validateEventData();
     if (!validation.isValid) {
       toastService.error(validation.errorMessage || "Erreur de validation");
@@ -587,9 +406,9 @@
     };
     try {
       await eventsStore.updateEvent(eventId, eventData);
-      // Le realtime mettra à jour currentEvent
-      // Le $effect resynchronisera le shadow draft automatiquement
-      // quand on libérera le verrou
+      // Le realtime mettra à jour currentEvent ; le bail vit encore après
+      // l'autosave, seule la fin de session resynchronisera le draft complet.
+      if (!lock.holds(token)) return false;
 
       return true;
     } catch (error) {
@@ -599,48 +418,29 @@
   }
 
   /**
-   * Sauvegarde avec libération du lock (pour auto-save)
+   * Autosave : le bail continue (pas de end(), pas de heartbeat manuel).
    */
   async function performAutoSave(): Promise<void> {
-    if (!eventId || isBusy || !isEditing) return;
+    if (!eventId || isBusy || !lock.lease.held) return;
 
     isBusy = true;
     const toastId = toastService.loading("Sauvegarde automatique...");
 
     const success = await saveEventData();
 
-    if (success) {
-      await releaseLock(); // Cela désactivera aussi isEditing
-      toastService.update(toastId, {
-        state: "success",
-        message: "Modifications sauvegardées automatiquement",
-      });
-    } else {
-      // ⚠️ Données invalides ou erreur → Heartbeat pour maintenir le verrou
-      if (eventId && globalState.userId) {
-        try {
-          await locksService.acquireLock(
-            `event_${eventId}`,
-            globalState.userId,
-            globalState.userName,
-          );
-        } catch (e) {
-          console.error("Erreur heartbeat lock:", e);
-        }
-      }
-
-      toastService.update(toastId, {
-        state: "warning",
-        message: "Impossible de sauvegarder : modifications invalides",
-      });
-    }
+    toastService.update(toastId, {
+      state: success ? "success" : "warning",
+      message: success
+        ? "Modifications sauvegardées automatiquement"
+        : "Impossible de sauvegarder : modifications invalides",
+    });
 
     isBusy = false;
     setTimeout(() => toastService.dismiss(toastId), 3000);
   }
 
   /**
-   * Sauvegarde manuelle avec libération du lock
+   * Sauvegarde manuelle : succès ⇒ fin de session (end()).
    */
   async function handleSave() {
     if (!allowWrite()) return;
@@ -649,7 +449,7 @@
     const success = await saveEventData();
 
     if (success) {
-      await releaseLock();
+      await lock.end();
       toastService.success("Événement mis à jour");
     }
 
@@ -692,24 +492,12 @@
     };
   });
 
-  // Rafraîchir le lock quand l'onglet redevient visible (mobile/tab arrière-plan)
+  // Reprise de visibilité : le bail possède son heartbeat, la page ne fait
+  // que le relancer. Un refresh qui découvre autrui éteint le bail (other).
   $effect(() => {
-    const handleVisibility = async () => {
+    const handleVisibility = () => {
       if (document.visibilityState !== "visible") return;
-      if (!lockedEventId || !globalState.userId) return;
-
-      const lock = await locksService.acquireLock(
-        `event_${lockedEventId}`,
-        globalState.userId,
-        globalState.userName,
-      );
-      activeLock = lock;
-
-      if (lock.userId !== globalState.userId) {
-        toastService.warning(
-          `Cet événement est maintenant édité par ${lockedByUserName}`,
-        );
-      }
+      void lock.refresh();
     };
 
     document.addEventListener("visibilitychange", handleVisibility);
@@ -930,9 +718,12 @@
 
   async function handleCancelEdit() {
     showCancelEditModal = false;
-    await releaseLock();
-    // Le $effect de sync resynchronisera automatiquement le shadow draft
-    // depuis currentEvent une fois isEditing passé à false
+    await lock.end();
+    editingTitle = false;
+    editingDescription = false;
+    editingMealIndex = null;
+    // Le $effect de sync resynchronise le shadow draft depuis currentEvent
+    // dès que le bail n'est plus tenu (end() ferme localement avant réseau).
   }
 
   function handleExportRecipes() {
@@ -1028,7 +819,10 @@
   </div>
 {/snippet}
 
-<div class="relative min-h-lvh overflow-x-clip">
+<div
+  class="relative min-h-lvh overflow-x-clip"
+  data-editing={isEditing ? "true" : "false"}
+>
   {#if isBusy && !isInitialised}
     <div class="flex items-center justify-center py-20">
       <div class="flex flex-col items-center gap-4">
@@ -1266,16 +1060,29 @@
           {/if}
 
           <div class="space-y-6">
-            <!-- Alerte de verrouillage par un autre utilisateur -->
-            {#if isLockedByOthers}
+            <!-- Refus ou takeover : lecture seule + reprise explicite -->
+            {#if isLockedByOthers || isLockError}
               <div class="alert alert-warning max-md:alert-vertical">
                 <LockIcon class="h-6 w-6 shrink-0" />
                 <div>
-                  <h3 class="font-bold">Événement en cours de modification</h3>
+                  <h3 class="font-bold">
+                    {isLockedByOthers
+                      ? "Événement en cours de modification"
+                      : "Verrou indisponible"}
+                  </h3>
                   <div class="text-xs">
-                    Un autre utilisateur est en train de modifier cet événement.
-                    Les contrôles sont temporairement désactivés.
+                    {isLockedByOthers
+                      ? `Cet événement est modifié par ${lockedByUserName}. Les contrôles restent désactivés.`
+                      : "Impossible d'obtenir le verrou. Les contrôles restent désactivés."}
                   </div>
+                  <button
+                    class="btn btn-ghost btn-sm mt-2"
+                    onclick={() => void startEditing()}
+                    disabled={isBusy || isAcquiringLock}
+                    data-action="retry-lock"
+                  >
+                    Réessayer
+                  </button>
                 </div>
               </div>
             {/if}
@@ -1466,11 +1273,8 @@
 <UnsavedChangesGuard
   routeKey={`/event/${eventId}`}
   shouldProtect={() => isDirty}
-  onLeaveWithoutSave={async () => {
-    // Libérer le lock si on le détient
-    if (isEditing) {
-      await releaseLock();
-    }
+  onLeaveWithoutSave={() => {
+    void lock.end();
   }}
   message="Vous avez des modifications non sauvegardées. Voulez-vous vraiment quitter ?"
 />

@@ -46,9 +46,22 @@ type ErrorKind =
  * (erreurs de transport locales, `TypeError` de `fetch`, objets simples des
  * proxys). Un statut `0` est l'échec réseau du SDK PocketBase.
  */
-function statusOf(err: unknown): number | undefined {
+export function statusOf(err: unknown): number | undefined {
   const status = (err as { status?: unknown } | null | undefined)?.status;
   return typeof status === "number" ? status : undefined;
+}
+
+/**
+ * Message métier d'un refus PocketBase (`ClientResponseError.response.message`),
+ * `undefined` quand la réponse n'en porte pas (transport, forme inattendue,
+ * message vide).
+ */
+export function responseMessageOf(err: unknown): string | undefined {
+  const response = (err as { response?: unknown } | null | undefined)?.response;
+  if (!response || typeof response !== "object") return undefined;
+  const message = (response as { message?: unknown }).message;
+  if (typeof message !== "string" || message.trim() === "") return undefined;
+  return message;
 }
 
 /**

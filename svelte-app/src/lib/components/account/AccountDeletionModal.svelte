@@ -17,10 +17,13 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { reportReadError } from "$lib/utils/report-read-error";
-  import { describeActionError } from "$lib/utils/sync-error-messages";
+  import {
+    describeActionError,
+    responseMessageOf,
+    statusOf,
+  } from "$lib/utils/sync-error-messages";
   import {
     deleteAccount,
-    designateSuccessor,
     fetchDeletionAudit,
     verifyPassword,
     type AuditEntry,
@@ -28,22 +31,27 @@
     type DeletionAudit,
   } from "$lib/services/pb-account-deletion";
 
+  type Step = "consequences" | "resolve" | "confirm";
+
+  /** Avertissements porteurs d'un texte explicatif — les seuls rendus. */
+  type WarningKind = "owned_materiel" | "team_deleted";
+
   interface Props {
     isOpen: boolean;
     onClose: () => void;
   }
 
-  let { isOpen, onClose }: Props = $props();
-
   /** Mot de confirmation attendu (comparaison insensible à la casse). */
   const CONFIRM_WORD = "supprimer";
 
-  type Step = "consequences" | "resolve" | "confirm";
+  const WARNING_SENTENCES: Record<WarningKind, string> = {
+    owned_materiel:
+      "Vous êtes le propriétaire référent de ce matériel ; il restera sans propriétaire.",
+    team_deleted:
+      "Cette équipe et tout son contenu (matériel, documents) sera supprimée avec votre compte.",
+  };
 
-  interface TeamMemberOption {
-    id: string;
-    name: string;
-  }
+  let { isOpen, onClose }: Props = $props();
 
   // =============================================================================
   // STATE
@@ -59,8 +67,10 @@
   let error = $state<string | null>(null);
   /** Successeur choisi par équipe bloquée (teamId → userId). */
   let successors = $state<Record<string, string>>({});
-  /** Membres éligibles par équipe bloquée (membres moins l'utilisateur). */
-  let teamMembers = $state<Record<string, TeamMemberOption[]>>({});
+  /** Candidats par équipe bloquée — seules les listes non vides sont gardées. */
+  let teamMembers = $state<
+    Record<string, Array<{ userId: string; name: string }>>
+  >({});
 
   // =============================================================================
   // DERIVED
@@ -84,58 +94,8 @@
   // HANDLERS
   // =============================================================================
 
-  function errorStatus(err: unknown): number | undefined {
-    if (err && typeof err === "object" && "status" in err) {
-      return (err as { status?: number }).status;
-    }
-    return undefined;
-  }
-
-  /** Message métier d'un refus PocketBase (`ClientResponseError.response.message`). */
-  function serverMessage(err: unknown): string | undefined {
-    if (!err || typeof err !== "object" || !("response" in err))
-      return undefined;
-    const response = (err as { response?: unknown }).response;
-    if (
-      response &&
-      typeof response === "object" &&
-      "message" in response &&
-      typeof response.message === "string" &&
-      response.message.trim() !== ""
-    ) {
-      return response.message;
-    }
-    return undefined;
-  }
-
-  function warningSentence(kind: AuditKind): string {
-    switch (kind) {
-      case "owned_materiel":
-        return "Vous êtes le propriétaire référent de ce matériel ; il restera sans propriétaire.";
-      case "team_deleted":
-        return "Cette équipe et tout son contenu (matériel, documents) sera supprimée avec votre compte.";
-      default:
-        return "";
-    }
-  }
-
-  /**
-   * Membres éligibles d'une équipe bloquée : le cache enrichi de `teamsStore`
-   * d'abord (noms prêts à afficher), repli sur une revalidation full —
-   * l'équivalent store du `getOne` avec `expand: "members"`.
-   */
-  async function resolveTeamMembers(
-    teamId: string,
-  ): Promise<TeamMemberOption[]> {
-    const cached = teamsStore.getTeamById(teamId);
-    const team = cached ?? (await teamsStore.fetchTeam(teamId));
-    const userId = globalState.userId;
-    return (team?.members ?? [])
-      .filter((member) => member.userId !== userId)
-      .map((member) => ({
-        id: member.userId,
-        name: member.name || member.userEmail,
-      }));
+  function isWarningKind(kind: AuditKind): kind is WarningKind {
+    return kind === "owned_materiel" || kind === "team_deleted";
   }
 
   async function loadAudit(): Promise<void> {
@@ -144,10 +104,19 @@
     try {
       const result = await fetchDeletionAudit();
       audit = result;
-      for (const entry of result.blockers) {
-        if (entry.kind !== "team_without_successor") continue;
-        if (teamMembers[entry.id]) continue;
-        teamMembers[entry.id] = await resolveTeamMembers(entry.id);
+      const userId = globalState.userId;
+      if (userId) {
+        for (const entry of result.blockers) {
+          if (entry.kind !== "team_without_successor") continue;
+          // Une résolution vide n'est pas mémorisée : le prochain
+          // « Réactualiser » redemande les candidats (un membre a pu arriver).
+          if ((teamMembers[entry.id]?.length ?? 0) > 0) continue;
+          const candidates = await teamsStore.getSuccessorCandidates(
+            entry.id,
+            userId,
+          );
+          if (candidates.length > 0) teamMembers[entry.id] = candidates;
+        }
       }
     } catch (err) {
       error = reportReadError(err, { context: "AccountDeletionModal" });
@@ -174,12 +143,12 @@
     busy = true;
     error = null;
     try {
-      await designateSuccessor(entry.id, successorId);
+      await teamsStore.transferOwnership(entry.id, successorId);
       // Le bloqueur doit disparaître : refetch autoritaire de l'audit.
       await loadAudit();
     } catch (err) {
       error = reportActionError(err, {
-        context: "AccountDeletionModal.designate",
+        context: "AccountDeletionModal.transfer",
       });
     } finally {
       busy = false;
@@ -189,7 +158,7 @@
   async function handleBusinessRefusal(err: unknown): Promise<void> {
     // Le message serveur nomme les prêts et équipes à régler : c'est l'information
     // métier, rendue inline dans la zone bloqueurs (pas un détail technique).
-    const message = serverMessage(err) ?? describeActionError(err);
+    const message = responseMessageOf(err) ?? describeActionError(err);
     password = "";
     confirmWord = "";
     step = "resolve";
@@ -221,7 +190,7 @@
       try {
         await deleteAccount();
       } catch (err) {
-        const status = errorStatus(err);
+        const status = statusOf(err);
         if (status === 400) {
           // Refus métier autoritaire du serveur : relancer l'audit et
           // revenir à l'étape « points à régler ».
@@ -255,7 +224,7 @@
           <h4
             class="text-error mb-1 flex items-center gap-2 text-sm font-semibold"
           >
-            <CircleAlert class="size-4" />
+            <CircleAlert size={16} />
             Ce qui disparaît
           </h4>
           <p class="text-sm">
@@ -265,7 +234,7 @@
         </div>
         <div class="border-base-300 bg-base-200/50 mt-3 rounded-lg border p-3">
           <h4 class="mb-1 flex items-center gap-2 text-sm font-semibold">
-            <Info class="size-4" />
+            <Info size={16} />
             Ce qui reste
           </h4>
           <p class="text-sm">
@@ -284,20 +253,20 @@
             <span>Analyse de votre compte…</span>
           </div>
         {:else if audit}
-          {#if error}
-            <div
-              role="alert"
-              class="alert alert-error alert-soft max-md:alert-vertical text-sm"
-            >
-              <CircleAlert class="size-4 flex-none" />
-              <span class="min-w-0">{error}</span>
-            </div>
-          {/if}
           <div data-section="blockers" class="space-y-3">
             <h4 class="flex items-center gap-2 text-sm font-semibold">
-              <TriangleAlert class="text-error size-4" />
+              <TriangleAlert class="text-error" size={16} />
               Points à régler
             </h4>
+            {#if error}
+              <div
+                role="alert"
+                class="alert alert-error alert-soft max-md:alert-vertical text-sm"
+              >
+                <CircleAlert class="flex-none" size={16} />
+                <span class="min-w-0">{error}</span>
+              </div>
+            {/if}
             {#if hasBlockers}
               {#if loanBlockers.length > 0}
                 <div class="border-error/30 bg-error/5 rounded-lg border p-3">
@@ -306,7 +275,9 @@
                   </p>
                   <ul class="list-disc space-y-1 pl-5 text-sm">
                     {#each loanBlockers as entry (entry.id)}
-                      <li>{entry.label}</li>
+                      <li data-role="loan-blocker" data-entry-id={entry.id}>
+                        {entry.label}
+                      </li>
                     {/each}
                   </ul>
                 </div>
@@ -337,8 +308,10 @@
                             <option value="" disabled>
                               Sélectionner un membre…
                             </option>
-                            {#each teamMembers[entry.id] as member (member.id)}
-                              <option value={member.id}>{member.name}</option>
+                            {#each teamMembers[entry.id] as member (member.userId)}
+                              <option value={member.userId}
+                                >{member.name}</option
+                              >
                             {/each}
                           </select>
                           <button
@@ -346,7 +319,7 @@
                             disabled={!successors[entry.id] || busy}
                             onclick={() => void handleDesignate(entry)}
                           >
-                            <Crown class="size-4" />
+                            <Crown size={16} />
                             Désigner
                           </button>
                         </div>
@@ -360,22 +333,27 @@
                 </div>
               {/if}
             {:else}
-              <div class="alert alert-success alert-soft text-sm">
+              <div
+                class="alert alert-success alert-soft text-sm"
+                data-role="no-blockers"
+              >
                 <span> Aucun point à régler : vous pouvez continuer. </span>
               </div>
             {/if}
           </div>
-          {#if audit.warnings.length > 0}
+          {#if audit.warnings.some((entry) => isWarningKind(entry.kind))}
             <div data-section="warnings" class="space-y-2">
               <h4 class="flex items-center gap-2 text-sm font-semibold">
-                <Info class="text-warning size-4" />
+                <Info class="text-warning" size={16} />
                 À noter, sans blocage
               </h4>
               {#each audit.warnings as entry (entry.kind + entry.id)}
-                <p class="text-sm">
-                  <span class="font-medium">{entry.label}</span>
-                  — {warningSentence(entry.kind)}
-                </p>
+                {#if isWarningKind(entry.kind)}
+                  <p class="text-sm" data-role="warning" data-kind={entry.kind}>
+                    <span class="font-medium">{entry.label}</span>
+                    — {WARNING_SENTENCES[entry.kind]}
+                  </p>
+                {/if}
               {/each}
             </div>
           {/if}
@@ -384,7 +362,7 @@
             role="alert"
             class="alert alert-error alert-soft max-md:alert-vertical text-sm"
           >
-            <CircleAlert class="size-4 flex-none" />
+            <CircleAlert class="flex-none" size={16} />
             <span class="min-w-0">{error}</span>
             <button class="btn btn-sm" onclick={() => void loadAudit()}>
               Réessayer
@@ -400,7 +378,7 @@
         </p>
         {#if error}
           <div role="alert" class="alert alert-error alert-soft text-sm">
-            <CircleAlert class="size-4 flex-none" />
+            <CircleAlert class="flex-none" size={16} />
             <span class="min-w-0">{error}</span>
           </div>
         {/if}
@@ -446,7 +424,7 @@
         disabled={auditLoading || busy}
         onclick={() => void loadAudit()}
       >
-        <RefreshCw class="size-4" />
+        <RefreshCw size={16} />
         Réactualiser
       </button>
       <button
@@ -465,7 +443,7 @@
         {#if busy}
           <span class="loading loading-sm loading-spinner"></span>
         {:else}
-          <TriangleAlert class="size-4" />
+          <TriangleAlert size={16} />
         {/if}
         Supprimer définitivement
       </button>

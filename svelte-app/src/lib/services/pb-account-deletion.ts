@@ -6,9 +6,11 @@
  *    entrées { kind, id, label } prêtes à afficher ;
  *  - DELETE /api/collections/users/records/{id} → 204 (supprimé),
  *    400 (refus métier, `message` nomme prêts et équipes),
- *    404 (compte déjà parti) ;
- *  - PATCH /api/collections/teams/records/{id} { owners } — écriture
- *    normale, `teams-owners-guard` valide côté serveur.
+ *    404 (compte déjà parti).
+ *
+ * La désignation du successeur d'équipe n'est pas dans ce service : c'est
+ * une écriture `teams` ordinaire, portée par le moteur de sync du store
+ * (`teamsStore.transferOwnership`, ADR 0012).
  *
  * Le refus reste autoritaire au serveur (`onRecordDelete`) : la modale
  * n'affiche que l'audit, elle ne recalcule aucun bloqueur.
@@ -16,7 +18,6 @@
 
 import { pb } from "$lib/db-sync/pb-sync";
 import { globalState } from "$lib/stores/GlobalState.svelte";
-import type { TeamsRecord } from "$lib/types/pb-generated";
 
 export type AuditKind =
   "active_loan" | "team_without_successor" | "owned_materiel" | "team_deleted";
@@ -55,25 +56,6 @@ export async function verifyPassword(password: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/**
- * Désigne le successeur d'une équipe avant la suppression du compte.
- * Rejoue le fait avant l'écriture : `owners = [successorId]` seulement si le
- * compte est le dernier owner (le seul cas bloquant) ; ne touche à rien
- * d'autre — `members` reste intact, la sortie du compte est le travail du
- * hook serveur au delete.
- */
-export async function designateSuccessor(
-  teamId: string,
-  successorId: string,
-): Promise<void> {
-  const userId = globalState.userId;
-  if (!userId) return;
-  const team = (await pb.collection("teams").getOne(teamId)) as TeamsRecord;
-  const owners = team.owners ?? [];
-  if (owners.length !== 1 || owners[0] !== userId) return;
-  await pb.collection("teams").update(teamId, { owners: [successorId] });
 }
 
 /**

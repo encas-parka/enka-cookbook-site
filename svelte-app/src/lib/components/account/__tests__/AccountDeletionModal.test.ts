@@ -9,35 +9,34 @@
  * Seam : vraie modale montée en jsdom ; le service `pb-account-deletion`,
  * `globalState`, `teamsStore`, le routeur et les toasts sont remplacés par
  * des espions. Le contrat du composant est la machine à états (conséquences
- * → points à régler → confirmation) et les appels service (arguments
- * exacts) — le service lui-même et le refus serveur autoritaire sont du
- * ressort du contrat HTTP, pas de ce test.
+ * → points à régler → confirmation), les appels service/store (arguments
+ * exacts) et les marqueurs structurels (`data-step`, `data-section`,
+ * `data-role`, `disabled`). Le refus serveur autoritaire et le contrat HTTP
+ * ne sont pas du ressort de ce test.
  *
- * Preuve « zéro écriture » : tous les writes du composant passent par le
- * service espion (`designateSuccessor`, `deleteAccount`) — les assertions
+ * Preuve « zéro écriture » : tous les writes du composant passent par
+ * `teamsStore.transferOwnership` et `deleteAccount` — les assertions
  * d'absence d'appel sur ces journaux tiennent lieu de preuve, comme le spy
  * `collection()` du pattern docs/svelte-app.md pour les tests store.
  *
  * Contrats épinglés :
- *  - étape 1 : texte de conséquences ; « Continuer » déclenche le fetch
- *    d'audit, sans écriture
+ *  - étape 1 : « Continuer » déclenche le fetch d'audit, sans écriture
  *  - bloqueur `active_loan` : prêt listé, « Continuer » désactivé
- *  - bloqueur `team_without_successor` : select des membres (moins
- *    l'utilisateur) ; « Désigner » appelle designateSuccessor puis refetch
- *    l'audit
+ *  - bloqueur `team_without_successor` : select des candidats (moins
+ *    l'utilisateur) ; « Désigner » appelle transferOwnership puis refetch
  *  - sans bloqueur : « Continuer » mène à la confirmation ; « Supprimer
  *    définitivement » désactivé tant que mot de passe ou mot manque (mot
  *    insensible à la casse)
  *  - deleteAccount 204 : logout AVANT navigation (ordre ADR 0007), toast
+ *  - deleteAccount 404 : traité comme un succès (même sortie)
  *  - deleteAccount 400 : retour à l'étape 2, audit refetché, message
  *    serveur dans la zone bloqueurs, session intacte
- *  - verifyPassword faux : message inline, zéro write, modale ouverte
+ *  - verifyPassword faux : alerte inline, zéro write, modale ouverte
  */
 
 const pbAccountDeletionMock = vi.hoisted(() => ({
   fetchDeletionAudit: vi.fn(),
   verifyPassword: vi.fn(),
-  designateSuccessor: vi.fn(),
   deleteAccount: vi.fn(),
 }));
 
@@ -53,8 +52,8 @@ const routerMock = vi.hoisted(() => ({
 }));
 
 const teamsStoreMock = vi.hoisted(() => ({
-  getTeamById: vi.fn(),
-  fetchTeam: vi.fn(),
+  getSuccessorCandidates: vi.fn(),
+  transferOwnership: vi.fn(),
 }));
 
 vi.mock("$lib/services/pb-account-deletion", () => pbAccountDeletionMock);
@@ -95,11 +94,10 @@ import type {
 
 const USER_ID = "user0000000001";
 const MEMBER_ID = "user0000000002";
-const MEMBER_NAME = "Marion";
-const USER_NAME = "Ghald";
 const TEAM_ID = "team000000001";
-const TEAM_NAME = "Équipe Crêpes";
-const LOAN_LABEL = "Fête du village — perceuse";
+const DELETED_TEAM_ID = "team000000002";
+const LOAN_ID = "loan000000001";
+const MATERIEL_ID = "materiel0000001";
 
 function makeEntry(kind: AuditKind, id: string, label: string): AuditEntry {
   return { kind, id, label };
@@ -114,34 +112,19 @@ function auditWith(
 
 const CLEAN_AUDIT = auditWith([]);
 
-const LOAN_ENTRY = makeEntry("active_loan", "loan000000001", LOAN_LABEL);
-const TEAM_ENTRY = makeEntry("team_without_successor", TEAM_ID, TEAM_NAME);
+const LOAN_ENTRY = makeEntry(
+  "active_loan",
+  LOAN_ID,
+  "Fête du village — perceuse",
+);
+const TEAM_ENTRY = makeEntry(
+  "team_without_successor",
+  TEAM_ID,
+  "Équipe Crêpes",
+);
 
-/** Équipe enrichie telle que `teamsStore.getTeamById` la rend. */
-const TEAM_FIXTURE = {
-  id: TEAM_ID,
-  name: TEAM_NAME,
-  description: "",
-  city: "",
-  created: "2026-01-01 00:00:00.000Z",
-  updated: "2026-01-01 00:00:00.000Z",
-  members: [
-    {
-      id: "member000000001",
-      userId: USER_ID,
-      name: USER_NAME,
-      userEmail: "ghald@dev.local",
-      roles: ["owner"],
-    },
-    {
-      id: "member000000002",
-      userId: MEMBER_ID,
-      name: MEMBER_NAME,
-      userEmail: "marion@dev.local",
-      roles: ["member"],
-    },
-  ],
-};
+/** Candidat tel que `teamsStore.getSuccessorCandidates` le rend. */
+const CANDIDATE = { userId: MEMBER_ID, name: "Marion" };
 
 /** Refus métier du delete, en forme ClientResponseError (status + response). */
 function refusal(message: string): unknown {
@@ -197,7 +180,7 @@ function fillConfirmWord(target: HTMLElement, value: string): void {
   const input = target.querySelector<HTMLInputElement>(
     'input[data-role="confirm-word"]',
   );
-  if (!input) throw new Error("Champ mot de confirmation introuvable");
+  if (!input) throw new Error("Champ de mot de confirmation introuvable");
   setInputValue(input, value);
 }
 
@@ -213,28 +196,30 @@ function continueButton(target: HTMLElement): HTMLButtonElement {
   return getByText(target, "button", "Continuer") as HTMLButtonElement;
 }
 
+function refreshButton(target: HTMLElement): HTMLButtonElement {
+  return getByText(target, "button", "Réactualiser") as HTMLButtonElement;
+}
+
 beforeEach(() => {
   vi.restoreAllMocks();
   toastStub.reset();
   pbAccountDeletionMock.fetchDeletionAudit.mockResolvedValue(CLEAN_AUDIT);
   pbAccountDeletionMock.verifyPassword.mockResolvedValue(true);
-  pbAccountDeletionMock.designateSuccessor.mockResolvedValue(undefined);
   pbAccountDeletionMock.deleteAccount.mockResolvedValue(undefined);
+  teamsStoreMock.getSuccessorCandidates.mockResolvedValue([CANDIDATE]);
+  teamsStoreMock.transferOwnership.mockResolvedValue(undefined);
   globalStateMock.logout.mockResolvedValue(undefined);
   routerMock.navigate.mockReset();
-  teamsStoreMock.getTeamById.mockReturnValue(TEAM_FIXTURE);
-  teamsStoreMock.fetchTeam.mockResolvedValue(null);
 });
 
 afterEach(() => cleanupSvelte());
 
 describe("AccountDeletionModal — étape conséquences", () => {
-  it("rend le texte de conséquences ; « Continuer » déclenche le fetch d'audit", async () => {
+  it("« Continuer » déclenche le fetch d'audit, sans écriture", async () => {
     const target = mountModal();
 
     expect(target.querySelector('[data-step="consequences"]')).not.toBeNull();
-    expect(target.textContent).toContain("Ce qui disparaît");
-    expect(target.textContent).toContain("Ce qui reste");
+    expect(target.querySelector('[data-step="resolve"]')).toBeNull();
 
     continueButton(target).click();
     flushSync();
@@ -242,7 +227,7 @@ describe("AccountDeletionModal — étape conséquences", () => {
     expect(pbAccountDeletionMock.fetchDeletionAudit).toHaveBeenCalledTimes(1);
     // Le simple passage ne déclenche aucune écriture
     expect(pbAccountDeletionMock.deleteAccount).not.toHaveBeenCalled();
-    expect(pbAccountDeletionMock.designateSuccessor).not.toHaveBeenCalled();
+    expect(teamsStoreMock.transferOwnership).not.toHaveBeenCalled();
 
     await waitForCondition(
       () => target.querySelector('[data-step="resolve"]') !== null,
@@ -254,31 +239,30 @@ describe("AccountDeletionModal — étape conséquences", () => {
 });
 
 describe("AccountDeletionModal — étape points à régler", () => {
-  it("bloqueur active_loan : « Continuer » désactivé, le prêt est listé", async () => {
+  it("bloqueur active_loan : prêt listé, « Continuer » désactivé, zéro écriture", async () => {
     pbAccountDeletionMock.fetchDeletionAudit.mockResolvedValue(
       auditWith([LOAN_ENTRY]),
     );
     const target = mountModal();
     await openResolveStep(target);
 
-    expect(target.textContent).toContain(LOAN_LABEL);
-    expect(target.textContent).toContain(
-      "Clôturez ce prêt avant de supprimer votre compte",
-    );
+    const loanEntry = target.querySelector('[data-role="loan-blocker"]');
+    expect(loanEntry?.getAttribute("data-entry-id")).toBe(LOAN_ID);
+    expect(target.querySelector('[data-section="team-blocker"]')).toBeNull();
     expect(continueButton(target).disabled).toBe(true);
     // Un bloqueur affiché n'écrit rien
     expect(pbAccountDeletionMock.deleteAccount).not.toHaveBeenCalled();
-    expect(pbAccountDeletionMock.designateSuccessor).not.toHaveBeenCalled();
+    expect(teamsStoreMock.transferOwnership).not.toHaveBeenCalled();
   });
 
-  it("bloqueur team_without_successor : select des membres ; « Désigner » écrit puis refetch l'audit", async () => {
+  it("bloqueur team_without_successor : select des candidats ; « Désigner » transfère puis refetch l'audit", async () => {
     pbAccountDeletionMock.fetchDeletionAudit.mockResolvedValue(
       auditWith([TEAM_ENTRY]),
     );
     const target = mountModal();
     await openResolveStep(target);
 
-    // Les membres d'une équipe bloquée sont résolus après l'audit (await
+    // Les candidats d'une équipe bloquée sont résolus après l'audit (await
     // interne) : attendre le select plutôt que le seul conteneur d'étape.
     await waitForCondition(
       () =>
@@ -287,24 +271,29 @@ describe("AccountDeletionModal — étape points à régler", () => {
       100,
       flushSync,
     );
+    expect(teamsStoreMock.getSuccessorCandidates).toHaveBeenCalledWith(
+      TEAM_ID,
+      USER_ID,
+    );
+
     const select = target.querySelector<HTMLSelectElement>(
       'select[data-role="successor-select"]',
     );
     if (!select) throw new Error("Select de successeur introuvable");
-    const optionLabels = Array.from(select.options).map((option) =>
-      option.textContent?.trim(),
+    const optionValues = Array.from(select.options).map(
+      (option) => option.value,
     );
-    expect(optionLabels).toContain(MEMBER_NAME);
-    // Membres moins l'utilisateur
-    expect(optionLabels).not.toContain(USER_NAME);
+    expect(optionValues).toContain(MEMBER_ID);
+    // Candidats moins l'utilisateur
+    expect(optionValues).not.toContain(USER_ID);
 
     setSelectValue(select, MEMBER_ID);
     getByText(target, "button", "Désigner").click();
 
     await vi.waitFor(() => {
-      expect(pbAccountDeletionMock.designateSuccessor).toHaveBeenCalledTimes(1);
+      expect(teamsStoreMock.transferOwnership).toHaveBeenCalledTimes(1);
     });
-    expect(pbAccountDeletionMock.designateSuccessor).toHaveBeenCalledWith(
+    expect(teamsStoreMock.transferOwnership).toHaveBeenCalledWith(
       TEAM_ID,
       MEMBER_ID,
     );
@@ -314,11 +303,41 @@ describe("AccountDeletionModal — étape points à régler", () => {
     });
   });
 
-  it("sans bloqueur : « Continuer » mène à la confirmation ; « Supprimer définitivement » désactivé tant que mot de passe ou mot manque", async () => {
+  it("« Réactualiser » après une résolution vide redemande les candidats et rend le select", async () => {
+    pbAccountDeletionMock.fetchDeletionAudit.mockResolvedValue(
+      auditWith([TEAM_ENTRY]),
+    );
+    teamsStoreMock.getSuccessorCandidates.mockResolvedValueOnce([]);
     const target = mountModal();
     await openResolveStep(target);
 
-    expect(target.textContent).toContain("Aucun point à régler");
+    await vi.waitFor(() => {
+      expect(teamsStoreMock.getSuccessorCandidates).toHaveBeenCalledTimes(1);
+    });
+    // Une liste vide n'est pas mémorisée comme une résolution aboutie.
+    expect(
+      target.querySelector('select[data-role="successor-select"]'),
+    ).toBeNull();
+
+    teamsStoreMock.getSuccessorCandidates.mockResolvedValue([CANDIDATE]);
+    refreshButton(target).click();
+
+    await waitForCondition(
+      () =>
+        target.querySelector('select[data-role="successor-select"]') !== null,
+      "le select après réactualisation",
+      100,
+      flushSync,
+    );
+    expect(teamsStoreMock.getSuccessorCandidates).toHaveBeenCalledTimes(2);
+    expect(pbAccountDeletionMock.fetchDeletionAudit).toHaveBeenCalledTimes(2);
+  });
+
+  it("sans bloqueur : « Continuer » mène à la confirmation ; désactivations tant que mot de passe ou mot manque", async () => {
+    const target = mountModal();
+    await openResolveStep(target);
+
+    expect(target.querySelector('[data-role="no-blockers"]')).not.toBeNull();
     expect(continueButton(target).disabled).toBe(false);
     continueButton(target).click();
     flushSync();
@@ -340,6 +359,38 @@ describe("AccountDeletionModal — étape points à régler", () => {
     // Comparaison insensible à la casse
     expect(deleteButton(target).disabled).toBe(false);
   });
+
+  it("mot de confirmation seul : « Supprimer définitivement » reste désactivé", async () => {
+    const target = mountModal();
+    await openConfirmStep(target);
+
+    fillConfirmWord(target, "supprimer");
+
+    expect(deleteButton(target).disabled).toBe(true);
+  });
+
+  it("avertissements : zone warnings rendue pour les kinds connus, les autres écartés, zéro écriture", async () => {
+    pbAccountDeletionMock.fetchDeletionAudit.mockResolvedValue(
+      auditWith(
+        [],
+        [
+          makeEntry("owned_materiel", MATERIEL_ID, "Perceuse"),
+          makeEntry("team_deleted", DELETED_TEAM_ID, "Équipe B"),
+          makeEntry("active_loan", LOAN_ID, "Prêt mal classé"),
+        ],
+      ),
+    );
+    const target = mountModal();
+    await openResolveStep(target);
+
+    expect(target.querySelector('[data-section="warnings"]')).not.toBeNull();
+    const rendered = Array.from(
+      target.querySelectorAll('[data-role="warning"]'),
+    ).map((node) => node.getAttribute("data-kind"));
+    expect(rendered).toEqual(["owned_materiel", "team_deleted"]);
+    expect(pbAccountDeletionMock.deleteAccount).not.toHaveBeenCalled();
+    expect(teamsStoreMock.transferOwnership).not.toHaveBeenCalled();
+  });
 });
 
 describe("AccountDeletionModal — suppression", () => {
@@ -358,21 +409,42 @@ describe("AccountDeletionModal — suppression", () => {
       "mot-de-passe",
     );
     expect(pbAccountDeletionMock.deleteAccount).toHaveBeenCalledTimes(1);
+    expect(teamsStoreMock.transferOwnership).not.toHaveBeenCalled();
     // Ordre prescrit : purge d'identité (logout) AVANT la navigation
     expect(globalStateMock.logout.mock.invocationCallOrder[0]).toBeLessThan(
       routerMock.navigate.mock.invocationCallOrder[0],
     );
     expect(routerMock.navigate).toHaveBeenCalledWith("/");
-    expect(toastStub.success).toHaveBeenCalledWith(
-      "Votre compte a été supprimé",
+    expect(toastStub.success).toHaveBeenCalledTimes(1);
+  });
+
+  it("deleteAccount 404 : traité comme un succès (logout puis navigation)", async () => {
+    pbAccountDeletionMock.deleteAccount.mockRejectedValue(
+      Object.assign(new Error("Not found"), { status: 404 }),
     );
+    const target = mountModal();
+    await openConfirmStep(target);
+    fillPassword(target, "mot-de-passe");
+    fillConfirmWord(target, "supprimer");
+
+    deleteButton(target).click();
+
+    await vi.waitFor(() => {
+      expect(globalStateMock.logout).toHaveBeenCalledTimes(1);
+    });
+    expect(routerMock.navigate).toHaveBeenCalledWith("/");
+    expect(globalStateMock.logout.mock.invocationCallOrder[0]).toBeLessThan(
+      routerMock.navigate.mock.invocationCallOrder[0],
+    );
+    expect(toastStub.success).toHaveBeenCalledTimes(1);
+    expect(target.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("refus métier (400) : retour à l'étape 2, audit refetché, message serveur dans la zone bloqueurs", async () => {
+    const refusalMessage =
+      "Clôturez le prêt perceuse ; désignez un successeur pour Équipe Crêpes";
     pbAccountDeletionMock.deleteAccount.mockRejectedValue(
-      refusal(
-        "Clôturez le prêt perceuse ; désignez un successeur pour Équipe Crêpes",
-      ),
+      refusal(refusalMessage),
     );
     const target = mountModal();
     await openConfirmStep(target);
@@ -385,20 +457,23 @@ describe("AccountDeletionModal — suppression", () => {
       expect(pbAccountDeletionMock.fetchDeletionAudit).toHaveBeenCalledTimes(2);
     });
     await waitForCondition(
-      () => target.querySelector('[data-step="resolve"]') !== null,
-      "le retour à l'étape points à régler",
+      () =>
+        target.querySelector('[data-section="blockers"] [role="alert"]') !==
+        null,
+      "le message de refus dans la zone bloqueurs",
       100,
       flushSync,
     );
-    expect(target.textContent).toContain(
-      "Clôturez le prêt perceuse ; désignez un successeur pour Équipe Crêpes",
+    const alert = target.querySelector(
+      '[data-section="blockers"] [role="alert"]',
     );
+    expect(alert?.textContent).toContain(refusalMessage);
     // Un refus ne ferme pas la session
     expect(globalStateMock.logout).not.toHaveBeenCalled();
     expect(routerMock.navigate).not.toHaveBeenCalled();
   });
 
-  it("verifyPassword faux : message inline, zéro write, modale ouverte", async () => {
+  it("verifyPassword faux : alerte inline dans la confirmation, zéro write, modale ouverte", async () => {
     pbAccountDeletionMock.verifyPassword.mockResolvedValue(false);
     const target = mountModal();
     await openConfirmStep(target);
@@ -408,8 +483,9 @@ describe("AccountDeletionModal — suppression", () => {
     deleteButton(target).click();
 
     await waitForCondition(
-      () => target.textContent?.includes("Mot de passe incorrect") === true,
-      "le message inline de mot de passe incorrect",
+      () =>
+        target.querySelector('[data-step="confirm"] [role="alert"]') !== null,
+      "l'alerte inline de mot de passe incorrect",
       100,
       flushSync,
     );
@@ -418,6 +494,7 @@ describe("AccountDeletionModal — suppression", () => {
     );
     // Preuve zéro écriture : aucun appel au delete ni à la sortie de session
     expect(pbAccountDeletionMock.deleteAccount).not.toHaveBeenCalled();
+    expect(teamsStoreMock.transferOwnership).not.toHaveBeenCalled();
     expect(globalStateMock.logout).not.toHaveBeenCalled();
     expect(routerMock.navigate).not.toHaveBeenCalled();
     expect(target.querySelector('[data-step="confirm"]')).not.toBeNull();

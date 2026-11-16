@@ -271,7 +271,7 @@
   <section class="card bg-base-100 shadow-xl">
     <div class="card-body">
       <h2 class="card-title mb-4 flex items-center gap-2">
-        <TriangleAlert class="size-5" />
+        <TriangleAlert size={20} />
         Zone de danger
       </h2>
 
@@ -285,7 +285,7 @@
           class="btn btn-outline btn-error"
           onclick={() => (showDeletionModal = true)}
         >
-          <TriangleAlert class="size-4" />
+          <TriangleAlert size={16} />
           Supprimer mon compte
         </button>
       </div>

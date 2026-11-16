@@ -149,23 +149,23 @@ recalcule aucun bloqueur.
   à afficher, présents dans les deux branches refus comme proceed),
   `verifyPassword()` (`authWithPassword` dédié : même identité, transition
   idempotente pour GlobalState, aucun chemin de login ni store d'identité
-  muté ; échec → `false` sans toucher l'authStore), `designateSuccessor()`
-  (relit `owners` avant d'écrire : `owners = [successeur]` seulement si le
-  compte est le dernier owner — le seul cas bloquant —, ne touche à rien
-  d'autre ; `members` reste intact, la sortie du compte est le travail du
-  hook serveur au delete), `deleteAccount()` (`pb.collection("users").delete`
-  sans try/catch : l'appelant distingue 400 (refus métier) / 404 (déjà
-  parti) / autres via `status`).
+  muté ; échec → `false` sans toucher l'authStore), `deleteAccount()`
+  (`pb.collection("users").delete` sans try/catch : l'appelant distingue 400
+  (refus métier) / 404 (déjà parti) / autres via `status`). La désignation du
+  successeur n'y vit pas : c'est une écriture `teams` ordinaire, portée par
+  le moteur de sync du store (`TeamsStore.transferOwnership`, ADR 0012).
 - **Modale** `components/account/AccountDeletionModal.svelte` : machine à
   états `$state` `consequences` → `resolve` → `confirm`, composition
   ModalContainer/Header/Content/Footer. Étape 2 : fetch d'audit au passage
   (spinner `loading-sm`) ; bloqueurs — prêts à clôturer (liste des `label`,
-  aucun geste) et équipe dernier owner → select des membres **moins
-  l'utilisateur** (source : `teamsStore.getTeamById`, cache enrichi avec les
-  noms ; repli `teamsStore.fetchTeam`, l'équivalent store du `getOne` avec
-  `expand: "members"`) + « Désigner » → `designateSuccessor` → refetch de
-  l'audit — et avertissements (`owned_materiel`, `team_deleted`) ; «
-  Réactualiser » relance l'audit ; erreur réseau → inline + Réessayer.
+  aucun geste) et équipe dernier owner → select des candidats **moins
+  l'utilisateur** (`teamsStore.getSuccessorCandidates`, cache enrichi avec
+  les noms puis `fetchTeam` en interne) + « Désigner » →
+  `teamsStore.transferOwnership` (écrit `owners = [successeur]` seulement si
+  le compte est le dernier owner, puis revalidation full) → refetch de
+  l'audit — et avertissements (`owned_materiel`, `team_deleted`, seuls kinds
+  rendus) ; une résolution de candidats vide n'est pas mémorisée, donc
+  « Réactualiser » les redemande ; erreur réseau → inline + Réessayer.
   Étape 3 : mot de passe + mot « supprimer » (comparaison insensible à la
   casse) ; un `400` au delete relance l'audit et revient à l'étape 2 avec le
   message serveur (nomme prêts et équipes) rendu inline dans la zone
@@ -186,14 +186,18 @@ recalcule aucun bloqueur.
 - Les avertissements de matériel possédé (`materiel.ownerUser`) ne bloquent
   pas le geste : le matériel garde son snapshot de nom.
 - **Tests** :
-  `components/account/__tests__/AccountDeletionModal.test.ts` — les 7 cas
-  du contrat (conséquences + fetch, prêt listé et Continuer désactivé,
-  select + Désigner + refetch, passage en confirmation et désactivations,
-  204 → logout avant navigate, 400 → retour étape 2 avec refetch, mot de
-  passe faux → inline sans write). Seam : service `pb-account-deletion`,
-  `teamsStore`, `globalState`, routeur et toasts espionnés ; les journaux
-  `vi.fn` des writes (`designateSuccessor`, `deleteAccount`) font office de
-  preuve zéro écriture.
+  `components/account/__tests__/AccountDeletionModal.test.ts` — contrats du
+  parcours (conséquences + fetch, prêt listé et Continuer désactivé,
+  select puis Désigner et refetch, résolution vide redemandée par
+  « Réactualiser », passage en confirmation et désactivations du mot de passe
+  seul et du mot de confirmation seul, avertissements connus rendus seuls,
+  204 → logout avant navigate, 404 → même sortie, 400 → retour étape 2 avec
+  refetch et message serveur dans la zone bloqueurs, mot de passe faux →
+  inline sans write). Seam : service `pb-account-deletion`, `teamsStore`,
+  `globalState`, routeur et toasts espionnés ; les journaux `vi.fn` des
+  writes (`transferOwnership`, `deleteAccount`) font office de preuve zéro
+  écriture. Assertions structurelles (`data-step`, `data-section`,
+  `data-role`, `disabled`), jamais un libellé d'interface.
 
 ## Layout `src/lib/`
 

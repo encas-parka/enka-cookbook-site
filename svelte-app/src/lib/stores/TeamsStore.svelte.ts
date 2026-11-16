@@ -416,6 +416,39 @@ export class TeamsStore {
     }
   }
 
+  /**
+   * Candidats à la succession d'une équipe : ses membres moins
+   * `excludeUserId`, lus dans le cache enrichi puis revalidés si l'équipe n'y
+   * est pas. Une liste vide est un résultat valide (équipe mono-membre) :
+   * l'appelant ne la mémorise pas comme une résolution aboutie.
+   */
+  async getSuccessorCandidates(
+    teamId: string,
+    excludeUserId: string,
+  ): Promise<Array<{ userId: string; name: string }>> {
+    if (!this.getTeamById(teamId)) {
+      await this.fetchTeam(teamId);
+    }
+    // Le bridge liveQuery alimente la vue de façon asynchrone : juste après
+    // `fetchTeam`, la row est en Dexie mais la vue peut encore être vide. On
+    // enrichit alors la row brute, déjà écrite par la revalidation.
+    const team =
+      this.getTeamById(teamId) ?? (await this.#enrichFromRow(teamId));
+    if (!team) return [];
+    return team.members
+      .filter((member) => member.userId !== excludeUserId)
+      .map((member) => ({
+        userId: member.userId,
+        name: member.name || member.userEmail,
+      }));
+  }
+
+  /** Vue enrichie depuis la row brute Dexie, sans attendre le bridge. */
+  async #enrichFromRow(teamId: string): Promise<EnrichedNativeTeam | null> {
+    const row = await db.teams.get(teamId);
+    return row ? enrichTeamFromPB(row) : null;
+  }
+
   // =============================================================================
   // API PUBLIQUE — ÉCRITURES (moteur)
   // =============================================================================
@@ -465,6 +498,27 @@ export class TeamsStore {
       await this.#collection.update(teamId, data);
     }
 
+    await this.#revalidateTeams();
+  }
+
+  /**
+   * Désigne le successeur d'une équipe dont le compte est le dernier owner.
+   * No-op silencieux dans les autres cas : l'audit de suppression est
+   * refetché juste après et fait foi.
+   */
+  async transferOwnership(teamId: string, successorId: string): Promise<void> {
+    const userId = globalState.userId;
+    if (!userId) return;
+
+    let team = await db.teams.get(teamId);
+    if (!team) {
+      await this.fetchTeam(teamId);
+      team = await db.teams.get(teamId);
+    }
+    const owners = team?.owners ?? [];
+    if (owners.length !== 1 || owners[0] !== userId) return;
+
+    await this.#collection.update(teamId, { owners: [successorId] });
     await this.#revalidateTeams();
   }
 

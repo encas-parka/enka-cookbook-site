@@ -102,9 +102,10 @@ les deux ne sont pas valides et `!busy`. Au clic :
    la zone bloqueurs). `404` → traiter comme un succès (le compte est déjà
    parti) : même sortie. Autre erreur → message inline, reste sur l'étape 3.
 
-Fermeture de la modale (X, clic hors, Échap) : n'importe quel instant, aucune
+Fermeture de la modale (X, Échap) : n'importe quel instant, aucune
 écriture en attente (les désignations de successeur sont déjà commitées, c'est
-voulu — Q20).
+voulu — Q20). `ModalContainer` n'implémente pas `closeOnBackdropClick` : un
+clic hors de la boîte ne ferme pas.
 
 *Fini quand* : la modale rend les trois étapes, respecte les désactivations, et
 aucune règle métier n'est dupliquée côté client (le refus reste autoritaire au

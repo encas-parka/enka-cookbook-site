@@ -14,6 +14,10 @@
  *    row brute locale, puis revalide en full ;
  *  - `updateMemberRole` ajoute/retire de `owners` ;
  *  - le dernier owner ne peut être ni retiré ni rétrogradé côté client ;
+ *  - `getSuccessorCandidates` écarte le compte sortant et lit la row brute
+ *    quand la vue n'est pas encore alimentée (suppression de compte) ;
+ *  - `transferOwnership` n'écrit que si le compte est le dernier owner, via la
+ *    collection du moteur (no-op silencieux sinon, l'audit fait foi) ;
  *  - `leaveTeam` passe par `POST /api/enka/leave-team` (jamais par un update
  *    de la row, interdit aux non-owners) puis purge l'équipe et resynchronise ;
  *  - `inviteTeamMember` transmet le rôle d'invitation (`"member"` par défaut).
@@ -282,6 +286,87 @@ describe("TeamsStore — leaveTeam", () => {
       "l'équipe quittée disparaît de la vue",
     );
     expect(await db.teams.get(TEAM_ID)).toBeUndefined();
+  });
+});
+
+describe("TeamsStore — succession (suppression de compte)", () => {
+  it("getSuccessorCandidates écarte le compte sortant et garde le nom", async () => {
+    seedTeam({ members: [USER_ID, OTHER_ID], owners: [USER_ID] });
+    await teamsStore.syncInitial();
+    await waitForCondition(
+      () => teamsStore.getTeamById(TEAM_ID) !== undefined,
+      "la vue reflète la table brute",
+    );
+
+    const candidates = await teamsStore.getSuccessorCandidates(
+      TEAM_ID,
+      USER_ID,
+    );
+
+    expect(candidates).toEqual([{ userId: OTHER_ID, name: "user1" }]);
+  });
+
+  it("getSuccessorCandidates revalide puis lit la row brute hors vue", async () => {
+    // Aucun syncInitial : la vue est vide, le repli fetchTeam + row Dexie doit
+    // répondre malgré l'alimentation asynchrone du bridge liveQuery.
+    seedTeam({ members: [USER_ID, OTHER_ID], owners: [USER_ID] });
+
+    const candidates = await teamsStore.getSuccessorCandidates(
+      TEAM_ID,
+      USER_ID,
+    );
+
+    expect(candidates).toEqual([{ userId: OTHER_ID, name: "user1" }]);
+  });
+
+  it("transferOwnership écrit le successeur quand le compte est le dernier owner", async () => {
+    seedTeam({ members: [USER_ID, OTHER_ID], owners: [USER_ID] });
+    await teamsStore.syncInitial();
+    await waitForCondition(
+      () => teamsStore.getTeamById(TEAM_ID) !== undefined,
+      "la vue reflète la table brute",
+    );
+
+    await teamsStore.transferOwnership(TEAM_ID, OTHER_ID);
+
+    expect(currentFakePb().records("teams")[0].owners).toEqual([OTHER_ID]);
+    await waitForCondition(
+      () =>
+        teamsStore
+          .getTeamById(TEAM_ID)
+          ?.members.find((member) => member.userId === OTHER_ID)
+          ?.roles?.includes("owner") === true,
+      "le successeur est owner dans la vue",
+    );
+  });
+
+  it("transferOwnership ne touche à rien quand un autre owner subsiste", async () => {
+    seedTeam({ members: [USER_ID, OTHER_ID], owners: [USER_ID, OTHER_ID] });
+    await teamsStore.syncInitial();
+    await waitForCondition(
+      () => teamsStore.getTeamById(TEAM_ID) !== undefined,
+      "la vue reflète la table brute",
+    );
+
+    await teamsStore.transferOwnership(TEAM_ID, OTHER_ID);
+
+    expect(currentFakePb().records("teams")[0].owners).toEqual([
+      USER_ID,
+      OTHER_ID,
+    ]);
+  });
+
+  it("transferOwnership ne touche à rien quand le compte n'est pas owner", async () => {
+    seedTeam({ members: [USER_ID, OTHER_ID], owners: [OTHER_ID] });
+    await teamsStore.syncInitial();
+    await waitForCondition(
+      () => teamsStore.getTeamById(TEAM_ID) !== undefined,
+      "la vue reflète la table brute",
+    );
+
+    await teamsStore.transferOwnership(TEAM_ID, USER_ID);
+
+    expect(currentFakePb().records("teams")[0].owners).toEqual([OTHER_ID]);
   });
 });
 

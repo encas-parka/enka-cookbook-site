@@ -11,6 +11,8 @@ import {
   describeActionError,
   describeBootError,
   describeSyncError,
+  responseMessageOf,
+  statusOf,
 } from "../sync-error-messages";
 
 describe("describeSyncError — canal de message utilisateur", () => {
@@ -149,5 +151,38 @@ describe("describeBootError — écran fatal sans cache", () => {
     expect(describeBootError({ status: 403 })).toBe(message);
     expect(describeBootError(undefined)).toBe(message);
     expect(message).not.toContain("cache");
+  });
+});
+
+describe("statusOf — statut HTTP d'une erreur", () => {
+  it("rend le statut numérique, y compris 0 (échec réseau du SDK)", () => {
+    expect(statusOf({ status: 400 })).toBe(400);
+    expect(statusOf({ status: 0 })).toBe(0);
+  });
+
+  it("rend undefined pour une forme sans statut numérique", () => {
+    expect(statusOf(undefined)).toBeUndefined();
+    expect(statusOf(null)).toBeUndefined();
+    expect(statusOf(new TypeError("fetch failed"))).toBeUndefined();
+    expect(statusOf({ status: "400" })).toBeUndefined();
+  });
+});
+
+describe("responseMessageOf — message métier d'un refus PocketBase", () => {
+  it("rend `response.message` quand il est non vide", () => {
+    expect(
+      responseMessageOf({ status: 400, response: { message: "Refus métier" } }),
+    ).toBe("Refus métier");
+  });
+
+  it("rend undefined sans réponse exploitable", () => {
+    expect(responseMessageOf(new Error("boom"))).toBeUndefined();
+    expect(responseMessageOf({ status: 400, response: {} })).toBeUndefined();
+    expect(
+      responseMessageOf({ status: 400, response: { message: "   " } }),
+    ).toBeUndefined();
+    expect(
+      responseMessageOf({ status: 400, response: { message: 42 } }),
+    ).toBeUndefined();
   });
 });

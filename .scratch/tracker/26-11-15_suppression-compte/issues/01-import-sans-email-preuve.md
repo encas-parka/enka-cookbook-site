@@ -17,13 +17,49 @@ join-event sans email) ont été couvertes depuis par des checks de probe
 
 ## Ce qu'il faudrait
 
-Une assertion sur la sortie du transform : soit un test unitaire de
-`remapContributors` / `resolveWhoName` / `resolveWhoArray` avec des fixtures inline
-(entrées avec email résoluble, email inconnu, nom déjà résolu), soit un check dans un
-probe script dédié qui fait tourner le transform sur un export minimal et grep la
-sortie. La première option est la plus cheap : les deux helpers sont purs.
+Intégrer le contrôle directement au flux de migration, dans
+`scripts_dev/validate-migration.ts` (décision 16-11) — plutôt qu'un test unitaire
+des helpers : le critère porte sur les **artefacts importés**, et un test isolé ne
+prouverait ni que les helpers sont appelés aux 5 sites d'écriture du transform, ni
+que les vraies données exportées sont purgées. Le validateur lit déjà `pb-import/`
+via `loadImportFile()` et agrège ses résultats avec `addResult()`.
+
+Fonction `checkNoEmailInImportSnapshots()` :
+
+- `events.contributors` : présence de la clé `email` ou d'un texte contenant `@` ;
+- `products.who`, `purchases.who`, `event_materiel.who` : tout texte contenant `@` ;
+- câblage dans `main()` juste après `checkTextReferences()` ;
+- Pas d'entrée dans `expected-verdicts.json` : c'est un invariant, pas un écart
+négociable. L'échec passe par le bilan existant (`failed > 0 → exit(1)`).
+
+Note : `skipped-purchases.json` est un fichier diagnostic non importé par
+`3-import-pb.ts` ; il est exclu du contrôle.
+
+## Fuite révélée par la mise en oeuvre (16-11)
+
+Le premier run du validateur sur les artefacts locaux du 8 nov a trouvé 7 emails.
+Après régénération par le transform courant, 6 disparaissent (`products.who`) mais
+1 persiste de façon reproductible :
+
+```
+events/aw_69715328003a81b066c9 :: contributors[1].name = dev-qaldek@example.org
+                                   contributors[2].name = aldek@vivaldi.net
+```
+
+Cause : `remapContributors()` supprimait la clé `email` mais laissait `name` tel quel
+alors que l'export Appwrite y stocke parfois une adresse. La spec lot 1 étape 5 ne
+couvrait que la clé `email` (décision Q8 : aucun email ne doit être migré).
+
+Traitement : `remapContributors()` applique désormais `resolveWhoName(c.name, userMap)`
+— email connu → nom d'affichage (`dev-qaldek@example.org` → `qaldek`), email inconnu → clé
+`name` retirée (`aldek@vivaldi.net`, absent de la map), nom ordinaire → conservé.
+Le RSVP reste porté par `id` / `status` / dates. Le check signale tous les hits,
+pas seulement le premier.
 
 ## Acceptation
 
-- un test échoue si `who` ou `contributors` importés contiennent un `@` ;
-- il passe sur le transform actuel.
+- `validate-migration.ts` échoue si `who` ou `contributors` des artefacts importés
+  contiennent un `@` ;
+- les erreurs nomment la collection, le record, le chemin et la valeur, pour
+  distinguer un vrai email d'un nickname contenant `@` ;
+- il passe après régénération des artefacts par `2-transform-data.ts`.

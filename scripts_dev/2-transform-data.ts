@@ -118,6 +118,13 @@ function remapContributors(contributors: string[], userMap: UserMap): any[] {
       // (`join-event`) : l'import le retire de toute entrée, rattachée ou
       // non (purge d'identité, ADR 0014).
       if ("email" in c) delete c.email;
+      // L'export Appwrite met parfois un email dans `name` plutôt que dans la clé dédiée :
+      // résolu en nom d'affichage, sinon retiré (le RSVP reste via `id`).
+      if (typeof c.name === "string") {
+        const resolved = resolveWhoName(c.name, userMap);
+        if (resolved) c.name = resolved;
+        else delete c.name;
+      }
       return c; // Return object, not string!
     } catch {
       return cStr;

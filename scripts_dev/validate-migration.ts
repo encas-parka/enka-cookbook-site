@@ -892,6 +892,71 @@ async function checkTextReferences(): Promise<void> {
   }
 }
 
+/** Tous les textes contenant un '@' dans un snapshot, avec leur chemin. */
+function collectAtValues(value: unknown, path: string, out: string[]): void {
+  if (typeof value === "string") {
+    if (value.includes("@")) out.push(`${path} → "${value}"`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const [i, item] of value.entries()) {
+      collectAtValues(item, `${path}[${i}]`, out);
+    }
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      collectAtValues(item, `${path}.${key}`, out);
+    }
+  }
+}
+
+/** Les snapshots importés portent des noms, jamais d'email (ADR 0014).
+ *  Le contrôle porte sur la sortie du transform, avant import. */
+function checkNoEmailInImportSnapshots(): void {
+  console.log("\n🧹 Check 5b: Email purge in import snapshots\n");
+
+  const errors: string[] = [];
+  let checked = 0;
+
+  const inspect = (
+    collection: string,
+    field: string,
+    get: (record: any) => unknown,
+  ) => {
+    for (const [index, record] of loadImportFile(collection).entries()) {
+      const value = get(record);
+      if (value === null || value === undefined) continue;
+      checked++;
+      const ref = record.id || record._refId || `#${index}`;
+      const hits: string[] = [];
+      if (field === "contributors" && Array.isArray(value)) {
+        for (const [i, entry] of value.entries()) {
+          if (entry && typeof entry === "object" && "email" in entry) {
+            errors.push(
+              `${collection}/${ref}.contributors[${i}] → clé email présente`,
+            );
+          }
+        }
+      }
+      collectAtValues(value, field, hits);
+      for (const hit of hits) errors.push(`${collection}/${ref}.${hit}`);
+    }
+  };
+
+  inspect("events", "contributors", (r) => r.contributors);
+  inspect("products", "who", (r) => r.who);
+  inspect("purchases", "who", (r) => r.who);
+  inspect("event_materiel", "who", (r) => r.who);
+
+  addResult(
+    "noEmailInImportSnapshots",
+    errors.length === 0,
+    `${checked} champs inspectés sur 4 collections${errors.length > 0 ? `, ${errors.length} email(s)` : ""}`,
+    errors,
+  );
+}
+
 // --- Recipe convergence (Appwrite export vs PB copy of the Hugo content) ---
 // The comparison primitives (normDay / ingredientStats / jsonLen / field diff)
 // live in recipe-convergence.ts — shared with the 2b emission side.
@@ -1340,6 +1405,7 @@ async function main() {
     await checkGuestUsers();
     await checkRefIdCoverage();
     await checkTextReferences();
+    checkNoEmailInImportSnapshots();
     await checkRecipeConvergence();
     await checkStructuralInvariants();
     await checkTeamdocsOverLimit();

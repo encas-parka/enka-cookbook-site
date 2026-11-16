@@ -13,8 +13,6 @@ docs/audit/
 docs/local/
 docs/graphify-out/
 .scratch/*
-!.scratch/tracker/
-!.scratch/tracker/**
 .vscode
 *.code-workspace
 svelte-app/.vite

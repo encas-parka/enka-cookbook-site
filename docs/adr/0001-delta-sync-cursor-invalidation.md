@@ -33,8 +33,8 @@ Le principe : un curseur delta n'est sain que si l'ensemble visible n'évolue
 que par mutation. Un changement d'autorisation fait évoluer l'ensemble visible
 par inclusion de records intouchés — aucun timestamp ne peut le voir.
 
-Les collections se répartissent ainsi (règles effectives en annexe du rapport
-d'audit delta-sync, run du 20-10 — l'historique git est l'archive) :
+Les collections se répartissent ainsi (mesures et règles effectives du run
+d'audit delta-sync du 20-10, consignées dans cet ADR) :
 
 - **Curseur aligné sur le grant par nature** : `recipes`/`ingredients`
   (publics) — delta global sain ; `products`/`purchases`/`event_materiel`

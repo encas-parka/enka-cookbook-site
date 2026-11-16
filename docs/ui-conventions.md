@@ -228,7 +228,7 @@ Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
   `isOnline()` dans un `$derived`.
 - **« Hors ligne » = le réseau local, pas le serveur.** `isOnline()` lit
   l'évidence réseau de `presence` (propriétaire unique de la connectivité,
-  cf. [CONTEXT.md](../CONTEXT.md) § Connectivité). Un serveur injoignable ne
+  cf. [GLOSSARY.md](../GLOSSARY.md) § Connectivité). Un serveur injoignable ne
   bloque pas le geste : l'écriture est tentée — l'évidence peut être périmée,
   et l'écriture est la meilleure sonde ; l'échec est couvert par le rollback du
   moteur et le canal d'erreur d'action.

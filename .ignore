@@ -5,6 +5,7 @@
 !docs
 static/app/assets
 !.serena
+.serena/cache/
 !.opencode
 !.env.local
 !/scripts_dev/.env.local

@@ -96,7 +96,7 @@ méritent pas 200 records.
 - L'historique des variations antérieur au journal ne sera pas reconstitué
   (accepté, périmètre réel minuscule) ; les pertes survenues entre le lot 1 et
   le journal restent, elles, reconstituables depuis les emprunts complétés.
-- Vocabulaire acté au glossaire ([CONTEXT.md](../CONTEXT.md)) : **manquant**
+- Vocabulaire acté au glossaire ([GLOSSARY.md](../GLOSSARY.md)) : **manquant**
   (partout, « perdu » évité), **mouvement de stock**, **remise en service**,
   **réforme** ; la disponibilité sur période est redéfinie sur le stock en
   état de servir (hors exemplaires en réparation).

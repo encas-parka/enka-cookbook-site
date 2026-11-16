@@ -545,14 +545,16 @@ export function validateRecipe(
 // ============================================================================
 
 /**
- * Supprime une recette (soft delete avec status = "deleted")
+ * Supprime une recette (hard delete — ADR 0006).
  * @param recipeId - L'ID de la recette à supprimer
  * @param releaseLockFn - Fonction optionnelle pour libérer le verrou si détenu
+ * @param resolveError - Message métier d'un refus (hook serveur, droits)
  * @returns Promise<void>
  */
 export async function deleteRecipe(
   recipeId: string,
   releaseLockFn?: () => Promise<void>,
+  resolveError?: (error: unknown) => string | undefined,
 ): Promise<void> {
   const toastId = toastService.loading("Suppression de la recette...");
 
@@ -572,7 +574,9 @@ export async function deleteRecipe(
     console.error("Erreur suppression:", error);
     toastService.update(toastId, {
       state: "error",
-      message: "Erreur lors de la suppression",
+      message:
+        resolveError?.(error) ??
+        "La recette n'a pas pu être supprimée. Réessayez.",
     });
     throw error;
   } finally {

@@ -8,20 +8,53 @@
   import RecipeAlerts from "$lib/components/recipes/RecipeAlerts.svelte";
   import RecipeAlternatives from "$lib/components/recipes/RecipeAlternatives.svelte";
   import RecipeVariants from "$lib/components/recipes/RecipeVariants.svelte";
-  import { ChefHat, PencilIcon, Copy, CalendarPlus } from "@lucide/svelte";
-  import { navigate } from "$lib/router";
+  import {
+    ChefHat,
+    PencilIcon,
+    Copy,
+    CalendarPlus,
+    CalendarDays,
+  } from "@lucide/svelte";
+  import { navigate, navigateTo, route } from "$lib/router";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { globalState } from "../stores/GlobalState.svelte";
   import { getTypeDisplay } from "$lib/utils/recipeUtils";
   import RecipeMetadata from "$lib/components/recipes/RecipeMetadata.svelte";
   import { fade } from "svelte/transition";
-  import { route } from "$lib/router";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import AddRecipeToEventModal from "$lib/components/recipes/AddRecipeToEventModal.svelte";
   import RecipeReviewsSection from "$lib/components/reviews/RecipeReviewsSection.svelte";
+  import RecipePermissionsManager from "$lib/components/recipeEdit/RecipePermissionsManager.svelte";
+  import RecipeHistorySection from "$lib/components/recipes/RecipeHistorySection.svelte";
+  import PageBack from "$lib/components/ui/PageBack.svelte";
+  import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
+  import { reportReadError } from "$lib/utils/report-read-error";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
+  import {
+    canEditRecipe,
+    unlinkRecipeFromEvent,
+  } from "$lib/recipes/recipe-event-sharing";
+  import {
+    eventRecipesHref,
+    readEventContextId,
+    recipeDuplicateHref,
+    recipeEditHref,
+  } from "$lib/recipes/recipe-links";
+  import { formatDateRange } from "$lib/utils/date-helpers";
 
   // ✅ sv-router : les params sont accessibles via route.params
   let recipeId = $derived(route.params.uuid);
+
+  // Contexte event : la fiche ouverte depuis un event garde ses repères.
+  const eventContextId = $derived(readEventContextId());
+  const eventContext = $derived(
+    eventContextId ? eventsStore.getEventById(eventContextId) : null,
+  );
+  const backLabel = $derived(
+    eventContext ? "Retour à l'événement" : "Retour aux recettes",
+  );
 
   // État local
   let loading = $state(true);
@@ -106,12 +139,56 @@
   // NAVBAR CONFIGURATION
   // ============================================================================
 
+  const canEdit = $derived(canEditRecipe(recipeDetails));
+
   $effect(() => {
     navBarStore.setConfig({
       title: recipeDetails?.title || "Recette",
       actions: navActions,
     });
   });
+
+  function goBack(): void {
+    if (eventContext) {
+      navigateTo(eventRecipesHref(eventContext.id));
+      return;
+    }
+    navigate("/recipe");
+  }
+
+  /** Rafraîchit la fiche sans repasser la page en chargement (revert). */
+  async function refreshRecipe(): Promise<void> {
+    if (!recipeId) return;
+    try {
+      const details = await recipesStore.getRecipeByUuid(recipeId);
+      if (details) recipeDetails = details;
+    } catch (error) {
+      reportReadError(error, { context: "RecipeDetailPage.refresh" });
+    }
+  }
+
+  /**
+   * Retrait d'un event lié (auteur seul) : révocation immédiate. Une perte
+   * d'accès en écriture reste silencieuse (copie locale conservée, ADR 0009).
+   */
+  async function handleUnlinkEvent(eventId: string): Promise<void> {
+    if (!recipeDetails || !allowWrite()) return;
+    try {
+      const updated = await unlinkRecipeFromEvent(recipeDetails.id, eventId);
+      recipeDetails = { ...recipeDetails, eventIds: updated.eventIds };
+      toastService.success(
+        "Événement retiré : ses participants ne peuvent plus modifier cette recette.",
+      );
+    } catch (error) {
+      if (error instanceof RecordWriteDeniedError) {
+        console.warn("[RecipeDetailPage] Retrait d'événement refusé:", error);
+        return;
+      }
+      reportActionError(error, {
+        context: "RecipeDetailPage.unlinkEvent",
+      });
+    }
+  }
 
   // Récupérer l'affichage avec la priorité : catégorie > type
   const typeDisplay = $derived.by(() =>
@@ -134,7 +211,8 @@
       <!-- Bouton Créer une version alternative (disponible pour tous) -->
       <button
         class="btn btn-secondary btn-sm"
-        onclick={() => navigate(`/recipe/${recipeDetails?.id}/duplicate`)}
+        onclick={() =>
+          navigateTo(recipeDuplicateHref(recipeDetails!.id, eventContextId))}
       >
         <Copy size={18} />
 
@@ -142,10 +220,11 @@
       </button>
 
       <!-- Bouton Éditer (réservé aux utilisateurs avec droits d'écriture) -->
-      {#if (recipeDetails.permissionWrite && globalState.userId && recipeDetails.permissionWrite.includes(globalState.userId)) || (recipeDetails.createdBy && recipeDetails.createdBy === globalState.userId)}
+      {#if canEdit}
         <button
           class="btn btn-primary btn-sm"
-          onclick={() => navigate(`/recipe/${recipeDetails?.id}/edit`)}
+          onclick={() =>
+            navigateTo(recipeEditHref(recipeDetails!.id, eventContextId))}
         >
           <PencilIcon size={18} />
           <span class="hidden sm:block">Éditer</span>
@@ -156,6 +235,33 @@
 {/snippet}
 
 <div class="mx-auto max-w-7xl px-4 py-8" in:fade>
+  <div class="print:hidden">
+    <PageBack label={backLabel} go={goBack} />
+  </div>
+
+  {#if eventContext}
+    <div
+      class="alert alert-soft alert-info max-md:alert-vertical mb-4 print:hidden"
+      data-role="event-context"
+    >
+      <CalendarDays class="size-5 shrink-0" aria-hidden="true" />
+      <div class="min-w-0 flex-1">
+        <p class="text-sm">
+          Version prévue pour
+          <span class="font-semibold">{eventContext.name}</span>
+        </p>
+        {#if formatDateRange(eventContext.dateStart, eventContext.dateEnd)}
+          <p class="text-base-content/70 text-xs">
+            {formatDateRange(eventContext.dateStart, eventContext.dateEnd)}
+          </p>
+        {/if}
+      </div>
+      <a class="btn btn-ghost btn-xs" href={eventRecipesHref(eventContext.id)}>
+        Voir l'événement
+      </a>
+    </div>
+  {/if}
+
   {#if loading}
     <div class="flex items-center justify-center py-20">
       <div class="loading loading-lg loading-spinner"></div>
@@ -344,6 +450,29 @@
         </div>
       </div>
     </div>
+
+    <!-- Qui peut modifier : auteur, collaborateurs, événements liés -->
+    {#if globalState.isAuthenticated}
+      <div class="mt-8 print:hidden">
+        <RecipePermissionsManager
+          readOnly
+          createdBy={recipeDetails.createdBy ?? undefined}
+          permissionWrite={recipeDetails.permissionWrite}
+          eventIds={recipeDetails.eventIds}
+          isAuthor={recipeDetails.createdBy === globalState.userId}
+          {canEdit}
+          currentUserCanEdit={canEdit}
+          onUnlinkEvent={handleUnlinkEvent}
+        />
+      </div>
+
+      <!-- Historique attribué et revert (lecture à la demande) -->
+      <RecipeHistorySection
+        recipeId={recipeDetails.id}
+        canRevert={canEdit}
+        onReverted={refreshRecipe}
+      />
+    {/if}
 
     <!-- Avis et notes (masqués à l'impression) -->
     <RecipeReviewsSection

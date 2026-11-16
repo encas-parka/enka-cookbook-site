@@ -20,6 +20,7 @@
     findEventFork,
     forkRecipeForEvent,
   } from "$lib/recipes/recipe-event-sharing";
+  import { recipeHref } from "$lib/recipes/recipe-links";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { ResourceLockedError } from "$lib/services/pb-locks";
@@ -87,9 +88,7 @@
   let forkError = $state<string | null>(null);
 
   const forkExistingHref = $derived(
-    forkExisting && eventId
-      ? `/recipe/${forkExisting.id}?event=${eventId}`
-      : "",
+    forkExisting && eventId ? recipeHref(forkExisting.id, eventId) : "",
   );
 
   // Pour éviter les rechargements en boucle

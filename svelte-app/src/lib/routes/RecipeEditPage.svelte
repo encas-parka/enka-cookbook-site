@@ -6,7 +6,7 @@
   import { reportReadError } from "$lib/utils/report-read-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { locksService, type Lock as PbLock } from "$lib/services/pb-locks";
-  import { route, navigate } from "$lib/router";
+  import { navigate, navigateTo, route } from "$lib/router";
   import { Save, Lock, Copy, Trash2 } from "@lucide/svelte";
   import { onDestroy } from "svelte";
   import { fade } from "svelte/transition";
@@ -18,7 +18,7 @@
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import RecipeMetadata from "$lib/components/recipes/RecipeMetadata.svelte";
-  import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import RecipeDeleteModal from "$lib/components/recipeEdit/RecipeDeleteModal.svelte";
   import {
     type RecipeFormState,
     type ValidationError,
@@ -31,12 +31,38 @@
   } from "./RecipeEditPage";
   import RecipeVariants from "../components/recipes/RecipeVariants.svelte";
   import { online } from "svelte/reactivity/window";
+  import { eventsStore } from "$lib/stores/EventsStore.svelte";
+  import { recipeRevisionsStore } from "$lib/stores/RecipeRevisionsStore.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
+  import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
+  import {
+    canEditRecipe,
+    findEventsReferencingRecipe,
+    resolveRecipeDeleteError,
+    unlinkRecipeFromEvent,
+  } from "$lib/recipes/recipe-event-sharing";
+  import {
+    eventRecipesHref,
+    readEventContextId,
+    recipeDuplicateHref,
+    recipeHref,
+  } from "$lib/recipes/recipe-links";
+  import type { EnrichedEvent } from "$lib/types/events.d";
 
   // ============================================================================
   // INITIALISATION
   // ============================================================================
 
   const recipeId = $derived(route.params.uuid as string);
+
+  // Contexte event : l'éditeur garde le repère de l'event d'origine.
+  const eventContextId = $derived(readEventContextId());
+  const eventContext = $derived(
+    eventContextId ? eventsStore.getEventById(eventContextId) : null,
+  );
+  const backLabel = $derived(
+    eventContext ? "Retour à l'événement" : "Retour à la recette",
+  );
 
   // svelte-ignore state_referenced_locally
   if (!recipeId) {
@@ -75,9 +101,11 @@
   let heartbeatInterval: any = null;
   let initialRecipeSnapshot = $state<string | null>(null);
 
-  // Modal de suppression
+  // Modal de suppression — avertissement (scan local) avant l'appel
   let showDeleteModal = $state(false);
   let isDeleting = $state(false);
+  let deleteReferencingEvents = $state<EnrichedEvent[]>([]);
+  let deleteError = $state<string | null>(null);
 
   // État de validation
   let validationErrors = $state<{ value: ValidationError }>({
@@ -115,6 +143,14 @@
       !isLoading &&
       !isAcquiringLock &&
       !isSaving,
+  );
+  // Droit réel (auteur, collaborateur, participant d'un event lié) — distinct
+  // de l'ouverture du formulaire (verrou, réseau).
+  const hasEditRight = $derived(canEditRecipe(recipe));
+  // Suppression : créateur seul (`deleteRule`) — un éditeur d'event ne doit
+  // pas voir l'action que le serveur refuserait.
+  const isAuthor = $derived(
+    !!recipe?.createdBy && recipe.createdBy === globalState.userId,
   );
 
   const lockedByUserName = $derived(
@@ -431,7 +467,11 @@
     initialRecipeSnapshot = null;
   }
 
-  function goBackToRecipe(): void {
+  function goBack(): void {
+    if (eventContext) {
+      navigateTo(eventRecipesHref(eventContext.id));
+      return;
+    }
     navigate(`/recipe/${recipeId}`);
   }
 
@@ -482,13 +522,17 @@
       // Réinitialiser isDirty après sauvegarde réussie en recapturant le snapshot
       initialRecipeSnapshot = createRecipeSnapshot(recipe);
 
+      // Le hook serveur vient d'ajouter une révision de contenu : le cache
+      // d'historique de la fiche ne doit pas la manquer.
+      recipeRevisionsStore.invalidate(recipeId);
+
       toastService.update(toastId, {
         state: "success",
         message: "Recette sauvegardée !",
       });
 
-      // Rediriger vers la page de consultation
-      navigate(`/recipe/${recipeId}`);
+      // Rediriger vers la page de consultation, contexte event conservé
+      navigateTo(recipeHref(recipeId, eventContextId));
     } catch (error) {
       console.error("Erreur sauvegarde:", error);
       toastService.update(toastId, {
@@ -507,8 +551,8 @@
 
   function duplicate(): void {
     if (!recipe) return;
-    // Rediriger vers le mode duplication
-    navigate(`/recipe/${recipeId}/duplicate`);
+    // Le contexte event suit la duplication (geste retour et fiche après création)
+    navigateTo(recipeDuplicateHref(recipeId, eventContextId));
   }
 
   // ============================================================================
@@ -516,6 +560,8 @@
   // ============================================================================
 
   function confirmDelete(): void {
+    deleteReferencingEvents = findEventsReferencingRecipe(recipeId);
+    deleteError = null;
     showDeleteModal = true;
   }
 
@@ -523,26 +569,56 @@
     if (!allowWrite()) return;
     if (!recipeId) return;
 
+    deleteError = null;
     isDeleting = true;
 
     try {
-      await deleteRecipe(recipeId, async () => {
-        // Libérer le verrou si on le détient
-        if (isLockedByMe) {
-          await releaseLock();
-        }
-      });
+      await deleteRecipe(
+        recipeId,
+        async () => {
+          // Libérer le verrou si on le détient
+          if (isLockedByMe) {
+            await releaseLock();
+          }
+        },
+        (error) => resolveRecipeDeleteError(error, deleteReferencingEvents),
+      );
 
       // Rediriger vers la liste des recettes après un court délai
+      showDeleteModal = false;
       setTimeout(() => {
         navigate("/recipe");
       }, 1500);
     } catch (error) {
-      // L'erreur est déjà gérée par deleteRecipe()
+      // Le serveur reste autoritaire : la modale porte le message, elle
+      // reste ouverte pour laisser l'utilisateur retirer la recette des menus.
+      deleteError =
+        resolveRecipeDeleteError(error, deleteReferencingEvents) ??
+        "La recette n'a pas pu être supprimée. Réessayez.";
       console.error("Erreur lors de la suppression:", error);
     } finally {
       isDeleting = false;
-      showDeleteModal = false;
+    }
+  }
+
+  /**
+   * Retrait d'un event lié (auteur seul). Une perte d'accès en écriture reste
+   * silencieuse (copie locale conservée, ADR 0009).
+   */
+  async function handleUnlinkEvent(eventId: string): Promise<void> {
+    if (!recipe?.id || !allowWrite()) return;
+    try {
+      const updated = await unlinkRecipeFromEvent(recipe.id, eventId);
+      recipe.eventIds = updated.eventIds;
+      toastService.success(
+        "Événement retiré : ses participants ne peuvent plus modifier cette recette.",
+      );
+    } catch (error) {
+      if (error instanceof RecordWriteDeniedError) {
+        console.warn("[RecipeEditPage] Retrait d'événement refusé:", error);
+        return;
+      }
+      reportActionError(error, { context: "RecipeEditPage.unlinkEvent" });
     }
   }
 </script>
@@ -582,11 +658,7 @@
 <!-- ============================================================================ -->
 
 <div transition:fade class="max-w-9xl container mx-auto px-4 py-8">
-  <PageBack
-    label="Retour à la recette"
-    go={goBackToRecipe}
-    disabled={isSaving}
-  />
+  <PageBack label={backLabel} go={goBack} disabled={isSaving} />
 
   {#if pageState === "gate"}
     <!-- Gate bloquant : aucun formulaire rendu sans verrou résolu en notre
@@ -630,11 +702,15 @@
         {canEdit}
       />
 
-      <!-- Permissions / Collaborateurs -->
+      <!-- Permissions / Collaborateurs / Événements liés -->
       <RecipePermissionsManager
         bind:permissionWrite={recipe.permissionWrite}
         createdBy={recipe.createdBy}
         {canEdit}
+        eventIds={recipe.eventIds}
+        {isAuthor}
+        currentUserCanEdit={hasEditRight}
+        onUnlinkEvent={handleUnlinkEvent}
       />
 
       <!-- Métadonnées système -->
@@ -654,8 +730,8 @@
         </div>
       {/if}
 
-      <!-- Zone de danger - Suppression -->
-      {#if canEdit}
+      <!-- Zone de danger - Suppression (auteur seul) -->
+      {#if canEdit && isAuthor}
         <div
           class="alert border-error alert-soft alert-error max-md:alert-vertical mt-8 border"
         >
@@ -663,11 +739,11 @@
           <div class="flex-1">
             <h4 class="font-bold">Zone de danger</h4>
             <p class="text-sm">
-              La suppression d'une recette est irréversible. Si elle était
-              utilisé dans des événements, ceux-ci n'y auront plus accès. Vous
-              êtes seul·e autorisé à supprimer une recettes que vous avez crée.
-              Les versions alternatives crées à partir de celle-ci ne seront pas
-              supprimée.
+              La suppression d'une recette est irréversible. Une recette encore
+              utilisée dans le menu d'un événement en cours ou à venir ne peut
+              pas être supprimée : retirez-la d'abord de ses menus. Les versions
+              alternatives créées à partir de cette recette ne seront pas
+              supprimées.
             </p>
           </div>
           <button
@@ -714,13 +790,15 @@
 />
 
 <!-- Modal de confirmation de suppression -->
-<ConfirmModal
+<RecipeDeleteModal
   isOpen={showDeleteModal}
-  title="Supprimer cette recette ?"
-  message="Cette action est irréversible, êtes vous sur de vouloir supprimer cette recette ?"
-  variant="danger"
-  confirmLabel="Supprimer"
-  cancelLabel="Annuler"
+  recipeTitle={recipe?.title ?? ""}
+  referencingEvents={deleteReferencingEvents}
+  deleting={isDeleting}
+  errorMessage={deleteError}
   onConfirm={handleDelete}
-  onCancel={() => (showDeleteModal = false)}
+  onCancel={() => {
+    showDeleteModal = false;
+    deleteError = null;
+  }}
 />

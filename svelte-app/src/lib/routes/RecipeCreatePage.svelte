@@ -9,13 +9,24 @@
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
   import { linkRecipeToEvent } from "$lib/recipes/recipe-event-sharing";
-  import { navigate, navigateTo, route, searchParams } from "$lib/router";
+  import { buildDuplicateVersionLabel } from "$lib/recipes/recipe-version-label";
+  import {
+    eventRecipesHref,
+    readEventContextId,
+    recipeHref,
+  } from "$lib/recipes/recipe-links";
+  import { navigate, navigateTo, route } from "$lib/router";
   import { Save } from "@lucide/svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import RecipeHeaderForm from "$lib/components/recipeEdit/RecipeHeaderForm.svelte";
   import RecipePrepaForm from "$lib/components/recipeEdit/RecipePrepaForm.svelte";
   import RecipePermissionsManager from "$lib/components/recipeEdit/RecipePermissionsManager.svelte";
   import EventRecipeShareBanner from "$lib/components/eventEdit/EventRecipeShareBanner.svelte";
+  import ForkReasonModal from "$lib/components/eventEdit/ForkReasonModal.svelte";
+  import type {
+    ForkReasonIntent,
+    ForkReasonSelection,
+  } from "$lib/components/eventEdit/fork-reason";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import {
@@ -34,16 +45,23 @@
 
   const sourceRecipeId = $derived(route.params.uuid);
 
-  // Contexte event (P1) : la page de création accepte `?event=<id>`.
-  const eventContextId = $derived.by(() => {
-    const raw = searchParams.get("event");
-    return raw === null ? null : String(raw);
-  });
+  // Contexte event : la page de création accepte `?event=<id>`.
+  const eventContextId = $derived(readEventContextId());
   const eventContext = $derived(
     eventContextId ? eventsStore.getEventById(eventContextId) : null,
   );
   const createForEvent = $derived(!sourceRecipeId && !!eventContext);
   let shareWithEvent = $state(true);
+
+  // Duplication : la modale de raison ouvre le flux, comme le fork d'event.
+  // La pré-sélection est « adapter » (une version alternative est un choix
+  // éditorial), et le formulaire n'est utilisable qu'après la modale.
+  let duplicationReason = $state<ForkReasonSelection | null>(null);
+  let reasonModalOpen = $state(false);
+  let reasonPrompted = $state(false);
+  const duplicationReady = $derived(
+    !sourceRecipeId || duplicationReason !== null,
+  );
 
   // ============================================================================
   // ÉTAT LOCAL
@@ -113,7 +131,12 @@
             const variantGroup =
               await recipesStore.getVariantGroup(sourceRecipeId);
             const nextVersion = variantGroup.variants.length + 1;
-            const versionLabel = `v${nextVersion} - ${userName}`;
+            const versionLabel = buildDuplicateVersionLabel({
+              title: data.title,
+              rank: nextVersion,
+              userName,
+              existing: recipesStore.recipesIndex,
+            });
 
             recipe = transformStoreDataToForm(data, {
               title: data.title, // Title inchangé
@@ -156,6 +179,15 @@
     }
   });
 
+  // Ouvre la modale de raison une fois la source chargée (titre disponible).
+  $effect(() => {
+    if (!sourceRecipeId || !loaded || duplicationReason || reasonPrompted) {
+      return;
+    }
+    reasonPrompted = true;
+    reasonModalOpen = true;
+  });
+
   // Capturer le snapshot initial quand la recette est chargée
   $effect(() => {
     if (recipe && loaded && !initialRecipeSnapshot) {
@@ -169,6 +201,13 @@
 
   const navTitle = $derived(
     sourceRecipeId ? "Nouvelle version de recette" : "Nouvelle recette",
+  );
+  const backLabel = $derived(
+    eventContextId
+      ? "Retour à l'événement"
+      : sourceRecipeId
+        ? "Retour à la recette"
+        : "Retour aux recettes",
   );
 
   $effect(() => {
@@ -185,6 +224,8 @@
   async function save(): Promise<void> {
     if (!allowWrite()) return;
     if (!recipe || isSaving || !globalState.userId) return;
+    // Le flux de duplication attend la raison avant toute écriture.
+    if (!duplicationReady) return;
 
     const isValid = validateRecipe(recipe, validationErrors);
     if (!isValid) {
@@ -258,11 +299,9 @@
             search: { meal: "undated" },
           });
         } else if (eventContextId) {
-          navigateTo(`/recipe/${created.id}`, {
-            search: { event: eventContextId },
-          });
+          navigateTo(recipeHref(created.id, eventContextId));
         } else {
-          navigate(`/recipe/${created.id}`);
+          navigateTo(recipeHref(created.id));
         }
       }, 1500);
     } catch (error) {
@@ -279,7 +318,32 @@
 
   function goBack(): void {
     if (eventContextId) {
-      navigateTo(`/event/${eventContextId}/recipes`);
+      navigateTo(eventRecipesHref(eventContextId));
+      return;
+    }
+    if (sourceRecipeId) {
+      navigateTo(recipeHref(sourceRecipeId));
+      return;
+    }
+    navigate("/recipe");
+  }
+
+  function handleDuplicateReason(intent: ForkReasonIntent): void {
+    if (intent.mode !== "create") return;
+    duplicationReason = intent.selection;
+    reasonModalOpen = false;
+    // Duplication classique : la raison et la note suivent la version ; le
+    // contenu est copié tel quel (pas d'adaptation régime/saison ici).
+    if (recipe) {
+      recipe.forkReason = intent.selection.reason;
+      recipe.forkNote = intent.selection.note;
+    }
+  }
+
+  function cancelDuplication(): void {
+    reasonModalOpen = false;
+    if (sourceRecipeId) {
+      navigateTo(recipeHref(sourceRecipeId, eventContextId));
       return;
     }
     navigate("/recipe");
@@ -292,7 +356,7 @@
     <!-- Save button -->
     <button
       onclick={save}
-      disabled={isSaving || !isDirty}
+      disabled={isSaving || !isDirty || !duplicationReady}
       class="btn btn-primary btn-sm"
     >
       <Save class="h-4 w-4" />
@@ -310,11 +374,7 @@
 <!-- ============================================================================ -->
 
 <div class="max-w-9xl container mx-auto p-4 pb-20" in:fade>
-  <PageBack
-    label={eventContextId ? "Retour à l'événement" : "Retour aux recettes"}
-    go={goBack}
-    disabled={isSaving}
-  />
+  <PageBack label={backLabel} go={goBack} disabled={isSaving} />
 
   {#if createForEvent && eventContext}
     <div class="mb-6">
@@ -353,6 +413,7 @@
         bind:permissionWrite={recipe.permissionWrite}
         createdBy={recipe.createdBy}
         {canEdit}
+        showEvents={false}
       />
 
       <!-- Bouton flottant Créer (mobile uniquement) -->
@@ -361,7 +422,7 @@
           class="btn btn-primary btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
             'hidden'}"
           onclick={save}
-          disabled={isSaving || !isDirty}
+          disabled={isSaving || !isDirty || !duplicationReady}
         >
           <Save class="mr-1 size-4" />
           Créer la recette
@@ -370,6 +431,19 @@
     </div>
   {/if}
 </div>
+
+{#if sourceRecipeId && recipe && !duplicationReason}
+  <ForkReasonModal
+    isOpen={reasonModalOpen}
+    onClose={cancelDuplication}
+    recipeTitle={recipe.title}
+    initialReason="adapter"
+    showAdaptation={false}
+    title="Créer une version de la recette"
+    confirmLabel="Continuer"
+    onConfirm={handleDuplicateReason}
+  />
+{/if}
 
 <!-- Guard de navigation pour modifications non sauvegardées -->
 <UnsavedChangesGuard

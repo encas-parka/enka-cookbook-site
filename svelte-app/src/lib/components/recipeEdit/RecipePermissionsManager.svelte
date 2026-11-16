@@ -1,4 +1,17 @@
 <script lang="ts">
+  /**
+   * Section « Qui peut modifier » — auteur, collaborateurs et événements liés.
+   *
+   * Le droit d'édition est porté par trois sources (miroir de l'`updateRule`) :
+   * l'auteur, `permissionWrite`, et les participants des événements liés
+   * (`eventIds`, consentement écrit par l'auteur). L'UI lit ces champs, elle
+   * ne recopie aucune liste de participants ; seul l'auteur peut retirer un
+   * événement lié (la révocation est immédiate côté serveur).
+   *
+   * En lecture (`readOnly`, fiche de consultation), l'invitation et le
+   * retrait de collaborateur disparaissent ; le retrait d'événement reste
+   * offert à l'auteur.
+   */
   import {
     Users,
     UserPlus,
@@ -7,11 +20,14 @@
     ShieldAlert,
     Info,
     Lock,
+    CalendarDays,
   } from "@lucide/svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
+  import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import Fieldset from "../ui/Fieldset.svelte";
   import BtnGroupCheck from "../ui/BtnGroupCheck.svelte";
+  import ConfirmModal from "../ui/ConfirmModal.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { lookupUserByEmail, resolveUserNames } from "$lib/services/pb-users";
   import { fade } from "svelte/transition";
@@ -23,20 +39,54 @@
   interface Props {
     permissionWrite: string[] | null;
     createdBy: string | undefined;
+    /** Édition du formulaire ouverte (verrou, hors ligne) — pas le droit. */
     canEdit: boolean;
+    /** Fiche de consultation : pas d'invitation ni de retrait de collaborateur. */
+    readOnly?: boolean;
+    /** Events liés — consentement d'édition porté par la recette. */
+    eventIds?: string[] | null;
+    /** Affiche le bloc « Événements liés » (masqué en création). */
+    showEvents?: boolean;
+    /** L'utilisateur courant est l'auteur : seul lui gère les events liés. */
+    isAuthor?: boolean;
+    /** Droit d'édition de l'identité courante (`canEditRecipe`) ; null = masqué. */
+    currentUserCanEdit?: boolean | null;
+    /** Retrait orchestré par la page (refus/message décidés par elle). */
+    onUnlinkEvent?: (eventId: string) => void | Promise<void>;
   }
 
-  let { permissionWrite = $bindable(), createdBy, canEdit }: Props = $props();
+  let {
+    permissionWrite = $bindable(),
+    createdBy,
+    canEdit,
+    readOnly = false,
+    eventIds = null,
+    showEvents = true,
+    isAuthor = false,
+    currentUserCanEdit = null,
+    onUnlinkEvent = undefined,
+  }: Props = $props();
 
   // État local
   let showInviteModal = $state(false);
   let emailInput = $state("");
   let isChecking = $state(false);
   let inviteError = $state<string | null>(null);
+  let unlinkTarget = $state<{ id: string; name: string } | null>(null);
+  let unlinking = $state(false);
 
   // Carte pour faire le lien entre ID et Nom/Email pour l'affichage
   // On pourrait l'enrichir au fur et à mesure
   let memberNames = $state<Record<string, string>>({});
+
+  // Événements liés : un event invisible (règle participant) reste affiché
+  // comme une entrée neutre — l'auteur peut toujours révoquer par id.
+  const linkedEvents = $derived(
+    (eventIds ?? []).map((id) => ({
+      id,
+      event: eventsStore.getEventById(id),
+    })),
+  );
 
   // Initialisation des noms connus (le créateur) et synchronisation avec les équipes
   $effect(() => {
@@ -149,32 +199,74 @@
     emailInput = "";
     inviteError = null;
   }
+
+  function eventLabel(eventId: string): string {
+    return (
+      eventsStore.getEventById(eventId)?.name ?? "Événement non consultable"
+    );
+  }
+
+  function requestUnlink(eventId: string) {
+    if (!isAuthor || !onUnlinkEvent) return;
+    unlinkTarget = { id: eventId, name: eventLabel(eventId) };
+  }
+
+  async function confirmUnlink() {
+    const target = unlinkTarget;
+    unlinkTarget = null;
+    if (!target || !onUnlinkEvent) return;
+
+    unlinking = true;
+    try {
+      await onUnlinkEvent(target.id);
+    } finally {
+      unlinking = false;
+    }
+  }
 </script>
 
-<Fieldset iconComponent={Users} legend="Permissions">
+<Fieldset
+  iconComponent={Users}
+  legend="Qui peut modifier"
+  section="recipe-sharing"
+>
   <div class="space-y-4">
     <div
       class="alert border-info/20 alert-soft alert-info max-md:alert-vertical text-xs"
     >
       <Info class="size-4" />
       <span>
-        Par défaut, seul l'auteur·ice peut modifier la recette. Les autres
-        utilisateur·ices peuvent la consulter ou la dupliquer pour créer leur
-        propre version. Ajoutez des collaborateur·ices ici pour leur donner
-        explicitement le droit de modifier cette version originale.
+        L'auteur·ice et les personnes listées ici peuvent modifier cette
+        recette. Les participants des événements liés le peuvent aussi.
+        {#if createdBy}
+          Seul l'auteur·ice gère cette liste.
+        {:else}
+          Sans auteur, cette liste ne peut plus être modifiée.
+        {/if}
       </span>
     </div>
 
-    <div class="flex flex-wrap gap-2">
+    {#if currentUserCanEdit !== null}
+      <p class="text-sm font-medium" data-role="edit-right">
+        {#if currentUserCanEdit}
+          Vous pouvez modifier cette recette.
+        {:else}
+          Vous ne pouvez pas modifier cette recette : créez une version pour
+          proposer vos changements.
+        {/if}
+      </p>
+    {/if}
+
+    <div class="flex flex-wrap gap-2" data-role="sharing-contributors">
       <!-- Propriétaire -->
       <div class="badge badge-soft badge-lg badge-info gap-2 p-4">
         <Lock size={14} />
-        <span class=""
-          >{createdBy
-            ? memberNames[createdBy] || "Propriétaire"
-            : "Propriétaire"}</span
-        >
-        <div class="badge badge-xs">Auteur</div>
+        {#if createdBy}
+          <span>{memberNames[createdBy] || "Auteur"}</span>
+          <div class="badge badge-xs">Auteur</div>
+        {:else}
+          <span>Sans auteur</span>
+        {/if}
       </div>
 
       <!-- Autres collaborateurs -->
@@ -184,7 +276,7 @@
           transition:fade={{ duration: 200 }}
         >
           <span>{memberNames[contributorId] || contributorId}</span>
-          {#if canEdit}
+          {#if canEdit && !readOnly}
             <button
               class="btn btn-circle btn-ghost btn-error btn-xs ms-2"
               onclick={() => removeContributor(contributorId)}
@@ -196,7 +288,7 @@
         </div>
       {/each}
 
-      {#if canEdit}
+      {#if canEdit && !readOnly}
         <button
           class="btn btn-outline btn-primary btn-sm ms-4"
           onclick={() => (showInviteModal = true)}
@@ -207,6 +299,49 @@
         </button>
       {/if}
     </div>
+
+    {#if showEvents}
+      <div class="space-y-2" data-role="sharing-events">
+        <h3 class="text-sm font-medium">Événements liés</h3>
+
+        {#if linkedEvents.length === 0}
+          <p class="text-base-content/60 text-sm">
+            Aucun événement lié : seules les personnes ci-dessus peuvent
+            modifier cette recette.
+          </p>
+        {:else}
+          <div class="flex flex-wrap gap-2">
+            {#each linkedEvents as link (link.id)}
+              <div
+                class="badge badge-soft badge-lg gap-2 p-4"
+                data-event-id={link.id}
+              >
+                <CalendarDays size={14} />
+                <span class={link.event ? "" : "italic opacity-70"}>
+                  {link.event?.name ?? "Événement non consultable"}
+                </span>
+                {#if isAuthor && onUnlinkEvent}
+                  <button
+                    class="btn btn-circle btn-ghost btn-error btn-xs ms-2"
+                    onclick={() => requestUnlink(link.id)}
+                    disabled={unlinking}
+                    aria-label="Retirer l'événement {link.event?.name ??
+                      'non consultable'}"
+                    data-action="unlink-event"
+                  >
+                    <X class="size-4" />
+                  </button>
+                {/if}
+              </div>
+            {/each}
+          </div>
+          <p class="text-base-content/60 text-xs">
+            Les participants de ces événements peuvent modifier la recette. Ils
+            ne peuvent pas modifier cette liste.
+          </p>
+        {/if}
+      </div>
+    {/if}
   </div>
 </Fieldset>
 
@@ -289,3 +424,14 @@
     </button>
   </ModalFooter>
 </ModalContainer>
+
+<ConfirmModal
+  isOpen={unlinkTarget !== null}
+  title="Retirer cet événement ?"
+  message={`Les participants de ${unlinkTarget?.name ?? "cet événement"} ne pourront plus modifier cette recette. Elle restera dans le menu de l'événement.`}
+  variant="warning"
+  confirmLabel="Retirer"
+  cancelLabel="Annuler"
+  onConfirm={confirmUnlink}
+  onCancel={() => (unlinkTarget = null)}
+/>

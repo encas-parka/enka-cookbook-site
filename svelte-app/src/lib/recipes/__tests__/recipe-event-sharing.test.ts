@@ -49,7 +49,13 @@ import {
   TEST_RECIPE_ID,
   TEST_TEAM_ID,
 } from "$lib/stores/__tests__/harness/fixtures";
-import { db, pb, RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
+import {
+  db,
+  pb,
+  RecordForbiddenError,
+  RecordReferencedError,
+  RecordWriteDeniedError,
+} from "$lib/db-sync/pb-sync";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
@@ -63,6 +69,7 @@ import {
   findEventsReferencingRecipe,
   forkRecipeForEvent,
   linkRecipeToEvent,
+  resolveRecipeDeleteError,
   unlinkRecipeFromEvent,
 } from "../recipe-event-sharing";
 
@@ -819,5 +826,58 @@ describe("findEventsReferencingRecipe — avertissement de suppression", () => {
     await seedEvents([linkedEvent({ meals: [makeMeal(OTHER_RECIPE_ID)] })]);
 
     expect(findEventsReferencingRecipe(TEST_RECIPE_ID)).toEqual([]);
+  });
+});
+
+// =============================================================================
+// Message de refus de suppression
+// =============================================================================
+
+describe("resolveRecipeDeleteError — message possédé par l'app", () => {
+  const referenced = () =>
+    new RecordReferencedError({
+      collectionId: "recipes",
+      recordId: TEST_RECIPE_ID,
+      status: 400,
+    });
+
+  it("nomme l'event unique qui bloque", () => {
+    const event = makeEvent({
+      name: "Fête des voisins",
+      status: "confirmed",
+    });
+
+    expect(resolveRecipeDeleteError(referenced(), [event])).toContain(
+      "Fête des voisins",
+    );
+  });
+
+  it("nomme les events qui bloquent", () => {
+    const events = [
+      makeEvent({ id: "t12event00000001", name: "Fête des voisins" }),
+      makeEvent({ id: "t12event00000002", name: "Marché de Noël" }),
+    ];
+
+    const message = resolveRecipeDeleteError(referenced(), events);
+
+    expect(message).toContain("Fête des voisins");
+    expect(message).toContain("Marché de Noël");
+  });
+
+  it("sans event local, garde un message générique", () => {
+    expect(resolveRecipeDeleteError(referenced(), [])).toContain(
+      "événement en cours ou à venir",
+    );
+  });
+
+  it("refus de droits et erreurs inconnues", () => {
+    const forbidden = new RecordForbiddenError({
+      collectionId: "recipes",
+      recordId: TEST_RECIPE_ID,
+      status: 403,
+    });
+
+    expect(resolveRecipeDeleteError(forbidden)).toContain("droits");
+    expect(resolveRecipeDeleteError(new Error("boom"))).toBeUndefined();
   });
 });

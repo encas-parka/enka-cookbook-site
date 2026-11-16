@@ -16,6 +16,10 @@
 import { globalState } from "$lib/stores/GlobalState.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
+import {
+  RecordForbiddenError,
+  RecordReferencedError,
+} from "$lib/db-sync/pb-sync";
 import type { Recettes } from "$lib/types/pb";
 import type { EnrichedEvent } from "$lib/types/events.d";
 import type {
@@ -345,4 +349,30 @@ export function findEventsReferencingRecipe(recipeId: string): EnrichedEvent[] {
       if (aDate !== bDate) return aDate.localeCompare(bDate);
       return a.name.localeCompare(b.name);
     });
+}
+
+/**
+ * Message métier d'un refus de suppression — l'application seule décide de la
+ * formulation (jamais le texte serveur). Le hook `recipe-delete-guard` est la
+ * garantie autoritaire ; la liste locale n'est qu'une aide à la formulation,
+ * elle peut ignorer un event invisible à l'utilisateur.
+ */
+export function resolveRecipeDeleteError(
+  err: unknown,
+  referencingEvents: readonly EnrichedEvent[] = [],
+): string | undefined {
+  if (err instanceof RecordReferencedError) {
+    if (referencingEvents.length === 1) {
+      return `Cette recette est encore utilisée dans le menu de l'événement « ${referencingEvents[0]!.name} ». Retirez-la d'abord de ce menu.`;
+    }
+    if (referencingEvents.length > 1) {
+      const names = referencingEvents.map((event) => event.name).join(", ");
+      return `Cette recette est encore utilisée dans le menu des événements ${names}. Retirez-la d'abord de ces menus.`;
+    }
+    return "Cette recette est encore utilisée dans le menu d'un événement en cours ou à venir. Retirez-la d'abord de ses menus.";
+  }
+  if (err instanceof RecordForbiddenError) {
+    return "Vous n'avez pas les droits pour supprimer cette recette.";
+  }
+  return undefined;
 }

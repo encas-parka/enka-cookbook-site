@@ -1,0 +1,48 @@
+/**
+ * Liens recette ↔ event — source unique de la convention `?event=<id>`.
+ *
+ * Une fiche ouverte depuis un event garde son contexte : le paramètre porte
+ * l'event d'origine, le geste retour ramène à son onglet Recettes, et
+ * l'éditeur le propage. Les cartes event, la fiche et l'éditeur passent tous
+ * par ces helpers — jamais une concaténation locale.
+ */
+
+import { p, searchParams } from "$lib/router";
+
+/** Paramètre de contexte event, ou `null` s'il est absent ou vide. */
+export function readEventContextId(): string | null {
+  const raw = searchParams.get("event");
+  if (raw === null) return null;
+  const value = String(raw);
+  return value === "" ? null : value;
+}
+
+function eventQuery(eventId: string | null | undefined): string {
+  return eventId ? `?event=${encodeURIComponent(eventId)}` : "";
+}
+
+/** Fiche de consultation, avec le contexte event d'origine. */
+export function recipeHref(recipeId: string, eventId?: string | null): string {
+  return `${p(`/recipe/${recipeId}`)}${eventQuery(eventId)}`;
+}
+
+/** Éditeur, avec le contexte event d'origine. */
+export function recipeEditHref(
+  recipeId: string,
+  eventId?: string | null,
+): string {
+  return `${p(`/recipe/${recipeId}/edit`)}${eventQuery(eventId)}`;
+}
+
+/** Flux de duplication, avec le contexte event d'origine. */
+export function recipeDuplicateHref(
+  recipeId: string,
+  eventId?: string | null,
+): string {
+  return `${p(`/recipe/${recipeId}/duplicate`)}${eventQuery(eventId)}`;
+}
+
+/** Onglet Recettes de l'event — parent canonique du geste retour. */
+export function eventRecipesHref(eventId: string): string {
+  return p(`/event/${eventId}/recipes`);
+}

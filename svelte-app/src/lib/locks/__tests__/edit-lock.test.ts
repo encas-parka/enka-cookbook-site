@@ -249,6 +249,26 @@ describe("createEditLock — bail et file sérialisée (P1–P10)", () => {
     ]);
   });
 
+  it("P2c — end pendant acquisition sans begin : l'acquisition périmée rend son verrou, aucun heartbeat", async () => {
+    const lock = makeLock();
+    const begun = lock.begin();
+    const ended = lock.end();
+    expect(lock.lease.state).toBe("idle");
+
+    await resolveAcquire(lockOf(ME)); // l'acquisition aboutit APRÈS la fermeture
+    await expect(begun).resolves.toBe(false);
+    await ended;
+
+    // Le premier release est celui de l'acquisition périmée, le second celui
+    // d'end() ; l'état local ne redevient jamais held.
+    expect(network()).toEqual(["acquire", "release", "release"]);
+    expect(lock.lease.state).toBe("idle");
+    expect(lock.token()).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(3 * LOCK_HEARTBEAT_MS);
+    expect(network()).toEqual(["acquire", "release", "release"]);
+  });
+
   it("P3 — souscription différée + destroy : unsubscribe une fois", async () => {
     const lock = makeLock();
     await vi.waitFor(() => expect(h.pendingSubscribe()).toBe(true));
@@ -403,6 +423,8 @@ describe("createEditLock — bail et file sérialisée (P1–P10)", () => {
     await resolveAcquire(lockOf(ME)); // le refresh aboutit APRÈS la fermeture
 
     await ended;
+    // Le refresh périmé ne libère pas : le release d'end() s'exécute après
+    // lui et rend le verrou ré-acquis. Aucun doublon réseau.
     expect(network()).toEqual(["acquire", "acquire", "release"]);
     h.emit(null);
     expect(lock.observation.state).toBe("free");
@@ -428,6 +450,40 @@ describe("createEditLock — bail et file sérialisée (P1–P10)", () => {
       expect(network().filter((call) => call === "acquire")).toHaveLength(3),
     );
     expect(lock.lease.held).toBe(true);
+  });
+
+  it("P9d — refresh orphelin : le verrou ré-acquis après la mort du bail est rendu", async () => {
+    const lock = makeLock();
+    const begun = lock.begin();
+    await resolveAcquire(lockOf(ME));
+    await begun;
+
+    await vi.advanceTimersByTimeAsync(LOCK_HEARTBEAT_MS); // refresh en vol
+    expect(h.pendingAcquires()).toBe(1);
+
+    // Takeover SSE pendant le refresh : le bail meurt, le heartbeat s'arrête.
+    h.emit(lockOf(OTHER));
+    expect(lock.lease.state).toBe("other");
+    expect(lock.token()).toBeNull();
+
+    await resolveAcquire(lockOf(ME)); // le refresh aboutit avec NOTRE verrou
+    await vi.waitFor(() =>
+      expect(network()).toEqual(["acquire", "acquire", "release"]),
+    );
+    expect(lock.lease.state).toBe("other");
+  });
+
+  it("P9e — refresh manuel immédiat : idempotent, aucun acquire ; stale : acquire", async () => {
+    const lock = makeLock();
+    const begun = lock.begin();
+    await resolveAcquire(lockOf(ME));
+    await begun;
+
+    await lock.refresh();
+    expect(network()).toEqual(["acquire"]);
+
+    await vi.advanceTimersByTimeAsync(LOCK_HEARTBEAT_MS);
+    await vi.waitFor(() => expect(network()).toEqual(["acquire", "acquire"]));
   });
 
   it("P10 — enabled=false : aucun réseau, held, end no-op", async () => {
@@ -474,6 +530,46 @@ describe("createEditLock — bail et file sérialisée (P1–P10)", () => {
     expect(lock.lease.held).toBe(false);
     expect(lock.token()).toBeNull();
     expect(h.calls).toEqual([]);
+  });
+
+  it("P11 — réseau → smart : end() rend le verrou réseau, pas de bail fantôme", async () => {
+    let enabled = true;
+    const lock = createEditLock({
+      resourceId: "recipe_r1",
+      userId: () => ME.userId,
+      userName: () => ME.userName,
+      enabled: () => enabled,
+    });
+    const begun = lock.begin();
+    await resolveAcquire(lockOf(ME));
+    await expect(begun).resolves.toBe(true);
+
+    enabled = false; // retrait du dernier event lié pendant la session
+    // begin() idempotent pendant une session tenue : il ne doit pas convertir
+    // la session en smart et faire perdre le verrou réseau à end().
+    await expect(lock.begin()).resolves.toBe(true);
+    await expect(lock.end()).resolves.toEqual({ ok: true, freed: true });
+    expect(network()).toEqual(["acquire", "release"]);
+  });
+
+  it("P11b — smart → réseau : end() smart est un no-op, begin() suivant acquiert", async () => {
+    let enabled = false;
+    const lock = createEditLock({
+      resourceId: "recipe_r1",
+      userId: () => ME.userId,
+      userName: () => ME.userName,
+      enabled: () => enabled,
+    });
+    await expect(lock.begin()).resolves.toBe(true);
+
+    enabled = true; // lien d'event pendant la session
+    await expect(lock.end()).resolves.toEqual({ ok: true, freed: true });
+    expect(network()).toEqual([]);
+
+    const begun = lock.begin();
+    await resolveAcquire(lockOf(ME));
+    await expect(begun).resolves.toBe(true);
+    expect(network()).toEqual(["acquire"]);
   });
 });
 
@@ -524,6 +620,35 @@ describe("createEditLock — jeton d'écriture", () => {
 });
 
 describe("createEditLock — observation", () => {
+  it("P13 — lecture initiale sérialisée : l'acquire attend la lecture, l'état tardif ne tue pas le bail", async () => {
+    let resolveGet!: (lock: any) => void;
+    h.setGetLock(
+      () =>
+        new Promise((resolve) => {
+          resolveGet = resolve;
+        }),
+    );
+
+    const lock = makeLock(); // arme l'observation : la lecture initiale part
+    await vi.waitFor(() => expect(h.calls).toContain("getLock"));
+
+    const begun = lock.begin();
+    // La file est occupée par la lecture : l'acquire est enfilé mais ne part
+    // pas avant elle. Sans sérialisation, il partirait et la lecture nulle,
+    // revenue après, tuerait le bail naissant.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.pendingAcquires()).toBe(0);
+    expect(h.calls).not.toContain("acquire");
+
+    resolveGet(null);
+    await resolveAcquire(lockOf(ME));
+    await expect(begun).resolves.toBe(true);
+    expect(lock.lease.held).toBe(true);
+    expect(lock.observation.state).toBe("mine");
+    expect(network()).toEqual(["acquire"]);
+  });
+
   it("unknown tant que la lecture initiale est en vol", async () => {
     let resolveGet!: (lock: any) => void;
     h.setGetLock(
@@ -536,6 +661,10 @@ describe("createEditLock — observation", () => {
     expect(lock.observation.state).toBe("unknown");
     expect(lock.observation.lock).toBeNull();
 
+    // La lecture est sérialisée : elle part dans un microtask, après que le
+    // test a pu observer l'état initial.
+    await vi.waitFor(() => expect(h.calls).toContain("getLock"));
+    expect(lock.observation.state).toBe("unknown");
     resolveGet(lockOf(OTHER));
     await vi.waitFor(() => expect(lock.observation.state).toBe("other"));
     expect(lock.observation.holderName).toBe(OTHER.userName);

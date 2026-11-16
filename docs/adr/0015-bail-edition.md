@@ -37,12 +37,13 @@ Deux durées de vie distinctes coexistent pourtant : celle de la ressource
    possède son heartbeat et son jeton. L'observation continue après `end()`
    pour afficher l'état réel de la ressource, mais ne relance jamais le bail.
 3. **Générations et comportement terminal** : chaque `begin()` qui ouvre une
-   session incrémente une génération. Toute complétion asynchrone d'une
-   opération de bail capture la génération et le drapeau `destroyed` avant
-   son `await`, et ne projette son résultat que s'ils sont inchangés après.
-   `destroy()` est terminal et synchrone : drapeau posé, génération
-   incrémentée, heartbeat arrêté, désinscription (ou annulation de la
-   souscription en vol) et release enfilé sans être attendu. Une acquisition
+   session incrémente une génération. `end()` l'incrémente aussi : une
+   acquisition encore en vol ne peut pas rouvrir un bail déjà fermé. Toute
+   complétion asynchrone d'une opération de bail capture la génération et le
+   drapeau `destroyed` avant son `await`, et ne projette son résultat que s'ils
+   sont inchangés après. `destroy()` est terminal et synchrone : drapeau posé,
+   génération incrémentée, heartbeat arrêté, désinscription (ou annulation de
+   la souscription en vol) et release enfilé sans être attendu. Une acquisition
    obsolète qui a obtenu le verrou le rend en best-effort **dans la même
    opération sérialisée**, sans démarrer de heartbeat.
 4. **File sérialisée par instance** : toutes les mutations réseau du verrou
@@ -51,7 +52,10 @@ Deux durées de vie distinctes coexistent pourtant : celle de la ressource
    après un refresh déjà en vol, un `begin()` suivant attend le release de la
    session qu'il remplace, et une acquisition périmée ne libère jamais le
    verrou d'une session plus récente. La génération, elle, décide de
-   l'application de l'état : les deux mécanismes sont complémentaires.
+   l'application de l'état : les deux mécanismes sont complémentaires. Une
+   file ne couvre pas deux instances (retour rapide sur la même ressource,
+   deux onglets) : c'est le release conditionnel de la règle 8 qui empêche
+   une ancienne session d'effacer un verrou rafraîchi depuis.
 5. **Garde d'écriture par jeton** : `token()` ne renvoie un `symbol` non nul
    qu'en bail `held` et non détruit ; `holds(token)` devient faux dès `end()`,
    `destroy()` ou takeover. Les pages capturent le jeton avant une écriture
@@ -66,30 +70,42 @@ Deux durées de vie distinctes coexistent pourtant : celle de la ressource
    sans `end()` ferme le bail en `error` (fail-closed). Une acquisition en
    échec ne déclenche qu'une seule réconciliation `getLock` — à nous →
    `held`, à autrui → `other`, sinon → `error` — puis aucune reprise
-   automatique : seul un `begin()` explicite retente.
+   automatique : seul un `begin()` explicite retente. `refresh()` est
+   idempotent : no-op si le dernier acquire réussi date de moins de
+   `LOCK_HEARTBEAT_MS`, sinon il revalide le bail. Les pages l'appellent au
+   retour de visibilité et avant une écriture : après une veille plus longue
+   que le TTL, un takeover est découvert avant l'écrasement.
 7. **Smart lock** : `enabled() === false` déclare une ressource mono-éditeur.
    `begin()` rend alors `held` sans réseau, `refresh()` et `end()` sont des
    no-op réseau et l'observation n'est pas armée : aucun verrou n'existe à
    observer sur cette ressource. `enabled()` est relu à chaque `begin()` ; un
    changement en cours de session ne convertit pas rétroactivement un bail.
-   Dès le premier `begin()` réseau — après un `end()` sur une ressource devenue
-   multi-éditeurs — l'observation est armée une seule fois (lecture initiale
-   puis souscription) et vit jusqu'à `destroy()`.
-8. **Résultat de libération** : `releaseLock(resourceId, userId)` rend
-   `ReleaseOutcome` et ne lève plus. 404 (déjà libre ou non-détenteur — la
-   règle PB masque la ligne) → `{ok:true, freed:false}`, sans retry ; succès
-   → `{ok:true, freed:true}` ; réseau et 5xx → `{ok:false, reason:"network"}` ;
-   401/403 → `{ok:false, reason:"denied"}` ; autre → `{ok:false,
-reason:"unknown"}`. Le log « déjà libéré » passe en niveau debug. Ce
-   retour est additif : les appelants existants qui l'ignorent compilent
-   sans changement. Un release réussi vide `userId` et remet `expiresAt` à
-   l'époque (`1970-01-01T00:00:00.000Z`) : le record `locks` est conservé,
-   pas supprimé. `getLock` et `acquireLock` gardent leur contrat.
+   La primitive mémorise si la session courante est réseau
+   (`sessionIsRemote`) : `end()` et `destroy()` rendent le verrou sur ce
+   drapeau, même si `enabled()` est devenu faux entre-temps (retrait du
+   dernier event lié). Dès le premier `begin()` réseau — après un `end()` sur
+   une ressource devenue multi-éditeurs — l'observation est armée une seule
+   fois (lecture initiale puis souscription) et vit jusqu'à `destroy()`.
+   La lecture initiale est sérialisée avec les mutations du bail : une lecture
+   partie avant un acquire ne peut plus revenir après lui et tuer un bail
+   naissant.
+8. **Résultat de libération** : `releaseLock(resourceId, userId,
+   expectedUpdated?)` rend `ReleaseOutcome` et ne lève plus. La ligne `locks`
+   est lue avant écriture : un verrou absent ou détenu par un autre
+   utilisateur → `{ok:true, freed:false}`, sans retry ; un verrou dont
+   `updated` diffère de `expectedUpdated` (rafraîchi par une autre instance)
+   → `{ok:true, freed:false}` ; succès → `{ok:true, freed:true}` ; réseau et
+   5xx → `{ok:false, reason:"network"}` ; 401/403 → `{ok:false,
+   reason:"denied"}` ; autre → `{ok:false, reason:"unknown"}`. Le log
+   « déjà libéré » passe en niveau debug. Un release réussi vide `userId` et
+   remet `expiresAt` à l'époque (`1970-01-01T00:00:00.000Z`) : le record
+   `locks` est conservé, pas supprimé. `getLock` et `acquireLock` gardent leur
+   contrat.
 9. **`end()` ferme d'abord, rend ensuite** : la génération du bail est
-   refermée localement (état `idle`, jeton invalidé, heartbeat arrêté) avant
-   l'appel réseau, et le `ReleaseOutcome` est rendu à l'appelant. Un release
-   lent ou en échec ne laisse jamais la page en état « tenue », et ne
-   déclenche aucune reprise.
+   incrémentée et refermée localement (état `idle`, jeton invalidé, heartbeat
+   arrêté, `remoteUpdated` consommé) avant l'appel réseau, et le
+   `ReleaseOutcome` est rendu à l'appelant. Un release lent ou en échec ne
+   laisse jamais la page en état « tenue », et ne déclenche aucune reprise.
 
 ## Alternatives rejetées
 
@@ -124,9 +140,13 @@ reason:"unknown"}`. Le log « déjà libéré » passe en niveau debug. Ce
   basculement de `enabled` (`false` → `true`) exige de la page qu'elle ferme
   puis rouvre un bail ; le premier `begin()` réseau arme l'observation une
   fois, sans remontage.
-- Un `end()` ou `destroy()` sur une session non tenue ne fait aucun appel
-  réseau : un double release (save puis démontage) est structurellement
-  évité, sans latch local à recopier dans chaque page.
+- Un `end()` ou `destroy()` sur une session réseau déjà rendue ne fait aucun
+  appel ; une session tuée par observation (takeover/free) tente un release
+  conditionnel au propriétaire et au `updated` connu. Un double release (save
+  puis démontage) reste évité, sans latch local à recopier dans chaque page.
+- Un refus de droits (`RecordWriteDeniedError`) ferme la session : le
+  heartbeat ne renouvelle pas un verrou que l'utilisateur ne peut plus
+  utiliser.
 - Les tests unitaires de la primitive pilotent le service par promesses
   différées et faux timers ; les tests de course des pages restent la preuve
   de la migration, pas de la primitive.
@@ -147,6 +167,9 @@ reason:"unknown"}`. Le log « déjà libéré » passe en niveau debug. Ce
   cette contrainte demanderait une révision.
 - Apparition d'un besoin de reprise automatique après panne réseau : remet
   en cause le fail-closed de la règle 6, avec garde anti-boucle explicite.
+- Coût du release conditionnel (une lecture supplémentaire par release) : si
+  la latence devient gênante, une file globale par ressource peut le
+  remplacer, sans revenir au release inconditionnel.
 
 ## Cas exclus
 
@@ -164,6 +187,11 @@ reason:"unknown"}`. Le log « déjà libéré » passe en niveau debug. Ce
 - Aucun verrou ajouté aux todos, au matériel ni aux prêts ; aucun store global
   des verrous : la souscription par ressource reste le pattern et l'exemption
   `locks` du registre temps réel reste ancrée dans `locksService`.
+- Deux onglets du même compte partagent le verrou : le release conditionnel
+  empêche un release tardif d'effacer un verrou rafraîchi, mais un `end()`
+  volontaire dans l'un libère la ressource pour l'autre. La fermeture d'onglet
+  ne peut pas libérer de façon fiable (pas de requête garantie à l'unload) :
+  le TTL reste le filet.
 - Ni file d'écriture hors ligne ni suppression de compte.
 - `recipes.lockedBy` (vestige d'affichage) et `events.status="locked"`
   (legacy) ne font pas partie du contrat du bail.

@@ -363,6 +363,19 @@
     }
   });
 
+  // Reprise de visibilité : revalide le bail avant toute écriture. `refresh()`
+  // est idempotent (no-op si le dernier heartbeat est récent) ; au-delà du TTL,
+  // il découvre un takeover et ferme la session.
+  $effect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") void lock.refresh();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", handleVisibility);
+  });
+
   // ============================================================================
   // LOCK MANAGEMENT — bail d'édition
   // ============================================================================
@@ -467,6 +480,9 @@
   // ============================================================================
 
   async function save(): Promise<void> {
+    // Revalide un bail potentiellement expiré (onglet en veille) avant de
+    // capturer le jeton : un refresh qui découvre autrui ferme la session.
+    await lock.refresh();
     // Jeton capturé avant toute écriture : un bail rendu pendant un await
     // n'interdit plus d'écrire, même si un chemin appelle save() hors UI.
     const token = lock.token();
@@ -492,8 +508,12 @@
 
       const updated = await recipesStore.updateRecipe(recipeId, recipeData);
       if (!lock.holds(token)) {
-        console.warn("[RecipeEditPage] Bail perdu pendant la sauvegarde");
-        return;
+        // L'écriture est acquise côté serveur ; le bail a pu mourir pendant
+        // l'aller-retour (takeover). On termine la session et on navigue pour
+        // ne pas laisser un dirty fictif et un toast orphelin.
+        console.warn(
+          "[RecipeEditPage] Bail perdu pendant la sauvegarde — écriture acquise",
+        );
       }
 
       // Libérer le verrou — la consultation n'en a plus besoin.
@@ -516,9 +536,11 @@
       navigateTo(recipeHref(recipeId, eventContextId));
     } catch (error) {
       if (error instanceof RecordWriteDeniedError) {
-        // Perte d'accès en écriture : canal silencieux (ADR 0009 §4). La
-        // copie locale reste lisible, la saisie reste dans le formulaire —
-        // ni toast d'erreur, ni redirection.
+        // Perte d'accès en écriture : canal silencieux (ADR 0009 §4). Le
+        // verrou n'a plus de raison d'être tenu — le heartbeat le
+        // renouvellerait sans fin ; la copie locale reste lisible.
+        lockReleased = true;
+        await lock.end();
         toastService.dismiss(toastId);
         console.warn("[RecipeEditPage] Sauvegarde refusée (droits):", error);
         return;

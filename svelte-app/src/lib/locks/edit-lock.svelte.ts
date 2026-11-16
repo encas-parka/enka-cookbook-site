@@ -93,6 +93,12 @@ export function createEditLock(options: EditLockOptions): EditLock {
   let unsubscribe: (() => void) | null = null;
   let observationStarted = false;
   let queue: Promise<unknown> = Promise.resolve();
+  /** Session courante : réseau (vrai verrou) ou smart (tenu sans réseau). */
+  let sessionIsRemote = false;
+  /** `updated` du dernier verrou acquis/rafraîchi par CETTE instance. */
+  let remoteUpdated: string | null = null;
+  /** Horodatage du dernier acquire réussi : `refresh()` est idempotent. */
+  let lastRefreshAt = 0;
 
   const isSmart = (): boolean => (options.enabled ? !options.enabled() : false);
 
@@ -144,9 +150,13 @@ export function createEditLock(options: EditLockOptions): EditLock {
     if (observationStarted) return;
     observationStarted = true;
     void (async () => {
-      // Lecture initiale best-effort : le temps réel fait foi pour la suite.
+      // Lecture initiale best-effort, sérialisée avec les mutations du bail :
+      // une lecture partie avant un acquire ne peut plus revenir après lui et
+      // tuer un bail naissant (le temps réel fait foi pour la suite).
       try {
-        const lock = await locksService.getLock(options.resourceId);
+        const lock = await runQueued(() =>
+          locksService.getLock(options.resourceId),
+        );
         if (!destroyed) applyObservation(lock);
       } catch (err) {
         if (!destroyed) {
@@ -205,10 +215,12 @@ export function createEditLock(options: EditLockOptions): EditLock {
     }, LOCK_HEARTBEAT_MS);
   }
 
-  function becomeHeld(gen: number, uid: string): void {
+  function becomeHeld(gen: number, uid: string, updated: string): void {
     leaseState = "held";
     leaseError = null;
     writeToken = Symbol("edit-lock");
+    remoteUpdated = updated;
+    lastRefreshAt = Date.now();
     startHeartbeat(gen, uid);
   }
 
@@ -237,7 +249,7 @@ export function createEditLock(options: EditLockOptions): EditLock {
         if (destroyed || generation !== gen) return false;
         if (reconciled && reconciled.userId === uid) {
           applyObservation(reconciled);
-          becomeHeld(gen, uid);
+          becomeHeld(gen, uid, reconciled.updated);
           return true;
         }
         leaseError = err;
@@ -251,7 +263,11 @@ export function createEditLock(options: EditLockOptions): EditLock {
         // opération sérialisée (avant tout acquire suivant), sans heartbeat.
         if (lock.userId === uid) {
           try {
-            await locksService.releaseLock(options.resourceId, uid);
+            await locksService.releaseLock(
+              options.resourceId,
+              uid,
+              lock.updated,
+            );
           } catch {
             // Best-effort : la file enchaîne malgré un release en échec.
           }
@@ -261,7 +277,7 @@ export function createEditLock(options: EditLockOptions): EditLock {
 
       applyObservation(lock);
       if (lock.userId === uid) {
-        becomeHeld(gen, uid);
+        becomeHeld(gen, uid, lock.updated);
         return true;
       }
       // Verrou actif d'autrui renvoyé par le service : bail bloqué.
@@ -283,18 +299,53 @@ export function createEditLock(options: EditLockOptions): EditLock {
         // Erreur de heartbeat : le bail tient, le TTL serveur est le filet.
         return;
       }
-      if (destroyed || generation !== gen || leaseState !== "held") return;
+      if (destroyed || generation !== gen) {
+        // Session fermée par end(), destroy() ou remplacée : ces chemins ont
+        // déjà enfilé le release (conditionnel à `remoteUpdated`), exécuté
+        // après cette opération ; il rendra le verrou ré-acquis ici.
+        return;
+      }
+      if (leaseState !== "held") {
+        // Bail mort par observation (takeover/free) sans fin de session : le
+        // refresh a pu ré-acquérir juste avant, le rendre évite un verrou
+        // fantôme jusqu'au TTL.
+        if (lock.userId === uid) {
+          try {
+            await locksService.releaseLock(
+              options.resourceId,
+              uid,
+              lock.updated,
+            );
+          } catch {
+            // Best-effort : la file enchaîne malgré un release en échec.
+          }
+        }
+        return;
+      }
       // applyObservation alimente déjà le bail (other/free → plus de jeton,
       // heartbeat arrêté) : un refresh ne vole jamais le verrou d'autrui.
       applyObservation(lock);
+      if (leaseState === "held") {
+        remoteUpdated = lock.updated;
+        lastRefreshAt = Date.now();
+      }
     });
   }
 
-  function releaseNow(uid: string): Promise<ReleaseOutcome> {
+  function releaseNow(
+    uid: string,
+    expectedUpdated: string | null = null,
+  ): Promise<ReleaseOutcome> {
     return runQueued(async () => {
       let outcome: ReleaseOutcome;
       try {
-        outcome = await locksService.releaseLock(options.resourceId, uid);
+        outcome = expectedUpdated
+          ? await locksService.releaseLock(
+              options.resourceId,
+              uid,
+              expectedUpdated,
+            )
+          : await locksService.releaseLock(options.resourceId, uid);
       } catch {
         // Le contrat de service ne lève plus ; filet pour un ancien service.
         outcome = { ok: false, reason: "unknown" };
@@ -321,7 +372,13 @@ export function createEditLock(options: EditLockOptions): EditLock {
 
     // Smart lock : tenu sans réseau. `enabled()` est relu à chaque begin().
     if (isSmart()) {
+      // Une session déjà tenue garde sa nature : un begin() pendant une
+      // session réseau devenue mono-éditeur ne doit pas effacer le fait qu'un
+      // verrou distant est encore posé (end() ne le rendrait plus).
       if (leaseState === "held") return Promise.resolve(true);
+      sessionIsRemote = false;
+      remoteUpdated = null;
+      lastRefreshAt = 0;
       leaseError = null;
       leaseState = "held";
       writeToken = Symbol("edit-lock");
@@ -332,6 +389,9 @@ export function createEditLock(options: EditLockOptions): EditLock {
     // Acquisition déjà en vol pour cette session : la même promesse, un seul
     // acquire réseau (end() pendant le vol ayant clearé inFlightBegin).
     if (inFlightBegin) return inFlightBegin;
+    // Session réseau : c'est elle qui doit rendre le verrou, même si
+    // `enabled()` devient faux en cours de route (retrait du dernier event).
+    sessionIsRemote = true;
 
     // Une ressource d'abord mono-éditeur peut devenir multi-éditeurs
     // (lien d'event) : le premier begin() réseau arme l'observation une fois,
@@ -354,8 +414,16 @@ export function createEditLock(options: EditLockOptions): EditLock {
   function end(): Promise<ReleaseOutcome> {
     const wasHeld = leaseState === "held";
     const wasAcquiring = leaseState === "acquiring";
+    const wasRemote = sessionIsRemote;
+    const updated = remoteUpdated;
     // Fermeture locale AVANT le réseau : un release lent ne laisse pas la page
     // tenue, et le SSE de libération ne peut plus relancer d'acquisition.
+    // La génération invalide une acquisition encore en vol : sans elle,
+    // l'acquire résolu après end() rouvrirait le bail et son heartbeat.
+    generation++;
+    sessionIsRemote = false;
+    remoteUpdated = null;
+    lastRefreshAt = 0;
     leaseState = "idle";
     leaseError = null;
     writeToken = null;
@@ -363,13 +431,15 @@ export function createEditLock(options: EditLockOptions): EditLock {
     inFlightBegin = null;
 
     if (destroyed) return Promise.resolve({ ok: true, freed: false });
-    if (isSmart()) return Promise.resolve({ ok: true, freed: wasHeld });
+    // Seule une session réseau possède un verrou à rendre, même si la
+    // ressource est redevenue mono-éditeur entre-temps.
+    if (!wasRemote) return Promise.resolve({ ok: true, freed: wasHeld });
     const uid = options.userId();
-    if (!uid || (!wasHeld && !wasAcquiring)) {
+    if (!uid || (!wasHeld && !wasAcquiring && updated === null)) {
       return Promise.resolve({ ok: true, freed: false });
     }
     // Résultat rendu à l'appelant, aucune reprise automatique.
-    return releaseNow(uid);
+    return releaseNow(uid, updated);
   }
 
   function destroy(): void {
@@ -378,6 +448,11 @@ export function createEditLock(options: EditLockOptions): EditLock {
     generation++;
     const wasHeld = leaseState === "held";
     const wasAcquiring = leaseState === "acquiring";
+    const wasRemote = sessionIsRemote;
+    const updated = remoteUpdated;
+    sessionIsRemote = false;
+    remoteUpdated = null;
+    lastRefreshAt = 0;
     leaseState = "idle";
     leaseError = null;
     writeToken = null;
@@ -392,17 +467,21 @@ export function createEditLock(options: EditLockOptions): EditLock {
     // Une souscription encore en vol s'annule elle-même à sa résolution.
 
     const uid = options.userId();
-    if (!isSmart() && uid && (wasHeld || wasAcquiring)) {
+    if (wasRemote && uid && (wasHeld || wasAcquiring || updated !== null)) {
       // Enfilé sans être attendu : destroy() reste synchrone et terminal.
-      void releaseNow(uid);
+      void releaseNow(uid, updated);
     }
   }
 
   async function refresh(): Promise<void> {
-    // Manuel (visibilité d'onglet) : no-op hors bail réseau.
-    if (destroyed || isSmart()) return;
+    // Manuel (visibilité d'onglet) : no-op hors bail réseau. Une session
+    // ouverte en smart lock puis devenue réseau garde `sessionIsRemote`.
+    if (destroyed || !sessionIsRemote) return;
     const uid = options.userId();
     if (!uid || leaseState !== "held") return;
+    // Idempotent : un retour d'onglet proche du dernier heartbeat ne coûte
+    // pas un aller-retour. Au-delà, il revalide le bail avant les écritures.
+    if (Date.now() - lastRefreshAt < LOCK_HEARTBEAT_MS) return;
     await refreshNow(generation, uid);
   }
 

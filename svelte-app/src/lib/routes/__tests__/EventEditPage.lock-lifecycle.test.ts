@@ -316,7 +316,7 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     expect(updateSpy).not.toHaveBeenCalled();
     expect(locksControl.releaseLock).toHaveBeenCalledTimes(1);
     expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
-    release.resolve(undefined);
+    release.resolve({ ok: true, freed: true });
   });
 
   it("P15 — A→B : le bail de A est rendu avant B ; souscription et heartbeat de A meurent", async () => {
@@ -460,5 +460,41 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     expect(locksControl.releaseLock).not.toHaveBeenCalled();
     expect(locksControl.acquireLock).toHaveBeenCalledTimes(1);
     expect(target.querySelector('[data-editing="true"]')).not.toBeNull();
+  });
+
+  it("M3 — autosave après réveil (bail stale) : refresh avant l'écriture", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    await beginEditing(target);
+    setInputValue(titleInput(target), "Fête du hameau");
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    // Onglet resté caché au-delà du heartbeat : le bail local est encore
+    // `held`, mais le TTL serveur a pu expirer et un autre éditeur reprendre.
+    const realNow = Date.now.bind(Date);
+    const nowSpy = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => realNow() + 10 * 60 * 1000);
+    const acquireCallsBefore = locksControl.acquireLock.mock.calls.length;
+
+    if (!autoSaveFirer) throw new Error("Autosave non armé");
+    autoSaveFirer();
+
+    await waitForCondition(
+      () =>
+        locksControl.acquireLock.mock.calls.length === acquireCallsBefore + 1,
+      "refresh de réveil avant écriture",
+      400,
+      flushSync,
+    );
+    await waitForCondition(
+      () => updateSpy.mock.calls.length === 1,
+      "autosave après refresh",
+      400,
+      flushSync,
+    );
+    nowSpy.mockRestore();
+    expect(locksControl.releaseLock).not.toHaveBeenCalled();
   });
 });

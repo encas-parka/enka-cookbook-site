@@ -377,6 +377,9 @@
   // ============================================================================
 
   async function handleSave() {
+    // Revalide un bail potentiellement expiré (onglet en veille) avant de
+    // capturer le jeton : un refresh qui découvre autrui ferme la session.
+    await lock.refresh();
     const token = lock.token();
     if (!token || !allowWrite()) return;
     if (!canEditEvent) return;

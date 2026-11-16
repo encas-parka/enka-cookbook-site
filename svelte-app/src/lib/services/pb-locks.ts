@@ -163,18 +163,47 @@ export const locksService = {
   },
 
   /**
-   * Libère un verrou (réinitialise les valeurs).
-   * userId est mis à null pour vider la relation PB.
+   * Libère un verrou, conditionnellement à son propriétaire et, si fourni, à
+   * son `updated` : une ancienne instance (ou un autre onglet) ne peut pas
+   * libérer un verrou rafraîchi depuis son acquisition.
    *
-   * Ne lève plus : 404 = déjà libre ou non-détenteur (la règle update la
-   * masque), pas de retry ; succès = `freed:true` ; panne réseau/5xx =
-   * `network` ; refus d'autorisation = `denied` ; reste = `unknown`.
+   * Ne lève plus : 404 ou verrou d'un autre / rafraîchi depuis → `freed:false`,
+   * sans retry ; succès = `freed:true` ; panne réseau/5xx = `network` ; refus
+   * d'autorisation = `denied` ; reste = `unknown`.
    */
   async releaseLock(
     resourceId: string,
-    _userId: string,
+    userId: string,
+    expectedUpdated?: string,
   ): Promise<ReleaseOutcome> {
     try {
+      let record: Record<string, any>;
+      try {
+        record = await pb
+          .collection("locks")
+          .getOne(resourceId, { requestKey: null });
+      } catch (err: any) {
+        if (err.status === 404) {
+          console.debug(`[locksService] Verrou déjà libéré pour ${resourceId}`);
+          return { ok: true, freed: false };
+        }
+        throw err;
+      }
+
+      // Verrou d'un autre utilisateur (ou déjà libéré) : la règle update le
+      // masquerait, inutile de tenter l'écriture.
+      if (record.userId !== userId) {
+        return { ok: true, freed: false };
+      }
+      // Une autre instance a rafraîchi le verrou depuis notre acquisition :
+      // le libérer effacerait sa session.
+      if (expectedUpdated && record.updated !== expectedUpdated) {
+        console.debug(
+          `[locksService] Verrou rafraîchi depuis, non libéré pour ${resourceId}`,
+        );
+        return { ok: true, freed: false };
+      }
+
       await pb.collection("locks").update(resourceId, {
         userId: null,
         userName: "",

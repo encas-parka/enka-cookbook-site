@@ -221,13 +221,14 @@
   );
   const isLockError = $derived(lock.lease.state === "error");
   const canEdit = $derived(
-    // Mode normal : permissions + en ligne + verrou non confisqué.
+    // Mode normal : permissions + en ligne + verrou non confisqué. On ne
+    // désactive pas pendant l'acquisition ou l'autosave : couper le DOM sous
+    // le focus ferait perdre la frappe ; les écritures restent gardées par
+    // le jeton du bail (`saveEventData`).
     !!online.current &&
       eventsStore.canUserEditEvent(eventId, globalState.userId || "") &&
       !isLockedByOthers &&
-      !isLockError &&
-      !isAcquiringLock &&
-      !isBusy,
+      !isLockError,
   );
 
   const lockedByUserName = $derived(
@@ -426,6 +427,19 @@
     isBusy = true;
     const toastId = toastService.loading("Sauvegarde automatique...");
 
+    // Revalide un bail potentiellement expiré (onglet en veille) : un refresh
+    // qui découvre autrui ferme la session, l'écriture n'a pas lieu.
+    await lock.refresh();
+    if (!lock.lease.held) {
+      toastService.update(toastId, {
+        state: "warning",
+        message: "Session d'édition expirée — modifications non sauvegardées",
+      });
+      isBusy = false;
+      setTimeout(() => toastService.dismiss(toastId), 3000);
+      return;
+    }
+
     const success = await saveEventData();
 
     toastService.update(toastId, {
@@ -446,6 +460,9 @@
     if (!allowWrite()) return;
     isBusy = true;
 
+    // Revalide le bail avant l'écriture (onglet en veille) : un refresh qui
+    // découvre autrui ferme la session et empêche l'écrasement.
+    await lock.refresh();
     const success = await saveEventData();
 
     if (success) {

@@ -156,6 +156,35 @@ describe("locksService — contrat du verrou", () => {
     ).resolves.toEqual({ ok: true, freed: false });
   });
 
+  it("releaseLock : verrou d'autrui → {ok:true, freed:false}, aucune écriture", async () => {
+    currentFakePb().seed("locks", [lockRecord({ userId: "user_b" })]);
+    await expect(
+      locksService.releaseLock("recipe_r1", "user_a"),
+    ).resolves.toEqual({ ok: true, freed: false });
+    expect(await locksService.getLock("recipe_r1")).toMatchObject({
+      userId: "user_b",
+    });
+  });
+
+  it("releaseLock : updated différent (instance concurrente) → freed:false", async () => {
+    currentFakePb().seed("locks", [lockRecord()]);
+    const stale = pbDate(new Date(T0.getTime() - 1000));
+    await expect(
+      locksService.releaseLock("recipe_r1", "user_a", stale),
+    ).resolves.toEqual({ ok: true, freed: false });
+    expect(await locksService.getLock("recipe_r1")).toMatchObject({
+      userId: "user_a",
+    });
+  });
+
+  it("releaseLock : updated attendu → libère", async () => {
+    currentFakePb().seed("locks", [lockRecord()]);
+    await expect(
+      locksService.releaseLock("recipe_r1", "user_a", pbDate(T0)),
+    ).resolves.toEqual({ ok: true, freed: true });
+    expect(await locksService.getLock("recipe_r1")).toBeNull();
+  });
+
   /** Fait échouer l'update PB de la collection `locks` avec le statut donné. */
   function failReleaseWith(status: number): void {
     const fakePb = currentFakePb();

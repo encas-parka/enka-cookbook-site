@@ -188,6 +188,9 @@ import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-conditi
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
+import { toastStub } from "$lib/test/toast-stub";
+import { RecordWriteDeniedError } from "$lib/db-sync/pb-collection";
+import { navigateTo } from "$lib/router";
 import { locksControl, deferred, makeLock } from "./harness/locks-control";
 import RecipeEditPage from "../RecipeEditPage.svelte";
 
@@ -255,6 +258,7 @@ async function saveThroughUi(target: HTMLElement): Promise<void> {
 describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
   beforeEach(() => {
     locksControl.reset();
+    toastStub.reset();
     locksControl.acquireLock.mockResolvedValue(mine());
     vi.mocked(recipesStore.getRecipeByUuid)
       .mockReset()
@@ -322,7 +326,11 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
       300,
       flushSync,
     );
-    expect(locksControl.releaseLock).toHaveBeenCalledWith(RESOURCE_ID, USER_ID);
+    expect(locksControl.releaseLock).toHaveBeenCalledWith(
+      RESOURCE_ID,
+      USER_ID,
+      expect.any(String),
+    );
 
     // Un heartbeat démarré après le démontage rappellerait acquireLock.
     vi.advanceTimersByTime(240000);
@@ -477,37 +485,83 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
     expect(locksControl.unsubscribes[0]).toHaveBeenCalledTimes(1);
   });
 
-  it("lecture initiale tardive après release : l'état d'autrui n'est pas posé", async () => {
+  it("lecture initiale sérialisée : l'acquisition attend la lecture, aucun bail tué", async () => {
     const getLockPending = deferred<ReturnType<typeof other> | null>();
     locksControl.getLock.mockReturnValue(getLockPending.promise);
+
+    const target = mountSvelte(RecipeEditPage);
+    await waitForCondition(
+      () => locksControl.getLock.mock.calls.length === 1,
+      "lecture initiale lancée",
+      300,
+    );
+    // La lecture initiale est dans la file : l'acquire est enfilé derrière et
+    // ne peut pas partir avant elle.
+    await waitForTick(5);
+    expect(locksControl.acquireLock).not.toHaveBeenCalled();
+
+    getLockPending.resolve(null);
+    await waitForCondition(
+      () => {
+        const button = queryProbeButton(target);
+        return (
+          locksControl.acquireLock.mock.calls.length === 1 &&
+          button !== null &&
+          !button.disabled
+        );
+      },
+      "acquisition après la lecture, formulaire éditable",
+      300,
+      flushSync,
+    );
+  });
+
+  it("save pendant un takeover : l'écriture acquise navigue, pas de dirty fictif", async () => {
+    const pending = deferred<typeof recipeData>();
+    vi.mocked(recipesStore.updateRecipe).mockReturnValueOnce(pending.promise);
 
     const target = await mountReady();
     await saveThroughUi(target);
     await waitForCondition(
-      () => locksControl.releaseLock.mock.calls.length === 1,
-      "release après save",
+      () => vi.mocked(recipesStore.updateRecipe).mock.calls.length === 1,
+      "écriture en vol",
       300,
       flushSync,
     );
 
-    // La lecture initiale était encore en vol au moment du release.
-    vi.mocked(statusBarStore.setLockStatus).mockClear();
-    getLockPending.resolve(other());
-    await waitForTick(5);
-    flushSync();
+    // Takeover pendant l'aller-retour : le jeton meurt après l'envoi.
+    locksControl.emitLock(other());
+    pending.resolve(recipeData);
 
-    expect(statusBarStore.setLockStatus).not.toHaveBeenCalledWith({
-      type: "locked-by-other",
-      userName: "Bruno",
-    });
-    // La souscription obtenue après le release est annulée immédiatement.
     await waitForCondition(
-      () => locksControl.unsubscribes.length === 1,
-      "souscription tardive annulée",
+      () => vi.mocked(navigateTo).mock.calls.length === 1,
+      "navigation malgré le bail perdu",
       300,
       flushSync,
     );
-    expect(locksControl.unsubscribes[0]).toHaveBeenCalledTimes(1);
+    expect(toastStub.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        state: "success",
+        message: "Recette sauvegardée !",
+      }),
+    );
+  });
+
+  it("refus de droits pendant la sauvegarde : le bail est rendu", async () => {
+    vi.mocked(recipesStore.updateRecipe).mockRejectedValueOnce(
+      new RecordWriteDeniedError(RECIPE_ID, "recipes"),
+    );
+    const target = await mountReady();
+    await saveThroughUi(target);
+
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length === 1,
+      "release après refus de droits",
+      300,
+      flushSync,
+    );
+    expect(locksControl.acquireLock).toHaveBeenCalledTimes(1);
   });
 
   it("release en échec : le latch tient, aucune reprise automatique sur SSE libre", async () => {

@@ -354,6 +354,9 @@
    * Sauvegarde le document
    */
   async function handleSave() {
+    // Revalide un bail potentiellement expiré (onglet en veille) avant de
+    // capturer le jeton : un refresh qui découvre autrui ferme la session.
+    await lock.refresh();
     // Jeton capturé avant toute écriture : un bail rendu pendant l'await
     // n'autorise plus la mise à jour ni la fin de session.
     const token = lock.token();

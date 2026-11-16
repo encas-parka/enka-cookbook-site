@@ -60,7 +60,10 @@ function defaultSubscribe() {
     callback: LockSubscriber,
   ): Promise<() => void> => {
     subscribers.push(callback);
-    const unsubscribe = vi.fn(() => {});
+    const unsubscribe = vi.fn(() => {
+      const index = subscribers.indexOf(callback);
+      if (index >= 0) subscribers.splice(index, 1);
+    });
     unsubscribes.push(unsubscribe);
     return unsubscribe;
   };
@@ -98,7 +101,9 @@ export const locksControl = {
   reset(): void {
     locksControl.acquireLock.mockReset().mockResolvedValue(null);
     locksControl.getLock.mockReset().mockResolvedValue(null);
-    locksControl.releaseLock.mockReset().mockResolvedValue(undefined);
+    locksControl.releaseLock
+      .mockReset()
+      .mockResolvedValue({ ok: true, freed: true });
     locksControl.subscribeToLock
       .mockReset()
       .mockImplementation(defaultSubscribe());

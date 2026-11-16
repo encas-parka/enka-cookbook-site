@@ -9,7 +9,15 @@
   import RecipeIngredientsList from "$lib/components/recipes/RecipeIngredientsList.svelte";
   import RecipePreparation from "$lib/components/recipes/RecipePreparation.svelte";
   import RecipeRegimeBadges from "$lib/components/recipes/RecipeRegimeBadges.svelte";
-  import { Utensils, Calendar, ChefHat, Users } from "@lucide/svelte";
+  import { p } from "$lib/router";
+  import {
+    Utensils,
+    Calendar,
+    ChefHat,
+    Users,
+    GitBranch,
+    PencilLine,
+  } from "@lucide/svelte";
   import {
     getTypeDisplay,
     getRecipeTypeColor,
@@ -21,9 +29,27 @@
     meal?: any;
     mealRecipe?: any;
     totalGuests?: number;
+    /** Événement d'origine : porte le contexte de retour des liens. */
+    eventId?: string;
+    /** Droit d'édition dérivé par l'appelant (`canEditRecipe`). */
+    canEdit?: boolean;
+    /** Ouvre le flux de version d'event pour une recette non éditable. */
+    onForkRequest?: (recipe: RecipeForDisplay) => void;
   }
 
-  let { recipe, meal, mealRecipe, totalGuests = 0 }: Props = $props();
+  let {
+    recipe,
+    meal,
+    mealRecipe,
+    totalGuests = 0,
+    eventId = undefined,
+    canEdit = false,
+    onForkRequest = undefined,
+  }: Props = $props();
+
+  const eventSearch = $derived(eventId ? `?event=${eventId}` : "");
+  const recipeHref = $derived(`${p(`/recipe/${recipe.id}`)}${eventSearch}`);
+  const editHref = $derived(`${p(`/recipe/${recipe.id}/edit`)}${eventSearch}`);
 
   // Calculer le facteur d'échelle pour les quantités
   const scaleFactor = $derived.by(() => {
@@ -99,10 +125,38 @@
           <svg class="size-6 shrink-0">
             <use href={`/icons/sprite.svg#${typeDisplay.iconId}`} />
           </svg>
-          <div class="text-xl font-bold">{recipe.title}</div>
+          <a
+            class="hover:text-primary text-xl font-bold hover:underline"
+            href={recipeHref}
+            aria-label="Ouvrir la recette {recipe.title}"
+          >
+            {recipe.title}
+          </a>
         </div>
 
         <div class="ms-auto flex flex-wrap items-center justify-end gap-4">
+          <div class="flex items-center gap-1 print:hidden">
+            {#if canEdit}
+              <a
+                class="btn btn-ghost btn-sm gap-1"
+                href={editHref}
+                aria-label="Modifier la recette"
+              >
+                <PencilLine class="size-4" aria-hidden="true" />
+                <span class="hidden sm:inline">Modifier</span>
+              </a>
+            {:else if onForkRequest}
+              <button
+                class="btn btn-ghost btn-sm gap-1"
+                onclick={() => onForkRequest?.(recipe)}
+                aria-label="Créer une version pour cet événement"
+              >
+                <GitBranch class="size-4" aria-hidden="true" />
+                <span class="hidden sm:inline">Créer une version</span>
+              </button>
+            {/if}
+          </div>
+
           {#if formattedDate}
             <div
               class="text-base-content/80 flex items-center gap-2 text-base font-bold"

@@ -1,17 +1,21 @@
 <script lang="ts">
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
+  import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportReadError } from "$lib/utils/report-read-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
-  import { navigate, route } from "$lib/router";
+  import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
+  import { linkRecipeToEvent } from "$lib/recipes/recipe-event-sharing";
+  import { navigate, navigateTo, route, searchParams } from "$lib/router";
   import { Save } from "@lucide/svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import RecipeHeaderForm from "$lib/components/recipeEdit/RecipeHeaderForm.svelte";
   import RecipePrepaForm from "$lib/components/recipeEdit/RecipePrepaForm.svelte";
   import RecipePermissionsManager from "$lib/components/recipeEdit/RecipePermissionsManager.svelte";
+  import EventRecipeShareBanner from "$lib/components/eventEdit/EventRecipeShareBanner.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import {
@@ -29,6 +33,17 @@
   // ============================================================================
 
   const sourceRecipeId = $derived(route.params.uuid);
+
+  // Contexte event (P1) : la page de création accepte `?event=<id>`.
+  const eventContextId = $derived.by(() => {
+    const raw = searchParams.get("event");
+    return raw === null ? null : String(raw);
+  });
+  const eventContext = $derived(
+    eventContextId ? eventsStore.getEventById(eventContextId) : null,
+  );
+  const createForEvent = $derived(!sourceRecipeId && !!eventContext);
+  let shareWithEvent = $state(true);
 
   // ============================================================================
   // ÉTAT LOCAL
@@ -180,25 +195,75 @@
     const toastId = toastService.loading("Sauvegarde en cours...");
 
     try {
+      const targetEvent = createForEvent ? eventContext : null;
+      const shouldLinkToEvent = targetEvent !== null && shareWithEvent;
+
+      // Le consentement d'event est posé dès la création quand l'option est
+      // active ; le lien complète ensuite le menu (idempotent).
+      const payload =
+        shouldLinkToEvent && targetEvent
+          ? { ...recipe, eventIds: [targetEvent.id] }
+          : recipe;
+
       // La clé d'intention devient l'id client ; une resoumission après une
       // réponse perdue relit la recette existante au lieu de la dupliquer.
       const created = await recipesStore.createRecipe(
-        recipe as any,
+        payload as any,
         globalState.userId,
         createIntent,
       );
       createIntent.clear();
+
+      let linkedToEvent = false;
+      let linkFailed = false;
+      if (shouldLinkToEvent && targetEvent) {
+        try {
+          await linkRecipeToEvent({
+            recipeId: created.id,
+            eventId: targetEvent.id,
+            typeR: created.typeR ?? undefined,
+          });
+          linkedToEvent = true;
+        } catch (error) {
+          // La recette est créée avec son consentement d'event : l'échec de
+          // l'ajout au menu n'invalide pas la création. Une perte d'accès en
+          // écriture reste silencieuse (copie locale conservée).
+          if (!(error instanceof RecordWriteDeniedError)) {
+            console.error(
+              "[RecipeCreatePage] Ajout au menu de l'événement impossible:",
+              error,
+            );
+            linkFailed = true;
+          }
+        }
+      }
+
       toastService.update(toastId, {
-        state: "success",
-        message: "Recette créée avec succès !",
+        state: linkFailed ? "warning" : "success",
+        message: linkFailed
+          ? "Recette créée, mais son ajout au menu de l'événement a échoué."
+          : linkedToEvent
+            ? "Recette créée et ajoutée à l'événement !"
+            : "Recette créée avec succès !",
       });
 
       // Marquer la sauvegarde comme réussie pour le guard
       saveSuccessful = true;
 
-      // Rediriger vers la page de détail de la nouvelle recette
+      // Retour au contexte : la recette liée apparaît en « non datée » dans
+      // l'événement ; sinon la fiche garde le repère de l'événement.
       setTimeout(() => {
-        navigate(`/recipe/${created.id}`);
+        if (linkedToEvent && eventContextId) {
+          navigateTo(`/event/${eventContextId}/recipes`, {
+            search: { meal: "undated" },
+          });
+        } else if (eventContextId) {
+          navigateTo(`/recipe/${created.id}`, {
+            search: { event: eventContextId },
+          });
+        } else {
+          navigate(`/recipe/${created.id}`);
+        }
       }, 1500);
     } catch (error) {
       console.error("Erreur sauvegarde:", error);
@@ -213,6 +278,10 @@
   }
 
   function goBack(): void {
+    if (eventContextId) {
+      navigateTo(`/event/${eventContextId}/recipes`);
+      return;
+    }
     navigate("/recipe");
   }
 </script>
@@ -241,7 +310,21 @@
 <!-- ============================================================================ -->
 
 <div class="max-w-9xl container mx-auto p-4 pb-20" in:fade>
-  <PageBack label="Retour aux recettes" go={goBack} disabled={isSaving} />
+  <PageBack
+    label={eventContextId ? "Retour à l'événement" : "Retour aux recettes"}
+    go={goBack}
+    disabled={isSaving}
+  />
+
+  {#if createForEvent && eventContext}
+    <div class="mb-6">
+      <EventRecipeShareBanner
+        eventId={eventContext.id}
+        eventName={eventContext.name}
+        bind:checked={shareWithEvent}
+      />
+    </div>
+  {/if}
 
   {#if !loaded}
     <div class="flex items-center justify-center py-20">

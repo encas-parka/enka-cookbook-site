@@ -30,6 +30,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
 }));
 
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { flushSync } from "svelte";
 import EventRecipeCard from "../EventRecipeCard.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import type { RecipeForDisplay } from "$lib/types/recipes.types";
@@ -146,5 +147,47 @@ describe("EventRecipeCard", () => {
     expect(target.textContent).toContain("Servir Froid");
     expect(target.textContent).toContain("Sans Cuisson");
     expect(target.textContent).not.toContain("Servir Chaud");
+  });
+
+  it("le titre ouvre la fiche et l'édition garde le contexte de l'événement", () => {
+    const target = mountCard({ eventId: "event0000000001", canEdit: true });
+
+    const titleLink = target.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Ouvrir la recette Blanquette de veau"]',
+    );
+    expect(titleLink?.getAttribute("href")).toBe(
+      "/recipe/recipe0000000001?event=event0000000001",
+    );
+
+    const editLink = target.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Modifier la recette"]',
+    );
+    expect(editLink?.getAttribute("href")).toBe(
+      "/recipe/recipe0000000001/edit?event=event0000000001",
+    );
+  });
+
+  it("sans droit d'édition, la carte propose une version pour l'événement", () => {
+    const onForkRequest = vi.fn();
+    const target = mountCard({
+      eventId: "event0000000001",
+      canEdit: false,
+      onForkRequest,
+    });
+
+    expect(
+      target.querySelector('a[aria-label="Modifier la recette"]'),
+    ).toBeNull();
+
+    const forkButton = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Créer une version pour cet événement"]',
+    );
+    if (!forkButton) throw new Error("Action de version introuvable");
+    forkButton.click();
+    flushSync();
+
+    expect(onForkRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "recipe0000000001" }),
+    );
   });
 });

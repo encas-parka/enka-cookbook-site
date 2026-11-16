@@ -5,11 +5,27 @@
     getTotalGuests,
     getTotalRecipes,
   } from "$lib/utils/event-stats-helpers";
-  import { navigate, route, searchParams } from "$lib/router";
+  import { navigateTo, route, searchParams } from "$lib/router";
   import { onMount, tick } from "svelte";
   import EventStats from "$lib/components/EventStats.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
   import EventRecipeCard from "$lib/components/eventEdit/EventRecipeCard.svelte";
+  import ForkReasonModal from "$lib/components/eventEdit/ForkReasonModal.svelte";
+  import type {
+    ExistingForkSummary,
+    ForkReasonIntent,
+  } from "$lib/components/eventEdit/fork-reason";
+  import {
+    canEditRecipe,
+    findEventFork,
+    forkRecipeForEvent,
+  } from "$lib/recipes/recipe-event-sharing";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
+  import { ResourceLockedError } from "$lib/services/pb-locks";
+  import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
+  import { toastService } from "$lib/services/toast.service.svelte";
+  import type { RecipeForDisplay } from "$lib/types/recipes.types";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
@@ -27,6 +43,7 @@
     Funnel,
     Printer,
     CalendarMinus,
+    Plus,
   } from "@lucide/svelte";
   import {
     extractTime,
@@ -59,6 +76,21 @@
 
   let eventMeals = $state<any[]>([]);
   let recipesDetails = $state<any[]>([]);
+
+  // Flux « nouvelle version pour l'événement » : une seule modale, la cible
+  // porte la recette source et la détection de version existante.
+  let forkModalOpen = $state(false);
+  let forkRecipeTarget = $state<RecipeForDisplay | null>(null);
+  let forkExisting = $state<ExistingForkSummary | null>(null);
+  let forkChecking = $state(false);
+  let forkSubmitting = $state(false);
+  let forkError = $state<string | null>(null);
+
+  const forkExistingHref = $derived(
+    forkExisting && eventId
+      ? `/recipe/${forkExisting.id}?event=${eventId}`
+      : "",
+  );
 
   // Pour éviter les rechargements en boucle
   let isLoading = $state(false);
@@ -487,6 +519,109 @@
     searchParams.delete("ingredient");
     ingredientSearch = "";
   }
+
+  // ============================================================================
+  // CRÉATION CONTEXTUALISÉE (P1) ET VERSION D'ÉVÉNEMENT
+  // ============================================================================
+
+  function openCreateRecipe() {
+    if (!eventId) return;
+    navigateTo("/recipe/new", { search: { event: eventId } });
+  }
+
+  async function openForkModal(recipe: RecipeForDisplay) {
+    if (!eventId || !globalState.userId) return;
+    if (!allowWrite()) return;
+
+    const sourceRecipeId = recipe.id;
+    forkRecipeTarget = recipe;
+    forkExisting = null;
+    forkError = null;
+    forkModalOpen = true;
+    forkChecking = true;
+
+    try {
+      const existing = await findEventFork(sourceRecipeId, eventId);
+      // La modale a pu être fermée ou rouverte sur une autre recette pendant
+      // la requête : seule la cible courante reçoit le résultat.
+      if (forkRecipeTarget?.id !== sourceRecipeId) return;
+      forkExisting = existing
+        ? {
+            id: existing.id,
+            title: existing.title,
+            versionLabel: existing.versionLabel ?? null,
+          }
+        : null;
+    } catch (err) {
+      console.warn(
+        "[EventRecipesPage] Détection de version existante impossible:",
+        err,
+      );
+    } finally {
+      if (forkRecipeTarget?.id === sourceRecipeId) forkChecking = false;
+    }
+  }
+
+  function closeForkModal() {
+    if (forkSubmitting) return;
+    forkModalOpen = false;
+    forkRecipeTarget = null;
+    forkExisting = null;
+    forkError = null;
+  }
+
+  async function handleForkIntent(intent: ForkReasonIntent) {
+    if (!forkRecipeTarget || !eventId || !globalState.userId) return;
+    if (!allowWrite()) return;
+
+    forkSubmitting = true;
+    forkError = null;
+    const sourceRecipeId = forkRecipeTarget.id;
+
+    try {
+      const result = await forkRecipeForEvent(
+        intent.mode === "create"
+          ? {
+              sourceRecipeId,
+              eventId,
+              reason: intent.selection.reason,
+              note: intent.selection.note,
+              regime: intent.selection.regime,
+              saison: intent.selection.saison,
+            }
+          : { sourceRecipeId, eventId, reason: "corriger" },
+      );
+
+      forkModalOpen = false;
+      forkRecipeTarget = null;
+      forkExisting = null;
+      toastService.success(
+        result.reusedExisting
+          ? "Version existante ajoutée au menu de l'événement"
+          : "Version créée pour l'événement",
+      );
+
+      await loadEventData(eventId);
+    } catch (err) {
+      if (err instanceof RecordWriteDeniedError) {
+        // Perte d'accès en écriture : canal silencieux, aucune redirection.
+        forkModalOpen = false;
+        forkRecipeTarget = null;
+        forkExisting = null;
+        return;
+      }
+
+      forkError = reportActionError(err, {
+        resolveDomainMessage: (error) =>
+          error instanceof ResourceLockedError
+            ? `Événement en cours d'édition par ${error.holderName} — réessayez dans un instant.`
+            : undefined,
+        context: "EventRecipesPage.version",
+      });
+    } finally {
+      forkSubmitting = false;
+    }
+  }
 </script>
 
 {#snippet navActions()}
@@ -513,6 +648,15 @@
       {#snippet meta()}
         {#if currentEvent}
           <EventStats {currentEvent} />
+        {/if}
+      {/snippet}
+
+      {#snippet actions()}
+        {#if globalState.userId}
+          <button class="btn btn-primary btn-sm" onclick={openCreateRecipe}>
+            <Plus class="size-4" aria-hidden="true" />
+            Nouvelle recette
+          </button>
         {/if}
       {/snippet}
     </PageHeader>
@@ -874,6 +1018,9 @@
                               {meal}
                               {mealRecipe}
                               {totalGuests}
+                              eventId={eventId ?? undefined}
+                              canEdit={canEditRecipe(recipe)}
+                              onForkRequest={openForkModal}
                             />
                           {/if}
                         </div>
@@ -946,6 +1093,9 @@
                               {meal}
                               {mealRecipe}
                               {totalGuests}
+                              eventId={eventId ?? undefined}
+                              canEdit={canEditRecipe(recipe)}
+                              onForkRequest={openForkModal}
                             />
                           {/if}
                         </div>
@@ -1375,6 +1525,9 @@
                                 {meal}
                                 {mealRecipe}
                                 {totalGuests}
+                                eventId={eventId ?? undefined}
+                                canEdit={canEditRecipe(recipe)}
+                                onForkRequest={openForkModal}
                               />
                             {/if}
                           </div>
@@ -1449,6 +1602,9 @@
                                 {meal}
                                 {mealRecipe}
                                 {totalGuests}
+                                eventId={eventId ?? undefined}
+                                canEdit={canEditRecipe(recipe)}
+                                onForkRequest={openForkModal}
                               />
                             {/if}
                           </div>
@@ -1493,3 +1649,20 @@
     {/if}
   {/if}
 </div>
+
+{#if forkRecipeTarget}
+  <ForkReasonModal
+    isOpen={forkModalOpen}
+    onClose={closeForkModal}
+    recipeTitle={forkRecipeTarget.title}
+    eventName={currentEvent?.name ?? ""}
+    initialRegime={forkRecipeTarget.regime ?? null}
+    initialSaison={forkRecipeTarget.saison ?? null}
+    existingFork={forkExisting}
+    existingForkHref={forkExistingHref}
+    checkingExisting={forkChecking}
+    submitting={forkSubmitting}
+    errorMessage={forkError}
+    onConfirm={handleForkIntent}
+  />
+{/if}

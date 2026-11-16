@@ -96,6 +96,14 @@
   // le bouton, sur un re-chargement complet. C'est ce qui garantit des
   // données fraîches : jamais le form monté sur les données du montage.
   let hasBeenGated = $state(false);
+  // Latch de libération : dès qu'on rend le verrou (save, suppression, sortie
+  // sans sauvegarde, démontage), l'acquisition automatique ne doit plus
+  // repartir sur l'événement SSE de libération — sinon le verrou est repris
+  // après coup, alors que la page quitte l'édition.
+  let lockReleased = $state(false);
+  // Composant démonté : une acquisition en vol doit rendre le verrou au lieu
+  // de démarrer un heartbeat que plus personne ne libérera.
+  let isDestroyed = false;
   // Dernier détenteur vu (le nom disparaît du lock au release).
   let lastLockerName = $state("un autre utilisateur");
   let lockUnsub: (() => void) | null = null;
@@ -140,6 +148,7 @@
   // éditable hors verrou (la refus du lock verrouille dès sa réponse).
   const canEdit = $derived(
     !!online.current &&
+      !lockReleased &&
       !isLockedByOthers &&
       !isLoading &&
       !isAcquiringLock &&
@@ -263,7 +272,13 @@
   // déclenche un re-cycle complet — le formulaire ne s'ouvre jamais sur
   // des données chargées avant l'édition d'autrui.
   $effect(() => {
-    if (loaded && !hasBeenGated && !isLockedByOthers && !isLockedByMe) {
+    if (
+      loaded &&
+      !lockReleased &&
+      !hasBeenGated &&
+      !isLockedByOthers &&
+      !isLockedByMe
+    ) {
       acquireLock().catch((err) =>
         console.error("[RecipeEditPage] Auto-acquire lock failed:", err),
       );
@@ -299,6 +314,7 @@
   });
 
   onDestroy(() => {
+    isDestroyed = true;
     if (lockUnsub) {
       lockUnsub();
       lockUnsub = null;
@@ -364,21 +380,39 @@
     // rapide, panne passagère) ne doit pas empêcher la souscription — le
     // temps réel fait foi pour la suite.
     try {
-      activeLock = await locksService.getLock(resourceId);
+      const lock = await locksService.getLock(resourceId);
+      if (!isDestroyed && !lockReleased) activeLock = lock;
     } catch (error) {
       console.warn("[RecipeEditPage] Lock initial illisible:", error);
     }
     try {
-      lockUnsub = await locksService.subscribeToLock(resourceId, (lock) => {
-        activeLock = lock;
-      });
+      const unsubscribe = await locksService.subscribeToLock(
+        resourceId,
+        (lock) => {
+          if (!isDestroyed) activeLock = lock;
+        },
+      );
+      // Le montage a été quitté pendant la souscription : ne pas laisser un
+      // abonnement orphelin derrière le composant.
+      if (isDestroyed || lockReleased) {
+        unsubscribe();
+        return;
+      }
+      lockUnsub = unsubscribe;
     } catch (error) {
       console.error("[RecipeEditPage] Erreur souscription lock:", error);
     }
   }
 
   async function acquireLock(): Promise<boolean> {
-    if (!recipeId || !globalState.userId || !recipe || isAcquiringLock)
+    if (
+      isDestroyed ||
+      lockReleased ||
+      !recipeId ||
+      !globalState.userId ||
+      !recipe ||
+      isAcquiringLock
+    )
       return false;
 
     // Smart lock : aucun verrou si la recette n'a qu'un éditeur potentiel.
@@ -401,6 +435,14 @@
         globalState.userId,
         globalState.userName || "",
       );
+      // L'édition a été quittée pendant l'acquisition : le verrou n'a plus de
+      // propriétaire pour le libérer, il faut le rendre immédiatement.
+      if (isDestroyed || lockReleased) {
+        if (lock.userId === globalState.userId) {
+          await locksService.releaseLock(resourceId, globalState.userId);
+        }
+        return false;
+      }
       activeLock = lock;
 
       if (lock.userId === globalState.userId) {
@@ -412,6 +454,7 @@
       // Verrou d'autrui : le gate bloque l'accès au formulaire.
       return false;
     } catch (error) {
+      if (isDestroyed || lockReleased) return false;
       console.error("[RecipeEditPage] Erreur acquisition lock:", error);
       // L'échec peut masquer une prise concurrente (la règle update répond
       // 404 quand le verrou vient d'être repris par autrui) : relire l'état
@@ -429,6 +472,9 @@
   }
 
   async function releaseLock(): Promise<void> {
+    // Une libération est définitive pour ce montage : l'événement SSE qui
+    // remet `activeLock` à null ne doit pas relancer l'acquisition.
+    lockReleased = true;
     const resourceIdToRelease = lockedResourceId;
     if (!resourceIdToRelease || !globalState.userId) return;
 
@@ -462,6 +508,7 @@
     activeLock = null;
     smartLock = false;
     lockSettled = false;
+    lockReleased = false;
     hasBeenGated = false;
     loaded = false;
     isLoading = true;

@@ -50,6 +50,20 @@ export const REASON_OPTIONS = [
   hint: string;
 }>;
 
+/** Libellé court de la raison d'une version alternative (US 33). */
+export const FORK_REASON_LABELS: Record<RecettesForkReason, string> = {
+  corriger: "Correction",
+  adapter: "Adaptation",
+};
+
+/**
+ * Options d'adaptation de la modale — volontairement un sous-ensemble de
+ * `DEFAULT_REGIMES` (`data/recipe-reference.ts`) : la modale ne pré-remplit
+ * que les deux régimes à conséquence sur le plat, les autres valeurs de la
+ * source (`sans-gluten`, `sans-lactose`, régimes personnalisés) sont
+ * conservées telles quelles. Réutiliser la liste complète changerait la
+ * sémantique des cases (elles deviendraient des filtres exhaustifs).
+ */
 export const ADAPTATION_REGIME_OPTIONS = [
   { value: "vegetarien", label: "Version végétarienne" },
   { value: "vegan", label: "Version végane" },

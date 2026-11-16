@@ -151,6 +151,10 @@
               // Nouveaux champs de versionnage
               rootRecipeId: rootRecipeId,
               versionLabel: versionLabel,
+              // Le consentement d'event ne se recopie jamais : seuls P1
+              // (`?event=`) et le fork d'event le posent, à consentement
+              // explicite (spec § Solution).
+              eventIds: [],
             });
             loaded = true;
           } else {
@@ -413,6 +417,7 @@
         bind:permissionWrite={recipe.permissionWrite}
         createdBy={recipe.createdBy}
         {canEdit}
+        isAuthor={true}
         showEvents={false}
       />
 

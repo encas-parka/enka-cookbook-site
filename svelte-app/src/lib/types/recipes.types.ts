@@ -109,6 +109,10 @@ export type RecipeIndexEntry = Pick<
   auteur?: string;
   rootRecipeId?: string | null;
   versionLabel?: string | null;
+  /** Raison de la version alternative, pour l'affichage du catalogue. */
+  forkReason?: RecipesForkReasonOptions | null;
+  /** Events liés — l'origine d'un fork est `eventIds[0]`. */
+  eventIds?: string[] | null;
   teams?: string[] | null;
   status?: RecipesStatusOptions;
 };

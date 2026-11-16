@@ -23,6 +23,7 @@
   import { recipeHref } from "$lib/recipes/recipe-links";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
+  import { reportReadError } from "$lib/utils/report-read-error";
   import { ResourceLockedError } from "$lib/services/pb-locks";
   import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
   import { toastService } from "$lib/services/toast.service.svelte";
@@ -552,21 +553,25 @@
           }
         : null;
     } catch (err) {
-      console.warn(
-        "[EventRecipesPage] Détection de version existante impossible:",
-        err,
-      );
+      // Détection best-effort : un échec laisse `forkExisting` à null et le
+      // flux continue en création. La course résiduelle (fork créé entre la
+      // détection et la soumission) est acceptée par la spec § Parcours.
+      reportReadError(err, { context: "EventRecipesPage.findEventFork" });
     } finally {
       if (forkRecipeTarget?.id === sourceRecipeId) forkChecking = false;
     }
   }
 
-  function closeForkModal() {
-    if (forkSubmitting) return;
+  function resetForkModal(): void {
     forkModalOpen = false;
     forkRecipeTarget = null;
     forkExisting = null;
     forkError = null;
+  }
+
+  function closeForkModal() {
+    if (forkSubmitting) return;
+    resetForkModal();
   }
 
   async function handleForkIntent(intent: ForkReasonIntent) {
@@ -591,9 +596,7 @@
           : { sourceRecipeId, eventId, reason: "corriger" },
       );
 
-      forkModalOpen = false;
-      forkRecipeTarget = null;
-      forkExisting = null;
+      resetForkModal();
       toastService.success(
         result.reusedExisting
           ? "Version existante ajoutée au menu de l'événement"
@@ -604,9 +607,7 @@
     } catch (err) {
       if (err instanceof RecordWriteDeniedError) {
         // Perte d'accès en écriture : canal silencieux, aucune redirection.
-        forkModalOpen = false;
-        forkRecipeTarget = null;
-        forkExisting = null;
+        resetForkModal();
         return;
       }
 

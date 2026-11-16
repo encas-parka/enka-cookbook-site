@@ -13,11 +13,11 @@
    */
   import { History, RotateCcw, RefreshCw } from "@lucide/svelte";
   import { recipeRevisionsStore } from "$lib/stores/RecipeRevisionsStore.svelte";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
-  import { locksService, ResourceLockedError } from "$lib/services/pb-locks";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { ResourceLockedError } from "$lib/services/pb-locks";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { revertRecipeToRevision } from "$lib/recipes/recipe-revision";
+  import { assertRecipeUnlocked } from "$lib/recipes/recipe-locks";
   import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import {
@@ -67,24 +67,6 @@
     await recipeRevisionsStore.load(recipeId, { force: true });
   }
 
-  /**
-   * Verrou d'édition : un autre utilisateur qui modifie la recette doit être
-   * respecté. Une lecture impossible (réseau) ne bloque pas — l'écriture est
-   * online-only et échouera d'elle-même.
-   */
-  async function readForeignLock(): Promise<{ holderName: string } | null> {
-    try {
-      const lock = await locksService.getLock(`recipe_${recipeId}`);
-      if (lock && lock.userId !== globalState.userId) {
-        return { holderName: lock.userName || "Un autre utilisateur" };
-      }
-      return null;
-    } catch (err) {
-      console.warn("[RecipeHistorySection] Verrou illisible:", err);
-      return null;
-    }
-  }
-
   async function confirmRevert(): Promise<void> {
     const target = revertTarget;
     if (!target) return;
@@ -101,10 +83,7 @@
     const toastId = toastService.loading("Restauration de la version...");
 
     try {
-      const foreignLock = await readForeignLock();
-      if (foreignLock) {
-        throw new ResourceLockedError(foreignLock.holderName);
-      }
+      await assertRecipeUnlocked(recipeId);
       const updated = await revertRecipeToRevision(recipeId, target);
       await recipeRevisionsStore.load(recipeId, { force: true });
       toastService.update(toastId, {

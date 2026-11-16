@@ -24,7 +24,7 @@
     type ValidationError,
     transformStoreDataToForm,
     createRecipeSnapshot,
-    normalizeRecipeForSave,
+    buildRecipeUpdatePayload,
     determineAllergensAndRegimes,
     validateRecipe,
     deleteRecipe,
@@ -495,24 +495,9 @@
       // Déterminer les régimes automatiquement
       const { regimes } = determineAllergensAndRegimes(recipe.ingredients);
 
-      // Normaliser les types UI vers types DB
-      const normalized = normalizeRecipeForSave(recipe);
-
-      const recipeData: any = {
-        ...normalized,
-        categories: recipe.categories,
-        regime: regimes,
-        saison: recipe.saison,
-        ingredients: recipe.ingredients,
-        quantite_desc: recipe.quantite_desc,
-        auteur: recipe.auteur,
-        preparation24h: recipe.preparation24h,
-        astuces: recipe.astuces,
-        prepAlt: recipe.prepAlt,
-        id: recipe.id,
-        // Conserver createdBy pour l'upsert (création si nécessaire)
-        createdBy: recipe.createdBy || globalState.userId,
-      };
+      // Identité et partage repartent tels que chargés : les gardes serveur
+      // `:changed` refusent un update qui les réécrit.
+      const recipeData = buildRecipeUpdatePayload(recipe, regimes);
 
       const updated = await recipesStore.updateRecipe(recipeId, recipeData);
 
@@ -534,6 +519,14 @@
       // Rediriger vers la page de consultation, contexte event conservé
       navigateTo(recipeHref(recipeId, eventContextId));
     } catch (error) {
+      if (error instanceof RecordWriteDeniedError) {
+        // Perte d'accès en écriture : canal silencieux (ADR 0009 §4). La
+        // copie locale reste lisible, la saisie reste dans le formulaire —
+        // ni toast d'erreur, ni redirection.
+        toastService.dismiss(toastId);
+        console.warn("[RecipeEditPage] Sauvegarde refusée (droits):", error);
+        return;
+      }
       console.error("Erreur sauvegarde:", error);
       toastService.update(toastId, {
         state: "error",
@@ -706,8 +699,9 @@
       <RecipePermissionsManager
         bind:permissionWrite={recipe.permissionWrite}
         createdBy={recipe.createdBy}
+        recipeId={recipe.id ?? recipeId}
         {canEdit}
-        eventIds={recipe.eventIds}
+        bind:eventIds={recipe.eventIds}
         {isAuthor}
         currentUserCanEdit={hasEditRight}
         onUnlinkEvent={handleUnlinkEvent}

@@ -235,9 +235,11 @@
 {/snippet}
 
 <div class="mx-auto max-w-7xl px-4 py-8" in:fade>
-  <div class="print:hidden">
-    <PageBack label={backLabel} go={goBack} />
-  </div>
+  {#if eventContextId}
+    <div class="print:hidden">
+      <PageBack label={backLabel} go={goBack} />
+    </div>
+  {/if}
 
   {#if eventContext}
     <div
@@ -457,8 +459,9 @@
         <RecipePermissionsManager
           readOnly
           createdBy={recipeDetails.createdBy ?? undefined}
+          recipeId={recipeDetails.id}
           permissionWrite={recipeDetails.permissionWrite}
-          eventIds={recipeDetails.eventIds}
+          bind:eventIds={recipeDetails.eventIds}
           isAuthor={recipeDetails.createdBy === globalState.userId}
           {canEdit}
           currentUserCanEdit={canEdit}

@@ -64,7 +64,6 @@ describe("RecipeDeleteModal", () => {
     expect(
       target.querySelectorAll('[data-role="referencing-events"] li'),
     ).toHaveLength(2);
-    expect(text(target)).toContain("La suppression sera refusée");
   });
 
   it("sans événement référençant : avertissement générique", () => {

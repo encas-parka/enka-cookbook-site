@@ -218,6 +218,8 @@ describe("RecipeCreatePage — duplication via la modale de raison", () => {
       forkNote: "Moins sucrée",
       rootRecipeId: SOURCE_ID,
       versionLabel: "v1 - Camille",
+      // La duplication classique ne recopie jamais le consentement d'event.
+      eventIds: [],
     });
   });
 });

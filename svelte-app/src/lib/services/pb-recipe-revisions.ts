@@ -14,6 +14,7 @@
 
 import { pb } from "$lib/db-sync/pb-sync";
 import type { RecipeRevisionsResponse } from "$lib/types/pb-generated";
+import type { RecipeRevisionSnapshot } from "$lib/types/pb";
 
 const REVISIONS_COLLECTION = "recipe_revisions";
 
@@ -32,7 +33,7 @@ export interface RecipeRevision {
   /** Nom porté par l'expand, quand le serveur l'autorise (best-effort). */
   expandedUserName: string | null;
   /** Contenu après changement — jamais de droits ni de champs système. */
-  snapshot: Record<string, unknown>;
+  snapshot: RecipeRevisionSnapshot;
   created: string;
 }
 
@@ -49,12 +50,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * Le champ json arrive en objet par l'API ; le parse tolère une chaîne
  * (données importées, export brut) sans jamais faire échouer la lecture.
  */
-function normalizeSnapshot(raw: unknown): Record<string, unknown> {
-  if (isRecord(raw)) return raw;
+function normalizeSnapshot(raw: unknown): RecipeRevisionSnapshot {
+  if (isRecord(raw)) return raw as RecipeRevisionSnapshot;
   if (typeof raw === "string") {
     try {
       const parsed: unknown = JSON.parse(raw);
-      if (isRecord(parsed)) return parsed;
+      if (isRecord(parsed)) return parsed as RecipeRevisionSnapshot;
     } catch {
       // Snapshot illisible : l'historique reste consultable sans contenu.
     }

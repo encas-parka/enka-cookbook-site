@@ -11,7 +11,7 @@
 
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
 import { recipeRevisionsStore } from "$lib/stores/RecipeRevisionsStore.svelte";
-import type { Recettes } from "$lib/types/pb";
+import type { Recettes, RecipeRevisionSnapshot } from "$lib/types/pb";
 
 /**
  * Champs qu'un snapshot ne doit jamais réappliquer : identité, partage,
@@ -34,7 +34,7 @@ const REVERT_EXCLUDED_FIELDS = new Set([
  * champs inconnus passent tels quels : PocketBase reste juge de validation.
  */
 export function toRevertPayload(
-  snapshot: Record<string, unknown> | null | undefined,
+  snapshot: RecipeRevisionSnapshot | null | undefined,
 ): Partial<Recettes> {
   const payload: Record<string, unknown> = {};
   if (!snapshot) return payload as Partial<Recettes>;
@@ -55,7 +55,7 @@ export function toRevertPayload(
  */
 export async function revertRecipeToRevision(
   recipeId: string,
-  revision: { snapshot: Record<string, unknown> },
+  revision: { snapshot: RecipeRevisionSnapshot },
 ): Promise<Recettes> {
   const payload = toRevertPayload(revision.snapshot);
   if (Object.keys(payload).length === 0) {

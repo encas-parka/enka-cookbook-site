@@ -20,6 +20,7 @@ import {
   RecordForbiddenError,
   RecordReferencedError,
 } from "$lib/db-sync/pb-sync";
+import { assertRecipeUnlocked } from "$lib/recipes/recipe-locks";
 import type { Recettes } from "$lib/types/pb";
 import type { EnrichedEvent } from "$lib/types/events.d";
 import type {
@@ -65,11 +66,25 @@ export function canEditRecipe(
   });
 }
 
-/** Trim + truncation du nom d'event pour le label de fork. */
-function truncateEventName(name: string): string {
-  const normalized = name.trim().replace(/\s+/g, " ");
+/**
+ * Slug du nom d'event pour le label : la validation de `versionLabel`
+ * n'accepte que `[a-zA-Z0-9\s-]` (RecipeEditPage), donc translittération
+ * NFD (accents retirés), apostrophes supprimées, espaces et tirets
+ * normalisés. Un nom entièrement non latin retombe sur « event ».
+ */
+function eventNameSlug(name: string): string {
+  const normalized = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/['’]/g, "")
+    .replace(/[^a-zA-Z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .toLowerCase();
   if (normalized.length <= FORK_EVENT_LABEL_MAX_LENGTH) return normalized;
-  return normalized.slice(0, FORK_EVENT_LABEL_MAX_LENGTH).trimEnd();
+  return normalized.slice(0, FORK_EVENT_LABEL_MAX_LENGTH).replace(/-+$/, "");
 }
 
 /**
@@ -77,7 +92,7 @@ function truncateEventName(name: string): string {
  * est le rang dans le groupe de la racine (la racine occupe le rang 1).
  */
 export function buildForkVersionLabel(rank: number, eventName: string): string {
-  return `v${rank}-ev-${truncateEventName(eventName) || "event"}`;
+  return `v${rank}-ev-${eventNameSlug(eventName) || "event"}`;
 }
 
 export interface ForkRecipeForEventInput {
@@ -106,11 +121,43 @@ function rootOf(recipe: Recettes): string {
 }
 
 function isRecipeInEventMenu(eventId: string, recipeId: string): boolean {
-  return eventsStore
-    .getMeals(eventId)
-    .some((meal) =>
-      meal.recipes.some((reference) => reference.recipeUuid === recipeId),
-    );
+  const event = eventsStore.getEventById(eventId);
+  return event ? eventMenuReferencesRecipe(event, recipeId) : false;
+}
+
+/**
+ * Prédicat unique « le menu de cet event référence la recette » — source des
+ * deux lectures locales (ajout idempotent au menu, avertissement de
+ * suppression). Le hook JSVM `recipe-delete-guard.pb.js` garde sa copie
+ * (contrainte de langage).
+ */
+export function eventMenuReferencesRecipe(
+  event: Pick<EnrichedEvent, "meals">,
+  recipeId: string,
+): boolean {
+  return event.meals.some((meal) =>
+    (meal.recipes ?? []).some((reference) => reference.recipeUuid === recipeId),
+  );
+}
+
+/**
+ * Prélude commun des orchestrations : session → recette brute → auteur.
+ * `authorErrorMessage` fourni = réservé à l'auteur (lien/retrait).
+ */
+async function requireRecipeContext(
+  recipeId: string,
+  authorErrorMessage?: string,
+): Promise<{ userId: string; recipe: Recettes }> {
+  const userId = globalState.userId;
+  if (!userId) throw new Error("Utilisateur non connecté");
+
+  const recipe = await recipesStore.getRawRecipeByUuid(recipeId);
+  if (!recipe) throw new Error("Recette introuvable");
+  if (authorErrorMessage && recipe.createdBy !== userId) {
+    throw new Error(authorErrorMessage);
+  }
+
+  return { userId, recipe };
 }
 
 /**
@@ -162,11 +209,9 @@ export async function findEventFork(
 export async function forkRecipeForEvent(
   input: ForkRecipeForEventInput,
 ): Promise<ForkRecipeForEventResult> {
-  const userId = globalState.userId;
-  if (!userId) throw new Error("Utilisateur non connecté");
-
-  const source = await recipesStore.getRawRecipeByUuid(input.sourceRecipeId);
-  if (!source) throw new Error("Recette source introuvable");
+  const { userId, recipe: source } = await requireRecipeContext(
+    input.sourceRecipeId,
+  );
 
   const event = eventsStore.getEventById(input.eventId);
   if (!event) throw new Error("Événement introuvable");
@@ -266,20 +311,18 @@ export interface LinkRecipeToEventResult {
 export async function linkRecipeToEvent(
   input: LinkRecipeToEventInput,
 ): Promise<LinkRecipeToEventResult> {
-  const userId = globalState.userId;
-  if (!userId) throw new Error("Utilisateur non connecté");
-
-  const recipe = await recipesStore.getRawRecipeByUuid(input.recipeId);
-  if (!recipe) throw new Error("Recette introuvable");
-  if (recipe.createdBy !== userId) {
-    throw new Error("Seul l'auteur peut lier cette recette à un event");
-  }
+  const { recipe } = await requireRecipeContext(
+    input.recipeId,
+    "Seul l'auteur peut lier cette recette à un event",
+  );
   if (!eventsStore.getEventById(input.eventId)) {
     throw new Error("Événement introuvable");
   }
 
   // Refus avant toute écriture, comme le fork : les deux faces du lien
-  // (consentement puis usage) partagent le verrou d'édition de l'event.
+  // (consentement puis usage) partagent le verrou d'édition de l'event ; le
+  // verrou de la recette protège l'écriture de `eventIds` elle-même.
+  await assertRecipeUnlocked(input.recipeId);
   await eventsStore.assertEventUnlocked(input.eventId);
 
   const eventIds = recipe.eventIds ?? [];
@@ -311,18 +354,15 @@ export async function unlinkRecipeFromEvent(
   recipeId: string,
   eventId: string,
 ): Promise<Recettes> {
-  const userId = globalState.userId;
-  if (!userId) throw new Error("Utilisateur non connecté");
-
-  const recipe = await recipesStore.getRawRecipeByUuid(recipeId);
-  if (!recipe) throw new Error("Recette introuvable");
-  if (recipe.createdBy !== userId) {
-    throw new Error("Seul l'auteur peut retirer cette recette d'un event");
-  }
+  const { recipe } = await requireRecipeContext(
+    recipeId,
+    "Seul l'auteur peut retirer cette recette d'un event",
+  );
 
   const eventIds = recipe.eventIds ?? [];
   if (!eventIds.includes(eventId)) return recipe;
 
+  await assertRecipeUnlocked(recipeId);
   return await recipesStore.updateRecipe(recipeId, {
     eventIds: eventIds.filter((id) => id !== eventId),
   });
@@ -339,9 +379,7 @@ export function findEventsReferencingRecipe(recipeId: string): EnrichedEvent[] {
     .filter(
       (event) =>
         (event.status === "proposition" || event.status === "confirmed") &&
-        event.meals.some((meal) =>
-          meal.recipes.some((reference) => reference.recipeUuid === recipeId),
-        ),
+        eventMenuReferencesRecipe(event, recipeId),
     )
     .sort((a, b) => {
       const aDate = a.dateStart ?? "";

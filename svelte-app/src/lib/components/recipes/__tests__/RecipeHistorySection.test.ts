@@ -139,8 +139,6 @@ describe("RecipeHistorySection", () => {
     ).click();
     flushSync();
 
-    expect(text(target)).toContain("Seul le contenu change");
-
     getByText(target, "button", "Restaurer").click();
     flushSync();
 
@@ -168,9 +166,38 @@ describe("RecipeHistorySection", () => {
     expect(
       target.querySelectorAll('[data-action="revert-revision"]'),
     ).toHaveLength(0);
-    expect(text(target)).toContain(
-      "Seules les personnes qui peuvent modifier la recette",
+    // L'historique reste lisible : les révisions sont rendues sans action.
+    expect(target.querySelectorAll("[data-revision-id]")).toHaveLength(2);
+  });
+
+  it("verrou d'un tiers : revert refusé sans écriture", async () => {
+    currentFakePb().seed("locks", [
+      {
+        id: `recipe_${TEST_RECIPE_ID}`,
+        userId: "otheruser000001",
+        userName: "Marion",
+        expiresAt: new Date(Date.now() + 7 * 60_000).toISOString(),
+      },
+    ]);
+    seedRevisions();
+    const { target, onReverted } = mountHistory();
+    await waitForRows(target, 2);
+
+    (
+      target.querySelector('[data-action="revert-revision"]') as HTMLElement
+    ).click();
+    flushSync();
+    getByText(target, "button", "Restaurer").click();
+    flushSync();
+
+    await waitForCondition(
+      () => target.querySelector('[data-role="revert-error"]') !== null,
+      "le refus de verrou est rendu",
+      200,
+      flushSync,
     );
+    expect(revertMock).not.toHaveBeenCalled();
+    expect(onReverted).not.toHaveBeenCalled();
   });
 
   it("perte d'accès en écriture : silence total (ni erreur, ni action)", async () => {

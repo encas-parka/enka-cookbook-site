@@ -18,6 +18,7 @@ import {
   type RecipeRevision,
 } from "$lib/services/pb-recipe-revisions";
 import { resolveUserNames } from "$lib/services/pb-users";
+import type { RecipeRevisionSnapshot } from "$lib/types/pb";
 
 /** Validité du cache par recette — l'historique bouge à chaque sauvegarde. */
 export const REVISIONS_CACHE_TTL_MS = 60_000;
@@ -30,7 +31,7 @@ export interface RecipeRevisionView {
   userId: string | null;
   /** Nom résolu (expand ou route de résolution), sinon `null`. */
   authorName: string | null;
-  snapshot: Record<string, unknown>;
+  snapshot: RecipeRevisionSnapshot;
 }
 
 interface RevisionsEntry {

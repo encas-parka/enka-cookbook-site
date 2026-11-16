@@ -184,6 +184,24 @@ export type Recettes = PbDoc & {
 /** @deprecated Alias — will be renamed in Phase 2 */
 export type Recipes = Recettes;
 
+/**
+ * Snapshot de contenu d'une révision (`recipe_revisions.snapshot`) : contenu
+ * seul, jamais les droits (`createdBy`, `permissionWrite`, `eventIds`), le
+ * verrou legacy ni les champs système.
+ */
+export type RecipeRevisionSnapshot = Partial<
+  Omit<
+    Recettes,
+    | "id"
+    | "created"
+    | "updated"
+    | "createdBy"
+    | "permissionWrite"
+    | "eventIds"
+    | "lockedBy"
+  >
+>;
+
 /** Teams (collection: "teams") — aligned with TeamsRecord */
 export type Kteams = PbDoc & {
   name: string;

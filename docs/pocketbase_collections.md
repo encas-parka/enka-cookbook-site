@@ -19,26 +19,26 @@ multi se traduit en LIKE sur JSON — non indexable, mesuré : voir
 migration (delta sync `updated`, composites `(eventId, updated)`,
 `share_links (target_id, link_type)`).
 
-| Collection         | Sync app                       | Règles (résumé)                                                                                                            |
-| ------------------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `events`           | EventsStore                    | membres/guests/créateur sur list/view/update ; create = self ; delete = créateur                                           |
-| `teams`            | TeamsStore (table brute)       | lecture = membres ; update/delete = owners ; create = owners + membres = self                                              |
-| `products`         | ProductsStore                  | via `eventId.*` ; unique `(eventId, productName)`                                                                          |
-| `purchases`        | ProductsStore                  | via `eventId.*`                                                                                                            |
-| `event_materiel`   | EventMaterielStore             | via `eventId.*`                                                                                                            |
-| `event_todos`      | EventTodosStore                | via `eventId.*` (membre/invité/créateur)                                                                                   |
-| `materiel`         | MaterielStore                  | owner ou équipe                                                                                                            |
-| `materiel_loan`    | MaterielStore                  | emprunteur / équipe propriétaire ; create = responsable ou équipe                                                          |
-| `recipes`          | RecipesStore                   | **lecture publique** (list/view vides) ; update = créateur ou `permissionWrite ~`                                          |
-| `recipe_reviews`   | service `pb-reviews`           | lecture publique hors brouillon ; create = auteur revendiqué ; update = auteur ; delete = auteur ou créateur de la recette |
-| `recipe_stats`     | service `pb-reviews`           | **lecture publique** ; écriture serveur uniquement (`null`)                                                                |
-| `recipe_revisions` | lecture à la demande (éditeur) | lecture = authentifié ; écriture serveur uniquement (`null`) — hook d'update des recettes                                  |
-| `ingredients`      | RecipeDataStore                | **lecture publique** ; écriture authentifiée                                                                               |
-| `categories`       | RecipeDataStore                | **lecture publique** ; create authentifié ; **update/delete : None**                                                       |
-| `teamdocs`         | TeamdocsStore                  | team OU event (membres/guests/créateur)                                                                                    |
-| `locks`            | pb-locks.ts (PK directe)       | auth ; update = owner ou lock vide/expiré (takeover)                                                                       |
-| `share_links`      | pb-invitations.ts              | strictement `createdBy =`                                                                                                  |
-| `deletions`        | canal `deletions`              | lecture par grant ; écriture `null`                                                                                        |
+| Collection         | Sync app                       | Règles (résumé)                                                                                                                                                                  |
+| ------------------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events`           | EventsStore                    | membres/guests/créateur sur list/view/update ; create = self ; delete = créateur                                                                                                 |
+| `teams`            | TeamsStore (table brute)       | lecture = membres ; update/delete = owners ; create = owners + membres = self                                                                                                    |
+| `products`         | ProductsStore                  | via `eventId.*` ; unique `(eventId, productName)`                                                                                                                                |
+| `purchases`        | ProductsStore                  | via `eventId.*`                                                                                                                                                                  |
+| `event_materiel`   | EventMaterielStore             | via `eventId.*`                                                                                                                                                                  |
+| `event_todos`      | EventTodosStore                | via `eventId.*` (membre/invité/créateur)                                                                                                                                         |
+| `materiel`         | MaterielStore                  | owner ou équipe                                                                                                                                                                  |
+| `materiel_loan`    | MaterielStore                  | emprunteur / équipe propriétaire ; create = responsable ou équipe                                                                                                                |
+| `recipes`          | RecipesStore                   | **lecture publique** (list/view vides) ; update = créateur, `permissionWrite ~` ou participant d'un `eventIds` lié — non-auteur : `createdBy`/`permissionWrite`/`eventIds` figés |
+| `recipe_reviews`   | service `pb-reviews`           | lecture publique hors brouillon ; create = auteur revendiqué ; update = auteur ; delete = auteur ou créateur de la recette                                                       |
+| `recipe_stats`     | service `pb-reviews`           | **lecture publique** ; écriture serveur uniquement (`null`)                                                                                                                      |
+| `recipe_revisions` | lecture à la demande (éditeur) | lecture = authentifié ; écriture serveur uniquement (`null`) — hook d'update des recettes                                                                                        |
+| `ingredients`      | RecipeDataStore                | **lecture publique** ; écriture authentifiée                                                                                                                                     |
+| `categories`       | RecipeDataStore                | **lecture publique** ; create authentifié ; **update/delete : None**                                                                                                             |
+| `teamdocs`         | TeamdocsStore                  | team OU event (membres/guests/créateur)                                                                                                                                          |
+| `locks`            | pb-locks.ts (PK directe)       | auth ; update = owner ou lock vide/expiré (takeover)                                                                                                                             |
+| `share_links`      | pb-invitations.ts              | strictement `createdBy =`                                                                                                                                                        |
+| `deletions`        | canal `deletions`              | lecture par grant ; écriture `null`                                                                                                                                              |
 
 ## Modèle de règles API
 

@@ -167,10 +167,14 @@ async function seedRecipes(records: Recettes[]): Promise<void> {
   );
 }
 
-function seedLock(userId: string, userName: string): void {
+function seedLock(
+  userId: string,
+  userName: string,
+  resourceId: string = LOCK_RESOURCE_ID,
+): void {
   currentFakePb().seed("locks", [
     {
-      id: LOCK_RESOURCE_ID,
+      id: resourceId,
       userId,
       userName,
       expiresAt: new Date(Date.now() + 7 * 60_000).toISOString(),
@@ -368,7 +372,7 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
     expect(result.fork.eventIds).toEqual([TEST_EVENT_ID]);
     expect(result.fork.rootRecipeId).toBe(TEST_RECIPE_ID);
     // Rang dans le groupe : racine + variante existante → v3.
-    expect(result.fork.versionLabel).toBe("v3-ev-Fête des voisins");
+    expect(result.fork.versionLabel).toBe("v3-ev-fete-des-voisins");
     expect(result.fork.forkReason).toBe("corriger");
     expect(result.fork.forkNote).toBe("correction collective");
     // Source non testée → brouillon forcé malgré `draft: false`.
@@ -515,6 +519,18 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
   it("label : nom d'event tronqué à la longueur du contrat", () => {
     expect(buildForkVersionLabel(2, "abcdefghijklmnopqrstuvwxyz1234")).toBe(
       "v2-ev-abcdefghijklmnopqrstuvwx",
+    );
+  });
+
+  it("label : translittéré et conforme au pattern de versionLabel", () => {
+    expect(buildForkVersionLabel(1, "Fête des voisins")).toBe(
+      "v1-ev-fete-des-voisins",
+    );
+    expect(buildForkVersionLabel(1, "L'été des copains")).toBe(
+      "v1-ev-lete-des-copains",
+    );
+    expect(buildForkVersionLabel(1, "Fête des voisins")).toMatch(
+      /^[a-zA-Z0-9\s-]+$/,
     );
   });
 });
@@ -705,6 +721,21 @@ describe("linkRecipeToEvent — consentement et entrée non datée", () => {
     expect((await serverRecipe()).eventIds).toBeNull();
     expect((await serverEvent()).meals).toEqual([]);
   });
+
+  it("verrou de la recette tiers : refus avant l'écriture de eventIds", async () => {
+    await seedOwnedRecipe({ eventIds: null });
+    seedLock(OTHER_USER, "Marion", `recipe_${TEST_RECIPE_ID}`);
+
+    await expect(
+      linkRecipeToEvent({
+        recipeId: TEST_RECIPE_ID,
+        eventId: TEST_EVENT_ID,
+      }),
+    ).rejects.toBeInstanceOf(ResourceLockedError);
+
+    expect((await serverRecipe()).eventIds).toBeNull();
+    expect((await serverEvent()).meals).toEqual([]);
+  });
 });
 
 // =============================================================================
@@ -760,6 +791,22 @@ describe("unlinkRecipeFromEvent — révocation immédiate", () => {
     await expect(
       unlinkRecipeFromEvent(TEST_RECIPE_ID, TEST_EVENT_ID),
     ).rejects.toThrow("Seul l'auteur");
+    expect((await serverRecipe()).eventIds).toEqual([TEST_EVENT_ID]);
+  });
+
+  it("verrou de la recette tiers : refus du retrait", async () => {
+    await seedEvents([linkedEvent()]);
+    await seedRecipes([
+      sourceRecipe({
+        createdBy: SESSION_USER,
+        eventIds: [TEST_EVENT_ID],
+      }),
+    ]);
+    seedLock(OTHER_USER, "Marion", `recipe_${TEST_RECIPE_ID}`);
+
+    await expect(
+      unlinkRecipeFromEvent(TEST_RECIPE_ID, TEST_EVENT_ID),
+    ).rejects.toBeInstanceOf(ResourceLockedError);
     expect((await serverRecipe()).eventIds).toEqual([TEST_EVENT_ID]);
   });
 

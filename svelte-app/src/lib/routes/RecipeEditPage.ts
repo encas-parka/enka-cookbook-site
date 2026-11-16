@@ -201,10 +201,7 @@ export function normalizeRecipeForSave(
     serveHot: recipe.serveHot === "" ? true : (recipe.serveHot as boolean),
     check: recipe.check ?? false,
     typeR: recipe.typeR as RecettesTypeR,
-    permissionWrite:
-      recipe.permissionWrite && recipe.permissionWrite.length > 0
-        ? recipe.permissionWrite
-        : [globalState.userId],
+    permissionWrite: recipe.permissionWrite ?? null,
     draft: recipe.draft ?? true,
     categories: recipe.categories || [],
     regime: recipe.regime || [],
@@ -222,6 +219,35 @@ export function normalizeRecipeForSave(
     prepAlt: null,
     rootRecipeId: recipe.rootRecipeId || null,
     versionLabel: recipe.versionLabel || null,
+  } as CreateRecipeData;
+}
+
+/**
+ * Payload d'un UPDATE de recette. Contrairement à la création, aucun défaut
+ * d'identité ou de partage n'est posé : `createdBy`, `permissionWrite` et
+ * `eventIds` repartent tels que chargés. Les gardes serveur `:changed` les
+ * refusent sinon — un participant d'event lié (ou le collaborateur d'une
+ * recette sans auteur) ne peut pas sauvegarder du contenu. L'auteur ne
+ * modifie ces champs que par les flux dédiés (partage, lien d'event).
+ */
+export function buildRecipeUpdatePayload(
+  recipe: RecipeFormState,
+  regime: string[],
+): CreateRecipeData {
+  return {
+    ...normalizeRecipeForSave(recipe),
+    categories: recipe.categories,
+    regime,
+    saison: recipe.saison,
+    ingredients: recipe.ingredients,
+    quantite_desc: recipe.quantite_desc,
+    auteur: recipe.auteur,
+    preparation24h: recipe.preparation24h,
+    astuces: recipe.astuces,
+    prepAlt: recipe.prepAlt,
+    createdBy: recipe.createdBy ?? null,
+    permissionWrite: recipe.permissionWrite ?? null,
+    eventIds: recipe.eventIds ?? null,
   } as CreateRecipeData;
 }
 

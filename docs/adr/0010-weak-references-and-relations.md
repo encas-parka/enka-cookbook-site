@@ -18,6 +18,13 @@ part of a required relation reference.`), sans FK SQLite — c'est un contrôle 
 pas une contrainte de base. Un matériel ayant déjà servi dans un événement ne peut donc
 être supprimé qu'après détachement de ses projections.
 
+> **Correction (16-11, sonde sur 0.41.1)** : le refus dépend du flag `required`.
+> Relation non requise (`cascadeDelete: false`) : mono → nullify, multi → retrait
+> de l'id de la cible supprimée (204). Relation requise : 400 « not part of a
+> required relation reference ». Le 400 du click-through 11 venait donc d'un
+> champ requis (ou d'un binaire antérieur), pas d'un refus généralisé. La
+> décision ci-dessus (références faibles) reste inchangée.
+
 Ce détachement est une **écriture préalable**, dans une autre transaction que le delete :
 si le delete échoue ensuite, le lien est coupé sans snapshot, donc irrécupérable. Il
 complexifie aussi le hook (distinguer prêt actif et prêt historique) pour une garantie dont

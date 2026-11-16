@@ -71,7 +71,7 @@ Sémantique fondatrice : le **consentement** (`eventIds`, écrit par l'auteur) e
 
 - `recipes.eventIds` : relation multiple vers `events`, `cascadeDelete: false`, `maxSelect` large (999). Champ additif, nullable, **sans backfill** (l'origine est inconnue pour l'existant ; vide = comportement actuel). Migrabilité triviale, aucun changement de transform d'import.
 - `recipes.forkReason` : select (`corriger`, `adapter`), nullable. `recipes.forkNote` : text, nullable. Ces champs sont posés pour la lisibilité des forks et débloquent plus tard notification de l'auteur original et classification des alternatives.
-- Régénération des types générés après migration. `recipes` reste au registre de sync inchangé (champ additif) ; `recipe_revisions` (volet 3) est **hors sync** (pas de registre, pas de tombstone).
+- Régénération des types générés après migration **et répercussion manuelle des champs dans `pb.d.ts`** (generate-types ne touche pas les record types applicatifs — piège documenté dans docs/svelte-app.md § Typage). `recipes` reste au registre de sync inchangé (champ additif) ; `recipe_revisions` (volet 3) est **hors sync** (pas de registre, pas de tombstone).
 
 ### Règles API
 
@@ -96,7 +96,7 @@ Sémantique fondatrice : le **consentement** (`eventIds`, écrit par l'auteur) e
 
 ### Garde de suppression
 
-- Hook sur la requête de suppression de recette : refus avec message clair si la recette est référencée dans le menu d'un event de statut `proposition` ou `confirmed` (même ensemble d'acceptation que la route de join). Les events passés/archivés tolèrent les refs cassées (position produit assumée).
+- Hook sur la requête de suppression de recette : refus avec message clair si la recette est référencée dans le menu d'un event de statut `proposition` ou `confirmed` (même ensemble d'acceptation que la route de join) — **fail-closed : toute autre valeur de statut est refusée**. Les events `archive`/`canceled` tolèrent les refs cassées (position produit assumée). La valeur `locked` est supprimée du select par migration (16-11, 0 occurrence en base), il n'y a plus de cas à traiter.
 - L'implémentation scanne les events (volume trivial à l'échelle actuelle) ; la normalisation de `meals` reste la cure structurelle — dépendance tracée au backlog, pas tirée dans ce chantier.
 - La modale de suppression avertit avant (liste des events concernés) afin de dissuader.
 
@@ -128,14 +128,15 @@ Sémantique fondatrice : le **consentement** (`eventIds`, écrit par l'auteur) e
 
 ### Sync (ticket de vérification)
 
-- Vérifier le comportement du refus d'écriture (404 → soft-delete locale) pour une recette publiquement lisible quand un participant perd l'accès (départ d'event, retrait par l'auteur). Traitement cible si confirmé laid : traiter l'erreur comme perte d'accès en écriture (re-fetch) plutôt que suppression locale.
+- Comportement **confirmé par le contrat actuel** (README db-sync § flux CRUD : un 404 au push — record absent ou rejet de règle, PB répond 404 dans les deux cas — lève `RecordDeletedError` et purge la ligne locale, testé) : un participant qui perd l'accès (départ d'event, retrait par l'auteur) se fait purger sa copie locale lisible. Traitement cible : sur 404 au push d'un `update`, re-fetch — record trouvé → perte d'accès en écriture (copie conservée, canal silencieux ADR 0009) ; 404 au fetch → purge (vrai delete, comportement conservé ; le même discriminant traite uniformément les collections où view ≡ update).
+- Coût connu des gardes `:changed` avec envoi du record complet : une écriture portant un `eventIds` périmé (l'auteur vient de lier/retirer un event) est refusée jusqu'au refetch — fenêtre faible, le delta sync rattrape au bump `updated`. À couvrir par le même ticket.
 
 ## Testing Decisions
 
 - Ne tester que le comportement externe : statuts et effets API pour les règles et hooks, contrats observables pour les composants (état dérivé à conséquence, dirty/save) ; jamais les détails d'implémentation.
 - **Seam stores** (vitest) : orchestration du fork (champs dérivés, réécriture de menu sous verrou, détection de fork existant), du lien recette↔event, dérivation du droit d'éditer, calcul du label. Prior art : tests RSVP du store d'events.
 - **Seam composants** (vitest + jsdom, gate ADR 0004) : modale de fork (raison, note, pré-remplissage régime/saison, émission de l'intention de création), bannière de création contextualisée (option pré-cochée, intention de création), section partage (chips, retrait réservé auteur). Prior art : canon des tests composants de la doc app.
-- **Seam règles + hooks PocketBase** (sonde matrice jetable, pattern `.scratch/probes/`) : matrice updateRule (any vs match-all sur multi-events, gardes, révocation par retrait, création pré-remplie), hook de suppression (refus + message, tolérance events passés), hook de révisions (attribution, snapshot contenu uniquement). Prior art : matrices de règles/hooks de la phase 1 ; la sonde du 16-11 est la baseline verte de la forme de règle, à rejouer étendue.
+- **Seam règles + hooks PocketBase** (sonde matrice jetable, pattern `.scratch/probes/`) : matrice updateRule (any vs match-all sur multi-events, gardes, révocation par retrait, création pré-remplie), hook de suppression (refus + message, tolérance archived/canceled), hook de révisions (attribution, snapshot contenu uniquement), suppression d'un event référencé par `eventIds` (attendu 204 + champ nettoyé — non requis, confirmé par sonde le 16-11). Isolation des sondes : cf. pièges AGENTS.md (`--migrationsDir`). Prior art : matrices de règles/hooks de la phase 1 ; la sonde du 16-11 est la baseline verte de la forme de règle, à rejouer étendue.
 - Migrations : aucune nouvelle collection syncée (pas de changement du test d'architecture) ; régénération des types incluse dans la vérification.
 
 ## Out of Scope
@@ -152,6 +153,6 @@ Sémantique fondatrice : le **consentement** (`eventIds`, écrit par l'auteur) e
 ## Further Notes
 
 - Mesures de base au 16-11 : 456 recettes, 42 events, 262 recettes utilisées en event (73 dans 2 à 9 events, 99 sans auteur, 73 brouillons), 12 recettes avec un vrai collaborateur, 0 event multi-équipes (le fix `teams.members` est latent).
-- Faits de sonde à respecter (0.41.1) : `~` sur traversée imbriquée = match-all ; `?~` = any ; `?=` ne matche rien ; gardes `:changed` compatibles avec l'envoi du record complet ; le champ relation est nettoyé à la suppression de la cible ; une création peut pré-remplir `eventIds`.
+- Faits de sonde à respecter (0.41.1) : `~` sur traversée imbriquée à racine multi = match-all ; `?~` = any ; `?=` ne matche rien ; gardes `:changed` compatibles avec l'envoi du record complet ; le champ relation **non requis** est nettoyé à la suppression de la cible (mono → nullify, multi → retrait d'id ; requis → 400 — ADR 0010 corrigé en conséquence) ; une création peut pré-remplir `eventIds`.
 - ADR à respecter : 0010 (`eventIds` est une relation parce qu'une règle la traverse), 0006 (hors sync, pas de tombstone pour les révisions ; recettes inchangées), 0004 (gate tests composants), 0013 (précédent lecture à la demande).
-- Découpage suggéré en tickets : 01 migration + règles + fix `teams.members` ; 02 garde de suppression + modale d'avertissement ; 03 modale de fork unifiée + duplication ; 04 P1 création contextualisée + lien explicite ; 05 visibilité (liens, chips, contexte, wording) ; 06 historique (collection + hook + lecture + revert) ; 07 ticket de vérification sync (seam 4).
+- Découpage en tickets (revu 16-11 par surfaces de modification, voir `issues/`) : 01 backend PB (migration + règles + garde + révisions serveur + types) ; 02 sync db-sync (404 d'update ≠ suppression) ; 03 stores & orchestration (canEdit, fork, lien, menu) ; 04 UI event (P1, cartes, modale fork) ; 05 UI fiche (partage, historique, suppression).

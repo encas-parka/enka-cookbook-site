@@ -25,4 +25,13 @@
   >
     Modifier le titre
   </button>
+  <button
+    data-testid="recipe-link-event"
+    disabled={!canEdit}
+    onclick={() => {
+      recipe.eventIds = [...(recipe.eventIds ?? []), "event000000001"];
+    }}
+  >
+    Lier un événement
+  </button>
 </div>

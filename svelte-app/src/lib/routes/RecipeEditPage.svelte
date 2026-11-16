@@ -5,10 +5,9 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportReadError } from "$lib/utils/report-read-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { locksService, type Lock as PbLock } from "$lib/services/pb-locks";
   import { navigate, navigateTo, route } from "$lib/router";
   import { Save, Lock, Copy, Trash2 } from "@lucide/svelte";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { fade } from "svelte/transition";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { statusBarStore } from "../stores/StatusBarStore.svelte";
@@ -48,6 +47,7 @@
     recipeDuplicateHref,
     recipeHref,
   } from "$lib/recipes/recipe-links";
+  import { createEditLock, type EditLock } from "$lib/locks/edit-lock.svelte";
   import type { EnrichedEvent } from "$lib/types/events.d";
 
   // ============================================================================
@@ -81,34 +81,41 @@
   let isLoading = $state(true);
   let isSaving = $state(false);
 
-  // Verrou porté par la collection `locks` (locksService) : TTL `expiresAt`,
-  // takeover de l'expiré, release idempotent. L'ancien champ recipes.lockedBy
-  // est mort — retrait du schéma au cutover.
-  let activeLock = $state<PbLock | null>(null);
-  let lockedResourceId: string | null = null;
-  let isAcquiringLock = $state(false);
-  // Résolution du verrou : smart lock (contributeur unique, pas de verrou
-  // posé) et tentative d'acquisition terminée (succès, refus ou panne).
-  let smartLock = $state(false);
-  let lockSettled = $state(false);
-  // Latch « verrou d'autrui déjà vu » : passé par le gate, l'acquisition ne
-  // repart plus seule au release (SSE) — le formulaire ne s'ouvre que par
-  // le bouton, sur un re-chargement complet. C'est ce qui garantit des
-  // données fraîches : jamais le form monté sur les données du montage.
-  let hasBeenGated = $state(false);
-  // Latch de libération : dès qu'on rend le verrou (save, suppression, sortie
-  // sans sauvegarde, démontage), l'acquisition automatique ne doit plus
-  // repartir sur l'événement SSE de libération — sinon le verrou est repris
-  // après coup, alors que la page quitte l'édition.
+  // Le bail possède l'observation SSE, le heartbeat et le release ; la page ne
+  // garde que ses politiques (gate, latch de libération, auto-begin une fois).
+  // `resourceId` est figé : le wrapper {#key} remonte la page au changement d'id.
+  const resourceId = `recipe_${untrack(() => recipeId)}`;
+  // La fin d'un smart lock ne doit pas émettre de release réseau : `enabled()`
+  // est relu par end(), donc on le gèle le temps de fermer la session ouverte
+  // avant un lien d'event (T1 §5.4 : end() puis begin()).
+  let closingSmartSession = false;
+  let lock = $state.raw<EditLock>(createLock());
+
+  // Un SSE libre après end() ne doit jamais relancer l'acquisition : ce latch
+  // est une politique de page, pas un invariant du bail.
   let lockReleased = $state(false);
-  // Composant démonté : une acquisition en vol doit rendre le verrou au lieu
-  // de démarrer un heartbeat que plus personne ne libérera.
-  let isDestroyed = false;
-  // Dernier détenteur vu (le nom disparaît du lock au release).
+  // Latch « verrou d'autrui déjà vu » : après le gate, seule l'action explicite
+  // relance, sur un re-chargement complet (données fraîches garanties).
+  let hasBeenGated = $state(false);
+  // Dernier détenteur vu : le nom disparaît du lock au release.
   let lastLockerName = $state("un autre utilisateur");
-  let lockUnsub: (() => void) | null = null;
-  let heartbeatInterval: any = null;
   let initialRecipeSnapshot = $state<string | null>(null);
+
+  // Un begin() est-il encore en vol ? Appelé avant le first begin, il reste un
+  // booléen ordinaire : aucun effet ne doit en dépendre.
+  let unmounted = false;
+  let unmountClosed = false;
+  let pendingBegin: Promise<boolean> | null = null;
+  // Drapeau de page non réactif, posé AVANT le premier begin() : la résolution
+  // du bail (acquiring/error) ne doit jamais rejouer l'auto-acquisition.
+  let autoBeginConsumed = false;
+  // Mémorisation de la dernière valeur de `hasMultiplePotentialEditors(recipe)`
+  // pour détecter un lien/délien d'event en cours de session.
+  let lastMultiEditor: boolean | null = null;
+  // Observation de référence au moment de la libération : toute évolution
+  // postérieure est étrangère à la session terminée et justifie de détruire
+  // le bail (côté service : une souscription tardive s'annule alors).
+  let observationAtRelease: string | null = null;
 
   // Modal de suppression — avertissement (scan local) avant l'appel
   let showDeleteModal = $state(false);
@@ -138,25 +145,28 @@
   // DERIVED STATES
   // ============================================================================
 
-  const isLockedByOthers = $derived.by(
-    () => !!activeLock && activeLock.userId !== globalState.userId,
-  );
-  const isLockedByMe = $derived.by(
-    () => !!activeLock && activeLock.userId === globalState.userId,
-  );
-  // isAcquiringLock ferme l'édition pendant l'acquisition : aucune fenêtre
-  // éditable hors verrou (la refus du lock verrouille dès sa réponse).
-  const canEdit = $derived(
-    !!online.current &&
-      !lockReleased &&
-      !isLockedByOthers &&
-      !isLoading &&
-      !isAcquiringLock &&
-      !isSaving,
+  // Après une libération (ou un échec d'acquisition), l'observation continue
+  // de vivre dans le bail mais la page ne doit plus afficher l'état d'autrui :
+  // la sortie d'édition est définitive pour ce montage. Le retry remet ce latch
+  // à faux et reconstruit le bail.
+  // L'observation est la vérité de la ressource : un SSE libre rend la page
+  // éditable même si le bail clos porte encore l'état « other » de sa session
+  // précédente. Le latch interdit la reprise automatique, pas l'affichage.
+  const isLockedByOthers = $derived(
+    !lockReleased && lock.observation.state === "other",
   );
   // Droit réel (auteur, collaborateur, participant d'un event lié) — distinct
   // de l'ouverture du formulaire (verrou, réseau).
   const hasEditRight = $derived(canEditRecipe(recipe));
+  // Le formulaire n'est éditable que sous bail : aucune fenêtre d'écriture
+  // hors verrou, même si un chemin futur appelle save() directement.
+  const canEdit = $derived(
+    !!online.current &&
+      lock.lease.held &&
+      hasEditRight &&
+      !isLoading &&
+      !isSaving,
+  );
   // Suppression : créateur seul (`deleteRule`) — un éditeur d'event ne doit
   // pas voir l'action que le serveur refuserait.
   const isAuthor = $derived(
@@ -164,24 +174,25 @@
   );
 
   const lockedByUserName = $derived(
-    activeLock?.userName || "un autre utilisateur",
+    lock.observation.holderName || lastLockerName,
   );
 
-  // Machine à états de rendu (option A, gate bloquant) : le formulaire
-  // n'est JAMAIS rendu sans verrou résolu en notre faveur — détenu par nous
-  // ou smart lock. Pas de handover à chaud, donc pas de formulaire périmé.
+  // Gate bloquant : le formulaire n'est JAMAIS rendu sans bail résolu en notre
+  // faveur. Observation non résolue + bail au repos = chargement ; error/other
+  // = gate, sans aucune reprise automatique.
   const pageState = $derived.by(() => {
-    if (isLoading || isAcquiringLock) return "loading";
-    if (isLockedByOthers) return "gate";
-    if (isLockedByMe || smartLock) return "ready";
-    if (!lockSettled) return "loading"; // acquisition en cours de résolution
-    return "gate"; // échec d'acquisition sans état lisible : bloquer (fail-closed)
+    if (isLoading || lock.lease.acquiring) return "loading";
+    if (lock.lease.held) return "ready";
+    if (lock.lease.state === "idle" && lock.observation.state === "unknown") {
+      return "loading";
+    }
+    return "gate";
   });
-  // Variante du gate : verrou d'autrui détenu (attente passive), verrou
-  // parti (prêt à ouvrir le formulaire), ou résolution impossible.
+  // Le latch ne fige QUE l'affichage « Édition en cours » : tant que
+  // hasBeenGated est posé, un SSE libre garde la reprise explicite « Éditer ».
   const gateVariant = $derived.by(() => {
     if (isLockedByOthers) return "held";
-    if (hasBeenGated && !activeLock) return "released";
+    if (hasBeenGated && lock.observation.state === "free") return "released";
     return "unresolved";
   });
   const gateTitle = $derived.by(() => {
@@ -232,9 +243,6 @@
             });
             loaded = true;
             isLoading = false;
-            // Verrou : lecture initiale + souscription temps réel —
-            // l'acquisition est pilotée par l'$effect réactif plus bas
-            setupLockSubscription();
           } else {
             toastService.error("Recette introuvable");
             navigate("/recipe");
@@ -257,8 +265,7 @@
     }
   });
 
-  // Latch : mémoriser le passage d'un verrou d'autrui (et son détenteur —
-  // le nom disparaît du lock au release).
+  // Mémoriser le passage d'un verrou d'autrui (et son détenteur).
   $effect(() => {
     if (isLockedByOthers) {
       hasBeenGated = true;
@@ -266,23 +273,39 @@
     }
   });
 
-  // Acquérir le lock au montage si la page est chargée et le verrou libre.
-  // Après un passage par le gate (hasBeenGated), plus d'acquisition
-  // automatique : le gate annonce la fin du verrou (SSE) et le bouton
-  // déclenche un re-cycle complet — le formulaire ne s'ouvre jamais sur
-  // des données chargées avant l'édition d'autrui.
+  // Une seule tentative auto par montage : le drapeau est posé AVANT begin().
+  // Cet effet ne lit ni lease.acquiring ni lease.error — c'était la boucle Q9.
   $effect(() => {
-    if (
-      loaded &&
-      !lockReleased &&
-      !hasBeenGated &&
-      !isLockedByOthers &&
-      !isLockedByMe
-    ) {
-      acquireLock().catch((err) =>
-        console.error("[RecipeEditPage] Auto-acquire lock failed:", err),
-      );
+    if (!loaded || isLoading || hasBeenGated || autoBeginConsumed) return;
+    autoBeginConsumed = true;
+    void beginSession();
+  });
+
+  $effect(() => {
+    if (!lockReleased) {
+      observationAtRelease = null;
+      return;
     }
+    const state = lock.observation.state;
+    if (observationAtRelease === null) {
+      observationAtRelease = state;
+      return;
+    }
+    if (state !== observationAtRelease) lock.destroy();
+  });
+
+  // Un lien/délien d'event change `enabled()` : terminer la session puis en
+  // ouvrir une nouvelle, qui lira le nouveau polymorphisme du bail.
+  $effect(() => {
+    if (!recipe || isLoading) return;
+    const multi = hasMultiplePotentialEditors(recipe);
+    if (lastMultiEditor !== null && lastMultiEditor !== multi) {
+      const wasSmart = !lastMultiEditor;
+      lastMultiEditor = multi;
+      if (lock.lease.held || pendingBegin) void rekeySession(wasSmart);
+      return;
+    }
+    lastMultiEditor = multi;
   });
 
   // ============================================================================
@@ -306,7 +329,7 @@
         type: "locked-by-other",
         userName: lockedByUserName,
       });
-    } else if (isLockedByMe) {
+    } else if (lock.lease.held && lock.observation.state === "mine") {
       statusBarStore.setLockStatus({ type: "locked-by-me" });
     } else {
       statusBarStore.setLockStatus(null);
@@ -314,13 +337,13 @@
   });
 
   onDestroy(() => {
-    isDestroyed = true;
-    if (lockUnsub) {
-      lockUnsub();
-      lockUnsub = null;
+    unmounted = true;
+    if (pendingBegin) {
+      void pendingBegin.then(closeAfterUnmount, closeAfterUnmount);
+    } else {
+      closeAfterUnmount();
     }
-    stopHeartbeat();
-    releaseLock();
+    lockReleased = true;
     statusBarStore.clearLockStatus();
     window.removeEventListener("beforeunload", handleBeforeUnload);
   });
@@ -340,174 +363,89 @@
     }
   });
 
-  function startHeartbeat() {
-    stopHeartbeat();
-    heartbeatInterval = setInterval(async () => {
-      if (lockedResourceId && globalState.userId) {
-        try {
-          await locksService.acquireLock(
-            lockedResourceId,
-            globalState.userId,
-            globalState.userName || "",
-          );
-        } catch (e) {
-          console.error("[RecipeEditPage] Erreur heartbeat lock:", e);
-        }
-      }
-    }, 240000); // 4 minutes (le lock expire à 7 min)
+  // ============================================================================
+  // LOCK MANAGEMENT — bail d'édition
+  // ============================================================================
+
+  function createLock(): EditLock {
+    return createEditLock({
+      resourceId,
+      userId: () => globalState.userId,
+      userName: () => globalState.userName || "",
+      enabled: () =>
+        !closingSmartSession && !!recipe && hasMultiplePotentialEditors(recipe),
+    });
   }
 
-  function stopHeartbeat() {
-    if (heartbeatInterval) {
-      clearInterval(heartbeatInterval);
-      heartbeatInterval = null;
+  function closeAfterUnmount(): void {
+    if (unmountClosed) return;
+    unmountClosed = true;
+    // end() ferme localement avant le réseau : destroy() ne voit plus de bail
+    // tenu/en vol et n'enfile pas de second release.
+    void lock.end();
+    lock.destroy();
+  }
+
+  async function beginSession(): Promise<void> {
+    const begun = lock.begin();
+    pendingBegin = begun;
+    let acquired: boolean;
+    try {
+      acquired = await begun;
+    } finally {
+      if (pendingBegin === begun) pendingBegin = null;
+    }
+    // Une acquisition résolue après le démontage est rendue par le bail ; la
+    // page ne décide plus rien (closeAfterUnmount s'en charge).
+    if (unmounted) return;
+    if (!acquired && lock.lease.state === "error") {
+      // Échec technique : seule la réconciliation reste possible ; le latch
+      // gèle la réaffichage tardif d'un tiers. Seul le retry le relève.
+      lockReleased = true;
     }
   }
 
-  // ============================================================================
-  // LOCK MANAGEMENT (locksService — collection `locks`)
-  // ============================================================================
+  /** Ferme la session ; le latch de page gèle toute reprise automatique. */
+  async function endHeldSession(): Promise<void> {
+    const token = lock.token();
+    if (!token || !lock.holds(token)) return;
+    lockReleased = true;
+    await lock.end();
+  }
 
-  /**
-   * Lecture initiale du verrou + souscription temps réel. L'état local
-   * `activeLock` est la seule source du badge : plus aucun aller-retour via
-   * l'index des recettes (source des releases manquées au destroy).
-   */
-  async function setupLockSubscription(): Promise<void> {
-    if (!recipeId) return;
-    const resourceId = `recipe_${recipeId}`;
-    // Lecture initiale best-effort : un échec (autocancel du SDK au remount
-    // rapide, panne passagère) ne doit pas empêcher la souscription — le
-    // temps réel fait foi pour la suite.
-    try {
-      const lock = await locksService.getLock(resourceId);
-      if (!isDestroyed && !lockReleased) activeLock = lock;
-    } catch (error) {
-      console.warn("[RecipeEditPage] Lock initial illisible:", error);
-    }
-    try {
-      const unsubscribe = await locksService.subscribeToLock(
-        resourceId,
-        (lock) => {
-          if (!isDestroyed) activeLock = lock;
-        },
-      );
-      // Le montage a été quitté pendant la souscription : ne pas laisser un
-      // abonnement orphelin derrière le composant.
-      if (isDestroyed || lockReleased) {
-        unsubscribe();
+  async function rekeySession(wasSmart: boolean): Promise<void> {
+    if (pendingBegin) {
+      try {
+        await pendingBegin;
+      } catch {
         return;
       }
-      lockUnsub = unsubscribe;
-    } catch (error) {
-      console.error("[RecipeEditPage] Erreur souscription lock:", error);
     }
-  }
-
-  async function acquireLock(): Promise<boolean> {
-    if (
-      isDestroyed ||
-      lockReleased ||
-      !recipeId ||
-      !globalState.userId ||
-      !recipe ||
-      isAcquiringLock
-    )
-      return false;
-
-    // Smart lock : aucun verrou si la recette n'a qu'un éditeur potentiel.
-    // Un event lié ouvre l'écriture à tous ses participants, non énumérables
-    // côté client — le verrou est alors obligatoire.
-    if (!hasMultiplePotentialEditors(recipe)) {
-      smartLock = true;
-      console.log("ℹ️ Verrou ignoré (éditeur unique)");
-      return true;
-    }
-
-    isAcquiringLock = true;
+    if (unmounted) return;
+    closingSmartSession = wasSmart;
     try {
-      const resourceId = `recipe_${recipeId}`;
-      // Le service renvoie TOUJOURS l'état du verrou après tentative — on le
-      // pose immédiatement : acquis ou pas, la page reflète qui détient le
-      // verrou (statusBar + canEdit), sans attendre le SSE.
-      const lock = await locksService.acquireLock(
-        resourceId,
-        globalState.userId,
-        globalState.userName || "",
-      );
-      // L'édition a été quittée pendant l'acquisition : le verrou n'a plus de
-      // propriétaire pour le libérer, il faut le rendre immédiatement.
-      if (isDestroyed || lockReleased) {
-        if (lock.userId === globalState.userId) {
-          await locksService.releaseLock(resourceId, globalState.userId);
-        }
-        return false;
-      }
-      activeLock = lock;
-
-      if (lock.userId === globalState.userId) {
-        lockedResourceId = resourceId;
-        startHeartbeat();
-        console.log(`[RecipeEditPage] Lock acquis pour ${resourceId}`);
-        return true;
-      }
-      // Verrou d'autrui : le gate bloque l'accès au formulaire.
-      return false;
-    } catch (error) {
-      if (isDestroyed || lockReleased) return false;
-      console.error("[RecipeEditPage] Erreur acquisition lock:", error);
-      // L'échec peut masquer une prise concurrente (la règle update répond
-      // 404 quand le verrou vient d'être repris par autrui) : relire l'état
-      // réel du verrou avant quoi que ce soit — le gate suivra.
-      try {
-        activeLock = await locksService.getLock(`recipe_${recipeId}`);
-      } catch {
-        toastService.error("Impossible de vérifier le verrou de la recette");
-      }
-      return false;
+      await lock.end();
     } finally {
-      isAcquiringLock = false;
-      lockSettled = true;
+      closingSmartSession = false;
     }
-  }
-
-  async function releaseLock(): Promise<void> {
-    // Une libération est définitive pour ce montage : l'événement SSE qui
-    // remet `activeLock` à null ne doit pas relancer l'acquisition.
-    lockReleased = true;
-    const resourceIdToRelease = lockedResourceId;
-    if (!resourceIdToRelease || !globalState.userId) return;
-
-    // 1. Cleanup local IMMÉDIAT (synchrone) — rend le release idempotent
-    //    quand onDestroy suit le release du save
-    stopHeartbeat();
-    lockedResourceId = null;
-
-    // 2. Release serveur ; activeLock suivra par SSE
-    try {
-      await locksService.releaseLock(resourceIdToRelease, globalState.userId);
-    } catch (error) {
-      console.error("[RecipeEditPage] Erreur libération lock:", error);
-    }
+    if (unmounted) return;
+    autoBeginConsumed = true;
+    void beginSession();
   }
 
   /**
-   * Re-cycle complet depuis le gate : désabonner le verrou, repartir du
-   * chargement (recette puis verrou puis acquisition). Le formulaire
-   * n'étant jamais rendu sans verrou résolu, tout rechargement est frais
-   * par construction — il n'existe aucun handover à chaud.
+   * Re-cycle complet depuis le gate : une nouvelle instance de bail ré-arme
+   * l'observation (T1 ne souscrit qu'une fois par instance), l'ancienne est
+   * détruite (désinscription). Le formulaire n'étant jamais rendu sans bail,
+   * tout rechargement est frais par construction.
    */
   function retryAcquisition(): void {
     if (!recipeId) return;
-    if (lockUnsub) {
-      lockUnsub();
-      lockUnsub = null;
-    }
-    stopHeartbeat();
-    lockedResourceId = null;
-    activeLock = null;
-    smartLock = false;
-    lockSettled = false;
+    lock.destroy();
+    pendingBegin = null;
+    lock = createLock();
+    lastMultiEditor = null;
+    autoBeginConsumed = false;
     lockReleased = false;
     hasBeenGated = false;
     loaded = false;
@@ -529,6 +467,10 @@
   // ============================================================================
 
   async function save(): Promise<void> {
+    // Jeton capturé avant toute écriture : un bail rendu pendant un await
+    // n'interdit plus d'écrire, même si un chemin appelle save() hors UI.
+    const token = lock.token();
+    if (!token || !lock.holds(token)) return;
     if (!allowWrite()) return;
     if (!recipe || isSaving || !globalState.userId) return;
 
@@ -549,9 +491,14 @@
       const recipeData = buildRecipeUpdatePayload(recipe, regimes);
 
       const updated = await recipesStore.updateRecipe(recipeId, recipeData);
+      if (!lock.holds(token)) {
+        console.warn("[RecipeEditPage] Bail perdu pendant la sauvegarde");
+        return;
+      }
 
-      // Libérer le verrou — la consultation n'en a plus besoin
-      await releaseLock();
+      // Libérer le verrou — la consultation n'en a plus besoin.
+      lockReleased = true;
+      await lock.end();
 
       // Réinitialiser isDirty après sauvegarde réussie en recapturant le snapshot
       initialRecipeSnapshot = createRecipeSnapshot(recipe);
@@ -610,20 +557,20 @@
   async function handleDelete(): Promise<void> {
     if (!allowWrite()) return;
     if (!recipeId) return;
+    // Le formulaire n'est rendu que sous bail : pas de bail, pas de suppression.
+    const token = lock.token();
+    if (!token || !lock.holds(token)) return;
 
     deleteError = null;
     isDeleting = true;
 
     try {
-      await deleteRecipe(
-        recipeId,
-        async () => {
-          // Libérer le verrou si on le détient
-          if (isLockedByMe) {
-            await releaseLock();
-          }
-        },
-        (error) => resolveRecipeDeleteError(error, deleteReferencingEvents),
+      // Le bail ferme avant l'écriture (smart lock : end() est un no-op réseau).
+      await endHeldSession();
+      if (unmounted) return;
+
+      await deleteRecipe(recipeId, undefined, (error) =>
+        resolveRecipeDeleteError(error, deleteReferencingEvents),
       );
 
       // Rediriger vers la liste des recettes après un court délai
@@ -824,10 +771,7 @@
   routeKey={`/recipe/${recipeId}/edit`}
   shouldProtect={() => isDirty && !isLockedByOthers}
   onLeaveWithoutSave={async () => {
-    // Libérer le lock si on le détient
-    if (isLockedByMe) {
-      await releaseLock();
-    }
+    await endHeldSession();
   }}
   message="Vous avez des modifications non sauvegardées. Voulez-vous vraiment quitter ?"
 />

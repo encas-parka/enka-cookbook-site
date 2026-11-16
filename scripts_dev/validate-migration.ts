@@ -892,21 +892,35 @@ async function checkTextReferences(): Promise<void> {
   }
 }
 
+/** Snapshots d'identité de la sortie du transform (ADR 0014). Source de vérité
+ *  unique des deux checks suivants : une nouvelle paire collection/champ s'ajoute
+ *  ici, pas dans chaque check. */
+const EMAIL_SNAPSHOT_FIELDS = [
+  { collection: "events", field: "contributors", checkEmailKey: true },
+  { collection: "products", field: "who", checkEmailKey: false },
+  { collection: "purchases", field: "who", checkEmailKey: false },
+  { collection: "event_materiel", field: "who", checkEmailKey: false },
+] as const;
+
 /** Tous les textes contenant un '@' dans un snapshot, avec leur chemin. */
-function collectAtValues(value: unknown, path: string, out: string[]): void {
+function collectEmailLikeValues(
+  value: unknown,
+  path: string,
+  out: string[],
+): void {
   if (typeof value === "string") {
     if (value.includes("@")) out.push(`${path} → "${value}"`);
     return;
   }
   if (Array.isArray(value)) {
     for (const [i, item] of value.entries()) {
-      collectAtValues(item, `${path}[${i}]`, out);
+      collectEmailLikeValues(item, `${path}[${i}]`, out);
     }
     return;
   }
   if (value && typeof value === "object") {
     for (const [key, item] of Object.entries(value)) {
-      collectAtValues(item, `${path}.${key}`, out);
+      collectEmailLikeValues(item, `${path}.${key}`, out);
     }
   }
 }
@@ -919,40 +933,110 @@ function checkNoEmailInImportSnapshots(): void {
   const errors: string[] = [];
   let checked = 0;
 
-  const inspect = (
-    collection: string,
-    field: string,
-    get: (record: any) => unknown,
-  ) => {
+  for (const { collection, field, checkEmailKey } of EMAIL_SNAPSHOT_FIELDS) {
     for (const [index, record] of loadImportFile(collection).entries()) {
-      const value = get(record);
+      const value = record[field];
       if (value === null || value === undefined) continue;
       checked++;
       const ref = record.id || record._refId || `#${index}`;
       const hits: string[] = [];
-      if (field === "contributors" && Array.isArray(value)) {
+      if (checkEmailKey && Array.isArray(value)) {
         for (const [i, entry] of value.entries()) {
           if (entry && typeof entry === "object" && "email" in entry) {
-            errors.push(
-              `${collection}/${ref}.contributors[${i}] → clé email présente`,
-            );
+            hits.push(`${field}[${i}].email → "${entry.email}" (clé présente)`);
           }
         }
       }
-      collectAtValues(value, field, hits);
+      collectEmailLikeValues(value, field, hits);
       for (const hit of hits) errors.push(`${collection}/${ref}.${hit}`);
     }
-  };
-
-  inspect("events", "contributors", (r) => r.contributors);
-  inspect("products", "who", (r) => r.who);
-  inspect("purchases", "who", (r) => r.who);
-  inspect("event_materiel", "who", (r) => r.who);
+  }
 
   addResult(
     "noEmailInImportSnapshots",
     errors.length === 0,
-    `${checked} champs inspectés sur 4 collections${errors.length > 0 ? `, ${errors.length} email(s)` : ""}`,
+    `${checked} champs inspectés sur ${EMAIL_SNAPSHOT_FIELDS.length} collections${errors.length > 0 ? `, ${errors.length} email(s)` : ""}`,
+    errors,
+  );
+}
+
+/** Un nom résolu ne doit pas disparaître du snapshot : on compare la source
+ *  Appwrite et l'artefact. Un email inconnu de la map est légitimement écarté —
+ *  la purge prime alors sur la conservation d'un libellé email. */
+function checkNamesPreservedInImportSnapshots(): void {
+  console.log("\n🧹 Check 5c: Resolved names kept in import snapshots\n");
+
+  const errors: string[] = [];
+  let checked = 0;
+  const migrationMap = loadMigrationMap();
+  const knownEmails = new Set(
+    Object.values(migrationMap.users || {})
+      .map((u: any) => u.email)
+      .filter(Boolean),
+  );
+  const resolvable = (value: unknown): boolean => {
+    if (typeof value !== "string" || !value.trim()) return false;
+    const trimmed = value.trim();
+    return !trimmed.includes("@") || knownEmails.has(trimmed);
+  };
+
+  for (const { collection, field } of EMAIL_SNAPSHOT_FIELDS) {
+    const byRefId = new Map(
+      loadImportFile(collection).map((record) => [record._refId, record]),
+    );
+    for (const source of exportRows(collection)) {
+      const refId = `aw_${source.$id}`;
+      const target = byRefId.get(refId);
+      if (!target) continue;
+      const sourceValue = source[field];
+      if (sourceValue === null || sourceValue === undefined) continue;
+      const targetValue = target[field];
+
+      if (field === "contributors" && Array.isArray(sourceValue)) {
+        const entries = Array.isArray(targetValue) ? targetValue : [];
+        for (const [i, raw] of sourceValue.entries()) {
+          let entry: any = raw;
+          if (typeof raw === "string") {
+            try {
+              entry = JSON.parse(raw);
+            } catch {
+              continue;
+            }
+          }
+          if (!entry || typeof entry !== "object" || !resolvable(entry.name))
+            continue;
+          checked++;
+          if (!entries[i] || !entries[i].name) {
+            errors.push(
+              `${collection}/${refId}.contributors[${i}].name → nom résolu absent`,
+            );
+          }
+        }
+      } else if (Array.isArray(sourceValue)) {
+        const expected = sourceValue.filter(resolvable).length;
+        const kept = Array.isArray(targetValue)
+          ? targetValue.filter((v: any) => typeof v === "string" && v.trim())
+              .length
+          : 0;
+        checked++;
+        if (kept < expected) {
+          errors.push(
+            `${collection}/${refId}.${field} → ${expected} nom(s) résolu(s) attendu(s), ${kept} présent(s)`,
+          );
+        }
+      } else if (resolvable(sourceValue)) {
+        checked++;
+        if (typeof targetValue !== "string" || !targetValue.trim()) {
+          errors.push(`${collection}/${refId}.${field} → nom résolu absent`);
+        }
+      }
+    }
+  }
+
+  addResult(
+    "namesPreservedInImportSnapshots",
+    errors.length === 0,
+    `${checked} noms résolus attendus vérifiés${errors.length > 0 ? `, ${errors.length} perte(s)` : ""}`,
     errors,
   );
 }
@@ -1406,6 +1490,7 @@ async function main() {
     await checkRefIdCoverage();
     await checkTextReferences();
     checkNoEmailInImportSnapshots();
+    checkNamesPreservedInImportSnapshots();
     await checkRecipeConvergence();
     await checkStructuralInvariants();
     await checkTeamdocsOverLimit();

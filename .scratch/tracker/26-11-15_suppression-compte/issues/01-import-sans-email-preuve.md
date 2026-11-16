@@ -60,6 +60,9 @@ pas seulement le premier.
 
 - `validate-migration.ts` échoue si `who` ou `contributors` des artefacts importés
   contiennent un `@` ;
-- les erreurs nomment la collection, le record, le chemin et la valeur, pour
-  distinguer un vrai email d'un nickname contenant `@` ;
+- les erreurs nomment la collection, le record, le chemin et la valeur — y compris
+  pour la branche « clé `email` présente », qui affiche désormais `entry.email` ;
+- `namesPreservedInImportSnapshots` échoue si un nom résoluble de la source Appwrite
+  (nom simple ou email connu de la map) n'a pas de nom correspondant dans l'artefact
+  — ces emails inconnus de la map sont légitimement écartés (décision ADR 0014) ;
 - il passe après régénération des artefacts par `2-transform-data.ts`.

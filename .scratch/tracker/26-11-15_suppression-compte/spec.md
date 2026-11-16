@@ -1,8 +1,8 @@
 # Spec — Suppression de compte, lot 1 : socle serveur
 
 Status: ready
-Source : `.scratch/tracker/backlog/26-11-14_debt_suppression-compte.md` (périmètre élargi,
-relevé du 14-11 complété par l'inventaire du 15-11).
+Source : `docs/adr/0014-suppression-de-compte.md` (décision durable ; le dossier de
+backlog d'origine a été purgé à la clôture du chantier).
 Périmètre : **serveur uniquement**. Le parcours UI est le lot 2.
 
 ## Décisions actées

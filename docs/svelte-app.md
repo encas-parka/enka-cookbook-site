@@ -89,6 +89,7 @@ Checklist « ajouter un store » :
   l'information, pas un repli.
 - Création idempotente : tout `create` d'écran porte une clé d'intention (`IntentKey`, `$lib/db-sync/intent-key`) passée au store ; la primitive `createWithIntent` en fait l'id client et relit sous la clé après un échec ambigu. La clé appartient à l'écran (`clear()` au succès), en mémoire pour les flux anodins, en `sessionStorage` pour les flux coûteux — le scope porte la cible (événement, équipe, facture), le slot l'identité de ligne (`intentSlot`), jamais sa position. Détail : `db-sync/README.md` § Seam d'idempotence de création.
 - Jamais copier de données store dans un état local — toujours `$derived`. Fichiers en kebab-case, stores en singletons importés directement.
+- Partage recette ↔ event : `lib/recipes/recipe-event-sharing.ts` est le point unique — `canEditRecipe` (miroir de l'`updateRule` : auteur, `permissionWrite`, participant d'un event lié), fork d'event (détection serveur par racine + event, label `v{n}-ev-…`, menu réécrit sous verrou), lien explicite (`eventIds` + entrée non datée), retrait (révocation immédiate), scan des events `proposition`/`confirmed` référençants. Le fork et le lien laissent remonter `ResourceLockedError` et `RecordWriteDeniedError` ; les surfaces d'action décident du message.
 - Dates de prêt (`materiel_loan.startDate`/`endDate`) : jours sans heure. Les comparer via `toInputDate` et le jour local (`todayInputDate`), jamais via `new Date("YYYY-MM-DD")` en UTC — un prêt qui se termine aujourd'hui reste en cours, il ne bascule en retard qu'au jour suivant. L'arithmétique de journée passe par `addCalendarDays`. Le statut « En retard » se lit sur `endDate` ; `expectedReturnDate` ne le supprime pas — elle pilote la disponibilité.
 - Jamais un sync (ni une écriture Dexie) déclenché depuis un `$effect` qui lit aussi ces données : cycle lecture→écriture = boucle de sync (CreateLoanModal, 22-10). Déclencheurs valides : handler, `onMount`, orchestrateur `main.ts` — ou `untrack()` + garde d'ouverture si l'effet est le point d'entrée voulu. La fraîcheur en session vient du SSE et de l'orchestrateur de resync, pas des composants.
 - Timer programmé par un `$effect` (focus différé, debounce visuel) : **retourner son `clearTimeout`** depuis l'effet — sinon il survit au démontage et, en test, tire après la destruction de `document` par jsdom (`ReferenceError` non gérée → run rouge alors que tous les tests passent). Timer armé depuis un handler : id stocké, `clearTimeout` avant ré-armement et `onDestroy`.
@@ -196,7 +197,7 @@ recalcule aucun bloqueur.
 
 ## Layout `src/lib/`
 
-`router/` (routes, guards) · `routes/` (pages) · `stores/` · `db-sync/` · `services/` (`pb-auth`, `pb-invitations`, `pb-locks`, `pb-reviews`, `pb-users`, `toast.service.svelte`) · `components/` (`ui/` + par feature) · `models/` · `types/` · `constants/` · `utils/` · `data/` · `attachments/` · `test/`.
+`router/` (routes, guards) · `routes/` (pages) · `stores/` · `db-sync/` · `services/` (`pb-auth`, `pb-invitations`, `pb-locks`, `pb-reviews`, `pb-users`, `toast.service.svelte`) · `components/` (`ui/` + par feature) · `models/` · `recipes/` (orchestration partage recette ↔ event) · `types/` · `constants/` · `utils/` · `data/` · `attachments/` · `test/`.
 
 ## Pistes
 

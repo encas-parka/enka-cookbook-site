@@ -396,6 +396,7 @@ export function makeRecipeRecord(overrides: Partial<Recettes> = {}): Recettes {
     check: true,
     preparation24h: null,
     permissionWrite: null,
+    eventIds: null,
     serveHot: false,
     lockedBy: null,
     saison: null,
@@ -404,6 +405,8 @@ export function makeRecipeRecord(overrides: Partial<Recettes> = {}): Recettes {
     status: "public" as RecipesStatusOptions,
     rootRecipeId: null,
     versionLabel: null,
+    forkReason: null,
+    forkNote: null,
     ...overrides,
   };
 }

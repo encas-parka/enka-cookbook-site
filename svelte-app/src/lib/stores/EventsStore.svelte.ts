@@ -1250,11 +1250,15 @@ export class EventsStore {
    * pas par un merge : un putaside qui l'ignorerait serait écrasé au save du
    * formulaire (draft gelé pendant toute la session d'édition).
    *
+   * Publique pour l'orchestration de partage recette (fork, lien) : elle
+   * vérifie le verrou AVANT de créer une recette, afin de ne pas laisser un
+   * fork orphelin quand la réécriture du menu serait refusée.
+   *
    * Lecture du lock impossible (réseau) → autorisé : les écritures sont
    * online-only, le push échouera de toute façon ; refuser ici transformerait
    * une panne réseau en faux « verrouillé ».
    */
-  async #assertEventUnlocked(eventId: string): Promise<void> {
+  async assertEventUnlocked(eventId: string): Promise<void> {
     let lock: Lock | null;
     try {
       lock = await locksService.getLock(`event_${eventId}`);
@@ -1282,7 +1286,7 @@ export class EventsStore {
     const event = this.#enrichedMap.get(eventId);
     if (!event) throw new Error("Événement introuvable");
 
-    await this.#assertEventUnlocked(eventId);
+    await this.assertEventUnlocked(eventId);
 
     const meals = [...event.meals];
 
@@ -1329,6 +1333,45 @@ export class EventsStore {
     }
 
     return await this.updateEvent(eventId, { meals });
+  }
+
+  /**
+   * Réécrit toutes les références de menu d'une recette vers une autre, en
+   * conservant couverts, type et flags de chaque entrée. L'écriture est un
+   * RMW de `meals` sous le verrou d'édition de l'event : un fork ne peut pas
+   * réécrire le menu pendant qu'un tiers édite l'event.
+   *
+   * Aucune référence trouvée → aucune écriture (l'appelant décide s'il doit
+   * ajouter la recette, via `addRecipeToEvent`).
+   */
+  async rewriteMealRecipeReference(
+    eventId: string,
+    fromRecipeId: string,
+    toRecipeId: string,
+  ): Promise<{ event: EnrichedEvent; replaced: number }> {
+    const event = this.#enrichedMap.get(eventId);
+    if (!event) throw new Error("Événement introuvable");
+
+    await this.assertEventUnlocked(eventId);
+
+    if (fromRecipeId === toRecipeId) return { event, replaced: 0 };
+
+    let replaced = 0;
+    const meals = event.meals.map((meal) => {
+      let mealChanged = false;
+      const recipes = meal.recipes.map((reference) => {
+        if (reference.recipeUuid !== fromRecipeId) return reference;
+        replaced++;
+        mealChanged = true;
+        return { ...reference, recipeUuid: toRecipeId };
+      });
+      return mealChanged ? { ...meal, recipes } : meal;
+    });
+
+    if (replaced === 0) return { event, replaced: 0 };
+
+    const updated = await this.updateEvent(eventId, { meals });
+    return { event: updated, replaced };
   }
 
   // =============================================================================

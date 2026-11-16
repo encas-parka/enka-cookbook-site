@@ -410,42 +410,6 @@ class RecipesStore {
     return Array.from(types).sort();
   }
 
-  async canEditRecipe(uuid: string): Promise<boolean> {
-    if (!globalState.userId) return false;
-
-    try {
-      const localRecipe = this.#rawRecipes.get(uuid);
-      if (localRecipe) {
-        return (
-          localRecipe.createdBy === globalState.userId ||
-          Boolean(
-            localRecipe.teams?.some((teamId) =>
-              globalState.userTeams.includes(teamId),
-            ),
-          )
-        );
-      }
-
-      const recipe = await this.#loadDetailFromRemote(uuid);
-      if (!recipe) return false;
-
-      return (
-        recipe.createdBy === globalState.userId ||
-        Boolean(
-          recipe.teams?.some((teamId) =>
-            globalState.userTeams.includes(teamId),
-          ),
-        )
-      );
-    } catch (err) {
-      console.error(
-        `[RecipesStore] Erreur vérification permissions ${uuid}:`,
-        err,
-      );
-      return false;
-    }
-  }
-
   /**
    * Timestamp de dernière mise à jour d'une recette (lecture réactive de
    * l'index SvelteMap). Lu depuis un $effect consommateur (ex. ProductsStore
@@ -454,6 +418,41 @@ class RecipesStore {
    */
   getRecipeUpdatedAt(uuid: string): string | undefined {
     return this.#recipesIndex.get(uuid)?.updated;
+  }
+
+  /**
+   * Record brut (JSON natif, sans parsing d'affichage) — lecture locale puis
+   * repli serveur. Sert au fork, qui recopie le contenu sans le re-sérialiser.
+   * Une row locale `status: "deleted"` (legacy) est ignorée.
+   */
+  async getRawRecipeByUuid(uuid: string): Promise<Recettes | null> {
+    const local = this.#rawRecipes.get(uuid);
+    if (local && local.status !== "deleted") return local;
+    if (!globalState.userId) return null;
+    return await this.#loadDetailFromRemote(uuid);
+  }
+
+  /**
+   * Fork existant pour le couple (racine, event) — recherche serveur : la
+   * proposition d'un fork existant doit voir ce qu'un autre client vient de
+   * créer, pas seulement le cache local. La course résiduelle entre la
+   * détection et la création est de la même classe que le get-or-create des
+   * liens de partage (assumée, ticket 03).
+   */
+  async findEventFork(
+    rootRecipeId: string,
+    eventId: string,
+  ): Promise<Recettes | null> {
+    const result = await this.#collection.list({
+      filter: [
+        "rootRecipeId = {:rootId} && eventIds ~ {:eventId}",
+        { rootId: rootRecipeId, eventId },
+      ],
+      sort: "created",
+      perPage: 10,
+    });
+    const rows = result.items as unknown as Recettes[];
+    return rows.find((row) => row.status !== "deleted") ?? null;
   }
 
   // =============================================================================

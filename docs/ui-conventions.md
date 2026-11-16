@@ -187,6 +187,25 @@ Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
   En création, `valid` suffit (le formulaire vierge est invalide).
 - **Guard sur toute surface d'édition** : `UnsavedChangesGuard` avec
   `shouldProtect` branché sur le `dirty` de l'onglet actif.
+- **Sessions d'édition de page (bail d'édition)** : dans une page d'édition
+  (recette, document d'équipe, document d'event, événement), la primitive
+  [`edit-lock.svelte.ts`](../svelte-app/src/lib/locks/edit-lock.svelte.ts)
+  (ADR 0015) porte l'**observation** de la ressource — état et nom du
+  détenteur, pour toute la vie de la page — et le **bail** de la session
+  (`begin()` / `end()` / `destroy()`), avec son heartbeat (4 min sur un TTL de
+  7 min). L'autorisation d'écrire (auteur, `permissionWrite`, RSVP, équipe)
+  reste une composition de page.
+- **Toute écriture de page exige le jeton du bail** : capturer `token()` avant
+  l'écriture et revérifier avec `holds(token)` après chaque `await` qui la
+  précède. Sans bail vivant, aucune écriture. Un échec d'acquisition ou de
+  libération est fail-closed : lecture seule, reprise explicite par `begin()`,
+  jamais de retry automatique. `end()` ferme la session localement avant le
+  réseau et rend `ReleaseOutcome` (`freed` / `reason`) ; un release réussi
+  laisse `userId=""` et `expiresAt=1970` — le record `locks` est conservé,
+  pas supprimé.
+- **L'autosave ne touche pas au bail** : elle persiste le contenu, ne
+  rafraîchit pas le verrou et ne termine pas la session d'édition. Le
+  heartbeat appartient au bail, pas au contenu.
 - **Écriture hors formulaire sur une entité verrouillable** (ex. putaside d'une
   recette vers un event) : lire le verrou d'édition
   (`locksService.getLock`) et refuser si un autre utilisateur le détient

@@ -82,7 +82,9 @@ Deux durées de vie distinctes coexistent pourtant : celle de la ressource
    401/403 → `{ok:false, reason:"denied"}` ; autre → `{ok:false,
 reason:"unknown"}`. Le log « déjà libéré » passe en niveau debug. Ce
    retour est additif : les appelants existants qui l'ignorent compilent
-   sans changement. `getLock` et `acquireLock` gardent leur contrat.
+   sans changement. Un release réussi vide `userId` et remet `expiresAt` à
+   l'époque (`1970-01-01T00:00:00.000Z`) : le record `locks` est conservé,
+   pas supprimé. `getLock` et `acquireLock` gardent leur contrat.
 9. **`end()` ferme d'abord, rend ensuite** : la génération du bail est
    refermée localement (état `idle`, jeton invalidé, heartbeat arrêté) avant
    l'appel réseau, et le `ReleaseOutcome` est rendu à l'appelant. Un release
@@ -148,3 +150,19 @@ reason:"unknown"}`. Le log « déjà libéré » passe en niveau debug. Ce
 - **Cas exclu** : l'identité (`userId`) est capturée à l'ouverture du bail ; un
   changement de compte (purge d'identité) impose un remontage du composant,
   pas une adaptation du bail en cours.
+
+## Cas exclus
+
+- L'autorisation d'écrire (auteur, `permissionWrite`, RSVP, appartenance à une
+  équipe) reste une composition de page : le bail fournit un jeton de session,
+  il ne décide pas qui peut écrire.
+- Les écritures hors formulaire sur une entité verrouillable (putaside recette
+  → event, `ResourceLockedError`, verrou illisible toléré pour une écriture
+  online-only) gardent leur propre politique ; elles n'utilisent pas le jeton
+  du bail.
+- Aucun verrou ajouté aux todos, au matériel ni aux prêts ; aucun store global
+  des verrous : la souscription par ressource reste le pattern et l'exemption
+  `locks` du registre temps réel reste ancrée dans `locksService`.
+- Ni file d'écriture hors ligne ni suppression de compte.
+- `recipes.lockedBy` (vestige d'affichage) et `events.status="locked"`
+  (legacy) ne font pas partie du contrat du bail.

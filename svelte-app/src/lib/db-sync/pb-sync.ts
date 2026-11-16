@@ -54,6 +54,7 @@ export {
   RecordNotFoundError,
   RecordReferencedError,
   RecordValidationError,
+  RecordWriteDeniedError,
   SyncBatchLimitError,
 } from "./pb-collection";
 

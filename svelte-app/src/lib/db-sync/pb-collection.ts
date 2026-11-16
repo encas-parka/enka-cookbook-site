@@ -330,6 +330,29 @@ export class RecordNotFoundError extends Error {
   }
 }
 
+/**
+ * Thrown when `update` pushes a 404 but a re-fetch finds the record still
+ * readable: the identity lost **write** access (PocketBase answers 404 to a
+ * rule-rejected update on a still-readable record — leak-protection). The
+ * local copy is preserved (rollback to the pre-write snapshot) and this error
+ * travels on the silent channel (ADR 0009 §4) — the caller must not toast it.
+ * Distinct from `RecordForbiddenError` (best-effort 403 mapping) : this one is
+ * a *verified* server state, not an HTTP classification.
+ */
+export class RecordWriteDeniedError extends Error {
+  readonly recordId: string;
+  readonly collectionId: string;
+
+  constructor(recordId: string, collectionId: string) {
+    super(
+      `Write to record "${recordId}" on "${collectionId}" was denied (record still readable)`,
+    );
+    this.name = "RecordWriteDeniedError";
+    this.recordId = recordId;
+    this.collectionId = collectionId;
+  }
+}
+
 // =============================================================================
 // DOMAIN WRITE ERRORS
 // =============================================================================
@@ -1766,12 +1789,28 @@ export function createSyncCollection<T extends PbDoc>(
       console.log(`[pb-sync] update ${collectionName}/${id}`);
       return confirmed;
     } catch (err: any) {
-      // 6. Rollback on error
       if (err?.status === 404) {
-        // Record was hard-deleted on server — le miroir local n'a plus lieu
-        // d'être (delete = hard partout depuis l'unification).
-        await table.delete(id);
-        throw new RecordDeletedError(id, collectionName);
+        // 6. Un 404 au push est ambigu : record hard-deleted côté serveur, OU
+        //    rejet de la règle d'update sur un record resté lisible (PB répond
+        //    404 par leak-protection dans les deux cas). Le re-fetch tranche.
+        try {
+          await pb.collection(collectionName).getOne(id, { requestKey: null });
+        } catch (refetchErr: any) {
+          if (refetchErr?.status === 404) {
+            // Record réellement supprimé : purge du miroir local (hard delete
+            // partout, ADR 0006) — comportement conservé.
+            await table.delete(id);
+            throw new RecordDeletedError(id, collectionName);
+          }
+          throw refetchErr;
+        }
+
+        // Record toujours lisible : perte d'accès en *écriture* seulement.
+        // Copie locale conservée (rollback au snapshot pré-écriture), erreur
+        // typée sur le canal silencieux (ADR 0009 §4) — ni purge, ni toast.
+        await table.put(current);
+        console.warn(`[pb-sync] update WRITE-DENIED ${collectionName}/${id}`);
+        throw new RecordWriteDeniedError(id, collectionName);
       }
       await table.put(current);
       console.warn(

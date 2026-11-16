@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: resolved
 Depends on: T2, T3, T4
 
 # T5 — Documentation et clôture du constat

@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: resolved
 Depends on: aucun
 
 # T1 — Primitive de bail d'édition + contrat de service

@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: resolved
 Depends on: T1 (API stabilisée par T2 de préférence)
 
 # T3 — EventEditPage sur le bail + wrapper d'id

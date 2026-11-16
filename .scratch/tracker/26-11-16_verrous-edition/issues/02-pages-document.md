@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: resolved
 Depends on: T1
 
 # T2 — Pages document (équipe + event) sur le bail

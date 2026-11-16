@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: resolved
 Depends on: T1 ; recommandé après T2 (API éprouvée sur deux pages)
 
 # T4 — RecipeEditPage sur le bail + correction du contre-exemple d'acquisition

@@ -147,12 +147,13 @@ reason:"unknown"}`. Le log « déjà libéré » passe en niveau debug. Ce
   cette contrainte demanderait une révision.
 - Apparition d'un besoin de reprise automatique après panne réseau : remet
   en cause le fail-closed de la règle 6, avec garde anti-boucle explicite.
-- **Cas exclu** : l'identité (`userId`) est capturée à l'ouverture du bail ; un
-  changement de compte (purge d'identité) impose un remontage du composant,
-  pas une adaptation du bail en cours.
 
 ## Cas exclus
 
+- L'identité (`userId`) est capturée à l'ouverture du bail ; sans identité
+  résolue, `begin()` rend `false` (y compris en smart lock) et aucun jeton
+  n'est posé. Un changement de compte (purge d'identité) impose un remontage du
+  composant, pas une adaptation du bail en cours.
 - L'autorisation d'écrire (auteur, `permissionWrite`, RSVP, appartenance à une
   équipe) reste une composition de page : le bail fournit un jeton de session,
   il ne décide pas qui peut écrire.

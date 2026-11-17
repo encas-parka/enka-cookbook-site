@@ -79,6 +79,10 @@ Checklist « ajouter un store » :
 ## Conventions
 
 - Ordre du `<script>` : imports → types → `$props()` → `$state` → `$derived` → `$effect` → fonctions.
+- Commentaires : aucun renvoi vers `.scratch/` (ticket, spec de ticket, backlog,
+  checklist) — ces fichiers sont gitignorés et supprimés en fin de run. Décrire le
+  comportement, ou pointer un document durable ; pour un ADR, identifiant et
+  motif, jamais de numéro de section (`docs/agents/adr-policy.md`).
 - Icônes : `@lucide/svelte` — taille par prop numérique `size={n}` (px) ; classes `size-*` réservées aux icônes responsive (ex. `size-4 md:size-5`).
 - Header de page : `PageHeader` (N0, L1 titre + badge + dates / L2 contexte / L3 actions), dates via `formatDateRange` — convention `docs/ui-conventions.md` § Header de page.
 - Types de matériel : source unique `getMaterielTypeConfig` (label, badge, couleurs, **icône**) + `MATERIEL_TYPE_ORDER` — jamais de mapping local. Regroupement par type : `MaterielTypeGroup` (en-tête compact desktop statique / accordéon mobile à état `openType` possédé par le parent) ; rangées de lecture d'emprunt : `LoanItemReadRow`. Vocabulaire des libellés encore double côté emprunt (`loanTypeLabel`) — finding `26-10-22_debt_labels-types-materiel` (Lane `decision-produit`).

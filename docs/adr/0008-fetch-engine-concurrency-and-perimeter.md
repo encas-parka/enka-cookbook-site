@@ -43,48 +43,32 @@ Deux décisions annexes en dépendent : le curseur est un repère haut qui peut 
 
 ## Décision
 
-1. **File sérialisée par collection et par scope**, dans la lib, couvrant
-   `initialFetch`, `revalidate` et `resetCursor`. Les gates de stores sont retirés :
-   rejoindre et mettre en file sont deux sémantiques incompatibles, et seule la file
-   empêche un full d'être annulé par un delta.
-2. **Génération d'identité par collection.** `clearLocal()` l'incrémente
-   synchroniquement avant toute opération Dexie ; `runFetch` la capture au départ et la
-   revérifie **dans la transaction d'écriture**, avant tout upsert, purge ou curseur.
-   Génération changée : transaction abandonnée, aucune écriture. Même vérification dans
-   le handler SSE. Un `AbortController` reste possible pour la bande passante, jamais
-   comme garantie.
-3. **Upsert conditionnel.** Un record **strictement** plus vieux que la copie locale est
-   ignoré (`existing.updated > incoming.updated`). L'égalité passe : le replay frontière
-   `>=` de l'ADR 0001 est préservé, une mutation à la même milliseconde est écrite — sauf
-   quand la copie locale porte une révision locale (`_rev > 0`) : elle affiche une écriture
-   optimiste non confirmée, que le replay frontière écraserait avec les champs serveur
-   (ADR 0009 §3). Le curseur avance quand même, il se calcule sur la réponse.
-4. **Précédence de la tombstone.** Dans la transaction d'écriture, les tombstones de la
-   collection cible sont lues et les upserts de leurs ids sont ignorés. Une tombstone
-   écrite après le début de la transaction est appliquée par le drain après le commit
-   (Dexie sérialise). Le miroir `deletions` est la source : une tombstone reçue en direct
-   y est inscrite **avant** la purge de sa cible, sinon une réponse de fetch en vol ne la
-   verrait pas. Le handler temps réel applique les deux règles sans transaction
-   englobante (le teardown d'identité doit pouvoir s'intercaler) : il relit les tombstones
-   après son écriture et annule la ligne si l'une s'est couchée entre-temps.
-5. **Curseur monotone.** `max(existant, capToClientClock(maxUpdated(records)))`, écrit
-   dans la même transaction. Un recul est toujours sûr mais jamais utile. `resetCursor`
-   et `clearLocal` restent des **suppressions** de curseur, non concernées.
-6. **Périmètre de reconcile déclaré par l'appel de fetch** (`reconcileFilter`), avec la
-   **même** valeur de borne que l'`epochFilter`. Seules les rows qui satisfont le
-   prédicat sont purgeables. La règle d'ADR 0006 devient : on ne purge que dans le
-   périmètre réellement interrogé.
-7. **Un déclencheur arrivé pendant une passe de resync est rejoué une fois** (raison la
-   plus récente, `forceReconnect` en OU). Un déclencheur arrivé pendant le rejeu est
-   droppé : borne à deux passes, pas de boucle `PB_CONNECT`.
-8. **Deux exceptions assumées au moteur.** `recipes` reçoit un `sessionCursor` : full au
-   début de session + TTL 24 h, `reconcile` actif, pour rattraper les suppressions
-   publiques qu'un visiteur ne peut pas lire dans `deletions` (règle serveur
-   authentifiée). `teams` reste synchée à la main (full + purge Dexie + relance sur
-   `team_left`/`team_joined`) : en faire un participant du moteur exigerait un hook
-   `transform`record brut → forme enrichie, qui n'existe pas.
+Huit règles, choisies contre les quatre défauts ci-dessus. Leur formulation
+opérante — formules, ordre des lectures, cas limites — vit dans le README cité en
+tête : cet ADR enregistre le choix et sa raison, pas la manière. La numérotation
+fait partie du contrat : le code et les ADR voisins citent « ADR 0008 §n ».
 
-> **Post-scriptum (07-11-2026).** L'exception « `teams` synchée à la main » est
+1. **File sérialisée par collection et par scope**, en remplacement du gate qui
+   joint : rejoindre et mettre en file sont deux sémantiques incompatibles, et un
+   full avalé par un delta ne remplit pas sa fonction.
+2. **Génération d'identité par collection**, vérifiée **dans la transaction
+   d'écriture** : une réponse peut être déjà reçue et en cours de traitement, donc
+   le dernier point avant d'écrire est le seul qui garantisse.
+3. **Upsert conditionnel** : strictement plus vieux = ignoré ; l'égalité passe
+   (replay frontière de l'ADR 0001), sauf quand la copie locale porte un `_rev`
+   non confirmé qu'un écrasement par les champs serveur ferait mentir.
+4. **Précédence de la tombstone** : un id du miroir `deletions` n'est jamais
+   réinséré, y compris par une réponse de fetch en vol qui ne l'aurait pas vue.
+5. **Curseur monotone** : un recul serait sûr mais jamais utile ; `resetCursor` et
+   `clearLocal` restent des suppressions.
+6. **Périmètre de reconcile déclaré par l'appelant**, aligné sur l'`epochFilter` :
+   une purge ne retire que ce que la passe a réellement interrogé.
+7. **Un déclencheur de resync arrivé pendant une passe est rejoué une fois**,
+   jamais bouclé : borne à deux passes, pas de boucle `PB_CONNECT`.
+8. **`recipes` est l'unique exception assumée au moteur** (`sessionCursor`, TTL
+   24 h) : son grant est public, ses suppressions ne le sont pas.
+
+> **Amendement 07-11-2026.** L'exception « `teams` synchée à la main » est
 > levée par l'ADR 0012 : `teams` est un participant ordinaire de
 > `createSyncCollection` (table brute `db.teams`, `sessionCursor: true`,
 > `reconcile` par défaut). Le hook `transform` supposé nécessaire ne l'est pas —
@@ -118,15 +102,9 @@ Deux décisions annexes en dépendent : le curseur est un repère haut qui peut 
   suppression survenue pendant une longue session visiteur attend le TTL ou le boot.
 - Coûts assumés : un full `recipes` par session, une lecture de tombstones par fetch, et
   la sérialisation de deux fetchs d'une même collection (un full lent retarde un delta).
-- `teams` reste une mécanique à part, à répliquer à la main à chaque évolution du
-  moteur.
 - Le curseur monotone ferme le recul par une passe (une réponse de records anciens
   n'abaisse plus le repère), au prix du cas hérité : un curseur déjà au-dessus de
   l'horloge courante n'est plus guéri par un full — la garde anti-poison d'ADR 0001 §5
-  agit à l'écriture, pas au rattrapage. La sortie est la primitive
-  `resetCursor(scopeKey?)` de la collection, exposée au niveau store par la capacité
-  `resetCursorAndSync` du registre pour `events`, `teamdocs` et `materiel` /
-  `materiel_loan` (`teams` refait un full, sans curseur) ; `products`, `purchases`,
-  `recipes` et les collections event-scoped n'ont **pas** de reset ciblé — leur
-  guérison passe par une purge d'identité (`clearLocal`). Dette assumée : aucun reset
-  générique n'est exposé.
+  agit à l'écriture, pas au rattrapage. La sortie est `resetCursor`, exposé par la
+  capacité `resetCursorAndSync` ; la couverture par collection et la dette (aucun reset
+  générique) sont dans le README.

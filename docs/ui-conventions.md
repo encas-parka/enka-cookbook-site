@@ -126,9 +126,6 @@ rangées, jamais une carte.
 Listes top-level : le titre reste porté par le chrome (navbar/onglets), pas de
 header N0 — archétype distinct.
 
-Déjà migrés : `LoanEditPage`, `EventProductsPage`, `EventRecipesPage`,
-`EventEditPage`, `EventDocumentsPage`, `EventTodosPage`, `EventMaterielPage`.
-
 ## Geste retour
 
 Un composant, posé au-dessus du titre de la page :
@@ -159,16 +156,6 @@ Un composant, posé au-dessus du titre de la page :
   contextuelles (ex. « Annuler la réservation ») restent près de leur
   contexte, dans la page.
 
-À migrer vers cette convention : `LoanReturnPage`
-(retours ad-hoc à uniformiser ou retirer — `LoanReturnPage` est peut-être
-une route morte, doublon de l'onglet retour du dossier emprunt),
-`RecipeDetailPage` (consultation, secondaire). À trancher : `EventCreatePage`,
-`EventDocumentCreatePage`, `EventDocumentEditPage` (chrome event — drill-in
-interne → back, sinon chrome d'onglets suffit).
-
-Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
-`CreateDocumentPage`, `EditDocumentPage`, `EventListPage`.
-
 ## Formulaires d'édition
 
 - **`dirty` en `$derived`** : signature JSON de l'état vs `baseline`
@@ -187,25 +174,15 @@ Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
   En création, `valid` suffit (le formulaire vierge est invalide).
 - **Guard sur toute surface d'édition** : `UnsavedChangesGuard` avec
   `shouldProtect` branché sur le `dirty` de l'onglet actif.
-- **Sessions d'édition de page (bail d'édition)** : dans une page d'édition
-  (recette, document d'équipe, document d'event, événement), la primitive
-  [`edit-lock.svelte.ts`](../svelte-app/src/lib/locks/edit-lock.svelte.ts)
-  (ADR 0015) porte l'**observation** de la ressource — état et nom du
-  détenteur, pour toute la vie de la page — et le **bail** de la session
-  (`begin()` / `end()` / `destroy()`), avec son heartbeat (4 min sur un TTL de
-  7 min). L'autorisation d'écrire (auteur, `permissionWrite`, RSVP, équipe)
-  reste une composition de page.
-- **Toute écriture de page exige le jeton du bail** : capturer `token()` avant
-  l'écriture et revérifier avec `holds(token)` après chaque `await` qui la
-  précède. Sans bail vivant, aucune écriture. Un échec d'acquisition ou de
-  libération est fail-closed : lecture seule, reprise explicite par `begin()`,
-  jamais de retry automatique. `end()` ferme la session localement avant le
-  réseau et rend `ReleaseOutcome` (`freed` / `reason`) ; un release réussi
-  laisse `userId=""` et `expiresAt=1970` — le record `locks` est conservé,
-  pas supprimé.
-- **L'autosave ne touche pas au bail** : elle persiste le contenu, ne
-  rafraîchit pas le verrou et ne termine pas la session d'édition. Le
-  heartbeat appartient au bail, pas au contenu.
+- **Bail d'édition** : une page d'édition (recette, document d'équipe, document
+  d'event, événement) écrit sous un bail
+  ([`edit-lock.svelte.ts`](../svelte-app/src/lib/locks/edit-lock.svelte.ts)).
+  Toute écriture capture `token()` avant et revérifie `holds(token)` après
+  chaque `await` qui la précède : sans bail vivant, aucune écriture. Un échec
+  d'acquisition ou de libération est fail-closed — lecture seule, reprise
+  explicite par `begin()`, jamais de reprise automatique. L'autosave persiste
+  le contenu et ne touche pas au bail. Contrat complet (observation,
+  génération, file sérialisée, heartbeat, `ReleaseOutcome`) : ADR 0015.
 - **Écriture hors formulaire sur une entité verrouillable** (ex. putaside d'une
   recette vers un event) : lire le verrou d'édition
   (`locksService.getLock`) et refuser si un autre utilisateur le détient
@@ -226,6 +203,14 @@ Déjà migrées : `LoanEditPage`, `RecipeEditPage`, `RecipeCreatePage`,
   serait un échec garanti (`canEdit` / `canUserEdit` des cartes matériel, page
   affiche d'event, autosave d'un document). C'est le seul usage légitime de
   `isOnline()` dans un `$derived`.
+- **Exception : marqueur personnel à file dédiée.** Un geste qui ne touche
+  qu'à une donnée d'identité — typiquement un favori de recette — n'appelle pas
+  `allowWrite()` : l'état local est la source de vérité jusqu'au rejouage, et
+  une file idempotente propre au marqueur porte l'opération au retour réseau.
+  Ce régime reste hors moteur de sync, sans verrou ni écriture collaborative.
+  La convergence est assumée aux points de resynchronisation (boot, login,
+  refresh du jeton, TTL), sans signal UI intermédiaire. Il ne s'étend à aucune
+  entité partagée (recette, event, matériel, emprunt).
 - **« Hors ligne » = le réseau local, pas le serveur.** `isOnline()` lit
   l'évidence réseau de `presence` (propriétaire unique de la connectivité,
   cf. [GLOSSARY.md](../GLOSSARY.md) § Connectivité). Un serveur injoignable ne
@@ -433,19 +418,18 @@ repères de lisibilité, à confronter à l'écran.
 
 ### Dette connue
 
-Six dialectes coexistent, à migrer **au contact** plutôt qu'en passe globale :
+Trois dialectes de surface coexistent encore, à migrer **au contact** plutôt
+qu'en passe globale :
 
-| Dialecte                                       | Où                                            | Cible                                               |
-| ---------------------------------------------- | --------------------------------------------- | --------------------------------------------------- |
-| `card bg-base-100` + `shadow-xl`, sans bordure | `RecipeHeaderForm`, `RecipePrepaForm`         | N1                                                  |
-| `card` + `border-base-200` + `shadow-sm/xl`    | listes (`LoanCard`, `RecipeCard`, `TeamCard`) | N1 (`border-line`)                                  |
-| creux `base-200/60` + rangées `base-100`       | emprunts                                      | N2 / N3                                             |
-| `fieldset bg-base-100/50` + légende pastille   | `EventEditPage`                               | variante explicite                                  |
-| `bg-base-300` en regroupement                  | `RecipeIngredientsEditor` (catégories)        | N2                                                  |
-| variante de surface implicite                  | `EventListPage`, pages documents              | `variant="row"` au contact ; défaut `card` conservé |
+- `card` + `border-base-200` sans `border-line` sur les listes — 1.06:1, la
+  bordure ne se voit pas ;
+- `bg-base-300` en regroupement d'items, là où le canon est N2 ;
+- `fieldset` teinté (`bg-base-100/50`) avec légende pastille, là où la variante
+  `surface` ou `séparateur` doit être explicite.
 
-Première surface migrée : `DashboardPage` et ses cartes (`ActionCard`,
-`TeamDashboardCard`). Le dashboard personnel est une N1 unique
+### Dashboard
+
+Le dashboard personnel est une N1 unique
 (`DashboardActivityCard`) avec un en-tête `h2` « Vos activités » et un lien
 « Mon compte » vers `/dashboard/user` ; ses sections N2 sont en `h3` :
 événements en pleine largeur, puis documents récents et recettes en deux
@@ -536,5 +520,5 @@ qui gagne une aide suit cette convention.
 | `defaultOpen` | `false`                            | état initial                               |
 | `class`       | —                                  | placement et couleur d'ombre uniquement    |
 
-Pages équipées : `EventProductsPage`, `EventMaterielPage`, `EventEditPage`,
-`MaterielPage` et `LoansPage`.
+En usage `inline`, dans une modale ou une section dense : `GroupPurchaseModal`,
+`StockManager`.

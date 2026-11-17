@@ -2,7 +2,7 @@
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
   import type { RecipeForDisplay } from "$lib/types/recipes.types";
   import RecipeRegimeBadges from "$lib/components/recipes/RecipeRegimeBadges.svelte";
-  import { Printer, Users } from "@lucide/svelte";
+  import { Bookmark, Printer, Users } from "@lucide/svelte";
   import RecipeIngredientsList from "$lib/components/recipes/RecipeIngredientsList.svelte";
   import RecipePreparation from "$lib/components/recipes/RecipePreparation.svelte";
   import RecipeAlerts from "$lib/components/recipes/RecipeAlerts.svelte";
@@ -43,9 +43,19 @@
     recipeEditHref,
   } from "$lib/recipes/recipe-links";
   import { formatDateRange } from "$lib/utils/date-helpers";
+  import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
 
   // ✅ sv-router : les params sont accessibles via route.params
   let recipeId = $derived(route.params.uuid);
+  let isFavorite = $derived(recipeId ? favoritesStore.has(recipeId) : false);
+  let favoriteLabel = $derived(
+    isFavorite ? "Retirer des favoris" : "Ajouter aux favoris",
+  );
+  let favoriteTitle = $derived(
+    favoritesStore.hasPending
+      ? `${favoriteLabel} — en attente de synchronisation`
+      : favoriteLabel,
+  );
 
   // Contexte event : la fiche ouverte depuis un event garde ses repères.
   const eventContextId = $derived(readEventContextId());
@@ -300,6 +310,27 @@
                 <div class="text-primary text-lg font-medium print:text-sm">
                   {recipeDetails.versionLabel}
                 </div>
+              {/if}
+
+              {#if globalState.isAuthenticated}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-circle btn-sm shrink-0 print:hidden"
+                  class:text-primary={isFavorite}
+                  data-role="favorite-toggle"
+                  aria-label={favoriteTitle}
+                  aria-pressed={isFavorite}
+                  title={favoriteTitle}
+                  onclick={() => {
+                    if (recipeId) void favoritesStore.toggle(recipeId);
+                  }}
+                >
+                  <Bookmark
+                    size={20}
+                    class={isFavorite ? "fill-current" : ""}
+                    aria-hidden="true"
+                  />
+                </button>
               {/if}
             </div>
 

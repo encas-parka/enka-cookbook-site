@@ -14,19 +14,10 @@
   import BadgeList from "$lib/components/ui/BadgeList.svelte";
   import { globalState } from "../../stores/GlobalState.svelte";
   import CheckboxBadge from "../ui/CheckboxBadge.svelte";
-
-  interface Filters {
-    categories: string[];
-    regimes: string[];
-    temperature: string;
-    cuisson: string;
-    saison: string;
-    testedStatus: "all" | "tested" | "untested";
-    ingredients: string[];
-  }
+  import type { RecipeListFilters } from "$lib/types/recipe-filters";
 
   interface Props {
-    filters: Filters;
+    filters: RecipeListFilters;
     disabled?: boolean;
     availableCategories: string[];
     availableRegimes: string[];
@@ -88,6 +79,23 @@
     tabindex="-1"
     aria-hidden="true"
   ></button>
+
+  {#if globalState.isAuthenticated}
+    <div class="mb-4">
+      <CheckboxBadge
+        checked={filters.favorites}
+        label="Mes favoris"
+        value="favorites"
+        color="primary"
+        title="N'afficher que mes recettes favorites"
+        onchange={() => {
+          filters.favorites = !filters.favorites;
+          filters = { ...filters };
+        }}
+        {disabled}
+      />
+    </div>
+  {/if}
 
   <div class="mb-4 flex items-center justify-between">
     <h4 class="text-lg font-bold">Filtres</h4>

@@ -517,6 +517,7 @@ export type UsersRecord = {
 	created: IsoAutoDateString
 	email: string
 	emailVisibility?: boolean
+	favorites?: RecordIdString[]
 	id: string
 	name?: string
 	notifyRecipeReviews?: boolean
@@ -613,11 +614,11 @@ export type CollectionResponses = {
 
 type ProcessCreateAndUpdateFields<T> = Omit<{
 	// Omit AutoDate fields
-	[K in keyof T as Extract<T[K], IsoAutoDateString> extends never ? K : never]: 
+	[K in keyof T as Extract<T[K], IsoAutoDateString> extends never ? K : never]:
 		// Convert FileNameString to File
-		T[K] extends infer U ? 
-			U extends (FileNameString | FileNameString[]) ? 
-				U extends any[] ? File[] : File 
+		T[K] extends infer U ?
+			U extends (FileNameString | FileNameString[]) ?
+				U extends any[] ? File[] : File
 			: U
 		: never
 }, 'id'>

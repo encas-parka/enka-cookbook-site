@@ -5,12 +5,12 @@ import {
   getCurrentUser,
   logout as pbLogout,
   onAuthChange,
-  refreshAuthToken,
   type PBAuthUser,
 } from "../services/pb-auth";
 import { teamsStore } from "./TeamsStore.svelte";
 import { eventsStore } from "./EventsStore.svelte";
 import { syncFreshnessStore } from "./SyncFreshnessStore.svelte";
+import { favoritesStore } from "./FavoritesStore.svelte";
 import {
   db,
   presence,
@@ -92,7 +92,9 @@ export const sessionOrchestrator = new SessionOrchestrator({
     void syncFreshnessStore.recordPassWithCache(outcome, lastSyncAt);
   },
   isAuthenticated: () => globalState.isAuthenticated,
-  refreshAuthToken: () => refreshAuthToken(),
+  // Les ops favoris en file sont rejouées avant tout refresh serveur,
+  // sinon le record reçu écraserait l'état optimiste local.
+  refreshAuthToken: () => favoritesStore.refreshAfterDrain(),
   // Signaux SSE possédés par le cycle de vie de session (ADR 0007 §1) :
   // `startSession` les ouvre, `endSession` les ferme. Idempotent — un boot
   // qui précède un login ne re-souscrit pas PB_CONNECT.

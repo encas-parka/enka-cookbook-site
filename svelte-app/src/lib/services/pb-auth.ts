@@ -27,6 +27,12 @@ export interface PBAuthUser {
    * Portée par le record de session : la page compte l'affiche sans fetch.
    */
   notifyRecipeReviews: boolean;
+  /**
+   * Favoris personnels (ids de recettes) portés par le record `users`.
+   * Donnée d'identité hors moteur de sync : source = `pb.authStore.record`.
+   * Optionnel car absent d'un record antérieur à la migration.
+   */
+  favorites?: string[];
 }
 
 // =============================================================================
@@ -47,6 +53,9 @@ function normalizeUser(record: Record<string, unknown>): PBAuthUser {
     // Absent d'un record antérieur à la migration : le défaut du schéma est
     // `false`, la valeur affichée est donc juste sans fetch supplémentaire.
     notifyRecipeReviews: Boolean(record.notifyRecipeReviews),
+    favorites: Array.isArray(record.favorites)
+      ? (record.favorites as string[])
+      : undefined,
   };
 }
 

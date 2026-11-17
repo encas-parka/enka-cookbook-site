@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
   import { p } from "$lib/router";
-  import { Star } from "@lucide/svelte";
+  import { Bookmark, Star } from "@lucide/svelte";
   import RecipeRegimeBadges from "./RecipeRegimeBadges.svelte";
   import { getTypeDisplay } from "$lib/utils/recipeUtils";
   import { globalState } from "@/lib/stores/GlobalState.svelte";
   import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
+  import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
 
   interface Props {
     recipe: RecipeIndexEntry;
@@ -32,6 +33,11 @@
       notes: `${stats.ratingCount} note${stats.ratingCount > 1 ? "s" : ""}`,
     };
   });
+
+  // Marqueur personnel : absent pour un visiteur, display-only (jamais cliquable).
+  const showFavorite = $derived(
+    globalState.isAuthenticated && favoritesStore.has(recipe.id),
+  );
 </script>
 
 <a
@@ -128,6 +134,17 @@
     <!-- Badges -->
     <div class="ms-auto flex flex-col justify-end gap-2">
       <div class=" flex flex-wrap justify-end gap-1 sm:pt-1">
+        {#if showFavorite}
+          <span
+            class="badge bg-cream text-primary gap-1"
+            role="img"
+            data-role="recipe-favorite"
+            title="Dans mes favoris"
+            aria-label="Recette dans mes favoris"
+          >
+            <Bookmark size={12} class="fill-current" aria-hidden="true" />
+          </span>
+        {/if}
         {#if ratingBadge}
           <span
             class="badge bg-cream gap-1 text-orange-700"

@@ -447,9 +447,11 @@ Six dialectes coexistent, à migrer **au contact** plutôt qu'en passe globale :
 Première surface migrée : `DashboardPage` et ses cartes (`ActionCard`,
 `TeamDashboardCard`). Le dashboard personnel est une N1 unique
 (`DashboardActivityCard`) avec un en-tête `h2` « Vos activités » et un lien
-« Mon compte » vers `/dashboard/user` ; ses trois sections N2 sont en `h3` :
+« Mon compte » vers `/dashboard/user` ; ses sections N2 sont en `h3` :
 événements en pleine largeur, puis documents récents et recettes en deux
-colonnes. `ExternalEventsCard`, `LatestRecipesCard` et `DocQuickAccess` sont des
+colonnes, plus une troisième colonne « Vos favoris » pour une identité avec
+compte (`LatestFavoritesCard`, absente pour un visiteur). `ExternalEventsCard`,
+`LatestRecipesCard`, `LatestFavoritesCard` et `DocQuickAccess` sont des
 contenus de section, pas des cartes. `DocQuickAccess` sans `teamId` liste les
 documents de toutes les équipes et affiche le contexte (événement / équipe) en
 badge. `EventCard` expose une variante `row` (N3), un mode `compact` pour les
@@ -490,9 +492,7 @@ qui gagne une aide suit cette convention.
   échéant, la carte de synthèse (titre, stats, onglets, documents) et avant le
   contenu. Si une barre d'actions primaires ouvre le contenu, l'aide se pose
   juste après elle.
-- **`variant="page"`** : N1 sans bordure, `bg-base-100` + `shadow` ; l'appelant
-  choisit la couleur, `shadow-info` pour l'aide. L'ombre colorée est le signal
-  de découvrabilité, comme `shadow-accent` sur les cartes de documents. Elle
+- **`variant="page"`** : N1 sans bordure, `bg-base-100`. Elle
   ne doit **jamais** être imprimée : le composant porte `print:hidden`.
 - **`variant="inline"`** : N2 `bg-base-200`, sans ombre, pour une aide dans une
   modale ou une section dense (stock, achat groupé).

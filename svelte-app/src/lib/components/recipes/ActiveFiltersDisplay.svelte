@@ -1,26 +1,15 @@
 <script lang="ts">
   import { getTypeLabel } from "$lib/utils/recipeUtils";
+  import type { RecipeListFilters } from "$lib/types/recipe-filters";
 
   /**
    * Compteur de résultats — seul élément de l'ancien `ActiveFiltersDisplay`
    * resté hors de la barre d'actions. Les filtres actifs supprimables vivent
    * désormais dans `ListActionBar` via `ActiveFilterChips`.
    */
-  interface Filters {
-    categories: string[];
-    regimes: string[];
-    temperature: string;
-    cuisson: string;
-    saison: string;
-    testedStatus: "all" | "tested" | "untested";
-    ingredients: string[];
-    typeR: string;
-    scope: "all" | "mine" | "drafts";
-  }
-
   interface Props {
     searchQuery: string;
-    filters: Filters;
+    filters: RecipeListFilters;
     resultCount: number;
   }
 
@@ -34,7 +23,8 @@
       filters.cuisson !== "" ||
       filters.saison !== "" ||
       filters.testedStatus !== "all" ||
-      filters.typeR !== "",
+      filters.typeR !== "" ||
+      filters.favorites,
   );
 
   const typeRLabel = $derived(

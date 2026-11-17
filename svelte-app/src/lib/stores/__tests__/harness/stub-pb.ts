@@ -948,7 +948,27 @@ export class FakePocketBase {
     token: "",
     record: null as PbRecord | null,
     isValid: false,
+    // Le SDK réel notifie `onChange` sur save/clear et sur l'event `storage`
+    // cross-tab. Le miroir minimal expose maintenant ces trois méthodes pour
+    // que les stores apps qui s'y abonnent (FavoritesStore) puissent être
+    // importés par n'importe quel test sans plantage au chargement du module.
+    save: (token: string, record: PbRecord | null) => {
+      this.authStore.token = token;
+      this.authStore.record = record;
+      this.authStore.isValid = Boolean(token);
+      for (const cb of [...this.#authListeners]) cb(token, record);
+    },
+    clear: () => {
+      this.authStore.save("", null);
+    },
+    onChange: (cb: (token: string, record: PbRecord | null) => void) => {
+      this.#authListeners.add(cb);
+      return () => {
+        this.#authListeners.delete(cb);
+      };
+    },
   };
+  #authListeners = new Set<(token: string, record: PbRecord | null) => void>();
 
   /** Garde d'écriture : validation + vue sur le store (ou l'ombre d'un batch). */
   #writeGuard(shadow?: Map<string, PbRecord[]>): WriteGuard {

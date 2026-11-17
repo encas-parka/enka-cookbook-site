@@ -1,0 +1,186 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * Liste des recettes — filtre « favoris » (ADR 0004).
+ * La page réelle est montée avec un catalogue contrôlé et les cartes stubées :
+ * les assertions portent sur l'intersection favoris × scope, sa persistance en
+ * recherche fuzzy, le paramètre URL et le chip supprimable.
+ */
+
+import { vi } from "vitest";
+
+const listHarness = vi.hoisted(() => ({
+  params: new URLSearchParams(),
+  pathname: "/recipe",
+}));
+
+vi.mock("$lib/router", () => ({
+  get searchParams() {
+    return listHarness.params;
+  },
+  get route() {
+    return { pathname: listHarness.pathname, params: {} };
+  },
+  navigate: vi.fn(),
+  p: (path: string) => path,
+}));
+
+vi.mock("$lib/stores/GlobalState.svelte", async () => {
+  const { favState } =
+    await import("$lib/stores/__tests__/harness/favorites-store-stub.svelte");
+  return {
+    globalState: {
+      get isAuthenticated() {
+        return favState.authenticated;
+      },
+      get userId() {
+        return "u1";
+      },
+      userName: "Test",
+      isDesktop: true,
+      isMobile: false,
+    },
+  };
+});
+
+vi.mock("$lib/stores/FavoritesStore.svelte", async () => {
+  const stub =
+    await import("$lib/stores/__tests__/harness/favorites-store-stub.svelte");
+  return { favoritesStore: stub.favoritesStore };
+});
+
+vi.mock("$lib/stores/RecipesStore.svelte", () => ({
+  recipesStore: {
+    isInitialized: true,
+    count: 3,
+    syncFailed: false,
+    loading: false,
+    retry: vi.fn(),
+    getAllRecipes: () => [
+      {
+        id: "r1",
+        title: "Favori test",
+        createdBy: "u1",
+        draft: false,
+        ingredients: [],
+        categories: [],
+      },
+      {
+        id: "r2",
+        title: "Autre chose",
+        createdBy: "u1",
+        draft: false,
+        ingredients: [],
+        categories: [],
+      },
+      {
+        id: "r3",
+        title: "Favori test deux",
+        createdBy: "u2",
+        draft: false,
+        ingredients: [],
+        categories: [],
+      },
+    ],
+  },
+}));
+
+vi.mock("$lib/stores/RecipeDataStore.svelte", () => ({
+  recipeDataStore: { isInitialized: true, ingredientNames: [] },
+}));
+vi.mock("$lib/stores/RecipeStatsStore.svelte", () => ({
+  recipeStatsStore: {
+    ensureLoaded: vi.fn(),
+    get: () => undefined,
+    error: null,
+  },
+}));
+vi.mock("$lib/stores/NavBarStore.svelte", () => ({
+  navBarStore: { setConfig: vi.fn() },
+}));
+vi.mock("$lib/components/recipes/RecipeCard.svelte", async () => {
+  const { default: Stub } =
+    await import("$lib/stores/__tests__/harness/RecipeCardStub.svelte");
+  return { default: Stub };
+});
+vi.mock("$lib/components/recipes/RecipeFilters.svelte", async () => {
+  const { default: Stub } =
+    await import("$lib/stores/__tests__/harness/RecipeFiltersStub.svelte");
+  return { default: Stub };
+});
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { flushSync } from "svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import {
+  favState,
+  ensureFreshMock,
+} from "$lib/stores/__tests__/harness/favorites-store-stub.svelte";
+import RecipesListPage from "../RecipesListPage.svelte";
+import { globalState } from "$lib/stores/GlobalState.svelte";
+
+const renderedIds = (target: HTMLElement) =>
+  [...target.querySelectorAll("[data-recipe]")].map((el) =>
+    el.getAttribute("data-recipe"),
+  );
+
+describe("RecipesListPage — filtre favoris", () => {
+  beforeEach(() => {
+    listHarness.params = new URLSearchParams();
+    listHarness.pathname = "/recipe";
+    favState.authenticated = true;
+    favState.isFavorite = false;
+    favState.favoriteIds = ["r1", "r3"];
+    ensureFreshMock.mockClear();
+  });
+  afterEach(() => cleanupSvelte());
+
+  it("favorites=1 filtre les cartes et rend un chip supprimable", () => {
+    listHarness.params.set("favorites", "1");
+    const target = mountSvelte(RecipesListPage);
+    flushSync();
+
+    expect(renderedIds(target)).toEqual(["r1", "r3"]);
+    expect(target.textContent).toContain("Mes favoris");
+  });
+
+  it("le filtre reste actif en recherche fuzzy", () => {
+    listHarness.params.set("favorites", "1");
+    listHarness.params.set("q", "favori");
+    const target = mountSvelte(RecipesListPage);
+    flushSync();
+
+    expect(renderedIds(target)).toEqual(["r1", "r3"]);
+  });
+
+  it("s'intersecte avec le scope « mes recettes »", () => {
+    listHarness.pathname = "/recipe/my";
+    listHarness.params.set("favorites", "1");
+    const target = mountSvelte(RecipesListPage);
+    flushSync();
+
+    expect(target.querySelector('[aria-current="page"]')?.textContent).toBe(
+      "Mes recettes",
+    );
+    expect(globalState.userId).toBe("u1");
+    expect(renderedIds(target)).toEqual(["r1"]);
+  });
+
+  it("un visiteur ignore favorites=1 et n'appelle pas ensureFresh", () => {
+    favState.authenticated = false;
+    listHarness.params.set("favorites", "1");
+    const target = mountSvelte(RecipesListPage);
+    flushSync();
+
+    expect(renderedIds(target)).toContain("r2");
+    expect(ensureFreshMock).not.toHaveBeenCalled();
+  });
+
+  it("appelle ensureFresh une fois au montage pour un compte", () => {
+    mountSvelte(RecipesListPage);
+    flushSync();
+    expect(ensureFreshMock).toHaveBeenCalledTimes(1);
+  });
+});

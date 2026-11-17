@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
+  import type { RecipeListFilters } from "$lib/types/recipe-filters";
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
   import RecipeFilters from "$lib/components/recipes/RecipeFilters.svelte";
   import ActiveFiltersDisplay from "$lib/components/recipes/ActiveFiltersDisplay.svelte";
@@ -16,6 +17,7 @@
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
+  import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
   import { filterRecipesForViewer, getTypeLabel } from "$lib/utils/recipeUtils";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { PlusIcon } from "@lucide/svelte";
@@ -25,21 +27,17 @@
   import { flip } from "svelte/animate";
   import fuzzysort from "fuzzysort";
 
-  // État des filtres
-  interface Filters {
-    categories: string[];
-    regimes: string[];
-    temperature: string;
-    cuisson: string;
-    saison: string;
-    testedStatus: "all" | "tested" | "untested";
-    ingredients: string[];
-    typeR: string;
-    scope: "all" | "mine" | "drafts";
-  }
-
+  // État des filtres — le scope est initialisé depuis la route pour que la
+  // première dérive des filtres voie le bon périmètre (l'effet de sync ne
+  // corrige que les navigations suivantes).
+  const initialScope: RecipeListFilters["scope"] =
+    route.pathname === "/recipe/my/draft"
+      ? "drafts"
+      : route.pathname === "/recipe/my"
+        ? "mine"
+        : "all";
   let searchQuery = $state(String(searchParams.get("q") ?? ""));
-  let filters = $state<Filters>({
+  let filters = $state<RecipeListFilters>({
     categories: [],
     regimes: [],
     temperature: "",
@@ -48,7 +46,11 @@
     testedStatus: "all",
     ingredients: [],
     typeR: String(searchParams.get("type") ?? ""),
-    scope: "all",
+    scope: initialScope,
+    // Un visiteur n'a pas de favoris : ignorer le paramètre plutôt que
+    // d'afficher une liste vide trompeuse (contrat UI).
+    favorites:
+      globalState.isAuthenticated && searchParams.get("favorites") === "1",
   });
 
   // Pagination
@@ -69,7 +71,7 @@
   ];
 
   const scopeLinks: {
-    id: Filters["scope"];
+    id: RecipeListFilters["scope"];
     label: string;
     href: "/recipe" | "/recipe/my" | "/recipe/my/draft";
   }[] = [
@@ -128,7 +130,18 @@
 
       return visibleRecipes.filter((recipe) => {
         if (!matchingIds.has(recipe.id)) return false;
-        return !filters.typeR || recipe.typeR === filters.typeR;
+        if (filters.typeR && recipe.typeR !== filters.typeR) return false;
+        // Le filtre favori et le scope restent actifs en recherche fuzzy :
+        // sans cela, « favoris » disparaîtrait dès que q >= 2.
+        if (filters.favorites && !favoritesStore.has(recipe.id)) return false;
+        if (filters.scope === "mine" && recipe.createdBy !== globalState.userId)
+          return false;
+        if (
+          filters.scope === "drafts" &&
+          (recipe.createdBy !== globalState.userId || recipe.draft !== true)
+        )
+          return false;
+        return true;
       });
     }
 
@@ -174,6 +187,9 @@
       // Type de recette
       const typeRMatch = !filters.typeR || recipe.typeR === filters.typeR;
 
+      // Favoris (marqueur personnel, hors sync)
+      const favoriteMatch = !filters.favorites || favoritesStore.has(recipe.id);
+
       // Scope (Tout / Mes recettes / Mes brouillons)
       let scopeMatch = true;
       if (filters.scope === "mine") {
@@ -192,6 +208,7 @@
         testedMatch &&
         ingredientMatch &&
         typeRMatch &&
+        favoriteMatch &&
         scopeMatch
       );
     });
@@ -244,8 +261,10 @@
       ingredients: [],
       typeR: "",
       scope: filters.scope, // Garder le scope actuel lors du reset des filtres techniques
+      favorites: false,
     };
     searchParams.delete("type");
+    searchParams.delete("favorites");
   }
 
   // Helper pour mettre à jour typeR + sync URL
@@ -253,6 +272,12 @@
     filters.typeR = value;
     if (value) searchParams.set("type", value);
     else searchParams.delete("type");
+  }
+
+  function setFavorites(value: boolean) {
+    filters.favorites = value;
+    if (value) searchParams.set("favorites", "1");
+    else searchParams.delete("favorites");
   }
 
   // Filtres actifs supprimables de la barre : chaque chip porte un identifiant
@@ -324,6 +349,14 @@
         label: getTypeLabel(filters.typeR).toLocaleLowerCase("fr"),
       });
     }
+    if (filters.favorites) {
+      chips.push({
+        id: "favorites:1",
+        facet: "favorites",
+        value: "1",
+        label: "Mes favoris",
+      });
+    }
     return chips;
   });
 
@@ -364,6 +397,9 @@
         break;
       case "typeR":
         setTypeR("");
+        break;
+      case "favorites":
+        setFavorites(false);
         break;
     }
   }
@@ -418,6 +454,14 @@
     }
   });
 
+  // Un favori n'existe que pour une identité avec compte : si l'identité
+  // disparaît, le filtre et son paramètre URL tombent avec elle.
+  $effect(() => {
+    if (!globalState.isAuthenticated && filters.favorites) {
+      setFavorites(false);
+    }
+  });
+
   // ============================================================================
   // NAVBAR CONFIGURATION
   // ============================================================================
@@ -437,6 +481,9 @@
   onMount(() => {
     // Note: recipesStore est déjà initialisé via App.svelte (loadCache + syncInitial)
 
+    // Favoris : convergence par osmose (boot/login/TTL), sans temps réel.
+    if (globalState.isAuthenticated) void favoritesStore.ensureFresh();
+
     // Les badges de note des cartes : une passe pour toute la page, partagée
     // avec la fiche et les navigations suivantes (TTL du store).
     void recipeStatsStore.ensureLoaded();
@@ -446,15 +493,19 @@
       recipeDataStore.initialize();
     }
 
-    // Gestion du bouton back/forward du navigateur
-    const handleHashChange = () => {
+    // Navigation back/forward : le routeur est path-based, `popstate` est le
+    // signal correct (`hashchange` ne se déclenche pas sur ces URLs).
+    const handleNavigation = () => {
       const urlQ = String(searchParams.get("q") ?? "");
       const urlType = String(searchParams.get("type") ?? "");
+      const urlFavorites =
+        globalState.isAuthenticated && searchParams.get("favorites") === "1";
       if (searchQuery !== urlQ) searchQuery = urlQ;
       if (filters.typeR !== urlType) filters.typeR = urlType;
+      if (filters.favorites !== urlFavorites) filters.favorites = urlFavorites;
     };
-    window.addEventListener("hashchange", handleHashChange);
-    return () => window.removeEventListener("hashchange", handleHashChange);
+    window.addEventListener("popstate", handleNavigation);
+    return () => window.removeEventListener("popstate", handleNavigation);
   });
 </script>
 

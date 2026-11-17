@@ -1,0 +1,261 @@
+# Tester la SPA — canons de vérification
+
+Scope: comment vérifier `svelte-app/` — quel check voit quoi, harnais de test,
+tests d'architecture, attente, sélecteurs, pièges de montage. Lire avant
+d'écrire ou de modifier un test, et avant de lancer un gate.
+Maintenance: mettre à jour quand un harnais, un gate ou un piège mesuré change.
+
+## Quel check voit quoi
+
+- `bun run check` (depuis `svelte-app/`) = `svelte-check-native --incremental`
+  puis `tsc -p tsconfig.node.json` : a11y, runes, compile. Il **ne voit PAS les
+  erreurs de type des `.svelte`** (mesuré 06-10) — le `tsc` ne couvre que la
+  config node.
+- `bun run check-legacy` = `svelte-check` puis `tsc` : le vrai audit de type.
+  Se lit **en diff par fichier** — la dette préexistante (~193 erreurs au 06-10)
+  n'est pas une cible à 0.
+- `bun run test` = vitest. `bun run check:cycles` (racine) pour les cycles
+  d'import.
+- **Coût d'exécution** : `test.pool: "threads"` (défaut Vitest 5 = `forks`) —
+  121,9 s contre 155,8 s sur 1508 tests, le gain venant du démarrage des
+  workers, pas d'un partage de modules. `isolate: false` est rejeté malgré ses
+  38 s : il laisse fuiter les mocks de module (`vi.restoreAllMocks()` ne les
+  restaure pas) et les singletons — 26 fichiers / 84 tests rouges. Un module
+  natif en test imposerait le retour à `forks`.
+
+## Harnais
+
+- `resolve.conditions: ["browser"]` dans `vitest.config.ts` **obligatoire**
+  (réactivité Svelte 5 en test) ; `@vitest-environment jsdom` par docblock.
+- **Faux SDK PocketBase** : `src/lib/stores/__tests__/harness/stub-pb.ts` —
+  dates `YYYY-MM-DD HH:mm:ss.SSSZ`, évaluation lexicale du delta. Son contrat
+  est épinglé par `harness/stub-pb.test.ts` :
+  - lot transactionnel dont l'échec d'une sous-requête n'en committe aucune
+    (`failNextBatch({ at })` / `failBatchAt(collection, index)`, enveloppe
+    `Batch transaction failed.`) ;
+  - conflit d'id client non absorbé ;
+  - relations et index uniques opt-in (`defineRelations` / `defineUniqueIndexes`
+    — les références faibles en texte restent libres) ;
+  - filtres d'abonnement évalués à l'`emit` par l'évaluateur lexical des listes ;
+  - `getFullList` pilotable (`deferFetch(collection)` le retient jusqu'à
+    `release()`, `fetchCalls(collection)` journalise chaque départ avec son
+    filtre).
+  - Limites (réseau, cycle de vie SSE/`pb.realtime`, règles API,
+    `fields`/`expand`) listées en tête du stub ; l'instance est atteignable
+    depuis tout test via `currentFakePb()`.
+- **Stubs jsdom** (`src/lib/stores/__tests__/harness/setup.ts`) : `matchMedia`,
+  `scrollIntoView`, `IntersectionObserver` (sv-router), `getAnimations` —
+  Svelte l'appelle pour `animate:flip` dès qu'une liste à clés est réordonnée
+  ou raccourcie — et `Element.prototype.animate`, appelé par `transition:`
+  (ex. `fade` au montage d'une page) ; réponses neutres, aucune animation
+  mesurable en jsdom.
+- **Stub toast partagé** : `vi.mock("$lib/services/toast.service.svelte", …)`
+  avec la factory `mockToastService()` de `$lib/test/toast-stub` (import
+  dynamique — hoisting) ; mêmes instances via `toastStub` pour les assertions,
+  `toastStub.reset()` en `beforeEach`, `track` transparent. Le stub est mocké
+  module-wise : tout composant qui l'importe en dépendance transitique
+  (ex. `write-guard` → `allowWrite`) est couvert par le même mock.
+- **Fabrique `eventsStore`** : `stores/__tests__/harness/mock-events-store.ts`
+  (`mockEventsStoreModule`) retourne un **objet neuf** — les overrides sont
+  copiés à l'évaluation du factory, pas partagés. Un test qui mute des scalaires
+  hoisted entre deux cas (`count`, `syncFailed`…) doit fusionner les méthodes de
+  contrat dans l'objet vivant
+  (`Object.assign(hoisted, mockEventsStoreModule().eventsStore)`) : la copie
+  figerait ces scalaires à leur valeur d'import (mesuré sur
+  `ExternalEventsCard`, 2 rouges). Les overrides non-contrat restent les mêmes
+  instances ; `getEventById` et `canUserEditEvent` sont enveloppés dans un
+  nouveau `vi.fn` (les appels restent enregistrés sur la fonction passée, mais
+  l'identité de l'instance exportée change). Si l'objet hoisted porte déjà une
+  méthode de contrat, la passer à la fabrique ou la réassigner sélectivement :
+  `Object.assign` l'écraserait.
+
+## Tests d'architecture et de conformité
+
+- **Périmètre temps réel** — `db-sync/__tests__/architecture.test.ts`
+  (describe « périmètre des souscriptions temps réel ») énumère les sites
+  `realtime.subscribe(` et `collection(...).subscribe(` de `src/` — **quel que
+  soit le récepteur** (`pb`, `this.#client`, une variable) — et rougit sur tout
+  site absent de la liste classée.
+  - Le scan normalise les blancs avant de matcher : les appels multilignes
+    (`pbClient\n.collection(...)\n.subscribe(`) échappent à un grep
+    ligne-à-ligne (piège mesuré).
+  - Inventaire final : deux sites de `realtime-transport.ts` (`#register`,
+    `#armSignal`) plus l'exemption `locks`.
+  - Chaque site est **ancré sur son symbole** (définition trouvée dans la
+    source, appel de souscription dans une fenêtre de contexte) : un site
+    déplacé hors de son symbole rougit.
+  - `liveQuery` et `presence` sont exclus par la forme du récepteur, avec
+    contre-épreuve dans la suite ; une assertion séparée épingle
+    l'extractibilité (noyau sans import, adaptateur n'important que le noyau).
+- **Registre de sync** — le même fichier n'importe QUE le module d'amorçage et
+  affirme l'**égalité** du registre avec l'inventaire attendu : 13 collections
+  plus 2 participants hors collection (`joinLinks-cache`, `user-topics`). Une
+  `createSyncCollection` sans participant rougit, un store absent de
+  `register-sync-stores.ts` aussi.
+- **Signaux de session temps réel** —
+  `stores/__tests__/session-realtime-signals.test.ts` épingle la projection
+  `onSessionRealtimeStatus` (`up` à chaque `PB_CONNECT`, `down` débouncé, `null`
+  à la fermeture) et `onSessionRealtimeReconnect` (reconnexions après la
+  première, re-consommées par `closeSessionRealtime`), sur le faux
+  `RealtimeService` partagé.
+- **Conformité temps réel (SDK client, sans serveur)** —
+  `db-sync/__tests__/realtime-sdk-conformance.test.ts` part du `RealtimeService`
+  **réel** (SDK 0.28.1) : `Client` neuf (jamais le singleton `pb`, dont
+  l'`afterSend` est câblé sur la présence), `EventSource` de test par
+  `vi.stubGlobal`, faux `fetch` injecté par `beforeSend` (le POST
+  `/api/realtime` n'accepte pas d'option `fetch`). Une requête hors
+  `POST /api/realtime` fait échouer le harnais bruyamment. Fake timers
+  (`vi.useFakeTimers`) : le backoff de reconnexion se pilote par
+  `advanceTimersByTime(200)`, aucun test n'attend un vrai timer ; les attentes
+  async passent par `vi.waitFor`. Coût : ~0,5 s, 7 cas.
+  - Épingle la gestion client : un seul `EventSource` ; corps
+    `{clientId, subscriptions}` et suffixe `?options=` ; `204` couvre la liste
+    entière ; `4xx` sur connexion établie sans déconnexion ; reconnexion = map
+    entière ; listener d'un `subscribe` rejeté conservé ; issue de lot =
+    `lastSentSubscriptions` + promesses.
+  - Les faits **serveur** (204 pour la liste, `isSameAuth`, filtres, plafonds)
+    restent ceux de l'ADR 0011 mesurés sur PB 0.37.5 ; la passe click-through à
+    deux navigateurs du 06-11, jouée sur le runtime 0.41.1, n'a montré aucun
+    écart — la re-mesure formelle reste due à la prochaine montée de version.
+- **Modules `pb_hooks/lib` testés depuis Vitest** : le test importe le module
+  réel (modèle `materiel-delete-guard.test.ts`), mais un `require()` relatif
+  entre deux modules de `lib/` échoue sous Vitest — le projet est
+  `type: module`, Node traite le `.js` requis comme ESM (`module is not defined
+  in ES module scope`). Garder chaque module autonome (dupliquer un helper pur,
+  ex. `escapeHtml` dans `review-digest.js`) ou n'en charger qu'un ; le
+  `require()` reste valable dans le JSVM.
+- **Cycles d'import** : `bun run check:cycles` (racine) ou
+  `bun scripts/check-cycles.ts` dans `svelte-app/`. Lit les imports des
+  `.svelte` via `svelte/compiler` — ce que `madge` et `dpdm` ne savent pas
+  faire —, exclut les `import()` dynamiques (les compter fabrique une SCC
+  fantôme de 135 fichiers : `routes.ts` charge ses pages en lazy) et classe
+  `type-only` ce qui est effacé à la compilation. Seuls les cycles **runtime**
+  absents de `scripts/cycles-baseline.json` font échouer la commande. La
+  baseline se relit, chaque entrée porte sa justification ; une entrée devenue
+  inutile est signalée (jamais supprimée d'office). Fixtures de
+  non-régression : `bun run test:cycles`.
+
+## Attendre dans un test
+
+- Une propagation positive (update optimiste + liveQuery + bridge) s'attend par
+  **condition (polling)**, jamais par un nombre de ticks figé :
+  `waitForCondition` (`harness/wait-for-condition.ts`). Tests composants :
+  passer `flushSync` en 4ᵉ argument ; tests store : l'appel direct suffit.
+- La condition peut être **asynchrone** (lecture Dexie). Elle vise l'état que
+  l'opération testée consomme elle-même, pas un état voisin — mesuré :
+  `deleteLoan` lit `getLoanById().eventId`, attendre la seule projection
+  laissait le prêt local non propagé et les projections survivaient.
+- Une assertion d'absence (« rien ne doit arriver ») garde un budget de
+  `waitForTick` borné et commenté. Un tour de souscription realtime avant
+  `emit` est le seul autre usage légitime. `waitForTick` ne sert **jamais** à
+  attendre une propagation positive.
+- **Déclarations realtime en test** : elles naissent du chemin de données des
+  participants (`loadCache` au boot/login, `setupRealtime`/`subscribe` à
+  l'ouverture d'une portée page) ; l'orchestrateur réconcilie sans attendre le
+  POST (une soumission en vol n'est pas morte, ADR 0011). Un test qui simule une
+  livraison SSE juste après `hydration` doit donc laisser un tour au lot
+  (`await waitForTick(1)`) avant d'`emit` — sinon l'écouteur n'est pas encore
+  branché et l'événement se perd. Entre deux cas, vider les déclarations
+  (`resetSessionRealtime("logout")`) : le foyer de session vit au module.
+
+## Tests composants (ADR 0004)
+
+Requis pour tout composant porteur d'un contrat de données — écriture déclenchée
+depuis l'UI, affichage d'état dérivé **à conséquence**, validation dirty/save ;
+pas pour la présentation pure.
+
+- **Outils** : `mountSvelte` (`src/lib/test/mount-svelte.ts`, zéro dépendance) +
+  `@testing-library/user-event` ; `window.matchMedia` est stubé au harness setup
+  (requis par `svelte/reactivity/window`).
+- **Gate de valeur** — trois questions avant d'écrire : quel bug concret le test
+  empêche ; contrat de données/comportement ou présentation ; survivrait-il à un
+  refactor sans changement de comportement. Un libellé, un placeholder, un
+  tooltip ou une classe CSS décorative ne sont pas des contrats : un seul test
+  de page si le produit en fait un contrat explicite, jamais une assertion
+  dupliquée par composant. Les tests existants se classent garder / réécrire /
+  fusionner / supprimer ; une assertion de copie ne doit pas rougir la suite
+  pour un changement de wording.
+- **Sélecteurs** : trouver par le rôle, un `aria-label`, un titre sémantique
+  (`role="heading"`), un marqueur stable (`data-section` sur `Fieldset`,
+  `data-value` sur `CheckboxBadge`, `data-action`, `data-sort`,
+  `data-facet`/`data-value` sur les badges de filtre, `data-count`/`data-subtitle`
+  sur un compteur) ou un libellé issu de la configuration
+  (`getMaterielTypeConfig().label`). La clé métier brute (`electronic`,
+  `to_check`) est préférée au libellé quand les deux existent ; le libellé ne
+  sert qu'à asserter le contenu rendu. Jamais par une classe CSS, un
+  placeholder, un `title`/tooltip ou un libellé recopié.
+  - Une copie d'action (« Enregistrer ») reste un localisateur d'accessibilité
+    tolérable, jamais une assertion ; un composant porteur d'un contrat de
+    données expose le marqueur stable minimal plutôt qu'une structure de classes.
+  - Un `aria-label` ne remplace pas le nom accessible d'un bouton qui porte une
+    valeur visible (compteur) : viser alors un `data-*`. Un marqueur ciblé doit
+    rester unique dans l'état testé ; sinon le scoper ou lui donner un `data-*`
+    distinct.
+
+## Pièges mesurés
+
+- **Un seul événement délégué par montage** sur un composant qui réassigne une
+  prop `$bindable` → un scénario d'interaction par montage, état initial via
+  props. Quand l'état est possédé par la page (filtres de page), plusieurs clics
+  dans un même montage restent fiables — le piège ne vise que le composant qui
+  réassigne lui-même la prop.
+- **Un clic qui change l'état planifie le re-rendu** : `flushSync()` après le
+  clic (ou attente par condition) avant toute lecture du DOM ; `setInputValue`
+  ne flush que sa propre saisie. La cohérence visuelle reste à la passe
+  click-through (jsdom ne fait pas de layout).
+- **Pages à précondition de mount** : une page qui exige l'entité au mount et
+  navigue sinon (« introuvable ») ne se monte pas sur un store froid — en test,
+  chauffer le store avant `mountSvelte` (seed → `initialize()` → attente de
+  l'entité dans le cache par `waitForCondition`), en mimant l'état réel où
+  l'orchestrateur a déjà initialisé le store. Mesuré sur `EventDocumentEditPage`
+  (lot gate document, 08-11) : `initialize()` résout avant l'émission liveQuery
+  du bridge (« Sync terminé : 0 documents »), la lecture unique au mount rate
+  l'entité alors déjà en Dexie.
+- **Layout de route** : un montage d'`EventLayout` doit fournir `route.pathname`
+  au mock de `$lib/router` (en plus de `params.id`) — `EventTabs` y lit l'onglet
+  actif ; la sous-page peut rester un snippet inerte quand le contrat testé vit
+  dans le layout (décision RSVP du bandeau, par exemple).
+- **Assertions textuelles vs inputs** : une valeur dans un `<input>` lié n'existe
+  pas dans `textContent` — attendre un marqueur agnostique du mode rendu
+  (`.tabs`, une notice) plutôt que le titre/contenu quand la page peut s'ouvrir
+  en édition. TipTap (`MarkdownEditorAdvanced`) monte correctement en jsdom : ne
+  pas le mocker préventivement.
+- **Pièges de page** : `LeftPanel` portale son drawer quand
+  `globalState.isDesktop` est faux — monter la session en desktop pour que les
+  filtres soient dans la cible montée (sinon les requêtes DOM sur la sidebar
+  échouent) ; `EventEditPage` arme son édition via `startEditing()` — attendre
+  le mode édition (bouton Enregistrer rendu) puis l'état dirty (bouton actif)
+  avant de saisir, une saisie précoce est perdue.
+- **Remontée `$bindable`** : `mount()` n'écrit pas en retour les réassignations
+  `$bindable` sur l'objet props brut. Passer un proxy `$state` — helper
+  `bindableProps` (`$lib/test/bindable-props.svelte.ts`) — et y mettre TOUTES les
+  props : étaler le proxy dans un littéral (`{...holder}`) recopie les valeurs
+  dans un objet brut et rompt la remontée. (Le patron MaterielFilters n'y est pas
+  soumis : il mute une propriété d'un objet imbriqué partagé.)
+  - Fait mesuré (sonde lot 5) : une réassignation **imbriquée**
+    (`recipe.astuces = [...]`) se lit sur le proxy, pas sur l'objet brut passé en
+    fixture → asserter `holder.recipe.…`, jamais la variable fixture. Et un bind
+    sur un objet brut ne re-rend pas (les compteurs de caractères restent
+    figés) : le holder est aussi requis pour tout état dérivé affiché.
+
+## Modales
+
+- **Helper** : `$lib/test/__tests__/modal-harness.ts` — `openModal` (monte
+  `isOpen: true`, vérifie le `[role="dialog"]` rendu en place, pas de portal),
+  `expectModalClosed`, `pressEscape` (window keydown, canal réel de
+  ModalContainer), `confirmModalClose`/`cancelModalClose` (sous-dialogue de
+  garde). Contrat : la garde `hasUnsavedChanges` ne s'arme que sur Échap — les
+  boutons du contenu appellent le handler du composant ; viser les boutons,
+  jamais `document.body`.
+- **Confirm natif** (suppressions, `UnsavedChangesGuard`/`PermissionsManager`/
+  `ProductModalState`) : `vi.spyOn(window, "confirm").mockReturnValue(true)`
+  posé dans le test, restauré par `vi.restoreAllMocks()` ; `ConfirmModal`, elle,
+  est une modale Svelte pilotable par boutons — pas de spy.
+
+## Prouver « zéro écriture »
+
+`vi.spyOn(fakePb, "collection")` posé mid-test pour capter les updates émis
+(pattern `rejectEventMaterielWrites` / `trackMaterielUpdates` des tests store
+materiel). Le stub ne journalise pas les mutations `collection()` ; les routes
+custom `pb.send` sont journalisées dans `sendCalls` (contrat :
+`harness/stub-pb.test.ts`).

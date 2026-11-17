@@ -85,8 +85,8 @@ maintenance, pas un nombre de tests.
 
 ## Conséquences
 
-- Les exigences opérationnelles vivent dans `docs/svelte-app.md`
-  § Canons de vérification ; `AGENTS.md` y renvoie avant toute UI.
+- Les exigences opérationnelles vivent dans `docs/svelte-app-testing.md` ;
+  `AGENTS.md` y renvoie avant toute UI.
 - Chaque nouveau lot UI réduit sa passe click-through à ses items visuels
   et produit.
 - Une assertion de copie ne fait pas partie du contrat par défaut : un

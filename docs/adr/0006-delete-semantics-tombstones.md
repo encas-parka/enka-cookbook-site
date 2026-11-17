@@ -109,7 +109,7 @@ sur `recipes`) alors que les `deleteRule` autorisent le hard delete.
 - Toute **nouvelle collection** syncée doit s'inscrire au mécanisme : hook
   `deletions` avec transporteurs remplis, clause de règle vérifiée,
   inscription au registre — checklist d'authoring (section `deletions` dans
-  `docs/pocketbase_collections.md`), sinon la collection ne propage pas ses
+  `docs/pocketbase-flux-metier.md`), sinon la collection ne propage pas ses
   deletes aux clients déconnectés.
 - Coût d'écriture : un delete = N tombstones (cascade) ; horizon de purge
   borné (90 j) — un absent plus long que l'horizon dépend du filet.

@@ -6,7 +6,7 @@
  * Handler mince : la logique d'orchestration vit dans
  * `lib/review-digest-runner.js` (faux app/mailer sous Vitest), la sélection et
  * la construction dans `lib/review-digest.js`. Contrats et exploitation :
- * `docs/pocketbase_collections.md` § Résumé quotidien ; décision :
+ * `docs/avis-et-notes.md` § Résumé quotidien ; décision :
  * `docs/adr/0013-recipe-reviews.md`.
  *
  * `ENKA_REVIEW_DIGEST_ENABLED=1` est requis : un serveur de dev ne doit jamais

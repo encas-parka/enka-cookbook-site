@@ -81,7 +81,7 @@ d'affichage.
   La branche « projection historique à détacher » du hook de suppression
   disparaît.
 - Toute nouvelle collection doit se poser la question « relation ou référence faible » à
-  l'authoring ; la règle est consignée dans `docs/pocketbase_collections.md` avec la
+  l'authoring ; la règle est consignée dans `docs/pocketbase-flux-metier.md` avec la
   migration.
 - Le schéma produit des ids orphelins légitimes : aucun script de nettoyage ne doit les
   traiter comme une corruption.

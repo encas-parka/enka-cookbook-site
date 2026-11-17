@@ -155,7 +155,7 @@ et `$bindable`.
 
 Le socle serveur est [ADR 0014](adr/0014-suppression-de-compte.md) ; la
 politique des relations `users` est dans
-[pocketbase_collections.md](pocketbase_collections.md) § Suppression de compte.
+[pocketbase-flux-metier.md](pocketbase-flux-metier.md) § Suppression de compte.
 La page ne porte que le geste : le refus reste autoritaire au serveur
 (`onRecordDelete`), la modale ne recalcule aucun bloqueur.
 

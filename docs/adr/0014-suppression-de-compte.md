@@ -144,7 +144,8 @@ Trois contraintes bornent la solution :
   nécessaire : elle porte la sortie de `owners` et le signal `team_left`.
 - `docs/pocketbase_collections.md` fait foi pour le schéma : `createdBy`
   optionnel, index partiel, ligne `account-deletion.pb.js` dans le tableau des
-  hooks, politique des relations `users`.
+  hooks ; `docs/pocketbase-flux-metier.md` pour la politique des relations
+  `users` (§ Suppression de compte).
 - **Emails purgés** : `join-event` ne les écrit plus sur une entrée rattachée,
   le scrub de compte les retire des entrées sans compte seulement si l'entrée
   désigne un compte, et l'import ne produit plus d'email dans

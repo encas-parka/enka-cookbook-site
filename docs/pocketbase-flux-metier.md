@@ -1,0 +1,349 @@
+# Flux métier PocketBase — stock, emprunts, partages, suppressions
+
+Scope: les flux qui traversent plusieurs collections et les règles qui ne se
+lisent pas dans le schéma seul — modèle de stock `materiel`, cycle de vie des
+emprunts, flux `ingredients`, invitation RSVP, relations vs références faibles,
+suppressions (compte, matériel, tombstones `deletions`). Lire avant de toucher un
+de ces parcours.
+Maintenance: mettre à jour quand un de ces flux change. Le schéma et les règles
+restent dans [pocketbase_collections.md](pocketbase_collections.md), les avis et
+l'historique dans [avis-et-notes.md](avis-et-notes.md).
+
+## Le modèle de stock `materiel` : quantités, plus de statut
+
+Le stock est purement quantitatif (décision
+[ADR 0003](adr/0003-materiel-stock-model.md), migrations `1792805000` +
+`1792900000`) :
+
+- `quantity` = ce qui existe physiquement ; les **manquants** déclarés au
+  retour d'emprunt le décrémentent définitivement (l'emprunt complété, dans
+  son json `materiels`, reste le registre de la perte). Nullable traité
+  comme 0 (conservateur).
+- `repairQuantity` = compteur temporaire des exemplaires en réparation ;
+  la disponibilité calculée côté client est
+  `quantity − enEmprunt − repairQuantity`, et sur période
+  `quantity − empruntsChevauchants − repairQuantity`.
+- **Le champ `status` (ok/lost/torepair) est supprimé** : c'était une
+  dérivation d'affichage écrasée à chaque retour, jamais une donnée. Les
+  gestes « remise en service » et « réforme » passent par `repairQuantity` ;
+  l'état affiché (`displayState` : complete/partial/repair/depleted +
+  loan/reserved) est dérivé à la lecture, jamais persisté.
+
+## Cycle de vie des emprunts : `expectedReturnDate`
+
+`materiel_loan` porte trois dates aux rôles distincts :
+
+- `endDate` : la **promesse** de retour ;
+- `endDate` est aujourd'hui **nullable en base** : le formulaire l'exige à la
+  création, mais une donnée importée ou éditée hors UI peut en être dépourvue.
+  Un prêt `accepted` sans fin est traité comme une occupation ouverte
+  (`unbounded`) ; la contrainte non-null côté PocketBase reste à poser.
+- `expectedReturnDate` (date nullable, migration `1794400000`) : la
+  **prévision** annoncée par l'emprunteur, strictement postérieure à `endDate`
+  et au moins égale à la journée courante. Elle ne réécrit jamais la promesse ;
+- `returnedAt` : le **fait**, posé au retour.
+
+La phase affichée (`En attente`, `À venir`, `En cours`, `En retard`,
+`Retourné`, `Annulée`) est dérivée côté client, jamais persistée. Le statut
+**En retard** se lit sur `endDate` (la promesse) : une date annoncée future ne
+le supprime pas, elle pilote la fin effective.
+La **fin effective** qui pilote la disponibilité est la plus tardive entre
+`endDate` et `expectedReturnDate` ; `returnedAt` libère le jour même, et un
+prêt `accepted` échu sans retour ni annonce future bloque toutes les périodes
+futures (`unbounded`). La règle vit dans
+`svelte-app/src/lib/utils/loan-lifecycle.ts` et sert à la fois aux sélecteurs
+de disponibilité et à la liste des réservations impactées.
+
+Le champ est optionnel et rétrocompatible : les prêts existants restent
+`null`, l'import le copie tel quel, aucune résolution d'id.
+
+## Le flux `ingredients.ref` ↔ `recipes.ingredients` ↔ `products.ingredientRef`
+
+Le chaînage catalogue → recettes → produits ne passe par **aucune relation
+PB** : c'est une clé métier (`ref`, court uuid hérité de Hugo, unique
+index, ≠ `id` PB) recopiée de collection en collection.
+
+```
+ingredients (catalogue, ref = clé métier stable)
+    │  copie dénormalisée à l'édition de la recette
+    ▼
+recipes.ingredients (json) = snapshots {ref, name, type, allergens, pF, pS, quantités}
+    │  dérivation côté client (productEnrichment.ts)
+    ▼
+products.ingredientRef = ref agrégée + productName (snapshot au calcul)
+    (produits ajoutés à la main : ingredientRef vide)
+```
+
+### Ce qui est design assumé (à préserver)
+
+- **Snapshot embarqué dans la recette** : une version (`rootRecipeId`)
+  doit garder ses ingrédients _tels qu'à la création_ — une relation
+  vivante vers le catalogue casserait l'immuabilité des versions.
+- **Tout-JSON = offline-first** : Dexie/`bridgeToMap` n'a pas de join ;
+  le calcul des besoins (`productEnrichment.ts`) marche hors-ligne sans
+  résolution multi-collections.
+- **`ref` ≠ `id`** : clé métier stable qui survit aux re-imports ; les
+  mappings utilisent `ref || id` en fallback (cf. `recipes.types.ts`).
+
+### Ce que ce choix coûte (invariants non appliqués)
+
+- **Pas d'intégrité référentielle** : une recette peut porter un `ref`
+  orphelin (le delete d'ingrédient est ouvert à tout authentifié) ;
+  le code compense par des fallbacks silencieux.
+- **Refactoriser le catalogue = migration de données** : fusionner deux
+  ingrédients (« jus de citron » / « citron (jus) ») oblige à réécrire
+  le snapshot dans **chaque recette porteuse** + `products.ingredientRef`
+  — il n'y a pas de pointeur à rediriger. C'est le prix de l'immuabilité
+  des versions ; toute opération admin de dédup catalogue devra être un
+  script de réécriture (avec gestion des collisions de noms).
+- **`pF`/`pS` en triple exemplaire** (catalogue, snapshot, produit) :
+  trois sources à maintenir synchronisées à la main.
+- **Produits manuels non distingués** : `ingredientRef` vide sert de
+  marqueur implicite « hors recette ». Une évolution propre serait un
+  champ `origin: "recipe" | "manual"` — à considérer avant toute
+  normalisation du lien produits↔ingrédients.
+- **Collision d'ids** (distincte du merge, voir ci-dessous) : deux refs
+  différentes portant le même nom convergent vers le même id dérivé
+  (slug + eventId) ; `productEnrichment` fusionne avec un warn.
+
+### products (merge) — feature métier, pas palliatif
+
+`isMerged`, `mergedFrom`, `mergedInto`, `mergeDate`, `mergeReason`,
+`previousNames`, `isSynced`, `totalNeededOverride` : la fusion de
+produits est un **choix éclairé du cuisinier de l'event** — considérer
+deux ingrédients distincts (« huile végétale » / « huile de tournesol »)
+comme une seule ligne de course, **sans modifier les recettes**. Elle
+vit uniquement sur products/purchases (index unique
+`(eventId, productName)` en garde-fou). Ne pas la confondre avec la
+déduplication du catalogue, qui est une autre opération (cf. ci-dessus).
+
+- **recipes (versions/permissions)** : `rootRecipeId` (arbre de versions,
+  détection de cycle côté client), `permissionWrite` (relation partage
+  d'écriture, reflétée dans la règle update), `versionLabel`, `draft`,
+  `eventIds` (consentement de partage par event, relation traversée par la
+  règle — ADR 0010 ; non requise, la suppression d'un event nettoie le champ),
+  `forkReason`/`forkNote` (métadonnées de fork).
+- **share_links** : `maxUses`/`useCount` uniquement consommés par le hook
+  JSVM [join-event.pb.js](../pocketbase/pb_hooks/join-event.pb.js)
+  (race read-modify-save assumée, débordement d'une unité possible) ;
+  expiresAt vérifié côté hook, pas dans les règles.
+- **Hooks JSVM actifs** : la liste de référence est le tableau de
+  § [Hooks et routes serveur](#hooks-et-routes-serveur) — elle dérive au fil
+  des tickets et n'est pas dupliquée ici. Les cascades delete de `share_links`
+  (`cascade-delete-event`, `cascade-delete-teams`) sont la raison du composite
+  `(target_id, link_type)`.
+
+## Le flux d'invitation RSVP : registre, visibilité, grant équipe
+
+Trois canaux cohabitent sur `events` pour la participation (décision :
+[ADR 0002](adr/0002-client-side-rsvp.md) — le RSVP porte l'accès côté
+client, les règles serveur restent volontairement grossières) :
+
+```
+contributors (json) = registre des participants
+    état RSVP individuel : {id, email, name, status: invited|accepted|declined,
+    invitedAt, respondedAt} (+ dérivés d'équipe pour l'UI)
+    écrit par le client (inviteParticipants, updateContributorStatus) et par
+    le hook join-event (entrée en statut `invited`, rattachement nanoid →
+    userId au premier join par lien)
+    → jamais lu par le serveur (json non traversable : aucune règle)
+
+guestUsers (relation) = visibilité individuelle
+    comptes PB résolus à l'invitation (hook join-event inclus) — filtrée
+    par les règles events list/view/update
+
+teams (relation) = grant équipe vivant
+    équipes entières cochées : la règle `teams.members ~` rend leurs membres
+    visibles sans individualisation ; leur statut « invité » est dérivé côté
+    UI à la lecture, jamais persisté
+```
+
+À la création d'un événement, l'écriture des équipes cochées sur `events.teams`
+(le grant) est suivie, si la case de notification est cochée, de l'expédition
+du même email d'invitation à leurs membres — par `userId`, hors organisateur,
+sans aucune écriture individuelle. L'envoi suit la création en
+fire-and-forget et reste keyé par la clé de soumission du formulaire : une
+re-soumission réconciliée déclenche le lot qu'aucune tentative précédente
+n'avait expédié, une seconde soumission du même formulaire ne le renvoie pas.
+Un échec du POST lui-même n'est pas rejoué — le toast le signale, l'accès
+reste posé par `teams`.
+
+### Ce qui est design assumé (à préserver)
+
+- **Le registre ne porte jamais la visibilité** (invariant du glossaire) :
+  l'accès ne passe que par `guestUsers` / `teams`, relations traversables
+  par le moteur de règles ; `contributors` décrit l'état, le serveur
+  l'ignore.
+- **Les comptes connus s'invitent par `userId`, jamais par email** :
+  `users.emailVisibility = false` rend l'email des autres membres illisible
+  côté client (`expand.members` l'omet) ; le client désigne les personnes par
+  `userId`, le serveur résout l'email pour l'expédition (`invite-to-team`,
+  `send-emails`). Les emails saisis à la main restent le chemin des personnes
+  sans compte.
+- **Email hors compte = aucune existence serveur** : pas de
+  pré-enregistrement d'adresse (le champ de tracking des emails, héritage
+  Labels Appwrite, a été supprimé du schéma) — l'invitation d'un inconnu
+  s'arrête au registre, et le lien de partage est son seul chemin d'entrée
+  (le registre porte la confirmation).
+- **L'éditeur écrit les canaux en bloc** : les règles ne séparent pas « qui
+  pose les grants » de « qui confirme son RSVP » — même updateRule pour
+  tous les éditeurs ; modèle de confiance documenté dans l'ADR.
+
+### Ce que ce choix coûte
+
+- **Statut dérivé = statut volatil** : l'« invité » d'un membre d'équipe
+  entière n'existe nulle part en base — l'UI le dérive à la lecture ; un
+  lecteur hors UI (script, export) doit rejouer la même dérivation.
+- **Le registre n'est requêtable par rien** : pas de query ni d'index sur
+  les invitations (json non traversable) — même limite que les JSON
+  `events.meals`/`events.contributors`.
+
+## Relations vs références faibles
+
+Règle d'authoring ([ADR 0010](adr/0010-weak-references-and-relations.md)) : un id
+stocké est une **relation** seulement si (a) une règle API, un hook, un filtre ou
+un `expand` serveur doit le traverser, ou (b) le serveur doit imposer une
+intégrité d'écriture. Sinon c'est une **référence faible**, en texte (ou dans un
+json quand le groupe est un tout).
+
+| Forme        | Quand                                                                  | Exemples                                                                                                                           |
+| ------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| relation     | traversée serveur (`eventId.*`), `expand`, validation d'existence      | `event_materiel.eventId`, `materiel_loan.eventId`, `purchases.products`, `materiel.storeIn`                                        |
+| texte / json | provenance historique, snapshot d'affichage, contenance non requêtable | `event_materiel.sourceMaterielId` / `loanId`, `materiel_loan.materiels` (json), `recipes.ingredients` (json), `deletions.targetId` |
+
+Conséquences d'une référence faible : la cible n'est **pas** bloquée à la
+suppression (PocketBase refuse le delete d'un record référencé par une relation,
+`cascadeDelete: false`), l'écriture ne valide plus l'existence, et un id orphelin
+est une **information** — la ligne garde son snapshot. Un script de nettoyage ne
+doit pas traiter ces ids comme une corruption.
+
+### `event_materiel.sourceMaterielId` et `loanId`
+
+Passés de relation à texte par la migration
+[`1793729545_event_materiel_weak_refs.js`](../pocketbase/pb_migrations/1793729545_event_materiel_weak_refs.js)
+(valeurs conservées : les ids PB de `materiel` et `materiel_loan`). Ces ids ne
+servent qu'au client : clé d'appariement de `EventMaterielStore.syncFromLoan` et
+filtre de `#removeItemsAndUpdateLoans`. Supprimer un matériel ou un prêt ne dépend
+plus des projections passées (le hook de suppression du matériel n'a plus de
+projection à détacher).
+
+**Écriture (ticket 20)** : le prêt et sa projection partent dans un seul lot
+transactionnel. Les lignes créées portent un id dérivé stable de
+`(prêt, matériel, rôle)` — un rejeu réécrit la même ligne. Un header auto-créé
+par un prêt porte `loanId` (provenance de projection) ; un header partagé ou
+saisi à la main reste sans `loanId`. Retirer un prêt supprime ses projections ;
+un header encore référencé par un apport non lié survit, détaché
+(`loanId: null`).
+
+À cache froid, les projections du prêt sont relues côté serveur (`loanId`,
+meilleur effort) avant planification : une ligne créée par une version
+antérieure (id aléatoire) est mise à jour, jamais dupliquée. Le plafond d'un
+lot dépend de l'opération (12 lignes pour un changement d'événement, 24 pour
+une création) : au-delà, `SyncBatchLimitError` refuse l'opération entière —
+jamais de découpage. Table par opération : `db-sync/README.md` § Opérations batch.
+
+### Suppression d'un matériel
+
+Le hook
+[`materiel-delete-guard.pb.js`](../pocketbase/pb_hooks/materiel-delete-guard.pb.js)
+s'exécute sur `onRecordDeleteRequest`, **avant** le delete :
+
+1. un prêt `asked`/`accepted` dont le JSON `materiels` contient l'id → `400`
+   métier, delete annulé, aucune tombstone produite ;
+2. des enfants `materiel.storeIn` → détachés (`storeIn` vidé) + log, tant que
+   la feature rangement n'existe pas ;
+3. un prêt `completed`/`refused`/`canceled` (ou tout autre statut non actif)
+   ne bloque pas : la trace reste dans le JSON du prêt et la projection
+   `event_materiel` garde son snapshot (`sourceMaterielId` texte).
+
+La décision pure vit dans
+[`lib/materiel-delete-guard.js`](../pocketbase/pb_hooks/lib/materiel-delete-guard.js)
+(testée par `materiel-delete-guard.test.ts`) ; le handler la charge par
+`require()` pour survivre à la sérialisation JSVM. Côté app, le `400` est
+classé au mieux en `RecordReferencedError` et le message métier vit dans
+`MaterielStore`/`MaterielModal` — le hook reste la garantie autoritaire.
+
+**Piège JSVM mesuré** : un champ JSON lu par `record.get("materiels")` arrive
+comme un `[]uint8` (les octets de la chaîne JSON), pas comme un objet JS. La
+fonction de décision décode les deux formes ; le probe
+[`probe-t19-materiel-delete.ts`](../scripts_dev/probe-t19-materiel-delete.ts)
+vérifie le branchement réel (refus, tombstone, détachement, projection
+conservée).
+
+## Suppression de compte — politique des relations `users`
+
+[ADR 0014](adr/0014-suppression-de-compte.md). Le hook
+[`account-deletion.pb.js`](../pocketbase/pb_hooks/account-deletion.pb.js)
+(`onRecordDelete("users")`, model hook transactionnel) tranche **avant** le
+delete :
+
+1. un prêt `asked`/`accepted` dont `responsibleId` **ou** `borrowerUser` porte
+   le compte → `400` métier, transaction annulée ;
+2. le dernier owner d'une équipe qui garde d'autres membres → `400` (désigner un
+   successeur par une écriture normale sur `teams` ; le hook revérifie) ;
+3. une équipe dont le compte est le seul membre → supprimée (cascade `teams`) ;
+   les autres sont re-sauvées sans le compte (`updated` bumpé → `team_left`) ;
+4. `events.guestUsers` (relation) et `events.contributors` (json) sont nettoyés
+   par le hook — le json n'est pas requêtable côté serveur.
+
+Les autres relations `users` sont laissées au **nettoyage implicite de
+PocketBase** : nullification des mono, retrait des ids des multi. Conséquences :
+`recipe_reviews.createdBy` doit rester optionnel (sinon le nettoyage échoue et
+l'avis part avec le compte), et la nullification d'une relation **mono**
+bumpe `updated` du record référent (mesuré sur PB 0.41.1 ; le retrait d'un id
+dans une relation multi n'a pas de mesure équivalente, cf. ADR 0014) sans
+qu'aucun hook de collection ne tourne. Les
+snapshots de noms (`authorName`, `responsibleName`, `ownerName`, `who`,
+`userName`) restent : ils portent l'historique, jamais d'email en production. Pas
+de tombstone `users` : la collection n'est pas synchronisée.
+
+Route d'audit `GET /api/enka/account-deletion-audit` (auth requise) : mêmes
+faits sans écriture, `{ blockers, warnings }`. L'avertissement de matériel
+possédé (`materiel.ownerUser`, `kind: "owned_materiel"`) ne bloque pas ;
+`kind: "team_deleted"` liste les équipes qui partiront une fois les bloqueurs
+résolus (présent aussi dans la réponse `refuse` — la décision calcule les
+suppressions avant de refuser).
+
+## Collection `deletions` (tombstones)
+
+Collection technique alimentée exclusivement par les hooks serveur
+`onRecordAfterDeleteSuccess` (`pocketbase/pb_hooks/tombstones.pb.js`, ticket 11,
+ADR 0006). Chaque hard delete d'une collection suivie émet une tombstone ; le
+canal client (`svelte-app/src/lib/db-sync/deletions-channel.ts`) la draine pour
+purger la row locale correspondante. La table locale `db.deletions` (Dexie)
+n'est qu'un miroir du journal : elle déclare `reconcile: false` — le miroir
+gère ses propres purges, la purge par diff ne doit pas s'y appliquer.
+
+Le helper d'écriture vit dans `pocketbase/pb_hooks/lib/tombstones.js` : chaque
+handler le charge par `require(__hooks + "/lib/tombstones.js")` — les handlers
+JSVM sont sérialisés isolément, un helper déclaré au top-level de
+`tombstones.pb.js` y serait indéfini.
+
+**Champs (schéma PocketBase) :**
+
+| Champ              | Type             | Rôle                                                      |
+| ------------------ | ---------------- | --------------------------------------------------------- |
+| `targetCollection` | text             | Collection d'origine du delete (`materiel`, `recipes`, …) |
+| `targetId`         | text             | ID du record supprimé                                     |
+| `users`            | relation (multi) | Utilisateurs à qui la tombstone doit être notifiée        |
+| `teams`            | relation (multi) | Équipes concernées (grant de visibilité)                  |
+| `publicData`       | bool             | Tombstone visible sans authentification                   |
+| `event`            | relation         | Event d'origine (nullable ; la cascade a pu le supprimer) |
+
+**Règles clés :**
+
+1. **Écriture :** hooks serveur uniquement. Aucune écriture cliente ne doit
+   créer de tombstone (le client consomme, il ne produit pas).
+2. **Lecture :** règle API de visibilité par users/teams/event/publicData —
+   les transporteurs sont figés au delete (les relations sont déjà nullifiées
+   en `AfterDeleteSuccess`), d'où l'écriture sur `e.record` en mémoire.
+3. **Purge :** le cron serveur `purge_deletions` (90 jours) nettoie le journal ;
+   le miroir local est purgé aux transitions d'identité (`purgeLocal`) et sur
+   le `delete` SSE de la tombstone — jamais par `reconcile` (`reconcile: false`).
+4. **Fail-open :** un échec d'écriture de tombstone n'annule pas le delete déjà
+   commité ; le filet `reconcile()` couvre les tombstones manquantes.
+5. **Reset / ré-import :** `cleanup-pb.ts` vide `deletions` après la purge des
+   collections. Un record vivant et une tombstone de même
+   `(targetCollection, targetId)` sont contradictoires : le client purgerait la
+   ligne à chaque session. `validate-migration.ts` échoue sur cet invariant
+   (`deletions.coherence`, exécutable seul avec `--only=deletions`).

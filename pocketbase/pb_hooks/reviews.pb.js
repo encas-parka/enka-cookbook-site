@@ -2,7 +2,7 @@
 
 /**
  * Hooks des avis de recettes (`recipe_reviews`) — invariants et règles :
- * `docs/pocketbase_collections.md` (collections d'avis) et ADR 0013.
+ * `docs/avis-et-notes.md` (collections d'avis) et ADR 0013.
  *
  * Ce que ces hooks garantissent, quel que soit le client :
  *   - `authorName` est un snapshot serveur du compte `createdBy` (nom, puis

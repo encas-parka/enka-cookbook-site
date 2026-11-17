@@ -421,8 +421,8 @@ Le tri a deux rendus selon `globalState.isMobile` (768 px) et aucune classe
 `sm:` interne : popover custom avec coche sur l'option active en desktop,
 `<select>` natif en mobile, flèche de sens à droite dans les deux cas. Le slot
 droite est un snippet typé `Snippet<[boolean]>` : la barre ne connaît aucun
-domaine. La source visuelle est le prototype `src/lib/prototype/action-bar/`
-(route `PrototypeActionBarPage`) ; ne pas dupliquer ses classes ici.
+domaine. Le prototype jetable est conservé dans l'historique (`402aa2ed`) ;
+les composants `ui/` en sont la source durable, sans duplication de classes.
 
 ### Mesurer un écart
 

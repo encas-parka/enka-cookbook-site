@@ -4,8 +4,9 @@
 > session) : celui-ci fixe la structure, celui-ci fixe qui possède la connexion SSE,
 > ce que « souscription active » signifie, et comment un refus serveur se classe.
 >
-> **Amendé 06-11-2026 — design livré.** Le cycle de vie décrit aux §1, §2, §3 et
-> §8 a été remplacé par le superviseur unique (ADR 0011, amendement 06-11). Le
+> **Amendé 06-11-2026 — design livré.** Le cycle de vie décrit dans la décision
+> d'origine a été remplacé par le superviseur unique (ADR 0011, amendement
+> 06-11). Le
 > texte d'origine reste comme histoire ; l'amendement 06-11 de l'ADR 0011 fait
 > foi sur les points repris.
 
@@ -62,7 +63,8 @@ le serveur répond.
    **Un `reset(reason)` pour toutes les remises à zéro.** `logout`/`identity`
    vident l'ensemble et retirent les déclarations du transport ;
    `auth-mismatch` les conserve, recycle la socket puis les rejoue (le serveur
-   lie l'auth au `clientId`, §8). Aucune capacité realtime au registre : un
+   lie l'auth au `clientId` — identité par profil navigateur, reprise par le
+   superviseur unique). Aucune capacité realtime au registre : un
    participant n'a rien à armer ni à oublier lui-même.
 
 2. *(Remplacé par l'ADR 0011 — amendement 06-11.)*

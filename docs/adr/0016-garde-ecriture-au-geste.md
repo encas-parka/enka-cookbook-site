@@ -1,7 +1,8 @@
 # ADR 0016 — Garde d'écriture hors ligne : la règle vit au geste, pas dans le moteur
 
-> Statut : accepté (08-11-2026). Amende la note d'implémentation de l'ADR 0009
-> §5, qui laissait la file d'écriture « différée » sans dire où vit le refus. La
+> Statut : accepté (08-11-2026). Amende la note d'implémentation de l'ADR 0009 —
+> hors ligne en lecture seule, qui laissait la file d'écriture « différée » sans
+> dire où vit le refus. La
 > règle opérante et ses exceptions sont dans `docs/ui-conventions.md` § Écriture
 > hors ligne — cet ADR ne les répète pas, il enregistre l'arbitrage.
 
@@ -21,7 +22,8 @@ pouvoir écrire sans navigateur.
 
 Un oubli de garde n'est pas une corruption. L'écriture optimiste échoue, le
 rollback restaure `_rev` (ADR 0009 — révision locale `_rev`) et le canal
-d'erreur d'action signale l'échec (§7) : le symptôme est une UX mensongère — un
+d'erreur d'action signale l'échec (ADR 0009 — messages app-side) : le symptôme
+est une UX mensongère — un
 flash puis un échec —, pas une perte de données. C'est ce qui rend la
 dispersion supportable.
 

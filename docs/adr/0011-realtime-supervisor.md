@@ -141,7 +141,8 @@ dépendances d'interne assumées, épinglées par
 `port.connected` **et** (aucune déclaration **ou** toutes `acked`/`submitted`).
 Une déclaration `declared` **pendant un lot en vol** compte comme en attente.
 Le mot « vivacité » désigne ce verdict de transport ; « souscription
-vivante » n'est pas réintroduit comme synonyme d'« enregistrée » (§4).
+vivante » n'est pas réintroduit comme synonyme d'« enregistrée »
+(vocabulaire des déclarations).
 
 **Registre et badge.** Les capacités `setupRealtime`/`resetRealtime`/
 `realtimeActive`/`realtimeLive` ont quitté le contrat du registre (ADR 0005) ;

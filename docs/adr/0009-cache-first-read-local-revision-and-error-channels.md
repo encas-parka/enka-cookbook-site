@@ -118,7 +118,8 @@ les règles :
   `pb-collection` ne dépend pas de la garde (les passes de sync et les tests
   écrivent sans navigateur), et seul un réseau local absent refuse — un serveur
   injoignable laisse tenter l'écriture, dont l'échec est couvert par le rollback
-  (§3) et le canal d'action (§7). Aucun chemin de lecture ne la traverse.
+  de la révision locale et le canal d'action. Aucun chemin de lecture ne la
+  traverse.
 - **Messages** — `describeSyncError` / `describeActionError` et les deux seams
   `reportActionError` / `reportReadError` : `docs/svelte-app.md` § Conventions.
 - **Fraîcheur** — `SyncFreshnessBanner` alimentée par `SyncFreshnessStore`, et la

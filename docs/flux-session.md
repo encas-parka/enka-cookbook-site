@@ -164,7 +164,8 @@ boot ou un login dont l'init `PB_CONNECT` avait échoué hors-ligne se répare a
 premier retour réseau ou d'onglet, sans attendre un nouveau login.
 
 Le resync de constatation `realtime-recovery` n'est pas un déclencheur DOM : il
-est programmé par la récupération bornée d'un 403 realtime (§6) et n'écrit que
+est programmé par la récupération bornée d'un 403 realtime
+(ADR 0007 — statut honnête SSE/HTTP) et n'écrit que
 ce que le verdict normal écrit.
 
 Un resync **ne ré-arme aucune déclaration** realtime : elles appartiennent au

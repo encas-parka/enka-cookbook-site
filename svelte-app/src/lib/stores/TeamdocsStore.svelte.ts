@@ -61,7 +61,7 @@ export class TeamdocsStore {
   /**
    * Verdict de la dernière passe réseau. Distingue « vide » (false) de
    * « non chargé » (true) et de « pas encore de verdict » (null) sans
-   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 — canal par information).
    */
   get syncFailed(): boolean | null {
     return this.#syncFailed;
@@ -144,7 +144,7 @@ export class TeamdocsStore {
   /**
    * Arme l'observation Dexie (liveQuery → SvelteMap). Idempotent ; `destroy()`
    * la rend de nouveau armable. Jamais au constructeur : le pont vivrait
-   * avant la purge d'identité du boot (ADR 0009 §1).
+   * avant la purge d'identité du boot (ADR 0009 — observation Dexie avant le réseau).
    */
   #observeCache(): void {
     if (this.#bridge) return;

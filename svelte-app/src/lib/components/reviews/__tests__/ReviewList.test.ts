@@ -3,7 +3,7 @@
  */
 
 /**
- * ReviewList — liste d'avis d'une recette (ADR 0004).
+ * ReviewList — liste d'avis d'une recette (docs/svelte-app-testing.md).
  *
  * Contrats de données : état vide explicite, pagination « Voir plus », avis
  * personnel épinglé même absent de la page chargée, nom public (expand puis

@@ -1,5 +1,5 @@
 /**
- * describeAuthError — traduction des échecs d'authentification (ADR 0009 §7).
+ * describeAuthError — traduction des échecs d'authentification (ADR 0009 — messages app-side).
  *
  * Contrat : le statut HTTP et les codes de validation PocketBase choisissent le
  * message ; le texto du SDK (`Invalid credentials.`, `Failed to create

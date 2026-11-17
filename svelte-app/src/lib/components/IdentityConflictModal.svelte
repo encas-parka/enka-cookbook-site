@@ -23,7 +23,7 @@
   }: Props = $props();
 
   // Modale impérative : aucun chemin de fermeture — l'utilisateur tranche
-  // entre recharger et se déconnecter (ADR 0007 §8).
+  // entre recharger et se déconnecter (ADR 0011 — superviseur unique).
   function ignoreClose(): void {}
 </script>
 

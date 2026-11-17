@@ -557,7 +557,7 @@ describe("GlobalState — signaux SSE au boot (alerte perte serveur)", () => {
     authMock.set(authMock.USER_A);
 
     await globalState.initializeAuth();
-    // Le contrat a changé (ADR 0007 §1) : l'orchestrateur ouvre la connexion
+    // Le contrat a changé (ADR 0011 — superviseur unique) : l'orchestrateur ouvre la connexion
     // dans `startSession`, plus dans `initializeAuth`.
     await sessionOrchestrator.startSession(
       { userId: authMock.USER_A.id },

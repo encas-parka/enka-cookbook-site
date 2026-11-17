@@ -1,5 +1,5 @@
 /**
- * Verdict d'une initialisation de périmètre événement (ADR 0009 §2).
+ * Verdict d'une initialisation de périmètre événement (ADR 0009 — init d'une page event).
  *
  * - `ready` : cache affiché et réseau à jour ;
  * - `stale` : cache affiché, réseau en échec — la page reste utilisable ;

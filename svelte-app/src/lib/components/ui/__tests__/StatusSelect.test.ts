@@ -5,7 +5,7 @@
 /**
  * StatusSelect — le couple statut d'achat / date de livraison (achats).
  *
- * Contrats de données (ADR 0004) :
+ * Contrats de données (docs/svelte-app-testing.md) :
  *  - `status` et `deliveryDate` sont des props $bindable : la sélection
  *    utilisateur doit remonter au parent ;
  *  - l'input date n'existe que si status === "ordered" (rendu conditionnel
@@ -14,7 +14,7 @@
  *    « Acheté ».
  *
  * Seam : vrai composant monté en jsdom, une interaction par montage
- * (réassignation de props $bindable, voir ADR 0004) — l'état initial passe
+ * (réassignation de props $bindable, voir docs/svelte-app-testing.md) — l'état initial passe
  * par les props. La remontée au parent passe par `bindableProps` (proxy
  * `$state` — `mount()` seul n'écrit pas en retour).
  */

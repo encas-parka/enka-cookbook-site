@@ -4,7 +4,7 @@
 
 /**
  * LoanFilters — facettes de la liste : statut (chips multi-sélection, vide =
- * toutes les phases), responsable et retours avec pertes/casses (ADR 0004).
+ * toutes les phases), responsable et retours avec pertes/casses (docs/svelte-app-testing.md).
  *
  * Les props `$bindable` passent par `bindableProps` et toutes les props y
  * figurent ; un scénario d'interaction par montage.

@@ -3,7 +3,7 @@
  */
 
 /**
- * MaterielPage — parcours des facettes d'inventaire (ADR 0004).
+ * MaterielPage — parcours des facettes d'inventaire (docs/svelte-app-testing.md).
  *
  * Contrat : les six états dérivés sont proposés ; cocher un état filtre les
  * cartes, décocher le retire ; deux états se cumulent (OU) et « Effacer »

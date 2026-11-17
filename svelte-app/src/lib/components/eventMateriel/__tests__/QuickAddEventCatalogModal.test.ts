@@ -4,7 +4,7 @@
 
 /**
  * QuickAddEventCatalogModal — la saisie rapide des besoins par catalogue
- * (ADR 0004). Seam : vraie modale + vrai EventMaterielStore + stub-pb.
+ * (docs/svelte-app-testing.md). Seam : vraie modale + vrai EventMaterielStore + stub-pb.
  *
  * Contrats épinglés :
  *  - à l'ouverture, les quantités préchargent les besoins « sans source »

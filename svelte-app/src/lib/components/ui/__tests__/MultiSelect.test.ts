@@ -5,7 +5,7 @@
 /**
  * MultiSelect — sélection multiple avec recherche (filtres, tags).
  *
- * Contrats de données (ADR 0004) :
+ * Contrats de données (docs/svelte-app-testing.md) :
  *  - `selected` est $bindable : ajouter/retirer une option remonte la
  *    nouvelle liste au parent, et `onChange` la reçoit en même temps ;
  *  - la recherche filtre les options (inclut, insensible à la casse) ;

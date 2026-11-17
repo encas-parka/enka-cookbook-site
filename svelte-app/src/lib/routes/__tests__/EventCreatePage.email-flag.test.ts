@@ -4,7 +4,7 @@
 
 /**
  * EventCreatePage — la case « Envoyer un email de notification aux membres
- * des équipes » pilote la notification de création (ADR 0004).
+ * des équipes » pilote la notification de création (docs/svelte-app-testing.md).
  *
  * Contrat : cochée par défaut, elle transmet à `createEventWithTeams` les
  * membres des équipes sélectionnées, dédupliqués et hors organisateur ;

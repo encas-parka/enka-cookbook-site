@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeDeleteModal — avertissement de suppression (ADR 0004).
+ * RecipeDeleteModal — avertissement de suppression (docs/svelte-app-testing.md).
  *
  * Contrat : la modale porte la liste des événements vivants qui référencent
  * la recette avant tout appel, affiche un refus serveur sans se fermer, et

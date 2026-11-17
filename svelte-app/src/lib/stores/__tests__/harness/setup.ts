@@ -43,7 +43,7 @@ if (typeof Element !== "undefined" && !Element.prototype.getAnimations) {
 // jsdom n'implémente pas non plus Web Animations : une transition Svelte
 // (`transition:fade` d'une page) appelle `element.animate`. Stub minimal —
 // la transition ne porte aucun contrat testé (le visuel reste du ressort du
-// click-through, ADR 0004).
+// click-through, docs/svelte-app-testing.md).
 if (typeof Element !== "undefined" && !Element.prototype.animate) {
   Element.prototype.animate = function () {
     return {

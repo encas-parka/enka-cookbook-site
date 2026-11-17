@@ -3,7 +3,7 @@
  */
 
 /**
- * TeamDetailModal — détail et gestion d'une équipe (ADR 0004, W/D).
+ * TeamDetailModal — détail et gestion d'une équipe (docs/svelte-app-testing.md, W/D).
  *
  * Seam : vraie modale (avec TeamMembersList, TeamFormFields et
  * InviteMembersForm réels) montée en jsdom ; `teamsStore` fournit la

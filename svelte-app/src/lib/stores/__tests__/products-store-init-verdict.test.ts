@@ -3,7 +3,7 @@
  */
 
 /**
- * ProductsStore — verdict d'initialisation (ADR 0009 §2) et cache-first.
+ * ProductsStore — verdict d'initialisation (ADR 0009 — init d'une page event) et cache-first.
  *
  * Le liveQuery du périmètre est ouvert AVANT le fetch : du cache présent rend
  * `stale` quand le réseau échoue (la page reste utilisable), `failed` exige
@@ -85,7 +85,7 @@ function rejectProductFetches(fakePb: FakePocketBase): { restore(): void } {
   };
 }
 
-describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
+describe("ProductsStore — verdict d'initialisation (ADR 0009 — init d'une page event)", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await productsStore.softReset();
@@ -124,7 +124,7 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 §2)", () => {
         "cache produits groupé sans réseau",
       );
       expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(true);
-      // L'échec de transport n'est pas un état de page (ADR 0009 §4).
+      // L'échec de transport n'est pas un état de page (ADR 0009 — canal par information).
       expect(productsStore.error).toBeNull();
       expect(productsStore.loading).toBe(false);
     } finally {

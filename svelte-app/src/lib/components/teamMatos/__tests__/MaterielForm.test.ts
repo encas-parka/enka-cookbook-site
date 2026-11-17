@@ -4,7 +4,7 @@
 
 /**
  * MaterielForm — les gestes de réparation et les contrats du formulaire
- * (granularité des dommages, ADR 0004 pour l'approche).
+ * (granularité des dommages, docs/svelte-app-testing.md pour l'approche).
  *
  * Seam : vrai composant monté en jsdom + vrai store (harness stub-pb +
  * fake-indexeddb). On épingle les contrats de données portés par l'UI :

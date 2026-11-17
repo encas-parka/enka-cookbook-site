@@ -265,7 +265,7 @@ describe("EventMaterielStore.syncRevalidate — event actif", () => {
   });
 });
 
-describe("EventMaterielStore — périmètre realtime (ADR 0007 §5)", () => {
+describe("EventMaterielStore — périmètre realtime (ADR 0007 — filtrage serveur des souscriptions event-scoped)", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await clearDexie();
@@ -571,11 +571,11 @@ function rejectMaterielFetches(fakePb: FakePocketBase): { restore(): void } {
 }
 
 /**
- * Verdict d'initialisation (ADR 0009 §2) : le pont est ouvert avant le fetch,
+ * Verdict d'initialisation (ADR 0009 — init d'une page event) : le pont est ouvert avant le fetch,
  * donc du cache rend `stale` malgré l'échec ; `failed` exige l'absence des
  * deux, et `retry` rétablit sans navigation.
  */
-describe("EventMaterielStore — verdict d'initialisation (ADR 0009 §2)", () => {
+describe("EventMaterielStore — verdict d'initialisation (ADR 0009 — init d'une page event)", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await eventMaterielStore.destroy();

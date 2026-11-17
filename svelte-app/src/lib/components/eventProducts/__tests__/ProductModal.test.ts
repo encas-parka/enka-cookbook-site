@@ -3,7 +3,7 @@
  */
 
 /**
- * ProductModal — l'orchestration d'édition d'un produit existant (ADR 0004).
+ * ProductModal — l'orchestration d'édition d'un produit existant (docs/svelte-app-testing.md).
  * Seam : vraie modale + vrai ProductModalState + vrai productsStore +
  * stub-pb + fake-indexeddb (patron EventMaterielModal.test).
  *

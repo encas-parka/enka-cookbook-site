@@ -3,7 +3,7 @@
  */
 
 /**
- * Test de fumée du harness de tests composants (ADR 0004, lot 0) :
+ * Test de fumée du harness de tests composants (docs/svelte-app-testing.md, lot 0) :
  * prouve que le stub partagé toastService se branche par un simple
  * `vi.mock` et que le helper modale couvre ouverture, fermeture par
  * bouton, Échap et la garde hasUnsavedChanges — sur un composant

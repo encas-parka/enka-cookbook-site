@@ -3,7 +3,7 @@
  */
 
 /**
- * ReviewForm — contrat de saisie d'un avis (ADR 0004).
+ * ReviewForm — contrat de saisie d'un avis (docs/svelte-app-testing.md).
  *
  * Contrats : un avis vide ne part jamais, l'étoile sélectionnée se re-clique
  * pour revenir à zéro (« Sans note »), le préremplissage asynchrone de « mon

@@ -3,7 +3,7 @@
  */
 
 /**
- * Liste des recettes — filtre « favoris » (ADR 0004).
+ * Liste des recettes — filtre « favoris » (docs/svelte-app-testing.md).
  * La page réelle est montée avec un catalogue contrôlé et les cartes stubées :
  * les assertions portent sur l'intersection favoris × scope, sa persistance en
  * recherche fuzzy, le paramètre URL et le chip supprimable.

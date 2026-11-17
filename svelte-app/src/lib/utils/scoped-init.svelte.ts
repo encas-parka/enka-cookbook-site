@@ -19,7 +19,7 @@ export interface ScopedInitOptions {
  * Cycle de vie d'initialisation d'une page à périmètre (`eventId`).
  *
  * Un essai par périmètre : `doneFor` n'est posé que pour `ready` et `stale`
- * (ADR 0009 §2) ; `failed` pose `failedFor` et laisse l'action « Réessayer »
+ * (ADR 0009 — init d'une page event) ; `failed` pose `failedFor` et laisse l'action « Réessayer »
  * appeler `retry()`, qui re-marque le périmètre en cas de succès.
  *
  * Aucune des deux clés n'est ré-initialisée par un simple re-run de l'effet :

@@ -3,7 +3,7 @@
  */
 
 /**
- * LoanReturnForm — la phase Retourné fige la fiche (ADR 0004).
+ * LoanReturnForm — la phase Retourné fige la fiche (docs/svelte-app-testing.md).
  *
  * Contrat : un prêt en phase Retourné — `returned`, `archived`, ou `accepted`
  * portant `returnedAt` — affiche l'état enregistré (pertes/casses historiques,

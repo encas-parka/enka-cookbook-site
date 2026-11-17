@@ -272,7 +272,7 @@ export class MaterielStore {
   /**
    * Verdict de la dernière passe réseau. Distingue « vide » (false) de
    * « non chargé » (true) et de « pas encore de verdict » (null) sans
-   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 — canal par information).
    */
   get syncFailed(): boolean | null {
     return this.#syncFailed;
@@ -391,7 +391,7 @@ export class MaterielStore {
    * Idempotent : une souscription vivante n'est pas remplacée — la relance
    * depuis `loadCache` (boot, login) ne doit pas produire de second pont.
    * Jamais au constructeur : l'observation vivrait avant la purge d'identité
-   * du boot (ADR 0009 §1).
+   * du boot (ADR 0009 — observation Dexie avant le réseau).
    */
   #observeCache() {
     if (this.#subscription) return;
@@ -417,7 +417,7 @@ export class MaterielStore {
   // =============================================================================
 
   async loadCache(): Promise<void> {
-    // Cache-first (ADR 0009 §1) : l'observation démarre ici, après la purge
+    // Cache-first (ADR 0009 — observation Dexie avant le réseau) : l'observation démarre ici, après la purge
     // d'identité de l'orchestrateur et avant tout réseau. Le contenu Dexie
     // s'affiche même si la passe réseau échoue.
     this.#observeCache();

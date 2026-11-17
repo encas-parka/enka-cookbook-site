@@ -3,7 +3,7 @@
  */
 
 /**
- * EventTodoItem — la ligne d'une tâche (ADR 0004, W/D).
+ * EventTodoItem — la ligne d'une tâche (docs/svelte-app-testing.md, W/D).
  *
  * Seam : vrai composant monté en jsdom ; `eventTodosStore` remplacé par des
  * espions (le write path store est couvert par les tests store) ;

@@ -3,7 +3,7 @@
  */
 
 /**
- * SortMenu — contrats de données du tri (ADR 0004) : changer de critère
+ * SortMenu — contrats de données du tri (docs/svelte-app-testing.md) : changer de critère
  * délègue l'identifiant, la flèche délègue l'inversion, le rendu suit
  * `globalState.isMobile` (popover custom / select natif). Une interaction par
  * montage : c'est le piège jsdom des props réassignées, même si le composant

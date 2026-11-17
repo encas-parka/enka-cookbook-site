@@ -1,6 +1,6 @@
 /**
  * Fraîcheur des données de session — canal d'affichage distinct de la
- * connectivité (ADR 0009 §6).
+ * connectivité (ADR 0009 — fraîcheur des données).
  *
  * Deux sources, un seul affichage : le verdict de la dernière passe
  * (`recordPass`) date la dernière synchro complète et lève `stale` ; les

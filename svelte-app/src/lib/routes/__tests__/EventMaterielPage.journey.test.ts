@@ -4,7 +4,7 @@
 
 /**
  * EventMaterielPage — parcours d'allocation depuis la page et reprise au fil
- * temps réel (ADR 0004, ADR 0007 §5).
+ * temps réel (docs/svelte-app-testing.md, ADR 0007 — filtrage serveur des souscriptions event-scoped).
  *
  * Contrats :
  *  - une allocation saisie dans la modale écrit dans le store de l'événement

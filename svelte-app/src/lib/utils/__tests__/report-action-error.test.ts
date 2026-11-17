@@ -4,7 +4,7 @@
 
 /**
  * reportActionError — point d'entrée unique du feedback d'erreur d'action
- * (ADR 0009 §7).
+ * (ADR 0009 — messages app-side).
  *
  * Contrat : un message affichable, jamais le texto du SDK ; le détail
  * technique reste en console ; un seul toast par échec.

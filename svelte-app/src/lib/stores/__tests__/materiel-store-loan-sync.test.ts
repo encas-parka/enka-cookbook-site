@@ -472,7 +472,7 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await expect(materielStore.deleteLoan(loan.id)).rejects.toBeInstanceOf(
       EventMaterielSyncError,
     );
-    // L'appelant porte le message : `#error` reste hors contrat (ADR 0009 §4).
+    // L'appelant porte le message : `#error` reste hors contrat (ADR 0009 — canal par information).
     expect(materielStore.error).toBeNull();
     // Observation bornée : la restauration des projections est un
     // non-changement — aucune propagation positive à attendre.

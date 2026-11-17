@@ -4,7 +4,7 @@
 
 /**
  * Stores event-scoped — sérialisation de `syncRevalidate` par la file du
- * moteur (ADR 0008 §1, remplace le join-in-flight d'ADR 0005 §4).
+ * moteur (ADR 0008 — file sérialisée, remplace le join-in-flight).
  *
  * Un resync concurrent (orchestrateur + page event) ne doit ni skipper son
  * fetch ni l'annuler : chaque appel exécute sa propre passe, dans l'ordre de

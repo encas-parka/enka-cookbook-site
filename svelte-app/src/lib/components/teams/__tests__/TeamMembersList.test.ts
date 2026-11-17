@@ -3,7 +3,7 @@
  */
 
 /**
- * TeamMembersList — la liste des membres d'une équipe (ADR 0004, W/D).
+ * TeamMembersList — la liste des membres d'une équipe (docs/svelte-app-testing.md, W/D).
  *
  * Seam : vraie liste avec ses enfants réels (ManageMemberModal, ConfirmModal)
  * montée en jsdom ; `teamsStore` est remplacé par des espions et

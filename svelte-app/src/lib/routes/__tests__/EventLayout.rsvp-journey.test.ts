@@ -4,7 +4,7 @@
 
 /**
  * EventLayout — parcours de décision d'invitation (RSVP), avec le vrai
- * eventsStore (ADR 0002, ADR 0004).
+ * eventsStore (ADR 0002, docs/svelte-app-testing.md).
  *
  * Contrats :
  *  - une invitation virtuelle (membre d'une équipe invitée, aucune entrée au

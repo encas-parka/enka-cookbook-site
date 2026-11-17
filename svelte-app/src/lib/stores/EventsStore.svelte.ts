@@ -217,7 +217,7 @@ export class EventsStore {
   /**
    * Verdict de la dernière passe réseau. Distingue « vide » (false) de
    * « non chargé » (true) et de « pas encore de verdict » (null) sans
-   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 — canal par information).
    */
   get syncFailed(): boolean | null {
     return this.#syncFailed;
@@ -284,7 +284,7 @@ export class EventsStore {
 
   /**
    * Phase 1 : Charger depuis le cache Dexie. L'observation est armée ici,
-   * après la purge d'identité et avant tout réseau (ADR 0009 §1).
+   * après la purge d'identité et avant tout réseau (ADR 0009 — observation Dexie avant le réseau).
    */
   async loadCache(): Promise<void> {
     this.#observeCache();
@@ -334,7 +334,7 @@ export class EventsStore {
   /**
    * Arme l'observation Dexie (liveQuery → SvelteMap). Idempotent ; `destroy()`
    * la rend de nouveau armable. Jamais au constructeur : le pont vivrait
-   * avant la purge d'identité du boot (ADR 0009 §1).
+   * avant la purge d'identité du boot (ADR 0009 — observation Dexie avant le réseau).
    */
   #observeCache(): void {
     if (this.#bridge) return;
@@ -384,7 +384,7 @@ export class EventsStore {
   async #runRevalidation(forceFull: boolean): Promise<void> {
     // Une passe de synchronisation n'est pas un état de page : elle efface
     // l'erreur au départ et ne la réécrit jamais en échec (le canal est la
-    // StatusBar / la bannière, ADR 0009 §4).
+    // StatusBar / la bannière, ADR 0009 — canal par information).
     this.#error = null;
     console.log("[EventsStore] Synchronisation depuis PocketBase...");
 
@@ -425,7 +425,7 @@ export class EventsStore {
    *
    * `reconcileFilter` porte la MÊME valeur de borne : sans lui, une passe de
    * réconciliation bornée purgerait les events locaux hors fenêtre, absents
-   * de la réponse par construction (ADR 0008 §6).
+   * de la réponse par construction (ADR 0008 — périmètre de purge).
    */
   #sessionFetchOptions(): PbFetchOptions<Main> {
     const floor = pbDate(

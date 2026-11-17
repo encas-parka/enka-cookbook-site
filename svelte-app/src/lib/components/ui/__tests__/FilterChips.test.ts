@@ -5,7 +5,7 @@
 /**
  * FilterChips — facettes multi-sélection contrôlées.
  *
- * Contrats (ADR 0004) : la sélection reste au parent — un clic délègue via
+ * Contrats (docs/svelte-app-testing.md) : la sélection reste au parent — un clic délègue via
  * `onToggle`, « Tous » via `onAll` ; la grammaire visuelle distingue inclus
  * (plein), exclu (pointillés) et neutre (soft) ; compteur et icône sont
  * rendus ; un chip désactivé ne bascule pas.

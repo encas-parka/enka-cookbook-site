@@ -3,7 +3,7 @@
  */
 
 /**
- * EventEditPage — parcours d'édition d'un événement (ADR 0002, ADR 0004).
+ * EventEditPage — parcours d'édition d'un événement (ADR 0002, docs/svelte-app-testing.md).
  *
  * Contrats :
  *  - sans droit d'édition (invité non confirmé), la page ouvre en lecture :

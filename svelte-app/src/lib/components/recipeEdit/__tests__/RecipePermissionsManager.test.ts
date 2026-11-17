@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipePermissionsManager — section « Qui peut modifier » (ADR 0004).
+ * RecipePermissionsManager — section « Qui peut modifier » (docs/svelte-app-testing.md).
  *
  * Contrat : auteur et collaborateurs affichés, chips des événements liés lus
  * depuis `eventIds` (jamais recopiés), event invisible rendu comme une entrée

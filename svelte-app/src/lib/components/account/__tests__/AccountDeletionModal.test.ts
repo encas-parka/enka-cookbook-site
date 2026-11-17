@@ -4,7 +4,7 @@
 
 /**
  * AccountDeletionModal — parcours de suppression de compte en 3 étapes
- * (ADR 0004, ADR 0014 lot 2).
+ * (docs/svelte-app-testing.md, ADR 0014 lot 2).
  *
  * Seam : vraie modale montée en jsdom ; le service `pb-account-deletion`,
  * `globalState`, `teamsStore`, le routeur et les toasts sont remplacés par

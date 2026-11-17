@@ -4,7 +4,7 @@
 
 /**
  * RecipeVariants — alternatives du catalogue, raison de fork et event
- * d'origine (US 33, ADR 0004).
+ * d'origine (US 33, docs/svelte-app-testing.md).
  *
  * Contrat : `forkReason` est rendu en libellé court, l'event d'origine est
  * résolu depuis `eventIds[0]` ; un event non lisible garde la ligne sans nom

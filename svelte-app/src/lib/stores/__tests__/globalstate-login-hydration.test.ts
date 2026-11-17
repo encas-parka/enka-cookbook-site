@@ -15,7 +15,7 @@
  * Second contrat : `RecipesStore.syncInitial()` ne doit plus rendre la main
  * quand une revalidation est déjà en vol — la branche visiteur du boot et le
  * login se chevauchent, et `syncReady` trop tôt livrait un index recettes
- * incomplet à ProductsStore. Depuis la file du moteur (ADR 0008 §1), le
+ * incomplet à ProductsStore. Depuis la file du moteur (ADR 0008 — file sérialisée), le
  * syncInitial concurrent ne joint plus la passe en vol : il en exécute une à
  * lui, après elle, et `syncReady` attend la sienne.
  *

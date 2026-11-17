@@ -1,5 +1,5 @@
 /**
- * write-guard — règle unique d'écriture hors ligne (ADR 0009 §5).
+ * write-guard — règle unique d'écriture hors ligne (ADR 0009 — hors ligne en lecture seule).
  *
  * Contrat : la connectivité vient de `presence` (propriétaire unique de
  * l'évidence réseau) ; hors ligne, le geste est refusé avec un toast explicite,

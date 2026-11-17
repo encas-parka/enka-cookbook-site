@@ -165,7 +165,7 @@ export class TeamsStore {
   /**
    * Verdict de la dernière passe réseau. Distingue « vide » (false) de
    * « non chargé » (true) et de « pas encore de verdict » (null) sans
-   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 — canal par information).
    */
   get syncFailed(): boolean | null {
     return this.#syncFailed;
@@ -340,7 +340,7 @@ export class TeamsStore {
       onEvent: (event) => {
         // Reset de session pendant que la livraison était en file : la
         // déclaration est partie avant tout `await`, la passe ne doit pas
-        // repeupler l'état de l'identité sortante (ADR 0007 §1).
+        // repeupler l'état de l'identité sortante (ADR 0011 — superviseur unique).
         if (!this.#declarationRegistered()) return;
         if (globalState.userId !== userId) return;
 

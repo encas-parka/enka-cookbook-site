@@ -3,7 +3,7 @@
  */
 
 /**
- * PurchaseManager — les achats d'un produit (ADR 0004).
+ * PurchaseManager — les achats d'un produit (docs/svelte-app-testing.md).
  * Seam : vrai composant + vrai ProductModalState + vrai productsStore +
  * stub-pb + fake-indexeddb (patron EventMaterielModal.test). Le state est
  * l'instance réelle que ProductModal construit : le composant ne mocke

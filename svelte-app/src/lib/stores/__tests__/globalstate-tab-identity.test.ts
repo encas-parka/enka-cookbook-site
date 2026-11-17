@@ -3,7 +3,7 @@
  */
 
 /**
- * GlobalState — transitions d'identité inter-onglets (ADR 0007 §8).
+ * GlobalState — transitions d'identité inter-onglets (ADR 0011 — superviseur unique).
  *
  * Un seul profil navigateur, une seule identité à la fois : le SDK PocketBase
  * réécrit son authStore sur l'événement `storage` (délivré aux seuls autres

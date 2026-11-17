@@ -11,7 +11,7 @@
  * sync affirme le contraire de ce qui s'est passé.
  *
  * Classification alignée sur la taxonomie de l'orchestrateur de session
- * (ADR 0007 §7) et sur le modèle d'erreur à canaux (ADR 0009 §7).
+ * (ADR 0007 — taxonomie d'erreur par opération) et sur le modèle d'erreur à canaux (ADR 0009 — messages app-side).
  */
 
 const NETWORK_MESSAGE = "Serveur injoignable — données du cache";

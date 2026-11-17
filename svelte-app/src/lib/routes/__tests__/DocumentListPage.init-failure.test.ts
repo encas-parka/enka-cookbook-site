@@ -4,7 +4,7 @@
 
 /**
  * DocumentListPage — un boot hors ligne sans cache n'affirme pas « aucun
- * document » (ADR 0004, ADR 0009 §4).
+ * document » (docs/svelte-app-testing.md, ADR 0009 — canal par information).
  *
  * Contrat : tant que la première passe n'a pas réussi, une liste vide est
  * « non chargée » et propose une relance inline ; une liste vide après une

@@ -4,7 +4,7 @@
 
 /**
  * EventMaterielModal — les gestes d'écriture du matériel événement via le
- * store pb-sync (ADR 0004). Seam : vraie modale + vrai EventMaterielStore
+ * store pb-sync (docs/svelte-app-testing.md). Seam : vraie modale + vrai EventMaterielStore
  * + stub-pb + fake-indexeddb (patron MaterielForm.test).
  *
  * Contrats épinglés :

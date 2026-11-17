@@ -5,7 +5,7 @@
 /**
  * AutocompleteInput — champ à complétion floue (fuzzysort).
  *
- * Contrats de données (ADR 0004) :
+ * Contrats de données (docs/svelte-app-testing.md) :
  *  - le focus à champ vide liste tous les items (showAllOnFocus) ;
  *  - la saisie filtre par recherche floue et surligne les correspondances
  *    (<mark>) ;

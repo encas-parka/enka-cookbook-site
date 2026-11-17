@@ -4,7 +4,7 @@
 
 /**
  * EventMaterielGroupCard — la carte d'un groupe besoin + allocations
- * (ADR 0004). Le statut de chaque allocation est résolu côté affichage
+ * (docs/svelte-app-testing.md). Le statut de chaque allocation est résolu côté affichage
  * (resolveStatus du store, migration incluse) ; les badges de synthèse
  * sont portés par EventMaterielBadgeStatus imbriqué.
  *

@@ -1,7 +1,7 @@
 /**
  * Attend qu'une condition devienne vraie, en pollant par ticks.
  *
- * Pattern canonique (ADR 0004) pour toute chaîne async dont la durée n'est
+ * Pattern canonique (docs/svelte-app-testing.md) pour toute chaîne async dont la durée n'est
  * pas bornée par un nombre de ticks connu — update optimiste + liveQuery +
  * propagation bridge (Dexie → SvelteMap → $derived). Sous charge (suite
  * complète en parallèle, un worker par fichier), cette propagation peut

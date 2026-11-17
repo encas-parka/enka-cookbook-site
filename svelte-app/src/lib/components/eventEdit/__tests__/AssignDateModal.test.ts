@@ -4,7 +4,7 @@
 
 /**
  * AssignDateModal — affecter une recette à un repas daté, ou la mettre de
- * côté (ADR 0004, W).
+ * côté (docs/svelte-app-testing.md, W).
  *
  * Seam : vraie modale (ModalContainer rend en place quand isOpen) montée en
  * jsdom sur des repas fixtures ; onClose/onAssign sont des espions.

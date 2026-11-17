@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeIngredientsEditor — l'ajout d'ingrédients à une recette (ADR 0004, W/L).
+ * RecipeIngredientsEditor — l'ajout d'ingrédients à une recette (docs/svelte-app-testing.md, W/L).
  *
  * Seam : vrai composant + vrai recipeDataStore + stub-pb + fake-indexeddb.
  * L'effet de montage appelle `initialize()` si besoin — l'initPromise du

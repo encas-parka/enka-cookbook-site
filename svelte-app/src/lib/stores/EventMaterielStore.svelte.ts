@@ -137,7 +137,7 @@ export class EventMaterielStore {
   #error = $state<string | null>(null);
   #isInitialized = $state(false);
   /**
-   * Dernier verdict du périmètre courant (ADR 0009 §2) : rendu tel quel quand
+   * Dernier verdict du périmètre courant (ADR 0009 — init d'une page event) : rendu tel quel quand
    * l'initialisation est redemandée pour le même event.
    */
   #lastVerdict: InitVerdict | null = null;
@@ -181,7 +181,7 @@ export class EventMaterielStore {
     return this.#isInitialized;
   }
   get isRealtimeActive() {
-    // « Rien à armer » hors session ou hors event ouvert (ADR 0007 §3).
+    // « Rien à armer » hors session ou hors event ouvert (ADR 0011 — superviseur unique).
     if (!globalState.isAuthenticated || this.#currentEventId === null) {
       return true;
     }
@@ -239,7 +239,7 @@ export class EventMaterielStore {
     this.#scopeTransitions++;
 
     try {
-      // Changement de périmètre (ADR 0007 §5) : la souscription en place
+      // Changement de périmètre (ADR 0007 — filtrage serveur des souscriptions event-scoped) : la souscription en place
       // porte le filtre de l'event quitté. La fermer AVANT d'en ouvrir une
       // nouvelle — sinon elle continue d'écrire les mutations de l'ancien
       // event dans le cache pendant que la page affiche le nouveau.
@@ -277,7 +277,7 @@ export class EventMaterielStore {
       }
 
       // Phase 3: Realtime — même prédicat serveur que `initialFetch`
-      // (ADR 0007 §5) : le serveur ne délivre que les mutations de cet event,
+      // (ADR 0007 — filtrage serveur des souscriptions event-scoped) : le serveur ne délivre que les mutations de cet event,
       // celles des autres n'entrent jamais dans le cache. L'idempotence
       // (topic + filtre résolu) reste interne à la collection.
       if (globalState.isAuthenticated) {
@@ -313,7 +313,7 @@ export class EventMaterielStore {
   }
 
   /**
-   * Action « Réessayer » d'une page (ADR 0009 §2) : relance l'initialisation
+   * Action « Réessayer » d'une page (ADR 0009 — init d'une page event) : relance l'initialisation
    * du périmètre. Le cache déjà présent reste rendu par le pont ; une reprise
    * réussie rend `ready` et arme la souscription.
    */
@@ -330,7 +330,7 @@ export class EventMaterielStore {
     return count > 0;
   }
 
-  /** Même prédicat serveur que le fetch scoppé (ADR 0007 §5). */
+  /** Même prédicat serveur que le fetch scoppé (ADR 0007 — filtrage serveur des souscriptions event-scoped). */
   #eventFilter(eventId: string): [string, Record<string, unknown>] {
     return ["eventId = {:eventId}", { eventId }];
   }

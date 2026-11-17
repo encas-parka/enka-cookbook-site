@@ -3,7 +3,7 @@
  */
 
 /**
- * ProductsCards — état vide (ADR 0004).
+ * ProductsCards — état vide (docs/svelte-app-testing.md).
  *
  * Le message « Aucun produit trouvé avec les filtres actuels » est un
  * contrat de données : il n'est vrai que si le store porte des données pour

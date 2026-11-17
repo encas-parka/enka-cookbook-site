@@ -85,7 +85,7 @@ export const sessionOrchestrator = new SessionOrchestrator({
     if (status === "unreachable") presence.recordPass("incomplete");
     else presence.recordRealtime(status === "connected");
   },
-  // Fraîcheur : canal distinct de la connectivité (ADR 0009 §6).
+  // Fraîcheur : canal distinct de la connectivité (ADR 0009 — fraîcheur des données).
   onSyncPass: (outcome, lastSyncAt) => {
     presence.recordPass(outcome);
     // Canal de fraîcheur non bloquant : il ne retarde pas le verdict de passe.
@@ -95,7 +95,7 @@ export const sessionOrchestrator = new SessionOrchestrator({
   // Les ops favoris en file sont rejouées avant tout refresh serveur,
   // sinon le record reçu écraserait l'état optimiste local.
   refreshAuthToken: () => favoritesStore.refreshAfterDrain(),
-  // Signaux SSE possédés par le cycle de vie de session (ADR 0007 §1) :
+  // Signaux SSE possédés par le cycle de vie de session (ADR 0011 — superviseur unique) :
   // `startSession` les ouvre, `endSession` les ferme. Idempotent — un boot
   // qui précède un login ne re-souscrit pas PB_CONNECT.
   ensureRealtimeSignals: () => openSessionRealtime(),
@@ -167,7 +167,7 @@ class GlobalState {
       });
     });
 
-    // Une seule identité par profil navigateur (ADR 0007 §8) : l'événement
+    // Une seule identité par profil navigateur (ADR 0011 — superviseur unique) : l'événement
     // `storage` n'est délivré qu'aux autres onglets — c'est la transition
     // externe, jamais une écriture de cet onglet-ci.
     if (typeof window !== "undefined") {
@@ -229,7 +229,7 @@ class GlobalState {
   }
 
   /**
-   * Transition d'identité venue d'un autre onglet (ADR 0007 §8) : même
+   * Transition d'identité venue d'un autre onglet (ADR 0011 — superviseur unique) : même
    * identité = no-op, session effacée = logout local sans modal, autre
    * identité = gel de la session + modal impératif (le cache affiché reste
    * celui de l'identité sortante, sans purge).
@@ -496,7 +496,7 @@ class GlobalState {
       onEvent: (event) => {
         // Le superviseur a déjà retiré la déclaration d'une session close ;
         // cette garde couvre la livraison déjà en file : elle ne doit pas
-        // écrire pour un compte sorti (ADR 0007 §1).
+        // écrire pour un compte sorti (ADR 0011 — superviseur unique).
         if (this.#endingSession || this.#user?.id !== userId) return;
         // Le superviseur n'attend pas les handlers : les effets (resync,
         // rafraîchissement) portent leurs propres gardes.
@@ -601,7 +601,7 @@ class GlobalState {
 
   /**
    * Déconnexion : ferme la session puis efface l'authentification.
-   * `endSession` garantit l'ordre signaux → purge → transport (ADR 0007 §2) :
+   * `endSession` garantit l'ordre signaux → purge → transport (ADR 0011 — superviseur unique) :
    * une livraison authentifiée avec l'identité sortante ne peut plus écrire
    * dans le cache après la purge. PocketBase : pas de cache centralisé à
    * détruire.

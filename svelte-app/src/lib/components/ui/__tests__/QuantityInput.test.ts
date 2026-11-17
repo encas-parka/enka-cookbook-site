@@ -5,7 +5,7 @@
 /**
  * QuantityInput — saisie quantité + unité (ingrédients, matériels).
  *
- * Contrats de données (ADR 0004) :
+ * Contrats de données (docs/svelte-app-testing.md) :
  *  - bornage natif de la saisie : type=number, min=0, step=1, required —
  *    une quantité négative ou fractionnaire est invalide au niveau du
  *    champ, pas au niveau du composant ;

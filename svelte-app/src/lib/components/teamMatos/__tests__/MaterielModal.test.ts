@@ -3,7 +3,7 @@
  */
 
 /**
- * MaterielModal — suppression refusée (ADR 0004).
+ * MaterielModal — suppression refusée (docs/svelte-app-testing.md).
  *
  * Seam : vraie modale + vrai MaterielStore + stub-pb + fake-indexeddb. Le
  * refus est un `RecordReferencedError` (hook serveur : prêt encore actif),

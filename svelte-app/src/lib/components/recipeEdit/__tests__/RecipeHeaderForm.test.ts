@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeHeaderForm — l'en-tête d'édition recette (ADR 0004, V).
+ * RecipeHeaderForm — l'en-tête d'édition recette (docs/svelte-app-testing.md, V).
  *
  * Seam : vrai composant monté en jsdom, fixture `recipe` minimale (les props
  * sont typées `any` — la forme suit le patron MaterielCard : la forme ne lit

@@ -90,7 +90,7 @@ describe("pb-sync sessionCursor — la politique de session vit dans la collecti
 
     await sessionEvents.initialFetch();
     expect(await db.events.get("sessframe00001")).toBeTruthy();
-    // Curseur monotone (ADR 0008 §5) : le full ne l'abaisse pas. Un curseur
+    // Curseur monotone (ADR 0008) : le full ne l'abaisse pas. Un curseur
     // empoisonné se guérit par `resetCursor`, pas par une passe de lecture.
     expect((await db.syncMeta.get("events"))?.lastSync).toBe(inherited);
   });

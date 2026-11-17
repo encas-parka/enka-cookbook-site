@@ -3,7 +3,7 @@
  */
 
 /**
- * SyncFreshnessBanner — bannière de fraîcheur (ADR 0009 §6).
+ * SyncFreshnessBanner — bannière de fraîcheur (ADR 0009 — fraîcheur des données).
  *
  * Contrat : elle suit la dernière observation — verdict de passe ou issue de
  * lecture. Elle apparaît sur une passe incomplète ou un échec de transport

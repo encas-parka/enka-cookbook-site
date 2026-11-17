@@ -295,7 +295,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
   });
 
   // ===========================================================================
-  // PÉRIMÈTRE REALTIME (ADR 0007 §5)
+  // PÉRIMÈTRE REALTIME (ADR 0007 — filtrage serveur des souscriptions event-scoped)
   // ===========================================================================
 
   it("une modification d'un autre event n'entre pas dans le cache", async () => {
@@ -1144,11 +1144,11 @@ function rejectFetches(fakePb: FakePocketBase): { restore(): void } {
 }
 
 /**
- * Verdict d'initialisation (ADR 0009 §2) — le contrat consommé par les pages :
+ * Verdict d'initialisation (ADR 0009 — init d'une page event) — le contrat consommé par les pages :
  * `ready` (réseau), `stale` (cache seul), `failed` (rien), et `retry` qui
  * rétablit sans navigation.
  */
-describe("EventTodosStore — verdict d'initialisation (ADR 0009 §2)", () => {
+describe("EventTodosStore — verdict d'initialisation (ADR 0009 — init d'une page event)", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await resetSessionRealtime("logout");

@@ -3,7 +3,7 @@
  */
 
 /**
- * ForkReasonModal — raison d'une nouvelle version de recette (ADR 0004).
+ * ForkReasonModal — raison d'une nouvelle version de recette (docs/svelte-app-testing.md).
  *
  * Seam : vraie modale montée en jsdom ; `onConfirm`/`onClose` sont des
  * espions. Le composant ne connaît ni store ni réseau : il émet une intention

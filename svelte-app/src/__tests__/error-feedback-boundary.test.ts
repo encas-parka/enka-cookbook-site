@@ -1,5 +1,5 @@
 /**
- * Frontière du feedback d'erreur (ADR 0009 §7).
+ * Frontière du feedback d'erreur (ADR 0009 — messages app-side).
  *
  * Trois règles, testées plutôt que consignées :
  * 1. le texto d'une erreur n'entre pas dans un toast — ni par `error(...)`, ni
@@ -13,7 +13,7 @@
  *
  * S'y ajoute une règle ciblée sur le canal d'authentification : ses écrans
  * n'affichent plus le texto du SDK, ils passent par `describeAuthError` /
- * `isDuplicateEmailError` (ADR 0009 §7).
+ * `isDuplicateEmailError` (ADR 0009 — messages app-side).
  *
  * Le scan couvre le code de production ; les fixtures et le banc de démo
  * (`src/lib/test/`) sont hors périmètre. Limite connue : une indirection

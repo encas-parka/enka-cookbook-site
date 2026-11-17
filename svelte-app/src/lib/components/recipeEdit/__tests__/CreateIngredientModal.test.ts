@@ -3,7 +3,7 @@
  */
 
 /**
- * CreateIngredientModal — la création d'ingrédient au catalogue (ADR 0004, W).
+ * CreateIngredientModal — la création d'ingrédient au catalogue (docs/svelte-app-testing.md, W).
  *
  * Seam : vraie modale + vrai recipeDataStore + stub-pb + fake-indexeddb
  * (patron CreateCategoryModal.test). `addIngredient` exige un store

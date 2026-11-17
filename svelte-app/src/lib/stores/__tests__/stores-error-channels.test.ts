@@ -3,7 +3,7 @@
  */
 
 /**
- * Stores de session — l'erreur n'est pas un état de page (ADR 0009 §4).
+ * Stores de session — l'erreur n'est pas un état de page (ADR 0009 — canal par information).
  *
  * Contrat éprouvé ici : une erreur collante d'initialisation disparaît sans
  * rechargement dès qu'une passe réussit, et un échec de revalidation ne

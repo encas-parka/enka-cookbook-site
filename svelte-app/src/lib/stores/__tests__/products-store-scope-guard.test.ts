@@ -169,7 +169,7 @@ describe("ProductsStore — garde de transition de scope", () => {
       const verdict = await productsStore.initialize(TEST_EVENT_ID);
       expect(verdict).toBe("failed");
       // Le verdict porte l'échec ; `#error` reste réservé aux pages non
-      // rendables (ADR 0009 §4).
+      // rendables (ADR 0009 — canal par information).
       expect(productsStore.error).toBeNull();
     } finally {
       fake.collection = originalCollection;

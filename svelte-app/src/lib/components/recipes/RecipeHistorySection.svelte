@@ -79,7 +79,7 @@
     reverting = true;
     revertError = null;
     // Toast piloté à la main : une perte d'accès en écriture doit rester
-    // silencieuse (ADR 0009 §4), sans toast d'erreur ni purge visuelle.
+    // silencieuse (ADR 0009 — canal par information), sans toast d'erreur ni purge visuelle.
     const toastId = toastService.loading("Restauration de la version...");
 
     try {

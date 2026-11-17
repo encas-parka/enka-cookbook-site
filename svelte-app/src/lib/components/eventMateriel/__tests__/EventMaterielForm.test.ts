@@ -4,7 +4,7 @@
 
 /**
  * EventMaterielForm — validation, remontées $bindable et garde
- * « lié à une réservation » (ADR 0004).
+ * « lié à une réservation » (docs/svelte-app-testing.md).
  *
  * Seam : vrai composant monté en jsdom. Le formulaire ne possède pas
  * l'écriture (onSubmit est un callback du parent) : les scénarios
@@ -26,7 +26,7 @@
  * Contrainte jsdom : les réassignations $bindable (errors notamment) se
  * font dans le handler de submit — les scénarios de saisie + submit
  * repartent d'un montage frais (une interaction décisionnelle par
- * montage, ADR 0004).
+ * montage, docs/svelte-app-testing.md).
  */
 
 vi.mock("$lib/services/toast.service.svelte", async () => {

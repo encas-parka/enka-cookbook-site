@@ -4,9 +4,9 @@
 
 /**
  * IdentityConflictModal — la transition d'identité venue d'un autre onglet
- * (ADR 0007 §8).
+ * (ADR 0011 — superviseur unique).
  *
- * Contrat de données (ADR 0004) :
+ * Contrat de données (docs/svelte-app-testing.md) :
  *  - deux actions explicites et disjointes : « Recharger » → `onReload`,
  *    « Se déconnecter » → `onLogout` ;
  *  - modale impérative : ni croix, ni retour mobile, ni fermeture par Échap

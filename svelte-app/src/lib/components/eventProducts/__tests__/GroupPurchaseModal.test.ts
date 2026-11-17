@@ -4,7 +4,7 @@
 
 /**
  * GroupPurchaseModal — l'achat groupé des manques d'un groupe de produits
- * (ADR 0004). Seam : vraie modale + vrai productsStore + stub-pb +
+ * (docs/svelte-app-testing.md). Seam : vraie modale + vrai productsStore + stub-pb +
  * fake-indexeddb (patron EventMaterielModal.test).
  *
  * Contrats épinglés :

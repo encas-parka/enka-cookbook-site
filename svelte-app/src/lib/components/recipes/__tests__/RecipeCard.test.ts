@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeCard — badge de note sur les cartes de la liste (ADR 0004, D).
+ * RecipeCard — badge de note sur les cartes de la liste (docs/svelte-app-testing.md, D).
  *
  * Seam : vrai composant + vrai RecipeStatsStore sur transport factice. Le
  * point de réactivité du run est joué tel quel : la carte est montée avant

@@ -170,7 +170,7 @@
     const token = lock.token();
     if (!token) return;
     // Sauvegarde de fond : hors ligne ou sans droit RSVP (ADR 0002), on saute
-    // sans toast répété — le save manuel portera le message (ADR 0009 §5).
+    // sans toast répété — le save manuel portera le message (ADR 0009 — hors ligne en lecture seule).
     if (!isOnline() || !canEditEvent) return;
     if (!isDirty || isSaving || !storeDoc || !isValid || !online.current)
       return;

@@ -4,7 +4,7 @@
 
 /**
  * EventMaterielAllocationForm — le formulaire d'apport d'une allocation
- * (ADR 0004). Il ne connaît ni le besoin ni le store : il valide la
+ * (docs/svelte-app-testing.md). Il ne connaît ni le besoin ni le store : il valide la
  * quantité et la source (qui/où toujours requis — une allocation est
  * toujours à vérifier ou confirmée) et remonte le payload.
  *

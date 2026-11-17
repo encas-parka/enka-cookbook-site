@@ -3,7 +3,7 @@
  */
 
 /**
- * TeamCard — la carte d'une équipe (ADR 0004, D + W légère).
+ * TeamCard — la carte d'une équipe (docs/svelte-app-testing.md, D + W légère).
  *
  * Seam : vrai composant monté en jsdom sur un team fixture ;
  * `teamsStore` est espionné (retrait de membre) et `globalState`

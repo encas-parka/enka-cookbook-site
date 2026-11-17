@@ -38,7 +38,7 @@
   // Init keyée sur l'id — « init par id, jamais par montage » : sv-router
   // réutilise le composant entre /event/A et /event/B. Le verdict décide du
   // marquage : ready/stale seulement ; failed ouvre « Réessayer » sans
-  // marquer (ADR 0009 §2).
+  // marquer (ADR 0009 — init d'une page event).
   const eventInit = createScopedInit({
     key: () => (eventId && currentEvent ? eventId : null),
     init: (id) => eventTodosStore.initializeForEvent(id),

@@ -104,7 +104,7 @@ describe("RecipeDataStore — déclaration realtime ré-armable", () => {
         "réseau indisponible",
       );
       // L'état « non chargé » est porté par `isInitialized`, pas par `#error`
-      // (ADR 0009 §4).
+      // (ADR 0009 — canal par information).
       expect(recipeDataStore.isInitialized).toBe(false);
       expect(recipeDataStore.error).toBeNull();
     } finally {

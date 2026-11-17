@@ -186,7 +186,7 @@ describe("MaterielStore — sync de session (deux curseurs)", () => {
   });
 });
 
-describe("MaterielStore — cache-first (ADR 0009 §1)", () => {
+describe("MaterielStore — cache-first (ADR 0009 — observation Dexie avant le réseau)", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await materielStore.destroy();

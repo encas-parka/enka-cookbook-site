@@ -5,7 +5,7 @@
 /**
  * TimelineRange — sélection de la plage de dates d'un événement.
  *
- * Contrats de données (ADR 0004) :
+ * Contrats de données (docs/svelte-app-testing.md) :
  *  - un bouton par date de l'événement ; le clic écrit dans le
  *    DateRangeStore (source de vérité du range) selon la position :
  *    avant le début → étend le début, après la fin → étend la fin,

@@ -4,7 +4,7 @@
 
 /**
  * EventMaterielBadgeStatus — les compteurs dérivés d'un groupe besoin +
- * allocations, portés par les badges cliquables (ADR 0004).
+ * allocations, portés par les badges cliquables (docs/svelte-app-testing.md).
  *
  * Seam : vrai composant, fixture MaterielGroup minimale locale (patron
  * MaterielCard.test). `resolveStatus` vient du vrai store singleton :

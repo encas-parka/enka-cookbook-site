@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeAlternatives — le renvoi aux préparations alternatives (ADR 0004, D).
+ * RecipeAlternatives — le renvoi aux préparations alternatives (docs/svelte-app-testing.md, D).
  *
  * Seam : composant pur (pas de store) — l'index est passé en prop, une Map
  * minimale `{ n: string }` suffit (c'est le seul champ lu).

@@ -3,7 +3,7 @@
  */
 
 /**
- * LoanCard — actions contextuelles par phase et carte non cliquable (ADR 0004).
+ * LoanCard — actions contextuelles par phase et carte non cliquable (docs/svelte-app-testing.md).
  *
  * Seam : vrai composant, fixtures d'emprunt enrichi ; le store et le routeur
  * sont doublés (la carte ne lit que les dates, les items et la phase).

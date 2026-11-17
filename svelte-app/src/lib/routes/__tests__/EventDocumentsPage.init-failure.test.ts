@@ -4,7 +4,7 @@
 
 /**
  * EventDocumentsPage — une page event dont la liste n'a jamais été chargée
- * n'affirme pas « aucun document » (ADR 0004, ADR 0009 §4).
+ * n'affirme pas « aucun document » (docs/svelte-app-testing.md, ADR 0009 — canal par information).
  *
  * Contrat : liste vide + dernière passe en échec → relance inline ; liste
  * vide après une passe réussie → vrai état vide. Le bridge Dexie reste la

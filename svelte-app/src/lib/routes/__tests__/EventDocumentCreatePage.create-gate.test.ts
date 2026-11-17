@@ -4,7 +4,7 @@
 
 /**
  * EventDocumentCreatePage — la gate d'édition RSVP ferme la création de
- * document d'événement (ADR 0002, ADR 0004).
+ * document d'événement (ADR 0002, docs/svelte-app-testing.md).
  *
  * Contrat : sans `canUserEditEvent`, l'URL directe `/document/create`
  * rend au dossier des documents et aucune création ne part ; un éditeur

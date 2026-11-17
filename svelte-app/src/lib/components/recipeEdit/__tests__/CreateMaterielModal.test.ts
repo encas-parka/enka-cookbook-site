@@ -3,7 +3,7 @@
  */
 
 /**
- * CreateMaterielModal — l'ajout de matériel au catalogue recette (ADR 0004, W).
+ * CreateMaterielModal — l'ajout de matériel au catalogue recette (docs/svelte-app-testing.md, W).
  *
  * Seam : vraie modale + vrai recipeDataStore + fake-indexeddb. Contrairement
  * aux catégories, le matériel N'EST PAS un enregistrement PocketBase :

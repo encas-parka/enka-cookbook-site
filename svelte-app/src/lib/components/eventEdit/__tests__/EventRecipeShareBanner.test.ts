@@ -4,7 +4,7 @@
 
 /**
  * EventRecipeShareBanner — option de partage de la création contextualisée
- * (ADR 0004, P1).
+ * (docs/svelte-app-testing.md, P1).
  *
  * Seam : composant monté en jsdom, propriété `checked` bindable remontée par
  * `bindableProps`. Le contrat est l'intention portée par l'événement (id) et

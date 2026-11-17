@@ -5,7 +5,7 @@
 /**
  * EventMaterielCard — la carte de lecture d'un item : statut résolu
  * (resolveStatus du store, jamais persisté), compteur xN, notes
- * tronquées, actions conditionnelles (ADR 0004).
+ * tronquées, actions conditionnelles (docs/svelte-app-testing.md).
  *
  * Seam : vrai composant, fixture EventMateriel du harness. Le statut
  * migrate : un ancien item sans statut est résolu depuis `where` —

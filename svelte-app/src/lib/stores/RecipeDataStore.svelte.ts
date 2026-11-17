@@ -280,7 +280,7 @@ class RecipeDataStore {
         );
       } catch (err) {
         // Une initialisation en échec laisse `isInitialized` à false ; ce
-        // n'est pas un état de page (ADR 0009 §4).
+        // n'est pas un état de page (ADR 0009 — canal par information).
         console.error("[RecipeDataStore] Initialisation échouée:", err);
         throw err;
       } finally {
@@ -329,7 +329,7 @@ class RecipeDataStore {
 
   async #runRevalidation(): Promise<void> {
     // Une passe n'est pas un état de page : erreur effacée au départ, jamais
-    // réécrite en échec de transport (ADR 0009 §4).
+    // réécrite en échec de transport (ADR 0009 — canal par information).
     this.#error = null;
     try {
       await Promise.all([

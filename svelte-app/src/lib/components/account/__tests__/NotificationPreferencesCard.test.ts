@@ -3,7 +3,7 @@
  */
 
 /**
- * NotificationPreferencesCard — préférence de résumé quotidien (ADR 0004).
+ * NotificationPreferencesCard — préférence de résumé quotidien (docs/svelte-app-testing.md).
  *
  * Seam : vrai service `pb-auth` sur le transport PocketBase factice ; seuls
  * `globalState` (rafraîchissement de session) et le service de toasts sont

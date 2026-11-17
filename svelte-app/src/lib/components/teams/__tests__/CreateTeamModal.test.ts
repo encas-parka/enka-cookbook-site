@@ -3,7 +3,7 @@
  */
 
 /**
- * CreateTeamModal — création d'équipe en deux pas (ADR 0004, W).
+ * CreateTeamModal — création d'équipe en deux pas (docs/svelte-app-testing.md, W).
  *
  * Seam : vraie modale (avec ses enfants TeamFormFields et InviteMembersForm)
  * montée en jsdom ; `teamsStore` est remplacé par des espions — le

@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeCreatePage — duplication classique via la modale de raison (ADR 0004).
+ * RecipeCreatePage — duplication classique via la modale de raison (docs/svelte-app-testing.md).
  *
  * Contrat : une duplication ouvre la modale unifiée (pré-sélection
  * « adapter »), n'ouvre le formulaire qu'après confirmation, puis transmet la

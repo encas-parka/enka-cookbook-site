@@ -35,7 +35,7 @@ import {
 } from "$lib/db-sync/intent-key";
 
 class RecipesStore {
-  // Curseur de session (ADR 0008 §8) : le canal `deletions` est auth-scoped,
+  // Curseur de session (ADR 0008 — exception recipes) : le canal `deletions` est auth-scoped,
   // un visiteur n'apprend jamais une suppression de recette en temps réel.
   // Le full de session (boot) + le filet TTL 24 h sont le rattrapage : la
   // réconciliation par diff purge les recettes absentes de la réponse.
@@ -109,7 +109,7 @@ class RecipesStore {
   /**
    * Verdict de la dernière passe réseau. Distingue « vide » (false) de
    * « non chargé » (true) et de « pas encore de verdict » (null) sans
-   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 §4).
+   * réutiliser `error`, réservé aux pages non rendables (ADR 0009 — canal par information).
    */
   get syncFailed(): boolean | null {
     return this.#syncFailed;
@@ -224,7 +224,7 @@ class RecipesStore {
 
   async #fetchAndMerge(forceFull: boolean): Promise<void> {
     // Une passe n'est pas un état de page : erreur effacée au départ, jamais
-    // réécrite en échec de transport (ADR 0009 §4).
+    // réécrite en échec de transport (ADR 0009 — canal par information).
     this.#error = null;
     console.log("[RecipesStore] Synchronisation depuis PocketBase...");
 

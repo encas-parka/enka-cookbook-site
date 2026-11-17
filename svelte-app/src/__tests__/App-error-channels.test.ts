@@ -3,7 +3,7 @@
  */
 
 /**
- * App — canaux d'erreur (ADR 0009 §4/§7).
+ * App — canaux d'erreur (ADR 0009 — canaux d'erreur et messages app-side).
  *
  * Contrat : une erreur de store de page n'est jamais promue en alerte globale
  * authentifiée. Seul le boot fatal garde un écran d'erreur. La régression

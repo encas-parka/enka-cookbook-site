@@ -3,7 +3,7 @@
  */
 
 /**
- * CreateCategoryModal — la création de catégorie de recette (ADR 0004, W).
+ * CreateCategoryModal — la création de catégorie de recette (docs/svelte-app-testing.md, W).
  *
  * Seam : vraie modale + vrai recipeDataStore + stub-pb + fake-indexeddb
  * (patron AddProductModal.test). `addCategory` n'exige pas d'initialisation

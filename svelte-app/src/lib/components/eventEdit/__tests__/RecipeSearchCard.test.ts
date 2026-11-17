@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeSearchCard — recherche et sélection d'une recette à ajouter (ADR 0004, D).
+ * RecipeSearchCard — recherche et sélection d'une recette à ajouter (docs/svelte-app-testing.md, D).
  *
  * Seam : vrai composant monté en jsdom ; le catalogue (`recipesStore`) est
  * remplacé par deux listes pilotées par le test (`searchRecipes` /

@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeReviewsSection — orchestration de la fiche recette (ADR 0004).
+ * RecipeReviewsSection — orchestration de la fiche recette (docs/svelte-app-testing.md).
  *
  * Seam : vrais `RecipeReviewsStore` / `RecipeStatsStore` et vrai service sur le
  * transport PocketBase factice ; seuls `globalState` (réactif, pour simuler la

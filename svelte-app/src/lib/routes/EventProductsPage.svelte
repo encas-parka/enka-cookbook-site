@@ -176,7 +176,7 @@
   // (`ensureEvent`) garantit la cible au montage, cet effet couvre le reste
   // (cache froid, changement d'event sans remontage du composant).
   // Le verdict décide du marquage : ready/stale seulement ; failed ouvre
-  // « Réessayer » sans marquer (ADR 0009 §2).
+  // « Réessayer » sans marquer (ADR 0009 — init d'une page event).
   const eventInit = createScopedInit({
     key: () => (eventId && currentEvent ? eventId : null),
     init: (id) => {

@@ -130,7 +130,7 @@
     } catch (err: unknown) {
       console.error("[App] Erreur fatale d'initialisation:", err);
       // Le boot fatal est le seul canal qui garde un écran d'erreur ; le
-      // détail technique reste en console (ADR 0009 §4). Ce chemin n'a pas de
+      // détail technique reste en console (ADR 0009 — canal par information). Ce chemin n'a pas de
       // cache à annoncer : message de boot dédié.
       initError = describeBootError(err);
       appState = "ERROR";

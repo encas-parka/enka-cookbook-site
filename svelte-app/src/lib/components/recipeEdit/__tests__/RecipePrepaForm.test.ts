@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipePrepaForm — ingrédients, préparation markdown et astuces (ADR 0004, W).
+ * RecipePrepaForm — ingrédients, préparation markdown et astuces (docs/svelte-app-testing.md, W).
  *
  * Seam : vrai composant + vrai MarkdownEditor (TipTap) + vrai
  * RecipeIngredientsEditor, sur un stub-pb vide (le catalogue d'ingrédients

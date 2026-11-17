@@ -3,7 +3,7 @@
  */
 
 /**
- * ListActionBar — contrats d'orchestration (ADR 0004) : la recherche et la
+ * ListActionBar — contrats d'orchestration (docs/svelte-app-testing.md) : la recherche et la
  * suppression de filtres restent déléguées au parent, le slot contextuel reçoit
  * le booléen de densité issu de `globalState.isMobile`, et les deux rendus du
  * tri sont mutuellement exclusifs. Les chips sont couvertes ici par la barre

@@ -8,7 +8,7 @@
  *
  * Au boot, le store est instancié avant la purge d'identité ; un pont vivant
  * dès le constructeur exposerait les équipes de l'identité précédente
- * (docs/svelte-app.md § Pattern store, ADR 0009 §1). L'observation est
+ * (docs/svelte-app.md § Pattern store, ADR 0009 — observation Dexie avant le réseau). L'observation est
  * idempotente et `destroy()` la rend de nouveau armable.
  */
 

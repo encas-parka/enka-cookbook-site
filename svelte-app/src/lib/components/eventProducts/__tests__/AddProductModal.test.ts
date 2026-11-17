@@ -3,7 +3,7 @@
  */
 
 /**
- * AddProductModal — la création produit hors recettes (ADR 0004).
+ * AddProductModal — la création produit hors recettes (docs/svelte-app-testing.md).
  * Seam : vraie modale + vrai productsStore + stub-pb + fake-indexeddb
  * (patron EventMaterielModal.test + products-store-create.test).
  *

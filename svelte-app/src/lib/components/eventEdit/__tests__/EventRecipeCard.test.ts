@@ -4,7 +4,7 @@
 
 /**
  * EventRecipeCard — la fiche d'une recette dans le contexte d'un repas
- * d'événement (ADR 0004, D).
+ * d'événement (docs/svelte-app-testing.md, D).
  *
  * Seam : vrai composant monté en jsdom sur une fixture de recette minimale
  * (les enfants ingrédients/préparation sont de purs affichages) ; les

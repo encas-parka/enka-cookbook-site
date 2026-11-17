@@ -10,7 +10,7 @@
  * du réseau rétablit sans navigation.
  *
  * Seam : vraie page + vrai store + vrai pb-sync + transport factice ; seules
- * la route et les stores de session sont doublés (ADR 0004).
+ * la route et les stores de session sont doublés (docs/svelte-app-testing.md).
  */
 
 vi.mock("$lib/router", () => ({

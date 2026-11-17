@@ -4,7 +4,7 @@
 
 /**
  * EventDocumentEditPage — la gate d'édition RSVP ferme tous les chemins
- * d'écriture de la page document (ADR 0002, ADR 0004).
+ * d'écriture de la page document (ADR 0002, docs/svelte-app-testing.md).
  *
  * Contrat : sans `canUserEditEvent`, le mode édition est inaccessible
  * (onglet masqué, notice lecture seule), le verrou n'est jamais acquis —

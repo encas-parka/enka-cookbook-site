@@ -5,7 +5,7 @@
 /**
  * PriceInput — saisie d'un prix (achats).
  *
- * Contrat de données (ADR 0004) : bornage natif (nombre, min 0, pas de
+ * Contrat de données (docs/svelte-app-testing.md) : bornage natif (nombre, min 0, pas de
  * centime via step=1) et remontée $bindable ; champ vidé, la valeur vaut
  * null (prix inconnu), distinct de 0 (gratuit).
  *

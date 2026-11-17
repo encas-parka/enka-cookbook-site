@@ -1,5 +1,5 @@
 /**
- * describeSyncError — traduction des échecs de synchronisation (ADR 0009 §7).
+ * describeSyncError — traduction des échecs de synchronisation (ADR 0009 — messages app-side).
  *
  * Contrat : un statut HTTP choisit le message ; aucune forme d'erreur ne rend
  * le message technique (`Something went wrong.`) ni un texte brut du SDK.

@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeHistorySection — historique attribué et revert (ADR 0004).
+ * RecipeHistorySection — historique attribué et revert (docs/svelte-app-testing.md).
  *
  * Seam : vrai service + vrai store de révisions sur le transport PocketBase
  * factice ; `revertRecipeToRevision` est doublé (le payload contenu-seul est

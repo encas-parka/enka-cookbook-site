@@ -5,7 +5,7 @@
 /**
  * UnsavedChangesGuard — garde de navigation (pattern sv-router).
  *
- * Contrat handler (ADR 0004, checklist §11b au niveau handler) :
+ * Contrat handler (docs/svelte-app-testing.md, checklist §11b au niveau handler) :
  *  - au montage, `blockNavigation` est appelé une fois avec le guard ;
  *  - `shouldProtect` false → navigation autorisée, jamais de confirm ;
  *  - protégé + confirm refusé → navigation bloquée, pas de cleanup ;

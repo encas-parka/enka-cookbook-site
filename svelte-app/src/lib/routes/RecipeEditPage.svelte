@@ -536,7 +536,7 @@
       navigateTo(recipeHref(recipeId, eventContextId));
     } catch (error) {
       if (error instanceof RecordWriteDeniedError) {
-        // Perte d'accès en écriture : canal silencieux (ADR 0009 §4). Le
+        // Perte d'accès en écriture : canal silencieux (ADR 0009 — canal par information). Le
         // verrou n'a plus de raison d'être tenu — le heartbeat le
         // renouvellerait sans fin ; la copie locale reste lisible.
         lockReleased = true;

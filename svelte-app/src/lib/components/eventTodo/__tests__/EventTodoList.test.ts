@@ -3,7 +3,7 @@
  */
 
 /**
- * EventTodoList — la vue tâches groupée par moment (ADR 0004, D + wiring).
+ * EventTodoList — la vue tâches groupée par moment (docs/svelte-app-testing.md, D + wiring).
  *
  * Seam : vraie liste (avec ses enfants EventTodoItem et EventTodoModal)
  * montée en jsdom ; `eventTodosStore` est remplacé par des espions — la

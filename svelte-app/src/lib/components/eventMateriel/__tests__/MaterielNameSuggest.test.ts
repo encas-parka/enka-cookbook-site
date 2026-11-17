@@ -5,7 +5,7 @@
 /**
  * MaterielNameSuggest — les suggestions du champ nom : besoins existants
  * de l'event d'abord, catalogue ensuite, dédupliqués par nom, préfixe
- * prioritaire (ADR 0004).
+ * prioritaire (docs/svelte-app-testing.md).
  *
  * Seam : vrai composant + vrai EventMaterielStore (stub-pb). La prop
  * `value` est contrôlée par le parent : le test joue ce rôle avec un

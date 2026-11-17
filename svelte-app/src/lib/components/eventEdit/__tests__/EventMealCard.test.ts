@@ -3,7 +3,7 @@
  */
 
 /**
- * EventMealCard — édition d'un repas d'événement (ADR 0004, W/V + D).
+ * EventMealCard — édition d'un repas d'événement (docs/svelte-app-testing.md, W/V + D).
  *
  * Seam : vrai composant monté en jsdom sur un `meal` fixture ; seul
  * `recipesStore.getRecipeIndexByUuid` est remplacé (Map pilotée par le

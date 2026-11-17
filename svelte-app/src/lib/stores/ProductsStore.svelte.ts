@@ -231,7 +231,7 @@ class ProductsStore {
   #currentEventId = $state<string | null>(null);
   #isInitialized = $state(false);
   /**
-   * Dernier verdict du périmètre courant (ADR 0009 §2) : rendu tel quel quand
+   * Dernier verdict du périmètre courant (ADR 0009 — init d'une page event) : rendu tel quel quand
    * l'initialisation est redemandée pour le même event.
    */
   #lastVerdict: InitVerdict | null = null;
@@ -437,7 +437,7 @@ class ProductsStore {
 
       // Version = couple (updated, _rev) par source : `updated` reste la
       // vérité serveur, `_rev` porte l'écriture optimiste qui ne le bouge pas
-      // (ponts et empreintes, ADR 0009 §3).
+      // (ponts et empreintes, ADR 0009 — révision locale _rev).
       const version = [
         raw?.updated ?? "",
         raw?._rev ?? "",
@@ -822,7 +822,7 @@ class ProductsStore {
   /**
    * Le périmètre demandé est déjà rendu depuis Dexie (cache ou réseau) —
    * l'observation démarre avant le fetch, une page peut donc lever son
-   * squelette sans attendre la passe réseau (ADR 0009 §1).
+   * squelette sans attendre la passe réseau (ADR 0009 — observation Dexie avant le réseau).
    */
   hasDataFor(eventId: string): boolean {
     return this.#currentMainId === eventId && this.#productModels.size > 0;
@@ -1183,7 +1183,7 @@ class ProductsStore {
     const epoch = ++this.#scopeEpoch;
     this.#scopeTransitions++;
     try {
-      // Périmètre realtime (ADR 0007 §5) : les souscriptions en place portent
+      // Périmètre realtime (ADR 0007 — filtrage serveur des souscriptions event-scoped) : les souscriptions en place portent
       // le filtre de l'event quitté. `reset()` les ferme quand il tourne ; un
       // init précédent en échec a pu les laisser vivantes — les fermer ici
       // garantit qu'une seule paire de filtres, celui de l'event courant, vit.
@@ -1198,10 +1198,10 @@ class ProductsStore {
 
       // Plage de dates dès que l'événement est connu : le cache rendu par le
       // liveQuery doit être groupé même si la phase réseau échoue ensuite
-      // (ADR 0009 §1). `setAvailableDates` recalcule la plage intelligente.
+      // (ADR 0009 — observation Dexie avant le réseau). `setAvailableDates` recalcule la plage intelligente.
       this.dateStore.setAvailableDates(getEventDates(event));
 
-      // Observation cache-first (ADR 0009 §1) : le liveQuery est le point de
+      // Observation cache-first (ADR 0009 — observation Dexie avant le réseau) : le liveQuery est le point de
       // coupe — le cache du périmètre s'affiche pendant que le réseau travaille
       // (ou échoue) ; fetch et besoins le mettent à jour en place.
       this.#startDataSubscription(event.id);
@@ -1246,7 +1246,7 @@ class ProductsStore {
 
       // 3. Abonnements realtime (PocketBase SSE → Dexie → liveQuery →
       // reconciler) — même prédicat serveur que les fetch ci-dessus
-      // (ADR 0007 §5) : les mutations des autres events n'entrent jamais
+      // (ADR 0007 — filtrage serveur des souscriptions event-scoped) : les mutations des autres events n'entrent jamais
       // dans le cache. L'idempotence (topic + filtre) est interne à la
       // collection.
       if (globalState.isAuthenticated) {
@@ -1287,7 +1287,7 @@ class ProductsStore {
       if (epoch !== this.#scopeEpoch) return "stale";
 
       // Une init en échec est un verdict (`failed`/`stale`), pas un état de
-      // page : `#error` reste réservé aux pages non rendables (ADR 0009 §4).
+      // page : `#error` reste réservé aux pages non rendables (ADR 0009 — canal par information).
       this.#loading = false;
       const verdict: InitVerdict = hasCache ? "stale" : "failed";
       this.#lastVerdict = verdict;
@@ -1299,7 +1299,7 @@ class ProductsStore {
   }
 
   /**
-   * Action « Réessayer » d'une page (ADR 0009 §2) : relance l'initialisation
+   * Action « Réessayer » d'une page (ADR 0009 — init d'une page event) : relance l'initialisation
    * du périmètre. Le cache déjà présent reste rendu par le liveQuery ; une
    * reprise réussie rend `ready` et arme les souscriptions.
    */
@@ -1314,7 +1314,7 @@ class ProductsStore {
     return products.length + purchases.length + needs.length > 0;
   }
 
-  /** Même prédicat serveur que les fetch scoppés (ADR 0007 §5). */
+  /** Même prédicat serveur que les fetch scoppés (ADR 0007 — filtrage serveur des souscriptions event-scoped). */
   #eventFilter(eventId: string): [string, Record<string, unknown>] {
     return ["eventId = {:eventId}", { eventId }];
   }
@@ -1938,7 +1938,7 @@ class ProductsStore {
     }
 
     // Une passe n'est pas un état de page : l'erreur est effacée au départ et
-    // un échec de transport ne la réécrit pas (ADR 0009 §4).
+    // un échec de transport ne la réécrit pas (ADR 0009 — canal par information).
     this.#error = null;
     const uid = globalState.userId;
     const results = await Promise.allSettled([

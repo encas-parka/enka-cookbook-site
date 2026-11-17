@@ -9,7 +9,7 @@
  * périmètre ; `failed` ouvre « Réessayer » sans re-marquer ; un re-run de
  * l'effet ne relance ni une passe en vol ni un échec (pas de boucle).
  *
- * Seam : sonde minimale (ADR 0004) qui rend `doneFor`/`failedFor` et le bouton
+ * Seam : sonde minimale (docs/svelte-app-testing.md) qui rend `doneFor`/`failedFor` et le bouton
  * de relance ; l'init et le retry sont des doubles pilotés par le test.
  */
 

@@ -6,7 +6,7 @@
  * BtnGroupCheck — groupe de badges à bascule (retirer/réintégrer des
  * items d'une sélection).
  *
- * Contrats de données (ADR 0004) :
+ * Contrats de données (docs/svelte-app-testing.md) :
  *  - l'état initial vient des items (`selected ?? true` — un item sans
  *    préférence est actif) ;
  *  - la bascule délègue au parent via `onToggleItem(itemId)` — le

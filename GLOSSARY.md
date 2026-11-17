@@ -1,8 +1,9 @@
-# ENKA-COOKBOOK
+# ENKA-COOKBOOK — Glossaire
 
-Application collaborative d'organisation d'événements culinaires (menus, repas, matériel, tâches) pour des équipes de cuisiniers. Ce glossaire fixe le vocabulaire du domaine participation & accès aux événements, et du matériel & emprunts.
+Langage du domaine partagé par les docs, l'app et les agents. Une définition
+par concept ; les synonymes à éviter sont listés sous chaque terme.
 
-## Participation
+## Language
 
 **Invitation**:
 Demande adressée à une personne de participer à un événement, en attente de sa réponse. Un invité voit l'événement mais ne peut pas l'éditer. Une invitation envoyée est irrévocable : l'email qui l'accompagne contient le lien de partage, qui reste valable — seule la régénération du lien en coupe les futurs usages.

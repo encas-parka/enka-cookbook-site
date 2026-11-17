@@ -51,10 +51,10 @@
 </script>
 
 <div
-  class="rounded-box min-w-0 overflow-hidden print:hidden {surfaceClass} {className}"
+  class="rounded-box border-info/50 min-w-0 overflow-hidden border-x-4 print:hidden {surfaceClass} {className}"
 >
   {#snippet headerBody(interactive: boolean)}
-    <span class="flex min-w-0 flex-1 items-start gap-3">
+    <span class=" flex min-w-0 flex-1 items-start gap-3">
       <Icon class="text-info mt-0.5 size-6 shrink-0" aria-hidden="true" />
       <span class="flex min-w-0 flex-1 flex-col gap-1">
         {#if visibleTitle}
@@ -92,7 +92,7 @@
   {#if hasChildren}
     <button
       type="button"
-      class="hover:bg-base-300/30 focus-visible:ring-primary flex w-full items-start gap-3 p-4 text-left transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+      class="hover:bg-base-300/30 focus-visible:ring-primary flex w-full items-start gap-3 p-4 text-left transition-colors duration-200 hover:cursor-pointer focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
       onclick={toggle}
       aria-expanded={isOpen}
       aria-controls={contentId}

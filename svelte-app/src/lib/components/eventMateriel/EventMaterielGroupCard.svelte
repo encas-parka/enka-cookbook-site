@@ -153,7 +153,9 @@
                     </div>
                   {/if}
                   {#if alloc.fromTeamName}
-                    <span class="text-base-content/50 text-sm sm:text-xs">
+                    <span
+                      class="text-base-content/50 max-w-30 truncate text-sm sm:text-xs"
+                    >
                       ({alloc.fromTeamName})
                     </span>
                   {/if}

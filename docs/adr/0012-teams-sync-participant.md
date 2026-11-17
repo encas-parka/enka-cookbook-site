@@ -99,7 +99,7 @@ Le périmètre est une poignée d'équipes par utilisateur : un full après
    `teams` des backlogs d'observation est close. Seules les lectures
    `pb-invitations` et `pb-locks` restent hors seam.
 
-## Post-scriptum (07-11-2026) — version du pont étendue à `expand`
+## Amendement 07-11 — version du pont étendue à `expand`
 
 Le pont `bridgeToMap` sautait les rows dont le couple `(updated, _rev)` était
 inchangé. Or `expand.members` change sans bump d'`updated` : la réponse d'un

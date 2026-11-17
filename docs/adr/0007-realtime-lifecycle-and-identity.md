@@ -6,8 +6,8 @@
 >
 > **Amendé 06-11-2026 — design livré.** Le cycle de vie décrit aux §1, §2, §3 et
 > §8 a été remplacé par le superviseur unique (ADR 0011, amendement 06-11). Le
-> texte d'origine reste comme histoire ; le § « Amendement 06-11 » ci-dessous
-> fait foi pour les points qu'il reprend.
+> texte d'origine reste comme histoire ; l'amendement 06-11 de l'ADR 0011 fait
+> foi sur les points repris.
 
 ## Contexte
 
@@ -42,7 +42,8 @@ le serveur répond.
 
 ## Décision
 
-1. **Le superviseur possède les déclarations, l'adaptateur le SDK.**
+1. *(Remplacé par l'ADR 0011 — amendement 06-11.)*
+   **Le superviseur possède les déclarations, l'adaptateur le SDK.**
    `startSession` ouvre la session de transport (`ensureRealtimeSignals` →
    `openSessionRealtime`) ; `endSession` la ferme dans l'ordre
    `closeSessionRealtime()` (statut `null`, `PB_CONNECT` rangé) →
@@ -61,7 +62,8 @@ le serveur répond.
    lie l'auth au `clientId`, §8). Aucune capacité realtime au registre : un
    participant n'a rien à armer ni à oublier lui-même.
 
-2. **Au logout, la livraison s'arrête avant l'effacement de l'auth.** Ordre :
+2. *(Remplacé par l'ADR 0011 — amendement 06-11.)*
+   **Au logout, la livraison s'arrête avant l'effacement de l'auth.** Ordre :
    `endSession()` — `closeSessionRealtime()` → `resetSessionRealtime("logout")`
    → `purgeIdentity()` — puis `pbLogout()` → marqueur de cache. Le topic
    utilisateur et les collections sont retirés avant la purge ; la socket
@@ -69,7 +71,8 @@ le serveur répond.
    pour un re-login rapide : le serveur interdit de toute façon la
    réutilisation d'une auth figée.
 
-3. **Trois états de déclaration, une vivacité de transport.** Une déclaration
+3. *(Remplacé par l'ADR 0011 — amendement 06-11.)*
+   **Trois états de déclaration, une vivacité de transport.** Une déclaration
    est `declared`, `submitted` (en vol), `acked` ou `unacked` (ADR 0011 §4).
    `isLive()` d'une collection lit `supervisor.liveFor(keys)` : socket haute
    **et** toutes ses déclarations `acked` ou `submitted` — une soumission en
@@ -140,7 +143,8 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
    introuvable, ni expiration ni panne ; outcome `forbidden`. `0`, réseau et `5xx` =
    `unreachable`. `408`/`429` = transitoire.
 
-8. **Une seule identité par profil navigateur, transition explicite.** Tout changement
+8. *(Remplacé par l'ADR 0011 — amendement 06-11.)*
+   **Une seule identité par profil navigateur, transition explicite.** Tout changement
    d'identité est une transition de session, jamais une purge silencieuse. Un changement
    **externe** (événement `storage`, délivré aux seuls autres onglets) avec une autre
    identité ferme la connexion, **suspend** l'orchestrateur (sinon un resync d'arrière-plan
@@ -164,7 +168,8 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
 
    **Pas de filet par heuristique.** Le superviseur voit les refus dans
    l'issue du lot ; l'ancien filet « deux resyncs dégradés » et le compteur
-   `#degradedRealtimeResyncs` ont été supprimés (amendement 06-11).
+   `#degradedRealtimeResyncs` ont été supprimés (ADR 0011, amendement
+   06-11).
 
 ## Alternatives rejetées
 

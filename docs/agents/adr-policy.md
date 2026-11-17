@@ -30,11 +30,15 @@ qu'elle changera. Un pari non exercé n'a pas à contraindre son successeur.
 
 ## Ce qu'il porte
 
-La décision, les alternatives écartées, les conditions de réouverture, et un
-pointeur vers la règle opérante. Le fonctionnement au présent appartient au
-doc de domaine : **une seule copie de la règle**, dans le doc ; l'ADR dit
-pourquoi elle est là. ADR 0016 est le spécimen — il délègue la règle à
-`docs/ui-conventions.md` et ne la répète pas.
+La décision, les alternatives écartées, un pointeur vers la règle opérante, et —
+pour tout ADR accepté à partir du 17-11-2026 — une section
+`## Conditions de réouverture`. Ces conditions ne se reconstituent pas après
+coup : un ADR antérieur qui n'en porte pas reste tel quel, et la question se
+tranche à la première tentative de réouverture.
+
+Le fonctionnement au présent appartient au doc de domaine : **une seule copie de
+la règle**, dans le doc ; l'ADR dit pourquoi elle est là. ADR 0016 est le
+spécimen — il délègue la règle à `docs/ui-conventions.md` et ne la répète pas.
 
 ## Cycle de vie
 
@@ -49,12 +53,40 @@ pourquoi elle est là. ADR 0016 est le spécimen — il délègue la règle à
 - **Démotion** — quand la décision devient un état du code, la règle part au doc
   de domaine ; l'ADR garde l'histoire de l'arbitrage.
 
+## Corpus antérieur
+
+Les ADR 0001 à 0016 précèdent cette politique. Leur **forme** a été mise en
+conformité le 17-11-2026 ; aucun raisonnement daté n'a été réécrit.
+
+- Statut en blockquote daté sur les 16, à la date du premier commit du fichier.
+- Pointeur vers la règle opérante ajouté là où il manquait (11 ADR).
+- Règle recopiée remplacée par le pointeur : 0004 (doctrine de test), 0009
+  (mise en œuvre), 0007 (amendement identique à celui de 0011).
+- Supersession rendue visible : 0007 marque ses §1, §2, §3 et §8
+  « Remplacé par l'ADR 0011 ».
+- Amendement renommé : 0012, « Post-scriptum » → « Amendement 07-11 ».
+
+Trois pièces restent en l'état, et c'est délibéré :
+
+- **Conditions de réouverture** : absentes de 0001 à 0012, portées en fin de
+  Conséquences par 0013 et 0014, en section par 0015 et 0016. Le contexte de
+  discussion de 0001-0012 n'existe plus ; les reconstituer produirait une trace
+  fausse. L'exigence de « Ce qu'il porte » est donc prospective.
+- **0004 échoue le test d'entrée** (une politique de test se défait sans coût)
+  mais reste la référence citée par ~80 commentaires de tests : il est démoté, sa
+  règle vit dans `docs/svelte-app-testing.md`, il garde l'arbitrage et les
+  alternatives écartées.
+- **0011 est née avant son exécution** (séquencement du 04-11) et son amendement
+  du 06-11 l'a livrée : le corps d'origine reste comme histoire.
+
 ## Avant d'écrire
 
 - [ ] les trois conditions du test d'entrée tiennent ;
 - [ ] le code a exercé la décision au moins une fois ;
 - [ ] la règle opérante a un doc porteur, désigné par un pointeur ;
-- [ ] aucune autre copie de la règle n'existe (ADR, doc, commentaire de code).
+- [ ] aucune autre copie de la règle n'existe (ADR, doc, commentaire de code) ;
+- [ ] s'il est accepté après le 17-11-2026, il porte une section
+      `## Conditions de réouverture`.
 
 Dette, décision en attente et question ouverte vont au tracker : une question
 posée dans un doc durable sera tranchée ailleurs et y restera posée.

@@ -11,7 +11,7 @@
  *
  * - fetch 200 → perte d'accès en **écriture** : copie locale conservée
  *   (rollback au snapshot pré-écriture), `RecordWriteDeniedError` sur le canal
- *   silencieux (ADR 0009 §4) — pas de purge ;
+ *   silencieux (ADR 0009 — canal par information) — pas de purge ;
  * - fetch 404 → suppression réelle : purge locale (hard delete, ADR 0006) —
  *   comportement conservé (déjà épinglé par `pb-collection-errors-remove`).
  */

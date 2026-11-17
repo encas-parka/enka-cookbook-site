@@ -11,7 +11,8 @@
  * - une collection event-scoped ne purge que les rows du scope fetché ;
  * - `reconcileExclude` protège les produits virtuels locaux ;
  * - `reconcileFilter` borne la purge au périmètre réellement interrogé
- *   (un event local hors fenêtre survit à une passe bornée, ADR 0008 §6) ;
+ *   (un event local hors fenêtre survit à une passe bornée,
+ *   ADR 0008 — périmètre de purge) ;
  * - une tombstone locale bloque la réinsertion d'une réponse en vol ;
  * - `reconcile: false` exclut le miroir tombstone `deletions` ;
  * - l'échec d'une purge annule la transaction entière (upserts + purge + curseur).

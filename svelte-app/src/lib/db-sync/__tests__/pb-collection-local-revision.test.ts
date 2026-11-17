@@ -11,12 +11,12 @@
  * c'est exactement là que l'état doit être observable sans avoir touché
  * `updated`, et là que la charge réellement envoyée peut être inspectée.
  *
- * Contrat (ADR 0009 §3) : `_rev` est local, jamais envoyé (`create`,
- * `update`, `createBatch`) ; l'écriture optimiste l'incrémente ; le rollback
- * restitue la révision précédente ; la confirmation serveur remplace la ligne
- * (`put`, comme `bulkPut`) et l'efface — `_rev` ne marque qu'une écriture en
- * attente ; un delta qui rejoue la frontière au même `updated` ne réinstalle
- * pas les champs serveur par-dessus l'optimisme.
+ * Contrat (ADR 0009 — révision locale _rev) : `_rev` est local, jamais envoyé
+ * (`create`, `update`, `createBatch`) ; l'écriture optimiste l'incrémente ; le
+ * rollback restitue la révision précédente ; la confirmation serveur remplace
+ * la ligne (`put`, comme `bulkPut`) et l'efface — `_rev` ne marque qu'une
+ * écriture en attente ; un delta qui rejoue la frontière au même `updated` ne
+ * réinstalle pas les champs serveur par-dessus l'optimisme.
  */
 
 vi.mock("pocketbase", async () => {

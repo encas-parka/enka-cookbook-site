@@ -19,7 +19,7 @@
  *  - l'idempotence de scope est portée par la map de la collection ;
  *  - le filtre résolu et la query font partie de la cible envoyée au SDK ;
  *  - une purge d'identité intercalée invalide la livraison (garde de
- *    génération, ADR 0008 §2) ;
+ *    génération, ADR 0008 — génération d'identité) ;
  *  - au reset de session, les déclarations quittent le transport.
  */
 

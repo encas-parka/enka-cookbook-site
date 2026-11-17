@@ -24,9 +24,9 @@ export interface PbDoc {
    * restaurée au rollback, jamais envoyée à PocketBase (filtrée par
    * `stripSystemFields`). C'est le signal qui rend une modification visible
    * avant la confirmation serveur — `updated` reste la vérité serveur et
-   * n'est pas touché par l'écriture optimiste (ADR 0009 §3). La confirmation
-   * remplace la ligne (`put`/`bulkPut`) et l'efface : elle ne marque qu'une
-   * écriture en attente.
+   * n'est pas touché par l'écriture optimiste (ADR 0009 — révision locale
+   * _rev). La confirmation remplace la ligne (`put`/`bulkPut`) et l'efface :
+   * elle ne marque qu'une écriture en attente.
    */
   _rev?: number;
 }

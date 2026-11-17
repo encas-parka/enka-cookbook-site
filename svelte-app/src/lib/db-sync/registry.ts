@@ -47,8 +47,8 @@ export interface SyncParticipant {
   syncInitial?(): Promise<void>;
   /**
    * Rattrapage intra-session. Chaque appel est mis en file par la lib, par
-   * `collection + scopeKey` (ADR 0008 §1) : il exécute sa propre passe dans
-   * l'ordre, il ne joint jamais un fetch en vol.
+   * `collection + scopeKey` (ADR 0008 — file sérialisée) : il exécute sa propre
+   * passe dans l'ordre, il ne joint jamais un fetch en vol.
    */
   syncRevalidate?(): Promise<void>;
   /** Purge d'identité. Absent = jamais purgé (ex. recipes public). */

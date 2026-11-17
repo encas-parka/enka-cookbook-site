@@ -14,9 +14,9 @@
  *    (par exemple un `403` d'identité). Les déclarations du lot passent
  *    `unacked`, prêtes pour un rejeu explicite (`reset("auth-mismatch")`) ;
  *  - `submit` **rejette** : le transport n'a pas abouti. Les déclarations du
- *    lot restent `submitted` — « en attente n'est pas morte » (ADR 0007 §3) —
- *    et `lastError` garde la cause pour le diagnostic. Un `reconcile()` ultérieur
- *    réessaiera.
+ *    lot restent `submitted` — « en attente n'est pas morte »
+ *    (ADR 0011 — superviseur unique) — et `lastError` garde la cause pour le
+ *    diagnostic. Un `reconcile()` ultérieur réessaiera.
  *
  * `live` est un verdict de **soumission**, pas une promesse de livraison : un
  * lot accusé prouve que le transport a accepté l'ensemble, pas qu'un filtre

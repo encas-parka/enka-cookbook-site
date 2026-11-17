@@ -18,17 +18,18 @@
  * - **Fetch queue**: one FIFO per collection + scope, covering `initialFetch`,
  *   `revalidate` and `resetCursor`. A full fetch never joins an in-flight
  *   delta (each call does its work, in order), and a cursor reset runs after
- *   the pass it was queued behind (ADR 0008 §1).
+ *   the pass it was queued behind (ADR 0008 — file sérialisée).
  * - **Identity generation**: `clearLocal()` bumps a collection generation
  *   synchronously; fetch writes and realtime deliveries re-check it inside
  *   their Dexie write, so a pass started before an identity purge writes
- *   nothing — row, reconciliation purge or cursor (ADR 0008 §2).
+ *   nothing — row, reconciliation purge or cursor
+ *   (ADR 0008 — génération d'identité).
  * - **Cache never regresses**: an incoming record strictly older than the
  *   local copy is skipped (equality is written — the `>=` boundary replay
  *   stays intact), an id present in the local `deletions` mirror is never
- *   re-inserted, and the delta cursor is monotone (ADR 0008 §3-5). A
- *   reconciliation purge only touches rows the caller's `reconcileFilter`
- *   authorises (ADR 0008 §6).
+ *   re-inserted, and the delta cursor is monotone (ADR 0008 — règles d'écriture
+ *   du fetch). A reconciliation purge only touches rows the caller's
+ *   `reconcileFilter` authorises (ADR 0008 — périmètre de purge).
  * - **Realtime**: PocketBase SSE replaces Appwrite WebSocket. Each collection
  *   owns its subscription registry (`subscribe` / `unsubscribeAll`) and
  *   exposes the two states of ADR 0007: a subscription is *registered* while
@@ -88,7 +89,8 @@ import type { PbDoc } from "./aw-types";
 
 /**
  * Champs système PocketBase + révision locale : jamais envoyés à l'API.
- * `_rev` n'existe que dans Dexie (ponts réactifs et empreintes, ADR 0009 §3) ;
+ * `_rev` n'existe que dans Dexie (ponts réactifs et empreintes,
+ * ADR 0009 — révision locale _rev) ;
  * un champ inconnu côté PocketBase ferait rejeter la charge en 400.
  */
 const SYSTEM_FIELDS = new Set(["id", "created", "updated", "_rev"]);
@@ -194,7 +196,8 @@ function capToClientClock(cursor: string): string {
  * Ids tombstonés d'une collection, lus dans le miroir local `deletions`
  * (ADR 0006). À lire DANS la transaction d'écriture : Dexie sérialise, donc
  * une tombstone écrite après le début de la transaction est appliquée par
- * son drain après le commit, jamais perdue entre les deux (ADR 0008 §4).
+ * son drain après le commit, jamais perdue entre les deux
+ * (ADR 0008 — précédence de la tombstone).
  */
 async function readTombstonedIds(collectionName: string): Promise<Set<string>> {
   const rows = await db.deletions
@@ -286,8 +289,9 @@ function resolveFilter<T extends PbDoc>(
  * Un `403` à l'établissement d'une souscription est le refus `isSameAuth` de
  * PocketBase (l'auth figée de la socket ne correspond plus à celle du client) :
  * il est classé pour `lastError()` et le diagnostic du superviseur. La
- * récupération bornée (ADR 0007 §8) est déclenchée par l'issue du lot, pas
- * par une signalisation app-side. Tout autre rejet reste tel quel.
+ * récupération bornée (ADR 0011 — superviseur unique) est déclenchée par
+ * l'issue du lot, pas par une signalisation app-side. Tout autre rejet reste
+ * tel quel.
  */
 function classifySubscriptionError(err: unknown): unknown {
   if (!isForbiddenRealtimeError(err)) return err;
@@ -335,7 +339,8 @@ export class RecordNotFoundError extends Error {
  * readable: the identity lost **write** access (PocketBase answers 404 to a
  * rule-rejected update on a still-readable record — leak-protection). The
  * local copy is preserved (rollback to the pre-write snapshot) and this error
- * travels on the silent channel (ADR 0009 §4) — the caller must not toast it.
+ * travels on the silent channel (ADR 0009 — canal par information) — the
+ * caller must not toast it.
  * Distinct from `RecordForbiddenError` (best-effort 403 mapping) : this one is
  * a *verified* server state, not an HTTP classification.
  */
@@ -959,11 +964,12 @@ export function createSyncCollection<T extends PbDoc>(
   let lastSessionFullAt: number | null = null;
 
   /**
-   * Génération d'identité de cette collection (ADR 0008 §2) — incrémentée
-   * SYNCHRONIQUEMENT par `clearLocal()`, avant sa première opération Dexie.
-   * Un fetch capture sa génération avant le réseau et la revérifie DANS la
-   * transaction d'écriture : une purge survenue entre-temps annule toute
-   * écriture — ligne, purge de réconciliation et curseur.
+   * Génération d'identité de cette collection (ADR 0008 — génération
+   * d'identité) — incrémentée SYNCHRONIQUEMENT par `clearLocal()`, avant sa
+   * première opération Dexie. Un fetch capture sa génération avant le réseau
+   * et la revérifie DANS la transaction d'écriture : une purge survenue
+   * entre-temps annule toute écriture — ligne, purge de réconciliation et
+   * curseur.
    *
    * Elle est distincte de la génération de session de l'orchestrateur
    * (`#sessionGeneration`, ADR 0007) : celle-ci abandonne les protocoles
@@ -977,7 +983,8 @@ export function createSyncCollection<T extends PbDoc>(
    * File des fetchs par périmètre (`syncMetaKey`). `initialFetch`,
    * `revalidate` et `resetCursor` partagent la même entrée : un reset ne peut
    * plus être annulé par le curseur d'une passe en vol, et un full ne joint
-   * jamais un delta (ADR 0008 §1). FIFO, chaque appel exécute son travail.
+   * jamais un delta (ADR 0008). FIFO, chaque appel exécute
+   * son travail.
    */
   const fetchQueues = new Map<string, Promise<void>>();
 
@@ -1043,7 +1050,8 @@ export function createSyncCollection<T extends PbDoc>(
   }
 
   /**
-   * Upsert conditionnel + précédence de la tombstone (ADR 0008 §3-4).
+   * Upsert conditionnel + précédence de la tombstone
+   * (ADR 0008 — upsert conditionnel et précédence de la tombstone).
    *
    * - `existing.updated > incoming.updated` → skip : une réponse capturée
    *   avant une écriture confirmée ne fait pas régresser le cache. L'égalité
@@ -1109,9 +1117,9 @@ export function createSyncCollection<T extends PbDoc>(
    * rétréci, échec post-commit de tombstone, absence > 90 j) : on la purge.
    *
    * Périmètre : `scopeKey` (collections event-scoped) puis `reconcileFilter`
-   * porté par l'appel de fetch (ADR 0008 §6) — on ne purge que dans le
-   * périmètre réellement interrogé. Un fetch borné (`epochFilter`) doit
-   * déclarer la même borne, sinon les rows hors fenêtre, absentes de la
+   * porté par l'appel de fetch (ADR 0008 — périmètre de purge) — on ne purge
+   * que dans le périmètre réellement interrogé. Un fetch borné (`epochFilter`)
+   * doit déclarer la même borne, sinon les rows hors fenêtre, absentes de la
    * réponse par construction, seraient purgées.
    *
    * Exclusions : `reconcileExclude` (produits virtuels matérialisés
@@ -1158,9 +1166,10 @@ export function createSyncCollection<T extends PbDoc>(
    * epochFilter applies. The cursor is written in the SAME Dexie
    * transaction as the upserts — if any upsert fails, both roll back, so
    * the cursor never skips unfetched data — where it can only move forward
-   * (monotone, ADR 0008 §5). Inside the transaction, each record is only
-   * written when it is not older than the local copy and not tombstoned
-   * (§3-4). Uses `getFullList()` with auto-pagination (PocketBase SDK
+   * (monotone, ADR 0008 — curseur monotone). Inside the transaction, each
+   * record is only written when it is not older than the local copy and not
+   * tombstoned (ADR 0008 — upsert conditionnel et précédence de la tombstone).
+   * Uses `getFullList()` with auto-pagination (PocketBase SDK
    * handles this).
    */
   async function runFetch(
@@ -1294,10 +1303,10 @@ export function createSyncCollection<T extends PbDoc>(
             );
           }
 
-          // Curseur monotone (ADR 0008 §5) : l'existant est relu DANS la
-          // transaction qui l'écrit — un `max()` calculé hors transaction
-          // pouvait régresser sur une passe concurrente. Un recul serait
-          // sûr, mais n'a plus de cause légitime ; `resetCursor` et
+          // Curseur monotone (ADR 0008 — curseur monotone) : l'existant est
+          // relu DANS la transaction qui l'écrit — un `max()` calculé hors
+          // transaction pouvait régresser sur une passe concurrente. Un recul
+          // serait sûr, mais n'a plus de cause légitime ; `resetCursor` et
           // `clearLocal` restent des suppressions, non concernées.
           const storedCursor = (await db.syncMeta.get(syncKey))?.lastSync ?? "";
           const observedCursor = capToClientClock(maxUpdated(records));
@@ -1386,7 +1395,7 @@ export function createSyncCollection<T extends PbDoc>(
    */
   async function resetCursor(scopeKey?: string): Promise<void> {
     // Même file que les fetchs du périmètre : un curseur écrit par une passe
-    // en vol ne peut plus annuler ce reset (ADR 0008 §1).
+    // en vol ne peut plus annuler ce reset (ADR 0008 — file sérialisée).
     return enqueueFetch(scopeKey, async () => {
       await db.syncMeta.delete(syncMetaKey(scopeKey));
       console.log(`[pb-sync] resetCursor ${syncMetaKey(scopeKey)}`);
@@ -1490,7 +1499,8 @@ export function createSyncCollection<T extends PbDoc>(
    * Applique un événement SSE au cache Dexie. Comportement inchangé par
    * rapport à la souscription directe : `active` est vérifié avant ET après
    * les awaits, l'identité de la livraison est capturée à l'entrée, et une
-   * tombstone intercalée rejoue la suppression en dernier (ADR 0008 §2-4).
+   * tombstone intercalée rejoue la suppression en dernier
+   * (ADR 0008 — garde au point d'écriture).
    */
   async function applyRealtimeEvent(
     entry: SubscriptionEntry,
@@ -1498,7 +1508,7 @@ export function createSyncCollection<T extends PbDoc>(
   ): Promise<void> {
     if (!entry.active) return;
     // Mandat d'identité de CETTE livraison : une purge survenue pendant
-    // les awaits ci-dessous l'invalide (ADR 0008 §2).
+    // les awaits ci-dessous l'invalide (ADR 0008 — génération d'identité).
     const deliveryGeneration = generation;
     const record = event.record;
 
@@ -1509,11 +1519,12 @@ export function createSyncCollection<T extends PbDoc>(
       return;
     }
 
-    // Même règle que le fetch, partagée avec `applyIfFresh` (ADR 0008
-    // §3-4). Le handler garde deux choses propres : la garde de livraison
+    // Même règle que le fetch, partagée avec `applyIfFresh`
+    // (ADR 0008 — upsert conditionnel et précédence de la tombstone). Le
+    // handler garde deux choses propres : la garde de livraison
     // (`stillValid`) et le re-scan post-écriture, parce qu'il n'ouvre pas de
     // transaction englobante — le fetch obtient cet ordre du drain (Dexie
-    // sérialise, §4).
+    // sérialise, ADR 0008 — précédence de la tombstone).
     const tombstoned = await readTombstonedIds(collectionName);
     const written = await applyIfFresh(record, tombstoned, {
       origin: `realtime ${event.action.toUpperCase()}`,
@@ -1709,7 +1720,8 @@ export function createSyncCollection<T extends PbDoc>(
    *
    * The optimistic write bumps the local `_rev` and leaves `updated` alone;
    * the snapshot restored on failure carries the previous revision, so both
-   * the edit and its rollback stay visible to the bridges (ADR 0009 §3).
+   * the edit and its rollback stay visible to the bridges
+   * (ADR 0009 — révision locale _rev).
    *
    * @param id - Record id
    * @param data - Partial update data
@@ -1807,7 +1819,8 @@ export function createSyncCollection<T extends PbDoc>(
 
         // Record toujours lisible : perte d'accès en *écriture* seulement.
         // Copie locale conservée (rollback au snapshot pré-écriture), erreur
-        // typée sur le canal silencieux (ADR 0009 §4) — ni purge, ni toast.
+        // typée sur le canal silencieux (ADR 0009 — canal par information) —
+        // ni purge, ni toast.
         await table.put(current);
         console.warn(`[pb-sync] update WRITE-DENIED ${collectionName}/${id}`);
         throw new RecordWriteDeniedError(id, collectionName);

@@ -6,7 +6,8 @@
  *
  * Comparison strategy: uses the `(updated, _rev)` pair (O(1)) instead of
  * JSON.stringify. `updated` is server truth, `_rev` is the local revision an
- * optimistic write bumps without touching `updated` (ADR 0009 §3).
+ * optimistic write bumps without touching `updated`
+ * (ADR 0009 — révision locale _rev).
  *
  * A store whose view also reads a relation resolved by `expand` can extend
  * this key: the expanded payload changes without bumping `updated` (a user
@@ -87,7 +88,7 @@ export function bridgeToMap<T extends PbDoc>(
         const existing = map.get(item.id);
         // Version par défaut = couple (updated, _rev). `updated` seul ne
         // suffit pas : une écriture optimiste laisse la vérité serveur intacte
-        // et ne bouge que la révision locale (ADR 0009 §3).
+        // et ne bouge que la révision locale (ADR 0009).
         if (!existing || version(existing) !== version(item)) {
           map.set(item.id, item);
         }

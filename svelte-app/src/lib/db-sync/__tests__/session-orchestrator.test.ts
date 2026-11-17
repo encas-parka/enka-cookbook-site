@@ -22,13 +22,14 @@
  *  - mécanique des déclencheurs : debounce 500 ms, seuil 30 s, rejeu unique
  *    d'un déclencheur arrivé pendant une passe, bfcache (pageshow persisted
  *    sans visibilitychange préalable) ;
- *  - taxonomie (ADR 0007 §7) : un `400` n'est un refus d'auth que sur
- *    `authRefresh` (ou `response.code === 401`) ; `403`/`404` sont
- *    `forbidden` — ni « expired » ni « unreachable » — et n'interrompent pas
- *    une session ; un `400` de validation fait une passe incomplète ;
- *  - statut véridique (ADR 0007 §3) : `connected` exige que le superviseur
- *    de session soit vivant (socket + déclarations accusées ou en vol) ;
- *    une socket haute avec une déclaration refusée reste
+ *  - taxonomie (ADR 0007 — taxonomie d'erreur par opération) : un `400`
+ *    n'est un refus d'auth que sur `authRefresh` (ou `response.code === 401`) ;
+ *    `403`/`404` sont `forbidden` — ni « expired » ni « unreachable » — et
+ *    n'interrompent pas une session ; un `400` de validation fait une passe
+ *    incomplète ;
+ *  - statut véridique (ADR 0011 — superviseur unique) : `connected` exige que
+ *    le superviseur de session soit vivant (socket + déclarations accusées ou
+ *    en vol) ; une socket haute avec une déclaration refusée reste
  *    `realtime-unavailable` ;
  *  - récupération bornée : un `403` observé par le superviseur déclenche un
  *    reset d'identité puis une réconciliation — une seule fois par session,

@@ -1,5 +1,6 @@
 /**
- * db-sync — refus d'authentification du transport realtime (ADR 0007 §8)
+ * db-sync — refus d'authentification du transport realtime
+ * (ADR 0011 — superviseur unique)
  *
  * PocketBase fige l'auth du client au moment de la souscription : après un
  * changement d'identité, une nouvelle soumission sur le même `clientId` est

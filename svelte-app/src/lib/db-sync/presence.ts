@@ -28,7 +28,7 @@
 export type PresenceStatus =
   "expired" | "offline" | "unreachable" | "realtime-down";
 
-/** Verdict d'une passe réseau de l'orchestrateur (ADR 0008 §6). */
+/** Verdict d'une passe réseau de l'orchestrateur (ADR 0008). */
 export type PresencePassOutcome =
   "complete" | "refused" | "forbidden" | "incomplete";
 
@@ -137,7 +137,7 @@ export function reducePresence(
         return observe(state, { server: "reachable" }, at);
       }
       // Le serveur a répondu : un 401 prouve qu'il est joignable, mais refuse
-      // la session (ADR 0007 §7).
+      // la session (ADR 0007 — taxonomie d'erreur par opération).
       if (event.status === 401) {
         return observe(state, { auth: "expired", server: "reachable" }, at);
       }

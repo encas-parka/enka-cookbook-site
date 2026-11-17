@@ -29,34 +29,36 @@
  * `unreachable` sur échec de resync ou de phase réseau, `realtime-unavailable`
  * quand une phase réseau réussit alors que le superviseur n'est pas vivant
  * (socket basse OU une déclaration refusée), `connected` sur resync complet
- * ET direct vivant (ADR 0007 §3/§6). Un resync réussi avec SSE mort ne
+ * ET direct vivant (ADR 0011 — superviseur unique ; ADR 0007 — statut
+ * honnête SSE/HTTP). Un resync réussi avec SSE mort ne
  * produit pas « connecté ». Les signaux SSE signalent l'état du transport
  * (`up`/`down`) ; la remise à `null` reste au teardown. Une déclaration
  * **en attente** (`submitted`, ou posée pendant un lot en vol) n'est pas
  * dégradée : un verdict tombé pendant l'établissement afficherait sinon un
  * faux « temps réel indisponible ».
  *
- * Récupération bornée (ADR 0007 §8) : un `403` `isSameAuth` observé par le
- * superviseur (issue de lot) déclenche **un** reset d'identité puis une
- * réconciliation — `reset("auth-mismatch")` conserve les déclarations, les
- * retire du transport et les rejoue ; le signal de connexion appartient à
+ * Récupération bornée (ADR 0011 — superviseur unique) : un `403` `isSameAuth`
+ * observé par le superviseur (issue de lot) déclenche **un** reset d'identité
+ * puis une réconciliation — `reset("auth-mismatch")` conserve les déclarations,
+ * les retire du transport et les rejoue ; le signal de connexion appartient à
  * l'adaptateur et survit. La récupération n'écrit **aucun** statut : un resync
  * de constatation (`realtime-recovery`) applique le verdict normal. Une
  * seconde récupération est impossible dans la même session ; un second `403`
  * ne programme rien — pas de boucle.
  *
- * Cycle de vie possédé par l'orchestrateur (ADR 0007 §1, amendement 06-11) :
- * `startSession` ouvre (signal de session puis phases), `endSession` ferme
- * dans l'ordre signal → `reset("logout")` → purge d'identité ; l'effacement
- * de l'authentification reste app-side, après `endSession`. La socket est
+ * Cycle de vie possédé par l'orchestrateur (ADR 0011 — superviseur unique,
+ * amendement 06-11) : `startSession` ouvre (signal de session puis phases),
+ * `endSession` ferme dans l'ordre signal → `reset("logout")` → purge
+ * d'identité ; l'effacement de l'authentification reste app-side, après
+ * `endSession`. La socket est
  * fermée par le SDK lui-même quand la map vidée le lui impose. `performResync`
  * ré-ouvre le signal en préambule (idempotent) : un boot hors-ligne dont
  * l'init avait échoué se répare au premier retour réseau ou d'onglet.
  *
- * Suspension (ADR 0007 §8) : `suspend()` gèle la session quand un autre
- * onglet change d'identité dans le même profil — signaux et transport fermés,
- * AUCUNE purge. Toutes les phases, déclencheurs et l'armement realtime
- * deviennent des no-ops jusqu'à `endSession`.
+ * Suspension (ADR 0011 — superviseur unique) : `suspend()` gèle la session
+ * quand un autre onglet change d'identité dans le même profil — signaux et
+ * transport fermés, AUCUNE purge. Toutes les phases, déclencheurs et
+ * l'armement realtime deviennent des no-ops jusqu'à `endSession`.
  *
  * Refresh proactif (spec §7) : préambule de `startSession` et de
  * `performResync` — token dans la marge d'expiration → rotation silencieuse
@@ -72,7 +74,8 @@
  * la reconnexion — `onConnect` réconcilie alors une seule fois. Aucun chemin
  * ne se rappelle (un `403` de re-soumission est une issue, pas un rejeu).
  *
- * Taxonomie d'erreur par opération, status et forme (ADR 0007 §7) : un `401`
+ * Taxonomie d'erreur par opération, status et forme
+ * (ADR 0007 — taxonomie d'erreur par opération) : un `401`
  * est un refus d'auth quelle que soit l'opération ; un `400` ne l'est que
  * sur `authRefresh` (ou si `response.code === 401`) — ailleurs c'est une
  * passe incomplète, jamais « Session expirée ». Un `403`/`404` est un refus
@@ -217,7 +220,8 @@ export class SessionOrchestrator {
   /**
    * Passe de resync en vol. Un déclencheur qui arrive pendant ce temps est
    * mémorisé (`#pendingTrigger`) et rejoué UNE fois en fin de passe — jamais
-   * perdu jusqu'au déclencheur suivant, jamais boucle (ADR 0008 §7).
+   * perdu jusqu'au déclencheur suivant, jamais boucle
+   * (ADR 0008 — rejeu des déclencheurs de resync).
    */
   #isResyncing = false;
   /**
@@ -228,13 +232,15 @@ export class SessionOrchestrator {
   /** Vrai pendant la passe de rejeu — un déclencheur y est abandonné. */
   #isReplaying = false;
   /**
-   * Session suspendue par une transition d'identité externe (ADR 0007 §8) :
-   * le profil navigateur porte déjà un autre compte, tout fetch/resync de
-   * cette session doit être coupé sans purger le cache affiché.
+   * Session suspendue par une transition d'identité externe (ADR 0011 —
+   * superviseur unique) : le profil navigateur porte déjà un autre compte,
+   * tout fetch/resync de cette session doit être coupé sans purger le cache
+   * affiché.
    */
   #isSuspended = false;
   /**
-   * Une seule **récupération** `isSameAuth` par session (ADR 0007 §8). Ce
+   * Une seule **récupération** `isSameAuth` par session
+   * (ADR 0011 — superviseur unique). Ce
    * garde ne fige pas le statut : il empêche un second reset d'identité.
    * Remis à zéro à l'ouverture/fermeture de session.
    */
@@ -324,7 +330,7 @@ export class SessionOrchestrator {
     if (isStale()) return "superseded";
 
     // Signaux SSE : l'orchestrateur ouvre le cycle de vie de la connexion
-    // (ADR 0007 §1). Branchés avant la phase réseau — donc avant toute
+    // (ADR 0011 — superviseur unique). Branchés avant la phase réseau — donc
     // souscription des stores : la première connexion est consommée ici, les
     // suivantes passent par le resync.
     if (authenticated) {
@@ -378,8 +384,8 @@ export class SessionOrchestrator {
       // vivante (sinon un login afficherait un faux « temps réel
       // indisponible »). Un direct dégradé (SSE bas ou déclaration refusée)
       // avec HTTP joignable n'est ni « connecté » ni « serveur
-      // indisponible » : statut dédié (ADR 0007 §6). Une phase incomplète a
-      // déjà posé « unreachable » — ne pas le dégrader.
+      // indisponible » : statut dédié (ADR 0007 — statut honnête SSE/HTTP).
+      // Une phase incomplète a déjà posé « unreachable » — ne pas le dégrader.
       if (outcome === "complete" && !sessionRealtimeLive()) {
         this.#handlers.onStatus("realtime-unavailable");
       }
@@ -389,11 +395,11 @@ export class SessionOrchestrator {
   }
 
   /**
-   * Ferme la session (ADR 0007 §1-2) : signaux SSE → purge d'identité (chaque
-   * `purgeLocal` désabonne AVANT de vider) → invalidation des déclarations
-   * restantes → transport. Une étape qui échoue n'empêche ni la purge ni
-   * l'effacement de l'auth côté app : la livraison doit être arrêtée avant
-   * que l'identité ne disparaisse.
+   * Ferme la session (ADR 0011 — superviseur unique) : signaux SSE → purge
+   * d'identité (chaque `purgeLocal` désabonne AVANT de vider) → invalidation
+   * des déclarations restantes → transport. Une étape qui échoue n'empêche ni
+   * la purge ni l'effacement de l'auth côté app : la livraison doit être
+   * arrêtée avant que l'identité ne disparaisse.
    *
    * L'invalidation couvre les participants **sans** `purgeLocal` (données
    * publiques/page-scoped, ex. `RecipeDataStore`) : sans elle, leurs entrées
@@ -432,7 +438,7 @@ export class SessionOrchestrator {
   }
 
   // ===========================================================================
-  // SUSPENSION — transition d'identité externe (ADR 0007 §8)
+  // SUSPENSION — transition d'identité externe (ADR 0011 — superviseur unique)
   // ===========================================================================
 
   /** Vrai quand une transition d'identité externe a gelé cette session. */
@@ -554,8 +560,8 @@ export class SessionOrchestrator {
    * Fusionne les déclencheurs rapprochés en un seul resync (debounce). Un
    * déclencheur arrivé pendant une passe est mémorisé et rejoué une fois en
    * fin de passe ; celui qui arrive pendant le rejeu est abandonné avec log —
-   * borne à deux passes, pas de boucle `PB_CONNECT` → resync → … (ADR 0008
-   * §7).
+   * borne à deux passes, pas de boucle `PB_CONNECT` → resync → …
+   * (ADR 0008 — rejeu des déclencheurs de resync).
    */
   #scheduleResync(trigger: ResyncTrigger): void {
     if (this.#isSuspended) return;
@@ -710,10 +716,11 @@ export class SessionOrchestrator {
 
       // « Connecté » exige un resync complet ET un direct réellement vivant :
       // socket haute ET toutes les déclarations accusées ou en vol
-      // (`live` du superviseur, ADR 0007 §3). Un `403` de **règle** peut
-      // laisser la socket haute avec une déclaration refusée : afficher
-      // « connecté » serait un mensonge. Le statut dédié dit la vérité : HTTP
-      // répond, le direct est partiel ou coupé (ADR 0007 §6).
+      // (`live` du superviseur, ADR 0011 — superviseur unique). Un `403` de
+      // **règle** peut laisser la socket haute avec une déclaration refusée :
+      // afficher « connecté » serait un mensonge. Le statut dédié dit la
+      // vérité : HTTP répond, le direct est partiel ou coupé
+      // (ADR 0007 — statut honnête SSE/HTTP).
       if (live) {
         console.log("[sync] All stores resynced successfully");
         this.#handlers.onStatus("connected");
@@ -769,7 +776,8 @@ export class SessionOrchestrator {
   }
 
   /**
-   * Refus d'authentification, classé par opération (ADR 0007 §7).
+   * Refus d'authentification, classé par opération
+   * (ADR 0007 — taxonomie d'erreur par opération).
    * - `401` : refus d'auth partout.
    * - `400` : refus d'auth **seulement** sur `authRefresh` (PocketBase
    *   répond 400 à un refresh de token mort) ou quand le corps porte
@@ -856,8 +864,9 @@ export class SessionOrchestrator {
   }
 
   /**
-   * Récupération bornée d'un désaccord d'auth realtime (ADR 0007 §8),
-   * déclenchée par le `403` que le superviseur voit dans l'issue du lot.
+   * Récupération bornée d'un désaccord d'auth realtime
+   * (ADR 0011 — superviseur unique), déclenchée par le `403` que le
+   * superviseur voit dans l'issue du lot.
    *
    * Séquence unique : `reset("auth-mismatch")` — qui conserve les
    * déclarations, les retire du transport et les rejoue — puis une

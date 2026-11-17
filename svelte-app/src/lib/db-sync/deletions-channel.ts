@@ -183,8 +183,9 @@ export function createDeletionsChannel(
   /**
    * Applique un événement de tombstone. `delete` vient du cron serveur (le
    * miroir local s'aligne, la cible n'est pas touchée) ; toute autre action
-   * miroite AVANT de purger la cible (ADR 0008 §4), puis vérifie que la
-   * livraison appartient toujours à la session et à l'identité courantes.
+   * miroite AVANT de purger la cible (ADR 0008 — précédence de la tombstone),
+   * puis vérifie que la livraison appartient toujours à la session et à
+   * l'identité courantes.
    */
   async function handleEvent(event: {
     action: string;
@@ -208,7 +209,7 @@ export function createDeletionsChannel(
     }
     // Miroir AVANT la purge : une réponse de fetch en vol qui atterrit après
     // ce point lit la tombstone dans sa transaction et renonce à réinsérer la
-    // ligne (ADR 0008 §4).
+    // ligne (ADR 0008 — précédence de la tombstone).
     try {
       await database.deletions.put(record);
     } catch (err) {

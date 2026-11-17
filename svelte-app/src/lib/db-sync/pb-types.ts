@@ -46,11 +46,11 @@ export interface PbFetchOptions<T extends PbDoc = PbDoc> {
    */
   epochFilter?: string | [template: string, vars: Record<string, unknown>];
   /**
-   * Périmètre de la purge de réconciliation (ADR 0008 §6) : seules les rows
-   * qui satisfont ce prédicat sont éligibles à la purge. Un fetch borné par
-   * `epochFilter` déclare ICI la même borne — les rows hors fenêtre,
-   * absentes de la réponse par construction, survivent à la passe. Absent =
-   * tout le périmètre du fetch (scope inclus).
+   * Périmètre de la purge de réconciliation (ADR 0008) :
+   * seules les rows qui satisfont ce prédicat sont éligibles à la purge. Un
+   * fetch borné par `epochFilter` déclare ICI la même borne — les rows hors
+   * fenêtre, absentes de la réponse par construction, survivent à la passe.
+   * Absent = tout le périmètre du fetch (scope inclus).
    */
   reconcileFilter?: (row: T) => boolean;
   /**
@@ -72,8 +72,9 @@ export interface PbFetchOptions<T extends PbDoc = PbDoc> {
  * Options for `subscribe()`.
  * Extends PbFetchOptions with realtime-specific options.
  *
- * `filter` is applied SERVER-side (ADR 0007 §5): the server delivers only
- * records matching it, evaluated against the subscription's frozen auth. An
+ * `filter` is applied SERVER-side (ADR 0007 — filtrage serveur des
+ * souscriptions event-scoped): the server delivers only records matching it,
+ * evaluated against the subscription's frozen auth. An
  * event-scoped subscriber passes the SAME predicate as its fetch
  * (`['eventId = {:eventId}', { eventId }]`) — a client-side guard would still
  * receive every event's traffic. `scopeKey`, `epochFilter` and

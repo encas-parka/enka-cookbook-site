@@ -43,9 +43,12 @@
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
-  import EventMaterielControls, {
-    type ActiveBadge,
-  } from "$lib/components/eventMateriel/EventMaterielControls.svelte";
+  import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
+  import type { ActiveFilter } from "$lib/components/ui/ActiveFilterChips.svelte";
+  import type {
+    SortDirection,
+    SortOption,
+  } from "$lib/components/ui/SortMenu.svelte";
   import type { EventMateriel } from "$lib/types/pb";
   import type {
     CreateEventMaterielData,
@@ -138,11 +141,17 @@
     search: "",
   });
 
-  // Tri (défaut : par type)
+  // Tri (défaut : par type) — asc pour les trois critères texte du prototype.
   let currentSort = $state<EventMaterielSort>({
     field: "type",
     direction: "asc",
   });
+
+  const sortOptions: SortOption[] = [
+    { id: "type", label: "Type" },
+    { id: "name", label: "Nom" },
+    { id: "where", label: "Lieu" },
+  ];
 
   const availableTypes = [
     "electronic",
@@ -184,11 +193,14 @@
     return Array.from(map.entries());
   });
 
-  const activeBadges = $derived.by<ActiveBadge[]>(() => {
-    const badges: ActiveBadge[] = [];
+  // Filtres actifs de la barre : les anciens badges deviennent des chips
+  // supprimables, avec le même couple (facet, valeur) comme clé stable.
+  const activeFilters = $derived.by<ActiveFilter[]>(() => {
+    const chips: ActiveFilter[] = [];
 
     filters.types.forEach((type) => {
-      badges.push({
+      chips.push({
+        id: `type:${type}`,
         facet: "type",
         value: type,
         label: getMaterielTypeConfig(type).label,
@@ -197,7 +209,8 @@
     });
 
     filters.statuses.forEach((status) => {
-      badges.push({
+      chips.push({
+        id: `status:${status}`,
         facet: "status",
         value: status,
         label: getEventMaterielStatusConfig(status).label,
@@ -206,7 +219,8 @@
     });
 
     filters.who.forEach((who) => {
-      badges.push({
+      chips.push({
+        id: `who:${who}`,
         facet: "who",
         value: who,
         label: who === "__none__" ? "Personne" : who,
@@ -215,7 +229,8 @@
     });
 
     filters.where.forEach((where) => {
-      badges.push({
+      chips.push({
+        id: `where:${where}`,
         facet: "where",
         value: where,
         label: where === "__none__" ? "À trouver" : where,
@@ -223,24 +238,45 @@
       });
     });
 
-    return badges;
+    return chips;
   });
 
-  function removeBadge(badge: ActiveBadge) {
-    switch (badge.facet) {
+  // Décision produit post-prototype : la recherche à partir de 2 caractères
+  // masque les chips sans toucher à l'état des filtres ; ils réapparaissent
+  // tels quels quand la recherche repasse sous le seuil.
+  const searchHidesChips = $derived(filters.search.length >= 2);
+  const visibleFilters = $derived(searchHidesChips ? [] : activeFilters);
+
+  function removeFilter(id: string) {
+    const chip = activeFilters.find((item) => item.id === id);
+    if (!chip) return;
+    switch (chip.facet) {
       case "type":
-        filters.types = filters.types.filter((t) => t !== badge.value);
+        filters.types = filters.types.filter((t) => t !== chip.value);
         break;
       case "status":
-        filters.statuses = filters.statuses.filter((s) => s !== badge.value);
+        filters.statuses = filters.statuses.filter((s) => s !== chip.value);
         break;
       case "who":
-        filters.who = filters.who.filter((w) => w !== badge.value);
+        filters.who = filters.who.filter((w) => w !== chip.value);
         break;
       case "where":
-        filters.where = filters.where.filter((w) => w !== badge.value);
+        filters.where = filters.where.filter((w) => w !== chip.value);
         break;
     }
+  }
+
+  function setSortField(field: string) {
+    currentSort = {
+      field: field as EventMaterielSort["field"],
+      direction: "asc",
+    };
+  }
+
+  function toggleSortDirection() {
+    const direction: SortDirection =
+      currentSort.direction === "asc" ? "desc" : "asc";
+    currentSort = { ...currentSort, direction };
   }
 
   // Navbar
@@ -522,6 +558,12 @@
   </div>
 {/snippet}
 
+{#snippet barAction(_compact: boolean)}
+  {@render addDropDown()}
+{/snippet}
+
+{#snippet emptyAction(_compact: boolean)}{/snippet}
+
 <div class="overflow-x-clip print:hidden">
   <div class="flex">
     <div class="shrink-0 print:hidden">
@@ -583,7 +625,7 @@
 
         <InfoCollapse
           summary="Lister le matériel requis pour l'événement et suivre ce qui est trouvé, emprunté ou confirmé. Chaque besoin peut recevoir plusieurs apports."
-          class="shadow-info my-8"
+          class="my-8"
         >
           <h3>Ajouter des besoins</h3>
           <ul>
@@ -624,18 +666,19 @@
           <h3>Retrouver et exporter</h3>
           <ul>
             <li>
-              <strong>Filtrer</strong> par type, statut, qui, lieu ou recherche
+              <strong>Filtrer</strong> par type, statut, qui ou lieu
               {#if globalState.isMobile}
                 — le bouton filtres
                 <HelpAction icon={Funnel} shape="circle" /> en bas à gauche
               {:else}
                 — panneau de gauche
-              {/if}. <strong>Trier</strong> par type, nom ou lieu.
+              {/if}. La <strong>recherche</strong> se fait dans la barre
+              au-dessus de la liste. <strong>Trier</strong> par type, nom ou lieu.
             </li>
             <li>
-              Les badges « Filtres : » au-dessus de la liste indiquent les
-              filtres actifs ; cliquez sur un badge pour le retirer, ou utilisez
-              <HelpAction label="Réinitialiser" /> quand plusieurs sont actifs.
+              Les chips « Filtres actifs : » de la barre indiquent les filtres
+              en cours ; cliquez sur une chip pour la retirer, ou utilisez «
+              Tout effacer » quand plusieurs sont actifs.
             </li>
             <li>
               <strong>Exporter</strong> la liste via le bouton export
@@ -653,14 +696,21 @@
           </ul>
         </InfoCollapse>
 
-        <!-- Contrôles -->
-        <EventMaterielControls
-          sort={currentSort}
-          onSortChange={(s) => (currentSort = s)}
-          {activeBadges}
-          onRemoveBadge={removeBadge}
+        <!-- Barre d'actions : recherche, tri, ajout contextuel, filtres actifs -->
+        <ListActionBar
+          search={filters.search}
+          onSearch={(value) => (filters.search = value)}
+          searchPlaceholder="Rechercher du matériel…"
+          searchAriaLabel="Rechercher dans le matériel"
+          sortField={currentSort.field}
+          direction={currentSort.direction}
+          {sortOptions}
+          onSortField={setSortField}
+          onDirection={toggleSortDirection}
+          activeFilters={visibleFilters}
+          onRemoveFilter={removeFilter}
           onResetFilters={resetFilters}
-          addAction={canEdit ? addDropDown : undefined}
+          contextAction={canEdit ? barAction : emptyAction}
         />
 
         <!-- Loading -->

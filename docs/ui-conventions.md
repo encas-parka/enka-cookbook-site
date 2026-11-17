@@ -406,6 +406,24 @@ existe), chip soft = aucune contrainte. Une sélection vide vaut « toutes les
 valeurs » ; le chip « Tous » y ramène. Ce que cet état neutre signifie
 appartient à l'appelant, pas au composant.
 
+### Barre d'actions au-dessus des listes
+
+Une liste qui propose recherche, tri et actions contextuelles les réunit dans
+une rangée nue, sans carte ni header dédié (`ListActionBar`, marge `my-4`).
+Ordre : recherche, tri, puis slot contextuel à droite ; une dernière ligne porte
+les filtres actifs supprimables (`ActiveFilterChips`, avec « Tout effacer »
+à partir de deux filtres). Le compteur de résultats reste **hors** de la barre ;
+les facettes et le `leftPanel` ne changent pas de place. Décision produit
+post-prototype : dès 2 caractères de recherche, la ligne de chips est masquée
+sans modifier les filtres ; elle réapparaît avec le même état sous le seuil.
+
+Le tri a deux rendus selon `globalState.isMobile` (768 px) et aucune classe
+`sm:` interne : popover custom avec coche sur l'option active en desktop,
+`<select>` natif en mobile, flèche de sens à droite dans les deux cas. Le slot
+droite est un snippet typé `Snippet<[boolean]>` : la barre ne connaît aucun
+domaine. La source visuelle est le prototype `src/lib/prototype/action-bar/`
+(route `PrototypeActionBarPage`) ; ne pas dupliquer ses classes ici.
+
 ### Mesurer un écart
 
 Y ≈ L³ (oklch neutre, `a = b = 0`), ratio = (Y₁ + 0.05) / (Y₂ + 0.05). Un

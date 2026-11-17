@@ -287,7 +287,17 @@ describe("EventMaterielPage — parcours de page", () => {
     // Tri par type (défaut) : dish avant electronic.
     expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
 
+    // Le tri est désormais un popover : les options n'existent qu'une fois
+    // le déclencheur ouvert (le bouton de sens, lui, reste visible).
     const sortBy = (field: EventMaterielSortField) => {
+      const trigger = target.querySelector<HTMLButtonElement>(
+        '[data-action="open-sort-menu"]',
+      );
+      if (!trigger) throw new Error("Déclencheur de tri introuvable");
+      if (trigger.getAttribute("aria-expanded") === "false") {
+        trigger.click();
+        flushSync();
+      }
       const button = target.querySelector<HTMLButtonElement>(
         `button[data-sort="${field}"]`,
       );
@@ -469,6 +479,67 @@ describe("EventMaterielPage — parcours de page", () => {
 
     setInputValue(searchInput(target), "");
     expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
+  });
+
+  it("masque les chips à 2 caractères de recherche, les restaure, et garde la suppression", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: HEADER_ID,
+        eventId: EVENT_ID,
+        name: "Verres",
+        type: "dish",
+        quantity: 6,
+      }),
+      makeEventMaterielRecord({
+        id: HEADER2_ID,
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        quantity: 3,
+      }),
+    ]);
+    const target = await mountPage();
+    const chip = () =>
+      target.querySelector<HTMLButtonElement>(
+        '[data-facet="type"][data-value="electronic"]',
+      );
+    const checked = () =>
+      filterCheckbox(filterSection(target, "type"), "electronic").checked;
+
+    filterCheckbox(filterSection(target, "type"), "electronic").click();
+    flushSync();
+    await waitForCondition(
+      () => chip() !== null,
+      "chip de type appliquée",
+      400,
+      flushSync,
+    );
+
+    setInputValue(searchInput(target), "a");
+    expect(chip()).not.toBeNull();
+    expect(checked()).toBe(true);
+
+    setInputValue(searchInput(target), "am");
+    expect(chip()).toBeNull();
+    // Le filtre lui-même n'a été ni supprimé ni réinitialisé.
+    expect(checked()).toBe(true);
+
+    setInputValue(searchInput(target), "a");
+    expect(chip()).not.toBeNull();
+    expect(checked()).toBe(true);
+
+    setInputValue(searchInput(target), "");
+    chip()!.click();
+    flushSync();
+
+    expect(chip()).toBeNull();
+    expect(checked()).toBe(false);
+    await waitForCondition(
+      () => headerNames(target).length === 2,
+      "filtre retiré après restauration",
+      400,
+      flushSync,
+    );
   });
 
   it("un statut filtre la liste et se retire à la bascule", async () => {

@@ -77,17 +77,8 @@
     </button>
   </div>
 
-  <!-- Recherche -->
-  <div>
-    <input
-      type="text"
-      class="input w-full"
-      placeholder="Rechercher..."
-      aria-label="Rechercher dans le matériel"
-      bind:value={filters.search}
-      {disabled}
-    />
-  </div>
+  <!-- La recherche a quitté le panneau pour la barre d'actions ; l'état
+       `filters.search` reste porté par la page et lui est réinjecté. -->
 
   <!-- Types -->
   <Fieldset legend="Type" section="type" iconComponent={Package}>

@@ -2,17 +2,21 @@
   import { onMount } from "svelte";
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
-  import RecipeSearchBar from "$lib/components/recipes/RecipeSearchBar.svelte";
   import RecipeFilters from "$lib/components/recipes/RecipeFilters.svelte";
   import ActiveFiltersDisplay from "$lib/components/recipes/ActiveFiltersDisplay.svelte";
   import RecipeCard from "$lib/components/recipes/RecipeCard.svelte";
-  import RecipeSortControls from "$lib/components/recipes/RecipeSortControls.svelte";
+  import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
+  import type { ActiveFilter } from "$lib/components/ui/ActiveFilterChips.svelte";
+  import type {
+    SortDirection,
+    SortOption,
+  } from "$lib/components/ui/SortMenu.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
-  import { filterRecipesForViewer } from "$lib/utils/recipeUtils";
+  import { filterRecipesForViewer, getTypeLabel } from "$lib/utils/recipeUtils";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { PlusIcon } from "@lucide/svelte";
   import { navigate, p, route, searchParams } from "$lib/router";
@@ -52,9 +56,27 @@
   let currentPage = $state(1);
   let sentinel = $state<HTMLElement | undefined>();
 
-  // Tri
-  let sortBy = $state<"title" | "created" | "updated">("title");
-  let sortOrder = $state<"asc" | "desc">("asc");
+  // Tri — le sens par défaut suit la grammaire du prototype : asc pour le
+  // texte, desc pour les dates.
+  type RecipeSortField = "title" | "created" | "updated";
+  let sortBy = $state<RecipeSortField>("title");
+  let sortOrder = $state<SortDirection>("asc");
+
+  const sortOptions: SortOption[] = [
+    { id: "title", label: "Titre" },
+    { id: "updated", label: "Modifié" },
+    { id: "created", label: "Créé" },
+  ];
+
+  const scopeLinks: {
+    id: Filters["scope"];
+    label: string;
+    href: "/recipe" | "/recipe/my" | "/recipe/my/draft";
+  }[] = [
+    { id: "all", label: "Tout", href: "/recipe" },
+    { id: "mine", label: "Mes recettes", href: "/recipe/my" },
+    { id: "drafts", label: "Mes brouillons", href: "/recipe/my/draft" },
+  ];
 
   // Récupérer toutes les recettes depuis le store
   const allRecipes = $derived.by(() => {
@@ -205,12 +227,6 @@
   // Désactiver les filtres si recherche active
   const filtersDisabled = $derived(searchQuery.length >= 2);
 
-  // Reset fonctions
-  function resetSearch() {
-    searchQuery = "";
-    searchParams.delete("q");
-  }
-
   function updateSearchQuery(value: string) {
     searchQuery = value;
     if (value) searchParams.set("q", value);
@@ -237,6 +253,128 @@
     filters.typeR = value;
     if (value) searchParams.set("type", value);
     else searchParams.delete("type");
+  }
+
+  // Filtres actifs supprimables de la barre : chaque chip porte un identifiant
+  // `<facet>:<valeur>` que `removeActiveFilter` sait rejouer sur l'état.
+  const activeFilters = $derived.by<ActiveFilter[]>(() => {
+    const chips: ActiveFilter[] = [];
+    filters.categories.forEach((value) =>
+      chips.push({
+        id: `category:${value}`,
+        facet: "category",
+        value,
+        label: value,
+      }),
+    );
+    filters.regimes.forEach((value) =>
+      chips.push({
+        id: `regime:${value}`,
+        facet: "regime",
+        value,
+        label: value,
+      }),
+    );
+    filters.ingredients.forEach((value) =>
+      chips.push({
+        id: `ingredient:${value}`,
+        facet: "ingredient",
+        value,
+        label: value,
+      }),
+    );
+    if (filters.temperature) {
+      chips.push({
+        id: `temperature:${filters.temperature}`,
+        facet: "temperature",
+        value: filters.temperature,
+        label:
+          filters.temperature === "Chaud" ? "Servir Chaud" : "Servir Froid",
+      });
+    }
+    if (filters.cuisson) {
+      chips.push({
+        id: `cuisson:${filters.cuisson}`,
+        facet: "cuisson",
+        value: filters.cuisson,
+        label: filters.cuisson === "Oui" ? "Avec Cuisson" : "Sans Cuisson",
+      });
+    }
+    if (filters.saison) {
+      chips.push({
+        id: `saison:${filters.saison}`,
+        facet: "saison",
+        value: filters.saison,
+        label: filters.saison,
+      });
+    }
+    if (filters.testedStatus !== "all") {
+      chips.push({
+        id: `status:${filters.testedStatus}`,
+        facet: "status",
+        value: filters.testedStatus,
+        label: filters.testedStatus === "tested" ? "Testées" : "À tester",
+      });
+    }
+    if (filters.typeR) {
+      chips.push({
+        id: `typeR:${filters.typeR}`,
+        facet: "typeR",
+        value: filters.typeR,
+        label: getTypeLabel(filters.typeR).toLocaleLowerCase("fr"),
+      });
+    }
+    return chips;
+  });
+
+  // Décision produit post-prototype : la recherche à partir de 2 caractères
+  // masque les chips sans toucher à l'état des filtres ; ils réapparaissent
+  // tels quels quand la recherche repasse sous le seuil.
+  const visibleFilters = $derived(filtersDisabled ? [] : activeFilters);
+
+  function removeActiveFilter(id: string) {
+    const separator = id.indexOf(":");
+    const facet = id.slice(0, separator);
+    const value = id.slice(separator + 1);
+    switch (facet) {
+      case "category":
+        filters.categories = filters.categories.filter(
+          (item) => item !== value,
+        );
+        break;
+      case "regime":
+        filters.regimes = filters.regimes.filter((item) => item !== value);
+        break;
+      case "ingredient":
+        filters.ingredients = filters.ingredients.filter(
+          (item) => item !== value,
+        );
+        break;
+      case "temperature":
+        filters.temperature = "";
+        break;
+      case "cuisson":
+        filters.cuisson = "";
+        break;
+      case "saison":
+        filters.saison = "";
+        break;
+      case "status":
+        filters.testedStatus = "all";
+        break;
+      case "typeR":
+        setTypeR("");
+        break;
+    }
+  }
+
+  function setSortField(field: string) {
+    sortBy = field as RecipeSortField;
+    sortOrder = field === "created" || field === "updated" ? "desc" : "asc";
+  }
+
+  function toggleSortDirection() {
+    sortOrder = sortOrder === "asc" ? "desc" : "asc";
   }
 
   // Lazy loading avec Intersection Observer
@@ -329,6 +467,32 @@
   {/if}
 {/snippet}
 
+{#snippet recipeScope(compact: boolean)}
+  {#if globalState.isAuthenticated}
+    <div class={compact ? "ms-auto w-full" : "ms-auto"}>
+      <nav aria-label="Portée des recettes" class={compact ? "w-full" : ""}>
+        <div class="join w-full">
+          {#each scopeLinks as option (option.id)}
+            <a
+              class="btn join-item {compact
+                ? ''
+                : 'btn-sm'} flex-1 whitespace-nowrap {compact
+                ? 'px-2'
+                : 'px-3'} {filters.scope === option.id
+                ? 'btn-secondary'
+                : 'btn-secondary btn-outline'}"
+              href={p(option.href)}
+              aria-current={filters.scope === option.id ? "page" : undefined}
+            >
+              {option.label}
+            </a>
+          {/each}
+        </div>
+      </nav>
+    </div>
+  {/if}
+{/snippet}
+
 <!-- Filtres - Sidebar Desktop / Drawer Mobile -->
 <div class="flex">
   <div class="shrink-0 print:hidden">
@@ -377,33 +541,28 @@
           </button>
         </div>
 
-        <!-- Barre de recherche -->
-        <div class="mb-4">
-          <RecipeSearchBar
-            {searchQuery}
-            onUpdate={updateSearchQuery}
-            onReset={resetSearch}
-          />
-        </div>
-        <!-- Résumé des filtres actifs -->
-        <div class="mb-6">
-          <ActiveFiltersDisplay
-            {searchQuery}
-            {filters}
-            resultCount={filteredRecipes.length}
-            onResetFilters={resetFilters}
-          />
-        </div>
+        <!-- Barre d'actions : recherche, tri, portée et filtres actifs -->
+        <ListActionBar
+          search={searchQuery}
+          onSearch={updateSearchQuery}
+          searchPlaceholder="Rechercher une recette…"
+          searchAriaLabel="Rechercher une recette"
+          sortField={sortBy}
+          direction={sortOrder}
+          {sortOptions}
+          onSortField={setSortField}
+          onDirection={toggleSortDirection}
+          activeFilters={visibleFilters}
+          onRemoveFilter={removeActiveFilter}
+          onResetFilters={resetFilters}
+          contextAction={recipeScope}
+        />
 
-        <!-- Boutons de tri -->
-        <RecipeSortControls
-          {sortBy}
-          {sortOrder}
-          onSortChange={(s, o) => {
-            sortBy = s;
-            sortOrder = o;
-          }}
-          scope={filters.scope}
+        <!-- Compteur : hors de la barre, comme dans le prototype -->
+        <ActiveFiltersDisplay
+          {searchQuery}
+          {filters}
+          resultCount={filteredRecipes.length}
         />
       </div>
 

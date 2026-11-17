@@ -11,7 +11,8 @@
 > foi sur les points repris.
 
 > Règles opérantes : `svelte-app/src/lib/db-sync/README.md` § Superviseur
-> realtime (noyau) et § Câblage realtime de session.
+> realtime (noyau), § Câblage realtime de session et § Référence d'API ;
+> `docs/flux-session.md` § Contrat de statut.
 
 ## Contexte
 
@@ -89,59 +90,18 @@ le serveur répond.
    inactive.
 
 4. **Contrat `subscribe` hybride.** `subscribe()` reste synchrone et ne jette jamais ; il
-   expose `established: Promise<boolean>` (indice de setup, pas vérité continue) et la
-   collection expose `isRegistered()` / `isLive()` / `lastError()`. Tout échec retire
-   l'entrée du transport et est exposé : plus d'unhandled rejection. La déclaration est
-   idempotente par scope (`ensureSubscribed`), et les booléens `#realtimeInitialized` des
-   stores ont disparu.
+   expose `established` comme **indice de setup, pas vérité continue**, et tout échec est
+   exposé plutôt que rejeté en silence.
 
 5. **Les souscriptions event-scoped sont filtrées côté serveur** par le même prédicat que
-   le fetch (`eventId = {:eventId}`). `realtimeCanAccessRecord` applique ce filtre avec
-   l'auth figée du client. Au changement d'event : `unsubscribeAll()` puis `subscribe`
-   filtré.
+   le fetch.
 
 6. **Un statut honnête quand HTTP marche et le SSE non — et un statut observé,
    pas posé (amendé 04-11).** Le statut affiché est une **projection
    d'observations datées** possédée par `db-sync/presence.ts` ; il n'est plus
    écrit par la dernière passe de resync. Deux dégradations indépendantes :
    serveur injoignable (`unreachable`) et transport bas (`realtime-unavailable`,
-   libellé « Temps réel indisponible »). Priorité d'affichage `expired >
-offline > unreachable > realtime-unavailable > connected` ; `connected`
-   reste silencieux.
-
-   **Sources d'évidence.** Réponse HTTP 2xx (`pb.afterSend`, appelé pour toute
-   réponse reçue, jamais sur un échec de transport) ; `PB_CONNECT` (le serveur
-   vient d'émettre sur le flux) ; perte stable du SSE après le debounce de 3 s ;
-   verdicts de passe de l'orchestrateur (`complete` / `incomplete` / `refused` —
-   `forbidden` n'apprend rien) ; échec de transport d'une lecture de page
-   (`runFetch`, seam `read-observations` : `status 0` ou `TypeError` seul) ;
-   verdict de direct (`realtimeLive`) ; sonde
-   `pb.health.check()` sous dégradation ; `online`/`offline` du navigateur ;
-   `401` pour l'expiration de session.
-
-   **Règle de réfutation.** Une preuve positive lève la dégradation qu'elle
-   contredit, sans attendre la passe suivante : `PB_CONNECT` réfute
-   `unreachable` **et** `realtime-unavailable` ; une réponse 2xx réfute
-   `unreachable` seule (le transport garde son observation). `403`/`404`, `5xx`
-   et requêtes annulées (`isAbort`, auto-cancel) ne dégradent rien ; `401`
-   expire la session.
-
-   **Re-vérification.** Tant que l'état dérivé est `unreachable`, l'app sonde
-   `pb.health.check()` toutes les 15 s et s'arrête au premier succès — jamais
-   hors ligne, jamais sans session. `realtime-unavailable` n'est pas sondé : la
-   reconnexion SSE appartient au SDK.
-
-   **Pas de révélation périmée.** `offline` (navigator) reste prioritaire ; au
-   retour `online`, l'évidence HTTP/SSE d'avant-coupure est invalidée : l'ancien
-   statut n'est pas réaffiché, on attend la première observation (grâce
-   silencieuse).
-
-   **En attente n'est pas morte.** `isLive()` d'une collection est vrai dès que
-   l'entrée est enregistrée et la socket haute — une soumission initiale en vol
-   est _pending_, pas morte, donc un verdict de resync tombé pendant
-   l'établissement ne dégrade pas l'affichage. Seul un rejet retire l'entrée
-   (non enregistrée, erreur lisible par `lastError()`, ré-armement au prochain
-   `ensureRealtime`).
+   libellé « Temps réel indisponible »).
 
 7. **Taxonomie d'erreur par opération, status et forme.** `401` = refus d'auth (toute
    opération). `400` = refus d'auth **seulement** sur `authRefresh` (ou `response.code ===
@@ -213,9 +173,7 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
 - Le cache Dexie n'est plus réécrit par une livraison authentifiée avec l'identité
   précédente, et une panne de SSE n'est plus confondue avec une panne serveur.
 - Le coût assumé : `endSession` laisse le SDK fermer la socket quand la map est vide
-  (reconnexion à chaque transition, quelques centaines de millisecondes), et un redémarrage
-  serveur sans événement `online` ne ré-arme qu'au prochain `visibilitychange` ou au filet
-  de sûreté 24 h.
+  (reconnexion à chaque transition, quelques centaines de millisecondes).
 - La réconciliation n'est plus répartie entre plusieurs propriétaires : le
   superviseur unique (ADR 0011) possède les déclarations et l'adaptateur le
   SDK, supprimant cette classe de bug par construction.

@@ -2,7 +2,8 @@
 
 > Statut : accepté (22-10-2026).
 
-> Règle opérante : `docs/pocketbase_collections.md` § Modèle de règles API.
+> Règles opérantes : `docs/pocketbase-flux-metier.md` § Le flux d'invitation
+> RSVP et `docs/pocketbase_collections.md` § Modèle de règles API.
 
 ## Contexte
 
@@ -13,35 +14,20 @@ pré-enregistrées que rien ne consommait. Le durcissement des règles
 ([1791278800](../../pocketbase/pb_migrations/1791278800_rules_api_hardening.js))
 avait déjà enterré le champ : aucune règle ne le lisait.
 
-Le lot Participation RSVP a refondé le modèle d'invitation :
-
-- l'accès serveur invité passe par la relation `guestUsers`, seule forme
-  traversable par le moteur de règles PB (json non traversable) — les règles
-  events list/view/update filtrent dessus ;
-- l'état RSVP (invité / accepté / refusé, horodaté) vit dans le json
-  `contributors` — le registre des participants, lu par l'UI, jamais par le
-  serveur ;
-- le hook
-  [join-event.pb.js](../../pocketbase/pb_hooks/join-event.pb.js) pose
-  l'entrée au registre en statut `invited` et rattache l'identifiant
-  temporaire (nanoid) au vrai userId au premier join par lien de partage ;
-- le client (inviter) et le hook n'écrivent plus `guestEmails` — le champ
-  est supprimé du schéma par migration
-  ([1792600000](../../pocketbase/pb_migrations/1792600000_events_drop_guest_emails.js)).
-
 ## Décision
 
-Le RSVP porte l'accès côté client. Le serveur n'évalue pas l'invitation : il
-expose deux canaux bruts que l'éditeur écrit en bloc — `guestUsers`
-(visibilité individuelle) et `teams` (grant équipe) — et les règles events
-restent la disjonction grossière `teams.members ~` / `guestUsers ~` /
-`createdBy =`. Le dérivé « invité » (membre d'une équipe entière cochée, non
-individualisé) est calculé côté UI à la lecture, jamais persisté ; la règle
-des équipes entières reste le grant vivant — la règle serveur voit
-`teams.members`, elle ne rejoue pas la logique d'invitation fine. Un email
-extérieur devient participant par le lien de partage (le registre porte la
-confirmation), pas par pré-enregistrement d'adresse : le champ de tracking
-est supprimé, pas remplacé.
+1. **Le RSVP porte l'accès côté client, les règles serveur restent grossières.**
+   Le serveur n'évalue pas l'invitation : il expose deux canaux bruts que
+   l'éditeur écrit en bloc — `guestUsers` (visibilité individuelle) et `teams`
+   (grant équipe) — et les règles events s'arrêtent à eux : elles portent la
+   visibilité, pas la logique d'invitation fine.
+2. **Le dérivé « invité » d'équipe entière est calculé à la lecture, jamais
+   persisté.** Un membre d'une équipe cochée n'est pas individualisé ; la règle
+   des équipes entières reste le grant vivant — la règle serveur voit
+   `teams.members`.
+3. **`guestEmails` est supprimé, pas remplacé.** Un email extérieur devient
+   participant par le lien de partage (le registre porte la confirmation), pas
+   par pré-enregistrement d'adresse.
 
 ## Alternatives rejetées
 

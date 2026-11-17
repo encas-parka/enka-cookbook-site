@@ -52,6 +52,13 @@ Un store **public** (`RecipesStore`, `RecipeDataStore`) peut garder son pont au 
 
 **Verdict d'init d'une page event** (ADR 0009) : `initializeForEvent(eventId)` (`EventMaterielStore`, `EventTodosStore`) et `ProductsStore.initialize(eventId)` posent le scope et l'observation, exécutent le réseau, puis rendent `ready` (cache + réseau), `stale` (cache rendu, réseau en échec) ou `failed` (ni cache ni réseau). La page ne marque le périmètre que pour `ready`/`stale`, via `createScopedInit` (`$lib/utils/scoped-init.svelte.ts`) : un essai par id, `failed` laisse le périmètre non marqué et affiche `RetryNotice` relié à `store.retry(eventId)`. Le helper re-marque au succès du retry ; le resync de l'orchestrateur reste le retry automatique. Le type `InitVerdict` vit dans `stores/init-verdict.ts`.
 
+**Canaux d'erreur d'une page** (ADR 0009 — canal par information) : une page
+non rendable (event introuvable, données incohérentes) expose `#error` sur le
+store, **scopé à la page**, effacé au début de chaque passe. Un boot fatal a un
+écran `ERROR` dédié (`initError`). Dans les deux cas le contenu reste rendu
+depuis Dexie : une erreur ne remplace jamais les données présentes, et ne passe
+ni par un toast ni par une alerte globale.
+
 Chaque store déclare **une fois** ses capacités de **données** de sync au registre (`syncRegistry.register(...)` dans son constructeur, wrapping des méthodes ci-dessus — ADR 0005, voir `db-sync/README.md` § Registre de sync). Le temps réel n'y figure pas : un store arme sa portée depuis son chemin de données (`loadCache` / `setupRealtime` / `subscribe`) et l'état se lit au superviseur (`peekSessionRealtime()`). L'orchestrateur de session (`db-sync/session-orchestrator.ts`, singleton câblé dans `GlobalState`) pilote boot/login/resync/purge par des requêtes du registre — **plus aucune liste nommée de stores** dans `App.svelte`/`GlobalState`/`main.ts` (la classe de bug « liste oubliée » est structurellement morte).
 
 Checklist « ajouter un store » :

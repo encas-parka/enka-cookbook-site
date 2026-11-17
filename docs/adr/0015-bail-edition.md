@@ -4,6 +4,9 @@
 > l'exemption `locks` reste ancrée dans le service) et l'ADR 0009 (canaux
 > d'erreur : le bail n'emprunte aucun d'entre eux).
 
+> Règle opérante : `docs/ui-conventions.md` § Formulaires d'édition (bail
+> d'édition).
+
 ## Contexte
 
 Chaque page d'édition (recette, document d'équipe, document d'event,

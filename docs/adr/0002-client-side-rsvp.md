@@ -2,6 +2,8 @@
 
 > Statut : accepté (22-10-2026).
 
+> Règle opérante : `docs/pocketbase_collections.md` § Modèle de règles API.
+
 ## Contexte
 
 Héritage Appwrite : l'invitation d'emails extérieurs vivait dans un champ de

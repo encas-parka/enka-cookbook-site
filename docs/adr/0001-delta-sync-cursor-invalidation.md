@@ -4,6 +4,9 @@
 > première version, jamais publiée ; le commit `01b5f6fa` implémente le
 > sous-ensemble qui reste valable.
 
+> Règle opérante : `svelte-app/src/lib/db-sync/README.md` § Invariant du
+> curseur de session.
+
 ## Contexte
 
 La couche pb-sync synchronise PocketBase → Dexie par delta `updated >= since`,

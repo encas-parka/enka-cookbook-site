@@ -12,6 +12,9 @@
 > `pb-realtime.ts` n'existe plus (ADR 0011, amendement 06-11). Les paragraphes
 > ci-dessous qui décrivent ce mécanisme restent comme histoire du design.
 
+> Règles opérantes : `svelte-app/src/lib/db-sync/README.md` § Registre de sync
+> et § Orchestrateur de session.
+
 ## Contexte
 
 Le cycle de vie de la synchronisation est répété à la main dans toute l'app :

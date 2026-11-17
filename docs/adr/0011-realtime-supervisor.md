@@ -9,6 +9,9 @@ design effectif. Le contexte et la décision d'origine restent comme
 historique ; l'amendement fait foi sur les points qu'il reprend. L'historique
 du run vit dans git, pas dans ce dépôt.
 
+> Règle opérante : `svelte-app/src/lib/db-sync/README.md` § Superviseur
+> realtime (noyau).
+
 ## Contexte — faits mesurés (SDK 0.28.1, PocketBase 0.37.5)
 
 - **Un seul EventSource par client.** Toutes les souscriptions partagent le

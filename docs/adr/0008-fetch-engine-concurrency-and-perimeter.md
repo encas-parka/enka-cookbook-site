@@ -4,6 +4,9 @@
 > l'ADR 0006 (tombstones et purge par diff) sur le point où ils se rencontrent :
 > un fetch « exhaustif » n'est pas nécessairement complet pour toute la table.
 
+> Règles opérantes : `svelte-app/src/lib/db-sync/README.md` § Invariant du
+> curseur de session et § Invariants d'écriture du fetch.
+
 ## Contexte
 
 Le moteur de fetch (`runFetch` dans `pb-collection.ts`) est traversé par plusieurs

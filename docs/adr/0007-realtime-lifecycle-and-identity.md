@@ -9,6 +9,9 @@
 > texte d'origine reste comme histoire ; l'amendement 06-11 de l'ADR 0011 fait
 > foi sur les points repris.
 
+> Règles opérantes : `svelte-app/src/lib/db-sync/README.md` § Superviseur
+> realtime (noyau) et § Câblage realtime de session.
+
 ## Contexte
 
 Trois propriétaires partiels se partagent le realtime sans que personne ne possède

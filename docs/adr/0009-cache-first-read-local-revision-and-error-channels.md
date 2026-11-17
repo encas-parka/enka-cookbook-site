@@ -4,6 +4,10 @@
 > erreur : l'ADR 0008 rend le cache fiable, cet ADR dit quand l'afficher, comment
 > rendre l'écriture locale visible, et par où passer pour signaler un échec.
 
+> Règles opérantes : `docs/svelte-app.md` § Conventions, et
+> `svelte-app/src/lib/db-sync/README.md` § Orchestrateur de session pour la
+> fraîcheur.
+
 ## Contexte
 
 L'application est offline-first en intention : Dexie garde les données, la

@@ -2,6 +2,9 @@
 
 > Statut : accepté (24-10-2026).
 
+> Règle opérante : `docs/pocketbase-flux-metier.md` § Le modèle de stock
+> `materiel`.
+
 ## Contexte
 
 Un item `materiel` représente N exemplaires, mais son état n'est qu'un statut

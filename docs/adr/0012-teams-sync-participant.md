@@ -4,6 +4,9 @@
 > complète l'ADR 0001 (curseurs de session), l'ADR 0005 (registre),
 > l'ADR 0006 (purge par diff) et l'ADR 0011 (déclarations realtime).
 
+> Règles opérantes : `svelte-app/src/lib/db-sync/README.md` § Registre de sync,
+> et `docs/pocketbase_collections.md` § Collection `teams` — autorité `owners`.
+
 ## Contexte
 
 `teams` était le dernier store hors du moteur `createSyncCollection` : un

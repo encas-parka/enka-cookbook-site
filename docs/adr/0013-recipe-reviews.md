@@ -5,6 +5,9 @@
 > (cache-first et canaux d'erreur) et l'ADR 0010 (relations vs références
 > faibles).
 
+> Règle opérante : `docs/avis-et-notes.md` § Collections `recipe_reviews` et
+> `recipe_stats` — avis et notes.
+
 ## Contexte
 
 Les recettes sont lisibles publiquement, mais l'app ne permet ni de les noter, ni

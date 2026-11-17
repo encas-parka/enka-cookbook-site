@@ -106,37 +106,20 @@ constat du click-through 09.5b.
 
 ## Mise en œuvre
 
-- **Garde hors ligne** : `svelte-app/src/lib/utils/write-guard.svelte.ts` —
-  `isOnline()` projette l'évidence réseau de `presence` (propriétaire unique de
-  la connectivité), et seul un réseau local absent (`offline`) refuse : un
-  serveur injoignable laisse tenter l'écriture, dont l'échec est couvert par le
-  rollback (§3) et le canal d'action (§7). `allowWrite()` refuse un geste avec
-  le toast « Connexion requise pour enregistrer ». Les formulaires et boutons
-  d'action l'appellent en tête de handler ; le moteur `pb-collection` n'en
-  dépend pas (les passes de sync et les tests écrivent sans navigateur).
-  Lecture, navigation, recherche et filtres ne le traversent jamais.
-- **Messages** : `svelte-app/src/lib/utils/sync-error-messages.ts` —
-  `describeSyncError(err)` (canal de lecture) et `describeActionError(err)`
-  (canal d'écriture) partagent la classification ; le statut 409 (`conflict`)
-  n'est plus classé « inconnu ». `svelte-app/src/lib/utils/report-action-error.ts`
-  — `reportActionError(err, options)` : résolveur métier → classification →
-  repli action, un toast, détail en console, message rendu pour l'affichage
-  inline. `svelte-app/src/lib/utils/report-read-error.ts` — `reportReadError`
-  pour un échec de chargement : même forme, vocabulaire de synchronisation.
-  Les formulaires d'écriture appellent le seam dans leur `catch` ; dans un
-  résolveur de `toastService.track` (toast déjà en vol), la même résolution
-  s'écrit `resolveXWriteError(err) ?? describeActionError(err)` pour ne pas
-  empiler un second toast. `toastService.track` applique la traduction d'action
-  par défaut.
-- **Fraîcheur** : `SyncFreshnessBanner.svelte`, alimentée par
-  `SyncFreshnessStore`. Le verdict de passe de l'orchestrateur (`onSyncPass`)
-  date la dernière passe **complète** et lève ou éteint la bannière ; les
-  issues de lecture émises par `runFetch` (`read-observations`, câblées dans
-  `main.ts`) sont la dernière observation — un échec de transport lève la
-  bannière, une lecture réussie l'éteint sans avancer l'horodatage. Une lecture
-  de cache en vol (repli `syncMeta` au premier boot hors ligne) est invalidée
-  par toute observation plus récente, `reset()` compris. La sonde de santé
-  n'émet aucune observation de lecture. Elle ne dit jamais la connectivité.
+Les trois seam ont chacun un doc porteur ; cet ADR enregistre les arbitrages, pas
+les règles :
+
+- **Garde hors ligne** — règle et exceptions dans `docs/ui-conventions.md`
+  § Écriture hors ligne, arbitrage dans l'ADR 0016. Deux faits restent ici :
+  `pb-collection` ne dépend pas de la garde (les passes de sync et les tests
+  écrivent sans navigateur), et seul un réseau local absent refuse — un serveur
+  injoignable laisse tenter l'écriture, dont l'échec est couvert par le rollback
+  (§3) et le canal d'action (§7). Aucun chemin de lecture ne la traverse.
+- **Messages** — `describeSyncError` / `describeActionError` et les deux seams
+  `reportActionError` / `reportReadError` : `docs/svelte-app.md` § Conventions.
+- **Fraîcheur** — `SyncFreshnessBanner` alimentée par `SyncFreshnessStore`, et la
+  règle « la bannière suit la dernière observation » : README db-sync
+  § Orchestrateur de session.
 
 ## Alternatives rejetées
 

@@ -97,6 +97,13 @@ realtime.
   signaux (`onSessionRealtimeStatus`, `onSessionRealtimeReconnect`),
   `openSessionRealtime` / `closeSessionRealtime`, `resetSessionRealtime`.
 
+**Ce qui a disparu.** `pb-realtime.ts` n'existe plus : aucune souscription SDK
+ne vit hors du superviseur et de l'adaptateur, à l'exception nommée de `locks`.
+Le canal `setRealtimeAuthMismatchListener` et le compteur
+`#degradedRealtimeResyncs` ont été supprimés — le superviseur lit le refus dans
+l'issue du lot. La classe `RealtimeAuthMismatchError` survit pour le diagnostic
+(`lastError`).
+
 **Déclaration et états.** Une déclaration est `declared`, `submitted` (en
 vol), `acked` (couverte par le dernier lot accepté) ou `unacked` (refus de
 protocole). Un `403` observé sur l'issue du lot déclenche `reset("auth-mismatch")`

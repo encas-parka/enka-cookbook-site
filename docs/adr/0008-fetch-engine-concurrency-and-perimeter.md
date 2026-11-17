@@ -43,30 +43,27 @@ Deux décisions annexes en dépendent : le curseur est un repère haut qui peut 
 
 ## Décision
 
-Huit règles, choisies contre les quatre défauts ci-dessus. Leur formulation
-opérante — formules, ordre des lectures, cas limites — vit dans le README cité en
-tête : cet ADR enregistre le choix et sa raison, pas la manière. La numérotation
-fait partie du contrat : le code et les ADR voisins citent « ADR 0008 §n ».
+Trois arbitrages portent les quatre défauts du contexte. Le détail opérant —
+formules, ordre des lectures, cas limites — est intégralement dans le README
+cité en tête : cet ADR enregistre le choix et sa raison, pas la manière.
 
-1. **File sérialisée par collection et par scope**, en remplacement du gate qui
-   joint : rejoindre et mettre en file sont deux sémantiques incompatibles, et un
-   full avalé par un delta ne remplit pas sa fonction.
-2. **Génération d'identité par collection**, vérifiée **dans la transaction
-   d'écriture** : une réponse peut être déjà reçue et en cours de traitement, donc
-   le dernier point avant d'écrire est le seul qui garantisse.
-3. **Upsert conditionnel** : strictement plus vieux = ignoré ; l'égalité passe
-   (replay frontière de l'ADR 0001), sauf quand la copie locale porte un `_rev`
-   non confirmé qu'un écrasement par les champs serveur ferait mentir.
-4. **Précédence de la tombstone** : un id du miroir `deletions` n'est jamais
-   réinséré, y compris par une réponse de fetch en vol qui ne l'aurait pas vue.
-5. **Curseur monotone** : un recul serait sûr mais jamais utile ; `resetCursor` et
-   `clearLocal` restent des suppressions.
-6. **Périmètre de reconcile déclaré par l'appelant**, aligné sur l'`epochFilter` :
-   une purge ne retire que ce que la passe a réellement interrogé.
-7. **Un déclencheur de resync arrivé pendant une passe est rejoué une fois**,
-   jamais bouclé : borne à deux passes, pas de boucle `PB_CONNECT`.
-8. **`recipes` est l'unique exception assumée au moteur** (`sessionCursor`, TTL
-   24 h) : son grant est public, ses suppressions ne le sont pas.
+1. **Une file sérialisée par collection et par scope, à la place du gate qui
+   joint.** Rejoindre et mettre en file sont deux sémantiques incompatibles : un
+   full avalé par un delta ne rattrape pas les élargissements de grant, et un
+   reset peut être annulé par une écriture de curseur en vol.
+2. **La garde d'identité au dernier point avant d'écrire.** Une réponse peut être
+   déjà reçue et en cours de traitement : seule la vérification dans la
+   transaction d'écriture garantit qu'une purge survenue entre-temps n'écrit
+   rien. Un `AbortController` ne peut jouer ce rôle.
+3. **Un périmètre de purge déclaré par l'appelant, aligné sur l'`epochFilter`.**
+   `exhaustive` veut dire « curseur absent », pas « table entière » ; on ne purge
+   que ce que la passe a réellement interrogé, sinon l'historique hors fenêtre
+   disparaît.
+
+Le reste — upsert conditionnel et `_rev`, précédence de la tombstone, curseur
+monotone, rejeu borné des déclencheurs, exception `recipes`, couverture des
+resets — vit dans le README. Ce ne sont pas des décisions supplémentaires : ce
+sont les conséquences d'écriture des trois arbitrages.
 
 > **Amendement 07-11-2026.** L'exception « `teams` synchée à la main » est
 > levée par l'ADR 0012 : `teams` est un participant ordinaire de
@@ -90,7 +87,7 @@ fait partie du contrat : le code et les ADR voisins citent « ADR 0008 §n ».
 - **`teams` comme participant complet sans `transform`** : la table stocke une forme
   enrichie, pas le record brut ; la faire entrer au moteur changerait la forme affichée.
 - **`bulkPut` + diff** : incompatible avec l'upsert conditionnel ; sortir de la boucle
-  par record contredirait la décision 3.
+  par record contredirait ce choix.
 
 ## Conséquences
 
@@ -102,9 +99,6 @@ fait partie du contrat : le code et les ADR voisins citent « ADR 0008 §n ».
   suppression survenue pendant une longue session visiteur attend le TTL ou le boot.
 - Coûts assumés : un full `recipes` par session, une lecture de tombstones par fetch, et
   la sérialisation de deux fetchs d'une même collection (un full lent retarde un delta).
-- Le curseur monotone ferme le recul par une passe (une réponse de records anciens
-  n'abaisse plus le repère), au prix du cas hérité : un curseur déjà au-dessus de
-  l'horloge courante n'est plus guéri par un full — la garde anti-poison d'ADR 0001 §5
-  agit à l'écriture, pas au rattrapage. La sortie est `resetCursor`, exposé par la
-  capacité `resetCursorAndSync` ; la couverture par collection et la dette (aucun reset
-  générique) sont dans le README.
+- Le curseur monotone ferme le recul par une passe, au prix du cas hérité du
+  curseur déjà trop haut : la garde anti-poison agit à l'écriture, pas au
+  rattrapage. Couverture des resets et dette : README.

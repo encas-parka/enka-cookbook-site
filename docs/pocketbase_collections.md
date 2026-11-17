@@ -352,6 +352,10 @@ Toute évolution de schéma passe par une migration dans
 s'embarrasse (champ resuscité, collection supprimée), le mettre à jour
 dans la même session que la migration.
 
+Toute réécriture serveur de masse de `updated` (backfill) impose un signal client :
+bump de version Dexie ou `resetCursor` diffusé. Sinon les curseurs delta restent
+au-dessus des records réécrits et le rattrapage les saute.
+
 **Changer le type d'un champ** : un champ s'identifie par son `id`, pas par son
 nom. Retirer puis ré-ajouter un champ sous le même `id` avec un autre type est
 refusé au save (`Field type cannot be changed`) et fait échouer le démarrage du

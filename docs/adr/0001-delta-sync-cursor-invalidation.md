@@ -36,53 +36,28 @@ Le principe : un curseur delta n'est sain que si l'ensemble visible n'évolue
 que par mutation. Un changement d'autorisation fait évoluer l'ensemble visible
 par inclusion de records intouchés — aucun timestamp ne peut le voir.
 
-Les collections se répartissent ainsi (mesures et règles effectives du run
-d'audit delta-sync du 20-10, consignées dans cet ADR) :
-
-- **Curseur aligné sur le grant par nature** : `recipes`/`ingredients`
-  (publics) — delta global sain ; `products`/`purchases`/`event_materiel`
-  (scope `eventId`) — immunes par construction (pas de curseur avant
-  l'autorisation sur ce scope).
-- **Grant dynamique, volume borné** : `events`, `teamdocs`, `materiel`,
-  `materiel_loan` — 178 records / ~173 KiB mesurés. Leur curseur global ne
-  colle pas à leur grant (team ∨ guest ∨ créateur) : c'est la faille
-  structurelle qui a produit les trous.
-
 ## Décision
 
-1. **Le delta reste le régime des collections à curseur aligné** (public ou
-   scopé au grant).
-2. **Curseurs de session** pour les collections à grant dynamique : à chaque
-   début de session (boot, login), le fetch de session repart de l'époque —
-   le curseur persisté n'est pas lu — et rattrape tout ce qui a été manqué
-   pendant l'absence, mutations ET élargissements. Entre deux sessions, le
-   delta intra-session rattrape les mutations manquées (déconnexions SSE) —
-   c'est son cœur de métier, sans problème de grant (une mutation bump
-   l'`updated` d'un record déjà visible).
-3. **Filet TTL** : une session en arrière-plan au-delà de 24 h repasse par un
-   fetch complet au prochain déclenchement de resync (les messages
-   `team_joined` manqués pendant l'arrière-plan sont rattrapés).
-4. **Reset ciblé en session** : tout événement d'élargissement connu appelle
-   `resetCursor()` + resync au point client correspondant (handler SSE
-   `team_joined` → events/teamdocs/materiel/materiel_loan ; join d'event par
-   share link → P12). Pattern testé (`globalstate-team-join-resync`).
-5. **Garde anti-poison** : le curseur écrit dans `syncMeta` est plafonné à
-   `min(maxUpdated(records), horloge client − 5 min)`, au format PB
-   (`YYYY-MM-DD HH:mm:ss.SSSZ` — un plafond au format ISO trierait
-   lexiquement au-dessus de tout timestamp PB du même jour). Sûreté :
-   `min()` ne peut qu'abaisser le curseur, donc au pire re-fetcher — jamais
-   sauter.
-6. **Borne de population (`epochFilter`)** : le fetch complet de session des
-   events est borné à `dateEnd >= now − 90 jours` (les events sans date sont
-   inclus — `dateEnd = ''` —, le champ n'étant pas requis au schéma). La
-   borne ne s'applique JAMAIS au fetch incrémental : les mutations des
-   records hors fenêtre restent rattrapées, seule la population initiale est
-   bornée.
-7. **Procédure backfill** : toute réécriture serveur de masse d'`updated`
-   impose un signal client — bump de version Dexie ou `resetCursor` diffusé.
+Trois arbitrages. La répartition par collection, les formules du plafond, la
+borne `epochFilter` et la procédure de backfill sont dans le README db-sync
+§ Invariant du curseur de session et § Invariants d'écriture du fetch, et dans
+`docs/pocketbase_collections.md` § Règle de maintenance.
 
-Le fetch complet de session coûte ~173 KiB une fois par session (~2-3 fois
-par jour), le visibilityChange/reconnect ne déclenche que le delta.
+1. **Le delta reste le régime intra-session ; le full repart de l'époque à
+   chaque début de session** pour les collections dont le grant est dynamique.
+   Le curseur persisté n'est pas lu au boot : c'est le seul moyen de rattraper
+   un élargissement d'autorisation, qu'aucun timestamp ne peut exprimer. Le
+   reset ciblé sur un élargissement connu en est le pendant en session.
+2. **Filet TTL de 24 h** : une session laissée en arrière-plan repasse par un
+   fetch complet au prochain déclenchement, pour les `team_joined` manqués. Le
+   TTL seul laisserait les mutations des déconnexions SSE non rattrapées.
+3. **Garde anti-poison et borne de population comme principes** : le curseur
+   plafonné à l'horloge client ne peut qu'abaisser le repère — au pire un
+   re-fetch, jamais un trou — et seule la population initiale est bornée,
+   jamais le delta. Formules et valeurs sont dans le README.
+
+Le coût assumé est un full par session — ~173 KiB, 2 à 3 fois par jour — contre
+~690 écritures IndexedDB par revalidation en delta pur.
 
 ## Alternatives rejetées
 
@@ -93,9 +68,8 @@ par jour), le visibilityChange/reconnect ne déclenche que le delta.
   invariant structurellement respecté, mais granularité bimorphique de
   teamdocs (grants équipe ET event), énumération des scopes à maintenir et
   séquencement boot (teams avant le reste) — complexité hors proportion des
-  volumes ; option de repli si les volumes croissent. Le split
-  `event_docs` (backlog) ferait de la dimension event une collection scopée
-  à part.
+  volumes ; option de repli si les volumes croissent. Le split `event_docs`
+  ferait de la dimension event une collection scopée à part.
 - **TTL seul (sans reset de session)** : le TTL-gate du resync laisserait
   les mutations manquées pendant les déconnexions SSE non rattrapées —
   inacceptable pour la fraîcheur critique (materiel/loans à la création de
@@ -111,28 +85,11 @@ par jour), le visibilityChange/reconnect ne déclenche que le delta.
 
 ## Conséquences
 
-- Le full de session est le point de rattrapage universel : tout
-  élargissement de grant survenu pendant l'absence est couvert SANS câblage
-  nouveau. En session, chaque NOUVEAU déclencheur d'élargissement doit
-  appeler `resetCursor` au point client correspondant — règle testée
-  unitairement (pattern `pb-sync-reset-cursor.test.ts`,
-  `globalstate-team-join-resync.test.ts`).
-- La plomberie upsert reste un upsert inconditionnel : le replay frontière
-  `>=` (mutations au `updated` EXACT du curseur) est un contrat épinglé
-  (`pb-sync-scoped-cursor.test.ts`) qu'une garde « skip si même `updated` »
-  violerait. Le coût est borné par la politique elle-même (full ~2-3×/jour).
-  **Amendé par ADR 0008 — upsert conditionnel** : l'upsert saute désormais
-  le **strictement** plus vieux ; l'égalité est toujours écrite, donc le
-  replay frontière reste préservé.
-- Une horloge client fausse (le plafond dépend de l'horloge client en borne
-  haute) ne produit que du re-fetch redondant, borné et auto-corrigé —
-  jamais un trou. Toute la chaîne reste lexicale sur des chaînes UTC : aucun
-  fuseau client n'y entre.
-- Un nouvel utilisateur ne voit pas les events terminés depuis plus de 90
-  jours (décision produit assumée) ; l'historique des loans reste
-  intégralement peuplé — la même borne `endDate` est l'évolution prévue si
-  son volume pèse.
-- Le stale « invisible » n'existe pas en session : SSE connecté = données
-  vivantes, SSE coupé = StatusBar « temps réel indisponible » + delta au retour ;
-  les locks gardent l'écrasement d'édition hors d'atteinte (§8/§11b de la
-  checklist click-through).
+- Le full de session est le point de rattrapage universel : tout élargissement
+  survenu pendant l'absence est couvert sans câblage nouveau ; en session,
+  chaque élargissement connu appelle `resetCursor` au point client concerné.
+- **Amendé par ADR 0008 — upsert conditionnel** : le replay frontière `>=`
+  reste préservé (égalité écrite), seul le strictement plus vieux est sauté.
+- Le stale « invisible » n'existe pas en session : le statut est une projection
+  d'observations (ADR 0007 — statut honnête SSE/HTTP), et le bail d'édition
+  garde l'écrasement hors d'atteinte (`docs/ui-conventions.md`, bail d'édition).

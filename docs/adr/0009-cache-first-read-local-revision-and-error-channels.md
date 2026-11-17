@@ -67,7 +67,7 @@ constat du click-through 09.5b.
 5. **Hors ligne en lecture seule** : lecture, navigation, recherche et filtres
    locaux restent disponibles ; les écritures sont désactivées avec un toast
    « Connexion requise pour enregistrer ». Une file d'écriture (optimistic +
-   replay) est une feature distincte, différée au backlog.
+   replay) est une feature distincte, hors périmètre de cet ADR.
 6. **Fraîcheur des données** : la bannière globale « Données du cache —
    dernière synchro à HH:MM » est un indicateur de **dernière observation**,
    pas un miroir de passe. L'orchestrateur fournit l'horodatage de la dernière

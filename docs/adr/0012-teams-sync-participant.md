@@ -12,7 +12,7 @@ persistait une forme **enrichie** (membres développés), une file de
 revalidation locale (`#revalidateChain`) après la suppression des gates par
 store, un compteur `#identityGeneration` et une relance sur
 `team_left`/`team_joined`. Chaque évolution du moteur devait être répliquée à
-la main — dette consignée au backlog.
+la main.
 
 L'ADR 0008 §8 justifiait l'exception par l'absence d'un hook `transform`
 (record brut → forme enrichie). Ce hook n'est pas nécessaire : le moteur peut

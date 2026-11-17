@@ -116,7 +116,7 @@ Deux décisions annexes en dépendent : le curseur est un repère haut qui peut 
 - Coûts assumés : un full `recipes` par session, une lecture de tombstones par fetch, et
   la sérialisation de deux fetchs d'une même collection (un full lent retarde un delta).
 - `teams` reste une mécanique à part, à répliquer à la main à chaque évolution du
-  moteur — dette consignée au backlog.
+  moteur.
 - Le curseur monotone ferme le recul par une passe (une réponse de records anciens
   n'abaisse plus le repère), au prix du cas hérité : un curseur déjà au-dessus de
   l'horloge courante n'est plus guéri par un full — la garde anti-poison d'ADR 0001 §5

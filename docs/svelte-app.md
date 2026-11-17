@@ -72,7 +72,7 @@ Checklist « ajouter un store » :
 - Ordre du `<script>` : imports → types → `$props()` → `$state` → `$derived` → `$effect` → fonctions.
 - Icônes : `@lucide/svelte` — taille par prop numérique `size={n}` (px) ; classes `size-*` réservées aux icônes responsive (ex. `size-4 md:size-5`).
 - Header de page : `PageHeader` (N0, L1 titre + badge + dates / L2 contexte / L3 actions), dates via `formatDateRange` — convention `docs/ui-conventions.md` § Header de page.
-- Types de matériel : source unique `getMaterielTypeConfig` (label, badge, couleurs, **icône**) + `MATERIEL_TYPE_ORDER` — jamais de mapping local. Regroupement par type : `MaterielTypeGroup` (en-tête compact desktop statique / accordéon mobile à état `openType` possédé par le parent) ; rangées de lecture d'emprunt : `LoanItemReadRow`. Vocabulaire des libellés encore double côté emprunt (`loanTypeLabel`) — backlog libellés.
+- Types de matériel : source unique `getMaterielTypeConfig` (label, badge, couleurs, **icône**) + `MATERIEL_TYPE_ORDER` — jamais de mapping local. Regroupement par type : `MaterielTypeGroup` (en-tête compact desktop statique / accordéon mobile à état `openType` possédé par le parent) ; rangées de lecture d'emprunt : `LoanItemReadRow`. Vocabulaire des libellés encore double côté emprunt (`loanTypeLabel`) — finding `26-10-22_debt_labels-types-materiel` (Lane `decision-produit`).
 - Phases d'emprunt : libellés et badges via `getLoanPhaseConfig` / `getLoanPhaseLabel` (`utils/materiel.utils`) — jamais de mapping local.
 - Opérations async post-modal : `toastService.track()` (`$lib/services/toast.service.svelte`).
 - Échec d'action (écriture) : `reportActionError(err, { resolveDomainMessage, context })`

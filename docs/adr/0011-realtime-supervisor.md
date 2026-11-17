@@ -1,6 +1,6 @@
 # ADR 0011 — Temps réel : le lot comme unité, badge global, superviseur unique
 
-Date : 2026-11-04 · Statut : accepté · **Amendé 2026-11-06 (design livré)**
+> Statut : accepté (04-11-2026). **Amendé 06-11-2026 — design livré.**
 
 Fixe ce qui lie toute correction du temps réel. L'ADR est née avec le
 séquencement « correctifs minimaux d'abord, superviseur unique différé » ;

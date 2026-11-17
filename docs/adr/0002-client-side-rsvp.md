@@ -1,6 +1,6 @@
 # ADR 0002 — Le RSVP porte l'accès côté client, les règles serveur restent volontairement grossières
 
-Date : 2026-10-22 · Statut : accepté
+> Statut : accepté (22-10-2026).
 
 ## Contexte
 

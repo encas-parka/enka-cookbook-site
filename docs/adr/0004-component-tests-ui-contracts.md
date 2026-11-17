@@ -1,5 +1,9 @@
 # ADR 0004 — Tests composants pour les contrats de données de l'UI ; le reste à la passe click-through
 
+> Statut : accepté (24-10-2026). **Démoté le 17-11-2026** : la règle opérante vit
+> dans `docs/svelte-app-testing.md` § Tests composants ; cet ADR garde
+> l'arbitrage et la trace des alternatives écartées.
+
 ## Contexte
 
 L'app a deux couches de test automatisé : fonctions pures (utils) et stack

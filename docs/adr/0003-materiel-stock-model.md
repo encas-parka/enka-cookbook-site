@@ -1,6 +1,6 @@
 # ADR 0003 — Modèle de stock : soldes projetés, manquants définitifs, journal de mouvements différé
 
-Date : 2026-10-24 · Statut : accepté
+> Statut : accepté (24-10-2026).
 
 ## Contexte
 

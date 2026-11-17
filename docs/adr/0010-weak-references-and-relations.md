@@ -1,6 +1,6 @@
 # ADR 0010 — Références faibles : provenance historique en texte, liens vivants en relation
 
-Date : 2026-11-03 · Statut : accepté
+> Statut : accepté (03-11-2026).
 
 ## Contexte
 

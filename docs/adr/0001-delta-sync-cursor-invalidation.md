@@ -1,8 +1,8 @@
 # ADR 0001 — Curseurs de session : delta intra-session, rattrapage complet à chaque début de session
 
-Date : 2026-10-20 · Statut : accepté (consolidée le même jour — révision de la
-première version, jamais publiée ; le commit `01b5f6fa` implémente le
-sous-ensemble qui reste valable)
+> Statut : accepté (20-10-2026). Consolidée le même jour — révision de la
+> première version, jamais publiée ; le commit `01b5f6fa` implémente le
+> sous-ensemble qui reste valable.
 
 ## Contexte
 

@@ -1,9 +1,7 @@
 # ADR 0005 — Registre SyncManager et orchestrateur de session unifié dans la lib db-sync
 
-> Statut : accepté (01-11-2026). Implémentation séquencée dans le spec de
-> l'effort sync (`26-11-01`), phases E2-E3. Complété par l'ADR 0007 pour le
-> cycle de vie realtime, les deux états de souscription et la taxonomie
-> d'erreur.
+> Statut : accepté (01-11-2026). Complété par l'ADR 0007 pour le cycle de vie
+> realtime, les deux états de souscription et la taxonomie d'erreur.
 
 > **Amendé 06-11-2026.** Les capacités realtime (`setupRealtime` /
 > `resetRealtime` / `realtimeActive` / `realtimeLive`) ont quitté le contrat du
@@ -45,48 +43,28 @@ bien que l'appelant reçoit une résolution prématurée.
 
 ## Décision
 
-1. **Registre SyncManager dans la lib** (`db-sync/registry.ts`) : chaque
-   participant (store ou cache applicatif) déclare **une fois** ses capacités —
-   `loadCache`, `syncInitial`, `syncRevalidate`, `setupRealtime`,
-   `purgeLocal`, `resetCursorAndSync` — son scope (`auth-scoped` / `public` /
-   `event-scoped`) et son état `realtimeActive`. Self-registration idempotente
-   à l'instanciation des singletons. Les onze listes deviennent des requêtes
-   (`withCapability(...)`, filtre par scope). Un test d'architecture (vitest,
-   pas de lint rule — pas d'eslint dans le repo) garantit que toute
-   `createSyncCollection` instanciée a son participant enregistré.
-2. **Orchestrateur de session unifié dans la lib**
-   (`db-sync/session-orchestrator.ts`) : `startSession(identity)` est **le
-   même chemin** pour le boot et le login ; `setupRealtime` y est exécuté
-   succès ou échec de la phase réseau (symétrie rétablie). `resync(reason)`
-   conserve la mécanique éprouvée de `main.ts` (debounce, seuils, bfcache) en
-   itérant le registre, et ré-arme le realtime manquant (`ensureRealtime` :
-   `setupRealtime` rappelé pour tout participant `realtimeActive === false`).
-   `purgeIdentity` délègue au registre. La phase locale du login (purge +
-   `loadCache`, point de coupe navigation) reste dans `GlobalState` : c'est de
-   l'UX, pas de la sync.
-3. **La lib signale, l'app décide** : `pb-realtime` et l'orchestrateur
-   n'exposent que des callbacks (`onStatus`, `onReconnect`, `onAuthError`) —
-   zéro import vers `$lib/stores|services|routes|components`, règle testée
-   par un second test d'architecture. `EnkaDB` déménage côté app (`$lib/db/`),
-   la table `syncMeta` est injectée aux collections (le reste l'est déjà :
-   `pb`, table, par appel).
-4. **Join-in-flight généralisé** : le pattern `RecipesStore`
-   (`#revalidatePromise`) remplace les gardes booléennes — un appel concurrent
-   joint le fetch en vol, il ne le skippe plus.
+Trois arbitrages. Le fonctionnement au présent — capacités déclarées, phases de
+session, contrat de statut — est intégralement dans le README db-sync
+§ Registre de sync et § Orchestrateur de session ; l'ordre des appels côté app
+est dans `docs/flux-session.md`.
 
-   > **Remplacé (ticket 08, ADR 0008 — file sérialisée)** : la jointure de
-   > promesses par store a disparu au profit d'une file par collection +
-   > périmètre dans le moteur de fetch. Un appel concurrent est mis en file et
-   > exécute sa propre passe — rejoindre et mettre en file sont incompatibles,
-   > et seule la file empêche un full d'être annulé par un delta.
+1. **Un registre unique dans la lib, une déclaration unique par participant.**
+   Contre les onze listes de stores codées en dur qui avaient divergé, l'appelant
+   interroge des capacités et un scope. La complétude est testée plutôt que
+   vérifiée par une règle de lint : le repo n'a pas d'eslint.
+2. **Un seul chemin de session pour le boot et le login**, possédé par
+   l'orchestrateur de la lib. C'est l'arbitrage qui ferme l'asymétrie boot/login
+   (le realtime n'était pas ré-armé après un échec réseau au login) : la lib
+   reçoit l'identité et les handlers du câblage, elle ne les importe pas.
+3. **La lib signale, l'app décide.** Des callbacks vers l'app, zéro import vers
+   `$lib/stores|services|routes|components` — la frontière est tenue par un test
+   d'architecture, pas par la discipline des auteurs.
 
-5. **Contrat du statut serveur** : écrivains uniques par état —
-   `disconnected` (signaux SSE, debouncé — précisé et renommé
-   `realtime-unavailable` par l'ADR 0007), `connected` (orchestrateur, resync
-   complet réussi **et** SSE haut), `unreachable` (orchestrateur, échec),
-   `expired` (couche auth, refus serveur), `null` (teardown) ; priorité
-   d'affichage `expired > unreachable > disconnected > connected`. Un
-   PB_CONNECT ne pose pas `connected` : il déclenche le resync qui tranche.
+Le quatrième point de la décision d'origine — joindre la revalidation en vol —
+a été remplacé par la file sérialisée du moteur de fetch (ADR 0008 — file
+sérialisée) : rejoindre et mettre en file sont incompatibles. Le cinquième —
+écrivains uniques par état de statut — vit dans `docs/flux-session.md`
+§ Contrat de statut.
 
 ## Alternatives rejetées
 
@@ -105,17 +83,9 @@ bien que l'appelant reçoit une résolution prématurée.
 
 ## Conséquences
 
-- Oublier un store du cycle de vie devient structurellement impossible : une
-  collection non enregistrée rougit le test d'architecture, un store
-  enregistré participe à toutes les phases qu'il déclare.
-- `App.svelte`, `GlobalState` et `main.ts` perdent leurs listes nommées ;
-  `GlobalState` se recentre sur identité/auth/modale et fournit les deux
-  participants non-collection (cache joinLinks, topic utilisateur).
-- Les tests épinglés (`globalstate-login-hydration`,
-  `globalstate-team-join-resync`) se re-ciblent sur les contrats de
-  l'orchestrateur et du registre ; le reset `team_joined` gagne
-  `materiel_loan` (fermeture du trou ADR 0001 résiduel).
-- Le geste « ajouter un store » se documente (checklist : une déclaration au
-  registre au lieu de cinq inscriptions).
-- La lib expose un ordonnanceur par phases : toute future politique de session
-  (pré-fetch, refresh proactif, filets) a un point d'ancrage unique.
+- Oublier un store du cycle de vie devient structurellement impossible : un test
+  d'architecture rougit sur toute collection sans participant.
+- `App.svelte`, `GlobalState` et `main.ts` perdent leurs listes nommées ; le
+  module d'amorçage et l'ordre d'évaluation des stores sont dans le README.
+- Les seuils de resync et les écrivains de statut sont dans `docs/flux-session.md` :
+  la lib reste productrice d'observations, pas écrivain d'affichage.

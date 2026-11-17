@@ -158,7 +158,7 @@ Maintenance: mettre à jour quand un harnais, un gate ou un piège mesuré chang
   branché et l'événement se perd. Entre deux cas, vider les déclarations
   (`resetSessionRealtime("logout")`) : le foyer de session vit au module.
 
-## Tests composants (ADR 0004)
+## Tests composants
 
 Requis pour tout composant porteur d'un contrat de données — écriture déclenchée
 depuis l'UI, affichage d'état dérivé **à conséquence**, validation dirty/save ;

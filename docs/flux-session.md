@@ -76,7 +76,8 @@ Trois garanties à ne pas casser :
 - **L'observation démarre au cache.** `loadCache` ouvre le pont liveQuery
   Dexie (idempotent) avant toute phase réseau : le contenu déjà synchronisé
   s'affiche même si `startSession` échoue, et les passes suivantes ne
-  relancent pas l'observation (ADR 0009 §1).
+  relancent pas l'observation (ADR 0009 — observation Dexie avant le
+  réseau).
 - **Le registre est complet avant l'appel.** `stores/register-sync-stores.ts`
   doit être évalué en premier (`main.ts`) : les pages important les stores en
   lazy, un store non évalué est invisible pour l'orchestrateur. Le test
@@ -186,9 +187,9 @@ L'état affiché reste honnête entre-temps : « Temps réel indisponible »
 
 La connectivité affichée n'est plus un verdict écrit par la dernière passe :
 c'est une **projection d'observations datées**, possédée par
-`db-sync/presence.ts` (ADR 0007 §6). `StatusBarStore` projette ; `expired`
-reste un événement d'auth (`recordAuthExpired` / `recordAuthOk`), jamais une
-écriture directe de l'affichage.
+`db-sync/presence.ts` (ADR 0007 — statut honnête SSE/HTTP). `StatusBarStore`
+projette ; `expired` reste un événement d'auth (`recordAuthExpired` /
+`recordAuthOk`), jamais une écriture directe de l'affichage.
 
 `SessionOrchestrator` rapporte trois verdicts (`OrchestratorStatus`) :
 `connected`, `unreachable`, `realtime-unavailable`. Le foyer de session
@@ -278,9 +279,9 @@ getter reste le canal de fraîcheur/statut, pas le verdict de démarrage.
 Le SDK PocketBase persiste la session dans `localStorage` et réécrit son
 `authStore` sur l'événement `storage` — délivré aux **autres** onglets
 seulement. `GlobalState` écoute le même événement et décide de la transition
-(ADR 0007 §8) ; l'action différée de `onAuthChange` est repoussée d'un
-microtask pour que le listener marque la transition comme externe avant toute
-purge.
+(ADR 0011 — superviseur unique) ; l'action différée de `onAuthChange` est
+repoussée d'un microtask pour que le listener marque la transition comme
+externe avant toute purge.
 
 | Changement externe       | Comportement                                                                                                                                                                                                   |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -303,7 +304,7 @@ possède** : les fetchs
 déclenchés par une page (`initializeForEvent`, `ProductsStore.initialize`) ou
 déjà en vol ne sont pas filtrés par ce drapeau — l'un d'eux peut encore partir
 avec le token externe. Il n'écrit plus après une purge en revanche : chaque
-collection porte une génération d'identité (ADR 0008 §2), incrémentée
+collection porte une génération d'identité (ADR 0008), incrémentée
 synchroniquement par `clearLocal()`, que la transaction d'écriture du fetch et
 le handler SSE revérifient. Le cache de l'identité sortante reste visible sans
 purge — l'utilisateur tranche. `endSession` lève la suspension (le login

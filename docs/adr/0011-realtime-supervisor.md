@@ -53,9 +53,9 @@ nommée, pas contournée.
    de l'écouteur orphelin dans `pb-collection`, observation du submit par la
    présence (`204` = preuve positive, refus = dégradation), récupération
    déclenchée sur le premier `403` de submit observé (qui remplace
-   l'heuristique « deux resyncs dégradés » de l'ADR 0007 §8). Ils couvrent
-   ~80 % des récits membre. Le superviseur unique reste la cible, à évaluer
-   sur critères.
+   l'heuristique « deux resyncs dégradés » de l'ADR 0011 — superviseur
+   unique). Ils couvrent ~80 % des récits membre. Le superviseur unique reste
+   la cible, à évaluer sur critères.
 
 2. **Le lot est l'unité** de rejet, d'accusé et de nettoyage. Le serveur
    répond pour la liste entière et le SDK rejette ensemble toutes les
@@ -156,10 +156,9 @@ site nouveau, quelle que soit la forme du récepteur.
 les types du noyau : la lib est extractible sans couper un import applicatif.
 Le test d'architecture l'épingle.
 
-**Repris par cet amendement** : ADR 0007 §1 (ordre et propriétaires), §2
-(fermeture), §3 (états de souscription au registre), §8 (récupération 403 en
-une séquence, filet « deux resyncs dégradés » supprimé) et la note
-« remplacement prévu ».
+**Repris par cet amendement** : le superviseur unique (ordre et propriétaires,
+fermeture, états de souscription au registre, récupération 403 en une séquence,
+filet « deux resyncs dégradés » supprimé), et la note « remplacement prévu ».
 
 ## Alternatives rejetées
 

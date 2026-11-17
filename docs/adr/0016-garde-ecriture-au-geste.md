@@ -20,9 +20,10 @@ reste hors de la garde : les passes de synchronisation et les tests doivent
 pouvoir écrire sans navigateur.
 
 Un oubli de garde n'est pas une corruption. L'écriture optimiste échoue, le
-rollback restaure `_rev` (ADR 0009 §3) et le canal d'erreur d'action signale
-l'échec (§7) : le symptôme est une UX mensongère — un flash puis un échec —,
-pas une perte de données. C'est ce qui rend la dispersion supportable.
+rollback restaure `_rev` (ADR 0009 — révision locale `_rev`) et le canal
+d'erreur d'action signale l'échec (§7) : le symptôme est une UX mensongère — un
+flash puis un échec —, pas une perte de données. C'est ce qui rend la
+dispersion supportable.
 
 Corrections associées, déjà en place : la connectivité a un propriétaire
 unique, `presence` ; le module projette `state.network` — jamais
@@ -46,7 +47,7 @@ Coût complet, non négligeable : sentinelle d'erreur et classification dans
 `sync-error-messages.ts` ; **sévérité** du message (le refus moteur passerait
 par `toastService.error`, rouge, au lieu du `warning` orange actuel) et
 **clignotement** de `toastService.track` (toast de chargement avant l'échec) —
-donc le seam d'erreur (ADR 0009 §7) ; puis retrait progressif des gardes UI.
+donc le seam d'erreur (ADR 0009 — messages app-side) ; puis retrait progressif des gardes UI.
 Soit moteur + taxonomie d'erreur + tous les sites d'appel.
 
 Piège identifié : garder les gardes UI **et** poser la politique moteur est le

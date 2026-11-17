@@ -218,11 +218,11 @@ Un composant, posé au-dessus du titre de la page :
   et l'écriture est la meilleure sonde ; l'échec est couvert par le rollback du
   moteur et le canal d'erreur d'action.
 - **La règle n'est pas imposée par le moteur.** `pb-collection` reste hors de
-  la garde (ADR 0009 §5) : un handler oublieux n'est pas bloqué
+  la garde (ADR 0009 — hors ligne en lecture seule) : un handler oublieux n'est pas bloqué
   structurellement — il écrit en optimiste, échoue et rollbacke. C'est une
   **politesse d'UX, pas un invariant de données** : elle vit au geste, où le
   message tombe au bon moment. Le filet d'un oubli est le rollback + le test
-  composant exigé par l'ADR 0004.
+  composant exigé par la doctrine de test (`docs/svelte-app-testing.md`).
 
 ## Actions navbar
 

@@ -1,9 +1,9 @@
 # ADR 0013 — Avis uniques, projection `recipe_stats`, lecture à la demande
 
-> Statut : accepté (14-11-2026). Complète l'ADR 0004 (contrats UI testés),
-> l'ADR 0006 (tombstones réservées aux collections synchronisées), l'ADR 0009
-> (cache-first et canaux d'erreur) et l'ADR 0010 (relations vs références
-> faibles).
+> Statut : accepté (14-11-2026). Complète les contrats UI testés
+> (`docs/svelte-app-testing.md`), l'ADR 0006 (tombstones réservées aux
+> collections synchronisées), l'ADR 0009 (cache-first et canaux d'erreur) et
+> l'ADR 0010 (relations vs références faibles).
 
 > Règle opérante : `docs/avis-et-notes.md` § Collections `recipe_reviews` et
 > `recipe_stats` — avis et notes.

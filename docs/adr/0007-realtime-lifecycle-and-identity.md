@@ -76,7 +76,8 @@ le serveur répond.
 
 3. *(Remplacé par l'ADR 0011 — amendement 06-11.)*
    **Trois états de déclaration, une vivacité de transport.** Une déclaration
-   est `declared`, `submitted` (en vol), `acked` ou `unacked` (ADR 0011 §4).
+   est `declared`, `submitted` (en vol), `acked` ou `unacked` (ADR 0011 —
+   vocabulaire des déclarations).
    `isLive()` d'une collection lit `supervisor.liveFor(keys)` : socket haute
    **et** toutes ses déclarations `acked` ou `submitted` — une soumission en
    vol est en attente, pas morte. `connected` exige un resync complet **et**
@@ -155,7 +156,7 @@ offline > unreachable > realtime-unavailable > connected` ; `connected`
    un modal impératif — non fermable, « Recharger » / « Se déconnecter », sans purge. La
    suspension ne gèle que ce que l'orchestrateur possède : `startSession`,
    `performResync`, les déclencheurs et la session de transport. Les fetchs déclenchés par
-   une page ou déjà en vol relèvent de la barrière de génération d'ADR 0008 §2 — la
+   une page ou déjà en vol relèvent de la barrière de génération d'identité (ADR 0008) — la
    documentation ne doit pas promettre plus.
 
    Un `403` `isSameAuth` observé sur l'issue du lot déclenche **une**

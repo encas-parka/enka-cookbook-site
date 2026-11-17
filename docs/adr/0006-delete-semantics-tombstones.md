@@ -72,9 +72,9 @@ sur `recipes`) alors que les `deleteRule` autorisent le hard delete.
    fantômes d'une team ensuite supprimée — la règle, évaluée en temps réel,
    exclut les partis), échec post-commit de la tombstone, absence > 90 j.
 
-   **Révision (04-11-2026, ADR 0008 §6)** — le critère n'est pas
-   « exhaustif » mais **le périmètre réellement interrogé** : l'appel de
-   fetch déclare un prédicat (`reconcileFilter`) et seules les lignes qui le
+   **Révision (04-11-2026, ADR 0008 — périmètre de purge)** — le critère
+   n'est pas « exhaustif » mais **le périmètre réellement interrogé** : l'appel
+   de fetch déclare un prédicat (`reconcileFilter`) et seules les lignes qui le
    satisfont sont purgeables. La borne `epochFilter` des events et ce
    prédicat partagent la même valeur ; un event local hors fenêtre survit
    donc à une passe bornée.

@@ -1,8 +1,9 @@
 # ADR 0012 — `teams` rejoint le moteur de fetch : table brute, vue dérivée, SSE = signal de refetch
 
-> Statut : accepté (07-11-2026). Lève l'exception `teams` de l'ADR 0008 §8 et
-> complète l'ADR 0001 (curseurs de session), l'ADR 0005 (registre),
-> l'ADR 0006 (purge par diff) et l'ADR 0011 (déclarations realtime).
+> Statut : accepté (07-11-2026). Lève l'exception `teams` de l'ADR 0008
+> (exception `recipes`) et complète l'ADR 0001 (curseurs de session),
+> l'ADR 0005 (registre), l'ADR 0006 (purge par diff) et l'ADR 0011
+> (déclarations realtime).
 
 > Règles opérantes : `svelte-app/src/lib/db-sync/README.md` § Registre de sync,
 > et `docs/pocketbase_collections.md` § Collection `teams` — autorité `owners`.
@@ -17,9 +18,9 @@ store, un compteur `#identityGeneration` et une relance sur
 `team_left`/`team_joined`. Chaque évolution du moteur devait être répliquée à
 la main.
 
-L'ADR 0008 §8 justifiait l'exception par l'absence d'un hook `transform`
-(record brut → forme enrichie). Ce hook n'est pas nécessaire : le moteur peut
-stocker le **record serveur brut** et le store dériver sa vue avec
+L'ADR 0008 — exception recipes justifiait l'exception par l'absence d'un hook
+`transform` (record brut → forme enrichie). Ce hook n'est pas nécessaire : le
+moteur peut stocker le **record serveur brut** et le store dériver sa vue avec
 `bridgeToMap` + `$derived`. La condition d'entrée devient un simple champ de
 cache, `expand.members`, que la requête de fetch rapporte déjà.
 

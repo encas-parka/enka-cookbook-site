@@ -857,17 +857,6 @@
           label="Ouvrir les réglages de l'événement"
         >
           <div class="space-y-6">
-            <PermissionsManager
-              {canEdit}
-              {contributors}
-              {teamsStore}
-              {eventsStore}
-              bind:minContrib
-              userId={globalState.userId || ""}
-              {eventId}
-              onStartEdit={startEditing}
-            />
-
             <Fieldset legend="Statut de l'événement">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <BadgeEventStatus {status} />
@@ -910,6 +899,16 @@
                 {/if}
               </div>
             </Fieldset>
+            <PermissionsManager
+              {canEdit}
+              {contributors}
+              {teamsStore}
+              {eventsStore}
+              bind:minContrib
+              userId={globalState.userId || ""}
+              {eventId}
+              onStartEdit={startEditing}
+            />
           </div>
         </LeftPanel>
       </div>
@@ -969,7 +968,6 @@
 
           <InfoCollapse
             summary="Modifier l'événement, planifier les repas et gérer les participants. Les modifications sont enregistrées explicitement, sous verrou d'édition."
-            class="shadow-info"
           >
             <h3>Modifier l'événement</h3>
             <ul>

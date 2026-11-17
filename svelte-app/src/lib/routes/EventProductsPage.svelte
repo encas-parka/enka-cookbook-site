@@ -555,7 +555,6 @@
 
         <InfoCollapse
           variant="page"
-          class="shadow-info"
           summary="Gérer les produits nécessaires à l'événement, les achats et les dépenses. La liste se met à jour dès que les menus changent."
         >
           <h3>Ajouter et filtrer</h3>

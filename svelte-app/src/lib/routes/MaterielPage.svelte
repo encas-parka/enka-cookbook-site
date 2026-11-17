@@ -245,7 +245,7 @@
 
         <InfoCollapse
           summary="Inventaire du matériel de l'équipe : ce qu'elle possède, son état et sa disponibilité. Les états sont calculés à partir du stock et des réservations."
-          class="shadow-info mb-6"
+          class="mb-6"
         >
           <h3>Ajouter du matériel</h3>
           <ul>

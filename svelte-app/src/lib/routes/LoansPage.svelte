@@ -234,7 +234,7 @@
       <PageContent>
         <InfoCollapse
           summary="Suivre les réservations de matériel de l'équipe, de la demande au retour. Les actions disponibles dépendent de la phase de chaque réservation."
-          class="shadow-info mb-6"
+          class="mb-6"
         >
           <h3>Créer et confirmer</h3>
           <ul>

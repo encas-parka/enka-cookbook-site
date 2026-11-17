@@ -388,13 +388,12 @@
 
 {#if eventId && canEdit}
   <Fieldset legend="Lien de partage">
-    <div class="alert alert-info">
+    <div class="alert alert-info alert-soft">
       <div class="text-sm">
         <p>
-          Le lien permet de rejoindre l'événement en tant qu'invité — les
-          personnes qui l'utilisent reçoivent une invitation et confirment
-          ensuite leur participation. Partagez-le uniquement avec des personnes
-          de confiance : il reste valable jusqu'à régénération.
+          Le lien d'invitation permet de rejoindre l'événement et d'acceder à
+          ces pages. Partagez-le avec des personnes que vous souhaitez inviter à
+          collaborer sur l'organisation de la cantine.
         </p>
       </div>
     </div>
@@ -404,15 +403,15 @@
       <div class="mt-4 space-y-2">
         {#each shareLinkIds as linkId (linkId)}
           <div
-            class="bg-base-200 flex items-center justify-between gap-2 rounded-md p-2"
+            class="bg-info/10 ring-info flex items-center justify-between gap-2 rounded-md p-2 ring-2"
           >
             <div
-              class="text-base-content/80 flex-1 overflow-auto font-mono text-xs"
+              class="text-base-content flex-1 overflow-auto font-mono text-sm"
             >
               {window.location.origin}/join/{linkId}
             </div>
             <button
-              class="btn btn-ghost text-primary btn-xs"
+              class="btn btn-info btn-sm"
               aria-label="Copier"
               title="Copier le lien"
               onclick={() => copyToClipboard(linkId)}
@@ -422,7 +421,7 @@
           </div>
         {/each}
       </div>
-      <button
+      <!-- <button
         class="btn btn-outline btn-warning mt-4 w-full"
         onclick={() => (showRegenerateConfirm = true)}
         disabled={isGenerating}
@@ -436,7 +435,7 @@
           <RefreshCw class="mr-1 h-4 w-4" />
           Régénérer le lien
         {/if}
-      </button>
+      </button> -->
     {:else}
       <p class="text-base-content/50 mt-2 py-4 text-sm italic">
         Lien de partage indisponible — réessayez en rouvrant cette page.

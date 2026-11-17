@@ -70,33 +70,31 @@ la rend caduque dès que le doc change.
 
 ## Corpus antérieur
 
-Les ADR 0001 à 0016 précèdent cette politique. Leur **forme** a été mise en
-conformité le 17-11-2026 ; aucun raisonnement daté n'a été réécrit.
+Les ADR 0001 à 0016 précèdent cette politique, sauf 0004 supprimé le 18-11.
+Leur **forme** a été mise en conformité le 17-11-2026 ; aucun raisonnement daté
+n'a été réécrit — l'arbitrage de 0004 a été déplacé dans son doc porteur avant
+suppression.
 
 - Statut en blockquote daté sur les 16, à la date du premier commit du fichier.
 - Pointeur vers la règle opérante ajouté là où il manquait (11 ADR).
-- Règle recopiée remplacée par le pointeur : 0004 (doctrine de test), 0009
-  (mise en œuvre), 0007 (amendement identique à celui de 0011).
+- Règle recopiée remplacée par le pointeur : 0009 (mise en œuvre), 0007
+  (amendement identique à celui de 0011).
 - Supersession rendue visible : 0007 marque ses §1, §2, §3 et §8
   « Remplacé par l'ADR 0011 ».
 - Amendement renommé : 0012, « Post-scriptum » → « Amendement 07-11 ».
 - Renvois numérotés retirés le 17-11 : 150 commentaires de code et une douzaine
   de docs citaient `ADR xxxx §n`. Ils portent désormais l'identifiant et un motif,
   ou l'ADR courant quand la section visée avait été remplacée.
-- Renvois à 0004 retirés des commentaires de tests : la règle est citée par son
-  doc porteur, `docs/svelte-app-testing.md`.
+- 0004 supprimé le 18-11 : ses 84 renvois de tests pointent désormais
+  `docs/svelte-app-testing.md`, qui porte aussi l'arbitrage et les alternatives
+  écartées, déplacés avant suppression.
 
-Trois pièces restent en l'état, et c'est délibéré :
+Deux pièces restent en l'état, et c'est délibéré :
 
 - **Conditions de réouverture** : absentes de 0001 à 0012, portées en fin de
   Conséquences par 0013 et 0014, en section par 0015 et 0016. Le contexte de
   discussion de 0001-0012 n'existe plus ; les reconstituer produirait une trace
   fausse. L'exigence de « Ce qu'il porte » est donc prospective.
-- **0004 échoue le test d'entrée** (une politique de test se défait sans coût) :
-  il est démoté, sa règle vit dans `docs/svelte-app-testing.md`, il garde
-  l'arbitrage et les alternatives écartées. Les commentaires de tests ne le
-  citent plus, ce qui lève l'obstacle à une suppression future — non décidée à
-  ce jour.
 - **0011 est née avant son exécution** (séquencement du 04-11) et son amendement
   du 06-11 l'a livrée : le corps d'origine reste comme histoire.
 

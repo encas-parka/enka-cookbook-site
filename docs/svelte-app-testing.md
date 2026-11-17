@@ -175,6 +175,16 @@ pas pour la présentation pure.
   dupliquée par composant. Les tests existants se classent garder / réécrire /
   fusionner / supprimer ; une assertion de copie ne doit pas rougir la suite
   pour un changement de wording.
+- **Périmètre et alternatives** — la couche reste limitée aux contrats de
+  données : couvrir tous les composants coûte cher à maintenir et donne une
+  fausse confiance (jsdom ne rend ni CSS ni layout). Le click-through manuel
+  garde la cohérence visuelle, les décisions produit et un parcours condensé par
+  lot. Un E2E navigateur (Playwright) couvrirait les parcours, au prix de
+  binaires, de flakiness et de CI : à réévaluer seulement si la passe manuelle
+  redevient le goulot. La garde d'intégration sur les règles API PocketBase est
+  **différée, pas rejetée** — à construire en calquant `scripts_dev/migrate.ts`
+  quand les règles évoluent (multi-rôles, partages) ou après un incident
+  règle/coercition.
 - **Sélecteurs** : trouver par le rôle, un `aria-label`, un titre sémantique
   (`role="heading"`), un marqueur stable (`data-section` sur `Fieldset`,
   `data-value` sur `CheckboxBadge`, `data-action`, `data-sort`,

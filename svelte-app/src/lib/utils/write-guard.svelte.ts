@@ -1,5 +1,8 @@
 /**
- * Garde d'écriture hors ligne — règle unique de l'app (ADR 0009 §5).
+ * Garde d'écriture hors ligne — règle des écritures collaboratives (ADR 0009 — hors ligne en lecture seule).
+ * Un marqueur personnel à file dédiée (favori) n'appelle pas allowWrite() :
+ * son état local est source de vérité jusqu'au rejouage (ui-conventions.md §
+ * Écriture hors ligne).
  *
  * La connectivité a un seul propriétaire : `presence` (`db-sync/presence`), qui
  * dérive son état d'observations datées (réseau local, réponses HTTP, SSE,
@@ -15,7 +18,7 @@
  * Seul `offline` refuse : sans réseau, aucune écriture ne peut aboutir. Un
  * serveur injoignable (`unreachable`) est **tenté** — l'évidence peut être
  * périmée et l'écriture est la meilleure sonde ; son échec est déjà couvert par
- * le rollback du moteur et le canal d'erreur d'action (ADR 0009 §3/§7).
+ * le rollback du moteur et le canal d'erreur d'action (ADR 0009 — révision locale et messages app-side).
  *
  * Le moteur `pb-collection` reste hors de la garde : les passes de
  * synchronisation et les tests doivent écrire sans navigateur. Un handler qui

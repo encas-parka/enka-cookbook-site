@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipeCard — badge « favori » display-only (ADR 0004).
+ * RecipeCard — badge « favori » display-only (docs/svelte-app-testing.md).
  * La carte est un lien : le badge ne porte aucun handler, seulement un
  * `role="img"` avec `title`/`aria-label`, et disparaît pour un visiteur.
  */

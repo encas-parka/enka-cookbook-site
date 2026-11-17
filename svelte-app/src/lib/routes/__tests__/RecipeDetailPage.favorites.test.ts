@@ -3,7 +3,7 @@
  */
 
 /**
- * Fiche recette — toggle favori (ADR 0004 : écriture UI sur état dérivé).
+ * Fiche recette — toggle favori (docs/svelte-app-testing.md : écriture UI sur état dérivé).
  *
  * La page est montée pour réel avec les seuls seams pilotés : identité,
  * catalogue (une fiche minimale), router et store favori. Les composants

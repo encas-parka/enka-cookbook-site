@@ -3,7 +3,7 @@
  */
 
 /**
- * FavoritesStore — contrat d'écriture personnelle hors db-sync (ADR 0004).
+ * FavoritesStore — contrat d'écriture personnelle hors db-sync (docs/svelte-app-testing.md).
  *
  * Transport PB factice : le mock pilote `pb.authStore` (getter `record`,
  * `save`, `onChange`) et journalise les `users.update`, pour épingler

@@ -201,7 +201,7 @@ export interface PbSyncOptions<T extends PbDoc> {
   /**
    * Prédicat d'exclusion de la purge : true = la row locale survit même
    * absente de la réponse (produits virtuels matérialisés localement, ids
-   * sémantiques non encore servis — spec §8.3).
+   * sémantiques non encore servis).
    */
   reconcileExclude?: (row: T) => boolean;
 }

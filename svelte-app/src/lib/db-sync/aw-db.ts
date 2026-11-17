@@ -123,8 +123,8 @@ export interface JoinLinkRow {
 // =============================================================================
 
 /**
- * Tombstone locale — miroir de la collection serveur `deletions` (ADR 0006,
- * spec §8.1). Chaque hard delete serveur inscrit une ligne ; le canal
+ * Tombstone locale — miroir de la collection serveur `deletions` (ADR 0006).
+ * Chaque hard delete serveur inscrit une ligne ; le canal
  * `deletions` purge la ligne cible de sa table locale. Le canal ne fait que
  * ça : les stores continuent de lire leur table Dexie inchangée. Les
  * tombstones restent en table (miroir du serveur, purgées par le cron à 90 j
@@ -184,7 +184,7 @@ export class EnkaDB extends Dexie {
   ingredients!: Table<IngredientsRecord, string>;
   categories!: Table<CategoriesRecord, string>;
 
-  // --- Tombstones deletes (ADR 0006, spec §8.1) ---
+  // --- Tombstones deletes (ADR 0006) ---
   deletions!: Table<DeletionRecord, string>;
 
   constructor() {

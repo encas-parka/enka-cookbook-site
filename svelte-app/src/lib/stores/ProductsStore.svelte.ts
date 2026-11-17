@@ -190,7 +190,7 @@ type OrphanedPurchaseKind = "product-removed" | "need-removed";
  * Un id hors de ce format sur `products` est un id sémantique
  * (`${productNameSlug}_${eventIdShort}`) d'un produit virtuel matérialisé
  * localement — pas encore (re)servi par le serveur. Le filet `reconcile()`
- * doit le laisser survivre même absent de la réponse (spec §8.3).
+ * doit le laisser survivre même absent de la réponse.
  */
 const PB_ID_RE = /^[a-z0-9]{15}$/;
 const isVirtualProductRow = (row: Products) => !PB_ID_RE.test(row.id);

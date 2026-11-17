@@ -967,7 +967,7 @@ export class MaterielStore {
 
       if (!projects) {
         // Modification du prêt seul : la voie unitaire garde les erreurs
-        // domaine typées (ticket 19) et n'ouvre pas de transaction inutile.
+        // domaine typées et n'ouvre pas de transaction inutile.
         await this.#loanCollection.update(
           loanId,
           this.#buildLoanUpdate(data) as Partial<MaterielLoan>,

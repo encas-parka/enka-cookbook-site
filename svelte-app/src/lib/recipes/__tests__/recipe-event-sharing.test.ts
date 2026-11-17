@@ -3,7 +3,7 @@
  */
 
 /**
- * Partage recette ↔ event — seam stores (ticket 03).
+ * Partage recette ↔ event — seam stores.
  *
  * Seam : vrais `RecipesStore` / `EventsStore` + vrai pb-sync + transport PB
  * factice, fake-indexeddb pour le vrai Dexie. Les seeds passent par le

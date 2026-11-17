@@ -3,7 +3,7 @@
  */
 
 /**
- * Canal `deletions` — tombstones deletes serveur (ADR 0006, spec §8.1-§8.2).
+ * Canal `deletions` — tombstones deletes serveur (ADR 0006).
  *
  * Seam : vrai canal + vrai Dexie (fake-indexeddb) + transport PB factice.
  * Contrats épinglés :

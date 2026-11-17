@@ -2,7 +2,7 @@
  * Types spécifiques pour la gestion des événements (collection 'events')
  *
  * Les champs contributors et meals sont stockés en JSON dans PocketBase.
- * Les todos vivent dans la collection `event_todos` (ticket 13) : le champ
+ * Les todos vivent dans la collection `event_todos` : le champ
  * JSON `events.todos` est gelé côté serveur et n'est plus lu ni écrit par
  * l'app. Les types ci-dessous décrivent les structures parsées côté client.
  */

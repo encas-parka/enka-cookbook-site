@@ -11,8 +11,7 @@
    * (recherche active, filtres appliqués).
    *
    * Libellé : source unique `getMaterielTypeConfig().label`, avec
-   * override tant que le flux emprunt conserve son vocabulaire
-   * (backlog `labels-types-materiel`).
+   * override tant que le flux emprunt conserve son vocabulaire.
    */
   import { ChevronDown } from "@lucide/svelte";
   import type { Snippet } from "svelte";

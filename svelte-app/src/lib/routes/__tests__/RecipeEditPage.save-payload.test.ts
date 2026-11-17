@@ -1,7 +1,7 @@
 /**
  * RecipeEditPage — payload d'un update de recette.
  *
- * Contrat (US 9/22/23, ticket 01 acc. #1) : les gardes serveur `:changed`
+ * Contrat : les gardes serveur `:changed`
  * refusent un update qui réécrit `createdBy`, `permissionWrite` ou `eventIds`.
  * Un participant d'event lié et un collaborateur doivent donc renvoyer ces
  * trois champs **tels que chargés** ; les défauts d'identité et de partage ne

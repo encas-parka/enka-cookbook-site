@@ -28,7 +28,7 @@
     /** Email prérempli (retour d'un lien de réinitialisation de mot de passe). */
     defaultEmail = "",
     /**
-     * Mode « session expirée » (ticket 10) : bandeau dédié, croix/backdrop/
+     * Mode « session expirée » : bandeau dédié, croix/backdrop/
      * Escape désactivés et échappatoire « Continuer sans compte ». Écrit
      * uniquement par le callback `onAuthError` de l'orchestrateur (refus
      * serveur 401/400) — jamais sur un échec réseau.

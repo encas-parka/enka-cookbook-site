@@ -3,7 +3,7 @@
  *
  * Le test importe le module réel chargé par `require()` dans le handler cron :
  * le runner reçoit un faux `app` et un faux `mailer`, la logique pure de
- * `review-digest.js` reste celle du ticket 02.
+ * `review-digest.js` reste inchangée.
  */
 
 import { describe, expect, it } from "vitest";

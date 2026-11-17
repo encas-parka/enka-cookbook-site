@@ -1,8 +1,8 @@
 /**
  * Modale de raison de version — vocabulaire et types partagés.
  *
- * Le même formulaire sert au fork d'event (ticket 04) et à la duplication
- * classique (ticket 05) : la surface d'action décide quoi faire de l'intention
+ * Le même formulaire sert au fork d'event et à la duplication classique : la
+ * surface d'action décide quoi faire de l'intention
  * émise, le composant ne connaît ni store ni réseau.
  */
 import type { RecettesForkReason } from "$lib/types/recipes.types";

@@ -5,7 +5,7 @@
 /**
  * Restauration d'une révision — payload contenu seul.
  *
- * Contrat d'acceptation du ticket 05 : un revert ne restaure jamais les
+ * Contrat : un revert ne restaure jamais les
  * droits ni les événements liés. Le test observe le payload réellement poussé
  * à PocketBase (spy transport), pas l'implémentation du helper.
  */

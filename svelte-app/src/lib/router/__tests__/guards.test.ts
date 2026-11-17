@@ -6,7 +6,7 @@
  * Guards de route — redirection visiteur avec feedback (toast) et résolution
  * du guard AVANT tout accès au cache.
  *
- * Cause racine (checklist click-through §2) :
+ * Cause racine :
  *  - `eventGuard` ne vérifiait pas l'auth : `loadCache` rejetait « Utilisateur
  *    non connecté » dans `beforeLoad` → sv-router quitte sans changer l'arbre
  *    de composants → page vide (headerbar seul), sans toast ni redirect ;

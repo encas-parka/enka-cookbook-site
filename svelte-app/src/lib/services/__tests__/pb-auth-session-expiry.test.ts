@@ -1,5 +1,5 @@
 /**
- * `pb-auth` — refresh proactif du token (ticket 10, spec §7).
+ * `pb-auth` — refresh proactif du token.
  *
  * Seam : le service ne dépend du client PB que via
  * `pb.collection("users").authRefresh()` (rotation) — le module

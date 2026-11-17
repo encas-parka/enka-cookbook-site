@@ -346,7 +346,7 @@ describe("MaterielStore — sélecteurs et gestes (disponibilité calculée)", (
   });
 
   it("sélecteurs : la réparation soustrait partout, l'item partiel reste proposé pour ses unités saines", async () => {
-    // Item tout en réparation (backfill ticket 01) : jamais proposé
+    // Item tout en réparation : jamais proposé
     const fullRepair = makeMaterielRecord({
       id: INTACT_MATERIEL_ID,
       quantity: 5,

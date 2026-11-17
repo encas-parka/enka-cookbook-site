@@ -2,7 +2,7 @@
  * Utilitaires pour EventTodo
  * Parsing et validation des priorités, statuts et échéances.
  *
- * Depuis le ticket 13, les todos vivent dans la collection `event_todos`
+ * Les todos vivent dans la collection `event_todos`
  * (un record par tâche, `EventTodosStore` côté client) : le champ JSON
  * `events.todos` est gelé et n'est plus lu ni écrit. Ce module reste
  * purement fonctionnel (aucun accès store ni réseau) — les helpers de

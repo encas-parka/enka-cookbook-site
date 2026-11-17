@@ -18,8 +18,8 @@
  *
  * Ce ne sont pas des « listes nommées » au sens du registre : aucune
  * capacité n'est énumérée ici, seulement l'évaluation des modules. Ajouter
- * un store = l'inscrire ici (checklist « ajouter un store »,
- * docs/svelte-app.md) — le test de complétude (architecture.test.ts) rougit
+ * un store = l'inscrire ici (docs/svelte-app.md) — le test de complétude
+ * (architecture.test.ts) rougit
  * sur tout écart à l'inventaire attendu.
  */
 

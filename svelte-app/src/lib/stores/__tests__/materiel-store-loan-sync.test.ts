@@ -9,7 +9,7 @@
  * fake-indexeddb pour le vrai Dexie. Même machinerie que
  * products-store-create.test.ts.
  *
- * Contrat (ticket 20) : le prêt et sa projection event_materiel partent dans
+ * Contrat : le prêt et sa projection event_materiel partent dans
  * UN lot multi-collections (une transaction serveur). Un échec ne laisse ni
  * prêt fantôme ni projection orpheline — il n'y a plus de compensation.
  *

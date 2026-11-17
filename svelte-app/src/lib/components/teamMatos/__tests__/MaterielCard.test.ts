@@ -11,7 +11,7 @@
  *
  * Le badge « Emprunté » coexiste aujourd'hui avec le compteur « N/quantity
  * en prêt(s) » : c'est le comportement actuel qui est épinglé — une décision
- * produit contraire (checklist click-through §12-8) mettra ce test à jour.
+ * produit contraire mettra ce test à jour.
  */
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({

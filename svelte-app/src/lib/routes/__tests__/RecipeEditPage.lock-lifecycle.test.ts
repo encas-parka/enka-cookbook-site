@@ -4,7 +4,7 @@
 
 /**
  * RecipeEditPage — cycle de vie du verrou d'édition (vérification adversariale
- * des gardes de `0fcfabf3`, backlog 26-11-16 §3).
+ * des gardes de `0fcfabf3`).
  *
  * Contrats épinglés :
  *  - G1 : une libération est définitive pour le montage — un SSE « verrou

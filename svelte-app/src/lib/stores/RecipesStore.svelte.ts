@@ -52,7 +52,7 @@ class RecipesStore {
   // `status !== "deleted"` reste en filet documenté le temps que le one-shot
   // serveur + les tombstones aient drainé les rows `status: "deleted"` des
   // caches clients ; après, plus aucune row de ce statut n'arrive (le delete
-  // est un hard delete + tombstone, spec §8.4). Le fallback « Recette
+  // est un hard delete + tombstone). Le fallback « Recette
   // inconnue » est équivalent côté UI.
   #recipesIndex = $derived.by(() => {
     const index = new SvelteMap<string, RecipeIndexEntry>();
@@ -437,7 +437,7 @@ class RecipesStore {
    * proposition d'un fork existant doit voir ce qu'un autre client vient de
    * créer, pas seulement le cache local. La course résiduelle entre la
    * détection et la création est de la même classe que le get-or-create des
-   * liens de partage (assumée, ticket 03).
+   * liens de partage (assumée).
    */
   async findEventFork(
     rootRecipeId: string,

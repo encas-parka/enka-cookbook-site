@@ -10,7 +10,7 @@
  * qu'un sous-ensemble des champs). Les modales de création enfants rendent
  * fermées ; le catalogue (recipeDataStore) est mocké à leur borne PB.
  *
- * Contrat épinglé (item checklist §4 « statut par défaut ») : la case
+ * Contrat épinglé : la case
  * Brouillon est verrouillée tant que la recette n'est pas testée
  * (`recipe.check !== true`) et la règle est affichée — une recette non
  * testée est forcément conservée en brouillon. Le défaut `draft: true` est
@@ -94,7 +94,7 @@ function mountForm(props: {
   return { target, holder };
 }
 
-describe("RecipeHeaderForm — règle brouillon (checklist §4)", () => {
+describe("RecipeHeaderForm — règle brouillon", () => {
   afterEach(() => cleanupSvelte());
 
   it("recette non testée : brouillon verrouillé et règle affichée", () => {

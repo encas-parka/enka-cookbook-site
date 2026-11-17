@@ -3,7 +3,7 @@
  */
 
 /**
- * pb-collection — réconciliation par diff (ticket 12, ADR 0006).
+ * pb-collection — réconciliation par diff (ADR 0006).
  *
  * Filet de sécurité sur la primitive `reconcile()` de `runFetch` :
  * - un fetch EXHAUSTIF purge les rows locales absentes de la réponse ;

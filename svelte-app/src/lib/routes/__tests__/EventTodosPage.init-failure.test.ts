@@ -5,7 +5,7 @@
 /**
  * EventTodosPage — une initialisation qui échoue ne fige pas la page.
  *
- * Critères du ticket 11 : un seul essai réseau (pas de boucle d'effet), la
+ * Critères : un seul essai réseau (pas de boucle d'effet), la
  * page n'est jamais définitivement vide (action « Réessayer »), et le retour
  * du réseau rétablit sans navigation.
  *

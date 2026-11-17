@@ -153,7 +153,7 @@
               versionLabel: versionLabel,
               // Le consentement d'event ne se recopie jamais : seuls P1
               // (`?event=`) et le fork d'event le posent, à consentement
-              // explicite (spec § Solution).
+              // explicite.
               eventIds: [],
             });
             loaded = true;

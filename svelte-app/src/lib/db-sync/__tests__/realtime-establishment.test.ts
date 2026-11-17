@@ -150,7 +150,7 @@ describe("soumission en attente — le verdict de resync ne dégrade pas", () =>
     expect(collection.isLive()).toBe(false);
     expect(collection.lastError()).toBeInstanceOf(Error);
     // Le rejet n'écrit aucun statut à lui seul : le verdict reste celui de la
-    // dernière passe (la détection appartient au superviseur / ticket 09).
+    // dernière passe (la détection appartient au superviseur).
     expect(statuses).toEqual(["connected"]);
   });
 

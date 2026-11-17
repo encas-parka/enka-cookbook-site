@@ -86,7 +86,7 @@ export type Main = PbDoc & {
   guestUsers: string[] | null;
   location: string | null;
   // JSON fields — shape écrit/parsé par le client (cf. events.d.ts).
-  // `todos` reste dans le schéma serveur mais est gelé depuis le ticket 13 :
+  // `todos` reste dans le schéma serveur mais est gelé :
   // l'app ne le lit ni ne l'écrit, les todos vivent dans `event_todos`.
   meals: EventMeal[] | null;
   contributors: EventContributor[] | null;

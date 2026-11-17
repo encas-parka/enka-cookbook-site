@@ -3,7 +3,7 @@
  */
 
 /**
- * Tests d'architecture de la lib db-sync (spec §12).
+ * Tests d'architecture de la lib db-sync.
  *
  * 1. Frontière — la lib n'importe aucune couche applicative
  *    ($lib/stores|services|routes|components). La règle est testée, pas
@@ -32,8 +32,8 @@ import { syncRegistry, registeredCollectionNames } from "$lib/db-sync/pb-sync";
 import "$lib/stores/register-sync-stores";
 
 /**
- * Inventaire attendu — la fixture fait foi (checklist « ajouter un store »,
- * docs/svelte-app.md). 13 collections via createSyncCollection + les 2
+ * Inventaire attendu — la fixture fait foi (docs/svelte-app.md). 13 collections
+ * via createSyncCollection + les 2
  * participants non-collection de GlobalState.
  */
 const EXPECTED_COLLECTIONS = [

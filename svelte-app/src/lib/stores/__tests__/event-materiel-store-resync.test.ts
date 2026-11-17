@@ -661,7 +661,7 @@ describe("EventMaterielStore — verdict d'initialisation (ADR 0009 — init d'u
 });
 
 /**
- * Projection d'un prêt (ticket 20) : `syncFromLoan` et `addHeaderWithAllocation`
+ * Projection d'un prêt : `syncFromLoan` et `addHeaderWithAllocation`
  * écrivent en UN lot transactionnel. Un rejeu ne duplique rien (appariement
  * stable + ids dérivés) ; un échec de la seconde ligne n'en laisse aucune.
  */

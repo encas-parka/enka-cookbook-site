@@ -3,8 +3,7 @@
  */
 
 /**
- * EventDocumentEditPage — courses du cycle de vie du verrou et de l'autosave
- * (backlog 26-11-16 §4.2).
+ * EventDocumentEditPage — courses du cycle de vie du verrou et de l'autosave.
  *
  * Ces tests décrivent le contrat attendu et restent ROUGES sur `0fcfabf3` :
  *  - acquisition différée puis démontage : le heartbeat/autosave démarre après

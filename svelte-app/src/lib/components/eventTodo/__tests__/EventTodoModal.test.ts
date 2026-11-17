@@ -4,7 +4,7 @@
 
 /**
  * EventTodoModal — création, édition en série et édition d'une tâche
- * (docs/svelte-app-testing.md, W/V — item checklist §7 « Modification d'une tâche »).
+ * (docs/svelte-app-testing.md, W/V).
  *
  * Seam : vraie modale montée en jsdom ; `eventTodosStore` est remplacé par
  * des espions — le contrat du composant est l'appel store (arguments exacts),

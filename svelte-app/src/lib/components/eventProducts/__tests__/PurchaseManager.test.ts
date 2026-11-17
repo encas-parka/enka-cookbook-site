@@ -14,7 +14,7 @@
  *    prérempli de l'utilisateur) ; statut « Acheté » sans date →
  *    deliveryDate posée par défaut (maintenant)
  *  - statut « Commandé » sans date de commande → orderDate = aujourd'hui
- *    (item checklist §5 « préremplies »), pas de deliveryDate
+ *    (préremplie), pas de deliveryDate
  *  - l'édition réutilise le formulaire d'ajout : préremplissage depuis
  *    l'achat, persistance des modifications, sortie du mode édition
  *  - la suppression passe par le confirm natif (convention § Canons),

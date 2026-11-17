@@ -60,7 +60,7 @@
  * transport fermés, AUCUNE purge. Toutes les phases, déclencheurs et
  * l'armement realtime deviennent des no-ops jusqu'à `endSession`.
  *
- * Refresh proactif (spec §7) : préambule de `startSession` et de
+ * Refresh proactif : préambule de `startSession` et de
  * `performResync` — token dans la marge d'expiration → rotation silencieuse
  * par le handler `refreshAuthToken` de l'app. Un refus serveur remonte par
  * `onAuthError` et aborde la passe : chaque fetch suivant serait un 401
@@ -734,7 +734,7 @@ export class SessionOrchestrator {
   }
 
   // ===========================================================================
-  // REFRESH PROACTIF — préambule de session et de resync (spec §7)
+  // REFRESH PROACTIF — préambule de session et de resync
   // ===========================================================================
 
   /**

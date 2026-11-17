@@ -67,7 +67,7 @@ function normalizeUser(record: Record<string, unknown>): PBAuthUser {
  * Récupère l'utilisateur actuellement authentifié (depuis pb.authStore).
  * Retourne null si aucun record n'est présent.
  *
- * Depuis le ticket 10, un token localement expiré conserve son identité :
+ * Un token localement expiré conserve son identité :
  * le record est retourné même quand `authStore.isValid` est false. C'est ce
  * qui remplace le downgrade visiteur silencieux de l'ancien `isValid &&
  * record` — au boot, l'identité et le cache sont conservés, puis le refresh

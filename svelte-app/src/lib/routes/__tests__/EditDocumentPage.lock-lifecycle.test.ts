@@ -4,7 +4,7 @@
 
 /**
  * EditDocumentPage — courses du cycle de vie du verrou (vérification
- * adversariale du backlog 26-11-16 §4.1).
+ * adversariale).
  *
  * Ces tests décrivent le contrat attendu (bail vivant avant toute écriture) et
  * restent ROUGES sur `0fcfabf3` : ils exposent les trois défauts constatés par

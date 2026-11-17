@@ -8,8 +8,8 @@
  * (patron EventMaterielModal.test + products-store-create.test).
  *
  * Contrats épinglés :
- *  - le submit crée le produit au serveur (updatedBy posé par le store —
- *    item checklist §5) et ferme la modale
+ *  - le submit crée le produit au serveur (updatedBy posé par le store) et
+ *    ferme la modale
  *  - le submit à vide toaste l'erreur de validation, affiche les messages
  *    sous les champs et n'écrit rien
  *  - « Ajouter et créer un nouveau » crée sans fermer : nom/quantité/
@@ -197,8 +197,8 @@ describe("AddProductModal — création", () => {
     expect(record.productName).toBe("Huile d'olive");
     expect(record.productType).toBe("épicerie");
     expect(record.eventId).toBe(TEST_EVENT_ID);
-    // Item checklist §5 : la création pose `updatedBy` (l'utilisateur
-    // courant, fourni par le store)
+    // La création pose `updatedBy` (l'utilisateur courant, fourni par le
+    // store)
     expect(record.updatedBy).toBe("test-user");
     expect(JSON.parse(record.specs as string)).toEqual({
       pF: false,

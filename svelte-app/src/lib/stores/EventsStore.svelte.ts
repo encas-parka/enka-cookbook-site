@@ -644,7 +644,7 @@ export class EventsStore {
    * Prépare les données de mise à jour pour PocketBase.
    * PocketBase gère le JSON nativement — pas de stringify nécessaire.
    * meals/contributors sont envoyés en objets natifs ; `events.todos` est
-   * gelé (ticket 13) et n'apparaît plus dans les payloads.
+   * gelé et n'apparaît plus dans les payloads.
    */
   #serializeUpdateData(data: UpdateEventData): Record<string, unknown> {
     const serialized: Record<string, unknown> = {};

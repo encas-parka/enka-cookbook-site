@@ -1,7 +1,7 @@
 /**
  * db-sync — Canal `deletions` (tombstones deletes serveur)
  *
- * Participant lib-internal, auth-scopé (ADR 0006, spec §8.1-§8.2). Les hard
+ * Participant lib-internal, auth-scopé (ADR 0006). Les hard
  * deletes serveur n'ont aucun tracking natif PocketBase : la collection
  * `deletions` reçoit une tombstone par delete (hooks serveur), et ce canal
  * purge la ligne cible de sa table Dexie locale à la réception — delta

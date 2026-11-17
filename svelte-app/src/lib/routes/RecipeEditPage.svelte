@@ -87,7 +87,7 @@
   const resourceId = `recipe_${untrack(() => recipeId)}`;
   // La fin d'un smart lock ne doit pas émettre de release réseau : `enabled()`
   // est relu par end(), donc on le gèle le temps de fermer la session ouverte
-  // avant un lien d'event (T1 §5.4 : end() puis begin()).
+  // avant un lien d'event (end() puis begin()).
   let closingSmartSession = false;
   let lock = $state.raw<EditLock>(createLock());
 

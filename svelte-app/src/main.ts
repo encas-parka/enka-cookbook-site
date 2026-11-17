@@ -89,7 +89,7 @@ onReadObservation(({ outcome }) => {
   void syncFreshnessStore.recordRead(outcome);
 });
 
-// Filet de sûreté 24 h (refresh proactif, spec §7.2) : best-effort —
+// Filet de sûreté 24 h (refresh proactif) : best-effort —
 // throttlé par le navigateur pour un onglet en arrière-plan, il ne fait que
 // déclencher un resync dont le préambule rafraîchit le token si la marge
 // (7 j sur 30) est atteinte. Les mécanismes principaux restent les

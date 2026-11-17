@@ -555,7 +555,7 @@
     } catch (err) {
       // Détection best-effort : un échec laisse `forkExisting` à null et le
       // flux continue en création. La course résiduelle (fork créé entre la
-      // détection et la soumission) est acceptée par la spec § Parcours.
+      // détection et la soumission) est acceptée.
       reportReadError(err, { context: "EventRecipesPage.findEventFork" });
     } finally {
       if (forkRecipeTarget?.id === sourceRecipeId) forkChecking = false;

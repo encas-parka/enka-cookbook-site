@@ -5,7 +5,7 @@
 /**
  * GlobalState — invariant mono-identité du cache local (login sans Ctrl-R).
  *
- * Cause racine (repro ci-dessous, scénario de la checklist click-through) :
+ * Cause racine (repro ci-dessous) :
  * le cache Dexie (tables privées + curseurs `syncMeta`) n'est scopé à aucune
  * identité. Un résidu de session précédente — onglet fermé sans logout, token
  * expiré — survit au boot visiteur (aucune purge) puis au login :

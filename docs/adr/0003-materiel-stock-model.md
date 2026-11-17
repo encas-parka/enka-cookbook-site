@@ -26,45 +26,22 @@ méritent pas 200 records.
 
 ## Décision
 
-- `quantity` signifie **ce qui existe physiquement**. Les **manquants**
-  (déclarés au retour, quelle que soit la cause : perdus, ou cassés puis
-  jetés) **décrémentent définitivement `quantity`** — la disparition est
-  assumée, et l'emprunt complété (`lostQuantity` / `brokenQuantity` /
-  `returnedAt` dans son json `materiels`) reste le registre de la perte.
-  `quantity` nullable reste traité comme 0 (conservateur).
-- `repairQuantity` (nouveau champ) = compteur temporaire des exemplaires en
-  réparation. La **disponibilité devient
-  `quantity − enEmprunt − repairQuantity`**.
-- **Le champ `status` est supprimé du schéma** : c'est une dérivation
-  d'affichage (complet / partiel : N en réparation / en réparation / stock
-  épuisé), jamais une donnée persistée. Un manquant n'est pas un état du
-  matériel : c'est un fait consommé.
-- Deux gestes explicites, pour l'équipe propriétaire ou l'owner, dans le
-  formulaire d'inventaire : **remise en service** (N réparés :
-  `repairQuantity -= N`) et **réforme** (N jugés irréparables :
-  `repairQuantity -= N` **et** `quantity -= N` — ils deviennent manquants).
-  Le rebut d'un item complet se représente par `quantity = 0`, sans champ
-  dédié.
-- **Journal de mouvements différé** : la cible est une collection
-  `materiel_stock_mouvement` (variation datée, quantifiée et causée — achat,
-  perte, remise en service, réforme, correction ; relation optionnelle vers
-  `materiel_loan` pour retrouver le responsable de la perte par expand)
-  comme source de vérité des variations, `quantity` et `repairQuantity` en
-  étant des projections maintenues à l'écriture. Le lot 1 n'implémente pas
-  le journal ; il s'interdit seulement ce qui le contrerait : pas de compteur
-  `missingQuantity` parallèle, pas de statut persisté. Tant qu'il n'existe
-  pas, les pertes restent reconstituables depuis les emprunts complétés ;
-  son backfill créera un mouvement d'initialisation par item, **sans
-  reconstitution de l'historique antérieur** (seules deux équipes ont un
-  inventaire réel : une de test, Enka parka).
-- **Livraison du lot 1 avant le cutoff** Appwrite → PocketBase : schéma par
-  migration delta, adaptation du
-  [transform d'import](../../scripts_dev/2-transform-data.ts) (qui copie
-  aujourd'hui `status` tel quel), et backfill conservateur dans les deux —
-  `torepair` → `repairQuantity = quantity` (tout l'item en réparation,
-  l'humain remet en service au geste) ; `lost` → `quantity = 0` (rien
-  d'empruntable, l'humain re-saisit le stock réel). La prod naît directement
-  dans le nouveau modèle.
+Trois arbitrages. Le détail des champs, des gestes et du journal différé est
+dans `docs/pocketbase-flux-metier.md` § Le modèle de stock.
+
+1. **`quantity` signifie ce qui existe physiquement.** Les manquants déclarés
+   au retour le décrémentent définitivement — la disparition est assumée et
+   l'emprunt complété reste le registre de la perte. Un compteur parallèle
+   `missingQuantity` dupliquerait la source de vérité.
+2. **Le champ `status` est supprimé du schéma.** C'est une dérivation
+   d'affichage, jamais une donnée ; la disponibilité se calcule. Deux gestes
+   explicites — remise en service et réforme — sont la seule manière de
+   réintégrer ou de retirer des unités.
+3. **Le journal de mouvements est différé.** Le principe est acté : la source
+   de vérité des variations sera une collection dédiée, dont `quantity` et
+   `repairQuantity` sont les projections. Le lot 1 s'interdit ce qui le
+   contrarierait, sans livrer le journal. La cible, la causalité et le backfill
+   sont dans le doc porteur.
 
 ## Alternatives rejetées
 
@@ -86,20 +63,11 @@ méritent pas 200 records.
 
 ## Conséquences
 
-- `completeLoanWithReturn` est réécrit : décrémente `quantity` des manquants,
-  incrémente `repairQuantity` des cassés, n'écrit plus aucun statut —
-  l'écrasement du statut manuel disparaît structurellement. Pas de double
-  décompte structurel : les manquants ne sont comptés nulle part avant le
-  retour ; un rachat manuel pendant un emprunt en cours reste correct (le
-  décrément s'applique au stock courant).
-- Sélecteurs d'emprunt (`getAvailableMaterielsByOwner`,
-  `getAvailableMaterielsForPeriod`), filtres d'inventaire, libellés et cartes
-  sont rebasés sur les projections : plus de filtre `status`, la disponibilité
-  calculée décide.
-- L'historique des variations antérieur au journal ne sera pas reconstitué
-  (accepté, périmètre réel minuscule) ; les pertes survenues entre le lot 1 et
-  le journal restent, elles, reconstituables depuis les emprunts complétés.
-- Vocabulaire acté au glossaire ([GLOSSARY.md](../GLOSSARY.md)) : **manquant**
-  (partout, « perdu » évité), **mouvement de stock**, **remise en service**,
-  **réforme** ; la disponibilité sur période est redéfinie sur le stock en
-  état de servir (hors exemplaires en réparation).
+- Le retour d'emprunt n'écrit plus aucun statut : l'écrasement du statut manuel
+  disparaît structurellement, et les sélecteurs se basent sur la disponibilité
+  calculée.
+- L'historique antérieur au journal ne sera pas reconstitué ; les pertes
+  survenues entre la livraison du modèle et le journal restent, elles,
+  reconstituables depuis les emprunts complétés.
+- Vocabulaire acté au glossaire ([GLOSSARY.md](../GLOSSARY.md)) : **manquant**,
+  **mouvement de stock**, **remise en service**, **réforme**.

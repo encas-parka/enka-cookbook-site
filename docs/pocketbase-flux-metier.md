@@ -29,6 +29,15 @@ Le stock est purement quantitatif (décision
   l'état affiché (`displayState` : complete/partial/repair/depleted +
   loan/reserved) est dérivé à la lecture, jamais persisté.
 
+**Journal différé.** La source de vérité des variations sera la collection
+`materiel_stock_mouvement` : une variation datée, quantifiée et causée (achat,
+perte, remise en service, réforme, correction), avec une relation optionnelle
+vers `materiel_loan` pour retrouver le responsable d'une perte par `expand`.
+`quantity` et `repairQuantity` en sont les projections maintenues à l'écriture.
+Tant que le journal n'existe pas, les pertes restent reconstituables depuis les
+emprunts complétés. Son backfill créera un mouvement d'initialisation par item,
+sans reconstituer l'historique antérieur.
+
 ## Cycle de vie des emprunts : `expectedReturnDate`
 
 `materiel_loan` porte trois dates aux rôles distincts :

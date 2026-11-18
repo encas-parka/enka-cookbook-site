@@ -225,8 +225,9 @@ json quand le groupe est un tout).
 | texte / json | provenance historique, snapshot d'affichage, contenance non requêtable | `event_materiel.sourceMaterielId` / `loanId`, `materiel_loan.materiels` (json), `recipes.ingredients` (json), `deletions.targetId` |
 
 Conséquences d'une référence faible : la cible n'est **pas** bloquée à la
-suppression (PocketBase refuse le delete d'un record référencé par une relation,
-`cascadeDelete: false`), l'écriture ne valide plus l'existence, et un id orphelin
+suppression (le refus de PocketBase ne vaut que pour une relation **requise** ;
+une relation non requise est nullifiée en mono, l'id retiré en multi), l'écriture
+ne valide plus l'existence, et un id orphelin
 est une **information** — la ligne garde son snapshot. Un script de nettoyage ne
 doit pas traiter ces ids comme une corruption.
 

@@ -20,7 +20,7 @@
   import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
   import { filterRecipesForViewer, getTypeLabel } from "$lib/utils/recipeUtils";
   import { navBarStore } from "../stores/NavBarStore.svelte";
-  import { PlusIcon } from "@lucide/svelte";
+  import { Bookmark, PlusIcon } from "@lucide/svelte";
   import { navigate, p, route, searchParams } from "$lib/router";
   import { globalState } from "../stores/GlobalState.svelte";
   import { fade } from "svelte/transition";
@@ -115,6 +115,20 @@
 
   // Logique de filtrage
   const filteredRecipes = $derived.by(() => {
+    // Favori et scope restent actifs en recherche fuzzy comme hors recherche :
+    // une seule définition pour les deux branches (spec D2, D6).
+    const favoriteAndScopeMatch = (recipe: (typeof visibleRecipes)[number]) => {
+      if (filters.favorites && !favoritesStore.has(recipe.id)) return false;
+      if (filters.scope === "mine" && recipe.createdBy !== globalState.userId)
+        return false;
+      if (
+        filters.scope === "drafts" &&
+        (recipe.createdBy !== globalState.userId || recipe.draft !== true)
+      )
+        return false;
+      return true;
+    };
+
     // Si recherche active (>= 2 chars), ignorer les filtres sauf typeR
     if (searchQuery.length >= 2) {
       const query = searchQuery.trim();
@@ -131,17 +145,7 @@
       return visibleRecipes.filter((recipe) => {
         if (!matchingIds.has(recipe.id)) return false;
         if (filters.typeR && recipe.typeR !== filters.typeR) return false;
-        // Le filtre favori et le scope restent actifs en recherche fuzzy :
-        // sans cela, « favoris » disparaîtrait dès que q >= 2.
-        if (filters.favorites && !favoritesStore.has(recipe.id)) return false;
-        if (filters.scope === "mine" && recipe.createdBy !== globalState.userId)
-          return false;
-        if (
-          filters.scope === "drafts" &&
-          (recipe.createdBy !== globalState.userId || recipe.draft !== true)
-        )
-          return false;
-        return true;
+        return favoriteAndScopeMatch(recipe);
       });
     }
 
@@ -187,18 +191,6 @@
       // Type de recette
       const typeRMatch = !filters.typeR || recipe.typeR === filters.typeR;
 
-      // Favoris (marqueur personnel, hors sync)
-      const favoriteMatch = !filters.favorites || favoritesStore.has(recipe.id);
-
-      // Scope (Tout / Mes recettes / Mes brouillons)
-      let scopeMatch = true;
-      if (filters.scope === "mine") {
-        scopeMatch = recipe.createdBy === globalState.userId;
-      } else if (filters.scope === "drafts") {
-        scopeMatch =
-          recipe.createdBy === globalState.userId && recipe.draft === true;
-      }
-
       return (
         categoryMatch &&
         regimeMatch &&
@@ -208,8 +200,7 @@
         testedMatch &&
         ingredientMatch &&
         typeRMatch &&
-        favoriteMatch &&
-        scopeMatch
+        favoriteAndScopeMatch(recipe)
       );
     });
   });
@@ -278,6 +269,27 @@
     filters.favorites = value;
     if (value) searchParams.set("favorites", "1");
     else searchParams.delete("favorites");
+  }
+
+  // La rangée de tabs est un choix unique à 5 options : « Favoris » vit dans
+  // favorites (?favorites=1), les quatre autres dans typeR (?type=). La
+  // couche de filtrage reste orthogonale — l'exclusivité n'est qu'une
+  // convention d'UI (une URL peut encore combiner les deux).
+  type RecipeTab = "toutes" | "entree" | "plat" | "dessert" | "favoris";
+
+  // Une URL combinant les deux champs affiche Favoris (priorité d'affichage).
+  const activeTab = $derived<RecipeTab>(
+    filters.favorites ? "favoris" : (filters.typeR as RecipeTab) || "toutes",
+  );
+
+  function selectTab(tab: RecipeTab) {
+    if (tab === "favoris") {
+      setTypeR("");
+      setFavorites(true);
+    } else {
+      setFavorites(false);
+      setTypeR(tab === "toutes" ? "" : tab);
+    }
   }
 
   // Filtres actifs supprimables de la barre : chaque chip porte un identifiant
@@ -564,32 +576,41 @@
     <PageContent class="h-full">
       <!-- header -->
       <div class="mb-10 space-y-6">
-        <!-- Tabs de filtrage par type -->
+        <!-- Tabs : choix unique — type de plat, ou la vue « Favoris » (compte) -->
         <div class="tabs tabs-border sm:tabs-lg mb-6 flex-wrap font-bold">
           <button
-            class="tab {filters.typeR === '' ? 'tab-active' : ''}"
-            onclick={() => setTypeR("")}
+            class="tab {activeTab === 'toutes' ? 'tab-active' : ''}"
+            onclick={() => selectTab("toutes")}
           >
             Toutes
           </button>
           <button
-            class="tab {filters.typeR === 'entree' ? 'tab-active' : ''}"
-            onclick={() => setTypeR("entree")}
+            class="tab {activeTab === 'entree' ? 'tab-active' : ''}"
+            onclick={() => selectTab("entree")}
           >
             Entrées
           </button>
           <button
-            class="tab {filters.typeR === 'plat' ? 'tab-active' : ''}"
-            onclick={() => setTypeR("plat")}
+            class="tab {activeTab === 'plat' ? 'tab-active' : ''}"
+            onclick={() => selectTab("plat")}
           >
             Plats
           </button>
           <button
-            class="tab {filters.typeR === 'dessert' ? 'tab-active' : ''}"
-            onclick={() => setTypeR("dessert")}
+            class="tab {activeTab === 'dessert' ? 'tab-active' : ''}"
+            onclick={() => selectTab("dessert")}
           >
             Desserts
           </button>
+          {#if globalState.isAuthenticated}
+            <button
+              class="tab gap-1 {activeTab === 'favoris' ? 'tab-active' : ''}"
+              onclick={() => selectTab("favoris")}
+            >
+              <Bookmark class="size-4" aria-hidden="true" />
+              Favoris
+            </button>
+          {/if}
         </div>
 
         <!-- Barre d'actions : recherche, tri, portée et filtres actifs -->

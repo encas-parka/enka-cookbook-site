@@ -47,8 +47,11 @@ Maintenance: mettre à jour quand un harnais, un gate ou un piège mesuré chang
   `scrollIntoView`, `IntersectionObserver` (sv-router), `getAnimations` —
   Svelte l'appelle pour `animate:flip` dès qu'une liste à clés est réordonnée
   ou raccourcie — et `Element.prototype.animate`, appelé par `transition:`
-  (ex. `fade` au montage d'une page) ; réponses neutres, aucune animation
-  mesurable en jsdom.
+  (ex. `fade` au montage d'une page). Piège : Svelte 5 assigne
+  `animation.onfinish` (jamais `.finished`) et ne retire le nœud qu'au
+  déclenchement par l'UA ; le stub déclenche donc `onfinish` en microtâche
+  suivante — les outros s'achèvent après `flushSync` + `waitForTick(2)`, et
+  aucune animation n'est mesurable en jsdom.
 - **Stub toast partagé** : `vi.mock("$lib/services/toast.service.svelte", …)`
   avec la factory `mockToastService()` de `$lib/test/toast-stub` (import
   dynamique — hoisting) ; mêmes instances via `toastStub` pour les assertions,

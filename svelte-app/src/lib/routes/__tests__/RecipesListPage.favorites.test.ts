@@ -112,18 +112,31 @@ vi.mock("$lib/components/recipes/RecipeFilters.svelte", async () => {
 });
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { userEvent } from "@testing-library/user-event";
 import { flushSync } from "svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import {
   favState,
   ensureFreshMock,
 } from "$lib/stores/__tests__/harness/favorites-store-stub.svelte";
+import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import RecipesListPage from "../RecipesListPage.svelte";
 import { globalState } from "$lib/stores/GlobalState.svelte";
 
 const renderedIds = (target: HTMLElement) =>
   [...target.querySelectorAll("[data-recipe]")].map((el) =>
     el.getAttribute("data-recipe"),
+  );
+
+const tabNames = (target: HTMLElement) =>
+  [...target.querySelectorAll(".tab")].map((el) => el.textContent?.trim());
+
+const activeTab = (target: HTMLElement) =>
+  target.querySelector(".tab-active")?.textContent?.trim();
+
+const favorisTab = (target: HTMLElement) =>
+  [...target.querySelectorAll(".tab")].find(
+    (el) => el.textContent?.trim() === "Favoris",
   );
 
 describe("RecipesListPage — filtre favoris", () => {
@@ -143,6 +156,7 @@ describe("RecipesListPage — filtre favoris", () => {
     flushSync();
 
     expect(renderedIds(target)).toEqual(["r1", "r3"]);
+    expect(activeTab(target)).toBe("Favoris");
     expect(target.textContent).toContain("Mes favoris");
   });
 
@@ -182,5 +196,47 @@ describe("RecipesListPage — filtre favoris", () => {
     mountSvelte(RecipesListPage);
     flushSync();
     expect(ensureFreshMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("affiche le tab Favoris pour un compte, pas pour un visiteur", () => {
+    const withAccount = mountSvelte(RecipesListPage);
+    flushSync();
+    expect(tabNames(withAccount)).toContain("Favoris");
+    cleanupSvelte();
+
+    favState.authenticated = false;
+    const visitor = mountSvelte(RecipesListPage);
+    flushSync();
+    expect(tabNames(visitor)).not.toContain("Favoris");
+  });
+
+  it("le tab Favoris active le filtre et écrit l'URL", async () => {
+    const target = mountSvelte(RecipesListPage);
+    flushSync();
+
+    await userEvent.click(favorisTab(target) as HTMLElement);
+    flushSync();
+    // L'outro de la carte retirée se conclut en microtâches (stub animate du
+    // harnais) : attendre avant de lire la liste rendue.
+    await waitForTick(2);
+
+    expect(activeTab(target)).toBe("Favoris");
+    expect(renderedIds(target)).toEqual(["r1", "r3"]);
+    expect(listHarness.params.get("favorites")).toBe("1");
+  });
+
+  it("le tab Favoris réinitialise le type actif (choix unique)", async () => {
+    listHarness.params.set("type", "dessert");
+    const target = mountSvelte(RecipesListPage);
+    flushSync();
+    expect(activeTab(target)).toBe("Desserts");
+
+    await userEvent.click(favorisTab(target) as HTMLElement);
+    flushSync();
+
+    expect(activeTab(target)).toBe("Favoris");
+    expect(listHarness.params.get("type")).toBeNull();
+    expect(listHarness.params.get("favorites")).toBe("1");
+    expect(renderedIds(target)).toEqual(["r1", "r3"]);
   });
 });

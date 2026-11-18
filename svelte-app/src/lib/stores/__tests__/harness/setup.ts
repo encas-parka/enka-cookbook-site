@@ -41,16 +41,21 @@ if (typeof Element !== "undefined" && !Element.prototype.getAnimations) {
 }
 
 // jsdom n'implémente pas non plus Web Animations : une transition Svelte
-// (`transition:fade` d'une page) appelle `element.animate`. Stub minimal —
-// la transition ne porte aucun contrat testé (le visuel reste du ressort du
-// click-through, docs/svelte-app-testing.md).
+// (`transition:fade` d'une page, outro d'une carte retirée d'une liste) appelle
+// `element.animate` et ne conclut le nœud qu'au `onfinish` — c'est Svelte qui
+// ASSIGNE onfinish (jamais .finished). Le stub déclenche donc onfinish en
+// microtâche suivante (Svelte l'assigne synchronement après animate()) : les
+// outros s'achèvent sans timer réel, aucune animation mesurable en jsdom.
 if (typeof Element !== "undefined" && !Element.prototype.animate) {
   Element.prototype.animate = function () {
-    return {
+    const animation = {
       finished: Promise.resolve(),
       cancel() {},
       onfinish: null,
+      playState: "finished",
     } as unknown as Animation;
+    Promise.resolve().then(() => animation.onfinish?.());
+    return animation;
   };
 }
 

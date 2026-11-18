@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ArrowRight, Bookmark } from "@lucide/svelte";
-  import { navigate } from "$lib/router";
+  import { navigate, navigateTo } from "$lib/router";
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
   import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -30,8 +30,10 @@
     navigate(`/recipe/${uuid}`);
   }
 
+  // navigateTo et non navigate : sv-router matche la chaîne entière comme
+  // pathname — le ? atterrirait dans le path (runtime-target.ts).
   function viewAllFavorites() {
-    navigate("/recipe?favorites=1");
+    navigateTo("/recipe?favorites=1");
   }
 </script>
 
@@ -41,7 +43,7 @@
 >
   <div class="flex items-center justify-between">
     <h3 class="card-title flex items-center gap-2">
-      <Bookmark class="text-primary h-5 w-5 fill-current stroke-3" />
+      <Bookmark class="text-primary size-5 stroke-3" />
       Vos favoris
     </h3>
     <button

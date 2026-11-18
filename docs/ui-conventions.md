@@ -181,8 +181,66 @@ Un composant, posé au-dessus du titre de la page :
   chaque `await` qui la précède : sans bail vivant, aucune écriture. Un échec
   d'acquisition ou de libération est fail-closed — lecture seule, reprise
   explicite par `begin()`, jamais de reprise automatique. L'autosave persiste
-  le contenu et ne touche pas au bail. Contrat complet (observation,
-  génération, file sérialisée, heartbeat, `ReleaseOutcome`) : ADR 0015.
+  le contenu et ne touche pas au bail. Le contrat opérant de la primitive est détaillé ci-dessous.
+**Contrat de la primitive.** `createEditLock` possède l'observation et le bail.
+C'est un module de runes sans `$effect` interne : ses horloges sont des
+`setInterval` qu'il possède et nettoie. Tout transport passe par `locksService`,
+jamais le SDK ; l'exemption `locks` du périmètre realtime reste ancrée dans le
+service. La primitive ne connaît ni toast, ni barre de statut, ni routing.
+
+- **Observation et bail.** L'observation (`getLock` puis `subscribeToLock`)
+  démarre à la création, vit jusqu'à `destroy()` et porte l'état (`unknown`,
+  `free`, `mine`, `other`) : elle ne décide jamais d'acquérir. Le bail est une
+  session ouverte par `begin()`, fermée par `end()`, avec son heartbeat et son
+  jeton ; il continue d'observer après `end()` sans jamais se relancer.
+- **Générations et terminalité.** Chaque `begin()` incrémente une génération, et
+  `end()` l'incrémente aussi : une acquisition en vol ne peut pas rouvrir un bail
+  fermé. Toute complétion asynchrone capture génération et drapeau `destroyed`
+  avant son `await` et ne projette son résultat que s'ils sont inchangés.
+  `destroy()` est terminal et synchrone : drapeau posé, génération incrémentée,
+  heartbeat arrêté, désinscription et release enfilé sans être attendu. Une
+  acquisition obsolète qui a obtenu le verrou le rend en best-effort **dans la
+  même opération sérialisée**, sans démarrer de heartbeat.
+- **File sérialisée par instance.** Acquisition, refresh et release passent par
+  une file propre à l'instance : un release d'`end()` s'exécute après un refresh
+  en vol, un `begin()` suivant attend le release de la session qu'il remplace,
+  et une acquisition périmée ne libère jamais le verrou d'une session plus
+  récente. La génération décide de l'application de l'état ; la file ordonne le
+  réseau — les deux sont complémentaires. Une file ne couvre pas deux instances :
+  c'est le release conditionnel qui empêche une ancienne session d'effacer un
+  verrou rafraîchi depuis.
+- **Heartbeat.** Un seul par session, à `LOCK_HEARTBEAT_MS` (240 000 ms pour un
+  TTL serveur de 7 minutes). Une erreur de heartbeat ne ferme pas le bail : le
+  TTL est le filet. Un refresh ramenant le verrou d'autrui, ou une observation
+  passant à `other`, ferme le bail (`other`), tue le jeton et arrête le heartbeat
+  sans voler le verrou. Une observation passant à `free` sans `end()` ferme en
+  `error` (fail-closed). Un échec d'acquisition ne déclenche qu'une seule
+  réconciliation `getLock`, puis aucune reprise automatique : seul un `begin()`
+  explicite retente. `refresh()` est idempotent (no-op si le dernier acquire
+  réussi date de moins de `LOCK_HEARTBEAT_MS`). Les pages l'appellent au retour
+  de visibilité et avant une écriture, pour découvrir un takeover avant
+  l'écrasement.
+- **Smart lock.** `enabled() === false` déclare une ressource mono-éditeur :
+  `begin()` rend `held` sans réseau, `refresh()`/`end()` sont des no-op réseau et
+  l'observation n'est pas armée. `enabled()` est relu à chaque `begin()` ; un
+  changement en cours de session ne convertit pas rétroactivement le bail. La
+  primitive mémorise `sessionIsRemote` : `end()` et `destroy()` rendent le verrou
+  sur ce drapeau même si `enabled()` est devenu faux entre-temps. Dès le premier
+  `begin()` réseau, l'observation est armée une seule fois et vit jusqu'à
+  `destroy()` ; sa lecture initiale est sérialisée avec les mutations du bail.
+- **`ReleaseOutcome`.** `releaseLock(resourceId, userId, expectedUpdated?)`
+  rend un résultat et ne lève plus. La ligne est lue avant écriture : absent ou
+  détenu par un autre → `{ok:true, freed:false}` sans retry ; `updated` divergent
+  → `{ok:true, freed:false}` ; succès → `{ok:true, freed:true}` ; réseau/5xx →
+  `{ok:false, reason:"network"}` ; 401/403 → `{ok:false, reason:"denied"}` ;
+  autre → `{ok:false, reason:"unknown"}`. Un release réussi vide `userId` et
+  remet `expiresAt` à l'époque : le record est conservé, pas supprimé.
+- **Fin de session.** `end()` ferme d'abord, rend ensuite : génération
+  incrémentée, état `idle`, jeton invalidé, heartbeat arrêté et
+  `remoteUpdated` consommé avant l'appel réseau ; le `ReleaseOutcome` est rendu à
+  l'appelant. Un release lent ou en échec ne laisse jamais la page en état
+  « tenue » et ne déclenche aucune reprise.
+
 - **Écriture hors formulaire sur une entité verrouillable** (ex. putaside d'une
   recette vers un event) : lire le verrou d'édition
   (`locksService.getLock`) et refuser si un autre utilisateur le détient

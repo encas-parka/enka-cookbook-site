@@ -406,9 +406,14 @@ export function validateRecipe(
     }
   }
 
-  // Validation de la versionLabel
+  // Validation de la versionLabel — même famille que le titre, étendue à
+  // l'apostrophe que portent les saisons dérivées (« d'été »).
   if (recipe.versionLabel) {
-    if (!/^[a-zA-Z0-9\s\-]+$/.test(recipe.versionLabel.trim())) {
+    if (
+      !/^[a-zA-Z0-9\s\-àâäéèêëïîôùûüçÀÂÄÉÈÊËÏÔÙÛÜÇ'’]+$/.test(
+        recipe.versionLabel.trim(),
+      )
+    ) {
       validationErrors.value.versionLabel =
         "La version ne peut contenir que des caractères alphanumériques, des espaces et des tirets";
       hasError = true;

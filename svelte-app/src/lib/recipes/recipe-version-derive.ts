@@ -90,6 +90,20 @@ function baseVersionLabel(input: DeriveVersionLabelInput): string {
 }
 
 /**
+ * Valeurs cochées qui ne viennent pas de la source : le delta que le label
+ * dérive. Une case héritée (pré-cochée) n'étiquette rien.
+ *
+ * Source unique du calcul de delta pour les deux parcours de fork.
+ */
+export function deltaValues(
+  checked: readonly string[] | null | undefined,
+  inherited: readonly string[] | null | undefined,
+): string[] {
+  const inheritedSet = new Set(inherited ?? []);
+  return (checked ?? []).filter((value) => !inheritedSet.has(value));
+}
+
+/**
  * Label de la nouvelle version, unique dans son groupe de titre.
  * Accents conservés : aucune URL ni slug ne dérive du label.
  */

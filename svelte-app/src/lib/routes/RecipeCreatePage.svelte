@@ -9,10 +9,14 @@
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
   import { linkRecipeToEvent } from "$lib/recipes/recipe-event-sharing";
-  import { buildDuplicateVersionLabel } from "$lib/recipes/recipe-version-label";
+  import {
+    deltaValues,
+    deriveVersionLabel,
+  } from "$lib/recipes/recipe-version-derive";
   import {
     eventRecipesHref,
     readEventContextId,
+    recipeEditHref,
     recipeHref,
   } from "$lib/recipes/recipe-links";
   import { navigate, navigateTo, route } from "$lib/router";
@@ -24,6 +28,7 @@
   import EventRecipeShareBanner from "$lib/components/eventEdit/EventRecipeShareBanner.svelte";
   import ForkReasonModal from "$lib/components/eventEdit/ForkReasonModal.svelte";
   import type {
+    ExistingVariantSummary,
     ForkReasonIntent,
     ForkReasonSelection,
   } from "$lib/components/eventEdit/fork-reason";
@@ -54,13 +59,23 @@
   let shareWithEvent = $state(true);
 
   // Duplication : la modale de raison ouvre le flux, comme le fork d'event.
-  // La pré-sélection est « adapter » (une version alternative est un choix
-  // éditorial), et le formulaire n'est utilisable qu'après la modale.
+  // Aucune raison n'est pré-sélectionnée ; le formulaire n'est utilisable
+  // qu'après la modale.
   let duplicationReason = $state<ForkReasonSelection | null>(null);
   let reasonModalOpen = $state(false);
   let reasonPrompted = $state(false);
   const duplicationReady = $derived(
     !sourceRecipeId || duplicationReason !== null,
+  );
+
+  // Contexte de la source, capturé au chargement : valeurs héritées (delta du
+  // label), autres versions du groupe, propriété de la recette.
+  let sourceRegime = $state<string[]>([]);
+  let sourceSaison = $state<string[]>([]);
+  let sourceVariants = $state<ExistingVariantSummary[]>([]);
+  let sourceOwnedByCurrentUser = $state(false);
+  const sourceEditHref = $derived(
+    sourceRecipeId ? recipeEditHref(sourceRecipeId, eventContextId) : "",
   );
 
   // ============================================================================
@@ -127,16 +142,21 @@
             // Trouver la racine de la recette source
             const rootRecipeId = data.rootRecipeId || data.id;
 
-            // Récupérer les variantes existantes pour générer le numéro de version
+            // Autres versions du groupe, proposées à la réutilisation
             const variantGroup =
               await recipesStore.getVariantGroup(sourceRecipeId);
-            const nextVersion = variantGroup.variants.length + 1;
-            const versionLabel = buildDuplicateVersionLabel({
-              title: data.title,
-              rank: nextVersion,
-              userName,
-              existing: recipesStore.recipesIndex,
-            });
+            sourceVariants = variantGroup.variants
+              .filter((variant) => variant.id !== sourceRecipeId)
+              .map((variant) => ({
+                id: variant.id,
+                title: variant.title,
+                versionLabel: variant.versionLabel ?? null,
+                href: recipeHref(variant.id, eventContextId),
+              }));
+            sourceRegime = [...(data.regime ?? [])];
+            sourceSaison = [...(data.saison ?? [])];
+            sourceOwnedByCurrentUser =
+              !!globalState.userId && data.createdBy === globalState.userId;
 
             recipe = transformStoreDataToForm(data, {
               title: data.title, // Title inchangé
@@ -148,9 +168,10 @@
               permissionWrite: [globalState.userId || ""],
               check: null,
               draft: true,
-              // Nouveaux champs de versionnage
+              // Nouveaux champs de versionnage : le label est dérivé des choix
+              // de la modale, à sa confirmation.
               rootRecipeId: rootRecipeId,
-              versionLabel: versionLabel,
+              versionLabel: null,
               // Le consentement d'event ne se recopie jamais : seuls P1
               // (`?event=`) et le fork d'event le posent, à consentement
               // explicite.
@@ -334,13 +355,27 @@
 
   function handleDuplicateReason(intent: ForkReasonIntent): void {
     if (intent.mode !== "create") return;
-    duplicationReason = intent.selection;
+    const selection = intent.selection;
+    duplicationReason = selection;
     reasonModalOpen = false;
-    // Duplication classique : la raison suit la version ; le contenu est
-    // copié tel quel (pas d'adaptation régime/saison ici).
-    if (recipe) {
-      recipe.forkReason = intent.selection.reason;
-    }
+    if (!recipe) return;
+
+    // La raison et les sous-raisons suivent la version ; le label est dérivé
+    // des choix cochés. Régime et saison du formulaire restent dérivés des
+    // ingrédients par la validation (pas de pré-remplissage ici).
+    recipe.forkReason = selection.reason;
+    recipe.forkSubReasons = selection.subReasons.length
+      ? [...selection.subReasons]
+      : null;
+
+    recipe.versionLabel = deriveVersionLabel({
+      title: recipe.title,
+      reason: selection.reason,
+      subReasons: selection.subReasons,
+      regime: deltaValues(selection.regime, sourceRegime),
+      saison: deltaValues(selection.saison, sourceSaison),
+      existing: recipesStore.recipesIndex,
+    });
   }
 
   function cancelDuplication(): void {
@@ -441,9 +476,11 @@
     isOpen={reasonModalOpen}
     onClose={cancelDuplication}
     recipeTitle={recipe.title}
-    initialReason="adapter"
-    showAdaptation={false}
-    title="Créer une version de la recette"
+    initialRegime={sourceRegime}
+    initialSaison={sourceSaison}
+    existingVariants={sourceVariants}
+    {sourceOwnedByCurrentUser}
+    editSourceHref={sourceEditHref}
     confirmLabel="Continuer"
     onConfirm={handleDuplicateReason}
   />

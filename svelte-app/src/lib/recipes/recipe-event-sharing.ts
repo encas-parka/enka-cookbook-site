@@ -21,15 +21,16 @@ import {
   RecordReferencedError,
 } from "$lib/db-sync/pb-sync";
 import { assertRecipeUnlocked } from "$lib/recipes/recipe-locks";
-import type { Recettes } from "$lib/types/pb";
+import {
+  deriveVersionLabel,
+  deltaValues,
+} from "$lib/recipes/recipe-version-derive";
+import type { Recettes, RecipesForkSubReasonsOptions } from "$lib/types/pb";
 import type { EnrichedEvent } from "$lib/types/events.d";
 import type {
   RecettesForkReason,
   RecettesTypeR,
 } from "$lib/types/recipes.types";
-
-/** Longueur maximale du nom d'event dans le label `v{n}-ev-{nom}`. */
-export const FORK_EVENT_LABEL_MAX_LENGTH = 24;
 
 /** Sous-ensemble d'une recette suffisant pour dériver le droit d'édition. */
 export interface RecipeEditRights {
@@ -83,39 +84,15 @@ export function hasMultiplePotentialEditors(
 }
 
 /**
- * Slug du nom d'event pour le label : la validation de `versionLabel`
- * n'accepte que `[a-zA-Z0-9\s-]` (RecipeEditPage), donc translittération
- * NFD (accents retirés), apostrophes supprimées, espaces et tirets
- * normalisés. Un nom entièrement non latin retombe sur « event ».
+ * Entrée du fork d'event : la source, l'event cible et les choix de raison.
  */
-function eventNameSlug(name: string): string {
-  const normalized = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/['’]/g, "")
-    .replace(/[^a-zA-Z0-9\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-    .toLowerCase();
-  if (normalized.length <= FORK_EVENT_LABEL_MAX_LENGTH) return normalized;
-  return normalized.slice(0, FORK_EVENT_LABEL_MAX_LENGTH).replace(/-+$/, "");
-}
-
-/**
- * Label d'une alternative d'event : `v{n}-ev-{nom d'event tronqué}`, où `n`
- * est le rang dans le groupe de la racine (la racine occupe le rang 1).
- */
-export function buildForkVersionLabel(rank: number, eventName: string): string {
-  return `v${rank}-ev-${eventNameSlug(eventName) || "event"}`;
-}
-
 export interface ForkRecipeForEventInput {
   /** Recette utilisée par l'event, éventuellement déjà une alternative. */
   sourceRecipeId: string;
   eventId: string;
   reason: RecettesForkReason;
+  /** Sous-raisons cochées : orientations (`adapter`) ou motifs (`corriger`). */
+  subReasons?: readonly RecipesForkSubReasonsOptions[] | null;
   /** Pré-remplissage « adapter » — `undefined` conserve la valeur source. */
   regime?: string[] | null;
   saison?: string[] | null;
@@ -245,7 +222,6 @@ export async function forkRecipeForEvent(
   await eventsStore.assertEventUnlocked(input.eventId);
 
   const group = await recipesStore.getVariantGroup(source.id);
-  const rank = group.variants.length > 0 ? group.variants.length + 1 : 2;
   const draft = source.check ? (input.draft ?? true) : true;
   const adaptRegime =
     input.reason === "adapter" && input.regime !== undefined
@@ -255,6 +231,17 @@ export async function forkRecipeForEvent(
     input.reason === "adapter" && input.saison !== undefined
       ? input.saison
       : source.saison;
+  const subReasons = input.subReasons?.length ? [...input.subReasons] : null;
+  // Le label ne décrit que le delta : les cases cochées qui ne viennent pas de
+  // la source (une case pré-cochée et laissée telle quelle n'étiquette rien).
+  const versionLabel = deriveVersionLabel({
+    title: source.title,
+    reason: input.reason,
+    subReasons,
+    regime: deltaValues(adaptRegime, source.regime),
+    saison: deltaValues(adaptSaison, source.saison),
+    existing: group.variants,
+  });
 
   const payload: Partial<Recettes> = {
     // Contenu copié — le fork est une version, pas une coquille vide.
@@ -289,8 +276,9 @@ export async function forkRecipeForEvent(
     // Métadonnées de version d'event.
     eventIds: [input.eventId],
     rootRecipeId,
-    versionLabel: buildForkVersionLabel(rank, event.name),
+    versionLabel,
     forkReason: input.reason,
+    forkSubReasons: subReasons,
   };
 
   const fork = await recipesStore.createRecipe(payload, userId);

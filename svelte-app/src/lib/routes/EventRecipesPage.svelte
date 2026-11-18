@@ -13,6 +13,7 @@
   import ForkReasonModal from "$lib/components/eventEdit/ForkReasonModal.svelte";
   import type {
     ExistingForkSummary,
+    ExistingVariantSummary,
     ForkReasonIntent,
   } from "$lib/components/eventEdit/fork-reason";
   import {
@@ -20,7 +21,7 @@
     findEventFork,
     forkRecipeForEvent,
   } from "$lib/recipes/recipe-event-sharing";
-  import { recipeHref } from "$lib/recipes/recipe-links";
+  import { recipeEditHref, recipeHref } from "$lib/recipes/recipe-links";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { reportReadError } from "$lib/utils/report-read-error";
@@ -84,12 +85,25 @@
   let forkModalOpen = $state(false);
   let forkRecipeTarget = $state<RecipeForDisplay | null>(null);
   let forkExisting = $state<ExistingForkSummary | null>(null);
+  let forkVariants = $state<ExistingVariantSummary[]>([]);
   let forkChecking = $state(false);
   let forkSubmitting = $state(false);
   let forkError = $state<string | null>(null);
 
   const forkExistingHref = $derived(
     forkExisting && eventId ? recipeHref(forkExisting.id, eventId) : "",
+  );
+
+  /** L'utilisateur courant est l'auteur de la source (alerte propriétaire). */
+  const forkSourceOwnedByCurrentUser = $derived(
+    !!forkRecipeTarget &&
+      !!globalState.userId &&
+      forkRecipeTarget.createdBy === globalState.userId,
+  );
+
+  /** Éditeur de la source — sortie de secours de l'alerte propriétaire. */
+  const forkEditSourceHref = $derived(
+    forkRecipeTarget ? recipeEditHref(forkRecipeTarget.id, eventId) : "",
   );
 
   // Pour éviter les rechargements en boucle
@@ -536,15 +550,35 @@
     const sourceRecipeId = recipe.id;
     forkRecipeTarget = recipe;
     forkExisting = null;
+    forkVariants = [];
     forkError = null;
     forkModalOpen = true;
     forkChecking = true;
 
     try {
-      const existing = await findEventFork(sourceRecipeId, eventId);
+      // Groupe de variantes : lecture locale, best-effort et parallèle à la
+      // détection serveur de la version d'event (qui garde la priorité). Un
+      // échec de détection laisse `forkExisting` à null et le flux continue en
+      // création — la course résiduelle (fork créé entre détection et
+      // soumission) est acceptée.
+      const [existing, group] = await Promise.all([
+        findEventFork(sourceRecipeId, eventId).catch((err) => {
+          reportReadError(err, { context: "EventRecipesPage.findEventFork" });
+          return null;
+        }),
+        recipesStore.getVariantGroup(sourceRecipeId).catch(() => null),
+      ]);
       // La modale a pu être fermée ou rouverte sur une autre recette pendant
       // la requête : seule la cible courante reçoit le résultat.
       if (forkRecipeTarget?.id !== sourceRecipeId) return;
+      forkVariants = (group?.variants ?? [])
+        .filter((variant) => variant.id !== sourceRecipeId)
+        .map((variant) => ({
+          id: variant.id,
+          title: variant.title,
+          versionLabel: variant.versionLabel ?? null,
+          href: recipeHref(variant.id, eventId),
+        }));
       forkExisting = existing
         ? {
             id: existing.id,
@@ -552,11 +586,6 @@
             versionLabel: existing.versionLabel ?? null,
           }
         : null;
-    } catch (err) {
-      // Détection best-effort : un échec laisse `forkExisting` à null et le
-      // flux continue en création. La course résiduelle (fork créé entre la
-      // détection et la soumission) est acceptée.
-      reportReadError(err, { context: "EventRecipesPage.findEventFork" });
     } finally {
       if (forkRecipeTarget?.id === sourceRecipeId) forkChecking = false;
     }
@@ -566,6 +595,7 @@
     forkModalOpen = false;
     forkRecipeTarget = null;
     forkExisting = null;
+    forkVariants = [];
     forkError = null;
   }
 
@@ -589,6 +619,7 @@
               sourceRecipeId,
               eventId,
               reason: intent.selection.reason,
+              subReasons: intent.selection.subReasons,
               regime: intent.selection.regime,
               saison: intent.selection.saison,
             }
@@ -1659,6 +1690,9 @@
     initialSaison={forkRecipeTarget.saison ?? null}
     existingFork={forkExisting}
     existingForkHref={forkExistingHref}
+    existingVariants={forkVariants}
+    sourceOwnedByCurrentUser={forkSourceOwnedByCurrentUser}
+    editSourceHref={forkEditSourceHref}
     checkingExisting={forkChecking}
     submitting={forkSubmitting}
     errorMessage={forkError}

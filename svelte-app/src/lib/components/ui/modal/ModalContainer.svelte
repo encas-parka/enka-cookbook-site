@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
 
-  type ModalSize = "sm" | "lg" | "xl";
+  type ModalSize = "sm" | "md" | "lg" | "xl";
 
   interface Props {
     isOpen: boolean;
@@ -38,6 +38,10 @@
     const sizeMap: Record<ModalSize, Record<typeof dimension, string>> = {
       sm: {
         "max-w": "max-w-[28rem]", // ~448px maximum
+        "max-h": "max-h-[85dvh]",
+      },
+      md: {
+        "max-w": "max-w-[48rem]", // ~768px maximum
         "max-h": "max-h-[85dvh]",
       },
       lg: {

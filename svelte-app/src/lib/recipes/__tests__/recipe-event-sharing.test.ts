@@ -63,7 +63,6 @@ import { ResourceLockedError } from "$lib/services/pb-locks";
 import type { EnrichedEvent, EventMeal } from "$lib/types/events.d";
 import type { Recettes } from "$lib/types/pb";
 import {
-  buildForkVersionLabel,
   canEditRecipe,
   findEventFork,
   findEventsReferencingRecipe,
@@ -79,6 +78,7 @@ const OTHER_USER = "userauthor00001";
 const PARTICIPANT_USER = "userparticipan1";
 const SECOND_EVENT_ID = "t12event00000002";
 const OTHER_RECIPE_ID = "t12recipe000002";
+const COLLISION_RECIPE_ID = "t12recipe000099";
 const LOCK_RESOURCE_ID = `event_${TEST_EVENT_ID}`;
 
 let seedSeq = 0;
@@ -406,6 +406,7 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
       sourceRecipeId: TEST_RECIPE_ID,
       eventId: TEST_EVENT_ID,
       reason: "corriger",
+      subReasons: ["quantites"],
       draft: false,
     });
 
@@ -413,9 +414,10 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
     expect(result.fork.createdBy).toBe(SESSION_USER);
     expect(result.fork.eventIds).toEqual([TEST_EVENT_ID]);
     expect(result.fork.rootRecipeId).toBe(TEST_RECIPE_ID);
-    // Rang dans le groupe : racine + variante existante → v3.
-    expect(result.fork.versionLabel).toBe("v3-ev-fete-des-voisins");
+    // Label dérivé de la raison : « corrigée », les motifs ne le composent pas.
+    expect(result.fork.versionLabel).toBe("corrigée");
     expect(result.fork.forkReason).toBe("corriger");
+    expect(result.fork.forkSubReasons).toEqual(["quantites"]);
     // Source non testée → brouillon forcé malgré `draft: false`.
     expect(result.fork.check).toBe(false);
     expect(result.fork.draft).toBe(true);
@@ -488,10 +490,51 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
 
     expect(fork.regime).toEqual(["vegetarien"]);
     expect(fork.saison).toEqual(["ete"]);
+    // Le label dérive le delta des cases cochées : le régime passe avant la saison.
+    expect(fork.versionLabel).toBe("végétarienne");
 
     const untouched = await serverRecipe();
     expect(untouched.regime).toEqual(["omnivore"]);
     expect(untouched.saison).toEqual(["hiver"]);
+  });
+
+  it("adapter sans delta : la valeur héritée n'étiquette pas le fork", async () => {
+    await seedEvents([linkedEvent()]);
+    await seedRecipes([sourceRecipe({ regime: ["vegetarien"] })]);
+
+    const { fork } = await forkRecipeForEvent({
+      sourceRecipeId: TEST_RECIPE_ID,
+      eventId: TEST_EVENT_ID,
+      reason: "adapter",
+      regime: ["vegetarien", "sans-gluten"],
+    });
+
+    expect(fork.regime).toEqual(["vegetarien", "sans-gluten"]);
+    // `vegetarien` vient de la source, `sans-gluten` est le seul delta.
+    expect(fork.versionLabel).toBe("sans gluten");
+  });
+
+  it("label déjà porté par le même titre : suffixe de collision", async () => {
+    await seedEvents([linkedEvent()]);
+    await seedRecipes([
+      sourceRecipe(),
+      makeRecipeRecord({
+        id: COLLISION_RECIPE_ID,
+        title: "Tarte aux pommes",
+        versionLabel: "corrigée",
+        createdBy: OTHER_USER,
+        rootRecipeId: TEST_RECIPE_ID,
+        updated: nextUpdated(),
+      }),
+    ]);
+
+    const { fork } = await forkRecipeForEvent({
+      sourceRecipeId: TEST_RECIPE_ID,
+      eventId: TEST_EVENT_ID,
+      reason: "corriger",
+    });
+
+    expect(fork.versionLabel).toBe("corrigée-2");
   });
 
   it("raison adapter sans case cochée : les valeurs de la source sont conservées", async () => {
@@ -555,24 +598,6 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
 
     const event = await serverEvent();
     expect(event.meals[0].recipes[0].recipeUuid).toBe(fork.id);
-  });
-
-  it("label : nom d'event tronqué à la longueur du contrat", () => {
-    expect(buildForkVersionLabel(2, "abcdefghijklmnopqrstuvwxyz1234")).toBe(
-      "v2-ev-abcdefghijklmnopqrstuvwx",
-    );
-  });
-
-  it("label : translittéré et conforme au pattern de versionLabel", () => {
-    expect(buildForkVersionLabel(1, "Fête des voisins")).toBe(
-      "v1-ev-fete-des-voisins",
-    );
-    expect(buildForkVersionLabel(1, "L'été des copains")).toBe(
-      "v1-ev-lete-des-copains",
-    );
-    expect(buildForkVersionLabel(1, "Fête des voisins")).toMatch(
-      /^[a-zA-Z0-9\s-]+$/,
-    );
   });
 });
 

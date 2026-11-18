@@ -5,10 +5,11 @@
 /**
  * RecipeCreatePage — duplication classique via la modale de raison (docs/svelte-app-testing.md).
  *
- * Contrat : une duplication ouvre la modale unifiée (pré-sélection
- * « adapter »), n'ouvre le formulaire qu'après confirmation, puis transmet la
- * raison et la note à la création. La convention de libellé `v{n} - {user}`
- * reste portée par le flux existant.
+ * Contrat : une duplication ouvre la modale unifiée sans pré-sélection, n'ouvre
+ * le formulaire qu'après un choix conscient, puis transmet raison,
+ * sous-raisons, adaptation et `versionLabel` dérivé à la création. Les alertes
+ * de la modale (variantes du groupe, propriété de la source) sont alimentées
+ * par la page.
  */
 
 const recipeStoreMock = vi.hoisted(() => ({
@@ -97,6 +98,7 @@ import RecipeCreatePage from "../RecipeCreatePage.svelte";
 
 const SOURCE_ID = "source000000001";
 const USER_ID = "user00000000001";
+const VARIANT_ID = "variant000000001";
 
 const SOURCE = makeRecipeRecord({
   id: SOURCE_ID,
@@ -127,8 +129,57 @@ function dialog(target: HTMLElement): HTMLElement | null {
   return target.querySelector<HTMLElement>('[role="dialog"]');
 }
 
-function text(target: HTMLElement): string {
-  return (target.textContent ?? "").replace(/\s+/g, " ").trim();
+/** Monte la page et attend l'ouverture de la modale de raison. */
+async function openReasonModal(): Promise<HTMLElement> {
+  const target = mountSvelte(RecipeCreatePage);
+  await waitForCondition(
+    () => dialog(target) !== null,
+    "la modale de raison s'ouvre",
+    200,
+    flushSync,
+  );
+  return target;
+}
+
+function chooseReason(target: HTMLElement, value: string): void {
+  const input = dialog(target)?.querySelector<HTMLInputElement>(
+    `input[type="radio"][value="${value}"]`,
+  );
+  if (!input) throw new Error(`Raison ${value} introuvable`);
+  input.click();
+  flushSync();
+}
+
+function checkOption(target: HTMLElement, value: string): void {
+  const input = dialog(target)?.querySelector<HTMLInputElement>(
+    `input[type="checkbox"][value="${value}"]`,
+  );
+  if (!input) throw new Error(`Case ${value} introuvable`);
+  input.click();
+  flushSync();
+}
+
+function confirmReason(target: HTMLElement): void {
+  getByText(dialog(target) as HTMLElement, "button", "Continuer").click();
+  flushSync();
+}
+
+/** Remplit le titre puis sauvegarde, et retourne le payload créé. */
+async function saveAndReadPayload(target: HTMLElement): Promise<any> {
+  const title = target.querySelector<HTMLInputElement>("#recipe-title");
+  if (!title) throw new Error("Champ titre introuvable");
+  setInputValue(title, "Tarte aux pommes maison");
+
+  getByText(target, "button", "Créer la recette").click();
+
+  await waitForCondition(
+    () => recipeStoreMock.createRecipe.mock.calls.length > 0,
+    "la création part",
+    200,
+    flushSync,
+  );
+
+  return recipeStoreMock.createRecipe.mock.calls[0]![0];
 }
 
 beforeEach(() => {
@@ -140,7 +191,13 @@ beforeEach(() => {
   recipeStoreMock.getRecipeByUuid.mockResolvedValue(SOURCE);
   recipeStoreMock.getVariantGroup.mockResolvedValue({
     root: null,
-    variants: [],
+    variants: [
+      {
+        id: VARIANT_ID,
+        title: "Tarte aux pommes",
+        versionLabel: "économique",
+      },
+    ],
     isRoot: true,
   });
   recipeStoreMock.createRecipe.mockResolvedValue({
@@ -155,64 +212,87 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("RecipeCreatePage — duplication via la modale de raison", () => {
-  it("pré-sélectionne « adapter » et attend la confirmation avant le formulaire", async () => {
-    const target = mountSvelte(RecipeCreatePage);
+  it("attend un choix conscient et propose les variantes du groupe", async () => {
+    const target = await openReasonModal();
+    const modal = dialog(target) as HTMLElement;
 
-    await waitForCondition(
-      () => dialog(target) !== null,
-      "la modale de raison s'ouvre",
-      200,
-      flushSync,
-    );
-
-    const adapter = target.querySelector<HTMLInputElement>(
-      'input[type="radio"][value="adapter"]',
-    );
-    expect(adapter?.checked).toBe(true);
-    expect(text(dialog(target) as HTMLElement)).toContain(
-      "Créer une version de la recette",
-    );
-
-    // Tant que la modale n'est pas confirmée, aucune création ne part.
+    expect(
+      modal.querySelector<HTMLInputElement>('input[type="radio"]:checked'),
+    ).toBeNull();
+    expect(
+      modal.querySelector<HTMLButtonElement>('[data-action="confirm-version"]')
+        ?.disabled,
+    ).toBe(true);
     expect(recipeStoreMock.createRecipe).not.toHaveBeenCalled();
+
+    // Alerte de réutilisation alimentée par le groupe de la source.
+    const alert = modal.querySelector<HTMLElement>(
+      '[data-role="existing-variants"]',
+    );
+    if (!alert) throw new Error("Alerte variantes introuvable");
+    expect(alert.querySelector("a")?.getAttribute("href")).toBe(
+      `/recipe/${VARIANT_ID}`,
+    );
+    expect(alert.textContent).toContain("économique");
   });
 
-  it("transmet la raison à la création", async () => {
-    const target = mountSvelte(RecipeCreatePage);
+  it("variante végétarienne cochée : label dérivé, sans note", async () => {
+    const target = await openReasonModal();
 
-    await waitForCondition(
-      () => dialog(target) !== null,
-      "la modale de raison s'ouvre",
-      200,
-      flushSync,
-    );
-
-    getByText(dialog(target) as HTMLElement, "button", "Continuer").click();
-    flushSync();
+    chooseReason(target, "adapter");
+    checkOption(target, "vegetarien");
+    confirmReason(target);
 
     expect(dialog(target)).toBeNull();
 
-    const title = target.querySelector<HTMLInputElement>("#recipe-title");
-    if (!title) throw new Error("Champ titre introuvable");
-    setInputValue(title, "Tarte aux pommes maison");
-
-    getByText(target, "button", "Créer la recette").click();
-
-    await waitForCondition(
-      () => recipeStoreMock.createRecipe.mock.calls.length > 0,
-      "la création part",
-      200,
-      flushSync,
-    );
-
-    const [payload] = recipeStoreMock.createRecipe.mock.calls[0]!;
+    const payload = await saveAndReadPayload(target);
     expect(payload).toMatchObject({
       title: "Tarte aux pommes maison",
       forkReason: "adapter",
+      forkSubReasons: null,
       rootRecipeId: SOURCE_ID,
-      versionLabel: "v1 - Camille",
+      versionLabel: "végétarienne",
       // La duplication classique ne recopie jamais le consentement d'event.
       eventIds: [],
     });
+    // Le régime du formulaire reste dérivé des ingrédients par `validateRecipe`.
+    expect(payload).not.toHaveProperty("forkNote");
+  });
+
+  it("correction : motifs en sous-raisons et label « corrigée »", async () => {
+    const target = await openReasonModal();
+
+    chooseReason(target, "corriger");
+    checkOption(target, "quantites");
+    confirmReason(target);
+
+    const payload = await saveAndReadPayload(target);
+    expect(payload).toMatchObject({
+      forkReason: "corriger",
+      forkSubReasons: ["quantites"],
+      versionLabel: "corrigée",
+    });
+  });
+
+  it("source de l'utilisateur : avertissement propriétaire au passage en corriger", async () => {
+    recipeStoreMock.getRecipeByUuid.mockResolvedValue({
+      ...SOURCE,
+      createdBy: USER_ID,
+    });
+
+    const target = await openReasonModal();
+    const modal = dialog(target) as HTMLElement;
+
+    chooseReason(target, "adapter");
+    expect(modal.querySelector('[data-role="owner-warning"]')).toBeNull();
+
+    chooseReason(target, "corriger");
+    const warning = modal.querySelector<HTMLElement>(
+      '[data-role="owner-warning"]',
+    );
+    if (!warning) throw new Error("Avertissement propriétaire introuvable");
+    expect(warning.querySelector("a")?.getAttribute("href")).toBe(
+      `/recipe/${SOURCE_ID}/edit`,
+    );
   });
 });

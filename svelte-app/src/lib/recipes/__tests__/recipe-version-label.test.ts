@@ -1,60 +1,48 @@
 /**
- * Libellé de duplication — convention `v{n} - {utilisateur}`, unicité.
+ * Suffixage d'unicité du `versionLabel` — mécanisme partagé par le dériveur.
+ *
+ * Le dériveur (`recipe-version-derive.test.ts`) couvre les labels produits ;
+ * ces tests épinglent le helper d'unicité lui-même : périmètre du titre,
+ * comparaison insensible à la casse et aux espaces de bord, suffixes successifs.
  */
 
 import { describe, it, expect } from "vitest";
-import { buildDuplicateVersionLabel } from "../recipe-version-label";
+import { uniquifyVersionLabel } from "../recipe-version-label";
 
-describe("buildDuplicateVersionLabel", () => {
-  it("suit la convention v{n} - {utilisateur} quand le couple est libre", () => {
-    expect(
-      buildDuplicateVersionLabel({
-        title: "Tarte aux pommes",
-        rank: 2,
-        userName: "Camille",
-        existing: [],
-      }),
-    ).toBe("v2 - Camille");
+const TITLE = "Tarte aux pommes";
+
+describe("uniquifyVersionLabel", () => {
+  it("rend le libellé tel quel quand le couple est libre", () => {
+    expect(uniquifyVersionLabel("végétarienne", TITLE, [])).toBe(
+      "végétarienne",
+    );
   });
 
   it("suffixe automatiquement un couple titre + libellé déjà pris", () => {
     const existing = [
-      { title: "Tarte aux pommes", versionLabel: "v2 - Camille" },
-      { title: "Tarte aux pommes", versionLabel: "v2 - Camille-2" },
-      { title: "Autre recette", versionLabel: "v2 - Camille-3" },
+      { title: TITLE, versionLabel: "corrigée" },
+      { title: TITLE, versionLabel: "corrigée-2" },
+      { title: "Autre recette", versionLabel: "corrigée-3" },
     ];
 
-    expect(
-      buildDuplicateVersionLabel({
-        title: "Tarte aux pommes",
-        rank: 2,
-        userName: "Camille",
-        existing,
-      }),
-    ).toBe("v2 - Camille-3");
+    expect(uniquifyVersionLabel("corrigée", TITLE, existing)).toBe(
+      "corrigée-3",
+    );
   });
 
-  it("autorise deux versions d'un même titre avec des libellés différents", () => {
+  it("ignore les libellés du même titre portés par une autre recette", () => {
     expect(
-      buildDuplicateVersionLabel({
-        title: "Tarte aux pommes",
-        rank: 3,
-        userName: "Camille",
-        existing: [{ title: "Tarte aux pommes", versionLabel: "v2 - Camille" }],
-      }),
-    ).toBe("v3 - Camille");
+      uniquifyVersionLabel("végétarienne", TITLE, [
+        { title: "Autre recette", versionLabel: "végétarienne" },
+      ]),
+    ).toBe("végétarienne");
   });
 
   it("compare titres et libellés sans casse ni espaces de bord", () => {
     expect(
-      buildDuplicateVersionLabel({
-        title: "  tarte aux pommes ",
-        rank: 2,
-        userName: "Camille",
-        existing: [
-          { title: "Tarte aux pommes", versionLabel: "V2 - camille " },
-        ],
-      }),
-    ).toBe("v2 - Camille-2");
+      uniquifyVersionLabel("végétarienne", `  ${TITLE} `, [
+        { title: TITLE, versionLabel: " VÉGÉTARIENNE " },
+      ]),
+    ).toBe("végétarienne-2");
   });
 });

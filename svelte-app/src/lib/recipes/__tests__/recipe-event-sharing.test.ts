@@ -406,7 +406,6 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
       sourceRecipeId: TEST_RECIPE_ID,
       eventId: TEST_EVENT_ID,
       reason: "corriger",
-      note: "  correction collective  ",
       draft: false,
     });
 
@@ -417,7 +416,6 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
     // Rang dans le groupe : racine + variante existante → v3.
     expect(result.fork.versionLabel).toBe("v3-ev-fete-des-voisins");
     expect(result.fork.forkReason).toBe("corriger");
-    expect(result.fork.forkNote).toBe("correction collective");
     // Source non testée → brouillon forcé malgré `draft: false`.
     expect(result.fork.check).toBe(false);
     expect(result.fork.draft).toBe(true);

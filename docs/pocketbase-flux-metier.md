@@ -2,9 +2,9 @@
 
 Scope: les flux qui traversent plusieurs collections et les règles qui ne se
 lisent pas dans le schéma seul — modèle de stock `materiel`, cycle de vie des
-emprunts, flux `ingredients`, invitation RSVP, relations vs références faibles,
-suppressions (compte, matériel, tombstones `deletions`). Lire avant de toucher un
-de ces parcours.
+emprunts, flux `ingredients`, version de recette et dérivation du label,
+invitation RSVP, relations vs références faibles, suppressions (compte,
+matériel, tombstones `deletions`). Lire avant de toucher un de ces parcours.
 Maintenance: mettre à jour quand un de ces flux change. Le schéma et les règles
 restent dans [pocketbase_collections.md](pocketbase_collections.md), les avis et
 l'historique dans [avis-et-notes.md](avis-et-notes.md).
@@ -131,7 +131,8 @@ déduplication du catalogue, qui est une autre opération (cf. ci-dessus).
   d'écriture, reflétée dans la règle update), `versionLabel`, `draft`,
   `eventIds` (consentement de partage par event, relation traversée par la
   règle — ADR 0010 ; non requise, la suppression d'un event nettoie le champ),
-  `forkReason`/`forkNote` (métadonnées de fork).
+  `forkReason`/`forkSubReasons` (raison et sous-raisons structurées du fork —
+  ADR 0017).
 - **share_links** : `maxUses`/`useCount` uniquement consommés par le hook
   JSVM [join-event.pb.js](../pocketbase/pb_hooks/join-event.pb.js)
   (race read-modify-save assumée, débordement d'une unité possible) ;
@@ -141,6 +142,40 @@ déduplication du catalogue, qui est une autre opération (cf. ci-dessus).
   des tickets et n'est pas dupliquée ici. Les cascades delete de `share_links`
   (`cascade-delete-event`, `cascade-delete-teams`) sont la raison du composite
   `(target_id, link_type)`.
+
+## Version de recette — dérivation du `versionLabel`
+
+Un fork — d'event ou duplication classique — pose trois métadonnées :
+`forkReason` (`corriger`|`adapter`), `forkSubReasons` (select multiple, valeurs
+disjointes par raison : orientations `economique`|`simple`|`gourmande`, motifs
+`quantites`|`temps`|`etape`|`autre`) et `versionLabel`, **dérivé des choix à la
+création** puis modifiable à l'édition. `forkReason`/`forkSubReasons` restent la
+source de vérité durable ; le label n'est qu'un affichage dérivé (ADR 0017).
+
+Dérivation : `svelte-app/src/lib/recipes/recipe-version-derive.ts` — le
+dictionnaire valeur → fragment vit dans ce module, source unique.
+
+| Choix | Fragment de label |
+| --- | --- |
+| raison `corriger` | `corrigée` — les motifs n'entrent jamais dans le label |
+| régime piloté coché | `végétarienne`, `végane`, `sans gluten` |
+| orientation cochée | `économique`, `simple`, `gourmande` |
+| saison cochée | `de printemps`, `d'été`, `d'automne`, `d'hiver` |
+| aucune case cochée | `variante` |
+
+- **Priorités** : régime > orientation > saison > `variante` ; entre plusieurs
+  valeurs d'une même famille (regimes, orientations), l'ordre du dictionnaire
+  tranche — le label ne dépend pas de l'ordre des clics.
+- **Delta seulement** : seules les cases cochées comptent ; le régime ou la
+  saison hérités de la source ne produisent jamais de fragment. Une valeur non
+  pilotée (`sans-lactose`, régime personnalisé) n'en produit pas non plus.
+- **Unicité** : même titre + même label (casse et espaces de bord ignorés) →
+  suffixe `-2`, `-3`… (`uniquifyVersionLabel` dans `recipe-version-label.ts`,
+  source unique du suffixage). L'unicité est calculée côté client : deux
+  créations concurrentes du même label ne sont pas arbitrées par le serveur.
+- **Accents et pas de préfixe `v{n}`** pour les nouveaux labels : aucune route,
+  URL ni slug ne dérive du label. Les labels existants (`v2 - Camille`,
+  `v1-ev-…`) s'affichent et s'éditent comme avant, sans migration.
 
 ## Le flux d'invitation RSVP : registre, visibilité, grant équipe
 

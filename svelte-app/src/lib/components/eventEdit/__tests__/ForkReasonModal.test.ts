@@ -14,7 +14,6 @@
  *  - « adapter » révèle les cases d'adaptation, pré-cochées depuis la source
  *  - les cases d'adaptation pilotent le pré-remplissage du fork ; les valeurs
  *    non gérées (sans-gluten…) restent attachées à la version
- *  - la description libre est trimée et émise
  *  - une version existante remplace le formulaire et émet `reuse`
  */
 
@@ -31,11 +30,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import ForkReasonModal from "../ForkReasonModal.svelte";
 import { openModal } from "$lib/test/__tests__/modal-harness";
-import {
-  cleanupSvelte,
-  getByText,
-  setInputValue,
-} from "$lib/test/mount-svelte";
+import { cleanupSvelte, getByText } from "$lib/test/mount-svelte";
 
 const RECIPE_TITLE = "Blanquette de veau";
 const EVENT_NAME = "Fête du village";
@@ -76,16 +71,11 @@ function confirmButton(target: HTMLElement): HTMLElement {
 afterEach(() => cleanupSvelte());
 
 describe("ForkReasonModal", () => {
-  it("« corriger » par défaut : raison et note émises, sans adaptation", () => {
+  it("« corriger » par défaut : raison émise, sans adaptation", () => {
     const { target, onConfirm } = mountModal();
 
     expect(radio(target, "corriger").checked).toBe(true);
     expect(target.querySelector('[data-section="adaptation"]')).toBeNull();
-
-    const textarea = target.querySelector("textarea");
-    if (!textarea) throw new Error("Description introuvable");
-    setInputValue(textarea as unknown as HTMLInputElement, "  Moins de sel  ");
-    flushSync();
 
     confirmButton(target).click();
     flushSync();
@@ -94,7 +84,6 @@ describe("ForkReasonModal", () => {
       mode: "create",
       selection: {
         reason: "corriger",
-        note: "Moins de sel",
         regime: null,
         saison: null,
       },
@@ -124,7 +113,6 @@ describe("ForkReasonModal", () => {
       mode: "create",
       selection: {
         reason: "adapter",
-        note: null,
         // `sans-gluten` n'est pas piloté par les cases : il reste attaché.
         regime: ["sans-gluten", "vegetarien", "vegan"],
         saison: ["ete"],

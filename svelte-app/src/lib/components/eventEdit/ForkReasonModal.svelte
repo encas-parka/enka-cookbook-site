@@ -2,8 +2,8 @@
   /**
    * Modale de raison d'une nouvelle version de recette.
    *
-   * Elle porte le formulaire (raison, description, cases d'adaptation) et
-   * émet l'intention ; la surface d'action orchestre la création et décide du
+   * Elle porte le formulaire (raison, cases d'adaptation) et émet
+   * l'intention ; la surface d'action orchestre la création et décide du
    * message d'erreur. Une version déjà existante pour l'événement remplace le
    * formulaire par une proposition de réutilisation.
    */
@@ -33,7 +33,6 @@
     eventName?: string;
     /** Raison pré-sélectionnée (défaut : corriger). */
     initialReason?: RecettesForkReason;
-    initialNote?: string;
     /** Régime/saison de la source, pré-cochés dans les options d'adaptation. */
     initialRegime?: string[] | null;
     initialSaison?: string[] | null;
@@ -62,7 +61,6 @@
     recipeTitle = "",
     eventName = "",
     initialReason = "corriger",
-    initialNote = "",
     initialRegime = null,
     initialSaison = null,
     showAdaptation = true,
@@ -80,8 +78,6 @@
   // ouverture (une ouverture = un formulaire neuf).
   // svelte-ignore state_referenced_locally
   let reason = $state<RecettesForkReason>(initialReason);
-  // svelte-ignore state_referenced_locally
-  let note = $state(initialNote);
   // svelte-ignore state_referenced_locally
   let selectedRegime = $state<string[]>(
     (initialRegime ?? []).filter((value) => MANAGED_REGIME_VALUES.has(value)),
@@ -116,7 +112,6 @@
 
   const dirty = $derived(
     reason !== initialReason ||
-      note.trim() !== initialNote.trim() ||
       !sameValueSet(
         selectedRegime,
         (initialRegime ?? []).filter((value) =>
@@ -165,7 +160,6 @@
       mode: "create",
       selection: {
         reason,
-        note: note.trim() ? note.trim() : null,
         regime: isAdapter ? payloadRegime : null,
         saison: isAdapter ? payloadSaison : null,
       },
@@ -244,16 +238,6 @@
               </label>
             {/each}
           </div>
-        </fieldset>
-
-        <fieldset class="fieldset" data-section="note">
-          <legend class="fieldset-legend">Ce qui change (facultatif)</legend>
-          <textarea
-            class="textarea w-full"
-            rows="3"
-            bind:value={note}
-            placeholder="Ex. : moins de sel, cuisson plus longue, ingrédients remplacés…"
-          ></textarea>
         </fieldset>
 
         {#if isAdapter && showAdaptation}

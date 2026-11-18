@@ -16,8 +16,6 @@ export interface ExistingForkSummary {
 /** Choix de raison pour une nouvelle version. */
 export interface ForkReasonSelection {
   reason: RecettesForkReason;
-  /** Description libre, trimée ; `null` si vide. */
-  note: string | null;
   /** Pré-remplissage du fork ; `null` hors raison `adapter`. */
   regime: string[] | null;
   /** Pré-remplissage du fork ; `null` hors raison `adapter`. */

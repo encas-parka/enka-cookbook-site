@@ -79,7 +79,7 @@
   let eventName = $state("");
   let description = $state("");
   let status = $state<
-    "proposition" | "confirmed" | "canceled" | "archive" | "locked" | "local"
+    "proposition" | "confirmed" | "canceled" | "archive" | "local"
   >("proposition");
   let minContrib = $state<number>(1);
 

@@ -589,7 +589,6 @@
               sourceRecipeId,
               eventId,
               reason: intent.selection.reason,
-              note: intent.selection.note,
               regime: intent.selection.regime,
               saison: intent.selection.saison,
             }

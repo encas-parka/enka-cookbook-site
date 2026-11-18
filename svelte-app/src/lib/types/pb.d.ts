@@ -18,6 +18,7 @@ import type {
   MaterielTypeOptions,
   MaterielLoanStatusOptions,
   RecipesForkReasonOptions,
+  RecipesForkSubReasonsOptions,
   RecipesTypeROptions,
   RecipesStatusOptions,
 } from "./pb-generated";
@@ -42,6 +43,7 @@ export {
   MaterielTypeOptions,
   MaterielLoanStatusOptions,
   RecipesForkReasonOptions,
+  RecipesForkSubReasonsOptions,
   RecipesTypeROptions,
   RecipesStatusOptions,
 } from "./pb-generated";
@@ -176,9 +178,9 @@ export type Recettes = PbDoc & {
   status: RecipesStatusOptions | null;
   rootRecipeId: string | null;
   versionLabel: string | null;
-  /** Métadonnées de fork (raison `corriger`|`adapter` + note libre). */
+  /** Métadonnées de fork : sous-raisons structurées, discriminées par `forkReason`. */
   forkReason: RecipesForkReasonOptions | null;
-  forkNote: string | null;
+  forkSubReasons: RecipesForkSubReasonsOptions[] | null;
 };
 
 /** @deprecated Alias — will be renamed in Phase 2 */

@@ -336,11 +336,10 @@
     if (intent.mode !== "create") return;
     duplicationReason = intent.selection;
     reasonModalOpen = false;
-    // Duplication classique : la raison et la note suivent la version ; le
-    // contenu est copié tel quel (pas d'adaptation régime/saison ici).
+    // Duplication classique : la raison suit la version ; le contenu est
+    // copié tel quel (pas d'adaptation régime/saison ici).
     if (recipe) {
       recipe.forkReason = intent.selection.reason;
-      recipe.forkNote = intent.selection.note;
     }
   }
 

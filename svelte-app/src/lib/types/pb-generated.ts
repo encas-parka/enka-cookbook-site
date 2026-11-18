@@ -215,7 +215,6 @@ export type EventTodosRecord = {
 
 export const EventsStatusOptions = {
 	"archive": "archive",
-	"locked": "locked",
 	"proposition": "proposition",
 	"confirmed": "confirmed",
 	"canceled": "canceled",
@@ -436,6 +435,17 @@ export const RecipesForkReasonOptions = {
 	"adapter": "adapter",
 } as const
 export type RecipesForkReasonOptions = typeof RecipesForkReasonOptions[keyof typeof RecipesForkReasonOptions]
+
+export const RecipesForkSubReasonsOptions = {
+	"economique": "economique",
+	"simple": "simple",
+	"gourmande": "gourmande",
+	"quantites": "quantites",
+	"temps": "temps",
+	"etape": "etape",
+	"autre": "autre",
+} as const
+export type RecipesForkSubReasonsOptions = typeof RecipesForkSubReasonsOptions[keyof typeof RecipesForkSubReasonsOptions]
 export type RecipesRecord<Tastuces = unknown, Tcategories = unknown, Tingredients = unknown, Tmateriel = unknown, TprepAlt = unknown, Tregime = unknown, Tsaison = unknown, Tteams = unknown> = {
 	astuces?: null | Tastuces
 	auteur?: string
@@ -447,8 +457,8 @@ export type RecipesRecord<Tastuces = unknown, Tcategories = unknown, Tingredient
 	description?: string
 	draft?: boolean
 	eventIds?: RecordIdString[]
-	forkNote?: string
 	forkReason?: RecipesForkReasonOptions
+	forkSubReasons?: RecipesForkSubReasonsOptions[]
 	id: string
 	ingredients?: null | Tingredients
 	lockedBy?: string
@@ -614,11 +624,11 @@ export type CollectionResponses = {
 
 type ProcessCreateAndUpdateFields<T> = Omit<{
 	// Omit AutoDate fields
-	[K in keyof T as Extract<T[K], IsoAutoDateString> extends never ? K : never]:
+	[K in keyof T as Extract<T[K], IsoAutoDateString> extends never ? K : never]: 
 		// Convert FileNameString to File
-		T[K] extends infer U ?
-			U extends (FileNameString | FileNameString[]) ?
-				U extends any[] ? File[] : File
+		T[K] extends infer U ? 
+			U extends (FileNameString | FileNameString[]) ? 
+				U extends any[] ? File[] : File 
 			: U
 		: never
 }, 'id'>

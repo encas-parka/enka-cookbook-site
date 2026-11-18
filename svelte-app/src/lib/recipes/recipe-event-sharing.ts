@@ -116,8 +116,6 @@ export interface ForkRecipeForEventInput {
   sourceRecipeId: string;
   eventId: string;
   reason: RecettesForkReason;
-  /** Description libre de la raison du fork. */
-  note?: string | null;
   /** Pré-remplissage « adapter » — `undefined` conserve la valeur source. */
   regime?: string[] | null;
   saison?: string[] | null;
@@ -249,7 +247,6 @@ export async function forkRecipeForEvent(
   const group = await recipesStore.getVariantGroup(source.id);
   const rank = group.variants.length > 0 ? group.variants.length + 1 : 2;
   const draft = source.check ? (input.draft ?? true) : true;
-  const note = input.note?.trim() ? input.note.trim() : null;
   const adaptRegime =
     input.reason === "adapter" && input.regime !== undefined
       ? input.regime
@@ -294,7 +291,6 @@ export async function forkRecipeForEvent(
     rootRecipeId,
     versionLabel: buildForkVersionLabel(rank, event.name),
     forkReason: input.reason,
-    forkNote: note,
   };
 
   const fork = await recipesStore.createRecipe(payload, userId);

@@ -90,7 +90,6 @@ const recipeData = {
   versionLabel: null,
   eventIds: [],
   forkReason: null,
-  forkNote: null,
   manuallyAddedVariants: [],
   variantsToRemove: [],
   created: "2026-11-01 10:00:00.000Z",

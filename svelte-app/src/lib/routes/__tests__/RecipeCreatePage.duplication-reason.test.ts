@@ -177,7 +177,7 @@ describe("RecipeCreatePage — duplication via la modale de raison", () => {
     expect(recipeStoreMock.createRecipe).not.toHaveBeenCalled();
   });
 
-  it("transmet la raison et la note à la création", async () => {
+  it("transmet la raison à la création", async () => {
     const target = mountSvelte(RecipeCreatePage);
 
     await waitForCondition(
@@ -186,12 +186,6 @@ describe("RecipeCreatePage — duplication via la modale de raison", () => {
       200,
       flushSync,
     );
-
-    const note = target.querySelector<HTMLTextAreaElement>(
-      '[role="dialog"] textarea',
-    );
-    if (!note) throw new Error("Champ de note introuvable");
-    setInputValue(note, "Moins sucrée");
 
     getByText(dialog(target) as HTMLElement, "button", "Continuer").click();
     flushSync();
@@ -215,7 +209,6 @@ describe("RecipeCreatePage — duplication via la modale de raison", () => {
     expect(payload).toMatchObject({
       title: "Tarte aux pommes maison",
       forkReason: "adapter",
-      forkNote: "Moins sucrée",
       rootRecipeId: SOURCE_ID,
       versionLabel: "v1 - Camille",
       // La duplication classique ne recopie jamais le consentement d'event.

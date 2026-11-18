@@ -9,6 +9,7 @@ import {
   RecettesStatus,
   type RecettesForkReason,
 } from "$lib/types/recipes.types";
+import type { RecipesForkSubReasonsOptions } from "$lib/types/pb";
 import { SvelteSet } from "svelte/reactivity";
 import { UnitConverter } from "$lib/utils/UnitConverter";
 
@@ -53,7 +54,7 @@ export interface RecipeFormState extends Omit<
   eventIds: string[] | null;
   /** Métadonnées de fork, posées par le flux de fork (tickets 03-05). */
   forkReason: RecettesForkReason | null;
-  forkNote: string | null;
+  forkSubReasons: RecipesForkSubReasonsOptions[] | null;
   manuallyAddedVariants: RecipeIndexEntry[];
   variantsToRemove: RecipeIndexEntry[];
 }
@@ -149,7 +150,7 @@ export function createDefaultRecipe(): RecipeFormState {
     versionLabel: null,
     eventIds: [],
     forkReason: null,
-    forkNote: null,
+    forkSubReasons: null,
     manuallyAddedVariants: [],
     variantsToRemove: [],
   };

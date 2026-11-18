@@ -406,7 +406,6 @@ export function makeRecipeRecord(overrides: Partial<Recettes> = {}): Recettes {
     rootRecipeId: null,
     versionLabel: null,
     forkReason: null,
-    forkNote: null,
     ...overrides,
   };
 }

@@ -309,6 +309,16 @@ Deux gardes de chemin de données rendent une livraison tardive inoffensive sans
 
 `GlobalState.svelte.ts :: #setupUserRealtime` ne s'abonne plus au SDK. Il déclare `{ key: user_<userId>, topic: user_<userId> }` au superviseur de session : la clé porte l'identité, donc une identité rétablie remplace la déclaration au lieu d'en empiler une seconde. Le participant `user-topics` expose cette déclaration via son `loadCache` (le chemin de données de la session) ; l'état se lit dans `peekSessionRealtime()` (`has`/`liveFor`), sans jamais créer la session. La déclaration appartient à la session — le `resetSessionRealtime` d'`endSession` la retire avant l'effacement du store d'auth. Une livraison tardive pour une session close est arrêtée deux fois : le superviseur n'a plus de déclaration, et le handler revérifie l'identité autorisée à écrire (`#endingSession` ou un `userId` différent est abandonné). Les trois messages d'équipe gardent leurs effets exacts : `team_joined`/`team_left` réinitialisent les curseurs delta avant de resync, `team_updated` rafraîchit les événements.
 
+**Câblage des capacités.** `syncInitial` appelle `revalidate(fetchOptions, true)`
+(full), `syncRevalidate` appelle `revalidate(fetchOptions)` (delta, full au TTL ou
+sans full réussi) et `resetCursorAndSync` fait `resetCursor()` puis `revalidate`.
+Les écritures passent par la collection puis terminent par un full : `createTeam`
+(`createWithIntent`), `updateTeam`, `removeMember`, `updateMemberRole` et
+`inviteTeamMember` (route `invite-to-team`) ; les retraits utilisent `merge: false`,
+`deleteTeam` passe par `collection.remove`, `leaveTeam` = route + `db.teams.delete`
++ `resetCursorAndSync` best-effort, et `fetchTeam` = revalidate + lookup dans la
+vue (aucun `getOne`).
+
 ### Topic des équipes (déclaration de session)
 
 `TeamsStore.svelte.ts` déclare `{ key: "teams", topic: "teams/*" }` depuis son `loadCache` (chemin de données de session) : le store ne garde ni handle SDK ni compteur de génération realtime. Le handler n'applique jamais l'événement brut — le SSE ne porte pas `expand.members`. `delete` purge la ligne locale (`db.teams.delete(id)`) puis revalide ; `create`/`update` revalident. Le delta ramène la row avec `expand.members` (noms des nouveaux membres). Les lectures d'état passent par `peekSessionRealtime()` (`has` / `supervisor.liveFor(["teams"])`). Le reset de session retire la déclaration ; une livraison déjà en vol est arrêtée par les deux mêmes faits que le canal des suppressions : la déclaration n'est plus enregistrée, et le handler revérifie l'identité pour laquelle elle a été déclarée.
@@ -792,6 +802,12 @@ const many = await productsCollection.bulkUpsert(items);
 ### 4. Lectures réactives des composants
 
 Les composants lisent Dexie — via `bridgeToMap()` (adossé à SvelteMap) ou `useLiveQuery` — jamais directement depuis PocketBase.
+
+`bridgeToMap` accepte une clé `version` optionnelle : `TeamsStore` l'étend aux
+`id:name` des membres expandus, parce que `expand.members` change sans bump
+d'`updated`. Le défaut `(updated, _rev)` reste en place pour les autres stores.
+Un renommage d'utilisateur reste visible seulement jusqu'au prochain fetch
+`teams` — aucun SSE ne le signale.
 
 ---
 

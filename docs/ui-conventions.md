@@ -198,6 +198,11 @@ Un composant, posé au-dessus du titre de la page :
   requise pour enregistrer » et rien n'est écrit. Un bouton `disabled` sans
   explication se confond avec un défaut de droits — et n'est pas focusable
   (plancher WCAG 2.2).
+- **Miroir réactif de la connectivité** : le module projette `state.network` —
+  jamais `presence.status`, dont la priorité d'affichage (`expired` d'abord)
+  masquerait une coupure réseau — dans un `$state` pour rester réactif là où la
+  garde est lue dans un `$derived`. `presence` reste l'unique propriétaire ; seul
+  `offline` refuse, `unreachable` est tenté.
 - **Exception : les modes d'édition.** Une carte ou une page qui _entre_ en
   édition grise son entrée quand `isOnline()` est faux, parce que le submit
   serait un échec garanti (`canEdit` / `canUserEdit` des cartes matériel, page
@@ -408,6 +413,16 @@ Le tri a deux rendus selon `globalState.isMobile` (768 px) et aucune classe
 droite est un snippet typé `Snippet<[boolean]>` : la barre ne connaît aucun
 domaine. Le prototype jetable est conservé dans l'historique (`402aa2ed`) ;
 les composants `ui/` en sont la source durable, sans duplication de classes.
+
+Sur `RecipesListPage`, la rangée de tabs au-dessus de la barre est un choix
+unique à cinq options : le type de plat (`?type=`) ou la vue « Favoris »
+(icône Bookmark, compte requis, masquée pour un visiteur ; `?favorites=1`).
+Cliquer « Favoris » remet le type à vide et inversement — l'exclusivité est
+une convention d'UI : la couche de filtrage garde les deux champs orthogonaux
+et une URL peut encore les combiner. Le `join` de portée
+(Tout / Mes recettes / Mes brouillons) reste dans le slot contextuel de la
+barre ; le filtre favoris ne vit ni dans le `leftPanel`, ni dans ce `join`
+(pas un 4ᵉ segment : il n'est pas une portée d'auteur).
 
 ### Mesurer un écart
 

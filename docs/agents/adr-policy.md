@@ -88,6 +88,15 @@ suppression.
 - 0004 supprimé le 18-11 : ses 84 renvois de tests pointent désormais
   `docs/svelte-app-testing.md`, qui porte aussi l'arbitrage et les alternatives
   écartées, déplacés avant suppression.
+- **Coupe sèche du 18-11** : les 15 ADR restants ne portent plus que leurs
+  arbitrages, deux à cinq par décision. Toute prose opérante a été déplacée vers
+  son porteur durable **avant** d'être retirée. Quinze blocs n'avaient aucun
+  porteur : ils ont rejoint le README db-sync, `flux-session.md`,
+  `svelte-app.md`, `ui-conventions.md`, `pocketbase_collections.md` ou
+  `pocketbase-flux-metier.md`. Le corpus passe de 2 209 à 1 380 lignes.
+- 0015 était le seul ADR dont le contrat opérant n'avait aucun porteur : les docs
+  renvoyaient à l'ADR pour le « contrat complet ». Il vit désormais dans
+  `docs/ui-conventions.md` § Formulaires d'édition.
 
 Deux pièces restent en l'état, et c'est délibéré :
 

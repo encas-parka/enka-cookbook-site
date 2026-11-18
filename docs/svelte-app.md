@@ -123,9 +123,8 @@ Checklist « ajouter un store » :
   `permissionWrite.length ≤ 1`.
 - **Bail d'édition** (`lib/locks/edit-lock.svelte.ts`) : la règle d'usage (jeton
   `token()`/`holds()`, fail-closed, autosave) est dans
-  [ui-conventions.md](ui-conventions.md) § Écriture hors ligne, le contrat
-  complet (observation, génération, file sérialisée, heartbeat, `ReleaseOutcome`)
-  dans [ADR 0015](adr/0015-bail-edition.md). La recette garde sa **politique de
+  [ui-conventions.md](ui-conventions.md) § Formulaires d'édition, qui porte
+  aussi le contrat complet de la primitive. La recette garde sa **politique de
   page** — gate bloquant, auto-begin une fois par montage, latch local
   `lockReleased` après libération — qui n'est pas un invariant du bail.
 - Contexte event sur la fiche et l'éditeur : convention unique `?event=<id>` portée par `lib/recipes/recipe-links.ts` (cartes event, fiche, éditeur, duplication). Les deux pages ramènent à l'onglet Recettes de l'event via `PageBack` ; la duplication propage le contexte et la fiche/éditeur le conservent après sauvegarde. Un event invisible (règle participant) ne casse pas l'affichage : la section partage rend une entrée neutre. Navigation programmatique : `navigateTo` sépare `pathname` et query avant `navigate` (contrat sv-router) — un `href` complet est accepté et la query ne pollue jamais `route.params`.

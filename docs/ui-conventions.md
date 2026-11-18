@@ -465,6 +465,13 @@ les facettes et le `leftPanel` ne changent pas de place. Décision produit
 post-prototype : dès 2 caractères de recherche, la ligne de chips est masquée
 sans modifier les filtres ; elle réapparaît avec le même état sous le seuil.
 
+Sans `leftPanel`, la ligne de chips peut céder sa place à une ligne unique de
+filtres togglables (`FilterToggles`, branché via le snippet `filterRow` de la
+barre) : toutes les options y restent visibles et activables en `ToggleBadge`
+(`badge-secondary` quand coché, en pointillés sinon) — grisées pendant
+la recherche plutôt que masquées, « Tout effacer » à partir de deux options
+cochées (`DocumentListPage` pour les tags de documents).
+
 Le tri a deux rendus selon `globalState.isMobile` (768 px) et aucune classe
 `sm:` interne : popover custom avec coche sur l'option active en desktop,
 `<select>` natif en mobile, flèche de sens à droite dans les deux cas. Le slot

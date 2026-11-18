@@ -21,9 +21,12 @@
     sortOptions: SortOption[];
     onSortField: (field: string) => void;
     onDirection: () => void;
-    activeFilters: ActiveFilter[];
-    onRemoveFilter: (id: string) => void;
-    onResetFilters: () => void;
+    /** Ligne de filtres personnalisée ; remplace la ligne de chips par défaut. */
+    filterRow?: Snippet;
+    /** Grammaire chips : le trio est requis pour rendre la ligne par défaut. */
+    activeFilters?: ActiveFilter[];
+    onRemoveFilter?: (id: string) => void;
+    onResetFilters?: () => void;
     /** Action contextuelle de droite ; le booléen vaut `globalState.isMobile`. */
     contextAction: Snippet<[boolean]>;
   }
@@ -38,6 +41,7 @@
     sortOptions,
     onSortField,
     onDirection,
+    filterRow,
     activeFilters,
     onRemoveFilter,
     onResetFilters,
@@ -47,7 +51,7 @@
   const compact = $derived(globalState.isMobile);
 </script>
 
-<div class="my-4 space-y-2">
+<div class="my-4 space-y-4">
   <div class="flex flex-wrap items-center gap-4">
     <div class={compact ? "w-full min-w-0" : "min-w-0 flex-1"}>
       <ListSearchInput
@@ -71,9 +75,13 @@
     {@render contextAction(compact)}
   </div>
 
-  <ActiveFilterChips
-    active={activeFilters}
-    onRemove={onRemoveFilter}
-    onReset={onResetFilters}
-  />
+  {#if filterRow}
+    {@render filterRow()}
+  {:else if activeFilters && onRemoveFilter && onResetFilters}
+    <ActiveFilterChips
+      active={activeFilters}
+      onRemove={onRemoveFilter}
+      onReset={onResetFilters}
+    />
+  {/if}
 </div>

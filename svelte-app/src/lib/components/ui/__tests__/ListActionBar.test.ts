@@ -75,6 +75,10 @@ function mountBar(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const filterRow = createRawSnippet(() => ({
+  render: () => `<div data-slot="filter-row">Toggles</div>`,
+}));
+
 afterEach(() => {
   globalStateMock.isMobile = false;
   cleanupSvelte();
@@ -159,5 +163,24 @@ describe("ListActionBar — orchestration des listes", () => {
     flushSync();
 
     expect(pair.onResetFilters).toHaveBeenCalledOnce();
+  });
+
+  it("sans activeFilters, aucune ligne de chips", () => {
+    const { target } = mountBar({
+      activeFilters: undefined,
+      onRemoveFilter: undefined,
+      onResetFilters: undefined,
+    });
+
+    expect(target.querySelector("[data-facet]")).toBeNull();
+    expect(target.textContent).not.toContain("Filtres actifs :");
+  });
+
+  it("le snippet filterRow remplace la ligne de chips", () => {
+    const { target } = mountBar({ filterRow });
+
+    expect(target.querySelector('[data-slot="filter-row"]')).not.toBeNull();
+    expect(target.querySelector("[data-facet]")).toBeNull();
+    expect(target.textContent).not.toContain("Filtres actifs :");
   });
 });

@@ -7,9 +7,13 @@
   import { navigate } from "$lib/router";
   import { PlusIcon } from "@lucide/svelte";
   import DocCard from "$lib/components/documents/DocCard.svelte";
-  import DocumentSearchBar from "$lib/components/documents/DocumentSearchBar.svelte";
-  import DocumentSortControls from "$lib/components/documents/DocumentSortControls.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
+  import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
+  import FilterToggles from "$lib/components/ui/FilterToggles.svelte";
+  import type {
+    SortDirection,
+    SortOption,
+  } from "$lib/components/ui/SortMenu.svelte";
 
   // ============================================================================
   // PROPS & ROUTE
@@ -33,10 +37,17 @@
     tags: [],
   });
 
-  // Tri
+  // Tri — grammaire commune aux listes : asc pour le texte, desc pour les
+  // dates (défaut à l'entrée : modifié récent en premier).
   type SortBy = "title" | "created" | "updated";
   let sortBy = $state<SortBy>("updated");
-  let sortOrder = $state<"asc" | "desc">("desc");
+  let sortOrder = $state<SortDirection>("desc");
+
+  const sortOptions: SortOption[] = [
+    { id: "title", label: "Nom" },
+    { id: "updated", label: "Modifié" },
+    { id: "created", label: "Créé" },
+  ];
 
   // Pagination
   let pageSize = $state(20);
@@ -124,17 +135,25 @@
   // Désactiver les filtres si recherche active
   const filtersDisabled = $derived(searchQuery.length >= 2);
 
-  // Reset fonctions
-  function resetSearch() {
-    searchQuery = "";
-  }
-
   function toggleTag(tag: string) {
     if (filters.tags.includes(tag)) {
       filters.tags = filters.tags.filter((t) => t !== tag);
     } else {
       filters.tags = [...filters.tags, tag];
     }
+  }
+
+  function resetFilters() {
+    filters.tags = [];
+  }
+
+  function setSortField(field: string) {
+    sortBy = field as SortBy;
+    sortOrder = field === "title" ? "asc" : "desc";
+  }
+
+  function toggleSortDirection() {
+    sortOrder = sortOrder === "asc" ? "desc" : "asc";
   }
 
   // Lazy loading avec Intersection Observer
@@ -207,31 +226,40 @@
   </button>
 {/snippet}
 
+{#snippet emptyAction(_compact: boolean)}{/snippet}
+
+{#snippet filterRow()}
+  <FilterToggles
+    options={availableTags.map((tag) => ({
+      id: tag,
+      facet: "tag",
+      value: tag,
+      label: tag,
+    }))}
+    selected={filters.tags}
+    onToggle={toggleTag}
+    onReset={resetFilters}
+    disabled={filtersDisabled}
+  />
+{/snippet}
+
 <!-- Contenu principal -->
 <div class="p-4" transition:fade>
   <div class="mx-auto max-w-4xl">
     <div class="mb-10 space-y-6">
-      <!-- Barre de recherche -->
-      <div class="mb-4">
-        <DocumentSearchBar
-          bind:searchQuery
-          onReset={resetSearch}
-          placeholder="Rechercher dans les documents..."
-        />
-      </div>
-
-      <!-- Boutons de tri et filtres -->
-      <DocumentSortControls
-        {sortBy}
-        {sortOrder}
-        {availableTags}
-        selectedTags={filters.tags}
-        onTagToggle={toggleTag}
-        disabled={filtersDisabled}
-        onSortChange={(s, o) => {
-          sortBy = s;
-          sortOrder = o;
-        }}
+      <!-- Barre d'actions : recherche, tri, ligne de filtres togglables -->
+      <ListActionBar
+        search={searchQuery}
+        onSearch={(value) => (searchQuery = value)}
+        searchPlaceholder="Rechercher dans les documents…"
+        searchAriaLabel="Rechercher dans les documents"
+        sortField={sortBy}
+        direction={sortOrder}
+        {sortOptions}
+        onSortField={setSortField}
+        onDirection={toggleSortDirection}
+        {filterRow}
+        contextAction={emptyAction}
       />
     </div>
 

@@ -3,12 +3,14 @@
  */
 
 /**
- * RecipeVariants — alternatives du catalogue, raison de fork et event
- * d'origine (US 33, docs/svelte-app-testing.md).
+ * RecipeVariants — alternatives du catalogue, badges d'orientation, bandeau de
+ * correction et event d'origine (docs/svelte-app-testing.md).
  *
- * Contrat : `forkReason` est rendu en libellé court, l'event d'origine est
- * résolu depuis `eventIds[0]` ; un event non lisible garde la ligne sans nom
- * (repli silencieux, les events ne sont pas tous lisibles).
+ * Contrat : les orientations de `forkSubReasons` sont badgées, sauf si le
+ * `versionLabel` les porte déjà ; une raison de fork ne produit plus de badge ;
+ * le bandeau « correction proposée » n'apparaît que sur la racine du groupe,
+ * avec un lien vers la première correction ; l'event d'origine est résolu
+ * depuis `eventIds[0]`, avec repli silencieux.
  */
 
 const recipeStoreMock = vi.hoisted(() => ({
@@ -39,44 +41,77 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import { makeRecipeIndexEntry } from "$lib/stores/__tests__/harness/fixtures";
 import RecipeVariants from "../RecipeVariants.svelte";
 
-const CURRENT_ID = "recipe00000001";
-const ROOT_ID = "recipe00000002";
-const FORK_CORRIGER_ID = "recipe00000003";
-const FORK_ADAPTER_ID = "recipe00000004";
+const ROOT_ID = "recipe00000001";
+const VARIANT_ID = "recipe00000002";
+const CORRIGER_ID = "recipe00000003";
+const CORRIGER_RECENT_ID = "recipe00000004";
+const ADAPTER_ID = "recipe00000005";
 const KNOWN_EVENT_ID = "event000000001";
 
-function indexEntry(overrides: Record<string, unknown>) {
-  return {
+function variant(overrides: Record<string, unknown>) {
+  return makeRecipeIndexEntry({
     title: "Tarte aux pommes",
-    typeR: "dessert",
-    categories: [],
-    regime: [],
-    draft: false,
-    materiel: [],
-    region: null,
-    serveHot: false,
-    cuisson: false,
-    check: true,
-    saison: [],
-    permissionWrite: [],
-    plate: 6,
-    createdBy: null,
-    id: ROOT_ID,
-    created: "2026-11-16 10:00:00.000Z",
-    updated: "2026-11-16 10:00:00.000Z",
-    ingredients: [],
-    rootRecipeId: null,
-    versionLabel: null,
-    forkReason: null,
-    eventIds: null,
     ...overrides,
-  };
+  });
 }
 
 function text(target: HTMLElement): string {
   return (target.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+async function mountWithGroup(
+  recipeId: string,
+  variants: ReturnType<typeof variant>[],
+): Promise<HTMLElement> {
+  recipeStoreMock.getVariantGroup.mockResolvedValue({
+    root: variants.find((entry) => entry.id === ROOT_ID) ?? null,
+    variants,
+    isRoot: recipeId === ROOT_ID,
+  });
+
+  const target = mountSvelte(RecipeVariants, { recipeId });
+  await waitForCondition(
+    () => target.querySelector("[data-variant-id]") !== null,
+    "les variantes sont rendues",
+    200,
+    flushSync,
+  );
+  return target;
+}
+
+function baseGroup() {
+  return [
+    variant({ id: ROOT_ID }),
+    variant({
+      id: VARIANT_ID,
+      rootRecipeId: ROOT_ID,
+      versionLabel: "économique",
+      forkReason: "adapter",
+      forkSubReasons: ["economique", "quantites"],
+      eventIds: [KNOWN_EVENT_ID],
+      created: "2026-11-10 10:00:00.000Z",
+    }),
+    variant({
+      id: CORRIGER_ID,
+      rootRecipeId: ROOT_ID,
+      versionLabel: "corrigée",
+      forkReason: "corriger",
+      forkSubReasons: ["quantites"],
+      created: "2026-11-12 10:00:00.000Z",
+    }),
+    variant({
+      id: ADAPTER_ID,
+      rootRecipeId: ROOT_ID,
+      versionLabel: "v3-ev-event-invisible",
+      forkReason: "adapter",
+      forkSubReasons: ["simple"],
+      eventIds: ["event000000099"],
+      created: "2026-11-13 10:00:00.000Z",
+    }),
+  ];
 }
 
 beforeEach(() => {
@@ -86,68 +121,107 @@ beforeEach(() => {
     name: "Fête des voisins",
   });
   recipeStoreMock.getVariantGroup.mockReset();
-  recipeStoreMock.getVariantGroup.mockResolvedValue({
-    root: indexEntry({ id: ROOT_ID }),
-    variants: [
-      indexEntry({ id: ROOT_ID }),
-      indexEntry({ id: CURRENT_ID, rootRecipeId: ROOT_ID }),
-      indexEntry({
-        id: FORK_CORRIGER_ID,
-        rootRecipeId: ROOT_ID,
-        versionLabel: "v2-ev-fete-des-voisins",
-        forkReason: "corriger",
-        eventIds: [KNOWN_EVENT_ID],
-      }),
-      indexEntry({
-        id: FORK_ADAPTER_ID,
-        rootRecipeId: ROOT_ID,
-        versionLabel: "v3-ev-event-invisible",
-        forkReason: "adapter",
-        eventIds: ["event000000099"],
-      }),
-    ],
-    isRoot: false,
-  });
 });
 
 afterEach(() => cleanupSvelte());
 
-describe("RecipeVariants — raison de fork et event d'origine", () => {
-  it("affiche la raison courte et l'event d'origine résolu", async () => {
-    const target = mountSvelte(RecipeVariants, { recipeId: CURRENT_ID });
+describe("RecipeVariants — badges d'orientation", () => {
+  it("badge l'orientation absente du label, ignore les motifs", async () => {
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
 
-    await waitForCondition(
-      () =>
-        target.querySelector(`[data-variant-id="${FORK_CORRIGER_ID}"]`) !==
-        null,
-      "les variantes sont rendues",
-      200,
-      flushSync,
+    const adapter = target.querySelector(
+      `[data-variant-id="${ADAPTER_ID}"]`,
+    ) as HTMLElement;
+    expect(
+      adapter.querySelector('[data-orientation="simple"]')?.textContent,
+    ).toContain("simple");
+
+    // `quantites` est un motif de correction, pas une orientation.
+    const correction = target.querySelector(
+      `[data-variant-id="${CORRIGER_ID}"]`,
+    ) as HTMLElement;
+    expect(correction.querySelector("[data-orientation]")).toBeNull();
+  });
+
+  it("n'ajoute pas de badge quand le label porte déjà l'orientation", async () => {
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
+
+    const adapter = target.querySelector(
+      `[data-variant-id="${VARIANT_ID}"]`,
+    ) as HTMLElement;
+    expect(text(adapter)).toContain("économique");
+    expect(adapter.querySelector('[data-orientation="economique"]')).toBeNull();
+  });
+
+  it("la raison de fork ne produit plus de badge", async () => {
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
+
+    const rendered = text(target);
+    expect(rendered).not.toContain("Correction");
+    expect(rendered).not.toContain("Adaptation");
+  });
+});
+
+describe("RecipeVariants — bandeau de correction", () => {
+  it("sur la racine : bandeau et lien vers la première correction", async () => {
+    const group = baseGroup();
+    group.push(
+      variant({
+        id: CORRIGER_RECENT_ID,
+        rootRecipeId: ROOT_ID,
+        versionLabel: "corrigée-2",
+        forkReason: "corriger",
+        created: "2026-11-14 10:00:00.000Z",
+      }),
     );
 
-    const correction = target.querySelector(
-      `[data-variant-id="${FORK_CORRIGER_ID}"]`,
+    const target = await mountWithGroup(ROOT_ID, group);
+
+    const banner = target.querySelector<HTMLElement>(
+      '[data-role="correction-banner"]',
+    );
+    if (!banner) throw new Error("Bandeau de correction introuvable");
+    expect(text(banner)).toContain("Une correction a été proposée");
+    expect(banner.querySelector("a")?.getAttribute("href")).toBe(
+      `/recipe/${CORRIGER_ID}`,
+    );
+  });
+
+  it("sans correction dans le groupe : pas de bandeau", async () => {
+    const group = baseGroup().filter(
+      (entry) => entry.forkReason !== "corriger",
+    );
+
+    const target = await mountWithGroup(ROOT_ID, group);
+
+    expect(target.querySelector('[data-role="correction-banner"]')).toBeNull();
+  });
+
+  it("sur une variante : pas de bandeau, même si une correction existe", async () => {
+    const target = await mountWithGroup(VARIANT_ID, baseGroup());
+
+    expect(target.querySelector('[data-role="correction-banner"]')).toBeNull();
+  });
+});
+
+describe("RecipeVariants — event d'origine", () => {
+  it("affiche l'event d'origine résolu et le label tel quel", async () => {
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
+
+    const adapter = target.querySelector(
+      `[data-variant-id="${VARIANT_ID}"]`,
     ) as HTMLElement;
-    expect(text(correction)).toContain("Correction");
-    expect(text(correction)).toContain("Fête des voisins");
-    expect(text(correction)).toContain("v2-ev-fete-des-voisins");
+    expect(text(adapter)).toContain("Fête des voisins");
+    expect(text(adapter)).toContain("économique");
   });
 
   it("event d'origine non lisible : repli silencieux, la ligne reste", async () => {
-    const target = mountSvelte(RecipeVariants, { recipeId: CURRENT_ID });
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
 
-    await waitForCondition(
-      () =>
-        target.querySelector(`[data-variant-id="${FORK_ADAPTER_ID}"]`) !== null,
-      "les variantes sont rendues",
-      200,
-      flushSync,
-    );
-
-    const adaptation = target.querySelector(
-      `[data-variant-id="${FORK_ADAPTER_ID}"]`,
+    const adapter = target.querySelector(
+      `[data-variant-id="${ADAPTER_ID}"]`,
     ) as HTMLElement;
-    expect(text(adaptation)).toContain("Adaptation");
-    expect(text(adaptation)).not.toContain("depuis");
+    expect(text(adapter)).not.toContain("depuis");
+    expect(text(adapter)).toContain("v3-ev-event-invisible");
   });
 });

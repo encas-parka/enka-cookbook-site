@@ -1,12 +1,12 @@
 <script lang="ts">
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
-  import { FORK_REASON_LABELS } from "$lib/components/eventEdit/fork-reason";
+  import { deriveOrientationBadges } from "$lib/recipes/recipe-version-derive";
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
   import { navigate, p } from "$lib/router";
 
   import { onMount } from "svelte";
-  import { Copy } from "@lucide/svelte";
+  import { Copy, GitBranch } from "@lucide/svelte";
 
   interface Props {
     recipeId: string;
@@ -44,6 +44,21 @@
   });
 
   /**
+   * Boucle qualité V1 (pull) : la fiche originale signale qu'une correction a
+   * été proposée, avec un lien vers la première (par date de création). Une
+   * fiche qui est elle-même une variante n'affiche pas le bandeau.
+   */
+  let correctionVariant = $derived.by(() => {
+    if (!root || root.id !== recipeId) return null;
+    return (
+      displayVariants
+        .filter((variant) => variant.forkReason === "corriger")
+        .sort((a, b) => (a.created ?? "").localeCompare(b.created ?? ""))[0] ??
+      null
+    );
+  });
+
+  /**
    * Event d'origine d'une alternative (US 33), résolu depuis `eventIds[0]`.
    * Repli silencieux : les events ne sont pas tous lisibles par tous
    * (règle participant), l'absence de nom ne doit pas casser la liste.
@@ -64,6 +79,24 @@
 {:else if displayVariants.length > 0}
   <div class="card bg-base-100 mt-4 shadow-sm">
     <div class="card-body p-4">
+      {#if correctionVariant}
+        <div
+          class="alert alert-soft alert-info items-center py-2 text-sm"
+          data-role="correction-banner"
+        >
+          <GitBranch class="size-4 shrink-0" aria-hidden="true" />
+          <span>
+            Une correction a été proposée —
+            <a
+              class="link link-primary"
+              href={p(`/recipe/${correctionVariant.id}`)}
+            >
+              voir
+            </a>
+          </span>
+        </div>
+      {/if}
+
       <h4 class="card-title flex items-center gap-2">
         <Copy class="h-4 w-4" />
         {displayVariants.length} variante{displayVariants.length > 1 ? "s" : ""}
@@ -73,6 +106,7 @@
       <div class="flex flex-wrap gap-x-4 gap-y-2">
         {#each displayVariants as variant}
           {@const originEventName = resolveOriginEventName(variant)}
+          {@const orientationBadges = deriveOrientationBadges(variant)}
           <a
             class="btn btn-ghost h-auto"
             href={p(`/recipe/${variant.id}`)}
@@ -86,11 +120,12 @@
                   {variant.versionLabel}
                 </span>
               {/if}
-              {#if variant.forkReason}
-                <span class="badge badge-soft badge-xs badge-secondary">
-                  {FORK_REASON_LABELS[variant.forkReason]}
-                </span>
-              {/if}
+              {#each orientationBadges as badge (badge.value)}
+                <span
+                  class="badge badge-soft badge-xs badge-secondary"
+                  data-orientation={badge.value}>{badge.label}</span
+                >
+              {/each}
               {#if originEventName}
                 <span class="text-base-content/60 text-xs">
                   depuis {originEventName}

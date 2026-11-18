@@ -6,7 +6,10 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { deriveVersionLabel } from "../recipe-version-derive";
+import {
+  deriveOrientationBadges,
+  deriveVersionLabel,
+} from "../recipe-version-derive";
 
 const TITLE = "Blanquette de veau";
 
@@ -171,5 +174,55 @@ describe("deriveVersionLabel — unicité", () => {
         existing: [{ title: "Tarte aux pommes", versionLabel: "végétarienne" }],
       }),
     ).toBe("végétarienne");
+  });
+});
+
+describe("deriveOrientationBadges", () => {
+  it("badge les orientations portées par les sous-raisons", () => {
+    expect(
+      deriveOrientationBadges({
+        versionLabel: "variante",
+        forkSubReasons: ["economique", "simple"],
+      }),
+    ).toEqual([
+      { value: "economique", label: "économique" },
+      { value: "simple", label: "simple" },
+    ]);
+  });
+
+  it("suit l'ordre du dictionnaire, pas l'ordre de saisie", () => {
+    expect(
+      deriveOrientationBadges({
+        forkSubReasons: ["gourmande", "economique"],
+      }).map((badge) => badge.value),
+    ).toEqual(["economique", "gourmande"]);
+  });
+
+  it("n'ajoute pas le badge déjà porté par le label", () => {
+    expect(
+      deriveOrientationBadges({
+        versionLabel: "  ÉCONOMIQUE ",
+        forkSubReasons: ["economique"],
+      }),
+    ).toEqual([]);
+  });
+
+  it("ignore les motifs de correction, les régimes et les saisons", () => {
+    expect(
+      deriveOrientationBadges({
+        versionLabel: "corrigée",
+        forkSubReasons: ["quantites", "temps", "etape", "autre"],
+      }),
+    ).toEqual([]);
+  });
+
+  it("sans sous-raison : aucun badge", () => {
+    expect(
+      deriveOrientationBadges({
+        versionLabel: "variante",
+        forkSubReasons: null,
+      }),
+    ).toEqual([]);
+    expect(deriveOrientationBadges({})).toEqual([]);
   });
 });

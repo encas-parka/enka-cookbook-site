@@ -49,6 +49,39 @@ export const CORRECTION_VERSION_LABEL = "corrigée";
 /** Label d'une variante sans adaptation cochée. */
 export const FALLBACK_VERSION_LABEL = "variante";
 
+/** Badge d'orientation d'une version — libellé issu du dictionnaire ci-dessus. */
+export interface OrientationBadge {
+  value: RecipesForkSubReasonsOptions;
+  label: string;
+}
+
+/**
+ * Badges d'orientation d'une version — source unique du rendu.
+ *
+ * Seules les orientations portent un badge : une correction n'a jamais de badge
+ * de raison (le label « corrigée » porte l'info), et régime/saison n'en ont pas
+ * (ils se lisent dans le label ou dans les badges standard de la fiche). Une
+ * orientation déjà portée par le `versionLabel` n'est pas répétée.
+ */
+export function deriveOrientationBadges(input: {
+  versionLabel?: string | null;
+  forkSubReasons?: readonly RecipesForkSubReasonsOptions[] | null;
+}): OrientationBadge[] {
+  const present = new Set(input.forkSubReasons ?? []);
+  const label = (input.versionLabel ?? "").trim().toLowerCase();
+
+  return Object.entries(ORIENTATION_VERSION_LABELS)
+    .filter(
+      ([value, fragment]) =>
+        present.has(value as RecipesForkSubReasonsOptions) &&
+        fragment !== label,
+    )
+    .map(([value, fragment]) => ({
+      value: value as RecipesForkSubReasonsOptions,
+      label: fragment,
+    }));
+}
+
 export interface DeriveVersionLabelInput {
   /** Titre de la version — clé d'unicité du couple (titre, label). */
   title: string;

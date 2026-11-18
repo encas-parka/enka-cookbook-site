@@ -361,6 +361,7 @@ export function makeRecipeIndexEntry(
     status: "public" as RecipesStatusOptions,
     rootRecipeId: null,
     versionLabel: null,
+    forkSubReasons: null,
     teams: null,
     ...overrides,
   };

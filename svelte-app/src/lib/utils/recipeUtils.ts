@@ -352,6 +352,7 @@ export function parseRecipeToIndexEntry(recipe: any): RecipeIndexEntry {
     rootRecipeId: recipe.rootRecipeId || null,
     versionLabel: recipe.versionLabel || null,
     forkReason: recipe.forkReason || null,
+    forkSubReasons: recipe.forkSubReasons || null,
     eventIds: recipe.eventIds || null,
   };
 }

@@ -72,12 +72,6 @@ export const REASON_OPTIONS = [
   hint: string;
 }>;
 
-/** Libellé court de la raison d'une version alternative (US 33). */
-export const FORK_REASON_LABELS: Record<RecettesForkReason, string> = {
-  corriger: "Correction",
-  adapter: "Adaptation",
-};
-
 /**
  * Régimes pilotés par la modale — sous-ensemble de `DEFAULT_REGIMES`
  * (`data/recipe-reference.ts`) : les trois régimes qui changent ce que le plat

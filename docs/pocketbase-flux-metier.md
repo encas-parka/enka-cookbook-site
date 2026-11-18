@@ -177,6 +177,14 @@ dictionnaire valeur → fragment vit dans ce module, source unique.
   URL ni slug ne dérive du label. Les labels existants (`v2 - Camille`,
   `v1-ev-…`) s'affichent et s'éditent comme avant, sans migration.
 
+Affichage : seules les orientations portent un **badge de version** — jamais la
+raison (`corriger` se lit dans le label « corrigée »), jamais régime ni saison
+(portés par le label ou par les badges standard de la fiche). Une orientation
+déjà présente dans le `versionLabel` n'est pas répétée ; le helper
+`deriveOrientationBadges` en est la source unique. La fiche originale signale
+d'une ligne discontinue « Une correction a été proposée — voir » la première
+variante `forkReason = corriger` du groupe (boucle qualité pull, V1).
+
 ## Le flux d'invitation RSVP : registre, visibilité, grant équipe
 
 Trois canaux cohabitent sur `events` pour la participation (décision :

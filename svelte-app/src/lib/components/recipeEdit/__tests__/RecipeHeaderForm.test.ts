@@ -128,6 +128,51 @@ describe("RecipeHeaderForm — règle brouillon", () => {
   });
 });
 
+describe("RecipeHeaderForm — édition de la version", () => {
+  afterEach(() => cleanupSvelte());
+
+  it("label historique v{n} : badge et recomposition inchangés", () => {
+    const { target, holder } = mountForm({
+      recipe: makeRecipe({ versionLabel: "v2 - Camille" }),
+    });
+
+    const legacy = target.querySelector<HTMLElement>('[data-branch="v-n"]');
+    if (!legacy) throw new Error("Branche v{n} introuvable");
+    expect(target.querySelector('[data-branch="direct"]')).toBeNull();
+    expect(legacy.textContent).toContain("v2");
+
+    const input = legacy.querySelector<HTMLInputElement>("input");
+    if (!input) throw new Error("Champ version introuvable");
+    expect(input.value).toBe("Camille");
+
+    input.value = "Économique";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    expect(holder.recipe.versionLabel).toBe("v2 - économique");
+  });
+
+  it("label dérivé : édition directe, sauvegardée telle quelle", () => {
+    const { target, holder } = mountForm({
+      recipe: makeRecipe({ versionLabel: "végétarienne" }),
+    });
+
+    const direct = target.querySelector<HTMLElement>('[data-branch="direct"]');
+    if (!direct) throw new Error("Branche d'édition directe introuvable");
+    expect(target.querySelector('[data-branch="v-n"]')).toBeNull();
+
+    const input = direct.querySelector<HTMLInputElement>("input");
+    if (!input) throw new Error("Champ version introuvable");
+    expect(input.value).toBe("végétarienne");
+
+    input.value = "Corrigée";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    expect(holder.recipe.versionLabel).toBe("Corrigée");
+  });
+});
+
 describe("RecipeHeaderForm — validation et lecture seule", () => {
   afterEach(() => cleanupSvelte());
 

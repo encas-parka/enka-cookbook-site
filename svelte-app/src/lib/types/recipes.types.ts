@@ -7,6 +7,7 @@ import {
   RecipesTypeROptions,
   RecipesStatusOptions,
   RecipesForkReasonOptions,
+  RecipesForkSubReasonsOptions,
   type IngredientsRecord,
   type IngredientsTypeOptions,
   type CategoriesRecord,
@@ -111,6 +112,8 @@ export type RecipeIndexEntry = Pick<
   versionLabel?: string | null;
   /** Raison de la version alternative, pour l'affichage du catalogue. */
   forkReason?: RecipesForkReasonOptions | null;
+  /** Sous-raisons structurées, pour les badges d'orientation. */
+  forkSubReasons?: RecipesForkSubReasonsOptions[] | null;
   /** Events liés — l'origine d'un fork est `eventIds[0]`. */
   eventIds?: string[] | null;
   teams?: string[] | null;

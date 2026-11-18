@@ -107,7 +107,10 @@
                 ? parseInt(recipe.versionLabel.match(/^v(\d+)/)[1])
                 : null}
               {#if versionNumber}
-                <fieldset class="fieldset w-full flex-1 sm:min-w-1/5">
+                <fieldset
+                  class="fieldset w-full flex-1 sm:min-w-1/5"
+                  data-branch="v-n"
+                >
                   <legend class="fieldset-legend">Version</legend>
                   <label class="input input-lg w-max">
                     <span class="badge badge-ghost font-mono"
@@ -132,6 +135,33 @@
                     title="ex: &quot;économique&quot;, &quot;sans fromages&quot;, &quot;plus rapide&quot;..."
                   >
                     ex: "économique", "sans fromages", "plus rapide"...
+                  </p>
+                  {#if validationErrors.versionLabel}
+                    <span class="text-error text-wrap"
+                      >{validationErrors.versionLabel}</span
+                    >
+                  {/if}
+                </fieldset>
+              {:else}
+                <fieldset
+                  class="fieldset w-full flex-1 sm:min-w-1/5"
+                  data-branch="direct"
+                >
+                  <legend class="fieldset-legend">Version</legend>
+                  <label class="input input-lg w-max">
+                    <input
+                      type="text"
+                      bind:value={recipe.versionLabel}
+                      aria-label="Version"
+                      maxlength="20"
+                      class="grow font-mono text-sm"
+                    />
+                  </label>
+                  <p
+                    class="fieldset-label truncate"
+                    title="ex: &quot;végétarienne&quot;, &quot;sans fromages&quot;, &quot;plus rapide&quot;..."
+                  >
+                    ex: "végétarienne", "sans fromages", "plus rapide"...
                   </p>
                   {#if validationErrors.versionLabel}
                     <span class="text-error text-wrap"

@@ -11,6 +11,7 @@
   import { fade } from "svelte/transition";
   import { Save, Lock as LockIcon, Edit3, Eye, Download } from "@lucide/svelte";
   import MarkdownEditorAdvanced from "$lib/components/MarkdownEditorAdvanced.svelte";
+  import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
@@ -432,6 +433,10 @@
     );
   }
 
+  function goBack(): void {
+    navigate(`/event/${eventId}/documents`);
+  }
+
   // ============================================================================
   // NAVBAR
   // ============================================================================
@@ -501,6 +506,8 @@
   transition:fade
 >
   <PageContent width="reading">
+    <PageBack label="Retour aux documents" go={goBack} disabled={isSaving} />
+
     {#if !isLoading && storeDoc}
       <div class="mb-4">
         {#if canEditEvent}
@@ -575,7 +582,7 @@
             <fieldset class="fieldset">
               <legend class="fieldset-legend">Lier aux pages</legend>
               <div class="flex flex-wrap gap-2">
-                {#each PREDEFINED_TAGS as tag}
+                {#each PREDEFINED_TAGS as tag (tag)}
                   <button
                     type="button"
                     class="btn btn-sm {selectedTags.includes(tag)

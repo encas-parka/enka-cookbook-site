@@ -193,6 +193,10 @@ reste posé par `teams`.
   pré-enregistrement d'adresse (le champ de tracking des emails, héritage
   Labels Appwrite, a été supprimé du schéma) — l'invitation d'un inconnu
   s'arrête au registre, et le lien de partage est son seul chemin d'entrée
+- **Un compte supprimé ne laisse aucun email dans les entrées rattachées** :
+  `join-event` n'écrit plus `email` sur l'entrée d'un participant authentifié
+  et retire la clé quand elle rattache une invitation existante à un id de
+  compte ; une invitation encore en attente (aucun id) garde son email.
   (le registre porte la confirmation).
 - **L'éditeur écrit les canaux en bloc** : les règles ne séparent pas « qui
   pose les grants » de « qui confirme son RSVP » — même updateRule pour
@@ -305,6 +309,14 @@ qu'aucun hook de collection ne tourne. Les
 snapshots de noms (`authorName`, `responsibleName`, `ownerName`, `who`,
 `userName`) restent : ils portent l'historique, jamais d'email en production. Pas
 de tombstone `users` : la collection n'est pas synchronisée.
+
+Le filtre d'import (`scripts_dev/2-transform-data.ts`) résout email en nom sur
+`products.who`, `purchases.who`, `event_materiel.who` et `events.contributors` :
+la clé `email` est retirée, `name`
+devient le nom résolu, ou disparaît si le compte est inconnu. Le RSVP reste porté
+par `id`, `status` et les dates. `validate-migration.ts` vérifie les deux invariants
+`noEmailInImportSnapshots` et `namesPreservedInImportSnapshots`. La purge prime
+sur la conservation d'un nickname contenant une arobas sans compte correspondant.
 
 Route d'audit `GET /api/enka/account-deletion-audit` (auth requise) : mêmes
 faits sans écriture, `{ blockers, warnings }`. L'avertissement de matériel

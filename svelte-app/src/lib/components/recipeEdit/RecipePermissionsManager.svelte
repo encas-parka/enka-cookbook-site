@@ -126,6 +126,35 @@
       ),
   );
 
+  /**
+   * Étendue du partage par événements : union des `guestUsers` et des membres
+   * des équipes des événements liés — les deux seuls canaux de grant
+   * (l'`updateRule` filtre sur eux ; `contributors` n'est que le RSVP UI).
+   * Un événement invisible rend le compte incertain : il est rendu « N+ ».
+   */
+  const eventShare = $derived.by(() => {
+    const userIds = new Set<string>();
+    const counted: string[] = [];
+    let hiddenCount = 0;
+
+    for (const link of linkedEvents) {
+      const event = link.event;
+      if (!event) {
+        hiddenCount++;
+        continue;
+      }
+      counted.push(event.name);
+      for (const userId of event.guestUsers ?? []) userIds.add(userId);
+      for (const teamId of event.teams ?? []) {
+        for (const member of teamsStore.getTeamById(teamId)?.members ?? []) {
+          userIds.add(member.userId || member.id);
+        }
+      }
+    }
+
+    return { count: userIds.size, hiddenCount, labels: counted };
+  });
+
   // Initialisation des noms connus (le créateur) et synchronisation avec les équipes
   $effect(() => {
     if (createdBy === globalState.userId) {
@@ -375,6 +404,20 @@
             </button>
           {/if}
         </div>
+
+        {#if linkedEvents.length > 0}
+          <span
+            class="badge badge-soft badge-info badge-lg gap-1"
+            data-role="event-share-chip"
+            data-hidden={eventShare.hiddenCount > 0 ? "true" : "false"}
+            title={eventShare.labels.length > 0
+              ? `Événements comptés : ${eventShare.labels.join(", ")}`
+              : "Événements liés non consultables"}
+          >
+            <CalendarDays size={14} />
+            {eventShare.count}{eventShare.hiddenCount > 0 ? "+" : ""} via événements
+          </span>
+        {/if}
       </div>
 
       {#if showEvents}

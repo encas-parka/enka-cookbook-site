@@ -22,11 +22,30 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
 }));
 
 vi.mock("$lib/stores/TeamsStore.svelte", () => ({
-  teamsStore: { teams: [] },
+  teamsStore: {
+    teams: [],
+    getTeamById: (id: string) => teams.records.get(id),
+  },
 }));
 
+const teams = vi.hoisted(() => {
+  const records = new Map<
+    string,
+    { members: Array<{ id: string; userId: string; name: string }> }
+  >();
+  return { records };
+});
+
 const events = vi.hoisted(() => {
-  const records = new Map<string, { id: string; name: string }>();
+  const records = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      guestUsers?: string[];
+      teams?: string[];
+    }
+  >();
   return {
     records,
     upcoming: [] as Array<{ id: string; name: string; status: string }>,
@@ -79,6 +98,7 @@ const EVENT_VISIBLE = "event000000001";
 const EVENT_OTHER = "event000000002";
 const EVENT_HIDDEN = "event000000003";
 const EVENT_LINKABLE = "event000000004";
+const TEAM_VISIBLE = "team0000000001";
 
 function mountSection(overrides: Record<string, unknown> = {}) {
   const onUnlinkEvent = vi.fn(async () => {});
@@ -109,13 +129,31 @@ function text(target: HTMLElement): string {
   return (target.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
+function shareChip(target: HTMLElement): HTMLElement | null {
+  return target.querySelector<HTMLElement>('[data-role="event-share-chip"]');
+}
+
 beforeEach(() => {
   events.records.clear();
   events.records.set(EVENT_VISIBLE, {
     id: EVENT_VISIBLE,
     name: "Fête des voisins",
+    guestUsers: ["guest00000001", "guest00000002"],
+    teams: [TEAM_VISIBLE],
   });
-  events.records.set(EVENT_OTHER, { id: EVENT_OTHER, name: "Marché de Noël" });
+  events.records.set(EVENT_OTHER, {
+    id: EVENT_OTHER,
+    name: "Marché de Noël",
+    guestUsers: ["guest00000002", "guest00000003"],
+    teams: [],
+  });
+  teams.records.clear();
+  teams.records.set(TEAM_VISIBLE, {
+    members: [
+      { id: "teamMember00001", userId: "teamMember00001", name: "Dora" },
+      { id: "guest00000001", userId: "guest00000001", name: "Émile" },
+    ],
+  });
   events.upcoming = [
     {
       id: EVENT_LINKABLE,
@@ -254,5 +292,36 @@ describe("RecipePermissionsManager — qui peut modifier", () => {
     expect(text(cannot.target)).toContain(
       "Vous ne pouvez pas modifier cette recette",
     );
+  });
+
+  it("chip : compte les grants des events, jamais les contributeurs listés", () => {
+    const { target } = mountSection({ eventIds: [EVENT_VISIBLE] });
+
+    const chip = shareChip(target);
+    if (!chip) throw new Error("Chip de partage introuvable");
+    // guest00000001 + guest00000002 + teamMember00001 (Émile dédupliqué) ;
+    // BENOÎT (collaborateur) n'est pas un grant d'événement.
+    expect(text(chip)).toBe("3 via événements");
+    expect(chip.getAttribute("data-hidden")).toBe("false");
+    expect(chip.getAttribute("title")).toContain("Fête des voisins");
+  });
+
+  it("chip : « N+ » dès qu'un event lié est invisible", () => {
+    const { target } = mountSection();
+
+    const chip = shareChip(target);
+    if (!chip) throw new Error("Chip de partage introuvable");
+    expect(text(chip)).toBe("4+ via événements");
+    expect(chip.getAttribute("data-hidden")).toBe("true");
+    // Le tooltip ne liste que les événements comptés.
+    expect(chip.getAttribute("title")).toContain("Fête des voisins");
+    expect(chip.getAttribute("title")).toContain("Marché de Noël");
+    expect(chip.getAttribute("title")).not.toContain("non consultable");
+  });
+
+  it("chip : absent sans événement lié", () => {
+    const { target } = mountSection({ eventIds: [] });
+
+    expect(shareChip(target)).toBeNull();
   });
 });

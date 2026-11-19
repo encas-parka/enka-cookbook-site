@@ -1,14 +1,37 @@
-import { describe, it, expect, vi } from "vitest";
-import { buildRawProductBase, applyNeedToBase } from "../productEnrichment";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  buildRawProductBase,
+  applyNeedToBase,
+  createEnrichedProductsFromEvent,
+} from "../productEnrichment";
+import { RECIPE_DISPLAY_NAME_SEPARATOR } from "$lib/recipes/recipe-version-label";
 import type {
   EnrichedProduct,
   NumericQuantity,
   ByDateEntry,
 } from "$lib/types/store.types";
 import type { ParsedNeed } from "../product-need-serializer";
+import type { EnrichedEvent } from "$lib/types/events";
+import type {
+  RecipeForDisplay,
+  RecipeIngredient,
+} from "$lib/types/recipes.types";
 
 vi.mock("$lib/stores/RecipesStore.svelte", () => ({
-  recipesStore: {},
+  recipesStore: {
+    // Porte réelle de createEnrichedProductsFromEvent : la résolution des
+    // recettes passe par le pré-chargement bulk (le paramètre getRecipeDetails
+    // de la signature est mort, voir describe dédié).
+    getRecipesByUuidsBulk: vi.fn(async (uuids: string[]) => {
+      const { recipesByUuid } = (globalThis as any).__productEnrichmentFixtures;
+      return new Map(
+        [...uuids].flatMap((u) => {
+          const r = recipesByUuid.get(u);
+          return r ? [[u, r] as const] : [];
+        }),
+      );
+    }),
+  },
 }));
 
 vi.mock("$lib/services/toast.service.svelte", () => ({
@@ -455,5 +478,108 @@ describe("applyNeedToBase", () => {
 
     applyNeedToBase(base, need);
     expect(base.dateDisplayInfo).toBe(need.dateDisplayInfo);
+  });
+});
+
+describe("createEnrichedProductsFromEvent — nom d'affichage de l'occurrence", () => {
+  // Le 3e paramètre getRecipeDetails de la fonction est mort (ignoré dans le
+  // corps) : la résolution passe par recipesStore.getRecipesByUuidsBulk, mocké
+  // en tête de fichier avec les fixtures posées sur globalThis. Les tests de
+  // collision (productEnrichment-collision.test.ts) suivent la même porte.
+  const MAIN_ID = "t12event00000001";
+  const DATE = "2026-12-19";
+
+  function makeIngredient(): RecipeIngredient {
+    return {
+      ref: "ref-hugo-beurre",
+      name: "Beurre doux",
+      originalQuantity: 500,
+      originalUnit: "gr.",
+      normalizedQuantity: 500,
+      normalizedUnit: "gr.",
+      comment: "",
+      allergens: [],
+      type: "sec",
+    };
+  }
+
+  function makeRecipe(
+    uuid: string,
+    title: string,
+    versionLabel: string | null,
+  ): RecipeForDisplay {
+    return {
+      id: uuid,
+      created: "2026-01-01 00:00:00.000Z",
+      updated: "2026-01-01 00:00:00.000Z",
+      title,
+      versionLabel,
+      typeR: "plat",
+      plate: 4,
+      ingredients: [makeIngredient()],
+      astuces: [],
+    } as unknown as RecipeForDisplay;
+  }
+
+  function makeEvent(recipeUuids: string[]): EnrichedEvent {
+    return {
+      id: MAIN_ID,
+      created: "2026-01-01 00:00:00.000Z",
+      updated: "2026-01-01 00:00:00.000Z",
+      name: "event nom d'affichage",
+      meals: [
+        {
+          date: DATE,
+          guests: 4,
+          recipes: recipeUuids.map((recipeUuid) => ({
+            recipeUuid,
+            plates: 4,
+            typeR: "plat" as const,
+          })),
+        },
+      ],
+    } as unknown as EnrichedEvent;
+  }
+
+  async function enrichWithRecipes(
+    recipes: RecipeForDisplay[],
+  ): Promise<EnrichedProduct[]> {
+    const recipesByUuid = new Map(recipes.map((r) => [r.id, r]));
+    (globalThis as any).__productEnrichmentFixtures = { recipesByUuid };
+    return createEnrichedProductsFromEvent(
+      makeEvent([...recipesByUuid.keys()]),
+      async () => null,
+      MAIN_ID,
+    );
+  }
+
+  beforeEach(() => {
+    (globalThis as any).__productEnrichmentFixtures = {
+      recipesByUuid: new Map(),
+    };
+  });
+
+  it("une recette versionnée produit une occurrence r = titre — libellé", async () => {
+    const products = await enrichWithRecipes([
+      makeRecipe("rec-version-001", "Tarte au citron", "v2 - Camille"),
+    ]);
+
+    const occurrence = products[0].byDate[DATE].recipes[0];
+    expect(occurrence.r).toBe(
+      `Tarte au citron${RECIPE_DISPLAY_NAME_SEPARATOR}v2 - Camille`,
+    );
+    // id présent → la clé de repli `recipe.id ?? recipe.r` (ProductRecipeDetails)
+    // reste stable quand r change de forme.
+    expect(occurrence.id).toBe("rec-version-001");
+  });
+
+  it("une recette sans libellé produit une occurrence r = titre seul", async () => {
+    const products = await enrichWithRecipes([
+      makeRecipe("rec-base-001", "Tarte au citron", null),
+    ]);
+
+    const occurrence = products[0].byDate[DATE].recipes[0];
+    expect(occurrence.r).toBe("Tarte au citron");
+    expect(occurrence.id).toBe("rec-base-001");
   });
 });

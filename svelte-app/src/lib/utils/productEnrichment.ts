@@ -37,6 +37,7 @@ import {
 import { UnitConverter } from "./UnitConverter";
 import { calculateAllDateDisplayInfo } from "./dateRange";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
+import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
 import type { ParsedNeed } from "./product-need-serializer";
 
 /**
@@ -410,12 +411,14 @@ async function processMeal(
     const scaleFactor = mealRecipe.plates / recipeDetails.plate;
 
     for (const ingredient of recipeDetails.ingredients) {
+      // r : nom d'affichage composé à l'enrichissement (recipeDisplayName) ;
+      // les rows persistées gardent l'ancien nom jusqu'au recalcul naturel.
       addIngredientToAggregation(
         ingredient,
         scaleFactor,
         mealDate,
         aggregations,
-        recipeDetails.title,
+        recipeDisplayName(recipeDetails),
         mealRecipe.plates,
         mealRecipe.recipeUuid,
       );

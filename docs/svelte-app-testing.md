@@ -250,6 +250,14 @@ pas pour la présentation pure.
     fixture → asserter `holder.recipe.…`, jamais la variable fixture. Et un bind
     sur un objet brut ne re-rend pas (les compteurs de caractères restent
     figés) : le holder est aussi requis pour tout état dérivé affiché.
+- **Plancher Vitest >= 5.1.0** : en 5.0.5, un `console.log` en vol au teardown
+  d'un worker (`rpc.onUserConsoleLog` non résolue) devenait une unhandled
+  rejection `EnvironmentTeardownError` et faisait sortir la suite en exit 1
+  malgré 2003 tests verts (baseline 19-11). Correctif upstream #11619 « Don't
+  fail on console log pending at teardown » : le dispatch de log ignore
+  désormais précisément cette erreur de fermeture. Le `[pb]` de `db-sync/pb.ts`
+  et tout log de composant peuvent déclencher la course ; ne pas la traiter
+  par `dangerouslyIgnoreUnhandledErrors` (masquerait les vraies erreurs).
 
 ## Modales
 

@@ -278,11 +278,11 @@
                     : "Motif"}
                 </legend>
 
-                {#if !panelActive}
+                <!-- {#if !panelActive}
                   <p class="text-base-content/60 mb-2 text-xs">
                     {DISABLED_PANEL_HINT}
                   </p>
-                {/if}
+                {/if} -->
 
                 {#if option.value === "adapter"}
                   <div class="flex flex-wrap gap-x-4 gap-y-2">
@@ -290,7 +290,7 @@
                       <label class="flex cursor-pointer items-center gap-2">
                         <input
                           type="checkbox"
-                          class="checkbox checkbox-sm"
+                          class="checkbox checkbox-sm bg-base-100"
                           value={orientation.value}
                           checked={selectedSubReasons.includes(
                             orientation.value,
@@ -311,7 +311,7 @@
                       <label class="flex cursor-pointer items-center gap-2">
                         <input
                           type="checkbox"
-                          class="checkbox checkbox-sm"
+                          class="checkbox checkbox-sm bg-base-100"
                           value={motif.value}
                           checked={selectedSubReasons.includes(motif.value)}
                           onchange={(event) =>

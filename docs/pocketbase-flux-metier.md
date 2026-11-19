@@ -20,7 +20,7 @@ Le stock est purement quantitatif (décision
   son json `materiels`, reste le registre de la perte). Nullable traité
   comme 0 (conservateur).
 - `repairQuantity` = compteur temporaire des exemplaires en réparation ;
-  la disponibilité calculée côté client est
+  la disponibilité calculée côté client
   `quantity − enEmprunt − repairQuantity`, et sur période
   `quantity − empruntsChevauchants − repairQuantity`.
 - **Le champ `status` (ok/lost/torepair) est supprimé** : c'était une

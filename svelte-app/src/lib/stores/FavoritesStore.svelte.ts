@@ -20,16 +20,16 @@ import { pb } from "$lib/db-sync/pb-sync";
 import { refreshAuthToken } from "$lib/services/pb-auth";
 import { reportActionError } from "$lib/utils/report-action-error";
 
+/** Même clé que `GlobalState` : clé localStorage de la session PocketBase. */
+const PB_AUTH_STORAGE_KEY = "pocketbase_auth";
+
 /** Fraîcheur d'une surface qui affiche des favoris (spec D5). */
 export const FAVORITES_TTL_MS = 15 * 60 * 1000;
-
-/** Au-delà, l'op est abandonnée et signalée une fois (pas de retry infini). */
-const MAX_DRAIN_ATTEMPTS = 3;
 
 const QUEUE_PREFIX = "enka-favorites-pending:";
 
 type FavoriteOp = { op: "add" | "remove"; recipeId: string };
-type FavoriteQueue = { userId: string; attempts: number; ops: FavoriteOp[] };
+type FavoriteQueue = { userId: string; ops: FavoriteOp[] };
 
 type AuthRecord = { id?: unknown; favorites?: unknown } & Record<
   string,
@@ -48,19 +48,41 @@ function recordFavorites(record: AuthRecord | null): string[] {
 
 class FavoritesStore {
   #ids = new SvelteSet<string>();
-  #pending = $state(0);
   #userId: string | null = null;
   #lastFreshAt: number | null = null;
   #freshPromise: Promise<void> | null = null;
   #chain: Promise<unknown> = Promise.resolve();
   #unsubscribeAuth: (() => void) | null = null;
+  // Transition venue d'un autre onglet : le SDK a déjà réécrit authStore ici.
+  // On diffère d'un microtask pour laisser le listener `storage` marquer le
+  // cas avant de toucher à l'identité ou à la file (docs/flux-session.md §6).
+  #externalTransition = false;
+  // Sauvegarde locale en cours : l'émission `onChange` qui l'accompagne ne
+  // doit pas ré-appliquer une op de file déjà périmée par ce toggle.
+  #selfWrite = false;
 
   constructor() {
     if (typeof window === "undefined") return;
     this.#userId = (readRecord()?.id as string | undefined) ?? null;
     this.#hydrate();
     this.#unsubscribeAuth = pb.authStore.onChange((_token, record) => {
-      this.#handleAuthChange((record as AuthRecord | null) ?? null);
+      const next = (record as AuthRecord | null) ?? null;
+      const selfWrite = this.#selfWrite;
+      // Même différé que GlobalState : le listener `storage` marque la
+      // transition externe pendant ce microtask (docs/flux-session.md §6).
+      queueMicrotask(() => {
+        // Conflit d'identité : la session est suspendue et la modale attend un
+        // choix. Ni purge de la file sortante, ni adoption du nouveau record.
+        if (this.#externalTransition || selfWrite) return;
+        this.#handleAuthChange(next);
+      });
+    });
+    window.addEventListener("storage", (event) => {
+      if (event.key !== PB_AUTH_STORAGE_KEY) return;
+      this.#externalTransition = true;
+      queueMicrotask(() => {
+        this.#externalTransition = false;
+      });
     });
     window.addEventListener("online", () => {
       void this.#enqueue(() => this.#drain());
@@ -75,16 +97,6 @@ class FavoritesStore {
   /** Ids des favoris, dans l'ordre de la relation PB (fin = plus récents). */
   get ids(): string[] {
     return [...this.#ids];
-  }
-
-  /** Nombre d'ops en attente de synchronisation. */
-  get pendingCount(): number {
-    return this.#pending;
-  }
-
-  /** vrai si une op locale attend encore d'être écrite côté serveur. */
-  get hasPending(): boolean {
-    return this.#pending > 0;
   }
 
   /**
@@ -137,8 +149,9 @@ class FavoritesStore {
       try {
         await pb.collection("users").update(userId, { favorites: next });
         this.#clearQueue(userId);
-      } catch {
+      } catch (err) {
         this.#pushOp(userId, { op: adding ? "add" : "remove", recipeId });
+        reportActionError(err, { context: "FavoritesStore.toggle" });
       }
     });
   }
@@ -179,10 +192,15 @@ class FavoritesStore {
   #applyLocally(ids: string[]): void {
     const record = readRecord();
     if (record) {
-      pb.authStore.save(pb.authStore.token, {
-        ...record,
-        favorites: ids,
-      } as unknown as RecordModel);
+      this.#selfWrite = true;
+      try {
+        pb.authStore.save(pb.authStore.token, {
+          ...record,
+          favorites: ids,
+        } as unknown as RecordModel);
+      } finally {
+        this.#selfWrite = false;
+      }
     }
     this.#ids.clear();
     for (const id of ids) this.#ids.add(id);
@@ -212,14 +230,9 @@ class FavoritesStore {
       await pb.collection("users").update(userId, { favorites: ids });
       this.#clearQueue(userId);
     } catch (err) {
-      if (queue.attempts + 1 >= MAX_DRAIN_ATTEMPTS) {
-        this.#clearQueue(userId);
-        reportActionError(err, {
-          context: "FavoritesStore.drain",
-        });
-        return;
-      }
-      this.#writeQueue(userId, { ...queue, attempts: queue.attempts + 1 });
+      // La file reste intacte jusqu'au succès : la spec n'assume la perte
+      // que par purge du navigateur, pas par épuisement de tentatives.
+      reportActionError(err, { context: "FavoritesStore.drain" });
     }
   }
 
@@ -246,26 +259,19 @@ class FavoritesStore {
 
   #writeQueue(userId: string, queue: FavoriteQueue): void {
     localStorage.setItem(this.#queueKey(userId), JSON.stringify(queue));
-    this.#syncPending(userId);
   }
 
   #pushOp(userId: string, op: FavoriteOp): void {
-    const queue = this.#readQueue() ?? { userId, attempts: 0, ops: [] };
-    // Dédup : une même op en attente n'est stockée qu'une fois (idempotence).
-    if (!queue.ops.some((o) => o.op === op.op && o.recipeId === op.recipeId)) {
-      queue.ops.push(op);
-    }
+    const queue = this.#readQueue() ?? { userId, ops: [] };
+    // Une seule op par recette : la dernière intention gagne. Garder les
+    // deux ops d'un add→remove→add rejouerait « retirer » en fin de file.
+    queue.ops = queue.ops.filter((o) => o.recipeId !== op.recipeId);
+    queue.ops.push(op);
     this.#writeQueue(userId, queue);
   }
 
   #clearQueue(userId: string): void {
     localStorage.removeItem(this.#queueKey(userId));
-    this.#pending = 0;
-  }
-
-  #syncPending(userId: string): void {
-    this.#pending =
-      this.#userId === userId ? (this.#readQueue()?.ops.length ?? 0) : 0;
   }
 }
 

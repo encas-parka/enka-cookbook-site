@@ -593,7 +593,7 @@
         {:else}
           <!-- Mode preview -->
           <div class="mb-6 flex items-center justify-between">
-            <div class="flex-1">
+            <div class="flex-1 space-y-2">
               <div
                 class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
               >
@@ -604,7 +604,8 @@
               </div>
               <div class="flex flex-wrap gap-2">
                 {#each tags as tag, index (index)}
-                  <span class="badge badge-soft badge-secondary">#{tag}</span>
+                  <span class="badge badge-outline badge-secondary">#{tag}</span
+                  >
                 {/each}
               </div>
             </div>

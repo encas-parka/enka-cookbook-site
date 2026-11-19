@@ -26,7 +26,8 @@
  * (politesse d'UX, pas invariant de données), cf.
  * `docs/ui-conventions.md` § Écriture hors ligne.
  *
- * Lecture, navigation, recherche et filtres ne passent jamais par ici.
+ * Lecture, navigation, recherche, filtres et marqueurs personnels ne passent
+ * jamais par ici.
  */
 
 import { presence } from "$lib/db-sync/presence";

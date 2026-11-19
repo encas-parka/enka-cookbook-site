@@ -122,6 +122,8 @@ vi.mock("$lib/utils/report-action-error", () => ({
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { reportActionError } from "$lib/utils/report-action-error";
+
 import { favoritesStore } from "../FavoritesStore.svelte";
 
 const settle = async () => {
@@ -131,6 +133,7 @@ const settle = async () => {
 describe("FavoritesStore — écriture, file, drain, identité", () => {
   beforeEach(() => {
     favHarness.reset();
+    vi.mocked(reportActionError).mockClear();
   });
 
   it("bascule de façon optimiste et écrit le tableau complet dans users.favorites", async () => {
@@ -154,7 +157,6 @@ describe("FavoritesStore — écriture, file, drain, identité", () => {
     await favoritesStore.toggle("recipe-b");
 
     expect(favoritesStore.has("recipe-b")).toBe(true);
-    expect(favoritesStore.pendingCount).toBe(1);
     const queued = JSON.parse(
       localStorage.getItem("enka-favorites-pending:user1") ?? "{}",
     );
@@ -165,12 +167,10 @@ describe("FavoritesStore — écriture, file, drain, identité", () => {
   it("rejoue la file au retour réseau ('online') puis vide la file", async () => {
     favHarness.failUpdateOnce(new Error("réseau indisponible"));
     await favoritesStore.toggle("recipe-c");
-    expect(favoritesStore.pendingCount).toBe(1);
 
     window.dispatchEvent(new Event("online"));
     await settle();
 
-    expect(favoritesStore.pendingCount).toBe(0);
     expect(localStorage.getItem("enka-favorites-pending:user1")).toBeNull();
     expect(favHarness.updates.at(-1)?.data).toEqual({
       favorites: ["recipe-c"],
@@ -187,7 +187,6 @@ describe("FavoritesStore — écriture, file, drain, identité", () => {
     expect(favHarness.refreshOrder.indexOf("update")).toBeLessThan(
       favHarness.refreshOrder.indexOf("refresh"),
     );
-    expect(favoritesStore.pendingCount).toBe(0);
   });
 
   it("ensureFresh ne rafraîchit qu'une fois par fenêtre de TTL", async () => {
@@ -200,14 +199,13 @@ describe("FavoritesStore — écriture, file, drain, identité", () => {
   it("change d'identité : purge la file et ré-hydrate depuis le nouveau record", async () => {
     favHarness.failUpdateOnce(new Error("réseau indisponible"));
     await favoritesStore.toggle("recipe-e");
-    expect(favoritesStore.pendingCount).toBe(1);
     expect(favoritesStore.has("recipe-e")).toBe(true);
 
     favHarness.setRecord({ id: "user2", favorites: ["recipe-f"] });
+    await settle();
 
     expect(favoritesStore.has("recipe-e")).toBe(false);
     expect(favoritesStore.has("recipe-f")).toBe(true);
-    expect(favoritesStore.pendingCount).toBe(0);
     expect(localStorage.getItem("enka-favorites-pending:user1")).toBeNull();
   });
 
@@ -216,15 +214,73 @@ describe("FavoritesStore — écriture, file, drain, identité", () => {
       "enka-favorites-pending:user2",
       JSON.stringify({
         userId: "user2",
-        attempts: 0,
         ops: [{ op: "add", recipeId: "foreign" }],
       }),
     );
     favHarness.setRecord({ id: "user1", favorites: [] });
 
-    expect(favoritesStore.pendingCount).toBe(0);
     window.dispatchEvent(new Event("online"));
     await settle();
     expect(favHarness.updates).toHaveLength(0);
+  });
+
+  it("add→remove→add hors ligne ne garde que l'ajout final", async () => {
+    for (let i = 0; i < 3; i++) {
+      favHarness.failUpdateOnce(new Error("hors ligne"));
+      await favoritesStore.toggle("recipe-dedup");
+    }
+
+    const queued = JSON.parse(
+      localStorage.getItem("enka-favorites-pending:user1") ?? "{}",
+    );
+    expect(queued.ops).toEqual([{ op: "add", recipeId: "recipe-dedup" }]);
+
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    expect(favoritesStore.has("recipe-dedup")).toBe(true);
+  });
+
+  it("garde la file après plusieurs échecs de drain — pas d'abandon", async () => {
+    favHarness.failUpdateOnce(new Error("hors ligne"));
+    await favoritesStore.toggle("recipe-retry");
+
+    for (let i = 0; i < 4; i++) {
+      favHarness.failUpdateOnce(new Error("hors ligne"));
+      window.dispatchEvent(new Event("online"));
+      await settle();
+      const queued = JSON.parse(
+        localStorage.getItem("enka-favorites-pending:user1") ?? "{}",
+      );
+      expect(queued.ops).toEqual([{ op: "add", recipeId: "recipe-retry" }]);
+    }
+  });
+
+  it("signale l'échec d'écriture par le canal d'action", async () => {
+    const err = new Error("hors ligne");
+    favHarness.failUpdateOnce(err);
+
+    await favoritesStore.toggle("recipe-toast");
+
+    expect(vi.mocked(reportActionError)).toHaveBeenCalledWith(err, {
+      context: "FavoritesStore.toggle",
+    });
+  });
+
+  it("conflit d'identité inter-onglets : la file du compte sortant survit", async () => {
+    favHarness.failUpdateOnce(new Error("hors ligne"));
+    await favoritesStore.toggle("recipe-other-tab");
+    expect(localStorage.getItem("enka-favorites-pending:user1")).not.toBeNull();
+
+    // Le SDK réécrit authStore, puis l'événement `storage` marque la transition
+    // externe (ordre réel : listener du SDK avant ceux de l'app).
+    favHarness.setRecord({ id: "user2", favorites: ["recipe-etranger"] });
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "pocketbase_auth" }),
+    );
+    await settle();
+
+    expect(localStorage.getItem("enka-favorites-pending:user1")).not.toBeNull();
+    expect(favoritesStore.has("recipe-other-tab")).toBe(true);
+    expect(favoritesStore.has("recipe-etranger")).toBe(false);
   });
 });

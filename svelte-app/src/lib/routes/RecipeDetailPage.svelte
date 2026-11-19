@@ -51,11 +51,6 @@
   let favoriteLabel = $derived(
     isFavorite ? "Retirer des favoris" : "Ajouter aux favoris",
   );
-  let favoriteTitle = $derived(
-    favoritesStore.hasPending
-      ? `${favoriteLabel} — en attente de synchronisation`
-      : favoriteLabel,
-  );
 
   // Contexte event : la fiche ouverte depuis un event garde ses repères.
   const eventContextId = $derived(readEventContextId());
@@ -318,9 +313,9 @@
                   class="btn btn-ghost btn-circle btn-sm shrink-0 print:hidden"
                   class:text-primary={isFavorite}
                   data-role="favorite-toggle"
-                  aria-label={favoriteTitle}
+                  aria-label={favoriteLabel}
                   aria-pressed={isFavorite}
-                  title={favoriteTitle}
+                  title={favoriteLabel}
                   onclick={() => {
                     if (recipeId) void favoritesStore.toggle(recipeId);
                   }}

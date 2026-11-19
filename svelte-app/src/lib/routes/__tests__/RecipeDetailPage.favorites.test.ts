@@ -118,7 +118,6 @@ const mountPage = async () => {
 describe("RecipeDetailPage — toggle favori", () => {
   beforeEach(() => {
     favState.isFavorite = false;
-    favState.hasPending = false;
     favState.authenticated = true;
     toggleMock.mockClear();
   });
@@ -163,17 +162,5 @@ describe("RecipeDetailPage — toggle favori", () => {
         .querySelector('[data-role="favorite-toggle"]')
         ?.getAttribute("aria-label"),
     ).toBe("Retirer des favoris");
-  });
-
-  it("mentionne l'attente de synchronisation dans le libellé", async () => {
-    favState.hasPending = true;
-    const target = await mountPage();
-    const button = target.querySelector('[data-role="favorite-toggle"]');
-    expect(button?.getAttribute("aria-label")).toContain(
-      "en attente de synchronisation",
-    );
-    expect(button?.getAttribute("title")).toContain(
-      "en attente de synchronisation",
-    );
   });
 });

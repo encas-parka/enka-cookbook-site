@@ -14,7 +14,7 @@
 <label
   class="badge badge-sm badge-secondary cursor-pointer gap-2 {checked
     ? ''
-    : 'badge-soft ring-secondary/40 hover:badge-soft ring-1'}"
+    : 'badge-soft border-secondary/40 hover:badge-soft '}"
   class:opacity-50={disabled}
 >
   <span>{label}</span>

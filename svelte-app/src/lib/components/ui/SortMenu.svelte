@@ -90,16 +90,19 @@
     <div
       class="rounded-field border-base-content/20 focus-within:outline-base-content flex overflow-hidden border focus-within:outline focus-within:outline-2 focus-within:outline-offset-2"
     >
-      <select
-        class="select bg-base-100 min-w-0 flex-1 rounded-none border-0!"
-        value={sortField}
-        onchange={(event) => onSortField(event.currentTarget.value)}
-        aria-label="Trier par"
-      >
-        {#each options as option (option.id)}
-          <option value={option.id}>{option.label}</option>
-        {/each}
-      </select>
+      <label class="select">
+        <span class="label"><ArrowDownAZ class="size-5 opacity-80" /></span>
+        <select
+          class="bg-base-100 min-w-0 flex-1 rounded-none border-0!"
+          value={sortField}
+          onchange={(event) => onSortField(event.currentTarget.value)}
+          aria-label="Trier par"
+        >
+          {#each options as option (option.id)}
+            <option value={option.id}>{option.label}</option>
+          {/each}
+        </select>
+      </label>
       {@render directionButton("h-10 w-10")}
     </div>
   </div>

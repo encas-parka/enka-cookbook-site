@@ -142,7 +142,7 @@
             title="Dans mes favoris"
             aria-label="Recette dans mes favoris"
           >
-            <Bookmark size={12} class="fill-current" aria-hidden="true" />
+            <Bookmark size={14} class="stroke-3" aria-hidden="true" />
           </span>
         {/if}
         {#if ratingBadge}

@@ -59,30 +59,32 @@
         </div>
       {/if} -->
 
-      <!-- Contexte (équipe / événement) -->
-      {#if contextLabels.length > 0}
-        <div class="flex flex-wrap gap-1">
-          {#each contextLabels as label}
-            <span class="badge badge-outline badge-secondary badge-sm">
-              {label}
-            </span>
-          {/each}
-        </div>
-      {/if}
+      <div class="flex flex-wrap gap-x-2">
+        <!-- Contexte (équipe / événement) -->
+        {#if contextLabels.length > 0}
+          <div class="flex flex-wrap gap-1">
+            {#each contextLabels as label}
+              <span class="badge badge-outline badge-secondary badge-sm">
+                {label}
+              </span>
+            {/each}
+          </div>
+        {/if}
 
-      <!-- Tags -->
-      {#if doc.tags && doc.tags.length > 0}
-        <div class="flex flex-wrap gap-1">
-          {#each doc.tags as tag}
-            <span
-              class="badge badge-outline badge-sm"
-              class:badge-primary={highlightedTags.includes(tag)}
-            >
-              #{tag}
-            </span>
-          {/each}
-        </div>
-      {/if}
+        <!-- Tags -->
+        {#if doc.tags && doc.tags.length > 0}
+          <div class="flex flex-wrap gap-1">
+            {#each doc.tags as tag}
+              <span
+                class="badge badge-outline badge-sm"
+                class:badge-primary={highlightedTags.includes(tag)}
+              >
+                #{tag}
+              </span>
+            {/each}
+          </div>
+        {/if}
+      </div>
 
       <!-- Metadata -->
       <div class="text-base-content/50 me-4 flex items-center gap-3 text-xs">

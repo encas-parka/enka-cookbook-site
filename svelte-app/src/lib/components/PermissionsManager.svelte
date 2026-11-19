@@ -391,7 +391,7 @@
     <div class="alert alert-info alert-soft">
       <div class="text-sm">
         <p>
-          Le lien d'invitation permet de rejoindre l'événement et d'acceder à
+          Le lien d'invitation permet de rejoindre l'événement et d'accéder à
           ces pages. Partagez-le avec des personnes que vous souhaitez inviter à
           collaborer sur l'organisation de la cantine.
         </p>

@@ -52,7 +52,6 @@ describe("RecipeCard — badge favori", () => {
   beforeEach(() => {
     favState.isFavorite = false;
     favState.authenticated = true;
-    favState.hasPending = false;
   });
   afterEach(() => cleanupSvelte());
 

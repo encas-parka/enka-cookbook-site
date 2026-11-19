@@ -2,7 +2,10 @@
 
 > Statut : accepté (18-11-2026). Écrit depuis la spec « versions de recettes »
 > ; la dérivation est exercée par ses tests unitaires au lot A et branchée sur
-> les deux parcours de fork au lot B.
+> les deux parcours de fork au lot B. **Amendé le 18-11-2026 (lot D)** : régime
+> et saison sortent du label et de la modale, après arbitrage du finding
+> `duplication-adaptation-regime` (option a étendue) — voir point 6 et
+> « Historique ».
 
 > Règle opérante : `docs/pocketbase-flux-metier.md` § Version de recette —
 > dérivation du `versionLabel` — et son dictionnaire dans
@@ -31,7 +34,7 @@ est : que fait le label de ces champs ?
 
 ## Décision
 
-Cinq arbitrages.
+Cinq arbitrages, plus un amendement du même jour.
 
 1. **Dérivation à la création, retouche à l'édition.** Le label est calculé
    depuis les choix du fork, jamais saisi de zéro ; il reste modifiable ensuite
@@ -43,7 +46,9 @@ Cinq arbitrages.
    pour les filtres et la boucle qualité.
 3. **Le label décrit le delta**, c'est-à-dire les cases cochées dans la modale,
    et jamais la valeur héritée de la source : une variante d'une recette déjà
-   végétarienne ne s'appelle pas « végétarienne » pour rien.
+   végétarienne ne s'appelle pas « végétarienne » pour rien. Depuis
+   l'amendement du 18-11, ces cases sont les seules orientations ; régime et
+   saison n'en font plus partie (point 6).
 4. **Unicité par suffixe, sans préfixe de rang.** Deux labels identiques pour un
    même titre reçoivent `-2`, `-3`… ; le `v{n}` disparaît des nouveaux labels.
    Les labels existants ne sont pas migrés.
@@ -51,6 +56,16 @@ Cinq arbitrages.
    titre. Justification vérifiée : aucune route, aucun slug, aucune clé ne
    dérive du label — les fiches sont routées par id, et la translittération
    n'existait que pour satisfaire l'ancien pattern.
+6. **Régime et saison hors du label et hors de la modale** (amendement du
+   18-11, arbitrage mainteneur — option a étendue, les deux parcours). Le
+   régime est dérivé des ingrédients par la validation : un pré-remplissage ne
+   survit pas à la première sauvegarde, y compris pour un fork d'event édité
+   plus tard. La saison s'édite dans la fiche. Demander ces cases en amont
+   n'a donc pas de sens : elles disparaissent de la modale, et les fragments
+   régime/saison disparaissent du dictionnaire (YAGNI). Le fork conserve
+   régime et saison de la source tels quels, par l'unique chemin « valeur
+   source conservée ». « végétarienne » ou « d'été » restent atteignables par
+   renommage manuel du label, qui demeure éditable.
 
 ## Alternatives rejetées
 
@@ -75,6 +90,11 @@ Cinq arbitrages.
   respect d'un pattern ASCII dont aucune consommation technique ne dépendait ; le
   label appartient au texte affiché, où « végétarienne » se lit mieux que
   « vegetarienne ».
+- **Garder des cases régime/saison dans la modale** (rejeté le 18-11, option a
+  étendue) : coût de deux familles de cases, de leur pré-remplissage et de
+  leurs valeurs gérées, pour une saisie que la validation écrase à la première
+  sauvegarde (régime) ou qui s'édite dans la fiche (saison). Le label y perdait
+  des fragments que personne ne pouvait maintenir fidèlement.
 
 ## Conséquences
 
@@ -94,6 +114,17 @@ Cinq arbitrages.
 - Le champ `forkSubReasons` naît sans backfill : `forkNote` est supprimé et son
   contenu n'est pas traduit en sous-raisons — décision assumée, aucun lecteur
   applicatif n'existait.
+- Les tables `REGIME_VERSION_LABELS` et `SAISON_VERSION_LABELS` du dictionnaire
+  sont supprimées (amendement du 18-11) ; la chaîne de priorité se réduit à
+  orientation > « variante », et `deriveVersionLabel` ne lit plus que la raison
+  et les sous-raisons.
+
+## Historique
+
+- 18-11-2026 — rédaction initiale (lots A–C).
+- 18-11-2026 — amendement lot D : retrait des cases régime et saison de la
+  modale (les deux parcours), retrait de leurs fragments du dériveur, fork qui
+  conserve les valeurs de la source, style des cartes de raison renforcé.
 
 ## Conditions de réouverture
 

@@ -6,8 +6,10 @@
  * connaît ni store ni réseau.
  *
  * Deux raisons au vocabulaire unique entre la modale et l'affichage : « Créer
- * une variante » (orientations, régimes, saisons) et « Corriger une erreur »
- * (motifs). Les libellés de fragments du `versionLabel` ne vivent pas ici :
+ * une variante » (orientations) et « Corriger une erreur » (motifs). Régime et
+ * saison ne se saisissent pas ici : le régime est dérivé des ingrédients par la
+ * validation, la saison s'édite dans la fiche (arbitrage du 18-11). Les libellés
+ * de fragments du `versionLabel` ne vivent pas ici :
  * `recipe-version-derive.ts` en est la source unique.
  */
 import type { RecipesForkSubReasonsOptions } from "$lib/types/pb";
@@ -36,10 +38,6 @@ export interface ForkReasonSelection {
    * `corriger`. Les deux familles ne coexistent jamais.
    */
   subReasons: RecipesForkSubReasonsOptions[];
-  /** Pré-remplissage du fork ; `null` hors raison `adapter`. */
-  regime: string[] | null;
-  /** Pré-remplissage du fork ; `null` hors raison `adapter`. */
-  saison: string[] | null;
 }
 
 /**
@@ -72,27 +70,7 @@ export const REASON_OPTIONS = [
   hint: string;
 }>;
 
-/**
- * Régimes pilotés par la modale — sous-ensemble de `DEFAULT_REGIMES`
- * (`data/recipe-reference.ts`) : les trois régimes qui changent ce que le plat
- * peut être servi à. Les autres valeurs de la source (`sans-lactose`, régimes
- * personnalisés) ne sont **pas pilotées** : la modale ne les affiche pas et ne
- * les efface pas, elles restent attachées à la version telle quelles.
- */
-export const ADAPTATION_REGIME_OPTIONS = [
-  { value: "vegetarien", label: "Version végétarienne" },
-  { value: "vegan", label: "Version végane" },
-  { value: "sans-gluten", label: "Version sans gluten" },
-] as const;
-
-export const ADAPTATION_SAISON_OPTIONS = [
-  { value: "printemps", label: "Printemps" },
-  { value: "ete", label: "Été" },
-  { value: "automne", label: "Automne" },
-  { value: "hiver", label: "Hiver" },
-] as const;
-
-/** Objectifs d'une variante — stockés dans `forkSubReasons`, raison `adapter`. */
+/** Orientations d'une variante — stockées dans `forkSubReasons`, raison `adapter`. */
 export const ORIENTATION_OPTIONS = [
   { value: "economique", label: "+ économique" },
   { value: "simple", label: "+ simple" },
@@ -112,26 +90,3 @@ export const CORRECTION_MOTIF_OPTIONS = [
   value: RecipesForkSubReasonsOptions;
   label: string;
 }>;
-
-/**
- * Valeurs pilotées par les cases d'adaptation. Les autres valeurs présentes
- * dans la source (`sans-lactose`, régimes personnalisés) sont conservées telles
- * quelles : la modale ne les affiche pas et ne les efface pas.
- */
-export const MANAGED_REGIME_VALUES: ReadonlySet<string> = new Set(
-  ADAPTATION_REGIME_OPTIONS.map((option) => option.value),
-);
-
-export const MANAGED_SAISON_VALUES: ReadonlySet<string> = new Set(
-  ADAPTATION_SAISON_OPTIONS.map((option) => option.value),
-);
-
-/** Égalité d'ensembles, pour l'état `dirty` de la modale. */
-export function sameValueSet(
-  a: readonly string[],
-  b: readonly string[],
-): boolean {
-  if (a.length !== b.length) return false;
-  const set = new Set(a);
-  return b.every((value) => set.has(value));
-}

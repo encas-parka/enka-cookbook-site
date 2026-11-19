@@ -1,7 +1,7 @@
 /**
  * Dérivation du `versionLabel` d'une nouvelle version de recette.
  *
- * Fonction pure : les cases cochées (delta) et l'index du groupe en entrée, un
+ * Fonction pure : les sous-raisons cochées et l'index du groupe en entrée, un
  * label unique en sortie. Le dictionnaire valeur → fragment vit dans ce module
  * et nulle part ailleurs ; les tables d'options de la modale ne portent que
  * leur propre libellé de case.
@@ -18,35 +18,20 @@ import {
 } from "./recipe-version-label";
 
 /**
- * Régimes pilotés → fragment de label. L'ordre fait foi en cas de plusieurs
- * cases cochées (le premier régime de cette table gagne), pour un label
- * indépendant de l'ordre des clics.
+ * Orientations (`forkSubReasons`, raison `adapter`) → fragment de label.
+ * L'ordre fait foi en cas de plusieurs cases cochées (la première de cette
+ * table gagne), pour un label indépendant de l'ordre des clics.
  */
-export const REGIME_VERSION_LABELS: Readonly<Record<string, string>> = {
-  vegetarien: "végétarienne",
-  vegan: "végane",
-  "sans-gluten": "sans gluten",
-};
-
-/** Orientations (`forkSubReasons`, raison `adapter`) → fragment de label. */
 export const ORIENTATION_VERSION_LABELS: Readonly<Record<string, string>> = {
   economique: "économique",
   simple: "simple",
   gourmande: "gourmande",
 };
 
-/** Saisons cochées → fragment de label. */
-export const SAISON_VERSION_LABELS: Readonly<Record<string, string>> = {
-  printemps: "de printemps",
-  ete: "d'été",
-  automne: "d'automne",
-  hiver: "d'hiver",
-};
-
 /** Label d'une correction : les motifs ne le composent pas. */
 export const CORRECTION_VERSION_LABEL = "corrigée";
 
-/** Label d'une variante sans adaptation cochée. */
+/** Label d'une variante sans orientation cochée. */
 export const FALLBACK_VERSION_LABEL = "variante";
 
 /** Badge d'orientation d'une version — libellé issu du dictionnaire ci-dessus. */
@@ -60,8 +45,8 @@ export interface OrientationBadge {
  *
  * Seules les orientations portent un badge : une correction n'a jamais de badge
  * de raison (le label « corrigée » porte l'info), et régime/saison n'en ont pas
- * (ils se lisent dans le label ou dans les badges standard de la fiche). Une
- * orientation déjà portée par le `versionLabel` n'est pas répétée.
+ * (ils se lisent dans les badges standard de la fiche). Une orientation déjà
+ * portée par le `versionLabel` n'est pas répétée.
  */
 export function deriveOrientationBadges(input: {
   versionLabel?: string | null;
@@ -91,10 +76,6 @@ export interface DeriveVersionLabelInput {
    * `corriger`. Les motifs n'entrent jamais dans le label.
    */
   subReasons?: readonly RecipesForkSubReasonsOptions[] | null;
-  /** Régimes pilotés **cochés** (delta), jamais le régime de la source. */
-  regime?: readonly string[] | null;
-  /** Saisons **cochées** (delta), jamais la saison de la source. */
-  saison?: readonly string[] | null;
   /** Index du groupe (seuls titre et label sont lus) — suffixage de collision. */
   existing: readonly DuplicateVersionCandidate[];
 }
@@ -115,25 +96,9 @@ function pickFragment(
 function baseVersionLabel(input: DeriveVersionLabelInput): string {
   if (input.reason === "corriger") return CORRECTION_VERSION_LABEL;
   return (
-    pickFragment(REGIME_VERSION_LABELS, input.regime) ??
     pickFragment(ORIENTATION_VERSION_LABELS, input.subReasons) ??
-    pickFragment(SAISON_VERSION_LABELS, input.saison) ??
     FALLBACK_VERSION_LABEL
   );
-}
-
-/**
- * Valeurs cochées qui ne viennent pas de la source : le delta que le label
- * dérive. Une case héritée (pré-cochée) n'étiquette rien.
- *
- * Source unique du calcul de delta pour les deux parcours de fork.
- */
-export function deltaValues(
-  checked: readonly string[] | null | undefined,
-  inherited: readonly string[] | null | undefined,
-): string[] {
-  const inheritedSet = new Set(inherited ?? []);
-  return (checked ?? []).filter((value) => !inheritedSet.has(value));
 }
 
 /**

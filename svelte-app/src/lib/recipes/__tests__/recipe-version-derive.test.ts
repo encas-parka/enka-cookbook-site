@@ -1,8 +1,11 @@
 /**
- * Dérivation du `versionLabel` — priorités, delta, unicité, accents.
+ * Dérivation du `versionLabel` — raisons, orientations, unicité, accents.
  *
  * Tests purs (aucun montage) : le dériveur est une fonction de décision, la
  * surface d'appel (modale, orchestrateurs) appartient aux lots suivants.
+ * Régime et saison n'entrent plus dans le label (arbitrage du 18-11) : leurs
+ * anciens fragments, comme « végétarienne », ne sont plus que des labels
+ * saisis à la main.
  */
 
 import { describe, it, expect } from "vitest";
@@ -41,49 +44,22 @@ describe("deriveVersionLabel — correction", () => {
         title: TITLE,
         reason: "corriger",
         subReasons: ["autre"],
-        // Des cases d'adaptation cochées ne débordent pas sur une correction.
-        regime: ["vegetarien"],
         existing: [],
       }),
     ).toBe("corrigée");
   });
 });
 
-describe("deriveVersionLabel — priorités d'une variante", () => {
-  it("le régime piloté passe avant orientation et saison", () => {
-    expect(
-      deriveVersionLabel({
-        title: TITLE,
-        reason: "adapter",
-        regime: ["vegetarien"],
-        subReasons: ["economique"],
-        saison: ["ete"],
-        existing: [],
-      }),
-    ).toBe("végétarienne");
-  });
-
-  it("l'orientation passe avant la saison", () => {
+describe("deriveVersionLabel — orientations d'une variante", () => {
+  it("l'orientation cochée produit son fragment", () => {
     expect(
       deriveVersionLabel({
         title: TITLE,
         reason: "adapter",
         subReasons: ["gourmande"],
-        saison: ["automne"],
         existing: [],
       }),
     ).toBe("gourmande");
-  });
-
-  it("la saison seule produit son fragment", () => {
-    expect(
-      deriveVersionLabel({
-        title: TITLE,
-        reason: "adapter",
-        saison: ["ete"],
-        existing: [],
-      }),
-    ).toBe("d'été");
   });
 
   it("aucune case cochée retombe sur « variante »", () => {
@@ -92,67 +68,45 @@ describe("deriveVersionLabel — priorités d'une variante", () => {
         title: TITLE,
         reason: "adapter",
         subReasons: [],
-        regime: [],
-        saison: [],
+        existing: [],
+      }),
+    ).toBe("variante");
+    expect(
+      deriveVersionLabel({
+        title: TITLE,
+        reason: "adapter",
         existing: [],
       }),
     ).toBe("variante");
   });
 
-  it("entre plusieurs régimes, l'ordre de la table fait foi", () => {
+  it("entre plusieurs orientations, l'ordre du dictionnaire fait foi", () => {
     expect(
       deriveVersionLabel({
         title: TITLE,
         reason: "adapter",
-        regime: ["vegan", "vegetarien"],
+        subReasons: ["gourmande", "simple"],
         existing: [],
       }),
-    ).toBe("végétarienne");
-  });
-});
-
-describe("deriveVersionLabel — delta", () => {
-  it("un régime hérité mais non coché ne produit pas de label", () => {
-    // La source est déjà végétarienne : la case cochée est la saison, le
-    // régime hérité ne doit pas étiqueter la version.
-    expect(
-      deriveVersionLabel({
-        title: TITLE,
-        reason: "adapter",
-        regime: [],
-        saison: ["printemps"],
-        existing: [],
-      }),
-    ).toBe("de printemps");
-  });
-
-  it("un régime non piloté (sans-lactose) ne produit pas de label", () => {
-    expect(
-      deriveVersionLabel({
-        title: TITLE,
-        reason: "adapter",
-        regime: ["sans-lactose"],
-        existing: [],
-      }),
-    ).toBe("variante");
+    ).toBe("simple");
   });
 });
 
 describe("deriveVersionLabel — unicité", () => {
   it("suffixe les collisions successives sur le même titre", () => {
     const existing = [
-      { title: TITLE, versionLabel: "végétarienne" },
-      { title: TITLE, versionLabel: "végétarienne-2" },
+      { title: TITLE, versionLabel: "économique" },
+      { title: TITLE, versionLabel: "économique-2" },
     ];
 
     expect(
       deriveVersionLabel({
         title: TITLE,
         reason: "adapter",
-        regime: ["vegetarien"],
+        subReasons: ["economique"],
         existing,
       }),
-    ).toBe("végétarienne-3");
+    ).toBe("économique-3");
   });
 
   it("compare le label sans casse ni espaces de bord", () => {
@@ -166,14 +120,16 @@ describe("deriveVersionLabel — unicité", () => {
   });
 
   it("ignore les labels du même titre portés par une autre recette", () => {
+    // « végétarienne » n'est plus produit par le dériveur : c'est un label
+    // hérité, éditable, et il ne collisionne que sur son propre titre.
     expect(
       deriveVersionLabel({
         title: TITLE,
         reason: "adapter",
-        regime: ["vegetarien"],
-        existing: [{ title: "Tarte aux pommes", versionLabel: "végétarienne" }],
+        subReasons: ["economique"],
+        existing: [{ title: "Tarte aux pommes", versionLabel: "économique" }],
       }),
-    ).toBe("végétarienne");
+    ).toBe("économique");
   });
 });
 
@@ -207,7 +163,7 @@ describe("deriveOrientationBadges", () => {
     ).toEqual([]);
   });
 
-  it("ignore les motifs de correction, les régimes et les saisons", () => {
+  it("ignore les motifs de correction", () => {
     expect(
       deriveOrientationBadges({
         versionLabel: "corrigée",

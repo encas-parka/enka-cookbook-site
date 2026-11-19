@@ -6,10 +6,11 @@
  * RecipeCreatePage — duplication classique via la modale de raison (docs/svelte-app-testing.md).
  *
  * Contrat : une duplication ouvre la modale unifiée sans pré-sélection, n'ouvre
- * le formulaire qu'après un choix conscient, puis transmet raison,
- * sous-raisons, adaptation et `versionLabel` dérivé à la création. Les alertes
- * de la modale (variantes du groupe, propriété de la source) sont alimentées
- * par la page.
+ * le formulaire qu'après un choix conscient, puis transmet raison, sous-raisons
+ * (orientations ou motifs) et `versionLabel` dérivé à la création. La modale ne
+ * pose jamais de régime ni de saison : ils restent dérivés des ingrédients par
+ * la validation. Les alertes de la modale (variantes du groupe, propriété de la
+ * source) sont alimentées par la page.
  */
 
 const recipeStoreMock = vi.hoisted(() => ({
@@ -236,11 +237,11 @@ describe("RecipeCreatePage — duplication via la modale de raison", () => {
     expect(alert.textContent).toContain("économique");
   });
 
-  it("variante végétarienne cochée : label dérivé, sans note", async () => {
+  it("variante économique cochée : label dérivé, sans note", async () => {
     const target = await openReasonModal();
 
     chooseReason(target, "adapter");
-    checkOption(target, "vegetarien");
+    checkOption(target, "economique");
     confirmReason(target);
 
     expect(dialog(target)).toBeNull();
@@ -249,13 +250,14 @@ describe("RecipeCreatePage — duplication via la modale de raison", () => {
     expect(payload).toMatchObject({
       title: "Tarte aux pommes maison",
       forkReason: "adapter",
-      forkSubReasons: null,
+      forkSubReasons: ["economique"],
       rootRecipeId: SOURCE_ID,
-      versionLabel: "végétarienne",
+      versionLabel: "économique",
       // La duplication classique ne recopie jamais le consentement d'event.
       eventIds: [],
     });
-    // Le régime du formulaire reste dérivé des ingrédients par `validateRecipe`.
+    // Le pré-remplissage régime/saison n'existe plus dans la modale : la
+    // duplication ne les pose pas depuis le formulaire.
     expect(payload).not.toHaveProperty("forkNote");
   });
 

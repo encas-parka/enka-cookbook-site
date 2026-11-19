@@ -476,7 +476,7 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
     ).toHaveLength(1);
   });
 
-  it("raison adapter : régime et saison pré-remplis, source inchangée", async () => {
+  it("raison adapter : régime et saison de la source conservés, label dérivé des orientations", async () => {
     await seedEvents([linkedEvent()]);
     await seedRecipes([sourceRecipe()]);
 
@@ -484,34 +484,18 @@ describe("forkRecipeForEvent — création idempotente et champs dérivés", () 
       sourceRecipeId: TEST_RECIPE_ID,
       eventId: TEST_EVENT_ID,
       reason: "adapter",
-      regime: ["vegetarien"],
-      saison: ["ete"],
+      subReasons: ["economique"],
     });
 
-    expect(fork.regime).toEqual(["vegetarien"]);
-    expect(fork.saison).toEqual(["ete"]);
-    // Le label dérive le delta des cases cochées : le régime passe avant la saison.
-    expect(fork.versionLabel).toBe("végétarienne");
+    // Régime et saison ne se saisissent plus dans la modale : le fork reprend
+    // ceux de la source tels quels.
+    expect(fork.regime).toEqual(["omnivore"]);
+    expect(fork.saison).toEqual(["hiver"]);
+    expect(fork.versionLabel).toBe("économique");
 
     const untouched = await serverRecipe();
     expect(untouched.regime).toEqual(["omnivore"]);
     expect(untouched.saison).toEqual(["hiver"]);
-  });
-
-  it("adapter sans delta : la valeur héritée n'étiquette pas le fork", async () => {
-    await seedEvents([linkedEvent()]);
-    await seedRecipes([sourceRecipe({ regime: ["vegetarien"] })]);
-
-    const { fork } = await forkRecipeForEvent({
-      sourceRecipeId: TEST_RECIPE_ID,
-      eventId: TEST_EVENT_ID,
-      reason: "adapter",
-      regime: ["vegetarien", "sans-gluten"],
-    });
-
-    expect(fork.regime).toEqual(["vegetarien", "sans-gluten"]);
-    // `vegetarien` vient de la source, `sans-gluten` est le seul delta.
-    expect(fork.versionLabel).toBe("sans gluten");
   });
 
   it("label déjà porté par le même titre : suffixe de collision", async () => {

@@ -158,17 +158,19 @@ dictionnaire valeur → fragment vit dans ce module, source unique.
 | Choix | Fragment de label |
 | --- | --- |
 | raison `corriger` | `corrigée` — les motifs n'entrent jamais dans le label |
-| régime piloté coché | `végétarienne`, `végane`, `sans gluten` |
 | orientation cochée | `économique`, `simple`, `gourmande` |
-| saison cochée | `de printemps`, `d'été`, `d'automne`, `d'hiver` |
-| aucune case cochée | `variante` |
+| aucune orientation cochée | `variante` |
 
-- **Priorités** : régime > orientation > saison > `variante` ; entre plusieurs
-  valeurs d'une même famille (regimes, orientations), l'ordre du dictionnaire
-  tranche — le label ne dépend pas de l'ordre des clics.
-- **Delta seulement** : seules les cases cochées comptent ; le régime ou la
-  saison hérités de la source ne produisent jamais de fragment. Une valeur non
-  pilotée (`sans-lactose`, régime personnalisé) n'en produit pas non plus.
+- **Priorités** : orientation > `variante` ; entre plusieurs orientations,
+  l'ordre du dictionnaire tranche — le label ne dépend pas de l'ordre des clics.
+- **Delta seulement** : seules les cases cochées comptent, et les motifs de
+  correction n'entrent jamais dans le label. **Arbitrage du 18-11** : la modale
+  ne porte plus de case régime ni de case saison — le régime est dérivé des
+  ingrédients par la validation (un pré-remplissage ne survit pas à la première
+  sauvegarde), la saison s'édite dans la fiche. Le fork conserve régime et
+  saison de la source tels quels. Les anciens fragments « végétarienne »,
+  « d'été »… restent atteignables par renommage manuel du label, qui demeure
+  éditable.
 - **Unicité** : même titre + même label (casse et espaces de bord ignorés) →
   suffixe `-2`, `-3`… (`uniquifyVersionLabel` dans `recipe-version-label.ts`,
   source unique du suffixage). L'unicité est calculée côté client : deux
@@ -179,7 +181,7 @@ dictionnaire valeur → fragment vit dans ce module, source unique.
 
 Affichage : seules les orientations portent un **badge de version** — jamais la
 raison (`corriger` se lit dans le label « corrigée »), jamais régime ni saison
-(portés par le label ou par les badges standard de la fiche). Une orientation
+(portés par les badges standard de la fiche). Une orientation
 déjà présente dans le `versionLabel` n'est pas répétée ; le helper
 `deriveOrientationBadges` en est la source unique. La fiche originale signale
 d'une ligne discontinue « Une correction a été proposée — voir » la première

@@ -620,8 +620,6 @@
               eventId,
               reason: intent.selection.reason,
               subReasons: intent.selection.subReasons,
-              regime: intent.selection.regime,
-              saison: intent.selection.saison,
             }
           : { sourceRecipeId, eventId, reason: "corriger" },
       );
@@ -1686,8 +1684,6 @@
     onClose={closeForkModal}
     recipeTitle={forkRecipeTarget.title}
     eventName={currentEvent?.name ?? ""}
-    initialRegime={forkRecipeTarget.regime ?? null}
-    initialSaison={forkRecipeTarget.saison ?? null}
     existingFork={forkExisting}
     existingForkHref={forkExistingHref}
     existingVariants={forkVariants}

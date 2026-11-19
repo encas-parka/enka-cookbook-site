@@ -9,10 +9,7 @@
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
   import { linkRecipeToEvent } from "$lib/recipes/recipe-event-sharing";
-  import {
-    deltaValues,
-    deriveVersionLabel,
-  } from "$lib/recipes/recipe-version-derive";
+  import { deriveVersionLabel } from "$lib/recipes/recipe-version-derive";
   import {
     eventRecipesHref,
     readEventContextId,
@@ -68,10 +65,8 @@
     !sourceRecipeId || duplicationReason !== null,
   );
 
-  // Contexte de la source, capturé au chargement : valeurs héritées (delta du
-  // label), autres versions du groupe, propriété de la recette.
-  let sourceRegime = $state<string[]>([]);
-  let sourceSaison = $state<string[]>([]);
+  // Contexte de la source, capturé au chargement : autres versions du groupe
+  // et propriété de la recette (alertes de la modale).
   let sourceVariants = $state<ExistingVariantSummary[]>([]);
   let sourceOwnedByCurrentUser = $state(false);
   const sourceEditHref = $derived(
@@ -153,8 +148,6 @@
                 versionLabel: variant.versionLabel ?? null,
                 href: recipeHref(variant.id, eventContextId),
               }));
-            sourceRegime = [...(data.regime ?? [])];
-            sourceSaison = [...(data.saison ?? [])];
             sourceOwnedByCurrentUser =
               !!globalState.userId && data.createdBy === globalState.userId;
 
@@ -361,8 +354,8 @@
     if (!recipe) return;
 
     // La raison et les sous-raisons suivent la version ; le label est dérivé
-    // des choix cochés. Régime et saison du formulaire restent dérivés des
-    // ingrédients par la validation (pas de pré-remplissage ici).
+    // des orientations cochées. Régime et saison ne sont jamais saisis ici :
+    // le régime reste dérivé des ingrédients, la saison s'édite en fiche.
     recipe.forkReason = selection.reason;
     recipe.forkSubReasons = selection.subReasons.length
       ? [...selection.subReasons]
@@ -372,8 +365,6 @@
       title: recipe.title,
       reason: selection.reason,
       subReasons: selection.subReasons,
-      regime: deltaValues(selection.regime, sourceRegime),
-      saison: deltaValues(selection.saison, sourceSaison),
       existing: recipesStore.recipesIndex,
     });
   }
@@ -476,8 +467,6 @@
     isOpen={reasonModalOpen}
     onClose={cancelDuplication}
     recipeTitle={recipe.title}
-    initialRegime={sourceRegime}
-    initialSaison={sourceSaison}
     existingVariants={sourceVariants}
     {sourceOwnedByCurrentUser}
     editSourceHref={sourceEditHref}

@@ -12,9 +12,10 @@
  * Contrats épinglés :
  *  - aucune raison pré-sélectionnée, primaire désactivé tant que rien n'est choisi
  *  - chaque panneau est visible mais désactivé tant que sa raison n'est pas choisie
- *  - « Créer une variante » émet les objectifs et les pilotes régime/saison, les
- *    valeurs non pilotées restant attachées
+ *  - « Créer une variante » émet les orientations du groupe « Préciser (optionnel) »
+ *  - aucune case régime ni saison : le fork conserve les valeurs de la source
  *  - « Corriger une erreur » émet les motifs ; les deux familles ne coexistent pas
+ *  - la carte sélectionnée se distingue (anneau primaire, bordure marquée)
  *  - alerte variantes existantes : 3 fiches puis compteur, absente sans variante
  *  - alerte propriétaire : propriété de la source ET raison « corriger »
  *  - copies généralistes de la spec (raisons, intros) ; plus aucune note libre
@@ -103,6 +104,32 @@ describe("ForkReasonModal — choix conscient", () => {
     expect(target.querySelector("textarea")).toBeNull();
   });
 
+  it("la carte sélectionnée est marquée, les autres gardent une bordure discrète", () => {
+    const { target } = mountModal();
+
+    const card = (value: string) => {
+      const el = target.querySelector<HTMLElement>(`[data-reason="${value}"]`);
+      if (!el) throw new Error(`Carte ${value} introuvable`);
+      return el;
+    };
+
+    // Toutes les cartes portent l'ombre et la bordure marquée.
+    for (const value of ["adapter", "corriger"]) {
+      expect(card(value).classList.contains("shadow-sm")).toBe(true);
+      expect(card(value).classList.contains("border-base-content/20")).toBe(
+        true,
+      );
+      expect(card(value).classList.contains("ring-2")).toBe(false);
+    }
+
+    radio(target, "adapter").click();
+    flushSync();
+
+    expect(card("adapter").classList.contains("ring-2")).toBe(true);
+    expect(card("adapter").classList.contains("ring-primary/30")).toBe(true);
+    expect(card("corriger").classList.contains("ring-2")).toBe(false);
+  });
+
   it("choisir une raison active son panneau et désactive l'autre", () => {
     const { target } = mountModal();
 
@@ -143,19 +170,18 @@ describe("ForkReasonModal — choix conscient", () => {
 });
 
 describe("ForkReasonModal — intention émise", () => {
-  it("« Créer une variante » : objectifs et pilotes, valeurs non pilotées conservées", () => {
-    const { target, onConfirm } = mountModal({
-      initialRegime: ["vegetarien", "sans-lactose"],
-      initialSaison: ["ete"],
-    });
+  it("« Créer une variante » : groupe « Préciser (optionnel) », orientations seules", () => {
+    const { target, onConfirm } = mountModal();
 
     radio(target, "adapter").click();
     flushSync();
 
-    expect(checkbox(target, "vegetarien").checked).toBe(true);
-    expect(checkbox(target, "ete").checked).toBe(true);
+    // Régime et saison ne se saisissent plus ici (arbitrage du 18-11).
+    expect(target.querySelector('input[value="vegetarien"]')).toBeNull();
+    expect(target.querySelector('input[value="ete"]')).toBeNull();
+    expect(text(target)).toContain("Préciser (optionnel)");
+    expect(text(target)).not.toContain("Objectif");
 
-    checkbox(target, "vegan").click();
     checkbox(target, "economique").click();
     flushSync();
 
@@ -167,9 +193,6 @@ describe("ForkReasonModal — intention émise", () => {
       selection: {
         reason: "adapter",
         subReasons: ["economique"],
-        // `sans-lactose` n'est pas piloté par les cases : il reste attaché.
-        regime: ["sans-lactose", "vegetarien", "vegan"],
-        saison: ["ete"],
       },
     });
   });
@@ -195,8 +218,6 @@ describe("ForkReasonModal — intention émise", () => {
       selection: {
         reason: "corriger",
         subReasons: ["autre"],
-        regime: null,
-        saison: null,
       },
     });
   });

@@ -9,7 +9,9 @@
    * remplace le formulaire par une proposition de réutilisation.
    *
    * Aucune raison n'est pré-sélectionnée : le panneau de chaque raison est
-   * visible mais désactivé tant qu'elle n'est pas choisie.
+   * visible mais désactivé tant qu'elle n'est pas choisie. La modale ne touche
+   * jamais au régime ni à la saison : le régime est dérivé des ingrédients par
+   * la validation, la saison s'édite dans la fiche.
    */
   import { GitBranch, Info, TriangleAlert } from "@lucide/svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
@@ -19,15 +21,10 @@
   import type { RecipesForkSubReasonsOptions } from "$lib/types/pb";
   import type { RecettesForkReason } from "$lib/types/recipes.types";
   import {
-    ADAPTATION_REGIME_OPTIONS,
-    ADAPTATION_SAISON_OPTIONS,
     CORRECTION_MOTIF_OPTIONS,
     DISABLED_PANEL_HINT,
-    MANAGED_REGIME_VALUES,
-    MANAGED_SAISON_VALUES,
     ORIENTATION_OPTIONS,
     REASON_OPTIONS,
-    sameValueSet,
     type ExistingForkSummary,
     type ExistingVariantSummary,
     type ForkReasonIntent,
@@ -40,9 +37,6 @@
     recipeTitle?: string;
     /** Événement cible ; absent pour une duplication hors événement. */
     eventName?: string;
-    /** Régime/saison de la source, pré-cochés dans les options d'adaptation. */
-    initialRegime?: string[] | null;
-    initialSaison?: string[] | null;
     /** Version existante pour cet événement — proposée à la place du formulaire. */
     existingFork?: ExistingForkSummary | null;
     /** Lien vers la fiche de la version existante. */
@@ -69,8 +63,6 @@
     onClose,
     recipeTitle = "",
     eventName = "",
-    initialRegime = null,
-    initialSaison = null,
     existingFork = null,
     existingForkHref = "",
     existingVariants = [],
@@ -85,59 +77,13 @@
 
   // L'état initial est lu au montage : l'appelant remonte la modale à chaque
   // ouverture (une ouverture = un formulaire neuf).
-  // svelte-ignore state_referenced_locally
   let reason = $state<RecettesForkReason | null>(null);
-  // svelte-ignore state_referenced_locally
-  let selectedRegime = $state<string[]>(
-    (initialRegime ?? []).filter((value) => MANAGED_REGIME_VALUES.has(value)),
-  );
-  // svelte-ignore state_referenced_locally
-  let selectedSaison = $state<string[]>(
-    (initialSaison ?? []).filter((value) => MANAGED_SAISON_VALUES.has(value)),
-  );
   /** Sous-raisons cochées — une seule famille à la fois (reset au changement de raison). */
   let selectedSubReasons = $state<RecipesForkSubReasonsOptions[]>([]);
 
-  const isAdapter = $derived(reason === "adapter");
   const isCorrection = $derived(reason === "corriger");
 
-  // Les valeurs non pilotées par les cases restent attachées à la version.
-  const keptRegime = $derived(
-    (initialRegime ?? []).filter((value) => !MANAGED_REGIME_VALUES.has(value)),
-  );
-  const keptSaison = $derived(
-    (initialSaison ?? []).filter((value) => !MANAGED_SAISON_VALUES.has(value)),
-  );
-
-  const payloadRegime = $derived([
-    ...keptRegime,
-    ...ADAPTATION_REGIME_OPTIONS.map((option) => option.value).filter((value) =>
-      selectedRegime.includes(value),
-    ),
-  ]);
-  const payloadSaison = $derived([
-    ...keptSaison,
-    ...ADAPTATION_SAISON_OPTIONS.map((option) => option.value).filter((value) =>
-      selectedSaison.includes(value),
-    ),
-  ]);
-
-  const dirty = $derived(
-    reason !== null ||
-      selectedSubReasons.length > 0 ||
-      !sameValueSet(
-        selectedRegime,
-        (initialRegime ?? []).filter((value) =>
-          MANAGED_REGIME_VALUES.has(value),
-        ),
-      ) ||
-      !sameValueSet(
-        selectedSaison,
-        (initialSaison ?? []).filter((value) =>
-          MANAGED_SAISON_VALUES.has(value),
-        ),
-      ),
-  );
+  const dirty = $derived(reason !== null || selectedSubReasons.length > 0);
 
   const modalTitle = $derived(
     existingFork
@@ -162,10 +108,6 @@
 
   const showOwnerWarning = $derived(sourceOwnedByCurrentUser && isCorrection);
 
-  function toggleValue(list: string[], value: string, checked: boolean) {
-    return checked ? [...list, value] : list.filter((item) => item !== value);
-  }
-
   function toggleSubReason(
     value: RecipesForkSubReasonsOptions,
     checked: boolean,
@@ -185,6 +127,17 @@
     return active ? "" : "pointer-events-none opacity-50";
   }
 
+  /**
+   * Carte de raison : sur fond base-100, la bordure seule est trop discrète.
+   * Ombre légère et bordure marquée pour toutes, anneau primaire et fond teinté
+   * pour la carte sélectionnée — l'état doit être évident d'un coup d'œil.
+   */
+  function cardClass(active: boolean): string {
+    return active
+      ? "border-primary/40 bg-primary/5 ring-primary/30 ring-2"
+      : "border-base-content/20 bg-base-100";
+  }
+
   function handleConfirm() {
     if (submitting || checkingExisting) return;
 
@@ -200,8 +153,6 @@
       selection: {
         reason,
         subReasons: selectedSubReasons,
-        regime: isAdapter ? payloadRegime : null,
-        saison: isAdapter ? payloadSaison : null,
       },
     });
   }
@@ -292,12 +243,12 @@
           {#each REASON_OPTIONS as option (option.value)}
             {@const panelActive = reason === option.value}
             <div
-              class="rounded-box border-base-300 border"
+              class="rounded-box border shadow-sm {cardClass(panelActive)}"
               data-reason={option.value}
               data-active={panelActive}
             >
               <label
-                class="hover:bg-base-200 rounded-box flex cursor-pointer items-start gap-3 px-3 py-2"
+                class="rounded-box flex cursor-pointer items-start gap-3 px-3 py-2"
               >
                 <input
                   type="radio"
@@ -321,6 +272,12 @@
                   ? "variant-options"
                   : "correction-options"}
               >
+                <legend class="fieldset-legend">
+                  {option.value === "adapter"
+                    ? "Préciser (optionnel)"
+                    : "Motif"}
+                </legend>
+
                 {#if !panelActive}
                   <p class="text-base-content/60 mb-2 text-xs">
                     {DISABLED_PANEL_HINT}
@@ -328,49 +285,6 @@
                 {/if}
 
                 {#if option.value === "adapter"}
-                  <p class="mb-1 text-sm font-medium">Régime</p>
-                  <div class="flex flex-wrap gap-x-4 gap-y-2">
-                    {#each ADAPTATION_REGIME_OPTIONS as regimeOption (regimeOption.value)}
-                      <label class="flex cursor-pointer items-center gap-2">
-                        <input
-                          type="checkbox"
-                          class="checkbox checkbox-sm"
-                          value={regimeOption.value}
-                          checked={selectedRegime.includes(regimeOption.value)}
-                          onchange={(event) =>
-                            (selectedRegime = toggleValue(
-                              selectedRegime,
-                              regimeOption.value,
-                              event.currentTarget.checked,
-                            ))}
-                        />
-                        <span class="text-sm">{regimeOption.label}</span>
-                      </label>
-                    {/each}
-                  </div>
-
-                  <p class="mt-3 mb-1 text-sm font-medium">Saison</p>
-                  <div class="flex flex-wrap gap-x-4 gap-y-2">
-                    {#each ADAPTATION_SAISON_OPTIONS as saisonOption (saisonOption.value)}
-                      <label class="flex cursor-pointer items-center gap-2">
-                        <input
-                          type="checkbox"
-                          class="checkbox checkbox-sm"
-                          value={saisonOption.value}
-                          checked={selectedSaison.includes(saisonOption.value)}
-                          onchange={(event) =>
-                            (selectedSaison = toggleValue(
-                              selectedSaison,
-                              saisonOption.value,
-                              event.currentTarget.checked,
-                            ))}
-                        />
-                        <span class="text-sm">{saisonOption.label}</span>
-                      </label>
-                    {/each}
-                  </div>
-
-                  <p class="mt-3 mb-1 text-sm font-medium">Objectif</p>
                   <div class="flex flex-wrap gap-x-4 gap-y-2">
                     {#each ORIENTATION_OPTIONS as orientation (orientation.value)}
                       <label class="flex cursor-pointer items-center gap-2">
@@ -392,7 +306,6 @@
                     {/each}
                   </div>
                 {:else}
-                  <p class="mb-1 text-sm font-medium">Motif</p>
                   <div class="flex flex-wrap gap-x-4 gap-y-2">
                     {#each CORRECTION_MOTIF_OPTIONS as motif (motif.value)}
                       <label class="flex cursor-pointer items-center gap-2">

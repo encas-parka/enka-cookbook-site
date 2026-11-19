@@ -21,10 +21,7 @@ import {
   RecordReferencedError,
 } from "$lib/db-sync/pb-sync";
 import { assertRecipeUnlocked } from "$lib/recipes/recipe-locks";
-import {
-  deriveVersionLabel,
-  deltaValues,
-} from "$lib/recipes/recipe-version-derive";
+import { deriveVersionLabel } from "$lib/recipes/recipe-version-derive";
 import type { Recettes, RecipesForkSubReasonsOptions } from "$lib/types/pb";
 import type { EnrichedEvent } from "$lib/types/events.d";
 import type {
@@ -93,9 +90,6 @@ export interface ForkRecipeForEventInput {
   reason: RecettesForkReason;
   /** Sous-raisons cochées : orientations (`adapter`) ou motifs (`corriger`). */
   subReasons?: readonly RecipesForkSubReasonsOptions[] | null;
-  /** Pré-remplissage « adapter » — `undefined` conserve la valeur source. */
-  regime?: string[] | null;
-  saison?: string[] | null;
   /** Brouillon par défaut ; forcé à `true` si la source n'est pas testée. */
   draft?: boolean;
 }
@@ -223,23 +217,13 @@ export async function forkRecipeForEvent(
 
   const group = await recipesStore.getVariantGroup(source.id);
   const draft = source.check ? (input.draft ?? true) : true;
-  const adaptRegime =
-    input.reason === "adapter" && input.regime !== undefined
-      ? input.regime
-      : source.regime;
-  const adaptSaison =
-    input.reason === "adapter" && input.saison !== undefined
-      ? input.saison
-      : source.saison;
   const subReasons = input.subReasons?.length ? [...input.subReasons] : null;
-  // Le label ne décrit que le delta : les cases cochées qui ne viennent pas de
-  // la source (une case pré-cochée et laissée telle quelle n'étiquette rien).
+  // Le label ne décrit que le delta : les sous-raisons cochées dans la modale.
+  // Régime et saison n'y entrent pas — ils ne sont jamais saisis à la création.
   const versionLabel = deriveVersionLabel({
     title: source.title,
     reason: input.reason,
     subReasons,
-    regime: deltaValues(adaptRegime, source.regime),
-    saison: deltaValues(adaptSaison, source.saison),
     existing: group.variants,
   });
 
@@ -251,8 +235,10 @@ export async function forkRecipeForEvent(
     draft,
     typeR: source.typeR,
     categories: source.categories,
-    regime: adaptRegime,
-    saison: adaptSaison,
+    // Régime et saison ne sont jamais saisis à la création : le fork conserve
+    // les valeurs de la source telles quelles.
+    regime: source.regime,
+    saison: source.saison,
     publishedAt: source.publishedAt,
     materiel: source.materiel,
     prepAlt: source.prepAlt,

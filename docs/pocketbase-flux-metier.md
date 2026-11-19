@@ -245,6 +245,29 @@ de comparaison (« pour N couverts »). Le domaine est pur et centralisé dans
   silencieuse en liste sans diff, la liste et la navigation ne sont jamais
   bloquées.
 
+### Topologie de groupe et footer des cartes
+
+La topologie d'un groupe est un domaine pur : `recipe-variant-group.ts`
+(`collectVariantGroup`, port du parcours historique du store) — remontée à la
+racine via `rootRecipeId`, puis collecte des **enfants directs** de la racine
+(une chaîne de variante de variante n'agrège pas le niveau 2, comportement
+historique conservé). `RecipesStore.getVariantGroup` délègue et applique la
+visibilité : **un visiteur ne voit pas les variantes en brouillon**, même
+prédicat que la liste (`isVisibleToViewer`, `recipeUtils.ts`) ; la racine,
+ancrage du groupe, n'est jamais filtrée.
+
+Dans le catalogue (`RecipesListPage`), chaque `RecipeCard` porte un **footer
+pleine largeur** (`bg-base-300/50`, collé au bord bas de la carte) : nombre de
+variantes + `versionLabel` et badges d'orientation de chacune, lus en synchrone
+dans l'index (`summarizeVariantGroup`, sans fetch). Le clic déplie un panneau
+embarqué sous la carte (`RecipeVariants embedded` — sans chrome de carte ni
+titre, la bascule globale reste), monté paresseusement au premier dépliage puis
+conservé. La carte elle-même est un **lien étiré** : le `<a>` est un overlay
+`absolute` au-dessus du contenu statique, le footer et le panneau passent au-
+dessus (`z-10`), les titres flottants desktop sont `pointer-events-none` — plus
+de `<a>` englobant (HTML invalide pour des contrôles imbriqués). Le footer et
+le panneau ne rendent que si le groupe compte des variantes visibles.
+
 ## Le flux d'invitation RSVP : registre, visibilité, grant équipe
 
 Trois canaux cohabitent sur `events` pour la participation (décision :

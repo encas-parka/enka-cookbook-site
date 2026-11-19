@@ -202,7 +202,7 @@
   class="print:hidden"
 >
   {#snippet legendRight()}
-    <div
+    <span
       class="text-base-content/70 flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-sm"
     >
       {#if statsPending}
@@ -242,7 +242,7 @@
       {:else if readError === null}
         <span data-role="review-count">{reviewCount} avis</span>
       {/if}
-    </div>
+    </span>
   {/snippet}
 
   {#if statsUnavailable}

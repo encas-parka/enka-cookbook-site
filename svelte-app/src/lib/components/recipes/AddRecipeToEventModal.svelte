@@ -1,63 +1,124 @@
 <script lang="ts">
+  /**
+   * Geste unique « Ajouter à un événement » : la recette entre au menu de
+   * l'événement choisi (« mise de côté », sans date) et, pour l'auteur éditeur,
+   * une carte à choix permet d'accorder en plus le droit d'édition aux
+   * participants (consentement `eventIds`).
+   *
+   * Les deux capacités sont distinctes et gardent leur orchestration propre :
+   * `eventsStore.addRecipeToEvent` (menu seul, aucun droit) et
+   * `linkRecipeToEvent` (consentement + menu, verrous des deux faces,
+   * idempotent). Le modal ne réimplémente aucune des deux.
+   */
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
+  import ChoiceCard from "$lib/components/ui/ChoiceCard.svelte";
   import { CalendarPlus } from "@lucide/svelte";
   import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { describeActionError } from "$lib/utils/sync-error-messages";
+  import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
   import { ResourceLockedError } from "$lib/services/pb-locks";
+  import { linkRecipeToEvent } from "$lib/recipes/recipe-event-sharing";
   import type { EnrichedEvent } from "$lib/types/events.d";
+  import type { Recettes } from "$lib/types/pb";
   import type { RecettesTypeR } from "$lib/types/recipes.types";
 
   interface Props {
     isOpen: boolean;
     onClose: () => void;
     recipeId: string;
-    recipeTitle: string;
+    recipeTitle?: string;
     recipeTypeR: RecettesTypeR;
+    /** Événements vivants non déjà liés — filtrés par l'appelant. */
     events: EnrichedEvent[];
+    /** Auteur éditeur : seul lui peut accorder le droit aux participants. */
+    canLinkEvent?: boolean;
+    /** Lien posé : consentement `eventIds` + entrée de menu. */
+    onLinked?: (recipe: Recettes) => void;
   }
 
-  let { isOpen, onClose, recipeId, recipeTitle, recipeTypeR, events }: Props =
-    $props();
+  let {
+    isOpen,
+    onClose,
+    recipeId,
+    recipeTitle = "",
+    recipeTypeR,
+    events,
+    canLinkEvent = false,
+    onLinked = undefined,
+  }: Props = $props();
 
   let selectedEventId = $state("");
+  let shareWithEvent = $state(false);
   let isSubmitting = $state(false);
 
-  // Réinitialiser la sélection quand le modal s'ouvre
+  // Réinitialisation à l'ouverture seulement : un rafraîchissement du store
+  // pendant que le modal est ouvert ne doit ni changer la sélection ni
+  // décocher le consentement.
+  let wasOpen = false;
+
   $effect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpen) {
       selectedEventId = events[0]?.id ?? "";
+      shareWithEvent = false;
     }
+    wasOpen = isOpen;
   });
 
   async function handleConfirm() {
     if (!allowWrite()) return;
     if (!selectedEventId) return;
+
+    const event = events.find((e) => e.id === selectedEventId);
+    const eventName = event?.name ?? "l'événement";
+    const granting = shareWithEvent && canLinkEvent;
     isSubmitting = true;
 
     try {
-      const event = events.find((e) => e.id === selectedEventId);
-      const eventName = event?.name ?? "l'événement";
-
-      await toastService.track(
-        eventsStore.addRecipeToEvent(selectedEventId, recipeId, recipeTypeR),
-        {
-          loading: "Ajout en cours...",
-          success: `Recette ajoutée à ${eventName}`,
-          error: (err) =>
-            err instanceof ResourceLockedError
-              ? `Événement en cours d'édition par ${err.holderName} — réessayez dans un instant`
-              : describeActionError(err),
-        },
-      );
+      if (granting) {
+        const result = await toastService.track(
+          linkRecipeToEvent({
+            recipeId,
+            eventId: selectedEventId,
+            typeR: recipeTypeR,
+          }),
+          {
+            loading: "Lien en cours...",
+            success:
+              "Événement lié : ses participants peuvent désormais modifier cette recette.",
+            error: (err) =>
+              err instanceof ResourceLockedError
+                ? `Événement en cours d'édition par ${err.holderName} — réessayez dans un instant`
+                : describeActionError(err),
+          },
+        );
+        onLinked?.(result.recipe);
+      } else {
+        await toastService.track(
+          eventsStore.addRecipeToEvent(selectedEventId, recipeId, recipeTypeR),
+          {
+            loading: "Ajout en cours...",
+            success: `Recette ajoutée à ${eventName}`,
+            error: (err) =>
+              err instanceof ResourceLockedError
+                ? `Événement en cours d'édition par ${err.holderName} — réessayez dans un instant`
+                : describeActionError(err),
+          },
+        );
+      }
       onClose();
-    } catch {
-      // Géré par toastService
+    } catch (error) {
+      // Perte d'accès en écriture : silencieux (ADR 0009, copie locale
+      // conservée). Le canal d'erreur ne s'arme que sur un refus de droits
+      // du lien, jamais sur l'écriture de menu.
+      if (granting && error instanceof RecordWriteDeniedError) {
+        console.warn("[AddRecipeToEventModal] Lien refusé (droits):", error);
+      }
     } finally {
       isSubmitting = false;
     }
@@ -68,9 +129,9 @@
   <ModalHeader title="Ajouter à un événement" {onClose} />
   <ModalContent>
     <p class="text-base-content/70 mb-4 text-sm">
-      Ajouter <span class="font-semibold">{recipeTitle}</span> à un événement à venir.
-      La recette sera mise de côté sans date — vous pourrez lui attribuer un repas
-      depuis la page de l'événement.
+      Ajouter <span class="font-semibold">{recipeTitle || "cette recette"}</span
+      > à un événement à venir. La recette sera mise de côté sans date — vous pourrez
+      lui attribuer un repas depuis la page de l'événement.
     </p>
 
     <fieldset class="fieldset">
@@ -107,6 +168,18 @@
         {/each}
       </div>
     </fieldset>
+
+    {#if canLinkEvent}
+      <div class="mt-4" data-role="share-option">
+        <ChoiceCard
+          tone="primary"
+          checked={shareWithEvent}
+          onchange={(checked) => (shareWithEvent = checked)}
+          title="Permettre aux participants de cet événement de modifier la recette"
+          hint="Les participants pourront modifier cette recette ; elle sera aussi ajoutée au menu de l'événement, sans date. Décochée, la recette est seulement mise de côté : aucun droit n'est accordé."
+        />
+      </div>
+    {/if}
   </ModalContent>
   <ModalFooter>
     <button class="btn btn-ghost" onclick={onClose} disabled={isSubmitting}>
@@ -116,6 +189,7 @@
       class="btn btn-primary"
       onclick={handleConfirm}
       disabled={!selectedEventId || isSubmitting}
+      data-action="confirm-add-event"
     >
       {#if isSubmitting}
         <span class="loading loading-xs loading-spinner"></span>

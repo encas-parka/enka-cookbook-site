@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Section « Qui peut modifier » — auteur, collaborateurs et événements liés.
+   * Section « Partage et modifications » — éditeurs et événements liés.
    *
    * Le droit d'édition est porté par trois sources (miroir de l'`updateRule`) :
    * l'auteur, `permissionWrite`, et les participants des événements liés
@@ -37,6 +37,7 @@
   import { ResourceLockedError } from "$lib/services/pb-locks";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { fade } from "svelte/transition";
+  import type { Snippet } from "svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
@@ -61,6 +62,11 @@
     currentUserCanEdit?: boolean | null;
     /** Retrait orchestré par la page (refus/message décidés par elle). */
     onUnlinkEvent?: (eventId: string) => void | Promise<void>;
+    /**
+     * Historique monté par la page : rendu en pleine largeur sous filet, dans
+     * le même fieldset (la gouvernance se lit d'un bloc).
+     */
+    history?: Snippet;
   }
 
   let {
@@ -74,6 +80,7 @@
     isAuthor = false,
     currentUserCanEdit = null,
     onUnlinkEvent = undefined,
+    history = undefined,
   }: Props = $props();
 
   // État local
@@ -294,21 +301,20 @@
 
 <Fieldset
   iconComponent={Users}
-  legend="Qui peut modifier"
+  legend="Partage et modifications"
   section="recipe-sharing"
+  bgClass="bg-base-100/80"
 >
   <div class="space-y-4">
-    <div
-      class="alert border-info/20 alert-soft alert-info max-md:alert-vertical text-sm"
-    >
-      <Info class="size-5" />
+    <div class="alert alert-soft alert-info py-2 text-sm">
+      <Info class="size-4" />
       <span>
-        L'auteur·ice et les personnes listées ici peuvent modifier cette
-        recette. Les participants des événements liés le peuvent aussi.
+        L'auteur·ice et les personnes listées dans « Éditeurs » peuvent modifier
+        cette recette ; les participants des événements liés aussi.
         {#if createdBy}
-          Seul l'auteur·ice gère cette liste.
+          Seul l'auteur·ice gère ces listes.
         {:else}
-          Sans auteur, cette liste ne peut plus être modifiée.
+          Sans auteur, ces listes ne peuvent plus être modifiées.
         {/if}
       </span>
     </div>
@@ -324,117 +330,131 @@
       </p>
     {/if}
 
-    <div class="flex flex-wrap gap-2" data-role="sharing-contributors">
-      <!-- Propriétaire -->
-      <div class="badge badge-soft badge-lg badge-info gap-2 p-4">
-        <Lock size={16} />
-        {#if createdBy}
-          <span>{memberNames[createdBy] || "Auteur"}</span>
-          <div class="badge badge-info badge-xs">Auteur·e</div>
-        {:else}
-          <span>Sans auteur·e</span>
-        {/if}
-      </div>
+    <div class="grid gap-4 {showEvents ? 'md:grid-cols-2' : ''}">
+      <div class="space-y-2" data-role="sharing-editors">
+        <h3 class="text-sm font-medium">Éditeurs</h3>
+        <div class="flex flex-wrap gap-2" data-role="sharing-contributors">
+          <!-- Propriétaire -->
+          <div class="badge badge-soft badge-lg badge-info gap-2 p-4">
+            <Lock size={16} />
+            {#if createdBy}
+              <span>{memberNames[createdBy] || "Auteur"}</span>
+              <div class="badge badge-info badge-xs">Auteur·e</div>
+            {:else}
+              <span>Sans auteur·e</span>
+            {/if}
+          </div>
 
-      <!-- Autres collaborateurs -->
-      {#each (permissionWrite || []).filter((id) => createdBy !== undefined && id !== createdBy) as contributorId}
-        <div
-          class="badge badge-soft badge-lg gap-2 p-4"
-          transition:fade={{ duration: 200 }}
-        >
-          <span>{memberNames[contributorId] || contributorId}</span>
+          <!-- Autres collaborateurs -->
+          {#each (permissionWrite || []).filter((id) => createdBy !== undefined && id !== createdBy) as contributorId}
+            <div
+              class="badge badge-soft badge-lg gap-2 p-4"
+              transition:fade={{ duration: 200 }}
+            >
+              <span>{memberNames[contributorId] || contributorId}</span>
+              {#if canManageSharing}
+                <button
+                  class="btn btn-circle btn-ghost btn-error btn-xs ms-2"
+                  onclick={() => removeContributor(contributorId)}
+                  title="Retirer les droits"
+                >
+                  <X class="size-4" />
+                </button>
+              {/if}
+            </div>
+          {/each}
+
           {#if canManageSharing}
             <button
-              class="btn btn-circle btn-ghost btn-error btn-xs ms-2"
-              onclick={() => removeContributor(contributorId)}
-              title="Retirer les droits"
+              class="btn btn-outline btn-primary btn-sm ms-4"
+              onclick={() => (showInviteModal = true)}
+              title="Gérer les collaborateurs"
             >
-              <X class="size-4" />
+              <UserPlus size={18} />
+              Ajouter des contributeur·ices
             </button>
           {/if}
         </div>
-      {/each}
+      </div>
 
-      {#if canManageSharing}
-        <button
-          class="btn btn-outline btn-primary btn-sm ms-4"
-          onclick={() => (showInviteModal = true)}
-          title="Gérer les collaborateurs"
-        >
-          <UserPlus size={18} />
-          Ajouter des contributeur·ices
-        </button>
+      {#if showEvents}
+        <div class="space-y-2" data-role="sharing-events">
+          <h3 class="text-sm font-medium">Événements liés</h3>
+
+          {#if linkedEvents.length === 0}
+            <p class="text-base-content/60 text-sm">
+              Aucun événement lié : seules les personnes ci-dessus peuvent
+              modifier cette recette.
+            </p>
+          {:else}
+            <div class="flex flex-wrap gap-2">
+              {#each linkedEvents as link (link.id)}
+                <div
+                  class="badge badge-soft badge-lg gap-2 p-4"
+                  data-event-id={link.id}
+                >
+                  <CalendarDays size={14} />
+                  <span class={link.event ? "" : "italic opacity-70"}>
+                    {link.event?.name ?? "Événement non consultable"}
+                  </span>
+                  {#if isAuthor && onUnlinkEvent}
+                    <button
+                      class="btn btn-circle btn-ghost btn-error btn-xs ms-2"
+                      onclick={() => requestUnlink(link.id)}
+                      disabled={unlinking}
+                      aria-label="Retirer l'événement {link.event?.name ??
+                        'non consultable'}"
+                      data-action="unlink-event"
+                    >
+                      <X class="size-4" />
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+            <p class="text-base-content/60 text-xs">
+              Les participants de ces événements peuvent modifier la recette.
+              Ils ne peuvent pas modifier cette liste.
+            </p>
+          {/if}
+
+          {#if canLinkEvent && linkableEvents.length > 0}
+            <div
+              class="flex flex-wrap items-center gap-2"
+              data-role="link-event"
+            >
+              <select
+                class="select select-sm max-w-60"
+                bind:value={linkEventId}
+                aria-label="Événement à lier"
+              >
+                <option value="" disabled>Choisir un événement…</option>
+                {#each linkableEvents as event (event.id)}
+                  <option value={event.id}>{event.name}</option>
+                {/each}
+              </select>
+              <button
+                class="btn btn-outline btn-primary btn-sm"
+                onclick={linkSelectedEvent}
+                disabled={!linkEventId || linking}
+                data-action="link-event"
+              >
+                {#if linking}
+                  <span class="loading loading-xs loading-spinner"></span>
+                {:else}
+                  <CalendarPlus size={16} />
+                {/if}
+                Lier à un événement
+              </button>
+            </div>
+          {/if}
+        </div>
       {/if}
     </div>
 
-    {#if showEvents}
-      <div class="space-y-2" data-role="sharing-events">
-        <h3 class="text-sm font-medium">Événements liés</h3>
-
-        {#if linkedEvents.length === 0}
-          <p class="text-base-content/60 text-sm">
-            Aucun événement lié : seules les personnes ci-dessus peuvent
-            modifier cette recette.
-          </p>
-        {:else}
-          <div class="flex flex-wrap gap-2">
-            {#each linkedEvents as link (link.id)}
-              <div
-                class="badge badge-soft badge-lg gap-2 p-4"
-                data-event-id={link.id}
-              >
-                <CalendarDays size={14} />
-                <span class={link.event ? "" : "italic opacity-70"}>
-                  {link.event?.name ?? "Événement non consultable"}
-                </span>
-                {#if isAuthor && onUnlinkEvent}
-                  <button
-                    class="btn btn-circle btn-ghost btn-error btn-xs ms-2"
-                    onclick={() => requestUnlink(link.id)}
-                    disabled={unlinking}
-                    aria-label="Retirer l'événement {link.event?.name ??
-                      'non consultable'}"
-                    data-action="unlink-event"
-                  >
-                    <X class="size-4" />
-                  </button>
-                {/if}
-              </div>
-            {/each}
-          </div>
-          <p class="text-base-content/60 text-xs">
-            Les participants de ces événements peuvent modifier la recette. Ils
-            ne peuvent pas modifier cette liste.
-          </p>
-        {/if}
-
-        {#if canLinkEvent && linkableEvents.length > 0}
-          <div class="flex flex-wrap items-center gap-2" data-role="link-event">
-            <select
-              class="select select-sm max-w-60"
-              bind:value={linkEventId}
-              aria-label="Événement à lier"
-            >
-              <option value="" disabled>Choisir un événement…</option>
-              {#each linkableEvents as event (event.id)}
-                <option value={event.id}>{event.name}</option>
-              {/each}
-            </select>
-            <button
-              class="btn btn-outline btn-primary btn-sm"
-              onclick={linkSelectedEvent}
-              disabled={!linkEventId || linking}
-              data-action="link-event"
-            >
-              {#if linking}
-                <span class="loading loading-xs loading-spinner"></span>
-              {:else}
-                <CalendarPlus size={16} />
-              {/if}
-              Lier à un événement
-            </button>
-          </div>
-        {/if}
+    {#if history}
+      <div class="border-line border-t pt-4">
+        {@render history()}
       </div>
     {/if}
   </div>

@@ -199,7 +199,7 @@
   iconComponent={MessageSquare}
   section="recipe-reviews"
   bgClass="bg-base-100/80"
-  class="my-8 print:hidden"
+  class="print:hidden"
 >
   {#snippet legendRight()}
     <div

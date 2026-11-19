@@ -240,7 +240,7 @@
   {/if}
 {/snippet}
 
-<PageContent width="wide">
+<PageContent width="wide" class="lg:pr-16">
   <div in:fade>
     {#if eventContextId}
       <div class="print:hidden">
@@ -488,65 +488,67 @@
         </div>
       </div>
 
-      <!-- Variantes de la recette -->
-      {#if recipeId}
-        <div class="mt-8 print:hidden">
-          <RecipeVariants {recipeId} />
-        </div>
-      {/if}
+      <div class="mt-8 grid gap-6 lg:grid-cols-5">
+        <!-- Colonne contenu : variantes, avis, alternatives -->
+        <div class="space-y-8 lg:col-span-3">
+          {#if recipeId}
+            <div class="print:hidden">
+              <RecipeVariants {recipeId} />
+            </div>
+          {/if}
 
-      <!-- Qui peut modifier : auteur, collaborateurs, événements liés -->
-      {#if globalState.isAuthenticated}
-        <div class="mt-8 print:hidden">
-          <RecipePermissionsManager
-            readOnly
-            createdBy={recipeDetails.createdBy ?? undefined}
+          <!-- Avis et notes (masqués à l'impression) -->
+          <RecipeReviewsSection
             recipeId={recipeDetails.id}
-            permissionWrite={recipeDetails.permissionWrite}
-            bind:eventIds={recipeDetails.eventIds}
-            isAuthor={recipeDetails.createdBy === globalState.userId}
-            {canEdit}
-            currentUserCanEdit={canEdit}
-            onUnlinkEvent={handleUnlinkEvent}
+            recipeAuthorId={recipeDetails.createdBy}
+          />
+
+          <!-- Préparations alternatives (prepAlt → recettes liées) -->
+          <RecipeAlternatives
+            alternatives={(recipeDetails.prepAlt ?? []).map((id) => ({
+              recetteAlt: id,
+            }))}
+            recipesIndex={recipesIndexMap}
           />
         </div>
 
-        <!-- Historique attribué et revert (lecture à la demande) -->
-        <RecipeHistorySection
-          recipeId={recipeDetails.id}
-          canRevert={canEdit}
-          onReverted={refreshRecipe}
-        />
-      {/if}
+        <!-- Colonne gouvernance : partage, historique, ajout à un événement -->
+        {#if globalState.isAuthenticated}
+          <div class="space-y-6 lg:col-span-2 print:hidden">
+            <RecipePermissionsManager
+              readOnly
+              createdBy={recipeDetails.createdBy ?? undefined}
+              recipeId={recipeDetails.id}
+              permissionWrite={recipeDetails.permissionWrite}
+              bind:eventIds={recipeDetails.eventIds}
+              isAuthor={recipeDetails.createdBy === globalState.userId}
+              {canEdit}
+              currentUserCanEdit={canEdit}
+              onUnlinkEvent={handleUnlinkEvent}
+            >
+              {#snippet history()}
+                <RecipeHistorySection
+                  recipeId={recipeDetails!.id}
+                  canRevert={canEdit}
+                  onReverted={refreshRecipe}
+                />
+              {/snippet}
+            </RecipePermissionsManager>
 
-      <!-- Avis et notes (masqués à l'impression) -->
-      <RecipeReviewsSection
-        recipeId={recipeDetails.id}
-        recipeAuthorId={recipeDetails.createdBy}
-      />
-
-      <!-- Préparations alternatives (prepAlt → recettes liées) -->
-      <div class="mt-8">
-        <RecipeAlternatives
-          alternatives={(recipeDetails.prepAlt ?? []).map((id) => ({
-            recetteAlt: id,
-          }))}
-          recipesIndex={recipesIndexMap}
-        />
+            {#if upcomingEvents.length > 0}
+              <div>
+                <button
+                  class="btn btn-outline btn-primary btn-sm"
+                  onclick={() => (showAddToEventModal = true)}
+                >
+                  <CalendarPlus class="h-4 w-4" />
+                  Ajouter à un événement
+                </button>
+              </div>
+            {/if}
+          </div>
+        {/if}
       </div>
-
-      <!-- Bouton Ajouter à un événement -->
-      {#if globalState.isAuthenticated && upcomingEvents.length > 0}
-        <div class="mt-6 print:hidden">
-          <button
-            class="btn btn-outline btn-primary btn-sm"
-            onclick={() => (showAddToEventModal = true)}
-          >
-            <CalendarPlus class="h-4 w-4" />
-            Ajouter à un événement
-          </button>
-        </div>
-      {/if}
 
       <!-- Métadonnées -->
       {#if globalState.isAuthenticated}

@@ -421,12 +421,10 @@
                   </p>
                   {#if diff.added.length > 0}
                     <div
-                      class="bg-success/10 mt-1 flex flex-wrap items-center gap-1 p-1"
+                      class="bg-success/5 mt-1 flex flex-wrap items-center gap-1 p-1"
                       data-diff-zone="added"
                     >
-                      <span
-                        class="text-success flex gap-1 text-sm font-semibold"
-                      >
+                      <span class="text-success flex gap-1 text-sm font-medium">
                         <CirclePlus class="size-4" aria-hidden="true" />
                         En plus · {diff.added.length}
                       </span>
@@ -442,11 +440,11 @@
                   {/if}
                   {#if diff.removed.length > 0}
                     <div
-                      class="bg-error/10 mt-1 flex flex-wrap items-center gap-1 rounded p-1"
+                      class="bg-error/5 mt-1 flex flex-wrap items-center gap-1 rounded p-1"
                       data-diff-zone="removed"
                     >
                       <span
-                        class="text-error flex items-center gap-1 text-sm font-semibold"
+                        class="text-error flex items-center gap-1 text-sm font-medium"
                       >
                         <CircleMinus class="inline size-4" aria-hidden="true" />
                         En moins · {diff.removed.length}
@@ -467,7 +465,7 @@
                       data-diff-zone="changed"
                     >
                       <span
-                        class="text-neutral/80 flex gap-1 text-sm font-semibold"
+                        class="text-neutral/80 flex gap-1 text-sm font-medium"
                       >
                         <ArrowUpDown class="size-4" aria-hidden="true" />
                         Quantités ajustées · {diff.changed.length}

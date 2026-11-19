@@ -19,31 +19,41 @@
 
 <div class="flex flex-wrap justify-start gap-2 font-medium">
   <!-- Repas -->
-  <div class="badge badge-soft badge-lg badge-primary flex items-center gap-2">
+  <div
+    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+  >
     <CalendarDays class="h-4 w-4" />
     <span>{stats.mealsCount} Repas</span>
   </div>
 
   <!-- Couverts -->
-  <div class="badge badge-soft badge-lg badge-primary flex items-center gap-2">
+  <div
+    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+  >
     <Utensils class="h-4 w-4" />
     <span>{stats.totalGuests} Couverts</span>
   </div>
 
   <!-- Recettes -->
-  <div class="badge badge-soft badge-lg badge-primary flex items-center gap-2">
+  <div
+    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+  >
     <CookingPot class="h-4 w-4" />
     <span>{stats.totalRecipes} Recettes</span>
   </div>
 
   <!-- Ingrédients -->
-  <div class="badge badge-soft badge-lg badge-primary flex items-center gap-2">
+  <div
+    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+  >
     <ShoppingCart class="h-4 w-4" />
     <span>{stats.totalIngredients} Ingrédients</span>
   </div>
 
   <!-- Contributeurs -->
-  <div class="badge badge-soft badge-lg badge-primary flex items-center gap-2">
+  <div
+    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+  >
     <Users class="h-4 w-4" />
     <span>{stats.contributorsStats.accepted} Participant·es</span>
   </div>

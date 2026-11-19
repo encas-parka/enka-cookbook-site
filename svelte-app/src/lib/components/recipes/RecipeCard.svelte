@@ -289,7 +289,7 @@
       </span>
       {#each variantSummary.variants as variant (variant.id)}
         {#if variant.versionLabel}
-          <span class="badge badge-soft badge-xs">{variant.versionLabel}</span>
+          <span class="badge badge-soft badge-sm">{variant.versionLabel}</span>
         {/if}
         {#each deriveOrientationBadges(variant) as badge (badge.value)}
           <span

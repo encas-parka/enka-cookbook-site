@@ -1314,7 +1314,7 @@
                     class="btn btn-sm justify-start {urlFilter.mealDate ===
                       'undated' && !urlFilter.recipeUuid
                       ? 'btn-accent'
-                      : 'btn-ghost'}"
+                      : 'btn-soft btn-warning'}"
                     onclick={() => {
                       if (
                         urlFilter.mealDate === "undated" &&
@@ -1347,7 +1347,7 @@
                               class="btn btn-sm mb-1 ml-4 justify-start {urlFilter.recipeUuid ===
                               mealRecipe.recipeUuid
                                 ? 'btn-accent'
-                                : 'btn-ghost'}"
+                                : 'btn-soft btn-warning'}"
                               onclick={() => {
                                 if (
                                   urlFilter.recipeUuid === mealRecipe.recipeUuid

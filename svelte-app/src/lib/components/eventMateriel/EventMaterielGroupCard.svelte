@@ -77,7 +77,7 @@
 </script>
 
 <div
-  class="card border-base-200 bg-base-100 card-xs border shadow-sm"
+  class="card border-line bg-base-100 card-xs border shadow-sm"
   data-materiel-group={header.id}
 >
   <div class="card-body">

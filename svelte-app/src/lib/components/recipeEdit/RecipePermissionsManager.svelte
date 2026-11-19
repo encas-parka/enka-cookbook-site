@@ -299,9 +299,9 @@
 >
   <div class="space-y-4">
     <div
-      class="alert border-info/20 alert-soft alert-info max-md:alert-vertical text-xs"
+      class="alert border-info/20 alert-soft alert-info max-md:alert-vertical text-sm"
     >
-      <Info class="size-4" />
+      <Info class="size-5" />
       <span>
         L'auteur·ice et les personnes listées ici peuvent modifier cette
         recette. Les participants des événements liés le peuvent aussi.
@@ -327,12 +327,12 @@
     <div class="flex flex-wrap gap-2" data-role="sharing-contributors">
       <!-- Propriétaire -->
       <div class="badge badge-soft badge-lg badge-info gap-2 p-4">
-        <Lock size={14} />
+        <Lock size={16} />
         {#if createdBy}
           <span>{memberNames[createdBy] || "Auteur"}</span>
-          <div class="badge badge-xs">Auteur</div>
+          <div class="badge badge-info badge-xs">Auteur·e</div>
         {:else}
-          <span>Sans auteur</span>
+          <span>Sans auteur·e</span>
         {/if}
       </div>
 

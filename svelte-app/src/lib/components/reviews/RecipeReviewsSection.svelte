@@ -193,7 +193,10 @@
   }
 </script>
 
-<section class="my-12 print:hidden" data-section="recipe-reviews">
+<section
+  class="rounded-box bg-base-100/80 border-line my-12 p-4 shadow-sm print:hidden"
+  data-section="recipe-reviews"
+>
   <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
     <h2 class="text-primary flex items-center gap-2 text-xl font-semibold">
       <MessageSquare class="size-5" />

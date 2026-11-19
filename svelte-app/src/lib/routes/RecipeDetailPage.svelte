@@ -365,7 +365,7 @@
         {/if}
 
         <!-- badge info -->
-        <div class="border-base-300 mb-6 border-b py-4 print:mb-1 print:pb-2">
+        <div class="border-line mb-6 border-b py-4 print:mb-1 print:pb-2">
           <div
             class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
           >
@@ -483,6 +483,13 @@
       </div>
     </div>
 
+    <!-- Variantes de la recette -->
+    {#if recipeId}
+      <div class="mt-8 print:hidden">
+        <RecipeVariants {recipeId} />
+      </div>
+    {/if}
+
     <!-- Qui peut modifier : auteur, collaborateurs, événements liés -->
     {#if globalState.isAuthenticated}
       <div class="mt-8 print:hidden">
@@ -536,12 +543,6 @@
       </div>
     {/if}
 
-    <!-- Variantes de la recette -->
-    {#if recipeId}
-      <div class="mt-8 print:hidden">
-        <RecipeVariants {recipeId} />
-      </div>
-    {/if}
     <!-- Métadonnées -->
     {#if globalState.isAuthenticated}
       <RecipeMetadata

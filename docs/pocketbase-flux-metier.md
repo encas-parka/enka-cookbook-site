@@ -196,6 +196,20 @@ déjà présente dans le `versionLabel` n'est pas répétée ; le helper
 d'une ligne discontinue « Une correction a été proposée — voir » la première
 variante `forkReason = corriger` du groupe (boucle qualité pull, V1).
 
+Identité visible : dans les surfaces d'événement et produits, une recette
+s'affiche `titre — libellé` — séparateur canonique
+`RECIPE_DISPLAY_NAME_SEPARATOR` (tiret cadratin espacé, choisi parce que les
+labels historiques contiennent déjà ` - `), composé par la source unique
+`recipeDisplayName` (`recipe-version-label.ts`) ; aucune surface ne
+recompose la chaîne. Quand la place manque, le titre prime : le libellé est
+la partie sacrifiée, le nom accessible et les infobulles portent l'identité
+complète. Le poster imprimé reste au titre seul (surface stylée à nom
+éditable). Côté produits, le nom est composé à l'enrichissement —
+`processMeal` pose `recipeDisplayName(recette)` dans `RecipeOccurrence.r`
+et les surfaces produits lisent `r` tel quel — puis persisté dans la table
+locale `productNeeds` : les rows déjà en cache gardent l'ancien nom jusqu'au
+prochain recalcul naturel (staleness acceptée, aucune invalidation forcée).
+
 ## Diff d'ingrédients entre variantes
 
 Chaque ligne de variantes (`RecipeVariants.svelte`, monté sur la fiche et la

@@ -61,6 +61,8 @@ vi.mock("$lib/stores/EventsStore.svelte", () => ({
 
 const linkMock = vi.hoisted(() => vi.fn());
 
+// Le manager ne lie plus directement : le modal monté reste la référence de
+// la double orchestration (suite dédiée) — le mock garde le graphe contrôlé.
 vi.mock("$lib/recipes/recipe-event-sharing", () => ({
   linkRecipeToEvent: linkMock,
 }));
@@ -81,12 +83,7 @@ vi.mock("$lib/services/toast.service.svelte", async () => {
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
-import {
-  mountSvelte,
-  cleanupSvelte,
-  getByText,
-  setSelectValue,
-} from "$lib/test/mount-svelte";
+import { mountSvelte, cleanupSvelte, getByText } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { bindableProps } from "$lib/test/bindable-props.svelte";
 import RecipePermissionsManager from "../RecipePermissionsManager.svelte";
@@ -131,6 +128,15 @@ function text(target: HTMLElement): string {
 
 function shareChip(target: HTMLElement): HTMLElement | null {
   return target.querySelector<HTMLElement>('[data-role="event-share-chip"]');
+}
+
+function openAddEvent(target: HTMLElement): void {
+  const button = target.querySelector<HTMLElement>(
+    '[data-action="open-add-event"]',
+  );
+  if (!button) throw new Error("Point d'entrée du geste d'ajout introuvable");
+  button.click();
+  flushSync();
 }
 
 beforeEach(() => {
@@ -225,63 +231,44 @@ describe("RecipePermissionsManager — qui peut modifier", () => {
   it("non-auteur : aucun contrôle de gestion du partage en lecture", () => {
     const { target } = mountSection({ isAuthor: false });
 
-    expect(target.querySelector('[data-role="link-event"]')).toBeNull();
+    expect(
+      target.querySelector('[data-action="open-add-event"]'),
+    ).not.toBeNull();
     expect(text(target)).not.toContain("Ajouter des contributeur·ices");
     expect(
       target.querySelectorAll('button[title="Retirer les droits"]'),
     ).toHaveLength(0);
   });
 
-  it("auteur : lie la recette à un event en cours ou à venir", async () => {
-    linkMock.mockResolvedValue({
-      recipe: {
-        id: RECIPE_ID,
-        eventIds: [EVENT_VISIBLE, EVENT_OTHER, EVENT_HIDDEN, EVENT_LINKABLE],
-      },
-      menuAdded: true,
-    });
-    const { target, holder } = mountSection();
+  it("le point d'entrée du bloc ouvre le modal d'ajout, carte de partage comprise", () => {
+    const { target } = mountSection();
 
-    const select = target.querySelector<HTMLSelectElement>(
-      '[data-role="link-event"] select',
-    );
-    if (!select) throw new Error("Sélecteur d'événement introuvable");
-    setSelectValue(select, EVENT_LINKABLE);
+    openAddEvent(target);
 
-    const button = target.querySelector<HTMLElement>(
-      '[data-action="link-event"]',
-    );
-    if (!button) throw new Error("Action de lien introuvable");
-    button.click();
-    flushSync();
-
-    await waitForCondition(
-      () => linkMock.mock.calls.length === 1,
-      "le lien est déclenché",
-      200,
-      flushSync,
-    );
-    expect(linkMock).toHaveBeenCalledWith({
-      recipeId: RECIPE_ID,
-      eventId: EVENT_LINKABLE,
-    });
-
-    await waitForCondition(
-      () =>
-        (holder.eventIds as string[] | null)?.includes(EVENT_LINKABLE) === true,
-      "les chips eventIds sont mises à jour",
-      200,
-      flushSync,
-    );
+    expect(target.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(text(target)).toContain("Ajouter à un événement");
+    expect(target.querySelector('[data-role="choice-card"]')).not.toBeNull();
   });
 
-  it("mode lecture : pas de gestion des collaborateurs, retrait d'event conservé", () => {
+  it("non-auteur : point d'entrée conservé (menu seul), carte de partage absente", () => {
+    const { target } = mountSection({ isAuthor: false });
+
+    openAddEvent(target);
+
+    expect(target.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(target.querySelector('[data-role="choice-card"]')).toBeNull();
+  });
+
+  it("mode lecture : pas de gestion des collaborateurs, retrait d'event et ajout au menu conservés", () => {
     const { target } = mountSection({ readOnly: true });
 
     expect(text(target)).not.toContain("Ajouter des contributeur·ices");
     expect(
       target.querySelectorAll('[data-action="unlink-event"]'),
     ).toHaveLength(3);
+    expect(
+      target.querySelector('[data-action="open-add-event"]'),
+    ).not.toBeNull();
   });
 
   it("dit au lecteur s'il peut éditer ou s'il doit créer une version", () => {

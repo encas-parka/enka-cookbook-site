@@ -6,8 +6,12 @@
    * l'auteur, `permissionWrite`, et les participants des événements liés
    * (`eventIds`, consentement écrit par l'auteur). L'UI lit ces champs,
    * elle ne recopie aucune liste de participants ; seul l'auteur gère le
-   * partage et les événements liés (la révocation est immédiate côté
-   * serveur), les autres éditeurs voient la section en lecture seule.
+   * partage et l'octroi de droits par événement (la révocation est immédiate
+   * côté serveur), les autres éditeurs voient la section en lecture seule.
+   *
+   * Le geste d'ajout à un événement est unique : un bouton ouvre le modal, qui
+   * propose le menu seul (offer à tout utilisateur authentifié, aucun droit)
+   * et, pour l'auteur seul, la carte de partage (`eventIds`).
    *
    * En lecture (`readOnly`, fiche de consultation), l'invitation et le
    * retrait de collaborateur disparaissent ; le retrait d'événement reste
@@ -32,22 +36,25 @@
   import ConfirmModal from "../ui/ConfirmModal.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { lookupUserByEmail, resolveUserNames } from "$lib/services/pb-users";
-  import { linkRecipeToEvent } from "$lib/recipes/recipe-event-sharing";
-  import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
-  import { ResourceLockedError } from "$lib/services/pb-locks";
-  import { reportActionError } from "$lib/utils/report-action-error";
   import { fade } from "svelte/transition";
   import type { Snippet } from "svelte";
+  import type { Recettes } from "$lib/types/pb";
+  import type { RecettesTypeR } from "$lib/types/recipes.types";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
+  import AddRecipeToEventModal from "$lib/components/recipes/AddRecipeToEventModal.svelte";
 
   interface Props {
     permissionWrite: string[] | null;
     createdBy: string | undefined;
-    /** Recette éditée — nécessaire au lien explicite recette ↔ event. */
+    /** Recette éditée — nécessaire au geste d'ajout recette ↔ event. */
     recipeId?: string;
+    /** Titre affiché par le modal d'ajout (sans lui : « cette recette »). */
+    recipeTitle?: string;
+    /** Type de repas de l'entrée de menu posée par le modal d'ajout. */
+    recipeTypeR?: RecettesTypeR;
     /** Édition du formulaire ouverte (verrou, hors ligne) — pas le droit. */
     canEdit: boolean;
     /** Fiche de consultation : pas d'invitation ni de retrait de collaborateur. */
@@ -73,6 +80,8 @@
     permissionWrite = $bindable(),
     createdBy,
     recipeId = undefined,
+    recipeTitle = undefined,
+    recipeTypeR = undefined,
     canEdit,
     readOnly = false,
     eventIds = $bindable(null),
@@ -90,8 +99,7 @@
   let inviteError = $state<string | null>(null);
   let unlinkTarget = $state<{ id: string; name: string } | null>(null);
   let unlinking = $state(false);
-  let linkEventId = $state("");
-  let linking = $state(false);
+  let showAddEventModal = $state(false);
 
   // Carte pour faire le lien entre ID et Nom/Email pour l'affichage
   // On pourrait l'enrichir au fur et à mesure
@@ -110,12 +118,14 @@
   // refusera toute autre identité. Les autres éditeurs voient la section en
   // lecture seule (les chips restent visibles).
   const canManageSharing = $derived(isAuthor && canEdit && !readOnly);
-  // Le lien d'event est une écriture immédiate (comme le retrait), ouverte à
-  // l'auteur depuis la fiche comme depuis l'éditeur.
+  // Accorder le droit aux participants (consentement `eventIds`) est une
+  // écriture immédiate (comme le retrait), ouverte à l'auteur seul — depuis la
+  // fiche comme depuis l'éditeur. L'ajout au menu seul reste offert à tout
+  // utilisateur authentifié (le modal garde les deux capacités).
   const canLinkEvent = $derived(isAuthor && canEdit && !!recipeId);
 
-  // Rattrapage (US 5-7) : l'auteur lie sa recette à un event en cours ou à
-  // venir auquel il participe, parmi les statuts vivants.
+  // Événements proposables au modal d'ajout : événements vivants auxquels
+  // l'utilisateur participe, non déjà liés (source unique de la liste).
   const linkableEvents = $derived(
     eventsStore
       .getUpcomingEventsForUser()
@@ -292,39 +302,11 @@
   }
 
   /**
-   * Lien explicite de la recette à l'event choisi. Succès : le consentement
-   * (`eventIds`) et l'entrée « non datée » sont écrits par l'orchestration.
-   * Une perte d'accès en écriture reste silencieuse (copie locale conservée).
+   * Lien posé par le modal : la recette revient avec son `eventIds` à jour —
+   * les chips et le chip de partage suivent sans relecture.
    */
-  async function linkSelectedEvent(): Promise<void> {
-    if (!recipeId || !linkEventId || linking) return;
-
-    linking = true;
-    try {
-      const result = await linkRecipeToEvent({
-        recipeId,
-        eventId: linkEventId,
-      });
-      eventIds = result.recipe.eventIds ?? [...(eventIds ?? []), linkEventId];
-      linkEventId = "";
-      toastService.success(
-        "Événement lié : ses participants peuvent désormais modifier cette recette.",
-      );
-    } catch (error) {
-      if (error instanceof RecordWriteDeniedError) {
-        console.warn("[RecipePermissionsManager] Lien refusé (droits):", error);
-        return;
-      }
-      reportActionError(error, {
-        resolveDomainMessage: (err) =>
-          err instanceof ResourceLockedError
-            ? `Événement en cours d'édition par ${err.holderName} — réessayez dans un instant.`
-            : undefined,
-        context: "RecipePermissionsManager.linkEvent",
-      });
-    } finally {
-      linking = false;
-    }
+  function handleLinked(recipe: Recettes): void {
+    eventIds = recipe.eventIds ?? eventIds;
   }
 </script>
 
@@ -461,35 +443,15 @@
             </p>
           {/if}
 
-          {#if canLinkEvent && linkableEvents.length > 0}
-            <div
-              class="flex flex-wrap items-center gap-2"
-              data-role="link-event"
+          {#if linkableEvents.length > 0}
+            <button
+              class="btn btn-outline btn-primary btn-sm w-fit"
+              onclick={() => (showAddEventModal = true)}
+              data-action="open-add-event"
             >
-              <select
-                class="select select-sm max-w-60"
-                bind:value={linkEventId}
-                aria-label="Événement à lier"
-              >
-                <option value="" disabled>Choisir un événement…</option>
-                {#each linkableEvents as event (event.id)}
-                  <option value={event.id}>{event.name}</option>
-                {/each}
-              </select>
-              <button
-                class="btn btn-outline btn-primary btn-sm"
-                onclick={linkSelectedEvent}
-                disabled={!linkEventId || linking}
-                data-action="link-event"
-              >
-                {#if linking}
-                  <span class="loading loading-xs loading-spinner"></span>
-                {:else}
-                  <CalendarPlus size={16} />
-                {/if}
-                Lier à un événement
-              </button>
-            </div>
+              <CalendarPlus size={16} />
+              Ajouter à un événement
+            </button>
           {/if}
         </div>
       {/if}
@@ -582,6 +544,19 @@
     </button>
   </ModalFooter>
 </ModalContainer>
+
+{#if recipeId}
+  <AddRecipeToEventModal
+    isOpen={showAddEventModal}
+    onClose={() => (showAddEventModal = false)}
+    {recipeId}
+    recipeTitle={recipeTitle ?? ""}
+    recipeTypeR={recipeTypeR ?? "autre"}
+    events={linkableEvents}
+    {canLinkEvent}
+    onLinked={handleLinked}
+  />
+{/if}
 
 <ConfirmModal
   isOpen={unlinkTarget !== null}

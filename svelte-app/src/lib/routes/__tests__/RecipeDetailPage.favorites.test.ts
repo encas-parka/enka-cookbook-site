@@ -60,7 +60,6 @@ vi.mock("$lib/stores/RecipesStore.svelte", () => ({
 vi.mock("$lib/stores/EventsStore.svelte", () => ({
   eventsStore: {
     getEventById: () => null,
-    getUpcomingEventsForUser: () => [],
   },
 }));
 
@@ -83,7 +82,6 @@ vi.mock("$lib/components/recipes/RecipeAlerts.svelte", stubChild);
 vi.mock("$lib/components/recipes/RecipeAlternatives.svelte", stubChild);
 vi.mock("$lib/components/recipes/RecipeVariants.svelte", stubChild);
 vi.mock("$lib/components/recipes/RecipeMetadata.svelte", stubChild);
-vi.mock("$lib/components/recipes/AddRecipeToEventModal.svelte", stubChild);
 vi.mock("$lib/components/reviews/RecipeReviewsSection.svelte", stubChild);
 vi.mock(
   "$lib/components/recipeEdit/RecipePermissionsManager.svelte",

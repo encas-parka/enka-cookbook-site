@@ -8,13 +8,7 @@
   import RecipeAlerts from "$lib/components/recipes/RecipeAlerts.svelte";
   import RecipeAlternatives from "$lib/components/recipes/RecipeAlternatives.svelte";
   import RecipeVariants from "$lib/components/recipes/RecipeVariants.svelte";
-  import {
-    ChefHat,
-    PencilIcon,
-    Copy,
-    CalendarPlus,
-    CalendarDays,
-  } from "@lucide/svelte";
+  import { ChefHat, PencilIcon, Copy, CalendarDays } from "@lucide/svelte";
   import { navigate, navigateTo, route } from "$lib/router";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { globalState } from "../stores/GlobalState.svelte";
@@ -22,7 +16,6 @@
   import RecipeMetadata from "$lib/components/recipes/RecipeMetadata.svelte";
   import { fade } from "svelte/transition";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
-  import AddRecipeToEventModal from "$lib/components/recipes/AddRecipeToEventModal.svelte";
   import RecipeReviewsSection from "$lib/components/reviews/RecipeReviewsSection.svelte";
   import RecipePermissionsManager from "$lib/components/recipeEdit/RecipePermissionsManager.svelte";
   import RecipeHistorySection from "$lib/components/recipes/RecipeHistorySection.svelte";
@@ -67,10 +60,6 @@
   let error = $state<string | null>(null);
   let recipeDetails = $state<RecipeForDisplay | null>(null);
   let currentServings = $state(4); // Valeur par défaut
-
-  // Modal ajout à un événement
-  let showAddToEventModal = $state(false);
-  const upcomingEvents = $derived(eventsStore.getUpcomingEventsForUser());
 
   // Réagir aux changements d'UUID
   $effect(() => {
@@ -519,6 +508,8 @@
               readOnly
               createdBy={recipeDetails.createdBy ?? undefined}
               recipeId={recipeDetails.id}
+              recipeTitle={recipeDetails.title}
+              recipeTypeR={recipeDetails.typeR ?? "autre"}
               permissionWrite={recipeDetails.permissionWrite}
               bind:eventIds={recipeDetails.eventIds}
               isAuthor={recipeDetails.createdBy === globalState.userId}
@@ -534,18 +525,6 @@
                 />
               {/snippet}
             </RecipePermissionsManager>
-
-            {#if upcomingEvents.length > 0}
-              <div>
-                <button
-                  class="btn btn-outline btn-primary btn-sm"
-                  onclick={() => (showAddToEventModal = true)}
-                >
-                  <CalendarPlus class="h-4 w-4" />
-                  Ajouter à un événement
-                </button>
-              </div>
-            {/if}
           </div>
         {/if}
       </div>
@@ -563,14 +542,3 @@
     {/if}
   </div>
 </PageContent>
-
-{#if recipeDetails}
-  <AddRecipeToEventModal
-    isOpen={showAddToEventModal}
-    onClose={() => (showAddToEventModal = false)}
-    recipeId={recipeDetails.id}
-    recipeTitle={recipeDetails.title}
-    recipeTypeR={recipeDetails.typeR ?? "autre"}
-    events={upcomingEvents}
-  />
-{/if}

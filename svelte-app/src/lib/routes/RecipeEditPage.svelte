@@ -718,6 +718,8 @@
         bind:permissionWrite={recipe.permissionWrite}
         createdBy={recipe.createdBy}
         recipeId={recipe.id ?? recipeId}
+        recipeTitle={recipe.title}
+        recipeTypeR={recipe.typeR || undefined}
         {canEdit}
         bind:eventIds={recipe.eventIds}
         {isAuthor}

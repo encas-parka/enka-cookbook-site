@@ -124,7 +124,7 @@
 
   /** Panneau de la raison `value` : actif seulement si elle est choisie. */
   function panelClass(active: boolean): string {
-    return active ? "" : "pointer-events-none opacity-50";
+    return active ? "" : "pointer-events-none opacity-50 ";
   }
 
   /**
@@ -266,7 +266,7 @@
               </label>
 
               <fieldset
-                class="fieldset px-3 pb-3 {panelClass(panelActive)}"
+                class="fieldset ms-10 px-3 pb-3 {panelClass(panelActive)}"
                 disabled={!panelActive}
                 data-section={option.value === "adapter"
                   ? "variant-options"

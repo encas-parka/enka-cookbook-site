@@ -295,7 +295,7 @@
           <span>{selectedItem}</span>
           <button
             type="button"
-            class="hover:bg-primary-focus btn btn-ghost btn-sm h-4 min-h-0 w-4 p-0"
+            class=" btn btn-error btn-soft btn-sm h-4 min-h-0 w-4 p-0"
             onclick={() => removeOption(selectedItem)}
             {disabled}
             aria-label="Supprimer {selectedItem}"

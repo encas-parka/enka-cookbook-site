@@ -17,6 +17,11 @@ import type {
   RecipeForDisplay,
 } from "../types/recipes.types";
 import { parseRecipeToIndexEntry, parseAstuces } from "../utils/recipeUtils";
+import {
+  collectVariantGroup,
+  filterGroupForViewer,
+  type VariantGroup,
+} from "$lib/recipes/recipe-variant-group";
 import { parseIngredients } from "../utils/ingredientUtils";
 import fuzzysort from "fuzzysort";
 import { globalState } from "./GlobalState.svelte";
@@ -583,76 +588,13 @@ class RecipesStore {
   async getVariantGroup(
     recipeId: string,
     maxDepth: number = 2,
-  ): Promise<{
-    root: RecipeIndexEntry | null;
-    variants: RecipeIndexEntry[];
-    isRoot: boolean;
-  }> {
-    const initial = this.getRecipeIndexByUuid(recipeId);
-    if (!initial) {
-      return { root: null, variants: [], isRoot: false };
-    }
-
-    const allVariants = new Map<string, RecipeIndexEntry>();
-    const visitedRoots = new Set<string>();
-
-    let current = initial;
-    while (current.rootRecipeId && !visitedRoots.has(current.rootRecipeId)) {
-      visitedRoots.add(current.id);
-      const parent = this.getRecipeIndexByUuid(current.rootRecipeId);
-      if (!parent) break;
-      current = parent;
-    }
-
-    const root = current;
-    allVariants.set(root.id, root);
-
-    this.#collectVariants(
-      root.id,
-      allVariants,
-      new Set([root.id]),
-      0,
-      maxDepth,
+  ): Promise<VariantGroup> {
+    // Un visiteur ne voit pas les variantes en brouillon (même prédicat que
+    // la liste) — la racine, ancrage du groupe, n'est jamais filtrée.
+    return filterGroupForViewer(
+      collectVariantGroup(this.#recipesIndex, recipeId, maxDepth),
+      globalState.isAuthenticated,
     );
-
-    return {
-      root,
-      variants: Array.from(allVariants.values()),
-      isRoot: !initial.rootRecipeId || initial.rootRecipeId === initial.id,
-    };
-  }
-
-  #collectVariants(
-    rootId: string,
-    collected: Map<string, RecipeIndexEntry>,
-    visitedRoots: Set<string>,
-    depth: number,
-    maxDepth: number,
-  ): void {
-    if (depth > maxDepth) return;
-
-    for (const [uuid, recipe] of this.#recipesIndex) {
-      if (collected.has(uuid)) continue;
-
-      if (recipe.rootRecipeId === rootId) {
-        collected.set(uuid, recipe);
-
-        if (
-          recipe.rootRecipeId &&
-          recipe.rootRecipeId !== rootId &&
-          !visitedRoots.has(recipe.rootRecipeId)
-        ) {
-          visitedRoots.add(recipe.rootRecipeId);
-          this.#collectVariants(
-            recipe.rootRecipeId,
-            collected,
-            visitedRoots,
-            depth + 1,
-            maxDepth,
-          );
-        }
-      }
-    }
   }
 
   findRootRecipe(recipeId: string): string {

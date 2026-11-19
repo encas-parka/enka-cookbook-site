@@ -362,11 +362,24 @@ export function parseRecipeToIndexEntry(recipe: any): RecipeIndexEntry {
 // =============================================================================
 
 /**
- * Visibilité de la liste des recettes : un visiteur non authentifié ne voit
- * pas les brouillons. Le marqueur porteur est le booléen `draft` (le select
- * `status` porte une autre sémantique — défaut création "private", soft-delete
- * "deleted" — les deux marqueurs coexistent). Filtre UX de liste uniquement :
- * l'accès direct par URL d'un brouillon reste possible.
+ * Visibilité d'une entrée pour le spectateur : un visiteur non authentifié ne
+ * voit pas les brouillons. Le marqueur porteur est le booléen `draft` (le
+ * select `status` porte une autre sémantique — défaut création "private",
+ * soft-delete "deleted" — les deux marqueurs coexistent). Source unique du
+ * prédicat : consommé par le filtre de liste, les groupes de variantes du
+ * store et le résumé des variantes des cartes. Filtre UX uniquement : l'accès
+ * direct par URL d'un brouillon reste possible.
+ */
+export function isVisibleToViewer(
+  recipe: Pick<RecipeIndexEntry, "draft">,
+  isAuthenticated: boolean,
+): boolean {
+  return isAuthenticated || recipe.draft !== true;
+}
+
+/**
+ * Visibilité de la liste des recettes : déclinaison collection du prédicat
+ * `isVisibleToViewer`.
  *
  * @param recipes - Entrées d'index (`draft` normalisé booléen par les parsers)
  * @param isAuthenticated - Session authentifiée ?
@@ -377,5 +390,5 @@ export function filterRecipesForViewer(
   isAuthenticated: boolean,
 ): RecipeIndexEntry[] {
   if (isAuthenticated) return recipes;
-  return recipes.filter((recipe) => recipe.draft !== true);
+  return recipes.filter((recipe) => isVisibleToViewer(recipe, isAuthenticated));
 }

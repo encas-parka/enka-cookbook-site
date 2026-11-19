@@ -260,8 +260,10 @@ Dans le catalogue (`RecipesListPage`), chaque `RecipeCard` porte un **footer
 pleine largeur** (`bg-base-300/50`, collé au bord bas de la carte) : nombre de
 variantes + `versionLabel` et badges d'orientation de chacune, lus en synchrone
 dans l'index (`summarizeVariantGroup`, sans fetch). Le clic déplie un panneau
-embarqué sous la carte (`RecipeVariants embedded` — sans chrome de carte ni
-titre, la bascule globale reste), monté paresseusement au premier dépliage puis
+embarqué sous la carte (`RecipeVariants embedded` — sans chrome de carte, ni
+titre ni bascule globale : les lignes sont dépliées par défaut et le repli de
+la zone entière passe par le footer de la carte), monté paresseusement au
+premier dépliage puis
 conservé. La carte elle-même est un **lien étiré** : le `<a>` est un overlay
 `absolute` au-dessus du contenu statique, le footer et le panneau passent au-
 dessus (`z-10`), les titres flottants desktop sont `pointer-events-none` — plus

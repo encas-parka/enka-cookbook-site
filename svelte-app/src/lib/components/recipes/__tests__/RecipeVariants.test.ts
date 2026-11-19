@@ -11,10 +11,11 @@
  * `versionLabel` les porte déjà ; une raison de fork ne produit plus de badge ;
  * le bandeau « correction proposée » n'apparaît que sur la racine du groupe,
  * avec un lien vers la première correction ; l'event d'origine est résolu
- * depuis `eventIds[0]`, avec repli silencieux. Le diff ajoute : résumé en
- * badges par zone (ou « ingrédients identiques »), dépliage indépendant par
- * variante, header du diff portant la base de couverts, silence tant que les
- * détails ne sont pas chargés.
+ * depuis `eventIds[0]`, avec repli silencieux. Le diff ajoute : variantes
+ * dépliées par défaut avec bascule globale « Tout replier / Tout déplier »,
+ * clic sur la ligne pour dé/replier et bouton dédié pour ouvrir la fiche,
+ * régimes en icônes seules dans la ligne, résumé en badges directionnels
+ * (hausse = success, baisse = warning) ou « ingrédients identiques ».
  */
 
 const recipeStoreMock = vi.hoisted(() => ({
@@ -96,8 +97,8 @@ function details(
   } as unknown as RecipeForDisplay;
 }
 
-function text(target: HTMLElement): string {
-  return (target.textContent ?? "").replace(/\s+/g, " ").trim();
+function text(target: Element | null): string {
+  return (target?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
 async function mountWithGroup(
@@ -140,6 +141,7 @@ function baseGroup() {
       forkReason: "adapter",
       forkSubReasons: ["economique", "quantites"],
       eventIds: [KNOWN_EVENT_ID],
+      regime: ["vegetarien"],
       created: "2026-11-10 10:00:00.000Z",
     }),
     variant({
@@ -162,19 +164,24 @@ function baseGroup() {
   ];
 }
 
-/** Groupe de base + détails : seule la variante « économique » diffère. */
+/**
+ * Détails du groupe : seule la variante « économique » diffère — beurre en
+ * hausse, farine en baisse, tofu ajouté, sucre identique.
+ */
 function baseDetails(): Map<string, RecipeForDisplay> {
   const same = [
     ing({ ref: "farine", name: "Farine", normalizedQuantity: 300 }),
     ing({ ref: "beurre", name: "Beurre", normalizedQuantity: 50 }),
+    ing({ ref: "sucre", name: "Sucre", normalizedQuantity: 100 }),
   ];
   return new Map([
     [ROOT_ID, details(ROOT_ID, same)],
     [
       VARIANT_ID,
       details(VARIANT_ID, [
-        ing({ ref: "farine", name: "Farine", normalizedQuantity: 300 }),
+        ing({ ref: "farine", name: "Farine", normalizedQuantity: 200 }),
         ing({ ref: "beurre", name: "Beurre", normalizedQuantity: 80 }),
+        ing({ ref: "sucre", name: "Sucre", normalizedQuantity: 100 }),
         ing({ ref: "tofu", name: "Tofu", normalizedQuantity: 200 }),
       ]),
     ],
@@ -299,7 +306,7 @@ describe("RecipeVariants — event d'origine", () => {
 });
 
 describe("RecipeVariants — résumé du diff", () => {
-  it("badges par zone pour la variante qui diffère, identique pour les autres", async () => {
+  it("badges directionnels : hausse en success, baisse en warning, ajout en success", async () => {
     recipeStoreMock.getRecipesByUuidsBulk.mockResolvedValue(baseDetails());
     const target = await mountWithGroup(ROOT_ID, baseGroup());
     await waitForDiff(target);
@@ -314,9 +321,27 @@ describe("RecipeVariants — résumé du diff", () => {
     ).toContain("+1");
     expect(
       adapter.querySelector(
-        '[data-diff-zone="changed"][data-role="diff-summary"]',
-      )?.textContent,
-    ).toContain("1 quantité");
+        '[data-diff-zone="removed"][data-role="diff-summary"]',
+      ),
+    ).toBeNull();
+
+    const upChip = adapter.querySelector(
+      '[data-role="diff-summary"][data-diff-dir="up"]',
+    );
+    expect(text(upChip)).toBe("1 quantité en hausse");
+    expect(upChip?.className).toContain("badge-success");
+
+    const downChip = adapter.querySelector(
+      '[data-role="diff-summary"][data-diff-dir="down"]',
+    );
+    expect(text(downChip)).toBe("1 quantité en baisse");
+    expect(downChip?.className).toContain("badge-warning");
+  });
+
+  it("badge « ingrédients identiques » pour la variante sans différence", async () => {
+    recipeStoreMock.getRecipesByUuidsBulk.mockResolvedValue(baseDetails());
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
+    await waitForDiff(target);
 
     const correction = target.querySelector(
       `[data-variant-id="${CORRIGER_ID}"]`,
@@ -330,61 +355,23 @@ describe("RecipeVariants — résumé du diff", () => {
     const target = await mountWithGroup(ROOT_ID, baseGroup());
 
     expect(target.querySelector('[data-role="diff-summary"]')).toBeNull();
-    // Le dépliage reste possible et annonce la comparaison en cours.
-    const toggle = target.querySelector(
-      `[data-variant-id="${VARIANT_ID}"] [data-role="diff-toggle"]`,
-    ) as HTMLButtonElement;
-    toggle.click();
-    flushSync();
-
-    const diffBlock = target.querySelector(
-      `[data-variant-id="${VARIANT_ID}"] [data-role="variant-diff"]`,
+    // Tout est déplié par défaut : le bloc annonce la comparaison en cours.
+    expect(target.querySelectorAll('[data-role="variant-diff"]')).toHaveLength(
+      3,
     );
-    expect(diffBlock).not.toBeNull();
-    expect(text(diffBlock as HTMLElement)).toContain("Comparaison en cours");
+    expect(text(target)).toContain("Comparaison en cours");
   });
 });
 
-describe("RecipeVariants — détail du diff déplié", () => {
-  async function mountAndExpand(variantId: string): Promise<HTMLElement> {
+describe("RecipeVariants — dépliage et ouverture", () => {
+  it("tout est déplié au montage ; replier une variante ne touche pas les autres", async () => {
     recipeStoreMock.getRecipesByUuidsBulk.mockResolvedValue(baseDetails());
     const target = await mountWithGroup(ROOT_ID, baseGroup());
     await waitForDiff(target);
 
-    const toggle = target.querySelector(
-      `[data-variant-id="${variantId}"] [data-role="diff-toggle"]`,
-    ) as HTMLButtonElement;
-    toggle.click();
-    flushSync();
-    return target;
-  }
-
-  it("trois zones flex-wrap, header portant la base de couverts", async () => {
-    const target = await mountAndExpand(VARIANT_ID);
-
-    const block = target.querySelector(
-      `[data-variant-id="${VARIANT_ID}"] [data-role="variant-diff"]`,
-    ) as HTMLElement;
-    expect(text(block)).toContain("pour 6 couverts");
-    expect(block.querySelector('[data-diff-zone="added"]')).not.toBeNull();
-    expect(block.querySelector('[data-diff-zone="changed"]')).not.toBeNull();
-    // Rien à retirer : pas de zone « en moins ».
-    expect(block.querySelector('[data-diff-zone="removed"]')).toBeNull();
-
-    const changedItems = block.querySelectorAll('[data-diff-kind="changed"]');
-    expect(changedItems).toHaveLength(1);
-    expect(text(changedItems[0] as HTMLElement)).toBe(
-      "Beurre : 80 gr. (+30 gr.)",
+    expect(target.querySelectorAll('[data-role="variant-diff"]')).toHaveLength(
+      3,
     );
-    const addedItems = block.querySelectorAll('[data-diff-kind="added"]');
-    expect(text(addedItems[0] as HTMLElement)).toBe("Tofu (200 gr.)");
-    expect(text(block)).toContain("L'autre ingrédient est identique.");
-  });
-
-  it("dépliements indépendants : les autres variantes restent ouvertes", async () => {
-    recipeStoreMock.getRecipesByUuidsBulk.mockResolvedValue(baseDetails());
-    const target = await mountWithGroup(ROOT_ID, baseGroup());
-    await waitForDiff(target);
 
     const toggleFor = (id: string) =>
       target.querySelector(
@@ -393,22 +380,127 @@ describe("RecipeVariants — détail du diff déplié", () => {
 
     toggleFor(VARIANT_ID).click();
     flushSync();
-    toggleFor(CORRIGER_ID).click();
-    flushSync();
 
     expect(target.querySelectorAll('[data-role="variant-diff"]')).toHaveLength(
       2,
     );
-    expect(toggleFor(VARIANT_ID).getAttribute("aria-expanded")).toBe("true");
+    expect(toggleFor(VARIANT_ID).getAttribute("aria-expanded")).toBe("false");
     expect(toggleFor(CORRIGER_ID).getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("variante sans différence : ligne dédiée avec la base de couverts", async () => {
-    const target = await mountAndExpand(CORRIGER_ID);
+  it("la bascule du header replie puis redéplie l'ensemble", async () => {
+    recipeStoreMock.getRecipesByUuidsBulk.mockResolvedValue(baseDetails());
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
+    await waitForDiff(target);
 
-    const block = target.querySelector(
-      `[data-variant-id="${CORRIGER_ID}"] [data-role="variant-diff"]`,
+    const toggleAll = target.querySelector(
+      '[data-role="diff-toggle-all"]',
+    ) as HTMLButtonElement;
+    expect(text(toggleAll)).toBe("Tout replier");
+
+    toggleAll.click();
+    flushSync();
+    expect(target.querySelectorAll('[data-role="variant-diff"]')).toHaveLength(
+      0,
+    );
+    expect(text(toggleAll)).toBe("Tout déplier");
+
+    toggleAll.click();
+    flushSync();
+    expect(target.querySelectorAll('[data-role="variant-diff"]')).toHaveLength(
+      3,
+    );
+    expect(text(toggleAll)).toBe("Tout replier");
+  });
+
+  it("la ligne ne navigue pas : bouton dédié pour ouvrir la fiche", async () => {
+    recipeStoreMock.getRecipesByUuidsBulk.mockResolvedValue(baseDetails());
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
+    await waitForDiff(target);
+
+    const row = target.querySelector(
+      `[data-variant-id="${VARIANT_ID}"]`,
     ) as HTMLElement;
+    // Le bouton de dépliage ne contient aucun lien.
+    expect(row.querySelector('[data-role="diff-toggle"] a')).toBeNull();
+    const open = row.querySelector(
+      '[data-role="variant-open"]',
+    ) as HTMLAnchorElement;
+    expect(open?.getAttribute("href")).toBe(`/recipe/${VARIANT_ID}`);
+    expect(open?.getAttribute("aria-label")).toContain("Ouvrir la fiche");
+  });
+});
+
+describe("RecipeVariants — régimes dans la ligne", () => {
+  it("icônes de régime seules pour la variante qui en porte", async () => {
+    recipeStoreMock.getRecipesByUuidsBulk.mockResolvedValue(baseDetails());
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
+    await waitForDiff(target);
+
+    const regimeIcon = target.querySelector(
+      `[data-variant-id="${VARIANT_ID}"] svg use`,
+    );
+    expect(regimeIcon?.getAttribute("href")).toBe(
+      "/icons/sprite-icons.svg#vegetarien",
+    );
+
+    // La correction sans régime n'affiche aucune icône.
+    expect(
+      target.querySelector(`[data-variant-id="${CORRIGER_ID}"] svg use`),
+    ).toBeNull();
+  });
+});
+
+describe("RecipeVariants — détail du diff déplié", () => {
+  async function mountWithDetails(): Promise<HTMLElement> {
+    recipeStoreMock.getRecipesByUuidsBulk.mockResolvedValue(baseDetails());
+    const target = await mountWithGroup(ROOT_ID, baseGroup());
+    await waitForDiff(target);
+    return target;
+  }
+
+  function diffBlock(target: HTMLElement, id: string): HTMLElement {
+    const block = target.querySelector(
+      `[data-variant-id="${id}"] [data-role="variant-diff"]`,
+    );
+    if (!block) throw new Error(`Bloc diff introuvable pour ${id}`);
+    return block as HTMLElement;
+  }
+
+  it("trois zones flex-wrap, quantités colorées par direction, base de couverts en header", async () => {
+    const target = await mountWithDetails();
+
+    const block = diffBlock(target, VARIANT_ID);
+    expect(text(block)).toContain("pour 6 couverts");
+    expect(block.querySelector('[data-diff-zone="added"]')).not.toBeNull();
+    expect(block.querySelector('[data-diff-zone="changed"]')).not.toBeNull();
+    // Rien à retirer : pas de zone « en moins ».
+    expect(block.querySelector('[data-diff-zone="removed"]')).toBeNull();
+
+    const changedItems = block.querySelectorAll('[data-diff-kind="changed"]');
+    expect(changedItems).toHaveLength(2);
+
+    const up = block.querySelector(
+      '[data-diff-kind="changed"][data-diff-dir="up"]',
+    ) as HTMLElement;
+    expect(text(up)).toBe("Beurre : 80 gr. (+30 gr.)");
+    expect(up.className).toContain("badge-success");
+
+    const down = block.querySelector(
+      '[data-diff-kind="changed"][data-diff-dir="down"]',
+    ) as HTMLElement;
+    expect(text(down)).toBe("Farine : 200 gr. (-100 gr.)");
+    expect(down.className).toContain("badge-warning");
+
+    const addedItems = block.querySelectorAll('[data-diff-kind="added"]');
+    expect(text(addedItems[0] as HTMLElement)).toBe("Tofu (200 gr.)");
+    expect(text(block)).toContain("L'autre ingrédient est identique.");
+  });
+
+  it("variante sans différence : ligne dédiée avec la base de couverts", async () => {
+    const target = await mountWithDetails();
+
+    const block = diffBlock(target, CORRIGER_ID);
     expect(text(block)).toContain("Aucune différence d'ingrédient");
     expect(text(block)).toContain("pour 6 couverts");
   });

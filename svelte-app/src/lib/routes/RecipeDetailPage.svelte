@@ -7,6 +7,7 @@
   import RecipePreparation from "$lib/components/recipes/RecipePreparation.svelte";
   import RecipeAlerts from "$lib/components/recipes/RecipeAlerts.svelte";
   import RecipeAlternatives from "$lib/components/recipes/RecipeAlternatives.svelte";
+  import RecipeSectionNav from "$lib/components/recipes/RecipeSectionNav.svelte";
   import RecipeVariants from "$lib/components/recipes/RecipeVariants.svelte";
   import { ChefHat, PencilIcon, Copy, CalendarDays } from "@lucide/svelte";
   import { navigate, navigateTo, route } from "$lib/router";
@@ -229,6 +230,12 @@
   {/if}
 {/snippet}
 
+<!-- Rail d'ancres : hors du conteneur de page, sa position fixed vise la
+     gouttière réservée par `lg:pr-16`. -->
+{#if recipeDetails}
+  <RecipeSectionNav showSettings={globalState.isAuthenticated} />
+{/if}
+
 <PageContent width="wide" class="lg:pr-16">
   <div in:fade>
     {#if eventContextId}
@@ -275,7 +282,7 @@
         </div>
       </div>
     {:else if recipeDetails}
-      <div class="card bg-base-100/85">
+      <div id="recipe-top" class="card bg-base-100/80 scroll-mt-20 shadow-lg">
         <div class="card-body not-md:px-1">
           <!-- En-tête -->
           <div class="mb-4 print:mb-2">
@@ -481,16 +488,18 @@
         <!-- Colonne contenu : variantes, avis, alternatives -->
         <div class="space-y-8 lg:col-span-3">
           {#if recipeId}
-            <div class="print:hidden">
+            <div id="recipe-variants" class="scroll-mt-20 print:hidden">
               <RecipeVariants {recipeId} />
             </div>
           {/if}
 
           <!-- Avis et notes (masqués à l'impression) -->
-          <RecipeReviewsSection
-            recipeId={recipeDetails.id}
-            recipeAuthorId={recipeDetails.createdBy}
-          />
+          <div id="recipe-reviews" class="scroll-mt-20">
+            <RecipeReviewsSection
+              recipeId={recipeDetails.id}
+              recipeAuthorId={recipeDetails.createdBy}
+            />
+          </div>
 
           <!-- Préparations alternatives (prepAlt → recettes liées) -->
           <RecipeAlternatives
@@ -503,7 +512,10 @@
 
         <!-- Colonne gouvernance : partage, historique, ajout à un événement -->
         {#if globalState.isAuthenticated}
-          <div class="space-y-6 lg:col-span-2 print:hidden">
+          <div
+            id="recipe-sharing"
+            class="scroll-mt-20 space-y-6 lg:col-span-2 print:hidden"
+          >
             <RecipePermissionsManager
               readOnly
               createdBy={recipeDetails.createdBy ?? undefined}

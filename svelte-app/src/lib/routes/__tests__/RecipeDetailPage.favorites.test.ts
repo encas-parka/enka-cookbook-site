@@ -81,6 +81,7 @@ vi.mock("$lib/components/recipes/RecipePreparation.svelte", stubChild);
 vi.mock("$lib/components/recipes/RecipeAlerts.svelte", stubChild);
 vi.mock("$lib/components/recipes/RecipeAlternatives.svelte", stubChild);
 vi.mock("$lib/components/recipes/RecipeVariants.svelte", stubChild);
+vi.mock("$lib/components/recipes/RecipeSectionNav.svelte", stubChild);
 vi.mock("$lib/components/recipes/RecipeMetadata.svelte", stubChild);
 vi.mock("$lib/components/reviews/RecipeReviewsSection.svelte", stubChild);
 vi.mock(

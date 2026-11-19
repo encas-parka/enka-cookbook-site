@@ -50,6 +50,7 @@
   import BadgeEventStatus from "../components/ui/BadgeEventStatus.svelte";
   import AssignDateModal from "../components/eventEdit/AssignDateModal.svelte";
   import { recipesStore } from "../stores/RecipesStore.svelte";
+  import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { online } from "svelte/reactivity/window";
   import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
 
@@ -743,6 +744,12 @@
     // dès que le bail n'est plus tenu (end() ferme localement avant réseau).
   }
 
+  /** Nom d'affichage de la recette, repli fourni quand l'index l'ignore. */
+  function recipeDisplayNameByUuid(uuid: string, fallback: string): string {
+    const indexEntry = recipesStore.getRecipeIndexByUuid(uuid);
+    return indexEntry ? recipeDisplayName(indexEntry) : fallback;
+  }
+
   function handleExportRecipes() {
     const lines: string[] = [];
 
@@ -766,9 +773,10 @@
       }
 
       for (const recipe of meal.recipes) {
-        const name =
-          recipesStore.getRecipeIndexByUuid(recipe.recipeUuid)?.title ??
-          recipe.recipeUuid.slice(0, 8);
+        const name = recipeDisplayNameByUuid(
+          recipe.recipeUuid,
+          recipe.recipeUuid.slice(0, 8),
+        );
         const suffix =
           recipe.hasOwnPlatesNb && recipe.plates !== meal.guests
             ? ` (${recipe.plates})`
@@ -784,9 +792,10 @@
         lines.push("## Recettes à planifier");
         lines.push("");
         for (const recipe of allUndated) {
-          const name =
-            recipesStore.getRecipeIndexByUuid(recipe.recipeUuid)?.title ??
-            recipe.recipeUuid.slice(0, 8);
+          const name = recipeDisplayNameByUuid(
+            recipe.recipeUuid,
+            recipe.recipeUuid.slice(0, 8),
+          );
           lines.push(`- ${name}`);
         }
         lines.push("");
@@ -1129,11 +1138,10 @@
                 <div class="flex flex-wrap gap-2 p-2">
                   {#each undatedMeals as undatedMeal (undatedMeal.id)}
                     {#each undatedMeal.recipes as recipe (recipe.recipeUuid)}
-                      {@const recipeIndex = recipesStore.getRecipeIndexByUuid(
+                      {@const recipeName = recipeDisplayNameByUuid(
                         recipe.recipeUuid,
+                        recipe.recipeUuid.slice(0, 8),
                       )}
-                      {@const recipeName =
-                        recipeIndex?.title ?? recipe.recipeUuid.slice(0, 8)}
                       <div
                         class="badge badge-lg {getRecipeTypeColor(
                           recipe.typeR,
@@ -1276,8 +1284,7 @@
       showAssignDateModal = false;
       assigningRecipe = null;
     }}
-    recipeName={recipesStore.getRecipeIndexByUuid(assigningRecipe.recipeUuid)
-      ?.title ?? "Recette"}
+    recipeName={recipeDisplayNameByUuid(assigningRecipe.recipeUuid, "Recette")}
     datedMeals={modalDatedMeals}
     onAssign={handleAssignDateRecipe}
     allowSetAside={assigningRecipe.sourceHasDate}

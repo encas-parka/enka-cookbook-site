@@ -22,6 +22,7 @@
     forkRecipeForEvent,
   } from "$lib/recipes/recipe-event-sharing";
   import { recipeEditHref, recipeHref } from "$lib/recipes/recipe-links";
+  import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { reportReadError } from "$lib/utils/report-read-error";
@@ -301,7 +302,7 @@
         }
         col.mealsByMoment.get(moment)!.push({
           recipeUuid: mealRecipe.recipeUuid,
-          title: recipe.title,
+          title: recipeDisplayName(recipe),
           plates: mealRecipe.plates ?? meal.guests ?? 0,
           mealDate: meal.date,
           typeR: mealRecipe.typeR ?? "autre",
@@ -339,7 +340,7 @@
         if (!recipe) return;
         recipes.push({
           recipeUuid: mealRecipe.recipeUuid,
-          title: recipe.title,
+          title: recipeDisplayName(recipe),
           plates: mealRecipe.plates ?? meal.guests ?? 0,
           mealDate: "undated",
           typeR: mealRecipe.typeR ?? "autre",
@@ -889,7 +890,7 @@
                               <span
                                 class="truncate text-left leading-none text-wrap"
                               >
-                                {recipe.title}
+                                {recipeDisplayName(recipe)}
                               </span>
                               {#if recipe.preparation24h}<span
                                   class="status status-warning status-md pb-2"
@@ -958,7 +959,7 @@
                               }}
                             >
                               <span class="truncate text-left text-wrap">
-                                {recipe.title}
+                                {recipeDisplayName(recipe)}
                               </span>
                             </button>
                           </li>
@@ -1293,7 +1294,7 @@
                               <span
                                 class="truncate text-left leading-none text-wrap"
                               >
-                                {recipe.title}
+                                {recipeDisplayName(recipe)}
                               </span>
                             </button>
                           </li>
@@ -1359,7 +1360,7 @@
                               }}
                             >
                               <span class="truncate text-left text-wrap">
-                                {recipe.title}
+                                {recipeDisplayName(recipe)}
                               </span>
                             </button>
                           </li>

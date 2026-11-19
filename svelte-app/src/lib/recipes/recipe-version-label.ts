@@ -14,7 +14,9 @@
  * la validation d'unicité.
  *
  * `recipeDisplayName` porte la convention d'affichage de l'identité visible
- * (titre puis libellé) ; aucune surface ne recompose le nom elle-même.
+ * (titre puis libellé) ; les surfaces couvertes par la convention consomment
+ * la fonction et ne recomposent pas le nom elles-mêmes (seule exception
+ * préexistante, hors convention : la liste des variantes de ForkReasonModal).
  */
 
 export interface DuplicateVersionCandidate {
@@ -111,8 +113,9 @@ export function recipeVersionLabel(
  * Identité visible d'une recette : `titre — libellé`, ou le titre seul.
  *
  * Source unique de la composition : l'ordre est titre puis libellé, séparés
- * par `RECIPE_DISPLAY_NAME_SEPARATOR`, et aucun composant ne recompose
- * `titre + séparateur + libellé`. Le libellé n'est jamais déduit de
+ * par `RECIPE_DISPLAY_NAME_SEPARATOR`, et les surfaces de la convention ne
+ * recomposent jamais `titre + séparateur + libellé` (exception préexistante,
+ * hors convention : la liste des variantes de ForkReasonModal). Le libellé n'est jamais déduit de
  * `rootRecipeId` ni de `forkReason` : une version sans libellé s'affiche comme
  * sa racine (titre seul).
  *

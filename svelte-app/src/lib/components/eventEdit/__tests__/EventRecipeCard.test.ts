@@ -15,6 +15,8 @@
  *  - les couverts sont ceux du repas, à défaut les parts de la recette
  *  - la date et le moment du repas s'affichent quand le repas en porte
  *  - les badges servir chaud/froid et avec/sans cuisson suivent la recette
+ *  - le lien du titre porte l'identité complète (texte et aria-label :
+ *    titre — libellé)
  *
  * Le compte des couverts est asserté par sa valeur : le libellé du compteur
  * (singulier/pluriel) reste de la présentation.

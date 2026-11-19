@@ -20,6 +20,8 @@
  *    propres (`hasOwnPlatesNb`) — parts individuelles persistées
  *  - date déjà utilisée : avertissement en édition
  *  - recette absente de l'index : « (Recette introuvable) »
+ *  - aperçu et édition nomment la recette « titre — libellé » ; sans
+ *    libellé, titre seul (repli UUID court conservé)
  *  - Éditer / valider basculent isEditing (Éditer remonte onEditToggle)
  *  - retrait d'une recette ; édition puis reset des couverts d'une recette
  *  - suppression : confirmation si le repas porte des recettes, directe sinon

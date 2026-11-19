@@ -16,6 +16,8 @@
  *  - chevron : la liste complète s'ouvre sans saisie
  *  - Entrée sur un champ vide : onEmptySubmit (canal clavier)
  *  - disabled : champ verrouillé
+ *  - les options nomment la recette « titre — libellé » ; sans libellé,
+ *    titre seul
  */
 
 const h = vi.hoisted(() => ({

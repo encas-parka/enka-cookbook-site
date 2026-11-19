@@ -255,6 +255,8 @@
 
   type CalendarRecipeInfo = {
     recipeUuid: string;
+    /** Nom d'affichage complet (titre — libellé), consommé tel quel par
+     *  EventCalendar : puce et infobulle héritent de la chaîne composée. */
     title: string;
     plates: number;
     mealDate: string;

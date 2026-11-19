@@ -375,7 +375,7 @@ export interface ProductData {
 
 // ✅ NOUVEAUX : Types pour la structure byDate
 export interface RecipeOccurrence {
-  r: string; // recipeName
+  r: string; // nom d'affichage (titre — libellé après enrichissement ; titre seul pour les rows héritées)
   q: number; // quantité brute (optionnel, si différent de qEq)
   u: string; // unité brute (optionnel, si différent de qEq)
   qEq: number; // quantité équivalente (convertie)

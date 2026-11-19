@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   buildRawProductBase,
   applyNeedToBase,
@@ -23,7 +23,13 @@ vi.mock("$lib/stores/RecipesStore.svelte", () => ({
     // recettes passe par le pré-chargement bulk (le paramètre getRecipeDetails
     // de la signature est mort, voir describe dédié).
     getRecipesByUuidsBulk: vi.fn(async (uuids: string[]) => {
-      const { recipesByUuid } = (globalThis as any).__productEnrichmentFixtures;
+      const fixtures = (globalThis as any).__productEnrichmentFixtures;
+      if (!fixtures) {
+        throw new Error(
+          "productEnrichment.test : fixtures non semées sur globalThis.__productEnrichmentFixtures",
+        );
+      }
+      const { recipesByUuid } = fixtures;
       return new Map(
         [...uuids].flatMap((u) => {
           const r = recipesByUuid.get(u);
@@ -557,6 +563,10 @@ describe("createEnrichedProductsFromEvent — nom d'affichage de l'occurrence", 
     (globalThis as any).__productEnrichmentFixtures = {
       recipesByUuid: new Map(),
     };
+  });
+
+  afterEach(() => {
+    delete (globalThis as any).__productEnrichmentFixtures;
   });
 
   it("une recette versionnée produit une occurrence r = titre — libellé", async () => {

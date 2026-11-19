@@ -745,7 +745,10 @@
   }
 
   /** Nom d'affichage de la recette, repli fourni quand l'index l'ignore. */
-  function recipeDisplayNameByUuid(uuid: string, fallback: string): string {
+  function recipeDisplayNameByUuid(
+    uuid: string,
+    fallback = uuid.slice(0, 8),
+  ): string {
     const indexEntry = recipesStore.getRecipeIndexByUuid(uuid);
     return indexEntry ? recipeDisplayName(indexEntry) : fallback;
   }
@@ -773,10 +776,7 @@
       }
 
       for (const recipe of meal.recipes) {
-        const name = recipeDisplayNameByUuid(
-          recipe.recipeUuid,
-          recipe.recipeUuid.slice(0, 8),
-        );
+        const name = recipeDisplayNameByUuid(recipe.recipeUuid);
         const suffix =
           recipe.hasOwnPlatesNb && recipe.plates !== meal.guests
             ? ` (${recipe.plates})`
@@ -792,10 +792,7 @@
         lines.push("## Recettes à planifier");
         lines.push("");
         for (const recipe of allUndated) {
-          const name = recipeDisplayNameByUuid(
-            recipe.recipeUuid,
-            recipe.recipeUuid.slice(0, 8),
-          );
+          const name = recipeDisplayNameByUuid(recipe.recipeUuid);
           lines.push(`- ${name}`);
         }
         lines.push("");
@@ -1140,7 +1137,6 @@
                     {#each undatedMeal.recipes as recipe (recipe.recipeUuid)}
                       {@const recipeName = recipeDisplayNameByUuid(
                         recipe.recipeUuid,
-                        recipe.recipeUuid.slice(0, 8),
                       )}
                       <div
                         class="badge badge-lg {getRecipeTypeColor(

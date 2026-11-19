@@ -8,7 +8,6 @@
   import type { RecipeReview, ReviewInput } from "$lib/services/pb-reviews";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-  import Fieldset from "$lib/components/ui/Fieldset.svelte";
   import RatingStars from "./RatingStars.svelte";
   import ReviewForm from "./ReviewForm.svelte";
   import ReviewList from "./ReviewList.svelte";
@@ -194,15 +193,15 @@
   }
 </script>
 
-<Fieldset
-  legend="Avis et notes"
-  iconComponent={MessageSquare}
-  section="recipe-reviews"
-  bgClass="bg-base-100/80"
-  class="print:hidden"
+<section
+  class="rounded-box border-line bg-base-100/80 border p-4 shadow-sm print:hidden"
+  data-section="recipe-reviews"
 >
-  {#snippet legendRight()}
-    <span
+  <header class="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <h3 class="text-primary flex items-center gap-2 text-base font-semibold">
+      <MessageSquare class="size-4 shrink-0" /> Avis et notes
+    </h3>
+    <div
       class="text-base-content/70 flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-sm"
     >
       {#if statsPending}
@@ -242,8 +241,8 @@
       {:else if readError === null}
         <span data-role="review-count">{reviewCount} avis</span>
       {/if}
-    </span>
-  {/snippet}
+    </div>
+  </header>
 
   {#if statsUnavailable}
     <div class="alert alert-warning mb-3" data-state="stats-unavailable">
@@ -297,4 +296,4 @@
     onConfirm={confirmModeration}
     onCancel={() => (moderationTarget = null)}
   />
-</Fieldset>
+</section>

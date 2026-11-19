@@ -31,7 +31,6 @@
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
-  import Fieldset from "../ui/Fieldset.svelte";
   import BtnGroupCheck from "../ui/BtnGroupCheck.svelte";
   import ConfirmModal from "../ui/ConfirmModal.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
@@ -310,12 +309,15 @@
   }
 </script>
 
-<Fieldset
-  iconComponent={Users}
-  legend="Partage et modifications"
-  section="recipe-sharing"
-  bgClass="bg-base-100/80"
+<section
+  class="rounded-box border-line bg-base-100/80 border p-4 shadow-sm print:hidden"
+  data-section="recipe-sharing"
 >
+  <header class="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <h3 class="text-primary flex items-center gap-2 text-base font-semibold">
+      <Users class="size-4 shrink-0" /> Partage et modifications
+    </h3>
+  </header>
   <div class="space-y-4">
     <div class="alert alert-soft alert-info py-2 text-sm">
       <Info class="size-4" />
@@ -346,7 +348,7 @@
         <h3 class="text-sm font-medium">Éditeurs</h3>
         <div class="flex flex-wrap gap-2" data-role="sharing-contributors">
           <!-- Propriétaire -->
-          <div class="badge badge-soft badge-lg badge-info gap-2 p-4">
+          <div class="badge badge-soft badge-info h-min-fit gap-2 p-4">
             <Lock size={16} />
             {#if createdBy}
               <span>{memberNames[createdBy] || "Auteur"}</span>
@@ -414,10 +416,7 @@
           {:else}
             <div class="flex flex-wrap gap-2">
               {#each linkedEvents as link (link.id)}
-                <div
-                  class="badge badge-soft badge-lg gap-2 p-4"
-                  data-event-id={link.id}
-                >
+                <div class="badge badge-soft gap-2 p-4" data-event-id={link.id}>
                   <CalendarDays size={14} />
                   <span class={link.event ? "" : "italic opacity-70"}>
                     {link.event?.name ?? "Événement non consultable"}
@@ -463,7 +462,7 @@
       </div>
     {/if}
   </div>
-</Fieldset>
+</section>
 
 <!-- Modal de gestion -->
 <ModalContainer isOpen={showInviteModal} onClose={handleCloseInviteModal}>

@@ -16,7 +16,6 @@
   import { navigate, p } from "$lib/router";
 
   import RecipeRegimeBadges from "./RecipeRegimeBadges.svelte";
-  import Fieldset from "$lib/components/ui/Fieldset.svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { onMount } from "svelte";
   import {
@@ -484,16 +483,21 @@
       <div class="loading loading-sm loading-spinner"></div>
     </div>
   {:else}
-    <Fieldset
-      legend="Variantes"
-      iconComponent={Copy}
-      section="recipe-variants"
-      bgClass="bg-base-100/80"
+    <section
+      class="rounded-box border-line bg-base-100/80 border p-4 shadow-sm print:hidden"
+      data-section="recipe-variants"
     >
+      <header class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h3
+          class="text-primary flex items-center gap-2 text-base font-semibold"
+        >
+          <Copy class="size-4 shrink-0" /> Variantes
+        </h3>
+      </header>
       <div class="py-2 text-center">
         <div class="loading loading-sm loading-spinner"></div>
       </div>
-    </Fieldset>
+    </section>
   {/if}
 {:else if displayVariants.length > 0}
   {#if embedded}
@@ -502,19 +506,23 @@
       {@render variantList()}
     </div>
   {:else}
-    <Fieldset
-      legend={`${displayVariants.length} variante${
-        displayVariants.length > 1 ? "s" : ""
-      }`}
-      iconComponent={Copy}
-      section="recipe-variants"
-      bgClass="bg-base-100/80"
+    <section
+      class="rounded-box border-line bg-base-100/80 border p-4 shadow-sm print:hidden"
+      data-section="recipe-variants"
     >
-      {#snippet legendRight()}
+      <header class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h3
+          class="text-primary flex items-center gap-2 text-base font-semibold"
+        >
+          <Copy class="size-4 shrink-0" />
+          {displayVariants.length} variante{displayVariants.length > 1
+            ? "s"
+            : ""}
+        </h3>
         {@render toggleAllButton()}
-      {/snippet}
+      </header>
       {@render correctionBanner()}
       {@render variantList()}
-    </Fieldset>
+    </section>
   {/if}
 {/if}

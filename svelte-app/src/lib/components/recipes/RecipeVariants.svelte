@@ -30,9 +30,14 @@
 
   interface Props {
     recipeId: string;
+    /**
+     * Sans chrome de carte : le composant est monté dans le panneau dépliant
+     * d'une RecipeCard, qui porte déjà le décompte et l'habillage.
+     */
+    embedded?: boolean;
   }
 
-  let { recipeId }: Props = $props();
+  let { recipeId, embedded = false }: Props = $props();
 
   let variants = $state<RecipeIndexEntry[]>([]);
   let root = $state<RecipeIndexEntry | null>(null);
@@ -213,14 +218,23 @@
 </script>
 
 {#if loading}
-  <div class="card bg-base-100 mt-4 shadow-sm">
-    <div class="card-body p-4">
+  {#if embedded}
+    <div class="py-2 text-center">
       <div class="loading loading-sm loading-spinner"></div>
     </div>
-  </div>
+  {:else}
+    <div class="card bg-base-100 mt-4 shadow-sm">
+      <div class="card-body p-4">
+        <div class="loading loading-sm loading-spinner"></div>
+      </div>
+    </div>
+  {/if}
 {:else if displayVariants.length > 0}
-  <div class="card bg-base-100 mt-4 shadow-sm">
-    <div class="card-body p-4">
+  <div
+    class={embedded ? "" : "card bg-base-100 mt-4 shadow-sm"}
+    data-role={embedded ? "variants-embedded" : null}
+  >
+    <div class={embedded ? "flex flex-col gap-2" : "card-body p-4"}>
       {#if correctionVariant}
         <div
           class="alert alert-soft alert-info items-center py-2 text-sm"
@@ -240,16 +254,18 @@
       {/if}
 
       <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <h4 class="card-title flex items-center gap-2">
-          <Copy class="h-4 w-4" />
-          {displayVariants.length} variante{displayVariants.length > 1
-            ? "s"
-            : ""}
-          de cette recette
-        </h4>
+        {#if !embedded}
+          <h4 class="card-title flex items-center gap-2">
+            <Copy class="h-4 w-4" />
+            {displayVariants.length} variante{displayVariants.length > 1
+              ? "s"
+              : ""}
+            de cette recette
+          </h4>
+        {/if}
         <button
           type="button"
-          class="btn btn-link btn-xs"
+          class="btn btn-link btn-xs {embedded ? 'ms-auto' : ''}"
           data-role="diff-toggle-all"
           onclick={toggleAll}
         >

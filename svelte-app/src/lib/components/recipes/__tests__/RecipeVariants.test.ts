@@ -15,7 +15,10 @@
  * dépliées par défaut avec bascule globale « Tout replier / Tout déplier »,
  * clic sur la ligne pour dé/replier et bouton dédié pour ouvrir la fiche,
  * régimes en icônes seules dans la ligne, résumé en badges directionnels
- * (hausse = success, baisse = warning) ou « ingrédients identiques ».
+ * (hausse = success, baisse = warning) ou « ingrédients identiques ». Le mode
+ * `embedded` monte sans chrome de carte ni titre, pour le panneau dépliant
+ * d'une RecipeCard (footer du catalogue) — la visibilité des brouillons est
+ * appliquée en amont par le store (`filterGroupForViewer`).
  */
 
 const recipeStoreMock = vi.hoisted(() => ({
@@ -104,6 +107,7 @@ function text(target: Element | null): string {
 async function mountWithGroup(
   recipeId: string,
   variants: ReturnType<typeof variant>[],
+  props: { embedded?: boolean } = {},
 ): Promise<HTMLElement> {
   recipeStoreMock.getVariantGroup.mockResolvedValue({
     root: variants.find((entry) => entry.id === ROOT_ID) ?? null,
@@ -111,7 +115,7 @@ async function mountWithGroup(
     isRoot: recipeId === ROOT_ID,
   });
 
-  const target = mountSvelte(RecipeVariants, { recipeId });
+  const target = mountSvelte(RecipeVariants, { recipeId, ...props });
   await waitForCondition(
     () => target.querySelector("[data-variant-id]") !== null,
     "les variantes sont rendues",
@@ -503,5 +507,36 @@ describe("RecipeVariants — détail du diff déplié", () => {
     const block = diffBlock(target, CORRIGER_ID);
     expect(text(block)).toContain("Aucune différence d'ingrédient");
     expect(text(block)).toContain("pour 6 couverts");
+  });
+});
+
+describe("RecipeVariants — mode embarqué (panneau d'une RecipeCard)", () => {
+  it("sans chrome de carte : pas de card, pas de titre, bascule globale conservée", async () => {
+    const target = await mountWithGroup(ROOT_ID, baseGroup(), {
+      embedded: true,
+    });
+
+    expect(target.querySelector(".card")).toBeNull();
+    expect(
+      target.querySelector('[data-role="variants-embedded"]'),
+    ).not.toBeNull();
+    expect(text(target)).not.toContain("de cette recette");
+
+    const toggleAll = target.querySelector('[data-role="diff-toggle-all"]');
+    expect(toggleAll).not.toBeNull();
+    // Seul enfant du header : la bascule est alignée à droite par ms-auto.
+    expect(toggleAll?.className).toContain("ms-auto");
+  });
+
+  it("le chargement initial reste compact (spinner sans carte)", () => {
+    recipeStoreMock.getVariantGroup.mockReturnValue(new Promise(() => {}));
+
+    const target = mountSvelte(RecipeVariants, {
+      recipeId: ROOT_ID,
+      embedded: true,
+    });
+
+    expect(target.querySelector(".card")).toBeNull();
+    expect(target.querySelector(".loading")).not.toBeNull();
   });
 });

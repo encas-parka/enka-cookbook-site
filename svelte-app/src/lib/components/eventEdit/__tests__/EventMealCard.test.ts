@@ -199,9 +199,8 @@ describe("EventMealCard — initialisation et état dérivé", () => {
       }),
     );
 
-    expect(
-      getByText(target, "span", "Blanquette de veau — Camille"),
-    ).toBeTruthy();
+    const badgeName = getByText(target, "span", "Blanquette de veau — Camille");
+    expect(badgeName).toBeTruthy();
   });
 
   it("preview sans libellé : titre seul, sans séparateur", () => {
@@ -213,7 +212,9 @@ describe("EventMealCard — initialisation et état dérivé", () => {
     );
 
     const badgeName = getByText(target, "span", "Blanquette de veau");
-    expect(badgeName.parentElement?.textContent).not.toContain(" — ");
+    const badgeText = badgeName.parentElement?.textContent;
+    expect(badgeText).toBeTruthy();
+    expect(badgeText).not.toContain(" — ");
   });
 
   it("édition : le libellé de version complète le nom de la recette", () => {

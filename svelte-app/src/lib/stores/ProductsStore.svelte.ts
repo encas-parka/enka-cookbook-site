@@ -569,7 +569,8 @@ class ProductsStore {
 
   /**
    * Reconstruit le cache searchable pour la recherche fuzzy.
-   * recipeNames = titres des recettes utilisant le produit, joints.
+   * recipeNames = noms d'affichage des recettes utilisant le produit
+   * (`titre — libellé`), joints.
    */
   #rebuildFuzzyCache() {
     this.#fuzzySearchable = Array.from(this.#productModels.values()).map(

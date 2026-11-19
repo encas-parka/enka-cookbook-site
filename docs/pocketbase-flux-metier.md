@@ -213,8 +213,9 @@ locale `productNeeds` : les rows déjà en cache gardent l'ancien nom jusqu'au
 prochain recalcul naturel (staleness acceptée, aucune invalidation forcée).
 L'identité visible est cherchable : la recherche fuzzy du catalogue, du
 sélecteur d'événement (`searchRecipes`) et des produits (cache des besoins)
-indexe le libellé au même titre que le titre ; les matchs sur titre restent
-prioritaires.
+indexe le libellé au même titre que le titre. Le classement suit le meilleur
+score fuzzy inter-champs, sans pondération par champ ; le catalogue conserve
+son ordre de liste, l'appartenance aux résultats seule compte.
 
 ## Diff d'ingrédients entre variantes
 

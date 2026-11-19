@@ -282,13 +282,13 @@
                 <span class="font-medium">{variant.title}</span>
 
                 {#if variant.versionLabel}
-                  <span class="badge badge-ghost badge-xs">
+                  <span class="badge badge-ghost badge-sm">
                     {variant.versionLabel}
                   </span>
                 {/if}
                 {#each orientationBadges as badge (badge.value)}
                   <span
-                    class="badge badge-soft badge-xs badge-secondary"
+                    class="badge badge-soft badge-sm badge-secondary"
                     data-orientation={badge.value}>{badge.label}</span
                   >
                 {/each}
@@ -298,7 +298,7 @@
                   </span>
                 {/if}
                 {#if variant.id === root?.id}
-                  <span class="badge badge-soft badge-xs badge-primary"
+                  <span class="badge badge-soft badge-sm badge-primary"
                     >Originale</span
                   >
                 {/if}
@@ -306,7 +306,7 @@
                 {#if diff}
                   {#if diff.totalChanges === 0}
                     <span
-                      class="badge badge-ghost badge-xs"
+                      class="badge badge-ghost badge-sm"
                       data-role="diff-summary"
                       data-diff-state="identical"
                     >
@@ -317,7 +317,7 @@
                     {@const downCount = changedDownCount(diff)}
                     {#if diff.added.length > 0}
                       <span
-                        class="badge badge-soft badge-success badge-xs"
+                        class="badge badge-soft badge-success badge-sm"
                         data-role="diff-summary"
                         data-diff-zone="added"
                         aria-label="Ingrédients en plus : {diff.added.length}"
@@ -327,7 +327,7 @@
                     {/if}
                     {#if diff.removed.length > 0}
                       <span
-                        class="badge badge-soft badge-error badge-xs"
+                        class="badge badge-soft badge-error badge-sm"
                         data-role="diff-summary"
                         data-diff-zone="removed"
                         aria-label="Ingrédients en moins : {diff.removed
@@ -338,7 +338,7 @@
                     {/if}
                     {#if upCount > 0}
                       <span
-                        class="badge badge-soft badge-success badge-xs"
+                        class="badge badge-soft badge-success badge-sm"
                         data-role="diff-summary"
                         data-diff-zone="changed"
                         data-diff-dir="up"
@@ -349,7 +349,7 @@
                     {/if}
                     {#if downCount > 0}
                       <span
-                        class="badge badge-soft badge-warning badge-xs"
+                        class="badge badge-soft badge-warning badge-sm"
                         data-role="diff-summary"
                         data-diff-zone="changed"
                         data-diff-dir="down"
@@ -403,13 +403,13 @@
                   </p>
                   {#if diff.added.length > 0}
                     <div
-                      class="mt-1 flex flex-wrap items-center gap-1"
+                      class="bg-success/10 mt-1 flex flex-wrap items-center gap-1 p-1"
                       data-diff-zone="added"
                     >
                       <span
-                        class="badge badge-soft badge-sm badge-success gap-1"
+                        class="text-success flex gap-1 text-sm font-semibold"
                       >
-                        <CirclePlus class="size-3" aria-hidden="true" />
+                        <CirclePlus class="size-4" aria-hidden="true" />
                         En plus · {diff.added.length}
                       </span>
                       {#each diff.added as item (item.ref + item.name)}
@@ -424,11 +424,13 @@
                   {/if}
                   {#if diff.removed.length > 0}
                     <div
-                      class="mt-1 flex flex-wrap items-center gap-1"
+                      class="bg-error/10 mt-1 flex flex-wrap items-center gap-1 rounded p-1"
                       data-diff-zone="removed"
                     >
-                      <span class="badge badge-soft badge-sm badge-error gap-1">
-                        <CircleMinus class="size-3" aria-hidden="true" />
+                      <span
+                        class="text-error flex items-center gap-1 text-sm font-semibold"
+                      >
+                        <CircleMinus class="inline size-4" aria-hidden="true" />
                         En moins · {diff.removed.length}
                       </span>
                       {#each diff.removed as item (item.ref + item.name)}
@@ -443,13 +445,13 @@
                   {/if}
                   {#if diff.changed.length > 0}
                     <div
-                      class="mt-1 flex flex-wrap items-center gap-1"
+                      class="mt-1 flex flex-wrap items-center gap-1 rounded p-1"
                       data-diff-zone="changed"
                     >
                       <span
-                        class="badge badge-soft badge-sm badge-neutral gap-1"
+                        class="text-neutral/80 flex gap-1 text-sm font-semibold"
                       >
-                        <ArrowUpDown class="size-3" aria-hidden="true" />
+                        <ArrowUpDown class="size-4" aria-hidden="true" />
                         Quantités ajustées · {diff.changed.length}
                       </span>
                       {#each diff.changed as item (item.ref + item.name)}

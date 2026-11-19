@@ -9,7 +9,10 @@
    *
    * L'état actif vient d'un IntersectionObserver réduit à une bande juste sous
    * la navbar sticky — même patron que `ProductsCards` pour ses headers de
-   * groupe. Le rail se place dans la gouttière `lg:pr-16` réservée par la page.
+   * groupe. Géométrie : le rail vit dans la gouttière `lg:pr-16` réservée par
+   * la page, donc son `right` suit le bord du conteneur `max-w-7xl` centré ; le
+   * plancher de 0,5 rem couvre les écrans où le conteneur occupe toute la
+   * largeur.
    */
   import type { Component } from "svelte";
   import { ChefHat, Copy, MessageSquare, Settings2 } from "@lucide/svelte";
@@ -120,7 +123,7 @@
 </script>
 
 <nav
-  class="bg-base-100/90 border-line rounded-box fixed top-1/2 right-2 z-40 hidden -translate-y-1/2 flex-col gap-1 border p-1 shadow-sm lg:flex print:hidden"
+  class="bg-base-100/90 border-line rounded-box fixed top-1/2 right-[max(0.5rem,calc((100vw-80rem)/2+0.5rem))] z-40 hidden -translate-y-1/2 flex-col gap-1 border p-1 shadow-sm lg:flex print:hidden"
   aria-label="Sections de la recette"
   data-role="section-nav"
 >

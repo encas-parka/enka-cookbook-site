@@ -297,15 +297,19 @@
                 >
                   <use href={`/icons/sprite.svg#${typeDisplay.iconId}`} />
                 </svg>
-                {recipeDetails.title}
+                <!-- Titre et version partagent la ligne de base ; le libellé est
+                     non compressible pour ne pas se replier en bloc de deux lignes. -->
+                <span class="inline-flex flex-wrap items-baseline gap-x-3">
+                  {recipeDetails.title}
+                  {#if recipeDetails.versionLabel}
+                    <span
+                      class="text-primary shrink-0 text-base font-medium whitespace-nowrap print:text-sm print:text-black"
+                    >
+                      {recipeDetails.versionLabel}
+                    </span>
+                  {/if}
+                </span>
               </h1>
-
-              <!-- version -->
-              {#if recipeDetails.versionLabel}
-                <div class="text-primary text-lg font-medium print:text-sm">
-                  {recipeDetails.versionLabel}
-                </div>
-              {/if}
 
               {#if globalState.isAuthenticated}
                 <button

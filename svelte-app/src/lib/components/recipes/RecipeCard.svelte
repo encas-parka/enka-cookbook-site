@@ -51,13 +51,17 @@
     <h3
       class="rounded-t-box border-t-base-300 bg-base-100 text-primary absolute -top-4 left-0 flex max-w-5/6 items-center-safe gap-3 border-t py-1 ps-4 pe-6"
     >
-      <svg class="inline size-6 stroke-3">
+      <svg class="inline size-6 shrink-0 stroke-3">
         <use href={`/icons/sprite.svg#${typeDisplay.iconId}`} />
       </svg>
-      {recipe.title}
-      {#if recipe.versionLabel}
-        <span class="text-sm">{recipe.versionLabel}</span>
-      {/if}
+      <span class="inline-flex flex-wrap items-baseline gap-x-2">
+        {recipe.title}
+        {#if recipe.versionLabel}
+          <span class="shrink-0 text-sm whitespace-nowrap"
+            >{recipe.versionLabel}</span
+          >
+        {/if}
+      </span>
       {#if recipe.draft}
         <div class="badge badge-outline badge-sm badge-accent">brouillon</div>
       {/if}

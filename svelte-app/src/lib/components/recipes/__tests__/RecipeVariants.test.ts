@@ -107,7 +107,7 @@ function text(target: Element | null): string {
 async function mountWithGroup(
   recipeId: string,
   variants: ReturnType<typeof variant>[],
-  props: { embedded?: boolean } = {},
+  props: { embedded?: boolean; onCountChange?: (count: number) => void } = {},
 ): Promise<HTMLElement> {
   recipeStoreMock.getVariantGroup.mockResolvedValue({
     root: variants.find((entry) => entry.id === ROOT_ID) ?? null,
@@ -507,6 +507,29 @@ describe("RecipeVariants — détail du diff déplié", () => {
     const block = diffBlock(target, CORRIGER_ID);
     expect(text(block)).toContain("Aucune différence d'ingrédient");
     expect(text(block)).toContain("pour 6 couverts");
+  });
+});
+
+describe("RecipeVariants — compte remonté (rail d'ancres)", () => {
+  it("remonte le nombre de variantes affichées, hors recette courante", async () => {
+    const onCountChange = vi.fn();
+    await mountWithGroup(ROOT_ID, baseGroup(), { onCountChange });
+
+    expect(onCountChange).toHaveBeenLastCalledWith(3);
+  });
+
+  it("mode embarqué : le panneau est inchangé quand le compte est demandé", async () => {
+    const onCountChange = vi.fn();
+    const target = await mountWithGroup(ROOT_ID, baseGroup(), {
+      embedded: true,
+      onCountChange,
+    });
+
+    expect(onCountChange).toHaveBeenLastCalledWith(3);
+    expect(
+      target.querySelector('[data-role="variants-embedded"]'),
+    ).not.toBeNull();
+    expect(target.querySelector(".card")).toBeNull();
   });
 });
 

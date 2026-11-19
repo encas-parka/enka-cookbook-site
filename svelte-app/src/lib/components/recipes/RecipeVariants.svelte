@@ -36,9 +36,20 @@
      * d'une RecipeCard, qui porte déjà le décompte et l'habillage.
      */
     embedded?: boolean;
+    /**
+     * Compte des variantes affichées (hors recette courante), remonté une fois
+     * le groupe chargé — le rail d'ancres n'ouvre son entrée « Variantes » que
+     * s'il est non nul. Aucun effet sur le rendu, embarqué compris : un
+     * appelant sans rail le laisse absent.
+     */
+    onCountChange?: (count: number) => void;
   }
 
-  let { recipeId, embedded = false }: Props = $props();
+  let {
+    recipeId,
+    embedded = false,
+    onCountChange = undefined,
+  }: Props = $props();
 
   let variants = $state<RecipeIndexEntry[]>([]);
   let root = $state<RecipeIndexEntry | null>(null);
@@ -67,6 +78,7 @@
       for (const entry of variants) {
         if (entry.id !== recipeId) expandedIds.add(entry.id);
       }
+      onCountChange?.(variants.filter((entry) => entry.id !== recipeId).length);
       void loadDiffBasis([recipeId, ...variants.map((v) => v.id)]);
     } catch (error) {
       console.error("[RecipeVariants] Erreur chargement:", error);

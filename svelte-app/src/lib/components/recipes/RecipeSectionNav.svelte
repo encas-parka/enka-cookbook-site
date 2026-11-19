@@ -13,15 +13,18 @@
    */
   import type { Component } from "svelte";
   import { ChefHat, Copy, MessageSquare, Settings2 } from "@lucide/svelte";
+  import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
 
   interface Props {
+    /** Recette affichée : clé de l'agrégat d'avis lu par le badge. */
+    recipeId: string;
     /** Variantes affichées (remontées par `RecipeVariants`) : 0 = pas d'entrée. */
     variantCount?: number;
     /** Bloc gouvernance rendu (authentifié) : seule condition de l'ancre Paramètres. */
     showSettings?: boolean;
   }
 
-  let { variantCount = 0, showSettings = false }: Props = $props();
+  let { recipeId, variantCount = 0, showSettings = false }: Props = $props();
 
   /** Identifiants d'ancre posés par la page sur les sections. */
   const ANCHOR_TOP = "recipe-top";
@@ -54,6 +57,22 @@
   });
 
   let activeAnchor = $state(ANCHOR_TOP);
+
+  /**
+   * Compte d'avis : l'agrégat du store stats, alimenté par la section des avis
+   * elle-même. Inconnu = pas de badge (pas de skeleton dans le rail : le
+   * décompte est un repère, pas une donnée qu'on attend).
+   */
+  const reviewCount = $derived(recipeStatsStore.get(recipeId)?.reviewCount);
+
+  /** Badge d'une entrée : variantes (prop) et avis (store) seulement. */
+  function badgeFor(anchor: string): string | null {
+    if (anchor === ANCHOR_VARIANTS) return String(variantCount);
+    if (anchor === ANCHOR_REVIEWS && reviewCount !== undefined) {
+      return String(reviewCount);
+    }
+    return null;
+  }
 
   // Les cibles sont rendues avec la page (la page monte le rail quand les
   // détails existent) : l'effet se rejoue quand la liste des entrées change
@@ -108,20 +127,29 @@
   {#each entries as entry (entry.anchor)}
     {@const Icon = entry.icon}
     {@const active = activeAnchor === entry.anchor}
-    <button
-      type="button"
-      class="btn btn-square btn-sm tooltip tooltip-left {active
-        ? 'bg-primary/15 text-primary'
-        : 'btn-ghost text-base-content/60'}"
-      data-tip={entry.label}
-      aria-label={entry.label}
-      aria-current={active ? "location" : undefined}
-      data-role="section-nav-entry"
-      data-anchor={entry.anchor}
-      data-active={active ? "true" : "false"}
-      onclick={() => goTo(entry.anchor)}
-    >
-      <Icon size={18} />
-    </button>
+    {@const badge = badgeFor(entry.anchor)}
+    <div class="indicator">
+      {#if badge !== null}
+        <span
+          class="badge badge-xs badge-primary indicator-item"
+          aria-hidden="true">{badge}</span
+        >
+      {/if}
+      <button
+        type="button"
+        class="btn btn-square btn-sm tooltip tooltip-left {active
+          ? 'bg-primary/15 text-primary'
+          : 'btn-ghost text-base-content/60'}"
+        data-tip={entry.label}
+        aria-label={badge === null ? entry.label : `${entry.label} (${badge})`}
+        aria-current={active ? "location" : undefined}
+        data-role="section-nav-entry"
+        data-anchor={entry.anchor}
+        data-active={active ? "true" : "false"}
+        onclick={() => goTo(entry.anchor)}
+      >
+        <Icon size={18} />
+      </button>
+    </div>
   {/each}
 </nav>

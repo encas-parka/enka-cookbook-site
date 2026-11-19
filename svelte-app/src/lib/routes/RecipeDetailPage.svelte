@@ -61,6 +61,8 @@
   let error = $state<string | null>(null);
   let recipeDetails = $state<RecipeForDisplay | null>(null);
   let currentServings = $state(4); // Valeur par défaut
+  /** Variantes affichées, remontées par RecipeVariants : entrée du rail. */
+  let variantCount = $state(0);
 
   // Réagir aux changements d'UUID
   $effect(() => {
@@ -233,7 +235,11 @@
 <!-- Rail d'ancres : hors du conteneur de page, sa position fixed vise la
      gouttière réservée par `lg:pr-16`. -->
 {#if recipeDetails}
-  <RecipeSectionNav showSettings={globalState.isAuthenticated} />
+  <RecipeSectionNav
+    recipeId={recipeDetails.id}
+    {variantCount}
+    showSettings={globalState.isAuthenticated}
+  />
 {/if}
 
 <PageContent width="wide" class="lg:pr-16">
@@ -489,7 +495,10 @@
         <div class="space-y-8 lg:col-span-3">
           {#if recipeId}
             <div id="recipe-variants" class="scroll-mt-20 print:hidden">
-              <RecipeVariants {recipeId} />
+              <RecipeVariants
+                {recipeId}
+                onCountChange={(count) => (variantCount = count)}
+              />
             </div>
           {/if}
 

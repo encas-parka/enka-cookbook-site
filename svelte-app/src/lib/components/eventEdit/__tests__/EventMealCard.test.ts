@@ -185,9 +185,10 @@ describe("EventMealCard — initialisation et état dérivé", () => {
       }),
     );
 
-    const badge = target.querySelector(".badge");
-    expect(badge?.textContent).toContain("Blanquette de veau");
-    expect(badge?.textContent).toContain("80");
+    const badgeName = getByText(target, "span", "Blanquette de veau");
+    expect(
+      getByText(badgeName.parentElement as ParentNode, "span", "80"),
+    ).toBeTruthy();
   });
 
   it("preview : le libellé de version complète le titre du badge", () => {
@@ -198,8 +199,9 @@ describe("EventMealCard — initialisation et état dérivé", () => {
       }),
     );
 
-    const badge = target.querySelector(".badge");
-    expect(badge?.textContent).toContain("Blanquette de veau — Camille");
+    expect(
+      getByText(target, "span", "Blanquette de veau — Camille"),
+    ).toBeTruthy();
   });
 
   it("preview sans libellé : titre seul, sans séparateur", () => {
@@ -210,9 +212,8 @@ describe("EventMealCard — initialisation et état dérivé", () => {
       }),
     );
 
-    const badge = target.querySelector(".badge");
-    expect(badge?.textContent).toContain("Blanquette de veau");
-    expect(badge?.textContent).not.toContain(" — ");
+    const badgeName = getByText(target, "span", "Blanquette de veau");
+    expect(badgeName.parentElement?.textContent).not.toContain(" — ");
   });
 
   it("édition : le libellé de version complète le nom de la recette", () => {

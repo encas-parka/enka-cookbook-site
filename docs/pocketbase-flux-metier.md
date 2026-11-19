@@ -200,10 +200,14 @@ variante `forkReason = corriger` du groupe (boucle qualité pull, V1).
 
 Chaque ligne de variantes (`RecipeVariants.svelte`, monté sur la fiche et la
 page d'édition) porte un résumé du diff d'ingrédients avec la fiche en cours :
-badges par zone (`+N` en plus, `-N` en moins, `N quantités` ajustées) ou
-« ingrédients identiques » ; le dépliage — indépendant par variante — liste les
-trois zones en flex-wrap et annonce la base de comparaison (« pour N couverts »).
-Le domaine est pur et centralisé dans
+badges directionnels (`+N` en plus, `-N` en moins, `N quantité(s) en
+hausse/baisse`) ou « ingrédients identiques ». Les variantes sont **dépliées
+par défaut** ; le header porte la bascule « Tout replier / Tout déplier », le
+clic sur la ligne dé/replie la variante (indépendamment des autres) et
+l'ouverture de la fiche passe par un bouton dédié ; la ligne affiche les
+régimes en icônes seules (`RecipeRegimeBadges iconOnly`, toujours affichés —
+KISS). Le détail déplié liste les trois zones en flex-wrap et annonce la base
+de comparaison (« pour N couverts »). Le domaine est pur et centralisé dans
 `svelte-app/src/lib/recipes/recipe-diff.ts`, source unique des règles :
 
 - **Base commune** : chaque côté est ramené aux couverts de la fiche en cours
@@ -214,11 +218,14 @@ Le domaine est pur et centralisé dans
 - **Appariement** : par `ref` d'ingrédient, avec repli sur le nom normalisé
   (trim + lowercase) quand la ref manque ; les doublons d'un même ingrédient
   sont sommés par unité avant comparaison.
-- **Rendu** : valeur de la variante puis écart signé (« Beurre : 80 gr.
-  (+30 gr.) ») quand les unités relèvent d'une même famille (gr./kg, ml/l.),
-  l'écart étant exprimé dans l'unité d'affichage de la variante ; flèche
-  (« 50 gr. → 3 c.à.s ») pour des unités de familles différentes à même
-  ingrédient. « au goût » des deux côtés se compare sur la présence seule.
+- **Rendu et couleurs directionnelles** (vert = plus, orange = moins, rouge =
+  disparu, neutre = non chiffrable) : valeur de la variante puis écart signé
+  (« Beurre : 80 gr. (+30 gr.) », badge success) quand les unités relèvent
+  d'une même famille (gr./kg, ml/l.), l'écart étant exprimé dans l'unité
+  d'affichage de la variante ; en baisse, badge warning (« Farine : 200 gr.
+  (-100 gr.) ») ; flèche neutre (« 50 gr. → 3 c.à.s ») pour des unités de
+  familles différentes à même ingrédient. « au goût » des deux côtés se
+  compare sur la présence seule.
 - **Données** : détails (ingrédients + `plate`) chargés en masse après la liste
   (`getRecipesByUuidsBulk`, cache store) ; échec ou absence → dégradation
   silencieuse en liste sans diff, la liste et la navigation ne sont jamais

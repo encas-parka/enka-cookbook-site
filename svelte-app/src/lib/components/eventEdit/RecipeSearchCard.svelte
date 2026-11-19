@@ -12,6 +12,7 @@
     RecipeIndexEntry,
   } from "$lib/types/recipes.types";
   import { keyboardNavigation } from "$lib/attachments/keyboardNavigation.svelte";
+  import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
 
   interface Props {
     onSelect: (
@@ -263,13 +264,8 @@
                   </div>
                   <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                     <span class="truncate text-sm font-medium"
-                      >{recipe.title}</span
+                      >{recipeDisplayName(recipe)}</span
                     >
-                    {#if recipe.versionLabel}
-                      <span class="text-base-content/70 text-xs font-normal"
-                        >({recipe.versionLabel})</span
-                      >
-                    {/if}
                     {#if recipe.draft}
                       <span
                         class="badge badge-ghost badge-sm text-xs opacity-70"

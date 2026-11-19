@@ -10,6 +10,7 @@
   import RecipePreparation from "$lib/components/recipes/RecipePreparation.svelte";
   import RecipeRegimeBadges from "$lib/components/recipes/RecipeRegimeBadges.svelte";
   import { recipeEditHref, recipeHref } from "$lib/recipes/recipe-links";
+  import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import {
     Utensils,
     Calendar,
@@ -49,6 +50,7 @@
 
   const recipeHrefValue = $derived(recipeHref(recipe.id, eventId));
   const editHref = $derived(recipeEditHref(recipe.id, eventId));
+  const displayName = $derived(recipeDisplayName(recipe));
 
   // Calculer le facteur d'échelle pour les quantités
   const scaleFactor = $derived.by(() => {
@@ -127,9 +129,9 @@
           <a
             class="hover:text-primary text-xl font-bold hover:underline"
             href={recipeHrefValue}
-            aria-label="Ouvrir la recette {recipe.title}"
+            aria-label="Ouvrir la recette {displayName}"
           >
-            {recipe.title}
+            {displayName}
           </a>
         </div>
 

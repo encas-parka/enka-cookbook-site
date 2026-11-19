@@ -26,6 +26,7 @@
   import Fieldset from "$lib/components/ui/Fieldset.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
+  import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { formatDateShort } from "$lib/utils/products-display";
   import { getRecipeTypeColor } from "$lib/utils/recipeUtils";
   import { fade } from "svelte/transition";
@@ -229,6 +230,11 @@
     return uuid.split("_")[0];
   }
 
+  function getRecipeDisplayName(uuid: string): string {
+    const index = getRecipeIndex(uuid);
+    return index ? recipeDisplayName(index) : getRecipeShortUuid(uuid);
+  }
+
   function isRecipeMissing(uuid: string): boolean {
     return !getRecipeIndex(uuid);
   }
@@ -430,7 +436,6 @@
           {#if meal.recipes.length >= 1}
             <div class="mb-4 space-y-2">
               {#each meal.recipes as recipe, i (recipe.recipeUuid)}
-                {@const recipeIndex = getRecipeIndex(recipe.recipeUuid)}
                 {@const isMissing = isRecipeMissing(recipe.recipeUuid)}
                 <div
                   animate:flip={{ duration: 200 }}
@@ -451,8 +456,7 @@
                     <!-- Infos Recette -->
                     <div class="min-w-56 flex-1">
                       <div class="font-medium">
-                        {recipeIndex?.title ||
-                          getRecipeShortUuid(recipe.recipeUuid)}
+                        {getRecipeDisplayName(recipe.recipeUuid)}
                         {#if isMissing}
                           <span class="text-error ms-2 text-sm font-normal">
                             (Recette introuvable)
@@ -582,7 +586,6 @@
         {#if meal.recipes.length > 0}
           <div class="flex flex-wrap gap-2">
             {#each meal.recipes as recipe (recipe.recipeUuid)}
-              {@const recipeIndex = getRecipeIndex(recipe.recipeUuid)}
               {@const isMissing = isRecipeMissing(recipe.recipeUuid)}
               <div
                 class="badge badge-lg {getRecipeColor(
@@ -594,8 +597,7 @@
               >
                 <ChefHat class="size-4 shrink-0" />
                 <span class="leading-none"
-                  >{recipeIndex?.title ||
-                    getRecipeShortUuid(recipe.recipeUuid)}</span
+                  >{getRecipeDisplayName(recipe.recipeUuid)}</span
                 >
                 <span class="badge badge-outline badge-sm font-normal">
                   {recipe.plates}

@@ -90,6 +90,34 @@ describe("RecipeSearchCard — recherche", () => {
     expect(options(target)[0].textContent).toContain("Tarte aux pommes");
   });
 
+  it("le libellé de version suit le titre sous la forme canonique", () => {
+    h.search = [
+      makeRecipeIndexEntry({
+        title: "Tarte aux pommes",
+        versionLabel: "Camille",
+      }),
+    ];
+    const { target } = mountCard();
+
+    setInputValue(searchInput(target), "ta");
+
+    expect(options(target)[0].textContent).toContain(
+      "Tarte aux pommes — Camille",
+    );
+    expect(options(target)[0].textContent).not.toContain("(");
+  });
+
+  it("option sans libellé : titre seul, sans parenthèses ni séparateur", () => {
+    h.search = [makeRecipeIndexEntry({ title: "Tarte aux pommes" })];
+    const { target } = mountCard();
+
+    setInputValue(searchInput(target), "ta");
+
+    expect(options(target)[0].textContent).toContain("Tarte aux pommes");
+    expect(options(target)[0].textContent).not.toContain("(");
+    expect(options(target)[0].textContent).not.toContain(" — ");
+  });
+
   it("clic sur un résultat : onSelect(recette, type, parts) puis reset du champ", () => {
     h.search = [
       makeRecipeIndexEntry({ title: "Tarte aux pommes", typeR: "dessert" }),

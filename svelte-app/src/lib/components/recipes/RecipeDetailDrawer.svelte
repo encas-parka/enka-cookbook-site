@@ -2,6 +2,7 @@
   import type { RecipeForDisplay } from "$lib/types/recipes.types";
   import { recipeDrawer } from "$lib/stores/RecipeDrawer.svelte";
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
+  import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import {
     getTypeDisplay,
     getRecipeTypeColor,
@@ -114,7 +115,7 @@
               <svg class="size-6 shrink-0">
                 <use href={`/icons/sprite.svg#${typeDisplay.iconId}`} />
               </svg>
-              <div class="text-xl font-bold">{recipe.title}</div>
+              <div class="text-xl font-bold">{recipeDisplayName(recipe)}</div>
             </div>
 
             <!-- Ligne badges -->

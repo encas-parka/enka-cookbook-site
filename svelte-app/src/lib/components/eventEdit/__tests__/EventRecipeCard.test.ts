@@ -167,6 +167,28 @@ describe("EventRecipeCard", () => {
     );
   });
 
+  it("le libellé de version complète le titre du lien et son nom accessible", () => {
+    const target = mountCard({
+      recipe: makeRecipe({ versionLabel: "v2 - Camille" }),
+    });
+
+    expect(target.textContent).toContain("Blanquette de veau — v2 - Camille");
+
+    const titleLink = target.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Ouvrir la recette Blanquette de veau — v2 - Camille"]',
+    );
+    expect(titleLink).not.toBeNull();
+  });
+
+  it("sans libellé : le titre reste seul, sans séparateur", () => {
+    const target = mountCard({ recipe: makeRecipe({ versionLabel: "" }) });
+
+    const titleLink = target.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Ouvrir la recette Blanquette de veau"]',
+    );
+    expect(titleLink?.textContent?.trim()).toBe("Blanquette de veau");
+  });
+
   it("sans droit d'édition, la carte propose une version pour l'événement", () => {
     const onForkRequest = vi.fn();
     const target = mountCard({

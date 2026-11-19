@@ -86,8 +86,9 @@ function registerRecipe(
   uuid: string,
   title: string,
   typeR: RecipesTypeROptions = "plat",
+  versionLabel: string | null = null,
 ) {
-  h.index.set(uuid, { id: uuid, title, typeR });
+  h.index.set(uuid, { id: uuid, title, typeR, versionLabel });
 }
 
 function mountCard(
@@ -185,6 +186,43 @@ describe("EventMealCard — initialisation et état dérivé", () => {
     const badge = target.querySelector(".badge");
     expect(badge?.textContent).toContain("Blanquette de veau");
     expect(badge?.textContent).toContain("80");
+  });
+
+  it("preview : le libellé de version complète le titre du badge", () => {
+    registerRecipe("recipeA", "Blanquette de veau", "plat", "Camille");
+    const { target } = mountCard(
+      makeMeal({
+        recipes: [makeMealRecipe({ recipeUuid: "recipeA" })],
+      }),
+    );
+
+    const badge = target.querySelector(".badge");
+    expect(badge?.textContent).toContain("Blanquette de veau — Camille");
+  });
+
+  it("preview sans libellé : titre seul, sans séparateur", () => {
+    registerRecipe("recipeA", "Blanquette de veau");
+    const { target } = mountCard(
+      makeMeal({
+        recipes: [makeMealRecipe({ recipeUuid: "recipeA" })],
+      }),
+    );
+
+    const badge = target.querySelector(".badge");
+    expect(badge?.textContent).toContain("Blanquette de veau");
+    expect(badge?.textContent).not.toContain(" — ");
+  });
+
+  it("édition : le libellé de version complète le nom de la recette", () => {
+    registerRecipe("recipeA", "Blanquette de veau", "plat", "Camille");
+    const { target } = mountCard(
+      makeMeal({
+        recipes: [makeMealRecipe({ recipeUuid: "recipeA" })],
+      }),
+      { isEditing: true },
+    );
+
+    expect(target.textContent).toContain("Blanquette de veau — Camille");
   });
 
   it("preview sans recette : « Aucune recette »", () => {

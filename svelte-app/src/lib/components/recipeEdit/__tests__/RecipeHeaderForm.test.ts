@@ -15,6 +15,8 @@
  * (`recipe.check !== true`) et la règle est affichée — une recette non
  * testée est forcément conservée en brouillon. Le défaut `draft: true` est
  * posé par RecipeCreatePage ; le composant, lui, empêche de le décocher.
+ * Le champ version est unique (labels historiques `v2 - …` inclus) et sa
+ * visibilité ne dépend pas de sa valeur courante : le vider ne le démonte pas.
  */
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
@@ -131,25 +133,20 @@ describe("RecipeHeaderForm — règle brouillon", () => {
 describe("RecipeHeaderForm — édition de la version", () => {
   afterEach(() => cleanupSvelte());
 
-  it("label historique v{n} : badge et recomposition inchangés", () => {
+  it("label historique v{n} : affiché et édité tel quel", () => {
     const { target, holder } = mountForm({
       recipe: makeRecipe({ versionLabel: "v2 - Camille" }),
     });
 
-    const legacy = target.querySelector<HTMLElement>('[data-branch="v-n"]');
-    if (!legacy) throw new Error("Branche v{n} introuvable");
-    expect(target.querySelector('[data-branch="direct"]')).toBeNull();
-    expect(legacy.textContent).toContain("v2");
-
-    const input = legacy.querySelector<HTMLInputElement>("input");
+    const input = target.querySelector<HTMLInputElement>("#recipe-version");
     if (!input) throw new Error("Champ version introuvable");
-    expect(input.value).toBe("Camille");
+    expect(input.value).toBe("v2 - Camille");
 
-    input.value = "Économique";
+    input.value = "v3 - Camille";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     flushSync();
 
-    expect(holder.recipe.versionLabel).toBe("v2 - économique");
+    expect(holder.recipe.versionLabel).toBe("v3 - Camille");
   });
 
   it("label dérivé : édition directe, sauvegardée telle quelle", () => {
@@ -157,11 +154,7 @@ describe("RecipeHeaderForm — édition de la version", () => {
       recipe: makeRecipe({ versionLabel: "végétarienne" }),
     });
 
-    const direct = target.querySelector<HTMLElement>('[data-branch="direct"]');
-    if (!direct) throw new Error("Branche d'édition directe introuvable");
-    expect(target.querySelector('[data-branch="v-n"]')).toBeNull();
-
-    const input = direct.querySelector<HTMLInputElement>("input");
+    const input = target.querySelector<HTMLInputElement>("#recipe-version");
     if (!input) throw new Error("Champ version introuvable");
     expect(input.value).toBe("végétarienne");
 
@@ -170,6 +163,62 @@ describe("RecipeHeaderForm — édition de la version", () => {
     flushSync();
 
     expect(holder.recipe.versionLabel).toBe("Corrigée");
+  });
+
+  it("duplication sans libellé : le champ est déjà proposé", () => {
+    const { target } = mountForm({
+      recipe: makeRecipe({
+        rootRecipeId: "root000000001",
+        versionLabel: null,
+      }),
+    });
+
+    const input = target.querySelector<HTMLInputElement>("#recipe-version");
+    if (!input) throw new Error("Champ version introuvable");
+    expect(input.value).toBe("");
+  });
+
+  it("libellé vidé : le champ reste monté et re-saisissable", () => {
+    const { target, holder } = mountForm({
+      recipe: makeRecipe({ versionLabel: "végétarienne" }),
+    });
+
+    const input = target.querySelector<HTMLInputElement>("#recipe-version");
+    if (!input) throw new Error("Champ version introuvable");
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    expect(holder.recipe.versionLabel).toBe("");
+    const after = target.querySelector<HTMLInputElement>("#recipe-version");
+    expect(after).not.toBeNull();
+
+    after!.value = "économique";
+    after!.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    expect(holder.recipe.versionLabel).toBe("économique");
+  });
+
+  it("recette de base : aucun champ version", () => {
+    const { target } = mountForm({ recipe: makeRecipe() });
+
+    expect(target.querySelector("#recipe-version")).toBeNull();
+  });
+
+  it("erreur de libellé : input-error sur le champ et message affiché", () => {
+    const { target } = mountForm({
+      recipe: makeRecipe({ versionLabel: "corrigée" }),
+      validationErrors: {
+        versionLabel: "Une recette avec ce nom et cette version existe déjà",
+      },
+    });
+
+    const input = target.querySelector<HTMLInputElement>("#recipe-version");
+    const wrapper = input?.closest("label");
+    expect(wrapper?.classList.contains("input-error")).toBe(true);
+    expect(target.textContent).toContain(
+      "Une recette avec ce nom et cette version existe déjà",
+    );
   });
 });
 

@@ -175,9 +175,18 @@ dictionnaire valeur → fragment vit dans ce module, source unique.
   suffixe `-2`, `-3`… (`uniquifyVersionLabel` dans `recipe-version-label.ts`,
   source unique du suffixage). L'unicité est calculée côté client : deux
   créations concurrentes du même label ne sont pas arbitrées par le serveur.
+  Une collision de titre seul (les deux recettes sans libellé) s'affiche sur le
+  champ titre ; une collision de couple (titre, libellé) s'affiche sur le champ
+  du libellé.
+- **Édition** : un champ unique porte le libellé, y compris pour les labels
+  historiques (`v2 - Camille`, `v1-ev-…`) — le rang n'est plus interprété ni
+  recomposé. Le champ reste affiché dès que la recette est une version
+  (`rootRecipeId` posé hors racine, ou libellé présent) : le vider ne le
+  démonte pas. Une version sans libellé est refusée par la validation
+  (`isRecipeVersion`, source unique du prédicat).
 - **Accents et pas de préfixe `v{n}`** pour les nouveaux labels : aucune route,
   URL ni slug ne dérive du label. Les labels existants (`v2 - Camille`,
-  `v1-ev-…`) s'affichent et s'éditent comme avant, sans migration.
+  `v1-ev-…`) s'affichent et s'éditent tels quels, sans migration.
 
 Affichage : seules les orientations portent un **badge de version** — jamais la
 raison (`corriger` se lit dans le label « corrigée »), jamais régime ni saison

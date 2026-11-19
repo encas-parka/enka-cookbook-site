@@ -3,6 +3,7 @@
   import MultiSelect from "$lib/components/ui/MultiSelect.svelte";
   import CreateMaterielModal from "$lib/components/recipeEdit/CreateMaterielModal.svelte";
   import CreateCategoryModal from "$lib/components/recipeEdit/CreateCategoryModal.svelte";
+  import { isRecipeVersion } from "$lib/recipes/recipe-version-label";
   import {
     BookOpen,
     Utensils,
@@ -30,6 +31,12 @@
   // État des modals de création
   let showCreateMaterielModal = $state(false);
   let showCreateCategoryModal = $state(false);
+
+  // La visibilité du champ version ne se déduit pas de sa valeur courante :
+  // vider le libellé ne doit pas démonter l'input qui permet de le re-saisir.
+  // Les pages ne montent le formulaire qu'une fois la recette chargée,
+  // l'identité de version est donc stable pour la vie du composant.
+  let versionFieldVisible = $state(isRecipeVersion(recipe));
 
   // Handlers pour créer du matériel
   function handleCreateMateriel() {
@@ -100,77 +107,38 @@
             </div>
           </fieldset>
 
-          <!-- Version input -->
-          {#if canEdit}
-            {#if recipe.versionLabel}
-              {@const versionNumber = recipe.versionLabel.match(/^v(\d+)/)
-                ? parseInt(recipe.versionLabel.match(/^v(\d+)/)[1])
-                : null}
-              {#if versionNumber}
-                <fieldset
-                  class="fieldset w-full flex-1 sm:min-w-1/5"
-                  data-branch="v-n"
-                >
-                  <legend class="fieldset-legend">Version</legend>
-                  <label class="input input-lg w-max">
-                    <span class="badge badge-ghost font-mono"
-                      >v{versionNumber}</span
-                    >
-                    <span class="px-1 opacity-40">-</span>
-                    <input
-                      type="text"
-                      value={recipe.versionLabel.replace(/^v\d+\s*-\s*/, "")}
-                      oninput={(e) => {
-                        const input = e.target as HTMLInputElement;
-                        let newValue = input.value.toLowerCase().trim();
-                        recipe.versionLabel = `v${versionNumber} - ${newValue}`;
-                      }}
-                      placeholder="username"
-                      maxlength="20"
-                      class="grow font-mono text-sm"
-                    />
-                  </label>
-                  <p
-                    class="fieldset-label truncate"
-                    title="ex: &quot;économique&quot;, &quot;sans fromages&quot;, &quot;plus rapide&quot;..."
+          <!-- Version — un seul champ : les labels historiques « v2 - … »
+               s'éditent tels quels, le rang n'est plus interprété. -->
+          {#if canEdit && versionFieldVisible}
+            <fieldset class="fieldset w-full flex-1 sm:min-w-1/5">
+              <legend class="fieldset-legend">Version</legend>
+              <label
+                class="input input-lg w-max {validationErrors.versionLabel
+                  ? 'input-error'
+                  : ''}"
+              >
+                <input
+                  id="recipe-version"
+                  type="text"
+                  bind:value={recipe.versionLabel}
+                  aria-label="Version"
+                  class="grow font-mono text-sm"
+                />
+              </label>
+              <p
+                class="fieldset-label truncate"
+                title="ex: &quot;économique&quot;, &quot;sans fromages&quot;, &quot;plus rapide&quot;..."
+              >
+                ex: "économique", "sans fromages", "plus rapide"...
+              </p>
+              {#if validationErrors.versionLabel}
+                <div class="fieldset-label">
+                  <span class="text-error text-wrap"
+                    >{validationErrors.versionLabel}</span
                   >
-                    ex: "économique", "sans fromages", "plus rapide"...
-                  </p>
-                  {#if validationErrors.versionLabel}
-                    <span class="text-error text-wrap"
-                      >{validationErrors.versionLabel}</span
-                    >
-                  {/if}
-                </fieldset>
-              {:else}
-                <fieldset
-                  class="fieldset w-full flex-1 sm:min-w-1/5"
-                  data-branch="direct"
-                >
-                  <legend class="fieldset-legend">Version</legend>
-                  <label class="input input-lg w-max">
-                    <input
-                      type="text"
-                      bind:value={recipe.versionLabel}
-                      aria-label="Version"
-                      maxlength="20"
-                      class="grow font-mono text-sm"
-                    />
-                  </label>
-                  <p
-                    class="fieldset-label truncate"
-                    title="ex: &quot;végétarienne&quot;, &quot;sans fromages&quot;, &quot;plus rapide&quot;..."
-                  >
-                    ex: "végétarienne", "sans fromages", "plus rapide"...
-                  </p>
-                  {#if validationErrors.versionLabel}
-                    <span class="text-error text-wrap"
-                      >{validationErrors.versionLabel}</span
-                    >
-                  {/if}
-                </fieldset>
+                </div>
               {/if}
-            {/if}
+            </fieldset>
           {:else if recipe.versionLabel}
             <span class="badge badge-lg badge-secondary h-full">
               {recipe.versionLabel}

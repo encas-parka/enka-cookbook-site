@@ -10,6 +10,10 @@ import {
   type RecettesForkReason,
 } from "$lib/types/recipes.types";
 import type { RecipesForkSubReasonsOptions } from "$lib/types/pb";
+import {
+  isRecipeVersion,
+  normalizeVersionKey,
+} from "$lib/recipes/recipe-version-label";
 import { SvelteSet } from "svelte/reactivity";
 import { UnitConverter } from "$lib/utils/UnitConverter";
 
@@ -351,6 +355,13 @@ export function determineAllergensAndRegimes(ingredients: RecipeIngredient[]): {
 // VALIDATION
 // ============================================================================
 
+/** Caractères admis dans un titre (accents français inclus). */
+const TITLE_PATTERN = /^[a-zA-Z0-9\s\-àâäéèêëïîôùûüçÀÂÄÉÈÊËÏÎÔÙÛÜÇ]+$/;
+
+/** Idem titre + l'apostrophe que portent les saisons dérivées (« d'été »). */
+const VERSION_LABEL_PATTERN =
+  /^[a-zA-Z0-9\s\-àâäéèêëïîôùûüçÀÂÄÉÈÊËÏÎÔÙÛÜÇ'’]+$/;
+
 /**
  * Valide la recette et retourne true si elle est valide
  * Gère également l'affichage des erreurs et le scroll vers la première erreur
@@ -366,58 +377,72 @@ export function validateRecipe(
 
   let hasError = false;
 
+  // Le libellé est persisté trimé : une valeur faite d'espaces vaut absence.
+  const rawTitle = recipe.title?.trim() ?? "";
+  const versionLabel = recipe.versionLabel?.trim() ?? "";
+  const normalizedTitle = normalizeVersionKey(rawTitle);
+  const isVersion = isRecipeVersion(recipe);
+
   // Validation du titre
-  if (!recipe.title?.trim()) {
-    validationErrors.value.title = "Le titre est obligatoire";
-    hasError = true;
+  let titleError: string | undefined;
+  if (!rawTitle) {
+    titleError = "Le titre est obligatoire";
   } else if (recipe.title.length > 100) {
-    validationErrors.value.title =
-      "Le titre ne peut pas dépasser 100 caractères";
-    hasError = true;
-  } else if (
-    !/^[a-zA-Z0-9\s\-àâäéèêëïîôùûüçÀÂÄÉÈÊËÏÎÔÙÛÜÇ]+$/.test(recipe.title.trim())
-  ) {
-    validationErrors.value.title =
+    titleError = "Le titre ne peut pas dépasser 100 caractères";
+  } else if (!TITLE_PATTERN.test(rawTitle)) {
+    titleError =
       "Le titre ne peut contenir que des lettres, chiffres, espaces et tirets";
+  }
+
+  if (titleError) {
+    validationErrors.value.title = titleError;
     hasError = true;
-  } else {
-    // Vérifier l'unicité :
-    // - Interdit si même titre ET aucune version des deux côtés
-    // - Interdit si même titre ET même version des deux côtés
-    const normalizedTitle = recipe.title.trim().toLowerCase();
-    const currentVersion = recipe.versionLabel?.trim().toLowerCase() || "";
-
-    const duplicate = recipesStore.recipesIndex.find((r) => {
-      const isSameTitle = r.title.trim().toLowerCase() === normalizedTitle;
-      const otherVersion = r.versionLabel?.trim().toLowerCase() || "";
-
-      // Interdit : même titre et (pas de version des deux côtés OU même version des deux côtés)
-      const isDuplicate =
-        isSameTitle && currentVersion === otherVersion && r.id !== recipe!.id;
-
-      return isDuplicate;
-    });
+  } else if (!versionLabel && !isVersion) {
+    // Recette de base : le titre seul est l'identité. Deux recettes sans
+    // version ne peuvent pas porter le même nom.
+    const duplicate = recipesStore.recipesIndex.find(
+      (r) =>
+        r.id !== recipe.id &&
+        normalizeVersionKey(r.title) === normalizedTitle &&
+        !normalizeVersionKey(r.versionLabel),
+    );
 
     if (duplicate) {
-      validationErrors.value.title = recipe.versionLabel
-        ? "Une recette avec ce nom et cette version existe déjà"
-        : "Une recette porte déjà ce nom (sans version)";
+      validationErrors.value.title =
+        "Une recette porte déjà ce nom (sans version)";
       hasError = true;
     }
   }
 
-  // Validation de la versionLabel — même famille que le titre, étendue à
-  // l'apostrophe que portent les saisons dérivées (« d'été »).
-  if (recipe.versionLabel) {
-    if (
-      !/^[a-zA-Z0-9\s\-àâäéèêëïîôùûüçÀÂÄÉÈÊËÏÔÙÛÜÇ'’]+$/.test(
-        recipe.versionLabel.trim(),
-      )
-    ) {
+  // Validation du libellé de version — l'identité d'une version est le couple
+  // (titre, libellé) : l'erreur de collision appartient donc à ce champ, pas
+  // au titre. Même famille de caractères que le titre, étendue à l'apostrophe
+  // que portent les saisons dérivées (« d'été »).
+  if (versionLabel) {
+    if (!VERSION_LABEL_PATTERN.test(versionLabel)) {
       validationErrors.value.versionLabel =
-        "La version ne peut contenir que des caractères alphanumériques, des espaces et des tirets";
+        "La version ne peut contenir que des lettres, chiffres, espaces, tirets et apostrophes";
       hasError = true;
+    } else if (!titleError) {
+      const duplicate = recipesStore.recipesIndex.find(
+        (r) =>
+          r.id !== recipe.id &&
+          normalizeVersionKey(r.title) === normalizedTitle &&
+          normalizeVersionKey(r.versionLabel) ===
+            normalizeVersionKey(versionLabel),
+      );
+
+      if (duplicate) {
+        validationErrors.value.versionLabel =
+          "Une recette avec ce nom et cette version existe déjà";
+        hasError = true;
+      }
     }
+  } else if (isVersion) {
+    // Une version sans libellé serait indistinguable de sa racine.
+    validationErrors.value.versionLabel =
+      "Le libellé de version est obligatoire";
+    hasError = true;
   }
 
   // Validation du type
@@ -527,6 +552,7 @@ export function validateRecipe(
       const firstErrorKey = Object.keys(validationErrors.value)[0];
       const errorIdMap: Record<string, string> = {
         title: "recipe-title",
+        versionLabel: "recipe-version",
         typeR: "recipe-type",
         cuisson: "recipe-cuisson",
         serveHot: "recipe-servehot",
@@ -561,6 +587,9 @@ export function validateRecipe(
   recipe.title =
     recipe.title.trim().charAt(0).toUpperCase() +
     recipe.title.trim().slice(1).toLowerCase();
+
+  // Le libellé de version est persisté sans espaces de bord.
+  recipe.versionLabel = versionLabel || null;
 
   // Normaliser les ingrédients avant la sauvegarde
   recipe.ingredients = normalizeAllIngredients(recipe.ingredients);

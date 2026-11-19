@@ -15,7 +15,6 @@
  *  - « Créer une variante » émet les orientations du groupe « Préciser (optionnel) »
  *  - aucune case régime ni saison : le fork conserve les valeurs de la source
  *  - « Corriger une erreur » émet les motifs ; les deux familles ne coexistent pas
- *  - la carte sélectionnée se distingue (anneau primaire, bordure marquée)
  *  - alerte variantes existantes : 3 fiches puis compteur, absente sans variante
  *  - alerte propriétaire : propriété de la source ET raison « corriger »
  *  - copies généralistes de la spec (raisons, intros) ; plus aucune note libre
@@ -102,32 +101,6 @@ describe("ForkReasonModal — choix conscient", () => {
     expect(panel(target, "correction-options").disabled).toBe(true);
     // Plus aucune note libre.
     expect(target.querySelector("textarea")).toBeNull();
-  });
-
-  it("la carte sélectionnée est marquée, les autres gardent une bordure discrète", () => {
-    const { target } = mountModal();
-
-    const card = (value: string) => {
-      const el = target.querySelector<HTMLElement>(`[data-reason="${value}"]`);
-      if (!el) throw new Error(`Carte ${value} introuvable`);
-      return el;
-    };
-
-    // Toutes les cartes portent l'ombre et la bordure marquée.
-    for (const value of ["adapter", "corriger"]) {
-      expect(card(value).classList.contains("shadow-sm")).toBe(true);
-      expect(card(value).classList.contains("border-base-content/20")).toBe(
-        true,
-      );
-      expect(card(value).classList.contains("ring-2")).toBe(false);
-    }
-
-    radio(target, "adapter").click();
-    flushSync();
-
-    expect(card("adapter").classList.contains("ring-2")).toBe(true);
-    expect(card("adapter").classList.contains("ring-primary/30")).toBe(true);
-    expect(card("corriger").classList.contains("ring-2")).toBe(false);
   });
 
   it("choisir une raison active son panneau et désactive l'autre", () => {

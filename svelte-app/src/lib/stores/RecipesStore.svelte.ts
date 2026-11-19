@@ -399,7 +399,7 @@ class RecipesStore {
     }
 
     const results = fuzzysort.go(query.trim(), this.recipesIndex, {
-      key: "title",
+      keys: ["title", "versionLabel"],
       threshold: 0.3,
       limit: 0, // recherche exhaustive : pas de plafond de résultats
     });

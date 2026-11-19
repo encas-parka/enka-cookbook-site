@@ -135,7 +135,7 @@
 
       // Recherche fuzzy multi-champ en un seul passage
       const results = fuzzysort.go(query, visibleRecipes, {
-        keys: ["title", "auteur", "region"],
+        keys: ["title", "versionLabel", "auteur", "region"],
         threshold: 0.3,
         limit: 0, // recherche exhaustive : pas de plafond de résultats
       });

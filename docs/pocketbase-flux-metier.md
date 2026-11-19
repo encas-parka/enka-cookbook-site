@@ -211,6 +211,10 @@ complète. Le poster imprimé reste au titre seul (surface stylée à nom
 et les surfaces produits lisent `r` tel quel — puis persisté dans la table
 locale `productNeeds` : les rows déjà en cache gardent l'ancien nom jusqu'au
 prochain recalcul naturel (staleness acceptée, aucune invalidation forcée).
+L'identité visible est cherchable : la recherche fuzzy du catalogue, du
+sélecteur d'événement (`searchRecipes`) et des produits (cache des besoins)
+indexe le libellé au même titre que le titre ; les matchs sur titre restent
+prioritaires.
 
 ## Diff d'ingrédients entre variantes
 

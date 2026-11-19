@@ -12,6 +12,9 @@
  * d'édition et l'obligation du libellé. `normalizeVersionKey` porte la
  * comparaison (casse et espaces de bord ignorés) partagée par le suffixage et
  * la validation d'unicité.
+ *
+ * `recipeDisplayName` porte la convention d'affichage de l'identité visible
+ * (titre puis libellé) ; aucune surface ne recompose le nom elle-même.
  */
 
 export interface DuplicateVersionCandidate {
@@ -71,4 +74,56 @@ export function uniquifyVersionLabel(
   let suffix = 2;
   while (taken.has(normalizeVersionKey(`${base}-${suffix}`))) suffix++;
   return `${base}-${suffix}`;
+}
+
+/** Champs lus par la composition du nom d'affichage. */
+export interface RecipeDisplayNameSource {
+  title: string;
+  versionLabel?: string | null;
+}
+
+/**
+ * Séparateur canonique du nom d'affichage : tiret cadratin espacé.
+ *
+ * Les libellés historiques contiennent déjà ` - ` (`v2 - Camille`) : un tiret
+ * simple rendrait la composition ambiguë.
+ */
+export const RECIPE_DISPLAY_NAME_SEPARATOR = " — ";
+
+/**
+ * Libellé de version prêt à l'affichage, ou `null` quand il n'y en a pas.
+ *
+ * `null`, `undefined`, la chaîne vide et les espaces seuls valent « pas de
+ * libellé ». Le libellé est rendu tel quel, nettoyé de ses espaces de bord :
+ * les libellés historiques (`v2 - Camille`) restent lisibles, sans
+ * réinterprétation ni recomposition du rang. Seul `versionLabel` est lu —
+ * `isRecipeVersion` répond à une autre question et n'est pas un prédicat
+ * d'affichage.
+ */
+export function recipeVersionLabel(
+  recipe: RecipeDisplayNameSource,
+): string | null {
+  const label = (recipe.versionLabel ?? "").trim();
+  return label === "" ? null : label;
+}
+
+/**
+ * Identité visible d'une recette : `titre — libellé`, ou le titre seul.
+ *
+ * Source unique de la composition : l'ordre est titre puis libellé, séparés
+ * par `RECIPE_DISPLAY_NAME_SEPARATOR`, et aucun composant ne recompose
+ * `titre + séparateur + libellé`. Le libellé n'est jamais déduit de
+ * `rootRecipeId` ni de `forkReason` : une version sans libellé s'affiche comme
+ * sa racine (titre seul).
+ *
+ * Le poster imprimé fait exception et reste au titre seul (surface stylisée,
+ * nom éditable). Côté produits, le nom est composé à l'enrichissement
+ * (`utils/productEnrichment.ts`) et persisté dans `RecipeOccurrence.r`, pas au
+ * rendu.
+ */
+export function recipeDisplayName(recipe: RecipeDisplayNameSource): string {
+  const label = recipeVersionLabel(recipe);
+  return label === null
+    ? recipe.title
+    : `${recipe.title}${RECIPE_DISPLAY_NAME_SEPARATOR}${label}`;
 }

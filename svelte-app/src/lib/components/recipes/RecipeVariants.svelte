@@ -253,8 +253,10 @@
         </div>
       {/if}
 
-      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        {#if !embedded}
+      {#if !embedded}
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
+        >
           <h4 class="card-title flex items-center gap-2">
             <Copy class="h-4 w-4" />
             {displayVariants.length} variante{displayVariants.length > 1
@@ -262,16 +264,16 @@
               : ""}
             de cette recette
           </h4>
-        {/if}
-        <button
-          type="button"
-          class="btn btn-link btn-xs {embedded ? 'ms-auto' : ''}"
-          data-role="diff-toggle-all"
-          onclick={toggleAll}
-        >
-          {allExpanded ? "Tout replier" : "Tout déplier"}
-        </button>
-      </div>
+          <button
+            type="button"
+            class="btn btn-link btn-xs"
+            data-role="diff-toggle-all"
+            onclick={toggleAll}
+          >
+            {allExpanded ? "Tout replier" : "Tout déplier"}
+          </button>
+        </div>
+      {/if}
 
       <div class="flex flex-col gap-1">
         {#each displayVariants as variant (variant.id)}

@@ -511,7 +511,7 @@ describe("RecipeVariants — détail du diff déplié", () => {
 });
 
 describe("RecipeVariants — mode embarqué (panneau d'une RecipeCard)", () => {
-  it("sans chrome de carte : pas de card, pas de titre, bascule globale conservée", async () => {
+  it("sans chrome de carte : pas de card, ni de titre, ni de bascule globale", async () => {
     const target = await mountWithGroup(ROOT_ID, baseGroup(), {
       embedded: true,
     });
@@ -521,11 +521,9 @@ describe("RecipeVariants — mode embarqué (panneau d'une RecipeCard)", () => {
       target.querySelector('[data-role="variants-embedded"]'),
     ).not.toBeNull();
     expect(text(target)).not.toContain("de cette recette");
-
-    const toggleAll = target.querySelector('[data-role="diff-toggle-all"]');
-    expect(toggleAll).not.toBeNull();
-    // Seul enfant du header : la bascule est alignée à droite par ms-auto.
-    expect(toggleAll?.className).toContain("ms-auto");
+    // Ambiguë en panneau (l'user attend un repli de la zone) : la bascule
+    // globale n'existe qu'en mode carte ; le repli passe par le footer.
+    expect(target.querySelector('[data-role="diff-toggle-all"]')).toBeNull();
   });
 
   it("le chargement initial reste compact (spinner sans carte)", () => {

@@ -256,11 +256,16 @@
     </div>
   {/if}
 
+  {#if variantSummary.count != 0}
+    <div class="my-2"></div>
+  {/if}
   <!-- Panneau variantes : monté au premier dépliage, conservé ensuite -->
   {#if variantsLoaded}
     <div
       id={panelId}
-      class="relative z-10 mt-2 pb-2 {variantsOpen ? '' : 'hidden'}"
+      class="relative z-10 mt-2 {variantsOpen
+        ? ''
+        : 'hidden'} border-line bg-base-300/20 -mx-4 border-t px-4 pt-3 pb-2"
       data-role="card-variants-panel"
     >
       <RecipeVariants recipeId={recipe.id} embedded />
@@ -270,7 +275,7 @@
   {#if variantSummary.count > 0}
     <button
       type="button"
-      class="rounded-b-box bg-base-300/50 hover:bg-base-300 relative z-10 -mx-4 mt-auto -mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 text-start text-sm"
+      class="rounded-b-box bg-base-300/90 border-line hover:bg-base-300 relative z-10 -mx-4 mt-auto -mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-t px-4 py-2 text-start text-sm hover:cursor-pointer"
       data-role="variants-footer"
       data-variant-count={variantSummary.count}
       aria-expanded={variantsOpen}
@@ -284,7 +289,7 @@
       </span>
       {#each variantSummary.variants as variant (variant.id)}
         {#if variant.versionLabel}
-          <span class="badge badge-ghost badge-xs">{variant.versionLabel}</span>
+          <span class="badge badge-soft badge-xs">{variant.versionLabel}</span>
         {/if}
         {#each deriveOrientationBadges(variant) as badge (badge.value)}
           <span

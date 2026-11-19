@@ -528,3 +528,78 @@
   -moz-appearance: textfield;
   appearance: textfield;
 }
+
+/* ==========================================================================
+   FOCUS — anneau gris, sans décalage
+   La source de couleur reste celle de daisyUI (--input-color, --btn-color ou
+   currentColor) pour conserver les variantes primary/error/etc. On ne change
+   que l'alpha, l'épaisseur et l'offset. Hors @layer pour primer sur les
+   composants daisyUI.
+   ========================================================================== */
+
+:root {
+  --focus-ring-opacity: 30%;
+  --focus-ring-width: 3px;
+}
+
+:where(.input, .select, .textarea, .checkbox):is(
+  :focus,
+  :focus-visible,
+  :focus-within
+) {
+  outline-color: color-mix(
+    in oklab,
+    var(--input-color, currentColor) var(--focus-ring-opacity),
+    transparent
+  );
+  outline-width: var(--focus-ring-width);
+  outline-offset: 0;
+}
+
+:where(.btn):is(:focus-visible, :has(:focus-visible)) {
+  outline-color: color-mix(
+    in oklab,
+    var(--btn-color, var(--color-base-content)) var(--focus-ring-opacity),
+    transparent
+  );
+  outline-width: var(--focus-ring-width);
+  outline-offset: 0;
+}
+
+:where(.radio, .link, .range):where(:focus-visible, :has(:focus-visible)) {
+  outline-color: color-mix(
+    in oklab,
+    currentColor var(--focus-ring-opacity),
+    transparent
+  );
+  outline-width: var(--focus-ring-width);
+  outline-offset: 0;
+}
+
+/* Card : largeur native conservée (4px pour une carte cochée). */
+:where(.card):where(:focus-visible, :has(:focus-visible)) {
+  outline-color: color-mix(
+    in oklab,
+    currentColor var(--focus-ring-opacity),
+    transparent
+  );
+  outline-offset: 0;
+}
+
+:where(.collapse):where(:focus-visible, :has(:focus-visible)) {
+  outline-color: color-mix(
+    in oklab,
+    var(--color-base-content) var(--focus-ring-opacity),
+    transparent
+  );
+  outline-width: var(--focus-ring-width);
+  outline-offset: 0;
+}
+
+/* Toggle : daisyUI applique déjà 50 % d'alpha à currentColor ; ne pas re-mixer. */
+:where(.toggle):is(:focus-visible, :has(:focus-visible)) {
+  outline-width: var(--focus-ring-width);
+  outline-offset: 0;
+}
+
+/* Tabs : focus volontairement inset (-5px), exclu de la convention. */

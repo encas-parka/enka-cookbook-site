@@ -27,6 +27,7 @@
   import RecipePermissionsManager from "$lib/components/recipeEdit/RecipePermissionsManager.svelte";
   import RecipeHistorySection from "$lib/components/recipes/RecipeHistorySection.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { reportReadError } from "$lib/utils/report-read-error";
@@ -239,322 +240,327 @@
   {/if}
 {/snippet}
 
-<div class="mx-auto max-w-7xl px-4 py-8" in:fade>
-  {#if eventContextId}
-    <div class="print:hidden">
-      <PageBack label={backLabel} go={goBack} />
-    </div>
-  {/if}
+<PageContent width="wide">
+  <div in:fade>
+    {#if eventContextId}
+      <div class="print:hidden">
+        <PageBack label={backLabel} go={goBack} />
+      </div>
+    {/if}
 
-  {#if eventContext}
-    <div
-      class="alert alert-soft alert-info max-md:alert-vertical mb-4 print:hidden"
-      data-role="event-context"
-    >
-      <CalendarDays class="size-5 shrink-0" aria-hidden="true" />
-      <div class="min-w-0 flex-1">
-        <p class="text-sm">
-          Version prévue pour
-          <span class="font-semibold">{eventContext.name}</span>
-        </p>
-        {#if formatDateRange(eventContext.dateStart, eventContext.dateEnd)}
-          <p class="text-base-content/70 text-xs">
-            {formatDateRange(eventContext.dateStart, eventContext.dateEnd)}
+    {#if eventContext}
+      <div
+        class="alert alert-soft alert-info max-md:alert-vertical mb-4 print:hidden"
+        data-role="event-context"
+      >
+        <CalendarDays class="size-5 shrink-0" aria-hidden="true" />
+        <div class="min-w-0 flex-1">
+          <p class="text-sm">
+            Version prévue pour
+            <span class="font-semibold">{eventContext.name}</span>
           </p>
-        {/if}
+          {#if formatDateRange(eventContext.dateStart, eventContext.dateEnd)}
+            <p class="text-base-content/70 text-xs">
+              {formatDateRange(eventContext.dateStart, eventContext.dateEnd)}
+            </p>
+          {/if}
+        </div>
+        <a
+          class="btn btn-ghost btn-xs"
+          href={eventRecipesHref(eventContext.id)}
+        >
+          Voir l'événement
+        </a>
       </div>
-      <a class="btn btn-ghost btn-xs" href={eventRecipesHref(eventContext.id)}>
-        Voir l'événement
-      </a>
-    </div>
-  {/if}
+    {/if}
 
-  {#if loading}
-    <div class="flex items-center justify-center py-20">
-      <div class="loading loading-lg loading-spinner"></div>
-    </div>
-  {:else if error}
-    <div class="alert alert-error">
-      <div>
-        <h3 class="font-bold">Erreur</h3>
-        <div>{error}</div>
+    {#if loading}
+      <div class="flex items-center justify-center py-20">
+        <div class="loading loading-lg loading-spinner"></div>
       </div>
-    </div>
-  {:else if recipeDetails}
-    <div class="card bg-base-100">
-      <div class="card-body not-md:px-1">
-        <!-- En-tête -->
-        <div class="mb-4 print:mb-2">
-          <div
-            class="flex items-center justify-between gap-x-4 gap-y-2 sm:gap-x-10 sm:gap-y-4"
-          >
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <h1
-                class="text-primary flex items-center gap-3 print:text-xl print:text-black"
-              >
-                <svg
-                  class="me-2 size-6 shrink-0 stroke-3 sm:size-9 print:stroke-black"
+    {:else if error}
+      <div class="alert alert-error">
+        <div>
+          <h3 class="font-bold">Erreur</h3>
+          <div>{error}</div>
+        </div>
+      </div>
+    {:else if recipeDetails}
+      <div class="card bg-base-100/85">
+        <div class="card-body not-md:px-1">
+          <!-- En-tête -->
+          <div class="mb-4 print:mb-2">
+            <div
+              class="flex items-center justify-between gap-x-4 gap-y-2 sm:gap-x-10 sm:gap-y-4"
+            >
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <h1
+                  class="text-primary flex items-center gap-3 print:text-xl print:text-black"
                 >
-                  <use href={`/icons/sprite.svg#${typeDisplay.iconId}`} />
-                </svg>
-                <!-- Titre et version partagent la ligne de base ; le libellé est
+                  <svg
+                    class="me-2 size-6 shrink-0 stroke-3 sm:size-9 print:stroke-black"
+                  >
+                    <use href={`/icons/sprite.svg#${typeDisplay.iconId}`} />
+                  </svg>
+                  <!-- Titre et version partagent la ligne de base ; le libellé est
                      non compressible pour ne pas se replier en bloc de deux lignes. -->
-                <span class="inline-flex flex-wrap items-baseline gap-x-3">
-                  {recipeDetails.title}
-                  {#if recipeDetails.versionLabel}
-                    <span
-                      class="text-primary shrink-0 text-base font-medium whitespace-nowrap print:text-sm print:text-black"
-                    >
-                      {recipeDetails.versionLabel}
-                    </span>
-                  {/if}
-                </span>
-              </h1>
+                  <span class="inline-flex flex-wrap items-baseline gap-x-3">
+                    {recipeDetails.title}
+                    {#if recipeDetails.versionLabel}
+                      <span
+                        class="text-primary shrink-0 text-base font-medium whitespace-nowrap print:text-sm print:text-black"
+                      >
+                        {recipeDetails.versionLabel}
+                      </span>
+                    {/if}
+                  </span>
+                </h1>
 
-              {#if globalState.isAuthenticated}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-circle btn-sm shrink-0 print:hidden"
-                  class:text-primary={isFavorite}
-                  data-role="favorite-toggle"
-                  aria-label={favoriteLabel}
-                  aria-pressed={isFavorite}
-                  title={favoriteLabel}
-                  onclick={() => {
-                    if (recipeId) void favoritesStore.toggle(recipeId);
-                  }}
-                >
-                  <Bookmark
-                    size={20}
-                    class={isFavorite ? "fill-current" : ""}
-                    aria-hidden="true"
+                {#if globalState.isAuthenticated}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-circle btn-sm shrink-0 print:hidden"
+                    class:text-primary={isFavorite}
+                    data-role="favorite-toggle"
+                    aria-label={favoriteLabel}
+                    aria-pressed={isFavorite}
+                    title={favoriteLabel}
+                    onclick={() => {
+                      if (recipeId) void favoritesStore.toggle(recipeId);
+                    }}
+                  >
+                    <Bookmark
+                      size={20}
+                      class={isFavorite ? "fill-current" : ""}
+                      aria-hidden="true"
+                    />
+                  </button>
+                {/if}
+              </div>
+
+              <!-- Badges régimes -->
+              {#if recipeDetails?.regime && recipeDetails.regime.length > 0}
+                <div class="">
+                  <RecipeRegimeBadges
+                    regimes={recipeDetails.regime}
+                    iconOnly={false}
                   />
-                </button>
+                </div>
               {/if}
             </div>
-
-            <!-- Badges régimes -->
-            {#if recipeDetails?.regime && recipeDetails.regime.length > 0}
-              <div class="">
-                <RecipeRegimeBadges
-                  regimes={recipeDetails.regime}
-                  iconOnly={false}
-                />
-              </div>
-            {/if}
-          </div>
-          <!-- {#if recipeDetails.auteur}
+            <!-- {#if recipeDetails.auteur}
             <p class="text-base-content/60 text-lg print:text-sm">
               une recette de {recipeDetails.auteur}
             </p>
           {/if} -->
-        </div>
-
-        <!-- Description -->
-        {#if recipeDetails.description || (recipeDetails.categories && recipeDetails.categories.length > 0)}
-          <div class="flex flex-wrap gap-2 print:hidden">
-            {#each recipeDetails.categories as category}
-              <div>
-                <span class="badge badge-soft badge-primary">{category}</span>
-              </div>
-            {/each}
-            <p class="text-base-content/70 text-base italic">
-              {recipeDetails.description}
-            </p>
           </div>
-        {/if}
 
-        <!-- badge info -->
-        <div class="border-line mb-6 border-b py-4 print:mb-1 print:pb-2">
-          <div
-            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
-          >
-            <div class="flex gap-2">
-              <!-- Badges température -->
-              {#if recipeDetails?.serveHot !== undefined}
-                <div class="">
-                  {#if recipeDetails.serveHot}
-                    <span class="badge badge-warning">Servir Chaud</span>
-                  {:else}
-                    <span class="badge badge-info">Servir Froid</span>
-                  {/if}
+          <!-- Description -->
+          {#if recipeDetails.description || (recipeDetails.categories && recipeDetails.categories.length > 0)}
+            <div class="flex flex-wrap gap-2 print:hidden">
+              {#each recipeDetails.categories as category}
+                <div>
+                  <span class="badge badge-soft badge-primary">{category}</span>
+                </div>
+              {/each}
+              <p class="text-base-content/70 text-base italic">
+                {recipeDetails.description}
+              </p>
+            </div>
+          {/if}
+
+          <!-- badge info -->
+          <div class="border-line mb-6 border-b py-4 print:mb-1 print:pb-2">
+            <div
+              class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
+            >
+              <div class="flex gap-2">
+                <!-- Badges température -->
+                {#if recipeDetails?.serveHot !== undefined}
+                  <div class="">
+                    {#if recipeDetails.serveHot}
+                      <span class="badge badge-warning">Servir Chaud</span>
+                    {:else}
+                      <span class="badge badge-info">Servir Froid</span>
+                    {/if}
+                  </div>
+                {/if}
+
+                <!-- Badges cuisson -->
+                {#if recipeDetails?.cuisson !== undefined}
+                  <div class="">
+                    {#if recipeDetails.cuisson}
+                      <span class="badge badge-warning">Avec Cuisson</span>
+                    {:else}
+                      <span class="badge badge-info">Sans Cuisson</span>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+
+              <!-- Badges allergènes -->
+
+              {#if allergens.length > 0}
+                <div class="flex w-fit flex-wrap items-center gap-2">
+                  <span class="text-base-content/70 font-semibold"
+                    >Allergenes :</span
+                  >
+                  {#each allergens as allergen}
+                    <span class="badge badge-error">{allergen}</span>
+                  {/each}
                 </div>
               {/if}
-
-              <!-- Badges cuisson -->
-              {#if recipeDetails?.cuisson !== undefined}
-                <div class="">
-                  {#if recipeDetails.cuisson}
-                    <span class="badge badge-warning">Avec Cuisson</span>
-                  {:else}
-                    <span class="badge badge-info">Sans Cuisson</span>
-                  {/if}
+              <!-- Badges matériel -->
+              {#if recipeDetails?.materiel && recipeDetails.materiel.length > 0}
+                <div class="flex flex-wrap gap-2">
+                  {#each recipeDetails.materiel as item}
+                    <span class="badge">{item}</span>
+                  {/each}
                 </div>
               {/if}
             </div>
-
-            <!-- Badges allergènes -->
-
-            {#if allergens.length > 0}
-              <div class="flex w-fit flex-wrap items-center gap-2">
-                <span class="text-base-content/70 font-semibold"
-                  >Allergenes :</span
-                >
-                {#each allergens as allergen}
-                  <span class="badge badge-error">{allergen}</span>
-                {/each}
-              </div>
-            {/if}
-            <!-- Badges matériel -->
-            {#if recipeDetails?.materiel && recipeDetails.materiel.length > 0}
-              <div class="flex flex-wrap gap-2">
-                {#each recipeDetails.materiel as item}
-                  <span class="badge">{item}</span>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        </div>
-
-        <!-- Contrôle des quantités -->
-        <div
-          class="mb-6 flex flex-wrap items-center justify-between gap-6 print:hidden"
-        >
-          <div class="flex items-center gap-4">
-            <label
-              for="servings-input"
-              class="flex items-center gap-2 font-medium"
-            >
-              <Users class="h-5 w-5" />
-              Nombre de couverts à servir :
-            </label>
-            <input
-              id="servings-input"
-              type="number"
-              min="1"
-              value={currentServings}
-              oninput={handleServingsInput}
-              class="input input-primary w-24"
-            />
           </div>
 
-          <!-- Alertes de validation -->
-          {#if recipeDetails.check !== undefined}
-            <RecipeAlerts
-              isChecked={recipeDetails.check}
-              defaultServings={recipeDetails.plate ?? 1}
-            />
-          {/if}
-        </div>
+          <!-- Contrôle des quantités -->
+          <div
+            class="mb-6 flex flex-wrap items-center justify-between gap-6 print:hidden"
+          >
+            <div class="flex items-center gap-4">
+              <label
+                for="servings-input"
+                class="flex items-center gap-2 font-medium"
+              >
+                <Users class="h-5 w-5" />
+                Nombre de couverts à servir :
+              </label>
+              <input
+                id="servings-input"
+                type="number"
+                min="1"
+                value={currentServings}
+                oninput={handleServingsInput}
+                class="input input-primary w-24"
+              />
+            </div>
 
-        <div class="flex justify-between">
-          <p class="print-only font-medium">
-            Quantité pour {currentServings} couverts
-          </p>
-          {#if recipeDetails.quantite_desc}
-            <p class="text-end text-base">{recipeDetails.quantite_desc}</p>
-          {/if}
-        </div>
-        <!-- Contenu principal : Ingrédients + Préparation -->
-        <div
-          class="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3 print:mt-2 print:grid-cols-10 print:gap-4"
-          style="break-before: avoid;"
-        >
-          <!-- Ingrédients (1/3 à l'écran, 3/10 à l'impression) -->
-          <div class=" lg:col-span-1 print:col-span-3">
-            <div class="">
-              <RecipeIngredientsList
-                ingredients={recipeDetails.ingredients}
-                servings={currentServings}
+            <!-- Alertes de validation -->
+            {#if recipeDetails.check !== undefined}
+              <RecipeAlerts
+                isChecked={recipeDetails.check}
                 defaultServings={recipeDetails.plate ?? 1}
+              />
+            {/if}
+          </div>
+
+          <div class="flex justify-between">
+            <p class="print-only font-medium">
+              Quantité pour {currentServings} couverts
+            </p>
+            {#if recipeDetails.quantite_desc}
+              <p class="text-end text-base">{recipeDetails.quantite_desc}</p>
+            {/if}
+          </div>
+          <!-- Contenu principal : Ingrédients + Préparation -->
+          <div
+            class="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3 print:mt-2 print:grid-cols-10 print:gap-4"
+            style="break-before: avoid;"
+          >
+            <!-- Ingrédients (1/3 à l'écran, 3/10 à l'impression) -->
+            <div class=" lg:col-span-1 print:col-span-3">
+              <div class="">
+                <RecipeIngredientsList
+                  ingredients={recipeDetails.ingredients}
+                  servings={currentServings}
+                  defaultServings={recipeDetails.plate ?? 1}
+                />
+              </div>
+            </div>
+
+            <!-- Préparation (2/3 à l'écran, 7/10 à l'impression) -->
+            <div class="lg:col-span-2 print:col-span-7">
+              <RecipePreparation
+                preparation={recipeDetails.preparation ?? ""}
+                preparation24h={recipeDetails.preparation24h || undefined}
+                astuces={recipeDetails.astuces || []}
               />
             </div>
           </div>
-
-          <!-- Préparation (2/3 à l'écran, 7/10 à l'impression) -->
-          <div class="lg:col-span-2 print:col-span-7">
-            <RecipePreparation
-              preparation={recipeDetails.preparation ?? ""}
-              preparation24h={recipeDetails.preparation24h || undefined}
-              astuces={recipeDetails.astuces || []}
-            />
-          </div>
         </div>
       </div>
-    </div>
 
-    <!-- Variantes de la recette -->
-    {#if recipeId}
-      <div class="mt-8 print:hidden">
-        <RecipeVariants {recipeId} />
-      </div>
-    {/if}
+      <!-- Variantes de la recette -->
+      {#if recipeId}
+        <div class="mt-8 print:hidden">
+          <RecipeVariants {recipeId} />
+        </div>
+      {/if}
 
-    <!-- Qui peut modifier : auteur, collaborateurs, événements liés -->
-    {#if globalState.isAuthenticated}
-      <div class="mt-8 print:hidden">
-        <RecipePermissionsManager
-          readOnly
-          createdBy={recipeDetails.createdBy ?? undefined}
+      <!-- Qui peut modifier : auteur, collaborateurs, événements liés -->
+      {#if globalState.isAuthenticated}
+        <div class="mt-8 print:hidden">
+          <RecipePermissionsManager
+            readOnly
+            createdBy={recipeDetails.createdBy ?? undefined}
+            recipeId={recipeDetails.id}
+            permissionWrite={recipeDetails.permissionWrite}
+            bind:eventIds={recipeDetails.eventIds}
+            isAuthor={recipeDetails.createdBy === globalState.userId}
+            {canEdit}
+            currentUserCanEdit={canEdit}
+            onUnlinkEvent={handleUnlinkEvent}
+          />
+        </div>
+
+        <!-- Historique attribué et revert (lecture à la demande) -->
+        <RecipeHistorySection
           recipeId={recipeDetails.id}
-          permissionWrite={recipeDetails.permissionWrite}
-          bind:eventIds={recipeDetails.eventIds}
-          isAuthor={recipeDetails.createdBy === globalState.userId}
-          {canEdit}
-          currentUserCanEdit={canEdit}
-          onUnlinkEvent={handleUnlinkEvent}
+          canRevert={canEdit}
+          onReverted={refreshRecipe}
+        />
+      {/if}
+
+      <!-- Avis et notes (masqués à l'impression) -->
+      <RecipeReviewsSection
+        recipeId={recipeDetails.id}
+        recipeAuthorId={recipeDetails.createdBy}
+      />
+
+      <!-- Préparations alternatives (prepAlt → recettes liées) -->
+      <div class="mt-8">
+        <RecipeAlternatives
+          alternatives={(recipeDetails.prepAlt ?? []).map((id) => ({
+            recetteAlt: id,
+          }))}
+          recipesIndex={recipesIndexMap}
         />
       </div>
 
-      <!-- Historique attribué et revert (lecture à la demande) -->
-      <RecipeHistorySection
-        recipeId={recipeDetails.id}
-        canRevert={canEdit}
-        onReverted={refreshRecipe}
-      />
+      <!-- Bouton Ajouter à un événement -->
+      {#if globalState.isAuthenticated && upcomingEvents.length > 0}
+        <div class="mt-6 print:hidden">
+          <button
+            class="btn btn-outline btn-primary btn-sm"
+            onclick={() => (showAddToEventModal = true)}
+          >
+            <CalendarPlus class="h-4 w-4" />
+            Ajouter à un événement
+          </button>
+        </div>
+      {/if}
+
+      <!-- Métadonnées -->
+      {#if globalState.isAuthenticated}
+        <RecipeMetadata
+          auteur={recipeDetails.auteur}
+          createdBy={recipeDetails.createdBy}
+          id={recipeDetails.id}
+          createdAt={recipeDetails.created}
+          updatedAt={recipeDetails.updated}
+        />
+      {/if}
     {/if}
-
-    <!-- Avis et notes (masqués à l'impression) -->
-    <RecipeReviewsSection
-      recipeId={recipeDetails.id}
-      recipeAuthorId={recipeDetails.createdBy}
-    />
-
-    <!-- Préparations alternatives (prepAlt → recettes liées) -->
-    <div class="mt-8">
-      <RecipeAlternatives
-        alternatives={(recipeDetails.prepAlt ?? []).map((id) => ({
-          recetteAlt: id,
-        }))}
-        recipesIndex={recipesIndexMap}
-      />
-    </div>
-
-    <!-- Bouton Ajouter à un événement -->
-    {#if globalState.isAuthenticated && upcomingEvents.length > 0}
-      <div class="mt-6 print:hidden">
-        <button
-          class="btn btn-outline btn-primary btn-sm"
-          onclick={() => (showAddToEventModal = true)}
-        >
-          <CalendarPlus class="h-4 w-4" />
-          Ajouter à un événement
-        </button>
-      </div>
-    {/if}
-
-    <!-- Métadonnées -->
-    {#if globalState.isAuthenticated}
-      <RecipeMetadata
-        auteur={recipeDetails.auteur}
-        createdBy={recipeDetails.createdBy}
-        id={recipeDetails.id}
-        createdAt={recipeDetails.created}
-        updatedAt={recipeDetails.updated}
-      />
-    {/if}
-  {/if}
-</div>
+  </div>
+</PageContent>
 
 {#if recipeDetails}
   <AddRecipeToEventModal

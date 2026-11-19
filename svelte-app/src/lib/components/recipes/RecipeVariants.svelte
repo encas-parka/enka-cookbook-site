@@ -16,6 +16,7 @@
   import { navigate, p } from "$lib/router";
 
   import RecipeRegimeBadges from "./RecipeRegimeBadges.svelte";
+  import Fieldset from "$lib/components/ui/Fieldset.svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { onMount } from "svelte";
   import {
@@ -217,281 +218,291 @@
   const basisPlate = $derived(detailsById[recipeId]?.plate ?? null);
 </script>
 
+{#snippet correctionBanner()}
+  {#if correctionVariant}
+    <div
+      class="alert alert-soft alert-info items-center py-2 text-sm"
+      data-role="correction-banner"
+    >
+      <GitBranch class="size-4 shrink-0" aria-hidden="true" />
+      <span>
+        Une correction a été proposée —
+        <a
+          class="link link-primary"
+          href={p(`/recipe/${correctionVariant.id}`)}
+        >
+          voir
+        </a>
+      </span>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet variantList()}
+  <div class="flex flex-col gap-1">
+    {#each displayVariants as variant (variant.id)}
+      {@const originEventName = resolveOriginEventName(variant)}
+      {@const orientationBadges = deriveOrientationBadges(variant)}
+      {@const diff = diffFor(variant)}
+      {@const isOpen = expandedIds.has(variant.id)}
+      <div class="rounded-box px-1 py-0.5" data-variant-id={variant.id}>
+        <div class="flex items-center gap-1">
+          <button
+            type="button"
+            class="btn btn-ghost h-auto min-h-0 flex-1 flex-wrap justify-start gap-x-2 gap-y-1 px-1 py-1 text-left font-normal"
+            aria-expanded={isOpen}
+            aria-label={`Comparer les ingrédients avec ${variant.title}`}
+            data-role="diff-toggle"
+            onclick={() => toggleExpanded(variant.id)}
+          >
+            <ChevronDown
+              class="size-4 shrink-0 transition-transform {isOpen
+                ? 'rotate-180'
+                : ''}"
+              aria-hidden="true"
+            />
+            <span class="font-medium">{variant.title}</span>
+
+            {#if variant.versionLabel}
+              <span class="badge badge-ghost badge-sm">
+                {variant.versionLabel}
+              </span>
+            {/if}
+            {#each orientationBadges as badge (badge.value)}
+              <span
+                class="badge badge-soft badge-sm badge-secondary"
+                data-orientation={badge.value}>{badge.label}</span
+              >
+            {/each}
+            {#if originEventName}
+              <span class="text-base-content/60 text-xs">
+                depuis {originEventName}
+              </span>
+            {/if}
+            {#if variant.id === root?.id}
+              <span class="badge badge-soft badge-sm badge-primary"
+                >Originale</span
+              >
+            {/if}
+
+            {#if diff}
+              {#if diff.totalChanges === 0}
+                <span
+                  class="badge badge-ghost badge-sm"
+                  data-role="diff-summary"
+                  data-diff-state="identical"
+                >
+                  {identicalChipLabel(diff.identicalCount)}
+                </span>
+              {:else}
+                {@const upCount = changedUpCount(diff)}
+                {@const downCount = changedDownCount(diff)}
+                {#if diff.added.length > 0}
+                  <span
+                    class="badge badge-soft badge-success badge-sm"
+                    data-role="diff-summary"
+                    data-diff-zone="added"
+                    aria-label="Ingrédients en plus : {diff.added.length}"
+                  >
+                    +{diff.added.length}
+                  </span>
+                {/if}
+                {#if diff.removed.length > 0}
+                  <span
+                    class="badge badge-soft badge-error badge-sm"
+                    data-role="diff-summary"
+                    data-diff-zone="removed"
+                    aria-label="Ingrédients en moins : {diff.removed.length}"
+                  >
+                    -{diff.removed.length}
+                  </span>
+                {/if}
+                {#if upCount > 0}
+                  <span
+                    class="badge badge-soft badge-success badge-sm"
+                    data-role="diff-summary"
+                    data-diff-zone="changed"
+                    data-diff-dir="up"
+                    aria-label="Quantités en hausse : {upCount}"
+                  >
+                    {directionChipLabel(upCount, "up")}
+                  </span>
+                {/if}
+                {#if downCount > 0}
+                  <span
+                    class="badge badge-soft badge-warning badge-sm"
+                    data-role="diff-summary"
+                    data-diff-zone="changed"
+                    data-diff-dir="down"
+                    aria-label="Quantités en baisse : {downCount}"
+                  >
+                    {directionChipLabel(downCount, "down")}
+                  </span>
+                {/if}
+              {/if}
+            {/if}
+
+            <RecipeRegimeBadges
+              regimes={variant.regime ?? []}
+              iconOnly={true}
+            />
+          </button>
+
+          <a
+            class="btn btn-ghost btn-circle btn-sm"
+            href={p(`/recipe/${variant.id}`)}
+            aria-label={`Ouvrir la fiche ${variant.title}`}
+            title="Ouvrir la fiche"
+            data-role="variant-open"
+          >
+            <ExternalLink class="size-4" aria-hidden="true" />
+          </a>
+        </div>
+
+        {#if isOpen}
+          <div
+            class="border-base-200 ms-7 mt-1 border-s ps-3"
+            data-role="variant-diff"
+          >
+            {#if !diff || basisPlate === null}
+              <div
+                class="text-base-content/60 flex items-center gap-2 py-1 text-xs"
+              >
+                <span class="loading loading-xs loading-spinner"></span>
+                Comparaison en cours…
+              </div>
+            {:else if diff.totalChanges === 0}
+              <p class="text-base-content/60 py-1 text-xs">
+                Aucune différence d'ingrédient :
+                {identicalSummaryLine(diff.identicalCount)} (pour
+                {basisPlate} couverts).
+              </p>
+            {:else}
+              <p class="text-base-content/60 pt-1 text-xs">
+                Ce qui change dans cette version, pour {basisPlate}
+                couverts :
+              </p>
+              {#if diff.added.length > 0}
+                <div
+                  class="bg-success/5 mt-1 flex flex-wrap items-center gap-1 p-1"
+                  data-diff-zone="added"
+                >
+                  <span class="text-success flex gap-1 text-sm font-medium">
+                    <CirclePlus class="size-4" aria-hidden="true" />
+                    En plus · {diff.added.length}
+                  </span>
+                  {#each diff.added as item (item.ref + item.name)}
+                    <span
+                      class="badge badge-ghost badge-sm"
+                      data-diff-kind="added"
+                    >
+                      {formatPresenceItem(item)}
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              {#if diff.removed.length > 0}
+                <div
+                  class="bg-error/5 mt-1 flex flex-wrap items-center gap-1 rounded p-1"
+                  data-diff-zone="removed"
+                >
+                  <span
+                    class="text-error flex items-center gap-1 text-sm font-medium"
+                  >
+                    <CircleMinus class="inline size-4" aria-hidden="true" />
+                    En moins · {diff.removed.length}
+                  </span>
+                  {#each diff.removed as item (item.ref + item.name)}
+                    <span
+                      class="badge badge-ghost badge-sm"
+                      data-diff-kind="removed"
+                    >
+                      {formatPresenceItem(item)}
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              {#if diff.changed.length > 0}
+                <div
+                  class="mt-1 flex flex-wrap items-center gap-1 rounded p-1"
+                  data-diff-zone="changed"
+                >
+                  <span class="text-neutral/80 flex gap-1 text-sm font-medium">
+                    <ArrowUpDown class="size-4" aria-hidden="true" />
+                    Quantités ajustées · {diff.changed.length}
+                  </span>
+                  {#each diff.changed as item (item.ref + item.name)}
+                    <span
+                      class={changedItemClass(item)}
+                      data-diff-kind="changed"
+                      data-diff-dir={changedDirection(item)}
+                    >
+                      {formatChangedItem(item)}
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              {#if diff.identicalCount > 0}
+                <p class="text-base-content/50 py-1 text-xs">
+                  {identicalFooterLine(diff.identicalCount)}
+                </p>
+              {/if}
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet toggleAllButton()}
+  <button
+    type="button"
+    class="btn btn-link btn-xs"
+    data-role="diff-toggle-all"
+    onclick={toggleAll}
+  >
+    {allExpanded ? "Tout replier" : "Tout déplier"}
+  </button>
+{/snippet}
+
 {#if loading}
   {#if embedded}
     <div class="py-2 text-center">
       <div class="loading loading-sm loading-spinner"></div>
     </div>
   {:else}
-    <div class="card bg-base-100 mt-4 shadow-sm">
-      <div class="card-body p-4">
+    <Fieldset
+      legend="Variantes"
+      iconComponent={Copy}
+      section="recipe-variants"
+      bgClass="bg-base-100/80"
+    >
+      <div class="py-2 text-center">
         <div class="loading loading-sm loading-spinner"></div>
       </div>
-    </div>
+    </Fieldset>
   {/if}
 {:else if displayVariants.length > 0}
-  <div
-    class={embedded ? "" : "card bg-base-100 mt-4 shadow-sm"}
-    data-role={embedded ? "variants-embedded" : null}
-  >
-    <div class={embedded ? "flex flex-col gap-2" : "card-body p-4"}>
-      {#if correctionVariant}
-        <div
-          class="alert alert-soft alert-info items-center py-2 text-sm"
-          data-role="correction-banner"
-        >
-          <GitBranch class="size-4 shrink-0" aria-hidden="true" />
-          <span>
-            Une correction a été proposée —
-            <a
-              class="link link-primary"
-              href={p(`/recipe/${correctionVariant.id}`)}
-            >
-              voir
-            </a>
-          </span>
-        </div>
-      {/if}
-
-      {#if !embedded}
-        <div
-          class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
-        >
-          <h4 class="card-title flex items-center gap-2">
-            <Copy class="h-4 w-4" />
-            {displayVariants.length} variante{displayVariants.length > 1
-              ? "s"
-              : ""}
-            de cette recette
-          </h4>
-          <button
-            type="button"
-            class="btn btn-link btn-xs"
-            data-role="diff-toggle-all"
-            onclick={toggleAll}
-          >
-            {allExpanded ? "Tout replier" : "Tout déplier"}
-          </button>
-        </div>
-      {/if}
-
-      <div class="flex flex-col gap-1">
-        {#each displayVariants as variant (variant.id)}
-          {@const originEventName = resolveOriginEventName(variant)}
-          {@const orientationBadges = deriveOrientationBadges(variant)}
-          {@const diff = diffFor(variant)}
-          {@const isOpen = expandedIds.has(variant.id)}
-          <div class="rounded-box px-1 py-0.5" data-variant-id={variant.id}>
-            <div class="flex items-center gap-1">
-              <button
-                type="button"
-                class="btn btn-ghost h-auto min-h-0 flex-1 flex-wrap justify-start gap-x-2 gap-y-1 px-1 py-1 text-left font-normal"
-                aria-expanded={isOpen}
-                aria-label={`Comparer les ingrédients avec ${variant.title}`}
-                data-role="diff-toggle"
-                onclick={() => toggleExpanded(variant.id)}
-              >
-                <ChevronDown
-                  class="size-4 shrink-0 transition-transform {isOpen
-                    ? 'rotate-180'
-                    : ''}"
-                  aria-hidden="true"
-                />
-                <span class="font-medium">{variant.title}</span>
-
-                {#if variant.versionLabel}
-                  <span class="badge badge-ghost badge-sm">
-                    {variant.versionLabel}
-                  </span>
-                {/if}
-                {#each orientationBadges as badge (badge.value)}
-                  <span
-                    class="badge badge-soft badge-sm badge-secondary"
-                    data-orientation={badge.value}>{badge.label}</span
-                  >
-                {/each}
-                {#if originEventName}
-                  <span class="text-base-content/60 text-xs">
-                    depuis {originEventName}
-                  </span>
-                {/if}
-                {#if variant.id === root?.id}
-                  <span class="badge badge-soft badge-sm badge-primary"
-                    >Originale</span
-                  >
-                {/if}
-
-                {#if diff}
-                  {#if diff.totalChanges === 0}
-                    <span
-                      class="badge badge-ghost badge-sm"
-                      data-role="diff-summary"
-                      data-diff-state="identical"
-                    >
-                      {identicalChipLabel(diff.identicalCount)}
-                    </span>
-                  {:else}
-                    {@const upCount = changedUpCount(diff)}
-                    {@const downCount = changedDownCount(diff)}
-                    {#if diff.added.length > 0}
-                      <span
-                        class="badge badge-soft badge-success badge-sm"
-                        data-role="diff-summary"
-                        data-diff-zone="added"
-                        aria-label="Ingrédients en plus : {diff.added.length}"
-                      >
-                        +{diff.added.length}
-                      </span>
-                    {/if}
-                    {#if diff.removed.length > 0}
-                      <span
-                        class="badge badge-soft badge-error badge-sm"
-                        data-role="diff-summary"
-                        data-diff-zone="removed"
-                        aria-label="Ingrédients en moins : {diff.removed
-                          .length}"
-                      >
-                        -{diff.removed.length}
-                      </span>
-                    {/if}
-                    {#if upCount > 0}
-                      <span
-                        class="badge badge-soft badge-success badge-sm"
-                        data-role="diff-summary"
-                        data-diff-zone="changed"
-                        data-diff-dir="up"
-                        aria-label="Quantités en hausse : {upCount}"
-                      >
-                        {directionChipLabel(upCount, "up")}
-                      </span>
-                    {/if}
-                    {#if downCount > 0}
-                      <span
-                        class="badge badge-soft badge-warning badge-sm"
-                        data-role="diff-summary"
-                        data-diff-zone="changed"
-                        data-diff-dir="down"
-                        aria-label="Quantités en baisse : {downCount}"
-                      >
-                        {directionChipLabel(downCount, "down")}
-                      </span>
-                    {/if}
-                  {/if}
-                {/if}
-
-                <RecipeRegimeBadges
-                  regimes={variant.regime ?? []}
-                  iconOnly={true}
-                />
-              </button>
-
-              <a
-                class="btn btn-ghost btn-circle btn-sm"
-                href={p(`/recipe/${variant.id}`)}
-                aria-label={`Ouvrir la fiche ${variant.title}`}
-                title="Ouvrir la fiche"
-                data-role="variant-open"
-              >
-                <ExternalLink class="size-4" aria-hidden="true" />
-              </a>
-            </div>
-
-            {#if isOpen}
-              <div
-                class="border-base-200 ms-7 mt-1 border-s ps-3"
-                data-role="variant-diff"
-              >
-                {#if !diff || basisPlate === null}
-                  <div
-                    class="text-base-content/60 flex items-center gap-2 py-1 text-xs"
-                  >
-                    <span class="loading loading-xs loading-spinner"></span>
-                    Comparaison en cours…
-                  </div>
-                {:else if diff.totalChanges === 0}
-                  <p class="text-base-content/60 py-1 text-xs">
-                    Aucune différence d'ingrédient :
-                    {identicalSummaryLine(diff.identicalCount)} (pour
-                    {basisPlate} couverts).
-                  </p>
-                {:else}
-                  <p class="text-base-content/60 pt-1 text-xs">
-                    Ce qui change dans cette version, pour {basisPlate}
-                    couverts :
-                  </p>
-                  {#if diff.added.length > 0}
-                    <div
-                      class="bg-success/5 mt-1 flex flex-wrap items-center gap-1 p-1"
-                      data-diff-zone="added"
-                    >
-                      <span class="text-success flex gap-1 text-sm font-medium">
-                        <CirclePlus class="size-4" aria-hidden="true" />
-                        En plus · {diff.added.length}
-                      </span>
-                      {#each diff.added as item (item.ref + item.name)}
-                        <span
-                          class="badge badge-ghost badge-sm"
-                          data-diff-kind="added"
-                        >
-                          {formatPresenceItem(item)}
-                        </span>
-                      {/each}
-                    </div>
-                  {/if}
-                  {#if diff.removed.length > 0}
-                    <div
-                      class="bg-error/5 mt-1 flex flex-wrap items-center gap-1 rounded p-1"
-                      data-diff-zone="removed"
-                    >
-                      <span
-                        class="text-error flex items-center gap-1 text-sm font-medium"
-                      >
-                        <CircleMinus class="inline size-4" aria-hidden="true" />
-                        En moins · {diff.removed.length}
-                      </span>
-                      {#each diff.removed as item (item.ref + item.name)}
-                        <span
-                          class="badge badge-ghost badge-sm"
-                          data-diff-kind="removed"
-                        >
-                          {formatPresenceItem(item)}
-                        </span>
-                      {/each}
-                    </div>
-                  {/if}
-                  {#if diff.changed.length > 0}
-                    <div
-                      class="mt-1 flex flex-wrap items-center gap-1 rounded p-1"
-                      data-diff-zone="changed"
-                    >
-                      <span
-                        class="text-neutral/80 flex gap-1 text-sm font-medium"
-                      >
-                        <ArrowUpDown class="size-4" aria-hidden="true" />
-                        Quantités ajustées · {diff.changed.length}
-                      </span>
-                      {#each diff.changed as item (item.ref + item.name)}
-                        <span
-                          class={changedItemClass(item)}
-                          data-diff-kind="changed"
-                          data-diff-dir={changedDirection(item)}
-                        >
-                          {formatChangedItem(item)}
-                        </span>
-                      {/each}
-                    </div>
-                  {/if}
-                  {#if diff.identicalCount > 0}
-                    <p class="text-base-content/50 py-1 text-xs">
-                      {identicalFooterLine(diff.identicalCount)}
-                    </p>
-                  {/if}
-                {/if}
-              </div>
-            {/if}
-          </div>
-        {/each}
-      </div>
+  {#if embedded}
+    <div class="flex flex-col gap-2" data-role="variants-embedded">
+      {@render correctionBanner()}
+      {@render variantList()}
     </div>
-  </div>
+  {:else}
+    <Fieldset
+      legend={`${displayVariants.length} variante${
+        displayVariants.length > 1 ? "s" : ""
+      }`}
+      iconComponent={Copy}
+      section="recipe-variants"
+      bgClass="bg-base-100/80"
+    >
+      {#snippet legendRight()}
+        {@render toggleAllButton()}
+      {/snippet}
+      {@render correctionBanner()}
+      {@render variantList()}
+    </Fieldset>
+  {/if}
 {/if}

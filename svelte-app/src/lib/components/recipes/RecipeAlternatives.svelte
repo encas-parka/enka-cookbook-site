@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { ChefHat } from "@lucide/svelte";
   import { navigate, p } from "$lib/router";
+  import Fieldset from "$lib/components/ui/Fieldset.svelte";
 
   interface Alternative {
     recetteAlt: string;
@@ -18,18 +20,20 @@
 </script>
 
 {#if alternatives.length > 0}
-  <div class="card bg-base-200">
-    <div class="card-body p-4">
-      <h4 class="card-title text-base">Préparation(s) alternative(s) :</h4>
-      <ul class="space-y-1">
-        {#each alternatives as { recetteAlt }}
-          <li>
-            <a class="link link-primary" href={p(`/recipe/${recetteAlt}`)}>
-              {getRecipeName(recetteAlt)}
-            </a>
-          </li>
-        {/each}
-      </ul>
-    </div>
-  </div>
+  <Fieldset
+    legend="Préparations alternatives"
+    iconComponent={ChefHat}
+    section="recipe-alternatives"
+    bgClass="bg-base-100/80"
+  >
+    <ul class="space-y-1">
+      {#each alternatives as { recetteAlt }}
+        <li>
+          <a class="link link-primary" href={p(`/recipe/${recetteAlt}`)}>
+            {getRecipeName(recetteAlt)}
+          </a>
+        </li>
+      {/each}
+    </ul>
+  </Fieldset>
 {/if}

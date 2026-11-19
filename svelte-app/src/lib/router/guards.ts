@@ -39,6 +39,19 @@ function requireAuth(pathname: string): void {
 }
 
 /**
+ * Accueil : une session valide entre directement dans l'app. Le hook tourne
+ * dans la navigation initiale du routeur (avant le montage de HomePage) :
+ * un `navigate()` lancé depuis App au même instant serait annulé par le
+ * `onNavigate(undefined)` du montage de `<Router>`.
+ */
+export const homeGuard: Hooks = {
+  async beforeLoad() {
+    if (!globalState.isAuthenticated) return;
+    throw navigate("/dashboard", { replace: true });
+  },
+};
+
+/**
  * Guard pour les routes nécessitant une authentification
  */
 export const authGuard: Hooks = {

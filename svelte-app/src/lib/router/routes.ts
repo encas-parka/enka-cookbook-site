@@ -17,7 +17,7 @@
  */
 
 import type { Routes } from "sv-router";
-import { authGuard, eventGuard } from "./guards";
+import { authGuard, eventGuard, homeGuard } from "./guards";
 
 /**
  * Toutes les routes de l'application
@@ -36,7 +36,10 @@ export const routes: Routes = {
   // ROUTES PUBLIQUES (sans authentification)
   // ============================================
 
-  "/": () => import("$lib/routes/HomePage.svelte"),
+  "/": {
+    hooks: homeGuard,
+    "/": () => import("$lib/routes/HomePage.svelte"),
+  },
 
   "/verify-email": () => import("$lib/routes/VerifyEmailPage.svelte"),
 

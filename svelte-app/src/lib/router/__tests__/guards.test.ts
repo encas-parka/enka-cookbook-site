@@ -116,7 +116,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb } from "../../stores/__tests__/harness/stub-pb";
 import { waitForTick } from "../../stores/__tests__/harness/wait-for-tick";
 import { makeEvent } from "../../stores/__tests__/harness/fixtures";
-import { authGuard, eventGuard } from "$lib/router/guards";
+import { authGuard, eventGuard, homeGuard } from "$lib/router/guards";
 import { routes } from "$lib/router/routes";
 import { globalState } from "$lib/stores/GlobalState.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
@@ -197,6 +197,23 @@ describe("Guards — visiteur redirigé vers la connexion, cache intact", () => 
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
+  it("homeGuard, authentifié : redirect /dashboard en replace", async () => {
+    authMock.set(authMock.USER_A);
+    await globalState.initializeAuth();
+
+    await expect(homeGuard.beforeLoad!(hooksContext("/"))).rejects.toBe(
+      NAV_SENTINEL,
+    );
+    expect(navigateMock).toHaveBeenCalledWith("/dashboard", { replace: true });
+  });
+
+  it("homeGuard, visiteur : passage sans redirect", async () => {
+    await expect(
+      homeGuard.beforeLoad!(hooksContext("/")),
+    ).resolves.toBeUndefined();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
   it("eventGuard, authentifié : loadCache exécuté, store prêt", async () => {
     authMock.set(authMock.USER_A);
     await globalState.initializeAuth();
@@ -230,6 +247,10 @@ describe("Guards — visiteur redirigé vers la connexion, cache intact", () => 
 });
 
 describe("Routes — chaque route auth-requise porte son guard", () => {
+  it("la route / porte homeGuard", () => {
+    expect((routes["/"] as { hooks?: unknown }).hooks).toBe(homeGuard);
+  });
+
   it("ensemble exact des routes sous authGuard / eventGuard", () => {
     const authPaths: string[] = [];
     const eventPaths: string[] = [];

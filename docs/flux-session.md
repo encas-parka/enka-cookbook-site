@@ -22,7 +22,15 @@ logent les écarts entre boot et login.
 
 Le cas d'usage majoritaire : rechargement de page avec un token valide.
 `appState` passe `BOOTING` → `READY` → le dashboard n'attend que le cache
-local.
+local. Si le boot a lieu sur `/` avec une session valide, le hook `beforeLoad`
+de la route (`homeGuard`, `routes.ts`) redirige vers `/dashboard` en
+`replace: true` pendant la navigation initiale du routeur, avant le montage de
+`HomePage`. Un `navigate()` lancé depuis `App.svelte` au même instant serait
+annulé par l'`onNavigate(undefined)` du montage de `<Router>` : la redirection
+appartient au hook, pas au boot applicatif. Le chemin de données ne dépend pas
+de la cible : `loadLocalCache()` et `startSession()` sont lancés par
+`App.svelte` quel que soit le chemin, le cache s'ouvre de la même façon. Un
+boot visiteur sur `/` reste sur l'accueil.
 
 ```mermaid
 sequenceDiagram

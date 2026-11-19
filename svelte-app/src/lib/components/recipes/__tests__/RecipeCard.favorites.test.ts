@@ -10,9 +10,20 @@
 
 import { vi } from "vitest";
 
-vi.mock("$lib/router", () => ({ p: (path: string) => path }));
+vi.mock("$lib/router", () => ({
+  p: (path: string) => path,
+  navigate: vi.fn(),
+}));
 vi.mock("$lib/stores/RecipeStatsStore.svelte", () => ({
   recipeStatsStore: { get: () => undefined },
+}));
+// Chaîne d'imports de la carte (footer variantes) : stores dérivés mockés,
+// le contrat favori ne les lit pas.
+vi.mock("$lib/stores/RecipesStore.svelte", () => ({
+  recipesStore: { recipesIndex: [] },
+}));
+vi.mock("$lib/stores/EventsStore.svelte", () => ({
+  eventsStore: { getEventById: () => null },
 }));
 vi.mock("$lib/stores/GlobalState.svelte", async () => {
   const { favState } =

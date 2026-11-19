@@ -1,12 +1,19 @@
 <script lang="ts">
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
   import { p } from "$lib/router";
-  import { Bookmark, Star } from "@lucide/svelte";
+  import { Bookmark, ChevronDown, GitFork, Star } from "@lucide/svelte";
   import RecipeRegimeBadges from "./RecipeRegimeBadges.svelte";
   import { getTypeDisplay } from "$lib/utils/recipeUtils";
   import { globalState } from "@/lib/stores/GlobalState.svelte";
   import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
   import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
+  import { recipesStore } from "$lib/stores/RecipesStore.svelte";
+  import RecipeVariants from "./RecipeVariants.svelte";
+  import {
+    summarizeVariantGroup,
+    type VariantSummary,
+  } from "$lib/recipes/recipe-variant-group";
+  import { deriveOrientationBadges } from "$lib/recipes/recipe-version-derive";
 
   interface Props {
     recipe: RecipeIndexEntry;
@@ -38,18 +45,48 @@
   const showFavorite = $derived(
     globalState.isAuthenticated && favoritesStore.has(recipe.id),
   );
+
+  /**
+   * Footer variantes : décompte et badges lus dans l'index (synchrone, sans
+   * fetch) ; les brouillons sortent pour un visiteur. Le panneau diff est
+   * monté paresseusement au premier dépliage et reste monté ensuite.
+   */
+  const variantSummary: VariantSummary = $derived(
+    summarizeVariantGroup(recipesStore.recipesIndex, recipe.id, {
+      isAuthenticated: globalState.isAuthenticated,
+    }),
+  );
+
+  let variantsOpen = $state(false);
+  let variantsLoaded = $state(false);
+  const panelId = $derived(`card-variants-panel-${recipe.id}`);
+
+  function toggleVariants() {
+    variantsOpen = !variantsOpen;
+    if (variantsOpen) variantsLoaded = true;
+  }
 </script>
 
-<a
+<article
   class="card bg-base-100 cursor-pointer p-4 shadow-sm transition-shadow hover:shadow-md {recipe.auteur ===
     globalState.userName && 'border-accent/60 border-l-3'}"
-  href={p(`/recipe/${recipe.id}`)}
-  role="button"
+  data-role="recipe-card"
 >
+  <!--
+    Lien étiré : toute la carte navigue ; le footer et le panneau embarqué
+    (z-10) passent au-dessus. S'étend jusqu'à -top-4 pour couvrir la bande du
+    titre flottant desktop, rendu pointer-events-none pour laisser passer.
+  -->
+  <a
+    class="rounded-b-box absolute inset-x-0 -top-4 bottom-0 z-0 outline-2 outline-offset-2 outline-transparent focus-visible:outline-current"
+    href={p(`/recipe/${recipe.id}`)}
+    aria-label={`Voir la recette ${recipe.title}`}
+  ></a>
+
   <!-- Absolute top @md -->
   {#if globalState.isDesktop}
     <h3
-      class="rounded-t-box border-t-base-300 bg-base-100 text-primary absolute -top-4 left-0 flex max-w-5/6 items-center-safe gap-3 border-t py-1 ps-4 pe-6"
+      class="rounded-t-box border-t-base-300 bg-base-100 text-primary pointer-events-none absolute -top-4 left-0 flex max-w-5/6 items-center-safe gap-3 border-t py-1 ps-4 pe-6"
     >
       <svg class="inline size-6 shrink-0 stroke-3">
         <use href={`/icons/sprite.svg#${typeDisplay.iconId}`} />
@@ -68,7 +105,7 @@
     </h3>
 
     <div
-      class="rounded-t-box border-base-300 bg-base-100 absolute -top-4 right-0 border-t px-1"
+      class="rounded-t-box border-base-300 bg-base-100 pointer-events-none absolute -top-4 right-0 border-t px-1"
     >
       {#if recipe.regime}
         <RecipeRegimeBadges regimes={recipe.regime} iconOnly />
@@ -166,7 +203,7 @@
           {#if recipe.region}
             <span class="badge badge-ghost">{recipe.region}</span>
           {/if}
-          {#each recipe.categories as categorie}
+          {#each recipe.categories as categorie, i (i)}
             <span class="badge badge-soft badge-primary">{categorie}</span>
           {/each}
         {/if}
@@ -186,7 +223,7 @@
         {/if}
 
         {#if recipe.saison}
-          {#each recipe.saison as saison}
+          {#each recipe.saison as saison, i (i)}
             <span class="badge badge-soft badge-accent">{saison}</span>
           {/each}
         {/if}
@@ -199,7 +236,7 @@
   {#if recipe.ingredients && recipe.ingredients.length > 0}
     <div class="my-1 flex flex-wrap text-sm">
       <span class="me-2 font-semibold">Ingrédients : </span>
-      {#each recipe.ingredients as ingredient, index}
+      {#each recipe.ingredients as ingredient, index (index)}
         <span class="break-word me-1">
           {ingredient}{#if index < recipe.ingredients.length - 1},{/if}
         </span>
@@ -211,11 +248,57 @@
   {#if recipe.materiel && recipe.materiel.length > 0}
     <div class="flex flex-wrap text-sm">
       <span class="me-2 font-semibold">Matériel : </span>
-      {#each recipe.materiel as item, index}
+      {#each recipe.materiel as item, index (index)}
         <span class="break-word me-1">
           {item}{#if index < recipe.materiel.length - 1},{/if}
         </span>
       {/each}
     </div>
   {/if}
-</a>
+
+  <!-- Panneau variantes : monté au premier dépliage, conservé ensuite -->
+  {#if variantsLoaded}
+    <div
+      id={panelId}
+      class="relative z-10 mt-2 pb-2 {variantsOpen ? '' : 'hidden'}"
+      data-role="card-variants-panel"
+    >
+      <RecipeVariants recipeId={recipe.id} embedded />
+    </div>
+  {/if}
+
+  {#if variantSummary.count > 0}
+    <button
+      type="button"
+      class="rounded-b-box bg-base-300/50 hover:bg-base-300 relative z-10 -mx-4 mt-auto -mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 text-start text-sm"
+      data-role="variants-footer"
+      data-variant-count={variantSummary.count}
+      aria-expanded={variantsOpen}
+      aria-controls={panelId}
+      onclick={toggleVariants}
+    >
+      <GitFork class="size-4 shrink-0" aria-hidden="true" />
+      <span class="font-medium">
+        {variantSummary.count}
+        variante{variantSummary.count > 1 ? "s" : ""}
+      </span>
+      {#each variantSummary.variants as variant (variant.id)}
+        {#if variant.versionLabel}
+          <span class="badge badge-ghost badge-xs">{variant.versionLabel}</span>
+        {/if}
+        {#each deriveOrientationBadges(variant) as badge (badge.value)}
+          <span
+            class="badge badge-soft badge-secondary badge-xs"
+            data-orientation={badge.value}>{badge.label}</span
+          >
+        {/each}
+      {/each}
+      <ChevronDown
+        class="ms-auto size-4 shrink-0 transition-transform {variantsOpen
+          ? 'rotate-180'
+          : ''}"
+        aria-hidden="true"
+      />
+    </button>
+  {/if}
+</article>

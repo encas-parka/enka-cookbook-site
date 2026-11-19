@@ -316,7 +316,6 @@ interface ProductAggregation {
  */
 export async function createEnrichedProductsFromEvent(
   event: EnrichedEvent,
-  getRecipeDetails: (uuid: string) => Promise<RecipeData | null>,
   mainId: string,
 ): Promise<EnrichedProduct[]> {
   console.log(

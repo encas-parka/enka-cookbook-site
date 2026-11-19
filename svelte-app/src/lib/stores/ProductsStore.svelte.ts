@@ -1353,15 +1353,7 @@ class ProductsStore {
   }
 
   async #calculateAndPersistNeeds(event: EnrichedEvent): Promise<void> {
-    const getRecipeDetails = async (uuid: string) => {
-      return await recipesStore.getRecipeByUuid(uuid);
-    };
-
-    const products = await createEnrichedProductsFromEvent(
-      event,
-      getRecipeDetails,
-      event.id,
-    );
+    const products = await createEnrichedProductsFromEvent(event, event.id);
 
     // Persist to Dexie as ProductNeedRows
     const rows = await this.#resolveNeedRows(products, event.id);
@@ -1438,12 +1430,8 @@ class ProductsStore {
     // Recalculate needs and persist to Dexie
     // The bridge will detect changes → $derived merge fires automatically
     // Capture fresh IDs for stale cleanup (avoids duplicate calculation)
-    const getRecipeDetails = async (uuid: string) => {
-      return await recipesStore.getRecipeByUuid(uuid);
-    };
     const freshProducts = await createEnrichedProductsFromEvent(
       event,
-      getRecipeDetails,
       event.id,
     );
 

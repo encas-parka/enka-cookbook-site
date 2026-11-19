@@ -20,8 +20,7 @@ import type {
 vi.mock("$lib/stores/RecipesStore.svelte", () => ({
   recipesStore: {
     // Porte réelle de createEnrichedProductsFromEvent : la résolution des
-    // recettes passe par le pré-chargement bulk (le paramètre getRecipeDetails
-    // de la signature est mort, voir describe dédié).
+    // recettes passe par le pré-chargement bulk.
     getRecipesByUuidsBulk: vi.fn(async (uuids: string[]) => {
       const fixtures = (globalThis as any).__productEnrichmentFixtures;
       if (!fixtures) {
@@ -488,10 +487,9 @@ describe("applyNeedToBase", () => {
 });
 
 describe("createEnrichedProductsFromEvent — nom d'affichage de l'occurrence", () => {
-  // Le 3e paramètre getRecipeDetails de la fonction est mort (ignoré dans le
-  // corps) : la résolution passe par recipesStore.getRecipesByUuidsBulk, mocké
-  // en tête de fichier avec les fixtures posées sur globalThis. Les tests de
-  // collision (productEnrichment-collision.test.ts) suivent la même porte.
+  // La résolution des recettes passe par recipesStore.getRecipesByUuidsBulk,
+  // mocké en tête de fichier avec les fixtures posées sur globalThis. Les tests
+  // de collision (productEnrichment-collision.test.ts) suivent la même porte.
   const MAIN_ID = "t12event00000001";
   const DATE = "2026-12-19";
 
@@ -554,7 +552,6 @@ describe("createEnrichedProductsFromEvent — nom d'affichage de l'occurrence", 
     (globalThis as any).__productEnrichmentFixtures = { recipesByUuid };
     return createEnrichedProductsFromEvent(
       makeEvent([...recipesByUuid.keys()]),
-      async () => null,
       MAIN_ID,
     );
   }

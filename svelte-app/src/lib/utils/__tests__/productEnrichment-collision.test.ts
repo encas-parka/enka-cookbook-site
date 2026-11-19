@@ -139,7 +139,6 @@ describe("createEnrichedProductsFromEvent — collision d'id dérivé", () => {
 
     const products = await createEnrichedProductsFromEvent(
       makeEvent(["recA", "recB"]),
-      async () => null,
       MAIN_ID,
     );
 
@@ -193,7 +192,6 @@ describe("createEnrichedProductsFromEvent — collision d'id dérivé", () => {
 
     const products = await createEnrichedProductsFromEvent(
       makeEvent(["recA", "recB"]),
-      async () => null,
       MAIN_ID,
     );
 
@@ -233,7 +231,6 @@ describe("createEnrichedProductsFromEvent — collision d'id dérivé", () => {
 
     const products = await createEnrichedProductsFromEvent(
       makeEvent(["recA", "recB"]),
-      async () => null,
       MAIN_ID,
     );
 
@@ -269,7 +266,6 @@ describe("createEnrichedProductsFromEvent — collision d'id dérivé", () => {
 
     const products = await createEnrichedProductsFromEvent(
       makeEvent(["recA"]),
-      async () => null,
       MAIN_ID,
     );
 

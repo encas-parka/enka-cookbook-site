@@ -106,14 +106,6 @@
     font-weight: 500;
   }
 
-  /* Champs de saisie : même profondeur que les rangées N3. Les cases et
-     radios restent plates — leur coche porte l'état, pas une ombre. */
-  .input,
-  .select,
-  .textarea {
-    @apply shadow-sm;
-  }
-
   /* Fuzzysort highlight — partagé par AutocompleteInput, RecipeIngredientsEditor, CreateIngredientModal */
   mark {
     background-color: oklch(var(--p) / 0.2);
@@ -121,6 +113,21 @@
     font-weight: 700;
     border-radius: 2px;
     padding: 0 1px;
+  }
+}
+
+/* Champs de saisie : même profondeur que les rangées N3. Les cases et radios
+   restent plates — leur coche porte l'état, pas une ombre.
+   Exception documentée à l'invariant « classe maison dans @layer components » :
+   daisyUI v5 émet ses styles dans `@layer utilities` (sous-layer `daisyui.l1…`),
+   qui prime sur `components` quelle que soit la spécificité. La règle vit donc
+   dans `utilities`, après l'import daisyUI, et double la classe pour passer
+   devant `.input` (0,1,0). Vérifié sur le CSS compilé (probe T05). */
+@layer utilities {
+  .input.input,
+  .select.select,
+  .textarea.textarea {
+    @apply shadow-sm;
   }
 }
 

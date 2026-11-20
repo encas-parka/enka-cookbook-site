@@ -9,6 +9,11 @@
     legendSize?: string;
     legendFont?: string;
     iconSize?: number;
+    /**
+     * Profondeur N1 : `shadow-sm` sur la surface. Absent (défaut) = fieldset
+     * plat, le profil des filtres, leftPanels et formulaires.
+     */
+    shadow?: boolean;
     /** Nom stable de la section, exposé en `data-section` (seam de test). */
     section?: string;
   }
@@ -20,12 +25,15 @@
     legendSize = "text-base",
     legendFont = "font-medium",
     iconSize = 16,
+    shadow = false,
     section,
   }: Props = $props();
 </script>
 
 <fieldset
-  class="text-sm {bgClass} rounded-box border-line border-y-2 p-4 md:border print:p-2"
+  class="text-sm {bgClass} rounded-box border-line border-y-2 p-4 md:border print:p-2 {shadow
+    ? 'shadow-sm'
+    : ''}"
   data-section={section}
 >
   <legend

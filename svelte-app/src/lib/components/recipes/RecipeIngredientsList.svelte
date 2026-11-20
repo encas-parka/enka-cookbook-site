@@ -10,9 +10,16 @@
     ingredients: RecipeIngredient[];
     servings: number;
     defaultServings: number;
+    /** Liste posée sur la carte recette : ses fieldsets prennent `shadow-sm`. */
+    shadow?: boolean;
   }
 
-  let { ingredients, servings, defaultServings }: Props = $props();
+  let {
+    ingredients,
+    servings,
+    defaultServings,
+    shadow = false,
+  }: Props = $props();
 
   // Calculer le facteur de scaling
   const scaleFactor = $derived(servings / defaultServings);
@@ -70,6 +77,7 @@
       iconComponent={typeInfo.icon}
       legendFont="font-light"
       legendSize="text-sm"
+      {shadow}
     >
       <ul class="print-xs space-y-2 print:space-y-1">
         {#each items as ingredient, index (index)}

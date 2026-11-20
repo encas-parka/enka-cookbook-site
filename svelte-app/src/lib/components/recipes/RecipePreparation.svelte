@@ -8,9 +8,16 @@
     preparation: string;
     preparation24h?: string;
     astuces?: Astuce[];
+    /** Bloc posé sur la carte recette : ses fieldsets prennent `shadow-sm`. */
+    shadow?: boolean;
   }
 
-  let { preparation, preparation24h, astuces = [] }: Props = $props();
+  let {
+    preparation,
+    preparation24h,
+    astuces = [],
+    shadow = false,
+  }: Props = $props();
 </script>
 
 <div class="space-y-4">
@@ -21,6 +28,7 @@
       iconComponent={CircleAlert}
       legendSize="text-lg"
       iconSize={18}
+      {shadow}
     >
       <div class="prose max-w-none">
         <SvelteMarkdown source={preparation24h} />
@@ -33,6 +41,7 @@
     legend="Préparation"
     iconComponent={CookingPot}
     legendSize="text-lg"
+    {shadow}
   >
     <div class="prose max-w-none">
       <SvelteMarkdown source={preparation} />
@@ -41,7 +50,12 @@
 
   <!-- Astuces -->
   {#if astuces.length > 0}
-    <Fieldset legend="Astuces" iconComponent={Lightbulb} legendSize="text-lg">
+    <Fieldset
+      legend="Astuces"
+      iconComponent={Lightbulb}
+      legendSize="text-lg"
+      {shadow}
+    >
       <ul class="list-disc space-y-1 ps-5 text-sm">
         {#each astuces as astuce}
           <li>{astuce.astuce}</li>

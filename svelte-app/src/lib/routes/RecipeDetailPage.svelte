@@ -477,6 +477,7 @@
                   ingredients={recipeDetails.ingredients}
                   servings={currentServings}
                   defaultServings={recipeDetails.plate ?? 1}
+                  shadow
                 />
               </div>
             </div>
@@ -487,6 +488,7 @@
                 preparation={recipeDetails.preparation ?? ""}
                 preparation24h={recipeDetails.preparation24h || undefined}
                 astuces={recipeDetails.astuces || []}
+                shadow
               />
             </div>
           </div>

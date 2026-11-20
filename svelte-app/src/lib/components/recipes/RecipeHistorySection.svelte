@@ -112,10 +112,10 @@
 
 <section class="print:hidden" data-section="recipe-history">
   <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-    <h3 class="text-primary flex items-center gap-2 text-base font-semibold">
+    <h4 class="text-primary flex items-center gap-2 text-base font-semibold">
       <History class="size-4" />
       Historique des modifications
-    </h3>
+    </h4>
 
     <button
       type="button"

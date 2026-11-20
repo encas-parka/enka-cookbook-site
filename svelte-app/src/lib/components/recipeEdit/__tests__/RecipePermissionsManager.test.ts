@@ -3,7 +3,7 @@
  */
 
 /**
- * RecipePermissionsManager — section « Qui peut modifier » (docs/svelte-app-testing.md).
+ * RecipePermissionsManager — section « Partage et modifications » (docs/svelte-app-testing.md).
  *
  * Contrat : auteur et collaborateurs affichés, chips des événements liés lus
  * depuis `eventIds` (jamais recopiés), event invisible rendu comme une entrée
@@ -236,7 +236,7 @@ describe("RecipePermissionsManager — qui peut modifier", () => {
     ).not.toBeNull();
     expect(text(target)).not.toContain("Ajouter des contributeur·ices");
     expect(
-      target.querySelectorAll('button[title="Retirer les droits"]'),
+      target.querySelectorAll('[data-action="remove-contributor"]'),
     ).toHaveLength(0);
   });
 
@@ -304,6 +304,22 @@ describe("RecipePermissionsManager — qui peut modifier", () => {
     expect(chip.getAttribute("title")).toContain("Fête des voisins");
     expect(chip.getAttribute("title")).toContain("Marché de Noël");
     expect(chip.getAttribute("title")).not.toContain("non consultable");
+  });
+
+  it("chip : une équipe liée non résolue rend le compte incertain (« N+ »)", () => {
+    events.records.set(EVENT_OTHER, {
+      id: EVENT_OTHER,
+      name: "Marché de Noël",
+      guestUsers: ["guest00000003"],
+      teams: ["teamInconnue"],
+    });
+    const { target } = mountSection({ eventIds: [EVENT_OTHER] });
+
+    const chip = shareChip(target);
+    if (!chip) throw new Error("Chip de partage introuvable");
+    // Le grant de l'équipe est illisible : le compte affiché n'est qu'un plancher.
+    expect(text(chip)).toBe("1+ via événements");
+    expect(chip.getAttribute("data-hidden")).toBe("true");
   });
 
   it("chip : absent sans événement lié", () => {

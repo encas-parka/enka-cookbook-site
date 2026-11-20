@@ -71,7 +71,7 @@
     onUnlinkEvent?: (eventId: string) => void | Promise<void>;
     /**
      * Historique monté par la page : rendu en pleine largeur sous filet, dans
-     * le même fieldset (la gouvernance se lit d'un bloc).
+     * la même section (la gouvernance se lit d'un bloc).
      */
     history?: Snippet;
   }
@@ -156,7 +156,14 @@
       counted.push(event.name);
       for (const userId of event.guestUsers ?? []) userIds.add(userId);
       for (const teamId of event.teams ?? []) {
-        for (const member of teamsStore.getTeamById(teamId)?.members ?? []) {
+        const team = teamsStore.getTeamById(teamId);
+        // Équipe liée non résolue : l'étendue du grant est inconnue, le chip
+        // doit le dire (« N+ ») plutôt qu'afficher un compte rassurant.
+        if (!team) {
+          hiddenCount++;
+          continue;
+        }
+        for (const member of team.members ?? []) {
           userIds.add(member.userId || member.id);
         }
       }
@@ -346,10 +353,10 @@
 
     <div class="grid gap-4 {showEvents ? 'md:grid-cols-2' : ''}">
       <div class="space-y-2" data-role="sharing-editors">
-        <h3 class="text-sm font-medium">Éditeurs</h3>
+        <h4 class="text-sm font-medium">Éditeurs</h4>
         <div class="flex flex-wrap gap-2" data-role="sharing-contributors">
           <!-- Propriétaire -->
-          <div class="badge badge-soft badge-info h-min-fit gap-2 p-4">
+          <div class="badge badge-soft badge-info h-min gap-2 p-4">
             <Lock class="shrink-0" size={16} />
             {#if createdBy}
               <span>{memberNames[createdBy] || "Auteur"}</span>
@@ -370,7 +377,10 @@
                 <button
                   class="btn btn-circle btn-ghost btn-error btn-xs ms-2 shrink-0"
                   onclick={() => removeContributor(contributorId)}
-                  title="Retirer les droits"
+                  aria-label="Retirer les droits d'édition de {memberNames[
+                    contributorId
+                  ] || contributorId}"
+                  data-action="remove-contributor"
                 >
                   <X class="size-4" />
                 </button>
@@ -407,7 +417,7 @@
 
       {#if showEvents}
         <div class="space-y-2" data-role="sharing-events">
-          <h3 class="text-sm font-medium">Événements liés</h3>
+          <h4 class="text-sm font-medium">Événements liés</h4>
 
           {#if linkedEvents.length === 0}
             <p class="text-base-content/60 text-sm">
@@ -420,7 +430,7 @@
                 <div class="flex items-center gap-1">
                   {#if link.event}
                     <a
-                      class="badge badge-soft h-min-fit gap-2 p-4"
+                      class="badge badge-soft h-min gap-2 p-4"
                       href={eventRecipesHref(link.id)}
                       data-event-id={link.id}
                     >
@@ -429,7 +439,7 @@
                     </a>
                   {:else}
                     <span
-                      class="badge badge-soft h-min-fit gap-2 p-4"
+                      class="badge badge-soft h-min gap-2 p-4"
                       data-event-id={link.id}
                     >
                       <CalendarDays class="shrink-0" size={14} />

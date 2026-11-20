@@ -81,23 +81,37 @@
 
     try {
       if (granting) {
-        const result = await toastService.track(
-          linkRecipeToEvent({
+        // Le lien sort de `track` : celui-ci toaste toute erreur avant que le
+        // catch local ne la voie, ce qui casse le silence d'ADR 0009 sur un
+        // refus de droits. L'orchestration est appelée directement.
+        try {
+          const result = await linkRecipeToEvent({
             recipeId,
             eventId: selectedEventId,
             typeR: recipeTypeR,
-          }),
-          {
-            loading: "Lien en cours...",
-            success:
-              "Événement lié : ses participants peuvent désormais modifier cette recette.",
-            error: (err) =>
-              err instanceof ResourceLockedError
-                ? `Événement en cours d'édition par ${err.holderName} — réessayez dans un instant`
-                : describeActionError(err),
-          },
-        );
-        onLinked?.(result.recipe);
+          });
+          toastService.success(
+            "Événement lié : ses participants peuvent désormais modifier cette recette.",
+          );
+          onLinked?.(result.recipe);
+          onClose();
+        } catch (error) {
+          // Perte d'accès en écriture : silencieux (ADR 0009, copie locale
+          // conservée, modal laissé ouvert).
+          if (error instanceof RecordWriteDeniedError) {
+            console.warn(
+              "[AddRecipeToEventModal] Lien refusé (droits):",
+              error,
+            );
+            return;
+          }
+          toastService.error(
+            error instanceof ResourceLockedError
+              ? `Événement en cours d'édition par ${error.holderName} — réessayez dans un instant`
+              : describeActionError(error),
+          );
+          return;
+        }
       } else {
         await toastService.track(
           eventsStore.addRecipeToEvent(selectedEventId, recipeId, recipeTypeR),
@@ -110,14 +124,7 @@
                 : describeActionError(err),
           },
         );
-      }
-      onClose();
-    } catch (error) {
-      // Perte d'accès en écriture : silencieux (ADR 0009, copie locale
-      // conservée). Le canal d'erreur ne s'arme que sur un refus de droits
-      // du lien, jamais sur l'écriture de menu.
-      if (granting && error instanceof RecordWriteDeniedError) {
-        console.warn("[AddRecipeToEventModal] Lien refusé (droits):", error);
+        onClose();
       }
     } finally {
       isSubmitting = false;

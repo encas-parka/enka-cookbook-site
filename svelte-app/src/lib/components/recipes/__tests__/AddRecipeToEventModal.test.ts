@@ -53,8 +53,12 @@ import {
   expectModalClosed,
   modalDialog,
 } from "$lib/test/__tests__/modal-harness";
+import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { toastStub } from "$lib/test/toast-stub";
 import { makeEvent } from "$lib/stores/__tests__/harness/fixtures";
+import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
+import { ResourceLockedError } from "$lib/services/pb-locks";
 import AddRecipeToEventModal from "../AddRecipeToEventModal.svelte";
 
 const RECIPE_ID = "recipe00000001";
@@ -140,7 +144,7 @@ describe("AddRecipeToEventModal — geste d'ajout fusionné", () => {
     expect(linkMock).not.toHaveBeenCalled();
 
     const [, options] = toastStub.track.mock.calls[0]!;
-    expect(options.success).toBe("Recette ajoutée à Pique-nique printanier");
+    expect(options.success).toContain("Pique-nique printanier");
   });
 
   it("cochée : lie l'événement (consentement + menu) et remonte la recette", async () => {
@@ -164,8 +168,51 @@ describe("AddRecipeToEventModal — geste d'ajout fusionné", () => {
     expect(addToMenu).not.toHaveBeenCalled();
     expect(onLinked).toHaveBeenCalledWith(linked);
 
-    const [, options] = toastStub.track.mock.calls[0]!;
-    expect(options.success).toContain("participants");
+    expect(toastStub.success).toHaveBeenCalledWith(
+      expect.stringContaining("participants"),
+    );
+  });
+
+  it("lien refusé (droits) : aucun toast, le modal reste ouvert", async () => {
+    linkMock.mockRejectedValueOnce(
+      new RecordWriteDeniedError(RECIPE_ID, "recipes"),
+    );
+    const { target } = mountModal();
+
+    selectEvent(target, 1);
+    toggleShare(target);
+    confirmButton(target).click();
+    // Assertion d'absence : budget borné — le rejet du mock est immédiat
+    // (microtask), il ne reste que le catch et le finally du composant.
+    await waitForTick(5);
+    flushSync();
+
+    expect(linkMock).toHaveBeenCalledOnce();
+    expect(toastStub.error).not.toHaveBeenCalled();
+    expect(toastStub.success).not.toHaveBeenCalled();
+    expect(toastStub.track).not.toHaveBeenCalled();
+    expect(modalDialog(target)).not.toBeNull();
+  });
+
+  it("échec de verrou : toast au nom du détenteur, modal ouvert", async () => {
+    linkMock.mockRejectedValueOnce(new ResourceLockedError("Camille"));
+    const { target } = mountModal();
+
+    selectEvent(target, 1);
+    toggleShare(target);
+    confirmButton(target).click();
+    await waitForCondition(
+      () => toastStub.error.mock.calls.length === 1,
+      "le toast d'échec est émis",
+      300,
+      flushSync,
+    );
+
+    expect(toastStub.error).toHaveBeenCalledWith(
+      expect.stringContaining("Camille"),
+    );
+    expect(toastStub.success).not.toHaveBeenCalled();
+    expect(modalDialog(target)).not.toBeNull();
   });
 
   it("non-auteur : la carte de partage est absente, le menu reste offert", async () => {

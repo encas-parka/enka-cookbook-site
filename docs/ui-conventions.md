@@ -44,7 +44,7 @@ l'archétype de contenu, jamais les données affichées :
 | --------- | ----------- | --------------------------------------------------------- |
 | `reading` | `max-w-5xl` | rédaction et lecture longue (documents)                   |
 | `work`    | `max-w-6xl` | listes, colonnes, pages à leftBar                         |
-| `wide`    | `max-w-7xl` | variante à tester pour une page à leftBar plus large      |
+| `wide`    | `max-w-7xl` | fiche recette : sections larges, sans leftBar             |
 | `full`    | aucun max   | surfaces extensibles : calendrier, affiches, futur kanban |
 
 Règle : une page sans leftBar pose `PageContent` directement dans sa racine ;
@@ -56,6 +56,13 @@ Exception assumée sur `EventRecipesPage` : le calendrier — et lui seul — pe
 sortir au-dessus de la rangée pour disposer de toute la largeur. Le header de
 page (titre, stats, documents, filtre actif) reste dans la colonne de contenu,
 aligné sur les recettes, comme sur les autres onglets event.
+
+La fiche recette pratique ce palier : sans leftBar, elle pose `PageContent
+width="wide"` directement et réserve `lg:pr-16` pour la gouttière du rail
+d'ancres fixe (`RecipeSectionNav`). Le `scroll-margin-top` de ses ancres et le
+haut de la bande d'observation du scroll-spy lisent la même constante en
+pixels (`ANCHOR_SCROLL_MARGIN_PX`) : les deux côtés suivent la navbar sans
+dériver l'un de l'autre quand la taille racine fluide change.
 
 ### Fiches et formulaires
 
@@ -295,7 +302,8 @@ service. La primitive ne connaît ni toast, ni barre de statut, ni routing.
 - Ordre : actions contextuelles/export à gauche, action primaire à droite.
 - Spinner sur le primaire en cours (`loading loading-sm loading-spinner`).
 - Libellés masqués en mobile (`hidden sm:inline`) mais **un bouton icône
-  seule porte toujours `aria-label` + `title`**.
+  seule porte toujours un `aria-label` nominatif** ; l'aide visuelle est le
+  tooltip daisyUI (invariant 11), jamais un `title` natif seul.
 - Cibles tactiles : ≥ 24 px CSS (plancher WCAG 2.2 AA), 44 px visés,
   `gap-2` minimum entre cibles adjacentes.
 
@@ -320,9 +328,15 @@ fiche / liste / formulaire / fieldset / accordéon / bloc d'action).
 | Niveau | Rôle                          | Recette                                                                       |
 | ------ | ----------------------------- | ----------------------------------------------------------------------------- |
 | N0     | fond de page                  | `bg-base-200`, posé une seule fois (`App.svelte`) ; une page ne le repose pas |
-| N1     | objet autonome (carte, fiche) | `bg-base-100` + `border-line` + `shadow-sm` + `rounded-box`                   |
-| N2     | groupe dans un objet          | `bg-base-200` + `rounded-box`, sans bordure ni ombre                          |
+| N1     | objet autonome (carte, fiche) | `bg-base-100/80` + `border-line` + ombre (échelle, invariant 7) + `rounded-box` |
+| N2     | groupe dans un objet          | `bg-base-200` + `rounded-box` ; `border-line` + `md:border` admis (filet desktop, aplati sous `md`) |
 | N3     | rangée                        | `bg-base-100` + `border-line` + `rounded-lg`, sans ombre                      |
+
+Le `/80` est le défaut de la fiche recette : N0 transparaît sous la carte, qui
+se détache par sa teinte autant que par sa bordure. La variante d'instance
+`base-200/80` (sections de carte, dashboard) et l'aplat plein `bg-base-100`
+(cartes de liste) restent pratiqués : c'est un choix d'instance, pas une
+règle de niveau.
 
 `border-line` est un jeton `@theme` défini dans
 [`app.css`](../svelte-app/src/app.css) (`--color-line: oklch(91% 0.006 38.5)`) :
@@ -348,11 +362,19 @@ calé pour le thème clair).
 5. **Toute classe CSS maison vit dans `@layer components`.** Hors couche, elle
    gagne sur _toutes_ les couches Tailwind, y compris `hover:*` — un
    `.border-line` non-layeré a rendu un survol inopérant, sans erreur.
+   **Exception documentée** : daisyUI v5 émet ses styles dans `@layer
+   utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
+   soit la spécificité. Une surcharge d'un composant daisyUI (`.input`,
+   `.select`, `.textarea`) vit donc dans `@layer utilities` **après** l'import,
+   en classe doublée (`.input.input`) — cf. `app.css`.
 6. **Rayons par niveau** : surfaces N1/N2 `rounded-box`, rangées N3
    `rounded-lg`, contrôles `rounded-field` ; pas de `rounded-xl` ad hoc sur
    une surface.
-7. **Un seul niveau d'ombre par écran** ; pas d'ombre sur une rangée en
-   desktop. Exception : rangée sur surface plate en mobile (voir table).
+7. **Échelle d'ombres** : `shadow-lg` sur l'objet principal de la vue — hero de
+   fiche (qui se passe alors de bordure, l'ombre porte la profondeur), grandes
+   cartes de contenu ; `shadow-sm` sur les sections secondaires, les N2 et les
+   champs. Pas d'ombre sur une rangée en desktop ; exception : rangée sur
+   surface plate en mobile (voir table).
 8. **Élément cliquable** : flèche `→` persistante + `hover:border-accent/60`.
    Élément non cliquable : ni l'un ni l'autre. Le ring
    (`hover:ring-2 hover:ring-accent/60`) est réservé aux blocs **sans bordure**
@@ -362,6 +384,17 @@ calé pour le thème clair).
    un bouton superposé (`absolute inset-0`, nom accessible), les actions passent
    au-dessus en `relative` — jamais `role="button"` sur un conteneur qui porte
    déjà des boutons.
+10. **Icônes `shrink-0`** dans les badges et les boutons : quand le libellé
+    passe à la ligne, l'icône garde sa taille et ne se déforme pas.
+11. **Tooltip** : un contrôle à icône seule porte le tooltip daisyUI
+    (`tooltip tooltip-left` + `data-tip`) **et** un `aria-label` nominatif ; le
+    `title` natif seul est abandonné — un seul tooltip à l'écran, un nom
+    accessible explicite. Rail d'ancres et bouton « Paramètres de l'équipe » en
+    sont les modèles.
+12. **Badge de stats** : `badge badge-soft badge-{tone}` + bordure pâle
+    explicite `border-{tone}/20`, `whitespace-nowrap`, icône `me-2`, et `grow`
+    dans une rangée `flex` — les badges d'une même rangée partagent la largeur
+    (`EventStats`).
 
 ### Table de décision
 
@@ -372,11 +405,16 @@ calé pour le thème clair).
 | Formulaire en modale                | groupes N2                                                 | modale plein écran étroite → sections + filets                                     |
 | Formulaire pleine page              | sections + filets                                          | un groupe est une unité de saisie → N2                                             |
 | Panneau latéral / drawer de filtres | fieldset **surface** (`bg-base-100`)                       | panneau déjà `base-100` → filet                                                    |
-| Fiche de consultation               | fieldset **séparateur** (`bg-inherit` + filet)             | le bloc porte une décision (alerte, 24 h) → surface                                |
+| Section de fiche (variantes, avis, alternatives, gouvernance) | section N1 arrondie : `rounded-box` + `border-line` + `bg-base-100/80` + `shadow-sm`, header `h3` dans le corps, `print:hidden` | — |
 | Conteneur d'interaction (accordéon) | bordure franche + fond `base-200`                          | au premier niveau (posé sur N0) → N1 `base-100` ; jamais la bordure seule (1.05:1) |
 | Rangée sur surface plate (mobile)   | bordure + `shadow-sm` + `space-y-3`                        | —                                                                                  |
 | Rangée cliquable                    | `border-accent` au survol + flèche                         | —                                                                                  |
 | Surface en mobile                   | bords retirés (padding réduit, pas de bordure de fieldset) | conserver N2 / N3 lisibles par bordure interne                                     |
+
+Le `Fieldset` reste aux formulaires, filtres et leftPanels ; son prop `shadow`
+(opt-in, défaut off) allume `shadow-sm` quand il est posé sur une N1, les
+leftPanels et filtres restent plats. Son défaut `bgClass = "bg-base-100"`
+attend son retrait : finding `fieldset-default-bgclass` (light, ouvert).
 
 ### Mobile : les bords tombent
 
@@ -387,8 +425,9 @@ Quatre mécanismes retirent le bord des surfaces sur petit écran :
   (`ExternalEventsCard`, `RecipeHeaderForm`, `RecipePrepaForm`, `LoanForm`,
   `LoanReturnForm`, `LoanCard`) et `max-sm:px-2` sur le corps de
   `TeamDashboardCard` ;
-- **bordure retirée** — `Fieldset.svelte:25` : `p-4 md:border`, la bordure
-  n'existe qu'à partir de `md` ;
+- **bordure latérale retirée** — `Fieldset.svelte` : `border-line border-y-2
+  p-4 md:border`, les côtés n'existent qu'à partir de `md` (le filet haut/bas
+  reste) ;
 - **creux N2 aplati** — sous `md`, le groupe perd fond, rayon et padding
   (`max-md:bg-transparent max-md:rounded-none max-md:p-0`) et gagne un filet
   en haut (`max-md:border-t max-md:border-line max-md:pt-4`) ; les rangées N3
@@ -396,16 +435,17 @@ Quatre mécanismes retirent le bord des surfaces sur petit écran :
   `globalState.isMobile` (768 px).
 
 C'est un arbitrage assumé, pas un défaut à corriger : sur une largeur étroite,
-chaque bord coûte du contenu. Le prix est précis : **le fond de page (N0) n'est
-plus visible autour de la carte**, donc l'empilement ne se lit plus par le
-contraste N0 / N1. Un fieldset `bg-base-100` posé sur une carte `bg-base-100`
-devient alors invisible en mobile — ni fond distinct, ni bordure.
+chaque bord coûte du contenu. Le prix est précis : **le bord de la carte
+disparaît et ses marges se resserrent**, l'empilement ne se lit plus par le
+trait. La translucence de N1 prend le relais : `bg-base-100/80` laisse
+transparaître N0 sous la carte, qui se détache par sa teinte même sans bordure
+ni fond de page visible autour d'elle.
 
-Conséquence à respecter : en mobile, la hiérarchie doit être portée par les
-niveaux **internes** (bordure N3, filet de section, titre de groupe,
-`space-y-3`), jamais par le contraste entre N0 et N1. C'est aussi pourquoi le
-`Fieldset` doit choisir explicitement sa variante `surface` ou `séparateur` :
-sa bordure ne prend pas le relais sous `md`.
+Conséquence à respecter : en mobile, la hiérarchie s'appuie sur la teinte des
+surfaces et sur les niveaux **internes** (bordure N3, filet de section, titre
+de groupe, `space-y-3`). Le `Fieldset` garde pour cela un fond explicite
+(`surface` sur un panneau `base-200`) : sa bordure latérale ne prend pas le
+relais sous `md`.
 
 ### Fieldset : deux variantes, pas de défaut
 
@@ -417,6 +457,13 @@ valeur dépend du fond du parent.
   pas une simplification (`RecipeFilters`).
 - **séparateur** (`bg-inherit`) : sur une fiche de consultation, où le bloc
   n'a pas de surface propre et ne doit pas en inventer une.
+
+Le composant ne sert plus aux sections de la fiche recette (passées en N1
+`rounded-box` à T05) : formulaires, filtres et leftPanels. Son prop `shadow`
+(opt-in, défaut `false`) allume `shadow-sm` quand il est posé sur une N1 ; les
+leftPanels et filtres restent plats. Le défaut `bgClass = "bg-base-100"` est
+toujours dans le code : la convention ci-dessus n'est pas appliquée, le retrait
+est suivi par le finding `fieldset-default-bgclass` (light).
 
 ### Boutons
 
@@ -445,6 +492,42 @@ un menu centré sous un déclencheur centré (`center`) et un menu de bord droit
 
 `HeaderNav` consomme ce composant pour ses trois menus ; les autres `.dropdown`
 CSS-focus des pages restent à migrer au contact.
+
+### Cartes de choix
+
+`ChoiceCard.svelte` est la primitive d'une option cliquable enc-cardée : la case
+(ou le radio) vit dans la carte, le label natif enveloppe l'input et les textes
+(focus et clavier gratuits), et un contenu complémentaire (`children`) s'affiche
+dans un panneau sous la ligne, **hors du label**.
+
+| État               | Classes                                                          |
+| ------------------ | ---------------------------------------------------------------- |
+| repos, sans ton    | `border-base-content/20 bg-base-100`                             |
+| repos, toné        | `bg-{tone}/5 border-{tone}/20`                                   |
+| coché              | `bg-{tone}/10 border-{tone}/40 ring-{tone}/30 ring-2` (ton `primary` si absent) |
+| désactivé          | `opacity-50 pointer-events-none`                                 |
+
+Carte : `rounded-box border shadow-sm transition-colors`. L'input garde
+`bg-base-100` **au repos seulement** : coché, daisyUI peint le contrôle avec le
+ton et la coche reste lisible sur la carte `tone/10`. Tons : `primary`,
+`secondary`, `info`, `success`, `warning`, en classes statiques — Tailwind ne
+génère jamais une classe interpolée du type `bg-${tone}/10`.
+
+Usage :
+
+- checkbox : `checked` + `onchange={(v) => …}` ;
+- radio : `type="radio"`, `checked={selection === id}` +
+  `onchange={() => (selection = id)}` — **pas de `bind:group`** traversant le
+  composant ; sans `name`, les radios restent des contrôles indépendants (pas de
+  navigation par flèches native).
+
+Seams : `data-role="choice-card"`, `data-checked` (`"true"`/`"false"`),
+`data-tone` (absent quand `tone` est indéfini).
+
+Candidats de migration au contact (ils portent une grammaire proche mais
+locale) : bannière de partage event (`EventRecipeShareBanner`), modale de raison
+de fork (`ForkReasonModal`), liste radio du modal d'ajout
+(`AddRecipeToEventModal`).
 
 ### Facettes
 

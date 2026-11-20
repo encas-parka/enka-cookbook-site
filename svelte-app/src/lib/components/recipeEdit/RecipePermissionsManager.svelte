@@ -35,6 +35,7 @@
   import ConfirmModal from "../ui/ConfirmModal.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { lookupUserByEmail, resolveUserNames } from "$lib/services/pb-users";
+  import { eventRecipesHref } from "$lib/recipes/recipe-links";
   import { fade } from "svelte/transition";
   import type { Snippet } from "svelte";
   import type { Recettes } from "$lib/types/pb";
@@ -320,7 +321,7 @@
   </header>
   <div class="space-y-4">
     <div class="alert alert-soft alert-info py-2 text-sm">
-      <Info class="size-4" />
+      <Info class="size-4 shrink-0" />
       <span>
         L'auteur·ice et les personnes listées dans « Éditeurs » peuvent modifier
         cette recette ; les participants des événements liés aussi.
@@ -349,7 +350,7 @@
         <div class="flex flex-wrap gap-2" data-role="sharing-contributors">
           <!-- Propriétaire -->
           <div class="badge badge-soft badge-info h-min-fit gap-2 p-4">
-            <Lock size={16} />
+            <Lock class="shrink-0" size={16} />
             {#if createdBy}
               <span>{memberNames[createdBy] || "Auteur"}</span>
               <div class="badge badge-info badge-xs">Auteur·e</div>
@@ -367,7 +368,7 @@
               <span>{memberNames[contributorId] || contributorId}</span>
               {#if canManageSharing}
                 <button
-                  class="btn btn-circle btn-ghost btn-error btn-xs ms-2"
+                  class="btn btn-circle btn-ghost btn-error btn-xs ms-2 shrink-0"
                   onclick={() => removeContributor(contributorId)}
                   title="Retirer les droits"
                 >
@@ -383,7 +384,7 @@
               onclick={() => (showInviteModal = true)}
               title="Gérer les collaborateurs"
             >
-              <UserPlus size={18} />
+              <UserPlus class="shrink-0" size={18} />
               Ajouter des contributeur·ices
             </button>
           {/if}
@@ -398,7 +399,7 @@
               ? `Événements comptés : ${eventShare.labels.join(", ")}`
               : "Événements liés non consultables"}
           >
-            <CalendarDays size={14} />
+            <CalendarDays class="shrink-0" size={14} />
             {eventShare.count}{eventShare.hiddenCount > 0 ? "+" : ""} via événements
           </span>
         {/if}
@@ -416,24 +417,38 @@
           {:else}
             <div class="flex flex-wrap gap-2">
               {#each linkedEvents as link (link.id)}
-                <div class="badge badge-soft gap-2 p-4" data-event-id={link.id}>
-                  <CalendarDays size={14} />
-                  <span class={link.event ? "" : "italic opacity-70"}>
-                    {link.event?.name ?? "Événement non consultable"}
+                {#if link.event}
+                  <a
+                    class="badge badge-soft h-min-fit gap-2 p-4"
+                    href={eventRecipesHref(link.id)}
+                    data-event-id={link.id}
+                  >
+                    <CalendarDays class="shrink-0" size={14} />
+                    <span>{link.event.name}</span>
+                  </a>
+                {:else}
+                  <span
+                    class="badge badge-soft h-min-fit gap-2 p-4"
+                    data-event-id={link.id}
+                  >
+                    <CalendarDays class="shrink-0" size={14} />
+                    <span class="italic opacity-70">
+                      Événement non consultable
+                    </span>
                   </span>
-                  {#if isAuthor && onUnlinkEvent}
-                    <button
-                      class="btn btn-circle btn-ghost btn-error btn-xs ms-2"
-                      onclick={() => requestUnlink(link.id)}
-                      disabled={unlinking}
-                      aria-label="Retirer l'événement {link.event?.name ??
-                        'non consultable'}"
-                      data-action="unlink-event"
-                    >
-                      <X class="size-4" />
-                    </button>
-                  {/if}
-                </div>
+                {/if}
+                {#if isAuthor && onUnlinkEvent}
+                  <button
+                    class="btn btn-circle btn-ghost btn-error btn-xs shrink-0"
+                    onclick={() => requestUnlink(link.id)}
+                    disabled={unlinking}
+                    aria-label="Retirer l'événement {link.event?.name ??
+                      'non consultable'}"
+                    data-action="unlink-event"
+                  >
+                    <X class="size-4" />
+                  </button>
+                {/if}
               {/each}
             </div>
             <p class="text-base-content/60 text-xs">
@@ -448,7 +463,7 @@
               onclick={() => (showAddEventModal = true)}
               data-action="open-add-event"
             >
-              <CalendarPlus size={16} />
+              <CalendarPlus class="shrink-0" size={16} />
               Ajouter à un événement
             </button>
           {/if}
@@ -476,7 +491,7 @@
         <legend class="fieldset-legend">Ajouter par email</legend>
         <div class="flex gap-2">
           <label class="input flex grow items-center gap-2">
-            <Mail class="opacity-40" size={18} />
+            <Mail class="shrink-0 opacity-40" size={18} />
             <input
               type="email"
               class="grow"
@@ -499,7 +514,7 @@
         </div>
         {#if inviteError}
           <p class="text-error mt-2 flex items-center gap-1 text-xs">
-            <ShieldAlert size={14} />
+            <ShieldAlert class="shrink-0" size={14} />
             {inviteError}
           </p>
         {/if}

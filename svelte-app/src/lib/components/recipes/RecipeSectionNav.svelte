@@ -35,6 +35,13 @@
   const ANCHOR_REVIEWS = "recipe-reviews";
   const ANCHOR_SHARING = "recipe-sharing";
 
+  /**
+   * Marge haute commune aux ancres (`scroll-mt-20` = 5 rem, 72 px à la taille
+   * racine de référence) et à la bande de détection : une section devient
+   * active exactement là où un clic la pose, sans décalage de bascule.
+   */
+  const ANCHOR_SCROLL_MARGIN_PX = 72;
+
   interface RailEntry {
     anchor: string;
     label: string;
@@ -100,9 +107,10 @@
           .find((anchor) => visible.has(anchor));
         if (next) activeAnchor = next;
       },
-      // Bande sous la navbar (48 px + bordure) : la section qui y entre est
-      // celle qu'on lit ; le bas de l'écran départage les sections hautes.
-      { rootMargin: "-96px 0px -60% 0px" },
+      // Bande sous la navbar, alignée sur le `scroll-mt` des ancres : la
+      // section qui y entre est celle qu'on lit ; le bas de l'écran départage
+      // les sections hautes.
+      { rootMargin: `-${ANCHOR_SCROLL_MARGIN_PX}px 0px -60% 0px` },
     );
     targets.forEach((target) => observer.observe(target));
     return () => observer.disconnect();
@@ -123,7 +131,7 @@
 </script>
 
 <nav
-  class="bg-base-100/90 border-line rounded-box fixed top-1/2 right-[max(0.5rem,calc((100vw-80rem)/2+0.5rem))] z-40 hidden -translate-y-1/2 flex-col gap-1 border p-1 shadow-sm lg:flex print:hidden"
+  class="bg-base-100/90 border-line rounded-box fixed top-1/2 right-[max(0.5rem,calc((100vw-80rem)/2+0.5rem))] z-40 hidden -translate-y-1/2 flex-col gap-2 border p-1 shadow-sm lg:flex print:hidden"
   aria-label="Sections de la recette"
   data-role="section-nav"
 >

@@ -47,6 +47,8 @@
 
   // Classes écrites en clair : Tailwind scanne le source, une interpolation du
   // type `bg-${tone}/10` ne serait jamais générée.
+  // Le fond neutre de l'input ne vaut qu'au repos : coché, daisyUI peint le
+  // contrôle avec le ton, ce qui rend la coche lisible sur la carte tone/10.
   const CHECKED_CLASSES: Record<Tone, string> = {
     primary: "border-primary/40 bg-primary/10 ring-primary/30",
     secondary: "border-secondary/40 bg-secondary/10 ring-secondary/30",
@@ -110,7 +112,7 @@
   >
     <input
       {type}
-      class="{type} {controlToneClass} bg-base-100 mt-1"
+      class="{type} {controlToneClass} mt-1 {checked ? '' : 'bg-base-100'}"
       {checked}
       {disabled}
       onchange={handleChange}

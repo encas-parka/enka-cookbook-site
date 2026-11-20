@@ -106,6 +106,14 @@
     font-weight: 500;
   }
 
+  /* Champs de saisie : même profondeur que les rangées N3. Les cases et
+     radios restent plates — leur coche porte l'état, pas une ombre. */
+  .input,
+  .select,
+  .textarea {
+    @apply shadow-sm;
+  }
+
   /* Fuzzysort highlight — partagé par AutocompleteInput, RecipeIngredientsEditor, CreateIngredientModal */
   mark {
     background-color: oklch(var(--p) / 0.2);

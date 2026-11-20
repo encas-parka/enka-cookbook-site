@@ -288,7 +288,10 @@
         </div>
       </div>
     {:else if recipeDetails}
-      <div id="recipe-top" class="card bg-base-100/80 scroll-mt-20 shadow-lg">
+      <div
+        id="recipe-top"
+        class="card bg-base-100/80 mb-16 scroll-mt-20 shadow-lg"
+      >
         <div class="card-body not-md:px-1">
           <!-- En-tête -->
           <div class="mb-4 print:mb-2">

@@ -135,7 +135,9 @@
     </p>
 
     <fieldset class="fieldset">
-      <legend class="fieldset-legend">Choisir un événement</legend>
+      <legend class="fieldset-legend"
+        >Choisir parmi vos événements programmés</legend
+      >
       <div class="flex flex-col gap-2">
         {#each events as event (event.id)}
           {@const isSelected = selectedEventId === event.id}

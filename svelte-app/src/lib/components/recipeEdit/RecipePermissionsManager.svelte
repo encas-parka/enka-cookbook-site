@@ -417,38 +417,40 @@
           {:else}
             <div class="flex flex-wrap gap-2">
               {#each linkedEvents as link (link.id)}
-                {#if link.event}
-                  <a
-                    class="badge badge-soft h-min-fit gap-2 p-4"
-                    href={eventRecipesHref(link.id)}
-                    data-event-id={link.id}
-                  >
-                    <CalendarDays class="shrink-0" size={14} />
-                    <span>{link.event.name}</span>
-                  </a>
-                {:else}
-                  <span
-                    class="badge badge-soft h-min-fit gap-2 p-4"
-                    data-event-id={link.id}
-                  >
-                    <CalendarDays class="shrink-0" size={14} />
-                    <span class="italic opacity-70">
-                      Événement non consultable
+                <div class="flex items-center gap-1">
+                  {#if link.event}
+                    <a
+                      class="badge badge-soft h-min-fit gap-2 p-4"
+                      href={eventRecipesHref(link.id)}
+                      data-event-id={link.id}
+                    >
+                      <CalendarDays class="shrink-0" size={14} />
+                      <span>{link.event.name}</span>
+                    </a>
+                  {:else}
+                    <span
+                      class="badge badge-soft h-min-fit gap-2 p-4"
+                      data-event-id={link.id}
+                    >
+                      <CalendarDays class="shrink-0" size={14} />
+                      <span class="italic opacity-70">
+                        Événement non consultable
+                      </span>
                     </span>
-                  </span>
-                {/if}
-                {#if isAuthor && onUnlinkEvent}
-                  <button
-                    class="btn btn-circle btn-ghost btn-error btn-xs shrink-0"
-                    onclick={() => requestUnlink(link.id)}
-                    disabled={unlinking}
-                    aria-label="Retirer l'événement {link.event?.name ??
-                      'non consultable'}"
-                    data-action="unlink-event"
-                  >
-                    <X class="size-4" />
-                  </button>
-                {/if}
+                  {/if}
+                  {#if isAuthor && onUnlinkEvent}
+                    <button
+                      class="btn btn-circle btn-ghost btn-error btn-xs shrink-0"
+                      onclick={() => requestUnlink(link.id)}
+                      disabled={unlinking}
+                      aria-label="Retirer l'événement {link.event?.name ??
+                        'non consultable'}"
+                      data-action="unlink-event"
+                    >
+                      <X class="size-4" />
+                    </button>
+                  {/if}
+                </div>
               {/each}
             </div>
             <p class="text-base-content/60 text-xs">

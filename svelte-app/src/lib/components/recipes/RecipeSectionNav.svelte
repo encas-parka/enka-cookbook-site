@@ -15,7 +15,7 @@
    * largeur.
    */
   import type { Component } from "svelte";
-  import { ChefHat, Copy, MessageSquare, Settings2 } from "@lucide/svelte";
+  import { ChefHat, GitFork, MessageSquare, Settings2 } from "@lucide/svelte";
   import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
 
   interface Props {
@@ -53,7 +53,7 @@
       { anchor: ANCHOR_TOP, label: "Recette", icon: ChefHat },
     ];
     if (variantCount > 0) {
-      list.push({ anchor: ANCHOR_VARIANTS, label: "Variantes", icon: Copy });
+      list.push({ anchor: ANCHOR_VARIANTS, label: "Variantes", icon: GitFork });
     }
     list.push({ anchor: ANCHOR_REVIEWS, label: "Avis", icon: MessageSquare });
     if (showSettings) {
@@ -148,7 +148,7 @@
       {/if}
       <button
         type="button"
-        class="btn btn-square btn-sm tooltip tooltip-left {active
+        class="btn btn-square tooltip tooltip-left {active
           ? 'bg-primary/15 text-primary'
           : 'btn-ghost text-base-content/60'}"
         data-tip={entry.label}

@@ -80,7 +80,7 @@
   }
 </script>
 
-<div class="card border-line bg-base-100 border shadow-sm">
+<div class="card border-line bg-base-100/80 border shadow-lg">
   <div class="card-body gap-4 max-sm:px-2 md:gap-6">
     <!-- === EN-TÊTE IDENTITÉ === -->
     <header class="flex flex-col gap-2">
@@ -97,10 +97,10 @@
         </div>
 
         <button
-          class="btn btn-circle btn-ghost"
+          class="btn btn-circle btn-ghost tooltip tooltip-left"
           aria-label="Paramètres de l'équipe"
+          data-tip="Paramètres de l'équipe"
           onclick={openTeamModal}
-          title="Paramètres de l'équipe"
         >
           <Settings />
         </button>
@@ -140,7 +140,7 @@
     <div class="flex flex-col gap-4 text-sm md:gap-6">
       <!-- === ÉVÉNEMENTS (pleine largeur) === -->
       <section
-        class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+        class="bg-base-200 border-line rounded-box flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
         data-section="events"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">

@@ -23,9 +23,9 @@
     ChevronDown,
     CircleMinus,
     CirclePlus,
-    Copy,
     ExternalLink,
     GitBranch,
+    GitFork,
   } from "@lucide/svelte";
 
   interface Props {
@@ -256,7 +256,10 @@
       {@const orientationBadges = deriveOrientationBadges(variant)}
       {@const diff = diffFor(variant)}
       {@const isOpen = expandedIds.has(variant.id)}
-      <div class="rounded-box px-1 py-0.5" data-variant-id={variant.id}>
+      <div
+        class="rounded-box bg-base-100 px-1 py-0.5"
+        data-variant-id={variant.id}
+      >
         <div class="flex items-center gap-1">
           <button
             type="button"
@@ -491,7 +494,7 @@
         <h3
           class="text-primary flex items-center gap-2 text-base font-semibold"
         >
-          <Copy class="size-4 shrink-0" /> Variantes
+          <GitFork class="size-4 shrink-0" /> Variantes
         </h3>
       </header>
       <div class="py-2 text-center">
@@ -514,7 +517,7 @@
         <h3
           class="text-primary flex items-center gap-2 text-base font-semibold"
         >
-          <Copy class="size-4 shrink-0" />
+          <GitFork class="size-4 shrink-0" />
           {displayVariants.length} variante{displayVariants.length > 1
             ? "s"
             : ""}

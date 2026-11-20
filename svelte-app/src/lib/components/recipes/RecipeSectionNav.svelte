@@ -16,6 +16,7 @@
    */
   import type { Component } from "svelte";
   import { ChefHat, GitFork, MessageSquare, Settings2 } from "@lucide/svelte";
+  import { ANCHOR_SCROLL_MARGIN_PX } from "$lib/recipes/recipe-anchors";
   import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
 
   interface Props {
@@ -34,13 +35,6 @@
   const ANCHOR_VARIANTS = "recipe-variants";
   const ANCHOR_REVIEWS = "recipe-reviews";
   const ANCHOR_SHARING = "recipe-sharing";
-
-  /**
-   * Marge haute commune aux ancres (`scroll-mt-20` = 5 rem, 72 px à la taille
-   * racine de référence) et à la bande de détection : une section devient
-   * active exactement là où un clic la pose, sans décalage de bascule.
-   */
-  const ANCHOR_SCROLL_MARGIN_PX = 72;
 
   interface RailEntry {
     anchor: string;

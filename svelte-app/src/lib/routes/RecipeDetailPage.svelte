@@ -37,6 +37,7 @@
     recipeDuplicateHref,
     recipeEditHref,
   } from "$lib/recipes/recipe-links";
+  import { ANCHOR_SCROLL_MARGIN_PX } from "$lib/recipes/recipe-anchors";
   import { formatDateRange } from "$lib/utils/date-helpers";
   import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
 
@@ -290,7 +291,8 @@
     {:else if recipeDetails}
       <div
         id="recipe-top"
-        class="card bg-base-100/80 mb-16 scroll-mt-20 shadow-lg"
+        class="card bg-base-100/80 mb-16 shadow-lg"
+        style="scroll-margin-top: {ANCHOR_SCROLL_MARGIN_PX}px"
       >
         <div class="card-body not-md:px-1">
           <!-- En-tête -->
@@ -499,7 +501,11 @@
         <!-- Colonne contenu : variantes, avis, alternatives -->
         <div class="space-y-8 lg:col-span-3">
           {#if recipeId}
-            <div id="recipe-variants" class="scroll-mt-20 print:hidden">
+            <div
+              id="recipe-variants"
+              class="print:hidden"
+              style="scroll-margin-top: {ANCHOR_SCROLL_MARGIN_PX}px"
+            >
               <RecipeVariants
                 {recipeId}
                 onCountChange={(count) => (variantCount = count)}
@@ -508,7 +514,10 @@
           {/if}
 
           <!-- Avis et notes (masqués à l'impression) -->
-          <div id="recipe-reviews" class="scroll-mt-20">
+          <div
+            id="recipe-reviews"
+            style="scroll-margin-top: {ANCHOR_SCROLL_MARGIN_PX}px"
+          >
             <RecipeReviewsSection
               recipeId={recipeDetails.id}
               recipeAuthorId={recipeDetails.createdBy}
@@ -528,7 +537,8 @@
         {#if globalState.isAuthenticated}
           <div
             id="recipe-sharing"
-            class="scroll-mt-20 space-y-6 lg:col-span-2 print:hidden"
+            class="space-y-6 lg:col-span-2 print:hidden"
+            style="scroll-margin-top: {ANCHOR_SCROLL_MARGIN_PX}px"
           >
             <RecipePermissionsManager
               readOnly

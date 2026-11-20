@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { RecipeForDisplay } from "$lib/types/recipes.types";
-  import { scaleAndFormatIngredient } from "$lib/utils/QuantityFormatter";
   import {
     extractDate,
     extractTime,
+    formatDateRelative,
     formatDateWdDayMonthShort,
   } from "$lib/utils/date-helpers";
   import RecipeIngredientsList from "$lib/components/recipes/RecipeIngredientsList.svelte";
@@ -11,13 +11,20 @@
   import RecipeRegimeBadges from "$lib/components/recipes/RecipeRegimeBadges.svelte";
   import { recipeEditHref, recipeHref } from "$lib/recipes/recipe-links";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
+  import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { recipesStore } from "$lib/stores/RecipesStore.svelte";
   import {
-    Utensils,
+    summarizeVariantGroup,
+    type VariantSummary,
+  } from "$lib/recipes/recipe-variant-group";
+  import {
+    BookOpen,
     Calendar,
-    ChefHat,
-    Users,
+    Clock,
     GitBranch,
+    GitFork,
     PencilLine,
+    Users,
   } from "@lucide/svelte";
   import {
     getTypeDisplay,
@@ -36,6 +43,8 @@
     canEdit?: boolean;
     /** Ouvre le flux de version d'event pour une recette non éditable. */
     onForkRequest?: (recipe: RecipeForDisplay) => void;
+    /** Ouvre le drawer des variantes de la recette. */
+    onVariantsRequest?: (recipe: RecipeForDisplay) => void;
   }
 
   let {
@@ -46,17 +55,12 @@
     eventId = undefined,
     canEdit = false,
     onForkRequest = undefined,
+    onVariantsRequest = undefined,
   }: Props = $props();
 
   const recipeHrefValue = $derived(recipeHref(recipe.id, eventId));
   const editHref = $derived(recipeEditHref(recipe.id, eventId));
   const displayName = $derived(recipeDisplayName(recipe));
-
-  // Calculer le facteur d'échelle pour les quantités
-  const scaleFactor = $derived.by(() => {
-    if (!mealRecipe || !recipe.plate) return 1;
-    return mealRecipe.plates / recipe.plate;
-  });
 
   // Informations sur le repas
   const mealDate = $derived.by(() => {
@@ -110,6 +114,17 @@
   const typeDisplay = $derived(
     getTypeDisplay(recipe.typeR, recipe.categories || undefined),
   );
+
+  /**
+   * Décompte des variantes lu dans l'index (synchrone, sans fetch) : brouillons
+   * filtrés pour un visiteur, recette courante exclue. Le panneau de diff
+   * s'ouvre dans un drawer possédé par la page.
+   */
+  const variantSummary: VariantSummary = $derived(
+    summarizeVariantGroup(recipesStore.recipesIndex, recipe.id, {
+      isAuthenticated: globalState.isAuthenticated,
+    }),
+  );
 </script>
 
 <div
@@ -136,28 +151,6 @@
         </div>
 
         <div class="ms-auto flex flex-wrap items-center justify-end gap-4">
-          <div class="flex items-center gap-1 print:hidden">
-            {#if canEdit}
-              <a
-                class="btn btn-ghost btn-sm gap-1"
-                href={editHref}
-                aria-label="Modifier la recette"
-              >
-                <PencilLine class="size-4" aria-hidden="true" />
-                <span class="hidden sm:inline">Modifier</span>
-              </a>
-            {:else if onForkRequest}
-              <button
-                class="btn btn-ghost btn-sm gap-1"
-                onclick={() => onForkRequest?.(recipe)}
-                aria-label="Créer une version pour cet événement"
-              >
-                <GitBranch class="size-4" aria-hidden="true" />
-                <span class="hidden sm:inline">Créer une version</span>
-              </button>
-            {/if}
-          </div>
-
           {#if formattedDate}
             <div
               class="text-base-content/80 flex items-center gap-2 text-base font-bold"
@@ -261,6 +254,78 @@
           astuces={recipe.astuces || []}
         />
       </div>
+    </div>
+  </div>
+
+  <!-- Footer : métadonnées et actions, jamais imprimé -->
+  <div
+    class="rounded-b-box bg-base-300/90 border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-2 text-sm lg:px-6 print:hidden"
+    data-role="event-recipe-footer"
+  >
+    {#if recipe.auteur}
+      <span class="text-base-content/70" data-role="recipe-author">
+        de <span
+          class={recipe.auteur === globalState.userName
+            ? "text-accent font-semibold"
+            : "text-base-content/80"}>{recipe.auteur}</span
+        >
+      </span>
+    {/if}
+
+    {#if recipe.updated}
+      <time
+        class="text-base-content/60 flex items-center gap-1 text-xs"
+        datetime={recipe.updated}
+      >
+        <Clock class="size-3.5 shrink-0" aria-hidden="true" />
+        Modifiée {formatDateRelative(recipe.updated)}
+      </time>
+    {/if}
+
+    {#if variantSummary.count > 0}
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm gap-1 font-normal"
+        data-role="variants-button"
+        data-variant-count={variantSummary.count}
+        title={`Voir les variantes de ${displayName}`}
+        onclick={() => onVariantsRequest?.(recipe)}
+      >
+        <GitFork class="size-3.5 shrink-0" aria-hidden="true" />
+        {variantSummary.count}
+        variante{variantSummary.count > 1 ? "s" : ""}
+      </button>
+    {/if}
+
+    <div class="ms-auto flex flex-wrap items-center gap-1">
+      <a
+        class="btn btn-ghost btn-sm btn-square"
+        href={recipeHrefValue}
+        aria-label={`Ouvrir la fiche de ${displayName}`}
+        title="Ouvrir la fiche"
+      >
+        <BookOpen class="size-4" aria-hidden="true" />
+      </a>
+
+      {#if canEdit}
+        <a
+          class="btn btn-ghost btn-sm gap-1"
+          href={editHref}
+          aria-label="Modifier la recette"
+        >
+          <PencilLine class="size-4" aria-hidden="true" />
+          <span class="hidden sm:inline">Modifier</span>
+        </a>
+      {:else if onForkRequest}
+        <button
+          class="btn btn-ghost btn-sm gap-1"
+          onclick={() => onForkRequest?.(recipe)}
+          aria-label="Créer une version pour cet événement"
+        >
+          <GitBranch class="size-4" aria-hidden="true" />
+          <span class="hidden sm:inline">Créer une version</span>
+        </button>
+      {/if}
     </div>
   </div>
 </div>

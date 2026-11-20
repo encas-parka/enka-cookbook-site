@@ -10,6 +10,7 @@
   import EventStats from "$lib/components/EventStats.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
   import EventRecipeCard from "$lib/components/eventEdit/EventRecipeCard.svelte";
+  import RecipeVariants from "$lib/components/recipes/RecipeVariants.svelte";
   import ForkReasonModal from "$lib/components/eventEdit/ForkReasonModal.svelte";
   import type {
     ExistingForkSummary,
@@ -60,6 +61,12 @@
   import { online } from "svelte/reactivity/window";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { fade, slide } from "svelte/transition";
+  import {
+    Drawer,
+    DrawerOverlay,
+    DrawerContent,
+    DrawerHandle,
+  } from "@abhivarde/svelte-drawer";
 
   // État local
   let loading = $state(true);
@@ -90,6 +97,11 @@
   let forkChecking = $state(false);
   let forkSubmitting = $state(false);
   let forkError = $state<string | null>(null);
+
+  // Drawer des variantes : une seule instance pour la page, la cible porte la
+  // recette dont on compare les versions (le diff est monté par RecipeVariants).
+  let variantsDrawerOpen = $state(false);
+  let variantsRecipeId = $state<string | null>(null);
 
   const forkExistingHref = $derived(
     forkExisting && eventId ? recipeHref(forkExisting.id, eventId) : "",
@@ -546,6 +558,15 @@
     navigateTo("/recipe/new", { search: { event: eventId } });
   }
 
+  function openVariantsDrawer(recipe: RecipeForDisplay) {
+    variantsRecipeId = recipe.id;
+    variantsDrawerOpen = true;
+  }
+
+  function closeVariantsDrawer() {
+    variantsDrawerOpen = false;
+  }
+
   async function openForkModal(recipe: RecipeForDisplay) {
     if (!eventId || !globalState.userId) return;
     if (!allowWrite()) return;
@@ -684,7 +705,7 @@
 
       {#snippet actions()}
         {#if globalState.userId}
-          <button class="btn btn-primary btn-sm" onclick={openCreateRecipe}>
+          <button class="btn btn-primary" onclick={openCreateRecipe}>
             <Plus class="size-4" aria-hidden="true" />
             Nouvelle recette
           </button>
@@ -1052,6 +1073,7 @@
                               eventId={eventId ?? undefined}
                               canEdit={canEditRecipe(recipe)}
                               onForkRequest={openForkModal}
+                              onVariantsRequest={openVariantsDrawer}
                             />
                           {/if}
                         </div>
@@ -1127,6 +1149,7 @@
                               eventId={eventId ?? undefined}
                               canEdit={canEditRecipe(recipe)}
                               onForkRequest={openForkModal}
+                              onVariantsRequest={openVariantsDrawer}
                             />
                           {/if}
                         </div>
@@ -1559,6 +1582,7 @@
                                 eventId={eventId ?? undefined}
                                 canEdit={canEditRecipe(recipe)}
                                 onForkRequest={openForkModal}
+                                onVariantsRequest={openVariantsDrawer}
                               />
                             {/if}
                           </div>
@@ -1636,6 +1660,7 @@
                                 eventId={eventId ?? undefined}
                                 canEdit={canEditRecipe(recipe)}
                                 onForkRequest={openForkModal}
+                                onVariantsRequest={openVariantsDrawer}
                               />
                             {/if}
                           </div>
@@ -1698,3 +1723,35 @@
     onConfirm={handleForkIntent}
   />
 {/if}
+
+<!-- Variantes : comparaison des versions sans quitter l'event -->
+<Drawer bind:open={variantsDrawerOpen} direction="right">
+  <DrawerOverlay class="fixed inset-0 z-1050 bg-black/40 backdrop-blur-sm" />
+  <DrawerContent
+    class="bg-base-100 fixed top-0 right-0 bottom-0 z-1060 flex h-full w-[90vw] max-w-lg flex-row shadow-xl"
+  >
+    <DrawerHandle class="mx-1 my-auto items-center bg-black/20 px-1" />
+
+    <div
+      class="min-h-0 flex-1 overflow-y-auto px-2 pt-16 pb-24"
+      style="touch-action: pan-y;"
+      role="presentation"
+      onpointerdown={(e) => e.stopPropagation()}
+      ontouchstart={(e) => e.stopPropagation()}
+    >
+      <button
+        class="btn btn-circle absolute top-5 right-3 z-10"
+        onclick={closeVariantsDrawer}
+        aria-label="Fermer"
+      >
+        <X class="h-5 w-5" />
+      </button>
+
+      {#if variantsRecipeId}
+        {#key variantsRecipeId}
+          <RecipeVariants recipeId={variantsRecipeId} />
+        {/key}
+      {/if}
+    </div>
+  </DrawerContent>
+</Drawer>

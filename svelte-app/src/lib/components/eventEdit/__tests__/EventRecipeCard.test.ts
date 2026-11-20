@@ -17,6 +17,9 @@
  *  - les badges servir chaud/froid et avec/sans cuisson suivent la recette
  *  - le lien du titre porte l'identité complète (texte et aria-label :
  *    titre — libellé)
+ *  - le footer porte l'auteur, la dernière modification, le décompte des
+ *    variantes, l'accès à la fiche et l'action d'édition/version
+ *  - le décompte de variantes est lu dans l'index et remonte au clic
  *
  * Le compte des couverts est asserté par sa valeur : le libellé du compteur
  * (singulier/pluriel) reste de la présentation.
@@ -31,12 +34,21 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
   },
 }));
 
+const recipesStoreMock = vi.hoisted(() => ({
+  recipesIndex: [] as unknown[],
+}));
+
+vi.mock("$lib/stores/RecipesStore.svelte", () => ({
+  recipesStore: recipesStoreMock,
+}));
+
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import EventRecipeCard from "../EventRecipeCard.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import type { RecipeForDisplay } from "$lib/types/recipes.types";
 import type { EventMeal } from "$lib/types/events";
+import { makeRecipeIndexEntry } from "$lib/stores/__tests__/harness/fixtures";
 import {
   extractDate,
   formatDateWdDayMonthShort,
@@ -87,7 +99,15 @@ function plates(target: HTMLElement): string {
   );
 }
 
-afterEach(() => cleanupSvelte());
+/** Le footer de la carte, isolé du reste du document. */
+function footer(target: HTMLElement): HTMLElement | null {
+  return target.querySelector<HTMLElement>('[data-role="event-recipe-footer"]');
+}
+
+afterEach(() => {
+  recipesStoreMock.recipesIndex = [];
+  cleanupSvelte();
+});
 
 describe("EventRecipeCard", () => {
   it("le type du repas prime sur le type de la recette", () => {
@@ -213,5 +233,89 @@ describe("EventRecipeCard", () => {
     expect(onForkRequest).toHaveBeenCalledWith(
       expect.objectContaining({ id: "recipe0000000001" }),
     );
+  });
+
+  it("le footer porte l'auteur et la dernière modification", () => {
+    const updated = "2026-06-08 10:00:00.000Z";
+    const target = mountCard({
+      recipe: makeRecipe({ auteur: "Camille", updated }),
+    });
+
+    const author = footer(target)?.querySelector('[data-role="recipe-author"]');
+    expect(author?.textContent).toContain("Camille");
+
+    const time = footer(target)?.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe(updated);
+    expect(time?.textContent).toContain("Modifiée");
+  });
+
+  it("sans auteur ni date, le footer garde les actions", () => {
+    const target = mountCard({
+      canEdit: true,
+      recipe: makeRecipe({ auteur: null }),
+    });
+
+    expect(
+      footer(target)?.querySelector('[data-role="recipe-author"]'),
+    ).toBeNull();
+    expect(footer(target)?.querySelector("time")).toBeNull();
+    expect(
+      footer(target)?.querySelector('a[aria-label="Modifier la recette"]'),
+    ).not.toBeNull();
+  });
+
+  it("l'action d'édition vit dans le footer", () => {
+    const target = mountCard({ canEdit: true });
+
+    const editLink = target.querySelector(
+      'a[aria-label="Modifier la recette"]',
+    );
+    expect(editLink).not.toBeNull();
+    expect(footer(target)?.contains(editLink as Node)).toBe(true);
+  });
+
+  it("le bouton fiche ouvre la recette en gardant le contexte de l'événement", () => {
+    const target = mountCard({ eventId: "event0000000001" });
+
+    const link = target.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Ouvrir la fiche de Blanquette de veau"]',
+    );
+    expect(link?.getAttribute("href")).toBe(
+      "/recipe/recipe0000000001?event=event0000000001",
+    );
+  });
+
+  it("le décompte de variantes remonte au clic", () => {
+    recipesStoreMock.recipesIndex = [
+      makeRecipeIndexEntry({
+        id: "recipe0000000001",
+        title: "Blanquette de veau",
+      }),
+      makeRecipeIndexEntry({
+        id: "recipe0000000002",
+        title: "Blanquette — v2",
+        rootRecipeId: "recipe0000000001",
+      }),
+    ];
+    const onVariantsRequest = vi.fn();
+    const target = mountCard({ onVariantsRequest });
+
+    const button = target.querySelector<HTMLButtonElement>(
+      '[data-role="variants-button"]',
+    );
+    expect(button?.dataset.variantCount).toBe("1");
+
+    button?.click();
+    flushSync();
+
+    expect(onVariantsRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "recipe0000000001" }),
+    );
+  });
+
+  it("sans variante connue, aucun bouton de variantes", () => {
+    const target = mountCard();
+
+    expect(target.querySelector('[data-role="variants-button"]')).toBeNull();
   });
 });

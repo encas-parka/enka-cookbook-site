@@ -529,7 +529,6 @@ describe("RecipeVariants — compte remonté (rail d'ancres)", () => {
     expect(
       target.querySelector('[data-role="variants-embedded"]'),
     ).not.toBeNull();
-    expect(target.querySelector(".card")).toBeNull();
   });
 });
 

@@ -107,6 +107,7 @@ export const RECIPE_SNAPSHOT_FIELDS = [
   "check",
   "draft",
   "permissionWrite",
+  "eventIds",
   "materiel",
   "region",
   "rootRecipeId",
@@ -230,10 +231,11 @@ export function normalizeRecipeForSave(
 /**
  * Payload d'un UPDATE de recette. Contrairement à la création, aucun défaut
  * d'identité ou de partage n'est posé : `createdBy`, `permissionWrite` et
- * `eventIds` repartent tels que chargés. Les gardes serveur `:changed` les
- * refusent sinon — un participant d'event lié (ou le collaborateur d'une
- * recette sans auteur) ne peut pas sauvegarder du contenu. L'auteur ne
- * modifie ces champs que par les flux dédiés (partage, lien d'event).
+ * `eventIds` partent de l'état du formulaire. L'auteur y persiste donc ses
+ * changements de partage ; un non-auteur ne peut pas les modifier (`:changed`
+ * serveur) et l'UI les lui laisse en lecture, donc le payload les renvoie tels
+ * que chargés. Les entrées de menu des nouveaux liens sont posées **avant**
+ * cet update, par `ensureRecipeInEventMenu`.
  */
 export function buildRecipeUpdatePayload(
   recipe: RecipeFormState,

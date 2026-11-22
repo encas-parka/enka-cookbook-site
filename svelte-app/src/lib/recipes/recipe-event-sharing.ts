@@ -126,6 +126,30 @@ export function eventMenuReferencesRecipe(
 }
 
 /**
+ * Garantit que le menu de l'event référence la recette : rien s'il la
+ * référence déjà, sinon vérification du verrou d'event puis ajout en « non
+ * datée ». Point unique du save de l'éditeur et du lien explicite : un event
+ * verrouillé refuse AVANT toute écriture de menu.
+ *
+ * Retourne `true` si une entrée a été ajoutée, `false` si elle existait déjà.
+ */
+export async function ensureRecipeInEventMenu(
+  eventId: string,
+  recipeId: string,
+  typeR?: RecettesTypeR | null,
+): Promise<boolean> {
+  if (isRecipeInEventMenu(eventId, recipeId)) return false;
+
+  await eventsStore.assertEventUnlocked(eventId);
+  await eventsStore.addRecipeToEvent(
+    eventId,
+    recipeId,
+    (typeR ?? "autre") as RecettesTypeR,
+  );
+  return true;
+}
+
+/**
  * Prélude commun des orchestrations : session → recette brute → auteur.
  * `authorErrorMessage` fourni = réservé à l'auteur (lien/retrait).
  */
@@ -319,39 +343,13 @@ export async function linkRecipeToEvent(
     });
   }
 
-  const menuAdded = !isRecipeInEventMenu(input.eventId, input.recipeId);
-  if (menuAdded) {
-    await eventsStore.addRecipeToEvent(
-      input.eventId,
-      input.recipeId,
-      (input.typeR ?? recipe.typeR ?? "autre") as RecettesTypeR,
-    );
-  }
-
-  return { recipe: updated, menuAdded };
-}
-
-/**
- * Retrait d'un event lié (auteur seul) : révocation immédiate des
- * participants de cet event. L'usage (menu) n'est pas touché — il n'accorde
- * aucun droit. Idempotent.
- */
-export async function unlinkRecipeFromEvent(
-  recipeId: string,
-  eventId: string,
-): Promise<Recettes> {
-  const { recipe } = await requireRecipeContext(
-    recipeId,
-    "Seul l'auteur peut retirer cette recette d'un event",
+  const menuAdded = await ensureRecipeInEventMenu(
+    input.eventId,
+    input.recipeId,
+    input.typeR ?? recipe.typeR,
   );
 
-  const eventIds = recipe.eventIds ?? [];
-  if (!eventIds.includes(eventId)) return recipe;
-
-  await assertRecipeUnlocked(recipeId);
-  return await recipesStore.updateRecipe(recipeId, {
-    eventIds: eventIds.filter((id) => id !== eventId),
-  });
+  return { recipe: updated, menuAdded };
 }
 
 /**

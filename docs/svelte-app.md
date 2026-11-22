@@ -113,9 +113,11 @@ Checklist « ajouter un store » :
 - Partage recette ↔ event : `lib/recipes/recipe-event-sharing.ts` est le point
   unique — `canEditRecipe` (miroir de l'`updateRule` : auteur, `permissionWrite`,
   participant d'un event lié), fork d'event (détection serveur par racine +
-  event, label `v{n}-ev-…`, menu réécrit sous verrou), lien explicite (`eventIds`
-  + entrée non datée), retrait (révocation immédiate), scan des events
-  `proposition`/`confirmed` référençants. Le fork et le lien laissent remonter
+  event, label `v{n}-ev-…`, menu réécrit sous verrou), `ensureRecipeInEventMenu`
+  (menu d'abord, idempotent, sous verrou), `linkRecipeToEvent` réservé à la
+  création contextualisée (`RecipeCreatePage`), scan des events
+  `proposition`/`confirmed` référençants. La révocation passe par le Save de
+  l'éditeur, jamais par la fiche. Le fork et le lien laissent remonter
   `ResourceLockedError` et `RecordWriteDeniedError` ; les surfaces d'action
   décident du message.
 - **Quand une recette passe par `locks`** : `hasMultiplePotentialEditors` — toute
@@ -129,7 +131,27 @@ Checklist « ajouter un store » :
   page** — gate bloquant, auto-begin une fois par montage, latch local
   `lockReleased` après libération — qui n'est pas un invariant du bail.
 - Contexte event sur la fiche et l'éditeur : convention unique `?event=<id>` portée par `lib/recipes/recipe-links.ts` (cartes event, fiche, éditeur, duplication). Les deux pages ramènent à l'onglet Recettes de l'event via `PageBack` ; la duplication propage le contexte et la fiche/éditeur le conservent après sauvegarde. Un event invisible (règle participant) ne casse pas l'affichage : la section partage rend une entrée neutre. Navigation programmatique : `navigateTo` sépare `pathname` et query avant `navigate` (contrat sv-router) — un `href` complet est accepté et la query ne pollue jamais `route.params`.
-- Section « Partage et modifications » (`RecipePermissionsManager`) : auteur, collaborateurs `permissionWrite`, chips des `eventIds` **lus dans le record** (jamais recopiés) ; en lecture sur la fiche (`readOnly`), éditable dans l'éditeur. La gestion des collaborateurs et le retrait d'un event sont réservés à l'auteur — les autres éditeurs la voient en lecture seule. Le geste unique « Ajouter à un événement » (`AddRecipeToEventModal`, ouvert depuis le bloc gouvernance) est offert à tout utilisateur authentifié : menu seul, aucun droit (`EventsStore.addRecipeToEvent`) ; pour l'auteur seul, la carte de partage accorde en plus l'édition aux participants (`linkRecipeToEvent` : consentement `eventIds` + entrée de menu, idempotent). La liste proposée filtre les events `proposition`/`confirmed` non déjà liés.
+- **Droits d'édition d'une recette — un seul écrivain : l'éditeur.** Sur la
+  fiche, `RecipeSharingSummary` est en lecture seule : auteur, collaborateurs
+  `permissionWrite`, événements liés `eventIds` avec le chip « N via
+  événements », historique sous filet et message « Vous pouvez / ne pouvez pas
+  modifier cette recette ». Sa seule action immédiate est « Ajouter au menu
+  d'un événement » (`AddRecipeToEventModal` mode `menu` →
+  `eventsStore.addRecipeToEvent`), sans aucun droit accordé ; l'auteur a le CTA
+  « Modifier les droits d'édition » vers `recipeEditSharingHref`
+  (`?focus=sharing`), le non-auteur la note vers `recipeDuplicateHref`
+  (version alternative).
+- Dans l'éditeur, `RecipeSharingForm` porte `permissionWrite` et `eventIds` en
+  **brouillon** : ni toast ni écriture avant le Save de la navbar. Le Save pose
+  d'abord `ensureRecipeInEventMenu` pour chaque lien nouveau
+  (`ResourceLockedError` → abandon **avant** l'update, formulaire intact), puis
+  `recipesStore.updateRecipe` avec contenu + droits. Retirer un lien est la
+  révocation explicite ; retirer la recette du menu ne révoque pas le lien —
+  l'état « lié sans menu » est un avertissement, jamais réparé implicitement.
+- Le bail est figé sur `persistedRights` capturé au chargement : ni un
+  collaborateur ni un lien ajouté au brouillon ne rekey la page (ADR 0018). Le
+  CTA `?focus=sharing` fait descendre l'éditeur vers `#recipe-sharing` une
+  seule fois, après `pageState === "ready"`.
 - Historique recette : `services/pb-recipe-revisions.ts` lit `recipe_revisions` à la demande (expand `userId` best-effort, attribution résolue par `resolveUserNames`), `RecipeRevisionsStore` cache 60 s par recette. Le revert passe par `lib/recipes/recipe-revision.ts` : payload **contenu seul** (identité, `permissionWrite`, `eventIds`, champs système et `lockedBy` filtrés), update ordinaire qui crée sa propre révision. Rétention : tout conserver.
 - Suppression d'une recette : `RecipeDeleteModal` avertit avec `findEventsReferencingRecipe` avant l'appel ; le hook serveur reste autoritaire (refus 400 si un event `proposition`/`confirmed` la référence). Le message de refus est possédé par l'app (`resolveRecipeDeleteError`), jamais le texte serveur.
 - Dates de prêt (`materiel_loan.startDate`/`endDate`) : jours sans heure. Les comparer via `toInputDate` et le jour local (`todayInputDate`), jamais via `new Date("YYYY-MM-DD")` en UTC — un prêt qui se termine aujourd'hui reste en cours, il ne bascule en retard qu'au jour suivant. L'arithmétique de journée passe par `addCalendarDays`. Le statut « En retard » se lit sur `endDate` ; `expectedReturnDate` ne le supprime pas — elle pilote la disponibilité.

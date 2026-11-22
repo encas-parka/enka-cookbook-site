@@ -21,7 +21,7 @@
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import RecipeHeaderForm from "$lib/components/recipeEdit/RecipeHeaderForm.svelte";
   import RecipePrepaForm from "$lib/components/recipeEdit/RecipePrepaForm.svelte";
-  import RecipePermissionsManager from "$lib/components/recipeEdit/RecipePermissionsManager.svelte";
+  import RecipeSharingForm from "$lib/components/recipeEdit/RecipeSharingForm.svelte";
   import EventRecipeShareBanner from "$lib/components/eventEdit/EventRecipeShareBanner.svelte";
   import ForkReasonModal from "$lib/components/eventEdit/ForkReasonModal.svelte";
   import type {
@@ -437,10 +437,11 @@
         {canEdit}
       />
 
-      <!-- Permissions / Collaborateurs -->
-      <RecipePermissionsManager
+      <!-- Droits d'édition : collaborateurs seulement, enregistrés à la création -->
+      <RecipeSharingForm
         bind:permissionWrite={recipe.permissionWrite}
         createdBy={recipe.createdBy}
+        bind:eventIds={recipe.eventIds}
         {canEdit}
         isAuthor={true}
         showEvents={false}

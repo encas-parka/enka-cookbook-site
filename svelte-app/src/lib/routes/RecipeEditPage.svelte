@@ -5,7 +5,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportReadError } from "$lib/utils/report-read-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { navigate, navigateTo, route } from "$lib/router";
+  import { navigate, navigateTo, route, searchParams } from "$lib/router";
   import { Save, Lock, Copy, Trash2 } from "@lucide/svelte";
   import { onDestroy, untrack } from "svelte";
   import { fade } from "svelte/transition";
@@ -13,7 +13,8 @@
   import { statusBarStore } from "../stores/StatusBarStore.svelte";
   import RecipeHeaderForm from "$lib/components/recipeEdit/RecipeHeaderForm.svelte";
   import RecipePrepaForm from "$lib/components/recipeEdit/RecipePrepaForm.svelte";
-  import RecipePermissionsManager from "$lib/components/recipeEdit/RecipePermissionsManager.svelte";
+  import RecipeSharingForm from "$lib/components/recipeEdit/RecipeSharingForm.svelte";
+  import RecipeEventContextBand from "$lib/components/recipeEdit/RecipeEventContextBand.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import RecipeMetadata from "$lib/components/recipes/RecipeMetadata.svelte";
@@ -32,14 +33,14 @@
   import { online } from "svelte/reactivity/window";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { recipeRevisionsStore } from "$lib/stores/RecipeRevisionsStore.svelte";
-  import { reportActionError } from "$lib/utils/report-action-error";
   import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
+  import { ResourceLockedError } from "$lib/services/pb-locks";
   import {
     canEditRecipe,
+    ensureRecipeInEventMenu,
     findEventsReferencingRecipe,
     hasMultiplePotentialEditors,
     resolveRecipeDeleteError,
-    unlinkRecipeFromEvent,
   } from "$lib/recipes/recipe-event-sharing";
   import {
     eventRecipesHref,
@@ -49,6 +50,7 @@
   } from "$lib/recipes/recipe-links";
   import { createEditLock, type EditLock } from "$lib/locks/edit-lock.svelte";
   import type { EnrichedEvent } from "$lib/types/events.d";
+  import type { RecettesTypeR } from "$lib/types/recipes.types";
 
   // ============================================================================
   // INITIALISATION
@@ -85,10 +87,17 @@
   // garde que ses politiques (gate, latch de libération, auto-begin une fois).
   // `resourceId` est figé : le wrapper {#key} remonte la page au changement d'id.
   const resourceId = `recipe_${untrack(() => recipeId)}`;
-  // La fin d'un smart lock ne doit pas émettre de release réseau : `enabled()`
-  // est relu par end(), donc on le gèle le temps de fermer la session ouverte
-  // avant un lien d'event (end() puis begin()).
-  let closingSmartSession = false;
+
+  // État de partage persisté au chargement : il fige la nature du bail. Un
+  // collaborateur ou un lien ajouté au brouillon ne change pas l'état serveur
+  // avant le save ; un rekey prématuré basculerait la page en verrou réseau
+  // pour une modification non enregistrée (ADR 0018). Déclaré avant le bail :
+  // `createEditLock` lit `enabled()` dès sa construction.
+  let persistedRights = $state.raw<{
+    permissionWrite: string[] | null;
+    eventIds: string[] | null;
+  } | null>(null);
+
   let lock = $state.raw<EditLock>(createLock());
 
   // Un SSE libre après end() ne doit jamais relancer l'acquisition : ce latch
@@ -109,9 +118,6 @@
   // Drapeau de page non réactif, posé AVANT le premier begin() : la résolution
   // du bail (acquiring/error) ne doit jamais rejouer l'auto-acquisition.
   let autoBeginConsumed = false;
-  // Mémorisation de la dernière valeur de `hasMultiplePotentialEditors(recipe)`
-  // pour détecter un lien/délien d'event en cours de session.
-  let lastMultiEditor: boolean | null = null;
   // Observation de référence au moment de la libération : toute évolution
   // postérieure est étrangère à la session terminée et justifie de détruire
   // le bail (côté service : une souscription tardive s'annule alors).
@@ -236,6 +242,12 @@
         .getRecipeByUuid(recipeId)
         .then((data) => {
           if (data) {
+            persistedRights = {
+              permissionWrite: data.permissionWrite
+                ? [...data.permissionWrite]
+                : null,
+              eventIds: data.eventIds ? [...data.eventIds] : null,
+            };
             recipe = transformStoreDataToForm(data, {
               created: data.created,
               updated: data.updated ?? undefined,
@@ -294,20 +306,6 @@
     if (state !== observationAtRelease) lock.destroy();
   });
 
-  // Un lien/délien d'event change `enabled()` : terminer la session puis en
-  // ouvrir une nouvelle, qui lira le nouveau polymorphisme du bail.
-  $effect(() => {
-    if (!recipe || isLoading) return;
-    const multi = hasMultiplePotentialEditors(recipe);
-    if (lastMultiEditor !== null && lastMultiEditor !== multi) {
-      const wasSmart = !lastMultiEditor;
-      lastMultiEditor = multi;
-      if (lock.lease.held || pendingBegin) void rekeySession(wasSmart);
-      return;
-    }
-    lastMultiEditor = multi;
-  });
-
   // ============================================================================
   // NAVBAR CONFIGURATION
   // ============================================================================
@@ -316,6 +314,26 @@
     navBarStore.setConfig({
       title: recipe?.title || "Édition de recette",
       actions: navActions,
+    });
+  });
+
+  // `?focus=sharing` : descend une seule fois, quand le formulaire existe (le
+  // bail est acquis). Un hash seul serait fragile : la section n'est rendue
+  // qu'après l'acquisition du bail.
+  let focusConsumed = false;
+  $effect(() => {
+    if (focusConsumed || pageState !== "ready") return;
+    focusConsumed = true;
+    if (searchParams.get("focus") !== "sharing") return;
+
+    const target = document.getElementById("recipe-sharing");
+    if (!target) return;
+    const reduceMotion = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    target.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
     });
   });
 
@@ -385,8 +403,11 @@
       resourceId,
       userId: () => globalState.userId,
       userName: () => globalState.userName || "",
+      // Nature figée sur l'état persisté au chargement : le brouillon ne
+      // rekey pas, et une recette mono-éditeur reste en smart lock même si
+      // l'auteur ajoute un lien avant de sauvegarder.
       enabled: () =>
-        !closingSmartSession && !!recipe && hasMultiplePotentialEditors(recipe),
+        !!persistedRights && hasMultiplePotentialEditors(persistedRights),
     });
   }
 
@@ -426,26 +447,6 @@
     await lock.end();
   }
 
-  async function rekeySession(wasSmart: boolean): Promise<void> {
-    if (pendingBegin) {
-      try {
-        await pendingBegin;
-      } catch {
-        return;
-      }
-    }
-    if (unmounted) return;
-    closingSmartSession = wasSmart;
-    try {
-      await lock.end();
-    } finally {
-      closingSmartSession = false;
-    }
-    if (unmounted) return;
-    autoBeginConsumed = true;
-    void beginSession();
-  }
-
   /**
    * Re-cycle complet depuis le gate : une nouvelle instance de bail ré-arme
    * l'observation (T1 ne souscrit qu'une fois par instance), l'ancienne est
@@ -457,7 +458,7 @@
     lock.destroy();
     pendingBegin = null;
     lock = createLock();
-    lastMultiEditor = null;
+    persistedRights = null;
     autoBeginConsumed = false;
     lockReleased = false;
     hasBeenGated = false;
@@ -502,9 +503,36 @@
       // Déterminer les régimes automatiquement
       const { regimes } = determineAllergensAndRegimes(recipe.ingredients);
 
-      // Identité et partage repartent tels que chargés : les gardes serveur
-      // `:changed` refusent un update qui les réécrit.
+      // Le payload porte le contenu et le partage du brouillon : l'auteur y
+      // persiste ses changements de `permissionWrite`/`eventIds` ; un
+      // non-auteur les renvoie inchangés (gardes serveur `:changed`).
       const recipeData = buildRecipeUpdatePayload(recipe, regimes);
+
+      // Menu d'abord : chaque event nouvellement lié doit référencer la
+      // recette avant l'update. Un event verrouillé annule le save avant
+      // toute écriture de droits ; le formulaire reste intact.
+      const persistedEventIds = new Set(persistedRights?.eventIds ?? []);
+      const newEventIds = (recipe.eventIds ?? []).filter(
+        (eventId) => !persistedEventIds.has(eventId),
+      );
+      try {
+        for (const eventId of newEventIds) {
+          await ensureRecipeInEventMenu(
+            eventId,
+            recipe.id ?? recipeId,
+            (recipe.typeR || "autre") as RecettesTypeR,
+          );
+        }
+      } catch (error) {
+        if (error instanceof ResourceLockedError) {
+          toastService.update(toastId, {
+            state: "error",
+            message: `Événement en cours d'édition par ${error.holderName} — les droits n'ont pas été enregistrés. Réessayez dans un instant.`,
+          });
+          return;
+        }
+        throw error;
+      }
 
       const updated = await recipesStore.updateRecipe(recipeId, recipeData);
       if (!lock.holds(token)) {
@@ -611,27 +639,6 @@
       isDeleting = false;
     }
   }
-
-  /**
-   * Retrait d'un event lié (auteur seul). Une perte d'accès en écriture reste
-   * silencieuse (copie locale conservée, ADR 0009).
-   */
-  async function handleUnlinkEvent(eventId: string): Promise<void> {
-    if (!recipe?.id || !allowWrite()) return;
-    try {
-      const updated = await unlinkRecipeFromEvent(recipe.id, eventId);
-      recipe.eventIds = updated.eventIds;
-      toastService.success(
-        "Événement retiré : ses participants ne peuvent plus modifier cette recette.",
-      );
-    } catch (error) {
-      if (error instanceof RecordWriteDeniedError) {
-        console.warn("[RecipeEditPage] Retrait d'événement refusé:", error);
-        return;
-      }
-      reportActionError(error, { context: "RecipeEditPage.unlinkEvent" });
-    }
-  }
 </script>
 
 <!-- ============================================================================ -->
@@ -698,6 +705,15 @@
   {:else if recipe}
     <!-- Form -->
     <div class="space-y-6">
+      <!-- Contexte event : ce que le save fera du lien d'origine. -->
+      <RecipeEventContextBand
+        {eventContext}
+        recipeId={recipe.id ?? recipeId}
+        persistedEventIds={persistedRights?.eventIds ?? null}
+        draftEventIds={recipe.eventIds}
+        {isAuthor}
+      />
+
       <!-- Métadonnées de base -->
       <RecipeHeaderForm
         bind:recipe
@@ -713,8 +729,8 @@
         {canEdit}
       />
 
-      <!-- Permissions / Collaborateurs / Événements liés -->
-      <RecipePermissionsManager
+      <!-- Droits d'édition : brouillon local, persisté au save -->
+      <RecipeSharingForm
         bind:permissionWrite={recipe.permissionWrite}
         createdBy={recipe.createdBy}
         recipeId={recipe.id ?? recipeId}
@@ -723,8 +739,6 @@
         {canEdit}
         bind:eventIds={recipe.eventIds}
         {isAuthor}
-        currentUserCanEdit={hasEditRight}
-        onUnlinkEvent={handleUnlinkEvent}
       />
 
       <!-- Métadonnées système -->

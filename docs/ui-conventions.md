@@ -255,6 +255,24 @@ service. La primitive ne connaît ni toast, ni barre de statut, ni routing.
   l'écriture. Un verrou illisible (réseau) n'empêche pas l'écriture : elle est
   online-only et échouera d'elle-même.
 
+- **Encart de contexte event (éditeur de recette)** :
+  [`RecipeEventContextBand.svelte`](../svelte-app/src/lib/components/recipeEdit/RecipeEventContextBand.svelte)
+  en tête de formulaire, affiché seulement pour un événement vivant
+  (`isEventLiveOrUpcoming` : `proposition`/`confirmed`, `dateEnd` aujourd'hui
+  ou plus tard) **et** une recette liée, dans le brouillon ou en persisté ;
+  cinq états (persisté × brouillon × présence au menu), dont l'avertissement
+  « lié sans menu ». Ancre vers `#recipe-sharing`, libellée « Gérer les
+  droits » pour l'auteur et « Voir les droits » sinon. Aucune action d'écriture
+  dans l'encart : l'état « lié sans menu » se signale, il ne se répare jamais
+  implicitement. Contrat détaillé :
+  [`RecipeEventContextBand.test.ts`](../svelte-app/src/lib/components/recipeEdit/__tests__/RecipeEventContextBand.test.ts).
+- **Libellés de la gouvernance recette** : « droit d'édition » nomme les
+  personnes qui peuvent modifier (auteur, collaborateurs, audience des
+  événements liés) ; « ajout au menu » nomme l'usage, sans droit. Les surfaces
+  disent « Droits d'édition » et « Ajouter au menu d'un événement » — jamais
+  « Partage et modifications », « Éditeurs » ni « Ajouter à un événement ».
+  Vocabulaire : [GLOSSARY.md](../GLOSSARY.md) § Recettes — droits et versions.
+
 ## Écriture hors ligne
 
 - **Refus au geste, pas grisage par défaut** : un handler d'écriture appelle

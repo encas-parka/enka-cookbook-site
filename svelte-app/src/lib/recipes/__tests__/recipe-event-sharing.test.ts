@@ -54,7 +54,6 @@ import {
   pb,
   RecordForbiddenError,
   RecordReferencedError,
-  RecordWriteDeniedError,
 } from "$lib/db-sync/pb-sync";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
@@ -64,13 +63,13 @@ import type { EnrichedEvent, EventMeal } from "$lib/types/events.d";
 import type { Recettes } from "$lib/types/pb";
 import {
   canEditRecipe,
+  ensureRecipeInEventMenu,
   findEventFork,
   findEventsReferencingRecipe,
   forkRecipeForEvent,
   hasMultiplePotentialEditors,
   linkRecipeToEvent,
   resolveRecipeDeleteError,
-  unlinkRecipeFromEvent,
 } from "../recipe-event-sharing";
 
 const SESSION_USER = "userghald00001";
@@ -194,23 +193,6 @@ async function serverRecipe(recipeId = TEST_RECIPE_ID): Promise<Recettes> {
 }
 
 /** Rejette uniquement `update` de la collection avec une 404 (push refusé). */
-function rejectUpdates(collection: string): void {
-  const fake = currentFakePb();
-  const original = fake.collection.bind(fake);
-  vi.spyOn(fake, "collection").mockImplementation(((name: string) => {
-    const col = original(name);
-    if (name !== collection) return col;
-    return {
-      ...col,
-      update: vi.fn().mockRejectedValue(
-        Object.assign(new Error("Failed to process record."), {
-          status: 404,
-        }),
-      ),
-    };
-  }) as typeof fake.collection);
-}
-
 beforeEach(async () => {
   currentFakePb().reset();
   await resetSessionRealtime("logout");
@@ -789,96 +771,54 @@ describe("linkRecipeToEvent — consentement et entrée non datée", () => {
 });
 
 // =============================================================================
-// Retrait (révocation)
+// Menu d'event — préalable du save et du lien
 // =============================================================================
 
-describe("unlinkRecipeFromEvent — révocation immédiate", () => {
-  it("retire un event lié, préserve les autres, révoque le participant", async () => {
-    await seedEvents([
-      linkedEvent({ guestUsers: [PARTICIPANT_USER] }),
-      linkedEvent({
-        id: SECOND_EVENT_ID,
-        name: "Brunch",
-        guestUsers: [],
-        meals: [],
-      }),
-    ]);
-    await seedRecipes([
-      sourceRecipe({
-        createdBy: SESSION_USER,
-        eventIds: [TEST_EVENT_ID, SECOND_EVENT_ID],
-      }),
-    ]);
+describe("ensureRecipeInEventMenu — préalable commun du save et du lien", () => {
+  it("ajoute une entrée non datée quand le menu ne référence pas la recette", async () => {
+    await seedEvents([linkedEvent({ meals: [] })]);
 
-    const rights = {
-      createdBy: SESSION_USER,
-      permissionWrite: [],
-      eventIds: [TEST_EVENT_ID, SECOND_EVENT_ID],
-    };
-    session.userId = PARTICIPANT_USER;
-    session.userTeams = [];
-    expect(canEditRecipe(rights)).toBe(true);
+    const added = await ensureRecipeInEventMenu(
+      TEST_EVENT_ID,
+      TEST_RECIPE_ID,
+      "dessert",
+    );
 
-    session.userId = SESSION_USER;
-    const updated = await unlinkRecipeFromEvent(TEST_RECIPE_ID, TEST_EVENT_ID);
-    expect(updated.eventIds).toEqual([SECOND_EVENT_ID]);
-    expect((await serverRecipe()).eventIds).toEqual([SECOND_EVENT_ID]);
-
-    session.userId = PARTICIPANT_USER;
-    expect(canEditRecipe(updated)).toBe(false);
+    expect(added).toBe(true);
+    const event = await serverEvent();
+    expect(event.meals).toHaveLength(1);
+    expect(event.meals[0].date).toBe("");
+    expect(event.meals[0].recipes[0].recipeUuid).toBe(TEST_RECIPE_ID);
+    expect(event.meals[0].recipes[0].typeR).toBe("dessert");
   });
 
-  it("refuse un non-auteur", async () => {
-    await seedEvents([linkedEvent({ guestUsers: [PARTICIPANT_USER] })]);
-    await seedRecipes([
-      sourceRecipe({
-        createdBy: SESSION_USER,
-        eventIds: [TEST_EVENT_ID],
-      }),
-    ]);
-
-    session.userId = PARTICIPANT_USER;
-    await expect(
-      unlinkRecipeFromEvent(TEST_RECIPE_ID, TEST_EVENT_ID),
-    ).rejects.toThrow("Seul l'auteur");
-    expect((await serverRecipe()).eventIds).toEqual([TEST_EVENT_ID]);
-  });
-
-  it("verrou de la recette tiers : refus du retrait", async () => {
+  it("skip quand le menu référence déjà la recette", async () => {
     await seedEvents([linkedEvent()]);
-    await seedRecipes([
-      sourceRecipe({
-        createdBy: SESSION_USER,
-        eventIds: [TEST_EVENT_ID],
-      }),
-    ]);
-    seedLock(OTHER_USER, "Marion", `recipe_${TEST_RECIPE_ID}`);
+
+    const added = await ensureRecipeInEventMenu(
+      TEST_EVENT_ID,
+      TEST_RECIPE_ID,
+      "dessert",
+    );
+
+    expect(added).toBe(false);
+    const event = await serverEvent();
+    expect(
+      event.meals.flatMap((meal) =>
+        meal.recipes.filter((r) => r.recipeUuid === TEST_RECIPE_ID),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("verrou tiers : refus avant toute écriture de menu", async () => {
+    await seedEvents([linkedEvent({ meals: [] })]);
+    seedLock(OTHER_USER, "Marion");
 
     await expect(
-      unlinkRecipeFromEvent(TEST_RECIPE_ID, TEST_EVENT_ID),
+      ensureRecipeInEventMenu(TEST_EVENT_ID, TEST_RECIPE_ID, "dessert"),
     ).rejects.toBeInstanceOf(ResourceLockedError);
-    expect((await serverRecipe()).eventIds).toEqual([TEST_EVENT_ID]);
-  });
 
-  it("404 de push sur une recette restée lisible : RecordWriteDeniedError, copie conservée", async () => {
-    await seedEvents([linkedEvent()]);
-    await seedRecipes([
-      sourceRecipe({
-        createdBy: SESSION_USER,
-        eventIds: [TEST_EVENT_ID],
-      }),
-    ]);
-    rejectUpdates("recipes");
-
-    await expect(
-      unlinkRecipeFromEvent(TEST_RECIPE_ID, TEST_EVENT_ID),
-    ).rejects.toBeInstanceOf(RecordWriteDeniedError);
-
-    // La ligne locale n'est pas traitée comme supprimée ; l'écriture refusée
-    // est annulée (rollback au snapshot).
-    const local = await db.recipes.get(TEST_RECIPE_ID);
-    expect(local).toBeDefined();
-    expect(local?.eventIds).toEqual([TEST_EVENT_ID]);
+    expect((await serverEvent()).meals).toEqual([]);
   });
 });
 

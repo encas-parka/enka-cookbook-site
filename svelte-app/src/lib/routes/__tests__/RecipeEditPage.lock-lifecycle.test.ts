@@ -35,6 +35,9 @@ const RECIPE_ID = "t16recipe00000001";
 const USER_ID = "t16user0000000001";
 const OTHER_USER_ID = "t16user0000000002";
 const RESOURCE_ID = `recipe_${RECIPE_ID}`;
+const LINKED_EVENT_ID = "event000000001";
+
+const routerState = vi.hoisted(() => ({ focus: null as string | null }));
 
 vi.mock("$lib/router", () => ({
   route: { params: { uuid: "t16recipe00000001" } },
@@ -42,7 +45,7 @@ vi.mock("$lib/router", () => ({
   navigateTo: vi.fn(),
   p: (path: string) => path,
   searchParams: {
-    get: () => null,
+    get: (key: string) => (key === "focus" ? routerState.focus : null),
     set: vi.fn(),
   },
   blockNavigation: vi.fn(() => vi.fn()),
@@ -112,9 +115,11 @@ vi.mock("$lib/stores/RecipeDataStore.svelte", () => ({
 
 vi.mock("$lib/stores/EventsStore.svelte", () => ({
   eventsStore: {
-    getEventById: () => null,
+    getEventById: vi.fn(() => null),
     events: [],
     canUserEditEvent: () => true,
+    assertEventUnlocked: vi.fn(async () => {}),
+    addRecipeToEvent: vi.fn(async () => ({})),
   },
 }));
 
@@ -138,7 +143,6 @@ vi.mock("$lib/recipes/recipe-event-sharing", async (importOriginal) => {
     canEditRecipe: () => true,
     findEventsReferencingRecipe: () => [],
     resolveRecipeDeleteError: () => undefined,
-    unlinkRecipeFromEvent: vi.fn(),
   };
 });
 
@@ -164,12 +168,9 @@ vi.mock("$lib/components/recipeEdit/RecipeHeaderForm.svelte", async () => ({
 vi.mock("$lib/components/recipeEdit/RecipePrepaForm.svelte", async () => ({
   default: (await import("./stubs/NoopSection.svelte")).default,
 }));
-vi.mock(
-  "$lib/components/recipeEdit/RecipePermissionsManager.svelte",
-  async () => ({
-    default: (await import("./stubs/NoopSection.svelte")).default,
-  }),
-);
+vi.mock("$lib/components/recipeEdit/RecipeSharingForm.svelte", async () => ({
+  default: (await import("./stubs/SharingFormProbe.svelte")).default,
+}));
 vi.mock("$lib/components/recipes/RecipeVariants.svelte", async () => ({
   default: (await import("./stubs/NoopSection.svelte")).default,
 }));
@@ -187,8 +188,10 @@ import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-conditi
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
+import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { RecordWriteDeniedError } from "$lib/db-sync/pb-collection";
+import { ResourceLockedError } from "$lib/services/pb-locks";
 import { navigateTo } from "$lib/router";
 import { locksControl, deferred, makeLock } from "./harness/locks-control";
 import RecipeEditPage from "../RecipeEditPage.svelte";
@@ -219,6 +222,16 @@ function queryProbeButton(target: HTMLElement): HTMLButtonElement | null {
   );
 }
 
+/** Ajoute un event au brouillon via la sonde du formulaire. */
+function clickLinkButton(target: HTMLElement): void {
+  const button = target.querySelector<HTMLButtonElement>(
+    '[data-testid="recipe-link-event"]',
+  );
+  expect(button).not.toBeNull();
+  button!.click();
+  flushSync();
+}
+
 async function mountReady(): Promise<HTMLElement> {
   const target = mountSvelte(RecipeEditPage);
   await waitForCondition(
@@ -233,13 +246,8 @@ async function mountReady(): Promise<HTMLElement> {
   return target;
 }
 
-/** Rend le formulaire dirty puis clique le bouton flottant de sauvegarde. */
-async function saveThroughUi(target: HTMLElement): Promise<void> {
-  const probe = queryProbeButton(target);
-  expect(probe).not.toBeNull();
-  probe!.click();
-  flushSync();
-
+/** Clique le bouton de sauvegarde (le formulaire doit déjà être dirty). */
+async function clickSave(target: HTMLElement): Promise<void> {
   let saveButton: HTMLButtonElement | null = null;
   await waitForCondition(
     () => {
@@ -254,10 +262,21 @@ async function saveThroughUi(target: HTMLElement): Promise<void> {
   flushSync();
 }
 
+/** Rend le formulaire dirty puis clique le bouton flottant de sauvegarde. */
+async function saveThroughUi(target: HTMLElement): Promise<void> {
+  const probe = queryProbeButton(target);
+  expect(probe).not.toBeNull();
+  probe!.click();
+  flushSync();
+
+  await clickSave(target);
+}
+
 describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
   beforeEach(() => {
     locksControl.reset();
     toastStub.reset();
+    routerState.focus = null;
     locksControl.acquireLock.mockResolvedValue(mine());
     vi.mocked(recipesStore.getRecipeByUuid)
       .mockReset()
@@ -268,6 +287,12 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
     vi.mocked(recipesStore.deleteRecipe)
       .mockReset()
       .mockResolvedValue(undefined);
+    vi.mocked(eventsStore.getEventById).mockReset().mockReturnValue(null);
+    vi.mocked(eventsStore.assertEventUnlocked).mockReset().mockResolvedValue();
+    vi.mocked(eventsStore.addRecipeToEvent)
+      .mockReset()
+      .mockResolvedValue({} as never);
+    vi.mocked(navigateTo).mockClear();
     vi.mocked(statusBarStore.setLockStatus).mockClear();
     vi.mocked(statusBarStore.clearLockStatus).mockClear();
   });
@@ -275,6 +300,7 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
   afterEach(() => {
     cleanupSvelte();
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("G1 — save → release → SSE libre : aucune ré-acquisition", async () => {
@@ -653,34 +679,176 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
     expect(order).toEqual(["release", "delete"]);
   });
 
-  it("lien d'event pendant un smart lock : acquisition d'un vrai verrou", async () => {
+  it("lien d'event en brouillon : le smart lock est conservé, aucun rekey", async () => {
     vi.mocked(recipesStore.getRecipeByUuid).mockResolvedValueOnce(
       singleEditorRecipe(),
     );
     const target = await mountReady();
     expect(locksControl.acquireLock).not.toHaveBeenCalled();
 
-    const linkButton = target.querySelector<HTMLButtonElement>(
-      '[data-testid="recipe-link-event"]',
-    );
-    expect(linkButton).not.toBeNull();
-    linkButton!.click();
-    flushSync();
+    clickLinkButton(target);
+    // Assertion d'absence bornée : laisse un tour au graphe d'effets.
+    await waitForTick(3);
+
+    expect(locksControl.acquireLock).not.toHaveBeenCalled();
+    expect(locksControl.releaseLock).not.toHaveBeenCalled();
+    expect(queryProbeButton(target)?.disabled).toBe(false);
+  });
+
+  it("recette multi-éditeurs au chargement : verrou réseau, pas de rekey sur un lien", async () => {
+    const target = await mountReady();
+    expect(locksControl.acquireLock).toHaveBeenCalledTimes(1);
+
+    clickLinkButton(target);
+    await waitForTick(3);
+
+    expect(locksControl.acquireLock).toHaveBeenCalledTimes(1);
+    expect(locksControl.releaseLock).not.toHaveBeenCalled();
+  });
+
+  it("une modification d'event seule rend le formulaire dirty (Save actif)", async () => {
+    const target = await mountReady();
+    expect(queryButton(target, "Sauvegarder")).toBeNull();
+
+    clickLinkButton(target);
+
+    const save = queryButton(target, "Sauvegarder");
+    expect(save).not.toBeNull();
+    expect(save!.disabled).toBe(false);
+  });
+
+  it("save : le menu du nouveau lien est posé avant l'update", async () => {
+    const order: string[] = [];
+    vi.mocked(eventsStore.addRecipeToEvent).mockImplementation(async () => {
+      order.push("menu");
+      return {} as never;
+    });
+    vi.mocked(recipesStore.updateRecipe).mockImplementation(async () => {
+      order.push("update");
+      return recipeData;
+    });
+
+    const target = await mountReady();
+    clickLinkButton(target);
+    await clickSave(target);
 
     await waitForCondition(
-      () => {
-        const button = queryProbeButton(target);
-        return (
-          locksControl.acquireLock.mock.calls.length === 1 &&
-          button !== null &&
-          !button.disabled
-        );
-      },
-      "vrai verrou acquis après le lien",
+      () => order.includes("update"),
+      "update émis après le menu",
       300,
       flushSync,
     );
-    expect(locksControl.subscribeToLock).toHaveBeenCalledTimes(1);
-    expect(locksControl.releaseLock).not.toHaveBeenCalled();
+    expect(order).toEqual(["menu", "update"]);
+    expect(eventsStore.addRecipeToEvent).toHaveBeenCalledWith(
+      LINKED_EVENT_ID,
+      RECIPE_ID,
+      "dessert",
+    );
+  });
+
+  it("save : un event déjà au menu n'y ajoute rien", async () => {
+    const order: string[] = [];
+    vi.mocked(eventsStore.getEventById).mockReturnValue({
+      id: LINKED_EVENT_ID,
+      meals: [
+        {
+          id: "meal0000000001",
+          date: "",
+          guests: 2,
+          recipes: [{ recipeUuid: RECIPE_ID, plates: 2, typeR: "dessert" }],
+        },
+      ],
+    } as never);
+    vi.mocked(recipesStore.updateRecipe).mockImplementation(async () => {
+      order.push("update");
+      return recipeData;
+    });
+
+    const target = await mountReady();
+    clickLinkButton(target);
+    await clickSave(target);
+
+    await waitForCondition(
+      () => order.includes("update"),
+      "update émis sans réécriture de menu",
+      300,
+      flushSync,
+    );
+    expect(order).toEqual(["update"]);
+    expect(eventsStore.addRecipeToEvent).not.toHaveBeenCalled();
+  });
+
+  it("save : un event verrouillé annule avant l'update, formulaire intact", async () => {
+    vi.mocked(eventsStore.assertEventUnlocked).mockRejectedValueOnce(
+      new ResourceLockedError("Camille"),
+    );
+
+    const target = await mountReady();
+    clickLinkButton(target);
+    await clickSave(target);
+
+    await waitForCondition(
+      () =>
+        toastStub.update.mock.calls.some(
+          ([, updates]) => (updates as { state?: string }).state === "error",
+        ),
+      "toast d'erreur ciblé",
+      300,
+      flushSync,
+    );
+    expect(toastStub.update).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        state: "error",
+        message: expect.stringContaining("Camille"),
+      }),
+    );
+    expect(recipesStore.updateRecipe).not.toHaveBeenCalled();
+    expect(navigateTo).not.toHaveBeenCalled();
+    // Le brouillon n'est pas perdu : la sonde reste éditable et le save actif.
+    expect(queryProbeButton(target)?.disabled).toBe(false);
+    expect(queryButton(target, "Sauvegarder")?.disabled).toBe(false);
+  });
+
+  it("save : le payload porte eventIds et permissionWrite du brouillon", async () => {
+    const target = await mountReady();
+    clickLinkButton(target);
+    await clickSave(target);
+
+    await waitForCondition(
+      () => vi.mocked(recipesStore.updateRecipe).mock.calls.length === 1,
+      "update émis avec le partage",
+      300,
+      flushSync,
+    );
+    expect(recipesStore.updateRecipe).toHaveBeenCalledWith(
+      RECIPE_ID,
+      expect.objectContaining({
+        permissionWrite: recipeData.permissionWrite,
+        eventIds: [LINKED_EVENT_ID],
+      }),
+    );
+  });
+
+  it("?focus=sharing : descend vers #recipe-sharing après le bail, une seule fois", async () => {
+    routerState.focus = "sharing";
+    const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
+
+    const target = await mountReady();
+
+    await waitForCondition(
+      () =>
+        scrollSpy.mock.instances.some(
+          (instance) => (instance as HTMLElement).id === "recipe-sharing",
+        ),
+      "défilement vers la gouvernance",
+      300,
+      flushSync,
+    );
+    const sharingCalls = scrollSpy.mock.instances.filter(
+      (instance) => (instance as HTMLElement).id === "recipe-sharing",
+    );
+    expect(sharingCalls).toHaveLength(1);
+    expect(target.querySelector("#recipe-sharing")).not.toBeNull();
   });
 });

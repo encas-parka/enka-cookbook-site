@@ -18,24 +18,18 @@
   import { fade } from "svelte/transition";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import RecipeReviewsSection from "$lib/components/reviews/RecipeReviewsSection.svelte";
-  import RecipePermissionsManager from "$lib/components/recipeEdit/RecipePermissionsManager.svelte";
+  import RecipeSharingSummary from "$lib/components/recipeEdit/RecipeSharingSummary.svelte";
   import RecipeHistorySection from "$lib/components/recipes/RecipeHistorySection.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
-  import { toastService } from "$lib/services/toast.service.svelte";
-  import { reportActionError } from "$lib/utils/report-action-error";
   import { reportReadError } from "$lib/utils/report-read-error";
-  import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
-  import {
-    canEditRecipe,
-    unlinkRecipeFromEvent,
-  } from "$lib/recipes/recipe-event-sharing";
+  import { canEditRecipe } from "$lib/recipes/recipe-event-sharing";
   import {
     eventRecipesHref,
     readEventContextId,
     recipeDuplicateHref,
     recipeEditHref,
+    recipeEditSharingHref,
   } from "$lib/recipes/recipe-links";
   import { ANCHOR_SCROLL_MARGIN_PX } from "$lib/recipes/recipe-anchors";
   import { formatDateRange } from "$lib/utils/date-helpers";
@@ -140,6 +134,16 @@
 
   const canEdit = $derived(canEditRecipe(recipeDetails));
 
+  // Liens de la gouvernance : la fiche garde le contexte event d'origine.
+  const editSharingHref = $derived(
+    recipeDetails
+      ? recipeEditSharingHref(recipeDetails.id, eventContextId)
+      : "",
+  );
+  const duplicateHref = $derived(
+    recipeDetails ? recipeDuplicateHref(recipeDetails.id, eventContextId) : "",
+  );
+
   $effect(() => {
     navBarStore.setConfig({
       title: recipeDetails?.title || "Recette",
@@ -163,29 +167,6 @@
       if (details) recipeDetails = details;
     } catch (error) {
       reportReadError(error, { context: "RecipeDetailPage.refresh" });
-    }
-  }
-
-  /**
-   * Retrait d'un event lié (auteur seul) : révocation immédiate. Une perte
-   * d'accès en écriture reste silencieuse (copie locale conservée, ADR 0009).
-   */
-  async function handleUnlinkEvent(eventId: string): Promise<void> {
-    if (!recipeDetails || !allowWrite()) return;
-    try {
-      const updated = await unlinkRecipeFromEvent(recipeDetails.id, eventId);
-      recipeDetails = { ...recipeDetails, eventIds: updated.eventIds };
-      toastService.success(
-        "Événement retiré : ses participants ne peuvent plus modifier cette recette.",
-      );
-    } catch (error) {
-      if (error instanceof RecordWriteDeniedError) {
-        console.warn("[RecipeDetailPage] Retrait d'événement refusé:", error);
-        return;
-      }
-      reportActionError(error, {
-        context: "RecipeDetailPage.unlinkEvent",
-      });
     }
   }
 
@@ -540,18 +521,12 @@
             class="space-y-6 lg:col-span-2 print:hidden"
             style="scroll-margin-top: {ANCHOR_SCROLL_MARGIN_PX}px"
           >
-            <RecipePermissionsManager
-              readOnly
-              createdBy={recipeDetails.createdBy ?? undefined}
-              recipeId={recipeDetails.id}
-              recipeTitle={recipeDetails.title}
-              recipeTypeR={recipeDetails.typeR ?? "autre"}
-              permissionWrite={recipeDetails.permissionWrite}
-              bind:eventIds={recipeDetails.eventIds}
-              isAuthor={recipeDetails.createdBy === globalState.userId}
+            <RecipeSharingSummary
+              recipe={recipeDetails}
               {canEdit}
-              currentUserCanEdit={canEdit}
-              onUnlinkEvent={handleUnlinkEvent}
+              isAuthor={recipeDetails.createdBy === globalState.userId}
+              editHref={editSharingHref}
+              {duplicateHref}
             >
               {#snippet history()}
                 <RecipeHistorySection
@@ -560,7 +535,7 @@
                   onReverted={refreshRecipe}
                 />
               {/snippet}
-            </RecipePermissionsManager>
+            </RecipeSharingSummary>
           </div>
         {/if}
       </div>

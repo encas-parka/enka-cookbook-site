@@ -1,11 +1,11 @@
 /**
- * RecipeEditPage — payload d'un update de recette.
+ * RecipeEditPage — payload d'un update de recette et dirty du partage.
  *
- * Contrat : les gardes serveur `:changed`
- * refusent un update qui réécrit `createdBy`, `permissionWrite` ou `eventIds`.
- * Un participant d'event lié et un collaborateur doivent donc renvoyer ces
- * trois champs **tels que chargés** ; les défauts d'identité et de partage ne
- * s'appliquent qu'à la création.
+ * Contrat : `createdBy`, `permissionWrite` et `eventIds` partent de l'état du
+ * formulaire. L'auteur y persiste ses changements de partage ; un collaborateur
+ * ou un participant d'event lié les renvoie tels que chargés (les gardes
+ * serveur `:changed` refusent toute réécriture par un non-auteur). `eventIds`
+ * fait partie du snapshot : une modification d'event seule rend la page dirty.
  */
 
 const session = vi.hoisted(() => ({
@@ -25,6 +25,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   buildRecipeUpdatePayload,
   createDefaultRecipe,
+  createRecipeSnapshot,
 } from "../RecipeEditPage";
 
 const EVENT_ID = "event000000001";
@@ -64,11 +65,43 @@ describe("buildRecipeUpdatePayload — identité et partage préservés", () => 
     expect(payload.eventIds).toBeNull();
   });
 
+  it("auteur : les changements de partage du brouillon partent dans l'update", () => {
+    const recipe = {
+      ...createDefaultRecipe(),
+      permissionWrite: [session.userId, "collab00000001"],
+      eventIds: [EVENT_ID],
+    };
+
+    const payload = buildRecipeUpdatePayload(recipe, []);
+
+    expect(payload.permissionWrite).toEqual([session.userId, "collab00000001"]);
+    expect(payload.eventIds).toEqual([EVENT_ID]);
+  });
+
   it("création : les défauts d'identité et de partage restent posés", () => {
     const recipe = createDefaultRecipe();
 
     expect(recipe.createdBy).toBe(session.userId);
     expect(recipe.permissionWrite).toEqual([session.userId]);
     expect(recipe.eventIds).toEqual([]);
+  });
+});
+
+describe("createRecipeSnapshot — le partage entre dans le dirty", () => {
+  it("une modification d'event seule rend le formulaire dirty", () => {
+    const before = createDefaultRecipe();
+    const after = { ...before, eventIds: [EVENT_ID] };
+
+    expect(createRecipeSnapshot(after)).not.toBe(createRecipeSnapshot(before));
+  });
+
+  it("une modification de collaborateur seule rend le formulaire dirty", () => {
+    const before = createDefaultRecipe();
+    const after = {
+      ...before,
+      permissionWrite: [session.userId, "collab00000001"],
+    };
+
+    expect(createRecipeSnapshot(after)).not.toBe(createRecipeSnapshot(before));
   });
 });

@@ -29,6 +29,7 @@ _Avoid_: contributors (nom de champ), liste des gens
 
 **Éditeur**:
 Personne autorisée à modifier un événement : le créateur, et les participants confirmés. L'invitation et la gestion du partage sont des pouvoirs d'éditeur.
+_Avoid_: éditeur (pour une recette — dire collaborateur)
 
 ## Accès & partage
 
@@ -40,12 +41,59 @@ Droit de voir un événement (dashboard, pages). Portée exclusivement par les c
 
 **Lien de partage**:
 Lien multi-usages permettant de rejoindre un événement ; actif jusqu'à désactivation. Arriver par le lien vaut réception d'une invitation (statut invité), pas une confirmation. Chaque événement en possède un, créé avec lui.
+_Avoid_: partage (pour le droit d'édition d'une recette — dire lien recette ↔ événement)
 
 **Régénération**:
 Désactivation du lien de partage précédent et création d'un nouveau — remède au cas de lien divulgué.
 
 **Curieux** (informel):
 Un invité qui consulte l'événement sans avoir confirmé sa participation. La distinction curieux / participant justifie la lecture seule avant RSVP.
+
+## Recettes — droits et versions
+
+**Droit d'édition d'une recette**:
+Autorisation de modifier une recette. Trois sources : l'auteur, les collaborateurs explicites, et l'audience des événements liés. Ne se confond ni avec la visibilité (lire) ni avec la présence au menu d'un événement.
+_Avoid_: partage (seul), accès, permission
+
+**Auteur d'une recette**:
+Personne qui a créé la recette. Seule à pouvoir modifier les droits d'édition et supprimer la recette. Une version alternative fait de son créateur l'auteur de la nouvelle recette.
+_Avoid_: propriétaire, créateur (préférer auteur)
+
+**Collaborateur**:
+Personne explicitement autorisée à modifier une recette, distincte de l'auteur et des bénéficiaires d'un lien d'événement.
+_Avoid_: éditeur (réservé à l'événement), contributeur (réservé au registre RSVP), invité
+
+**Lien recette ↔ événement**:
+Consentement de l'auteur que l'audience d'un événement puisse modifier la recette. Durable et indépendant du menu : retirer la recette du menu ne révoque pas le lien. Ce n'est pas l'entrée de menu.
+_Avoid_: partage, ajout à un événement, association
+
+**Audience d'un événement**:
+Personnes qui reçoivent la visibilité de l'événement et, si une recette lui est liée, le droit de la modifier : les personnes invitées individuellement et les membres des équipes de l'événement. Le registre RSVP n'est pas ce canal.
+_Avoid_: participants (pour l'audience d'un lien de recette), contributeurs
+
+**Menu d'événement**:
+Les repas prévus d'un événement et les recettes qui y figurent. Y figurer est un usage, jamais un droit.
+_Avoid_: programme, sélection, carte
+
+**Mise de côté**:
+Entrée de menu sans date, où une recette est ajoutée sans être encore placée dans un repas.
+_Avoid_: non daté (seul), ajout à un événement
+
+**Ajout au menu**:
+Geste d'ajouter une recette au menu d'un événement. Immédiat, sans effet sur les droits d'édition.
+_Avoid_: partage, lien
+
+**Partage avec un événement**:
+Geste de lier une recette à un événement pour que son audience puisse la modifier. Il pose aussi l'entrée de menu.
+_Avoid_: ajout au menu, partage (seul)
+
+**Révocation**:
+Retrait d'un lien recette ↔ événement ; l'audience perd le droit d'édition. L'entrée de menu n'est pas retirée.
+_Avoid_: suppression, retrait du menu
+
+**Version alternative** (fork):
+Nouvelle recette dérivée d'une recette source, avec son propre auteur et ses propres droits. Elle ne recopie jamais le consentement d'événement de la source ; son auteur configure ses droits. L'UI dit « version alternative » ; le code et les docs techniques emploient « fork ».
+_Avoid_: duplication (seul), copie
 
 ## Matériel & emprunts
 

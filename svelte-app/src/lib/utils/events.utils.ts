@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid";
 import { safeJsonArrayParse } from "./safe-operation";
+import { toInputDate, todayInputDate } from "./date-helpers";
 import type {
   EventMeal,
   EventContributor,
@@ -92,6 +93,24 @@ export function getEventDates(event: {
       ? stored
       : (event.meals ?? []).map((m) => m.date).filter(Boolean);
   return [...new Set(dates)].sort();
+}
+
+/**
+ * Événement « vivant » (proposition ou confirmé) dont la date de fin est
+ * aujourd'hui ou plus tard. Sans `dateEnd`, l'événement n'a pas de fenêtre
+ * exploitable : false.
+ *
+ * Comparaison sur la journée locale (`toInputDate`), pas sur l'instant : un
+ * événement qui se termine aujourd'hui reste vivant toute la journée.
+ */
+export function isEventLiveOrUpcoming(
+  event: Pick<EnrichedEvent, "status" | "dateEnd">,
+): boolean {
+  if (event.status !== "proposition" && event.status !== "confirmed") {
+    return false;
+  }
+  const endDay = toInputDate(event.dateEnd);
+  return endDay !== "" && endDay >= todayInputDate();
 }
 
 // =============================================================================

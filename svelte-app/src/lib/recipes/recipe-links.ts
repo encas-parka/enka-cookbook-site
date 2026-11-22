@@ -34,6 +34,23 @@ export function recipeEditHref(
   return `${p(`/recipe/${recipeId}/edit`)}${eventQuery(eventId)}`;
 }
 
+/**
+ * Éditeur positionné sur la section des droits d'édition (`?focus=sharing`),
+ * avec le contexte event d'origine. L'éditeur lit le paramètre une fois le
+ * formulaire prêt (le hash seul serait fragile : la page n'existe qu'après
+ * l'acquisition du bail) ; l'ordre `event` puis `focus` reste stable pour les
+ * tests d'URL.
+ */
+export function recipeEditSharingHref(
+  recipeId: string,
+  eventId?: string | null,
+): string {
+  const query = eventId
+    ? `?event=${encodeURIComponent(eventId)}&focus=sharing`
+    : "?focus=sharing";
+  return `${p(`/recipe/${recipeId}/edit`)}${query}`;
+}
+
 /** Flux de duplication, avec le contexte event d'origine. */
 export function recipeDuplicateHref(
   recipeId: string,

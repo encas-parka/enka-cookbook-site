@@ -31,7 +31,7 @@
 
 {#if show}
   <div
-    class="alert alert-warning max-md:alert-vertical mx-auto mt-4 max-w-4xl shadow-lg"
+    class="alert alert-warning max-md:alert-vertical mx-auto mt-4 max-w-4xl shadow-sm"
     role="alert"
     in:fade={{ duration: 300 }}
   >

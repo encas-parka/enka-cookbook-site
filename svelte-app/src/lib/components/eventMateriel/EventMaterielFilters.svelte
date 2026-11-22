@@ -81,7 +81,12 @@
        `filters.search` reste porté par la page et lui est réinjecté. -->
 
   <!-- Types -->
-  <Fieldset legend="Type" section="type" iconComponent={Package}>
+  <Fieldset
+    bgClass="bg-base-100"
+    legend="Type"
+    section="type"
+    iconComponent={Package}
+  >
     <div class="flex flex-wrap gap-3">
       {#each availableTypes as type (type)}
         <CheckboxBadge
@@ -98,7 +103,12 @@
   </Fieldset>
 
   <!-- Statuts -->
-  <Fieldset legend="Statut" section="status" iconComponent={CircleDot}>
+  <Fieldset
+    bgClass="bg-base-100"
+    legend="Statut"
+    section="status"
+    iconComponent={CircleDot}
+  >
     <div class="flex flex-wrap gap-3">
       {#each availableStatuses as status (status)}
         <CheckboxBadge
@@ -116,7 +126,12 @@
 
   <!-- Who (Personne) -->
   {#if availableWho.length > 0}
-    <Fieldset legend="Qui ?" section="who" iconComponent={User}>
+    <Fieldset
+      bgClass="bg-base-100"
+      legend="Qui ?"
+      section="who"
+      iconComponent={User}
+    >
       <div class="flex flex-wrap gap-3">
         <!-- Option "Personne" (sans who) -->
         <CheckboxBadge
@@ -145,7 +160,12 @@
 
   <!-- Where (Lieu) -->
   {#if availableWhere.length > 0}
-    <Fieldset legend="Où ?" section="where" iconComponent={MapPin}>
+    <Fieldset
+      bgClass="bg-base-100"
+      legend="Où ?"
+      section="where"
+      iconComponent={MapPin}
+    >
       <div class="flex flex-wrap gap-3">
         <!-- Option "À trouver" (sans where) -->
         <CheckboxBadge

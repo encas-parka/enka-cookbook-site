@@ -65,7 +65,7 @@
 <!-- Section N2 : la carte N1 est portée par DashboardActivityCard ou
      TeamDashboardCard. -->
 <div
-  class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+  class="bg-base-200 rounded-box border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
   data-section="documents"
 >
   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -85,7 +85,7 @@
         title="Voir tous les documents"
       >
         Voir tout
-        <ArrowRight class="size-4" />
+        <ArrowRight class="size-4 shrink-0" />
       </a>
     {/if}
   </div>
@@ -126,7 +126,7 @@
         class="btn btn-primary sm:btn-sm"
         href={p(`/createdocument/${teamId}/new`)}
       >
-        <Plus class="h-4 w-4" />
+        <Plus class="h-4 w-4 shrink-0" />
         Créer un document
       </a>
     </div>

@@ -148,7 +148,7 @@ describe("TeamDetailModal — gating owner", () => {
     expect(tabLabels(target).join(" ")).toContain("Invitations");
     expect(tabLabels(target).join(" ")).toContain("Paramètres");
     expect(
-      target.querySelectorAll('button[title="Gérer ce membre"]'),
+      target.querySelectorAll('button[aria-label="Gérer ce membre"]'),
     ).toHaveLength(1);
   });
 
@@ -157,7 +157,7 @@ describe("TeamDetailModal — gating owner", () => {
 
     expect(tabLabels(target).join(" ")).not.toContain("Invitations");
     expect(
-      target.querySelectorAll('button[title="Gérer ce membre"]'),
+      target.querySelectorAll('button[aria-label="Gérer ce membre"]'),
     ).toHaveLength(0);
 
     getByText(target, "button", "Paramètres").click();

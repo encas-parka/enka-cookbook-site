@@ -146,12 +146,12 @@
 
       {#if contributorStatus === "invited"}
         <div class="badge badge-lg badge-info ms-auto h-auto">
-          <Rocket class="size-4" />
+          <Rocket class="size-4 shrink-0" />
           Vous êtes invité à participer
         </div>
       {:else if contributorStatus === "declined"}
         <div class="badge badge-lg badge-ghost ms-auto h-auto">
-          <CircleSlash class="size-4" />
+          <CircleSlash class="size-4 shrink-0" />
           Invitation déclinée
         </div>
       {/if}
@@ -166,7 +166,7 @@
           data-action="recipes"
           onclick={() => navigate(`/event/${event.id}/recipes`)}
         >
-          <FileText class="size-4 @max-xs:size-3" />
+          <FileText class="size-4 shrink-0 @max-xs:size-3" />
           Recettes ({getTotalRecipes(event)})
         </button>
 
@@ -175,7 +175,7 @@
           data-action="products"
           onclick={() => navigate(`/event/${event.id}/products`)}
         >
-          <ShoppingCart class="size-4 @max-xs:size-3" />
+          <ShoppingCart class="size-4 shrink-0 @max-xs:size-3" />
           Produits
         </button>
 
@@ -184,7 +184,7 @@
           data-action="todos"
           onclick={() => navigate(`/event/${event.id}/todos`)}
         >
-          <ListTodo class="size-4 @max-xs:size-3" />
+          <ListTodo class="size-4 shrink-0 @max-xs:size-3" />
           Tâches
         </button>
 
@@ -193,7 +193,7 @@
           data-action="materiel"
           onclick={() => navigate(`/event/${event.id}/materiel`)}
         >
-          <Package class="size-4 @max-xs:size-3" />
+          <Package class="size-4 shrink-0 @max-xs:size-3" />
           Matériel
         </button>
 
@@ -207,7 +207,7 @@
                   navigate(`/event/${event.id}/posters`);
                 }}
               >
-                <Image class="size-4" />
+                <Image class="size-4 shrink-0" />
                 Affiches
               </button>
             </li>
@@ -219,7 +219,7 @@
                   navigate(`/event/${event.id}/documents`);
                 }}
               >
-                <FileText class="size-4" />
+                <FileText class="size-4 shrink-0" />
                 Documents
               </button>
             </li>

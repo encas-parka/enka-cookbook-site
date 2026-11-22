@@ -81,7 +81,12 @@
   </div>
 
   <!-- Types -->
-  <Fieldset legend="Type" section="type" iconComponent={Package}>
+  <Fieldset
+    bgClass="bg-base-100"
+    legend="Type"
+    section="type"
+    iconComponent={Package}
+  >
     <div class="flex flex-wrap gap-3">
       {#each availableTypes as type (type)}
         <CheckboxBadge
@@ -98,7 +103,12 @@
   </Fieldset>
 
   <!-- Lieux -->
-  <Fieldset legend="Lieu" section="location" iconComponent={MapPin}>
+  <Fieldset
+    bgClass="bg-base-100"
+    legend="Lieu"
+    section="location"
+    iconComponent={MapPin}
+  >
     <div class="flex flex-wrap gap-3">
       {#each availableLocations as location (location)}
         <CheckboxBadge
@@ -115,7 +125,12 @@
   </Fieldset>
 
   <!-- États dérivés -->
-  <Fieldset legend="État" section="state" iconComponent={AlertCircle}>
+  <Fieldset
+    bgClass="bg-base-100"
+    legend="État"
+    section="state"
+    iconComponent={AlertCircle}
+  >
     <div class="flex flex-wrap gap-3">
       {#each availableDisplayStates as status (status)}
         <CheckboxBadge

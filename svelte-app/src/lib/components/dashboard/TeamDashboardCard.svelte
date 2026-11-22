@@ -90,7 +90,7 @@
           <h2 class="min-w-0 truncate">{team.name}</h2>
           {#if teamCity}
             <div class="badge badge-soft badge-secondary gap-1">
-              <MapPin class="h-3 w-3" />
+              <MapPin class="h-3 w-3 shrink-0" />
               {teamCity}
             </div>
           {/if}
@@ -121,7 +121,7 @@
           </span>
         {/if}
         <button class="btn btn-accent btn-sm ms-auto" onclick={inviteMember}>
-          <Plus class="size-4" />
+          <Plus class="size-4 shrink-0" />
           Inviter
         </button>
       </div>
@@ -152,7 +152,7 @@
             href={`${p("/eventList")}?team=${team.id}`}
           >
             Voir les événements passés
-            <ArrowRight class="size-4" />
+            <ArrowRight class="size-4 shrink-0" />
           </a>
         </div>
 
@@ -193,7 +193,7 @@
             class="btn btn-primary sm:btn-sm"
             href={p(`/dashboard/eventCreate/${team.id}`)}
           >
-            <Plus class="h-4 w-4" />
+            <Plus class="h-4 w-4 shrink-0" />
             Créer un événement
           </a>
         </div>

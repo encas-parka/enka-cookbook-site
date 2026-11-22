@@ -41,15 +41,19 @@
   bind:open
   {@attach open && dismissable({ onDismiss: close, returnFocusTo: "summary" })}
 >
-  <summary class="{triggerClass} list-none" aria-label={label} title={label}>
+  <summary
+    class="{triggerClass} list-none {label ? 'tooltip tooltip-left' : ''}"
+    aria-label={label}
+    data-tip={label}
+  >
     {#if trigger}
       {@render trigger()}
     {:else}
-      <Ellipsis class="size-4 @max-xs:size-3" />
+      <Ellipsis class="size-4 shrink-0 @max-xs:size-3" />
     {/if}
   </summary>
   <ul
-    class="menu dropdown-content bg-base-100 rounded-box z-10 {menuClass} p-2 shadow"
+    class="menu dropdown-content bg-base-100 rounded-box z-10 {menuClass} p-2 shadow-sm"
   >
     {@render items(close)}
   </ul>

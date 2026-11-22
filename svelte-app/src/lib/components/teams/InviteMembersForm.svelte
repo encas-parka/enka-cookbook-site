@@ -121,8 +121,10 @@
         <span>{error}</span>
       </div>
     {/if}
-    <!-- Input email avec bouton d'ajout -->
-    <div class="rounded-box bg-base-200 flex flex-col gap-2 p-4">
+    <!-- Unité de saisie solidaire : N2, aplati sous md (hybride D1). -->
+    <div
+      class="bg-base-200 rounded-box border-line flex flex-col gap-2 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
+    >
       <div class="flex flex-wrap gap-2">
         <label class="input min-w-56 flex-1 gap-2">
           <Mail class="h-4 w-4 opacity-50" />
@@ -152,29 +154,30 @@
         disabled={loading || !emailInput.trim()}
         title="Ajouter à la liste"
       >
-        <UserPlus class=" h-5 w-5" />
+        <UserPlus class="h-5 w-5 shrink-0" />
         Ajouter
       </button>
     </div>
 
-    <!-- Liste des emails ajoutés -->
+    <!-- Résultat de la saisie : section + filet. -->
     {#if invitedEmails.length > 0}
-      <div>
+      <div class="border-line border-t pt-4">
         <div class="mb-2 text-sm font-medium opacity-70">
           Personnes à inviter ({invitedEmails.length})
         </div>
         <div class="flex flex-wrap gap-2">
           {#each invitedEmails as email (email)}
             <div class="badge badge-lg badge-primary gap-2">
-              <Mail class="h-3 w-3" />
+              <Mail class="h-3 w-3 shrink-0" />
               {email}
               <button
-                class="btn btn-circle btn-ghost btn-xs"
+                class="btn btn-circle btn-ghost btn-xs tooltip tooltip-left"
                 onclick={() => removeEmail(email)}
                 disabled={loading}
-                title="Retirer"
+                aria-label="Retirer {email}"
+                data-tip="Retirer {email}"
               >
-                <X class="h-3 w-3" />
+                <X class="h-3 w-3 shrink-0" />
               </button>
             </div>
           {/each}
@@ -182,8 +185,8 @@
       </div>
     {/if}
 
-    <!-- Message personnalisé -->
-    <div>
+    <!-- Message personnalisé : section + filet. -->
+    <div class="border-line border-t pt-4">
       <label class="label" for="invite-message">
         <span class="label-text">Message personnalisé (optionnel)</span>
       </label>

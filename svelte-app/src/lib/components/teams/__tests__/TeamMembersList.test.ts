@@ -150,7 +150,7 @@ describe("TeamMembersList — gestion (owner)", () => {
     const { target } = mountList(OWNER_TEAM);
 
     const pencils = target.querySelectorAll<HTMLButtonElement>(
-      'button[title="Gérer ce membre"]',
+      'button[aria-label="Gérer ce membre"]',
     );
     expect(pencils).toHaveLength(1);
   });
@@ -159,7 +159,7 @@ describe("TeamMembersList — gestion (owner)", () => {
     const { target } = mountList(OWNER_TEAM);
 
     const pencils = target.querySelectorAll<HTMLButtonElement>(
-      'button[title="Gérer ce membre"]',
+      'button[aria-label="Gérer ce membre"]',
     );
     pencils[0].click();
     flushSync();
@@ -176,7 +176,7 @@ describe("TeamMembersList — gestion (owner)", () => {
 
 function confirmLeave(target: HTMLElement): void {
   const leaveButton = target.querySelector<HTMLButtonElement>(
-    'button[title="Quitter l\'équipe"]',
+    'button[aria-label="Quitter l\'équipe"]',
   );
   if (!leaveButton) throw new Error("Bouton Quitter introuvable");
   leaveButton.click();
@@ -231,7 +231,7 @@ describe("TeamMembersList — hors propriétaire", () => {
     const { target } = mountList([ME_MEMBER, MARION]);
 
     expect(
-      target.querySelectorAll('button[title="Gérer ce membre"]'),
+      target.querySelectorAll('button[aria-label="Gérer ce membre"]'),
     ).toHaveLength(0);
   });
 });

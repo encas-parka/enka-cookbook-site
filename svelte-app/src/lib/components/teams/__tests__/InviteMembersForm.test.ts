@@ -136,7 +136,11 @@ describe("InviteMembersForm — constitution de la liste", () => {
       invitedEmails: ["marion@example.test"],
     });
 
-    target.querySelector<HTMLButtonElement>('button[title="Retirer"]')?.click();
+    target
+      .querySelector<HTMLButtonElement>(
+        'button[aria-label="Retirer marion@example.test"]',
+      )
+      ?.click();
     flushSync();
 
     expect(holder.invitedEmails).toEqual([]);

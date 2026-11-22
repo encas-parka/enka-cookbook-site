@@ -45,7 +45,7 @@
   </div>
 
   <!-- Type : sélecteur exclusif -->
-  <Fieldset legend="Type" iconComponent={Package}>
+  <Fieldset bgClass="bg-base-100" legend="Type" iconComponent={Package}>
     <div class="bg-base-100 flex flex-wrap gap-1 rounded-xl p-2 font-semibold">
       <button
         class="btn btn-sm flex-1 {filters.type === '' && 'btn-secondary'}"
@@ -70,7 +70,7 @@
   </Fieldset>
 
   <!-- Affichage : segment exclusif + disponible indépendant -->
-  <Fieldset legend="Affichage" iconComponent={ListFilter}>
+  <Fieldset bgClass="bg-base-100" legend="Affichage" iconComponent={ListFilter}>
     <div class="bg-base-100 flex flex-wrap gap-1 rounded-xl p-2 font-semibold">
       <button
         class="btn btn-sm min-w-fit flex-1 {filters.segment === '' &&

@@ -331,7 +331,7 @@
           label="Ouvrir les réglages de l'événement"
         >
           <div class="space-y-6">
-            <Fieldset legend="Équipes participantes">
+            <Fieldset bgClass="bg-base-100" legend="Équipes participantes">
               {#if teamsStore.myTeams.length > 0}
                 <fieldset class="fieldset mb-6">
                   <legend class="fieldset-legend"
@@ -418,7 +418,7 @@
               {/if}
             </Fieldset>
 
-            <Fieldset legend="Statut de l'événement">
+            <Fieldset bgClass="bg-base-100" legend="Statut de l'événement">
               <div class="space-y-3">
                 <label class="flex cursor-pointer items-center gap-3">
                   <input

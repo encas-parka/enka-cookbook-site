@@ -55,7 +55,7 @@
 
 <div class="bg-base-200 h-full w-full space-y-6">
   <!-- Display Options -->
-  <Fieldset legend="Éléments à afficher">
+  <Fieldset bgClass="bg-base-100" legend="Éléments à afficher">
     <!-- Display Checkbox Component: Date -->
     <div class="flex flex-wrap gap-x-4 gap-y-1">
       <label class="label cursor-pointer justify-start gap-3">
@@ -138,7 +138,7 @@
   </Fieldset>
 
   <!-- Print Options -->
-  <Fieldset legend="Options d'impression">
+  <Fieldset bgClass="bg-base-100" legend="Options d'impression">
     <!-- Page break by category -->
     <div class="mb-4">
       <label class="label cursor-pointer justify-start gap-3">
@@ -180,7 +180,7 @@
     </div>
   </Fieldset>
 
-  <Fieldset legend="Messages personnalisés">
+  <Fieldset bgClass="bg-base-100" legend="Messages personnalisés">
     <fieldset class="fieldset w-full">
       <legend class="fieldset-legend text-xs opacity-60">
         Message en haut de chaque fiche
@@ -211,7 +211,7 @@
   </Fieldset>
 
   <!-- Font Styles -->
-  <Fieldset legend="Personnalisation des textes">
+  <Fieldset bgClass="bg-base-100" legend="Personnalisation des textes">
     <div class="space-y-4">
       <!-- Helper for Font Settings -->
       {#snippet fontSetting(
@@ -382,7 +382,7 @@
   </Fieldset>
 
   <!-- Versions Section -->
-  <Fieldset legend="Mes Versions">
+  <Fieldset bgClass="bg-base-100" legend="Mes Versions">
     <div class="space-y-4">
       <div class="max-h-60 space-y-2 overflow-y-auto pr-1">
         {#if versions.length === 0}

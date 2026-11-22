@@ -58,7 +58,7 @@
     </button>
   </div>
 
-  <Fieldset legend="Statut" iconComponent={CalendarClock}>
+  <Fieldset bgClass="bg-base-100" legend="Statut" iconComponent={CalendarClock}>
     <FilterChips
       ariaLabel="Filtrer par statut"
       items={phaseItems}
@@ -71,7 +71,7 @@
     />
   </Fieldset>
 
-  <Fieldset legend="Responsable" iconComponent={User}>
+  <Fieldset bgClass="bg-base-100" legend="Responsable" iconComponent={User}>
     <CheckboxBadge
       checked={filters.mineOnly}
       label="Mes réservations"
@@ -82,7 +82,7 @@
     />
   </Fieldset>
 
-  <Fieldset legend="Retour" iconComponent={AlertTriangle}>
+  <Fieldset bgClass="bg-base-100" legend="Retour" iconComponent={AlertTriangle}>
     <CheckboxBadge
       checked={filters.withIssuesOnly}
       label="Avec pertes/casses"

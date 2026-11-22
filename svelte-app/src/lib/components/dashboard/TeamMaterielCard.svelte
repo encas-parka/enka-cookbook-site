@@ -123,7 +123,7 @@
 {/snippet}
 
 <div
-  class="bg-base-200 rounded-box max-md:border-line mb-auto flex w-full flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+  class="bg-base-200 rounded-box border-line mb-auto flex w-full flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
   data-section="materiel"
 >
   <h3 class="card-title items-center">
@@ -136,14 +136,14 @@
       class="btn btn-outline btn-primary flex-1"
       href={p(`/dashboard/materiel/${teamId}`)}
     >
-      <NotebookPen class="size-4" />
+      <NotebookPen class="size-4 shrink-0" />
       Inventaire
     </a>
     <a
       class="btn btn-outline btn-primary flex-1"
       href={p(`/dashboard/loans/${teamId}`)}
     >
-      <ScrollText class="size-4" />
+      <ScrollText class="size-4 shrink-0" />
       Réservations
     </a>
   </div>
@@ -165,7 +165,7 @@
     {#if highlights.activeCount > 0}
       <div class="space-y-2">
         <div
-          class="text-base-content/70 text-xs font-semibold tracking-wide uppercase"
+          class="text-base-content/70 text-sm font-semibold tracking-wide uppercase"
         >
           {activeLabel}
         </div>
@@ -189,7 +189,7 @@
 
     {#if highlights.overdueCount > 0}
       <div class="space-y-2">
-        <div class="text-warning text-xs font-semibold tracking-wide uppercase">
+        <div class="text-warning text-sm font-semibold tracking-wide uppercase">
           Sans retour déclaré ({highlights.overdueCount})
         </div>
         {#each highlights.overdue as item (item.loan.id)}

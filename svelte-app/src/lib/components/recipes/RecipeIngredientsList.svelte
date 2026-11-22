@@ -73,6 +73,7 @@
   {#each [...groupedIngredients] as [type, items] (type)}
     {@const typeInfo = getProductTypeInfo(type)}
     <Fieldset
+      bgClass="bg-base-100"
       legend={typeInfo.displayName}
       iconComponent={typeInfo.icon}
       legendFont="font-light"

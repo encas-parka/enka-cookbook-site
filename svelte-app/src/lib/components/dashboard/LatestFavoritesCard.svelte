@@ -38,7 +38,7 @@
 </script>
 
 <div
-  class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+  class="bg-base-200 rounded-box border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
   data-section="favorites"
 >
   <div class="flex items-center justify-between">
@@ -53,7 +53,7 @@
       data-action="view-all-favorites"
     >
       Voir tout
-      <ArrowRight class="size-4" />
+      <ArrowRight class="size-4 shrink-0" />
     </button>
   </div>
 

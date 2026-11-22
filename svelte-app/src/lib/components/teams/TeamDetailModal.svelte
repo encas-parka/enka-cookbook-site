@@ -231,7 +231,7 @@
           class="tab {activeTab === 'members' ? 'tab-active' : ''}"
           onclick={() => (currentTab = "members")}
         >
-          <Users class="mr-1 h-5 w-5" />
+          <Users class="mr-1 h-5 w-5 shrink-0" />
           Membres
           <span class="badge badge-sm badge-secondary ml-1">
             {team.members.length}
@@ -244,7 +244,7 @@
             class="tab {activeTab === 'invitations' ? 'tab-active' : ''}"
             onclick={() => (currentTab = "invitations")}
           >
-            <Mail class="mr-1 h-5 w-5" />
+            <Mail class="mr-1 h-5 w-5 shrink-0" />
             Invitations
           </button>
         {/if}
@@ -254,7 +254,7 @@
           class="tab {activeTab === 'settings' ? 'tab-active' : ''}"
           onclick={() => (currentTab = "settings")}
         >
-          <Settings class="mr-1 h-5 w-5" />
+          <Settings class="mr-1 h-5 w-5 shrink-0" />
           Paramètres
           {#if hasChanges}
             <div class="bg-warning ml-1 h-2 w-2 rounded-full"></div>

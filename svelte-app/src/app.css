@@ -517,13 +517,15 @@
    Indicateur visuel "*" pour les champs obligatoires
    ========================================================================== */
 
-.required::after {
-  content: "*";
-  color: var(--color-primary);
-  margin-left: 0.15em;
-  font-weight: 900;
-  font-size: 0.8rem;
-  font-family: sans-serif;
+@layer components {
+  .required::after {
+    content: "*";
+    color: var(--color-primary);
+    margin-left: 0.15em;
+    font-weight: 900;
+    font-size: 0.8rem;
+    font-family: sans-serif;
+  }
 }
 
 /* ==========================================================================

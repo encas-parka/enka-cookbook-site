@@ -150,7 +150,11 @@
   }
 </script>
 
-<Fieldset iconComponent={GitBranch} legend="Gestion des versions">
+<Fieldset
+  bgClass="bg-inherit"
+  iconComponent={GitBranch}
+  legend="Gestion des versions"
+>
   <div class="space-y-4">
     <!-- Ajouter des variantes -->
     {#if canEdit && availableRecipes.length > 0}

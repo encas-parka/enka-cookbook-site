@@ -78,7 +78,7 @@
      vides parlent (alertes) et le CTA reste accessible quel que soit le
      contenu. -->
 <div
-  class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-4 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+  class="bg-base-200 rounded-box border-line flex flex-col gap-4 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
   data-section="events"
 >
   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -114,7 +114,7 @@
       {/if}
       <a class="btn btn-link btn-sm" href={p("/eventList")}>
         Voir les événements passés
-        <ArrowRight class="ml-2 h-4 w-4" />
+        <ArrowRight class="ml-2 h-4 w-4 shrink-0" />
       </a>
     </div>
   </div>
@@ -164,7 +164,7 @@
 
   <div class="mt-auto flex justify-end">
     <a class="btn btn-primary sm:btn-sm" href={p("/dashboard/eventCreate")}>
-      <Plus class="h-4 w-4" />
+      <Plus class="h-4 w-4 shrink-0" />
       Créer un événement
     </a>
   </div>

@@ -89,7 +89,11 @@
 
   <!-- Catégories -->
   <div class="mb-4">
-    <Fieldset legend="Catégories" iconComponent={UtensilsCrossed}>
+    <Fieldset
+      bgClass="bg-base-100"
+      legend="Catégories"
+      iconComponent={UtensilsCrossed}
+    >
       <div class="flex flex-wrap gap-3">
         {#each availableCategories as category}
           <CheckboxBadge
@@ -105,7 +109,7 @@
 
   <!-- Régimes -->
   <div class="mb-4">
-    <Fieldset legend="Régimes" iconComponent={Salad}>
+    <Fieldset bgClass="bg-base-100" legend="Régimes" iconComponent={Salad}>
       <div class="flex flex-wrap gap-3">
         {#each availableRegimes as regime}
           <CheckboxBadge
@@ -121,7 +125,7 @@
 
   <!-- Ingrédients -->
   <div class="mb-4">
-    <Fieldset legend="Ingrédients" iconComponent={Cookie}>
+    <Fieldset bgClass="bg-base-100" legend="Ingrédients" iconComponent={Cookie}>
       <!-- Input avec autocomplétion -->
       <div class="mb-3">
         <AutocompleteInput
@@ -152,7 +156,7 @@
 
   <!-- Recettes testées -->
   <div class="mb-4">
-    <Fieldset legend="Testé">
+    <Fieldset bgClass="bg-base-100" legend="Testé">
       <div class="bg-base-100 flex gap-1 rounded-xl p-2 font-semibold">
         <button
           class="btn btn-sm flex-1 {filters.testedStatus === 'all' &&
@@ -181,7 +185,7 @@
 
   <!-- Service (Température) -->
   <div class="mb-4">
-    <Fieldset legend="Service" iconComponent={Flame}>
+    <Fieldset bgClass="bg-base-100" legend="Service" iconComponent={Flame}>
       <div class="bg-base-100 flex gap-1 rounded-xl p-2 font-semibold">
         <button
           class="btn btn-sm flex-1 {filters.temperature === '' &&
@@ -210,7 +214,7 @@
 
   <!-- Cuisson -->
   <div class="mb-4">
-    <Fieldset legend="Cuisson" iconComponent={Cloud}>
+    <Fieldset bgClass="bg-base-100" legend="Cuisson" iconComponent={Cloud}>
       <div class="bg-base-100 flex gap-1 rounded-xl p-2 font-semibold">
         <button
           class="btn btn-sm flex-1 {filters.cuisson === '' && 'btn-secondary'}"
@@ -236,7 +240,7 @@
 
   <!-- Saison -->
   <div class="mb-4">
-    <Fieldset legend="Saison" iconComponent={Calendar}>
+    <Fieldset bgClass="bg-base-100" legend="Saison" iconComponent={Calendar}>
       <div
         class="bg-base-100 flex flex-wrap gap-1 rounded-xl p-2 font-semibold"
       >

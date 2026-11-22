@@ -24,6 +24,7 @@
   <!-- Alerte préparation 24h -->
   {#if preparation24h}
     <Fieldset
+      bgClass="bg-base-100"
       legend="Préparation à l'avance"
       iconComponent={CircleAlert}
       legendSize="text-lg"
@@ -38,6 +39,7 @@
 
   <!-- Instructions de préparation -->
   <Fieldset
+    bgClass="bg-base-100"
     legend="Préparation"
     iconComponent={CookingPot}
     legendSize="text-lg"
@@ -51,6 +53,7 @@
   <!-- Astuces -->
   {#if astuces.length > 0}
     <Fieldset
+      bgClass="bg-base-100"
       legend="Astuces"
       iconComponent={Lightbulb}
       legendSize="text-lg"

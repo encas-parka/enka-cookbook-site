@@ -179,7 +179,7 @@
         {#if loading}
           <span class="loading loading-sm loading-spinner"></span>
         {:else}
-          <Plus class="h-5 w-5" />
+          <Plus class="h-5 w-5 shrink-0" />
         {/if}
         Créer l'équipe
       </button>

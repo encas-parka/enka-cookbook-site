@@ -118,9 +118,7 @@
         {@const RoleIcon = getRoleIcon(role)}
         {@const isCurrentUser = member.userId === currentUserId}
 
-        <div
-          class="card border-base-200 bg-base-100 border p-4 transition-shadow hover:shadow-md"
-        >
+        <div class="border-line bg-base-100 rounded-lg border p-4">
           <div class="flex items-center justify-between gap-4">
             <!-- Avatar et infos -->
             <div class="flex flex-1 items-center gap-3">
@@ -156,19 +154,20 @@
             <!-- Badge de rôle + bouton d'édition -->
             <div class="flex items-center gap-2">
               <div class="badge {getRoleBadgeClass(role)} gap-1">
-                <RoleIcon class="h-3 w-3" />
+                <RoleIcon class="h-3 w-3 shrink-0" />
                 {getRoleLabel(role)}
               </div>
 
               {#if canManageMembers && !isCurrentUser}
                 <!-- Bouton de gestion du membre (uniquement pour les owners sur les autres membres) -->
                 <button
-                  class="btn btn-circle btn-ghost btn-sm"
+                  class="btn btn-circle btn-ghost btn-sm tooltip tooltip-left"
                   onclick={() => openManageModal(member)}
                   disabled={loading}
-                  title="Gérer ce membre"
+                  aria-label="Gérer ce membre"
+                  data-tip="Gérer ce membre"
                 >
-                  <Pencil class="h-4 w-4" />
+                  <Pencil class="h-4 w-4 shrink-0" />
                 </button>
               {/if}
             </div>
@@ -178,12 +177,13 @@
               {#if isCurrentUser}
                 <!-- Bouton de désinscription -->
                 <button
-                  class="btn btn-error btn-sm"
+                  class="btn btn-error btn-sm tooltip tooltip-left"
                   onclick={() => (confirmLeaveTeam = true)}
                   disabled={loading}
-                  title="Quitter l'équipe"
+                  aria-label="Quitter l'équipe"
+                  data-tip="Quitter l'équipe"
                 >
-                  <LogOut class="h-4 w-4" />
+                  <LogOut class="h-4 w-4 shrink-0" />
                 </button>
               {/if}
             </div>

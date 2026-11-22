@@ -3,8 +3,9 @@
 
   interface Props {
     legend: string;
+    /** Surface voulue : `bg-base-100` sur panneau `base-200`, `bg-inherit` en séparateur. */
+    bgClass: string;
     children?: () => any;
-    bgClass?: string;
     iconComponent?: Component<{ size?: number; class?: string }>;
     legendSize?: string;
     legendFont?: string;
@@ -19,8 +20,8 @@
   }
   let {
     legend,
+    bgClass,
     children,
-    bgClass = "bg-base-100",
     iconComponent,
     legendSize = "text-base",
     legendFont = "font-medium",

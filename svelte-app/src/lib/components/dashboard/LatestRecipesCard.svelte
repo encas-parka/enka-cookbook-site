@@ -98,7 +98,7 @@
 
 <!-- Section N2 : la carte N1 est portée par DashboardActivityCard. -->
 <div
-  class="bg-base-200 rounded-box max-md:border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4"
+  class="bg-base-200/80 rounded-box border-line flex flex-col gap-3 border-t p-4 max-md:rounded-none max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
   data-section="recipes"
 >
   <div class="flex items-center justify-between">
@@ -113,7 +113,7 @@
       data-action="view-all"
     >
       Voir tout
-      <ArrowRight class="size-4" />
+      <ArrowRight class="size-4 shrink-0" />
     </button>
   </div>
 
@@ -151,7 +151,7 @@
       onclick={createNewRecipe}
       data-action="create"
     >
-      <BookOpen class="mr-2 h-4 w-4" />
+      <BookOpen class="mr-2 h-4 w-4 shrink-0" />
       Créer une recette
     </button>
   </div>

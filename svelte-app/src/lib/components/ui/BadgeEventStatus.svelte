@@ -50,11 +50,11 @@
 
 <div class="badge {size} {badgeConfig.colorClass} gap-2 {className}">
   {#if badgeConfig.icon === CheckCircle2}
-    <CheckCircle2 class="size-4" />
+    <CheckCircle2 class="size-4 shrink-0" />
   {:else if badgeConfig.icon === Clock}
-    <Clock class="size-4" />
+    <Clock class="size-4 shrink-0" />
   {:else}
-    <AlertTriangle class="size-4" />
+    <AlertTriangle class="size-4 shrink-0" />
   {/if}
   {badgeConfig.label}
 </div>

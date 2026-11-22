@@ -126,8 +126,8 @@
 
   <ModalContent>
     <div class="space-y-6">
-      <!-- Sélection du rôle -->
-      <fieldset class="fieldset bg-base-100">
+      <!-- Liste de choix compacte : section + filet, pas une N2 (D1/D3). -->
+      <fieldset class="fieldset bg-inherit">
         <legend class="fieldset-legend">Rôle dans l'équipe</legend>
 
         <div class="space-y-3">
@@ -141,7 +141,7 @@
               disabled={loading}
             />
             <span class="label-text flex flex-1 items-center gap-2">
-              <Users class="h-5 w-5" />
+              <Users class="h-5 w-5 shrink-0" />
               <div>
                 <strong class="block">Membre</strong>
                 <span class="text-xs opacity-70">
@@ -161,7 +161,7 @@
               disabled={loading}
             />
             <span class="label-text flex flex-1 items-center gap-2">
-              <Crown class="text-warning h-5 w-5" />
+              <Crown class="text-warning h-5 w-5 shrink-0" />
               <div>
                 <strong class="block">Admin (Owner)</strong>
                 <span class="text-xs opacity-70">
@@ -181,7 +181,7 @@
               disabled={loading}
             />
             <span class="label-text flex flex-1 items-center gap-2">
-              <UserMinus class="text-error h-5 w-5" />
+              <UserMinus class="text-error h-5 w-5 shrink-0" />
               <div>
                 <strong class="text-error block">Retirer de l'équipe</strong>
                 <span class="text-xs opacity-70">
@@ -196,7 +196,7 @@
       <!-- Alerte de validation -->
       {#if validationError}
         <div class="alert alert-soft alert-warning">
-          <AlertTriangle class="h-5 w-5" />
+          <AlertTriangle class="h-5 w-5 shrink-0" />
           <span class="text-sm">{validationError}</span>
         </div>
       {/if}
@@ -214,7 +214,7 @@
       onclick={handleSubmit}
       disabled={loading || !canSubmit}
     >
-      <Pencil class="h-4 w-4" />
+      <Pencil class="h-4 w-4 shrink-0" />
       Valider
     </button>
   </ModalFooter>

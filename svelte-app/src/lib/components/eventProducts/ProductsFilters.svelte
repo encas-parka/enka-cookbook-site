@@ -99,7 +99,7 @@
   </div>
 
   {#if !productsStore.hasSingleDateEvent}
-    <Fieldset legend="Date incluses" bgClass="bg-base-100">
+    <Fieldset bgClass="bg-base-100" legend="Date incluses">
       <TimelineRange dateStore={productsStore.dateStore} />
 
       {#if productsStore.hasPastDatesInRange}
@@ -221,7 +221,11 @@
 
     <!-- Filtres par type, température, magasin et qui -->
     {#if uniqueProductTypes.length > 0}
-      <Fieldset legend="Types & Température" iconComponent={Thermometer}>
+      <Fieldset
+        bgClass="bg-base-100"
+        legend="Types & Température"
+        iconComponent={Thermometer}
+      >
         <FilterChips
           ariaLabel="Filtrer par type"
           items={productTypeItems}
@@ -309,7 +313,7 @@
       </Fieldset>
     {/if}
     {#if uniqueStores.length > 0}
-      <Fieldset legend="Magasins" iconComponent={Store}>
+      <Fieldset bgClass="bg-base-100" legend="Magasins" iconComponent={Store}>
         <div class="flex flex-wrap items-center gap-2" role="group">
           <div class="join mr-2">
             <button
@@ -350,7 +354,7 @@
     {/if}
 
     {#if uniqueWho.length > 0}
-      <Fieldset legend="Qui" iconComponent={User}>
+      <Fieldset bgClass="bg-base-100" legend="Qui" iconComponent={User}>
         <div class="flex flex-wrap items-center gap-2" role="group">
           <div class="join mr-2">
             <button

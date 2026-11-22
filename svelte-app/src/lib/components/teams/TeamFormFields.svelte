@@ -31,7 +31,7 @@
       les paramètres de l'équipe.
     </div>
   {/if}
-  <!-- Nom de l'équipe -->
+  <!-- Pile de champs indépendants : sections + filets (hybride D1). -->
   <fieldset class="fieldset">
     <legend class="required fieldset-legend">Nom de l'équipe</legend>
     <label class="input">
@@ -51,34 +51,36 @@
     >
   </fieldset>
 
-  <!-- Description -->
-  <fieldset class="fieldset">
-    <legend class="fieldset-legend">Description</legend>
-    <textarea
-      class="textarea w-full"
-      bind:value={description}
-      rows="3"
-      maxlength={descriptionMaxLength}
-      {disabled}></textarea>
-    <span class="fieldset-label text-xs"
-      >{description.length}/{descriptionMaxLength} caractères</span
-    >
-  </fieldset>
+  <div class="border-line border-t pt-4">
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend">Description</legend>
+      <textarea
+        class="textarea w-full"
+        bind:value={description}
+        rows="3"
+        maxlength={descriptionMaxLength}
+        {disabled}></textarea>
+      <span class="fieldset-label text-xs"
+        >{description.length}/{descriptionMaxLength} caractères</span
+      >
+    </fieldset>
+  </div>
 
-  <!-- Ville -->
-  <fieldset class="fieldset">
-    <legend class="fieldset-legend flex items-center gap-1">
-      <Building2 class="h-4 w-4" />
-      Ville
-    </legend>
-    <label class="input">
-      <input
-        type="text"
-        bind:value={city}
-        placeholder="Ex: Paris"
-        maxlength="50"
-        {disabled}
-      />
-    </label>
-  </fieldset>
+  <div class="border-line border-t pt-4">
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend flex items-center gap-1">
+        <Building2 class="h-4 w-4" />
+        Ville
+      </legend>
+      <label class="input">
+        <input
+          type="text"
+          bind:value={city}
+          placeholder="Ex: Paris"
+          maxlength="50"
+          {disabled}
+        />
+      </label>
+    </fieldset>
+  </div>
 </div>

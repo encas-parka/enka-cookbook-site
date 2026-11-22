@@ -42,14 +42,14 @@
       class="btn btn-primary btn-sm"
       onclick={() => navigate("/dashboard/eventCreate")}
     >
-      <Plus class="h-4 w-4" />
+      <Plus class="h-4 w-4 shrink-0" />
       Créer un Événement
     </button>
     <button
       class="btn btn-primary btn-sm"
       onclick={() => navigate("/recipe/new")}
     >
-      <Plus class="h-4 w-4" />
+      <Plus class="h-4 w-4 shrink-0" />
       Créer une Recette
     </button>
   </div>
@@ -99,12 +99,12 @@
             {/snippet}
             {#snippet action()}
               <button
-                class="btn btn-primary btn-sm"
+                class="btn btn-primary btn-sm tooltip tooltip-left"
                 aria-label="Créer un événement"
-                title="Créer un événement"
+                data-tip="Créer un événement"
                 onclick={() => navigate("/dashboard/eventCreate")}
               >
-                <Plus class="size-5" />
+                <Plus class="size-5 shrink-0" />
               </button>
             {/snippet}
           </ActionCard>
@@ -118,12 +118,12 @@
             {/snippet}
             {#snippet action()}
               <button
-                class="btn btn-primary btn-sm"
+                class="btn btn-primary btn-sm tooltip tooltip-left"
                 aria-label="Créer une recette"
-                title="Créer une recette"
+                data-tip="Créer une recette"
                 onclick={() => navigate("/recipe/new")}
               >
-                <Plus class="size-5" />
+                <Plus class="size-5 shrink-0" />
               </button>
             {/snippet}
           </ActionCard>
@@ -137,12 +137,12 @@
             {/snippet}
             {#snippet action()}
               <button
-                class="btn btn-primary btn-sm"
+                class="btn btn-primary btn-sm tooltip tooltip-left"
                 aria-label="Créer une équipe"
-                title="Créer une équipe"
+                data-tip="Créer une équipe"
                 onclick={() => (createModalOpen = true)}
               >
-                <Plus class="size-5" />
+                <Plus class="size-5 shrink-0" />
               </button>
             {/snippet}
           </ActionCard>

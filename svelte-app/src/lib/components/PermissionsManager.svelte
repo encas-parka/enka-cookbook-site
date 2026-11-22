@@ -387,7 +387,7 @@
 </script>
 
 {#if eventId && canEdit}
-  <Fieldset legend="Lien de partage">
+  <Fieldset bgClass="bg-inherit" legend="Lien de partage">
     <div class="alert alert-info alert-soft">
       <div class="text-sm">
         <p>
@@ -444,7 +444,7 @@
   </Fieldset>
 {/if}
 
-<Fieldset legend="Participants">
+<Fieldset bgClass="bg-inherit" legend="Participants">
   <!-- Équipe minimale -->
   <fieldset class="fieldset mb-4">
     {#if editingMinContrib}

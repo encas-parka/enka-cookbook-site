@@ -1,0 +1,846 @@
+ref	source	sourceId	sourceName	state	method	confidence	note	values
+2juq3x	ciqual	11017	Sel blanc alimentaire, non iodé, non fluoré (marin, ignigène ou gemme)	processed	alias	B	variantes iodée/fluorée (11058/11096) équivalentes sur nos champs	
+h3c8al	ciqual	17270	Huile d'olive vierge extra	processed	alias	B	vierge extra par défaut ; huile raffinée non distinguée	
+u2m28w	ciqual	11000	Ail, cru	raw	exact	A		
+rtavky	ciqual	20034	Oignon, cru	raw	exact	A		
+ljzb7j	ciqual	18066	Eau du robinet	unknown	exact	A		
+e4mjd1	ciqual	2028	Jus de citron, pur jus	processed	alias	B		
+u9z2he	ciqual	31016	Sucre blanc	processed	alias	A		
+2av6w8	ciqual	9436	Farine de blé tendre ou froment T55 (pour pains)	processed	alias	B	T55 par défaut ; T45 possible en pâtisserie	
+2pps90	ciqual	11015	Poivre noir, poudre	dry	alias	B	poivre noir moulu par défaut	
+hgfa4e	ciqual	11014	Persil, frais	raw	exact	A	override saltG=0.13 : sel CIQUAL 0,59 g incohérent avec le sodium de la même entrée (51,5 mg → 0,13 g) et avec USDA « Parsley, fresh » (56 mg → 0,14 g) ; valeur dérivée du sodium CIQUAL	
+ibtbnq	ciqual	20276	Tomate ronde, crue	raw	alias	B		
+eouu0v	ciqual	20009	Carotte, crue	raw	exact	A		
+zf3zf8	ciqual	22000	Oeuf cru	raw	exact	A		
+c70jxb	ciqual	17440	Huile de tournesol	processed	exact	A		
+he3u48	ciqual	11042	Cumin, graine	dry	alias	B	moulu ≈ graine	
+fetrpe	ciqual	11094	Coriandre, fraiche	raw	exact	A		
+hlbwfd	ciqual	19693	Dessert au soja, nature, sans sucres ajoutés, non enrichi, fermenté, rayon frais	processed	alias	B		
+lny16c	ciqual	31016	Sucre blanc	processed	exact	A		
+18dy4e	ciqual	4008	Pomme de terre, sans peau, crue	raw	alias	B		
+n85gmi	ciqual	31017	Sucre roux	processed	alias	B		
+9zozfk	ciqual	20020	Courgette, chair et peau, crue	raw	exact	A		
+atccqu	ciqual	17001	Huile végétale (aliment moyen)	processed	exact	A		
+bidsmu	ciqual	11049	Paprika, poudre	dry	exact	A		
+8nbcjp	ciqual	9510	Amidon de maïs ou fécule de maïs	processed	exact	A		
+vgec6e	ciqual	11046	Levure chimique ou poudre à lever	processed	exact	A		
+7sk3a5	ciqual	20053	Aubergine, crue	raw	exact	A		
+2j9y2v	ciqual	11027	Menthe, fraîche	raw	alias	B	usage en bottes → fraîche	
+sk1gbb	ciqual	11025	Cannelle, poudre	dry	exact	A		
+kmq1zb	ciqual	16400	Beurre à 80% MG minimum, doux	processed	exact	A		
+u33083	ciqual	15203	Tahin ou purée de sésame	processed	exact	A		
+eipcl2	ciqual	16080	Matière grasse ou graisse végétale solide (type margarine) pour friture ou graisse à frire	processed	approx	C	CIQUAL n'a que « matière grasse type margarine »	
+5cg0yu	ciqual	13009	Citron, chair sans peau, sans pépins, cru	raw	alias	B		
+jjrwlj	ciqual	11104	Sauce soja, préemballée	processed	exact	A		
+chfwwq	ciqual	11214	Préparation culinaire à base de soja, type "crème de soja"	processed	exact	A		
+rgt7s4	ciqual	11015	Poivre noir, poudre	dry	exact	A		
+l5p1a5	ciqual	20019	Concombre, chair et peau, cru	raw	exact	A		
+doxujz	ciqual	20238	Oignon rouge, cru	raw	exact	A		
+0d1fzw	ciqual	11074	Gingembre, racine fraîche	raw	exact	A		
+1ej217	ciqual	17001	Huile végétale (aliment moyen)	processed	approx	C	huile de friture générique	
+oygozr	ciqual	9520	Farine de riz	processed	exact	A		
+a16yd7	ciqual	11038	Thym, séché	dry	alias	B	usage gr./c. à soupe → séché ; 1 botte isolée	
+ique18	ciqual	11049	Paprika, poudre	dry	approx	C	variante fumée absente de CIQUAL	
+gpeob7	ciqual	18900	Boisson au soja, nature, non enrichie, préemballée	processed	alias	B		
+1e3zhq	ciqual	31074	Chocolat noir 70 % de cacao environ, de dégustation, tablette	processed	approx	B	70 % dégustation ; CIQUAL n'a pas « pâtisser 70 % »	
+bbwo4n	ciqual	11104	Sauce soja, préemballée	processed	approx	C	tamari (sans blé) ≈ sauce soja	
+phv1to	ciqual	31016	Sucre blanc	processed	alias	B	sucre glace = sucre blanc pulvérisé	
+fkftyb	ciqual	11035	Origan, séché	dry	alias	B		
+78fo97	ciqual	20023	Céleri branche, cru	raw	exact	A		
+5c1b20	ciqual	11013	Moutarde	processed	exact	A		
+mck2wl	ciqual	20268	Tomate, double concentré, appertisé	canned	alias	B	double concentré = produit de détail standard	
+g0lph5	ciqual	31008	Miel	processed	exact	A		
+j40pyf				unknown	unmapped	—	mélange d'épices absent de CIQUAL	
+6a8w8k	ciqual	20516	Pois chiche, sec	dry	exact	A		
+m5dxyo	ciqual	12066	Feta, au lait de brebis 70% minimum et lait de chèvre 30% maximum	processed	alias	B		
+6bm4lq	ciqual	16050	Huile ou graisse de coco, vierge	processed	exact	A		
+0zglpj	ciqual	20087	Poivron rouge, cru	raw	exact	A		
+s8j4ff	ciqual	11033	Basilic, frais	raw	exact	A		
+vwdomu	ciqual	20097	Échalote, crue	raw	exact	A		
+7qo3ht	ciqual	11090	Vinaigre de cidre	processed	exact	A	override energyKcal=21 : énergie absente de CIQUAL ; USDA SR Legacy 173469 « Vinegar, cider » : 21 kcal/100 g	
+j84olg	ciqual	11053	Laurier, feuille	dry	exact	A		
+7jceco	ciqual	11005	Curry, poudre	dry	exact	A		
+z8uiyd	ciqual	9545	Farine de maïs	processed	exact	A		
+n818be	ciqual	11065	Vanille, extrait alcoolique	processed	alias	B		
+xdy736	ciqual	18041	Lait de coco	processed	exact	A		
+hzwesd	ciqual	18904	Boisson au riz, nature, préemballée	processed	alias	B		
+y16lzq	ciqual	11027	Menthe, fraîche	raw	exact	A		
+j7as8d	ciqual	11003	Ciboule ou ciboulette, fraîche	raw	alias	B		
+r6792n	ciqual	18100	Cacao, sans sucres ajoutés, poudre soluble	processed	alias	B	poudre soluble non sucrée	
+wwl5vn	ciqual	20507	Pois chiche, bouilli/cuit à l'eau	cooked	exact	A		
+htp5ma	ciqual	11089	Curcuma, poudre	dry	exact	A		
+tmk6ya	ciqual	11041	Bouillon de légumes, déshydraté	dry	alias	B		
+usibcf	ciqual	15005	Noix, cerneau, séchée	dry	exact	A		
+dc8855	ciqual	11042	Cumin, graine	dry	exact	A		
+09bywc	ciqual	20260	Tomate, coulis, appertisé (purée de tomates mi-réduite à 11%)	canned	exact	A		
+nnkg8f	ciqual	11093	Aneth, frais	raw	alias	B	usage en bottes → frais	
+mxub21	ciqual	16402	Beurre à 80% MG, demi-sel	processed	exact	A		
+o627mw	ciqual	9580	Farine de pois chiche	processed	exact	A		
+3ahcls	ciqual	20904	Tofu nature, préemballé	processed	alias	B		
+ruhtax	ciqual	11085	Agar (algue), séché	dry	exact	A		
+ikdk3g	ciqual	18066	Eau du robinet	unknown	approx	C	distillat aromatique ≈ eau, ~0 kcal	
+k6injl	ciqual	11018	Vinaigre	processed	approx	C	vinaigre générique ; vinaigre de riz absent	
+l3esgp	ciqual	11042	Cumin, graine	dry	exact	A		
+dzqmba	ciqual	19860	Yaourt à la grecque nature	processed	alias	B		
+4totf1	ciqual	20059	Épinard, cru	raw	exact	A		
+9yf54l	ciqual	13046	Raisin sec	dry	exact	A		
+vw9d1a	ciqual	18112	Boisson végétale, préemballée (aliment moyen)	processed	alias	B	aliment moyen, végétal non précisé	
+nz839c	ciqual	11074	Gingembre, racine fraîche	raw	exact	A		
+vs2dfm	ciqual	11023	Ail séché, poudre	dry	exact	A		
+6z655r	ciqual	11068	Romarin, frais	raw	alias	B	majorité « unité »/bottes → frais ; séché 11036	
+fuhtcw	ciqual	15000	Amande, avec peau, sans sel ajouté	dry	exact	A		
+rmgr7l	ciqual	15041	Amande, émondée, sans sel ajouté	processed	approx	B	poudre issue d'amandes émondées	
+4be4ic	ciqual	11009	Levure de bière en paillettes	processed	exact	A		
+xkijt9	ciqual	15041	Amande, émondée, sans sel ajouté	processed	approx	B	effilées = amandes émondées	
+cr4kiz	ciqual	31005	Chocolat noir 50 % de cacao environ, tablette	processed	approx	B	50 % par défaut ; 70 % → 31074	
+9vpwp5	ciqual	13005	Banane, chair sans peau, crue	raw	exact	A		
+x286pc	ciqual	19041	Lait demi-écrémé, UHT	processed	alias	A		
+5dwrvm	ciqual	11017	Sel blanc alimentaire, non iodé, non fluoré (marin, ignigène ou gemme)	processed	alias	B		
+fazth1	ciqual	17400	Huile de sésame	processed	exact	A		
+cg3wgm	ciqual	25604	Salade verte, crue, sans assaisonnement	raw	alias	B		
+b2dxf8	ciqual	19646	Fromage blanc, nature, 2-3% MG	processed	alias	B		
+msyocm	ciqual	11048	Noix de muscade	dry	exact	A		
+abl0tz	ciqual	15041	Amande, émondée, sans sel ajouté	processed	approx	B	poudre issue d'amandes émondées	
+1koje1	ciqual	13067	Citron vert ou lime, chair sans peau, sans pépins, cru	raw	exact	A		
+ndu75n	ciqual	4101	Patate douce, crue	raw	exact	A		
+8j3hna	ciqual	16080	Matière grasse ou graisse végétale solide (type margarine) pour friture ou graisse à frire	processed	approx	C	spécial cuisson non couverte	
+zkmmgt	ciqual	31034	Sirop d'érable	processed	exact	A		
+7sc3uw	ciqual	20091	Betterave rouge, crue	raw	exact	A		
+nf05n7	ciqual	11026	Coriandre, graine	dry	alias	B	poudre ≈ graine	
+fnnx13	ciqual	11507	Bicarbonate de soude	processed	exact	A		
+mt22ff	ciqual	11003	Ciboule ou ciboulette, fraîche	raw	exact	A		
+alwx6o	ciqual	11006	Gingembre, poudre	dry	exact	A		
+i6jlwm	ciqual	13039	Pomme, chair et peau, crue	raw	exact	A		
+i7psri	ciqual	20003	Betterave rouge, cuite	cooked	exact	A		
+163u4z	ciqual	13033	Olive verte, en saumure, égouttée	processed	alias	B		
+6kg18g	ciqual	31016	Sucre blanc	processed	exact	A		
+k2uthk	ciqual	20916	Miso	processed	alias	B	miso blanc non distingué	
+6tnb6h	ciqual	19417	Crème 30% MG, fluide, UHT	processed	alias	B	30 % MG fluide = crème liquide entière	
+zb9tj8	ciqual	11046	Levure chimique ou poudre à lever	processed	alias	A		
+92zzps	ciqual	20056	Champignon de Paris ou champignon de couche, cru	raw	exact	A		
+z9plfy	ciqual	15035	Sésame, graine décortiquée	dry	alias	A		
+opblzb	ciqual	9119	Riz thaï ou basmati, cru	dry	exact	A		
+l3fs10	ciqual	20039	Poireau, cru	raw	exact	A		
+gzi2ry	ciqual	2070	Jus d'orange, pur jus	processed	alias	B		
+pbydyr	ciqual	20591	Protéine de soja texturée, réhydratée	processed	approx	C	CIQUAL ne donne que la version réhydratée ; recettes pesées sèches → facteur ~2,5	
+eu7lc6	ciqual	17130	Huile de colza	processed	exact	A		
+qemlqs	ciqual	11091	Vinaigre balsamique	processed	exact	A		
+yh2uod	ciqual	13034	Orange, chair sans peau, sans pépins, crue	raw	exact	A		
+v9qhs9	ciqual	20010	Champignon, tout type, cru	raw	exact	A		
+xo0ibs	ciqual	13000	Abricot, dénoyauté, cru	raw	exact	A		
+yat3fu	ciqual	11094	Coriandre, fraiche	raw	alias	B	usage en bottes → fraîche (type catalogue trompeur)	
+tobtbt	ciqual	13009	Citron, chair sans peau, sans pépins, cru	raw	alias	B		
+7b8r4n	ciqual	20211	Champignon, lentin comestible ou shiitaké, séché	dry	exact	A		
+csxbg6	ciqual	18107	Boisson à l'amande, nature, sans sucres ajoutés, non enrichie, préemballée	processed	alias	B		
+4vxqlr	ciqual	15011	Tournesol, graine	dry	exact	A		
+n1vs7d	ciqual	13043	Pêche, chair et peau, sans noyau, crue	raw	exact	A		
+0lpad0	ciqual	20041	Poivron, vert, jaune ou rouge, cru	raw	exact	A		
+mo4efz	ciqual	15010	Sésame, graine	dry	exact	A		
+57xo8g	ciqual	11041	Bouillon de légumes, déshydraté	dry	approx	C	cube générique ; volaille 11174 possible	
+v212im	ciqual	4000	Tapioca ou perles du Japon, cru	processed	approx	C	tapioca (perles) ≈ fécule de manioc	
+rl1e9p	ciqual	20085	Poivron vert, cru	raw	exact	A		
+a8dxd8	ciqual	11060	Herbes de Provence, séchées	dry	exact	A		
+tgj6gy	ciqual	11000	Ail, cru	raw	alias	A	poids tête via table de conversion (80 g)	
+6m90g7	ciqual	20591	Protéine de soja texturée, réhydratée	processed	approx	C	réhydraté seulement ; recettes en kg sec → facteur ~2,5	
+fmc1dm	ciqual	11088	Poivre de Cayenne ou piment de Cayenne, poudre	dry	approx	C	piment de Cayenne comme proxy	
+0tpvue	ciqual	19584	Mascarpone	processed	exact	A		
+vf8140	ciqual	11507	Bicarbonate de soude	processed	exact	A		
+m6gmgq	ciqual	13009	Citron, chair sans peau, sans pépins, cru	processed	approx	C	citron confit = citron + sel ; sel de saumure non compté	
+0uelc3	ciqual	9100	Riz blanc, cru	dry	exact	A		
+coa5dh	ciqual	15007	Noix de coco, chair, sèche	dry	alias	B		
+73ikep	ciqual	15001	Cacahuète, sans sel ajouté	dry	exact	A		
+9f35oz	ciqual	9380	Sarrasin complet, cru	dry	alias	B	grains complets ; farine possible → 9540	
+1nb85u	ciqual	9520	Farine de riz	processed	alias	A		
+owsv5m	ciqual	20097	Échalote, crue	raw	exact	A		
+f5fy8w	ciqual	20064	Navet, pelé, cru	raw	exact	A		
+mesg7t	ciqual	9900	Vermicelles de riz sèches, crues	dry	alias	B		
+mlukbi	ciqual	20116	Chou blanc, cru	raw	exact	A		
+xdkeh3	ciqual	20260	Tomate, coulis, appertisé (purée de tomates mi-réduite à 11%)	canned	approx	C	produit Mutti non couvert ; coulis 11 % proche	
+xahmrh	ciqual	19593	Yaourt ou lait fermenté, nature	processed	alias	B		
+q33x0k				unknown	unmapped	—	version sans sucre absente ; 15013 sucrée = écart fort	
+azpv5r	ciqual	11075	Cardamome, poudre	dry	exact	A		
+znpoor	ciqual	20501	Haricot blanc, sec	dry	exact	A	achats en kg → sec	
+pr1fiu	ciqual	12120	Parmesan	processed	exact	A		
+3n8509	ciqual	11041	Bouillon de légumes, déshydraté	dry	exact	A		
+nl2s2n	ciqual	20014	Chou rouge, cru	raw	exact	A		
+ks3ocl	ciqual	15202	Beurre de cacahuète ou pâte d'arachide	processed	alias	B		
+ovewgk	ciqual	32140	Flocons d'avoine	dry	exact	A		
+c88lz8	ciqual	11040	Câpres, au vinaigre	processed	exact	C	énergie non renseignée par CIQUAL	
+t2e14k	manual		Lemon grass (citronella), raw — USDA SR Legacy 168573	raw	approx	C	absent de CIQUAL ; composition USDA SR 168573 ; sucres et fibres non renseignés	{"energyKcal":99,"proteinG":1.82,"carbohydrateG":25.3,"sugarsG":null,"fatG":0.49,"saturatedFatG":0.119,"fiberG":null,"saltG":0.015}
+2ej7fi	ciqual	9540	Farine de sarrasin	processed	exact	A		
+v1kli8	ciqual	11000	Ail, cru	raw	exact	A	gousse = ail frais ; même valeur massique	
+crkg3d	ciqual	11026	Coriandre, graine	dry	exact	A		
+dr1py6	ciqual	20525	Haricot rouge, sec	dry	exact	A		
+vk09o5	ciqual	19039	Lait, sans précision sur la teneur en matière grasse, UHT (aliment moyen)	processed	alias	B	lait de vache sans précision de MG → aliment moyen UHT	
+ogtomg	ciqual	20585	Lentille verte, sèche	dry	exact	A		
+dex52s	ciqual	11056	Quatre épices, poudre	dry	exact	A	« mélange 4 épices » = quatre épices	
+15qnl9	ciqual	11021	Moutarde à l'ancienne	processed	exact	A		
+9p3n36	ciqual	13131	Olive noire, à l'huile (à la grecque)	processed	exact	A		
+5k7zz4	ciqual	11088	Poivre de Cayenne ou piment de Cayenne, poudre	dry	approx	C	flocons séchés ≈ poudre de Cayenne ; piquant non couvert	
+dr1bbg	ciqual	20151	Piment, cru	raw	alias	B	variante verte de l'entrée générique crue	
+q6t705	ciqual	19585	Ricotta	processed	exact	C	énergie non renseignée par CIQUAL	
+6izdfu	off	5000169251027	Waitrose — Sumac	dry	alias	B	produit d'épicerie ; sel 3,1 g/100 g possiblement ajouté ; fibres 44,6 g	{"energyKcal":324,"proteinG":3.8,"carbohydrateG":17.6,"sugarsG":1.3,"fatG":16.6,"saturatedFatG":3.9,"fiberG":44.6,"saltG":3.13}
+mkttuh	ciqual	4000	Tapioca ou perles du Japon, cru	dry	exact	A	perles du Japon = tapioca sec	
+judtle	ciqual	5215	Vin blanc sec	processed	alias	B	vin blanc sec par défaut	
+mz93p4	ciqual	21504	Agneau, épaule crue	raw	alias	B	pièce non précisée ; épaule par défaut (plats mijotés)	
+oafcb5	ciqual	20990	Kombu ou kombu japonais (Saccharina japonica), séché ou déshydraté	dry	alias	B	kombu infusé, commercialisé séché ; même entrée que la ref séchée	
+cd0g12	ciqual	20990	Kombu ou kombu japonais (Saccharina japonica), séché ou déshydraté	dry	exact	A		
+b77daa7e0067	ciqual	11025	Cannelle, poudre	dry	alias	B	bâton ≈ poudre (même aliment)	
+i5hlq1	ciqual	24015	Biscuit sec petit beurre	processed	alias	B	Bolacha Maria (commentaire recette) ≈ petit beurre	
+86z19m	ciqual	18003	Café, moulu	processed	exact	A		
+2n9g9t	ciqual	11075	Cardamome, poudre	dry	exact	A		
+hlihcc	ciqual	20202	Champignon noir, séché	dry	exact	A	réhydraté en recette → pesé sec ; énergie, glucides et fibres non renseignés	
+psu3gg	ciqual	7500	Chapelure	processed	exact	A		
+fsz13t	ciqual	31010	Chocolat blanc, tablette	processed	exact	A		
+hz46f4	ciqual	20167	Chou chinois pé-tsaï, cru	raw	alias	B	pé-tsaï par défaut ; pak choï 20340 proche	
+kp0srn	ciqual	32005	Pétales de maïs nature, enrichis en vitamines et minéraux	processed	alias	B	pétales de maïs enrichis (produit standard) ; 32014 non enrichi possible	
+kjh2pu			cumin, piment, sel, poivre	unknown	unmapped	—	mélange libre cumin/piment/sel/poivre, proportions inconnues ; sel ajouté	
+va2wu4	ciqual	11089	Curcuma, poudre	dry	exact	A		
+xqmcoe			curry feuilles	unknown	unmapped	—	feuilles de curry fraîches absentes de CIQUAL ; la poudre de curry est un autre aliment	
+0fc41p	ciqual	13011	Datte, chair et peau, sans noyau, sèche	dry	alias	B	dates du commerce séchées (recettes) ; pF du catalogue = catégorie, pas un état ; 13523 si dates fraîches	
+85cjaf	ciqual	18069	Café, décaféiné, poudre soluble	processed	exact	A		
+ekw33n	ciqual	18046	Eau minérale, embouteillée, gazeuse (aliment moyen)	unknown	exact	A		
+c4z22l	ciqual	20083	Epinard, haché ou purée ou en branches, surgelé, cru	raw	exact	A	surgelé cru ; pF du catalogue trompeur	
+tjrhvg	ciqual	11082	Fleur de sel, non iodée, non fluorée	processed	exact	A	sel marin non iodé ; 94,3 g de sel pour 100 g, énergie et macros nulles	
+0d5y4q	ciqual	12068	Fromage frais ou spécialité fromagère non affinée, nature, à tartiner, en barquette, non allégée en matière grasse	processed	alias	B	fromage frais nature non allégé à tartiner (20,7 % MG, 225 kcal) ; si produit en pot à 8 % type fromage frais nature, 12069 (7,5 % MG, 133 kcal) est plus proche — arbitrage ouvert	
+5le7rm	off	0672531550042	Gomme Xanthane	processed	exact	C	produit OFF sans marque ; 80 g de fibres, énergie d'étiquette 300 kcal ; usage marginal en c. à café	{"energyKcal":300,"proteinG":8,"carbohydrateG":80,"sugarsG":0,"fatG":0,"saturatedFatG":0,"fiberG":80,"saltG":2.5}
+2a0lnj	ciqual	11057	Vanille, gousse	dry	exact	A	CIQUAL ne documente que le sel (0) ; énergie et macros non renseignées	
+iwdje3	ciqual	20503	Haricot rouge, bouilli/cuit à l'eau	cooked	exact	A	cuit à l'eau sans sel ajouté (0,021 g de sel) ; les recettes mesurent des haricots cuits	
+rdw6xn	ciqual	2030	Jus de citron vert, frais	processed	exact	A	pur jus frais	
+wby30p	ciqual	9810	Pâtes sèches, standard, crues	dry	alias	B	feuilles de lasagne = pâtes sèches standard ; les plats préparés 25081 et suivants sont écartés	
+khdlkd	ciqual	20359	Lentille, sèche (aliment moyen)	dry	exact	A	lentilles achetées au kg, donc sèches	
+cl88ye	ciqual	31067	Mélasse de canne	processed	approx	C	proxy : mélasse de canne 300 kcal et 74,7 g de sucres ; mélasse de grenade absente de CIQUAL	
+m5zboz	manual		Graines de moutarde jaunes	dry	approx	C	absentes de CIQUAL ; valeurs de table (USDA) 508 kcal et 36,3 g de lipides, écart variétal possible	{"energyKcal":508,"proteinG":26.1,"carbohydrateG":28.1,"sugarsG":6.8,"fatG":36.3,"saturatedFatG":1.99,"fiberG":12.2,"saltG":0.03}
+l5w2jl	ciqual	31017	Sucre roux	processed	alias	B	muscovado non distingué par CIQUAL ; sucre roux complet proche (393 kcal, 97 g de sucres)	
+7ahzm0	ciqual	13032	Olive noire, en saumure, égouttée	processed	exact	A	olives noires dénoyautées en saumure égouttées ; 1,77 g de sel	
+40wkon	off	3531150000246	Biobleud — Pâte feuilletée sans gluten Bio	processed	exact	B	sans gluten, MG végétale palme/tournesol, ingrédients végétaux donc vegan ; 340 kcal	{"energyKcal":340,"proteinG":1.9,"carbohydrateG":39,"sugarsG":0.2,"fatG":20,"saturatedFatG":9.3,"fiberG":2.4,"saltG":1.2}
+h1levi	ciqual	23420	Pâte feuilletée, matière grasse végétale, crue	processed	alias	B	pâte du commerce à MG végétale ; pur beurre = 23424, écart modéré	
+bdx3gq	ciqual	11088	Poivre de Cayenne ou piment de Cayenne, poudre	dry	approx	C	Cayenne comme proxy ; Espelette est plus doux et moins piquant	
+0p7ynz	ciqual	11049	Paprika, poudre	dry	exact	A	piment doux en poudre = paprika	
+mwavdx	ciqual	20151	Piment, cru	raw	exact	A	piment frais, mesuré à l'unité	
+ftj0mq	ciqual	20169	Tomate, chair, appertisée	canned	alias	B	chair appertisée = pulpe de tomate ; 22,6 kcal, non concentrée	
+mmvfvp	ciqual	15054	Noix de cajou, grillée, sans sel ajouté	processed	alias	B	purée = noix de cajou broyées non salées ; 618 kcal	
+mltl42	ciqual	9610	Semoule de blé dur, crue	dry	exact	A	semoule fine, crue	
+7cflkx	ciqual	31089	Sirop d'agave	processed	exact	C	CIQUAL ne renseigne pas l'énergie ; macros complètes (78 g de glucides, 68 g de sucres)	
+h6thsp	ciqual	24009	Spéculoos	processed	exact	A	spéculoos, produit sec	
+3tifny	ciqual	9900	Vermicelles de riz sèches, crues	dry	exact	A	vermicelles secs, mesurés au kg	
+bjuxby	ciqual	11220	Vinaigre de vin rouge	processed	alias	B	vinaigre de vin rouge comme variante ; vinaigre de vin blanc non distingué	
+w9kkd2	ciqual	13125	Citron, zeste, cru	raw	alias	C	commentaire recette « pas forcément séchés » ; CIQUAL ne donne pas l'énergie du zeste	
+z6747e	ciqual	11032	Basilic, séché	dry	exact	A	basilic sec, mesuré en gr. et c. à café	
+ade8hh	ciqual	24018	Biscuit sec sans gluten, petit beurre	processed	approx	C	biscuit sec sans gluten comme proxy ; version vegan non documentée	
+ix43bo	ciqual	20057	Brocoli, cru	raw	exact	A	brocoli frais	
+pdrpau	ciqual	15053	Cacahuète, grillée, sans sel ajouté	processed	exact	A	grillée sans sel ajouté ; 15002 salée écartée	
+aujuzx	off	3179142064328	Vahiné — Chantifix	processed	exact	B	fixateur de chantilly ; 380 kcal et 63 g de sucres ; 1 sachet environ 5 g	{"energyKcal":380,"proteinG":0.1,"carbohydrateG":93,"sugarsG":63,"fatG":0,"saturatedFatG":0,"fiberG":2.8,"saltG":0.37}
+an841a	ciqual	13067	Citron vert ou lime, chair sans peau, sans pépins, cru	raw	approx	C	combava absent de CIQUAL ; lime chair comme proxy, usage en écorces râpées	
+da93ql	ciqual	12110	Comté	processed	exact	A	comté, fromage à pâte pressée cuite	
+77kyi3	ciqual	11004	Cornichon, au vinaigre	processed	exact	A	conservé au vinaigre ; 1,72 g de sel	
+oa85mx	ciqual	20139	Courge, crue	raw	exact	A	courge générique ; butternut 20128 proche	
+rn44lx	ciqual	13178	Canneberge ou cranberry, séchée, sucrée	dry	exact	A	séchée sucrée, seule forme séchée de CIQUAL ; le sucre ajouté est inclus	
+37gzkn	ciqual	18041	Lait de coco	processed	alias	B	lait de coco à 19,2 % MG, proche de la crème de coco et de même usage culinaire	
+izd01q	ciqual	19410	Crème 30% MG, épaisse, rayon frais	processed	alias	B	crème fraîche épaisse entière, soit 30 % MG minimum	
+nvzduo	ciqual	19417	Crème 30% MG, fluide, UHT	processed	alias	B	crème liquide = crème fluide 30 % ; précédent pilote 6tnb6h	
+aq796v	ciqual	11214	Préparation culinaire à base de soja, type "crème de soja"	processed	alias	B	crème végétale au soja (allergène soja) ; libellé commercial de la crème de soja	
+2mcu30	ciqual	18066	Eau du robinet	unknown	alias	B	glace = eau congelée ; eau du robinet comme proxy	
+ktlybm	ciqual	18066	Eau du robinet	processed	approx	C	eau parfumée à la rose, apports négligeables ; eau du robinet comme proxy	
+mr7sd5	ciqual	13013	Figue, sèche	dry	exact	A		
+02w66c	ciqual	32140	Flocons d'avoine	dry	alias	B	flocons nature ; variante sans gluten certifiée, écart négligeable	
+4stcxn	ciqual	13999	Fruit cru (aliment moyen)	raw	approx	C	mélange de fruits frais (kiwi, ananas, melon, pêche, fraise) ; moyenne CIQUAL	
+equ6wc	ciqual	11074	Gingembre, racine fraîche	raw	approx	C	galanga absent de CIQUAL ; gingembre frais comme proxy	
+oskdzx	ciqual	31027	Fruit confit	processed	approx	C	gingembre confit absent ; fruit confit générique comme proxy, sucre dominant	
+lm7zqh	off	3179142052998	Vahiné — Sirop de glucose	processed	alias	B	glucose de ganache = sirop de glucose ; valeurs étiquette	{"energyKcal":320,"proteinG":0,"carbohydrateG":80,"sugarsG":42,"fatG":0,"saturatedFatG":0,"fiberG":null,"saltG":0.01}
+28jpdi	off	8801052435015	O'Food — Gochujang Brown Rice Red Pepper Paste	processed	approx	C	pâte de piment au riz complet ; sans gluten non certifié (traces de blé possibles), proxy assumé	{"energyKcal":216,"proteinG":3.9,"carbohydrateG":44,"sugarsG":26,"fatG":2.9,"saturatedFatG":0.7,"fiberG":6.67,"saltG":6.1}
+km927d	ciqual	15034	Lin, graine	dry	exact	A		
+g6ngse	ciqual	20511	Haricot blanc, appertisé, égoutté	canned	exact	A	poids égoutté	
+ja17ja	ciqual	16060	Huile ou graisse de coco (coprah), raffinée	processed	alias	B	désodorisée = raffinée ; 100 % lipides	
+3eex0o	ciqual	18899	Boisson à l'avoine, nature, sans sucres ajoutés, non enrichie, préemballée	processed	alias	B	lait d'avoine = boisson à l'avoine nature non sucrée	
+ue125d	ciqual	19050	Lait écrémé, UHT	processed	alias	B	UHT par défaut ; pasteurisé équivalent	
+dbbjuu	ciqual	19023	Lait entier, UHT	processed	alias	B	UHT par défaut ; cru/pasteurisé équivalents	
+toc8a7	ciqual	20535	Lentille corail, sèche	dry	exact	A		
+q936bv	ciqual	11010	Levure de boulanger fraîche	processed	exact	A	usage fraîche (diluée, 53 g) ; levure sèche écartée	
+7qqcwc	ciqual	11010	Levure de boulanger fraîche	processed	exact	A	levure fraîche	
+on84nb	ciqual	13026	Melon cantaloup (par ex.: Charentais), chair sans peau, sans pépins, cru	raw	alias	B	melon courant = cantaloup/Charentais ; variété non précisée	
+uid60d	ciqual	11029	Menthe, séchée	dry	exact	A		
+z8jaad	ciqual	20916	Miso	processed	alias	B	miso générique (base soja/riz) ; variante orge non distinguée	
+5yety4	ciqual	19590	Mozzarella au lait de vache	processed	exact	A	mozzarella standard au lait de vache	
+rxvf6y	ciqual	15007	Noix de coco, chair, sèche	dry	exact	A	noix de coco râpée déshydratée	
+75wo2d	ciqual	13184	Olive (aliment moyen)	processed	exact	A	vertes ou noires, non précisé ; moyenne CIQUAL	
+n8iflg	ciqual	13036	Pastèque, chair sans peau, sans pépins, crue	raw	exact	A		
+7tvtlu	ciqual	23445	Pâte phyllo ou pâte filo, crue	raw	exact	A	feuilles crues	
+x6je0g	ciqual	23445	Pâte phyllo ou pâte filo, crue	raw	exact	A	même produit, mesuré en feuille	
+hlx995	ciqual	9810	Pâtes sèches, standard, crues	dry	alias	B	langue d'oiseau = petite forme de pâte sèche standard	
+9nbd98	ciqual	20034	Oignon, cru	raw	alias	B	petit oignon blanc frais ; oignon cru générique	
+8y3ngp	ciqual	20084	Petits pois, surgelés, crus	raw	exact	A	surgelé cru	
+82a9ot	ciqual	15025	Pignon de pin	dry	exact	A		
+q7adw3	ciqual	15044	Pistache, grillée, sans sel ajouté	dry	alias	B	émondée = décortiquée ; grillée non salée	
+7v72le	ciqual	20515	Pois cassé, sec	dry	exact	A		
+7lakpz	ciqual	11019	Poivre blanc, poudre	dry	exact	A		
+2dirai	ciqual	11015	Poivre noir, poudre	dry	alias	B	graine noire ; poudre comme proxy (même aliment)	
+1r89qf	off	3329487111755	Markal — Protéines de soja petits morceaux	dry	exact	B	produit sec, valeurs étiquette OFF	{"energyKcal":352,"proteinG":50,"carbohydrateG":14,"sugarsG":7.7,"fatG":8,"saturatedFatG":1.2,"fiberG":20,"saltG":0.03}
+kndzid	ciqual	13042	Pruneau, sans noyau, sec	dry	exact	A	fruit sec ; état sec (kg/gr)	
+7dlfuw	off	8056383347395	Purée d'amandes	processed	exact	B	purée 100 % amandes ; valeurs étiquette	{"energyKcal":633,"proteinG":23,"carbohydrateG":7.3,"sugarsG":5.2,"fatG":55,"saturatedFatG":5.1,"fiberG":7.8,"saltG":0.1}
+9d8hxn	ciqual	15203	Tahin ou purée de sésame	processed	alias	B	sésame noir non distingué ; tahin = purée de sésame	
+j1vp47	ciqual	25604	Salade verte, crue, sans assaisonnement	raw	exact	A	variété non précisée	
+yx78ae	ciqual	9610	Semoule de blé dur, crue	dry	exact	A	semoule moyenne, crue	
+znjs35	ciqual	31017	Sucre roux	processed	alias	B	vergeoise = sucre roux de betterave ; sucre blanc écarté	
+xqb8f5	ciqual	20906	Tofu soyeux, préemballé	processed	exact	A		
+o142ng	ciqual	20169	Tomate, chair, appertisée	canned	exact	A	concassée = chair appertisée	
+gnbf8z	ciqual	6254	Boeuf, steak haché 15% MG cru	raw	alias	B	taux de MG non précisé ; 15 % retenu (5 % = 6250)	
+cx8yxn	ciqual	11018	Vinaigre	processed	approx	C	vinaigre de riz noir absent de CIQUAL ; vinaigre générique	
+fqoi4u	ciqual	11220	Vinaigre de vin rouge	processed	alias	B	vinaigre de Xérès = vinaigre de vin ; rouge retenu	
+a73fzw	ciqual	19593	Yaourt ou lait fermenté, nature	processed	alias	B	brassé = yaourt nature, texture non distinguée	
+z6hnb8	ciqual	13125	Citron, zeste, cru	raw	approx	C	zeste d'orange absent ; zeste de citron comme proxy	
+9o3793	ciqual	11015	Poivre noir, poudre	dry	approx	C	baies roses absentes ; poivre noir comme proxy d'épice sèche	
+dkdml5	ciqual	20004	Bette ou blette, côte (sans feuille), crue	raw	approx	C	CIQUAL ne donne que la côte crue ; feuilles exclues	
+7wpsj2	ciqual	15202	Beurre de cacahuète ou pâte d'arachide	processed	exact	A	beurre standard, sucres et sel inclus	
+yc2ncb	ciqual	6231	Boeuf, à bourguignon ou pot-au-feu, cru	raw	exact	A	morceaux à mijoter (commentaire des recettes tajine)	
+nz97kr	ciqual	24430	Biscuit sec aux oeufs à la cuillère (cuiller) ou boudoir	processed	exact	A		
+70v04n	ciqual	6231	Boeuf, à bourguignon ou pot-au-feu, cru	raw	exact	A		
+uja9ip	ciqual	13113	Canneberge ou cranberry, crue	raw	exact	C		
+4iwfdm	ciqual	11088	Poivre de Cayenne ou piment de Cayenne, poudre	dry	approx	C	piment en poudre ; Cayenne comme proxy, piquant non couvert	
+f1xrxx	off	0025583002616	Tofurky — Émincé végétal Sty'e Chorizo	processed	exact	B	émincé végétal façon chorizo ; valeurs étiquette	{"energyKcal":236,"proteinG":14.5,"carbohydrateG":9.1,"sugarsG":1.8,"fatG":16.4,"saturatedFatG":1.8,"fiberG":2,"saltG":1.55}
+yynfo5	ciqual	11052	Clou de girofle	dry	exact	A	poudre	
+dukizx			Colorants alimentaires	unknown	unmapped	—	additifs colorants ; apport nutritionnel non mesuré	
+wz2fkg	ciqual	13212	Compote de pomme, sans précision sur la teneur en sucres ni sur le rayon (aliment moyen)	processed	exact	A	aliment moyen	
+ep9gif	ciqual	20019	Concombre, chair et peau, cru	raw	exact	A	sans traitement = label cultural, pas de variante CIQUAL	
+jf0jf7	ciqual	31024	Confiture de fraise (extra ou classique)	processed	exact	A		
+eaudjn	ciqual	11097	Cornichon, aigre-doux	processed	exact	A		
+tlytgh	ciqual	13178	Canneberge ou cranberry, séchée, sucrée	dry	alias	B	cranberries séchées sucrées (recette : réhydratées)	
+geh6n8	off	3250393072628	Regain — Crème cuisine végétale amande BIO	processed	exact	B	crème végétale à l'amande ; brique 20 cl = 0,2 l de la recette	{"energyKcal":107,"proteinG":1.7,"carbohydrateG":4.3,"sugarsG":2.1,"fatG":9,"saturatedFatG":0.9,"fiberG":1,"saltG":0.05}
+bnmw1o	ciqual	18041	Lait de coco	processed	alias	B	crème de coco ≈ lait de coco 19,2 % MG ; même usage que 37gzkn	
+dau8y8	ciqual	15013	Crème de marron ou confiture de châtaigne, préemballée	processed	exact	A		
+s0sjb1	ciqual	9520	Farine de riz	processed	alias	B	crème de riz = farine de riz précuite	
+k6zm70	ciqual	19417	Crème 30% MG, fluide, UHT	processed	alias	B	crème fleurette = crème liquide 30 %	
+0tlmi4	ciqual	31021	Ecorce d'orange confite	processed	approx	C	seule écorce d'orange de CIQUAL ; confite donc sucrée, usage 1-2 g	
+kt0wyw	ciqual	11092	Estragon, frais	raw	exact	A	bottes = frais	
+civ587	ciqual	9520	Farine de riz	processed	alias	B	riz gluant non distingué	
+mhsals	ciqual	20028	Fenouil, cru	raw	exact	A		
+x7e30y	ciqual	11066	Fenouil, graine	dry	exact	A		
+d5zbfl	ciqual	11077	Fenugrec, graine	dry	alias	B	moulu ≈ graine	
+cydiwr	ciqual	13125	Citron, zeste, cru	raw	approx	C	feuille de combava absente ; zeste de citron comme proxy	
+36uk6j	ciqual	51550	Feuille de brick ou khatfa, préemballée	processed	exact	A	feuille crue, préemballée	
+65cee288c5d4	ciqual	13136	Framboise, surgelée, crue	raw	exact	C		
+u1fypr	ciqual	12775	Mélange de fromages râpés (ex : spécial gratins, spécial pâtes, spécial pizzas…)	processed	exact	A	fromage râpé générique	
+rqmasf	ciqual	13997	Fruits rouges, crus (framboises, fraises, groseilles, cassis)	raw	exact	C		
+ljin96			garam massala	dry	unmapped	—	mélange d'épices absent de CIQUAL ; doublon de 1akmaa	
+1akmaa			Garam Masala	dry	unmapped	—	mélange d'épices absent de CIQUAL ; doublon de ljin96	
+946ddw	off	0778659211114	Be Fresh — Vital Wheat Gluten	processed	exact	B	gluten vital de blé ; 72 g de protéines	{"energyKcal":390,"proteinG":72,"carbohydrateG":16,"sugarsG":2,"fatG":4.5,"saturatedFatG":1,"fiberG":4,"saltG":0.125}
+rv1rfv	off	8801052435015	O'Food — Gochujang Brown Rice Red Pepper Paste	processed	exact	B	même produit que 28jpdi (lot 1)	{"energyKcal":216,"proteinG":3.9,"carbohydrateG":44,"sugarsG":26,"fatG":2.9,"saturatedFatG":0.7,"fiberG":6.67,"saltG":6.1}
+atlkei	ciqual	15010	Sésame, graine	dry	alias	B	noir non distingué ; graine entière	
+pvia1r	ciqual	12113	Gruyère IGP France	processed	exact	A		
+2cnk7l	off	7290000572208	Halva	processed	exact	B	halva nature (sésame) ; valeurs étiquette	{"energyKcal":550,"proteinG":13,"carbohydrateG":51,"sugarsG":24,"fatG":34,"saturatedFatG":8,"fiberG":6,"saltG":0.0725}
+hhkvfo	ciqual	20525	Haricot rouge, sec	dry	approx	C	haricot noir absent ; haricot rouge sec comme proxy	
+mckmta	ciqual	20061	Haricot vert, cru	raw	exact	A		
+4n95t5	ciqual	11112	Harissa (sauce au piment), préemballée	processed	exact	A		
+8d1cfa5bf2ae	ciqual	17040	Huile d'arachide	processed	exact	A		
+1jfxgt	ciqual	17900	Huile d'argan ou d'argane	processed	exact	A		
+r6q0pt	ciqual	2074	Jus de pomme, pur jus	processed	exact	A	pur jus par défaut ; à base de concentré = 2014	
+tkuufn	ciqual	2016	Jus de raisin, pur jus	processed	exact	A		
+ytlacu	ciqual	11008	Ketchup, préemballé	processed	exact	A		
+5dcfzk	ciqual	19027	Lait concentré sucré, entier	processed	exact	A		
+abzedk	ciqual	11010	Levure de boulanger fraîche	processed	exact	A	usage fraîche (naan) ; doublon de q936bv	
+1z66lc	ciqual	11010	Levure de boulanger fraîche	processed	exact	A	levure fraîche	
+effe0c			Liquid smoke	unknown	unmapped	—	arôme de fumée ; composition nutritionnelle non documentée	
+dx4nss	ciqual	20066	Maïs doux, appertisé, égoutté	canned	exact	A		
+mdoij4	ciqual	13025	Mangue, chair sans peau, sans noyau, crue	raw	exact	A		
+ia5a5o	ciqual	31067	Mélasse de canne	processed	approx	C	mélasse de grenade absente ; mélasse de canne comme proxy (précédent cl88ye)	
+ut0l0k	ciqual	15004	Noisette, sans sel ajouté	dry	exact	A		
+5rkq49	ciqual	15054	Noix de cajou, grillée, sans sel ajouté	dry	alias	B	grillée sans sel par défaut ; crue non disponible	
+ul46ke	ciqual	9810	Pâtes sèches, standard, crues	dry	alias	B	nouilles de blé sèches ; sel des ramen non couvert	
+o78frv	ciqual	22000	Oeuf cru	raw	approx	C	oeuf d'autruche absent ; oeuf de poule entier comme proxy	
+q28bck	ciqual	20180	Oignon, séché	dry	alias	B	poudre = oignon séché moulu	
+iu5sb3	ciqual	11033	Basilic, frais	raw	approx	C	origan frais absent (seul séché 11035) ; basilic frais comme proxy d'herbe fraîche	
+d66ur8	ciqual	7002	Pain au levain	processed	exact	A		
+1xyo35	ciqual	7259	Pain pour burger ou hot dog (bun), préemballé	processed	exact	A		
+kg0mr1	ciqual	7200	Pain de mie blanc, préemballé	processed	alias	B	blanc par défaut, complet non distingué	
+drjaa4	ciqual	7130	Pain sans gluten, préemballé	processed	alias	B	rassis = même pain ; humidité plus basse non couverte	
+krizq0	off	8853095005472	Nang Fah — Pandan Leaves Extract	processed	exact	B	extrait de feuilles de pandan ; valeurs quasi nulles	{"energyKcal":4,"proteinG":0.3,"carbohydrateG":0.2,"sugarsG":0,"fatG":0.2,"saturatedFatG":0,"fiberG":0,"saltG":0}
+wkp8a0			papier cuisson	unknown	unmapped	—	matériau non alimentaire ; aucun apport nutritionnel	
+cr4ai3	ciqual	12120	Parmesan	processed	alias	B	Parmigiano Reggiano = parmesan	
+86cony	off	3392590203679	Croustipate — Pâte brisée sans gluten	processed	exact	B	pâte brisée sans gluten du commerce ; valeurs étiquette	{"energyKcal":302,"proteinG":2.1,"carbohydrateG":50.7,"sugarsG":2.5,"fatG":10.1,"saturatedFatG":4.6,"fiberG":9,"saltG":1.425}
+5qtg4a	off	3700019520977	Racines bio — Pâte de curry rouge	processed	exact	B	pâte de curry rouge (brique) ; fibres non renseignées	{"energyKcal":145,"proteinG":4.9,"carbohydrateG":24,"sugarsG":8.9,"fatG":3.2,"saturatedFatG":0,"fiberG":null,"saltG":1.3}
+n2l0fi	off	3531150000246	Biobleud — Pâte feuilletée sans gluten Bio	processed	exact	B	même produit que 40wkon (lot 1) ; doublon de catalogue	{"energyKcal":340,"proteinG":1.9,"carbohydrateG":39,"sugarsG":0.2,"fatG":20,"saturatedFatG":9.3,"fiberG":2.4,"saltG":1.2}
+1fdvtx	ciqual	9810	Pâtes sèches, standard, crues	dry	exact	A		
+51luzk	ciqual	32140	Flocons d'avoine	dry	alias	B	flocons fins = flocons d'avoine	
+8doafu	ciqual	20072	Petits pois, crus	raw	exact	A	pF = frais	
+2s1qoq	ciqual	12068	Fromage frais ou spécialité fromagère non affinée, nature, à tartiner, en barquette, non allégée en matière grasse	processed	alias	B	type Philadelphia, non allégé	
+7fwepk	ciqual	20516	Pois chiche, sec	dry	exact	A		
+93rauy	ciqual	11015	Poivre noir, poudre	dry	approx	C	poivre de Sichuan absent ; poivre noir comme proxy d'épice sèche	
+3bg9f8	ciqual	11015	Poivre noir, poudre	dry	exact	A	poivre noir moulu	
+9rz4sa	ciqual	11015	Poivre noir, poudre	dry	alias	B	en grain ; CIQUAL ne donne que la poudre	
+9xvfud	ciqual	9614	Polenta ou semoule de maïs, précuite, à cuire	dry	exact	A	polenta fine à cuire	
+0g08xt	ciqual	15004	Noisette, sans sel ajouté	dry	alias	B	poudre = noisettes broyées	
+11b1e0	ciqual	36016	Poulet, viande et peau crues	raw	exact	A	volaille entière (unité)	
+31bhpd	ciqual	31052	Praline	processed	alias	B	praline générique = amande enrobée de sucre ; roses de Lyon	
+xm77fg	ciqual	15015	Purée de marrons, appertisée	canned	alias	B	sans sucres ajoutés ; lipides, fibres et sucres non renseignés	
+szk5sw	off	3701091701476	Naturéo — Purée de cacahuètes	processed	exact	B	purée 100 % cacahuètes ; valeurs étiquette	{"energyKcal":613,"proteinG":28,"carbohydrateG":12,"sugarsG":6.7,"fatG":49,"saturatedFatG":7.1,"fiberG":7,"saltG":0.03}
+5xh7vq	ciqual	15044	Pistache, grillée, sans sel ajouté	processed	alias	B	purée = pistaches broyées ; sucre ajouté éventuel non documenté	
+staxxt	ciqual	9340	Quinoa, cru	dry	exact	A		
+csxn1a	ciqual	9340	Quinoa, cru	dry	alias	B	quinoa blanc : variété non distinguée	
+4il0xo	ciqual	20045	Radis rouge, cru	raw	alias	B	radis rose par défaut ; radis noir 20089	
+8f86ou	ciqual	9100	Riz blanc, cru	dry	alias	B	riz pour risotto : riz blanc par défaut	
+6azw4k	ciqual	9100	Riz blanc, cru	dry	alias	B	riz rond = riz blanc à grain court	
+gluv4i	ciqual	9610	Semoule de blé dur, crue	dry	alias	B	grosse semoule : granulation différente	
+1uz8x5	ciqual	15035	Sésame, graine décortiquée	dry	alias	B	sésame blanc = graines décortiquées ; cf. z9plfy	
+h3g82r	ciqual	15010	Sésame, graine	dry	alias	B	sésame doré non décortiqué	
+1yqgar				raw	unmapped	—	shiso (perpilla) absent de CIQUAL ; herbe fraîche en bottes	
+rvgyy5	ciqual	18017	Sirop à diluer, sucré	processed	alias	B	sirop aromatisé non distingué	
+k2rneh	ciqual	18017	Sirop à diluer, sucré	processed	alias	B	sirop aromatisé non distingué	
+s80bet	ciqual	18026	Boisson gazeuse aromatisée, sans fruit, sucrée	processed	alias	B	ginger beer ≈ boisson gazeuse aromatisée sucrée, sans fruit	
+cvd8ul	ciqual	31017	Sucre roux	processed	approx	C	sucre de palme ≈ sucre roux non raffiné	
+7la29q	ciqual	13080	Tamarin, fruit mûr, chair sans peau, avec pépins, cru	processed	approx	C	tamarin liquide (concentré) ≈ chair de tamarin ; dilution non connue	
+giui8l	ciqual	18076	Thé, feuille	dry	alias	B	matcha = feuilles de thé vert broyées ; valeur feuille sèche	
+24z2y0	ciqual	20137	Tomate, pelée, appertisée, au jus, non égouttée	canned	alias	B	conserve générique → tomate pelée au jus, non égouttée	
+egkb0a	ciqual	20172	Tomate cerise, crue	raw	exact	A		
+9fa412				dry	unmapped	—	verveine absente de CIQUAL ; infusion, apport négligeable	
+ruvnjp	ciqual	5214	Vin rouge	processed	exact	A		
+69caiq	ciqual	19860	Yaourt à la grecque nature	processed	exact	A		
+yl86w7	ciqual	19593	Yaourt ou lait fermenté, nature	processed	exact	A		
+t74e8y	ciqual	13001	Abricot, dénoyauté, sec	dry	exact	A		
+rtj08p	ciqual	20987	Nori (Porphyra sp., Pyropia), séchée ou déshydratée	dry	exact	A		
+ffafjo	ciqual	20987	Nori (Porphyra sp., Pyropia), séchée ou déshydratée	dry	exact	A	feuille séchée = nori déshydratée	
+7aceyw	ciqual	13002	Ananas, chair sans peau, cru	raw	exact	A		
+esnwzi	ciqual	11066	Fenouil, graine	dry	approx	C	anis étoilé absent ; fenouil graine comme proxy (apaciacées)	
+t3szad	ciqual	11066	Fenouil, graine	dry	approx	C	anis vert absent ; fenouil graine comme proxy	
+b624uv				processed	unmapped	—	aquafaba (liquide de cuisson de pois chiches) absent de CIQUAL	
+wr5x7u				dry	unmapped	—	asa foetida (résine-épice) absente de CIQUAL ; usage en pincée	
+bl8x51	ciqual	13004	Avocat, chair sans peau, sans noyau, cru	raw	exact	A		
+dar9kl	ciqual	12105	Beaufort	processed	exact	A		
+x0ewxp				raw	unmapped	—	bouquet garni : mélange d'herbes sans proportions, retiré du plat	
+j2l8hj	ciqual	11003	Ciboule ou ciboulette, fraîche	raw	alias	B	cébette ≈ ciboule fraîche ; oignon nouveau cru absent ; doublon de j7as8d	
+wcvin0	ciqual	20211	Champignon, lentin comestible ou shiitaké, séché	dry	alias	B	champignons séchés génériques → shiitaké ; noir 20202 sans valeurs	
+5e0pcl	ciqual	7500	Chapelure	processed	approx	C	chapelure sans gluten ≈ chapelure blé ; farine riz/maïs, écart faible	
+pss0bn	ciqual	18152	Chicorée, poudre soluble	processed	exact	A		
+c45liy	ciqual	31004	Chocolat au lait, tablette	processed	exact	A		
+jrqk2q	ciqual	20069	Chou vert, cru	raw	exact	A		
+nml8fs	ciqual	20016	Chou-fleur, cru	raw	exact	A		
+cabud5	ciqual	20065	Chou-rave, cru	raw	exact	A		
+og3g25	manual		Lemon grass (citronella), raw — USDA SR Legacy 168573	raw	approx	C	absent de CIQUAL ; composition USDA SR 168573 reprise du lot 1 (t2e14k) ; doublon	{"energyKcal":99,"proteinG":1.82,"carbohydrateG":25.3,"sugarsG":null,"fatG":0.49,"saturatedFatG":0.119,"fiberG":null,"saltG":0.015}
+ywjjiv	ciqual	31068	Confiture de myrtille (extra ou classique)	processed	exact	A		
+bvzdfn	ciqual	11026	Coriandre, graine	dry	exact	A		
+hyp3th	ciqual	32014	Pétales de maïs nature, non enrichis en vitamines et minéraux	processed	alias	B	cornflakes sans gluten ≈ pétales de maïs nature ; enrichissement non distingué	
+sip7kr	ciqual	21521	Agneau, côte ou côtelette, crue (aliment moyen)	raw	exact	A		
+l8clfd	ciqual	19417	Crème 30% MG, fluide, UHT	processed	alias	B	« creme » sans précision → crème liquide entière 30 %	
+fxv31x	ciqual	11214	Préparation culinaire à base de soja, type "crème de soja"	processed	exact	A	doublon de chfwwq (pilot)	
+1e8unz	ciqual	19410	Crème 30% MG, épaisse, rayon frais	processed	exact	A		
+82f9hx	ciqual	19417	Crème 30% MG, fluide, UHT	processed	alias	B	crème fleurette ≈ crème 30 % fluide	
+n3rggt	ciqual	19410	Crème 30% MG, épaisse, rayon frais	processed	alias	B	crème fouettée non sucrée = crème 30 % aérée ; chantilly 19420 sucrée écartée (sucre déjà compté)	
+0keyhv	ciqual	23801	Galette de sarrasin, nature, souple (à garnir) préemballée	processed	alias	B	galette de sarrasin nature préemballée	
+vet0jj	ciqual	20916	Miso	processed	approx	C	doenjang (soja fermenté coréen) ≈ miso	
+a3widy	ciqual	36017	Poulet, filet sans peau cru	raw	alias	B	émincés = filet de poulet sans peau en lamelles	
+lwj6za	ciqual	36017	Poulet, filet sans peau cru	raw	alias	B	escalope = filet de poulet sans peau	
+lw52ml	ciqual	18066	Eau du robinet	processed	approx	C	extrait aromatique concentré ; quantité faible, proxy eau	
+d1kcpc	ciqual	18066	Eau du robinet	processed	approx	C	extrait aromatique, quantité au goût ; proxy eau	
+cgk776	ciqual	11050	Estragon, séché	dry	exact	A		
+861x4y	ciqual	9480	Farine d'épeautre (grand épeautre)	processed	exact	A		
+nxk1ar	ciqual	9555	Farine de millet	processed	exact	A		
+c5sgrf	ciqual	9540	Farine de sarrasin	processed	exact	A		
+g56l9d	ciqual	4090	Fécule de pomme de terre	processed	exact	A		
+zq1y8c	ciqual	4000	Tapioca ou perles du Japon, cru	processed	approx	C	fécule de manioc ≈ tapioca (perles)	
+zoxy2t	ciqual	11077	Fenugrec, graine	dry	exact	A		
+9ip91h	ciqual	51550	Feuille de brick ou khatfa, préemballée	processed	alias	B	feuille à samoussa ≈ feuille de brick préemballée ; sel 3,25 g/100 g	
+up1ydm	ciqual	51550	Feuille de brick ou khatfa, préemballée	processed	alias	B	idem ; doublon de 9ip91h (nom à double espace)	
+234nl4	ciqual	9900	Vermicelles de riz sèches, crues	dry	approx	C	galette de riz (banh trang) ≈ vermicelles de riz secs ; pas d'entrée dédiée	
+a8y11s	ciqual	13012	Figue, crue	raw	exact	A		
+onfvly	ciqual	12749	Raclette (fromage)	processed	exact	A		
+9tn9mn				processed	unmapped	—	gomme de guar absente de CIQUAL ; épaississant, quantité négligeable	
+aspkm2	ciqual	12736	Gouda	processed	alias	B	tranche = même fromage	
+p54w0z	ciqual	15064	Courge, graine, séchée	dry	alias	B	citrouille = courge ; graines séchées	
+qzrsoa	ciqual	15064	Courge, graine, séchée	dry	exact	A		
+5muly5				dry	unmapped	—	nigelle absente de CIQUAL ; espèce sans équivalent proche	
+j3mr9h	ciqual	13018	Grenade, chair sans peau, avec pépins, crue	raw	exact	A		
+2y941t	ciqual	20269	Haricot plat, cru	raw	exact	A		
+pxtrie	ciqual	2072	Jus de fruits, pur jus (aliment moyen)	processed	approx	C	jus de fraise absent ; moyenne des purs jus de fruits	
+bppied	ciqual	12303	Fromage fondu en portion (triangle), non enrichi	processed	alias	B	portion triangulaire type Kiri	
+zat1zc	ciqual	19026	Lait concentré sans sucres ajoutés, entier	processed	exact	A		
+enbx1o	ciqual	18112	Boisson végétale, préemballée (aliment moyen)	processed	approx	C	boisson au cajou absente ; moyenne des boissons végétales (protéines surestimées)	
+9uc01w	ciqual	18900	Boisson au soja, nature, non enrichie, préemballée	processed	alias	B	non enrichie par défaut ; doublon de gpeob7 (pilot)	
+l0yikk	ciqual	20171	Laitue romaine, crue	raw	exact	A		
+3wausb	manual		Levain 100 % hydratation (farine T55 + eau) — calcul CIQUAL 9436	processed	approx	C	levain 50 % farine T55 + 50 % eau, calculé depuis CIQUAL 9436 ; fermentation non modélisée	{"energyKcal":175,"proteinG":4.5,"carbohydrateG":36.9,"sugarsG":0.75,"fatG":0.5,"saturatedFatG":0.095,"fiberG":1.6,"saltG":null}
+ec0v6n	ciqual	11045	Levure de boulanger déshydratée	processed	exact	A	levure déshydratée (14 g) ; sans gluten	
+8og464	ciqual	20099	Mâche, crue	raw	exact	A		
+h4obe8	ciqual	1006	Vin doux	processed	approx	C	madère (vin muté) ≈ vin doux ; gelées au madère écartées	
+mwrts8	ciqual	13024	Clémentine ou mandarine, chair sans peau, sans pépins, crue	raw	exact	A		
+dugplg	ciqual	1015	Marsala	processed	alias	B	Marsala retenu ; extrait d'amandes alternatif non modélisé	
+zo92gu	ciqual	11027	Menthe, fraîche	raw	exact	A		
+atl14m	ciqual	20272	Mesclun ou salade, mélange de jeunes pousses	raw	exact	A		
+3zdyyy	ciqual	20916	Miso	processed	exact	A		
+d73rvh	ciqual	26098	Morue, salée, sèche	dry	exact	A	morue salée séchée (commentaire recette) ; dessalage 24-36 h non modélisé → sel surestimé	
+oyjc63	ciqual	9900	Vermicelles de riz sèches, crues	dry	alias	B	nouilles de riz plates ≈ vermicelles secs ; même fécule	
+je0ign	ciqual	11003	Ciboule ou ciboulette, fraîche	raw	alias	B	oignon vert ≈ ciboule fraîche ; doublon de j7as8d / j2l8hj	
+yeske5	ciqual	13032	Olive noire, en saumure, égouttée	processed	exact	A		
+bf44pm	ciqual	13034	Orange, chair sans peau, sans pépins, crue	raw	alias	B	orange non traitée pour le zeste ; chair comptée, zeste négligeable	
+do20ro				raw	unmapped	—	ortie absente de CIQUAL ; légume-feuille sans entrée	
+8w93vx	ciqual	7130	Pain sans gluten, préemballé	processed	alias	B	pain burger sans gluten ≈ pain sans gluten préemballé	
+e7953e50480d	ciqual	7001	Pain blanc (par ex. : baguette, boule…)	processed	exact	A		
+0zasob	ciqual	7001	Pain blanc (par ex. : baguette, boule…)	processed	alias	B	pain burger végétal ≈ pain blanc ; composition spécifique non couverte	
+k8dala	ciqual	7001	Pain blanc (par ex. : baguette, boule…)	processed	alias	B	pain rassis = pain blanc desséché ; humidité moindre	
+7skune	ciqual	13040	Pomelo (dit Pamplemousse), chair sans peau, sans pépins, cru	raw	exact	A		
+e2lpcb	ciqual	9874	Pâtes sèches, sans gluten, crues	dry	exact	A		
+m42cma	ciqual	37001	Pâte à pizza, préemballée, crue	processed	alias	B	pâte à pain (panzerotti) ≈ pâte à pizza crue	
+ykw1im	ciqual	23410	Pâte brisée, matière grasse végétale, préemballée, crue	processed	approx	C	pâte à tarte sans gluten ≈ pâte brisée MG végétale	
+6778796eb8d8	ciqual	15202	Beurre de cacahuète ou pâte d'arachide	processed	exact	A		
+unob4x	ciqual	13011	Datte, chair et peau, sans noyau, sèche	processed	alias	B	pâte = dattes broyées ; eau éventuelle non comptée	
+sfcy1d	ciqual	20088	Poivron rouge, cuit	processed	approx	C	pâte de poivron concentrée ≈ poivron rouge cuit ; énergie et sucres sous-estimés	
+h6bpv4	ciqual	23420	Pâte feuilletée, matière grasse végétale, crue	processed	alias	B	MG végétale par défaut ; pur beurre 23424	
+abcrsf	ciqual	23420	Pâte feuilletée, matière grasse végétale, crue	processed	approx	C	pâte feuilletée sans gluten ≈ pâte feuilletée MG végétale	
+89m8hr	ciqual	9874	Pâtes sèches, sans gluten, crues	dry	exact	A		
+l1e82o	ciqual	11061	Pavot, graine	dry	exact	A		
+w3axo9	ciqual	9874	Pâtes sèches, sans gluten, crues	dry	exact	A		
+61pj6v	ciqual	4000	Tapioca ou perles du Japon, cru	dry	exact	A		
+lz3awd	ciqual	11210	Sauce pesto rosso, préemballée	processed	alias	B	pesto rosso végan ≈ pesto rosso préemballé	
+9qrveq	ciqual	20151	Piment, cru	raw	alias	B	piment frais par défaut ; variété non distinguée	
+smh61n	ciqual	20151	Piment, cru	raw	alias	B	variété non distinguée ; piment frais	
+qqc6u0	ciqual	15044	Pistache, grillée, sans sel ajouté	dry	alias	B	grillée sans sel par défaut ; salée 15009	
+b83ol6	ciqual	13397	Poire, chair, crue (aliment moyen)	raw	exact	A		
+4wi7ja	ciqual	20168	Poivron jaune, cru	raw	exact	A		
+rniow3	ciqual	20085	Poivron vert, cru	raw	alias	B	variété longue non distinguée	
+4wa1jr	ciqual	20183	Graine germée de haricot mungo ou pousse de "soja", crue	raw	exact	A		
+s4vjqq	off	3329487111755	Markal — Protéines de soja petits morceaux	dry	alias	B	calibre gros ; valeurs étiquette OFF du produit Markal petits morceaux	{"energyKcal":352,"proteinG":50,"carbohydrateG":14,"sugarsG":7.7,"fatG":8,"saturatedFatG":1.2,"fiberG":20,"saltG":0.03}
+w78ctq	off	3329487111755	Markal — Protéines de soja petits morceaux	dry	alias	B	calibre moyen ; valeurs étiquette OFF du produit Markal petits morceaux	{"energyKcal":352,"proteinG":50,"carbohydrateG":14,"sugarsG":7.7,"fatG":8,"saturatedFatG":1.2,"fiberG":20,"saltG":0.03}
+veh1lf	ciqual	11306	Ail, rôti/cuit au four	processed	approx	C	ail noir fermenté ≈ ail rôti ; sucres et umami différents	
+uz0zbw	ciqual	20089	Radis noir, cru	raw	exact	A		
+yi8qce	ciqual	11016	Raifort, frais	dry	approx	C	poudre déshydratée ≈ racine fraîche ; énergie sous-estimée	
+n99nt2	ciqual	13395	Raisin cru (aliment moyen)	raw	exact	A		
+f7wbmo	ciqual	13047	Rhubarbe, tige, crue	raw	exact	A		
+ihweq6	ciqual	20200	Laitue iceberg, crue	raw	exact	A		
+kzomvp	ciqual	11112	Harissa (sauce au piment), préemballée	processed	approx	C	sambal oelek ≈ harissa (sauce piment)	
+22uzom	ciqual	11062	Sarriette, séchée	dry	exact	A		
+8u0rev	ciqual	11112	Harissa (sauce au piment), préemballée	processed	approx	C	sauce chipotle ≈ harissa ; note fumée non couverte	
+h138n7	ciqual	11104	Sauce soja, préemballée	processed	alias	B	sauce soja foncée ; 11216 sucrée écartée	
+crbm3g	ciqual	11037	Sauge, séchée	dry	alias	B	usage en gr. → séchée ; fraîche 11069	
+9bdo2l	ciqual	15010	Sésame, graine	dry	alias	B	sésame noir non décortiqué	
+dx771g	ciqual	20916	Miso	processed	alias	B	miso blanc (shiro) ; cf. k2uthk	
+oxiae3	ciqual	11112	Harissa (sauce au piment), préemballée	processed	approx	C	sriracha ≈ harissa ; sucre plus élevé	
+esrux8	ciqual	25591	Galette ou pavé aux lentilles, soja et légumes, préemballé	processed	approx	C	steak de haricots rouges maison ≈ galette lentilles/soja/légumes	
+njgchn	ciqual	31017	Sucre roux	processed	alias	B	sucre complet ≈ sucre roux non raffiné	
+dgwl19	ciqual	31044	Sucre vanillé	processed	exact	A		
+t5cuz3	ciqual	11163	Sauce aigre douce, préemballée	processed	approx	C	sauce aigre-douce en proxy d'un sweet chili ; sucres possiblement sous-estimés	
+49iwdp	off	0011210115224	Tabasco Pepper Sauce	processed	exact	B	absent de CIQUAL ; valeurs étiquette Tabasco original	{"energyKcal":16,"proteinG":0.95,"carbohydrateG":1.55,"sugarsG":1.1,"fatG":0.64,"saturatedFatG":0.2,"fiberG":1.3,"saltG":1.67}
+77ypth	ciqual	13080	Tamarin, fruit mûr, chair sans peau, avec pépins, cru	raw	alias	C	pâte non sucrée = pulpe de tamarin ; énergie non renseignée par CIQUAL	
+89945bda5f0b	ciqual	11054	Mayonnaise (70% MG min.), préemballée	processed	approx	C	mayonnaise végétale sans œuf ; proxy mayonnaise classique	
+i5h52h	ciqual	9902	Vermicelles de soja sèches, crues	dry	exact	A		
+86m6ez	ciqual	11110	Sauce vinaigrette (50 à 75% d'huile), préemballée	processed	alias	B	vinaigrette générique, référence préemballée ; recette au goût	
+0d5qub	ciqual	19693	Dessert au soja, nature, sans sucres ajoutés, non enrichi, fermenté, rayon frais	processed	alias	B	yaourt de soja = dessert fermenté au soja ; entrée nature non sucrée	
+cq437o	ciqual	19882	Yaourt au lait de brebis, nature, 6% MG environ	processed	alias	B	brebis nature entier ; variante 3% MG = 19554	
+qiji6w	ciqual	20929	Dessert au soja, rayon frais (aliment moyen)	processed	approx	C	base végétale non précisée ; moyenne des desserts au soja	
+wxocup			Zaatar (zathar)	unknown	unmapped	—	mélange thym/sésame/sumac absent de CIQUAL ; aucun proxy acceptable	
+eyaozj	ciqual	13113	Canneberge ou cranberry, crue	raw	alias	C	airelle assimilée à la canneberge ; énergie non renseignée par CIQUAL	
+m8rseq	ciqual	20999	Wakamé atlantique (Alaria esculenta), séché ou déshydraté	dry	exact	A		
+juv4ip	ciqual	15000	Amande, avec peau, sans sel ajouté	dry	exact	A	amande sèche non salée, avec peau ; doublon catalogue avec fuhtcw	
+ux53yb	ciqual	13716	Ananas au jus d'ananas, appertisé, égoutté	canned	alias	B	conserve non précisée (jus ou sirop) ; au jus égoutté retenu	
+zgfqat	ciqual	8500	Andouille	processed	exact	A	charcuterie cuite, prête à consommer	
+f7dxsh	ciqual	8550	Andouillette, à cuire	processed	exact	A	produit à cuire, mesuré avant cuisson	
+1g26bd	ciqual	27016	Anguille, crue	raw	exact	A		
+uwpe3a	ciqual	20052	Artichaut, cru	raw	exact	A		
+3ltjuq	ciqual	20282	Asperge, blanche ou violette, pelée, crue	raw	exact	A		
+j8bbik	ciqual	20279	Asperge, verte, crue	raw	exact	A		
+wb086z	off	3073780828628	Mini Babybel Original	processed	exact	B	produit de marque ; valeurs étiquette Mini Babybel Original	{"energyKcal":295,"proteinG":22,"carbohydrateG":0.01,"sugarsG":0.01,"fatG":23,"saturatedFatG":15.5,"fiberG":null,"saltG":1.7}
+mv18mg	ciqual	28502	Poitrine de porc en salaison, fumée, crue	processed	alias	B	bacon = poitrine fumée ; Filet de bacon (28727) est un autre morceau	
+ad1kwx	ciqual	13089	Banane, chair sans peau, sèche	dry	exact	A		
+b7eftl	ciqual	26072	Bar commun ou loup, cru	raw	exact	A	bar européen (loup), pas le bar rayé d'Amérique	
+7buymk	ciqual	26018	Lotte ou baudroie, crue	raw	exact	A		
+zuwedv	ciqual	6212	Boeuf, bavette d'aloyau crue	raw	alias	B	seule bavette CIQUAL, d'aloyau ; flanchet non couvert	
+m62ark	ciqual	14006	Cerf, viande crue	raw	alias	B	biche = femelle du cerf	
+oe4cqe	ciqual	6201	Boeuf, steak ou bifteck cru	raw	exact	A		
+ppk4ed	ciqual	10000	Bigorneau, cuit	cooked	approx	C	entrée crue incomplète (10074 : lipides seuls) ; valeurs cuites retenues	
+02a93f	ciqual	23050	Biscuit de Savoie	processed	exact	A	sucres non renseignés par CIQUAL	
+ywsa1s	ciqual	36017	Poulet, filet sans peau cru	raw	exact	A	blanc = filet de poulet sans peau	
+wsjxq7	ciqual	9060	Blé dur complet, cru	dry	alias	B	pas d'entrée blé tendre en grain ; blé dur complet cru en proxy	
+zin8ws	ciqual	12520	Fromage bleu au lait de vache, non allégé en matière grasse	processed	alias	B	bleu générique au lait de vache, non allégé	
+70q6zb	ciqual	8801	Boudin blanc, à cuire	processed	exact	A	produit à cuire	
+442u8i	ciqual	8703	Boudin noir, à cuire	processed	exact	A	produit à cuire	
+s0hv5y	ciqual	9690	Boulgour de blé, cru	dry	exact	A	boulgour fin = boulgour sec	
+gjww01			Brie-Beaufort	unknown	unmapped	—	entrée composite Brie-Beaufort ; deux fromages distincts, aucun mapping unique ; Beaufort existe en dar9kl	
+5jguvn	ciqual	27011	Brochet, cru	raw	exact	A		
+91je3t	ciqual	10019	Bulot ou buccin, cru	raw	exact	A		
+ngl32x	ciqual	26043	Cabillaud, cru	raw	exact	A		
+279ad0	ciqual	36100	Caille, viande et peau crues	raw	exact	A	caille entière, viande et peau	
+cxldjv	ciqual	10001	Calmar ou calamar ou encornet, cru	raw	exact	A		
+2soph2	ciqual	12001	Camembert, sans précision sur le type de lait (pasteurisé ou cru)	processed	exact	A	type de lait non précisé ; entrée générique	
+5yclak	ciqual	36201	Canard, viande crue	raw	exact	A		
+chmx44	ciqual	12724	Cantal	processed	exact	A		
+8a5efa	ciqual	20009	Carotte, crue	raw	exact	A		
+yb5s26	ciqual	27003	Carpe,  élevage, crue	raw	exact	A		
+110zbn	ciqual	26055	Carrelet ou plie ou plie commune, cru	raw	exact	A		
+un0thk	ciqual	13007	Cassis, cru	raw	exact	A		
+gk7kod	ciqual	31017	Sucre roux	processed	alias	B	cassonade = sucre roux ; vergeoise non distinguée	
+pi7nqu	ciqual	20163	Chicorée verte, crue	raw	approx	C	catalonia (chicorée italienne) absente de CIQUAL ; chicorée verte crue en proxy	
+82dmku	ciqual	20034	Oignon, cru	raw	alias	B	cébette = oignon frais ; l'entrée cébette de CIQUAL (20323) est cuite	
+qagkr3	ciqual	20023	Céleri branche, cru	raw	alias	B	céleri branche par défaut ; le céleri-rave a sa propre ref	
+2145vg	ciqual	20055	Céleri-rave, cru	raw	exact	A		
+uak5z9	ciqual	10999	Cerfeuil, séché	dry	alias	B	type epices sans pF → séché ; l'entrée fraîche 11002 est écartée	
+2f2o9o	ciqual	13008	Ceriser, chair et peau, sans noyau, crue	raw	exact	A	libellé source « Ceriser » (coquille) ; entrée générique	
+dzwb3b	ciqual	13714	Abricot au sirop, appertisé, égoutté	canned	approx	C	pas de cerise au sirop dans CIQUAL ; abricot au sirop égoutté en proxy	
+04loak	ciqual	13110	Griotte, crue	raw	exact	C	énergie non renseignée par CIQUAL, dérivée Atwater	
+xm058a	ciqual	13110	Griotte, crue	raw	exact	C	doublon catalogue mal typé (voir découverte) ; mêmes valeurs que 04loak	
+ufwzvi	ciqual	30730	Cervelas	processed	exact	A		
+70y1z0	ciqual	40006	Cervelle, veau, crue	raw	alias	B	espèce non précisée ; veau par défaut, porc et agneau proches	
+xpw7ri	ciqual	30050	Chair à saucisse crue	processed	exact	A		
+ir893w	ciqual	20011	Champignon, tout type, appertisé, égoutté	canned	exact	A		
+whpsd8	ciqual	20228	Champignon de Paris ou champignon de couche, surgelé, cru	raw	exact	A	surgelé cru	
+laq4wn	ciqual	12726	Cheddar	processed	exact	A		
+upmilx	ciqual	14005	Chevreuil, viande crue	raw	exact	A		
+8kw83v	ciqual	18100	Cacao, sans sucres ajoutés, poudre soluble	processed	alias	B	chocolat amer en poudre = cacao non sucré	
+h58dek	ciqual	31084	Chocolat au lait fourré au praliné, tablette	processed	alias	B	praliné au lait par défaut ; noir 31080 équivalent	
+dsiv59	ciqual	30315	Chorizo	processed	exact	A		
+asdz59	ciqual	20058	Chou de Bruxelles, cru	raw	exact	A		
+2hh55e	ciqual	20218	Chou frisé, cru	raw	exact	A		
+xdl5a1	ciqual	20280	Chou romanesco ou brocoli à pomme, cru	raw	exact	A		
+dd3zbj	ciqual	20167	Chou chinois pé-tsaï, cru	raw	alias	B	pé-tsaï par défaut ; pak choï 20340 variante	
+z7il6a	ciqual	20057	Brocoli, cru	raw	approx	C	cima di rapa absente de CIQUAL ; brocoli cru en proxy (même famille)	
+sapd2n	ciqual	20166	Citrouille, chair sans peau, crue	raw	exact	A		
+ludsgj	ciqual	13024	Clémentine ou mandarine, chair sans peau, sans pépins, crue	raw	exact	A		
+rk54ar	ciqual	11052	Clou de girofle	dry	exact	A		
+pny4sg	ciqual	40052	Coeur, boeuf, cru	raw	alias	B	espèce non précisée ; boeuf par défaut	
+go4nam	ciqual	13010	Coing, cru	raw	exact	A		
+dmlfsq	ciqual	26129	Lieu jaune ou colin, cru	raw	alias	B	colin = lieu jaune ; lieu noir et colin d'Alaska non distingués	
+8bssc5	ciqual	21514	Agneau, collier cru	raw	exact	A		
+i7dbn1	ciqual	6590	Veau, collier cru	raw	exact	A		
+3siurf				unknown	unmapped	—	additif sans apport nutritionnel documenté ; absent de CIQUAL	
+68uuc3	ciqual	28850	Coppa	processed	exact	A		
+vfk7w4			Coque, cuite	unknown	unmapped	—	seule entrée CIQUAL cuite (10034, sel 0,96 g/100 g) ; règle « entrée cuite avec sel ajouté jamais utilisée » ; aucune entrée crue	
+p200bb	ciqual	11004	Cornichon, au vinaigre	processed	exact	A		
+o2eixm	ciqual	6510	Veau, côte crue	raw	exact	A		
+ip42wi	ciqual	28302	Porc, échine crue	raw	alias	B	côte échine = coupe dans l'échine ; pas d'entrée dédiée	
+b8axth	ciqual	28100	Porc, côte crue	raw	alias	B	côte première = côte de porc ; découpe non distinguée	
+q890ia	ciqual	21500	Agneau, côtelette crue	raw	exact	A		
+8ctt74	ciqual	28100	Porc, côte crue	raw	alias	B	côtelette de porc ≈ côte crue ; pas d'entrée côtelette porc	
+n8zdhc	ciqual	20138	Courge butternut (doubeurre), chair sans peau, crue	raw	exact	A		
+f9hmrv	ciqual	9614	Polenta ou semoule de maïs, précuite, à cuire	dry	approx	C	couscous maïs-riz : proxy semoule de maïs précuite, sans blé	
+xjwtly	ciqual	10039	Crabe, cru	raw	exact	A		
+lk4tk0	ciqual	19420	Crème chantilly, sous pression, UHT	processed	exact	A		
+xc0m2b	ciqual	9550	Farine d'orge	processed	alias	B	crème d'orge = farine d'orge fine ; pas d'entrée dédiée	
+turz3b	ciqual	19417	Crème 30% MG, fluide, UHT	processed	alias	B	crème fouettée non sucrée ≈ crème fluide 30% ; chantilly sucrée 19420 écartée	
+aq6040	ciqual	39515	Glace ou crème glacée, en bac	processed	exact	A		
+ydouo9	ciqual	39527	Glace ou crème glacée, bac ou pot (aliment moyen)	processed	approx	C	parfum chocolat non distingué par CIQUAL ; moyenne bac/pot	
+yyo2yt	ciqual	39527	Glace ou crème glacée, bac ou pot (aliment moyen)	processed	approx	C	parfum fraise non distingué par CIQUAL ; moyenne bac/pot	
+xssjj3	ciqual	39527	Glace ou crème glacée, bac ou pot (aliment moyen)	processed	approx	C	parfum vanille non distingué par CIQUAL ; moyenne bac/pot	
+niic2i	ciqual	10021	Crevette, crue	raw	exact	A		
+q6h1hp	ciqual	36307	Dinde, cuisse, viande crue	raw	exact	A		
+xavxvy	ciqual	36024	Poulet, cuisse, viande crue	raw	exact	A		
+0cng0w	ciqual	19624	Yaourt ou lait fermenté, nature ou aux fruits (aliment moyen)	processed	approx	C	nom catalogue tronqué « dessert ya » ; moyenne nature/aux fruits	
+d0ba1k	ciqual	36301	Dinde, viande crue	raw	alias	B	dindonneau = jeune dinde ; pas d'entrée dédiée	
+qf8h6r	ciqual	26080	Dorade royale ou daurade ou vraie daurade, sauvage, crue	raw	alias	B	royale sauvage par défaut ; élevage 26088 plus grasse	
+x8bakh	ciqual	18011	Eau de coco	unknown	exact	A		
+44eutn	ciqual	28302	Porc, échine crue	raw	exact	A		
+7l4sfz	ciqual	12729	Edam	processed	exact	A		
+7sejg1	ciqual	26122	Églefin, cru	raw	exact	A		
+36vcgl	ciqual	12115	Emmental ou emmenthal	processed	exact	A		
+u21jed	ciqual	20026	Endive, crue	raw	exact	A		
+nlcs1b	ciqual	6103	Boeuf, entrecôte crue	raw	exact	A		
+9j4s8v	ciqual	21504	Agneau, épaule crue	raw	exact	A		
+l5wy0o	ciqual	6560	Veau, épaule crue	raw	exact	A		
+aqc9d4	ciqual	28010	Porc, épaule cuite	cooked	alias	B	épaule cuite générique non dégraissée ; variantes 28911/28924 écartées (sel ajouté 2,3–2,8 g)	
+4qtoii	ciqual	26083	Éperlan, cru	raw	exact	A		
+blwjma	ciqual	6521	Veau, escalope crue	raw	exact	A		
+e22a1q	ciqual	36304	Dinde, escalope crue	raw	exact	A		
+c2awx6	ciqual	26082	Espadon, cru	raw	exact	A		
+fv4y9f	ciqual	36401	Faisan, viande crue	raw	exact	A		
+5dztep	ciqual	15041	Amande, émondée, sans sel ajouté	processed	approx	B	farine issue d'amandes émondées ; doublon de « Poudre d'amande » (découverte)	
+0qfm7z	ciqual	9345	Amarante, crue	processed	approx	C	farine non distinguée par CIQUAL ; grain d'amarante en proxy	
+ab50bc	ciqual	9310	Avoine, crue	processed	approx	C	farine non distinguée par CIQUAL ; grain d'avoine en proxy	
+fqilxx	ciqual	9550	Farine d'orge	processed	exact	A		
+lhdqvi	ciqual	9570	Farine de châtaigne	processed	exact	A		
+210swc	off	8586018955928	Kokosová múka BIO	processed	alias	B	farine de coco dégraissée ; valeurs étiquette OFF	{"energyKcal":376,"proteinG":20.5,"carbohydrateG":19.5,"sugarsG":17,"fatG":14,"saturatedFatG":13.3,"fiberG":45,"saltG":0.08}
+w9cfv1	ciqual	9003	Blé de Khorasan, cru	processed	approx	C	kamut = blé de Khorasan ; farine non distinguée	
+aau6r8	ciqual	20359	Lentille, sèche (aliment moyen)	processed	approx	C	farine non distinguée ; lentille sèche en proxy	
+xfon4f	ciqual	9340	Quinoa, cru	processed	approx	C	farine non distinguée ; quinoa cru en proxy	
+5ryt7y	ciqual	9533	Farine de seigle T130	processed	alias	B	T130 retenu ; T85 9532, T170 9530	
+p4tg0v	ciqual	20915	Farine de soja complète	processed	exact	A		
+j6m21g	ciqual	6111	Boeuf, faux-filet cru	raw	exact	A		
+u1ctdb	ciqual	11007	Gélatine, sèche	dry	exact	A	feuille = gélatine sèche	
+r7zz4s	ciqual	20518	Fève, sèche	dry	exact	A	nom du catalogue à corriger en « Fèves » (découverte)	
+bewdsh	ciqual	6530	Veau, filet cru	raw	exact	A		
+ipfqx8	ciqual	36800	Autruche, viande crue	raw	alias	B	découpe (filet) non distinguée par CIQUAL	
+63dvqz	ciqual	28204	Porc, filet mignon cru	raw	exact	A		
+zrixbv	ciqual	6122	Boeuf, plat de côtes cru	raw	approx	C	flanchet absent de CIQUAL ; plat de côtes (même région, mijoté) en proxy	
+ucayk1	ciqual	26009	Flétan de l'Atlantique ou flétan, cru	raw	exact	A		
+kmwg8w	ciqual	40106	Foie, veau, cru	raw	alias	B	foie de veau par défaut ; génisse 40104, volaille 40108	
+lmav2h	ciqual	8331	Foie gras, canard, bloc (aliment moyen)	processed	approx	B	ref « charcuterie » sans précision ; entrée crue écartée (état et sel 0,52 incohérent avec le sodium), bloc cuit moyen retenu	
+ta6o8n	ciqual	12522	Fourme d'Ambert	processed	exact	A		
+57f42g	ciqual	13014	Fraise, crue	raw	exact	A		
+m1hioo	ciqual	13014	Fraise, crue	raw	alias	B	fraise des bois non distinguée ; fraise cultivée	
+s8kuh9	ciqual	13015	Framboise, crue	raw	exact	A		
+cnhs2e	ciqual	12805	Fromage de chèvre frais, type palet, crottin ou bûchette	processed	exact	A		
+84w3ha	ciqual	13016	Fruit de la passion ou maracudja, chair sans peau, avec pépins, cru	raw	exact	A		
+0u1nxk	ciqual	13021	Kiwi, chair sans peau, avec pépins, cru	raw	approx	C	fruit du dragon absent de CIQUAL ; kiwi en proxy (énergie et glucides proches)	
+j02oky	ciqual	11006	Gingembre, poudre	dry	approx	C	galanga séché absent de CIQUAL ; gingembre en poudre en proxy	
+oyfglz			Genévrier	dry	unmapped	—	baies de genièvre absentes de CIQUAL ; aucun proxy acceptable	
+mt0iyq	ciqual	21502	Agneau, gigot cru	raw	exact	A		
+qikzlk	ciqual	12736	Gouda	processed	exact	A		
+obd7fb	ciqual	11042	Cumin, graine	dry	approx	C	graine de nigelle (cumin noir) absente de CIQUAL ; cumin en graine en proxy	
+3h1ucp	ciqual	13019	Groseille, crue	raw	exact	A		
+sg5bm9	ciqual	25620	Guacamole, préemballé	processed	exact	A		
+titfjt	ciqual	6131	Boeuf, hampe grillée/poêlée	cooked	exact	A		
+o483rs	ciqual	26011	Hareng, cru	raw	exact	A		
+ufj8fy	ciqual	20195	Haricot beurre, cru	raw	exact	A		
+tnlr3b	ciqual	10010	Homard, cru	raw	exact	A		
+kpwakb	ciqual	17850	Huile de chanvre	processed	exact	A		
+ypd41e	ciqual	17180	Huile de lin	processed	exact	A		
+yff0vs	ciqual	17210	Huile de noisette	processed	exact	A		
+rfa985	ciqual	17220	Huile de noix	processed	exact	A		
+1f2yje	ciqual	17350	Huile de pépins de raisin	processed	approx	C	huile de pépins de courge absente de CIQUAL ; pépins de raisin en proxy	
+bwjxy3	ciqual	17350	Huile de pépins de raisin	processed	exact	A		
+lgcsqd	ciqual	10011	Huître, sans précision, crue	raw	exact	A	nom du catalogue à corriger en « Huître » (découverte)	
+j6ngb8	ciqual	28900	Jambon cuit, supérieur	processed	alias	B	jambon blanc = jambon cuit supérieur	
+np0cbk	ciqual	28800	Jambon cru	processed	exact	A		
+h32yhh	ciqual	28811	Jambon de Bayonne	processed	exact	A		
+ich6gs	ciqual	28964	Jambon de dinde ou blanc de dinde en tranche	processed	exact	A		
+hok8fa	ciqual	28960	Jambonneau, cuit	processed	exact	A		
+2ofoh1	ciqual	6583	Veau, jarret cru	raw	exact	A		
+b3wxxe	ciqual	6002	Boeuf, épaule crue	raw	approx	C	jarret 6150 sans composition CIQUAL ; épaule (pot-au-feu) en proxy	
+xfx455	ciqual	2381	Jus de canneberge ou cranberry	processed	exact	A	protéines non renseignées par CIQUAL	
+0iywi5	ciqual	2072	Jus de fruits, pur jus (aliment moyen)	processed	approx	C	jus de cerise absent de CIQUAL ; moyenne des purs jus en proxy	
+ldfjmr	ciqual	2004	Jus de fruits (aliment moyen)	processed	exact	A	aliment moyen	
+rjm0v6	ciqual	2367	Nectar de goyave	processed	approx	C	jus de goyave absent de CIQUAL ; nectar en proxy (sucres ajoutés possibles) ; nom du catalogue à corriger	
+k3bg0l	ciqual	2054	Nectar de poire	processed	approx	C	pur jus de poire absent de CIQUAL ; nectar en proxy (sucres ajoutés possibles)	
+yi3hj9	ciqual	2053	Jus de tomate, pur jus (aliment moyen)	processed	exact	A	variantes salées 2026/2032 écartées	
+1c03zm	ciqual	13066	Kaki, chair et peau, cru	raw	exact	A		
+j6ze18	ciqual	13021	Kiwi, chair sans peau, avec pépins, cru	raw	exact	A		
+cc8tfg	ciqual	13549	Kumquat, chair et peau, sans pépin, cru	raw	exact	C	énergie non renseignée par CIQUAL ; macros complètes	
+pvc3gi	ciqual	19202	Lait de chèvre, entier, cru	raw	alias	B	entier cru retenu (pF) ; UHT 19200	
+v08e8s	ciqual	18899	Boisson à l'avoine, nature, sans sucres ajoutés, non enrichie, préemballée	processed	approx	C	lait d'épeautre absent de CIQUAL ; boisson à l'avoine en proxy	
+y0en3x	ciqual	18112	Boisson végétale, préemballée (aliment moyen)	processed	approx	C	lait de noisette absent de CIQUAL ; moyenne des boissons végétales préemballées en proxy	
+83ji4x	ciqual	18902	Boisson au soja, aromatisée, sucrée, non enrichie, préemballée	processed	alias	B	version vanille non distinguée ; boisson au soja aromatisée sucrée non enrichie	
+t34cw9	ciqual	10015	Langouste, crue	raw	exact	A		
+2l6t56	ciqual	10024	Langoustine, crue	raw	exact	A		
+i0x1yw	ciqual	40202	Langue, boeuf, crue	raw	exact	A		
+lu4rod	ciqual	40204	Langue, veau, crue	raw	exact	A		
+zuu48m	ciqual	34001	Lapin, viande crue	raw	exact	A		
+5mdklh	ciqual	16530	Lard gras, cru	processed	exact	A	lard gras ; les lardons ont leur propre ref	
+53lsas	ciqual	28501	Lardon nature, cru	processed	exact	A	lardons nature ; version fumée 28720 non retenue	
+95lffa	ciqual	12741	Fromage à pâte pressée non cuite type maasdam, non allégé en matière grasse	processed	alias	B	Leerdammer absent de CIQUAL ; fromage type maasdam en proxy	
+yuhu9b	ciqual	20586	Lentille blonde, sèche	dry	exact	A	type sec du catalogue	
+rcbo9g	ciqual	26134	Lieu noir, cru	raw	approx	C	espèce non précisée ; lieu noir retenu (le plus courant)	
+vn8xan	ciqual	14004	Lièvre, viande crue	raw	exact	A		
+pgb7lh	ciqual	26057	Limande, crue	raw	exact	A		
+xtu4hf	ciqual	13023	Litchi, chair sans peau, sans noyau, cru	raw	exact	A		
+swnonq	ciqual	12037	Livarot	processed	exact	A		
+fimllx	ciqual	26018	Lotte ou baudroie, crue	raw	exact	A		
+qr5k9j	ciqual	8111	Canard, magret fumé	processed	exact	A		
+hhdjkd	manual		Maïs grain jaune, sec — USDA SR Legacy	dry	approx	C	grain sec ; CIQUAL n'a que maïs doux, farine et polenta ; valeurs USDA pour maïs grain	{"energyKcal":365,"proteinG":9.42,"carbohydrateG":74.26,"sugarsG":0.64,"fatG":4.74,"saturatedFatG":0.667,"fiberG":7.3,"saltG":0.0875}
+hieeea	ciqual	26051	Maquereau, cru	raw	exact	A		
+0vyz4s	ciqual	12036	Maroilles, sans précision	processed	exact	A		
+ryxwf0	ciqual	15024	Châtaigne, crue	raw	alias	B	marron = châtaigne, mesuré cru	
+1ijv6u	ciqual	11054	Mayonnaise (70% MG min.), préemballée	processed	exact	A		
+fe69a72c47c3	ciqual	11054	Mayonnaise (70% MG min.), préemballée	processed	approx	C	mayonnaise maison non documentée ; mayonnaise préemballée 70 % MG en proxy	
+9x2uyr	ciqual	31067	Mélasse de canne	processed	exact	A		
+x7wu93	ciqual	26095	Merlan, cru	raw	exact	A		
+lkwgh4	ciqual	26044	Merlu, cru	raw	exact	A		
+pbo6jk	ciqual	13027	Prune mirabelle, sans noyau, crue	raw	exact	A		
+bucais	ciqual	30789	Mortadelle	processed	exact	A		
+fgawbx	ciqual	10014	Moule commune, crue	raw	exact	A		
+vu6frz	ciqual	11013	Moutarde	processed	alias	B	moutarde douce = moutarde standard ; doublon probable de 5c1b20 (libellé avec espace final)	
+yonror	ciqual	26091	Mulet, cru	raw	exact	A		
+ezhrgx	ciqual	12039	Munster	processed	exact	A		
+ahby2f	ciqual	13028	Myrtille, crue	raw	exact	A		
+l33ljf	ciqual	2043	Nectar d'abricot	processed	exact	A		
+ulxpdt	ciqual	13399	Nectarine ou brugnon, chair et peau, sans noyau, crue (aliment moyen)	raw	exact	A		
+j18saz	ciqual	6522	Veau, noix,crue	raw	exact	A		
+ntv7i3	ciqual	15006	Noix de coco, chair, fraîche	raw	exact	A	chair fraîche	
+ujh8v5	ciqual	15027	Noix de macadamia, sans sel ajouté	dry	exact	A	fruit à coque séché, sans sel ajouté	
+1ngabw	ciqual	15026	Noix de pécan, sans sel ajouté	dry	exact	A	fruit à coque séché, sans sel ajouté	
+joq11n	ciqual	10045	Coquille Saint-Jacques, noix, crue	raw	exact	A		
+vu8y8c	ciqual	9863	Pâtes ou nouilles asiatiques sèches, au blé et aux oeufs, nature, crues	dry	alias	B	nouilles sèches ; libellé CIQUAL plus large (blé et oeufs)	
+xhd36o	ciqual	22070	Oeuf d'oie, cru	raw	exact	A		
+7y1kd8	ciqual	22050	Oeuf de caille, cru	raw	exact	A		
+4gcm9q	ciqual	22060	Oeuf de cane, cru	raw	exact	A		
+uitxe2	ciqual	36500	Oie, viande crue	raw	exact	A		
+nev77b	ciqual	31021	Ecorce d'orange confite	processed	approx	C	orange confite absente ; écorce confite en proxy (fruit vs écorce)	
+4yrb7z	ciqual	13034	Orange, chair sans peau, sans pépins, crue	raw	approx	C	variété sanguine non documentée ; orange commune en proxy	
+yr392x	ciqual	7000	Pain (aliment moyen)	processed	exact	A		
+wqwn2f	ciqual	7180	Pain pita	processed	exact	A		
+3umx7k	ciqual	6270	Boeuf, paleron cru	raw	approx	C	coupe composite paleron/macreuse ; paleron retenu, macreuse plus maigre	
+q44d8f	ciqual	10017	Clam, praire ou palourde, cru	raw	exact	A		
+58bi18	ciqual	20181	Panais, cru	raw	exact	A		
+g7zmx1	ciqual	28858	Pancetta ou poitrine roulée sèche	processed	exact	A		
+2ik9h7			Pandan	unknown	unmapped	—	pandan (feuilles ou poudre) absent de CIQUAL ; l'extrait de pandan krizq0 est un autre produit	
+un3m8y	ciqual	13035	Papaye, chair sans peau, crue	raw	exact	A		
+k1dfh3	ciqual	8211	Pâté ou terrine de campagne	processed	exact	A		
+6izg8x	ciqual	8305	Pâté de foie de porc	processed	approx	C	viande non précisée ; porc retenu	
+0o00h5	ciqual	9810	Pâtes sèches, standard, crues	dry	exact	A		
+2iyyi9	ciqual	25125	Paupiette de veau	processed	exact	A		
+39ydlo	ciqual	31005	Chocolat noir 50 % de cacao environ, tablette	processed	approx	C	pépites absentes de CIQUAL ; chocolat noir 50 % en proxy	
+wdq9sd	ciqual	30350	Salami	processed	approx	C	pepperoni absent de CIQUAL ; salami en proxy	
+y41a1c	ciqual	27010	Perche ou perche européenne, crue	raw	exact	A		
+p1kujv	ciqual	11024	Persil, séché	dry	exact	A		
+d3kydo	ciqual	11179	Sauce pesto, préemballée	processed	exact	A		
+jyius1	ciqual	20072	Petits pois, crus	raw	exact	A	type legumes sans pF ; petits pois frais retenus	
+hk4zd0	ciqual	28507	Poitrine de porc en salaison, nature, crue	processed	approx	C	salaison crue en proxy ; découpe non précisée (poitrine plus grasse que l'échine)	
+vglv14	ciqual	12068	Fromage frais ou spécialité fromagère non affinée, nature, à tartiner, en barquette, non allégée en matière grasse	processed	alias	B	fromage frais à tartiner en proxy de la marque	
+2g1ps2	ciqual	36600	Pigeon, viande crue	raw	exact	A		
+nxdt78	ciqual	20151	Piment, cru	raw	approx	C	variété non précisée ; piment frais générique retenu	
+aw3xhp	ciqual	36700	Pintade, viande crue	raw	exact	A		
+6k62ci	ciqual	20173	Pois mange-tout ou pois gourmand, cru	raw	exact	A		
+8uw1t6	ciqual	28002	Porc, poitrine crue	raw	exact	A	poitrine fraîche non salée ; candidats demi-sel et fumés écartés	
+8h4kzl	ciqual	6540	Veau, poitrine crue	raw	exact	A		
+9eepba	ciqual	11056	Quatre épices, poudre	dry	approx	C	poivre de Jamaïque (piment de la Jamaïque) absent de CIQUAL ; quatre-épices en proxy	
+s2mgp0	ciqual	9614	Polenta ou semoule de maïs, précuite, à cuire	dry	exact	A		
+o6snoi	ciqual	6231	Boeuf, à bourguignon ou pot-au-feu, cru	raw	exact	A		
+gfo28q	ciqual	20132	Potimarron, chair sans peau, cru	raw	exact	A		
+tnbcf6	ciqual	20044	Potiron, cru	raw	exact	A		
+sq90lv	ciqual	15034	Lin, graine	dry	alias	B	graine moulue ; valeurs de la graine entière	
+200qgv	ciqual	36001	Poule, viande crue	raw	exact	A		
+ig2rla	ciqual	36005	Poulet, viande et peau rôties/cuites au four	cooked	exact	A	poulet rôti (cuit), viande et peau	
+ybc4p4	ciqual	31052	Praline	processed	approx	C	praslin = pralin en poudre ; Praline est une confiserie plus sucrée	
+dmmv7e	ciqual	28844	Jambon sec de Parme	processed	alias	B	prosciutto = jambon cru italien ; Parme retenu	
+m2z4tw	ciqual	13100	Prune, sans noyau, crue	raw	exact	A		
+6uewl7	ciqual	13100	Prune, sans noyau, crue	raw	alias	B	quetsche = variété de prune ; pas d'entrée dédiée	
+az6k3k	ciqual	6310	Boeuf, queue bouillie/cuite à l'eau	cooked	exact	A	queue bouillie : état cuit	
+yyw6b1	ciqual	20045	Radis rouge, cru	raw	alias	B	radis long non distingué ; radis rouge retenu (radis noir 20089)	
+zuoe9n	ciqual	26052	Raie, crue	raw	exact	A		
+f9y4lu	ciqual	26063	Rascasse ou rascasse de profondeur, crue	raw	exact	A		
+ob3net	ciqual	12045	Reblochon	processed	exact	A		
+jrxvb9	ciqual	8030	Rillettes d'oie	processed	exact	A		
+23wvxs	ciqual	8026	Rillettes de canard	processed	exact	A		
+33djub	ciqual	8000	Rillettes traditionnelles de porc	processed	alias	B	rillettes de porc génériques ; entrée traditionnelle retenue (pur porc 8001)	
+p1unld	ciqual	8082	Rillettes de thon, préemballées	processed	exact	A		
+ml02ss	ciqual	40304	Ris, veau, cru	raw	alias	B	ris générique ; veau retenu par défaut (agneau 40302)	
+cuqv5x	ciqual	40402	Rognon, boeuf, cru	raw	exact	A		
+wrvr6h	ciqual	40404	Rognon, porc, cru	raw	exact	A		
+ey6c9e	ciqual	12500	Roquefort (fromage de brebis)	processed	exact	A		
+23hi37	ciqual	6210	Boeuf, rosbif rôti/cuit au four	cooked	exact	A	rosbif = boeuf rôti, état cuit	
+i8uddf	ciqual	30304	Rosette ou fuseau	processed	exact	A		
+b2ei4f	ciqual	28300	Porc, rôti cru	raw	exact	A		
+l9h5zr	ciqual	6550	Veau, rôti cru	raw	exact	A		
+nj4357	ciqual	28301	Porc, rôti cuit	cooked	exact	A		
+dj9knx	ciqual	36301	Dinde, viande crue	raw	alias	B	rôti de dinde cru ; viande sans peau	
+n5xlof	ciqual	6551	Veau, rôti cuit	cooked	approx	C	plat composite (béchamel, champignons, fromage) ; valeurs du veau rôti seul	
+g7qh6e	ciqual	26085	Rouget-barbet de roche, cru	raw	alias	B	rouget-barbet retenu ; espèce non précisée	
+f3qcec	ciqual	26074	Roussette ou petite roussette ou saumonette, crue	raw	exact	A		
+xi7biw	ciqual	6206	Boeuf, rumsteck cru	raw	exact	A		
+zl7cx2	ciqual	11039	Safran	dry	exact	A		
+mfjyx5	ciqual	12755	Saint-Paulin (fromage à pâte pressée non cuite demi-ferme)	processed	exact	A		
+q3efpw	ciqual	30350	Salami	processed	exact	A		
+7hmy3k	ciqual	20197	Salsifis noir, ou scorsonère d'Espagne, cru	raw	alias	B	salsifis frais ; seule entrée crue, salsifis noir/scorsonère	
+im46yu	ciqual	27024	Sandre, cru	raw	exact	A		
+7q9ad3	ciqual	14002	Sanglier, viande crue	raw	exact	A		
+5jsoge	ciqual	26065	Sardine, crue	raw	exact	A		
+3shjj4	ciqual	30110	Saucisse de Toulouse crue	raw	alias	B	saucisse fraîche générique ; Toulouse crue retenue	
+y8g316	ciqual	20337	Saucisse végétale au tofu (convient aux véganes ou végétaliens), préemballée	processed	approx	C	composition non précisée ; variante tofu retenue (seitan 25232)	
+vt8q9x	ciqual	30300	Saucisson sec	processed	alias	B	saucisson générique = saucisson sec	
+yq993x	ciqual	26036	Saumon, élevage, cru	raw	alias	B	élevage retenu par défaut ; sauvage 26161	
+lire4e	ciqual	10016	Seiche, crue	raw	exact	A		
+o5vfrd	ciqual	9614	Polenta ou semoule de maïs, précuite, à cuire	dry	approx	C	couscous sans gluten (maïs/riz) ; proxy polenta de maïs précuite, sans blé	
+4q9l1e	ciqual	54035	Gari, semoule de manioc fermentée et séchée	dry	alias	B	semoule de manioc = gari ; fermentée et séchée	
+yqj5le	ciqual	9100	Riz blanc, cru	dry	approx	C	semoule de riz absente de CIQUAL ; riz blanc cru en proxy	
+qf36yq				unknown	unmapped	—	mélange d'épices libanais absent de CIQUAL ; aucun proxy unique	
+0m7btx	ciqual	15010	Sésame, graine	dry	alias	B	sésame brun = graine non décortiquée ; décortiqué 15035	
+qr0xwp	ciqual	26058	Sole, crue	raw	exact	A		
+6ws6f5	ciqual	9874	Pâtes sèches, sans gluten, crues	dry	alias	B	spaghetti maïs-riz = pâtes sans gluten crues	
+hxqhsf	ciqual	6254	Boeuf, steak haché 15% MG cru	raw	alias	B	taux de MG non précisé ; 15 % retenu (5 % = 6250)	
+i62a51	ciqual	11000	Ail, cru	raw	alias	B	tête d'ail = bulbe d'ail frais ; entrée catalogue typée epices à corriger	
+svrouu	ciqual	6582	Veau, tête, bouillie/cuite à l'eau	cooked	approx	C	seule entrée tête de veau de CIQUAL, cuite ; ref crue (pF)	
+egpiw1	ciqual	26053	Thon, cru	raw	exact	A		
+6ezq59	ciqual	12300	Fromage fondu en tranchettes	processed	alias	B	toastinette = fromage fondu en tranche, usage burger	
+s60hol	ciqual	20189	Tomate, séchée	dry	exact	C		
+2xg37a	ciqual	20196	Topinambour, cru	raw	exact	A		
+2wbi6u	ciqual	28400	Porc, travers cru	raw	exact	A		
+8jb1js	ciqual	40502	Tripes, boeuf, crues	raw	exact	A		
+qgsomm	ciqual	27008	Truite ou truite fario, élevage, crue	raw	exact	A		
+b42j4r	ciqual	26174	Turbot, cru	raw	exact	A		
+ibn1yk	ciqual	28476	Porc, maigre 80/20 cru	raw	alias	B	viande hachée de porc ; maigre 80/20 retenu (90/10 : 28475)	
+sb5cr6	ciqual	6536	Veau, steak haché 15% MG cru	raw	alias	B	viande hachée de veau ; 15 % MG retenu (20 % : 6535)	
+k3hbhs	ciqual	20927	Dessert végétal sans soja (amande, avoine, chanvre, coco, riz), nature, sans sucres ajoutés, non enrichi, rayon frais	processed	approx	C	yaourt d'amande ; moyenne végétale sans soja nature non sucrée, dont coco (lipides surestimés)	
+omf24t	ciqual	9690	Boulgour de blé, cru	dry	exact	A	boulgour sec ; même entrée CIQUAL que Boulgour fin (s0hv5y) ; ref omise par le décalage pilote/lot 1	
+yjxnau	ciqual	12812	Fromage de chèvre bûche	processed	exact	A	bûche de chèvre ; entrée CIQUAL de la même famille ; ref omise par le décalage pilote/lot 1	

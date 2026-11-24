@@ -1,0 +1,125 @@
+{
+  "generatedAt": "2026-11-24",
+  "basedOn": "static/data/ingredients.json, 845 refs",
+  "note": "Opérations catalogue issues de la curation nutrition. Seules les opérations 'accepted' sont appliquées après le cutoff par un script idempotent. 'proposed' attend une décision du mainteneur. Une opération 'add' sans ref reçoit sa ref à l'acceptation.",
+  "operations": [
+    {
+      "id": "cat-0001",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "0fc41p",
+      "set": {
+        "t": "sec",
+        "pF": false
+      },
+      "reason": "Datte = fruit sec, pas légume frais. Le type 'sec' contient déjà les fruits secs (Abricot sec).",
+      "evidence": "CIQUAL 13011 (Datte sèche) ; type catalogue erroné",
+      "foundIn": "pilote 166 refs"
+    },
+    {
+      "id": "cat-0002",
+      "status": "proposed",
+      "op": "add",
+      "ref": null,
+      "record": {
+        "n": "Fromage frais allégé",
+        "t": "frais",
+        "pF": true,
+        "a": ["Produit laitier"]
+      },
+      "reason": "Variante allégée absente du catalogue ; la ref existante 0d5y4q porte le fromage frais non allégé (20,7 % MG).",
+      "evidence": "CIQUAL 12069 (7,5 % MG) ; 4 recettes utilisent 0d5y4q",
+      "foundIn": "pilote 166 refs"
+    },
+    {
+      "id": "cat-0003",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "kndzid",
+      "set": { "t": "sec", "pF": false },
+      "reason": "Pruneau = fruit sec, pas légume frais.",
+      "evidence": "CIQUAL 13042 (Pruneau) ; type catalogue erroné",
+      "foundIn": "lot 2"
+    },
+    {
+      "id": "cat-0004",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "qqc6u0",
+      "set": { "t": "sec", "pF": false },
+      "reason": "Pistaches vendues sèches ; l'autre entrée pistache q7adw3 est déjà 'sec'.",
+      "evidence": "CIQUAL 15044 ; cohérence q7adw3",
+      "foundIn": "lot 3"
+    },
+    {
+      "id": "cat-0005",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "d73rvh",
+      "set": { "pF": false },
+      "reason": "Morue salée-séchée, dessalée 24-36 h ; produit non frais.",
+      "evidence": "CIQUAL 26098 ; commentaire de la recette morue-a-la-gomes-de-sa",
+      "foundIn": "lot 3"
+    },
+    {
+      "id": "cat-0006",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "smh61n",
+      "set": { "n": "Piment oiseau frais" },
+      "reason": "Espace final dans le libellé.",
+      "evidence": "déduction",
+      "foundIn": "lot 3"
+    },
+    {
+      "id": "cat-0007",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "0tlmi4",
+      "set": { "n": "Écorce d'orange séchée" },
+      "reason": "Espace final dans le libellé.",
+      "evidence": "déduction",
+      "foundIn": "lot 2"
+    },
+    {
+      "id": "cat-0008",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "cxldjv",
+      "set": { "a": ["Mollusque"] },
+      "reason": "Le calmar est un mollusque, pas un crustacé ; cohérence avec les autres mollusques du catalogue.",
+      "evidence": "CIQUAL 10001 ; refs 91je3t et ppk4ed",
+      "foundIn": "lot 4"
+    },
+    {
+      "id": "cat-0009",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "k6zm70",
+      "set": { "n": "Crème fleurette" },
+      "reason": "« Florette » est une graphie erronée de « fleurette » (crème liquide).",
+      "evidence": "CIQUAL 19417 ; recettes flan-de-courgettes et nougas-glace",
+      "foundIn": "lot 2"
+    },
+    {
+      "id": "cat-0010",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "9yf54l",
+      "set": { "t": "sec" },
+      "reason": "Raisin sec = fruit sec ; le type 'legumes' est erroné.",
+      "evidence": "CIQUAL 13046 ; type catalogue erroné",
+      "foundIn": "lot 4 (vigilance)"
+    },
+    {
+      "id": "cat-0011",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "ad1kwx",
+      "set": { "t": "sec" },
+      "reason": "Banane séchée = fruit sec ; le type 'legumes' est erroné.",
+      "evidence": "déduction ; pF déjà false",
+      "foundIn": "lot 4 (vigilance)"
+    }
+  ]
+}

@@ -186,6 +186,28 @@ _Avoid_: stats (seul), cache de notes
 Email opt-in envoyé au plus une fois par jour et par auteur, groupant les nouveaux avis laissés sur ses recettes depuis le dernier envoi ; il exclut les avis de l'auteur et n'envoie rien sans activité. Le curseur de notification est remis à maintenant à chaque changement de préférence.
 _Avoid_: digest (dans la doc de domaine), notification par avis, alerte
 
+## Prix des ingrédients
+
+**Estimation de prix**:
+Ligne de `ingredient_prices` : médiane, bornes `p10`/`p90` et compteurs pour un ingrédient, un pays et une qualité. Ce n'est pas un prix de vente mais un ordre de grandeur daté, sourcé et gradué.
+_Avoid_: prix exact, tarif, coût (réservé au résultat d'une recette)
+
+**Qualité d'estimation**:
+Axe conventionnel / bio d'une estimation (`quality`), porté par des lignes séparées. Une qualité non mesurée n'a pas de ligne : l'absence n'est jamais un zéro.
+_Avoid_: gamme, label
+
+**Grade de confiance**:
+Niveau `A` à `D` qui qualifie l'échantillon d'une estimation. `A`/`B`/`C` sont des estimations de marché ; `D` (2 à 9 relevés) est une **fourchette observée**, à afficher comme indicative.
+_Avoid_: score de fiabilité, précision, qualité (terme pris)
+
+**Curation prix**:
+Une entrée par ingrédient du catalogue qui décide s'il est tarifable (`priced`, avec tag Open Prices et unité) ou non (`unpriced`, avec motif). Décision d'identité produit, distincte du volume de données.
+_Avoid_: mapping, correspondance
+
+**Volume insuffisant**:
+Motif d'une estimation non publiée parce que l'échantillon passe sous le plancher de 2 prix, alors que le tag décrit bien le produit. Révisable à chaque snapshot, contrairement à un refus d'identité (aucun tag ne décrit le produit), qui reste `no-category`.
+_Avoid_: seuil d'exclusion, donnée pauvre
+
 ## Connectivité et synchronisation
 
 **Badge de connectivité**:

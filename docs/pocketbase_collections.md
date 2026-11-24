@@ -2,7 +2,7 @@
 
 > État des lieux au 24-10-2026 (worktree `enka-cookbook-mig`, phase 1) ;
 > sync `teams` mise à jour le 07-11-2026 ; avis et notes de recettes le
-> 14-11-2026.
+> 14-11-2026 ; prix des ingrédients le 25-11-2026.
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
@@ -23,7 +23,8 @@ les avis, les notes et l'historique des recettes dans
 
 ## Vue d'ensemble
 
-18 collections applicatives (+ `users` built-in). Modèle d'accès dominant : règles OR
+18 collections applicatives (+ `users` built-in), plus `ingredient_prices`
+(hors sync). Modèle d'accès dominant : règles OR
 `teams.members ~` / `guestUsers ~` / `createdBy =` (le `~` sur relation
 multi se traduit en LIKE sur JSON — non indexable, mesuré : voir
 `1791333000_query_indexes.js`). Index requêtes posés par cette même
@@ -45,6 +46,7 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 | `recipe_stats`     | service `pb-reviews`           | **lecture publique** ; écriture serveur uniquement (`null`)                                                                                                                      |
 | `recipe_revisions` | lecture à la demande (éditeur) | lecture = authentifié ; écriture serveur uniquement (`null`) — hook d'update des recettes                                                                                        |
 | `ingredients`      | RecipeDataStore                | **lecture publique** ; écriture authentifiée                                                                                                                                     |
+| `ingredient_prices`| lecture à la demande (hors sync) | **lecture publique** ; écriture serveur uniquement (`null`) ; unique `(ref, country, quality)`                                                                                  |
 | `categories`       | RecipeDataStore                | **lecture publique** ; create authentifié ; **update/delete : None**                                                                                                             |
 | `teamdocs`         | TeamdocsStore                  | team OU event (membres/guests/créateur)                                                                                                                                          |
 | `locks`            | pb-locks.ts (PK directe)       | auth ; update = owner ou lock vide/expiré (takeover)                                                                                                                             |
@@ -202,6 +204,31 @@ supprimés du schéma (la down migration les recrée vides, sans données).
 `isPublic` reste **dormant** : le champ est éditable en UI (`CreateTeamModal`)
 mais aucune règle ne l'utilise — une équipe « publique » n'est visible que de
 ses membres.
+
+## Collection `ingredient_prices` — hors sync, lecture publique
+
+Une ligne par `ref` × `country` × `quality`, index unique
+`idx_ingredient_prices_ref_country_quality`. Produite par
+[`scripts_dev/prices/build.ts`](../scripts_dev/prices/build.ts) depuis les
+dumps Open Prices, poussée par
+[`import.ts`](../scripts_dev/prices/import.ts) (idempotent : une seconde passe
+n'écrit rien). Migration : `1795400000_create_ingredient_prices.js`.
+
+- Règles : `listRule` / `viewRule` vides ; `create` / `update` / `delete` à
+  `null` (superuser et migrations seulement).
+- **Hors sync Dexie** : ni tombstone, ni inscription au registre. Le calcul du
+  coût la lit à la demande.
+- Piège PocketBase : pas de `null` dans un champ number. En régime `CATEGORY`,
+  `productCount` vaut `null` dans le seed et `0` en base ; l'import traite
+  `null ↔ 0` comme égal — sinon chaque passe produirait des mises à jour
+  infinies — et le client n'affiche le compte produits que s'il est supérieur à 0.
+- Un ré-import ne réécrit `updated` que sur les lignes dont un champ change
+  (`computedAt` à chaque build).
+
+Contrat de données, sémantique des grades et limites :
+[`ingredient-prices.md`](ingredient-prices.md). Arbitrages :
+[ADR 0019](adr/0019-prix-estimation-graduee.md) et
+[ADR 0020](adr/0020-prix-donnees-separees-publiques.md).
 
 ## Champs inutilisés (morts à l'exécution)
 

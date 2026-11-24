@@ -9,6 +9,7 @@
     "dev:all": "concurrently \"cd svelte-app && bun run dev\" \"bash scripts_dev/pb-dev.sh\" --names \"VITE,PB\" --prefix-colors \"cyan,green\"",
     "seed:loans": "bun run scripts_dev/seed-loan-lifecycle.ts",
     "seed:loans:clean": "bun run scripts_dev/seed-loan-lifecycle.ts --clean-only",
+    "prices:import": "bun run scripts_dev/prices/import.ts",
     "build": "cd svelte-app && bun run build",
     "check": "bun check -b svelte-app/tsconfig.json",
     "check:app": "cd svelte-app && bun run check",

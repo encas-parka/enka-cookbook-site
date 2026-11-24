@@ -1,0 +1,24 @@
+{
+  "snapshotDate": "2026-11-23",
+  "fetchedAt": "2026-11-24T15:51:06.616Z",
+  "files": {
+    "prices": {
+      "url": "https://prices.openfoodfacts.org/data/prices.jsonl.gz",
+      "filename": "open-prices-2026-11-23.jsonl.gz",
+      "sha256": "329576c8b3fa2e9dffa537fbfaaacf123de0530c460a6857d9eb19c05137ca77",
+      "bytes": 23266364
+    },
+    "products": {
+      "url": "https://prices.openfoodfacts.org/data/products.jsonl.gz",
+      "filename": "open-prices-2026-11-23-products.jsonl.gz",
+      "sha256": "0753c747d9008d0aa680408f8cd0dbc9769c8fdb69572a6cd7d6887bfa5f7af4",
+      "bytes": 20729358
+    },
+    "locations": {
+      "url": "https://prices.openfoodfacts.org/data/locations.jsonl.gz",
+      "filename": "open-prices-2026-11-23-locations.jsonl.gz",
+      "sha256": "e0fd535ac93a3137a1a048d8827255f71aba7a9840357060bcc440cc5d360eed",
+      "bytes": 1272508
+    }
+  }
+}

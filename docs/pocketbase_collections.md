@@ -24,7 +24,7 @@ les avis, les notes et l'historique des recettes dans
 ## Vue d'ensemble
 
 18 collections applicatives (+ `users` built-in), plus `ingredient_prices`
-(hors sync). Modèle d'accès dominant : règles OR
+et `ingredient_nutrition` (hors sync). Modèle d'accès dominant : règles OR
 `teams.members ~` / `guestUsers ~` / `createdBy =` (le `~` sur relation
 multi se traduit en LIKE sur JSON — non indexable, mesuré : voir
 `1791333000_query_indexes.js`). Index requêtes posés par cette même
@@ -47,6 +47,7 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 | `recipe_revisions` | lecture à la demande (éditeur) | lecture = authentifié ; écriture serveur uniquement (`null`) — hook d'update des recettes                                                                                        |
 | `ingredients`      | RecipeDataStore                | **lecture publique** ; écriture authentifiée                                                                                                                                     |
 | `ingredient_prices`| lecture à la demande (hors sync) | **lecture publique** ; écriture serveur uniquement (`null`) ; unique `(ref, country, quality)`                                                                                  |
+| `ingredient_nutrition`| lecture à la demande (hors sync) | **lecture publique** ; écriture serveur uniquement (`null`) ; unique `ref`                                                                                                      |
 | `categories`       | RecipeDataStore                | **lecture publique** ; create authentifié ; **update/delete : None**                                                                                                             |
 | `teamdocs`         | TeamdocsStore                  | team OU event (membres/guests/créateur)                                                                                                                                          |
 | `locks`            | pb-locks.ts (PK directe)       | auth ; update = owner ou lock vide/expiré (takeover)                                                                                                                             |
@@ -229,6 +230,26 @@ Contrat de données, sémantique des grades et limites :
 [`ingredient-prices.md`](ingredient-prices.md). Arbitrages :
 [ADR 0019](adr/0019-prix-estimation-graduee.md) et
 [ADR 0020](adr/0020-prix-donnees-separees-publiques.md).
+
+## Collection `ingredient_nutrition` — hors sync, lecture publique
+
+Une ligne par `ref`, index unique `idx_ingredient_nutrition_ref`. Produite par
+[`scripts_dev/nutrition/build.ts`](../scripts_dev/nutrition/build.ts) et poussée
+**après le cutoff** par un import idempotent. Migration :
+`1795500000_create_ingredient_nutrition.js`.
+
+- Règles : `listRule` / `viewRule` vides ; `create` / `update` / `delete` à
+  `null` (superuser et migrations seulement).
+- **Hors sync Dexie** : ni tombstone, ni inscription au registre. La fiche
+  recette la lit à la demande, comme les prix.
+- `values` est un **JSON** : PocketBase ne stocke pas `null` dans un champ
+  number, et `0` ne doit pas confondre « non mesuré » avec « nul ». Le client
+  propage le `null` jusqu'à l'affichage.
+- `state`, `method`, `sourceId` et les notes de décision restent dans la
+  curation, jamais en base.
+
+Contrat de données, sémantique des grades et limites :
+[`ingredient-nutrition.md`](ingredient-nutrition.md).
 
 ## Champs inutilisés (morts à l'exécution)
 

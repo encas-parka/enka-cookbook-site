@@ -66,6 +66,12 @@ export class UnitConverter {
     unite_levure_chimique: 11,
     unite_carotte: 125,
     unite_betterave_rouge: 250,
+    // Pièces courantes ajoutées pour le calcul nutrition / coût des recettes
+    unite_oeuf: 50,
+    unite_banane: 120,
+    unite_pomme_de_terre: 150,
+    unite_chou: 800,
+    unite_patate_douce: 200,
   };
 
   /**
@@ -109,6 +115,21 @@ export class UnitConverter {
     const isLevureChimique = ingLower === "levure chimique";
     const isCarotte = ingLower === "carotte";
     const isBetteraveRouge = ingLower === "betterave rouge";
+    // Pièces ajoutées pour le calcul nutrition / coût : les gardes excluent
+    // les variétés dont le poids pièce n'a rien à voir (œuf de caille,
+    // chou de Bruxelles, banane plantain).
+    const isOeuf =
+      (ingLower.includes("œuf") || ingLower.includes("oeuf")) &&
+      !ingLower.includes("caille");
+    const isBanane =
+      ingLower.includes("banane") && !ingLower.includes("plantain");
+    const isPommeDeTerre =
+      ingLower.includes("pomme de terre") ||
+      ingLower.includes("pommes de terre");
+    const isPatateDouce = ingLower.includes("patate douce");
+    const isChou =
+      ingLower.startsWith("chou") &&
+      !/(bruxell|rave|chinois|pak|fleur)/.test(ingLower);
 
     // Autres détections spécifiques pour les règles
     const isSemoule = ingLower.includes("semoule");
@@ -280,6 +301,11 @@ export class UnitConverter {
       else if (isLevureChimique) ruleKey = "unite_levure_chimique";
       else if (isCarotte) ruleKey = "unite_carotte";
       else if (isBetteraveRouge) ruleKey = "unite_betterave_rouge";
+      else if (isOeuf) ruleKey = "unite_oeuf";
+      else if (isBanane) ruleKey = "unite_banane";
+      else if (isPatateDouce) ruleKey = "unite_patate_douce";
+      else if (isPommeDeTerre) ruleKey = "unite_pomme_de_terre";
+      else if (isChou) ruleKey = "unite_chou";
       else {
         hasConversion = false; // Pas de règle spécifique trouvée
       }

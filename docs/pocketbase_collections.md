@@ -217,12 +217,15 @@ n'écrit rien). Migration : `1795400000_create_ingredient_prices.js`.
 
 - Règles : `listRule` / `viewRule` vides ; `create` / `update` / `delete` à
   `null` (superuser et migrations seulement).
-- **Hors sync Dexie** : ni tombstone, ni inscription au registre. Le calcul du
-  coût la lit à la demande.
+- **Hors moteur de sync, lecture publique, cache Dexie public côté app** : ni
+  tombstone, ni inscription au registre. Le calcul du coût la lit en cache-first
+  et la rafraîchit en arrière-plan ; le cache survit hors ligne et n'est jamais
+  purgé aux transitions d'identité.
 - Piège PocketBase : pas de `null` dans un champ number. En régime `CATEGORY`,
   `productCount` vaut `null` dans le seed et `0` en base ; l'import traite
   `null ↔ 0` comme égal — sinon chaque passe produirait des mises à jour
-  infinies — et le client n'affiche le compte produits que s'il est supérieur à 0.
+  infinies. Ce compteur reste dans la collection pour l'audit ; l'app ne le lit
+  pas.
 - Un ré-import ne réécrit `updated` que sur les lignes dont un champ change
   (`computedAt` à chaque build).
 
@@ -240,8 +243,10 @@ Une ligne par `ref`, index unique `idx_ingredient_nutrition_ref`. Produite par
 
 - Règles : `listRule` / `viewRule` vides ; `create` / `update` / `delete` à
   `null` (superuser et migrations seulement).
-- **Hors sync Dexie** : ni tombstone, ni inscription au registre. La fiche
-  recette la lit à la demande, comme les prix.
+- **Hors moteur de sync, lecture publique, cache Dexie public côté app** : ni
+  tombstone, ni inscription au registre. La fiche recette la lit en cache-first
+  et la rafraîchit en arrière-plan ; le cache survit hors ligne et n'est jamais
+  purgé aux transitions d'identité, comme pour les prix.
 - `values` est un **JSON** : PocketBase ne stocke pas `null` dans un champ
   number, et `0` ne doit pas confondre « non mesuré » avec « nul ». Le client
   propage le `null` jusqu'à l'affichage.

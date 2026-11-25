@@ -6,8 +6,9 @@ exacts — marque, magasin, saison et format varient — mais des ordres de
 grandeur datés et sourcés.
 
 La donnée est **séparée des recettes** : la collection `ingredient_prices`
-porte une ligne par `ref` × `quality`, jointe à l'exécution. Le calcul du coût
-et l'UI sont un chantier distinct.
+porte une ligne par `ref` × `quality`, jointe à l'exécution. Le coût de la
+recette est calculé côté client et affiché dans la fiche recette ; le contrat
+de consommation est dans [`docs/ingredient-prices.md`](../../docs/ingredient-prices.md).
 
 ## Référence
 
@@ -51,8 +52,8 @@ banane est égal au conventionnel avec des quantiles serrés (1,89–2,31) : un
 signal de tag trop large, à recontrôler à chaque snapshot. Les recettes
 utilisent souvent la pièce pour la banane (9 fois sur 10) et parfois la pomme
 de terre : `UnitConverter` connaît déjà tomate, oignon, poireau, courgette,
-citron et carotte, mais **pas la banane ni la pomme de terre** — conversion à
-ajouter au chantier coût/UI.
+citron et carotte, mais **pas la banane ni la pomme de terre** dans ce tableau
+de référence ; le calcul nutrition/coût complète les conversions pièce.
 
 ## Source et licence
 
@@ -109,10 +110,12 @@ qualité (`conventional` / `organic`) dès **2 prix** :
 | ≥ 10 | oui | `p10`/`p90` | A / B / C |
 
 Une valeur de grade D n'est pas un percentile de marché : avec si peu de
-points, `p10`/`p90` se rapprochent des valeurs observées extrêmes. Côté UI,
-l'afficher comme « estimation indicative sur N relevés », pas comme une
-fourchette de marché. `sampleCount`, `productCount` et `storeCount` restent
-renseignés pour nuancer.
+points, `p10`/`p90` se rapprochent des valeurs observées extrêmes. L'UI
+n'affiche ni la lettre de grade ni le nombre de relevés : une ligne `D` incluse
+fait passer « Confiance : basse ». `sampleCount`, `productCount` et `storeCount`
+restent des champs d'audit du build ; ils ne sont ni fetchés, ni stockés dans
+le cache app, ni affichés. Voir [`docs/ingredient-prices.md`](../../docs/ingredient-prices.md)
+§ Sémantique des grades.
 
 Les `unpriced` de curation (composite, non-food, doublon, aucune catégorie)
 restent hors seed : ce sont des absences de donnée pertinente, pas un seuil.
@@ -134,8 +137,10 @@ pas dupliqué : jointure avec `ingredients` par `ref`.
 La collection `ingredient_prices` porte le seed tel quel : une ligne par
 `ref` × `country` × `quality`, index unique. Lecture publique (`listRule` et
 `viewRule` vides), écriture réservée au serveur (migration et import). Elle est
-**hors sync Dexie** : le calcul du coût la lit à la demande, il n'y a ni
-tombstone ni canal de synchronisation.
+**hors moteur de sync** : ni tombstone ni canal de synchronisation. L'app la
+met dans un **cache Dexie public**, lue en cache-first puis rafraîchie en
+arrière-plan, conservée hors ligne et jamais purgée aux transitions
+d'identité.
 
 - Migration : `pocketbase/pb_migrations/1795400000_create_ingredient_prices.js`.
 - Import : [`import.ts`](./import.ts), idempotent (comparaison ligne à ligne,
@@ -144,7 +149,7 @@ tombstone ni canal de synchronisation.
 PocketBase ne stocke pas `null` dans un champ number : en `CATEGORY`,
 `productCount` vaut `null` dans le seed et **0** en base. L'import traite
 `null ↔ 0` comme égal — sinon chaque passe produirait des mises à jour
-infinies — et le client n'affiche le compte produits que s'il est supérieur à 0.
+infinies. Le compte reste un champ d'audit du build ; le client ne le lit pas.
 
 ## Curation
 
@@ -289,9 +294,10 @@ URLs : `https://prices.openfoodfacts.org/data/{prices,products,locations}.jsonl.
   Le cap 5 par magasin fait le reste.
 - **Salade** : `en:leaf-salads` est à l'unité, pas au kg ; ne pas forcer `kg`.
 - **Conversion pièce → g** : les prix sont au kg pour la plupart des frais,
-  mais les recettes utilisent parfois la pièce. `UnitConverter` couvre déjà
-  tomate, oignon, poireau, courgette, citron et carotte ; **banane et pomme de
-  terre manquent**. À traiter avec le calcul de coût, pas dans le seed.
+  mais les recettes utilisent parfois la pièce. Le tableau de référence
+  `UnitConverter` couvre déjà tomate, oignon, poireau, courgette, citron et
+  carotte ; banane et pomme de terre y manquent encore, mais le calcul
+  nutrition/coût a ajouté ses propres règles pièce. Le seed reste inchangé.
 - **`product_quantity=0`** sur les œufs : le compte est dans `quantity` ou le
   nom.
 - **Multi-attribution** : un produit peut porter plusieurs tags curés

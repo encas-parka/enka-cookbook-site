@@ -111,19 +111,28 @@ superuser et aux migrations.
 ## Consommation côté app
 
 - **Lecture publique** : `listRule` et `viewRule` vides ; aucun compte requis.
-- **Hors sync Dexie** (comme `ingredient_prices`, `recipe_reviews`,
-  `recipe_stats`) : ni tombstone, ni inscription au registre de synchronisation.
-  La donnée est quasi statique et lue à la demande.
-- **Chargement paresseux** (décidé, non implémenté) : pas de fetch global au
-  boot, pas de SSE. On suit le précédent `RecipeDataStore` — `initialFetch()` à
-  l'ouverture d'une fiche recette, ou depuis l'éditeur pour donner un retour sur
-  la qualité de la recette en cours d'écriture.
-- **Calcul par portion** : somme des `quantité × valeur / 100` sur les
-  ingrédients résolus, divisée par le nombre de portions. Les ingrédients non
-  résolus sont comptés à part, jamais à zéro.
-- **Couverture partielle assumée** : badge « non renseigné » par nutriment
-  absent, et taux de couverture de la recette affiché. Un total partiel doit se
-  présenter comme tel.
+- **Hors moteur de sync, cache Dexie public** (comme `ingredient_prices`,
+  `recipe_reviews`, `recipe_stats`) : ni tombstone, ni inscription au registre
+  de synchronisation. Les lignes vont dans la table locale `ingredientNutrition`
+  (clé `ref`) : lecture cache-first, conservation hors ligne, aucune purge aux
+  transitions d'identité.
+- **Chargement paresseux** : pas de fetch global au boot, pas de SSE. Il est
+  déclenché à l'ouverture d'une fiche recette, par un handler, jamais par un
+  `$effect` qui lit les ingrédients. La lecture est **cache-first**, puis le
+  rafraîchissement réseau se fait en arrière-plan ; un échec réseau conserve le
+  cache.
+- **Champs fetchés** : `id`, `ref`, `values`, `source`, `confidence`, `updated`.
+- **Calcul par couvert** : somme des `quantité × valeur / 100` sur les
+  ingrédients inclus, divisée par `plate`. Changer le nombre de couverts met à
+  l'échelle quantités et diviseur de la même façon : la valeur par couvert est
+  invariante. Les ingrédients non résolus sont comptés à part, jamais à zéro.
+- **UI** : la section « Nutrition et coût » de la fiche recette affiche les
+  huit valeurs **par couvert** directement, sans repli — l'énergie en tête,
+  les sept autres en grille. Un nutriment `null` s'affiche « non renseigné » ;
+  un total auquel il manque une valeur est précédé de `≥`. La couverture
+  (« X ingrédients sur Y pris en compte »), le sel non compté et les
+  ingrédients non comptés sont visibles d'emblée. Les lignes `au goût` sont
+  signalées comme **non chiffrées** et sortent du dénominateur.
 - **Dépendance aux unités** : la conversion pièce, botte, gousse, tête, pincée →
   grammes passe par [`UnitConverter`](../svelte-app/src/lib/utils/UnitConverter.ts).
   Une conversion manquante produit « non calculable », jamais une valeur

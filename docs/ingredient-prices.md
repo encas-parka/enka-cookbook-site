@@ -54,8 +54,8 @@ Collection `ingredient_prices`, une ligne par **`ref` × `country` × `quality`*
 
 **`null` = non mesuré, jamais `0`.** Exception imposée par PocketBase, qui ne
 stocke pas `null` dans un champ number : `productCount` vaut `0` en `CATEGORY`
-(non applicable). L'import traite `null ↔ 0` comme égal, et le client n'affiche
-le compte produits que s'il est supérieur à 0.
+(non applicable). L'import traite `null ↔ 0` comme égal. Ce compteur reste un
+champ de la collection pour l'audit et le barème ; l'app ne le lit pas.
 
 ## Sémantique des grades
 
@@ -67,9 +67,20 @@ le compte produits que s'il est supérieur à 0.
 | `D` | 2 ≤ n < 10 | **fourchette observée**, pas un percentile de marché |
 
 Une ligne `D` n'est pas un quantile de population : avec deux à neuf relevés,
-`p10` et `p90` s'approchent des valeurs extrêmes observées. L'UI doit l'afficher
-comme « estimation indicative sur N relevés », jamais comme des bornes de marché.
-`sampleCount`, `productCount` et `storeCount` restent renseignés pour nuancer.
+`p10` et `p90` s'approchent des valeurs extrêmes observées. Le grade `D` reste
+public dans la donnée, mais l'UI ne montre **ni la lettre, ni le nombre de
+relevés** : la phrase « estimation indicative sur N relevés » n'est pas
+affichée. Une ligne `D` incluse abaisse toujours la confiance affichée à
+« basse » (seuils en § Consommation côté app). Les compteurs `sampleCount`,
+`productCount` et `storeCount` restent dans la collection pour le barème et
+l'audit ; ils ne sont ni fetchés, ni stockés dans le cache app, ni affichés.
+
+**Arbitrage produit du 25-11-2026** : l'[ADR 0019](adr/0019-prix-estimation-graduee.md)
+exigeait la phrase « estimation indicative sur N relevés » pour distinguer une
+ligne `D`. L'intention — ne jamais présenter un `D` comme un prix de marché — est
+préservée par « Confiance : basse » ; la lettre de l'ADR ne l'est pas. L'ADR reste
+la référence du barème, sa condition d'affichage est remplacée par cette
+décision produit, sans nouvel ADR : cette documentation en porte l'arbitrage.
 
 Une qualité sous le plancher de publication (2 prix) n'a **pas de ligne** : le
 client doit gérer l'absence d'une qualité (pas de bio connu, par exemple).
@@ -78,17 +89,39 @@ client doit gérer l'absence d'une qualité (pas de bio connu, par exemple).
 
 - **Lecture publique** : `listRule` et `viewRule` sont vides ; aucun compte n'est
   requis pour afficher un coût.
-- **Hors sync Dexie** (comme `recipe_reviews` / `recipe_stats`) : pas de
-  tombstone, pas d'inscription au registre de synchronisation. La donnée est
-  quasi statique, lue à la demande.
-- **Calcul côté client** : le coût d'une recette se dérive des quantités de
-  `recipes.ingredients` et de `pricePer`. La conversion quantité → kg/l/unité
-  passe par [`UnitConverter`](../svelte-app/src/lib/utils/UnitConverter.ts), qui
-  ne connaît pas encore toutes les conversions pièce → grammes (banane, pomme de
+- **Hors moteur de sync, cache Dexie public** (comme `ingredient_nutrition`,
+  `recipe_reviews`, `recipe_stats`) : ni tombstone, ni inscription au registre.
+  Les lignes vont dans la table locale `ingredientPrices` (clé `[ref+quality]`).
+  Lecture **cache-first**, rafraîchissement réseau en arrière-plan, cache
+  conservé hors ligne et jamais purgé aux transitions d'identité. Pas de fetch
+  global au boot ni de SSE : le chargement est déclenché à l'ouverture de la
+  fiche recette, par un handler, jamais par un `$effect` qui lit les ingrédients.
+- **Champs fetchés** : `id`, `ref`, `country`, `currency`, `quality`, `pricePer`,
+  `median`, `p10`, `p90`, `confidence`, `snapshotDate`, `updated`. Les compteurs
+  `sampleCount`, `productCount` et `storeCount` ne sont ni fetchés, ni stockés,
+  ni affichés.
+- **Calcul côté client** : le **coût de la recette** se dérive des quantités de
+  `recipes.ingredients` et des estimations de prix par ingrédient. La conversion
+  quantité → kg/l/unité passe par
+  [`UnitConverter`](../svelte-app/src/lib/utils/UnitConverter.ts), qui ne
+  connaît pas encore toutes les conversions pièce → grammes (banane, pomme de
   terre, concombre, chou, patate douce…). Une conversion manquante doit produire
   « coût indisponible », jamais une valeur inventée.
-- **UI de coût** : chantier séparé, non livré. Le contrat ci-dessus est ce
-  qu'elle consomme.
+- **UI de coût** : dans la section « Nutrition et coût » de la fiche recette,
+  les deux qualités sont affichées côte à côte, sans toggle : pour chacune, la
+  médiane puis l'intervalle `p10 < p90`, pour le coût total (« Coût pour N
+  couverts », qui suit le nombre de couverts) et pour le coût par couvert
+  (invariant). Le bio porte un pictogramme de feuille. Chaque qualité affiche
+  sa couverture et sa confiance (« Confiance : haute/moyenne/basse ») ; une
+  qualité sans ligne affiche « — », sans confiance. Le tableau détaille les
+  deux qualités, sans mise en avant, avec le coût de la ligne au-dessus du prix
+  unitaire, sans colonne de grade ni compteur de relevés. La date du snapshot
+  est visible, et l'attribution ODbL rappelée en § Licence et exposition.
+- **Confiance affichée** : ni lettre de grade, ni nombre de relevés. L'UI agrège
+  la `confidence` et la couverture de la qualité active en « Confiance : haute »
+  (aucune ligne `D`, couverture ≥ 90 %), « Confiance : moyenne » (aucune ligne
+  `D`, couverture ≥ 70 %) ou « Confiance : basse » (au moins une ligne `D` ou
+  couverture < 70 %). Une ligne `D` abaisse donc toujours le niveau à « basse ».
 
 ## Licence et exposition
 

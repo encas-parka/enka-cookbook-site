@@ -34,6 +34,9 @@
   import { ANCHOR_SCROLL_MARGIN_PX } from "$lib/recipes/recipe-anchors";
   import { formatDateRange } from "$lib/utils/date-helpers";
   import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
+  import EstimateBanner from "$lib/components/recipes/EstimateBanner.svelte";
+  import RecipeEstimatesSection from "$lib/components/recipes/RecipeEstimatesSection.svelte";
+  import { RecipeEstimatesStore } from "$lib/recipes/recipe-estimates-store.svelte";
 
   // ✅ sv-router : les params sont accessibles via route.params
   let recipeId = $derived(route.params.uuid);
@@ -58,6 +61,15 @@
   let currentServings = $state(4); // Valeur par défaut
   /** Variantes affichées, remontées par RecipeVariants : entrée du rail. */
   let variantCount = $state(0);
+  /**
+   * Estimations nutrition/coût : instance par recette. sv-router réutilise la
+   * page entre deux uuid du même motif, on recrée donc le store au changement
+   * de recette pour ne pas transporter le choix bio ni les chiffres précédents.
+   */
+  let estimatesStore = $state(new RecipeEstimatesStore());
+  let estimatesRecipeId: string | null = null;
+  /** Jeton de chargement : la réponse tardive d'une recette quittée est ignorée. */
+  let loadSeq = 0;
 
   // Réagir aux changements d'UUID
   $effect(() => {
@@ -83,25 +95,36 @@
 
   // Charger la recette
   async function loadRecipe(uuid: string) {
+    const seq = ++loadSeq;
     loading = true;
     error = null;
 
     try {
       // Charger les détails (source unique de vérité)
       const details = await recipesStore.getRecipeByUuid(uuid);
+      if (seq !== loadSeq) return;
       if (!details) {
         error = "Impossible de charger les détails de la recette";
         return;
       }
       recipeDetails = details;
 
+      // Estimations : chargement piloté par le handler, jamais par un $effect
+      // qui lit les ingrédients (piège de boucle documenté).
+      if (estimatesRecipeId !== uuid) {
+        estimatesStore = new RecipeEstimatesStore();
+        estimatesRecipeId = uuid;
+      }
+      void estimatesStore.load(details.ingredients, details.plate ?? 1);
+
       // Initialiser le nombre de couverts (plate nullable → 1 par défaut)
       currentServings = details.plate ?? 1;
     } catch (err) {
+      if (seq !== loadSeq) return;
       console.error("Erreur lors du chargement de la recette:", err);
       error = err instanceof Error ? err.message : "Erreur lors du chargement";
     } finally {
-      loading = false;
+      if (seq === loadSeq) loading = false;
     }
   }
 
@@ -162,12 +185,27 @@
   /** Rafraîchit la fiche sans repasser la page en chargement (revert). */
   async function refreshRecipe(): Promise<void> {
     if (!recipeId) return;
+    const seq = loadSeq;
     try {
       const details = await recipesStore.getRecipeByUuid(recipeId);
-      if (details) recipeDetails = details;
+      if (seq !== loadSeq) return;
+      if (details) {
+        recipeDetails = details;
+        void estimatesStore.load(details.ingredients, details.plate ?? 1);
+      }
     } catch (error) {
+      if (seq !== loadSeq) return;
       reportReadError(error, { context: "RecipeDetailPage.refresh" });
     }
+  }
+
+  /** Réessai du fetch après une erreur sans cache (bouton de la section). */
+  function retryEstimates(): void {
+    if (!recipeDetails) return;
+    void estimatesStore.load(
+      recipeDetails.ingredients,
+      recipeDetails.plate ?? 1,
+    );
   }
 
   // Récupérer l'affichage avec la priorité : catégorie > type
@@ -221,6 +259,7 @@
     recipeId={recipeDetails.id}
     {variantCount}
     showSettings={globalState.isAuthenticated}
+    showEstimates={estimatesStore.visible && !loading}
   />
 {/if}
 
@@ -448,6 +487,16 @@
               <p class="text-end text-base">{recipeDetails.quantite_desc}</p>
             {/if}
           </div>
+          <!-- Bandeau d'estimations : sous le contrôle des couverts. -->
+          <EstimateBanner
+            nutrition={estimatesStore.nutrition}
+            activePrice={estimatesStore.activePrice}
+            total={estimatesStore.totalFor(currentServings)}
+            quality={estimatesStore.activeQuality}
+            loading={estimatesStore.loading}
+            servings={currentServings}
+          />
+
           <!-- Contenu principal : Ingrédients + Préparation -->
           <div
             class="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3 print:mt-2 print:grid-cols-10 print:gap-4"
@@ -477,6 +526,23 @@
           </div>
         </div>
       </div>
+
+      <!-- Estimations nutrition et coût : section pleine largeur, hors impression. -->
+      {#if estimatesStore.visible}
+        <div class="mt-8">
+          <RecipeEstimatesSection
+            nutrition={estimatesStore.nutrition}
+            price={estimatesStore.price}
+            loading={estimatesStore.loading}
+            refreshing={estimatesStore.refreshing}
+            nutritionError={estimatesStore.nutritionError}
+            priceError={estimatesStore.priceError}
+            totals={estimatesStore.totalsFor(currentServings)}
+            onRetry={retryEstimates}
+            servings={currentServings}
+          />
+        </div>
+      {/if}
 
       <div class="mt-8 grid gap-6 lg:grid-cols-5">
         <!-- Colonne contenu : variantes, avis, alternatives -->

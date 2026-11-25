@@ -69,6 +69,28 @@ vi.mock("$lib/stores/FavoritesStore.svelte", async () => {
   return { favoritesStore: stub.favoritesStore };
 });
 
+// Estimations : hors périmètre de ce test, doublées pour rester hermétique
+// (pas de vrai service ni de lecture Dexie derrière le montage).
+vi.mock("$lib/recipes/recipe-estimates-store.svelte", () => {
+  class RecipeEstimatesStore {
+    nutrition = null;
+    price = null;
+    activeQuality = "conventional";
+    loading = false;
+    refreshing = false;
+    nutritionError = false;
+    priceError = false;
+    plate = 1;
+    hasAny = false;
+    visible = false;
+    activePrice = null;
+    load = () => Promise.resolve();
+    totalFor = () => null;
+    totalsFor = () => null;
+  }
+  return { RecipeEstimatesStore };
+});
+
 // Composants enfants : le header porte le contrat, pas leur rendu.
 async function stubChild() {
   const { default: Stub } =
@@ -86,6 +108,8 @@ vi.mock("$lib/components/recipes/RecipeMetadata.svelte", stubChild);
 vi.mock("$lib/components/reviews/RecipeReviewsSection.svelte", stubChild);
 vi.mock("$lib/components/recipeEdit/RecipeSharingSummary.svelte", stubChild);
 vi.mock("$lib/components/recipes/RecipeHistorySection.svelte", stubChild);
+vi.mock("$lib/components/recipes/EstimateBanner.svelte", stubChild);
+vi.mock("$lib/components/recipes/RecipeEstimatesSection.svelte", stubChild);
 vi.mock("$lib/components/ui/PageBack.svelte", stubChild);
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

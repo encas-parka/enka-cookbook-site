@@ -3,9 +3,10 @@
    * Rail d'ancres de la fiche recette — icônes seules, desktop uniquement.
    *
    * Les cibles sont les `id` posés par la page sur les sections (`recipe-top`,
-   * `recipe-variants`, `recipe-reviews`, `recipe-sharing`) : une entrée
-   * n'apparaît que si sa cible existe dans le rendu, et l'émetteur des comptes
-   * décide de l'existence des sections conditionnelles (variantes, gouvernance).
+   * `recipe-estimates`, `recipe-variants`, `recipe-reviews`, `recipe-sharing`) :
+   * une entrée n'apparaît que si sa cible existe dans le rendu, et l'émetteur
+   * des comptes décide de l'existence des sections conditionnelles (estimations,
+   * variantes, gouvernance).
    *
    * L'état actif vient d'un IntersectionObserver réduit à une bande juste sous
    * la navbar sticky — même patron que `ProductsCards` pour ses headers de
@@ -15,7 +16,13 @@
    * largeur.
    */
   import type { Component } from "svelte";
-  import { ChefHat, GitFork, MessageSquare, Settings2 } from "@lucide/svelte";
+  import {
+    ChefHat,
+    GitFork,
+    MessageSquare,
+    Scale,
+    Settings2,
+  } from "@lucide/svelte";
   import { ANCHOR_SCROLL_MARGIN_PX } from "$lib/recipes/recipe-anchors";
   import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
 
@@ -26,12 +33,20 @@
     variantCount?: number;
     /** Bloc gouvernance rendu (authentifié) : seule condition de l'ancre Paramètres. */
     showSettings?: boolean;
+    /** Section estimations rendue (données, chargement ou erreur) : ancre Nutrition et coût. */
+    showEstimates?: boolean;
   }
 
-  let { recipeId, variantCount = 0, showSettings = false }: Props = $props();
+  let {
+    recipeId,
+    variantCount = 0,
+    showSettings = false,
+    showEstimates = false,
+  }: Props = $props();
 
   /** Identifiants d'ancre posés par la page sur les sections. */
   const ANCHOR_TOP = "recipe-top";
+  const ANCHOR_ESTIMATES = "recipe-estimates";
   const ANCHOR_VARIANTS = "recipe-variants";
   const ANCHOR_REVIEWS = "recipe-reviews";
   const ANCHOR_SHARING = "recipe-sharing";
@@ -46,6 +61,13 @@
     const list: RailEntry[] = [
       { anchor: ANCHOR_TOP, label: "Recette", icon: ChefHat },
     ];
+    if (showEstimates) {
+      list.push({
+        anchor: ANCHOR_ESTIMATES,
+        label: "Nutrition et coût",
+        icon: Scale,
+      });
+    }
     if (variantCount > 0) {
       list.push({ anchor: ANCHOR_VARIANTS, label: "Variantes", icon: GitFork });
     }

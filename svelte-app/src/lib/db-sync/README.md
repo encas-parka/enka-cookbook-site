@@ -837,7 +837,18 @@ Un renommage d'utilisateur reste visible seulement jusqu'au prochain fetch
 productNeeds; // besoins calculés (event.meals → recipes → ingredients)
 joinLinks; // cache des liens d'invitation
 syncMeta; // curseurs delta — clé `${collection}:${scopeKey}`
+ingredientNutrition: "ref, updated"; // clé `ref`
+ingredientPrices: "[ref+quality], ref, quality, updated"; // clé `[ref+quality]`
 ```
+
+`ingredientNutrition` et `ingredientPrices` (ajoutées en `version(13)`) sont des
+caches publics de référence : clé `ref` et index `updated` pour la première, clé
+`[ref+quality]` et index `ref`, `quality`, `updated` pour la seconde. Elles ne
+participent pas au registre de sync et ne sont **jamais purgées par
+`purgeIdentity()`** — aucun participant ne déclare `purgeLocal` pour elles,
+comme pour `catalog`. Le raisonnement de ce cache (champs fetchés, lecture
+cache-first, cycle de vie) est dans `docs/ingredient-nutrition.md` et
+`docs/ingredient-prices.md` **à la racine du dépôt**.
 
 Les proxies `$state` de Svelte 5 sont déréférencés à la frontière d'écriture de pb-sync (`toPlain()` dans `pb-collection.ts`) — le `structuredClone` d'IndexedDB ne sait pas cloner les proxies.
 

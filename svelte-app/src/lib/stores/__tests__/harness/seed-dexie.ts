@@ -35,6 +35,8 @@ const CLEARED_TABLES = [
   db.categories,
   db.teams,
   db.deletions,
+  db.ingredientNutrition,
+  db.ingredientPrices,
 ];
 
 export async function clearDexie(): Promise<void> {

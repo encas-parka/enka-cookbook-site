@@ -31,6 +31,10 @@ import type {
   TeamsRecord,
   UsersRecord,
 } from "$lib/types/pb-generated";
+import type {
+  CachedIngredientNutrition,
+  CachedIngredientPrice,
+} from "$lib/types/ingredient-estimates";
 
 /**
  * Ligne brute de la collection `teams`, telle que le moteur de sync la met
@@ -184,6 +188,13 @@ export class EnkaDB extends Dexie {
   ingredients!: Table<IngredientsRecord, string>;
   categories!: Table<CategoriesRecord, string>;
 
+  // --- Cache public de référence (hors moteur de sync) ---
+  // Clé métier : `ref` pour la nutrition (une ligne par ref), `ref+quality`
+  // pour les prix (une ligne par ref × qualité). Jamais purgé aux transitions
+  // d'identité : aucune participante `purgeLocal` ne les déclare.
+  ingredientNutrition!: Table<CachedIngredientNutrition, string>;
+  ingredientPrices!: Table<CachedIngredientPrice, [string, string]>;
+
   // --- Tombstones deletes (ADR 0006) ---
   deletions!: Table<DeletionRecord, string>;
 
@@ -323,6 +334,14 @@ export class EnkaDB extends Dexie {
     this.version(12).stores({
       teams: "id, updated",
       nativeTeams: null,
+    });
+
+    // v13: cache public de référence nutrition/prix, hors moteur de sync.
+    // `ref` est la clé métier de la nutrition ; `[ref+quality]` celle des
+    // prix. `updated` reste indexé pour la fraîcheur et un éventuel nettoyage.
+    this.version(13).stores({
+      ingredientNutrition: "ref, updated",
+      ingredientPrices: "[ref+quality], ref, quality, updated",
     });
   }
 }

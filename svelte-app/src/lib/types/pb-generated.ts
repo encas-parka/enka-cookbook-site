@@ -16,6 +16,7 @@ export const Collections = {
 	EventMateriel: "event_materiel",
 	EventTodos: "event_todos",
 	Events: "events",
+	IngredientNutrition: "ingredient_nutrition",
 	IngredientPrices: "ingredient_prices",
 	Ingredients: "ingredients",
 	Locks: "locks",
@@ -239,6 +240,30 @@ export type EventsRecord<Tcontributors = unknown, Tdate = unknown, Tmeals = unkn
 	teams?: RecordIdString[]
 	todos?: null | Ttodos
 	updated: IsoAutoDateString
+}
+
+export const IngredientNutritionSourceOptions = {
+	"ciqual": "ciqual",
+	"off": "off",
+	"label": "label",
+	"manual": "manual",
+} as const
+export type IngredientNutritionSourceOptions = typeof IngredientNutritionSourceOptions[keyof typeof IngredientNutritionSourceOptions]
+
+export const IngredientNutritionConfidenceOptions = {
+	"A": "A",
+	"B": "B",
+	"C": "C",
+} as const
+export type IngredientNutritionConfidenceOptions = typeof IngredientNutritionConfidenceOptions[keyof typeof IngredientNutritionConfidenceOptions]
+export type IngredientNutritionRecord<Tvalues = unknown> = {
+	confidence: IngredientNutritionConfidenceOptions
+	created: IsoAutoDateString
+	id: string
+	ref: string
+	source: IngredientNutritionSourceOptions
+	updated: IsoAutoDateString
+	values: null | Tvalues
 }
 
 export const IngredientPricesQualityOptions = {
@@ -595,6 +620,7 @@ export type DeletionsResponse<Texpand = unknown> = Required<DeletionsRecord> & B
 export type EventMaterielResponse<Tspecs = unknown, Texpand = unknown> = Required<EventMaterielRecord<Tspecs>> & BaseSystemFields<Texpand>
 export type EventTodosResponse<Texpand = unknown> = Required<EventTodosRecord> & BaseSystemFields<Texpand>
 export type EventsResponse<Tcontributors = unknown, Tdate = unknown, Tmeals = unknown, Ttodos = unknown, Texpand = unknown> = Required<EventsRecord<Tcontributors, Tdate, Tmeals, Ttodos>> & BaseSystemFields<Texpand>
+export type IngredientNutritionResponse<Tvalues = unknown, Texpand = unknown> = Required<IngredientNutritionRecord<Tvalues>> & BaseSystemFields<Texpand>
 export type IngredientPricesResponse<Texpand = unknown> = Required<IngredientPricesRecord> & BaseSystemFields<Texpand>
 export type IngredientsResponse<Tallergens = unknown, Tsaisons = unknown, Texpand = unknown> = Required<IngredientsRecord<Tallergens, Tsaisons>> & BaseSystemFields<Texpand>
 export type LocksResponse<Texpand = unknown> = Required<LocksRecord> & BaseSystemFields<Texpand>
@@ -624,6 +650,7 @@ export type CollectionRecords = {
 	event_materiel: EventMaterielRecord
 	event_todos: EventTodosRecord
 	events: EventsRecord
+	ingredient_nutrition: IngredientNutritionRecord
 	ingredient_prices: IngredientPricesRecord
 	ingredients: IngredientsRecord
 	locks: LocksRecord
@@ -652,6 +679,7 @@ export type CollectionResponses = {
 	event_materiel: EventMaterielResponse
 	event_todos: EventTodosResponse
 	events: EventsResponse
+	ingredient_nutrition: IngredientNutritionResponse
 	ingredient_prices: IngredientPricesResponse
 	ingredients: IngredientsResponse
 	locks: LocksResponse

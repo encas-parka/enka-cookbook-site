@@ -102,12 +102,17 @@ interface OpRename extends BaseOp {
   set: SetFields;
   propagate?: boolean;
 }
+type RefreshField = "name" | "type" | "pF" | "pS" | "allergens";
 interface OpRule extends BaseOp {
   op: "rule";
   rule: "normalize-spaces" | "refresh-derived" | "map-allergen";
   refs?: string[];
   from?: string;
   to?: string;
+  /** refresh-derived seulement : sous-ensemble de champs dérivés à comparer/
+   *  réécrire (défaut : tous). `ref` est toujours écrit — c'est la clé de
+   *  jointure, pas une donnée dérivable. */
+  fields?: RefreshField[];
 }
 type Op = OpFix | OpAdd | OpMerge | OpRepoint | OpRename | OpRule;
 
@@ -422,6 +427,7 @@ async function main() {
     opId: string,
     refMap: Map<string, { targetRef: string; refresh: boolean }>,
     onlyRecipes?: string[],
+    fields?: RefreshField[],
   ): { recipes: number; lines: number } {
     let recipesTouched = 0;
     let linesTouched = 0;
@@ -439,7 +445,7 @@ async function main() {
           );
           continue;
         }
-        const want: Record<string, unknown> = {
+        const all: Record<string, unknown> = {
           ref: target.ref,
           name: target.name,
           type: target.type,
@@ -447,6 +453,9 @@ async function main() {
           pS: target.pS,
           allergens: target.allergens ?? [],
         };
+        const want: Record<string, unknown> = { ref: all.ref };
+        for (const k of fields ?? ["name", "type", "pF", "pS", "allergens"])
+          want[k] = all[k];
         let touched = false;
         for (const [k, v] of Object.entries(want)) {
           if (stableStringify(line[k]) !== stableStringify(v)) {
@@ -833,9 +842,9 @@ async function main() {
         const refMap = new Map(
           refs.map((ref) => [ref, { targetRef: ref, refresh: true }]),
         );
-        const r = rewriteRecipesFor(op.id, refMap);
+        const r = rewriteRecipesFor(op.id, refMap, undefined, op.fields);
         summary.push(
-          `refresh dérivés : ${r.recipes} recette(s), ${r.lines} ligne(s)`,
+          `refresh dérivés${op.fields ? ` (${op.fields.join(", ")})` : ""} : ${r.recipes} recette(s), ${r.lines} ligne(s)`,
         );
       }
       if (op.rule === "map-allergen") {

@@ -322,6 +322,80 @@
       "reason": "Le lin n'est pas un fruit à coque : le faux allergène est remplacé par la chaîne spécifique « Lin » (décision mainteneur).",
       "evidence": "décision mainteneur 26-11 ; lot 2 session des canoniques",
       "foundIn": "session canoniques"
+    },
+    {
+      "id": "cat-0119",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "hlbwfd",
+      "absorbed": ["0d5qub"],
+      "reason": "Variante orthographique « yahourt » (D14) ; canonique = la très majoritaire (42 vs 1) et l'orthographe standard ; son pF true est conforme au rayon frais (convention actée).",
+      "evidence": "audit 25-11 ; mesures PB 26-11 (nutrition identique, prix portés par la canonique, B sans prix)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0120",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "u9z2he",
+      "absorbed": ["6kg18g"],
+      "reason": "Flexion (D15) ; canonique = la majoritaire (74 vs 9) ; son type « sucres » est le bon (le « sec » de l'absorbée est aberrant pour du sucre en poudre).",
+      "evidence": "audit 25-11 ; mesures PB 26-11 (nutrition identique, prix portés par la canonique)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0121",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "1akmaa",
+      "absorbed": ["ljin96"],
+      "set": { "a": ["Vérifier emballage"] },
+      "reason": "Variante orthographique + double espace sur l'absorbée (D16) ; usages égaux (2 vs 2) ; l'allergène Moutarde de l'absorbée est remplacé par « Vérifier emballage » (arbitrage mainteneur : mélange d'épices, composition variable).",
+      "evidence": "audit 25-11 ; décision mainteneur 26-11 ; mesures PB 26-11",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0123",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "t2e14k",
+      "absorbed": ["og3g25"],
+      "reason": "Faute d'orthographe « Citronelle » (D20) ; canonique = la majoritaire (5 vs 1) et la graphie correcte ; la précision « (bâton) » est gardée (arbitrage mainteneur).",
+      "evidence": "audit 25-11 ; décision mainteneur 26-11 ; mesures PB 26-11 (nutrition identique, prix portés par la canonique)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0124",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "9ip91h",
+      "absorbed": ["up1ydm"],
+      "set": { "n": "Feuille à samoussa" },
+      "reason": "Variante orthographique, double espace sur l'absorbée (D21) ; usages égaux (1 vs 1) ; nom final corrigé (accent + casse) — arbitrage mainteneur.",
+      "evidence": "audit 25-11 ; décision mainteneur 26-11 ; mesures PB 26-11 (nutrition identique, aucun prix des deux côtés)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0122",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "q936bv",
+      "to": "7qqcwc",
+      "onlyRecipes": ["Pain burger"],
+      "reason": "La ligne réclame explicitement de la levure fraîche (commentaire « levure boulangère fraiche, diluer dans 50cl d'eau ») — repoint vers « Levure fraîche de boulanger » (7qqcwc). Arbitrage mainteneur 26-11 : les 4 autres lignes q936bv/abzedk restent sur la sèche (grammages et « sachets »).",
+      "evidence": "mesure des lignes PB 26-11 ; décision mainteneur 26-11",
+      "foundIn": "session canoniques"
+    },
+    {
+      "id": "cat-0125",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "q936bv",
+      "absorbed": ["abzedk"],
+      "set": { "n": "Levure boulangère (sèche)" },
+      "reason": "Flexion libellée (D19) ; canonique = la plus utilisée (3 vs 2) et porteuse des prix + nutrition ; nom qualifié (sèche) pour la distinguer de la fraîche (7qqcwc, 1z66lc) — convention §3bis (frais|sec).",
+      "evidence": "audit 25-11 ; décision mainteneur 26-11 ; mesures PB 26-11 (nutrition identique après tri de clés, prix portés par la canonique)",
+      "foundIn": "audit auto + curation"
     }
   ]
 }

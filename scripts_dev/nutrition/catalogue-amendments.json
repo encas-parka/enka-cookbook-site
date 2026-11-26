@@ -396,6 +396,25 @@
       "reason": "Flexion libellée (D19) ; canonique = la plus utilisée (3 vs 2) et porteuse des prix + nutrition ; nom qualifié (sèche) pour la distinguer de la fraîche (7qqcwc, 1z66lc) — convention §3bis (frais|sec).",
       "evidence": "audit 25-11 ; décision mainteneur 26-11 ; mesures PB 26-11 (nutrition identique après tri de clés, prix portés par la canonique)",
       "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0126",
+      "status": "accepted",
+      "op": "rule",
+      "rule": "normalize-spaces",
+      "reason": "Espaces finaux sur 2 noms (mesure bulk 26-11) ; aucun doublon normalisé post-clean.",
+      "evidence": "mesure bulk 26-11 (vu6frz, zkmmgt)",
+      "foundIn": "session canoniques"
+    },
+    {
+      "id": "cat-0127",
+      "status": "accepted",
+      "op": "rule",
+      "rule": "refresh-derived",
+      "fields": ["name", "type", "allergens"],
+      "reason": "Refresh partiel intermédiaire : 3 dérives de nom, 20 de type, 1 d'allergènes (stray « Fruits à coque ») — visibles dans l'UI en attendant le strip. Le backfill pF/pS (1187 + 1157 lignes) est annulé : cap acté 26-11 = résolution à la lecture (lignes réduites à ref + quantités + commentaire), chantier app « jointure » au tracker.",
+      "evidence": "mesure bulk 26-11 ; décision mainteneur 26-11",
+      "foundIn": "session canoniques"
     }
   ]
 }

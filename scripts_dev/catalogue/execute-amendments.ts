@@ -1,0 +1,968 @@
+/**
+ * catalogue/execute-amendments.ts — Exécuteur idempotent des opérations
+ * catalogue de la procédure de maintenance (classe merge/fix/add/repoint/
+ * rename/rule de scripts_dev/nutrition/catalogue-amendments.json).
+ *
+ * Usage :
+ *   bun run scripts_dev/catalogue/execute-amendments.ts                     # dry-run, ops accepted
+ *   bun run scripts_dev/catalogue/execute-amendments.ts --only=cat-0100     # subset
+ *   bun run scripts_dev/catalogue/execute-amendments.ts --apply             # écrit
+ *   bun run scripts_dev/catalogue/execute-amendments.ts --apply --all-events
+ *
+ * Garanties (cf. .scratch/tracker/26-11-24_catalogue-cleanup-gaps/procedure.md) :
+ *   - Écritures via l'API PocketBase superuser uniquement : `updated` auto-daté
+ *     (delta-fetch des clients), tombstones `publicData` sur les deletes
+ *     d'ingrédients, `recipe_revisions` ignore le superuser.
+ *   - Dry-run par défaut ; garde anti-collision : une op qui produirait un
+ *     doublon de nom normalisé (casse/accents ignorés) est refusée à
+ *     l'application — le piège D18/cat-0009 est structurel.
+ *   - Idempotent : une ligne déjà canonique n'est pas réécrite.
+ *   - Journal d'exécution : scripts_dev/catalogue/journal/<ts>-amendments.json
+ *     (before par record) → annulation rejouable.
+ *   - Nutrition/prix : transfert vers la canonique si elle n'a pas la ligne ;
+ *     suppression si strictement identique ; DIVERGENCE = signalée, jamais
+ *     écrite automatiquement (l'humain tranche).
+ *   - products : repointés pour les events en cours/à venir (statuts
+ *     proposition/confirmed, dateEnd >= aujourd'hui, non supprimés) ;
+ *     --all-events élargit ; productName (mot de l'utilisateur) jamais touché.
+ *
+ * Requiert : scripts_dev/.env.local et PocketBase démarré (bun run dev:pb).
+ */
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from "fs";
+import { join } from "path";
+
+const ENV_FILE = join(import.meta.dir, "../.env.local");
+const OPS_FILE = join(
+  import.meta.dir,
+  "../nutrition/catalogue-amendments.json",
+);
+const JOURNAL_DIR = join(import.meta.dir, "journal");
+
+const APPLY = process.argv.includes("--apply");
+const ALL_EVENTS = process.argv.includes("--all-events");
+const onlyArg = process.argv.find((a) => a.startsWith("--only="));
+const ONLY = onlyArg
+  ? onlyArg
+      .slice(7)
+      .split(",")
+      .map((s) => s.trim())
+  : null;
+
+// --- Types (format catalogue : n/t/pF/pS/a) ---
+
+interface SetFields {
+  n?: string;
+  t?: string;
+  pF?: boolean;
+  pS?: boolean;
+  a?: string[];
+}
+interface BaseOp {
+  id: string;
+  status: string;
+  reason?: string;
+  evidence?: string;
+  foundIn?: string;
+}
+interface OpFix extends BaseOp {
+  op: "fix";
+  ref: string;
+  set: SetFields;
+  propagate?: boolean;
+}
+interface OpAdd extends BaseOp {
+  op: "add";
+  ref: string | null;
+  record: SetFields;
+}
+interface OpMerge extends BaseOp {
+  op: "merge";
+  canonical: string;
+  absorbed: string[];
+  set?: SetFields;
+}
+interface OpRepoint extends BaseOp {
+  op: "repoint";
+  from: string;
+  to: string;
+}
+interface OpRename extends BaseOp {
+  op: "rename";
+  ref: string;
+  set: SetFields;
+  propagate?: boolean;
+}
+interface OpRule extends BaseOp {
+  op: "rule";
+  rule: "normalize-spaces" | "refresh-derived";
+  refs?: string[];
+}
+type Op = OpFix | OpAdd | OpMerge | OpRepoint | OpRename | OpRule;
+
+interface IngredientRec {
+  id: string;
+  ref: string;
+  name: string;
+  type: string;
+  pF: boolean;
+  pS: boolean;
+  allergens: string[];
+}
+
+// --- Normalisation des noms (même logique que catalogue-audit.ts ; la
+// primitive partagée app vivra dans svelte-app au chantier prévention) ---
+
+function normalize(input: string): string {
+  return input
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae")
+    .toLowerCase()
+    .replace(/[’'\-.,;:!?\(\)\[\]\/]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// --- Env + PB HTTP (même convention que 3-import-pb.ts) ---
+
+function loadEnv(): Record<string, string> {
+  if (!existsSync(ENV_FILE)) {
+    console.error(`❌ Missing ${ENV_FILE}`);
+    process.exit(1);
+  }
+  const env: Record<string, string> = {};
+  for (const line of readFileSync(ENV_FILE, "utf-8").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eqIdx = trimmed.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    const val = trimmed.slice(eqIdx + 1).trim();
+    if (key) env[key] = val;
+  }
+  return env;
+}
+
+let pbToken = "";
+let pbBaseUrl = "";
+
+async function pbAuth(email: string, password: string): Promise<void> {
+  const res = await fetch(
+    `${pbBaseUrl}/api/collections/_superusers/auth-with-password`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identity: email, password }),
+    },
+  );
+  if (!res.ok)
+    throw new Error(`PB auth failed (${res.status}): ${await res.text()}`);
+  pbToken = (await res.json()).token;
+  console.log(`   🔑 Authenticated as superuser (${pbBaseUrl})`);
+}
+
+async function pbList<T>(
+  collection: string,
+  fields: string,
+  perPage = 200,
+): Promise<T[]> {
+  const out: T[] = [];
+  let page = 1;
+  let totalPages = 1;
+  while (page <= totalPages) {
+    const res = await fetch(
+      `${pbBaseUrl}/api/collections/${collection}/records?perPage=${perPage}&page=${page}&sort=id&fields=${fields}`,
+      { headers: { Authorization: pbToken } },
+    );
+    if (!res.ok)
+      throw new Error(
+        `PB list ${collection} failed (${res.status}): ${await res.text()}`,
+      );
+    const body = await res.json();
+    totalPages = body.totalPages;
+    out.push(...body.items);
+    page++;
+  }
+  return out;
+}
+
+async function pbPatch(
+  collection: string,
+  id: string,
+  patch: unknown,
+): Promise<void> {
+  const res = await fetch(
+    `${pbBaseUrl}/api/collections/${collection}/records/${id}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: pbToken },
+      body: JSON.stringify(patch),
+    },
+  );
+  if (!res.ok)
+    throw new Error(
+      `PATCH ${collection}/${id} failed (${res.status}): ${await res.text()}`,
+    );
+}
+
+async function pbDelete(collection: string, id: string): Promise<boolean> {
+  const res = await fetch(
+    `${pbBaseUrl}/api/collections/${collection}/records/${id}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: pbToken },
+    },
+  );
+  if (res.status === 404) return false; // déjà supprimé — pas une écriture
+  if (!res.ok) {
+    throw new Error(
+      `DELETE ${collection}/${id} failed (${res.status}): ${await res.text()}`,
+    );
+  }
+  return true;
+}
+
+// --- État en mémoire ---
+
+interface RecipeState {
+  id: string;
+  title: string;
+  raw: unknown;
+  items: Record<string, unknown>[]; // référence mutuelle dans raw (array ou {items})
+}
+
+interface JournalEntry {
+  kind: string;
+  id: string;
+  detail?: string;
+  before: unknown;
+}
+
+interface PlanAction {
+  kind:
+    | "ingredient-update"
+    | "ingredient-delete"
+    | "recipe-update"
+    | "nutrition-transfer"
+    | "nutrition-delete"
+    | "prices-transfer"
+    | "prices-delete"
+    | "product-update";
+  opId: string;
+  collection: string;
+  id: string;
+  ref?: string;
+  patch?: unknown;
+  delete?: boolean;
+  detail: string;
+  before: unknown;
+}
+
+const plan: PlanAction[] = [];
+const journal: JournalEntry[] = [];
+const divergences: string[] = [];
+const warnings: string[] = [];
+
+function mapCatalogToPb(set: SetFields): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  if (set.n !== undefined) patch.name = set.n;
+  if (set.t !== undefined) patch.type = set.t;
+  if (set.pF !== undefined) patch.pF = set.pF;
+  if (set.pS !== undefined) patch.pS = set.pS;
+  if (set.a !== undefined) patch.allergens = set.a;
+  return patch;
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const keys = Object.keys(value as object).sort();
+  return `{${keys
+    .map(
+      (k) =>
+        `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`,
+    )
+    .join(",")}}`;
+}
+
+async function main() {
+  const env = loadEnv();
+  pbBaseUrl =
+    process.env.PB_URL_OVERRIDE || env.PB_URL || "http://127.0.0.1:8090";
+  if (!env.PB_ADMIN_EMAIL || !env.PB_ADMIN_PASSWORD) {
+    console.error(
+      "❌ Missing PB_ADMIN_EMAIL or PB_ADMIN_PASSWORD in .env.local",
+    );
+    process.exit(1);
+  }
+  console.log(
+    `   🎯 Target: ${pbBaseUrl} — mode: ${APPLY ? "APPLY" : "dry-run"}${ONLY ? ` (only: ${ONLY.join(",")})` : ""}${ALL_EVENTS ? " (all-events)" : ""}`,
+  );
+  await pbAuth(env.PB_ADMIN_EMAIL, env.PB_ADMIN_PASSWORD);
+
+  if (!existsSync(OPS_FILE)) {
+    console.error(`❌ Missing ${OPS_FILE}`);
+    process.exit(1);
+  }
+  const opsFile = JSON.parse(readFileSync(OPS_FILE, "utf-8")) as {
+    operations: Op[];
+  };
+  let selected = opsFile.operations.filter((o) => o.status === "accepted");
+  const proposed = opsFile.operations.filter((o) => o.status !== "accepted");
+  if (ONLY) selected = selected.filter((o) => ONLY.includes(o.id));
+  console.log(
+    `   📋 Ops accepted: ${selected.length}${ONLY ? ` (filtré sur ${ONLY.length})` : ""} — ignored (proposed): ${proposed.length}\n`,
+  );
+
+  // --- Chargement de l'état ---
+  const ingredients = await pbList<IngredientRec>(
+    "ingredients",
+    "id,ref,name,type,pF,pS,allergens",
+    500,
+  );
+  const byRef = new Map<string, IngredientRec>();
+  for (const ing of ingredients) byRef.set(ing.ref, ing);
+
+  const recipeRecords = await pbList<{
+    id: string;
+    title: string;
+    ingredients: unknown;
+  }>("recipes", "id,title,ingredients");
+  const recipes: RecipeState[] = [];
+  for (const rec of recipeRecords) {
+    let value: unknown;
+    try {
+      value =
+        typeof rec.ingredients === "string"
+          ? JSON.parse(rec.ingredients)
+          : rec.ingredients;
+    } catch {
+      warnings.push(`recette ${rec.id} : ingredients JSON cassé — ignorée`);
+      continue;
+    }
+    const items = Array.isArray(value)
+      ? value
+      : (value as { items?: unknown[] })?.items;
+    if (!Array.isArray(items)) continue;
+    recipes.push({
+      id: rec.id,
+      title: rec.title,
+      raw: value,
+      items: items as Record<string, unknown>[],
+    });
+  }
+
+  const events = await pbList<{
+    id: string;
+    title: string;
+    status: string;
+    dateEnd: string;
+  }>("events", "id,title,status,dateEnd", 500);
+  const today = new Date().toISOString().slice(0, 10);
+  const isOngoing = (ev: { status: string; dateEnd: string }) => {
+    if (ALL_EVENTS) return true;
+    if (ev.status !== "proposition" && ev.status !== "confirmed") return false;
+    const end = typeof ev.dateEnd === "string" ? ev.dateEnd.slice(0, 10) : "";
+    return end === "" || end >= today;
+  };
+  const ongoingEventIds = new Set(events.filter(isOngoing).map((e) => e.id));
+
+  const products = await pbList<{
+    id: string;
+    eventId: string;
+    ingredientRef: string;
+    productName: string;
+    productType: string;
+    pF: boolean;
+    pS: boolean;
+    deleted: boolean;
+    mergeReason: string;
+  }>(
+    "products",
+    "id,eventId,ingredientRef,productName,productType,pF,pS,deleted,mergeReason",
+    500,
+  );
+
+  const nutrition = await pbList<{
+    id: string;
+    ref: string;
+    values: unknown;
+    source: string;
+    confidence: string;
+  }>("ingredient_nutrition", "id,ref,values,source,confidence", 500);
+  const prices = await pbList<{
+    id: string;
+    ref: string;
+    country: string;
+    quality: string;
+    median: number;
+    pricePer: string;
+  }>("ingredient_prices", "id,ref,country,quality,median,pricePer", 500);
+
+  // --- Application des ops au plan ---
+
+  // cible finale d'une ref (état après set), pour réécrire les lignes
+  const targetState = (ref: string) => byRef.get(ref);
+
+  function rewriteRecipesFor(
+    opId: string,
+    refMap: Map<string, { targetRef: string; refresh: boolean }>,
+  ): { recipes: number; lines: number } {
+    let recipesTouched = 0;
+    let linesTouched = 0;
+    for (const rec of recipes) {
+      let changed = 0;
+      for (const line of rec.items) {
+        const ref = typeof line.ref === "string" ? line.ref : "";
+        const mapping = refMap.get(ref);
+        if (!mapping) continue;
+        const target = targetState(mapping.targetRef);
+        if (!target) {
+          warnings.push(
+            `op ${opId} : cible ${mapping.targetRef} introuvable au catalogue`,
+          );
+          continue;
+        }
+        const want: Record<string, unknown> = {
+          ref: target.ref,
+          name: target.name,
+          type: target.type,
+          pF: target.pF,
+          pS: target.pS,
+          allergens: target.allergens ?? [],
+        };
+        let touched = false;
+        for (const [k, v] of Object.entries(want)) {
+          if (stableStringify(line[k]) !== stableStringify(v)) {
+            line[k] = v;
+            touched = true;
+          }
+        }
+        if (touched) changed++;
+      }
+      if (changed > 0) {
+        recipesTouched++;
+        linesTouched += changed;
+        const value = Array.isArray(rec.raw)
+          ? rec.items
+          : { ...(rec.raw as object), items: rec.items };
+        plan.push({
+          kind: "recipe-update",
+          opId,
+          collection: "recipes",
+          id: rec.id,
+          patch: { ingredients: value },
+          detail: `${rec.title} (${changed} ligne(s))`,
+          before: rec.raw,
+        });
+      }
+    }
+    return { recipes: recipesTouched, lines: linesTouched };
+  }
+
+  function handleNutritionPrices(
+    opId: string,
+    canonical: string,
+    absorbedRef: string,
+  ) {
+    const canonNut = nutrition.filter((n) => n.ref === canonical);
+    const absorbedNut = nutrition.filter((n) => n.ref === absorbedRef);
+    for (const row of absorbedNut) {
+      if (canonNut.length === 0) {
+        plan.push({
+          kind: "nutrition-transfer",
+          opId,
+          collection: "ingredient_nutrition",
+          id: row.id,
+          patch: { ref: canonical },
+          detail: `transfert nutrition ${absorbedRef} → ${canonical}`,
+          before: { ref: row.ref, values: row.values },
+        });
+      } else {
+        const identical = canonNut.some(
+          (c) => stableStringify(c.values) === stableStringify(row.values),
+        );
+        if (identical) {
+          plan.push({
+            kind: "nutrition-delete",
+            opId,
+            collection: "ingredient_nutrition",
+            id: row.id,
+            delete: true,
+            detail: `nutrition ${absorbedRef} identique à la canonique — suppression`,
+            before: { ref: row.ref, values: row.values },
+          });
+        } else {
+          divergences.push(
+            `op ${opId} : nutrition divergente ${absorbedRef} vs ${canonical} (valeurs différentes) — aucune écriture automatique`,
+          );
+        }
+      }
+    }
+
+    const canonPrices = new Map(
+      prices
+        .filter((p) => p.ref === canonical)
+        .map((p) => [`${p.country}|${p.quality}`, p]),
+    );
+    for (const row of prices.filter((p) => p.ref === absorbedRef)) {
+      const key = `${row.country}|${row.quality}`;
+      const twin = canonPrices.get(key);
+      if (!twin) {
+        plan.push({
+          kind: "prices-transfer",
+          opId,
+          collection: "ingredient_prices",
+          id: row.id,
+          patch: { ref: canonical },
+          detail: `transfert prix ${absorbedRef} → ${canonical} (${key})`,
+          before: {
+            ref: row.ref,
+            country: row.country,
+            quality: row.quality,
+            median: row.median,
+          },
+        });
+      } else if (twin.median === row.median && twin.pricePer === row.pricePer) {
+        plan.push({
+          kind: "prices-delete",
+          opId,
+          collection: "ingredient_prices",
+          id: row.id,
+          delete: true,
+          detail: `prix ${absorbedRef} identique à la canonique (${key}) — suppression`,
+          before: {
+            ref: row.ref,
+            country: row.country,
+            quality: row.quality,
+            median: row.median,
+          },
+        });
+      } else {
+        divergences.push(
+          `op ${opId} : prix divergents ${absorbedRef} vs ${canonical} (${key}) — aucune écriture automatique`,
+        );
+      }
+    }
+  }
+
+  function handleProducts(opId: string, fromRef: string, toRef: string) {
+    const target = targetState(toRef);
+    const affected = products.filter(
+      (p) =>
+        p.ingredientRef === fromRef &&
+        !p.deleted &&
+        ongoingEventIds.has(p.eventId),
+    );
+    for (const p of affected) {
+      const patch: Record<string, unknown> = { ingredientRef: toRef };
+      if (target) {
+        patch.productType = target.type;
+        patch.pF = target.pF;
+        patch.pS = target.pS;
+      }
+      patch.mergeReason = `${opId}: ${fromRef} → ${toRef}`;
+      plan.push({
+        kind: "product-update",
+        opId,
+        collection: "products",
+        id: p.id,
+        patch,
+        detail: `product ${p.id} (event ${p.eventId}) : ${fromRef} → ${toRef}`,
+        before: {
+          ingredientRef: p.ingredientRef,
+          productType: p.productType,
+          pF: p.pF,
+          pS: p.pS,
+          mergeReason: p.mergeReason,
+        },
+      });
+    }
+    const skipped = products.filter(
+      (p) =>
+        p.ingredientRef === fromRef &&
+        !p.deleted &&
+        !ongoingEventIds.has(p.eventId),
+    ).length;
+    if (skipped > 0) {
+      warnings.push(
+        `op ${opId} : ${skipped} product(s) ${fromRef} hors scope events (passés/annulés) — non touchés`,
+      );
+    }
+  }
+
+  const perOpReport: { op: Op; summary: string[] }[] = [];
+
+  for (const op of selected) {
+    const summary: string[] = [];
+    const actionsBefore = plan.length;
+
+    if (op.op === "fix" || op.op === "rename") {
+      const target = byRef.get(op.ref);
+      if (!target) {
+        warnings.push(
+          `op ${op.id} : ref ${op.ref} introuvable au catalogue — ignorée`,
+        );
+        perOpReport.push({ op, summary: ["⚠️ ref introuvable"] });
+        continue;
+      }
+      const patch = mapCatalogToPb(op.set);
+      const before: Record<string, unknown> = {};
+      for (const k of Object.keys(patch))
+        before[k] = (target as unknown as Record<string, unknown>)[k];
+      plan.push({
+        kind: "ingredient-update",
+        opId: op.id,
+        collection: "ingredients",
+        id: target.id,
+        ref: op.ref,
+        patch,
+        detail: `${op.ref} « ${target.name} » → ${JSON.stringify(op.set)}`,
+        before,
+      });
+      Object.assign(target, patch as Partial<IngredientRec>);
+      const propagate =
+        op.op === "rename" ? op.propagate === true : op.propagate === true;
+      if (propagate && op.set.n !== undefined) {
+        const refMap = new Map([
+          [op.ref, { targetRef: op.ref, refresh: true }],
+        ]);
+        const r = rewriteRecipesFor(op.id, refMap);
+        summary.push(
+          `ingredient update + propagation nom : ${r.recipes} recette(s), ${r.lines} ligne(s)`,
+        );
+      } else {
+        summary.push(
+          `ingredient update (sans propagation : ${Object.keys(patch).join(", ")})`,
+        );
+      }
+    }
+
+    if (op.op === "add") {
+      warnings.push(
+        `op ${op.id} : classe add non encore supportée par l'exécuteur — ignorée`,
+      );
+      summary.push("⚠️ add non supporté (à venir)");
+    }
+
+    if (op.op === "merge") {
+      const canonical = byRef.get(op.canonical);
+      if (!canonical) {
+        warnings.push(
+          `op ${op.id} : canonique ${op.canonical} introuvable — ignorée`,
+        );
+        perOpReport.push({ op, summary: ["⚠️ canonique introuvable"] });
+        continue;
+      }
+      if (op.set) {
+        const patch = mapCatalogToPb(op.set);
+        const rec = canonical as unknown as Record<string, unknown>;
+        const before: Record<string, unknown> = {};
+        for (const k of Object.keys(patch)) before[k] = rec[k];
+        const identical = Object.keys(patch).every(
+          (k) => stableStringify(rec[k]) === stableStringify(patch[k]),
+        );
+        if (!identical) {
+          plan.push({
+            kind: "ingredient-update",
+            opId: op.id,
+            collection: "ingredients",
+            id: canonical.id,
+            ref: op.canonical,
+            patch,
+            detail: `${op.canonical} « ${canonical.name} » → ${JSON.stringify(op.set)}`,
+            before,
+          });
+          Object.assign(canonical, patch as Partial<IngredientRec>);
+        }
+      }
+      // La propagation inclut la canonique elle-même : les lignes déjà sur la
+      // ref canonique reçoivent le nom final (affichage uniforme, politique
+      // actée) et les dérivés rafraîchis.
+      const refMap = new Map<string, { targetRef: string; refresh: boolean }>([
+        [op.canonical, { targetRef: op.canonical, refresh: true }],
+      ]);
+      for (const absorbed of op.absorbed) {
+        if (!byRef.has(absorbed)) {
+          warnings.push(
+            `op ${op.id} : absorbée ${absorbed} introuvable — ignorée`,
+          );
+          continue;
+        }
+        refMap.set(absorbed, { targetRef: op.canonical, refresh: true });
+      }
+      const r = rewriteRecipesFor(op.id, refMap);
+      summary.push(
+        `recipes : ${r.recipes} recette(s), ${r.lines} ligne(s) réécrites`,
+      );
+      for (const absorbed of refMap.keys()) {
+        const ing = byRef.get(absorbed)!;
+        plan.push({
+          kind: "ingredient-delete",
+          opId: op.id,
+          collection: "ingredients",
+          id: ing.id,
+          ref: absorbed,
+          delete: true,
+          detail: `suppression ${absorbed} « ${ing.name} » (absorbée par ${op.canonical}) → tombstone`,
+          before: { ...ing },
+        });
+        handleNutritionPrices(op.id, op.canonical, absorbed);
+        handleProducts(op.id, absorbed, op.canonical);
+      }
+      summary.push(
+        `ingredients : 1 update + ${refMap.size} delete(s) → tombstones`,
+      );
+    }
+
+    if (op.op === "repoint") {
+      if (!byRef.has(op.to)) {
+        warnings.push(`op ${op.id} : cible ${op.to} introuvable — ignorée`);
+        perOpReport.push({ op, summary: ["⚠️ cible introuvable"] });
+        continue;
+      }
+      const refMap = new Map([[op.from, { targetRef: op.to, refresh: true }]]);
+      const r = rewriteRecipesFor(op.id, refMap);
+      handleProducts(op.id, op.from, op.to);
+      summary.push(
+        `recipes : ${r.recipes} recette(s), ${r.lines} ligne(s) réécrites + products repointés`,
+      );
+    }
+
+    if (op.op === "rule") {
+      if (op.rule === "normalize-spaces") {
+        let fixed = 0;
+        for (const ing of byRef.values()) {
+          const clean = ing.name.replace(/\s+/g, " ").trim();
+          if (clean !== ing.name) {
+            plan.push({
+              kind: "ingredient-update",
+              opId: op.id,
+              collection: "ingredients",
+              id: ing.id,
+              ref: ing.ref,
+              patch: { name: clean },
+              detail: `${ing.ref} « ${JSON.stringify(ing.name)} » → « ${JSON.stringify(clean)} »`,
+              before: { name: ing.name },
+            });
+            ing.name = clean;
+            fixed++;
+          }
+        }
+        summary.push(`noms nettoyés (espaces) : ${fixed}`);
+      }
+      if (op.rule === "refresh-derived") {
+        const refs =
+          op.refs ??
+          [
+            ...new Set(
+              recipes.flatMap((r) => r.items.map((l) => String(l.ref ?? ""))),
+            ),
+          ].filter(Boolean);
+        const refMap = new Map(
+          refs.map((ref) => [ref, { targetRef: ref, refresh: true }]),
+        );
+        const r = rewriteRecipesFor(op.id, refMap);
+        summary.push(
+          `refresh dérivés : ${r.recipes} recette(s), ${r.lines} ligne(s)`,
+        );
+      }
+    }
+
+    perOpReport.push({
+      op,
+      summary:
+        plan.length === actionsBefore
+          ? summary.length
+            ? summary
+            : ["aucune écriture (déjà appliquée)"]
+          : summary,
+    });
+  }
+
+  // --- Garde anti-collision (noms normalisés après ops) ---
+  // Ne bloquent que les collisions impliquant une ref dont le nom est modifié
+  // par les ops sélectionnées. Les doublons préexistants non touchés sont du
+  // backlog (session des canoniques) : information, pas blocage. Les refs
+  // supprimées par les ops sont exclues du calcul.
+
+  const nameChangedRefs = new Set<string>();
+  const deletedRefSet = new Set<string>();
+  for (const a of plan) {
+    if (a.kind === "ingredient-update" && a.ref) nameChangedRefs.add(a.ref);
+    if (a.kind === "ingredient-delete" && a.ref) deletedRefSet.add(a.ref);
+  }
+
+  const nameGroups = new Map<string, { ref: string; label: string }[]>();
+  for (const ing of byRef.values()) {
+    if (deletedRefSet.has(ing.ref)) continue;
+    const key = normalize(ing.name);
+    const group = nameGroups.get(key) ?? [];
+    group.push({ ref: ing.ref, label: `${ing.ref} « ${ing.name} »` });
+    nameGroups.set(key, group);
+  }
+  const blocking: { ref: string; label: string }[][] = [];
+  const preexisting: { ref: string; label: string }[][] = [];
+  for (const group of nameGroups.values()) {
+    if (group.length <= 1) continue;
+    if (group.some((m) => nameChangedRefs.has(m.ref))) blocking.push(group);
+    else preexisting.push(group);
+  }
+
+  // --- Rapport ---
+
+  console.log("📋 Plan par opération :");
+  for (const { op, summary } of perOpReport) {
+    console.log(`  ${op.id} [${op.op}] — ${(op.reason ?? "").slice(0, 90)}`);
+    for (const line of summary) console.log(`      · ${line}`);
+  }
+
+  const byKind = new Map<string, number>();
+  for (const a of plan) byKind.set(a.kind, (byKind.get(a.kind) ?? 0) + 1);
+  console.log("\n📊 Total des écritures prévues :");
+  for (const [kind, count] of [...byKind.entries()].sort())
+    console.log(`   ${kind}: ${count}`);
+  if (plan.length === 0) console.log("   (aucune — tout est déjà appliqué)");
+
+  const preexistingDupCount = preexisting.length;
+  if (preexisting.length > 0) {
+    console.log(
+      `\nℹ️  Doublons de nom normalisé préexistants (backlog session des canoniques, hors ops sélectionnées) : ${preexisting.length}`,
+    );
+    for (const group of preexisting)
+      console.log(`   ${group.map((m) => m.label).join("  ⚡  ")}`);
+  }
+
+  if (blocking.length > 0) {
+    console.log(
+      "\n🚫 GARDE ANTI-COLLISION — doublons créés par les ops sélectionnées :",
+    );
+    for (const group of blocking)
+      console.log(`   ${group.map((m) => m.label).join("  ⚡  ")}`);
+    console.log(
+      "\n   L'application est REFUSÉE : résoudre les collisions (fusion D18 pour cat-0009) avant tout apply.",
+    );
+  }
+
+  if (divergences.length > 0) {
+    console.log("\n⚠️  Divergences (aucune écriture automatique) :");
+    for (const d of divergences) console.log(`   ${d}`);
+  }
+  if (warnings.length > 0) {
+    console.log("\n⚠️  Avertissements :");
+    for (const w of warnings) console.log(`   ${w}`);
+  }
+
+  const blocked = blocking.length > 0;
+  if (!APPLY) {
+    console.log(
+      blocked
+        ? "\n✅ Dry-run terminé — apply BLOQUÉ par la garde anti-collision tant qu'elle n'est pas résolue."
+        : "\n✅ Dry-run terminé — relancer avec --apply pour écrire.",
+    );
+    if (blocked) process.exitCode = 1;
+    return;
+  }
+
+  if (blocked) {
+    console.log("\n❌ Apply refusé (garde anti-collision).");
+    process.exit(1);
+  }
+  if (divergences.length > 0) {
+    console.log(
+      "\n❌ Apply refusé : des divergences nutrition/prix demandent une décision humaine.",
+    );
+    process.exit(1);
+  }
+
+  // --- Apply ---
+
+  let written = 0;
+  const t0 = Date.now();
+  const order = [
+    "ingredient-update",
+    "recipe-update",
+    "nutrition-transfer",
+    "prices-transfer",
+    "product-update",
+    "nutrition-delete",
+    "prices-delete",
+    "ingredient-delete",
+  ];
+  const sorted = [...plan].sort(
+    (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind),
+  );
+  for (const action of sorted) {
+    const before: Record<string, unknown> = {
+      kind: action.kind,
+      id: action.id,
+      detail: action.detail,
+    };
+    if (action.delete) {
+      await pbDelete(action.collection, action.id);
+    } else if (action.patch) {
+      await pbPatch(action.collection, action.id, action.patch);
+    }
+    written++;
+    journal.push({
+      kind: action.kind,
+      id: action.id,
+      detail: action.detail,
+      before: action.before,
+    });
+  }
+  console.log(`\n✍️  ${written} écriture(s) en ${Date.now() - t0} ms`);
+
+  mkdirSync(JOURNAL_DIR, { recursive: true });
+  const ts = new Date().toISOString().replace(/[:.]/g, "-");
+  const journalFile = join(JOURNAL_DIR, `${ts}-amendments.json`);
+  writeFileSync(
+    journalFile,
+    JSON.stringify(
+      {
+        ops: selected.map((o) => o.id),
+        target: pbBaseUrl,
+        written,
+        entries: journal,
+      },
+      null,
+      2,
+    ),
+  );
+  console.log(`📓 Journal : ${journalFile}`);
+
+  // --- Post-checks ---
+
+  const ingsAfter = await pbList<IngredientRec>(
+    "ingredients",
+    "id,ref,name",
+    500,
+  );
+  const refsAfter = new Set(ingsAfter.map((i) => i.ref));
+  const deletedRefs = new Set(
+    journal.filter((j) => j.kind === "ingredient-delete").map((j) => j.id),
+  );
+  const stillThere = [...deletedRefs].filter((id) =>
+    ingsAfter.some((i) => i.id === id),
+  );
+  console.log(
+    `\n🔍 Post-check : ingredients supprimés absents = ${deletedRefs.size > 0 && stillThere.length === 0 ? "oui" : `non (${stillThere.join(", ")})`}`,
+  );
+
+  const groupsAfter = new Map<string, number>();
+  for (const ing of ingsAfter) {
+    const key = normalize(ing.name);
+    groupsAfter.set(key, (groupsAfter.get(key) ?? 0) + 1);
+  }
+  const dupAfter = [...groupsAfter.entries()].filter(([, n]) => n > 1);
+  console.log(
+    `🔍 Post-check : doublons de nom normalisé = ${dupAfter.length} (préexistants : ${preexistingDupCount})`,
+  );
+  if (dupAfter.length > preexistingDupCount) process.exitCode = 1;
+}
+
+main().catch((err) => {
+  console.error("❌", err);
+  process.exit(1);
+});

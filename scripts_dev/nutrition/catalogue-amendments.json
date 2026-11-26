@@ -1,7 +1,7 @@
 {
   "generatedAt": "2026-11-24",
   "basedOn": "static/data/ingredients.json, 845 refs",
-  "note": "Opérations catalogue issues de la curation nutrition. Seules les opérations 'accepted' sont appliquées après le cutoff par un script idempotent. 'proposed' attend une décision du mainteneur. Une opération 'add' sans ref reçoit sa ref à l'acceptation.",
+  "note": "Opérations catalogue de la procédure de maintenance (scripts_dev/catalogue/execute-amendments.ts). Classes : fix (pose n/t/pF/pS/a sur une ref ; 'propagate' optionnel pour répercuter le nom dans les lignes de recettes, défaut false), add (crée une entrée), merge (la canonique absorbe des refs ; set optionnel ; répercute ref+nom+dérivés dans les recettes, transfère nutrition/prix, repointe products des events en cours/à venir), repoint (réaffecte une ref orpheline utilisée), rule (règle bulk : normalize-spaces, refresh-derived). Seules les 'accepted' sont appliquées par l'exécuteur idempotent : dry-run d'abord, garde anti-collision de noms normalisés, journal d'annulation. 'proposed' attend une décision du mainteneur. Une opération 'add' sans ref reçoit sa ref à l'acceptation. Une op qui produirait un doublon de nom normalisé est refusée à l'application.",
   "operations": [
     {
       "id": "cat-0001",
@@ -120,6 +120,17 @@
       "reason": "Banane séchée = fruit sec ; le type 'legumes' est erroné.",
       "evidence": "déduction ; pF déjà false",
       "foundIn": "lot 4 (vigilance)"
+    },
+    {
+      "id": "cat-0100",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "vwdomu",
+      "absorbed": ["owsv5m"],
+      "set": { "n": "Échalote" },
+      "reason": "Même nom normalisé, casse différente (D02) ; la canonique est la plus utilisée (16 vs 6) ; le nom est corrigé avec l'accent.",
+      "evidence": "audit catalogue 25-11 (cluster D02) ; pilote D02 joué sur papier (pilote-D02-echalote.md) ; nutrition/prix identiques vérifiés en base dev",
+      "foundIn": "audit auto"
     }
   ]
 }

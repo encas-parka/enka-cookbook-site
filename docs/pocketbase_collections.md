@@ -366,7 +366,7 @@ Toute nouvelle collection synchronisée passe cette liste avant de fusionner
    (`loadCache`, `syncInitial`, `syncRevalidate`, `resetCursorAndSync`,
    `purgeLocal`) et l'invoquer depuis `stores/register-sync-stores.ts` (ne pas
    réordonner le module d'amorçage).
-4. **Table `EnkaDB` (version Dexie) :** ajouter la table dans `aw-db.ts` et
+4. **Table `EnkaPB` (version Dexie) :** ajouter la table dans `aw-db.ts` et
    vérifier la version de schéma (bump de version si nécessaire).
 5. **Mapping `deletions-channel.ts` :** déclarer comment les tombstones de
    cette collection purgent la table locale (cible, champ de scope).

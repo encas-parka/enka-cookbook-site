@@ -528,7 +528,7 @@ Groupés par la responsabilité dont ils répondent (voir § Architecture) : un 
 | `pb.ts`                    | singleton client PocketBase (`new PocketBase(PB_URL)`), seam de réponse HTTP pour la présence           |
 | `pb-collection.ts`         | `createSyncCollection()` — CRUD, batch, upsert, fetch delta, curseurs, application realtime             |
 | `intent-key.ts`            | id généré par le client et réutilisé entre les tentatives d'une même soumission (idempotence de create) |
-| `aw-db.ts`                 | schéma Dexie (`EnkaDB`) + la table de curseurs `syncMeta`                                               |
+| `aw-db.ts`                 | schéma Dexie (`EnkaPB`) + la table de curseurs `syncMeta`                                               |
 | `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — liveQuery Dexie → SvelteMap                                 |
 | `aw-types.ts`              | forme canonique `PbDoc` + stratégies de merge                                                           |
 | `pb-types.ts`              | types TypeScript partagés (`PbFetchOptions`, `PbSyncOptions`…)                                          |
@@ -813,7 +813,7 @@ Un renommage d'utilisateur reste visible seulement jusqu'au prochain fetch
 
 ## Schéma de base de données (`aw-db.ts`)
 
-`EnkaDB` — une table par collection PocketBase synchronisée (clé primaire `id`, index `updated` pour le curseur delta) plus des tables locales :
+`EnkaPB` — une table par collection PocketBase synchronisée (clé primaire `id`, index `updated` pour le curseur delta) plus des tables locales :
 
 ```ts
 // Collections synchronisées (pb-sync)
@@ -849,6 +849,12 @@ participent pas au registre de sync et ne sont **jamais purgées par
 comme pour `catalog`. Le raisonnement de ce cache (champs fetchés, lecture
 cache-first, cycle de vie) est dans `docs/ingredient-nutrition.md` et
 `docs/ingredient-prices.md` **à la racine du dépôt**.
+
+Le nom de la base est celui de l'ère PocketBase (`EnkaPB`) : la base Appwrite
+(`EnkaDB`, clé `$id`, ids Appwrite, curseurs d'une autre ère) ne doit jamais
+survivre à la bascule. `cleanupLegacyCaches()` supprime `EnkaDB` par nom exact
+au boot — l'invalidation est une étape de cutover assumée, pas un effet de bord
+du changement de clé primaire Dexie.
 
 Les proxies `$state` de Svelte 5 sont déréférencés à la frontière d'écriture de pb-sync (`toPlain()` dans `pb-collection.ts`) — le `structuredClone` d'IndexedDB ne sait pas cloner les proxies.
 

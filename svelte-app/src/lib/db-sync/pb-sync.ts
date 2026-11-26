@@ -27,12 +27,12 @@ export {
   type PresenceStatus,
 } from "./presence";
 
-// Dexie database (unchanged — same EnkaDB, same id PK)
+// Dexie database (PocketBase era: EnkaPB, id PK)
 export {
   db,
   cleanupLegacyCaches,
   ensureDbReady,
-  type EnkaDB,
+  type EnkaPB,
   type RecipeDataRow,
   type CatalogRow,
   type ProductNeedRow,

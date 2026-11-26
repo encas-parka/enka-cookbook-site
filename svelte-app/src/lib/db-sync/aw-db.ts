@@ -1,5 +1,5 @@
 /**
- * aw-sync — EnkaDB Dexie Schema
+ * aw-sync — EnkaPB Dexie Schema
  *
  * Central IndexedDB schema for the entire cookbook app.
  * Uses PocketBase conventions: primary key = `id`, timestamps = `updated`, `created`.
@@ -149,10 +149,17 @@ export interface DeletionRecord extends PbDoc {
 }
 
 // =============================================================================
-// ENKA DB
+// ENKA PB
 // =============================================================================
 
-export class EnkaDB extends Dexie {
+/**
+ * Nom de la base de l'ère PocketBase, distinct du nom Appwrite (`EnkaDB`) :
+ * le cutover invalide ainsi tout cache hérité, sans dépendre du refus de
+ * changement de clé primaire par Dexie (`$id` → `id`, Dexie v6).
+ */
+const DB_NAME = "EnkaPB";
+
+export class EnkaPB extends Dexie {
   // --- Appwrite collections ---
   events!: Table<Main, string>;
   products!: Table<Products, string>;
@@ -199,7 +206,7 @@ export class EnkaDB extends Dexie {
   deletions!: Table<DeletionRecord, string>;
 
   constructor() {
-    super("EnkaDB");
+    super(DB_NAME);
 
     // Dexie index syntax: "primaryKey, index1, index2, *multiEntryIndex"
     // id is the PocketBase primary key — used as Dexie outbound key.
@@ -350,7 +357,7 @@ export class EnkaDB extends Dexie {
 // SINGLETON
 // =============================================================================
 
-export const db = new EnkaDB();
+export const db = new EnkaPB();
 
 // =============================================================================
 // OPEN DÉFENSIF (portage du pattern oupla `ensureDbReady`)
@@ -408,6 +415,12 @@ export function ensureDbReady(): Promise<void> {
 // CLEANUP OLD CACHES
 // =============================================================================
 
+/**
+ * Bases d'une ère précédente supprimées par nom exact : un match par préfixe
+ * pourrait emporter la base courante, qui partage le même radical.
+ */
+const LEGACY_DB_NAMES = ["EnkaDB"];
+
 const OLD_DB_PREFIXES = [
   "products-cache",
   "events-cache",
@@ -418,8 +431,10 @@ const OLD_DB_PREFIXES = [
 ];
 
 /**
- * Deletes legacy per-store IndexedDB databases on first launch with aw-sync.
- * Safe to call multiple times — no-op if old caches don't exist.
+ * Deletes caches from previous eras on first launch: the Appwrite-era
+ * `EnkaDB` (the PocketBase-era base is `EnkaPB`) and the per-store databases
+ * that predate the unified schema. Safe to call multiple times — no-op if the
+ * old caches don't exist or are already gone.
  */
 export async function cleanupLegacyCaches(): Promise<void> {
   if (typeof indexedDB === "undefined" || !("databases" in indexedDB)) return;
@@ -427,12 +442,14 @@ export async function cleanupLegacyCaches(): Promise<void> {
   try {
     const databases = await indexedDB.databases();
     for (const info of databases) {
+      const name = info.name;
       if (
-        info.name &&
-        OLD_DB_PREFIXES.some((prefix) => info.name!.startsWith(prefix))
+        name &&
+        (LEGACY_DB_NAMES.includes(name) ||
+          OLD_DB_PREFIXES.some((prefix) => name.startsWith(prefix)))
       ) {
-        indexedDB.deleteDatabase(info.name);
-        console.log(`[aw-sync] Legacy cache deleted: ${info.name}`);
+        indexedDB.deleteDatabase(name);
+        console.log(`[aw-sync] Legacy cache deleted: ${name}`);
       }
     }
   } catch {

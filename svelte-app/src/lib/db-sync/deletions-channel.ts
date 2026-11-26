@@ -41,7 +41,7 @@
 
 import type PocketBase from "pocketbase";
 import { pb } from "./pb";
-import { db, type EnkaDB, type DeletionRecord } from "./aw-db";
+import { db, type EnkaPB, type DeletionRecord } from "./aw-db";
 import { createSyncCollection, localTableFor } from "./pb-collection";
 import { syncRegistry, type SyncParticipant } from "./registry";
 import { getSessionRealtime, peekSessionRealtime } from "./session-realtime";
@@ -62,7 +62,7 @@ export interface DeletionsChannel extends SyncParticipant {
  */
 export function createDeletionsChannel(
   pbClient: PocketBase = pb,
-  database: EnkaDB = db,
+  database: EnkaPB = db,
 ): DeletionsChannel {
   const collection = createSyncCollection<DeletionRecord>(
     pbClient,

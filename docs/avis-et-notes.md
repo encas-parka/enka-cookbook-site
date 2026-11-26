@@ -53,7 +53,7 @@ la recette.
    n'accepte aucune écriture cliente (mesuré : `403` sur POST/PATCH/DELETE
    authentifiés) : les hooks serveur la composent.
 3. **Pas de sync Dexie** : les deux collections sont hors `syncRegistry`, hors
-   des tables `EnkaDB`, et n'émettent pas de tombstone `deletions` — l'absence
+   des tables `EnkaPB`, et n'émettent pas de tombstone `deletions` — l'absence
    de ligne locale est l'état normal. Elles sont lues à la demande par le
    service `pb-reviews`, avec cache mémoire. La checklist « ajouter une
    collection au sync » ne s'y applique pas.

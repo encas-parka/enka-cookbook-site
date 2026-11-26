@@ -204,6 +204,69 @@
       "reason": "Coquille florette corrigée (D18) ; type frais et pF true : crème fraîche liquide du rayon frais (la distinction lof·pF0 reste pour les UHT en brique, convention actée) ; remplace cat-0009.",
       "evidence": "audit 25-11 ; CIQUAL 19417 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
       "foundIn": "audit auto + curation prix"
+    },
+    {
+      "id": "cat-0108",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "eouu0v",
+      "absorbed": ["8a5efa"],
+      "reason": "Flexion pluriel (D08) ; canonique = la plus utilisée (60 vs 0) ; le pF false de l'absorbée était fautif et disparaît avec elle.",
+      "evidence": "audit 25-11 ; lot 2 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto"
+    },
+    {
+      "id": "cat-0109",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "fuhtcw",
+      "absorbed": ["juv4ip"],
+      "reason": "Flexion pluriel + type erroné (legumes) sur l'absorbée (D09) ; canonique sec, cohérente avec la famille fruits secs ; allergène singulier « Fruit à coque » (convention catalogue).",
+      "evidence": "audit 25-11 ; lot 2 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0110",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "rmgr7l",
+      "absorbed": ["abl0tz"],
+      "set": { "t": "sec" },
+      "reason": "Flexion pluriel + type divergent (D10) ; canonique = la plus utilisée (12 vs 10) ; le type sucres est l'erreur — la poudre d'amande est un sec, comme l'Amande ; nom pluriel conservé ; allergène singulier.",
+      "evidence": "audit 25-11 ; lot 2 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0111",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "77kyi3",
+      "absorbed": ["p200bb"],
+      "reason": "Flexion pluriel + type divergent (autres) sur l'absorbée (D11) ; canonique legumes (arbitrage mainteneur : cornichon = légume).",
+      "evidence": "audit 25-11 ; lot 2 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto"
+    },
+    {
+      "id": "cat-0112",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "5muly5",
+      "absorbed": ["obd7fb"],
+      "reason": "Flexion casse/pluriel (D13) ; canonique « Graines de nigelle », casse cohérente avec les autres « Graines de… » du catalogue.",
+      "evidence": "audit 25-11 ; lot 2 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + handoff"
+    },
+    {
+      "id": "cat-0113",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "n3rggt",
+      "absorbed": ["turz3b"],
+      "set": { "n": "Crème fouettée", "pF": true },
+      "nutritionPolicy": "keep-canonical",
+      "reason": "Accentuation + casse (D17) ; canonique = la plus utilisée ; pF true aligné sur « Crème Chantilly » lk4tk0 (rayon frais) ; nutrition divergente tranchée par le mainteneur : valeurs de la canonique conservées (CIQUAL 285 kcal), ligne de l'absorbée supprimée (0 usage).",
+      "evidence": "audit 25-11 ; lot 2 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + curation"
     }
   ]
 }

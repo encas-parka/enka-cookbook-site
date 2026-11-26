@@ -80,6 +80,10 @@ interface OpMerge extends BaseOp {
   canonical: string;
   absorbed: string[];
   set?: SetFields;
+  /** Divergence nutrition/prix : "keep-canonical" = conserver les valeurs de
+   *  la canonique et supprimer les lignes de l'absorbée (décision humaine
+   *  enregistrée dans l'op — sans elle, une divergence bloque l'apply). */
+  nutritionPolicy?: "keep-canonical";
 }
 interface OpRepoint extends BaseOp {
   op: "repoint";
@@ -466,6 +470,7 @@ async function main() {
     opId: string,
     canonical: string,
     absorbedRef: string,
+    policy?: "keep-canonical",
   ) {
     const canonNut = nutrition.filter((n) => n.ref === canonical);
     const absorbedNut = nutrition.filter((n) => n.ref === absorbedRef);
@@ -492,6 +497,16 @@ async function main() {
             id: row.id,
             delete: true,
             detail: `nutrition ${absorbedRef} identique à la canonique — suppression`,
+            before: { ref: row.ref, values: row.values },
+          });
+        } else if (policy === "keep-canonical") {
+          plan.push({
+            kind: "nutrition-delete",
+            opId,
+            collection: "ingredient_nutrition",
+            id: row.id,
+            delete: true,
+            detail: `nutrition ${absorbedRef} divergente — décision mainteneur : valeurs de la canonique conservées, suppression de la ligne absorbée`,
             before: { ref: row.ref, values: row.values },
           });
         } else {
@@ -533,6 +548,21 @@ async function main() {
           id: row.id,
           delete: true,
           detail: `prix ${absorbedRef} identique à la canonique (${key}) — suppression`,
+          before: {
+            ref: row.ref,
+            country: row.country,
+            quality: row.quality,
+            median: row.median,
+          },
+        });
+      } else if (policy === "keep-canonical") {
+        plan.push({
+          kind: "prices-delete",
+          opId,
+          collection: "ingredient_prices",
+          id: row.id,
+          delete: true,
+          detail: `prix ${absorbedRef} divergent (${key}) — décision mainteneur : valeurs de la canonique conservées, suppression`,
           before: {
             ref: row.ref,
             country: row.country,
@@ -719,7 +749,12 @@ async function main() {
           detail: `suppression ${absorbed} « ${ing.name} » (absorbée par ${op.canonical}) → tombstone`,
           before: { ...ing },
         });
-        handleNutritionPrices(op.id, op.canonical, absorbed);
+        handleNutritionPrices(
+          op.id,
+          op.canonical,
+          absorbed,
+          op.nutritionPolicy,
+        );
         handleProducts(op.id, absorbed, op.canonical);
       }
       summary.push(

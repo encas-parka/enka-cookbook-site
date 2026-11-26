@@ -415,6 +415,178 @@
       "reason": "Refresh partiel intermédiaire : 3 dérives de nom, 20 de type, 1 d'allergènes (stray « Fruits à coque ») — visibles dans l'UI en attendant le strip. Le backfill pF/pS (1187 + 1157 lignes) est annulé : cap acté 26-11 = résolution à la lecture (lignes réduites à ref + quantités + commentaire), chantier app « jointure » au tracker.",
       "evidence": "mesure bulk 26-11 ; décision mainteneur 26-11",
       "foundIn": "session canoniques"
+    },
+    {
+      "id": "cat-0128",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "8doafu",
+      "absorbed": ["jyius1"],
+      "set": { "n": "Petit pois (frais)", "pF": true },
+      "nutritionPolicy": "keep-canonical",
+      "reason": "Doublon flexion inutilisé (jyius1 sans aucune recette) ; qualification (frais) pour distinguer les formes — convention §3bis ; « Petits pois surgelés » 8y3ngp et l'add futur « Petit pois (conserve) » complètent la famille. La migration éventuelle de certaines lignes vers la conserve se décidera à l'add (aucun indicateur textuel frais/conserve dans les recettes). Prix : keep-canonical — 8doafu moins cher sur les deux quality (1,91/4,72 vs 3,53/5,60 €/kg), décision mainteneur 26-11.",
+      "evidence": "décision mainteneur 26-11 ; mesure usages PB 26-11 (8doafu : 2 recettes ; jyius1 : 0) ; mesure prix PB 26-11",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0129",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "0ue6i6",
+      "to": "zf3zf8",
+      "reason": "Orpheline flexion pluriel « oeufs » (B1) → « Oeuf ».",
+      "evidence": "mesure B1 26-11 (2 recettes + 1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0130",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "bwkn34",
+      "to": "e4mjd1",
+      "reason": "Orpheline ordre des mots « Citron (jus) » (B1) → « Jus de citron ».",
+      "evidence": "mesure B1 26-11 (4 recettes + 1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0131",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "ncnvtt",
+      "to": "nml8fs",
+      "reason": "Orpheline tiret + pluriel « choux fleur » (B1) → « Chou-fleur ».",
+      "evidence": "mesure B1 26-11 (1 recette + 1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0132",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "bq423s",
+      "to": "18dy4e",
+      "reason": "Orpheline « patate » (B1) → « Pomme de terre » (cadrage procédure).",
+      "evidence": "procedure.md §2 ; mesure B1 26-11 (1 recette + 1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0133",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "y10a6a",
+      "to": "khdlkd",
+      "reason": "Orpheline « lentilles cuites » (B1) → « Lentilles » (« cuites » = précision de préparation, arbitrage mainteneur).",
+      "evidence": "décision mainteneur 26-11 ; mesure B1 26-11 (1 recette + 1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0134",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "zan3nn",
+      "to": "yx78ae",
+      "reason": "Orpheline « semoule couscous moyen » (B1) → « Semoule moyenne (blé) » (même produit, arbitrage mainteneur).",
+      "evidence": "décision mainteneur 26-11 ; mesure B1 26-11 (1 recette + 1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0135",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "pQ3GgZQaU3Aalb3x0jDAn",
+      "to": "fuhtcw",
+      "reason": "Product orphelin id Appwrite « Amande » (B1) → match exact « Amande ».",
+      "evidence": "mesure B1 26-11 (1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0136",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "Bst69Pl-p1VFKm5Q4ynut",
+      "to": "mesg7t",
+      "reason": "Product orphelin id Appwrite « Nouilles de riz » (B1) → match exact.",
+      "evidence": "mesure B1 26-11 (1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0137",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "YDAaq-Hyvu1MFchSGvxMb",
+      "to": "eipcl2",
+      "reason": "Product orphelin id Appwrite « Margarine » (B1) → match exact.",
+      "evidence": "mesure B1 26-11 (1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0138",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "rFuTuJv6Su3HnTJI_qTWO",
+      "to": "f5fy8w",
+      "reason": "Product orphelin id Appwrite « Navet » (B1) → match exact (2 products).",
+      "evidence": "mesure B1 26-11",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0139",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "jU4Z5rXlcHLtxRyuZ9baT",
+      "to": "omf24t",
+      "reason": "Product orphelin id Appwrite « Boulgour » (B1) → match exact (2 products).",
+      "evidence": "mesure B1 26-11",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0140",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "xoyKa4SWFU-_yQMq6kvJj",
+      "to": "gluv4i",
+      "reason": "Product orphelin id Appwrite « Semoule grosse (blé) » (B1) → match exact du nom complet.",
+      "evidence": "mesure B1 26-11 (1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0141",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "2elb_Pmd_WpGMj4pOkuWO",
+      "to": "ikdk3g",
+      "reason": "Product orphelin id Appwrite « Eau de fleur d'oranger » (B1) → match exact.",
+      "evidence": "mesure B1 26-11 (1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0142",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "AWzt4YoS1-5R-YIN9GQjL",
+      "to": "lny16c",
+      "reason": "Product orphelin id Appwrite « sucre blanc » (B1) → match exact.",
+      "evidence": "mesure B1 26-11 (1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0143",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "hWq5pzFEcDqo9yABy_cYj",
+      "to": "e4mjd1",
+      "reason": "Product orphelin id Appwrite « Jus de citron » (B1) → match exact.",
+      "evidence": "mesure B1 26-11 (1 product)",
+      "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0144",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "3bcek5",
+      "to": "ibtbnq",
+      "reason": "Product orphelin flexion « tomates » (B1) → « Tomate ».",
+      "evidence": "mesure B1 26-11 (1 product)",
+      "foundIn": "session B1"
     }
   ]
 }

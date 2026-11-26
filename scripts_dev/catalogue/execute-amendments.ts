@@ -644,27 +644,35 @@ async function main() {
       const before: Record<string, unknown> = {};
       for (const k of Object.keys(patch))
         before[k] = (target as unknown as Record<string, unknown>)[k];
-      plan.push({
-        kind: "ingredient-update",
-        opId: op.id,
-        collection: "ingredients",
-        id: target.id,
-        ref: op.ref,
-        patch,
-        detail: `${op.ref} « ${target.name} » → ${JSON.stringify(op.set)}`,
-        before,
-      });
-      Object.assign(target, patch as Partial<IngredientRec>);
-      const propagate =
-        op.op === "rename" ? op.propagate === true : op.propagate === true;
-      if (propagate && op.set.n !== undefined) {
+      const identical = Object.keys(patch).every(
+        (k) => stableStringify(before[k]) === stableStringify(patch[k]),
+      );
+      if (!identical) {
+        plan.push({
+          kind: "ingredient-update",
+          opId: op.id,
+          collection: "ingredients",
+          id: target.id,
+          ref: op.ref,
+          patch,
+          detail: `${op.ref} « ${target.name} » → ${JSON.stringify(op.set)}`,
+          before,
+        });
+        Object.assign(target, patch as Partial<IngredientRec>);
+      }
+      const propagate = op.propagate === true;
+      if (propagate) {
+        // Même ingrédient déjà aligné, la propagation ne réécrit que les
+        // lignes réellement divergentes du snapshot canonique.
         const refMap = new Map([
           [op.ref, { targetRef: op.ref, refresh: true }],
         ]);
         const r = rewriteRecipesFor(op.id, refMap);
         summary.push(
-          `ingredient update + propagation nom : ${r.recipes} recette(s), ${r.lines} ligne(s)`,
+          `ingredient update + propagation dérivés : ${r.recipes} recette(s), ${r.lines} ligne(s)`,
         );
+      } else if (identical) {
+        summary.push("déjà aligné — aucune écriture");
       } else {
         summary.push(
           `ingredient update (sans propagation : ${Object.keys(patch).join(", ")})`,

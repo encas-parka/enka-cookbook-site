@@ -265,4 +265,51 @@ describe("CreateIngredientModal — garde anti-doublon", () => {
       .getFullList({})) as Array<Record<string, unknown>>;
     expect(records).toHaveLength(recordsBefore.length);
   });
+
+  it("un pluriel ou un tiret retrouve l'existant (« choux fleur » → Chou-fleur)", async () => {
+    await db.ingredients.bulkPut([
+      makeIngredientRecord({
+        id: "t12choufleur001",
+        ref: "choufleur001",
+        name: "Chou-fleur",
+        type: "legumes",
+      }),
+    ]);
+    const used: Array<{ name: string; ref: string }> = [];
+    const { target } = mountModal({
+      onUseExisting: (i) => used.push(i as { name: string; ref: string }),
+    });
+    await waitForCondition(
+      () => recipeDataStore.ingredients.some((i) => i.name === "Chou-fleur"),
+      "Chou-fleur est répliqué dans le store",
+      100,
+      flushSync,
+    );
+
+    setInputValue(nameInput(target), "choux fleur");
+    await waitForCondition(
+      () =>
+        target.textContent.includes("ressemble à des ingrédients existants"),
+      "l'alerte anti-doublon s'affiche malgré le pluriel et le tiret",
+      100,
+      flushSync,
+    );
+
+    const useButton = Array.from(
+      target.querySelectorAll<HTMLButtonElement>("button"),
+    ).find((b) => b.querySelector(".fuzzysort-highlight"));
+    if (!useButton)
+      throw new Error("Bouton « utiliser l'existant » introuvable");
+    useButton.click();
+    await waitForCondition(
+      () => modalDialog(target) === null,
+      "la modale se ferme après l'utilisation de l'existant",
+      100,
+      flushSync,
+    );
+
+    expect(used).toHaveLength(1);
+    expect(used[0].name).toBe("Chou-fleur");
+    expect(used[0].ref).toBe("choufleur001");
+  });
 });

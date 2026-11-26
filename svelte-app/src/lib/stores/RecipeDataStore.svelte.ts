@@ -21,7 +21,7 @@
  * const categories = recipeDataStore.categories;
  */
 
-import fuzzysort from "fuzzysort";
+import { searchIngredientCatalog } from "../utils/ingredient-search";
 import type { Ingredient, FuzzyIngredientResult } from "../types/recipes.types";
 import { toAppIngredient } from "../types/recipes.types";
 import type { IngredientsDoc, CategoriesDoc } from "../types/recipes.types";
@@ -381,53 +381,31 @@ class RecipeDataStore {
    */
   searchIngredients(query: string): Ingredient[] {
     if (!query.trim()) return this.#ingredientsList;
-    const results = fuzzysort.go(query, this.#ingredientsList, {
-      key: "name",
-      threshold: 0.3,
+    return searchIngredientCatalog(query, this.#ingredientsList, {
       limit: 50,
-    });
-    return results.map((r) => r.obj);
+    }).map((result) => result.ingredient);
   }
 
   /**
-   * Recherche fuzzy avec scores et highlight — pour les composants UI
-   * qui nécessitent d'afficher la pertinence et les caractères matchés.
+   * Recherche avec scores et surlignage — pour les composants UI qui
+   * affichent la pertinence et les mots reconnus.
+   *
+   * Union par tokens : dès qu'un mot entier de la requête est reconnu, le
+   * nom est proposé ; la couverture des mots règle le tri. Un mot absent
+   * ne supprime pas les produits proches (prévention des doublons).
    */
-  searchIngredientsFuzzy(
-    query: string,
-    threshold = 0.3,
-    limit = 50,
-  ): FuzzyIngredientResult[] {
+  searchIngredientsFuzzy(query: string, limit = 50): FuzzyIngredientResult[] {
     if (!query.trim()) return [];
-    const results = fuzzysort.go(query, this.#ingredientsList, {
-      key: "name",
-      threshold,
-      limit,
-    });
-    return results.map((r) => ({
-      ingredient: r.obj,
-      score: r.score,
-      highlighted: r.highlight("<mark>", "</mark>"),
-    }));
+    return searchIngredientCatalog(query, this.#ingredientsList, { limit });
   }
 
   /**
    * Trouve les ingrédients similaires à un nom donné — utilisé comme
-   * guard anti-doublon dans la modal de création.
-   * Seuil plus permissif (0.5) pour capter les variantes proches.
+   * garde anti-doublon dans la modale de création.
    */
   findSimilarIngredients(name: string, limit = 5): FuzzyIngredientResult[] {
     if (!name.trim() || name.trim().length < 2) return [];
-    const results = fuzzysort.go(name, this.#ingredientsList, {
-      key: "name",
-      threshold: 0.5,
-      limit,
-    });
-    return results.map((r) => ({
-      ingredient: r.obj,
-      score: r.score,
-      highlighted: r.highlight("<mark>", "</mark>"),
-    }));
+    return searchIngredientCatalog(name, this.#ingredientsList, { limit });
   }
 
   /**

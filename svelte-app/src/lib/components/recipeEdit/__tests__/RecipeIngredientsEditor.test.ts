@@ -243,6 +243,89 @@ describe("RecipeIngredientsEditor — ajout par recherche", () => {
   });
 });
 
+describe("RecipeIngredientsEditor — prévention des doublons", () => {
+  it("« choux fleur » propose Chou-fleur et la sélection l'ajoute", async () => {
+    await db.ingredients.bulkPut([
+      makeIngredientRecord({
+        id: "t12choufleur001",
+        ref: "choufleur001",
+        name: "Chou-fleur",
+        type: "legumes",
+      }),
+    ]);
+    const { target, holder } = mountEditor();
+    await waitForCondition(
+      () => recipeDataStore.ingredients.some((i) => i.name === "Chou-fleur"),
+      "Chou-fleur est répliqué dans le store",
+      100,
+      flushSync,
+    );
+
+    setInputValue(searchInput(target), "choux fleur");
+    await waitForCondition(
+      () => optionsList(target).length === 1,
+      "« choux fleur » propose Chou-fleur",
+      100,
+      flushSync,
+    );
+    expect(optionsList(target)[0].textContent).toContain("Chou-fleur");
+
+    optionsList(target)[0].click();
+    flushSync();
+
+    expect(holder.ingredients).toHaveLength(1);
+    expect(holder.ingredients[0].ref).toBe("choufleur001");
+    expect(holder.ingredients[0].name).toBe("Chou-fleur");
+  });
+
+  it("les pluriels retrouvent les entrées du catalogue", async () => {
+    await db.ingredients.bulkPut([
+      makeIngredientRecord({
+        id: "t12semoule00001",
+        ref: "semoule00001",
+        name: "Semoule moyenne (blé)",
+        type: "sec",
+      }),
+      makeIngredientRecord({
+        id: "t12oeuf00000001",
+        ref: "oeuf00000001",
+        name: "Oeuf",
+        type: "animaux",
+      }),
+    ]);
+    const { target } = mountEditor();
+    await waitForCondition(
+      () =>
+        recipeDataStore.ingredients.some(
+          (i) => i.name === "Semoule moyenne (blé)",
+        ) && recipeDataStore.ingredients.some((i) => i.name === "Oeuf"),
+      "les nouveaux ingrédients sont répliqués dans le store",
+      100,
+      flushSync,
+    );
+
+    setInputValue(searchInput(target), "semoules");
+    await waitForCondition(
+      () => target.textContent?.includes("Semoule moyenne (blé)") === true,
+      "« semoules » propose la semoule du catalogue",
+      100,
+      flushSync,
+    );
+
+    setInputValue(searchInput(target), "oeufs");
+    await waitForCondition(
+      () =>
+        optionsList(target).some((option) =>
+          option.textContent?.includes("Oeuf"),
+        ),
+      "« oeufs » propose Oeuf",
+      100,
+      flushSync,
+    );
+    expect(optionsList(target)[0].textContent).toContain("Oeuf");
+  });
+});
+
 describe("RecipeIngredientsEditor — lignes et retrait", () => {
   it("les ingrédients sont groupés par type et retirables", () => {
     const { target, holder } = mountEditor({

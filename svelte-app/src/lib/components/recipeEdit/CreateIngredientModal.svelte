@@ -110,7 +110,7 @@
     "Porc",
     "Arachides",
     "Soja",
-    "Fruits à coque",
+    "Fruit à coque",
     "Céleri",
     "Moutarde",
     "Sésame",

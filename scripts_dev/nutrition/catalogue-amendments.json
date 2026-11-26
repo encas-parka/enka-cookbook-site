@@ -267,6 +267,28 @@
       "reason": "Accentuation + casse (D17) ; canonique = la plus utilisée ; pF true aligné sur « Crème Chantilly » lk4tk0 (rayon frais) ; nutrition divergente tranchée par le mainteneur : valeurs de la canonique conservées (CIQUAL 285 kcal), ligne de l'absorbée supprimée (0 usage).",
       "evidence": "audit 25-11 ; lot 2 session des canoniques (arbitrage mainteneur 26-11)",
       "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0114",
+      "status": "accepted",
+      "op": "rule",
+      "rule": "map-allergen",
+      "from": "Fruits à coque",
+      "to": "Fruit à coque",
+      "reason": "Convention allergènes au singulier (17 porteuses) ; les 5 pluriels restants proviennent de la liste d'options de CreateIngredientModal, alignée le 26-11 sur le singulier.",
+      "evidence": "inventaire vocabulaire 26-11 (18 chaînes distinctes) ; investigation app : libellé hors mapping de régime, effet cosmétique ; lot 2 session des canoniques",
+      "foundIn": "session canoniques"
+    },
+    {
+      "id": "cat-0115",
+      "status": "accepted",
+      "op": "rule",
+      "rule": "map-allergen",
+      "from": "Arachide",
+      "to": "Arachides",
+      "reason": "Variante singulier/pluriel sur l'arachide : alignement sur la majorité (6 entrées) et la liste d'options de la modale (« Arachides »).",
+      "evidence": "inventaire vocabulaire 26-11 (18 chaînes distinctes) ; lot 2 session des canoniques",
+      "foundIn": "session canoniques"
     }
   ]
 }

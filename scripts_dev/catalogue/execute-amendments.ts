@@ -98,8 +98,10 @@ interface OpRename extends BaseOp {
 }
 interface OpRule extends BaseOp {
   op: "rule";
-  rule: "normalize-spaces" | "refresh-derived";
+  rule: "normalize-spaces" | "refresh-derived" | "map-allergen";
   refs?: string[];
+  from?: string;
+  to?: string;
 }
 type Op = OpFix | OpAdd | OpMerge | OpRepoint | OpRename | OpRule;
 
@@ -813,6 +815,39 @@ async function main() {
         summary.push(
           `refresh dérivés : ${r.recipes} recette(s), ${r.lines} ligne(s)`,
         );
+      }
+      if (op.rule === "map-allergen") {
+        if (!op.from || !op.to) {
+          warnings.push(
+            `op ${op.id} : règle map-allergen sans from/to — ignorée`,
+          );
+        } else {
+          const touched: string[] = [];
+          for (const ing of byRef.values()) {
+            const a = ing.allergens ?? [];
+            if (!a.includes(op.from)) continue;
+            const newA = a.map((x) => (x === op.from ? op.to : x));
+            plan.push({
+              kind: "ingredient-update",
+              opId: op.id,
+              collection: "ingredients",
+              id: ing.id,
+              ref: ing.ref,
+              patch: { allergens: newA },
+              detail: `${ing.ref} « ${ing.name} » allergènes ${JSON.stringify(a)} → ${JSON.stringify(newA)}`,
+              before: { allergens: a },
+            });
+            ing.allergens = newA;
+            touched.push(ing.ref);
+          }
+          const refMap = new Map(
+            touched.map((r) => [r, { targetRef: r, refresh: true }]),
+          );
+          const r = rewriteRecipesFor(op.id, refMap);
+          summary.push(
+            `allergène « ${op.from} » → « ${op.to} » : ${touched.length} entrée(s), ${r.recipes} recette(s), ${r.lines} ligne(s)`,
+          );
+        }
       }
     }
 

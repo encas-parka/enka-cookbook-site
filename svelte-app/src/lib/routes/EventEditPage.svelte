@@ -863,7 +863,7 @@
           label="Ouvrir les réglages de l'événement"
         >
           <div class="space-y-6">
-            <Fieldset legend="Statut de l'événement">
+            <Fieldset bgClass="bg-base-100" legend="Statut de l'événement">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <BadgeEventStatus {status} />
 
@@ -928,7 +928,7 @@
             )}
           >
             {#snippet titleSnippet()}
-              <div class="min-w-0 flex-1">
+              <div class="min-w-3xs flex-1">
                 {#if editingTitle}
                   <input
                     type="text"
@@ -1045,7 +1045,7 @@
           </InfoCollapse>
 
           {#if isInitialised}
-            <Fieldset legend="Description">
+            <Fieldset bgClass="bg-inherit" legend="Description">
               {#if editingDescription}
                 <textarea
                   class="textarea w-full"

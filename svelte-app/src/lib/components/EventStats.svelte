@@ -20,41 +20,41 @@
 <div class="flex flex-wrap justify-start gap-2 font-medium">
   <!-- Repas -->
   <div
-    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto cursor-help border whitespace-nowrap"
   >
-    <CalendarDays class="h-4 w-4" />
+    <CalendarDays class="me-2 inline size-4" />
     <span>{stats.mealsCount} Repas</span>
   </div>
 
   <!-- Couverts -->
   <div
-    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto cursor-help whitespace-nowrap"
   >
-    <Utensils class="h-4 w-4" />
+    <Utensils class="me-2 inline size-4" />
     <span>{stats.totalGuests} Couverts</span>
   </div>
 
   <!-- Recettes -->
   <div
-    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto cursor-help whitespace-nowrap"
   >
-    <CookingPot class="h-4 w-4" />
+    <CookingPot class="me-2 inline size-4" />
     <span>{stats.totalRecipes} Recettes</span>
   </div>
 
   <!-- Ingrédients -->
   <div
-    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto cursor-help whitespace-nowrap"
   >
-    <ShoppingCart class="h-4 w-4" />
+    <ShoppingCart class="me-2 inline size-4" />
     <span>{stats.totalIngredients} Ingrédients</span>
   </div>
 
   <!-- Contributeurs -->
   <div
-    class="badge badge-soft badge-lg badge-secondary flex items-center gap-2"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max flex-1 grow basis-auto cursor-help whitespace-nowrap"
   >
-    <Users class="h-4 w-4" />
+    <Users class="me-2 inline size-4" />
     <span>{stats.contributorsStats.accepted} Participant·es</span>
   </div>
 

@@ -189,11 +189,11 @@ Un composant, posé au-dessus du titre de la page :
   d'acquisition ou de libération est fail-closed — lecture seule, reprise
   explicite par `begin()`, jamais de reprise automatique. L'autosave persiste
   le contenu et ne touche pas au bail. Le contrat opérant de la primitive est détaillé ci-dessous.
-**Contrat de la primitive.** `createEditLock` possède l'observation et le bail.
-C'est un module de runes sans `$effect` interne : ses horloges sont des
-`setInterval` qu'il possède et nettoie. Tout transport passe par `locksService`,
-jamais le SDK ; l'exemption `locks` du périmètre realtime reste ancrée dans le
-service. La primitive ne connaît ni toast, ni barre de statut, ni routing.
+  **Contrat de la primitive.** `createEditLock` possède l'observation et le bail.
+  C'est un module de runes sans `$effect` interne : ses horloges sont des
+  `setInterval` qu'il possède et nettoie. Tout transport passe par `locksService`,
+  jamais le SDK ; l'exemption `locks` du périmètre realtime reste ancrée dans le
+  service. La primitive ne connaît ni toast, ni barre de statut, ni routing.
 
 - **Observation et bail.** L'observation (`getLock` puis `subscribeToLock`)
   démarre à la création, vit jusqu'à `destroy()` et porte l'état (`unknown`,
@@ -343,12 +343,12 @@ fiche / liste / formulaire / fieldset / accordéon / bloc d'action).
 
 ### Vocabulaire
 
-| Niveau | Rôle                          | Recette                                                                       |
-| ------ | ----------------------------- | ----------------------------------------------------------------------------- |
-| N0     | fond de page                  | `bg-base-200`, posé une seule fois (`App.svelte`) ; une page ne le repose pas |
-| N1     | objet autonome (carte, fiche) | `bg-base-100/80` + `border-line` + ombre (échelle, invariant 7) + `rounded-box` |
+| Niveau | Rôle                          | Recette                                                                                             |
+| ------ | ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| N0     | fond de page                  | `bg-base-200`, posé une seule fois (`App.svelte`) ; une page ne le repose pas                       |
+| N1     | objet autonome (carte, fiche) | `bg-base-100/80` + `border-line` + ombre (échelle, invariant 7) + `rounded-box`                     |
 | N2     | groupe dans un objet          | `bg-base-200` + `rounded-box` ; `border-line` + `md:border` admis (filet desktop, aplati sous `md`) |
-| N3     | rangée                        | `bg-base-100` + `border-line` + `rounded-lg`, sans ombre                      |
+| N3     | rangée                        | `bg-base-100` + `border-line` + `rounded-lg`, sans ombre                                            |
 
 Le `/80` est le défaut de la fiche recette : N0 transparaît sous la carte, qui
 se détache par sa teinte autant que par sa bordure. La variante d'instance
@@ -381,7 +381,7 @@ calé pour le thème clair).
    gagne sur _toutes_ les couches Tailwind, y compris `hover:*` — un
    `.border-line` non-layeré a rendu un survol inopérant, sans erreur.
    **Exception documentée** : daisyUI v5 émet ses styles dans `@layer
-   utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
+utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
    soit la spécificité. Une surcharge d'un composant daisyUI (`.input`,
    `.select`, `.textarea`) vit donc dans `@layer utilities` **après** l'import,
    en classe doublée (`.input.input`) — cf. `app.css`.
@@ -416,23 +416,28 @@ calé pour le thème clair).
 
 ### Table de décision
 
-| Situation                           | Défaut                                                     | Dévier quand                                                                       |
-| ----------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Objet autonome (liste, fiche)       | N1                                                         | contenu très dense → retirer l'ombre                                               |
-| Groupe dans une carte, desktop      | N2 `base-200`                                              | mobile → section + filet                                                           |
-| Formulaire en modale                | groupes N2                                                 | modale plein écran étroite → sections + filets                                     |
-| Formulaire pleine page              | sections + filets                                          | un groupe est une unité de saisie → N2                                             |
-| Panneau latéral / drawer de filtres | fieldset **surface** (`bg-base-100`)                       | panneau déjà `base-100` → filet                                                    |
-| Section de fiche (variantes, avis, alternatives, gouvernance) | section N1 arrondie : `rounded-box` + `border-line` + `bg-base-100/80` + `shadow-sm`, header `h3` dans le corps, `print:hidden` | — |
-| Conteneur d'interaction (accordéon) | bordure franche + fond `base-200`                          | au premier niveau (posé sur N0) → N1 `base-100` ; jamais la bordure seule (1.05:1) |
-| Rangée sur surface plate (mobile)   | bordure + `shadow-sm` + `space-y-3`                        | —                                                                                  |
-| Rangée cliquable                    | `border-accent` au survol + flèche                         | —                                                                                  |
-| Surface en mobile                   | bords retirés (padding réduit, pas de bordure de fieldset) | conserver N2 / N3 lisibles par bordure interne                                     |
+| Situation                                                     | Défaut                                                                                                                          | Dévier quand                                                                       |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Objet autonome (liste, fiche)                                 | N1                                                                                                                              | contenu très dense → retirer l'ombre                                               |
+| Groupe dans une carte, desktop                                | N2 `base-200`                                                                                                                   | mobile → section + filet                                                           |
+| Formulaire en modale                                          | pile de champs indépendants → sections + filets                                                                                 | un groupe solidaire (contrôles + action) → N2                                      |
+| Formulaire pleine page                                        | sections + filets                                                                                                               | un groupe est une unité de saisie → N2                                             |
+| Panneau latéral / drawer de filtres                           | fieldset **surface** (`bg-base-100`)                                                                                            | panneau déjà `base-100` → filet                                                    |
+| Section de fiche (variantes, avis, alternatives, gouvernance) | section N1 arrondie : `rounded-box` + `border-line` + `bg-base-100/80` + `shadow-sm`, header `h3` dans le corps, `print:hidden` | —                                                                                  |
+| Conteneur d'interaction (accordéon)                           | bordure franche + fond `base-200`                                                                                               | au premier niveau (posé sur N0) → N1 `base-100` ; jamais la bordure seule (1.05:1) |
+| Rangée sur surface plate (mobile)                             | bordure + `shadow-sm` + `space-y-3`                                                                                             | —                                                                                  |
+| Rangée cliquable                                              | `border-accent` au survol + flèche                                                                                              | —                                                                                  |
+| Surface en mobile                                             | bords retirés (padding réduit, pas de bordure de fieldset)                                                                      | conserver N2 / N3 lisibles par bordure interne                                     |
+
+Un groupe est **solidaire** quand ses contrôles n'ont de sens qu'ensemble —
+par exemple email + rôle + bouton d'ajout de l'invitation. Une suite de champs
+indépendants (nom, description, ville) reste en sections + filets, quelle que
+soit la largeur de la modale.
 
 Le `Fieldset` reste aux formulaires, filtres et leftPanels ; son prop `shadow`
 (opt-in, défaut off) allume `shadow-sm` quand il est posé sur une N1, les
-leftPanels et filtres restent plats. Son défaut `bgClass = "bg-base-100"`
-attend son retrait : finding `fieldset-default-bgclass` (light, ouvert).
+leftPanels et filtres restent plats. Depuis le 22-11, `bgClass` est requis à
+l'appel : la variante surface / séparateur est toujours explicite.
 
 ### Mobile : les bords tombent
 
@@ -444,7 +449,7 @@ Quatre mécanismes retirent le bord des surfaces sur petit écran :
   `LoanReturnForm`, `LoanCard`) et `max-sm:px-2` sur le corps de
   `TeamDashboardCard` ;
 - **bordure latérale retirée** — `Fieldset.svelte` : `border-line border-y-2
-  p-4 md:border`, les côtés n'existent qu'à partir de `md` (le filet haut/bas
+p-4 md:border`, les côtés n'existent qu'à partir de `md` (le filet haut/bas
   reste) ;
 - **creux N2 aplati** — sous `md`, le groupe perd fond, rayon et padding
   (`max-md:bg-transparent max-md:rounded-none max-md:p-0`) et gagne un filet
@@ -473,15 +478,19 @@ valeur dépend du fond du parent.
 - **surface** (`bg-base-100`) : dans un panneau `base-200` (filtres, sidebar).
   C'est ce qui sépare le bloc du panneau — effacer ce fond est une régression,
   pas une simplification (`RecipeFilters`).
-- **séparateur** (`bg-inherit`) : sur une fiche de consultation, où le bloc
-  n'a pas de surface propre et ne doit pas en inventer une.
+- **séparateur** (`bg-inherit`) : sur une fiche de consultation opaque, où le
+  bloc n'a pas de surface propre et ne doit pas en inventer une.
+- **surface translucide** (`bg-base-100`) : sur une N1 `bg-base-100/80`, le
+  fieldset redevient opaque pour marquer un cran de hiérarchie au-dessus de la
+  carte — c'est le cas de la fiche recette (`RecipePreparation`,
+  `RecipeIngredientsList`).
 
 Le composant ne sert plus aux sections de la fiche recette (passées en N1
 `rounded-box` à T05) : formulaires, filtres et leftPanels. Son prop `shadow`
 (opt-in, défaut `false`) allume `shadow-sm` quand il est posé sur une N1 ; les
-leftPanels et filtres restent plats. Le défaut `bgClass = "bg-base-100"` est
-toujours dans le code : la convention ci-dessus n'est pas appliquée, le retrait
-est suivi par le finding `fieldset-default-bgclass` (light).
+leftPanels et filtres restent plats. Le défaut `bgClass = "bg-base-100"` a été
+retiré le 22-11 : la prop est requise, chaque appel choisit `bg-base-100`
+(surface sur panneau `base-200`) ou `bg-inherit` (séparateur sur fiche).
 
 ### Boutons
 
@@ -518,12 +527,12 @@ CSS-focus des pages restent à migrer au contact.
 (focus et clavier gratuits), et un contenu complémentaire (`children`) s'affiche
 dans un panneau sous la ligne, **hors du label**.
 
-| État               | Classes                                                          |
-| ------------------ | ---------------------------------------------------------------- |
-| repos, sans ton    | `border-base-content/20 bg-base-100`                             |
-| repos, toné        | `bg-{tone}/5 border-{tone}/20`                                   |
-| coché              | `bg-{tone}/10 border-{tone}/40 ring-{tone}/30 ring-2` (ton `primary` si absent) |
-| désactivé          | `opacity-50 pointer-events-none`                                 |
+| État            | Classes                                                                         |
+| --------------- | ------------------------------------------------------------------------------- |
+| repos, sans ton | `border-base-content/20 bg-base-100`                                            |
+| repos, toné     | `bg-{tone}/5 border-{tone}/20`                                                  |
+| coché           | `bg-{tone}/10 border-{tone}/40 ring-{tone}/30 ring-2` (ton `primary` si absent) |
+| désactivé       | `opacity-50 pointer-events-none`                                                |
 
 Carte : `rounded-box border shadow-sm transition-colors`. L'input garde
 `bg-base-100` **au repos seulement** : coché, daisyUI peint le contrôle avec le
@@ -541,6 +550,11 @@ Usage :
 
 Seams : `data-role="choice-card"`, `data-checked` (`"true"`/`"false"`),
 `data-tone` (absent quand `tone` est indéfini).
+
+Une option en carte n'est pas automatiquement un `ChoiceCard` : un groupe radio
+compact qui reste une liste d'options (ex. `ManageMemberModal`) garde sa
+grammaire locale. La primitive s'impose quand chaque option porte sa propre
+surface, un titre, une aide et un état coché visible.
 
 Candidats de migration au contact (ils portent une grammaire proche mais
 locale) : bannière de partage event (`EventRecipeShareBanner`), modale de raison

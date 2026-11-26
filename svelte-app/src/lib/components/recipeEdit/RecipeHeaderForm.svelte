@@ -387,9 +387,9 @@
       </div>
       <div
         id="recipe-check-fieldset"
-        class=" my-4 flex flex-wrap space-y-6 rounded-xl border p-4 sm:w-full {validationErrors.check
+        class=" rounded-box bg-base-100 my-4 flex flex-wrap space-y-6 border p-4 shadow-sm sm:w-full {validationErrors.check
           ? 'border-error'
-          : 'border-base-300'}"
+          : 'border-line'}"
       >
         <div class="flex flex-wrap gap-x-6 gap-y-2 sm:w-full">
           <div class="required">

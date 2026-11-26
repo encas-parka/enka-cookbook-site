@@ -47,3 +47,6 @@ scripts_dev/pb-import/
 scripts_dev/migration-map*.json
 scripts_dev/runs/
 opencode.json.openchamber.backup
+
+# Journal de maintenance catalogue — trace machine-locale (meme convention que runs/)
+scripts_dev/catalogue/journal/

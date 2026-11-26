@@ -89,6 +89,12 @@ interface OpRepoint extends BaseOp {
   op: "repoint";
   from: string;
   to: string;
+  /** Filtre optionnel : ne repointer que les lignes des recettes dont le
+   *  titre figure dans la liste (égalité exacte). Cas des refs ambiguës
+   *  (même ref, deux produits réels). Les products ne suivent pas — aucun
+   *  lien structurant recette → product ; comportement conservateur,
+   *  signalé dans le résumé. */
+  onlyRecipes?: string[];
 }
 interface OpRename extends BaseOp {
   op: "rename";
@@ -415,10 +421,12 @@ async function main() {
   function rewriteRecipesFor(
     opId: string,
     refMap: Map<string, { targetRef: string; refresh: boolean }>,
+    onlyRecipes?: string[],
   ): { recipes: number; lines: number } {
     let recipesTouched = 0;
     let linesTouched = 0;
     for (const rec of recipes) {
+      if (onlyRecipes && !onlyRecipes.includes(rec.title)) continue;
       let changed = 0;
       for (const line of rec.items) {
         const ref = typeof line.ref === "string" ? line.ref : "";
@@ -779,11 +787,17 @@ async function main() {
         continue;
       }
       const refMap = new Map([[op.from, { targetRef: op.to, refresh: true }]]);
-      const r = rewriteRecipesFor(op.id, refMap);
-      handleProducts(op.id, op.from, op.to);
-      summary.push(
-        `recipes : ${r.recipes} recette(s), ${r.lines} ligne(s) réécrites + products repointés`,
-      );
+      const r = rewriteRecipesFor(op.id, refMap, op.onlyRecipes);
+      if (op.onlyRecipes) {
+        summary.push(
+          `recipes filtré : ${r.recipes} recette(s), ${r.lines} ligne(s) réécrites vers ${op.to} — products non repointés (filtre actif)`,
+        );
+      } else {
+        handleProducts(op.id, op.from, op.to);
+        summary.push(
+          `recipes : ${r.recipes} recette(s), ${r.lines} ligne(s) réécrites + products repointés`,
+        );
+      }
     }
 
     if (op.op === "rule") {

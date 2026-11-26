@@ -263,6 +263,7 @@ const plan: PlanAction[] = [];
 const journal: JournalEntry[] = [];
 const divergences: string[] = [];
 const warnings: string[] = [];
+const fatals: string[] = [];
 
 function mapCatalogToPb(set: SetFields): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
@@ -679,11 +680,20 @@ async function main() {
       }
       // La propagation inclut la canonique elle-même : les lignes déjà sur la
       // ref canonique reçoivent le nom final (affichage uniforme, politique
-      // actée) et les dérivés rafraîchis.
+      // actée) et les dérivés rafraîchis. La refMap ne porte QUE la réécriture
+      // des lignes ; les deletes/nutrition/prices/products itèrent sur les
+      // absorbées réellement trouvées, jamais sur la canonique.
       const refMap = new Map<string, { targetRef: string; refresh: boolean }>([
         [op.canonical, { targetRef: op.canonical, refresh: true }],
       ]);
+      const absorbedFound: string[] = [];
       for (const absorbed of op.absorbed) {
+        if (absorbed === op.canonical) {
+          fatals.push(
+            `op ${op.id} : l'absorbée ${absorbed} est aussi la canonique — opération invalide`,
+          );
+          continue;
+        }
         if (!byRef.has(absorbed)) {
           warnings.push(
             `op ${op.id} : absorbée ${absorbed} introuvable — ignorée`,
@@ -691,12 +701,13 @@ async function main() {
           continue;
         }
         refMap.set(absorbed, { targetRef: op.canonical, refresh: true });
+        absorbedFound.push(absorbed);
       }
       const r = rewriteRecipesFor(op.id, refMap);
       summary.push(
         `recipes : ${r.recipes} recette(s), ${r.lines} ligne(s) réécrites`,
       );
-      for (const absorbed of refMap.keys()) {
+      for (const absorbed of absorbedFound) {
         const ing = byRef.get(absorbed)!;
         plan.push({
           kind: "ingredient-delete",
@@ -712,7 +723,7 @@ async function main() {
         handleProducts(op.id, absorbed, op.canonical);
       }
       summary.push(
-        `ingredients : 1 update + ${refMap.size} delete(s) → tombstones`,
+        `ingredients : ${refMap.size > 0 ? "update(s)" : "aucun update"} + ${absorbedFound.length} delete(s) → tombstones`,
       );
     }
 
@@ -854,19 +865,41 @@ async function main() {
     for (const w of warnings) console.log(`   ${w}`);
   }
 
-  const blocked = blocking.length > 0;
+  // Garde anti-récidive (incident du 26-11 13:16) : aucun delete ne doit
+  // viser une canonique de merge ni une cible de repoint sélectionnée.
+  const protectedRefs = new Set<string>();
+  for (const o of selected) {
+    if (o.op === "merge") protectedRefs.add(o.canonical);
+    if (o.op === "repoint") protectedRefs.add(o.to);
+  }
+  for (const a of plan) {
+    if (a.kind === "ingredient-delete" && a.ref && protectedRefs.has(a.ref)) {
+      fatals.push(
+        `plan invalide : delete de ${a.ref} (canonique/cible d'une op sélectionnée) par ${a.opId}`,
+      );
+    }
+  }
+
+  const blocked = blocking.length > 0 || fatals.length > 0;
+  if (fatals.length > 0) {
+    console.log("\n🛑 ERREURS FATALES DU PLAN :");
+    for (const f of fatals) console.log(`   ${f}`);
+    console.log("\n   L'application est REFUSÉE.");
+  }
+
+  const blockedApply = blocked;
   if (!APPLY) {
     console.log(
-      blocked
-        ? "\n✅ Dry-run terminé — apply BLOQUÉ par la garde anti-collision tant qu'elle n'est pas résolue."
+      blockedApply
+        ? "\n✅ Dry-run terminé — apply BLOQUÉ (garde anti-collision ou erreurs fatales)."
         : "\n✅ Dry-run terminé — relancer avec --apply pour écrire.",
     );
-    if (blocked) process.exitCode = 1;
+    if (blockedApply) process.exitCode = 1;
     return;
   }
 
-  if (blocked) {
-    console.log("\n❌ Apply refusé (garde anti-collision).");
+  if (blockedApply) {
+    console.log("\n❌ Apply refusé (garde anti-collision ou erreurs fatales).");
     process.exit(1);
   }
   if (divergences.length > 0) {

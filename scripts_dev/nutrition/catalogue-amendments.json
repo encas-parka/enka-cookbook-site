@@ -93,11 +93,11 @@
     },
     {
       "id": "cat-0009",
-      "status": "accepted",
+      "status": "superseded",
       "op": "fix",
       "ref": "k6zm70",
       "set": { "n": "Crème fleurette" },
-      "reason": "« Florette » est une graphie erronée de « fleurette » (crème liquide).",
+      "reason": "« Florette » est une graphie erronée de « fleurette » (crème liquide). SUPERSEDED par cat-0107 : le renommage seul créait le doublon parfait avec 82f9hx « creme fleurette » — la fusion D18 prend le relais.",
       "evidence": "CIQUAL 19417 ; recettes flan-de-courgettes et nougas-glace",
       "foundIn": "lot 2"
     },
@@ -131,6 +131,79 @@
       "reason": "Même nom normalisé, casse différente (D02) ; la canonique est la plus utilisée (16 vs 6) ; le nom est corrigé avec l'accent.",
       "evidence": "audit catalogue 25-11 (cluster D02) ; pilote D02 joué sur papier (pilote-D02-echalote.md) ; nutrition/prix identiques vérifiés en base dev",
       "foundIn": "audit auto"
+    },
+    {
+      "id": "cat-0101",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "gpeob7",
+      "absorbed": ["9uc01w"],
+      "reason": "Même nom normalisé, casse différente (D01) ; canonique = la plus utilisée (19 vs 1) ; métadonnées identiques.",
+      "evidence": "audit 25-11 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0102",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "coa5dh",
+      "absorbed": ["rxvf6y"],
+      "reason": "Accent manquant sur l'absorbée (D03) ; canonique = la plus utilisée (6 vs 3) ; métadonnées identiques.",
+      "evidence": "audit 25-11 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0103",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "tgj6gy",
+      "absorbed": ["i62a51"],
+      "set": { "pF": true },
+      "reason": "Double espace et type erroné (epices) sur l'absorbée (D04) ; canonique legumes, cohérente avec « Ail » u2m28w ; pF true pour aligner sur Ail (produit frais, décision mainteneur).",
+      "evidence": "audit 25-11 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + handoff"
+    },
+    {
+      "id": "cat-0104",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "hz46f4",
+      "absorbed": ["dd3zbj"],
+      "reason": "Trait d'union superflu sur l'absorbée (D05) ; graphie standard « Chou chinois » sans trait d'union ; canonique = la plus utilisée.",
+      "evidence": "audit 25-11 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto"
+    },
+    {
+      "id": "cat-0105",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "cl88ye",
+      "absorbed": ["ia5a5o"],
+      "reason": "Accent manquant sur l'absorbée (D06) ; canonique = la plus utilisée (4 vs 2) ; métadonnées identiques.",
+      "evidence": "audit 25-11 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0106",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "h1levi",
+      "absorbed": ["h6bpv4"],
+      "set": { "n": "Pâte feuilletée" },
+      "reason": "Accent manquant sur la canonique elle-même (D07) ; l'absorbée sans allergène disparaît, la canonique porte Gluten ; propagation uniformise l'affichage.",
+      "evidence": "audit 25-11 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + curation"
+    },
+    {
+      "id": "cat-0107",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "k6zm70",
+      "absorbed": ["82f9hx"],
+      "set": { "n": "Crème fleurette", "t": "frais", "pF": true },
+      "reason": "Coquille florette corrigée (D18) ; type frais et pF true : crème fraîche liquide du rayon frais (la distinction lof·pF0 reste pour les UHT en brique, convention actée) ; remplace cat-0009.",
+      "evidence": "audit 25-11 ; CIQUAL 19417 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
+      "foundIn": "audit auto + curation prix"
     }
   ]
 }

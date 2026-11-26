@@ -289,6 +289,39 @@
       "reason": "Variante singulier/pluriel sur l'arachide : alignement sur la majorité (6 entrées) et la liste d'options de la modale (« Arachides »).",
       "evidence": "inventaire vocabulaire 26-11 (18 chaînes distinctes) ; lot 2 session des canoniques",
       "foundIn": "session canoniques"
+    },
+    {
+      "id": "cat-0116",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "km927d",
+      "set": { "a": ["Lin"] },
+      "propagate": true,
+      "reason": "Le lin est un allergène documenté (ANSES, non obligatoire en France) ; chaîne spécifique « Lin » plutôt qu'un panier « Autres » — le vocabulaire est libre et l'affichage brut. Le faux « Fruit à coque » de la poudre (cat-0118) disparaît au même titre.",
+      "evidence": "décision mainteneur 26-11 ; lot 2 session des canoniques",
+      "foundIn": "session canoniques"
+    },
+    {
+      "id": "cat-0117",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "ypd41e",
+      "set": { "a": ["Lin"] },
+      "propagate": true,
+      "reason": "Huile de lin pressée à froid : allergène « Lin » posé par cohérence avec les graines (décision mainteneur ; les huiles raffinées du catalogue ne portent pas d'allergène).",
+      "evidence": "décision mainteneur 26-11 ; lot 2 session des canoniques",
+      "foundIn": "session canoniques"
+    },
+    {
+      "id": "cat-0118",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "sq90lv",
+      "set": { "a": ["Lin"] },
+      "propagate": true,
+      "reason": "Le lin n'est pas un fruit à coque : le faux allergène est remplacé par la chaîne spécifique « Lin » (décision mainteneur).",
+      "evidence": "décision mainteneur 26-11 ; lot 2 session des canoniques",
+      "foundIn": "session canoniques"
     }
   ]
 }

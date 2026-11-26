@@ -1,5 +1,10 @@
 # Pipeline de migration Appwrite → PocketBase
 
+> **Prod** : le cutover et la maintenance de la base de production (promotion
+> d'un `data.db` validé, bootstrap, rollback, maintenance vivante) sont décrits
+> dans [`docs/pocketbase-prod-runbook.md`](../docs/pocketbase-prod-runbook.md).
+> Ce document couvre le pipeline local, pas la mise en production.
+
 ## Contrat de migrabilité — ce qu'un changement doit préserver
 
 Le cutover ne gèle rien : l'app continue d'évoluer (correctifs, UX, architecture)

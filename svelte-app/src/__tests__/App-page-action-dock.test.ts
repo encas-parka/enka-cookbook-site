@@ -13,13 +13,15 @@
  *
  * Seam : coquille réelle et `PageActionDock` réel ; frontières doublées
  * (routeur réactif stub, chrome, orchestrateur). Les stores de barre sont les
- * vrais singletons.
+ * vrais singletons. La route doublée (`RouteActionsStub`) confie un snippet
+ * `navActions` réel au store : le dernier cas va jusqu'au clic, qui doit
+ * atteindre le handler de la page.
  */
 
 const authMock = vi.hoisted(() => ({ isAuthenticated: true }));
 
 vi.mock("$lib/router", async () => {
-  const { default: Stub } = await import("$lib/test/Stub.svelte");
+  const { default: Stub } = await import("$lib/test/RouteActionsStub.svelte");
   const { routeStub } = await import("$lib/test/route-stub.svelte");
   return {
     Router: Stub,
@@ -92,6 +94,8 @@ import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
 import { navBarStore } from "$lib/stores/NavBarStore.svelte";
 import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
 import { routeStub } from "$lib/test/route-stub.svelte";
+import { routeActionsStub } from "$lib/test/RouteActionsStub.svelte";
+import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import App from "../App.svelte";
 
 const saveAction = createRawSnippet(() => ({
@@ -111,6 +115,7 @@ function toolbar(target: HTMLElement): HTMLElement | null {
 beforeEach(() => {
   authMock.isAuthenticated = true;
   routeStub.pathname = "/page-a";
+  routeActionsStub.onSave = vi.fn();
   // `reset()` ne touche pas au chemin : le chemin est poussé par la coquille.
   navBarStore.setCurrentPath(null);
   navBarStore.reset();
@@ -163,5 +168,33 @@ describe("App — barre d'actions mobile", () => {
     expect(bar!.querySelector('[aria-label="Exporter"]')).not.toBeNull();
     expect(bar!.querySelector('[aria-label="Imprimer"]')).not.toBeNull();
     expect(bar!.querySelector('[aria-label="Enregistrer"]')).toBeNull();
+  });
+
+  it("une page de route confie son navActions : la barre le rend et le clic atteint le handler", async () => {
+    const target = mountSvelte(App);
+
+    // Le boot de la coquille est asynchrone : le `Router` doublé ne monte la
+    // page qu'une fois `appState` passé à READY.
+    await waitForCondition(
+      () => target.querySelector('[data-testid="route-actions-stub"]') !== null,
+      "page de route montée",
+      100,
+      flushSync,
+    );
+
+    const bar = toolbar(target);
+    expect(bar).not.toBeNull();
+    // Hors du conteneur transformé du header (même contrat qu'au montage).
+    expect(bar!.parentElement).toBe(target);
+
+    const button = bar!.querySelector<HTMLButtonElement>(
+      '[aria-label="Enregistrer"]',
+    );
+    expect(button).not.toBeNull();
+
+    button!.click();
+    flushSync();
+
+    expect(routeActionsStub.onSave).toHaveBeenCalledTimes(1);
   });
 });

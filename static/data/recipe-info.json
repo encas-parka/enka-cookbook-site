@@ -2,7 +2,9 @@
   "materiel": [
     "Bain Marie",
     "Bruleur",
+    "Essoreuse à salade",
     "Ficelle",
+    "Fouet",
     "Four",
     "Frigo",
     "Friteuse",
@@ -37,10 +39,14 @@
     "cuiseur vapeur",
     "film étirable",
     "lèche frite ou plaque de cuisson",
+    "mixer",
     "pinceau alimentaire",
     "plaque de cuisson",
     "pétrin",
-    "rondo"
+    "rondo",
+    "thermos",
+    "verrines",
+    "wok"
   ],
   "categories": [
     "Accompagnement",

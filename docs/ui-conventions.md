@@ -151,9 +151,10 @@ Un composant, posé au-dessus du titre de la page :
   temporel (réservé au navigateur et au geste système) : le libellé nomme la
   destination (jamais « Retour » seul) et rend le geste prévisible quel que
   soit le point d'entrée — dashboard, liste ou lien profond.
-- **La navbar ne porte jamais le geste** — ni desktop ni mobile : la barre
-  est à densité figée et le bouton global poserait « retour vers où ? » ;
-  seule la page connaît son parent.
+- **La navbar ne porte jamais le geste** — ni desktop ni mobile : un chrome
+  dont le geste dépendrait de la page poserait « retour vers où ? ». La barre
+  d'actions mobile n'en fait pas exception : elle reprend les actions de navbar
+  et le panneau, pas la navigation ; seule la page connaît son parent.
 - **`go` passe par `navigate()` vers le parent canonique** — jamais
   `history.back()` (imprévisible après un lien profond ou un refresh).
   Le guard `UnsavedChangesGuard` intercepte alors automatiquement la sortie
@@ -317,21 +318,86 @@ Un composant, posé au-dessus du titre de la page :
 - Le header de page porte les **actions locales** (L3) ; la navbar garde les
   actions globales et persistantes (enregistrer, exporter, imprimer). Le
   contenu porte les actions de contenu. Voir § Header de page.
-- Ordre : actions contextuelles/export à gauche, action primaire à droite.
+- **Un snippet, deux surfaces** : le `navActions` posé par la page est rendu
+  dans le header au-dessus de `md` et dans la barre d'actions basse en dessous
+  (§ Chrome bas). Chaque copie est masquée par breakpoint ; le snippet reste la
+  source unique, aucune action n'est câblée deux fois.
+- Ordre stable : panneau contextuel s'il existe, puis actions
+  contextuelles/export à gauche, action primaire à droite.
+- Libellés **courts et toujours visibles**, en header comme en barre (icône +
+  texte). Le motif `hidden sm:inline` sur un libellé d'action est retiré ; le
+  header étant masqué sous `md`, un libellé toujours visible ne le dégrade pas.
+  Un tooltip ne remplace pas un libellé.
+- **Un bouton icône seule porte toujours un `aria-label` nominatif** ; l'aide
+  visuelle est le tooltip daisyUI (invariant 11), jamais un `title` natif seul.
+- Menus d'export : `ActionMenu` (§ Menus d'actions). En barre, le menu s'ouvre
+  **vers le haut** — règle du conteneur de barre, pas prop de surface.
 - Spinner sur le primaire en cours (`loading loading-sm loading-spinner`).
-- Libellés masqués en mobile (`hidden sm:inline`) mais **un bouton icône
-  seule porte toujours un `aria-label` nominatif** ; l'aide visuelle est le
-  tooltip daisyUI (invariant 11), jamais un `title` natif seul.
 - Cibles tactiles : ≥ 24 px CSS (plancher WCAG 2.2 AA), 44 px visés,
   `gap-2` minimum entre cibles adjacentes.
 
 ## Responsive
 
-- Le header mobile est à densité figée : tout nouveau geste entre par le
-  contenu (bouton `PageBack` dans la rangée du titre, CTA dans la page),
-  pas par la barre.
+- **Bascule du chrome à `md` (768 px)** : au-dessus, le header porte les
+  actions de page ; en dessous, la barre d'actions basse les reprend. Le menu
+  utilisateur reste dans le header à toutes les largeurs. La bascule est une
+  affaire de classes CSS (`md:flex` / `md:hidden`), pas de
+  `globalState.isMobile` — réservé aux comportements, jamais au placement.
+- **La barre d'actions basse est une surface de chrome autorisée** : un geste
+  peut entrer par elle (action de navbar, déclencheur de panneau), pas
+  seulement par le contenu. Hors actions, la densité du header mobile reste
+  figée : un nouveau geste passe par le contenu (bouton `PageBack` dans la
+  rangée du titre, CTA dans la page).
 - Le dropdown contextuel central (onglets event, section matos) est un
   sélecteur de section, pas un geste de retour.
+
+## Chrome bas (barre d'actions mobile)
+
+Sous `md`, la barre reprend les actions de la navbar et le déclencheur de
+panneau. Elle est montée par la coquille
+([`PageActionDock`](../svelte-app/src/lib/components/ui/PageActionDock.svelte)),
+**sœur** du conteneur de contenu : jamais dans le header, qui est transformé et
+masqué au scroll (un descendant `fixed` y serait positionné relativement).
+
+**Ce que la barre rend.** Aucune source → rien ; panneau seul → déclencheur
+compact à gauche (un item unique pleine largeur se lirait comme un CTA) ;
+action(s) seule(s) → barre pleine largeur (une action remplit, plusieurs se
+partagent des items égaux) ; panneau + actions → panneau à gauche, séparé par
+un filet, puis les actions. Les `.btn` du snippet sont normalisés en colonne
+icône + libellé, cible ≥ 44 px. Le déclencheur porte toujours son nom
+accessible ; le focus revient au déclencheur à la fermeture du panneau.
+
+**Jeton `--dock-h`.** Offset d'exécution, pas un token de thème : déclaré dans
+le `:root` hors `@layer` d'[`app.css`](../svelte-app/src/app.css), `0px` par
+défaut, porté à `calc(4rem + env(safe-area-inset-bottom))` par
+`:root:has(.page-action-dock)` **sous `@media screen` seulement** (à
+l'impression il reste nul, la barre étant `print:hidden`). Un élément qui
+flotte en bas lit le jeton ; il n'invente pas de hauteur.
+
+| Élément ancré en bas | Offset |
+| --- | --- |
+| contenu de page (`PageContent` par défaut) | `pb-[calc(5rem+var(--dock-h))]` |
+| page à padding propre (ex. `RecipeCreatePage`) | même expression, à parité |
+| `ScrollToTopButton`, `ActiveFiltersIndicator` | `bottom-[calc(var(--dock-h)+2.5rem)]` |
+| `StatusBar` | `bottom-[calc(var(--dock-h)+0.25rem)]` |
+| toasts ancrés en bas | `--toast-y: calc(-1 * var(--dock-h))` sur `.toast.toast-bottom` |
+
+`toast-top` et `toast-middle` ne lisent pas le jeton. Les panneaux (aside,
+drawers) gardent leur padding interne : la barre recouvre la fenêtre, pas le
+flux qui la compense.
+
+**Zone sûre.** `index.html` porte `viewport-fit=cover` — sans lui,
+`env(safe-area-inset-bottom)` vaut 0 et la barre passe sous l'indicateur home.
+La barre ajoute elle-même `env()` à son `padding-bottom` interne ; le jeton la
+compte une seule fois pour tout ce qui flotte au-dessus.
+
+**Échelle z.** Contenu < barre (`z-40`) ≈ flottants (`z-50`) < header
+(`z-1000`) < toasts (`z-1050`) < drawers (`z-1060`). La barre passe sous les
+toasts et sous un drawer ouvert, jamais au-dessus.
+
+**Impression.** La barre n'existe pas à l'impression (`print:hidden`) et
+`--dock-h` y reste nul : le contenu ne réserve pas de vide pour une surface
+absente.
 
 ## Surfaces et profondeur
 

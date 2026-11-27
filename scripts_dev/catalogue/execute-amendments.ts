@@ -1,11 +1,12 @@
 /**
  * catalogue/execute-amendments.ts — Exécuteur idempotent des opérations
  * catalogue de la procédure de maintenance (classe merge/fix/add/repoint/
- * rename/rule de scripts_dev/nutrition/catalogue-amendments.json).
+ * rename/rule/recipe-line de scripts_dev/nutrition/catalogue-amendments.json).
  *
  * Usage :
  *   bun run scripts_dev/catalogue/execute-amendments.ts                     # dry-run, ops accepted
  *   bun run scripts_dev/catalogue/execute-amendments.ts --only=cat-0100     # subset
+ *   bun run scripts_dev/catalogue/execute-amendments.ts --include-proposed --only=cat-0148  # dry-run d'ops proposed
  *   bun run scripts_dev/catalogue/execute-amendments.ts --apply             # écrit
  *   bun run scripts_dev/catalogue/execute-amendments.ts --apply --all-events
  *
@@ -22,6 +23,8 @@
  *   - Nutrition/prix : transfert vers la canonique si elle n'a pas la ligne ;
  *     suppression si strictement identique ; DIVERGENCE = signalée, jamais
  *     écrite automatiquement (l'humain tranche).
+ *   - add : crée une entrée avec id déterministe hash15(ref). Idempotent :
+ *     une ref déjà présente n'est jamais écrasée (utiliser fix).
  *   - products : repointés pour les events en cours/à venir (statuts
  *     proposition/confirmed, dateEnd >= aujourd'hui, non supprimés) ;
  *     --all-events élargit ; productName (mot de l'utilisateur) jamais touché.
@@ -40,6 +43,13 @@ const JOURNAL_DIR = join(import.meta.dir, "journal");
 
 const APPLY = process.argv.includes("--apply");
 const ALL_EVENTS = process.argv.includes("--all-events");
+const INCLUDE_PROPOSED = process.argv.includes("--include-proposed");
+if (INCLUDE_PROPOSED && APPLY) {
+  console.error(
+    "❌ --include-proposed est réservé au dry-run : retirer --apply.",
+  );
+  process.exit(1);
+}
 const onlyArg = process.argv.find((a) => a.startsWith("--only="));
 const ONLY = onlyArg
   ? onlyArg
@@ -114,7 +124,32 @@ interface OpRule extends BaseOp {
    *  jointure, pas une donnée dérivable. */
   fields?: RefreshField[];
 }
-type Op = OpFix | OpAdd | OpMerge | OpRepoint | OpRename | OpRule;
+interface RecipeLineMatch {
+  ref?: string;
+  name?: string;
+  comment?: string;
+  originalQuantity?: number;
+  originalUnit?: string;
+}
+interface RecipeLineSet {
+  ref?: string;
+  name?: string;
+  type?: string;
+  pF?: boolean;
+  pS?: boolean;
+  allergens?: string[];
+  /** "" efface le commentaire (la clé est conservée). */
+  comment?: string;
+}
+interface OpRecipeLine extends BaseOp {
+  op: "recipe-line";
+  /** id (slug) de la recette — stable, préféré au titre. */
+  recipe: string;
+  match: RecipeLineMatch;
+  set: RecipeLineSet;
+}
+type Op =
+  OpFix | OpAdd | OpMerge | OpRepoint | OpRename | OpRule | OpRecipeLine;
 
 interface IngredientRec {
   id: string;
@@ -223,6 +258,22 @@ async function pbPatch(
     );
 }
 
+async function pbCreate(collection: string, body: unknown): Promise<any> {
+  const res = await fetch(
+    `${pbBaseUrl}/api/collections/${collection}/records`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: pbToken },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!res.ok)
+    throw new Error(
+      `POST ${collection} failed (${res.status}): ${await res.text()}`,
+    );
+  return res.json();
+}
+
 async function pbDelete(collection: string, id: string): Promise<boolean> {
   const res = await fetch(
     `${pbBaseUrl}/api/collections/${collection}/records/${id}`,
@@ -252,12 +303,16 @@ interface RecipeState {
 interface JournalEntry {
   kind: string;
   id: string;
+  ref?: string;
   detail?: string;
   before: unknown;
+  /** Renseigné pour les créations (rollback = delete par id). */
+  after?: unknown;
 }
 
 interface PlanAction {
   kind:
+    | "ingredient-create"
     | "ingredient-update"
     | "ingredient-delete"
     | "recipe-update"
@@ -304,6 +359,28 @@ function stableStringify(value: unknown): string {
     .join(",")}}`;
 }
 
+/** Types acceptés par le select `ingredients.type` (migration snapshot). */
+const INGREDIENT_TYPES = new Set([
+  "legumes",
+  "sec",
+  "epices",
+  "lof",
+  "autres",
+  "sucres",
+  "animaux",
+  "frais",
+]);
+
+/**
+ * Id PB déterministe d'une création : même convention que `3-import-pb.ts`
+ * (SHA-256 tronqué à 15 caractères hex). Un rejeu réutilise le même id, donc
+ * l'op reste idempotente et un import ultérieur de la même ref convergerait.
+ */
+function hash15(refId: string): string {
+  const hex = new Bun.CryptoHasher("sha256").update(refId).digest("hex");
+  return hex.slice(0, 15);
+}
+
 async function main() {
   const env = loadEnv();
   pbBaseUrl =
@@ -326,11 +403,20 @@ async function main() {
   const opsFile = JSON.parse(readFileSync(OPS_FILE, "utf-8")) as {
     operations: Op[];
   };
-  let selected = opsFile.operations.filter((o) => o.status === "accepted");
-  const proposed = opsFile.operations.filter((o) => o.status !== "accepted");
+  let selected = opsFile.operations.filter(
+    (o) =>
+      o.status === "accepted" || (INCLUDE_PROPOSED && o.status === "proposed"),
+  );
+  const proposedCount = opsFile.operations.filter(
+    (o) => o.status === "proposed",
+  ).length;
   if (ONLY) selected = selected.filter((o) => ONLY.includes(o.id));
   console.log(
-    `   📋 Ops accepted: ${selected.length}${ONLY ? ` (filtré sur ${ONLY.length})` : ""} — ignored (proposed): ${proposed.length}\n`,
+    `   📋 Ops selected: ${selected.length}${ONLY ? ` (filtré sur ${ONLY.length})` : ""} — ${
+      INCLUDE_PROPOSED
+        ? `proposed disponibles: ${proposedCount}`
+        : `ignored (proposed): ${proposedCount}`
+    }\n`,
   );
 
   // --- Chargement de l'état ---
@@ -698,10 +784,85 @@ async function main() {
     }
 
     if (op.op === "add") {
-      warnings.push(
-        `op ${op.id} : classe add non encore supportée par l'exécuteur — ignorée`,
-      );
-      summary.push("⚠️ add non supporté (à venir)");
+      if (!op.ref) {
+        fatals.push(
+          `op ${op.id} : add sans ref — la ref doit être posée à l'acceptation`,
+        );
+        perOpReport.push({ op, summary: ["🛑 add sans ref"] });
+        continue;
+      }
+      if (!op.record.n || !op.record.t) {
+        fatals.push(
+          `op ${op.id} : add ${op.ref} — les champs n (nom) et t (type) sont requis`,
+        );
+        perOpReport.push({ op, summary: ["🛑 add incomplet (n/t)"] });
+        continue;
+      }
+      if (!INGREDIENT_TYPES.has(op.record.t)) {
+        fatals.push(
+          `op ${op.id} : add ${op.ref} — type inconnu « ${op.record.t} »`,
+        );
+        perOpReport.push({ op, summary: ["🛑 type inconnu"] });
+        continue;
+      }
+
+      const fields = mapCatalogToPb(op.record);
+      const current = byRef.get(op.ref);
+      if (current) {
+        // Idempotence : un add déjà appliqué ne réécrit rien si le contenu
+        // correspond. Un contenu différent n'est pas écrasé — `fix` est l'outil.
+        const identical = Object.keys(fields).every(
+          (key) =>
+            stableStringify(
+              (current as unknown as Record<string, unknown>)[key],
+            ) === stableStringify(fields[key]),
+        );
+        if (!identical) {
+          warnings.push(
+            `op ${op.id} : ${op.ref} existe déjà avec un contenu différent — add ignorée (utiliser fix)`,
+          );
+        }
+        summary.push(
+          identical
+            ? "déjà présent — aucune écriture"
+            : "déjà présent, contenu divergent — add ignorée",
+        );
+      } else {
+        const id = hash15(op.ref);
+        const collision =
+          ingredients.some((ing) => ing.id === id) ||
+          plan.some((action) => action.id === id);
+        if (collision) {
+          fatals.push(
+            `op ${op.id} : collision d'id ${id} pour ${op.ref} — add refusée`,
+          );
+          perOpReport.push({ op, summary: ["🛑 collision d'id"] });
+          continue;
+        }
+        const created: IngredientRec = {
+          id,
+          ref: op.ref,
+          name: op.record.n,
+          type: op.record.t,
+          pF: op.record.pF ?? false,
+          pS: op.record.pS ?? false,
+          allergens: op.record.a ?? [],
+        };
+        plan.push({
+          kind: "ingredient-create",
+          opId: op.id,
+          collection: "ingredients",
+          id,
+          ref: op.ref,
+          patch: fields,
+          detail: `création ${op.ref} « ${created.name} » (${created.type})`,
+          before: null,
+        });
+        // Enregistré en mémoire pour que les ops suivantes (ex. repoint vers
+        // cette ref) la trouvent comme une entrée du catalogue.
+        byRef.set(op.ref, created);
+        summary.push(`création ${op.ref} « ${created.name} »`);
+      }
     }
 
     if (op.op === "merge") {
@@ -809,6 +970,128 @@ async function main() {
       }
     }
 
+    if (op.op === "recipe-line") {
+      const rec = recipes.find((r) => r.id === op.recipe);
+      if (!rec) {
+        warnings.push(
+          `op ${op.id} : recette ${op.recipe} introuvable — ignorée`,
+        );
+        perOpReport.push({ op, summary: ["⚠️ recette introuvable"] });
+        continue;
+      }
+      if (
+        !Object.keys(op.match ?? {}).length ||
+        !Object.keys(op.set ?? {}).length
+      ) {
+        fatals.push(`op ${op.id} : recipe-line exige match et set non vides`);
+        perOpReport.push({ op, summary: ["🛑 match/set vide"] });
+        continue;
+      }
+      const fieldEq = (
+        line: Record<string, unknown>,
+        key: string,
+        want: unknown,
+      ): boolean => {
+        if (key === "name" || key === "comment") {
+          const lv =
+            typeof line[key] === "string" ? (line[key] as string).trim() : "";
+          const wv = typeof want === "string" ? want.trim() : want;
+          return lv === wv;
+        }
+        return stableStringify(line[key]) === stableStringify(want);
+      };
+      const pred = (
+        line: Record<string, unknown>,
+        obj: Record<string, unknown>,
+      ) => Object.entries(obj).every(([k, v]) => fieldEq(line, k, v));
+      const matches = rec.items.filter((l) =>
+        pred(l, op.match as Record<string, unknown>),
+      );
+      if (matches.length === 0) {
+        // Idempotence : la ligne porte-t-elle déjà l'état cible (match + set) ?
+        const target = {
+          ...(op.match as Record<string, unknown>),
+          ...(op.set as Record<string, unknown>),
+        };
+        const already = rec.items.filter((l) => pred(l, target));
+        if (already.length === 1) {
+          summary.push("déjà appliqué — aucune écriture");
+        } else {
+          warnings.push(
+            `op ${op.id} : aucune ligne ne correspond dans ${rec.title} — ignorée`,
+          );
+        }
+        perOpReport.push({ op, summary });
+        continue;
+      }
+      if (matches.length > 1) {
+        fatals.push(
+          `op ${op.id} : ${matches.length} lignes correspondent dans ${rec.title} — prédicat non unique`,
+        );
+        perOpReport.push({
+          op,
+          summary: [`🛑 ${matches.length} lignes correspondent`],
+        });
+        continue;
+      }
+      const line = matches[0];
+      const before = JSON.parse(
+        JSON.stringify(
+          Array.isArray(rec.raw)
+            ? rec.items
+            : { ...(rec.raw as object), items: rec.items },
+        ),
+      );
+      const patch: Record<string, unknown> = {
+        ...(op.set as Record<string, unknown>),
+      };
+      if (patch.ref !== undefined && patch.ref !== line.ref) {
+        const targetIng = byRef.get(String(patch.ref));
+        if (!targetIng) {
+          fatals.push(
+            `op ${op.id} : cible ${patch.ref} introuvable au catalogue`,
+          );
+          perOpReport.push({ op, summary: ["🛑 cible introuvable"] });
+          continue;
+        }
+        if (patch.name === undefined) patch.name = targetIng.name;
+        if (patch.type === undefined) patch.type = targetIng.type;
+        if (patch.pF === undefined) patch.pF = targetIng.pF;
+        if (patch.pS === undefined) patch.pS = targetIng.pS;
+        if (patch.allergens === undefined)
+          patch.allergens = (targetIng.allergens ?? []) as unknown;
+      }
+      let touched = 0;
+      for (const [k, v] of Object.entries(patch)) {
+        if (stableStringify(line[k]) !== stableStringify(v)) {
+          line[k] = v;
+          touched++;
+        }
+      }
+      if (touched === 0) {
+        summary.push("déjà aligné — aucune écriture");
+        perOpReport.push({ op, summary });
+        continue;
+      }
+      const value = Array.isArray(rec.raw)
+        ? rec.items
+        : { ...(rec.raw as object), items: rec.items };
+      plan.push({
+        kind: "recipe-update",
+        opId: op.id,
+        collection: "recipes",
+        id: rec.id,
+        patch: { ingredients: value },
+        detail: `${rec.title} (${touched} champ(s) : ${Object.keys(op.set).join(", ")})`,
+        before,
+      });
+      summary.push(
+        `ligne modifiée (${touched} champ(s)) → ${JSON.stringify(op.set)}`,
+      );
+      perOpReport.push({ op, summary });
+      continue;
+    }
+
     if (op.op === "rule") {
       if (op.rule === "normalize-spaces") {
         let fixed = 0;
@@ -903,6 +1186,7 @@ async function main() {
   const deletedRefSet = new Set<string>();
   for (const a of plan) {
     if (a.kind === "ingredient-update" && a.ref) nameChangedRefs.add(a.ref);
+    if (a.kind === "ingredient-create" && a.ref) nameChangedRefs.add(a.ref);
     if (a.kind === "ingredient-delete" && a.ref) deletedRefSet.add(a.ref);
   }
 
@@ -972,6 +1256,8 @@ async function main() {
   for (const o of selected) {
     if (o.op === "merge") protectedRefs.add(o.canonical);
     if (o.op === "repoint") protectedRefs.add(o.to);
+    if (o.op === "recipe-line" && o.set.ref) protectedRefs.add(o.set.ref);
+    if (o.op === "add" && o.ref) protectedRefs.add(o.ref);
   }
   for (const a of plan) {
     if (a.kind === "ingredient-delete" && a.ref && protectedRefs.has(a.ref)) {
@@ -1015,6 +1301,7 @@ async function main() {
   let written = 0;
   const t0 = Date.now();
   const order = [
+    "ingredient-create",
     "ingredient-update",
     "recipe-update",
     "nutrition-transfer",
@@ -1033,7 +1320,12 @@ async function main() {
       id: action.id,
       detail: action.detail,
     };
-    if (action.delete) {
+    if (action.kind === "ingredient-create") {
+      await pbCreate(action.collection, {
+        id: action.id,
+        ...(action.patch as Record<string, unknown>),
+      });
+    } else if (action.delete) {
       await pbDelete(action.collection, action.id);
     } else if (action.patch) {
       await pbPatch(action.collection, action.id, action.patch);
@@ -1042,8 +1334,10 @@ async function main() {
     journal.push({
       kind: action.kind,
       id: action.id,
+      ref: action.ref,
       detail: action.detail,
       before: action.before,
+      after: action.kind === "ingredient-create" ? action.patch : undefined,
     });
   }
   console.log(`\n✍️  ${written} écriture(s) en ${Date.now() - t0} ms`);
@@ -1083,6 +1377,21 @@ async function main() {
   console.log(
     `\n🔍 Post-check : ingredients supprimés absents = ${deletedRefs.size > 0 && stillThere.length === 0 ? "oui" : `non (${stillThere.join(", ")})`}`,
   );
+
+  const createdIds = new Set(
+    journal
+      .filter((entry) => entry.kind === "ingredient-create")
+      .map((entry) => entry.id),
+  );
+  if (createdIds.size > 0) {
+    const missing = [...createdIds].filter(
+      (id) => !ingsAfter.some((ing) => ing.id === id),
+    );
+    console.log(
+      `🔍 Post-check : ingredients créés présents = ${missing.length === 0 ? "oui" : `non (${missing.join(", ")})`}`,
+    );
+    if (missing.length > 0) process.exitCode = 1;
+  }
 
   const groupsAfter = new Map<string, number>();
   for (const ing of ingsAfter) {

@@ -587,6 +587,97 @@
       "reason": "Product orphelin flexion « tomates » (B1) → « Tomate ».",
       "evidence": "mesure B1 26-11 (1 product)",
       "foundIn": "session B1"
+    },
+    {
+      "id": "cat-0145",
+      "status": "accepted",
+      "op": "add",
+      "ref": "kalnam",
+      "record": {
+        "n": "Sel de Kala Namak",
+        "t": "epices",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Produit absent du catalogue alors qu'une recette l'utilise ; sel noir soufré, distinct du sel et du gros sel.",
+      "evidence": "recette oignons-bhaji-rainbow_om3sikhm (ref 3c4d381268f4, 10 gr) ; catalogue 887 refs sans entrée Kala Namak",
+      "foundIn": "préparation replay 26-11"
+    },
+    {
+      "id": "cat-0146",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "3c4d381268f4",
+      "to": "kalnam",
+      "reason": "Orpheline « Sel de Kala Namak » : la cible est créée par cat-0145 (ordre du fichier).",
+      "evidence": "recette oignons-bhaji-rainbow_om3sikhm",
+      "foundIn": "préparation replay 26-11"
+    },
+    {
+      "id": "cat-0147",
+      "status": "accepted",
+      "op": "repoint",
+      "from": "c4d9e03d5721",
+      "to": "0ej8h6",
+      "reason": "Orpheline « Confiture de groseille » (ancien id) : la cible 0ej8h6 est apparue dans le catalogue frais.",
+      "evidence": "recette chou-bleu-chou-violet_b0vb19mp ; enka-next static/data/ingredients.json",
+      "foundIn": "préparation replay 26-11 (cible présente après sync enka-next)"
+    },
+    {
+      "id": "cat-0148",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "creme-de-haricots-blan_vkacroce4cgc",
+      "match": { "ref": "znpoor" },
+      "set": { "ref": "g6ngse", "comment": "" },
+      "reason": "Ligne Haricots blancs devenue conserve : repoint vers g6ngse « Haricots blancs en conserve » et suppression du comment « cuits-en boite », désormais redondant avec la ref.",
+      "evidence": "recette creme-de-haricots-blan_vkacroce4cgc (300 gr, comment « cuits-en boite »)",
+      "foundIn": "chantier commentaires 27-11"
+    },
+    {
+      "id": "cat-0149",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "legumes-en-sauce_8vbvym0_b1hi",
+      "match": { "ref": "6a8w8k" },
+      "set": { "ref": "wwl5vn", "comment": "" },
+      "reason": "Ligne Pois chiches en conserve (comment « boites ») : repoint vers wwl5vn « Pois chiche cuit » et suppression du comment redondant.",
+      "evidence": "recette legumes-en-sauce_8vbvym0_b1hi (3 kg, comment « boites »)",
+      "foundIn": "chantier commentaires 27-11"
+    },
+    {
+      "id": "cat-0150",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "salade-composee_0ohtff8pzq7k",
+      "match": { "ref": "6a8w8k" },
+      "set": { "ref": "wwl5vn", "comment": "" },
+      "reason": "Ligne Pois chiches en conserve (comment « cuits ou en boite ») : repoint vers wwl5vn « Pois chiche cuit » et suppression du comment redondant.",
+      "evidence": "recette salade-composee_0ohtff8pzq7k (200 gr, comment « cuits ou en boite »)",
+      "foundIn": "chantier commentaires 27-11"
+    },
+    {
+      "id": "cat-0151",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "salade-composee_0ohtff8pzq7k",
+      "match": { "ref": "khdlkd" },
+      "set": { "ref": "y10a6a", "comment": "" },
+      "reason": "Ligne Lentilles en conserve (comment « en boite ») : repoint vers y10a6a « lentilles cuites » et suppression du comment redondant.",
+      "evidence": "recette salade-composee_0ohtff8pzq7k (100 gr, comment « en boite »)",
+      "foundIn": "chantier commentaires 27-11"
+    },
+    {
+      "id": "cat-0152",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "chili_wjtzrmvipx_g",
+      "match": { "ref": "dr1py6", "originalQuantity": 200 },
+      "set": { "ref": "iwdje3", "comment": "" },
+      "reason": "La recette porte deux lignes Haricots rouges : celle de 200 gr (comment « en boite ») est une conserve, l'autre (500 gr, « trempes 24h ») reste du sec. Cible la seule ligne conserve, la repointe vers iwdje3 « Haricots rouges cuits » et supprime le comment redondant.",
+      "evidence": "recette chili_wjtzrmvipx_g (l. 35 sec 500 gr ; l. 44 conserve 200 gr)",
+      "foundIn": "chantier commentaires 27-11"
     }
   ]
 }

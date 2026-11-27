@@ -26,6 +26,12 @@ Légumes), `sec` (Produits Sec), `frais` (Produits Frais), `lof` (L.O.F —
 laitiers, œufs, fromages), `animaux` (Viandes et Poissons), `epices`
 (Assaisonnements), `sucres` (Sucrées), `autres`.
 
+Le rayonnage n'est **pas une règle absolue** : `t` regroupe l'affichage, il ne
+décrit pas l'implantation d'un magasin. Une `(conserve)` peut donc rester dans
+la famille de son produit. Décision du 27-11 : Maïs, Petit pois et Haricots
+verts restent `legumes` ; Haricots blancs, Haricots rouges et Pois chiches
+restent `sec` (famille du socle sec). Cet écart assumé ne se « corrige » pas.
+
 ## Règle `pF` — produit frais
 
 `pF = true` quand le produit doit être conservé au froid **dès l'achat et avant
@@ -82,11 +88,14 @@ Règles de forme :
 - **Socle frais qualifié** : par défaut le socle reste nu. Exception : quand
   les formes conserve/surgelé sont l'attente dominante, le socle frais s'écrit
   explicitement `(frais)` — ex. « Petit pois (frais) » face à « Petit pois
-  (conserve) » et « Petits pois (surgelé) ».
-- **Base nue** : le socle reste nu sauf décision explicite (cf. exception
-  ci-dessus). Les cas de requalification non tranchés sont suivis en
-  `data-findings`. Les exceptions nominatives déjà actées vivent dans les
-  opérations : « Petit pois (frais) », « Pois chiche (sec) ».
+  (conserve) » et « Petit pois (surgelé) ».
+- **Socle sec qualifié** : quand un socle sec coexiste avec une `(conserve)`,
+  le socle porte `(sec)` pour lever l'ambiguïté — « Lentilles (sec) »,
+  « Haricots blancs (sec) », « Haricots rouges (sec) », « Pois chiche (sec) ».
+- **Famille « Petit pois »** : au singulier dans les trois formes —
+  « Petit pois (frais) », « Petit pois (conserve) », « Petit pois (surgelé) ».
+- **Base nue** : hors ces cas, le socle reste nu ; les requalifications non
+  tranchées sont suivies en `data-findings` (voir son `README.md`).
 
 ## Classer une ligne de recette (légumineuses)
 

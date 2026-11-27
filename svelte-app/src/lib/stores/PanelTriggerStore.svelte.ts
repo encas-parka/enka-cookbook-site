@@ -24,8 +24,14 @@ export interface PanelTrigger extends PanelTriggerConfig {
  * Un seul déclencheur actif : un enregistrement remplace le précédent. Le
  * nettoyage retourné par `register()` ne vide l'état que s'il correspond
  * encore au déclencheur courant, pour qu'un démontage tardif n'efface pas un
- * enregistrement plus récent. `reset()` est appelé au changement de route
- * (coquille, ticket 03) pour éviter un déclencheur orphelin.
+ * enregistrement plus récent.
+ *
+ * La péremption au changement de route est portée par le démontage du panneau
+ * qui a enregistré, pas par un appel à `reset()` : aucune page à `LeftPanel`
+ * ne porte de transition de sortie, donc le routeur détruit l'enregistreur
+ * dans le même flush, et le jeton couvre l'ordre inverse (page d'arrivée
+ * enregistrée avant le démontage de la sortante). `reset()` n'est pas appelé
+ * en production — c'est un utilitaire de test.
  */
 class PanelTriggerStore {
   // `$state.raw` : le remplacement de l'enregistrement est réactif, mais

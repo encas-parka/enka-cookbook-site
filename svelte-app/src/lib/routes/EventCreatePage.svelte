@@ -325,11 +325,7 @@
   {:else}
     <div class="flex">
       <div class="shrink-0 print:hidden">
-        <LeftPanel
-          sticky={true}
-          icon={Settings2}
-          label="Ouvrir les réglages de l'événement"
-        >
+        <LeftPanel sticky={true} icon={Settings2} label="Réglages">
           <div class="space-y-6">
             <Fieldset bgClass="bg-base-100" legend="Équipes participantes">
               {#if teamsStore.myTeams.length > 0}

@@ -48,6 +48,7 @@
         class="btn btn-circle btn-secondary btn-sm"
         onclick={handleReset}
         title={resetTitle}
+        aria-label={resetTitle}
       >
         <FunnelX class="size-6" />
       </button>

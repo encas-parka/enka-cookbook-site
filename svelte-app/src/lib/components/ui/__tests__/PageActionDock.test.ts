@@ -29,7 +29,12 @@ const twoActions = createRawSnippet(() => ({
     '<div class="flex items-center gap-2"><button type="button" class="btn" aria-label="Exporter">Exporter</button><button type="button" class="btn" aria-label="Imprimer">Imprimer</button></div>',
 }));
 
-function registerPanel(label = "Ouvrir les filtres") {
+const pendingActions = createRawSnippet(() => ({
+  render: () =>
+    '<div class="flex items-center gap-2"><button type="button" class="btn" aria-label="Exporter">Exporter</button><button type="button" class="btn" aria-label="Enregistrer" disabled><span class="loading loading-spinner"></span><span>Enregistrer</span></button></div>',
+}));
+
+function registerPanel(label = "Filtres") {
   const onOpen = vi.fn();
   panelTriggerStore.register({ icon: FunnelIcon, label, onOpen });
   return onOpen;
@@ -75,11 +80,27 @@ describe("PageActionDock — surfaces", () => {
     expect(target.querySelector('[aria-label="Exporter"]')).not.toBeNull();
     expect(target.querySelector('[aria-label="Imprimer"]')).not.toBeNull();
   });
+
+  it("snippet à deux boutons : ordre DOM préservé, second désactivé avec spinner", () => {
+    navBarStore.setConfig({ actions: pendingActions });
+    const target = mountSvelte(PageActionDock, {});
+    const buttons = [
+      ...toolbar(target).querySelectorAll<HTMLButtonElement>("button"),
+    ];
+
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Exporter",
+      "Enregistrer",
+    ]);
+    expect(buttons[0].disabled).toBe(false);
+    expect(buttons[1].disabled).toBe(true);
+    expect(buttons[1].querySelector(".loading.loading-spinner")).not.toBeNull();
+  });
 });
 
 describe("PageActionDock — panneau", () => {
   it("panneau seul : variante compacte, déclencheur nommé, pas de zone d'actions", () => {
-    registerPanel("Ouvrir les filtres");
+    registerPanel("Filtres");
     const target = mountSvelte(PageActionDock, {});
     const bar = toolbar(target);
     const panelButton = bar.querySelector<HTMLButtonElement>(
@@ -87,7 +108,7 @@ describe("PageActionDock — panneau", () => {
     );
 
     expect(bar.classList.contains("page-action-dock--panel")).toBe(true);
-    expect(panelButton?.textContent?.trim()).toBe("Ouvrir les filtres");
+    expect(panelButton?.textContent?.trim()).toBe("Filtres");
     expect(target.querySelector(".page-action-dock__actions")).toBeNull();
   });
 

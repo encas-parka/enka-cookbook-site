@@ -63,6 +63,9 @@ describe("ActiveFiltersIndicator — reset", () => {
     const target = mountSvelte(ActiveFiltersIndicator);
 
     expect(target.textContent).toContain("Manquants");
+    expect(resetButton(target).getAttribute("aria-label")).toBe(
+      "Effacer tous les filtres",
+    );
     resetButton(target).click();
 
     expect(storeState.clearFilters).toHaveBeenCalledTimes(1);
@@ -75,6 +78,9 @@ describe("ActiveFiltersIndicator — reset", () => {
     const target = mountSvelte(ActiveFiltersIndicator);
 
     expect(target.textContent).toContain("eau");
+    expect(resetButton(target).getAttribute("aria-label")).toBe(
+      "Effacer la recherche",
+    );
     resetButton(target).click();
 
     expect(storeState.setSearchQuery).toHaveBeenCalledWith("");

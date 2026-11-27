@@ -26,7 +26,7 @@
     bgClass = "bg-base-200",
     sticky = false,
     icon: Icon = FunnelIcon,
-    label = "Ouvrir les filtres",
+    label = "Filtres",
   }: Props = $props();
 
   // Mobile : le déclencheur est rendu par la barre (`PageActionDock`), qui

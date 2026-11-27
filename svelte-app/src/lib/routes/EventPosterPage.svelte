@@ -7,7 +7,7 @@
   import type { SavedPosterConfig } from "$lib/components/eventPoster/poster.types";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { navigate, route } from "$lib/router";
-  import { AlertCircle, Info, Printer } from "@lucide/svelte";
+  import { AlertCircle, Image, Info, Printer } from "@lucide/svelte";
   import { allowWrite, isOnline } from "$lib/utils/write-guard.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import LeftPanel from "../components/ui/LeftPanel.svelte";
@@ -455,7 +455,12 @@
   <div class="flex">
     <!-- Left Panel for Configuration -->
     <div class="shrink-0 print:hidden">
-      <LeftPanel sticky={true} bgClass="bg-base-200">
+      <LeftPanel
+        sticky={true}
+        bgClass="bg-base-200"
+        icon={Image}
+        label="Affiche"
+      >
         <PosterConfiguration
           bind:config
           {versions}

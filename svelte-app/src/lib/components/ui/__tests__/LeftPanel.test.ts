@@ -105,7 +105,7 @@ describe("LeftPanel — mobile", () => {
     mountLeftPanel();
 
     const trigger = panelTriggerStore.trigger;
-    expect(trigger?.label).toBe("Ouvrir les filtres");
+    expect(trigger?.label).toBe("Filtres");
     expect(trigger?.icon).toBe(FunnelIcon);
     expect(typeof trigger?.onOpen).toBe("function");
   });
@@ -113,12 +113,10 @@ describe("LeftPanel — mobile", () => {
   it("reprend l'icône et le libellé passés en props", () => {
     mountLeftPanel({
       icon: Settings2,
-      label: "Ouvrir les réglages de l'événement",
+      label: "Réglages",
     });
 
-    expect(panelTriggerStore.trigger?.label).toBe(
-      "Ouvrir les réglages de l'événement",
-    );
+    expect(panelTriggerStore.trigger?.label).toBe("Réglages");
     expect(panelTriggerStore.trigger?.icon).toBe(Settings2);
   });
 
@@ -148,7 +146,7 @@ describe("LeftPanel — mobile", () => {
     expect(toolbar).not.toBeNull();
     expect(toolbar?.classList.contains("page-action-dock--panel")).toBe(true);
     expect(dock.querySelector(".page-action-dock__actions")).toBeNull();
-    expect(dockButton(dock).textContent?.trim()).toBe("Ouvrir les filtres");
+    expect(dockButton(dock).textContent?.trim()).toBe("Filtres");
   });
 
   it("navigation : le démontage du panneau fait disparaître la barre", () => {

@@ -858,11 +858,7 @@
     <div class="flex">
       <!-- Panneau de réglages : partage, participants, statut -->
       <div class="shrink-0 print:hidden">
-        <LeftPanel
-          sticky={true}
-          icon={Settings2}
-          label="Ouvrir les réglages de l'événement"
-        >
+        <LeftPanel sticky={true} icon={Settings2} label="Réglages">
           <div class="space-y-6">
             <Fieldset bgClass="bg-base-100" legend="Statut de l'événement">
               <div class="flex flex-wrap items-center justify-between gap-2">

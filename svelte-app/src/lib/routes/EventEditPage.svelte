@@ -1145,7 +1145,7 @@
                         <span class="leading-none">{recipeName}</span>
                         {#if sortedDatedMeals.length > 0}
                           <button
-                            class="btn btn-square btn-outline btn-primary btn-sm"
+                            class="btn btn-square btn-outline btn-primary btn-sm tooltip"
                             onclick={() =>
                               openAssignDateModal(
                                 undatedMeal.id || "",
@@ -1153,7 +1153,8 @@
                                 recipe.typeR,
                               )}
                             disabled={!canEdit}
-                            title="Assigner une date"
+                            data-tip="Assigner une date"
+                            aria-label="Assigner une date"
                           >
                             <CalendarPlus class="" />
                           </button>

@@ -408,6 +408,15 @@ panneau latéral (`LeftPanel`) vit à `z-50`, avec les flottants : sous le heade
 et les toasts, c'est un chrome de barre, pas un drawer de contenu. La barre
 passe sous les toasts et sous tout drawer ouvert, jamais au-dessus.
 
+**Cycle de vie.** La config d'actions est estampillée par le chemin courant
+(`NavBarStore.setCurrentPath`, poussée par la coquille en `$effect.pre`) : une
+action d'une page précédente n'est jamais rendue. Le déclencheur de panneau est
+porté par `LeftPanel` — enregistré au montage, cleanup au démontage, jeton
+anti-course — et le focus lui revient à la fermeture du drawer. Une page ne
+pose `actions` que si son snippet rend au moins une action visible : la barre
+ne mesure pas le contenu rendu et ne doit donc jamais recevoir un snippet
+conditionnel vide.
+
 **Impression.** La barre n'existe pas à l'impression (`print:hidden`) et
 `--dock-h` y reste nul : le contenu ne réserve pas de vide pour une surface
 absente.

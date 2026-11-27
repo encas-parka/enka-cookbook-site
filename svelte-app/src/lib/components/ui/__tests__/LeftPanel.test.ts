@@ -140,6 +140,17 @@ describe("LeftPanel — mobile", () => {
     expect(panelTriggerStore.trigger?.label).toBe("Page B");
   });
 
+  it("panneau sans action : la barre rend le déclencheur compact seul", () => {
+    const dock = mountSvelte(PageActionDock, {});
+    mountLeftPanel();
+
+    const toolbar = dock.querySelector<HTMLElement>('[role="toolbar"]');
+    expect(toolbar).not.toBeNull();
+    expect(toolbar?.classList.contains("page-action-dock--panel")).toBe(true);
+    expect(dock.querySelector(".page-action-dock__actions")).toBeNull();
+    expect(dockButton(dock).textContent?.trim()).toBe("Ouvrir les filtres");
+  });
+
   it("navigation : le démontage du panneau fait disparaître la barre", () => {
     const dock = mountSvelte(PageActionDock, {});
     const panel = mountLeftPanel();

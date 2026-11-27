@@ -651,7 +651,7 @@
       class="btn btn-soft btn-secondary btn-sm"
     >
       <Copy class="h-4 w-4" />
-      <span>Nouvelle version</span>
+      <span>Version alternative</span>
     </button>
 
     <!-- Save button -->

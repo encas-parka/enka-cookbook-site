@@ -4,12 +4,14 @@
   import { presence } from "$lib/db-sync/presence";
   import ErrorAlert from "./lib/components/ui/ErrorAlert.svelte";
   import HeaderNav from "./lib/components/HeaderNav.svelte";
+  import PageActionDock from "./lib/components/ui/PageActionDock.svelte";
   import SyncFreshnessBanner from "./lib/components/ui/SyncFreshnessBanner.svelte";
   import Toast from "./lib/components/ui/Toast.svelte";
   import {
     globalState,
     sessionOrchestrator,
   } from "./lib/stores/GlobalState.svelte";
+  import { navBarStore } from "./lib/stores/NavBarStore.svelte";
   import { toastService } from "./lib/services/toast.service.svelte";
   import { describeBootError } from "$lib/utils/sync-error-messages";
   import { Router, navigateTo, preload, route } from "$lib/router";
@@ -142,6 +144,13 @@
     globalState.initializeScrollDirection();
   });
 
+  // Le chemin courant est poussé avant les `$effect` des pages : la config
+  // posée pour la page précédente est périmée dès la navigation, donc la barre
+  // n'affiche jamais ses actions (NavBarStore.svelte.ts).
+  $effect.pre(() => {
+    navBarStore.setCurrentPath(route.pathname);
+  });
+
   async function handleContinueWithoutAccount() {
     globalState.authModal.isOpen = false;
     globalState.authModal.expired = false;
@@ -252,6 +261,10 @@
     {/if}
   </div>
 </div>
+
+<!-- Hors du conteneur transformé du header : un descendant `fixed` y serait
+     positionné relativement (ticket 03). La barre lit les stores directement. -->
+<PageActionDock />
 
 <Toast />
 

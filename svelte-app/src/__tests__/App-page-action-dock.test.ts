@@ -1,0 +1,167 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * App — branchement de la barre d'actions mobile dans la coquille.
+ *
+ * Contrat : `PageActionDock` est montée à la racine de la coquille, donc sœur
+ * du conteneur qui porte le header transformé (un descendant `fixed` y serait
+ * positionné relativement). `App` pousse `route.pathname` en `$effect.pre` :
+ * une navigation périme la config de la page précédente avant que la nouvelle
+ * page ne pose la sienne, donc la barre ne montre jamais une action héritée.
+ *
+ * Seam : coquille réelle et `PageActionDock` réel ; frontières doublées
+ * (routeur réactif stub, chrome, orchestrateur). Les stores de barre sont les
+ * vrais singletons.
+ */
+
+const authMock = vi.hoisted(() => ({ isAuthenticated: true }));
+
+vi.mock("$lib/router", async () => {
+  const { default: Stub } = await import("$lib/test/Stub.svelte");
+  const { routeStub } = await import("$lib/test/route-stub.svelte");
+  return {
+    Router: Stub,
+    navigateTo: vi.fn(),
+    preload: vi.fn(),
+    route: routeStub,
+  };
+});
+
+vi.mock("$lib/db-sync/pb-sync", () => ({
+  cleanupLegacyCaches: vi.fn(async () => {}),
+  ensureDbReady: vi.fn(async () => {}),
+}));
+
+vi.mock("../lib/components/HeaderNav.svelte", async () => {
+  const { default: Stub } = await import("$lib/test/Stub.svelte");
+  return { default: Stub };
+});
+
+vi.mock("../lib/components/ui/Toast.svelte", async () => {
+  const { default: Stub } = await import("$lib/test/Stub.svelte");
+  return { default: Stub };
+});
+
+vi.mock("../lib/components/ui/SyncFreshnessBanner.svelte", async () => {
+  const { default: Stub } = await import("$lib/test/Stub.svelte");
+  return { default: Stub };
+});
+
+vi.mock("$lib/services/toast.service.svelte", async () => {
+  const { mockToastService } = await import("$lib/test/toast-stub");
+  return mockToastService();
+});
+
+vi.mock("$lib/stores/GlobalState.svelte", () => ({
+  globalState: {
+    get isAuthenticated() {
+      return authMock.isAuthenticated;
+    },
+    userId: "apptestuser00001",
+    user: { name: "Test" },
+    userTeams: [],
+    hydration: Promise.resolve("complete"),
+    authModal: {
+      isOpen: false,
+      expired: false,
+      showLogin: true,
+      prefillEmail: null,
+      pendingPath: null,
+    },
+    sessionConflict: { isOpen: false, externalEmail: null },
+    initializeAuth: vi.fn(async () => {}),
+    initializeScrollDirection: vi.fn(),
+    loadLocalCache: vi.fn(async () => {}),
+    consumePendingPath: vi.fn(() => null),
+    refreshAuthAfterLogin: vi.fn(async () => {}),
+    openAuthModal: vi.fn(),
+    logout: vi.fn(async () => {}),
+  },
+  sessionOrchestrator: {
+    startSession: vi.fn(async () => "complete"),
+    notifyAuthSafety: vi.fn(),
+    suspend: vi.fn(),
+  },
+}));
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRawSnippet, flushSync } from "svelte";
+import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
+import { navBarStore } from "$lib/stores/NavBarStore.svelte";
+import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
+import { routeStub } from "$lib/test/route-stub.svelte";
+import App from "../App.svelte";
+
+const saveAction = createRawSnippet(() => ({
+  render: () =>
+    '<div class="flex items-center gap-2"><button type="button" class="btn" aria-label="Enregistrer">Enregistrer</button></div>',
+}));
+
+const exportActions = createRawSnippet(() => ({
+  render: () =>
+    '<div class="flex items-center gap-2"><button type="button" class="btn" aria-label="Exporter">Exporter</button><button type="button" class="btn" aria-label="Imprimer">Imprimer</button></div>',
+}));
+
+function toolbar(target: HTMLElement): HTMLElement | null {
+  return target.querySelector<HTMLElement>('[role="toolbar"]');
+}
+
+beforeEach(() => {
+  authMock.isAuthenticated = true;
+  routeStub.pathname = "/page-a";
+  // `reset()` ne touche pas au chemin : le chemin est poussé par la coquille.
+  navBarStore.setCurrentPath(null);
+  navBarStore.reset();
+  panelTriggerStore.reset();
+});
+
+afterEach(() => cleanupSvelte());
+
+describe("App — barre d'actions mobile", () => {
+  it("monte la barre à la racine de la coquille et y rend les actions de la page", () => {
+    const target = mountSvelte(App);
+
+    navBarStore.setConfig({ actions: saveAction });
+    flushSync();
+
+    const bar = toolbar(target);
+    expect(bar).not.toBeNull();
+    // Sœur du conteneur de contenu : jamais descendante d'un ancêtre transformé.
+    expect(bar!.parentElement).toBe(target);
+    expect(bar!.querySelector('[aria-label="Enregistrer"]')).not.toBeNull();
+  });
+
+  it("navigation vers une page sans action : plus aucune action dans la barre", () => {
+    const target = mountSvelte(App);
+
+    navBarStore.setConfig({ actions: saveAction });
+    flushSync();
+    expect(toolbar(target)).not.toBeNull();
+
+    routeStub.pathname = "/page-b";
+    flushSync();
+
+    expect(toolbar(target)).toBeNull();
+  });
+
+  it("navigation vers une page avec actions : la barre montre les nouvelles actions", () => {
+    const target = mountSvelte(App);
+
+    navBarStore.setConfig({ actions: saveAction });
+    flushSync();
+
+    routeStub.pathname = "/page-b";
+    flushSync();
+    // Ce que fait le `$effect` de la page d'arrivée.
+    navBarStore.setConfig({ actions: exportActions });
+    flushSync();
+
+    const bar = toolbar(target);
+    expect(bar).not.toBeNull();
+    expect(bar!.querySelector('[aria-label="Exporter"]')).not.toBeNull();
+    expect(bar!.querySelector('[aria-label="Imprimer"]')).not.toBeNull();
+    expect(bar!.querySelector('[aria-label="Enregistrer"]')).toBeNull();
+  });
+});

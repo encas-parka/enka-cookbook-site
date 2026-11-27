@@ -354,11 +354,7 @@
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    <ActionMenu
-      label="Exporter les produits"
-      triggerClass="btn btn-primary btn-sm"
-      menuClass="w-48"
-    >
+    <ActionMenu triggerClass="btn btn-primary btn-sm" menuClass="w-48">
       {#snippet trigger()}
         <Download size={18} />
         <span>Exporter</span>

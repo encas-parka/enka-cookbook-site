@@ -652,11 +652,13 @@ describe("EventMaterielPage — parcours de page", () => {
     expect(actions.querySelector("div.dropdown")).toBeNull();
     const details =
       actions.querySelector<HTMLDetailsElement>("details.dropdown");
-    const summary = actions.querySelector<HTMLElement>(
-      'summary[aria-label="Exporter le matériel"]',
-    );
-    if (!details || !summary) throw new Error("Menu d'export introuvable");
-    expect(summary.textContent?.trim()).toContain("Exporter");
+    if (!details) throw new Error("Menu d'export introuvable");
+    const summary = details.querySelector<HTMLElement>("summary");
+    if (!summary) throw new Error("Déclencheur d'export introuvable");
+    // Le texte visible fait le nom : pas d'aria-label ni de tooltip redondants
+    // (contrat d'ActionMenu : `label` s'omet quand le déclencheur porte du texte).
+    expect(summary.getAttribute("aria-label")).toBeNull();
+    expect(summary.textContent?.trim()).toBe("Exporter");
 
     // Entrées inchangées, rendues par le menu.
     const entries = Array.from(

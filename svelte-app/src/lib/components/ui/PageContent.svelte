@@ -32,8 +32,14 @@
   };
 
   const widthClass = $derived(WIDTH_CLASS[width]);
+
+  // Le padding bas inclut la barre d'actions mobile quand elle est montée :
+  // `--dock-h` vaut 0 sinon, donc 5rem à l'identique (app.css).
+  const paddingClass = $derived(
+    padded ? "p-4 pb-[calc(5rem+var(--dock-h))]" : "",
+  );
 </script>
 
-<div class="mx-auto {widthClass} {padded ? 'p-4 pb-20' : ''} {className}">
+<div class="mx-auto {widthClass} {paddingClass} {className}">
   {@render children?.()}
 </div>

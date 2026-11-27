@@ -620,3 +620,25 @@
 }
 
 /* Tabs : focus volontairement inset (-5px), exclu de la convention. */
+
+/* ==========================================================================
+   CHROME BAS — hauteur de la barre d'actions mobile
+   `--dock-h` vaut 0 tant qu'aucune barre n'est montée, donc les offsets qui
+   le lisent sont identiques à l'absence de barre. `:has()` la porte à la
+   hauteur de la barre plus la zone sûre iOS : le token est un offset
+   d'exécution, pas un token de thème (celui-ci vit dans `@theme`).
+   ========================================================================== */
+
+:root {
+  --dock-h: 0px;
+}
+
+:root:has(.page-action-dock) {
+  --dock-h: calc(4rem + env(safe-area-inset-bottom));
+}
+
+/* Toasts ancrés en bas : remontent au-dessus de la barre. `toast-top` et
+   `toast-middle` gardent leur `--toast-y` daisyUI. */
+:root:has(.page-action-dock) .toast.toast-bottom {
+  --toast-y: calc(-1 * var(--dock-h));
+}

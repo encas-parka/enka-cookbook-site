@@ -86,7 +86,7 @@
 
 {#if activeStatus}
   <div
-    class="fixed right-1 bottom-1 z-50 flex items-center gap-2 rounded-lg px-2 py-1 shadow-lg transition-all duration-300 {colorClasses}"
+    class="fixed right-1 bottom-[calc(var(--dock-h)+0.25rem)] z-50 flex items-center gap-2 rounded-lg px-2 py-1 shadow-lg transition-all duration-300 {colorClasses}"
     role="status"
     aria-live="polite"
   >

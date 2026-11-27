@@ -424,7 +424,7 @@
       "absorbed": ["jyius1"],
       "set": { "n": "Petit pois (frais)", "pF": true },
       "nutritionPolicy": "keep-canonical",
-      "reason": "Doublon flexion inutilisé (jyius1 sans aucune recette) ; qualification (frais) pour distinguer les formes — convention §3bis ; « Petits pois surgelés » 8y3ngp et l'add futur « Petit pois (conserve) » complètent la famille. La migration éventuelle de certaines lignes vers la conserve se décidera à l'add (aucun indicateur textuel frais/conserve dans les recettes). Prix : keep-canonical — 8doafu moins cher sur les deux quality (1,91/4,72 vs 3,53/5,60 €/kg), décision mainteneur 26-11.",
+      "reason": "Doublon flexion inutilisé (jyius1 sans aucune recette) ; qualification (frais) pour distinguer les formes — convention §3bis ; « Petits pois surgelés » 8y3ngp et l'add futur « Petit pois (conserve) » complètent la famille. La migration éventuelle de certaines lignes vers la conserve se décidera à l'add (le champ comment porte des indices « en boite », « poids sec » ; prémisse corrigée 27-11). Prix : keep-canonical — 8doafu moins cher sur les deux quality (1,91/4,72 vs 3,53/5,60 €/kg), décision mainteneur 26-11.",
       "evidence": "décision mainteneur 26-11 ; mesure usages PB 26-11 (8doafu : 2 recettes ; jyius1 : 0) ; mesure prix PB 26-11",
       "foundIn": "session B1"
     },
@@ -451,12 +451,12 @@
     {
       "id": "cat-0131",
       "status": "accepted",
-      "op": "repoint",
-      "from": "ncnvtt",
-      "to": "nml8fs",
-      "reason": "Orpheline tiret + pluriel « choux fleur » (B1) → « Chou-fleur ».",
-      "evidence": "mesure B1 26-11 (1 recette + 1 product)",
-      "foundIn": "session B1"
+      "op": "merge",
+      "canonical": "nml8fs",
+      "absorbed": ["ncnvtt"],
+      "reason": "« choux fleur » (ncnvtt) est devenu une entrée du catalogue frais : fusion dans « Chou-fleur » (nml8fs) pour supprimer l'orpheline (révision 27-11).",
+      "evidence": "enka-next static/data/ingredients.json (ncnvtt présent) ; mesure B1 26-11",
+      "foundIn": "révision 27-11"
     },
     {
       "id": "cat-0132",
@@ -471,22 +471,28 @@
     {
       "id": "cat-0133",
       "status": "accepted",
-      "op": "repoint",
-      "from": "y10a6a",
-      "to": "khdlkd",
-      "reason": "Orpheline « lentilles cuites » (B1) → « Lentilles » (« cuites » = précision de préparation, arbitrage mainteneur).",
-      "evidence": "décision mainteneur 26-11 ; mesure B1 26-11 (1 recette + 1 product)",
-      "foundIn": "session B1"
+      "op": "rename",
+      "ref": "y10a6a",
+      "set": {
+        "n": "Lentilles (conserve)",
+        "t": "sec",
+        "pF": false,
+        "pS": false
+      },
+      "propagate": true,
+      "reason": "« cuites » désigne la conserve (précision sur l'ingrédient acheté, décision T1 27-11) : renommage en « Lentilles (conserve) », ref y10a6a conservée. Remplace le repoint erroné y10a6a → khdlkd « Lentilles » (sec).",
+      "evidence": "décision mainteneur 27-11 (T1) ; recette galette-de-legum-v2-fr sur y10a6a",
+      "foundIn": "session variantes conserve 27-11"
     },
     {
       "id": "cat-0134",
       "status": "accepted",
-      "op": "repoint",
-      "from": "zan3nn",
-      "to": "yx78ae",
-      "reason": "Orpheline « semoule couscous moyen » (B1) → « Semoule moyenne (blé) » (même produit, arbitrage mainteneur).",
-      "evidence": "décision mainteneur 26-11 ; mesure B1 26-11 (1 recette + 1 product)",
-      "foundIn": "session B1"
+      "op": "merge",
+      "canonical": "yx78ae",
+      "absorbed": ["zan3nn"],
+      "reason": "« semoule couscous moyen » (zan3nn) est devenu une entrée du catalogue frais : fusion dans « Semoule moyenne (blé) » (yx78ae) pour supprimer l'orpheline (révision 27-11).",
+      "evidence": "enka-next static/data/ingredients.json (zan3nn présent) ; mesure B1 26-11",
+      "foundIn": "révision 27-11"
     },
     {
       "id": "cat-0135",
@@ -678,6 +684,328 @@
       "reason": "La recette porte deux lignes Haricots rouges : celle de 200 gr (comment « en boite ») est une conserve, l'autre (500 gr, « trempes 24h ») reste du sec. Cible la seule ligne conserve, la repointe vers iwdje3 « Haricots rouges cuits » et supprime le comment redondant.",
       "evidence": "recette chili_wjtzrmvipx_g (l. 35 sec 500 gr ; l. 44 conserve 200 gr)",
       "foundIn": "chantier commentaires 27-11"
+    },
+    {
+      "id": "cat-0153",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "c4z22l",
+      "set": { "n": "Épinard (surgelé)", "pF": false, "pS": true },
+      "propagate": true,
+      "reason": "Grammaire (surgelé) : base au singulier, qualificatif invariant. pF était vrai par erreur : un surgelé n'est pas un frais (pS=true, pF=false).",
+      "evidence": "catalogue 887 refs : c4z22l t=legumes pF=true pS=false ; 4 lignes de recette (dont crumble-sale-epinards)",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0154",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "whpsd8",
+      "set": { "n": "Champignon de Paris (surgelé)", "pF": false, "pS": true },
+      "propagate": true,
+      "reason": "Libellé en minuscules et accordé (champignons de paris surgelés) ; pF vrai par erreur. Aligne la famille sur Champignon de Paris et Champignons (conserve).",
+      "evidence": "catalogue : whpsd8 t=legumes pF=true pS=false ; aucune ligne de recette sur la ref",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0155",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "8y3ngp",
+      "set": { "n": "Petits pois (surgelé)", "pF": false, "pS": true },
+      "propagate": true,
+      "reason": "Grammaire (surgelé) ; pS était absent alors que le produit est vendu surgelé.",
+      "evidence": "catalogue : 8y3ngp Petits pois surgelés pS=false ; 3 lignes de recette",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0156",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "azhnnf",
+      "set": { "n": "Haricots verts (conserve)", "pF": false, "pS": false },
+      "propagate": true,
+      "reason": "en boite n'est pas un qualificatif : grammaire (conserve).",
+      "evidence": "catalogue : azhnnf Haricots verts en boite ; aucune ligne de recette sur la ref",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0157",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "9m3qo9",
+      "set": { "n": "Petit pois (conserve)", "pF": false, "pS": false },
+      "propagate": true,
+      "reason": "conserve sans parenthèses : grammaire (conserve). Complète la famille Petit pois (frais) / Petits pois (surgelé).",
+      "evidence": "catalogue : 9m3qo9 Petit pois conserve ; 0 ligne avant cat-0166",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0158",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "g6ngse",
+      "set": { "n": "Haricots blancs (conserve)", "pF": false, "pS": false },
+      "propagate": true,
+      "reason": "en conserve n'est pas un qualificatif : grammaire (conserve). Le socle Haricots blancs (sec) reste nu.",
+      "evidence": "catalogue : g6ngse Haricots blancs en conserve ; 3 lignes de recette",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0159",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "dx4nss",
+      "set": { "n": "Maïs (conserve, égoutté)", "pF": false, "pS": false },
+      "propagate": true,
+      "reason": "Grammaire (conserve, égoutté) : le qualificatif porte la forme commerciale et le fait que les quantités sont un poids net.",
+      "evidence": "catalogue : dx4nss Maïs en conserve égoutté ; 2 lignes de recette",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0160",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "65cee288c5d4",
+      "set": { "n": "Framboise (surgelé)", "pF": false, "pS": true },
+      "propagate": true,
+      "reason": "Grammaire (surgelé) : base au singulier de la famille Framboise ; pS explicite.",
+      "evidence": "catalogue : 65cee288c5d4 Framboises surgelées déjà pS=true ; 2 lignes de recette",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0161",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "iwdje3",
+      "set": { "n": "Haricots rouges (conserve)", "pF": false, "pS": false },
+      "propagate": true,
+      "reason": "cuits désigne la conserve (précision sur l'ingrédient acheté, décision T1) : grammaire (conserve).",
+      "evidence": "catalogue : iwdje3 Haricots rouges cuits ; 4 lignes de recette (dont chili repointée par cat-0152)",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0162",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "wwl5vn",
+      "set": { "n": "Pois chiches (conserve)", "pF": false, "pS": false },
+      "propagate": true,
+      "reason": "cuit désigne la conserve (décision T1) : grammaire (conserve), base au pluriel de la famille Pois chiches.",
+      "evidence": "catalogue : wwl5vn Pois chiche cuit ; 15 lignes de recette (dont cat-0149/0150)",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0163",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "i7psri",
+      "set": { "n": "Betterave (cuite)", "pF": true },
+      "propagate": true,
+      "reason": "(cuite) = produit réellement cuit vendu comme tel, pas une conserve. Sous vide au rayon frais : pF=true.",
+      "evidence": "catalogue : i7psri Betterave cuite t=legumes pF=false ; 9 lignes de recette ; décision mainteneur 27-11",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0164",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "dzwb3b",
+      "set": { "n": "Cerise (au sirop, égoutté)", "pF": false, "pS": false },
+      "propagate": true,
+      "reason": "Fruit au sirop : qualificatif (au sirop, égoutté), jamais (conserve) seul ; l'égoutté lève l'ambiguïté poids brut / poids net.",
+      "evidence": "catalogue : dzwb3b Cerise aux sirop ; aucune ligne de recette sur la ref",
+      "foundIn": "lot A conserve-surgelé 27-11"
+    },
+    {
+      "id": "cat-0165",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "crumble-sale-epinards-_th3vfmbys0kd",
+      "match": { "ref": "4totf1" },
+      "set": { "ref": "c4z22l" },
+      "reason": "La préparation dit Ajouter les épinards surgelés : la ligne vise le surgelé, pas le socle frais Epinard.",
+      "evidence": "content/recipe/crumble-sale-epinards-_th3vfmbys0kd/index.md l.106 (préparation) ; ligne 1 kg",
+      "foundIn": "lot B orphelines 27-11"
+    },
+    {
+      "id": "cat-0166",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "tartinade-petits-pois-_viqqkj3nf3q7",
+      "match": { "ref": "8doafu" },
+      "set": { "ref": "9m3qo9" },
+      "reason": "14 kg de petits pois, préparation cuire puis égoutter et rincer : indices de conserve (règle doc : rincer/égoutter mène à conserve, à défaut conserve). Le socle frais reste Petit pois (frais).",
+      "evidence": "content/recipe/tartinade-petits-pois-_viqqkj3nf3q7/index.md (preparation, quantité 14 kg)",
+      "foundIn": "lot B orphelines 27-11"
+    },
+    {
+      "id": "cat-0167",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "galette-de-legumes_h6bprdp2h-pa",
+      "match": { "ref": "khdlkd" },
+      "set": { "ref": "y10a6a" },
+      "reason": "Versez les lentilles dans un saladier, sans trempage ni cuisson : lentilles prêtes à l'emploi (conserve). y10a6a a été renommée Lentilles (conserve) par cat-0133.",
+      "evidence": "content/recipe/galette-de-legumes_h6bprdp2h-pa/index.md l.70 (preparation)",
+      "foundIn": "lot B orphelines 27-11"
+    },
+    {
+      "id": "cat-0168",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "6a8w8k",
+      "absorbed": ["7fwepk"],
+      "set": { "n": "Pois chiche (sec)" },
+      "reason": "7fwepk pois chiche secs est une flexion du même produit. La canonique reçoit (sec) pour lever l'ambiguïté avec Pois chiches (conserve). Les lignes absorbées (falafels, mafé) sont réécrites avec propagation ; leurs commentaires de préparation (a tremper) sont conservés.",
+      "evidence": "catalogue : 6a8w8k 18 lignes, 7fwepk 2 lignes (falafels-georgette, maffe-vege) ; décision mainteneur 27-11",
+      "foundIn": "lot C fusion 27-11"
+    },
+    {
+      "id": "cat-0169",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "chorba-a-lagneau-ou-mo_ox7o2xg5uni7",
+      "match": { "ref": "6a8w8k", "comment": "Secs" },
+      "set": { "comment": "" },
+      "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
+      "evidence": "content/recipe/chorba-a-lagneau-ou-mo_ox7o2xg5uni7/index.md (2 kg, comment Secs)",
+      "foundIn": "lot A bis commentaires 27-11"
+    },
+    {
+      "id": "cat-0170",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "chorba-agneau-bo-v2_9opwp49wzltj",
+      "match": { "ref": "6a8w8k", "comment": "secs" },
+      "set": { "comment": "" },
+      "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
+      "evidence": "content/recipe/chorba-agneau-bo-v2_9opwp49wzltj/index.md (250 gr, comment secs)",
+      "foundIn": "lot A bis commentaires 27-11"
+    },
+    {
+      "id": "cat-0171",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "chorba-agneau-sa-v3_jsi7lc-_wcvo",
+      "match": { "ref": "6a8w8k", "comment": "secs" },
+      "set": { "comment": "" },
+      "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
+      "evidence": "content/recipe/chorba-agneau-sa-v3_jsi7lc-_wcvo/index.md (300 gr, comment secs)",
+      "foundIn": "lot A bis commentaires 27-11"
+    },
+    {
+      "id": "cat-0172",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "chorba-vege-boul-v4_fuibsrcs4dpl",
+      "match": { "ref": "6a8w8k", "comment": "secs" },
+      "set": { "comment": "" },
+      "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
+      "evidence": "content/recipe/chorba-vege-boul-v4_fuibsrcs4dpl/index.md (300 gr, comment secs)",
+      "foundIn": "lot A bis commentaires 27-11"
+    },
+    {
+      "id": "cat-0173",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "houmous-betterav-v2_jfvmo5di-qzm",
+      "match": { "ref": "6a8w8k", "comment": "cru" },
+      "set": { "comment": "" },
+      "reason": "cru ne fait que redire la forme sèche désormais portée par le nom Pois chiche (sec) (cat-0168).",
+      "evidence": "content/recipe/houmous-betterav-v2_jfvmo5di-qzm/index.md (1.2 kg, comment cru)",
+      "foundIn": "lot A bis commentaires 27-11"
+    },
+    {
+      "id": "cat-0174",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "salade-de-pois-chiche_1ky8us1j1pp7",
+      "match": { "ref": "6a8w8k", "comment": "Pois-chiche secs" },
+      "set": { "comment": "" },
+      "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
+      "evidence": "content/recipe/salade-de-pois-chiche_1ky8us1j1pp7/index.md (6 kg, comment Pois-chiche secs)",
+      "foundIn": "lot A bis commentaires 27-11"
+    },
+    {
+      "id": "cat-0175",
+      "status": "accepted",
+      "op": "add",
+      "ref": "oignsg",
+      "record": {
+        "n": "Oignon (surgelé)",
+        "t": "legumes",
+        "pF": false,
+        "pS": true,
+        "a": []
+      },
+      "reason": "Variante surgelée courante absente du catalogue ; anticipe la création spontanée d'un doublon. Le socle frais Oignon rtavky reste nu pour les usages crus.",
+      "evidence": "audit prospectif 27-11 : Oignon 133 recettes, usage cuit dominant (mirepoix, fonds, ragoûts) ; ref libre vérifiée",
+      "foundIn": "lot D créations 27-11"
+    },
+    {
+      "id": "cat-0176",
+      "status": "accepted",
+      "op": "add",
+      "ref": "carosg",
+      "record": {
+        "n": "Carotte (surgelé)",
+        "t": "legumes",
+        "pF": false,
+        "pS": true,
+        "a": []
+      },
+      "reason": "Variante surgelée courante absente ; rondelles/julienne tiennent à la cuisson longue. Le socle frais Carotte eouu0v couvre les usages crus.",
+      "evidence": "audit prospectif 27-11 : Carotte 64 recettes (soupes, tajines, chilis) ; ref libre vérifiée",
+      "foundIn": "lot D créations 27-11"
+    },
+    {
+      "id": "cat-0177",
+      "status": "accepted",
+      "op": "add",
+      "ref": "poivcv",
+      "record": {
+        "n": "Poivron (conserve)",
+        "t": "legumes",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Variante conserve générique (poivrons grillés) ; le socle Poivron 0lpad0 reste nu et les variantes couleur existent séparément.",
+      "evidence": "audit prospectif 27-11 : Poivron 32 lignes sur 4 entrées couleur, usage cuit (mechouia, tajines) ; décision mainteneur 27-11 (générique, conserve uniquement) ; ref libre vérifiée",
+      "foundIn": "lot D créations 27-11"
+    },
+    {
+      "id": "cat-0178",
+      "status": "accepted",
+      "op": "add",
+      "ref": "abrisr",
+      "record": {
+        "n": "Abricot (au sirop, égoutté)",
+        "t": "legumes",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Forme au sirop absente alors que 7 recettes de dessert l'emploient ; le socle frais Abricot xo0ibs reste nu.",
+      "evidence": "audit prospectif 27-11 : 7 recettes (abricots pochés, charlottes, crumbles) ; ref libre vérifiée",
+      "foundIn": "lot D créations 27-11"
+    },
+    {
+      "id": "cat-0179",
+      "status": "accepted",
+      "op": "add",
+      "ref": "pechsr",
+      "record": {
+        "n": "Pêche (au sirop, égoutté)",
+        "t": "legumes",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Même logique que l'abricot : forme au sirop absente pour 7 recettes de dessert et salades fruitées ; le socle frais Pêche n1vs7d reste nu.",
+      "evidence": "audit prospectif 27-11 : 7 recettes (crumble ×2, tiramisu, salades) ; ref libre vérifiée",
+      "foundIn": "lot D créations 27-11"
     }
   ]
 }

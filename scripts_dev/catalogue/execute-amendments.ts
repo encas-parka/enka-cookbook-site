@@ -1321,8 +1321,14 @@ async function main() {
       detail: action.detail,
     };
     if (action.kind === "ingredient-create") {
+      if (!action.ref) {
+        throw new Error(
+          `create ${action.id} sans ref — plan invalide (le champ ref est requis à la création)`,
+        );
+      }
       await pbCreate(action.collection, {
         id: action.id,
+        ref: action.ref,
         ...(action.patch as Record<string, unknown>),
       });
     } else if (action.delete) {
@@ -1337,7 +1343,10 @@ async function main() {
       ref: action.ref,
       detail: action.detail,
       before: action.before,
-      after: action.kind === "ingredient-create" ? action.patch : undefined,
+      after:
+        action.kind === "ingredient-create"
+          ? { ...(action.patch as Record<string, unknown>), ref: action.ref }
+          : undefined,
     });
   }
   console.log(`\n✍️  ${written} écriture(s) en ${Date.now() - t0} ms`);

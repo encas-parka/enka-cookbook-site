@@ -471,7 +471,11 @@
 
     <!-- Main Content Area, à droite de la sidebar sticky -->
     <div class="min-w-0 flex-1 print:min-h-0" transition:fade>
-      <PageContent width="full" padded={false} class="pb-20 print:pb-0">
+      <PageContent
+        width="full"
+        padded={false}
+        class="pb-[calc(5rem+var(--dock-h))] print:pb-0"
+      >
         <div class="print:m-0 print:p-0">
           <PosterDisplay
             {event}

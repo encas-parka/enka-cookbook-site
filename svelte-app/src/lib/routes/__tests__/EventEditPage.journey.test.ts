@@ -91,6 +91,7 @@ import { db } from "$lib/db-sync/pb-sync";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import EventEditPage from "../EventEditPage.svelte";
+import PageActionDock from "$lib/components/ui/PageActionDock.svelte";
 
 const MEAL = {
   id: "t02meal00000001",
@@ -129,6 +130,28 @@ async function mountPage(): Promise<{
     flushSync,
   );
   return { target, actions: mountNavActionsProbe() };
+}
+
+/**
+ * Harnais page + barre réelle : le composant `PageActionDock` de la coquille
+ * est monté à côté de la page et lit le même `NavBarStore` (ticket 07 —
+ * parcours transversal du dock, sans le poids de `App`).
+ */
+async function mountPageWithDock(): Promise<{
+  target: HTMLElement;
+  bar: HTMLElement;
+}> {
+  const target = mountSvelte(EventEditPage);
+  await waitForCondition(
+    () => target.textContent?.includes("Fête du village") === true,
+    "événement rendu",
+    400,
+    flushSync,
+  );
+  const dock = mountSvelte(PageActionDock);
+  const bar = dock.querySelector<HTMLElement>('[role="toolbar"]');
+  if (!bar) throw new Error("Barre d'actions introuvable");
+  return { target, bar };
 }
 
 /** Le bouton qui porte le titre — seule porte d'entrée en édition. */
@@ -249,7 +272,14 @@ describe("EventEditPage — parcours d'édition", () => {
       600,
       flushSync,
     );
-    expect(eventsStore.getEventById(EVENT_ID)?.name).toBe("Fête du hameau");
+    // La projection du store arrive avec le bridge liveQuery : sous charge
+    // (suite complète), elle peut suivre l'écriture serveur d'un tick.
+    await waitForCondition(
+      () => eventsStore.getEventById(EVENT_ID)?.name === "Fête du hameau",
+      "store relu avec la valeur enregistrée",
+      600,
+      flushSync,
+    );
 
     // Retour à la lecture : le titre re-rendu porte la valeur enregistrée.
     // Le save désactive le champ au passage : attendre sa réactivation, puis
@@ -279,6 +309,69 @@ describe("EventEditPage — parcours d'édition", () => {
         currentFakePb().records("locks")[0]?.userId === undefined,
       "verrou rendu",
       400,
+      flushSync,
+    );
+  });
+
+  it("sauvegarde depuis la barre d'actions réelle : le dock porte l'action et son clic persiste", async () => {
+    await seedEvent(USER_ID);
+    const { target, bar } = await mountPageWithDock();
+
+    expect(bar.textContent).toContain("Enregistrer");
+
+    const title = titleButton(target);
+    await waitForCondition(
+      () => title.disabled === false,
+      "titre actionnable (fin de l'init du verrou)",
+      400,
+      flushSync,
+    );
+    title.click();
+    flushSync();
+
+    const nameInput = titleInput(target);
+    if (!nameInput) throw new Error("Champ nom introuvable");
+    nameInput.focus();
+    flushSync();
+
+    await waitForCondition(
+      () => bar.textContent?.includes("Annuler") === true,
+      "mode édition actif",
+      400,
+      flushSync,
+    );
+    await waitForCondition(
+      () => currentFakePb().records("locks").length === 1,
+      "verrou d'édition pris",
+      400,
+      flushSync,
+    );
+
+    setInputValue(nameInput, "Fête du hameau");
+
+    const save = bar.querySelector<HTMLButtonElement>(
+      'button[data-action="save"]',
+    );
+    if (!save) throw new Error("Bouton Enregistrer introuvable dans la barre");
+    await waitForCondition(
+      () => save.disabled === false,
+      "sauvegarde disponible (état dirty propagé)",
+      400,
+      flushSync,
+    );
+    save.click();
+    flushSync();
+
+    await waitForCondition(
+      () => currentFakePb().records("events")[0]?.name === "Fête du hameau",
+      "écriture confirmée côté serveur",
+      600,
+      flushSync,
+    );
+    await waitForCondition(
+      () => eventsStore.getEventById(EVENT_ID)?.name === "Fête du hameau",
+      "store relu avec la valeur enregistrée",
+      600,
       flushSync,
     );
   });

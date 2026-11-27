@@ -138,4 +138,13 @@ describe("HeaderNav", () => {
 
     expect(userMenu(target).classList.contains("dropdown-end")).toBe(true);
   });
+
+  it("réserve les actions à la surface desktop, à partir de md", () => {
+    const target = mountSvelte(HeaderNav, {});
+    const actionsZone = target.querySelector<HTMLElement>(".navbar-end > div");
+
+    expect(actionsZone).not.toBeNull();
+    expect(actionsZone!.classList.contains("hidden")).toBe(true);
+    expect(actionsZone!.classList.contains("md:flex")).toBe(true);
+  });
 });

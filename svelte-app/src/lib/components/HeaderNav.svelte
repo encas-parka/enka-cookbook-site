@@ -381,8 +381,8 @@
   </div>
 
   <div class="navbar-end z-10 ms-auto w-fit flex-1 shrink-0 gap-4">
-    <!-- Actions -->
-    <div class="flex items-center gap-2">
+    <!-- Actions : la barre d'actions mobile prend le relais sous md. -->
+    <div class="hidden items-center gap-2 md:flex">
       {#if navBarStore.actions}
         {@render navBarStore.actions()}
       {/if}

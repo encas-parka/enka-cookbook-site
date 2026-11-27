@@ -459,6 +459,16 @@ ré-import après amendements ressusciterait les refs absorbées.
 
 ### Vérifications
 
+- **Avant tout `--apply`, lire le rapport de revue.** Chaque run écrit
+  `scripts_dev/runs/amendments-<mode>.md` (`dry-run`, `dry-run-all-events`,
+  `apply` ; `--report=<chemin>` pour un autre emplacement) : un bloc par
+  opération avec sa cible nommée, l'avant → après par champ, le rayon
+  (recettes, tombstones, nutrition, prix) et la raison complète. Le chemin est
+  fixe par mode, donc deux runs se comparent ligne à ligne. La console ne garde
+  que les comptes par nature, les totaux d'écritures et les points de décision
+  (divergences, garde anti-collision, erreurs fatales). Le journal
+  `catalogue/journal/` reste l'artefact d'annulation — ce n'est pas le support
+  de revue.
 - `validate-migration` reste le gate du pipeline pur, **avant** la phase E :
   les amendements font diverger les comptes (fusions, renommages), il n'est
   plus le critère après maintenance.

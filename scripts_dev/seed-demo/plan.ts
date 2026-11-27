@@ -1,0 +1,506 @@
+/**
+ * plan.ts — calculs purs du seed de démonstration.
+ *
+ * Aucune dépendance PocketBase : les dates, la sélection des recettes et les
+ * payloads sont testés dans `plan.test.ts`. `index.ts` se contente d'envoyer
+ * ces payloads à l'API.
+ */
+
+import {
+  EVENT_PREFIX,
+  RESPONSIBLE_KEYS,
+  type EventScenario,
+  type LoanScenario,
+  type MaterialSpec,
+  type ProductFixture,
+  type RecipeTypeR,
+  type ResponsibleKey,
+} from "./config.ts";
+
+// =============================================================================
+// TYPES
+// =============================================================================
+
+export interface DevUserLike {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface MaterialRecordLike {
+  id: string;
+  name: string;
+  type: string;
+  location: string;
+}
+
+export interface EventRecordLike {
+  id: string;
+  name: string;
+}
+
+export interface RecipeIndexEntry {
+  id: string;
+  title: string;
+  typeR?: string | null;
+  draft?: boolean;
+  status?: string | null;
+}
+
+export interface MealPlanRecipe {
+  recipeUuid: string;
+  plates: number;
+  typeR: RecipeTypeR;
+}
+
+export interface MealPlan {
+  id: string;
+  date: string;
+  guests: number;
+  recipes: MealPlanRecipe[];
+}
+
+export interface EventPlan {
+  scenario: EventScenario;
+  meals: MealPlan[];
+}
+
+export interface RecipeSelection {
+  plans: EventPlan[];
+  missingTypes: RecipeTypeR[];
+  selectedTitles: string[];
+  publishedCount: number;
+}
+
+export interface ProjectionItem {
+  material: MaterialRecordLike;
+  quantity: number;
+}
+
+type UsersByKey = Record<ResponsibleKey, DevUserLike>;
+
+// =============================================================================
+// DATES
+// =============================================================================
+
+export function localDay(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function startOfToday(now: Date = new Date()): Date {
+  const date = new Date(now);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+/** Jour local visé, décalé de `offset` jours. */
+export function dayFrom(today: Date, offset: number): string {
+  const date = new Date(today);
+  date.setDate(date.getDate() + offset);
+  return localDay(date);
+}
+
+/**
+ * Instant ISO à `hour` UTC. Midi par défaut : la partie date reste le jour
+ * local visé pour les fuseaux usuels.
+ */
+export function isoAt(dayString: string, hour = 12): string {
+  const hh = String(hour).padStart(2, "0");
+  return `${dayString}T${hh}:00:00.000Z`;
+}
+
+// =============================================================================
+// RECETTES / MENUS
+// =============================================================================
+
+export function normalizeRecipeType(
+  typeR: string | null | undefined,
+): RecipeTypeR {
+  return typeR === "entree" || typeR === "plat" || typeR === "dessert"
+    ? typeR
+    : "autre";
+}
+
+/**
+ * Sélectionne des recettes existantes par type, de façon déterministe (tri
+ * par titre puis curseur par type). Les recettes en brouillon ou supprimées
+ * sont écartées. Un type absent est signalé, pas fatal.
+ */
+export function selectRecipesForEvents(
+  recipes: RecipeIndexEntry[],
+  scenarios: EventScenario[],
+  today: Date,
+): RecipeSelection {
+  const published = recipes.filter(
+    (recipe) => recipe.title && !recipe.draft && recipe.status !== "deleted",
+  );
+
+  const byType = new Map<RecipeTypeR, RecipeIndexEntry[]>();
+  for (const recipe of published) {
+    const type = normalizeRecipeType(recipe.typeR);
+    const list = byType.get(type) ?? [];
+    list.push(recipe);
+    byType.set(type, list);
+  }
+  for (const list of byType.values()) {
+    list.sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  const cursors = new Map<RecipeTypeR, number>();
+  const missingTypes = new Set<RecipeTypeR>();
+  const selectedTitles = new Set<string>();
+  const plans: EventPlan[] = [];
+
+  for (const scenario of scenarios) {
+    const meals: MealPlan[] = [];
+    scenario.meals.forEach((meal, mealIndex) => {
+      const mealRecipes: MealPlanRecipe[] = [];
+
+      for (const requested of meal.recipeTypes) {
+        const list = byType.get(requested);
+        if (!list || list.length === 0) {
+          missingTypes.add(requested);
+          continue;
+        }
+        const cursor = cursors.get(requested) ?? 0;
+        const recipe = list[cursor % list.length];
+        cursors.set(requested, cursor + 1);
+        selectedTitles.add(recipe.title);
+        mealRecipes.push({
+          recipeUuid: recipe.id,
+          plates: meal.guests,
+          typeR: requested,
+        });
+      }
+
+      // Un menu vide n'apprend rien au click-through : à défaut du type
+      // demandé, on pose la première recette publiée disponible.
+      if (mealRecipes.length === 0 && published.length > 0) {
+        const fallback = published[0];
+        selectedTitles.add(fallback.title);
+        mealRecipes.push({
+          recipeUuid: fallback.id,
+          plates: meal.guests,
+          typeR: normalizeRecipeType(fallback.typeR),
+        });
+      }
+
+      meals.push({
+        id: `demo-meal-${scenario.key}-${mealIndex + 1}`,
+        date: isoAt(dayFrom(today, meal.offset), meal.hour),
+        guests: meal.guests,
+        recipes: mealRecipes,
+      });
+    });
+
+    plans.push({ scenario, meals });
+  }
+
+  return {
+    plans,
+    missingTypes: [...missingTypes],
+    selectedTitles: [...selectedTitles].sort((a, b) => a.localeCompare(b)),
+    publishedCount: published.length,
+  };
+}
+
+// =============================================================================
+// PAYLOADS
+// =============================================================================
+
+export function buildMaterialPayloads(
+  specs: MaterialSpec[],
+  teamId: string,
+  createdBy: string,
+): Array<{ spec: MaterialSpec; payload: Record<string, unknown> }> {
+  return specs.map((spec) => ({
+    spec,
+    payload: {
+      name: spec.name,
+      type: spec.type,
+      description: "Matériel de démonstration (seed:demo).",
+      ownerUser: null,
+      teamId,
+      deleted: false,
+      createdBy,
+      quantity: spec.quantity,
+      repairQuantity: spec.repairQuantity,
+      location: spec.location,
+      shareableWith: null,
+      isStorage: false,
+      storeIn: null,
+    },
+  }));
+}
+
+export function buildEventPayloads(
+  plans: EventPlan[],
+  teamId: string,
+  users: UsersByKey,
+  today: Date,
+): Array<{ scenario: EventScenario; payload: Record<string, unknown> }> {
+  return plans.map(({ scenario, meals }) => ({
+    scenario,
+    payload: {
+      name: scenario.name,
+      createdBy: users[scenario.createdBy].id,
+      date: null,
+      dateStart: isoAt(dayFrom(today, scenario.startOffset)),
+      dateEnd: isoAt(dayFrom(today, scenario.endOffset)),
+      description: scenario.description,
+      minContrib: scenario.minContrib,
+      teams: [teamId],
+      status: scenario.status,
+      guestUsers: [],
+      location: scenario.location,
+      meals,
+      contributors: RESPONSIBLE_KEYS.map((key) => ({
+        id: users[key].id,
+        name: users[key].name,
+        status: "accepted",
+        invitedAt: isoAt(dayFrom(today, scenario.startOffset - 7)),
+        respondedAt: isoAt(dayFrom(today, scenario.startOffset - 6)),
+        teamId,
+        isKTeamMember: true,
+      })),
+      todos: [],
+    },
+  }));
+}
+
+export function buildProductPayloads(
+  fixtures: ProductFixture[],
+  eventId: string,
+  users: UsersByKey,
+  today: Date,
+): Array<{ fixture: ProductFixture; payload: Record<string, unknown> }> {
+  return fixtures.map((fixture) => {
+    const spec = {
+      pF: false,
+      pS: false,
+      quantity: { q: fixture.quantity, u: fixture.unit },
+    };
+    const stockReel = fixture.stock
+      ? JSON.stringify({
+          quantity: String(fixture.stock.quantity),
+          unit: fixture.stock.unit,
+          notes: fixture.stock.notes,
+          dateTime: isoAt(dayFrom(today, 0)),
+        })
+      : null;
+
+    return {
+      fixture,
+      payload: {
+        eventId,
+        ingredientRef: null,
+        productName: fixture.productName,
+        productType: fixture.productType,
+        pF: false,
+        pS: false,
+        store: { storeName: fixture.store },
+        who: [users[fixture.who].name],
+        status: "active",
+        stockReel,
+        updatedBy: users[fixture.who].id,
+        isSynced: true,
+        isMerged: false,
+        mergedFrom: null,
+        mergeDate: null,
+        mergeReason: null,
+        mergedInto: null,
+        totalNeededOverride: null,
+        specs: JSON.stringify(spec),
+        deleted: false,
+      },
+    };
+  });
+}
+
+export function buildPurchasePayloads(
+  fixtures: ProductFixture[],
+  eventId: string,
+  productIdByName: Map<string, string>,
+  users: UsersByKey,
+  today: Date,
+): Array<{ productName: string; payload: Record<string, unknown> }> {
+  const result: Array<{
+    productName: string;
+    payload: Record<string, unknown>;
+  }> = [];
+
+  for (const fixture of fixtures) {
+    const productId = productIdByName.get(fixture.productName);
+    if (!productId) continue;
+
+    for (const purchase of fixture.purchases) {
+      result.push({
+        productName: fixture.productName,
+        payload: {
+          eventId,
+          unit: purchase.unit,
+          quantity: purchase.quantity,
+          notes: "",
+          price: purchase.price,
+          who: users[purchase.who].name,
+          createdBy: users[purchase.who].id,
+          orderDate: dayFrom(today, purchase.orderOffset),
+          deliveryDate: dayFrom(today, purchase.deliveryOffset),
+          invoiceId: null,
+          invoiceTotal: null,
+          products: [productId],
+          status: purchase.status,
+          store: purchase.store,
+          deleted: false,
+        },
+      });
+    }
+  }
+
+  return result;
+}
+
+export function buildLoanPayloads(
+  scenarios: LoanScenario[],
+  materialsByKey: Map<string, MaterialRecordLike>,
+  eventsByKey: Map<string, EventRecordLike>,
+  users: UsersByKey,
+  team: { id: string; name: string },
+  today: Date,
+): Array<{ scenario: LoanScenario; payload: Record<string, unknown> }> {
+  return scenarios.map((scenario) => {
+    const user = users[scenario.responsible];
+
+    const materiels = scenario.items.map((item) => {
+      const material = materialsByKey.get(item.materialKey);
+      if (!material) {
+        throw new Error(
+          `Matériel inconnu dans le scénario de prêt « ${scenario.key} » : ${item.materialKey}`,
+        );
+      }
+      return {
+        materielId: material.id,
+        materielName: material.name,
+        quantity: item.quantity,
+        ...(item.lost !== undefined ? { lostQuantity: item.lost } : {}),
+        ...(item.broken !== undefined ? { brokenQuantity: item.broken } : {}),
+      };
+    });
+
+    const event = scenario.eventKey
+      ? eventsByKey.get(scenario.eventKey)
+      : undefined;
+    const returnedAt =
+      scenario.returnedOffset !== undefined
+        ? isoAt(dayFrom(today, scenario.returnedOffset))
+        : null;
+
+    return {
+      scenario,
+      payload: {
+        startDate: dayFrom(today, scenario.startOffset),
+        endDate: dayFrom(today, scenario.endOffset),
+        expectedReturnDate:
+          scenario.expectedOffset !== undefined
+            ? dayFrom(today, scenario.expectedOffset)
+            : null,
+        responsibleId: user.id,
+        responsibleName: user.name,
+        ownerId: team.id,
+        ownerName: team.name,
+        materiels,
+        notes: `Démo click-through — ${scenario.notes}`,
+        status: scenario.status,
+        // `completedAt` n'est pas lu par la phase ; le fait du retour vit
+        // dans `returnedAt` (cf. docs/pocketbase-flux-metier.md).
+        completedAt: null,
+        returnedAt,
+        returnNotes: scenario.returnNotes ?? null,
+        eventId: event?.id ?? null,
+        eventName: event?.name ?? null,
+        borrowerUser: user.id,
+        createdBy: user.id,
+      },
+    };
+  });
+}
+
+// =============================================================================
+// PROJECTIONS event_materiel D'UN PRÊT
+// =============================================================================
+
+export function buildProjectionHeaderPayload(
+  item: ProjectionItem,
+  eventId: string,
+  loanId: string,
+  createdBy: string,
+): Record<string, unknown> {
+  return {
+    eventId,
+    name: item.material.name,
+    quantity: item.quantity,
+    type: item.material.type,
+    status: "to_find",
+    groupId: null,
+    specs: null,
+    deleted: false,
+    who: null,
+    where: null,
+    sourceMaterielId: null,
+    notes: null,
+    createdBy,
+    fromTeamName: null,
+    loanId,
+  };
+}
+
+export function buildProjectionSourcedPayload(
+  item: ProjectionItem,
+  eventId: string,
+  loanId: string,
+  headerId: string,
+  responsibleName: string,
+  teamName: string,
+  createdBy: string,
+): Record<string, unknown> {
+  return {
+    eventId,
+    name: item.material.name,
+    quantity: item.quantity,
+    type: item.material.type,
+    status: "confirmed",
+    groupId: headerId,
+    specs: null,
+    deleted: false,
+    who: responsibleName,
+    where: item.material.location,
+    sourceMaterielId: item.material.id,
+    notes: null,
+    createdBy,
+    fromTeamName: teamName,
+    loanId,
+  };
+}
+
+// =============================================================================
+// NETTOYAGE
+// =============================================================================
+
+/** Un event est « à nous » si son nom est préfixé et qu'il ne porte que la
+ *  team démo : un event partagé avec une vraie team n'est jamais supprimé. */
+export function isDemoEvent(
+  event: { name?: string | null; teams?: string[] | null },
+  teamId: string,
+  prefix: string = EVENT_PREFIX,
+): boolean {
+  return (
+    typeof event.name === "string" &&
+    event.name.startsWith(prefix) &&
+    Array.isArray(event.teams) &&
+    event.teams.length === 1 &&
+    event.teams[0] === teamId
+  );
+}

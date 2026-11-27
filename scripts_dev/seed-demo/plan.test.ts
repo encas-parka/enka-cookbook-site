@@ -1,0 +1,340 @@
+import { describe, expect, test } from "bun:test";
+import {
+  EVENT_PREFIX,
+  EVENT_SCENARIOS,
+  LOAN_SCENARIOS,
+  PRODUCT_FIXTURES,
+  buildMaterialSpecs,
+} from "./config.ts";
+import {
+  buildEventPayloads,
+  buildLoanPayloads,
+  buildMaterialPayloads,
+  buildProductPayloads,
+  buildProjectionHeaderPayload,
+  buildProjectionSourcedPayload,
+  buildPurchasePayloads,
+  dayFrom,
+  isDemoEvent,
+  isoAt,
+  selectRecipesForEvents,
+  startOfToday,
+  type DevUserLike,
+  type RecipeIndexEntry,
+} from "./plan.ts";
+
+const TODAY = startOfToday(new Date(2026, 10, 27, 15, 30)); // 27 nov. 2026
+
+const USERS: Record<"ghalb" | "qaldek", DevUserLike> = {
+  ghalb: { id: "user-ghalb", name: "ghalb", email: "dev-ghalb@example.org" },
+  qaldek: { id: "user-qaldek", name: "qaldek", email: "dev-qaldek@example.org" },
+};
+
+const RECIPES: RecipeIndexEntry[] = [
+  { id: "r-entree", title: "Salade verte", typeR: "entree" },
+  { id: "r-plat-1", title: "Blanquette", typeR: "plat" },
+  { id: "r-plat-2", title: "Bœuf bourguignon", typeR: "plat" },
+  { id: "r-dessert", title: "Tarte aux pommes", typeR: "dessert" },
+  { id: "r-draft", title: "Brouillon", typeR: "plat", draft: true },
+  { id: "r-deleted", title: "Supprimée", typeR: "dessert", status: "deleted" },
+];
+
+describe("dates relatives", () => {
+  test("dayFrom décale depuis J", () => {
+    expect(dayFrom(TODAY, 0)).toBe("2026-11-27");
+    expect(dayFrom(TODAY, -14)).toBe("2026-11-13");
+    expect(dayFrom(TODAY, 10)).toBe("2026-12-07");
+  });
+
+  test("isoAt pose l'heure UTC demandée", () => {
+    expect(isoAt("2026-11-13", 20)).toBe("2026-11-13T20:00:00.000Z");
+    expect(isoAt("2026-11-13")).toBe("2026-11-13T12:00:00.000Z");
+  });
+});
+
+describe("matériel", () => {
+  test("au moins 30 items, clés uniques, types valides", () => {
+    const specs = buildMaterialSpecs();
+    expect(specs.length).toBeGreaterThanOrEqual(30);
+
+    const keys = new Set(specs.map((spec) => spec.key));
+    expect(keys.size).toBe(specs.length);
+
+    const validTypes = new Set([
+      "electronic",
+      "manual",
+      "other",
+      "tools",
+      "dish",
+      "cooking",
+      "gaz",
+      "hygiene",
+    ]);
+    for (const spec of specs) {
+      expect(validTypes.has(spec.type)).toBe(true);
+      expect(spec.quantity).toBeGreaterThan(0);
+      expect(spec.repairQuantity).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  test("les quantités et les stocks en réparation varient", () => {
+    const specs = buildMaterialSpecs();
+    expect(new Set(specs.map((spec) => spec.quantity)).size).toBeGreaterThan(5);
+    expect(specs.some((spec) => spec.repairQuantity > 0)).toBe(true);
+  });
+
+  test("les payloads portent la team et un créateur", () => {
+    const specs = buildMaterialSpecs();
+    const plans = buildMaterialPayloads(specs, "team-1", "user-ghalb");
+    expect(plans).toHaveLength(specs.length);
+    for (const { payload } of plans) {
+      expect(payload.teamId).toBe("team-1");
+      expect(payload.createdBy).toBe("user-ghalb");
+      expect(payload.ownerUser).toBeNull();
+    }
+  });
+});
+
+describe("sélection des recettes", () => {
+  test("respecte les types demandés et ignore brouillons/supprimées", () => {
+    const selection = selectRecipesForEvents(RECIPES, EVENT_SCENARIOS, TODAY);
+    expect(selection.publishedCount).toBe(4);
+    expect(selection.plans).toHaveLength(EVENT_SCENARIOS.length);
+
+    const used = new Set(
+      selection.plans.flatMap((plan) =>
+        plan.meals.flatMap((meal) => meal.recipes.map((r) => r.recipeUuid)),
+      ),
+    );
+    expect(used.has("r-draft")).toBe(false);
+    expect(used.has("r-deleted")).toBe(false);
+    expect(used.has("r-entree")).toBe(true);
+  });
+
+  test("les parts suivent les couverts du repas et la date reste dans l'événement", () => {
+    const selection = selectRecipesForEvents(RECIPES, EVENT_SCENARIOS, TODAY);
+    const past = selection.plans.find((plan) => plan.scenario.key === "past")!;
+    expect(past.meals).toHaveLength(2);
+    expect(past.meals[0].date).toBe(isoAt(dayFrom(TODAY, -14), 20));
+    for (const meal of past.meals) {
+      expect(
+        meal.recipes.every((recipe) => recipe.plates === meal.guests),
+      ).toBe(true);
+    }
+  });
+
+  test("un type absent est signalé et un repli garnit le menu", () => {
+    const scenario = {
+      ...EVENT_SCENARIOS[0],
+      meals: [
+        {
+          offset: 0,
+          hour: 12,
+          guests: 10,
+          recipeTypes: ["autre" as const],
+        },
+      ],
+    };
+    const selection = selectRecipesForEvents(RECIPES, [scenario], TODAY);
+    expect(selection.missingTypes).toContain("autre");
+    expect(selection.plans[0].meals[0].recipes.length).toBe(1);
+  });
+});
+
+describe("événements", () => {
+  test("payload : team, contributeurs acceptés et menus datés", () => {
+    const selection = selectRecipesForEvents(RECIPES, EVENT_SCENARIOS, TODAY);
+    const events = buildEventPayloads(selection.plans, "team-1", USERS, TODAY);
+    expect(events).toHaveLength(3);
+
+    for (const { scenario, payload } of events) {
+      expect(payload.teams).toEqual(["team-1"]);
+      expect(payload.dateStart).toBe(
+        isoAt(dayFrom(TODAY, scenario.startOffset)),
+      );
+      expect(payload.dateEnd).toBe(isoAt(dayFrom(TODAY, scenario.endOffset)));
+      expect(payload.status).toBe("confirmed");
+
+      const contributors = payload.contributors as Array<{ status: string }>;
+      expect(contributors.every((c) => c.status === "accepted")).toBe(true);
+
+      const meals = payload.meals as Array<{ recipes: unknown[] }>;
+      expect(meals).toHaveLength(scenario.meals.length);
+      expect(meals.every((meal) => meal.recipes.length > 0)).toBe(true);
+    }
+  });
+});
+
+describe("prêts", () => {
+  const materialMap = new Map(
+    buildMaterialSpecs().map((spec) => [
+      spec.key,
+      {
+        id: `id-${spec.key}`,
+        name: spec.name,
+        type: spec.type,
+        location: spec.location,
+      },
+    ]),
+  );
+  const eventsByKey = new Map([
+    ["past", { id: "ev-past", name: "Passé" }],
+    ["current", { id: "ev-current", name: "En cours" }],
+    ["upcoming", { id: "ev-upcoming", name: "À venir" }],
+  ]);
+  const loans = buildLoanPayloads(
+    LOAN_SCENARIOS,
+    materialMap,
+    eventsByKey,
+    USERS,
+    { id: "team-1", name: "Demo-0000" },
+    TODAY,
+  );
+
+  test("aucun statut asked", () => {
+    expect(loans.some(({ payload }) => payload.status === "asked")).toBe(false);
+  });
+
+  test("couvre accepted, returned, completed, canceled et refused", () => {
+    const statuses = new Set(loans.map(({ payload }) => payload.status));
+    expect(statuses).toEqual(
+      new Set(["accepted", "returned", "completed", "canceled", "refused"]),
+    );
+  });
+
+  test("le retard annoncé porte une prévision future postérieure à la promesse", () => {
+    const overdue = loans.find(
+      ({ scenario }) => scenario.key === "accepted-overdue",
+    )!;
+    expect(overdue.payload.endDate).toBe(dayFrom(TODAY, -2));
+    expect(overdue.payload.expectedReturnDate).toBe(dayFrom(TODAY, 2));
+  });
+
+  test("les retours posent returnedAt et les pertes/casses restent dans le JSON", () => {
+    const returned = loans.find(
+      ({ scenario }) => scenario.key === "completed-past-event",
+    )!;
+    expect(returned.payload.returnedAt).toBe(isoAt(dayFrom(TODAY, -11)));
+    expect(returned.payload.completedAt).toBeNull();
+
+    const losses = loans.find(
+      ({ scenario }) => scenario.key === "completed-past-event-losses",
+    )!;
+    const items = losses.payload.materiels as Array<{
+      lostQuantity?: number;
+      brokenQuantity?: number;
+    }>;
+    expect(items[0].lostQuantity).toBe(2);
+    expect(items[0].brokenQuantity).toBe(3);
+    expect(items[1].brokenQuantity).toBe(1);
+  });
+
+  test("les prêts liés portent eventId/eventName, les autres non", () => {
+    const linked = loans.filter(
+      ({ payload }) =>
+        payload.eventId !== null && payload.eventId !== undefined,
+    );
+    expect(linked.length).toBeGreaterThan(0);
+    for (const { payload } of linked) {
+      expect(payload.eventName).toBeTruthy();
+    }
+    const unlinked = loans.find(
+      ({ scenario }) => scenario.key === "accepted-upcoming",
+    )!;
+    expect(unlinked.payload.eventId).toBeNull();
+  });
+});
+
+describe("produits et achats", () => {
+  const fixtures = PRODUCT_FIXTURES.past;
+  const products = buildProductPayloads(fixtures, "ev-past", USERS, TODAY);
+
+  test("produit : specs JSON et magasin objet", () => {
+    const first = products[0];
+    const specs = JSON.parse(String(first.payload.specs));
+    expect(specs.quantity).toEqual({
+      q: fixtures[0].quantity,
+      u: fixtures[0].unit,
+    });
+    expect(first.payload.store).toEqual({ storeName: fixtures[0].store });
+    expect(first.payload.eventId).toBe("ev-past");
+  });
+
+  test("achat : référence le produit et porte son statut", () => {
+    const productIdByName = new Map(
+      products.map(({ fixture }) => [
+        fixture.productName,
+        `id-${fixture.productName}`,
+      ]),
+    );
+    const purchases = buildPurchasePayloads(
+      fixtures,
+      "ev-past",
+      productIdByName,
+      USERS,
+      TODAY,
+    );
+    expect(purchases.length).toBe(
+      fixtures.reduce((sum, fixture) => sum + fixture.purchases.length, 0),
+    );
+    expect(purchases[0].payload.products).toEqual([
+      `id-${fixtures[0].productName}`,
+    ]);
+    expect(purchases[0].payload.status).toBe(fixtures[0].purchases[0].status);
+  });
+});
+
+describe("projections event_materiel", () => {
+  const item = {
+    material: {
+      id: "mat-1",
+      name: "Assiette Plate",
+      type: "dish",
+      location: "Vaisselle",
+    },
+    quantity: 20,
+  };
+
+  test("le header est un besoin à trouver", () => {
+    const header = buildProjectionHeaderPayload(item, "ev-1", "loan-1", "u1");
+    expect(header.status).toBe("to_find");
+    expect(header.groupId).toBeNull();
+    expect(header.loanId).toBe("loan-1");
+  });
+
+  test("la ligne sourcée est confirmée, groupée et sourcée par le matériel", () => {
+    const sourced = buildProjectionSourcedPayload(
+      item,
+      "ev-1",
+      "loan-1",
+      "header-1",
+      "ghalb",
+      "Demo-0000",
+      "u1",
+    );
+    expect(sourced.status).toBe("confirmed");
+    expect(sourced.groupId).toBe("header-1");
+    expect(sourced.sourceMaterielId).toBe("mat-1");
+    expect(sourced.fromTeamName).toBe("Demo-0000");
+  });
+});
+
+describe("nettoyage", () => {
+  test("seuls les events préfixés et mono-team sont supprimés", () => {
+    expect(
+      isDemoEvent(
+        { name: `${EVENT_PREFIX} Fête`, teams: ["team-1"] },
+        "team-1",
+      ),
+    ).toBe(true);
+    expect(
+      isDemoEvent(
+        { name: `${EVENT_PREFIX} Fête`, teams: ["team-1", "team-2"] },
+        "team-1",
+      ),
+    ).toBe(false);
+    expect(
+      isDemoEvent({ name: "Vraie fête", teams: ["team-1"] }, "team-1"),
+    ).toBe(false);
+  });
+});

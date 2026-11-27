@@ -11,9 +11,10 @@
  *   bun run scripts_dev/prices/import.ts --allow-remote
  *   bun run scripts_dev/prices/import.ts --url http://127.0.0.1:8090
  *
- * Le seed est la source de vérité : l'import crée les lignes absentes, met à
- * jour celles qui diffèrent, et supprime par défaut celles qui ne sont plus
- * dans le seed (collection entièrement possédée par le seed). Cible locale
+ * Le seed est la source de vérité pour les refs du catalogue : l'import crée
+ * les lignes absentes, met à jour celles qui diffèrent, et supprime par défaut
+ * les lignes mortes (ref absente du catalogue). Une ligne valide au catalogue
+ * mais absente du seed est conservée (transfert de fusion). Cible locale
  * uniquement par défaut ; `--allow-remote` est requis pour toute autre cible.
  *
  * Idempotent : une seconde exécution ne produit aucun create/update/delete.
@@ -23,12 +24,14 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { filterSeedByCatalogue } from "../seed-filter.ts";
 import type { SeedRow } from "./lib.ts";
 
 const DIR = import.meta.dir;
 const ENV_FILE = join(DIR, "..", ".env.local");
 const SEED_PATH = join(DIR, "ingredient-prices.json");
 const COLLECTION = "ingredient_prices";
+const CATALOGUE_COLLECTION = "ingredients";
 
 const BUSINESS_FIELDS = [
   "ref",
@@ -152,7 +155,7 @@ async function pbFetch(path: string, init: RequestInit = {}): Promise<any> {
   return res.status === 204 ? null : res.json();
 }
 
-async function pbListAll(): Promise<any[]> {
+async function pbListAll(collection: string, fields?: string): Promise<any[]> {
   const items: any[] = [];
   let page = 1;
   let totalPages = 1;
@@ -161,8 +164,9 @@ async function pbListAll(): Promise<any[]> {
       page: String(page),
       perPage: "500",
     });
+    if (fields) params.set("fields", fields);
     const data = await pbFetch(
-      `/api/collections/${COLLECTION}/records?${params.toString()}`,
+      `/api/collections/${collection}/records?${params.toString()}`,
     );
     items.push(...(data.items ?? []));
     totalPages = data.totalPages ?? 1;
@@ -263,14 +267,10 @@ async function main(): Promise<void> {
     fail("Seed vide ou invalide — import annulé.");
   }
 
-  const seedByKey = new Map<string, SeedRow>();
   for (const row of seed) {
     if (!row.ref || !row.country || !row.quality) {
       fail(`Ligne de seed incomplète : ${JSON.stringify(row)}`);
     }
-    const key = keyOf(row);
-    if (seedByKey.has(key)) fail(`Clé en double dans le seed : ${key}`);
-    seedByKey.set(key, row);
   }
 
   console.log(`Cible      : ${pbBaseUrl}`);
@@ -305,7 +305,39 @@ async function main(): Promise<void> {
     );
   }
 
-  const existing = await pbListAll();
+  const catalogueRefs = new Set(
+    (await pbListAll(CATALOGUE_COLLECTION, "ref"))
+      .map((row) => row.ref)
+      .filter((ref): ref is string => typeof ref === "string" && ref !== ""),
+  );
+  if (catalogueRefs.size === 0) {
+    fail(
+      `Catalogue ${CATALOGUE_COLLECTION} vide — importe d'abord les recettes/catalogue (phase C), puis les seeds.`,
+    );
+  }
+
+  const { kept: seedRows, skipped } = filterSeedByCatalogue(
+    seed,
+    catalogueRefs,
+  );
+  if (skipped.length > 0) {
+    const sample = skipped
+      .slice(0, 5)
+      .map((row) => row.ref)
+      .join(", ");
+    console.log(
+      `Seed filtré : ${skipped.length} ligne(s) ignorée(s) — ref absente du catalogue (${sample}${skipped.length > 5 ? ", …" : ""})`,
+    );
+  }
+
+  const seedByKey = new Map<string, SeedRow>();
+  for (const row of seedRows) {
+    const key = keyOf(row);
+    if (seedByKey.has(key)) fail(`Clé en double dans le seed : ${key}`);
+    seedByKey.set(key, row);
+  }
+
+  const existing = await pbListAll(COLLECTION);
   const existingByKey = new Map<string, any>();
   for (const record of existing) {
     existingByKey.set(keyOf(record), record);
@@ -314,7 +346,7 @@ async function main(): Promise<void> {
   const creates: SeedRow[] = [];
   const updates: Array<{ row: SeedRow; id: string }> = [];
   let unchanged = 0;
-  for (const row of seed) {
+  for (const row of seedRows) {
     const current = existingByKey.get(keyOf(row));
     if (!current) {
       creates.push(row);
@@ -324,12 +356,12 @@ async function main(): Promise<void> {
       unchanged++;
     }
   }
-  const stale = options.prune
-    ? existing.filter((record) => !seedByKey.has(keyOf(record)))
-    : [];
-  const staleSkipped = options.prune
-    ? 0
-    : existing.filter((record) => !seedByKey.has(keyOf(record))).length;
+  const dead = existing.filter((record) => !catalogueRefs.has(record.ref));
+  const stale = options.prune ? dead : [];
+  const outOfSeed = existing.filter(
+    (record) => catalogueRefs.has(record.ref) && !seedByKey.has(keyOf(record)),
+  );
+  const staleSkipped = options.prune ? 0 : dead.length;
 
   console.log("");
   console.log(`À créer    : ${creates.length}`);
@@ -338,6 +370,11 @@ async function main(): Promise<void> {
   console.log(
     `À supprimer : ${stale.length}${staleSkipped > 0 ? ` (${staleSkipped} conservées par --no-prune)` : ""}`,
   );
+  if (outOfSeed.length > 0) {
+    console.log(
+      `Hors seed  : ${outOfSeed.length} ligne(s) valide(s) au catalogue, conservée(s) (transfert de fusion)`,
+    );
+  }
 
   if (options.dryRun) {
     const sample = (rows: SeedRow[]) =>
@@ -419,9 +456,11 @@ async function main(): Promise<void> {
   );
   console.log(`Collection : ${check.totalItems} lignes au total.`);
 
-  if (check.totalItems !== seed.length) {
+  const expected =
+    seedRows.length + outOfSeed.length + (options.prune ? 0 : dead.length);
+  if (check.totalItems !== expected) {
     fail(
-      `Écart après import : ${check.totalItems} lignes en base pour ${seed.length} dans le seed.`,
+      `Écart après import : ${check.totalItems} lignes en base pour ${expected} attendues.`,
     );
   }
 }

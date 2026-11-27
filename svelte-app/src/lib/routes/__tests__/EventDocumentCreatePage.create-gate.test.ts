@@ -79,6 +79,10 @@ import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { navigate } from "$lib/router";
 import { toastStub } from "$lib/test/toast-stub";
+import {
+  TEAMDOC_CONTENT_MAX_LENGTH,
+  formatTeamdocCount,
+} from "$lib/utils/teamdocs";
 import EventDocumentCreatePage from "../EventDocumentCreatePage.svelte";
 
 const EVENT_ID = "t13evdocs00000001";
@@ -86,6 +90,19 @@ const DOCS_URL = `/event/${EVENT_ID}/documents`;
 
 function setCanEditEvent(allowed: boolean): void {
   (eventsStore.canUserEditEvent as Mock).mockReturnValue(allowed);
+}
+
+/** Collage dans TipTap : le canal réel qui pousse le markdown vers la page. */
+function pastePlainText(editable: HTMLElement, text: string): void {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      types: ["text/plain"],
+      getData: (type: string) => (type === "text/plain" ? text : ""),
+    },
+  });
+  editable.dispatchEvent(event);
+  flushSync();
 }
 
 describe("EventDocumentCreatePage — gate d'édition RSVP", () => {
@@ -164,5 +181,45 @@ describe("EventDocumentCreatePage — gate d'édition RSVP", () => {
       expect.anything(),
     );
     expect(toastStub.success).toHaveBeenCalledWith("Document créé avec succès");
+  });
+
+  it("un contenu au-delà de la limite serveur désactive la création", async () => {
+    setCanEditEvent(true);
+    const createSpy = vi.spyOn(teamdocsStore, "createEventDocument");
+    const target = mountSvelte(EventDocumentCreatePage);
+
+    await waitForCondition(
+      () => target.querySelector(".tiptap") !== null,
+      "éditeur markdown monté",
+      2000,
+      flushSync,
+    );
+
+    const titleInput = target.querySelector(
+      'input[placeholder="Titre du document"]',
+    ) as HTMLInputElement;
+    setInputValue(titleInput, "Doc trop long");
+
+    const createButton = Array.from(target.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Créer",
+    ) as HTMLButtonElement | undefined;
+    expect(createButton?.disabled).toBe(false);
+
+    pastePlainText(
+      target.querySelector(".tiptap") as HTMLElement,
+      "a".repeat(TEAMDOC_CONTENT_MAX_LENGTH + 1),
+    );
+
+    expect(
+      target.querySelector("[data-teamdoc-count]")?.textContent?.trim(),
+    ).toBe(
+      `${formatTeamdocCount(
+        TEAMDOC_CONTENT_MAX_LENGTH + 1,
+      )} / ${formatTeamdocCount(TEAMDOC_CONTENT_MAX_LENGTH)}`,
+    );
+    expect(createButton?.disabled).toBe(true);
+
+    createButton?.click();
+    expect(createSpy).not.toHaveBeenCalled();
   });
 });

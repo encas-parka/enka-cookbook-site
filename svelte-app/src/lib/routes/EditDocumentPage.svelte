@@ -5,6 +5,10 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { reportReadError } from "$lib/utils/report-read-error";
+  import {
+    TEAMDOC_CONTENT_MAX_LENGTH,
+    teamdocContentError,
+  } from "$lib/utils/teamdocs";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { navigate } from "$lib/router";
   import { onDestroy, onMount, untrack } from "svelte";
@@ -154,7 +158,10 @@
   );
 
   // Validation
-  const isValid = $derived(title.trim().length > 0 && team !== undefined);
+  const contentError = $derived(teamdocContentError(content));
+  const isValid = $derived(
+    title.trim().length > 0 && team !== undefined && contentError === null,
+  );
 
   // ============================================================================
   // SESSION D'ÉDITION (bail)
@@ -553,6 +560,8 @@
             <MarkdownEditorAdvanced
               bind:value={content}
               placeholder="Commencez à rédiger votre document..."
+              maxLength={TEAMDOC_CONTENT_MAX_LENGTH}
+              error={contentError ?? undefined}
             />
           </fieldset>
 

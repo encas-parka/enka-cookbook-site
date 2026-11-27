@@ -5,6 +5,10 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { reportReadError } from "$lib/utils/report-read-error";
+  import {
+    TEAMDOC_CONTENT_MAX_LENGTH,
+    teamdocContentError,
+  } from "$lib/utils/teamdocs";
   import { allowWrite, isOnline } from "$lib/utils/write-guard.svelte";
   import { navigate, route, searchParams } from "$lib/router";
   import { onDestroy, onMount, untrack } from "svelte";
@@ -127,6 +131,11 @@
   const isLockedByOthers = $derived(lock.observation.state === "other");
   const isLockedByMe = $derived(lock.lease.held);
 
+  // Le contenu est la chaîne que le serveur stocke : une limite dépassée
+  // ferme la sauvegarde manuelle et l'autosave (performAutosave lit isValid),
+  // sans jamais tronquer ce que l'utilisateur a saisi.
+  const contentError = $derived(teamdocContentError(content));
+
   // Gate d'autorisation (RSVP, ADR 0002) : créateur ou participant confirmé.
   // Pure autorisation — la connectivité reste dans canEdit et allowWrite, le
   // verrou ne porte que la concurrence. Sans elle, un invité par URL directe
@@ -141,7 +150,7 @@
       !isLoading &&
       !isSaving,
   );
-  const isValid = $derived(title.trim().length > 0);
+  const isValid = $derived(title.trim().length > 0 && contentError === null);
 
   // ============================================================================
   // SESSION D'ÉDITION ET AUTOSAVE
@@ -610,6 +619,8 @@
             <MarkdownEditorAdvanced
               bind:value={content}
               placeholder="Commencez à rédiger votre document..."
+              maxLength={TEAMDOC_CONTENT_MAX_LENGTH}
+              error={contentError ?? undefined}
             />
           </fieldset>
         {:else}

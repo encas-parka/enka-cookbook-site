@@ -19,6 +19,10 @@
     RotateCw,
     Type,
   } from "@lucide/svelte";
+  import {
+    formatTeamdocCount,
+    teamdocContentLength,
+  } from "$lib/utils/teamdocs";
 
   interface Props {
     value: string;
@@ -26,6 +30,12 @@
     label?: string;
     error?: string;
     id?: string;
+    /**
+     * Limite de points de code du markdown sérialisé. Fournie, un compteur
+     * vivant s'affiche sous l'éditeur et passe en erreur au dépassement ; le
+     * texte saisi n'est jamais tronqué (le serveur reste seul juge).
+     */
+    maxLength?: number;
   }
 
   let {
@@ -34,6 +44,7 @@
     label,
     error,
     id,
+    maxLength,
   }: Props = $props();
 
   let element = $state<HTMLElement | null>(null);
@@ -46,6 +57,13 @@
   let isFocused = $state(false);
 
   let showHeadingDropdown = $state(false);
+
+  // Comptage sur la chaîne exacte que la page enregistre (markdown sérialisé
+  // poussé par onUpdate), en points de code comme PocketBase.
+  const contentLength = $derived(teamdocContentLength(value));
+  const isOverMaxLength = $derived(
+    maxLength !== undefined && contentLength > maxLength,
+  );
 
   // Détection du heading actif avec $derived
   const currentHeading = $derived.by(() => {
@@ -300,8 +318,21 @@
     <div bind:this={element} {id}></div>
   </div>
 
+  {#if maxLength !== undefined}
+    <div class="label justify-end">
+      <span
+        class="text-xs {isOverMaxLength
+          ? 'text-error'
+          : 'text-base-content/60'}"
+        data-teamdoc-count
+      >
+        {formatTeamdocCount(contentLength)} / {formatTeamdocCount(maxLength)}
+      </span>
+    </div>
+  {/if}
+
   {#if error}
-    <div class="label">
+    <div class="label" role="alert">
       <span class="text-error">{error}</span>
     </div>
   {/if}

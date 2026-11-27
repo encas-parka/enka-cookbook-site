@@ -4,6 +4,10 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
+  import {
+    TEAMDOC_CONTENT_MAX_LENGTH,
+    teamdocContentError,
+  } from "$lib/utils/teamdocs";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { navigate } from "$lib/router";
@@ -62,7 +66,10 @@
   const canEdit = $derived(online.current && !isSaving);
 
   // Validation
-  const isValid = $derived(title.trim().length > 0 && team !== undefined);
+  const contentError = $derived(teamdocContentError(content));
+  const isValid = $derived(
+    title.trim().length > 0 && team !== undefined && contentError === null,
+  );
 
   // Détection des modifications non sauvegardées
   // Retourne false pendant la sauvegarde pour autoriser la navigation
@@ -250,6 +257,8 @@
         <MarkdownEditorAdvanced
           bind:value={content}
           placeholder="Commencez à rédiger votre document..."
+          maxLength={TEAMDOC_CONTENT_MAX_LENGTH}
+          error={contentError ?? undefined}
         />
       </fieldset>
 

@@ -91,6 +91,12 @@ les prédicats par famille.
 - **`teamdocs`** — 5 règles = `teamId.members ~ auth` OU prédicat participant
   via `eventId` ; le `create` évalue la clause team sur `@request.body.teamId`
   (le record n'existe pas encore).
+  **Contenu** : `content` est limité à **10 000 points de code** (runes) par
+  `1795600000_teamdocs_content_max_10000.js` — le snapshot le laissait à
+  `max: 0`, que PocketBase 0.41 interprète comme le défaut de 5 000. Le client
+  applique la même limite (`TEAMDOC_CONTENT_MAX_LENGTH` dans
+  `$lib/utils/teamdocs.ts`) et compte en points de code, car `String.length`
+  compte les unités UTF-16 (un emoji vaut 2) là où le serveur en compte 1.
 - **`recipes`** — lecture publique ; `create` = `@request.body.createdBy =
 auth` (peut pré-remplir `eventIds`) ; `update` = créateur, collaborateur
   (`permissionWrite ~ auth`) ou participant d'un event lié
@@ -147,6 +153,7 @@ ownerId.members ~ auth`.
 | `1794778075_deleted_notifications.js`                 | Suppression de la collection `notifications`                                                                                                                                  |
 | `1795000000_recipe_reviews_createdby_optional.js`     | `recipe_reviews.createdBy` optionnel ; index unique `(recipe, createdBy)` partiel (`WHERE createdBy != ''`), ADR 0014                                                         |
 | `1795100000_recipes_event_sharing_revisions.js`       | `recipes` : `eventIds`/`forkReason`/`forkNote`, updateRule ouverte aux participants d'events liés ; `events` : `teams.members ?~` ; collection `recipe_revisions` (hors sync) |
+| `1795600000_teamdocs_content_max_10000.js`            | `teamdocs.content` : max 10 000 points de code (sinon défaut PocketBase 5 000)                                                                                                |
 
 ### Notes de lecture
 

@@ -223,9 +223,13 @@
   {#if globalState.isAuthenticated && recipeDetails}
     <div class="flex items-center gap-4">
       <button
-        class="btn btn-circle btn-primary btn-sm max-sm:hidden"
-        onclick={() => window.print()}><Printer size={18} /></button
+        class="btn btn-primary btn-sm max-sm:hidden"
+        onclick={() => window.print()}
+        aria-label="Imprimer la recette"
       >
+        <Printer size={18} />
+        <span>Imprimer</span>
+      </button>
       <!-- Bouton Créer une version alternative (disponible pour tous) -->
       <button
         class="btn btn-secondary btn-sm"
@@ -234,7 +238,7 @@
       >
         <Copy size={18} />
 
-        <span class="hidden sm:block">Créer une version alternative</span>
+        <span>Version alternative</span>
       </button>
 
       <!-- Bouton Éditer (réservé aux utilisateurs avec droits d'écriture) -->
@@ -245,7 +249,7 @@
             navigateTo(recipeEditHref(recipeDetails!.id, eventContextId))}
         >
           <PencilIcon size={18} />
-          <span class="hidden sm:block">Éditer</span>
+          <span>Éditer</span>
         </button>
       {/if}
     </div>

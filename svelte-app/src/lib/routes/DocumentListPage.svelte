@@ -222,7 +222,7 @@
     onclick={() => navigate(`/createdocument/${teamId}/new`)}
   >
     <PlusIcon size={18} />
-    <span class="hidden sm:inline">Créer un document</span>
+    <span>Créer un document</span>
   </button>
 {/snippet}
 

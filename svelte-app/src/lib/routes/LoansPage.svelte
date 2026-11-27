@@ -209,10 +209,9 @@
     class="btn btn-primary btn-sm gap-2"
     onclick={openCreateLoanPage}
     disabled={!activeTeamId}
-    title="Nouvelle réservation"
   >
     <Plus class="h-4 w-4" />
-    <span class="hidden sm:inline">Nouvelle réservation</span>
+    <span>Nouvelle réservation</span>
   </button>
 {/snippet}
 

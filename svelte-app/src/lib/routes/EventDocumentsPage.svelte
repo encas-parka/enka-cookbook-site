@@ -99,11 +99,10 @@
     currentPage = 1;
   });
 
-  // Navbar
+  // Navbar : la page n'expose aucune action ; la config vide remplace celle
+  // de la route précédente.
   $effect(() => {
-    navBarStore.setConfig({
-      actions: navActions,
-    });
+    navBarStore.setConfig({});
   });
 
   onMount(async () => {
@@ -116,8 +115,6 @@
     }
   });
 </script>
-
-{#snippet navActions()}{/snippet}
 
 <div class="min-h-lvh" transition:fade>
   <PageContent width="reading">

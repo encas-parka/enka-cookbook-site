@@ -47,19 +47,14 @@
       console.error("[EventTodosPage] Erreur lors de l'initialisation:", error),
   });
 
-  // Navbar configuration
+  // Navbar : la page n'expose aucune action ; la config vide remplace celle
+  // de la route précédente.
   $effect(() => {
     if (currentEvent) {
-      navBarStore.setConfig({
-        actions: navActions,
-      });
+      navBarStore.setConfig({});
     }
   });
 </script>
-
-{#snippet navActions()}
-  <!-- Pas d'actions spécifiques pour cette page -->
-{/snippet}
 
 <div class="min-h-lvh" transition:fade>
   <PageContent class="space-y-6">

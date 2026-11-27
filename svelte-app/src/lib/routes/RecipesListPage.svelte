@@ -525,7 +525,7 @@
   {#if globalState.isAuthenticated}
     <a class="btn btn-primary btn-sm" href={p("/recipe/new")}>
       <PlusIcon size={18} />
-      <span class="hidden sm:inline"> Créer une recette</span>
+      <span>Créer une recette</span>
     </a>
   {/if}
 {/snippet}

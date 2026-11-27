@@ -424,11 +424,12 @@
 
 {#snippet navActions()}
   <button
-    class="btn btn-circle btn-primary"
+    class="btn btn-primary btn-sm"
     onclick={printAll}
-    title="Imprimer tout"
+    aria-label="Imprimer tout"
   >
     <Printer size={18} />
+    <span>Imprimer</span>
   </button>
 {/snippet}
 

@@ -274,13 +274,13 @@
   <div class="flex items-center gap-2">
     {#if tab === "return" && loan}
       <button
-        class="btn btn-circle btn-primary btn-sm"
+        class="btn btn-primary btn-sm"
         onclick={() => returnForm?.exportSheet()}
         disabled={returnSaving}
-        title="Exporter la fiche de retour en Markdown"
         aria-label="Exporter la fiche de retour en Markdown"
       >
         <Download class="h-4 w-4" />
+        <span>Exporter</span>
       </button>
       {#if !returnReadOnly}
         <button
@@ -293,18 +293,18 @@
           {:else}
             <RotateCcw class="h-4 w-4" />
           {/if}
-          <span class="hidden sm:inline">Valider le retour</span>
+          <span>Valider le retour</span>
         </button>
       {/if}
     {:else}
       {#if !isCreate}
         <button
-          class="btn btn-circle btn-primary btn-sm"
+          class="btn btn-primary btn-sm"
           onclick={handleExportLoan}
-          title="Exporter la réservation en Markdown"
           aria-label="Exporter la réservation en Markdown"
         >
           <Download class="h-4 w-4" />
+          <span>Exporter</span>
         </button>
       {/if}
       {#if isCreate || policy?.canEditAny}
@@ -318,9 +318,7 @@
           {:else}
             <Check class="h-4 w-4" />
           {/if}
-          <span class="hidden sm:inline"
-            >{isCreate ? "Créer la réservation" : "Enregistrer"}</span
-          >
+          <span>{isCreate ? "Créer la réservation" : "Enregistrer"}</span>
         </button>
       {/if}
     {/if}

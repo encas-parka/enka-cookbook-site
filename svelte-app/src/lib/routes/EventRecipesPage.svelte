@@ -679,9 +679,13 @@
 {#snippet navActions()}
   <div class="flex gap-2 max-sm:hidden">
     <button
-      class="btn btn-circle btn-primary btn-sm"
-      onclick={() => window.print()}><Printer size={18} /></button
+      class="btn btn-primary btn-sm"
+      onclick={() => window.print()}
+      aria-label="Imprimer les recettes"
     >
+      <Printer size={18} />
+      <span>Imprimer</span>
+    </button>
   </div>
 {/snippet}
 

@@ -50,7 +50,7 @@
 {#snippet navActions()}
   <button class="btn btn-primary btn-sm" onclick={openCreateModal}>
     <Plus class="h-4 w-4" />
-    <span class="hidden sm:inline">Créer une équipe</span>
+    <span>Créer une équipe</span>
   </button>
 {/snippet}
 

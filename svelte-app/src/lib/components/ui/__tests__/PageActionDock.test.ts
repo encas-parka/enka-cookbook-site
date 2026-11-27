@@ -1,0 +1,123 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * PageActionDock — règles de rendu de la barre d'actions mobile.
+ *
+ * Seam composant avec les vrais stores (singletons) : on configure les sources
+ * avant le montage. Les assertions portent la structure, les noms accessibles
+ * et la variante « panneau seul » ; jamais la géométrie (jsdom sans layout,
+ * docs/svelte-app-testing.md).
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRawSnippet } from "svelte";
+import { FunnelIcon } from "@lucide/svelte";
+import PageActionDock from "../PageActionDock.svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import { navBarStore } from "$lib/stores/NavBarStore.svelte";
+import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
+
+const oneAction = createRawSnippet(() => ({
+  render: () =>
+    '<div class="flex items-center gap-2"><button type="button" class="btn" aria-label="Enregistrer">Enregistrer</button></div>',
+}));
+
+const twoActions = createRawSnippet(() => ({
+  render: () =>
+    '<div class="flex items-center gap-2"><button type="button" class="btn" aria-label="Exporter">Exporter</button><button type="button" class="btn" aria-label="Imprimer">Imprimer</button></div>',
+}));
+
+function registerPanel(label = "Ouvrir les filtres") {
+  const onOpen = vi.fn();
+  panelTriggerStore.register({ icon: FunnelIcon, label, onOpen });
+  return onOpen;
+}
+
+function toolbar(target: HTMLElement): HTMLElement {
+  const el = target.querySelector<HTMLElement>('[role="toolbar"]');
+  if (!el) throw new Error("Barre introuvable");
+  return el;
+}
+
+beforeEach(() => {
+  navBarStore.setCurrentPath("/test");
+  navBarStore.reset();
+  panelTriggerStore.reset();
+});
+
+afterEach(() => cleanupSvelte());
+
+describe("PageActionDock — surfaces", () => {
+  it("ne rend rien sans action ni panneau", () => {
+    const target = mountSvelte(PageActionDock, {});
+
+    expect(target.querySelector('[role="toolbar"]')).toBeNull();
+  });
+
+  it("rend une barre nommée, masquée en impression et au-dessus du breakpoint", () => {
+    navBarStore.setConfig({ actions: oneAction });
+    const target = mountSvelte(PageActionDock, {});
+    const bar = toolbar(target);
+
+    expect(bar.getAttribute("aria-label")).toBe("Actions de la page");
+    expect(bar.classList.contains("page-action-dock")).toBe(true);
+    expect(bar.classList.contains("print:hidden")).toBe(true);
+    expect(bar.classList.contains("md:hidden")).toBe(true);
+    expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
+  });
+
+  it("rend chaque action du snippet avec son nom accessible", () => {
+    navBarStore.setConfig({ actions: twoActions });
+    const target = mountSvelte(PageActionDock, {});
+
+    expect(target.querySelector('[aria-label="Exporter"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Imprimer"]')).not.toBeNull();
+  });
+});
+
+describe("PageActionDock — panneau", () => {
+  it("panneau seul : variante compacte, déclencheur nommé, pas de zone d'actions", () => {
+    registerPanel("Ouvrir les filtres");
+    const target = mountSvelte(PageActionDock, {});
+    const bar = toolbar(target);
+    const panelButton = bar.querySelector<HTMLButtonElement>(
+      ".page-action-dock__panel button",
+    );
+
+    expect(bar.classList.contains("page-action-dock--panel")).toBe(true);
+    expect(panelButton?.textContent?.trim()).toBe("Ouvrir les filtres");
+    expect(target.querySelector(".page-action-dock__actions")).toBeNull();
+  });
+
+  it("panneau + actions : le déclencheur précède les actions", () => {
+    registerPanel();
+    navBarStore.setConfig({ actions: oneAction });
+    const target = mountSvelte(PageActionDock, {});
+    const bar = toolbar(target);
+    const panel = bar.querySelector(".page-action-dock__panel");
+    const actionsRegion = bar.querySelector(".page-action-dock__actions");
+
+    expect(panel).not.toBeNull();
+    expect(actionsRegion).not.toBeNull();
+    expect(
+      panel!.compareDocumentPosition(actionsRegion!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
+  });
+
+  it("expose l'élément du déclencheur et ouvre le panneau au clic", () => {
+    const onOpen = registerPanel();
+    const target = mountSvelte(PageActionDock, {});
+    const panelButton = target.querySelector<HTMLButtonElement>(
+      ".page-action-dock__panel button",
+    );
+
+    expect(panelTriggerStore.element).toBe(panelButton);
+
+    panelButton!.click();
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+});

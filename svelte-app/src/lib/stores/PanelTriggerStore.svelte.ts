@@ -28,7 +28,10 @@ export interface PanelTrigger extends PanelTriggerConfig {
  * (coquille, ticket 03) pour éviter un déclencheur orphelin.
  */
 class PanelTriggerStore {
-  #trigger = $state<PanelTrigger | null>(null);
+  // `$state.raw` : le remplacement de l'enregistrement est réactif, mais
+  // `element` est muté en place par la barre — hors signal, donc l'effet qui
+  // le pose ne se réinvalide pas lui-même (effect_update_depth_exceeded).
+  #trigger = $state.raw<PanelTrigger | null>(null);
   /** Jeton d'enregistrement : identité stable malgré le proxy `$state`. */
   #token = 0;
 

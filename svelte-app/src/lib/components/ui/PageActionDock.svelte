@@ -1,0 +1,156 @@
+<script lang="ts">
+  import { navBarStore } from "$lib/stores/NavBarStore.svelte";
+  import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
+
+  /**
+   * Barre d'actions mobile (chrome bas).
+   *
+   * Deux sources, dans cet ordre : le déclencheur de panneau enregistré par
+   * `LeftPanel` (à gauche) et le snippet `navActions` de la navbar (à droite).
+   * La barre lit les stores directement, comme `HeaderNav` ; elle n'est pas
+   * montée ici (ticket 03) mais elle porte la classe `page-action-dock`, que
+   * `app.css` observe via `:has()` pour étendre `--dock-h`.
+   *
+   * Rendu : aucune source → rien ; panneau seul → déclencheur compact ;
+   * action(s) → barre pleine largeur (une action `flex:1` remplit, plusieurs
+   * se partagent la largeur, sans comptage JS).
+   */
+  const actions = $derived(navBarStore.actions);
+  const trigger = $derived(panelTriggerStore.trigger);
+  const panelOnly = $derived(!!trigger && !actions);
+  const visible = $derived(!!trigger || !!actions);
+
+  let triggerButton = $state<HTMLButtonElement | null>(null);
+
+  // Expose l'élément rendu au store : `LeftPanel` y rend le focus à la
+  // fermeture du panneau. Ré-posé si le déclencheur enregistré est remplacé.
+  $effect(() => {
+    if (!panelTriggerStore.trigger) return;
+    panelTriggerStore.setElement(triggerButton);
+    return () => panelTriggerStore.clearElement(triggerButton);
+  });
+</script>
+
+{#if visible}
+  <div
+    class="page-action-dock border-base-300 bg-base-100 fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t px-2 pt-2 md:hidden print:hidden"
+    class:page-action-dock--panel={panelOnly}
+    role="toolbar"
+    aria-label="Actions de la page"
+  >
+    {#if trigger}
+      {@const Icon = trigger.icon}
+      <div class="page-action-dock__panel">
+        <button
+          bind:this={triggerButton}
+          type="button"
+          class="btn btn-ghost"
+          onclick={trigger.onOpen}
+        >
+          <Icon class="size-5 shrink-0" />
+          <span class="page-action-dock__label">{trigger.label}</span>
+        </button>
+      </div>
+    {/if}
+
+    {#if actions}
+      <div class="page-action-dock__actions">
+        {@render actions()}
+      </div>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  /* Zone sûre iOS : la hauteur publiée par `--dock-h` (app.css) la comprend
+     déjà ; ici seule la respiration interne de la barre l'ajoute. */
+  .page-action-dock {
+    padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+  }
+
+  /* Panneau seul : déclencheur compact ancré à gauche, pas de barre pleine
+     largeur (un item unique se lirait comme un CTA primaire). */
+  .page-action-dock--panel {
+    inset-inline-end: auto;
+    width: fit-content;
+  }
+
+  .page-action-dock__panel {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: stretch;
+  }
+
+  /* Séparation visuelle panneau ↔ actions, seulement quand les deux existent. */
+  .page-action-dock__panel:not(:only-child) {
+    border-inline-end: 1px solid var(--color-base-300);
+    padding-inline-end: 0.5rem;
+  }
+
+  .page-action-dock__actions {
+    display: flex;
+    flex: 1 1 0%;
+    min-width: 0;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+
+  /* Le snippet enveloppe souvent ses boutons (div flex) : l'enveloppe doit
+     occuper la largeur pour que les `.btn` internes se la partagent. */
+  .page-action-dock__actions > :global(*) {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  .page-action-dock__actions > :global(:not(.btn)) {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+
+  /* Items de largeur égale : une action seule remplit la barre, plusieurs se
+     partagent la largeur — sans compter les actions en JS. */
+  .page-action-dock__actions :global(.btn),
+  .page-action-dock__actions :global(.dropdown) {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  .page-action-dock__actions :global(.dropdown) {
+    display: flex;
+    align-items: stretch;
+  }
+
+  .page-action-dock__actions :global(.dropdown > .btn) {
+    width: 100%;
+  }
+
+  /* Normalisation du snippet : colonne icône + libellé, cible ≥ 44 px. */
+  .page-action-dock :global(.btn) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.125rem;
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    padding-inline: 0.5rem;
+    line-height: 1.1;
+  }
+
+  .page-action-dock :global(.btn > span:not(.loading)),
+  .page-action-dock__label {
+    font-size: 0.6875rem;
+    line-height: 1.1;
+  }
+
+  /* Menus de la barre : ils s'ouvrent vers le haut. Le snippet peut porter un
+     `.dropdown-end` brut (ticket 06a) ; `ActionMenu` (details.dropdown) en
+     bénéficie aussi sans prop de surface. */
+  .page-action-dock :global(.dropdown .dropdown-content) {
+    top: auto;
+    bottom: 100%;
+    margin-block-end: 0.25rem;
+    transform-origin: bottom;
+  }
+</style>

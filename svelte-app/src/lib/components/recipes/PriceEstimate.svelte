@@ -4,9 +4,11 @@
    *
    * Présentationnel : reçoit un `PriceEstimate` déjà calculé et les totaux des
    * deux qualités pour les couverts courants. Aucune qualité n'est « active » :
-   * la conventionnelle et la bio affichent chacune leur médiane, leur intervalle
-   * bas &lt; haut, leur confiance et leur couverture. Aucune lettre de grade,
-   * aucun compteur de relevés, de produits ou de magasins.
+   * une bande de fiabilité porte, par qualité, la confiance et la couverture
+   * (ingrédients comptabilisés, non comptabilisés nommés) ; les deux cartes
+   * alignées affichent chacune la médiane et l'intervalle bas &lt; haut, pour le
+   * coût total et pour le coût par couvert. Aucune lettre de grade, aucun
+   * compteur de relevés, de produits ou de magasins.
    */
   import { Leaf } from "@lucide/svelte";
   import type {
@@ -61,6 +63,10 @@
     return 0;
   }
 
+  function missingNamesOf(value: PriceQualityEstimate): string {
+    return value.missing.map((item) => item.name).join(", ");
+  }
+
   function rangeOf(
     value: CostTotals | undefined,
   ): { p10: number; p90: number } | null {
@@ -74,10 +80,117 @@
     if (value.p10PerCover === null || value.p90PerCover === null) return null;
     return { p10: value.p10PerCover, p90: value.p90PerCover };
   }
+
+  function totalRangeText(
+    range: { p10: number; p90: number } | null,
+  ): string | null {
+    if (!range) return null;
+    return `${formatCostTotal(range.p10)} < ${formatCostTotal(range.p90)}`;
+  }
+
+  function perCoverRangeText(
+    range: { p10: number; p90: number } | null,
+  ): string | null {
+    if (!range) return null;
+    return `${formatCostPerCover(range.p10)} < ${formatCostPerCover(range.p90)}`;
+  }
 </script>
+
+<!-- Ligne qualité partagée par les deux cartes : mêmes classes, donc mêmes
+     hauteurs de ligne, alignement garanti entre « coût pour N couverts » et
+     « coût par couvert ». -->
+{#snippet qualityLine(
+  quality: PriceQuality,
+  median: string,
+  range: string | null,
+  role: string,
+)}
+  <div data-role="{role}-line-{quality}" data-quality={quality}>
+    <dt class="flex items-center gap-1 text-sm font-medium">
+      {#if isOrganic(quality)}
+        <Leaf class="size-3.5 shrink-0" aria-hidden="true" />
+      {/if}
+      {priceQualityLabel(quality)}
+    </dt>
+    <dd
+      class="mt-0.5 flex flex-wrap items-baseline justify-end gap-x-2 text-right tabular-nums"
+    >
+      <span class="text-xl font-semibold" data-role="{role}-median-{quality}">
+        {median}
+      </span>
+      {#if range}
+        <span
+          class="text-base-content/70 text-sm"
+          data-role="{role}-range-{quality}"
+        >
+          {range}
+        </span>
+      {/if}
+    </dd>
+  </div>
+{/snippet}
 
 <div class="min-w-0" data-role="price-estimate">
   <h4 class="text-sm font-semibold">Coût de la recette</h4>
+
+  <!-- Fiabilité par qualité : attribut de la qualité, pas d'une carte, donc
+       au-dessus des deux cartes. -->
+  <div
+    class="mt-2 flex flex-wrap gap-x-6 gap-y-2"
+    data-role="price-confidence-band"
+  >
+    {#each QUALITIES as quality (quality)}
+      {@const qualityEstimate = estimate.byQuality[quality]}
+      {@const confidence = confidenceLabel(qualityEstimate.confidence)}
+      <div
+        data-role="price-status-{quality}"
+        data-confidence={qualityEstimate.confidence ?? "none"}
+      >
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <span class="flex items-center gap-1 font-medium">
+            {#if isOrganic(quality)}
+              <Leaf class="size-3.5 shrink-0" aria-hidden="true" />
+            {/if}
+            {priceQualityLabel(quality)}
+          </span>
+          {#if confidence}
+            <span
+              class="flex items-center gap-1"
+              data-role="price-confidence-{quality}"
+              data-confidence={qualityEstimate.confidence ?? "none"}
+            >
+              <span class="inline-flex items-center gap-0.5" aria-hidden="true">
+                {#each [1, 2, 3] as dot (dot)}
+                  <span
+                    class="size-1.5 rounded-full {dot <=
+                    dotsFor(qualityEstimate.confidence)
+                      ? 'bg-base-content'
+                      : 'bg-base-content/20'}"
+                  ></span>
+                {/each}
+              </span>
+              <span>Confiance : {confidence}</span>
+            </span>
+          {/if}
+          <span
+            class="text-base-content/70 text-xs"
+            data-role="price-coverage-{quality}"
+          >
+            {qualityEstimate.includedCount} sur {qualityEstimate.countableCount}
+            comptabilisés
+          </span>
+        </div>
+        {#if qualityEstimate.missing.length > 0}
+          <p
+            class="text-base-content/70 mt-0.5 text-xs"
+            data-role="price-missing-{quality}"
+          >
+            Non comptabilisés : {missingNamesOf(qualityEstimate)}
+          </p>
+        {/if}
+      </div>
+    {/each}
+  </div>
 
   <div class="mt-3 grid gap-3 sm:grid-cols-2">
     <section class="bg-base-200 rounded-box p-3" data-role="price-total">
@@ -86,113 +199,28 @@
       </h5>
       <dl class="mt-2 space-y-3">
         {#each QUALITIES as quality (quality)}
-          {@const qualityEstimate = estimate.byQuality[quality]}
           {@const qualityTotals = totals?.[quality]}
-          {@const range = rangeOf(qualityTotals)}
-          {@const confidence = confidenceLabel(qualityEstimate.confidence)}
-          <div
-            class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
-            data-role="price-total-line-{quality}"
-            data-quality={quality}
-          >
-            <dt class="flex items-center gap-1 text-sm font-medium">
-              {#if isOrganic(quality)}
-                <Leaf class="size-3.5 shrink-0" aria-hidden="true" />
-              {/if}
-              {priceQualityLabel(quality)}
-            </dt>
-            <dd class="text-right">
-              <span
-                class="flex flex-wrap items-baseline justify-end gap-x-2 tabular-nums"
-              >
-                <span
-                  class="text-xl font-semibold"
-                  data-role="price-total-median-{quality}"
-                >
-                  {formatCostTotal(qualityTotals?.median ?? null)}
-                </span>
-                {#if range}
-                  <span
-                    class="text-base-content/70 text-sm"
-                    data-role="price-total-range-{quality}"
-                  >
-                    {formatCostTotal(range.p10)} &lt;
-                    {formatCostTotal(range.p90)}
-                  </span>
-                {/if}
-              </span>
-              <span
-                class="text-base-content/70 mt-0.5 flex flex-wrap items-center justify-end gap-x-2 text-xs"
-                data-role="price-meta-{quality}"
-              >
-                {#if confidence}
-                  <span
-                    class="flex items-center gap-1"
-                    data-role="price-confidence-{quality}"
-                    data-confidence={qualityEstimate.confidence ?? "none"}
-                  >
-                    <span
-                      class="inline-flex items-center gap-0.5"
-                      aria-hidden="true"
-                    >
-                      {#each [1, 2, 3] as dot (dot)}
-                        <span
-                          class="size-1.5 rounded-full {dot <=
-                          dotsFor(qualityEstimate.confidence)
-                            ? 'bg-base-content'
-                            : 'bg-base-content/20'}"
-                        ></span>
-                      {/each}
-                    </span>
-                    Confiance : {confidence}
-                  </span>
-                {/if}
-                <span data-role="price-coverage-{quality}">
-                  {qualityEstimate.includedCount} sur {qualityEstimate.countableCount}
-                  valorisés
-                </span>
-              </span>
-            </dd>
-          </div>
+          {@render qualityLine(
+            quality,
+            formatCostTotal(qualityTotals?.median ?? null),
+            totalRangeText(rangeOf(qualityTotals)),
+            "price-total",
+          )}
         {/each}
       </dl>
     </section>
 
     <section class="bg-base-200 rounded-box p-3" data-role="price-per-cover">
       <h5 class="text-base-content/70 text-sm">Coût par couvert</h5>
-      <dl class="mt-2 space-y-2">
+      <dl class="mt-2 space-y-3">
         {#each QUALITIES as quality (quality)}
           {@const qualityEstimate = estimate.byQuality[quality]}
-          {@const range = perCoverRangeOf(qualityEstimate)}
-          <div
-            class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
-            data-role="price-per-cover-line-{quality}"
-            data-quality={quality}
-          >
-            <dt class="flex items-center gap-1 text-sm font-medium">
-              {#if isOrganic(quality)}
-                <Leaf class="size-3.5 shrink-0" aria-hidden="true" />
-              {/if}
-              {priceQualityLabel(quality)}
-            </dt>
-            <dd class="flex flex-wrap items-baseline gap-x-2 tabular-nums">
-              <span
-                class="text-xl font-semibold"
-                data-role="price-per-cover-median-{quality}"
-              >
-                {formatCostPerCover(qualityEstimate.medianPerCover)}
-              </span>
-              {#if range}
-                <span
-                  class="text-base-content/70 text-sm"
-                  data-role="price-per-cover-range-{quality}"
-                >
-                  {formatCostPerCover(range.p10)} &lt;
-                  {formatCostPerCover(range.p90)}
-                </span>
-              {/if}
-            </dd>
-          </div>
+          {@render qualityLine(
+            quality,
+            formatCostPerCover(qualityEstimate.medianPerCover),
+            perCoverRangeText(perCoverRangeOf(qualityEstimate)),
+            "price-per-cover",
+          )}
         {/each}
       </dl>
     </section>
@@ -282,9 +310,9 @@
       {#if qualityEstimate.missing.length > 0}
         <p
           class="text-base-content/70 mt-1 text-sm"
-          data-role="price-missing-{quality}"
+          data-role="price-missing-details-{quality}"
         >
-          Non valorisés en {priceQualityLabel(quality)} : {qualityEstimate.missing
+          Non comptabilisés en {priceQualityLabel(quality)} : {qualityEstimate.missing
             .map((item) => `${item.name} (${missingReasonLabel(item.reason)})`)
             .join(", ")}
         </p>

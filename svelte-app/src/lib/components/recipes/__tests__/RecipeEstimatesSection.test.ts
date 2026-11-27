@@ -8,10 +8,11 @@
  * Contrats : coquille N1 avec ancre et `print:hidden`, en-tête et pied
  * méthode, une moitié seule qui prend toute la largeur, disparition quand
  * tout est vide, squelette en chargement sans cache, alerte discrète en
- * erreur sans cache, toggle de qualité qui remonte au parent. Les volets sont
+ * erreur sans cache. Les volets sont
  * vérifiés à travers la section : `≥` et note de minimum, `—` non renseigné,
  * couverture, 8 valeurs en détail, deux colonnes de qualité toujours présentes,
- * confiance en toutes lettres, attribution, aucune lettre de grade ni compteur,
+ * bande de fiabilité au-dessus des cartes (confiance en toutes lettres,
+ * comptabilisés nommés), attribution, aucune lettre de grade ni compteur,
  * réessai remonté au parent sur erreur sans cache.
  *
  * Fixtures construites à la main : aucun store, aucun module de calcul.
@@ -388,7 +389,7 @@ describe("RecipeEstimatesSection — volet coût", () => {
     expect(text(target)).not.toContain("fourchette");
   });
 
-  it("exprime la confiance et la couverture de chaque qualité", () => {
+  it("porte la confiance et la couverture au-dessus des cartes", () => {
     const target = mountSection({ nutrition: null });
 
     const conventional = target.querySelector(
@@ -403,10 +404,20 @@ describe("RecipeEstimatesSection — volet coût", () => {
     expect(text(organic)).toContain("Confiance : haute");
     expect(
       text(target.querySelector("[data-role='price-coverage-conventional']")),
-    ).toBe("6 sur 6 valorisés");
+    ).toBe("6 sur 6 comptabilisés");
     expect(
       text(target.querySelector("[data-role='price-coverage-organic']")),
-    ).toBe("6 sur 6 valorisés");
+    ).toBe("6 sur 6 comptabilisés");
+
+    const band = target.querySelector(
+      "[data-role='price-confidence-band']",
+    ) as HTMLElement;
+    const total = target.querySelector(
+      "[data-role='price-total']",
+    ) as HTMLElement;
+    expect(
+      band.compareDocumentPosition(total) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("garde les deux colonnes de détail, sans mise en avant, coût de ligne au-dessus du prix unitaire", () => {
@@ -473,10 +484,10 @@ describe("RecipeEstimatesSection — volet coût", () => {
     ).toBeNull();
     expect(
       text(target.querySelector("[data-role='price-coverage-organic']")),
-    ).toBe("0 sur 2 valorisés");
+    ).toBe("0 sur 2 comptabilisés");
   });
 
-  it("liste les non-valorisés avec leur motif par qualité", () => {
+  it("nomme les non comptabilisés près de la confiance et les détaille en bas", () => {
     const estimate = priceEstimate();
     estimate.byQuality.conventional.missing = [
       { ref: "ail", name: "Ail", reason: "no-data" },
@@ -485,7 +496,14 @@ describe("RecipeEstimatesSection — volet coût", () => {
 
     expect(
       text(target.querySelector("[data-role='price-missing-conventional']")),
-    ).toBe("Non valorisés en Conventionnel : Ail (donnée absente)");
+    ).toBe("Non comptabilisés : Ail");
+    expect(
+      text(
+        target.querySelector(
+          "[data-role='price-missing-details-conventional']",
+        ),
+      ),
+    ).toBe("Non comptabilisés en Conventionnel : Ail (donnée absente)");
   });
 
   it("n'affiche ni lettre de grade ni compteur d'échantillon", () => {

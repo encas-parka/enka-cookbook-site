@@ -108,17 +108,21 @@ client doit gérer l'absence d'une qualité (pas de bio connu, par exemple).
   terre, concombre, chou, patate douce…). Une conversion manquante doit produire
   « coût indisponible », jamais une valeur inventée.
 - **UI de coût** : dans la section « Nutrition et coût » de la fiche recette,
-  les deux qualités sont affichées côte à côte, sans toggle : pour chacune, la
-  médiane puis l'intervalle `p10 < p90`, pour le coût total (« Coût pour N
-  couverts », qui suit le nombre de couverts) et pour le coût par couvert
-  (invariant). Le bio porte un pictogramme de feuille. Chaque qualité affiche
-  sa couverture et sa confiance (« Confiance : haute/moyenne/basse ») ; une
-  qualité sans ligne affiche « — », sans confiance. Le tableau détaille les
-  deux qualités, sans mise en avant, avec le coût de la ligne au-dessus du prix
-  unitaire, sans colonne de grade ni compteur de relevés. La date du snapshot
-  est visible, et l'attribution ODbL rappelée en § Licence et exposition.
+  les deux qualités sont affichées côte à côte, sans toggle. Une bande de
+  fiabilité au-dessus des deux cartes porte, par qualité, la confiance
+  (« Confiance : haute/moyenne/basse »), la couverture (« N sur M
+  comptabilisés ») et les ingrédients non comptabilisés, nommés. Les deux
+  cartes alignées — « Coût pour N couverts », qui suit le nombre de couverts,
+  et « Coût par couvert » (invariant) — affichent pour chaque qualité la
+  médiane puis l'intervalle `p10 < p90`. Le bio porte un pictogramme de
+  feuille. Une qualité sans ligne affiche « — », sans confiance. Le tableau
+  détaille les deux qualités, sans mise en avant, avec le coût de la ligne
+  au-dessus du prix unitaire, sans colonne de grade ni compteur de relevés,
+  et rappelle en bas les non comptabilisés avec leur motif. La date du
+  snapshot est visible, et l'attribution ODbL rappelée en § Licence et
+  exposition.
 - **Confiance affichée** : ni lettre de grade, ni nombre de relevés. L'UI agrège
-  la `confidence` et la couverture de la qualité active en « Confiance : haute »
+  la `confidence` et la couverture de chaque qualité en « Confiance : haute »
   (aucune ligne `D`, couverture ≥ 90 %), « Confiance : moyenne » (aucune ligne
   `D`, couverture ≥ 70 %) ou « Confiance : basse » (au moins une ligne `D` ou
   couverture < 70 %). Une ligne `D` abaisse donc toujours le niveau à « basse ».

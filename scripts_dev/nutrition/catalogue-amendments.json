@@ -712,9 +712,9 @@
       "status": "accepted",
       "op": "rename",
       "ref": "8y3ngp",
-      "set": { "n": "Petits pois (surgelé)", "pF": false, "pS": true },
+      "set": { "n": "Petit pois (surgelé)", "pF": false, "pS": true },
       "propagate": true,
-      "reason": "Grammaire (surgelé) ; pS était absent alors que le produit est vendu surgelé.",
+      "reason": "Grammaire (surgelé) ; pS était absent alors que le produit est vendu surgelé. Famille harmonisée au singulier « Petit pois », comme le socle frais et la conserve.",
       "evidence": "catalogue : 8y3ngp Petits pois surgelés pS=false ; 3 lignes de recette",
       "foundIn": "lot A conserve-surgelé 27-11"
     },
@@ -1006,6 +1006,39 @@
       "reason": "Même logique que l'abricot : forme au sirop absente pour 7 recettes de dessert et salades fruitées ; le socle frais Pêche n1vs7d reste nu.",
       "evidence": "audit prospectif 27-11 : 7 recettes (crumble ×2, tiramisu, salades) ; ref libre vérifiée",
       "foundIn": "lot D créations 27-11"
+    },
+    {
+      "id": "cat-0180",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "khdlkd",
+      "set": { "n": "Lentilles (sec)" },
+      "propagate": true,
+      "reason": "Le socle sec porte explicitement (sec) face à « Lentilles (conserve) » y10a6a : les deux formes coexistent, le nom doit lever l'ambiguïté.",
+      "evidence": "catalogue : khdlkd « Lentilles » t=sec ; famille y10a6a « Lentilles (conserve) » ; 4 lignes de recette",
+      "foundIn": "précision des socles 27-11"
+    },
+    {
+      "id": "cat-0181",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "znpoor",
+      "set": { "n": "Haricots blancs (sec)" },
+      "propagate": true,
+      "reason": "Le socle sec porte explicitement (sec) face à « Haricots blancs (conserve) » g6ngse.",
+      "evidence": "catalogue : znpoor « Haricots blancs » t=sec ; 6 lignes de recette (dont cat-0148)",
+      "foundIn": "précision des socles 27-11"
+    },
+    {
+      "id": "cat-0182",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "dr1py6",
+      "set": { "n": "Haricots rouges (sec)" },
+      "propagate": true,
+      "reason": "Le socle sec porte explicitement (sec) face à « Haricots rouges (conserve) » iwdje3.",
+      "evidence": "catalogue : dr1py6 « Haricots rouges » t=sec ; 5 lignes de recette (dont chili cat-0152)",
+      "foundIn": "précision des socles 27-11"
     }
   ]
 }

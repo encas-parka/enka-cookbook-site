@@ -9,6 +9,13 @@
  *   bun run scripts_dev/catalogue/execute-amendments.ts --include-proposed --only=cat-0148  # dry-run d'ops proposed
  *   bun run scripts_dev/catalogue/execute-amendments.ts --apply             # écrit
  *   bun run scripts_dev/catalogue/execute-amendments.ts --apply --all-events
+ *   bun run scripts_dev/catalogue/execute-amendments.ts --report=/tmp/revue.md  # autre chemin de rapport
+ *
+ * Sortie : la console donne le compte par nature, les totaux d'écritures et
+ * les points de décision (divergences, blocages) ; le détail op par op — cible,
+ * avant → après, rayon, raison complète — va dans un rapport Markdown
+ * (scripts_dev/runs/amendments-<mode>.md, chemin fixe donc comparable d'un run
+ * à l'autre). Rendu : catalogue/amendment-report.ts (module pur, testé).
  *
  * Garanties (cf. .scratch/tracker/26-11-24_catalogue-cleanup-gaps/procedure.md) :
  *   - Écritures via l'API PocketBase superuser uniquement : `updated` auto-daté
@@ -32,7 +39,13 @@
  * Requiert : scripts_dev/.env.local et PocketBase démarré (bun run dev:pb).
  */
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from "fs";
-import { join } from "path";
+import { dirname, join, resolve } from "path";
+import {
+  buildAmendmentReport,
+  type ReportAction,
+  type ReportOp,
+  type ReportRef,
+} from "./amendment-report.ts";
 
 const ENV_FILE = join(import.meta.dir, "../.env.local");
 const OPS_FILE = join(
@@ -40,6 +53,7 @@ const OPS_FILE = join(
   "../nutrition/catalogue-amendments.json",
 );
 const JOURNAL_DIR = join(import.meta.dir, "journal");
+const REPORT_DIR = join(import.meta.dir, "../runs");
 
 const APPLY = process.argv.includes("--apply");
 const ALL_EVENTS = process.argv.includes("--all-events");
@@ -57,6 +71,13 @@ const ONLY = onlyArg
       .split(",")
       .map((s) => s.trim())
   : null;
+const reportArg = process.argv.find((a) => a.startsWith("--report="));
+const REPORT_PATH = reportArg
+  ? resolve(reportArg.slice(9))
+  : join(
+      REPORT_DIR,
+      `amendments-${APPLY ? "apply" : "dry-run"}${ALL_EVENTS ? "-all-events" : ""}${ONLY ? "-only" : ""}.md`,
+    );
 
 // --- Types (format catalogue : n/t/pF/pS/a) ---
 
@@ -325,6 +346,9 @@ interface PlanAction {
   collection: string;
   id: string;
   ref?: string;
+  /** Libellé lisible de la cible quand `id` en est un identifiant technique
+   *  (titre de recette pour un `recipe-update`). */
+  label?: string;
   patch?: unknown;
   delete?: boolean;
   detail: string;
@@ -427,6 +451,10 @@ async function main() {
   );
   const byRef = new Map<string, IngredientRec>();
   for (const ing of ingredients) byRef.set(ing.ref, ing);
+  // Libellés d'avant les ops : le rapport de revue doit montrer l'état tel que
+  // le mainteneur le connaît, pas l'état muté au fil du plan.
+  const nameBefore = new Map<string, string>();
+  for (const ing of ingredients) nameBefore.set(ing.ref, ing.name);
 
   const recipeRecords = await pbList<{
     id: string;
@@ -562,6 +590,7 @@ async function main() {
           opId,
           collection: "recipes",
           id: rec.id,
+          label: rec.title,
           patch: { ingredients: value },
           detail: `${rec.title} (${changed} ligne(s))`,
           before: rec.raw,
@@ -1081,6 +1110,7 @@ async function main() {
         opId: op.id,
         collection: "recipes",
         id: rec.id,
+        label: rec.title,
         patch: { ingredients: value },
         detail: `${rec.title} (${touched} champ(s) : ${Object.keys(op.set).join(", ")})`,
         before,
@@ -1131,16 +1161,19 @@ async function main() {
         );
       }
       if (op.rule === "map-allergen") {
-        if (!op.from || !op.to) {
+        const { from, to } = op;
+        if (!from || !to) {
           warnings.push(
             `op ${op.id} : règle map-allergen sans from/to — ignorée`,
           );
         } else {
+          // Narrowing explicite : TS ne conserve pas celui des propriétés
+          // optionnelles à l'intérieur du callback.
           const touched: string[] = [];
           for (const ing of byRef.values()) {
             const a = ing.allergens ?? [];
-            if (!a.includes(op.from)) continue;
-            const newA = a.map((x) => (x === op.from ? op.to : x));
+            if (!a.includes(from)) continue;
+            const newA = a.map((x) => (x === from ? to : x));
             plan.push({
               kind: "ingredient-update",
               opId: op.id,
@@ -1208,14 +1241,39 @@ async function main() {
 
   // --- Rapport ---
 
-  console.log("📋 Plan par opération :");
-  for (const { op, summary } of perOpReport) {
-    console.log(`  ${op.id} [${op.op}] — ${(op.reason ?? "").slice(0, 90)}`);
-    for (const line of summary) console.log(`      · ${line}`);
+  // --- Rapport : console resserrée (décisions et totaux), détail au document ---
+
+  const actionsByOp = new Map<string, ReportAction[]>();
+  for (const action of plan) {
+    const list = actionsByOp.get(action.opId) ?? [];
+    list.push({
+      kind: action.kind,
+      ref: action.ref,
+      id: action.id,
+      label: action.label,
+      patch: action.patch,
+      before: action.before,
+      detail: action.detail,
+    });
+    actionsByOp.set(action.opId, list);
   }
 
   const byKind = new Map<string, number>();
   for (const a of plan) byKind.set(a.kind, (byKind.get(a.kind) ?? 0) + 1);
+
+  const opsWithWrites = perOpReport.filter(
+    (e) => (actionsByOp.get(e.op.id) ?? []).length > 0,
+  ).length;
+  const opsByType = new Map<string, number>();
+  for (const { op } of perOpReport)
+    opsByType.set(op.op, (opsByType.get(op.op) ?? 0) + 1);
+
+  console.log(
+    `📋 Plan : ${perOpReport.length} opération(s) — ${opsWithWrites} avec écritures, ${perOpReport.length - opsWithWrites} déjà alignée(s)`,
+  );
+  console.log(
+    `   ${[...opsByType.entries()].map(([type, n]) => `${type} ${n}`).join(" · ")}`,
+  );
   console.log("\n📊 Total des écritures prévues :");
   for (const [kind, count] of [...byKind.entries()].sort())
     console.log(`   ${kind}: ${count}`);
@@ -1245,10 +1303,20 @@ async function main() {
     console.log("\n⚠️  Divergences (aucune écriture automatique) :");
     for (const d of divergences) console.log(`   ${d}`);
   }
-  if (warnings.length > 0) {
+  // Les lignes « products hors scope » sont un bruit de volume (une par
+  // product) : le rapport les liste toutes, la console les compte.
+  const scopeNoise = warnings.filter((w) => w.includes("hors scope events"));
+  const signalWarnings = warnings.filter(
+    (w) => !w.includes("hors scope events"),
+  );
+  if (signalWarnings.length > 0) {
     console.log("\n⚠️  Avertissements :");
-    for (const w of warnings) console.log(`   ${w}`);
+    for (const w of signalWarnings) console.log(`   ${w}`);
   }
+  if (scopeNoise.length > 0)
+    console.log(
+      `\nℹ️  ${scopeNoise.length} product(s) hors scope events (passés/annulés) — non touchés, détail dans le rapport`,
+    );
 
   // Garde anti-récidive (incident du 26-11 13:16) : aucun delete ne doit
   // viser une canonique de merge ni une cible de repoint sélectionnée.
@@ -1273,6 +1341,107 @@ async function main() {
     for (const f of fatals) console.log(`   ${f}`);
     console.log("\n   L'application est REFUSÉE.");
   }
+
+  // --- Document de revue (rendu : catalogue/amendment-report.ts) ---
+
+  const reportRef = (ref: string | undefined | null): ReportRef | null => {
+    if (!ref) return null;
+    // Une ref déjà supprimée par une op antérieure (rejeu) n'a plus de
+    // libellé : la ref seule reste juste, « (inconnu) » serait faux.
+    return { ref, label: nameBefore.get(ref) ?? byRef.get(ref)?.name ?? "" };
+  };
+  const inlineJson = (value: unknown) => `\`${JSON.stringify(value)}\``;
+
+  /** Résolution d'une op JSON en identité lisible (refs nommées, état d'avant). */
+  function describeOp(op: Op): Omit<ReportOp, "notes"> {
+    const base = {
+      id: op.id,
+      type: op.op,
+      status: op.status,
+      reason: op.reason,
+      evidence: op.evidence,
+      foundIn: op.foundIn,
+    };
+    switch (op.op) {
+      case "merge":
+        return {
+          ...base,
+          sources: op.absorbed
+            .map((ref) => reportRef(ref))
+            .filter((ref): ref is ReportRef => ref !== null),
+          target: reportRef(op.canonical),
+        };
+      case "repoint":
+        return {
+          ...base,
+          sources: [reportRef(op.from)].filter(
+            (ref): ref is ReportRef => ref !== null,
+          ),
+          target: reportRef(op.to),
+        };
+      case "add":
+        return {
+          ...base,
+          sources: [],
+          target: op.ref ? { ref: op.ref, label: op.record.n ?? "" } : null,
+        };
+      case "recipe-line": {
+        const match = reportRef(op.match.ref);
+        return {
+          ...base,
+          sources: match ? [match] : [],
+          target: reportRef(op.set.ref),
+          subtitle: `recette \`${op.recipe}\` — ${inlineJson(op.match)} → ${inlineJson(op.set)}`,
+        };
+      }
+      case "rule":
+        return {
+          ...base,
+          sources: [],
+          target: null,
+          subtitle: [
+            op.rule,
+            op.from !== undefined && op.to !== undefined
+              ? `${inlineJson(op.from)} → ${inlineJson(op.to)}`
+              : "",
+            op.fields ? `champs : ${op.fields.join(", ")}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        };
+      default:
+        return { ...base, sources: [], target: reportRef(op.ref) };
+    }
+  }
+
+  const scope: string[] = [];
+  if (ALL_EVENTS) scope.push("all-events");
+  if (ONLY) scope.push(`only: ${ONLY.join(",")}`);
+  if (INCLUDE_PROPOSED) scope.push("include-proposed");
+
+  mkdirSync(dirname(REPORT_PATH), { recursive: true });
+  writeFileSync(
+    REPORT_PATH,
+    buildAmendmentReport({
+      target: pbBaseUrl,
+      mode: APPLY ? "apply" : "dry-run",
+      scope,
+      selectedCount: selected.length,
+      ignoredProposed: INCLUDE_PROPOSED ? 0 : proposedCount,
+      generatedAt: new Date().toISOString(),
+      ops: perOpReport.map(({ op, summary }) => ({
+        op: { ...describeOp(op), notes: summary },
+        actions: actionsByOp.get(op.id) ?? [],
+      })),
+      writesByKind: [...byKind.entries()].sort(),
+      warnings,
+      divergences,
+      blocking: blocking.map((group) => group.map((m) => m.label)),
+      preexisting: preexisting.map((group) => group.map((m) => m.label)),
+      fatals,
+    }),
+  );
+  console.log(`\n📝 Rapport de revue : ${REPORT_PATH}`);
 
   const blockedApply = blocked;
   if (!APPLY) {

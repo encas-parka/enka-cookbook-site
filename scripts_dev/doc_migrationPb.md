@@ -293,6 +293,36 @@ bun run scripts_dev/patch-recipes.ts
 bun run scripts_dev/patch-recipes.ts --dry-run
 ```
 
+### `normalize-legacy-recipe-lines.ts` (étape `2f`)
+
+Normalise les lignes de recette restées au **format hérité** (contrairement à
+`2e`, qui traite deux cas nominatifs, celle-ci traite une **forme**). Tourne
+après `2e`, avant l'import `3` ; l'orchestrateur l'insère sous le nom
+`2f-normalize-legacy-lines`.
+
+Forme héritée → schéma standard :
+
+| Hérité | Standard |
+|---|---|
+| `ingredient: <slug>_<ref>` | `ref` = suffixe après le dernier `_`, `name`/`type`/`pF`/`pS`/`allergens` recopiés du catalogue |
+| `quantite` | `originalQuantity` |
+| `unit` | `originalUnit` |
+| `commentaire` | `comment` |
+| — | `normalizedQuantity`/`normalizedUnit` calculés par `UnitConverter` (l'app) |
+
+- **Input** : `pb-import/recipes.json` + `static/data/ingredients.json`
+- **Source unique de la conversion** : `svelte-app/src/lib/utils/UnitConverter.ts`
+  (classe pure, importée telle quelle — les valeurs coïncident avec l'UI).
+- **Idempotent** : une ligne normalisée porte `ref` et n'a plus `ingredient`.
+- **Gardes** : ref absente du catalogue, quantité non numérique ou unité vide →
+  erreur, exit 1, aucune écriture.
+- **Options** : `--dry-run`
+
+```bash
+bun run scripts_dev/normalize-legacy-recipe-lines.ts
+bun run scripts_dev/normalize-legacy-recipe-lines.ts --dry-run
+```
+
 ### `2c-transform-ingredients.ts`
 
 Transforme les ingrédients statiques en JSON PB-ready.
@@ -469,6 +499,7 @@ bun run scripts_dev/2-transform-data.ts
 # Phase C — Données Hugo (peut tourner en parallèle de Phase B si users.json existe)
 bun run scripts_dev/2b-transform-recipes.ts       # nécessite pb-import/users.json
 bun run scripts_dev/patch-recipes.ts              # corrige les lignes sans identité (2e)
+bun run scripts_dev/normalize-legacy-recipe-lines.ts  # format hérité → standard (2f)
 bun run scripts_dev/2c-transform-ingredients.ts   # standalone
 bun run scripts_dev/2d-transform-catalog.ts       # standalone
 
@@ -514,7 +545,7 @@ bun run scripts_dev/migrate.ts \
 ```
 
 Enchaînement : preflight (env + superuser + cible adressable) → cleanup
-`--target=all` → transforms (2, 2b, **2e**, 2c, 2d) → import (3) → **stop cible** →
+`--target=all` → transforms (2, 2b, **2e**, **2f**, 2c, 2d) → import (3) → **stop cible** →
 `4-fix-timestamps` → **restart cible** → validate → rapport. Fail-fast : toute
 étape en échec stoppe le run, **le rapport est écrit quand même** (état atteint
 

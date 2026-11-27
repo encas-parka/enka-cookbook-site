@@ -381,8 +381,9 @@
   </div>
 
   <div class="navbar-end z-10 ms-auto w-fit flex-1 shrink-0 gap-4">
-    <!-- Actions : la barre d'actions mobile prend le relais sous md. -->
-    <div class="hidden items-center gap-2 md:flex">
+    <!-- Actions : la barre d'actions mobile prend le relais sous lg, seuil où
+         le panneau latéral bascule aside ↔ drawer (isDesktop, 1024 px). -->
+    <div class="hidden items-center gap-2 lg:flex" data-nav-actions>
       {#if navBarStore.actions}
         {@render navBarStore.actions()}
       {/if}

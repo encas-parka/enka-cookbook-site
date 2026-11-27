@@ -633,10 +633,12 @@
   --dock-h: 0px;
 }
 
-/* `:has()` ne tient pas compte de `print:hidden` : sans le media screen, le
-   padding bas et les offsets seraient étendus à l'impression alors que la
-   barre n'est pas rendue. */
-@media screen {
+/* `:has()` matche le DOM, pas la visibilité : la barre reste montée en
+   desktop (masquée par `lg:hidden`), et `print:hidden` ne la retire pas non
+   plus. Le jeton est donc borné à la plage où la barre est visible — sous `lg`
+   (64rem) et à l'écran — sans quoi le padding bas et les offsets s'étendraient
+   au desktop et à l'impression pour une surface absente. */
+@media screen and (width < 64rem) {
   :root:has(.page-action-dock) {
     --dock-h: calc(4rem + env(safe-area-inset-bottom));
   }

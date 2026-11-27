@@ -139,12 +139,15 @@ describe("HeaderNav", () => {
     expect(userMenu(target).classList.contains("dropdown-end")).toBe(true);
   });
 
-  it("réserve les actions à la surface desktop, à partir de md", () => {
+  it("réserve les actions à la surface header à partir de lg, sous un sélecteur stable", () => {
     const target = mountSvelte(HeaderNav, {});
-    const actionsZone = target.querySelector<HTMLElement>(".navbar-end > div");
+    const actionsZone = target.querySelector<HTMLElement>(
+      ".navbar-end > [data-nav-actions]",
+    );
 
     expect(actionsZone).not.toBeNull();
     expect(actionsZone!.classList.contains("hidden")).toBe(true);
-    expect(actionsZone!.classList.contains("md:flex")).toBe(true);
+    expect(actionsZone!.classList.contains("lg:flex")).toBe(true);
+    expect(actionsZone!.classList.contains("md:flex")).toBe(false);
   });
 });

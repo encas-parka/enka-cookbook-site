@@ -64,7 +64,7 @@ describe("PageActionDock — surfaces", () => {
     expect(bar.getAttribute("aria-label")).toBe("Actions de la page");
     expect(bar.classList.contains("page-action-dock")).toBe(true);
     expect(bar.classList.contains("print:hidden")).toBe(true);
-    expect(bar.classList.contains("md:hidden")).toBe(true);
+    expect(bar.classList.contains("lg:hidden")).toBe(true);
     expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
   });
 

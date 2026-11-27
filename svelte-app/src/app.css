@@ -633,12 +633,17 @@
   --dock-h: 0px;
 }
 
-:root:has(.page-action-dock) {
-  --dock-h: calc(4rem + env(safe-area-inset-bottom));
-}
+/* `:has()` ne tient pas compte de `print:hidden` : sans le media screen, le
+   padding bas et les offsets seraient étendus à l'impression alors que la
+   barre n'est pas rendue. */
+@media screen {
+  :root:has(.page-action-dock) {
+    --dock-h: calc(4rem + env(safe-area-inset-bottom));
+  }
 
-/* Toasts ancrés en bas : remontent au-dessus de la barre. `toast-top` et
-   `toast-middle` gardent leur `--toast-y` daisyUI. */
-:root:has(.page-action-dock) .toast.toast-bottom {
-  --toast-y: calc(-1 * var(--dock-h));
+  /* Toasts ancrés en bas : remontent au-dessus de la barre. `toast-top` et
+     `toast-middle` gardent leur `--toast-y` daisyUI. */
+  :root:has(.page-action-dock) .toast.toast-bottom {
+    --toast-y: calc(-1 * var(--dock-h));
+  }
 }

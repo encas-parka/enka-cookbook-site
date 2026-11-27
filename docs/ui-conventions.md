@@ -319,14 +319,19 @@ Un composant, posé au-dessus du titre de la page :
   actions globales et persistantes (enregistrer, exporter, imprimer). Le
   contenu porte les actions de contenu. Voir § Header de page.
 - **Un snippet, deux surfaces** : le `navActions` posé par la page est rendu
-  dans le header au-dessus de `md` et dans la barre d'actions basse en dessous
-  (§ Chrome bas). Chaque copie est masquée par breakpoint ; le snippet reste la
-  source unique, aucune action n'est câblée deux fois.
+  dans le header au-dessus de `lg` (1024 px, seuil d'`isDesktop`) et dans la
+  barre d'actions basse en dessous (§ Chrome bas). Chaque copie est masquée par
+  breakpoint ; le snippet reste la source unique, aucune action n'est câblée
+  deux fois.
+- **`actions` seulement si le snippet rend une action visible.** Une page ne
+  pose `actions` que si son snippet produirait au moins un item rendu (compte
+  authentifié, fiche chargée…). La barre se décide sur la présence du snippet,
+  pas sur son contenu : un snippet conditionnel vide monte une barre vide.
 - Ordre stable : panneau contextuel s'il existe, puis actions
   contextuelles/export à gauche, action primaire à droite.
 - Libellés **courts et toujours visibles**, en header comme en barre (icône +
   texte). Le motif `hidden sm:inline` sur un libellé d'action est retiré ; le
-  header étant masqué sous `md`, un libellé toujours visible ne le dégrade pas.
+  header étant masqué sous `lg`, un libellé toujours visible ne le dégrade pas.
   Un tooltip ne remplace pas un libellé.
 - **Un bouton icône seule porte toujours un `aria-label` nominatif** ; l'aide
   visuelle est le tooltip daisyUI (invariant 11), jamais un `title` natif seul.
@@ -338,10 +343,12 @@ Un composant, posé au-dessus du titre de la page :
 
 ## Responsive
 
-- **Bascule du chrome à `md` (768 px)** : au-dessus, le header porte les
-  actions de page ; en dessous, la barre d'actions basse les reprend. Le menu
-  utilisateur reste dans le header à toutes les largeurs. La bascule est une
-  affaire de classes CSS (`md:flex` / `md:hidden`), pas de
+- **Bascule du chrome à `lg` (1024 px)** : au-dessus, le header porte les
+  actions de page ; en dessous, la barre d'actions basse les reprend. C'est le
+  seuil du panneau latéral (`globalState.isDesktop`, aside ↔ drawer) : un seul
+  seuil pour le chrome, sans zone morte où le drawer existerait sans
+  déclencheur. Le menu utilisateur reste dans le header à toutes les largeurs.
+  La bascule est une affaire de classes CSS (`lg:flex` / `lg:hidden`), pas de
   `globalState.isMobile` — réservé aux comportements, jamais au placement.
 - **La barre d'actions basse est une surface de chrome autorisée** : un geste
   peut entrer par elle (action de navbar, déclencheur de panneau), pas
@@ -353,8 +360,8 @@ Un composant, posé au-dessus du titre de la page :
 
 ## Chrome bas (barre d'actions mobile)
 
-Sous `md`, la barre reprend les actions de la navbar et le déclencheur de
-panneau. Elle est montée par la coquille
+Sous `lg` (1024 px), la barre reprend les actions de la navbar et le
+déclencheur de panneau. Elle est montée par la coquille
 ([`PageActionDock`](../svelte-app/src/lib/components/ui/PageActionDock.svelte)),
 **sœur** du conteneur de contenu : jamais dans le header, qui est transformé et
 masqué au scroll (un descendant `fixed` y serait positionné relativement).
@@ -366,13 +373,17 @@ partagent des items égaux) ; panneau + actions → panneau à gauche, séparé 
 un filet, puis les actions. Les `.btn` du snippet sont normalisés en colonne
 icône + libellé, cible ≥ 44 px. Le déclencheur porte toujours son nom
 accessible ; le focus revient au déclencheur à la fermeture du panneau.
+`role="toolbar"` nomme la barre mais n'implémente pas la navigation aux
+flèches : les items restent tabbables dans l'ordre DOM (panneau → actions).
 
 **Jeton `--dock-h`.** Offset d'exécution, pas un token de thème : déclaré dans
 le `:root` hors `@layer` d'[`app.css`](../svelte-app/src/app.css), `0px` par
 défaut, porté à `calc(4rem + env(safe-area-inset-bottom))` par
-`:root:has(.page-action-dock)` **sous `@media screen` seulement** (à
-l'impression il reste nul, la barre étant `print:hidden`). Un élément qui
-flotte en bas lit le jeton ; il n'invente pas de hauteur.
+`:root:has(.page-action-dock)` **sous `@media screen and (width < 64rem)`**.
+La barre reste montée en desktop (masquée par `lg:hidden`) et `:has()` matche
+le DOM, pas la visibilité : hors de cette plage le jeton doit rester nul. À
+l'impression aussi, la barre étant `print:hidden`. Un élément qui flotte en bas
+lit le jeton ; il n'invente pas de hauteur.
 
 | Élément ancré en bas | Offset |
 | --- | --- |
@@ -392,8 +403,10 @@ La barre ajoute elle-même `env()` à son `padding-bottom` interne ; le jeton la
 compte une seule fois pour tout ce qui flotte au-dessus.
 
 **Échelle z.** Contenu < barre (`z-40`) ≈ flottants (`z-50`) < header
-(`z-1000`) < toasts (`z-1050`) < drawers (`z-1060`). La barre passe sous les
-toasts et sous un drawer ouvert, jamais au-dessus.
+(`z-1000`) < toasts (`z-1050`) < drawers de contenu (`z-1060`). Le drawer du
+panneau latéral (`LeftPanel`) vit à `z-50`, avec les flottants : sous le header
+et les toasts, c'est un chrome de barre, pas un drawer de contenu. La barre
+passe sous les toasts et sous tout drawer ouvert, jamais au-dessus.
 
 **Impression.** La barre n'existe pas à l'impression (`print:hidden`) et
 `--dock-h` y reste nul : le contenu ne réserve pas de vide pour une surface

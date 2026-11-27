@@ -457,6 +457,40 @@ que ces lignes mortes ; une ligne valide au catalogue mais absente du seed est
 conservée (elle peut venir d'un transfert de fusion). Sans ce filtre, un
 ré-import après amendements ressusciterait les refs absorbées.
 
+### Orchestrateur `phase-e.ts`
+
+Les quatre étapes s'enchaînent à la main (commandes ci-dessous), ou d'un bloc
+via `scripts_dev/phase-e.ts` — même ordre, mêmes scripts, une trace par étape.
+
+```bash
+# Cible locale déjà importée (phases A–D), tout en dry-run
+bun run scripts_dev/phase-e.ts --pb-dir=/tmp/enka-cutover/pb_data
+
+# Mise en service : superuser, seeds, amendements, contrôle d'idempotence
+bun run scripts_dev/phase-e.ts --pb-dir=/tmp/enka-cutover/pb_data \
+  --provision-superuser --apply-seeds --apply-amendments
+```
+
+- **Sans drapeau d'écriture, tout est en dry-run.** `--apply-seeds` écrit prix
+  puis nutrition ; `--apply-amendments` écrit en `--all-events` puis rejoue le
+  dry-run de contrôle, qui doit annoncer zéro écriture.
+- **La règle 0 est toujours appliquée** (`normalize-recipe-keys.ts --apply`) :
+  elle est idempotente, et les étapes suivantes lisent `ref`.
+- **Il démarre et arrête PocketBase lui-même**, sur `127.0.0.1` uniquement, et
+  **refuse** de démarrer si un PocketBase écoute déjà sur le port visé
+  (`--port`, défaut 8091). Il ne peut donc écrire ni sur une cible distante, ni
+  sur une instance qu'il n'a pas lancée.
+- **Logs** : un fichier par étape dans `scripts_dev/runs/phase-e/<horodatage>/`
+  (gitignoré), `--logs-dir` pour ailleurs. Un échec arrête la séquence, code 1.
+  Les rapports de revue des amendements restent dans `scripts_dev/runs/`.
+- **Il ne migre pas et n'importe pas** : schéma (phase A) et données
+  (phases B–D) restent `migrate.ts`. La phase E ne s'exécute que sur une cible
+  déjà importée et validée.
+- `--provision-superuser` fait un `superuser upsert` depuis les identifiants de
+  `scripts_dev/.env.local` (cas d'une base neuve). Ils passent en argv du
+  binaire PocketBase — pas de shell, donc pas d'historique — mais restent
+  visibles d'un `ps` local : sur un hôte partagé, provisionner à la main.
+
 ### Vérifications
 
 - **Avant tout `--apply`, lire le rapport de revue.** Chaque run écrit

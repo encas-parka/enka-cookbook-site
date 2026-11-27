@@ -225,7 +225,7 @@ Règles de la lane :
 
 | Groupe                  | Scripts                                                                                       | Cible autorisée                                                              |
 | ----------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Cutover uniquement      | `1-export-appwrite`, `2-transform-data`, `2b/2c/2d`, `3-import-pb`, `4-fix-timestamps`, `migrate`, `cleanup-pb` | local ; `3` sur une cible **vide** ; jamais une prod vivante                  |
+| Cutover uniquement      | `1-export-appwrite`, `2-transform-data`, `2b/2c/2d`, `3-import-pb`, `4-fix-timestamps`, `migrate`, `phase-e`, `cleanup-pb` | local ; `3` sur une cible **vide** ; jamais une prod vivante ; `phase-e` refuse toute cible distante |
 | Validation lecture seule| `validate-migration`, `catalogue/verify-batch1`, `catalogue/verify-lot2`                      | local et prod                                                                |
 | Maintenance API         | `prices/import`, `nutrition/import`, `catalogue/execute-amendments`, `catalogue/normalize-recipe-keys` | prod après backup + dry-run ; garde de cible à renforcer                     |
 | Dev uniquement          | `seed-demo`, `reset-dev-passwords`, `probe-*` (sauf read-only explicite)                      | local seulement                                                              |

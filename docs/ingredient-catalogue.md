@@ -126,6 +126,13 @@ cuit par personne », « Le poids triple avec la réhydratation »).
   `README.md`).
 - **Nutrition / prix** → `docs/ingredient-nutrition.md`,
   `docs/ingredient-prices.md`. Ces lignes sont jointes au catalogue par `ref`.
+- **Gate de revue avant d'écrire** : chaque run de
+  `scripts_dev/catalogue/execute-amendments.ts` produit
+  `scripts_dev/runs/amendments-<mode>.md` — cible nommée, avant → après par
+  champ, rayon (recettes, tombstones, nutrition, prix) et `reason` complète. À
+  relire avant tout `--apply` : la console ne porte que les comptes et les
+  points de décision. Enchaînement complet de la maintenance :
+  `scripts_dev/phase-e.ts` (voir `scripts_dev/doc_migrationPb.md` § Phase E).
 
 ## Hors périmètre (lot 2)
 

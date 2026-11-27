@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { Component, Snippet } from "svelte";
-  import { FunnelIcon, PanelLeftClose } from "@lucide/svelte";
+  import { tick } from "svelte";
+  import { FunnelIcon } from "@lucide/svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
   import {
     Drawer,
     DrawerOverlay,
@@ -15,7 +17,7 @@
     children?: Snippet;
     bgClass?: string;
     sticky?: boolean;
-    /** Icône du FAB mobile — filtres par défaut, réglages ailleurs. */
+    /** Icône du déclencheur dans la barre — filtres par défaut, réglages ailleurs. */
     icon?: Component;
     label?: string;
   }
@@ -26,6 +28,29 @@
     icon: Icon = FunnelIcon,
     label = "Ouvrir les filtres",
   }: Props = $props();
+
+  // Mobile : le déclencheur est rendu par la barre (`PageActionDock`), qui
+  // ouvre ce drawer via `onOpen`. Le cleanup du démontage retire
+  // l'enregistrement ; le jeton du store empêche un démontage tardif (page
+  // sortante) d'effacer le déclencheur de la page d'arrivée.
+  $effect(() => {
+    if (globalState.isDesktop) return;
+    return panelTriggerStore.register({
+      icon: Icon,
+      label,
+      onOpen: () => (filtersDrawerOpen = true),
+    });
+  });
+
+  // Retour de focus : `onOpenChange(false)` est l'unique signal de fermeture
+  // émis par le `Drawer` (Échap, overlay, glissement). Le focus est rendu au
+  // bouton de la barre après le tick, derrière la restauration interne du
+  // drawer (qui vise l'élément focalisé à l'ouverture, pas forcément lui).
+  async function handleOpenChange(open: boolean) {
+    if (open) return;
+    await tick();
+    panelTriggerStore.element?.focus();
+  }
 </script>
 
 {#if globalState.isDesktop}
@@ -38,8 +63,12 @@
     {@render children?.()}
   </div>
 {:else}
-  <!-- Implementation Mobile via svelte-drawer (Portal) -->
-  <Drawer bind:open={filtersDrawerOpen} direction="left">
+  <!-- Implementation Mobile via svelte-drawer : le déclencheur est dans la barre -->
+  <Drawer
+    bind:open={filtersDrawerOpen}
+    direction="left"
+    onOpenChange={handleOpenChange}
+  >
     <DrawerOverlay class="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm" />
     <DrawerContent
       class="fixed top-0 bottom-0 left-0 z-50 flex w-[90vw] max-w-100 flex-row shadow-2xl {bgClass}"
@@ -56,20 +85,4 @@
       <DrawerHandle class="mx-1 my-auto items-center bg-black/20 px-1 " />
     </DrawerContent>
   </Drawer>
-
-  <!-- FAB flottant pour mobile -->
-  <div class="fixed bottom-10 left-[2%] z-50 print:hidden">
-    <button
-      class="btn btn-circle btn-primary"
-      onclick={() => (filtersDrawerOpen = !filtersDrawerOpen)}
-      aria-label={label}
-      title={label}
-    >
-      {#if filtersDrawerOpen}
-        <PanelLeftClose class="h-6 w-6" />
-      {:else}
-        <Icon class="h-6 w-6" />
-      {/if}
-    </button>
-  </div>
 {/if}

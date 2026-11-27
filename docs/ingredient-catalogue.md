@@ -1,0 +1,126 @@
+# Catalogue des ingrédients — conventions d'édition
+
+> Référence des règles de nommage et de typage des entrées de la collection
+> `ingredients`. La source de vérité est `static/data/ingredients.json` du repo
+> Hugo (`enka-cookbook-site`), importée en PocketBase par la phase C de la
+> migration.
+>
+> Les corrections ne s'écrivent pas en base à la main : elles s'expriment comme
+> opérations dans `scripts_dev/nutrition/catalogue-amendments.json`, rejouées en
+> phase E (voir `scripts_dev/doc_migrationPb.md` § Phase E). Ce document décrit
+> les **règles** ; il ne duplique pas la liste des opérations.
+
+## Deux axes indépendants : le rayon et le froid
+
+Une entrée porte deux informations distinctes, souvent confondues.
+
+- **`t` (type)** — le rayon / la catégorie d'achat, utilisé pour grouper
+  l'affichage et les filtres.
+- **`pF` / `pS`** — la contrainte de froid, **indépendante** du rayon.
+
+Ne jamais déduire `pF` du type : un produit `lof` peut être `pF` (crème
+fleurette) ou non (brique UHT), et l'inverse existe aussi.
+
+Valeurs de `t` (libellé d'affichage entre parenthèses) : `legumes` (Fruits et
+Légumes), `sec` (Produits Sec), `frais` (Produits Frais), `lof` (L.O.F —
+laitiers, œufs, fromages), `animaux` (Viandes et Poissons), `epices`
+(Assaisonnements), `sucres` (Sucrées), `autres`.
+
+## Règle `pF` — produit frais
+
+`pF = true` quand le produit doit être conservé au froid **dès l'achat et avant
+ouverture** (rayon frais) : fruits et légumes frais, crème fleurette, beurre,
+fromages frais, viandes et poissons frais.
+
+`pF = false` pour tout produit stable à température ambiante **avant**
+ouverture, même s'il exige le froid **après** ouverture (brique UHT, conserve,
+produit sec, surgelé).
+
+Exemple de bascule : deux crèmes liquides — la fleurette est `pF = true` (au
+froid dès l'achat), la brique UHT est `pF = false` (au froid seulement après
+ouverture).
+
+## Règle `pS` — produit surgelé
+
+`pS = true` quand le produit est vendu et conservé **surgelé**. Un surgelé n'est
+pas un « frais » : `(surgelé)` implique `pS = true` **et** `pF = false`.
+
+## Grammaire des libellés
+
+Forme : `<Base> (<qualificatif>)`. Le qualificatif décrit la **forme
+commerciale** du produit, pas la recette.
+
+| Qualificatif | `pF` | `pS` | Sens |
+|---|---|---|---|
+| `(frais)` | true | false | produit frais, rayon frais |
+| `(sec)` | false | false | séché / sec |
+| `(conserve)` | false | false | appertisé, stable à température ambiante |
+| `(surgelé)` | false | true | vendu et conservé surgelé |
+| `(conserve, égoutté)` | false | false | conserve dont les quantités sont un **poids net égoutté** |
+| `(cuite)` | selon produit | false | produit **réellement cuit** vendu comme tel (forme, pas conservation) |
+| `(au sirop, égoutté)` | false | false | fruit au sirop, quantités exprimées en **poids net égoutté** |
+
+Règles de forme :
+
+- **Invariante** : `(surgelé)` et `(conserve)` s'écrivent au **masculin
+  singulier**, sans accord avec la base — « Épinards (surgelé) », pas
+  « (surgelés) ». Ça normalise la recherche.
+- **`égoutté` n'est pas un détail de préparation.** Il indique que le poids ou
+  la quantité de la recette est le **poids net égoutté**, pas le poids brut de
+  la conserve. On le conserve quand il est précisé.
+- **Pas de synonyme pour une conserve** : on n'écrit ni « en boîte », ni
+  « en conserve », ni « cuit/cuite(s) ». Un produit appertisé se qualifie par
+  `(conserve)` : « lentilles cuites » → « Lentilles (conserve) », « pois chiche
+  cuit » → « Pois chiches (conserve) », « haricots rouges cuits » → « Haricots
+  rouges (conserve) ». `(cuite)` n'est **pas** un synonyme de conserve : il est
+  réservé au produit réellement cuit vendu comme tel (forme, pas
+  conservation), ex. « Betterave (cuite) ».
+- **Fruits au sirop** : qualificatif `(au sirop, égoutté)` — jamais
+  `(conserve)` seul ; `pF=false`, `pS=false`. Le `égoutté` lève l'ambiguïté
+  poids brut / poids net. Ex. « Abricot (au sirop, égoutté) », « Cerise
+  (au sirop, égoutté) ».
+- **Socle frais qualifié** : par défaut le socle reste nu. Exception : quand
+  les formes conserve/surgelé sont l'attente dominante, le socle frais s'écrit
+  explicitement `(frais)` — ex. « Petit pois (frais) » face à « Petit pois
+  (conserve) » et « Petits pois (surgelé) ».
+- **Base nue** : le socle reste nu sauf décision explicite (cf. exception
+  ci-dessus). Les cas de requalification non tranchés sont suivis en
+  `data-findings`. Les exceptions nominatives déjà actées vivent dans les
+  opérations : « Petit pois (frais) », « Pois chiche (sec) ».
+
+## Classer une ligne de recette (légumineuses)
+
+Pour décider si une ligne de recette d'une légumineuse vise le socle **sec**
+ou une **conserve**, croiser deux sources : le champ `comment` de la ligne et
+la `preparation`. Indices décisifs : « poids sec », « secs », trempage de
+pois secs → **sec** ; « en boite », « en conserve », « rincer », « égoutter »
+→ **conserve**. À défaut d'indice décisif, retenir **conserve**.
+
+## Commentaires de ligne de recette
+
+Un `comment` de ligne de recette qui ne fait que répéter la **forme commerciale**
+déjà portée par la ref/le nom (« en boite », « cuits-en boite », « cuits ou en
+boite », « boites ») est un résidu : on l'efface (`comment: ""`, clé
+conservée) après le repoint vers la variante. Les consignes de **préparation**
+restent (« trempes 24h », « poids sec », « cuite al dente », « 300 gr de riz
+cuit par personne », « Le poids triple avec la réhydratation »).
+
+## Où vivent les corrections
+
+- **Correction factuelle** (nom, `t`, `pF`, `pS`, allergènes) → une opération
+  `fix` / `rename` / `add` / `merge` dans
+  `scripts_dev/nutrition/catalogue-amendments.json`, avec sa `reason` et son
+  `evidence`. Le `propagate: true` répercute les champs dérivés sur les lignes
+  de recette.
+- **Décision différée** (faut-il requalifier le socle quand une variante
+  existe ?) → une entrée dans `.scratch/tracker/data-findings/` (voir son
+  `README.md`).
+- **Nutrition / prix** → `docs/ingredient-nutrition.md`,
+  `docs/ingredient-prices.md`. Ces lignes sont jointes au catalogue par `ref`.
+
+## Hors périmètre (lot 2)
+
+Les variantes de **forme** non encore arbitrées — `(graine)`, `(moulue)`,
+`(entier)`, `(concassé)`, `(pelé)` — feront l'objet d'une passe distincte. Ne
+pas les mélanger au lot conservation. `(cuite)` et `(au sirop, égoutté)` font
+exception : déjà arbitrées, elles entrent dans le lot courant.

@@ -214,6 +214,9 @@ Une ligne par `ref` × `country` × `quality`, index unique
 dumps Open Prices, poussée par
 [`import.ts`](../scripts_dev/prices/import.ts) (idempotent : une seconde passe
 n'écrit rien). Migration : `1795400000_create_ingredient_prices.js`.
+L'import filtre le seed sur le catalogue `ingredients` et ne purge que les
+refs mortes (voir [`doc_migrationPb.md`](../scripts_dev/doc_migrationPb.md),
+phase E).
 
 - Règles : `listRule` / `viewRule` vides ; `create` / `update` / `delete` à
   `null` (superuser et migrations seulement).
@@ -238,8 +241,13 @@ Contrat de données, sémantique des grades et limites :
 
 Une ligne par `ref`, index unique `idx_ingredient_nutrition_ref`. Produite par
 [`scripts_dev/nutrition/build.ts`](../scripts_dev/nutrition/build.ts) et poussée
-**après le cutoff** par un import idempotent. Migration :
-`1795500000_create_ingredient_nutrition.js`.
+par [`scripts_dev/nutrition/import.ts`](../scripts_dev/nutrition/import.ts),
+idempotent. Migration : `1795500000_create_ingredient_nutrition.js`.
+
+- L'import **filtre le seed sur le catalogue** : une ligne dont la `ref`
+  n'existe pas dans `ingredients` est ignorée. Le prune ne supprime que ces
+  lignes mortes ; une ligne valide au catalogue mais absente du seed est
+  conservée (transfert de fusion).
 
 - Règles : `listRule` / `viewRule` vides ; `create` / `update` / `delete` à
   `null` (superuser et migrations seulement).

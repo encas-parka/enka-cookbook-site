@@ -142,6 +142,12 @@ import) est dans [`scripts_dev/prices/README.md`](../scripts_dev/prices/README.m
 régénérés ensemble, et que l'import est idempotent (une seconde passe n'écrit
 rien).
 
+L'import **filtre le seed sur le catalogue** : une ligne dont la `ref` n'existe
+pas dans `ingredients` est ignorée, et le prune ne supprime que ces lignes
+mortes. Une ligne valide au catalogue mais absente du seed est conservée
+(transfert de fusion). Ordre de replay : **seeds avant amendements** — voir la
+phase E de [`doc_migrationPb.md`](../scripts_dev/doc_migrationPb.md).
+
 ## Limites connues (snapshot 2026-11-23)
 
 | Mesure | Valeur |

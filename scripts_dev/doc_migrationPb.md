@@ -27,14 +27,16 @@ effet : le changement est libre.
 
 ## Vue d'ensemble
 
-4 phases, 8 scripts :
+5 étapes : 4 phases automatisées (A–D) + une phase de maintenance post-import
+(E, opérateur, hors orchestrateur).
 
-| Phase | Rôle                                                 | Scripts                                                                             |
+| Étape | Rôle                                                 | Scripts                                                                             |
 | ----- | ---------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | A     | Schéma PB (migrations automatiques)                  | —                                                                                   |
 | B     | Export Appwrite → Transform → Import PB              | `1-export-appwrite.ts`, `2-transform-data.ts`, `3-import-pb.ts`                     |
 | C     | Données Hugo (recettes, ingrédients, catalog) → JSON | `2b-transform-recipes.ts`, `2c-transform-ingredients.ts`, `2d-transform-catalog.ts` |
 | D     | Post-import (timestamps) → Validation                | `4-fix-timestamps.ts`, `validate-migration.ts`                                      |
+| E     | Maintenance post-import (seeds + amendements)        | `catalogue/normalize-recipe-keys.ts`, `prices/import.ts`, `nutrition/import.ts`, `catalogue/execute-amendments.ts` |
 
 ### Flux de données
 
@@ -370,6 +372,66 @@ PB_URL_OVERRIDE=http://127.0.0.1:8091 bun run scripts_dev/validate-migration.ts
 
 ---
 
+## Phase E — Maintenance post-import
+
+La phase D rend PB **égal aux sources**. La phase E applique les décisions de
+maintenance qui font volontairement diverger la base : clé unique des lignes de
+recettes, seeds dérivés du catalogue, amendements du catalogue.
+
+Elle est **hors `migrate.ts`** : scripts API-first, journalisés, idempotents,
+chacun en dry-run puis apply. Elle s'exécute sur la cible servie, après le
+verdict vert de `validate-migration`.
+
+### Ordre imposé
+
+1. `catalogue/normalize-recipe-keys.ts` — règle 0, `uuid` → `ref` dans les
+   lignes. Les étapes suivantes lisent `ref`.
+2. `prices/import.ts` — seed prix.
+3. `nutrition/import.ts` — seed nutrition.
+4. `catalogue/execute-amendments.ts` — ops `accepted` (fix, rename, merge,
+   repoint, add, rule).
+
+**Les seeds passent avant les amendements.** Un `merge` transfère ou supprime
+les lignes `ingredient_nutrition` / `ingredient_prices` des refs absorbées ;
+ces lignes doivent exister pour être transférées. L'inverse perdrait le
+transfert : les lignes des refs absorbées seraient filtrées avant d'avoir pu
+être transférées à la canonique.
+
+Les deux importeurs **filtrent le seed sur le catalogue** : une ligne de seed
+dont la `ref` n'existe pas dans `ingredients` est ignorée. Le prune ne supprime
+que ces lignes mortes ; une ligne valide au catalogue mais absente du seed est
+conservée (elle peut venir d'un transfert de fusion). Sans ce filtre, un
+ré-import après amendements ressusciterait les refs absorbées.
+
+### Vérifications
+
+- `validate-migration` reste le gate du pipeline pur, **avant** la phase E :
+  les amendements font diverger les comptes (fusions, renommages), il n'est
+  plus le critère après maintenance.
+- Après maintenance : journal d'exécution, audit catalogue rejoué,
+  `validate-migration --only=deletions` si des suppressions ont eu lieu.
+
+```bash
+# 1. Règle 0 — uuid → ref
+bun run scripts_dev/catalogue/normalize-recipe-keys.ts          # dry-run
+bun run scripts_dev/catalogue/normalize-recipe-keys.ts --apply
+
+# 2. Seeds dérivés (dry-run puis écriture ; --no-prune pour conserver les mortes)
+bun run scripts_dev/prices/import.ts --dry-run
+bun run scripts_dev/prices/import.ts
+bun run scripts_dev/nutrition/import.ts --dry-run
+bun run scripts_dev/nutrition/import.ts
+
+# 3. Amendements catalogue
+bun run scripts_dev/catalogue/execute-amendments.ts              # dry-run
+bun run scripts_dev/catalogue/execute-amendments.ts --apply
+```
+
+La classe `add` crée une entrée avec l'id déterministe `hash15(ref)` :
+idempotente, une ref déjà présente n'est jamais écrasée (utiliser `fix`).
+
+---
+
 ## Ordre d'exécution complet
 
 ```bash
@@ -395,6 +457,15 @@ bun run scripts_dev/4-fix-timestamps.ts
 # Phase D — Validation (redémarrer PB)
 bun run dev:pb
 bun run scripts_dev/validate-migration.ts
+
+# Phase E — Maintenance post-import (cible servie, dry-run puis apply)
+bun run scripts_dev/catalogue/normalize-recipe-keys.ts --apply
+bun run scripts_dev/prices/import.ts --dry-run
+bun run scripts_dev/prices/import.ts
+bun run scripts_dev/nutrition/import.ts --dry-run
+bun run scripts_dev/nutrition/import.ts
+bun run scripts_dev/catalogue/execute-amendments.ts
+bun run scripts_dev/catalogue/execute-amendments.ts --apply
 ```
 
 Ou en une commande : `migrate.ts` (section suivante).

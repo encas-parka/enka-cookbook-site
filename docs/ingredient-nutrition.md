@@ -193,11 +193,25 @@ Le build relit les curations (`.scratch/analysis/`), le catalogue et CIQUAL,
 puis réécrit les trois artefacts ensemble. Le seed est reconstructible ; il est
 versionné pour que l'app puisse le consommer sans rejouer la chaîne.
 
-**Import** : le seed sera poussé dans PocketBase **après le cutoff**
-Appwrite → PocketBase, avec les opérations `accepted` de
-[`catalogue-amendments.json`](../scripts_dev/nutrition/catalogue-amendments.json).
-Le script d'import restera idempotent, sur le modèle de
-[`scripts_dev/prices/import.ts`](../scripts_dev/prices/import.ts).
+**Import** : [`scripts_dev/nutrition/import.ts`](../scripts_dev/nutrition/import.ts)
+pousse le seed dans PocketBase, sur le modèle de
+[`scripts_dev/prices/import.ts`](../scripts_dev/prices/import.ts). Il est
+idempotent, en dry-run par défaut (`--dry-run`), avec `--no-prune` et
+`--allow-remote` ; la cible est locale sauf `--allow-remote`.
+
+Le seed est **filtré sur le catalogue** : une ligne dont la `ref` n'existe pas
+dans `ingredients` est ignorée, et le prune ne supprime que ces lignes mortes.
+Une ligne valide au catalogue mais absente du seed est conservée : elle peut
+provenir d'un transfert de fusion (voir la phase E de
+[`doc_migrationPb.md`](../scripts_dev/doc_migrationPb.md)).
+
+Ordre de replay : **seeds avant amendements** — les fusions transfèrent ou
+suppriment les lignes des refs absorbées.
+
+```bash
+bun run scripts_dev/nutrition/import.ts --dry-run
+bun run scripts_dev/nutrition/import.ts
+```
 
 ```mermaid
 flowchart LR
@@ -205,7 +219,7 @@ flowchart LR
   C["CIQUAL 2025<br/>(XML)"] --> B
   B --> D["ingredient-nutrition.json"]
   B --> E["build-report.md"]
-  D --> F["import (après cutoff)"]
+  D --> F["nutrition/import.ts"]
   F --> G[("ingredient_nutrition")]
 ```
 

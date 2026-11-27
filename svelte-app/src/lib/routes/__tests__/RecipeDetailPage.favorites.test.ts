@@ -122,6 +122,11 @@ import {
   toggleMock,
 } from "$lib/stores/__tests__/harness/favorites-store-stub.svelte";
 import RecipeDetailPage from "../RecipeDetailPage.svelte";
+import { navBarStore } from "$lib/stores/NavBarStore.svelte";
+
+const lastNavConfig = () =>
+  vi.mocked(navBarStore.setConfig).mock.lastCall?.[0] as
+    { actions?: unknown } | undefined;
 
 const mountPage = async () => {
   const target = mountSvelte(RecipeDetailPage);
@@ -156,6 +161,16 @@ describe("RecipeDetailPage — toggle favori", () => {
     expect(
       visitorTarget.querySelector('[data-role="favorite-toggle"]'),
     ).toBeNull();
+  });
+
+  it("ne pose des actions que pour un compte et une fiche chargée", async () => {
+    await mountPage();
+    expect(typeof lastNavConfig()?.actions).toBe("function");
+
+    cleanupSvelte();
+    favState.authenticated = false;
+    await mountPage();
+    expect(lastNavConfig()?.actions).toBeUndefined();
   });
 
   it("appelle toggle avec l'id et reflète l'état actif", async () => {

@@ -486,7 +486,9 @@
           : filters.scope === "drafts"
             ? "Mes brouillons"
             : "Recettes",
-      actions: navActions,
+      // Une page ne pose des actions que si le snippet en rend au moins une
+      // visible : la barre basse les afficherait sinon vide.
+      actions: globalState.isAuthenticated ? navActions : undefined,
     });
   });
 

@@ -122,6 +122,11 @@ import {
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import RecipesListPage from "../RecipesListPage.svelte";
 import { globalState } from "$lib/stores/GlobalState.svelte";
+import { navBarStore } from "$lib/stores/NavBarStore.svelte";
+
+const lastNavConfig = () =>
+  vi.mocked(navBarStore.setConfig).mock.lastCall?.[0] as
+    { actions?: unknown } | undefined;
 
 const renderedIds = (target: HTMLElement) =>
   [...target.querySelectorAll("[data-recipe]")].map((el) =>
@@ -149,6 +154,19 @@ describe("RecipesListPage — filtre favoris", () => {
     ensureFreshMock.mockClear();
   });
   afterEach(() => cleanupSvelte());
+
+  it("ne pose des actions que pour un compte — pas de barre vide en visiteur", () => {
+    favState.authenticated = true;
+    mountSvelte(RecipesListPage);
+    flushSync();
+    expect(typeof lastNavConfig()?.actions).toBe("function");
+
+    cleanupSvelte();
+    favState.authenticated = false;
+    mountSvelte(RecipesListPage);
+    flushSync();
+    expect(lastNavConfig()?.actions).toBeUndefined();
+  });
 
   it("favorites=1 filtre les cartes et rend un chip supprimable", () => {
     listHarness.params.set("favorites", "1");

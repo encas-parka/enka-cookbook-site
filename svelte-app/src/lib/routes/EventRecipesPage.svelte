@@ -677,7 +677,7 @@
 </script>
 
 {#snippet navActions()}
-  <div class="flex gap-2 max-sm:hidden">
+  <div class="flex gap-2">
     <button
       class="btn btn-primary btn-sm"
       onclick={() => window.print()}

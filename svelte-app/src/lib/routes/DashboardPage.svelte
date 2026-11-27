@@ -37,7 +37,7 @@
 </script>
 
 {#snippet navActions()}
-  <div class="hidden shrink-0 gap-2 lg:flex">
+  <div class="flex shrink-0 gap-2">
     <button
       class="btn btn-primary btn-sm"
       onclick={() => navigate("/dashboard/eventCreate")}

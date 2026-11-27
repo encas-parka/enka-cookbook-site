@@ -170,7 +170,10 @@
   $effect(() => {
     navBarStore.setConfig({
       title: recipeDetails?.title || "Recette",
-      actions: navActions,
+      // Le snippet ne rend rien sans compte ni fiche : la barre basse serait
+      // vide. Les actions ne sont donc posées que si elles sont visibles.
+      actions:
+        globalState.isAuthenticated && recipeDetails ? navActions : undefined,
     });
   });
 

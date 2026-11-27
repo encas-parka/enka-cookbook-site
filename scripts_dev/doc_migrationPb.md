@@ -269,6 +269,30 @@ bun run scripts_dev/2b-transform-recipes.ts
 bun run scripts_dev/2b-transform-recipes.ts --dry-run
 ```
 
+### `patch-recipes.ts` (étape `2e`)
+
+Corrige **declarativement** les lignes de recette sans identité que `2b` recopie
+telles quelles depuis le contenu Hugo (frontmatter `uuid: ''` / `name: ''`).
+Tourne **après `2b`, avant l'import `3`** ; l'orchestrateur l'insère sous le nom
+`2e-patch-recipes`.
+
+- **Input** : `pb-import/recipes.json` (écrit par `2b`) + `static/data/ingredients.json`
+- **Sortie** : même fichier, deux lignes corrigées :
+  - `crepes-de-sarrasin-ric_xtrjccmif4pp` : la ligne de 8 kg reçoit `whpsd8`
+    (champignons — « décongeler les épinards et les champignons ») ;
+  - `granola-sale-pour-soup_rxy4n63s6y4d` : la seconde graine de 250 gr
+    (indevinable) est supprimée.
+- **Idempotent** : une ligne déjà identifiée/supprimée ne correspond plus au
+  motif ; `2b` régénère le fichier à chaque run, donc le patch repart à froid.
+- **Gardes** : > 1 ligne candidate ou ref absente du catalogue → erreur, exit 1,
+  aucune écriture.
+- **Options** : `--dry-run`
+
+```bash
+bun run scripts_dev/patch-recipes.ts
+bun run scripts_dev/patch-recipes.ts --dry-run
+```
+
 ### `2c-transform-ingredients.ts`
 
 Transforme les ingrédients statiques en JSON PB-ready.
@@ -444,6 +468,7 @@ bun run scripts_dev/2-transform-data.ts
 
 # Phase C — Données Hugo (peut tourner en parallèle de Phase B si users.json existe)
 bun run scripts_dev/2b-transform-recipes.ts       # nécessite pb-import/users.json
+bun run scripts_dev/patch-recipes.ts              # corrige les lignes sans identité (2e)
 bun run scripts_dev/2c-transform-ingredients.ts   # standalone
 bun run scripts_dev/2d-transform-catalog.ts       # standalone
 
@@ -489,7 +514,7 @@ bun run scripts_dev/migrate.ts \
 ```
 
 Enchaînement : preflight (env + superuser + cible adressable) → cleanup
-`--target=all` → transforms (2, 2b, 2c, 2d) → import (3) → **stop cible** →
+`--target=all` → transforms (2, 2b, **2e**, 2c, 2d) → import (3) → **stop cible** →
 `4-fix-timestamps` → **restart cible** → validate → rapport. Fail-fast : toute
 étape en échec stoppe le run, **le rapport est écrit quand même** (état atteint
 

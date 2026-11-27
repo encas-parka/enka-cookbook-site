@@ -4,7 +4,7 @@
  * Chains the pipeline (doc_migrationPb.md, phases A–D) against one
  * PocketBase target and writes a dated run report to scripts_dev/runs/:
  *
- *   preflight → cleanup → transforms (2, 2b, 2c, 2d) → import (3)
+ *   preflight → cleanup → transforms (2, 2b, 2e, 2c, 2d) → import (3)
  *   → stop PB → 4-fix-timestamps → start PB → validate → run report
  *
  * Fail-fast: a failing step stops the chain, the report is written anyway
@@ -741,7 +741,7 @@ function printHelp(): void {
   console.log(
     `migrate.ts — full Appwrite → PocketBase migration pipeline + run report
 
-Chains: preflight → cleanup --target=all → transforms (2, 2b, 2c, 2d) →
+Chains: preflight → cleanup --target=all → transforms (2, 2b, 2e, 2c, 2d) →
 import (3) → stop PB → 4-fix-timestamps → start PB → validate → report.
 Fail-fast: a failing step stops the run, the report is written anyway,
 exit code is 0 (VERT) only when every step passed and validate is green.
@@ -913,6 +913,7 @@ async function main(): Promise<number> {
     const transformSteps: [string, string][] = [
       ["2-transform-data", "2-transform-data.ts"],
       ["2b-transform-recipes", "2b-transform-recipes.ts"],
+      ["2e-patch-recipes", "patch-recipes.ts"],
       ["2c-transform-ingredients", "2c-transform-ingredients.ts"],
       ["2d-transform-catalog", "2d-transform-catalog.ts"],
     ];

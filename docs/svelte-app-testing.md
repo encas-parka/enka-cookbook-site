@@ -233,10 +233,11 @@ pas pour la présentation pure.
   (`.tabs`, une notice) plutôt que le titre/contenu quand la page peut s'ouvrir
   en édition. TipTap (`MarkdownEditorAdvanced`) monte correctement en jsdom : ne
   pas le mocker préventivement.
-- **Pièges de page** : `LeftPanel` portale son drawer quand
-  `globalState.isDesktop` est faux — monter la session en desktop pour que les
-  filtres soient dans la cible montée (sinon les requêtes DOM sur la sidebar
-  échouent) ; `EventEditPage` arme son édition via `startEditing()` — attendre
+- **Pièges de page** : en mobile, `LeftPanel` ne rend les filtres que dans son
+  `Drawer` et seulement quand celui-ci est ouvert (le contenu reste dans la
+  cible montée, sans portail) — monter la session en desktop pour que la
+  sidebar soit dans le DOM sans ouvrir le drawer (sinon les requêtes DOM sur
+  les filtres échouent) ; `EventEditPage` arme son édition via `startEditing()` — attendre
   le mode édition (bouton Enregistrer rendu) puis l'état dirty (bouton actif)
   avant de saisir, une saisie précoce est perdue.
 - **Remontée `$bindable`** : `mount()` n'écrit pas en retour les réassignations

@@ -816,15 +816,16 @@
         disabled={isBusy}
       >
         <XCircle size={18} class="mr-1" />
-        <span class="hidden sm:flex">Annuler</span>
+        <span>Annuler</span>
       </button>
     {/if}
     <button
-      class="btn btn-circle btn-primary btn-sm"
+      class="btn btn-primary btn-sm"
       onclick={handleExportRecipes}
-      title="Exporter les recettes en Markdown"
+      aria-label="Exporter les recettes en Markdown"
     >
       <Download size={18} />
+      <span>Exporter</span>
     </button>
     <button
       class="btn btn-accent btn-sm"
@@ -837,7 +838,7 @@
       {:else}
         <Save size={18} class="mr-1" />
       {/if}
-      <span class="hidden font-bold sm:flex">Enregistrer</span>
+      <span class="font-bold">Enregistrer</span>
     </button>
   </div>
 {/snippet}
@@ -1220,20 +1221,6 @@
         </PageContent>
       </div>
     </div>
-  {/if}
-
-  <!-- Bouton flottant Enregistrer (mobile uniquement) -->
-  {#if (isDirty || isEditing) && !isBusy}
-    <button
-      class="btn btn-accent btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
-        'hidden'}"
-      onclick={handleSave}
-      disabled={!isDirty || !canEdit}
-      data-action="save"
-    >
-      <Save class="mr-1 size-4" />
-      Enregistrer
-    </button>
   {/if}
 </div>
 

@@ -33,10 +33,6 @@ vi.mock("$lib/stores/EventsStore.svelte", async () => {
   });
 });
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
-
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
   globalState: {
     userId: "t13user0000000001",
@@ -79,6 +75,7 @@ import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { navigate } from "$lib/router";
 import { toastStub } from "$lib/test/toast-stub";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import {
   TEAMDOC_CONTENT_MAX_LENGTH,
   formatTeamdocCount,
@@ -161,9 +158,9 @@ describe("EventDocumentCreatePage — gate d'édition RSVP", () => {
     ) as HTMLInputElement;
     setInputValue(titleInput, "Doc créé en test");
 
-    const createButton = Array.from(target.querySelectorAll("button")).find(
-      (button) => button.textContent?.trim() === "Créer",
-    );
+    const createButton = Array.from(
+      mountNavActionsProbe().querySelectorAll("button"),
+    ).find((button) => button.textContent?.trim() === "Créer");
     expect(createButton).toBeDefined();
     createButton!.click();
 
@@ -200,9 +197,10 @@ describe("EventDocumentCreatePage — gate d'édition RSVP", () => {
     ) as HTMLInputElement;
     setInputValue(titleInput, "Doc trop long");
 
-    const createButton = Array.from(target.querySelectorAll("button")).find(
-      (button) => button.textContent?.trim() === "Créer",
-    ) as HTMLButtonElement | undefined;
+    const createButton = Array.from(
+      mountNavActionsProbe().querySelectorAll("button"),
+    ).find((button) => button.textContent?.trim() === "Créer") as
+      HTMLButtonElement | undefined;
     expect(createButton?.disabled).toBe(false);
 
     pastePlainText(

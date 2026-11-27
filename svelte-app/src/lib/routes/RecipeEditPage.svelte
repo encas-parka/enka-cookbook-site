@@ -651,7 +651,7 @@
       class="btn btn-soft btn-secondary btn-sm"
     >
       <Copy class="h-4 w-4" />
-      <span class="hidden sm:inline">Créer une version alternative</span>
+      <span>Nouvelle version</span>
     </button>
 
     <!-- Save button -->
@@ -665,9 +665,7 @@
       {:else}
         <Save class="h-4 w-4" />
       {/if}
-      <span class="hidden sm:inline"
-        >{isSaving ? "Sauvegarde..." : "Sauvegarder"}</span
-      >
+      <span>{isSaving ? "Sauvegarde..." : "Sauvegarder"}</span>
     </button>
   </div>
 {/snippet}
@@ -782,19 +780,6 @@
             {isDeleting ? "Suppression..." : "Supprimer la recette"}
           </button>
         </div>
-      {/if}
-
-      <!-- Bouton flottant Sauvegarder (mobile uniquement) -->
-      {#if isDirty && !isSaving}
-        <button
-          class="btn btn-accent btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
-            'hidden'}"
-          onclick={save}
-          disabled={!canEdit || isSaving || !isDirty}
-        >
-          <Save class="mr-1 size-4" />
-          Sauvegarder
-        </button>
       {/if}
     </div>
   {:else}

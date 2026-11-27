@@ -68,10 +68,6 @@ vi.mock("$lib/stores/EventsStore.svelte", async () => {
   });
 });
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
-
 vi.mock("$lib/stores/StatusBarStore.svelte", () => ({
   statusBarStore: { setLockStatus: vi.fn(), clearLockStatus: vi.fn() },
 }));
@@ -106,6 +102,7 @@ import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
 import { makeTeamdocsRecord } from "$lib/stores/__tests__/harness/fixtures";
 import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
 import { locksControl, deferred, makeLock } from "./harness/locks-control";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import EventDocumentEditPage from "../EventDocumentEditPage.svelte";
 
 const mine = () => makeLock(RESOURCE_ID, USER_ID, "Aline");
@@ -181,10 +178,11 @@ describe("EventDocumentEditPage — cycle de vie verrou + autosave (rouges T2)",
       300,
       flushSync,
     );
+    const actions = mountNavActionsProbe();
     makeDirty(target);
     await waitForCondition(
-      () => queryButton(target, "Enregistrer") !== null,
-      "formulaire dirty (bouton flottant)",
+      () => queryButton(actions, "Enregistrer") !== null,
+      "formulaire dirty (snippet d'actions)",
       300,
       flushSync,
     );

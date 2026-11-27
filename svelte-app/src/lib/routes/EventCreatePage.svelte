@@ -309,7 +309,7 @@
       {:else}
         <Save size={18} class="mr-1" />
       {/if}
-      <span class="hidden font-bold sm:inline">Créer</span>
+      <span class="font-bold">Créer</span>
     </button>
   </div>
 {/snippet}
@@ -556,18 +556,5 @@
         </PageContent>
       </div>
     </div>
-  {/if}
-
-  <!-- Bouton flottant Créer (mobile uniquement) -->
-  {#if hasData && !isBusy}
-    <button
-      class="btn btn-accent btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
-        'hidden'}"
-      onclick={handleSave}
-      disabled={isBusy || !hasData}
-    >
-      <Save class="mr-1 size-4" />
-      Créer
-    </button>
   {/if}
 </div>

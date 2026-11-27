@@ -70,10 +70,6 @@ vi.mock("$lib/stores/TeamsStore.svelte", () => ({
   teamsStore: { teams: [] },
 }));
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
-
 vi.mock("$lib/services/pb-users", () => ({
   lookupUserByEmail: vi.fn(),
   resolveUserNames: vi.fn(async () => new Map()),
@@ -95,6 +91,7 @@ import {
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { globalStateStub } from "$lib/test/global-state-stub.svelte";
 import { makeRecipeRecord } from "$lib/stores/__tests__/harness/fixtures";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import RecipeCreatePage from "../RecipeCreatePage.svelte";
 
 const SOURCE_ID = "source000000001";
@@ -171,7 +168,8 @@ async function saveAndReadPayload(target: HTMLElement): Promise<any> {
   if (!title) throw new Error("Champ titre introuvable");
   setInputValue(title, "Tarte aux pommes maison");
 
-  getByText(target, "button", "Créer la recette").click();
+  const actions = mountNavActionsProbe();
+  getByText(actions, "button", "Créer la recette").click();
 
   await waitForCondition(
     () => recipeStoreMock.createRecipe.mock.calls.length > 0,

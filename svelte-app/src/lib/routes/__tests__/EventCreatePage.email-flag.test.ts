@@ -71,10 +71,6 @@ vi.mock("$lib/stores/TeamsStore.svelte", () => ({
   },
 }));
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
-
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
   globalState: {
     userId: h.ORGANIZER,
@@ -108,6 +104,7 @@ import {
   setInputValue,
 } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import { toastStub } from "$lib/test/toast-stub";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import EventCreatePage from "../EventCreatePage.svelte";
@@ -148,7 +145,8 @@ async function submit(target: HTMLElement) {
   proposition.click();
   flushSync();
 
-  clickButton(target, "Créer");
+  // Le bouton de soumission vit dans le snippet navActions : la sonde le rend.
+  clickButton(mountNavActionsProbe(), "Créer");
 
   await waitForCondition(
     () => vi.mocked(eventsStore.createEventWithTeams).mock.calls.length > 0,

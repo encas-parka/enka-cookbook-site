@@ -390,11 +390,7 @@
     >
       <Save class="h-4 w-4" />
 
-      {isSaving
-        ? "Sauvegarde..."
-        : globalState.isMobile
-          ? ""
-          : "Créer la recette"}
+      {isSaving ? "Sauvegarde..." : "Créer la recette"}
     </button>
   </div>
 {/snippet}
@@ -402,7 +398,10 @@
 <!-- TEMPLATE -->
 <!-- ============================================================================ -->
 
-<div class="max-w-9xl container mx-auto p-4 pb-20" in:fade>
+<div
+  class="max-w-9xl container mx-auto p-4 pb-[calc(5rem+var(--dock-h))]"
+  in:fade
+>
   <PageBack label={backLabel} go={goBack} disabled={isSaving} />
 
   {#if createForEvent && eventContext}
@@ -446,19 +445,6 @@
         isAuthor={true}
         showEvents={false}
       />
-
-      <!-- Bouton flottant Créer (mobile uniquement) -->
-      {#if isDirty && !isSaving}
-        <button
-          class="btn btn-primary btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
-            'hidden'}"
-          onclick={save}
-          disabled={isSaving || !isDirty || !duplicationReady}
-        >
-          <Save class="mr-1 size-4" />
-          Créer la recette
-        </button>
-      {/if}
     </div>
   {/if}
 </div>

@@ -460,11 +460,12 @@
 {#snippet navActions()}
   <div class="flex items-center gap-2">
     <button
-      class="btn btn-circle btn-primary btn-sm"
+      class="btn btn-primary btn-sm"
       onclick={handleExport}
-      title="Exporter le document"
+      aria-label="Exporter le document"
     >
       <Download size={18} />
+      <span>Exporter</span>
     </button>
     {#if isDirty}
       <!-- Save button -->
@@ -478,7 +479,7 @@
         {:else}
           <Save class="h-4 w-4" />
         {/if}
-        <span class="hidden sm:inline">Enregistrer</span>
+        <span>Enregistrer</span>
       </button>
     {/if}
   </div>
@@ -641,19 +642,6 @@
   }}
   message="Vous avez des modifications non sauvegardées. Voulez-vous quitter sans sauvegarder ?"
 />
-
-<!-- Bouton flottant Enregistrer (mobile uniquement) -->
-{#if isDirty && !isSaving}
-  <button
-    class="btn btn-primary btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
-      'hidden'}"
-    onclick={handleSave}
-    disabled={!canEdit || !isValid || isSaving}
-  >
-    <Save class="mr-1 size-4" />
-    Enregistrer
-  </button>
-{/if}
 
 <style>
   /* Assurer que le dropdown du heading est bien au-dessus */

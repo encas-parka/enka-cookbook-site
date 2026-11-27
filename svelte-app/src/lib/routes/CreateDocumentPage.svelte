@@ -1,7 +1,6 @@
 <script lang="ts">
   import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import {
@@ -218,7 +217,7 @@
       {:else}
         <Save class="h-4 w-4" />
       {/if}
-      <span class="hidden sm:inline">Créer</span>
+      <span>Créer</span>
     </button>
   </div>
 {/snippet}
@@ -296,19 +295,6 @@
           </label>
         </div>
       </fieldset>
-
-      <!-- Bouton flottant Créer (mobile uniquement) -->
-      {#if hasUnsavedChanges && !isSaving}
-        <button
-          class="btn btn-primary btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
-            'hidden'}"
-          onclick={handleCreate}
-          disabled={!canEdit || !isValid || isSaving}
-        >
-          <Save class="mr-1 size-4" />
-          Créer
-        </button>
-      {/if}
     </div>
   </PageContent>
 </div>

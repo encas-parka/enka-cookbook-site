@@ -59,10 +59,6 @@ vi.mock("$lib/stores/RecipesStore.svelte", () => ({
   },
 }));
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
-
 vi.mock("$lib/stores/StatusBarStore.svelte", () => ({
   statusBarStore: { setLockStatus: vi.fn(), clearLockStatus: vi.fn() },
 }));
@@ -93,6 +89,7 @@ import { makeEvent } from "$lib/stores/__tests__/harness/fixtures";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import EventEditPage from "../EventEditPage.svelte";
 
 const MEAL = {
@@ -120,7 +117,10 @@ async function seedEvent(createdBy: string): Promise<void> {
   await waitForTick(3);
 }
 
-async function mountPage(): Promise<HTMLElement> {
+async function mountPage(): Promise<{
+  target: HTMLElement;
+  actions: HTMLElement;
+}> {
   const target = mountSvelte(EventEditPage);
   await waitForCondition(
     () => target.textContent?.includes("Fête du village") === true,
@@ -128,7 +128,7 @@ async function mountPage(): Promise<HTMLElement> {
     400,
     flushSync,
   );
-  return target;
+  return { target, actions: mountNavActionsProbe() };
 }
 
 /** Le bouton qui porte le titre — seule porte d'entrée en édition. */
@@ -140,9 +140,9 @@ function titleButton(target: HTMLElement): HTMLButtonElement {
   return button;
 }
 
-/** Le bouton d'enregistrement de la barre ou, sur mobile, le flottant. */
-function saveButton(target: HTMLElement): HTMLButtonElement | null {
-  return target.querySelector<HTMLButtonElement>('button[data-action="save"]');
+/** Le bouton d'enregistrement du snippet d'actions (le sticky n'existe plus). */
+function saveButton(actions: HTMLElement): HTMLButtonElement | null {
+  return actions.querySelector<HTMLButtonElement>('button[data-action="save"]');
 }
 
 /** Le champ d'édition du titre, nommé pour l'accessibilité. */
@@ -168,7 +168,13 @@ describe("EventEditPage — parcours d'édition", () => {
 
   it("un invité non confirmé ouvre en lecture : aucun geste d'écriture, aucun verrou", async () => {
     await seedEvent(OTHER_USER);
-    const target = await mountPage();
+    const { target, actions } = await mountPage();
+
+    // Le snippet est la seule source des actions : plus de doublon dans le corps.
+    expect(target.querySelector('button[data-action="save"]')).toBeNull();
+    expect(actions.textContent).toContain("Exporter");
+    expect(actions.textContent).toContain("Enregistrer");
+    expect(saveButton(actions)?.disabled).toBe(true);
 
     const title = titleButton(target);
     expect(title.disabled).toBe(true);
@@ -190,7 +196,7 @@ describe("EventEditPage — parcours d'édition", () => {
 
   it("un éditeur prend le verrou, renomme et enregistre : serveur, store et page concordent", async () => {
     await seedEvent(USER_ID);
-    const target = await mountPage();
+    const { target, actions } = await mountPage();
 
     const title = titleButton(target);
     await waitForCondition(
@@ -211,7 +217,7 @@ describe("EventEditPage — parcours d'édition", () => {
     // mode édition avant de saisir, sinon le handler de saisie se retire
     // pendant l'acquisition en vol.
     await waitForCondition(
-      () => saveButton(target) !== null,
+      () => actions.textContent?.includes("Annuler") === true,
       "mode édition actif",
       400,
       flushSync,
@@ -226,7 +232,7 @@ describe("EventEditPage — parcours d'édition", () => {
 
     setInputValue(nameInput, "Fête du hameau");
 
-    const save = saveButton(target);
+    const save = saveButton(actions);
     if (!save) throw new Error("Bouton Enregistrer introuvable");
     await waitForCondition(
       () => save.disabled === false,

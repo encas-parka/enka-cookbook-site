@@ -157,7 +157,7 @@
     {:else}
       <Save class="h-4 w-4" />
     {/if}
-    <span class="hidden sm:inline">Créer</span>
+    <span>Créer</span>
   </button>
 {/snippet}
 
@@ -230,19 +230,6 @@
       </fieldset>
     </div>
   </PageContent>
-
-  <!-- Bouton flottant Créer (mobile uniquement) -->
-  {#if hasUnsavedChanges && !isSaving}
-    <button
-      class="btn btn-primary btn-sm sticky bottom-2 shadow-lg {!globalState.isMobile &&
-        'hidden'}"
-      onclick={handleCreate}
-      disabled={!canEditEvent || !isValid || isSaving}
-    >
-      <Save class="mr-1 size-4" />
-      Créer
-    </button>
-  {/if}
 </div>
 
 <style>

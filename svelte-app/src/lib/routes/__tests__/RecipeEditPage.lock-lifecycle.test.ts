@@ -127,10 +127,6 @@ vi.mock("$lib/stores/RecipeRevisionsStore.svelte", () => ({
   recipeRevisionsStore: { invalidate: vi.fn() },
 }));
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
-
 vi.mock("$lib/stores/StatusBarStore.svelte", () => ({
   statusBarStore: { setLockStatus: vi.fn(), clearLockStatus: vi.fn() },
 }));
@@ -194,6 +190,7 @@ import { RecordWriteDeniedError } from "$lib/db-sync/pb-collection";
 import { ResourceLockedError } from "$lib/services/pb-locks";
 import { navigateTo } from "$lib/router";
 import { locksControl, deferred, makeLock } from "./harness/locks-control";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import RecipeEditPage from "../RecipeEditPage.svelte";
 
 const mine = () => makeLock(RESOURCE_ID, USER_ID, "Aline");
@@ -243,15 +240,19 @@ async function mountReady(): Promise<HTMLElement> {
     300,
     flushSync,
   );
+  navActions = mountNavActionsProbe();
   return target;
 }
+
+/** Conteneur du snippet d'actions, monté par `mountReady`. */
+let navActions: HTMLElement;
 
 /** Clique le bouton de sauvegarde (le formulaire doit déjà être dirty). */
 async function clickSave(target: HTMLElement): Promise<void> {
   let saveButton: HTMLButtonElement | null = null;
   await waitForCondition(
     () => {
-      saveButton = queryButton(target, "Sauvegarder");
+      saveButton = queryButton(navActions, "Sauvegarder");
       return saveButton !== null && !saveButton.disabled;
     },
     "bouton Sauvegarder actif",
@@ -613,7 +614,7 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
     probe!.click();
     flushSync();
 
-    const saveButton = queryButton(target, "Sauvegarder");
+    const saveButton = queryButton(navActions, "Sauvegarder");
     expect(saveButton).not.toBeNull();
     expect(saveButton!.disabled).toBe(false);
 
@@ -708,11 +709,13 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
 
   it("une modification d'event seule rend le formulaire dirty (Save actif)", async () => {
     const target = await mountReady();
-    expect(queryButton(target, "Sauvegarder")).toBeNull();
+    const before = queryButton(navActions, "Sauvegarder");
+    expect(before).not.toBeNull();
+    expect(before!.disabled).toBe(true);
 
     clickLinkButton(target);
 
-    const save = queryButton(target, "Sauvegarder");
+    const save = queryButton(navActions, "Sauvegarder");
     expect(save).not.toBeNull();
     expect(save!.disabled).toBe(false);
   });
@@ -807,7 +810,7 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
     expect(navigateTo).not.toHaveBeenCalled();
     // Le brouillon n'est pas perdu : la sonde reste éditable et le save actif.
     expect(queryProbeButton(target)?.disabled).toBe(false);
-    expect(queryButton(target, "Sauvegarder")?.disabled).toBe(false);
+    expect(queryButton(navActions, "Sauvegarder")?.disabled).toBe(false);
   });
 
   it("save : le payload porte eventIds et permissionWrite du brouillon", async () => {

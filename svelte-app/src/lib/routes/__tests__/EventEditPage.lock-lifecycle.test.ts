@@ -91,10 +91,6 @@ vi.mock("$lib/stores/RecipesStore.svelte", () => ({
   },
 }));
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
-
 vi.mock("$lib/stores/StatusBarStore.svelte", () => ({
   statusBarStore: { setLockStatus: vi.fn(), clearLockStatus: vi.fn() },
 }));
@@ -131,6 +127,7 @@ import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { routeState } from "./harness/reactive-route.svelte";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import {
   locksControl,
   deferred,
@@ -168,8 +165,12 @@ async function mountPage(): Promise<HTMLElement> {
     400,
     flushSync,
   );
+  navActions = mountNavActionsProbe();
   return target;
 }
+
+/** Le conteneur du snippet d'actions, monté par `mountPage`. */
+let navActions: HTMLElement;
 
 function titleButton(target: HTMLElement): HTMLButtonElement {
   const button = target.querySelector<HTMLButtonElement>(
@@ -283,8 +284,9 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     setInputValue(titleInput(target), "Fête du hameau");
     await waitForCondition(
       () =>
-        target.querySelector<HTMLButtonElement>('button[data-action="save"]')
-          ?.disabled === false,
+        navActions.querySelector<HTMLButtonElement>(
+          'button[data-action="save"]',
+        )?.disabled === false,
       "état dirty",
       400,
       flushSync,

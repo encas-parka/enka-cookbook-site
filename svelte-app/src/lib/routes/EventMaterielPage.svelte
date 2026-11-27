@@ -43,6 +43,7 @@
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
+  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
   import type { ActiveFilter } from "$lib/components/ui/ActiveFilterChips.svelte";
   import type {
@@ -465,38 +466,47 @@
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    <div class="dropdown dropdown-end">
-      <div
-        class="btn btn-circle btn-primary btn-sm"
-        tabindex="0"
-        role="button"
-        title="Exporter"
-      >
+    <ActionMenu
+      label="Exporter le matériel"
+      triggerClass="btn btn-primary btn-sm"
+      menuClass="w-48"
+    >
+      {#snippet trigger()}
         <Download size={18} />
-      </div>
-      <ul
-        class="menu dropdown-content rounded-box bg-base-100 z-10 w-48 p-2 shadow-lg"
-      >
+        <span>Exporter</span>
+      {/snippet}
+      {#snippet items(close)}
         <li>
-          <button onclick={handleExportMarkdown}>
+          <button
+            onclick={() => {
+              close();
+              handleExportMarkdown();
+            }}
+          >
             <Download class="size-4" />
             Texte
           </button>
         </li>
         <li>
-          <button onclick={handleExportCsv}>
+          <button
+            onclick={() => {
+              close();
+              handleExportCsv();
+            }}
+          >
             <Download class="size-4" />
             Excel / Calc
           </button>
         </li>
-      </ul>
-    </div>
+      {/snippet}
+    </ActionMenu>
     <button
-      class="btn btn-circle btn-primary btn-sm"
+      class="btn btn-primary btn-sm"
       onclick={() => (printModalOpen = true)}
-      title="Imprimer la liste"
+      aria-label="Imprimer la liste"
     >
       <Printer size={18} />
+      <span>Imprimer</span>
     </button>
   </div>
 {/snippet}

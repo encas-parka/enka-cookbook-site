@@ -38,6 +38,7 @@
   import WhoBatchEditModal from "$lib/components/eventProducts/WhoBatchEditModal.svelte";
   import EventStats from "$lib/components/EventStats.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
+  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { globalState, hoverHelp } from "$lib/stores/GlobalState.svelte";
@@ -353,38 +354,47 @@
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    <div class="dropdown dropdown-end">
-      <div
-        class="btn btn-circle btn-primary btn-sm"
-        tabindex="0"
-        role="button"
-        title="Exporter"
-      >
+    <ActionMenu
+      label="Exporter les produits"
+      triggerClass="btn btn-primary btn-sm"
+      menuClass="w-48"
+    >
+      {#snippet trigger()}
         <Download size={18} />
-      </div>
-      <ul
-        class="menu dropdown-content rounded-box bg-base-100 z-10 w-48 p-2 shadow-lg"
-      >
+        <span>Exporter</span>
+      {/snippet}
+      {#snippet items(close)}
         <li>
-          <button onclick={handleExportMarkdown}>
+          <button
+            onclick={() => {
+              close();
+              handleExportMarkdown();
+            }}
+          >
             <Download class="size-4" />
             Texte
           </button>
         </li>
         <li>
-          <button onclick={handleExportCsv}>
+          <button
+            onclick={() => {
+              close();
+              handleExportCsv();
+            }}
+          >
             <Download class="size-4" />
             Excel / Calc
           </button>
         </li>
-      </ul>
-    </div>
+      {/snippet}
+    </ActionMenu>
     <button
-      class="btn btn-circle btn-primary btn-sm"
+      class="btn btn-primary btn-sm"
       onclick={() => (printModalOpen = true)}
-      title="Imprimer la liste"
+      aria-label="Imprimer la liste"
     >
       <Printer size={18} />
+      <span>Imprimer</span>
     </button>
   </div>
 {/snippet}

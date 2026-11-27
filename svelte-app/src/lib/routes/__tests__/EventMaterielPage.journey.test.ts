@@ -62,10 +62,6 @@ vi.mock("$lib/stores/MaterielStore.svelte", () => ({
   resolveMaterielWriteError: () => null,
 }));
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
-
 vi.mock("$lib/services/toast.service.svelte", async () => {
   const { mockToastService } = await import("$lib/test/toast-stub");
   return mockToastService();
@@ -88,6 +84,7 @@ import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-conditi
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb, pbDate } from "$lib/stores/__tests__/harness/stub-pb";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import {
   makeEvent,
   makeEventMaterielRecord,
@@ -635,6 +632,65 @@ describe("EventMaterielPage — parcours de page", () => {
       "filtre lieu absent appliqué",
       400,
       flushSync,
+    );
+  });
+
+  it("la barre expose l'export et l'impression avec leurs libellés, et le menu ferme au choix", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: HEADER_ID,
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        quantity: 3,
+      }),
+    ]);
+    const target = await mountPage();
+    const actions = mountNavActionsProbe();
+
+    // Le dropdown d'export brut a cédé la place au menu accessible.
+    expect(actions.querySelector("div.dropdown")).toBeNull();
+    const details =
+      actions.querySelector<HTMLDetailsElement>("details.dropdown");
+    const summary = actions.querySelector<HTMLElement>(
+      'summary[aria-label="Exporter le matériel"]',
+    );
+    if (!details || !summary) throw new Error("Menu d'export introuvable");
+    expect(summary.textContent?.trim()).toContain("Exporter");
+
+    // Entrées inchangées, rendues par le menu.
+    const entries = Array.from(
+      actions.querySelectorAll<HTMLButtonElement>("ul.menu button"),
+    ).map((button) => button.textContent?.trim());
+    expect(entries).toEqual(["Texte", "Excel / Calc"]);
+
+    // Choix d'une entrée : le handler d'export reçoit la main, le menu se ferme.
+    const exportSpy = vi
+      .spyOn(eventMaterielStore, "exportToMarkdown")
+      .mockReturnValue("");
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    flushSync();
+    const markdownEntry = Array.from(
+      actions.querySelectorAll<HTMLButtonElement>("ul.menu button"),
+    ).find((button) => button.textContent?.trim() === "Texte");
+    if (!markdownEntry) throw new Error("Entrée « Texte » introuvable");
+    markdownEntry.click();
+    flushSync();
+    expect(exportSpy).toHaveBeenCalledTimes(1);
+    expect(details.open).toBe(false);
+    exportSpy.mockRestore();
+
+    // « Imprimer » : libellé visible et nom accessible, handler inchangé.
+    const print = actions.querySelector<HTMLButtonElement>(
+      'button[aria-label="Imprimer la liste"]',
+    );
+    if (!print) throw new Error("Bouton d'impression introuvable");
+    expect(print.textContent?.trim()).toContain("Imprimer");
+    print.click();
+    flushSync();
+    expect(target.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Imprimer la liste de matériel",
     );
   });
 });

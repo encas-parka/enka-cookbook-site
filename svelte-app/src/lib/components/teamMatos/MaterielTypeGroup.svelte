@@ -69,7 +69,7 @@
   <span class="{getMaterielTypeBgClass(type)} rounded-lg p-1.5">
     <Icon class="{getMaterielTypeColorClass(type)} size-4" />
   </span>
-  {label ?? getMaterielTypeConfig(type).label}
+  <span>{label ?? getMaterielTypeConfig(type).label}</span>
   {#if count !== undefined}
     <span class="badge badge-sm tabular-nums {countBadgeClass}">{count}</span>
   {/if}
@@ -83,9 +83,7 @@
   {/if}
 {/snippet}
 
-<div
-  class="border-base-300 bg-base-200 h-fit min-w-0 flex-1 rounded-lg border sm:min-w-sm"
->
+<div class="border-base-300 bg-base-200 h-fit flex-1 rounded-lg border">
   {#if interactive}
     <button
       class="flex w-full items-center gap-2 p-3 text-left text-base font-semibold"

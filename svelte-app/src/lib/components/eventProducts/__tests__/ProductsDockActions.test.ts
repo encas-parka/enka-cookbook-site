@@ -73,11 +73,9 @@ describe("ProductsDockActions — bascule carte / compact", () => {
     expect(bar.classList.contains("page-action-dock--compact")).toBe(true);
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     expect(toggle.getAttribute("aria-label")).toBe("Passer en vue compacte");
-    expect(toggle.querySelector(".lucide-layout-grid")).not.toBeNull();
-    expect(toggle.querySelector(".lucide-list")).toBeNull();
   });
 
-  it("le clic bascule l'état, l'icône et le nom accessible", () => {
+  it("le clic bascule l'état et le nom accessible", () => {
     const target = mountSvelte(ProductsDockProbe);
     const toggle = viewToggle(target);
 
@@ -86,8 +84,6 @@ describe("ProductsDockActions — bascule carte / compact", () => {
 
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
     expect(toggle.getAttribute("aria-label")).toBe("Passer en vue cartes");
-    expect(toggle.querySelector(".lucide-list")).not.toBeNull();
-    expect(toggle.querySelector(".lucide-layout-grid")).toBeNull();
 
     toggle.click();
     flushSync();

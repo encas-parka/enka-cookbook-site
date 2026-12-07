@@ -322,7 +322,8 @@ Un composant, posé au-dessus du titre de la page :
   header (≥ 1024 px) et, quand le mobile doit différer, `dockActions` pour la
   barre basse (< 1024 px, § Chrome bas). Sans `dockActions`, la barre reprend
   `actions` : une page qui ne diverge pas n'a rien à changer. Chaque surface a
-  sa source ; une action n'est câblée qu'une fois.
+  sa source ; le handler reste unique, mais un même bouton peut apparaître
+  dans les deux snippets (header et barre).
 - **Garde d'estampille aux deux surfaces.** `NavBarStore.setConfig` estampille
   la config avec le chemin courant ; `actions`, `dockActions` et `dockSearch`
   restent indisponibles tant que l'estampille diffère du chemin poussé par la
@@ -347,7 +348,8 @@ Un composant, posé au-dessus du titre de la page :
   bouton utilitaire (ou sur le `<summary>` d'un `ActionMenu` via sa prop
   `triggerAttrs`) ; seule la portée `.page-action-dock` l'interprète (§ Chrome
   bas). Le même snippet reste libellé dans le header : le marqueur décrit la
-  barre, pas l'action.
+  barre, pas l'action. Le libellé à masquer doit être un `<span>` enfant direct
+  du bouton marqué (règle `.page-action-dock [data-dock-icon] > span`).
 - Menus d'action : `ActionMenu` (§ Menus d'actions). En barre, le menu s'ouvre
   **vers le haut** — règle du conteneur de barre, pas prop de surface.
 - Spinner sur le primaire en cours (`loading loading-sm loading-spinner`).
@@ -406,9 +408,10 @@ carré de 44 px, libellé masqué au visuel, nom accessible conservé ; la règl
 vit dans la portée `.page-action-dock`, le header garde donc son libellé. Le
 déclencheur de panneau est une icône nommée **dans les deux modes de barre**
 (`bar` et `compact`), pas seulement en compact ; la variante panneau seul
-(`--panel`) garde son libellé. Effet transversal assumé : les pages en mode
-`bar` avec panneau (`EventEditPage`, `EventCreatePage`, `LoansPage`,
-`MaterielPage`) affichent elles aussi un déclencheur icône. En mode `compact`,
+(`--panel`) garde son libellé. Effet transversal assumé : toute page en mode
+`bar` avec panneau (`EventEditPage`, `EventCreatePage`, `RecipesListPage`,
+`LoansPage`, `MaterielPage`, `LoanEditPage`) affiche elle aussi un déclencheur
+icône. En mode `compact`,
 les étirements sont neutralisés : rien ne prend la largeur restante.
 `role="toolbar"` nomme la barre mais n'implémente pas la navigation aux
 flèches : les items restent tabbables dans l'ordre DOM (panneau → recherche →

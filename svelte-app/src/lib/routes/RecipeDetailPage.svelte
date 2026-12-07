@@ -2,7 +2,7 @@
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
   import type { RecipeForDisplay } from "$lib/types/recipes.types";
   import RecipeRegimeBadges from "$lib/components/recipes/RecipeRegimeBadges.svelte";
-  import { Bookmark, Printer, Users } from "@lucide/svelte";
+  import { Printer, Users } from "@lucide/svelte";
   import RecipeIngredientsList from "$lib/components/recipes/RecipeIngredientsList.svelte";
   import RecipePreparation from "$lib/components/recipes/RecipePreparation.svelte";
   import RecipeAlerts from "$lib/components/recipes/RecipeAlerts.svelte";
@@ -33,17 +33,13 @@
   } from "$lib/recipes/recipe-links";
   import { ANCHOR_SCROLL_MARGIN_PX } from "$lib/recipes/recipe-anchors";
   import { formatDateRange } from "$lib/utils/date-helpers";
-  import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
+  import FavoriteToggle from "$lib/components/recipes/FavoriteToggle.svelte";
   import EstimateBanner from "$lib/components/recipes/EstimateBanner.svelte";
   import RecipeEstimatesSection from "$lib/components/recipes/RecipeEstimatesSection.svelte";
   import { RecipeEstimatesStore } from "$lib/recipes/recipe-estimates-store.svelte";
 
   // ✅ sv-router : les params sont accessibles via route.params
   let recipeId = $derived(route.params.uuid);
-  let isFavorite = $derived(recipeId ? favoritesStore.has(recipeId) : false);
-  let favoriteLabel = $derived(
-    isFavorite ? "Retirer des favoris" : "Ajouter aux favoris",
-  );
 
   // Contexte event : la fiche ouverte depuis un event garde ses repères.
   const eventContextId = $derived(readEventContextId());
@@ -351,24 +347,10 @@
                 </h1>
 
                 {#if globalState.isAuthenticated}
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-circle btn-sm shrink-0 print:hidden"
-                    class:text-primary={isFavorite}
-                    data-role="favorite-toggle"
-                    aria-label={favoriteLabel}
-                    aria-pressed={isFavorite}
-                    title={favoriteLabel}
-                    onclick={() => {
-                      if (recipeId) void favoritesStore.toggle(recipeId);
-                    }}
-                  >
-                    <Bookmark
-                      size={20}
-                      class={isFavorite ? "fill-current" : ""}
-                      aria-hidden="true"
-                    />
-                  </button>
+                  <!-- Instance contenu : masquée sous `lg` par classe (reste
+                       dans le DOM, le test de page la cible) ; la barre
+                       mobile porte l'instance visible sous le seuil. -->
+                  <FavoriteToggle {recipeId} class="max-lg:hidden" />
                 {/if}
               </div>
 

@@ -194,6 +194,16 @@
       navBarStore.setConfig({
         title: `Documents - ${team.name}`,
         actions: navActions,
+        // Barre mobile : [Recherche] [Créer un document]. Pas de panneau sur
+        // cette page ; la ligne révélée lit le même état `searchQuery` que la
+        // barre d'actions du contenu (une seule source). Le repli sur `actions`
+        // porte la création, libellée, à droite.
+        dockSearch: {
+          placeholder: "Rechercher dans les documents…",
+          ariaLabel: "Rechercher dans les documents",
+          value: () => searchQuery,
+          onInput: (value) => (searchQuery = value),
+        },
       });
     }
   });

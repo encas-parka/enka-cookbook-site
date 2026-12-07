@@ -278,6 +278,7 @@
         onclick={() => returnForm?.exportSheet()}
         disabled={returnSaving}
         aria-label="Exporter la fiche de retour en Markdown"
+        data-dock-icon
       >
         <Download class="h-4 w-4" />
         <span>Exporter</span>
@@ -302,6 +303,7 @@
           class="btn btn-primary btn-sm"
           onclick={handleExportLoan}
           aria-label="Exporter la réservation en Markdown"
+          data-dock-icon
         >
           <Download class="h-4 w-4" />
           <span>Exporter</span>

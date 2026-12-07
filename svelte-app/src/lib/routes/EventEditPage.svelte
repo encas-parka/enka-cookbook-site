@@ -823,6 +823,7 @@
       class="btn btn-primary btn-sm"
       onclick={handleExportRecipes}
       aria-label="Exporter les recettes en Markdown"
+      data-dock-icon
     >
       <Download size={18} />
       <span>Exporter</span>

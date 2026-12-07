@@ -463,6 +463,7 @@
       class="btn btn-primary btn-sm"
       onclick={handleExport}
       aria-label="Exporter le document"
+      data-dock-icon
     >
       <Download size={18} />
       <span>Exporter</span>

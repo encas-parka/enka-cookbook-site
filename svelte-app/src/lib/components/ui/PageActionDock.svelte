@@ -184,31 +184,6 @@
     white-space: nowrap;
   }
 
-  /* Utilitaire marqué par la page (`data-dock-icon`) : carré de 44 px, libellé
-     masqué au visuel, nom accessible conservé. La portée `.page-action-dock`
-     isole la règle : le même bouton reste libellé dans le header. */
-  .page-action-dock :global([data-dock-icon]) {
-    flex: 0 0 auto;
-    width: 2.75rem;
-    padding-inline: 0;
-  }
-
-  .page-action-dock :global([data-dock-icon] > span:not(.loading)) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  /* Même contrat pour un menu marqué : son déclencheur reste un carré, même
-     dans une barre pleine largeur où les actions libellées se partagent la
-     place. */
-  .page-action-dock__actions :global(.dropdown:has(> summary[data-dock-icon])) {
-    flex: 0 0 auto;
-  }
-
   .page-action-dock__panel {
     display: flex;
     flex: 0 0 auto;
@@ -276,6 +251,33 @@
   .page-action-dock__label {
     font-size: 0.6875rem;
     line-height: 1.1;
+  }
+
+  /* Utilitaire marqué par la page (`data-dock-icon`) : carré de 44 px, libellé
+     masqué au visuel, nom accessible conservé. Placé après les règles
+     d'étirement pour les neutraliser à spécificité égale. La portée
+     `.page-action-dock` isole la règle : le même bouton reste libellé dans le
+     header. */
+  .page-action-dock :global([data-dock-icon]) {
+    flex: 0 0 auto;
+    width: 2.75rem;
+    padding-inline: 0;
+  }
+
+  .page-action-dock :global([data-dock-icon] > span:not(.loading)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Même contrat pour un menu marqué : son déclencheur reste un carré, même
+     dans une barre pleine largeur où les actions libellées se partagent la
+     place. */
+  .page-action-dock__actions :global(.dropdown:has(> summary[data-dock-icon])) {
+    flex: 0 0 auto;
   }
 
   /* Menus de la barre : ils s'ouvrent vers le haut. Le snippet peut porter un

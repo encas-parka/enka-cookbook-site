@@ -489,6 +489,17 @@
       // Une page ne pose des actions que si le snippet en rend au moins une
       // visible : la barre basse les afficherait sinon vide.
       actions: globalState.isAuthenticated ? navActions : undefined,
+      // Barre mobile : [Filtres] [Recherche] [Créer une recette]. Le
+      // déclencheur de filtres vient de `LeftPanel` ; le magnifier et la
+      // ligne révélée le même état `searchQuery` que la barre du contenu
+      // (une seule source). La création reste libellée : le primaire prend
+      // la place restante à droite, la barre garde sa pleine largeur.
+      dockSearch: {
+        placeholder: "Rechercher une recette…",
+        ariaLabel: "Rechercher une recette",
+        value: () => searchQuery,
+        onInput: updateSearchQuery,
+      },
     });
   });
 

@@ -34,6 +34,11 @@ const pendingActions = createRawSnippet(() => ({
     '<div class="flex items-center gap-2"><button type="button" class="btn" aria-label="Exporter">Exporter</button><button type="button" class="btn" aria-label="Enregistrer" disabled><span class="loading loading-spinner"></span><span>Enregistrer</span></button></div>',
 }));
 
+const markedUtility = createRawSnippet(() => ({
+  render: () =>
+    '<div class="flex items-center gap-2"><button type="button" class="btn" data-dock-icon aria-label="Exporter"><span>Exporter</span></button><button type="button" class="btn" aria-label="Enregistrer">Enregistrer</button></div>',
+}));
+
 function registerPanel(label = "Filtres") {
   const onOpen = vi.fn();
   panelTriggerStore.register({ icon: FunnelIcon, label, onOpen });
@@ -95,6 +100,77 @@ describe("PageActionDock — surfaces", () => {
     expect(buttons[0].disabled).toBe(false);
     expect(buttons[1].disabled).toBe(true);
     expect(buttons[1].querySelector(".loading.loading-spinner")).not.toBeNull();
+  });
+});
+
+describe("PageActionDock — sources", () => {
+  it("dockActions alimente la barre, sans repli sur actions", () => {
+    navBarStore.setConfig({ actions: oneAction, dockActions: twoActions });
+    const target = mountSvelte(PageActionDock, {});
+
+    expect(target.querySelector('[aria-label="Exporter"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Imprimer"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Enregistrer"]')).toBeNull();
+  });
+
+  it("sans dockActions, la barre reprend actions", () => {
+    navBarStore.setConfig({ actions: oneAction });
+    const target = mountSvelte(PageActionDock, {});
+
+    expect(target.querySelector('[aria-label="Enregistrer"]')).not.toBeNull();
+  });
+});
+
+describe("PageActionDock — mode compact", () => {
+  it("pilule ancrée à gauche, panneau en tête, nom accessible conservé", () => {
+    registerPanel("Affiche");
+    navBarStore.setConfig({ actions: twoActions, dockMode: "compact" });
+    const target = mountSvelte(PageActionDock, {});
+    const bar = toolbar(target);
+    const panel = bar.querySelector(".page-action-dock__panel");
+    const actionsRegion = bar.querySelector(".page-action-dock__actions");
+
+    expect(bar.classList.contains("page-action-dock--compact")).toBe(true);
+    expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
+    expect(panel).not.toBeNull();
+    expect(actionsRegion).not.toBeNull();
+    expect(
+      panel!.compareDocumentPosition(actionsRegion!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(panel!.querySelector("button")?.getAttribute("aria-label")).toBe(
+      "Affiche",
+    );
+  });
+
+  it("mode par défaut : pas de classe compact", () => {
+    navBarStore.setConfig({ actions: oneAction });
+    const target = mountSvelte(PageActionDock, {});
+
+    expect(
+      toolbar(target).classList.contains("page-action-dock--compact"),
+    ).toBe(false);
+  });
+});
+
+describe("PageActionDock — item utilitaire marqué", () => {
+  it("porte le marqueur, garde son nom accessible et son libellé textuel", () => {
+    navBarStore.setConfig({ actions: markedUtility });
+    const target = mountSvelte(PageActionDock, {});
+    const marked = target.querySelector<HTMLButtonElement>(
+      "button[data-dock-icon]",
+    );
+
+    expect(marked).not.toBeNull();
+    expect(marked!.getAttribute("aria-label")).toBe("Exporter");
+    // Le libellé reste dans le DOM (masqué au visuel par la portée de la
+    // barre) : le nom accessible survit à la transformation en carré.
+    expect(marked!.textContent?.trim()).toBe("Exporter");
+    expect(
+      target
+        .querySelector('[aria-label="Enregistrer"]')
+        ?.hasAttribute("data-dock-icon"),
+    ).toBe(false);
   });
 });
 

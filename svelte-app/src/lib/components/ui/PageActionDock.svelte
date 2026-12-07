@@ -17,6 +17,7 @@
    */
   const actions = $derived(navBarStore.dockActions);
   const trigger = $derived(panelTriggerStore.trigger);
+  const compact = $derived(navBarStore.dockMode === "compact");
   const panelOnly = $derived(!!trigger && !actions);
   const visible = $derived(!!trigger || !!actions);
 
@@ -35,6 +36,7 @@
   <div
     class="page-action-dock border-base-300 bg-base-100 fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t px-2 pt-2 lg:hidden print:hidden"
     class:page-action-dock--panel={panelOnly}
+    class:page-action-dock--compact={compact}
     role="toolbar"
     aria-label="Actions de la page"
   >
@@ -45,6 +47,7 @@
           bind:this={triggerButton}
           type="button"
           class="btn btn-ghost"
+          aria-label={trigger.label}
           onclick={trigger.onOpen}
         >
           <Icon class="size-5 shrink-0" />
@@ -73,6 +76,63 @@
   .page-action-dock--panel {
     inset-inline-end: auto;
     width: fit-content;
+  }
+
+  /* Pilule compacte : largeur du contenu, ancrée à gauche — jamais la barre
+     pleine largeur ni son filet supérieur. La hauteur interne (et donc
+     `--dock-h`, fixe à 4rem + zone sûre) ne bouge pas. */
+  .page-action-dock--compact {
+    inset-inline-end: auto;
+    width: fit-content;
+    border-top-width: 0;
+    border-radius: 9999px;
+    background-color: var(--color-base-100);
+    box-shadow: 0 2px 10px -2px rgb(0 0 0 / 0.25);
+  }
+
+  /* En compact, rien ne s'étire : chaque item prend sa taille de contenu. */
+  .page-action-dock--compact .page-action-dock__actions,
+  .page-action-dock--compact .page-action-dock__actions > :global(*),
+  .page-action-dock--compact .page-action-dock__actions :global(.btn),
+  .page-action-dock--compact .page-action-dock__actions :global(.dropdown) {
+    flex: 0 0 auto;
+  }
+
+  /* En compact, les items sont des icônes nommées : le libellé du déclencheur
+     de panneau est masqué au visuel, le nom accessible restant porté par
+     `aria-label`. */
+  .page-action-dock--compact .page-action-dock__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Utilitaire marqué par la page (`data-dock-icon`) : carré de 44 px, libellé
+     masqué au visuel, nom accessible conservé. La portée `.page-action-dock`
+     isole la règle : le même bouton reste libellé dans le header. */
+  .page-action-dock :global([data-dock-icon]) {
+    flex: 0 0 auto;
+    width: 2.75rem;
+    padding-inline: 0;
+  }
+
+  .page-action-dock :global([data-dock-icon] > span:not(.loading)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Même contrat pour un menu marqué : son déclencheur reste un carré, même
+     dans une barre pleine largeur où les actions libellées se partagent la
+     place. */
+  .page-action-dock__actions :global(.dropdown:has(> summary[data-dock-icon])) {
+    flex: 0 0 auto;
   }
 
   .page-action-dock__panel {

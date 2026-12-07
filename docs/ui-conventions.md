@@ -318,63 +318,148 @@ Un composant, posé au-dessus du titre de la page :
 - Le header de page porte les **actions locales** (L3) ; la navbar garde les
   actions globales et persistantes (enregistrer, exporter, imprimer). Le
   contenu porte les actions de contenu. Voir § Header de page.
-- **Un snippet, deux surfaces** : le `navActions` posé par la page est rendu
-  dans le header au-dessus de `lg` (1024 px, seuil d'`isDesktop`) et dans la
-  barre d'actions basse en dessous (§ Chrome bas). Chaque copie est masquée par
-  breakpoint ; le snippet reste la source unique, aucune action n'est câblée
-  deux fois.
-- **`actions` seulement si le snippet rend une action visible.** Une page ne
-  pose `actions` que si son snippet produirait au moins un item rendu (compte
-  authentifié, fiche chargée…). La barre se décide sur la présence du snippet,
-  pas sur son contenu : un snippet conditionnel vide monte une barre vide.
+- **Une source par surface, avec repli.** La page déclare `actions` pour le
+  header (≥ 1024 px) et, quand le mobile doit différer, `dockActions` pour la
+  barre basse (< 1024 px, § Chrome bas). Sans `dockActions`, la barre reprend
+  `actions` : une page qui ne diverge pas n'a rien à changer. Chaque surface a
+  sa source ; une action n'est câblée qu'une fois.
+- **Garde d'estampille aux deux surfaces.** `NavBarStore.setConfig` estampille
+  la config avec le chemin courant ; `actions`, `dockActions` et `dockSearch`
+  restent indisponibles tant que l'estampille diffère du chemin poussé par la
+  coquille (`setCurrentPath`). Une config périmée ne rend rien, ni dans le
+  header ni dans la barre. Le header ne lit jamais `dockActions` ; la barre
+  passe par `navBarStore.dockActions`, repli inclus.
+- **Une source seulement si elle rend une action visible.** Une page ne pose
+  `actions` (ou `dockActions`) que si son snippet produirait au moins un item
+  rendu (compte authentifié, fiche chargée…). La barre se décide sur la
+  présence de la source, pas sur son contenu : un snippet conditionnel vide
+  monte une barre vide.
 - Ordre stable : panneau contextuel s'il existe, puis actions
   contextuelles/export à gauche, action primaire à droite.
-- Libellés **courts et toujours visibles**, en header comme en barre (icône +
-  texte). Le motif `hidden sm:inline` sur un libellé d'action est retiré ; le
-  header étant masqué sous `lg`, un libellé toujours visible ne le dégrade pas.
-  Un tooltip ne remplace pas un libellé.
-- **Un bouton icône seule porte toujours un `aria-label` nominatif** ; l'aide
-  visuelle est le tooltip daisyUI (invariant 11), jamais un `title` natif seul.
-- Menus d'export : `ActionMenu` (§ Menus d'actions). En barre, le menu s'ouvre
+- **Libellé visible pour les actions qui engagent** : créer, enregistrer,
+  valider, dupliquer, annuler. En header comme en barre, elles gardent icône +
+  texte.
+- **Icône seule nommée pour les utilitaires et les déclencheurs de panneau** :
+  exporter, imprimer, bascule de vue, favori, « Plus d'actions ». Le nom
+  accessible (`aria-label` nominatif) est obligatoire ; un tooltip ne le
+  remplace pas. Une bascule porte en plus `aria-pressed`.
+- **Le marqueur `data-dock-icon` porte la distinction.** La page le pose sur le
+  bouton utilitaire (ou sur le `<summary>` d'un `ActionMenu` via sa prop
+  `triggerAttrs`) ; seule la portée `.page-action-dock` l'interprète (§ Chrome
+  bas). Le même snippet reste libellé dans le header : le marqueur décrit la
+  barre, pas l'action.
+- Menus d'action : `ActionMenu` (§ Menus d'actions). En barre, le menu s'ouvre
   **vers le haut** — règle du conteneur de barre, pas prop de surface.
 - Spinner sur le primaire en cours (`loading loading-sm loading-spinner`).
-- Cibles tactiles : ≥ 24 px CSS (plancher WCAG 2.2 AA), 44 px visés,
-  `gap-2` minimum entre cibles adjacentes.
+- Cibles tactiles : ≥ 24 px CSS (plancher WCAG 2.2 AA), 44 px visés ; les items
+  marqués de la barre sont des carrés de 44 px. `gap-2` minimum entre cibles
+  adjacentes.
 
 ## Responsive
 
-- **Bascule du chrome à `lg` (1024 px)** : au-dessus, le header porte les
-  actions de page ; en dessous, la barre d'actions basse les reprend. C'est le
-  seuil du panneau latéral (`globalState.isDesktop`, aside ↔ drawer) : un seul
-  seuil pour le chrome, sans zone morte où le drawer existerait sans
-  déclencheur. Le menu utilisateur reste dans le header à toutes les largeurs.
-  La bascule est une affaire de classes CSS (`lg:flex` / `lg:hidden`), pas de
-  `globalState.isMobile` — réservé aux comportements, jamais au placement.
+- **Bascule du chrome à `lg` (1024 px)** : au-dessus, le header porte
+  `actions` ; en dessous, la barre basse rend `dockActions` (ou `actions` par
+  repli, § Actions navbar). C'est le seuil du panneau latéral
+  (`globalState.isDesktop`, aside ↔ drawer) : un seul seuil pour le chrome,
+  sans zone morte où le drawer existerait sans déclencheur. Le menu utilisateur
+  reste dans le header à toutes les largeurs. La bascule est une affaire de
+  classes CSS (`lg:flex` / `lg:hidden`), pas de `globalState.isMobile` —
+  réservé aux comportements, jamais au placement.
 - **La barre d'actions basse est une surface de chrome autorisée** : un geste
-  peut entrer par elle (action de navbar, déclencheur de panneau), pas
-  seulement par le contenu. Hors actions, la densité du header mobile reste
-  figée : un nouveau geste passe par le contenu (bouton `PageBack` dans la
-  rangée du titre, CTA dans la page).
+  peut entrer par elle — action de navbar, déclencheur de panneau, recherche,
+  bascule de vue, favori, overflow. Hors ces gestes, la densité du header
+  mobile reste figée : un nouveau geste passe par le contenu (bouton `PageBack`
+  dans la rangée du titre, CTA dans la page).
 - Le dropdown contextuel central (onglets event, section matos) est un
   sélecteur de section, pas un geste de retour.
 
 ## Chrome bas (barre d'actions mobile)
 
-Sous `lg` (1024 px), la barre reprend les actions de la navbar et le
-déclencheur de panneau. Elle est montée par la coquille
+Sous `lg` (1024 px), la barre rend les actions de la navbar et le déclencheur
+de panneau. Elle est montée par la coquille
 ([`PageActionDock`](../svelte-app/src/lib/components/ui/PageActionDock.svelte)),
 **sœur** du conteneur de contenu : jamais dans le header, qui est transformé et
 masqué au scroll (un descendant `fixed` y serait positionné relativement).
 
-**Ce que la barre rend.** Aucune source → rien ; panneau seul → déclencheur
-compact à gauche (un item unique pleine largeur se lirait comme un CTA) ;
-action(s) seule(s) → barre pleine largeur (une action remplit, plusieurs se
-partagent des items égaux) ; panneau + actions → panneau à gauche, séparé par
-un filet, puis les actions. Les `.btn` du snippet sont normalisés en colonne
-icône + libellé, cible ≥ 44 px. Le déclencheur porte toujours son nom
-accessible ; le focus revient au déclencheur à la fermeture du panneau.
+**Contrat de config.** `NavBarStore` porte quatre clés lues par la barre :
+`actions` (header), `dockActions` (barre, repli `?? actions`), `dockMode`
+(`"bar"` par défaut, ou `"compact"`) et `dockSearch` (slot de recherche).
+`actions`, `dockActions` et `dockSearch` passent par la même garde d'estampille
+de chemin (§ Actions navbar) ; `dockMode` est un simple défaut de page ; le
+header ne lit que `actions`. La page compose le contenu ; la barre le
+positionne.
+
+**Ce que la barre rend.** Aucune source (ni panneau, ni recherche, ni action) →
+rien. Sinon, dans l'ordre : déclencheur de panneau, magnifier si `dockSearch`,
+puis le snippet `dockActions`. En mode `bar` (défaut), la barre est pleine
+largeur, ses items libellés se partagent la place et le primaire reste à
+droite. En mode `compact`, une pilule `fit-content` s'ancre à gauche, le
+déclencheur en tête, sans chrome pleine largeur ni filet supérieur : c'est le
+mode des pages à dominante utilitaire (Produits, Matériel, Affiches,
+Recettes d'événement). Panneau seul (sans action ni recherche)
+→ déclencheur compact à gauche, libellé visible : c'est sa seule matière, un
+item unique pleine largeur se lirait comme un CTA.
+
+**Hiérarchie des items.** Les `.btn` du snippet sont normalisés en colonne
+icône + libellé, cible ≥ 44 px. Un item marqué `data-dock-icon` devient un
+carré de 44 px, libellé masqué au visuel, nom accessible conservé ; la règle
+vit dans la portée `.page-action-dock`, le header garde donc son libellé. Le
+déclencheur de panneau est une icône nommée **dans les deux modes de barre**
+(`bar` et `compact`), pas seulement en compact ; la variante panneau seul
+(`--panel`) garde son libellé. Effet transversal assumé : les pages en mode
+`bar` avec panneau (`EventEditPage`, `EventCreatePage`, `LoansPage`,
+`MaterielPage`) affichent elles aussi un déclencheur icône. En mode `compact`,
+les étirements sont neutralisés : rien ne prend la largeur restante.
 `role="toolbar"` nomme la barre mais n'implémente pas la navigation aux
-flèches : les items restent tabbables dans l'ordre DOM (panneau → actions).
+flèches : les items restent tabbables dans l'ordre DOM (panneau → recherche →
+actions).
+
+**Menu d'overflow.** La barre ne fournit pas de primitive d'overflow : la page
+compose son `ActionMenu` (`label="Plus d'actions"`) **dans `dockActions`**, à la
+place que l'ordre de la page lui donne (tête, milieu ou fin). La barre force
+l'ouverture **vers le haut** (`bottom: 100%`) et neutralise l'étirement d'un
+menu marqué (`summary[data-dock-icon]`). Le déclencheur porte le marqueur via
+`ActionMenu.triggerAttrs` ; ses entrées restent libellées. L'impression des
+pages d'utilitaires et de la fiche recette vit dans cet overflow, jamais en
+action de premier plan sur mobile ; le header desktop garde son bouton. Le menu
+peut aussi porter les actions secondaires de page : ajout d'item, catalogue et
+import d'équipe sur Matériel. Les pages d'édition font l'inverse : l'export est
+une icône seule dans la barre, le libellé reste dans le header.
+
+**Slot de recherche.** `dockSearch: { placeholder, ariaLabel?, value: () =>
+string, onInput: (value) => void }`. La barre rend le magnifier (nommé
+`ariaLabel ?? "Rechercher"`, marqué `data-dock-icon`) et possède la révélation :
+un tap déplie une ligne `ListSearchInput` **au-dessus** de la barre et focalise
+l'input ; Échap referme et rend le focus au magnifier. L'effacement est celui de
+`ListSearchInput` (`data-action="clear-search"`) et écrit `onInput("")`. La
+ligne est une sœur `fixed` de la barre, jamais dans son nœud : `--dock-h` ne
+change pas. L'état appartient à la page — store ou `$state` — déjà partagé avec
+la recherche du contenu (Produits, Matériel, Recettes, Documents) ; sur
+Produits, l'ancien input inline mobile a disparu au profit de ce slot, une
+seule source.
+
+**Chip de filtres actifs** (page Produits). Sous `lg`, le chip flottant
+s'ancre en bas à gauche, juste au-dessus du déclencheur Filtres qu'il commente
+(`bottom: calc(var(--dock-h) + 2.5rem)`) ; au-dessus du seuil, son placement
+d'origine (`right-[15%] md:right-24`) est inchangé. Son reset efface d'abord la
+recherche active, sinon les filtres. Pas de badge de comptage sur le
+déclencheur : le chip est l'indicateur.
+
+**Bascule de vue** (page Produits). L'état `viewMode` (`"card"` | `"compact"`)
+vit dans la page et le composant de liste le reçoit en liaison ; la barre et le
+contenu lisent le même état, sans second `$state` dans la barre. L'item est un
+toggle marqué : `aria-pressed` vrai en vue compacte, icône du mode courant, nom
+accessible qui annonce l'action (« Passer en vue compacte » / « Passer en vue
+cartes »).
+
+**Favori de la fiche recette.** `FavoriteToggle` est une implémentation montée
+deux fois : dans le contenu (`class="max-lg:hidden"`) et dans la barre. Même
+`favoritesStore` (`has`/`toggle`), donc même état ; une seule instance est
+visible par surface. Le bouton conserve `data-role="favorite-toggle"`,
+`aria-pressed` et son nom accessible sur les deux montages. Dans `dockActions`,
+le favori est en tête, l'impression est dans l'overflow, « Version
+alternative » et « Éditer » restent libellés ; le header desktop conserve ses
+trois boutons d'origine.
 
 **Jeton `--dock-h`.** Offset d'exécution, pas un token de thème : déclaré dans
 le `:root` hors `@layer` d'[`app.css`](../svelte-app/src/app.css), `0px` par
@@ -406,20 +491,23 @@ compte une seule fois pour tout ce qui flotte au-dessus.
 (`z-1000`) < toasts (`z-1050`) < drawers de contenu (`z-1060`). Le drawer du
 panneau latéral (`LeftPanel`) vit à `z-50`, avec les flottants : sous le header
 et les toasts, c'est un chrome de barre, pas un drawer de contenu. La barre
-passe sous les toasts et sous tout drawer ouvert, jamais au-dessus.
+passe sous les toasts et sous tout drawer ouvert, jamais au-dessus. La ligne de
+recherche révélée vit à `z-40` avec la barre : elle ne passe pas devant les
+flottants.
 
 **Cycle de vie.** La config d'actions est estampillée par le chemin courant
 (`NavBarStore.setCurrentPath`, poussée par la coquille en `$effect.pre`) : une
-action d'une page précédente n'est jamais rendue. Le déclencheur de panneau est
-porté par `LeftPanel` — enregistré au montage, cleanup au démontage, jeton
-anti-course — et le focus lui revient à la fermeture du drawer. Une page ne
-pose `actions` que si son snippet rend au moins une action visible : la barre
-ne mesure pas le contenu rendu et ne doit donc jamais recevoir un snippet
-conditionnel vide.
+action d'une page précédente n'est jamais rendue, sur aucune des deux sources.
+Le déclencheur de panneau est porté par `LeftPanel` — enregistré au montage,
+cleanup au démontage, jeton anti-course — et le focus lui revient à la fermeture
+du drawer. Une page ne pose `actions` ou `dockActions` que si sa source rend au
+moins une action visible : la barre ne mesure pas le contenu rendu et ne doit
+donc jamais recevoir une source conditionnelle vide.
 
 **Impression.** La barre n'existe pas à l'impression (`print:hidden`) et
 `--dock-h` y reste nul : le contenu ne réserve pas de vide pour une surface
-absente.
+absente. Les actions d'impression restent accessibles sur mobile via l'overflow,
+mais l'aperçu ne montre ni barre ni menu.
 
 ## Surfaces et profondeur
 

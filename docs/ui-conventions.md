@@ -447,10 +447,12 @@ déclencheur : le chip est l'indicateur.
 
 **Bascule de vue** (page Produits). L'état `viewMode` (`"card"` | `"compact"`)
 vit dans la page et le composant de liste le reçoit en liaison ; la barre et le
-contenu lisent le même état, sans second `$state` dans la barre. L'item est un
-toggle marqué : `aria-pressed` vrai en vue compacte, icône du mode courant, nom
-accessible qui annonce l'action (« Passer en vue compacte » / « Passer en vue
-cartes »).
+contenu lisent le même état, sans second `$state` dans la barre. La bascule du
+contenu reste visible au-dessus de `lg` ; sous `lg`, elle est masquée
+(`max-lg:hidden`) et seule celle de la barre agit — jamais deux bascules. L'item
+est un toggle marqué : `aria-pressed` vrai en vue compacte, icône du mode
+courant, nom accessible qui annonce l'action (« Passer en vue compacte » /
+« Passer en vue cartes »).
 
 **Favori de la fiche recette.** `FavoriteToggle` est une implémentation montée
 deux fois : dans le contenu (`class="max-lg:hidden"`) et dans la barre. Même

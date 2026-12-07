@@ -198,7 +198,7 @@
     ? 'pointer-events-none opacity-60'
     : ''}"
 >
-  <!-- View mode toggle -->
+  <!-- Bascule de vue du contenu (≥ lg) : sous lg, celle de la barre agit. -->
   <div class="flex items-center justify-between px-1">
     <label class="flex cursor-pointer items-center gap-2">
       <input
@@ -208,7 +208,7 @@
       />
       <span class="text-sm">Détails recettes</span>
     </label>
-    <div class="join">
+    <div class="join max-lg:hidden">
       <button
         class="btn join-item {viewMode === 'card'
           ? 'btn-active btn-primary'

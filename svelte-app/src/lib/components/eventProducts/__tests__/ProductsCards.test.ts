@@ -11,6 +11,9 @@
  * puis RetryNotice au verdict `failed`) et le composant ne rend rien. La
  * branche « event sans recettes » garde son message distinct.
  *
+ * La bascule de vue du contenu est masquée sous `lg` (la barre porte celle du
+ * mobile) : l'assertion de classe garde cette règle de non-duplication.
+ *
  * Seam : composant réel + `productsStore` mocké (le store a ses propres
  * tests d'intégration) ; aucun groupe rendu, donc les cartes produit ne
  * sont pas instanciées.
@@ -93,6 +96,25 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanupSvelte();
+});
+
+describe("ProductsCards — bascule de vue du contenu", () => {
+  it("masque la bascule sous lg ; le label Détails recettes reste", () => {
+    const target = mountCards(eventWithRecipes);
+
+    const group = target.querySelector<HTMLElement>(".join");
+    expect(group).not.toBeNull();
+    expect(group!.classList.contains("max-lg:hidden")).toBe(true);
+    // Le contrôle reste monté pour ≥ lg (masquage CSS, pas de démontage).
+    expect(target.querySelector('button[title="Vue cartes"]')).not.toBeNull();
+    expect(target.querySelector('button[title="Vue compacte"]')).not.toBeNull();
+
+    const label = Array.from(target.querySelectorAll("label")).find((el) =>
+      el.textContent?.includes("Détails recettes"),
+    );
+    expect(label).not.toBeUndefined();
+    expect(label!.classList.contains("max-lg:hidden")).toBe(false);
+  });
 });
 
 describe("ProductsCards — état vide", () => {

@@ -97,6 +97,7 @@ import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
 import { getMaterielTypeConfig } from "$lib/utils/materiel.utils";
 import type { EventMaterielSortField } from "$lib/types/event-materiel.types";
 import EventMaterielPage from "../EventMaterielPage.svelte";
+import PageActionDock from "$lib/components/ui/PageActionDock.svelte";
 
 /** Sème l'événement côté serveur ET dans Dexie (bridge liveQuery → store). */
 async function seedEvent(): Promise<void> {
@@ -690,6 +691,93 @@ describe("EventMaterielPage — parcours de page", () => {
     if (!print) throw new Error("Bouton d'impression introuvable");
     expect(print.textContent?.trim()).toContain("Imprimer");
     print.click();
+    flushSync();
+    expect(target.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Imprimer la liste de matériel",
+    );
+  });
+
+  it("la barre mobile relie sa recherche à la page et son overflow aux handlers existants", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: HEADER_ID,
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        quantity: 3,
+      }),
+      makeEventMaterielRecord({
+        id: HEADER2_ID,
+        eventId: EVENT_ID,
+        name: "Casserole",
+        type: "cooking",
+        quantity: 2,
+      }),
+    ]);
+    const target = await mountPage();
+    const dock = mountSvelte(PageActionDock);
+    const bar = dock.querySelector<HTMLElement>('[role="toolbar"]');
+    if (!bar) throw new Error("Barre d'actions introuvable");
+
+    // La page a posé `dockMode: "compact"` : pilule, pas barre pleine largeur.
+    expect(bar.classList.contains("page-action-dock--compact")).toBe(true);
+
+    // Recherche révélée : même état `filters.search` que la barre du contenu.
+    const magnifier = bar.querySelector<HTMLButtonElement>(
+      'button[data-dock-icon][aria-label="Rechercher dans le matériel"]',
+    );
+    if (!magnifier) throw new Error("Magnifier introuvable");
+    magnifier.click();
+    flushSync();
+    const dockInput = dock.querySelector<HTMLInputElement>(
+      ".page-action-dock__search input",
+    );
+    if (!dockInput) throw new Error("Recherche révélée introuvable");
+    dockInput.value = "Ampoule";
+    dockInput.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).join("|") === "Ampoule",
+      "recherche de la barre appliquée à la liste",
+      400,
+      flushSync,
+    );
+    dockInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    flushSync();
+    expect(dock.querySelector(".page-action-dock__search")).toBeNull();
+
+    // Overflow : les cinq portes d'entrée hors import (aucune équipe ici).
+    const details = bar.querySelector<HTMLDetailsElement>("details.dropdown");
+    if (!details) throw new Error("Menu d'overflow introuvable");
+    expect(details.querySelector("summary")?.getAttribute("aria-label")).toBe(
+      "Plus d'actions",
+    );
+    const entries = [
+      ...details.querySelectorAll<HTMLButtonElement>(
+        ".dropdown-content button",
+      ),
+    ].map((button) => button.textContent?.trim());
+    expect(entries).toEqual([
+      "Exporter en texte",
+      "Exporter en Excel",
+      "Imprimer",
+      "Ajouter un item",
+      "Ajouts multiples (catalogue)",
+    ]);
+
+    // L'impression ouvre le modal de choix existant, jamais `window.print()`.
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    flushSync();
+    const printEntry = [
+      ...details.querySelectorAll<HTMLButtonElement>(
+        ".dropdown-content button",
+      ),
+    ].find((button) => button.textContent?.trim() === "Imprimer");
+    if (!printEntry) throw new Error("Entrée « Imprimer » introuvable");
+    printEntry.click();
     flushSync();
     expect(target.querySelector('[role="dialog"]')?.textContent).toContain(
       "Imprimer la liste de matériel",

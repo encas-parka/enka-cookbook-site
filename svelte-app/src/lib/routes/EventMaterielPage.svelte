@@ -30,6 +30,7 @@
   } from "$lib/components/eventMateriel/EventMaterielFilters.svelte";
   import EventMaterielModal from "$lib/components/eventMateriel/EventMaterielModal.svelte";
   import QuickAddEventCatalogModal from "$lib/components/eventMateriel/QuickAddEventCatalogModal.svelte";
+  import EventMaterielDockActions from "$lib/components/eventMateriel/EventMaterielDockActions.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
@@ -110,6 +111,22 @@
     | null = $state(null);
 
   const myTeams = $derived(teamsStore.myTeams);
+
+  /** L'équipe a déjà une réservation de matériel sur cet événement. */
+  function hasTeamLoan(teamId: string): boolean {
+    return materielStore.loans.some(
+      (loan) => loan.ownerId === teamId && loan.eventId === eventId,
+    );
+  }
+
+  /** Équipes importables dans l'overflow de la barre, avec leur mention. */
+  const dockTeams = $derived(
+    myTeams.map((team) => ({
+      id: team.id,
+      name: team.name,
+      hasReservation: hasTeamLoan(team.id),
+    })),
+  );
 
   const userAccessibleLoanIds = $derived.by(() => {
     const myTeamIds = new Set(myTeams.map((t) => t.id));
@@ -285,6 +302,19 @@
     if (currentEvent) {
       navBarStore.setConfig({
         actions: navActions,
+        // Barre mobile : pilule compacte [Filtres] [Recherche] [⋮]. La page
+        // compose son overflow ; la barre ne fournit que le déclencheur de
+        // panneau et le magnifier.
+        dockActions,
+        dockMode: "compact",
+        // La recherche mobile lit le même état `filters.search` que la barre
+        // d'actions du contenu : une seule source, aucun état dupliqué.
+        dockSearch: {
+          placeholder: "Rechercher du matériel…",
+          ariaLabel: "Rechercher dans le matériel",
+          value: () => filters.search,
+          onInput: (value) => (filters.search = value),
+        },
       });
     }
   });
@@ -507,6 +537,18 @@
   </div>
 {/snippet}
 
+{#snippet dockActions()}
+  <EventMaterielDockActions
+    teams={dockTeams}
+    onExportText={handleExportMarkdown}
+    onExportExcel={handleExportCsv}
+    onPrint={() => (printModalOpen = true)}
+    onAddItem={openAddForm}
+    onOpenCatalog={() => (catalogModalOpen = true)}
+    onImportTeam={openImportModal}
+  />
+{/snippet}
+
 {#snippet addDropDown()}
   <div class="dropdown dropdown-end ms-auto">
     <div
@@ -539,7 +581,7 @@
           <button onclick={() => openImportModal()}>
             <ClipboardCopy class="size-4" />
             {myTeams[0].name}
-            {#if materielStore.loans.some((l) => l.ownerId === myTeams[0].id && l.eventId === eventId)}
+            {#if hasTeamLoan(myTeams[0].id)}
               <span class="text-base-content/50 text-xs"
                 >(réservation existante)</span
               >
@@ -553,7 +595,7 @@
             <button onclick={() => openImportModal(team.id)}>
               <ClipboardCopy class="size-4" />
               {team.name}
-              {#if materielStore.loans.some((l) => l.ownerId === team.id && l.eventId === eventId)}
+              {#if hasTeamLoan(team.id)}
                 <span class="text-base-content/50 text-xs">(résa.)</span>
               {/if}
             </button>

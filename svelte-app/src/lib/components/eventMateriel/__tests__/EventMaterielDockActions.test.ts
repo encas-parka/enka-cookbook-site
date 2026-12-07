@@ -1,0 +1,215 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+/**
+ * EventMaterielDockActions — menu « Plus d'actions » de la barre Matériel.
+ *
+ * Contrat : la barre compacte rend le magnifier puis le menu marqué ; le menu
+ * porte, dans cet ordre, l'export texte, l'export Excel, l'impression, l'ajout
+ * d'item, les ajouts multiples (catalogue) et l'import d'équipe (une ou
+ * plusieurs équipes, avec la mention de réservation existante). Chaque choix
+ * exécute son handler puis referme le menu. Le slot de recherche révèle son
+ * input, écrit la valeur de la page, et se referme par Échap avec retour de
+ * focus.
+ *
+ * Seam : la sonde compose la config comme la page (mode compact, `dockSearch`
+ * et composant d'actions réel) et monte la barre réelle à côté. Les assertions
+ * portent la structure, les noms accessibles et l'état, jamais la géométrie
+ * (jsdom sans layout, docs/svelte-app-testing.md).
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushSync } from "svelte";
+import { navBarStore } from "$lib/stores/NavBarStore.svelte";
+import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
+import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import EventMaterielDockProbe, {
+  eventMaterielDockProbe,
+} from "./EventMaterielDockProbe.svelte";
+
+function toolbar(target: HTMLElement): HTMLElement {
+  const el = target.querySelector<HTMLElement>('[role="toolbar"]');
+  if (!el) throw new Error("Barre introuvable");
+  return el;
+}
+
+function overflow(target: HTMLElement): HTMLDetailsElement {
+  const el =
+    toolbar(target).querySelector<HTMLDetailsElement>("details.dropdown");
+  if (!el) throw new Error("Menu d'overflow introuvable");
+  return el;
+}
+
+function menuEntries(details: HTMLDetailsElement): HTMLButtonElement[] {
+  return [
+    ...details.querySelectorAll<HTMLButtonElement>(".dropdown-content button"),
+  ];
+}
+
+function entryLabels(details: HTMLDetailsElement): string[] {
+  return menuEntries(details).map((entry) => entry.textContent?.trim() ?? "");
+}
+
+function openMenu(details: HTMLDetailsElement): void {
+  details.open = true;
+  details.dispatchEvent(new Event("toggle"));
+  flushSync();
+}
+
+/** Clique l'entrée dont le libellé satisfait `matches`, puis vérifie la fermeture. */
+function choose(
+  details: HTMLDetailsElement,
+  matches: (label: string) => boolean,
+) {
+  openMenu(details);
+  const entry = menuEntries(details).find((button) =>
+    matches(button.textContent?.trim() ?? ""),
+  );
+  if (!entry) throw new Error("Entrée d'overflow introuvable");
+  entry.click();
+  flushSync();
+  expect(details.open).toBe(false);
+}
+
+beforeEach(() => {
+  navBarStore.setCurrentPath("/test");
+  navBarStore.reset();
+  panelTriggerStore.reset();
+  eventMaterielDockProbe.teams = [
+    { id: "team-cuisine", name: "Cuisine", hasReservation: false },
+    { id: "team-salle", name: "Salle", hasReservation: true },
+  ];
+  eventMaterielDockProbe.exportText = vi.fn();
+  eventMaterielDockProbe.exportExcel = vi.fn();
+  eventMaterielDockProbe.print = vi.fn();
+  eventMaterielDockProbe.addItem = vi.fn();
+  eventMaterielDockProbe.openCatalog = vi.fn();
+  eventMaterielDockProbe.importTeam = vi.fn();
+  eventMaterielDockProbe.search = vi.fn();
+});
+
+afterEach(() => cleanupSvelte());
+
+describe("EventMaterielDockActions — overflow Plus d'actions", () => {
+  it("rend la pilule compacte et un déclencheur marqué, nommé", () => {
+    const target = mountSvelte(EventMaterielDockProbe);
+    const bar = toolbar(target);
+    const summary = overflow(target).querySelector("summary");
+
+    expect(bar.classList.contains("page-action-dock--compact")).toBe(true);
+    expect(summary?.getAttribute("aria-label")).toBe("Plus d'actions");
+    expect(summary?.hasAttribute("data-dock-icon")).toBe(true);
+  });
+
+  it("porte les six portes d'entrée dans l'ordre, équipes multiples", () => {
+    const target = mountSvelte(EventMaterielDockProbe);
+    const details = overflow(target);
+    const labels = entryLabels(details);
+
+    expect(labels.slice(0, 5)).toEqual([
+      "Exporter en texte",
+      "Exporter en Excel",
+      "Imprimer",
+      "Ajouter un item",
+      "Ajouts multiples (catalogue)",
+    ]);
+    expect(details.querySelector(".menu-title")?.textContent?.trim()).toBe(
+      "Importer depuis",
+    );
+    expect(labels.slice(5)).toHaveLength(2);
+    expect(labels[5]).toBe("Cuisine");
+    expect(labels[6]).toContain("Salle");
+    expect(labels[6]).toContain("(résa.)");
+  });
+
+  it("chaque entrée exécute son handler et referme le menu", () => {
+    const target = mountSvelte(EventMaterielDockProbe);
+    const details = overflow(target);
+
+    choose(details, (label) => label === "Exporter en texte");
+    expect(eventMaterielDockProbe.exportText).toHaveBeenCalledOnce();
+
+    choose(details, (label) => label === "Exporter en Excel");
+    expect(eventMaterielDockProbe.exportExcel).toHaveBeenCalledOnce();
+
+    choose(details, (label) => label === "Imprimer");
+    expect(eventMaterielDockProbe.print).toHaveBeenCalledOnce();
+
+    choose(details, (label) => label === "Ajouter un item");
+    expect(eventMaterielDockProbe.addItem).toHaveBeenCalledOnce();
+
+    choose(details, (label) => label === "Ajouts multiples (catalogue)");
+    expect(eventMaterielDockProbe.openCatalog).toHaveBeenCalledOnce();
+
+    choose(details, (label) => label === "Cuisine");
+    expect(eventMaterielDockProbe.importTeam).toHaveBeenCalledWith(
+      "team-cuisine",
+    );
+
+    choose(details, (label) => label.startsWith("Salle"));
+    expect(eventMaterielDockProbe.importTeam).toHaveBeenCalledWith(
+      "team-salle",
+    );
+
+    expect(eventMaterielDockProbe.importTeam).toHaveBeenCalledTimes(2);
+  });
+
+  it("mono-équipe : une entrée nommée, import sans identifiant explicite", () => {
+    eventMaterielDockProbe.teams = [
+      { id: "team-cuisine", name: "Cuisine", hasReservation: false },
+    ];
+    const target = mountSvelte(EventMaterielDockProbe);
+    const details = overflow(target);
+
+    expect(entryLabels(details).slice(5)).toEqual(["Importer depuis Cuisine"]);
+
+    choose(details, (label) => label === "Importer depuis Cuisine");
+    expect(eventMaterielDockProbe.importTeam).toHaveBeenCalledWith(undefined);
+  });
+
+  it("sans équipe : aucune entrée d'import", () => {
+    eventMaterielDockProbe.teams = [];
+    const target = mountSvelte(EventMaterielDockProbe);
+    const details = overflow(target);
+
+    expect(entryLabels(details)).toHaveLength(5);
+    expect(details.querySelector(".menu-title")).toBeNull();
+  });
+});
+
+describe("EventMaterielDockActions — slot de recherche", () => {
+  it("révèle l'input lié à la page ; Échap referme et rend le focus", async () => {
+    const target = mountSvelte(EventMaterielDockProbe);
+    const bar = toolbar(target);
+    const magnifier = bar.querySelector<HTMLButtonElement>(
+      'button[data-dock-icon][aria-label="Rechercher dans le matériel"]',
+    );
+    expect(magnifier).not.toBeNull();
+
+    magnifier!.click();
+    flushSync();
+
+    const row = target.querySelector<HTMLElement>(".page-action-dock__search");
+    expect(row).not.toBeNull();
+    const input = row!.querySelector<HTMLInputElement>("input");
+    expect(input?.getAttribute("placeholder")).toBe("Rechercher du matériel…");
+
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(input);
+    });
+
+    input!.value = "ampoule";
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    expect(eventMaterielDockProbe.search).toHaveBeenCalledWith("ampoule");
+
+    input!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    flushSync();
+
+    expect(target.querySelector(".page-action-dock__search")).toBeNull();
+    expect(document.activeElement).toBe(magnifier);
+  });
+});

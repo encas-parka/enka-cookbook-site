@@ -12,6 +12,7 @@
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import LeftPanel from "../components/ui/LeftPanel.svelte";
   import PageContent from "../components/ui/PageContent.svelte";
+  import ActionMenu from "../components/ui/ActionMenu.svelte";
 
   import PosterDisplay from "../components/eventPoster/PosterDisplay.svelte";
   import PosterConfiguration from "../components/eventPoster/PosterConfiguration.svelte";
@@ -411,12 +412,15 @@
     return recipeNames[recipeKey] || originalName;
   }
 
-  // Configure nav bar
+  // Configure nav bar : header desktop (impression libellée) et pilule mobile
+  // compacte `[Affiche] [⋮ → Imprimer]`.
   $effect(() => {
     if (event) {
       navBarStore.setConfig({
         title: `Affiches : ${event.name}`,
         actions: navActions,
+        dockActions: dockActions,
+        dockMode: "compact",
       });
     }
   });
@@ -431,6 +435,25 @@
     <Printer size={18} />
     <span>Imprimer</span>
   </button>
+{/snippet}
+
+{#snippet dockActions()}
+  <ActionMenu label="Plus d'actions" triggerAttrs={{ "data-dock-icon": "" }}>
+    {#snippet items(close)}
+      <li>
+        <button
+          type="button"
+          onclick={() => {
+            close();
+            printAll();
+          }}
+        >
+          <Printer class="size-4" />
+          Imprimer
+        </button>
+      </li>
+    {/snippet}
+  </ActionMenu>
 {/snippet}
 
 {#if eventLoading}

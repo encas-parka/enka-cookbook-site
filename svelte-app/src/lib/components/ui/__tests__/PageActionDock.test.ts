@@ -182,8 +182,8 @@ describe("PageActionDock — overflow Plus d'actions", () => {
   });
 });
 
-describe("PageActionDock — slot de recherche", () => {
-  it("révèle l'input au-dessus de la barre ; Échap referme et rend le focus", async () => {
+describe("PageActionDock — recherche intégrée", () => {
+  it("le magnifier remplace le dock par [←][input] ; Échap revient au dock", async () => {
     const onInput = vi.fn();
     navBarStore.setConfig({
       actions: oneAction,
@@ -204,6 +204,11 @@ describe("PageActionDock — slot de recherche", () => {
 
     const row = target.querySelector<HTMLElement>(".page-action-dock__search");
     expect(row).not.toBeNull();
+    // Le contenu normal est remplacé (pas de zone d'actions visible).
+    expect(target.querySelector(".page-action-dock__actions")).toBeNull();
+    expect(
+      row!.querySelector('button[aria-label="Quitter la recherche"]'),
+    ).not.toBeNull();
     const input = row!.querySelector<HTMLInputElement>("input");
     expect(input?.getAttribute("placeholder")).toBe("Rechercher une recette");
 
@@ -222,7 +227,14 @@ describe("PageActionDock — slot de recherche", () => {
     flushSync();
 
     expect(target.querySelector(".page-action-dock__search")).toBeNull();
-    expect(document.activeElement).toBe(magnifier);
+    // Le magnifier est remonté : on réinterroge le nœud courant.
+    const restored = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Rechercher"]',
+    );
+    expect(restored).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(restored);
+    });
   });
 
   it("se referme à la navigation, même de recherche à recherche", () => {

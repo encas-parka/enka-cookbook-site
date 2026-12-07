@@ -202,20 +202,28 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
   });
 });
 
-describe("EventMaterielDockActions — slot de recherche", () => {
-  it("révèle l'input lié à la page ; Échap referme et rend le focus", async () => {
+describe("EventMaterielDockActions — recherche intégrée", () => {
+  const magnifier = (root: ParentNode) =>
+    root.querySelector<HTMLButtonElement>(
+      'button[aria-label="Rechercher dans le matériel"]',
+    );
+
+  it("le magnifier remplace le dock par [←][input] ; Échap revient en gardant la requête", async () => {
     const target = mountSvelte(EventMaterielDockProbe);
     const bar = toolbar(target);
-    const magnifier = bar.querySelector<HTMLButtonElement>(
-      'button[data-dock-icon][aria-label="Rechercher dans le matériel"]',
-    );
-    expect(magnifier).not.toBeNull();
+    const trigger = magnifier(bar);
+    expect(trigger).not.toBeNull();
 
-    magnifier!.click();
+    trigger!.click();
     flushSync();
 
     const row = target.querySelector<HTMLElement>(".page-action-dock__search");
     expect(row).not.toBeNull();
+    // Le contenu normal (déclencheur, actions) est remplacé.
+    expect(target.querySelector(".page-action-dock__actions")).toBeNull();
+    expect(
+      row!.querySelector('button[aria-label="Quitter la recherche"]'),
+    ).not.toBeNull();
     const input = row!.querySelector<HTMLInputElement>("input");
     expect(input?.getAttribute("placeholder")).toBe("Rechercher du matériel…");
 
@@ -234,6 +242,67 @@ describe("EventMaterielDockActions — slot de recherche", () => {
     flushSync();
 
     expect(target.querySelector(".page-action-dock__search")).toBeNull();
-    expect(document.activeElement).toBe(magnifier);
+    // Requête conservée : le magnifier revient actif, focus rendu.
+    const restored = magnifier(bar);
+    expect(restored?.getAttribute("aria-pressed")).toBe("true");
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(restored);
+    });
+    expect(target.querySelector(".page-action-dock__actions")).not.toBeNull();
+  });
+
+  it("← quitte le mode recherche en gardant la requête", async () => {
+    const target = mountSvelte(EventMaterielDockProbe);
+    magnifier(target)!.click();
+    flushSync();
+
+    const input = target.querySelector<HTMLInputElement>(
+      ".page-action-dock__search input",
+    );
+    input!.value = "casserole";
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    const back = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Quitter la recherche"]',
+    );
+    expect(back).not.toBeNull();
+    back!.click();
+    flushSync();
+
+    expect(target.querySelector(".page-action-dock__search")).toBeNull();
+    const restored = magnifier(target);
+    expect(restored?.getAttribute("aria-pressed")).toBe("true");
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(restored);
+    });
+  });
+
+  it("X efface la saisie sans quitter le mode recherche", () => {
+    const target = mountSvelte(EventMaterielDockProbe);
+    magnifier(target)!.click();
+    flushSync();
+
+    const input = target.querySelector<HTMLInputElement>(
+      ".page-action-dock__search input",
+    );
+    input!.value = "ampoule";
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    const clear = target.querySelector<HTMLButtonElement>(
+      '[data-action="clear-search"]',
+    );
+    expect(clear).not.toBeNull();
+    clear!.click();
+    flushSync();
+
+    expect(eventMaterielDockProbe.search).toHaveBeenLastCalledWith("");
+    // On reste dans le mode recherche, champ vide.
+    expect(target.querySelector(".page-action-dock__search")).not.toBeNull();
+    expect(
+      target.querySelector<HTMLInputElement>(".page-action-dock__search input")
+        ?.value,
+    ).toBe("");
   });
 });

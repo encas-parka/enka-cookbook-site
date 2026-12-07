@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { Search } from "@lucide/svelte";
+  import { ArrowLeft, Search } from "@lucide/svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
   import ListSearchInput from "./ListSearchInput.svelte";
@@ -9,59 +9,60 @@
    * Barre d'actions mobile (chrome bas), montée par la coquille `App.svelte`
    * à la racine du conteneur.
    *
-   * Deux sources, dans cet ordre : le déclencheur de panneau enregistré par
-   * `LeftPanel` (à gauche) et le snippet d'actions de la navbar (à droite).
-   * La barre lit `navBarStore.dockActions`, qui applique le repli sur `actions`
-   * et la garde anti-périmé ; le header, lui, lit `navBarStore.actions`.
+   * Sources, dans cet ordre : le déclencheur de panneau enregistré par
+   * `LeftPanel`, le magnifier, puis le snippet d'actions de la navbar. La barre
+   * lit `navBarStore.dockActions`, qui applique le repli sur `actions` et la
+   * garde anti-périmé ; le header, lui, lit `navBarStore.actions`.
    *
    * Rendu : aucune source → rien ; panneau seul → déclencheur compact ;
-   * action(s) → barre pleine largeur (une action `flex:1` remplit, plusieurs
-   * se partagent la largeur, sans comptage JS).
+   * sinon barre pleine largeur (les actions se partagent la place, sans
+   * comptage JS).
    *
-   * Slot de recherche : la barre rend le magnifier et gère la révélation ; la
-   * ligne d'input flotte au-dessus de la barre (jamais dans le `fixed` de la
-   * barre, donc `--dock-h` ne bouge pas). Échap referme et rend le focus au
-   * magnifier ; l'effacement reste celui de `ListSearchInput`.
+   * Recherche : un mode intégré remplace tout le contenu du dock par
+   * `[←][input][X]`, à la même hauteur (`--dock-h` inchangé). Échap et ←
+   * reviennent au dock normal en conservant la requête ; X efface la saisie
+   * sans quitter le mode ; navigation → sortie du mode.
    */
   const actions = $derived(navBarStore.dockActions);
   const trigger = $derived(panelTriggerStore.trigger);
   const search = $derived(navBarStore.dockSearch);
+  const searchActive = $derived(!!search && search.value() !== "");
   const panelOnly = $derived(!!trigger && !actions && !search);
   const visible = $derived(!!trigger || !!actions || !!search);
 
   let triggerButton = $state<HTMLButtonElement | null>(null);
   let searchButton = $state<HTMLButtonElement | null>(null);
   let searchRow = $state<HTMLDivElement | null>(null);
-  let searchRevealed = $state(false);
+  let searchMode = $state(false);
 
-  function toggleSearch() {
-    searchRevealed = !searchRevealed;
-    if (!searchRevealed) return;
+  function enterSearch() {
+    searchMode = true;
     tick().then(() =>
       searchRow?.querySelector<HTMLInputElement>("input")?.focus(),
     );
   }
 
-  function closeSearch() {
-    searchRevealed = false;
-    searchButton?.focus();
+  function exitSearch() {
+    if (!searchMode) return;
+    searchMode = false;
+    tick().then(() => searchButton?.focus());
   }
 
   function onSearchKeydown(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
     event.preventDefault();
-    closeSearch();
+    exitSearch();
   }
 
-  // Refermer la recherche révélée dès qu'on change de page (même de
-  // recherche à recherche : le transitoire `undefined` du store peut tomber
-  // dans le même flush que le nouveau slot) ou quand le slot disparaît.
+  // Sortir du mode recherche au changement de page (même de recherche à
+  // recherche : le transitoire `undefined` du store peut tomber dans le même
+  // flush que le nouveau slot) ou quand le slot disparaît.
   let lastPath = navBarStore.currentPath;
   $effect(() => {
     const path = navBarStore.currentPath;
     const navigated = path !== lastPath;
     lastPath = path;
-    if (navigated || !navBarStore.dockSearch) searchRevealed = false;
+    if (navigated || !navBarStore.dockSearch) searchMode = false;
   });
 
   // Expose l'élément rendu au store : `LeftPanel` y rend le focus à la
@@ -74,63 +75,68 @@
 </script>
 
 {#if visible}
-  {#if search && searchRevealed}
-    <div
-      bind:this={searchRow}
-      id="page-action-dock-search"
-      class="page-action-dock__search bg-base-100 fixed inset-x-0 z-40 px-2 py-2 shadow-md lg:hidden print:hidden"
-    >
-      <ListSearchInput
-        value={search.value()}
-        onInput={search.onInput}
-        placeholder={search.placeholder}
-        ariaLabel={search.ariaLabel ?? search.placeholder}
-        onKeydown={onSearchKeydown}
-      />
-    </div>
-  {/if}
-
   <div
     class="page-action-dock border-base-300 bg-base-100 fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t px-2 pt-2 lg:hidden print:hidden"
     class:page-action-dock--panel={panelOnly}
     role="toolbar"
     aria-label="Actions de la page"
   >
-    {#if trigger}
-      {@const Icon = trigger.icon}
-      <div class="page-action-dock__panel">
+    {#if search && searchMode}
+      <div bind:this={searchRow} class="page-action-dock__search">
         <button
-          bind:this={triggerButton}
           type="button"
           class="btn btn-ghost"
-          aria-label={trigger.label}
-          onclick={trigger.onOpen}
+          data-dock-icon
+          aria-label="Quitter la recherche"
+          onclick={exitSearch}
         >
-          <Icon class="size-5 shrink-0" />
-          <span class="page-action-dock__label">{trigger.label}</span>
+          <ArrowLeft class="size-5 shrink-0" />
         </button>
+        <ListSearchInput
+          value={search.value()}
+          onInput={search.onInput}
+          placeholder={search.placeholder}
+          ariaLabel={search.ariaLabel ?? search.placeholder}
+          onKeydown={onSearchKeydown}
+        />
       </div>
-    {/if}
+    {:else}
+      {#if trigger}
+        {@const Icon = trigger.icon}
+        <div class="page-action-dock__panel">
+          <button
+            bind:this={triggerButton}
+            type="button"
+            class="btn btn-ghost"
+            aria-label={trigger.label}
+            onclick={trigger.onOpen}
+          >
+            <Icon class="size-5 shrink-0" />
+            <span class="page-action-dock__label">{trigger.label}</span>
+          </button>
+        </div>
+      {/if}
 
-    {#if search}
-      <button
-        bind:this={searchButton}
-        type="button"
-        class="btn btn-ghost"
-        data-dock-icon
-        aria-label={search.ariaLabel ?? "Rechercher"}
-        aria-expanded={searchRevealed}
-        aria-controls={searchRevealed ? "page-action-dock-search" : undefined}
-        onclick={toggleSearch}
-      >
-        <Search class="size-5 shrink-0" />
-      </button>
-    {/if}
+      {#if search}
+        <button
+          bind:this={searchButton}
+          type="button"
+          class="btn btn-ghost"
+          data-dock-icon
+          aria-label={search.ariaLabel ?? "Rechercher"}
+          aria-pressed={searchActive}
+          class:btn-active={searchActive}
+          onclick={enterSearch}
+        >
+          <Search class="size-5 shrink-0" />
+        </button>
+      {/if}
 
-    {#if actions}
-      <div class="page-action-dock__actions">
-        {@render actions()}
-      </div>
+      {#if actions}
+        <div class="page-action-dock__actions">
+          {@render actions()}
+        </div>
+      {/if}
     {/if}
   </div>
 {/if}
@@ -142,11 +148,19 @@
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
   }
 
-  /* Ligne de recherche révélée : sœur `fixed` de la barre, posée juste
-     au-dessus. Elle lit `--dock-h` (déjà 4rem + zone sûre) et n'ajoute aucune
-     hauteur réservée. */
+  /* Recherche intégrée : le contenu du dock est remplacé par `[←][input]`, à
+     la même hauteur. Le jeton `--dock-h` ne bouge pas. */
   .page-action-dock__search {
-    bottom: calc(var(--dock-h));
+    display: flex;
+    flex: 1 1 0%;
+    min-width: 0;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .page-action-dock__search :global(.input) {
+    flex: 1 1 0%;
+    min-width: 0;
   }
 
   /* Panneau seul : déclencheur compact ancré à gauche, pas de barre pleine

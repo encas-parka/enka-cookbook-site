@@ -34,6 +34,7 @@
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import AutocompleteInput from "$lib/components/ui/AutocompleteInput.svelte";
   import { formatDateShort } from "$lib/utils/products-display";
@@ -506,9 +507,19 @@
   // NAVBAR CONFIGURATION
   // ============================================================================
 
+  /** Impression des recettes : même geste pour le header et l'overflow mobile. */
+  function printRecipes() {
+    window.print();
+  }
+
   $effect(() => {
     navBarStore.setConfig({
       actions: navActions,
+      // Barre mobile : pilule compacte [Filtres] [⋮]. L'impression recule dans
+      // l'overflow, accessible d'un tap, sans disparaître ; le header desktop
+      // garde son bouton libellé.
+      dockActions,
+      dockMode: "compact",
     });
   });
 
@@ -680,13 +691,36 @@
   <div class="flex gap-2">
     <button
       class="btn btn-primary btn-sm"
-      onclick={() => window.print()}
+      onclick={printRecipes}
       aria-label="Imprimer les recettes"
     >
       <Printer size={18} />
       <span>Imprimer</span>
     </button>
   </div>
+{/snippet}
+
+{#snippet dockActions()}
+  <ActionMenu
+    label="Plus d'actions"
+    triggerAttrs={{ "data-dock-icon": "" }}
+    menuClass="w-56"
+  >
+    {#snippet items(close)}
+      <li>
+        <button
+          type="button"
+          onclick={() => {
+            close();
+            printRecipes();
+          }}
+        >
+          <Printer class="size-4 shrink-0" />
+          Imprimer
+        </button>
+      </li>
+    {/snippet}
+  </ActionMenu>
 {/snippet}
 
 {#snippet eventHeader()}

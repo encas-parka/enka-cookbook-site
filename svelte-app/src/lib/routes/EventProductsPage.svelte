@@ -7,7 +7,6 @@
     Clock,
     Download,
     Funnel,
-    Search,
     Info,
     MessageCircleQuestionMark,
     Package,
@@ -32,6 +31,7 @@
   import ProductModal from "$lib/components/eventProducts/ProductModal.svelte";
   import RecipeDetailDrawer from "$lib/components/recipes/RecipeDetailDrawer.svelte";
   import ProductsCards from "$lib/components/eventProducts/ProductsCards.svelte";
+  import ProductsDockActions from "$lib/components/eventProducts/ProductsDockActions.svelte";
   import ProductsFilters from "$lib/components/eventProducts/ProductsFilters.svelte";
   import SummaryBar from "$lib/components/eventProducts/SummaryBar.svelte";
   import StoreBatchEditModal from "$lib/components/eventProducts/StoreBatchEditModal.svelte";
@@ -351,6 +351,19 @@
   $effect(() => {
     navBarStore.setConfig({
       actions: navActions,
+      // Barre mobile : pilule compacte. La page compose ses actions (bascule
+      // et overflow) ; la barre ne fournit que le déclencheur de panneau et
+      // le magnifier.
+      dockActions,
+      dockMode: "compact",
+      // La recherche mobile vit dans la barre (magnifier + ligne révélée) et
+      // lit le même store que l'input du drawer de filtres : une seule source,
+      // aucune divergence entre les deux inputs.
+      dockSearch: {
+        placeholder: "Rechercher un produit, une recette...",
+        value: () => productsStore.filters.searchQuery,
+        onInput: (value) => productsStore.setSearchQuery(value),
+      },
     });
   });
 
@@ -398,6 +411,15 @@
       <span>Imprimer</span>
     </button>
   </div>
+{/snippet}
+
+{#snippet dockActions()}
+  <ProductsDockActions
+    bind:viewMode
+    onExportText={handleExportMarkdown}
+    onExportExcel={handleExportCsv}
+    onPrint={() => (printModalOpen = true)}
+  />
 {/snippet}
 <ActiveFiltersIndicator />
 
@@ -640,30 +662,6 @@
             )}
           </h2>
         </div>
-
-        {#if !globalState.isDesktop}
-          <div class="flex items-center gap-2 px-4">
-            <div class="input input-lg flex flex-1 items-center gap-2">
-              <Search class="size-4 shrink-0" />
-              <input
-                type="text"
-                placeholder="Rechercher un produit, une recette..."
-                class="grow"
-                value={productsStore.filters.searchQuery}
-                oninput={(e) =>
-                  productsStore.setSearchQuery(e.currentTarget.value)}
-              />
-              {#if productsStore.filters.searchQuery}
-                <button
-                  class="btn btn-circle btn-outline btn-error btn-xs opacity-60"
-                  onclick={() => productsStore.setSearchQuery("")}
-                >
-                  <X class="size-4" />
-                </button>
-              {/if}
-            </div>
-          </div>
-        {/if}
 
         <ProductsCards
           bind:viewMode

@@ -94,7 +94,7 @@ describe("ActiveFiltersIndicator — reset", () => {
     const wrapper = target.firstElementChild as HTMLElement | null;
     expect(wrapper).not.toBeNull();
     expect(
-      wrapper!.classList.contains("bottom-[calc(var(--dock-h)+2.5rem)]"),
+      wrapper!.classList.contains("bottom-[calc(var(--dock-h)+0.5rem)]"),
     ).toBe(true);
     expect(wrapper!.classList.contains("print:hidden")).toBe(true);
     // Crochet de l'ancrage bas-gauche sous `lg` (styles de composant) ; la

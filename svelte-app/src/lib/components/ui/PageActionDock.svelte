@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { Search } from "@lucide/svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
+  import ListSearchInput from "./ListSearchInput.svelte";
 
   /**
    * Barre d'actions mobile (chrome bas), montée par la coquille `App.svelte`
@@ -14,14 +17,47 @@
    * Rendu : aucune source → rien ; panneau seul → déclencheur compact ;
    * action(s) → barre pleine largeur (une action `flex:1` remplit, plusieurs
    * se partagent la largeur, sans comptage JS).
+   *
+   * Slot de recherche : la barre rend le magnifier et gère la révélation ; la
+   * ligne d'input flotte au-dessus de la barre (jamais dans le `fixed` de la
+   * barre, donc `--dock-h` ne bouge pas). Échap referme et rend le focus au
+   * magnifier ; l'effacement reste celui de `ListSearchInput`.
    */
   const actions = $derived(navBarStore.dockActions);
   const trigger = $derived(panelTriggerStore.trigger);
+  const search = $derived(navBarStore.dockSearch);
   const compact = $derived(navBarStore.dockMode === "compact");
-  const panelOnly = $derived(!!trigger && !actions);
-  const visible = $derived(!!trigger || !!actions);
+  const panelOnly = $derived(!!trigger && !actions && !search);
+  const visible = $derived(!!trigger || !!actions || !!search);
 
   let triggerButton = $state<HTMLButtonElement | null>(null);
+  let searchButton = $state<HTMLButtonElement | null>(null);
+  let searchRow = $state<HTMLDivElement | null>(null);
+  let searchRevealed = $state(false);
+
+  function toggleSearch() {
+    searchRevealed = !searchRevealed;
+    if (!searchRevealed) return;
+    tick().then(() =>
+      searchRow?.querySelector<HTMLInputElement>("input")?.focus(),
+    );
+  }
+
+  function closeSearch() {
+    searchRevealed = false;
+    searchButton?.focus();
+  }
+
+  function onSearchKeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    closeSearch();
+  }
+
+  // Le slot disparaît (navigation, page sans recherche) : refermer la ligne.
+  $effect(() => {
+    if (!navBarStore.dockSearch) searchRevealed = false;
+  });
 
   // Expose l'élément rendu au store : `LeftPanel` y rend le focus à la
   // fermeture du panneau. Ré-posé si le déclencheur enregistré est remplacé.
@@ -33,6 +69,22 @@
 </script>
 
 {#if visible}
+  {#if search && searchRevealed}
+    <div
+      bind:this={searchRow}
+      id="page-action-dock-search"
+      class="page-action-dock__search bg-base-100 fixed inset-x-0 z-40 px-2 py-2 shadow-md lg:hidden print:hidden"
+    >
+      <ListSearchInput
+        value={search.value()}
+        onInput={search.onInput}
+        placeholder={search.placeholder}
+        ariaLabel={search.ariaLabel ?? search.placeholder}
+        onKeydown={onSearchKeydown}
+      />
+    </div>
+  {/if}
+
   <div
     class="page-action-dock border-base-300 bg-base-100 fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t px-2 pt-2 lg:hidden print:hidden"
     class:page-action-dock--panel={panelOnly}
@@ -56,6 +108,21 @@
       </div>
     {/if}
 
+    {#if search}
+      <button
+        bind:this={searchButton}
+        type="button"
+        class="btn btn-ghost"
+        data-dock-icon
+        aria-label={search.ariaLabel ?? "Rechercher"}
+        aria-expanded={searchRevealed}
+        aria-controls={searchRevealed ? "page-action-dock-search" : undefined}
+        onclick={toggleSearch}
+      >
+        <Search class="size-5 shrink-0" />
+      </button>
+    {/if}
+
     {#if actions}
       <div class="page-action-dock__actions">
         {@render actions()}
@@ -69,6 +136,13 @@
      déjà ; ici seule la respiration interne de la barre l'ajoute. */
   .page-action-dock {
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+  }
+
+  /* Ligne de recherche révélée : sœur `fixed` de la barre, posée juste
+     au-dessus. Elle lit `--dock-h` (déjà 4rem + zone sûre) et n'ajoute aucune
+     hauteur réservée. */
+  .page-action-dock__search {
+    bottom: calc(var(--dock-h) + 0.5rem);
   }
 
   /* Panneau seul : déclencheur compact ancré à gauche, pas de barre pleine

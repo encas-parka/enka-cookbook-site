@@ -12,12 +12,15 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRawSnippet } from "svelte";
+import { createRawSnippet, flushSync } from "svelte";
 import { FunnelIcon } from "@lucide/svelte";
 import PageActionDock from "../PageActionDock.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import { navBarStore } from "$lib/stores/NavBarStore.svelte";
 import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
+import DockOverflowProbe, {
+  dockOverflowProbe,
+} from "./DockOverflowProbe.svelte";
 
 const oneAction = createRawSnippet(() => ({
   render: () =>
@@ -171,6 +174,86 @@ describe("PageActionDock — item utilitaire marqué", () => {
         .querySelector('[aria-label="Enregistrer"]')
         ?.hasAttribute("data-dock-icon"),
     ).toBe(false);
+  });
+});
+
+describe("PageActionDock — overflow Plus d'actions", () => {
+  it("rend le menu et ses entrées actionnables ; le déclencheur est marqué", () => {
+    dockOverflowProbe.onPrint = vi.fn();
+    dockOverflowProbe.onExport = vi.fn();
+    const target = mountSvelte(DockOverflowProbe);
+    const bar = toolbar(target);
+    const details = bar.querySelector<HTMLDetailsElement>("details.dropdown");
+    expect(details).not.toBeNull();
+
+    const summary = details!.querySelector("summary");
+    expect(summary?.getAttribute("aria-label")).toBe("Plus d'actions");
+    expect(summary?.hasAttribute("data-dock-icon")).toBe(true);
+
+    const content = details!.querySelector(".dropdown-content");
+    expect(content).not.toBeNull();
+    const entries = [
+      ...content!.querySelectorAll<HTMLButtonElement>("button"),
+    ].map((button) => button.textContent?.trim());
+    expect(entries).toEqual(["Imprimer", "Exporter"]);
+
+    details!.open = true;
+    details!.dispatchEvent(new Event("toggle"));
+    flushSync();
+    expect(details!.open).toBe(true);
+
+    const print = [
+      ...content!.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((button) => button.textContent?.trim() === "Imprimer");
+    print!.click();
+    flushSync();
+
+    expect(dockOverflowProbe.onPrint).toHaveBeenCalledOnce();
+    expect(details!.open).toBe(false);
+  });
+});
+
+describe("PageActionDock — slot de recherche", () => {
+  it("révèle l'input au-dessus de la barre ; Échap referme et rend le focus", async () => {
+    const onInput = vi.fn();
+    navBarStore.setConfig({
+      actions: oneAction,
+      dockSearch: {
+        placeholder: "Rechercher une recette",
+        value: () => "",
+        onInput,
+      },
+    });
+    const target = mountSvelte(PageActionDock, {});
+    const magnifier = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Rechercher"]',
+    );
+    expect(magnifier).not.toBeNull();
+
+    magnifier!.click();
+    flushSync();
+
+    const row = target.querySelector<HTMLElement>(".page-action-dock__search");
+    expect(row).not.toBeNull();
+    const input = row!.querySelector<HTMLInputElement>("input");
+    expect(input?.getAttribute("placeholder")).toBe("Rechercher une recette");
+
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(input);
+    });
+
+    input!.value = "quiche";
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    expect(onInput).toHaveBeenCalledWith("quiche");
+
+    input!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    flushSync();
+
+    expect(target.querySelector(".page-action-dock__search")).toBeNull();
+    expect(document.activeElement).toBe(magnifier);
   });
 });
 

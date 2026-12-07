@@ -8,6 +8,8 @@
     placeholder: string;
     /** Nom accessible ; par défaut le placeholder, comme dans le prototype. */
     ariaLabel?: string;
+    /** Touches de l'input — ex. Échap pour refermer un slot révélé. */
+    onKeydown?: (event: KeyboardEvent) => void;
   }
 
   let {
@@ -15,6 +17,7 @@
     onInput,
     placeholder,
     ariaLabel = placeholder,
+    onKeydown,
   }: Props = $props();
 
   const compact = $derived(globalState.isMobile);
@@ -33,6 +36,7 @@
     oninput={(event) => onInput(event.currentTarget.value)}
     {placeholder}
     aria-label={ariaLabel}
+    onkeydown={onKeydown}
   />
   {#if value}
     <button

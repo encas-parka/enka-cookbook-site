@@ -16,6 +16,8 @@
     align?: "start" | "center" | "end";
     /** Contenu du déclencheur ; sans lui, le bouton « … ». */
     trigger?: Snippet;
+    /** Attributs supplémentaires posés sur le `<summary>` (ex. marqueur de dock). */
+    triggerAttrs?: Record<string, string>;
     /** Entrées du menu ; reçoit `close` à appeler avant l'action. */
     items: Snippet<[() => void]>;
   }
@@ -26,6 +28,7 @@
     menuClass = "w-52",
     align = "end",
     trigger,
+    triggerAttrs = {},
     items,
   }: Props = $props();
 
@@ -42,6 +45,7 @@
   {@attach open && dismissable({ onDismiss: close, returnFocusTo: "summary" })}
 >
   <summary
+    {...triggerAttrs}
     class="{triggerClass} list-none {label ? 'tooltip tooltip-left' : ''}"
     aria-label={label}
     data-tip={label}

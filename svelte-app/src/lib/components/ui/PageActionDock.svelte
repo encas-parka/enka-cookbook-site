@@ -172,10 +172,11 @@
     flex: 0 0 auto;
   }
 
-  /* En compact, les items sont des icônes nommées : le libellé du déclencheur
-     de panneau est masqué au visuel, le nom accessible restant porté par
-     `aria-label`. */
-  .page-action-dock--compact .page-action-dock__label {
+  /* Le déclencheur de panneau est une icône nommée dans les deux modes de la
+     barre (barre pleine largeur comme pilule compacte) : libellé masqué au
+     visuel, nom accessible conservé par `aria-label`. Variante panneau seul
+     exceptée : là le libellé est la seule matière de la pilule. */
+  .page-action-dock:not(.page-action-dock--panel) .page-action-dock__label {
     position: absolute;
     width: 1px;
     height: 1px;

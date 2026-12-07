@@ -288,6 +288,26 @@ describe("PageActionDock — panneau", () => {
     expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
   });
 
+  // Le libellé du déclencheur est masqué au visuel dans les deux modes de la
+  // barre (voir `<style>`), pas la variante panneau seul. Le nom accessible
+  // reste porté par `aria-label` : c'est ce contrat-là qui se vérifie ici
+  // (jsdom ne calcule pas les styles, docs/svelte-app-testing.md).
+  it("déclencheur de panneau : nom accessible conservé en barre pleine largeur", () => {
+    registerPanel("Réglages");
+    navBarStore.setConfig({ actions: oneAction });
+    const target = mountSvelte(PageActionDock, {});
+    const bar = toolbar(target);
+    const panelButton = bar.querySelector<HTMLButtonElement>(
+      ".page-action-dock__panel button",
+    );
+
+    expect(bar.classList.contains("page-action-dock--compact")).toBe(false);
+    expect(panelButton?.getAttribute("aria-label")).toBe("Réglages");
+    expect(
+      panelButton?.querySelector(".page-action-dock__label")?.textContent,
+    ).toBe("Réglages");
+  });
+
   it("expose l'élément du déclencheur et ouvre le panneau au clic", () => {
     const onOpen = registerPanel();
     const target = mountSvelte(PageActionDock, {});

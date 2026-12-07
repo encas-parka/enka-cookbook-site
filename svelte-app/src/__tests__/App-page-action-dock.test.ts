@@ -197,4 +197,54 @@ describe("App — barre d'actions mobile", () => {
 
     expect(routeActionsStub.onSave).toHaveBeenCalledTimes(1);
   });
+
+  it("dockActions n'alimente que la barre ; le header garde actions", () => {
+    const target = mountSvelte(App);
+
+    navBarStore.setConfig({
+      actions: saveAction,
+      dockActions: exportActions,
+    });
+    flushSync();
+
+    const bar = toolbar(target);
+    expect(bar).not.toBeNull();
+    expect(bar!.querySelector('[aria-label="Exporter"]')).not.toBeNull();
+    expect(bar!.querySelector('[aria-label="Imprimer"]')).not.toBeNull();
+    expect(bar!.querySelector('[aria-label="Enregistrer"]')).toBeNull();
+
+    // `HeaderNav` lit `actions` ; la barre lit `dockActions`.
+    expect(navBarStore.actions).toBe(saveAction);
+    expect(navBarStore.dockActions).toBe(exportActions);
+  });
+
+  it("sans dockActions, la barre reprend actions (repli)", () => {
+    const target = mountSvelte(App);
+
+    navBarStore.setConfig({ actions: saveAction });
+    flushSync();
+
+    const bar = toolbar(target);
+    expect(bar).not.toBeNull();
+    expect(bar!.querySelector('[aria-label="Enregistrer"]')).not.toBeNull();
+    expect(navBarStore.dockActions).toBe(saveAction);
+  });
+
+  it("navigation : dockActions périmé ne rend rien, ni header ni barre", () => {
+    const target = mountSvelte(App);
+
+    navBarStore.setConfig({
+      actions: saveAction,
+      dockActions: exportActions,
+    });
+    flushSync();
+    expect(toolbar(target)).not.toBeNull();
+
+    routeStub.pathname = "/page-b";
+    flushSync();
+
+    expect(toolbar(target)).toBeNull();
+    expect(navBarStore.actions).toBeUndefined();
+    expect(navBarStore.dockActions).toBeUndefined();
+  });
 });

@@ -3,19 +3,19 @@
   import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
 
   /**
-   * Barre d'actions mobile (chrome bas).
+   * Barre d'actions mobile (chrome bas), montée par la coquille `App.svelte`
+   * à la racine du conteneur.
    *
    * Deux sources, dans cet ordre : le déclencheur de panneau enregistré par
-   * `LeftPanel` (à gauche) et le snippet `navActions` de la navbar (à droite).
-   * La barre lit les stores directement, comme `HeaderNav` ; elle n'est pas
-   * montée ici (ticket 03) mais elle porte la classe `page-action-dock`, que
-   * `app.css` observe via `:has()` pour étendre `--dock-h`.
+   * `LeftPanel` (à gauche) et le snippet d'actions de la navbar (à droite).
+   * La barre lit `navBarStore.dockActions`, qui applique le repli sur `actions`
+   * et la garde anti-périmé ; le header, lui, lit `navBarStore.actions`.
    *
    * Rendu : aucune source → rien ; panneau seul → déclencheur compact ;
    * action(s) → barre pleine largeur (une action `flex:1` remplit, plusieurs
    * se partagent la largeur, sans comptage JS).
    */
-  const actions = $derived(navBarStore.actions);
+  const actions = $derived(navBarStore.dockActions);
   const trigger = $derived(panelTriggerStore.trigger);
   const panelOnly = $derived(!!trigger && !actions);
   const visible = $derived(!!trigger || !!actions);

@@ -419,27 +419,35 @@ actions).
 
 **Menu d'overflow.** La barre ne fournit pas de primitive d'overflow : la page
 compose son `ActionMenu` (`label="Plus d'actions"`) **dans `dockActions`**, à la
-place que l'ordre de la page lui donne (tête, milieu ou fin). La barre force
-l'ouverture **vers le haut** (`bottom: 100%`) et neutralise l'étirement d'un
-menu marqué (`summary[data-dock-icon]`). Le déclencheur porte le marqueur via
-`ActionMenu.triggerAttrs` ; ses entrées restent libellées. L'impression des
-pages d'utilitaires et de la fiche recette vit dans cet overflow, jamais en
-action de premier plan sur mobile ; le header desktop garde son bouton. Le menu
-peut aussi porter les actions secondaires de page : ajout d'item, catalogue et
-import d'équipe sur Matériel. Les pages d'édition font l'inverse : l'export est
-une icône seule dans la barre, le libellé reste dans le header.
+place que l'ordre de la page lui donne (tête, milieu ou fin). La barre ancre le
+menu **au bord droit de l'écran et l'ouvre vers le haut**
+(`position: fixed; right: 0.5rem; bottom: calc(var(--dock-h) + 0.25rem)`,
+`max-width: calc(100vw - 1rem)`), quel que soit l'emplacement du déclencheur :
+dans une pilule ancrée à gauche, un ancrage relatif au déclencheur sortirait de
+l'écran. Elle neutralise aussi l'étirement d'un menu marqué
+(`summary[data-dock-icon]`). Le déclencheur porte le marqueur via
+`ActionMenu.triggerAttrs` ; ses entrées restent libellées. Le header desktop
+garde son `dropdown-end` et ouvre vers le bas. L'impression des pages
+d'utilitaires et de la fiche recette vit dans cet overflow, jamais en action de
+premier plan sur mobile ; le header desktop garde son bouton. Le menu peut aussi
+porter les actions secondaires de page : ajout d'item, catalogue et import
+d'équipe sur Matériel. Les pages d'édition font l'inverse : l'export est une
+icône seule dans la barre, le libellé reste dans le header.
 
 **Slot de recherche.** `dockSearch: { placeholder, ariaLabel?, value: () =>
 string, onInput: (value) => void }`. La barre rend le magnifier (nommé
 `ariaLabel ?? "Rechercher"`, marqué `data-dock-icon`) et possède la révélation :
-un tap déplie une ligne `ListSearchInput` **au-dessus** de la barre et focalise
-l'input ; Échap referme et rend le focus au magnifier. L'effacement est celui de
-`ListSearchInput` (`data-action="clear-search"`) et écrit `onInput("")`. La
-ligne est une sœur `fixed` de la barre, jamais dans son nœud : `--dock-h` ne
-change pas. L'état appartient à la page — store ou `$state` — déjà partagé avec
-la recherche du contenu (Produits, Matériel, Recettes, Documents) ; sur
-Produits, l'ancien input inline mobile a disparu au profit de ce slot, une
-seule source.
+un tap déplie une ligne `ListSearchInput` **juste au-dessus** de la barre
+(`bottom: var(--dock-h)`, interstice à peine visible) et focalise l'input ;
+Échap referme et rend le focus au magnifier. La ligne se referme **à la
+navigation** (`navBarStore.currentPath`), y compris de page à recherche vers
+page à recherche où le transitoire `undefined` du store n'est pas observable,
+et quand `dockSearch` disparaît. L'effacement est celui de `ListSearchInput`
+(`data-action="clear-search"`) et écrit `onInput("")`. La ligne est une sœur
+`fixed` de la barre, jamais dans son nœud : `--dock-h` ne change pas. L'état
+appartient à la page — store ou `$state` — déjà partagé avec la recherche du
+contenu (Produits, Matériel, Recettes, Documents) ; sur Produits, l'ancien input
+inline mobile a disparu au profit de ce slot, une seule source.
 
 **Chip de filtres actifs** (page Produits). Sous `lg`, le chip flottant
 s'ancre en bas à gauche, juste au-dessus du déclencheur Filtres qu'il commente
@@ -492,22 +500,32 @@ flux qui la compense.
 La barre ajoute elle-même `env()` à son `padding-bottom` interne ; le jeton la
 compte une seule fois pour tout ce qui flotte au-dessus.
 
+**Clavier mobile.** Le meta viewport porte aussi
+`interactive-widget=resizes-content` : à clavier ouvert, la fenêtre de mise en
+page se redimensionne et les surfaces `fixed` du bas (barre, ligne de
+recherche révélée) remontent au-dessus du clavier, sans défilement de secours.
+Le champ révélé reste donc atteignable au pouce.
+
 **Échelle z.** Contenu < barre (`z-40`) ≈ flottants (`z-50`) < header
 (`z-1000`) < toasts (`z-1050`) < drawers de contenu (`z-1060`). Le drawer du
 panneau latéral (`LeftPanel`) vit à `z-50`, avec les flottants : sous le header
 et les toasts, c'est un chrome de barre, pas un drawer de contenu. La barre
 passe sous les toasts et sous tout drawer ouvert, jamais au-dessus. La ligne de
 recherche révélée vit à `z-40` avec la barre : elle ne passe pas devant les
-flottants.
+flottants. Le menu d'overflow ancré à l'écran vit à `z-50`, au-dessus de la
+barre et de la ligne de recherche.
 
 **Cycle de vie.** La config d'actions est estampillée par le chemin courant
 (`NavBarStore.setCurrentPath`, poussée par la coquille en `$effect.pre`) : une
 action d'une page précédente n'est jamais rendue, sur aucune des deux sources.
-Le déclencheur de panneau est porté par `LeftPanel` — enregistré au montage,
-cleanup au démontage, jeton anti-course — et le focus lui revient à la fermeture
-du drawer. Une page ne pose `actions` ou `dockActions` que si sa source rend au
-moins une action visible : la barre ne mesure pas le contenu rendu et ne doit
-donc jamais recevoir une source conditionnelle vide.
+La recherche révélée se referme au changement de chemin
+(`navBarStore.currentPath`), même quand la page d'arrivée rouvre aussitôt un
+slot de recherche, et quand `dockSearch` disparaît. Le déclencheur de panneau
+est porté par `LeftPanel` — enregistré au montage, cleanup au démontage, jeton
+anti-course — et le focus lui revient à la fermeture du drawer. Une page ne pose
+`actions` ou `dockActions` que si sa source rend au moins une action visible : la
+barre ne mesure pas le contenu rendu et ne doit donc jamais recevoir une source
+conditionnelle vide.
 
 **Impression.** La barre n'existe pas à l'impression (`print:hidden`) et
 `--dock-h` y reste nul : le contenu ne réserve pas de vide pour une surface

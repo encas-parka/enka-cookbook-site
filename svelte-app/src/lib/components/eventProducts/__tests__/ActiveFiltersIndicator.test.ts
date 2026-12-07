@@ -87,7 +87,7 @@ describe("ActiveFiltersIndicator — reset", () => {
     expect(storeState.clearFilters).not.toHaveBeenCalled();
   });
 
-  it("flotte au-dessus de la barre et ne s'imprime pas", () => {
+  it("flotte au-dessus de la barre, s'ancre à gauche sous lg et ne s'imprime pas", () => {
     storeState.activeFiltersDescription = ["Manquants"];
     const target = mountSvelte(ActiveFiltersIndicator);
 
@@ -97,5 +97,8 @@ describe("ActiveFiltersIndicator — reset", () => {
       wrapper!.classList.contains("bottom-[calc(var(--dock-h)+2.5rem)]"),
     ).toBe(true);
     expect(wrapper!.classList.contains("print:hidden")).toBe(true);
+    // Crochet de l'ancrage bas-gauche sous `lg` (styles de composant) ; la
+    // géométrie réelle se vérifie au click-through.
+    expect(wrapper!.classList.contains("active-filters-indicator")).toBe(true);
   });
 });

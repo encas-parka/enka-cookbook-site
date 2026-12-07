@@ -37,7 +37,7 @@
 <!-- Indicateur flottant : visible quand des filtres OU une recherche sont actifs -->
 {#if hasActiveFilters || isSearchActive}
   <div
-    class="fixed right-[15%] bottom-[calc(var(--dock-h)+2.5rem)] z-50 md:right-24 print:hidden"
+    class="active-filters-indicator fixed right-[15%] bottom-[calc(var(--dock-h)+2.5rem)] z-50 md:right-24 print:hidden"
     transition:scale={{ duration: 200, start: 0.8 }}
   >
     <div
@@ -55,3 +55,17 @@
     </div>
   </div>
 {/if}
+
+<style>
+  /* Sous `lg`, le chip s'ancre en bas à gauche, au-dessus du déclencheur
+     Filtres de la barre : il commente ce bouton, il naît à côté de lui.
+     Au-dessus du seuil, le placement d'origine (`right-[15%] md:right-24`)
+     est inchangé. L'offset vertical (`bottom-[calc(var(--dock-h)+2.5rem)]`)
+     reste celui du jeton `--dock-h` et n'est pas touché. */
+  @media screen and (width < 64rem) {
+    .active-filters-indicator {
+      left: 0.5rem;
+      right: auto;
+    }
+  }
+</style>

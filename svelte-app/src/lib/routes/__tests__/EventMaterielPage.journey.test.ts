@@ -719,8 +719,7 @@ describe("EventMaterielPage — parcours de page", () => {
     const bar = dock.querySelector<HTMLElement>('[role="toolbar"]');
     if (!bar) throw new Error("Barre d'actions introuvable");
 
-    // La page a posé `dockMode: "compact"` : pilule, pas barre pleine largeur.
-    expect(bar.classList.contains("page-action-dock--compact")).toBe(true);
+    // Barre pleine (v2.1) : le burger est le dernier item, au bord droit.
 
     // Recherche révélée : même état `filters.search` que la barre du contenu.
     const magnifier = bar.querySelector<HTMLButtonElement>(
@@ -754,6 +753,12 @@ describe("EventMaterielPage — parcours de page", () => {
     expect(details.querySelector("summary")?.getAttribute("aria-label")).toBe(
       "Plus d'actions",
     );
+    expect(
+      details.querySelector("summary")?.hasAttribute("data-dock-overflow"),
+    ).toBe(true);
+    expect(
+      bar.querySelector(".page-action-dock__actions")?.lastElementChild,
+    ).toBe(details);
     const entries = [
       ...details.querySelectorAll<HTMLButtonElement>(
         ".dropdown-content button",

@@ -515,11 +515,9 @@
   $effect(() => {
     navBarStore.setConfig({
       actions: navActions,
-      // Barre mobile : pilule compacte [Filtres] [⋮]. L'impression recule dans
-      // l'overflow, accessible d'un tap, sans disparaître ; le header desktop
-      // garde son bouton libellé.
+      // Barre mobile : l'impression recule dans l'overflow, accessible d'un
+      // tap, sans disparaître ; le header desktop garde son bouton libellé.
       dockActions,
-      dockMode: "compact",
     });
   });
 
@@ -703,7 +701,7 @@
 {#snippet dockActions()}
   <ActionMenu
     label="Plus d'actions"
-    triggerAttrs={{ "data-dock-icon": "" }}
+    triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
     menuClass="w-56"
   >
     {#snippet items(close)}

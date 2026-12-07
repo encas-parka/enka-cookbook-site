@@ -412,15 +412,14 @@
     return recipeNames[recipeKey] || originalName;
   }
 
-  // Configure nav bar : header desktop (impression libellée) et pilule mobile
-  // compacte `[Affiche] [⋮ → Imprimer]`.
+  // Configure nav bar : header desktop (impression libellée) et barre mobile
+  // pleine largeur `[Affiche] [⋮ → Imprimer]`.
   $effect(() => {
     if (event) {
       navBarStore.setConfig({
         title: `Affiches : ${event.name}`,
         actions: navActions,
         dockActions: dockActions,
-        dockMode: "compact",
       });
     }
   });
@@ -438,7 +437,10 @@
 {/snippet}
 
 {#snippet dockActions()}
-  <ActionMenu label="Plus d'actions" triggerAttrs={{ "data-dock-icon": "" }}>
+  <ActionMenu
+    label="Plus d'actions"
+    triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
+  >
     {#snippet items(close)}
       <li>
         <button

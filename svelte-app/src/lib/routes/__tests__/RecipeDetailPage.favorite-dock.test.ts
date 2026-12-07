@@ -224,6 +224,11 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     const summary = overflow?.querySelector("summary");
     expect(summary?.getAttribute("aria-label")).toBe("Plus d'actions");
     expect(summary?.hasAttribute("data-dock-icon")).toBe(true);
+    expect(summary?.hasAttribute("data-dock-overflow")).toBe(true);
+    // v2.1 : le burger est le dernier item de la barre, au bord droit.
+    expect(
+      bar.querySelector(".page-action-dock__actions")?.lastElementChild,
+    ).toBe(overflow);
     expect(bar.textContent).toContain("Version alternative");
     expect(bar.textContent).toContain("Éditer");
 

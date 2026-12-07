@@ -26,7 +26,6 @@
   const actions = $derived(navBarStore.dockActions);
   const trigger = $derived(panelTriggerStore.trigger);
   const search = $derived(navBarStore.dockSearch);
-  const compact = $derived(navBarStore.dockMode === "compact");
   const panelOnly = $derived(!!trigger && !actions && !search);
   const visible = $derived(!!trigger || !!actions || !!search);
 
@@ -94,7 +93,6 @@
   <div
     class="page-action-dock border-base-300 bg-base-100 fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t px-2 pt-2 lg:hidden print:hidden"
     class:page-action-dock--panel={panelOnly}
-    class:page-action-dock--compact={compact}
     role="toolbar"
     aria-label="Actions de la page"
   >
@@ -158,30 +156,9 @@
     width: fit-content;
   }
 
-  /* Pilule compacte : largeur du contenu, ancrée à gauche — jamais la barre
-     pleine largeur ni son filet supérieur. La hauteur interne (et donc
-     `--dock-h`, fixe à 4rem + zone sûre) ne bouge pas. */
-  .page-action-dock--compact {
-    inset-inline-end: auto;
-    width: fit-content;
-    border-top-width: 0;
-    border-radius: 9999px;
-    background-color: var(--color-base-100);
-    box-shadow: 0 2px 10px -2px rgb(0 0 0 / 0.25);
-  }
-
-  /* En compact, rien ne s'étire : chaque item prend sa taille de contenu. */
-  .page-action-dock--compact .page-action-dock__actions,
-  .page-action-dock--compact .page-action-dock__actions > :global(*),
-  .page-action-dock--compact .page-action-dock__actions :global(.btn),
-  .page-action-dock--compact .page-action-dock__actions :global(.dropdown) {
-    flex: 0 0 auto;
-  }
-
-  /* Le déclencheur de panneau est une icône nommée dans les deux modes de la
-     barre (barre pleine largeur comme pilule compacte) : libellé masqué au
-     visuel, nom accessible conservé par `aria-label`. Variante panneau seul
-     exceptée : là le libellé est la seule matière de la pilule. */
+  /* Le déclencheur de panneau est une icône nommée dans la barre : libellé
+     masqué au visuel, nom accessible conservé par `aria-label`. Variante
+     panneau seul exceptée : là le libellé est la seule matière de la barre. */
   .page-action-dock:not(.page-action-dock--panel) .page-action-dock__label {
     position: absolute;
     width: 1px;
@@ -239,6 +216,12 @@
 
   .page-action-dock__actions :global(.dropdown > .btn) {
     width: 100%;
+  }
+
+  /* Le menu d'overflow est toujours le dernier item, poussé au bord droit,
+     quel que soit l'ordre de composition de la page. */
+  .page-action-dock__actions > :global(:has(> summary[data-dock-overflow])) {
+    margin-inline-start: auto;
   }
 
   /* Normalisation du snippet : colonne icône + libellé, cible ≥ 44 px. */

@@ -302,11 +302,9 @@
     if (currentEvent) {
       navBarStore.setConfig({
         actions: navActions,
-        // Barre mobile : pilule compacte [Filtres] [Recherche] [⋮]. La page
-        // compose son overflow ; la barre ne fournit que le déclencheur de
-        // panneau et le magnifier.
+        // Barre mobile : la page compose son overflow ; la barre fournit le
+        // déclencheur de panneau et la recherche intégrée.
         dockActions,
-        dockMode: "compact",
         // La recherche mobile lit le même état `filters.search` que la barre
         // d'actions du contenu : une seule source, aucun état dupliqué.
         dockSearch: {

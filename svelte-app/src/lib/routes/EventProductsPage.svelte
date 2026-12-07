@@ -351,14 +351,12 @@
   $effect(() => {
     navBarStore.setConfig({
       actions: navActions,
-      // Barre mobile : pilule compacte. La page compose ses actions (bascule
-      // et overflow) ; la barre ne fournit que le déclencheur de panneau et
-      // le magnifier.
+      // Barre mobile : la page compose ses actions (bascule et overflow) ; la
+      // barre fournit le déclencheur de panneau et la recherche intégrée.
       dockActions,
-      dockMode: "compact",
-      // La recherche mobile vit dans la barre (magnifier + ligne révélée) et
-      // lit le même store que l'input du drawer de filtres : une seule source,
-      // aucune divergence entre les deux inputs.
+      // La recherche mobile vit dans la barre et lit le même store que
+      // l'input du drawer de filtres : une seule source, aucune divergence
+      // entre les deux inputs.
       dockSearch: {
         placeholder: "Rechercher un produit, une recette...",
         value: () => productsStore.filters.searchQuery,

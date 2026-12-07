@@ -42,7 +42,6 @@
 
   $effect(() => {
     navBarStore.setConfig({
-      dockMode: "compact",
       dockActions,
       dockSearch: {
         placeholder: "Rechercher du matériel…",

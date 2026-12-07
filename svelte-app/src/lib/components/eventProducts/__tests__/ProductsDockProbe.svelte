@@ -27,7 +27,6 @@
 
   $effect(() => {
     navBarStore.setConfig({
-      dockMode: "compact",
       dockActions,
     });
   });

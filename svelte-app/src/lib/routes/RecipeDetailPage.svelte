@@ -260,47 +260,45 @@
 
 {#snippet dockActions()}
   {#if globalState.isAuthenticated && recipeDetails}
-    <div class="flex items-center gap-2">
-      <FavoriteToggle {recipeId} dockIcon />
-      <!-- L'impression recule dans l'overflow : icône seule dans la barre. -->
-      <ActionMenu
-        label="Plus d'actions"
-        triggerAttrs={{ "data-dock-icon": "" }}
-      >
-        {#snippet items(close)}
-          <li>
-            <button
-              type="button"
-              onclick={() => {
-                close();
-                window.print();
-              }}
-            >
-              <Printer size={18} />
-              Imprimer
-            </button>
-          </li>
-        {/snippet}
-      </ActionMenu>
+    <FavoriteToggle {recipeId} dockIcon />
+    <button
+      class="btn btn-secondary btn-sm"
+      onclick={() =>
+        navigateTo(recipeDuplicateHref(recipeDetails!.id, eventContextId))}
+    >
+      <Copy size={18} />
+      <span>Version alternative</span>
+    </button>
+    {#if canEdit}
       <button
-        class="btn btn-secondary btn-sm"
+        class="btn btn-primary btn-sm"
         onclick={() =>
-          navigateTo(recipeDuplicateHref(recipeDetails!.id, eventContextId))}
+          navigateTo(recipeEditHref(recipeDetails!.id, eventContextId))}
       >
-        <Copy size={18} />
-        <span>Version alternative</span>
+        <PencilIcon size={18} />
+        <span>Éditer</span>
       </button>
-      {#if canEdit}
-        <button
-          class="btn btn-primary btn-sm"
-          onclick={() =>
-            navigateTo(recipeEditHref(recipeDetails!.id, eventContextId))}
-        >
-          <PencilIcon size={18} />
-          <span>Éditer</span>
-        </button>
-      {/if}
-    </div>
+    {/if}
+    <!-- Le burger ferme la barre, au bord droit ; l'impression y recule. -->
+    <ActionMenu
+      label="Plus d'actions"
+      triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
+    >
+      {#snippet items(close)}
+        <li>
+          <button
+            type="button"
+            onclick={() => {
+              close();
+              window.print();
+            }}
+          >
+            <Printer size={18} />
+            Imprimer
+          </button>
+        </li>
+      {/snippet}
+    </ActionMenu>
   {/if}
 {/snippet}
 

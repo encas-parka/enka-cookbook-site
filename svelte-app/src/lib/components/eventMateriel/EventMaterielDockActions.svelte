@@ -62,7 +62,7 @@
 
 <ActionMenu
   label="Plus d'actions"
-  triggerAttrs={{ "data-dock-icon": "" }}
+  triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
   menuClass="w-64"
 >
   {#snippet items(close)}

@@ -21,14 +21,16 @@
 
   $effect(() => {
     navBarStore.setConfig({
-      dockMode: "compact",
       dockActions: dockActions,
     });
   });
 </script>
 
 {#snippet dockActions()}
-  <ActionMenu label="Plus d'actions" triggerAttrs={{ "data-dock-icon": "" }}>
+  <ActionMenu
+    label="Plus d'actions"
+    triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
+  >
     {#snippet items(close)}
       <li>
         <button

@@ -5,15 +5,15 @@
 /**
  * EventMaterielDockActions — menu « Plus d'actions » de la barre Matériel.
  *
- * Contrat : la barre compacte rend le magnifier puis le menu marqué ; le menu
+ * Contrat : la barre pleine rend le magnifier puis le menu marqué ; le menu
  * porte, dans cet ordre, l'export texte, l'export Excel, l'impression, l'ajout
  * d'item, les ajouts multiples (catalogue) et l'import d'équipe (une ou
  * plusieurs équipes, avec la mention de réservation existante). Chaque choix
- * exécute son handler puis referme le menu. Le slot de recherche révèle son
- * input, écrit la valeur de la page, et se referme par Échap avec retour de
- * focus.
+ * exécute son handler puis referme le menu. Le slot de recherche est intégré
+ * à la barre : le magnifier remplace le contenu par `[←][input]`, et Échap
+ * revient au dock en gardant la requête.
  *
- * Seam : la sonde compose la config comme la page (mode compact, `dockSearch`
+ * Seam : la sonde compose la config comme la page (barre pleine, `dockSearch`
  * et composant d'actions réel) et monte la barre réelle à côté. Les assertions
  * portent la structure, les noms accessibles et l'état, jamais la géométrie
  * (jsdom sans layout, docs/svelte-app-testing.md).
@@ -93,14 +93,17 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("EventMaterielDockActions — overflow Plus d'actions", () => {
-  it("rend la pilule compacte et un déclencheur marqué, nommé", () => {
+  it("rend une barre pleine et un déclencheur marqué, nommé", () => {
     const target = mountSvelte(EventMaterielDockProbe);
-    const bar = toolbar(target);
     const summary = overflow(target).querySelector("summary");
 
-    expect(bar.classList.contains("page-action-dock--compact")).toBe(true);
     expect(summary?.getAttribute("aria-label")).toBe("Plus d'actions");
     expect(summary?.hasAttribute("data-dock-icon")).toBe(true);
+    expect(summary?.hasAttribute("data-dock-overflow")).toBe(true);
+    expect(
+      toolbar(target).querySelector(".page-action-dock__actions")
+        ?.lastElementChild,
+    ).toBe(overflow(target));
   });
 
   it("porte les six portes d'entrée dans l'ordre, équipes multiples", () => {

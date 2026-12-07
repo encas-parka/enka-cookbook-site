@@ -124,38 +124,6 @@ describe("PageActionDock — sources", () => {
   });
 });
 
-describe("PageActionDock — mode compact", () => {
-  it("pilule ancrée à gauche, panneau en tête, nom accessible conservé", () => {
-    registerPanel("Affiche");
-    navBarStore.setConfig({ actions: twoActions, dockMode: "compact" });
-    const target = mountSvelte(PageActionDock, {});
-    const bar = toolbar(target);
-    const panel = bar.querySelector(".page-action-dock__panel");
-    const actionsRegion = bar.querySelector(".page-action-dock__actions");
-
-    expect(bar.classList.contains("page-action-dock--compact")).toBe(true);
-    expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
-    expect(panel).not.toBeNull();
-    expect(actionsRegion).not.toBeNull();
-    expect(
-      panel!.compareDocumentPosition(actionsRegion!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(panel!.querySelector("button")?.getAttribute("aria-label")).toBe(
-      "Affiche",
-    );
-  });
-
-  it("mode par défaut : pas de classe compact", () => {
-    navBarStore.setConfig({ actions: oneAction });
-    const target = mountSvelte(PageActionDock, {});
-
-    expect(
-      toolbar(target).classList.contains("page-action-dock--compact"),
-    ).toBe(false);
-  });
-});
-
 describe("PageActionDock — item utilitaire marqué", () => {
   it("porte le marqueur, garde son nom accessible et son libellé textuel", () => {
     navBarStore.setConfig({ actions: markedUtility });
@@ -189,6 +157,7 @@ describe("PageActionDock — overflow Plus d'actions", () => {
     const summary = details!.querySelector("summary");
     expect(summary?.getAttribute("aria-label")).toBe("Plus d'actions");
     expect(summary?.hasAttribute("data-dock-icon")).toBe(true);
+    expect(summary?.hasAttribute("data-dock-overflow")).toBe(true);
 
     const content = details!.querySelector(".dropdown-content");
     expect(content).not.toBeNull();
@@ -327,7 +296,6 @@ describe("PageActionDock — panneau", () => {
       ".page-action-dock__panel button",
     );
 
-    expect(bar.classList.contains("page-action-dock--compact")).toBe(false);
     expect(panelButton?.getAttribute("aria-label")).toBe("Réglages");
     expect(
       panelButton?.querySelector(".page-action-dock__label")?.textContent,

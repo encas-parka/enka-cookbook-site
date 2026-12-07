@@ -10,7 +10,7 @@
  * menu « Plus d'actions » porte les trois entrées libellées (texte, Excel,
  * impression) et chaque choix exécute son handler puis ferme le menu.
  *
- * Seam : la sonde compose la config comme la page (mode compact + composant
+ * Seam : la sonde compose la config comme la page (barre pleine, composant
  * d'actions réel) et monte la barre réelle à côté — jamais le montage complet
  * de la page (finding 26-11-27_debt_eventproducts-journey-composite). Les
  * assertions portent la structure, les noms accessibles et l'état, jamais la
@@ -65,12 +65,10 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("ProductsDockActions — bascule carte / compact", () => {
-  it("reflète le mode courant et annonce l'action, en mode compact de barre", () => {
+  it("reflète le mode courant et annonce l'action, en barre pleine", () => {
     const target = mountSvelte(ProductsDockProbe);
-    const bar = toolbar(target);
     const toggle = viewToggle(target);
 
-    expect(bar.classList.contains("page-action-dock--compact")).toBe(true);
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     expect(toggle.getAttribute("aria-label")).toBe("Passer en vue compacte");
   });
@@ -101,6 +99,12 @@ describe("ProductsDockActions — overflow Plus d'actions", () => {
 
     expect(summary?.getAttribute("aria-label")).toBe("Plus d'actions");
     expect(summary?.hasAttribute("data-dock-icon")).toBe(true);
+    expect(summary?.hasAttribute("data-dock-overflow")).toBe(true);
+    // Le burger est le dernier item et poussé au bord droit.
+    const actionsRegion = toolbar(target).querySelector(
+      ".page-action-dock__actions",
+    );
+    expect(actionsRegion?.lastElementChild).toBe(details);
     expect(
       menuEntries(details).map((entry) => entry.textContent?.trim()),
     ).toEqual(["Exporter en texte", "Exporter en Excel", "Imprimer"]);

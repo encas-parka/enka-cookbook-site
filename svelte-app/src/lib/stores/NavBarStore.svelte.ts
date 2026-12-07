@@ -1,8 +1,8 @@
 import type { Snippet } from "svelte";
 
-/** Slot de recherche révélé au-dessus de la barre d'actions mobile. */
+/** Slot de recherche intégré à la barre d'actions mobile. */
 export interface DockSearchConfig {
-  /** Placeholder de l'input révélé. */
+  /** Placeholder de l'input de recherche. */
   placeholder: string;
   /** Nom accessible du magnifier et de l'input ; par défaut le placeholder. */
   ariaLabel?: string;
@@ -18,9 +18,7 @@ export interface NavBarConfig {
   actions?: Snippet;
   /** Actions propres à la barre mobile ; à défaut, la barre reprend `actions`. */
   dockActions?: Snippet;
-  /** Rendu de la barre : pleine largeur (défaut) ou pilule compacte. */
-  dockMode?: "bar" | "compact";
-  /** Slot de recherche révélé au-dessus de la barre. */
+  /** Slot de recherche intégré à la barre. */
   dockSearch?: DockSearchConfig;
   hasUnsavedChanges?: boolean;
 }
@@ -69,10 +67,6 @@ class NavBarStore {
   /** Source de la barre mobile : `dockActions`, avec repli sur `actions`. */
   get dockActions() {
     return this.#live(this.#config.dockActions ?? this.#config.actions);
-  }
-
-  get dockMode(): "bar" | "compact" {
-    return this.#config.dockMode ?? "bar";
   }
 
   get dockSearch(): DockSearchConfig | undefined {

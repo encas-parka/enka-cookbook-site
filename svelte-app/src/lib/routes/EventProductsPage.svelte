@@ -143,6 +143,11 @@
     );
   }
 
+  // Bascule carte / compact : état de page, partagé par la liste et la barre
+  // mobile (la bascule du contenu reste en place au-dessus de 1024 px).
+  let viewMode = $state<"card" | "compact">("card");
+  let showRecipeDetails = $state(false);
+
   // État local pour le modal d'ajout de produit
   let isAddProductModalOpen = $state(false);
 
@@ -661,6 +666,8 @@
         {/if}
 
         <ProductsCards
+          bind:viewMode
+          bind:showRecipeDetails
           {currentEvent}
           loaded={eventInit.doneFor === eventId}
           onOpenModal={openModal}

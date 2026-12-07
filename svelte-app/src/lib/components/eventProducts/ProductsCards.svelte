@@ -41,6 +41,13 @@
     /** Le périmètre a reçu son verdict d'init (`ready` ou `stale`). */
     loaded: boolean;
     disabled?: boolean;
+    /**
+     * Mode d'affichage des cartes. Remonté dans la page : la barre mobile et
+     * la liste lisent le même état (`bind:viewMode`).
+     */
+    viewMode?: "card" | "compact";
+    /** Détails recettes dans les cartes, remonté dans la page de la même façon. */
+    showRecipeDetails?: boolean;
   }
 
   let {
@@ -51,6 +58,8 @@
     currentEvent,
     loaded,
     disabled = false,
+    viewMode = $bindable("card"),
+    showRecipeDetails = $bindable(false),
   }: Props = $props();
 
   const groupedProducts = $derived(productsStore.groupedProducts);
@@ -86,10 +95,6 @@
     if (hasStoreData) return "filters";
     return "empty";
   });
-
-  // View mode: 'card' (default) or 'compact'
-  let viewMode = $state<"card" | "compact">("card");
-  let showRecipeDetails = $state(false);
 
   // Pagination progressive (lazy loading, 1 groupe à la fois)
   let currentPage = $state(1);

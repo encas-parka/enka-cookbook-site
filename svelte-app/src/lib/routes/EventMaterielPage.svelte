@@ -540,6 +540,7 @@
 {#snippet dockActions()}
   <EventMaterielDockActions
     teams={dockTeams}
+    canEdit={canEdit === true}
     onExportText={handleExportMarkdown}
     onExportExcel={handleExportCsv}
     onPrint={() => (printModalOpen = true)}

@@ -783,4 +783,44 @@ describe("EventMaterielPage — parcours de page", () => {
       "Imprimer la liste de matériel",
     );
   });
+
+  it("un participant non autorisé ne voit pas les portes de création dans la barre", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: HEADER_ID,
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        quantity: 3,
+      }),
+    ]);
+    // Le même droit que `contextAction` : non-confirmé → pas d'écriture.
+    const canEditSpy = vi
+      .spyOn(eventsStore, "canUserEditEvent")
+      .mockReturnValue(false);
+    try {
+      await mountPage();
+      const dock = mountSvelte(PageActionDock);
+      const bar = dock.querySelector<HTMLElement>('[role="toolbar"]');
+      if (!bar) throw new Error("Barre d'actions introuvable");
+      const details = bar.querySelector<HTMLDetailsElement>("details.dropdown");
+      if (!details) throw new Error("Menu d'overflow introuvable");
+
+      // Exports et impression ne créent rien ; ajout, catalogue et import
+      // d'équipe disparaissent avec la permission d'édition.
+      const entries = [
+        ...details.querySelectorAll<HTMLButtonElement>(
+          ".dropdown-content button",
+        ),
+      ].map((button) => button.textContent?.trim());
+      expect(entries).toEqual([
+        "Exporter en texte",
+        "Exporter en Excel",
+        "Imprimer",
+      ]);
+      expect(details.querySelector(".menu-title")).toBeNull();
+    } finally {
+      canEditSpy.mockRestore();
+    }
+  });
 });

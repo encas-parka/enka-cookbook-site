@@ -12,6 +12,8 @@
 
   export const eventMaterielDockProbe = {
     teams: [] as DockTeamProbe[],
+    /** Droit d'édition simulé, lu au montage comme `canEdit` dans la page. */
+    canEdit: true,
     exportText: (): void => {},
     exportExcel: (): void => {},
     print: (): void => {},
@@ -58,6 +60,7 @@
 {#snippet dockActions()}
   <EventMaterielDockActions
     {teams}
+    canEdit={eventMaterielDockProbe.canEdit}
     onExportText={() => eventMaterielDockProbe.exportText()}
     onExportExcel={() => eventMaterielDockProbe.exportExcel()}
     onPrint={() => eventMaterielDockProbe.print()}

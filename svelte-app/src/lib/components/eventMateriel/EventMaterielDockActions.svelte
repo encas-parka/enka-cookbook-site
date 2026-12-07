@@ -20,6 +20,11 @@
    * `window.print()` directement. Les équipes importables et leur mention de
    * réservation existante sont fournies par la page, qui les calcule déjà pour
    * le menu d'ajout du contenu.
+   *
+   * Les portes de création (ajout, catalogue, import d'équipe) sont gardées par
+   * `canEdit` : un participant non autorisé ne voit que l'export et
+   * l'impression, actions sans écriture (US29, « édition = récompense de la
+   * confirmation »).
    */
   interface DockTeam {
     id: string;
@@ -35,6 +40,12 @@
     onOpenCatalog: () => void;
     onImportTeam: (teamId?: string) => void;
     teams?: DockTeam[];
+    /**
+     * Droit d'édition de l'événement : seules les portes de création (ajout,
+     * catalogue, import d'équipe) en dépendent. Les exports et l'impression
+     * restent disponibles pour tous — ils ne créent rien.
+     */
+    canEdit: boolean;
   }
 
   let {
@@ -45,6 +56,7 @@
     onOpenCatalog,
     onImportTeam,
     teams = [],
+    canEdit,
   }: Props = $props();
 </script>
 
@@ -90,67 +102,69 @@
         Imprimer
       </button>
     </li>
-    <li>
-      <button
-        type="button"
-        onclick={() => {
-          close();
-          onAddItem();
-        }}
-      >
-        <Plus class="size-4 shrink-0" />
-        Ajouter un item
-      </button>
-    </li>
-    <li>
-      <button
-        type="button"
-        onclick={() => {
-          close();
-          onOpenCatalog();
-        }}
-      >
-        <ListPlus class="size-4 shrink-0" />
-        Ajouts multiples (catalogue)
-      </button>
-    </li>
-    {#if teams.length === 1}
+    {#if canEdit}
       <li>
         <button
           type="button"
           onclick={() => {
             close();
-            onImportTeam();
+            onAddItem();
           }}
         >
-          <ClipboardCopy class="size-4 shrink-0" />
-          Importer depuis {teams[0].name}
-          {#if teams[0].hasReservation}
-            <span class="text-base-content/50 text-xs"
-              >(réservation existante)</span
-            >
-          {/if}
+          <Plus class="size-4 shrink-0" />
+          Ajouter un item
         </button>
       </li>
-    {:else if teams.length > 1}
-      <li class="menu-title">Importer depuis</li>
-      {#each teams as team (team.id)}
+      <li>
+        <button
+          type="button"
+          onclick={() => {
+            close();
+            onOpenCatalog();
+          }}
+        >
+          <ListPlus class="size-4 shrink-0" />
+          Ajouts multiples (catalogue)
+        </button>
+      </li>
+      {#if teams.length === 1}
         <li>
           <button
             type="button"
             onclick={() => {
               close();
-              onImportTeam(team.id);
+              onImportTeam();
             }}
           >
             <ClipboardCopy class="size-4 shrink-0" />
-            {team.name}
-            {#if team.hasReservation}
-              <span class="text-base-content/50 text-xs">(résa.)</span>
+            Importer depuis {teams[0].name}
+            {#if teams[0].hasReservation}
+              <span class="text-base-content/50 text-xs"
+                >(réservation existante)</span
+              >
             {/if}
           </button>
         </li>
-      {/each}
+      {:else if teams.length > 1}
+        <li class="menu-title">Importer depuis</li>
+        {#each teams as team (team.id)}
+          <li>
+            <button
+              type="button"
+              onclick={() => {
+                close();
+                onImportTeam(team.id);
+              }}
+            >
+              <ClipboardCopy class="size-4 shrink-0" />
+              {team.name}
+              {#if team.hasReservation}
+                <span class="text-base-content/50 text-xs">(résa.)</span>
+              {/if}
+            </button>
+          </li>
+        {/each}
+      {/if}
     {/if}
   {/snippet}
 </ActionMenu>

@@ -80,6 +80,7 @@ beforeEach(() => {
     { id: "team-cuisine", name: "Cuisine", hasReservation: false },
     { id: "team-salle", name: "Salle", hasReservation: true },
   ];
+  eventMaterielDockProbe.canEdit = true;
   eventMaterielDockProbe.exportText = vi.fn();
   eventMaterielDockProbe.exportExcel = vi.fn();
   eventMaterielDockProbe.print = vi.fn();
@@ -175,6 +176,26 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
 
     expect(entryLabels(details)).toHaveLength(5);
     expect(details.querySelector(".menu-title")).toBeNull();
+  });
+
+  it("sans droit d'édition : seules les actions sans écriture restent visibles", () => {
+    eventMaterielDockProbe.canEdit = false;
+    const target = mountSvelte(EventMaterielDockProbe);
+    const details = overflow(target);
+
+    // Exports et impression ne créent rien : ils restent ouverts à tous.
+    expect(entryLabels(details)).toEqual([
+      "Exporter en texte",
+      "Exporter en Excel",
+      "Imprimer",
+    ]);
+    expect(details.querySelector(".menu-title")).toBeNull();
+
+    choose(details, (label) => label === "Exporter en texte");
+    expect(eventMaterielDockProbe.exportText).toHaveBeenCalledOnce();
+    expect(eventMaterielDockProbe.addItem).not.toHaveBeenCalled();
+    expect(eventMaterielDockProbe.openCatalog).not.toHaveBeenCalled();
+    expect(eventMaterielDockProbe.importTeam).not.toHaveBeenCalled();
   });
 });
 

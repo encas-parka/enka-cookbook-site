@@ -89,4 +89,34 @@ describe("ActionMenu", () => {
     ).toBe(true);
     expect(target.querySelector("ul")?.classList.contains("w-48")).toBe(true);
   });
+
+  it("menu de dock (marqueur data-dock-overflow) : popover manual, is-open piloté par l'ouverture", () => {
+    const target = mountMenu({ triggerAttrs: { "data-dock-overflow": "" } });
+    const menu = target.querySelector<HTMLUListElement>("ul");
+
+    // Le popover est demandé ; jsdom n'implémente pas l'API, l'état équivalent
+    // reste `is-open` (jamais `:popover-open` asserté en dur).
+    expect(menu?.getAttribute("popover")).toBe("manual");
+    expect(menu?.classList.contains("is-open")).toBe(false);
+
+    openMenu(target);
+    expect(menu?.classList.contains("is-open")).toBe(true);
+
+    document.body.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true }),
+    );
+    flushSync();
+    expect(menu?.classList.contains("is-open")).toBe(false);
+  });
+
+  it("menu du header (sans marqueur) : pas de popover, ancrage relatif préservé", () => {
+    const target = mountMenu();
+    const menu = target.querySelector<HTMLUListElement>("ul");
+
+    expect(menu?.hasAttribute("popover")).toBe(false);
+
+    const details = openMenu(target);
+    expect(details.classList.contains("dropdown-end")).toBe(true);
+    expect(menu?.classList.contains("is-open")).toBe(false);
+  });
 });

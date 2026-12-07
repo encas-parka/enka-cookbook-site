@@ -33,10 +33,41 @@
   }: Props = $props();
 
   let open = $state(false);
+  let menuEl = $state<HTMLUListElement | null>(null);
+
+  /**
+   * Menu du dock (marqueur `data-dock-overflow`) : il vit dans le top layer
+   * pour passer au-dessus des flottants `z-50` sans élever le z de la barre.
+   * Les menus du header gardent leur ancrage relatif.
+   */
+  const topLayer = $derived(triggerAttrs["data-dock-overflow"] !== undefined);
 
   function close() {
     open = false;
   }
+
+  // Top layer piloté par l'état `open`. Sans Popover API (jsdom, navigateur
+  // ancien), la classe `is-open` reste l'état équivalent testable.
+  $effect(() => {
+    if (!topLayer) return;
+    const el = menuEl;
+    if (!el) return;
+    if (open) {
+      if (typeof el.showPopover === "function") {
+        try {
+          if (!el.matches(":popover-open")) el.showPopover();
+        } catch {
+          /* déjà ouvert / non supporté */
+        }
+      }
+    } else if (typeof el.hidePopover === "function") {
+      try {
+        if (el.matches(":popover-open")) el.hidePopover();
+      } catch {
+        /* déjà fermé / non supporté */
+      }
+    }
+  });
 </script>
 
 <details
@@ -57,7 +88,10 @@
     {/if}
   </summary>
   <ul
+    bind:this={menuEl}
+    popover={topLayer ? "manual" : undefined}
     class="menu dropdown-content bg-base-100 rounded-box z-10 {menuClass} p-2 shadow-sm"
+    class:is-open={topLayer && open}
   >
     {@render items(close)}
   </ul>

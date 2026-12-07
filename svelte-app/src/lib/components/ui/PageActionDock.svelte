@@ -285,9 +285,10 @@
   }
 
   /* Menus de la barre : ancrés au bord droit de l'écran et ouverts vers le
-     haut, quel que soit l'emplacement du déclencheur (une pilule ancrée à
-     gauche sortirait sinon de l'écran). Le header desktop garde son propre
-     `dropdown-end`. */
+     haut, quel que soit l'emplacement du déclencheur. Le menu marqué vit dans
+     le top layer (Popover API, `ActionMenu`) ; cette règle fixe sa position.
+     `margin`/`border` neutralisent les défauts du popover. Le header desktop
+     garde son propre `dropdown-end`. */
   .page-action-dock :global(.dropdown .dropdown-content) {
     position: fixed;
     top: auto;
@@ -295,7 +296,9 @@
     right: 0.5rem;
     bottom: calc(var(--dock-h) + 0.25rem);
     max-width: calc(100vw - 1rem);
-    margin-block-end: 0;
+    margin: 0;
+    border: 0;
+    color: inherit;
     transform-origin: bottom;
     z-index: 50;
   }

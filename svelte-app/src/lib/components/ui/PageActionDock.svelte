@@ -54,9 +54,15 @@
     closeSearch();
   }
 
-  // Le slot disparaît (navigation, page sans recherche) : refermer la ligne.
+  // Refermer la recherche révélée dès qu'on change de page (même de
+  // recherche à recherche : le transitoire `undefined` du store peut tomber
+  // dans le même flush que le nouveau slot) ou quand le slot disparaît.
+  let lastPath = navBarStore.currentPath;
   $effect(() => {
-    if (!navBarStore.dockSearch) searchRevealed = false;
+    const path = navBarStore.currentPath;
+    const navigated = path !== lastPath;
+    lastPath = path;
+    if (navigated || !navBarStore.dockSearch) searchRevealed = false;
   });
 
   // Expose l'élément rendu au store : `LeftPanel` y rend le focus à la
@@ -142,7 +148,7 @@
      au-dessus. Elle lit `--dock-h` (déjà 4rem + zone sûre) et n'ajoute aucune
      hauteur réservée. */
   .page-action-dock__search {
-    bottom: calc(var(--dock-h) + 0.5rem);
+    bottom: calc(var(--dock-h));
   }
 
   /* Panneau seul : déclencheur compact ancré à gauche, pas de barre pleine
@@ -281,13 +287,19 @@
     flex: 0 0 auto;
   }
 
-  /* Menus de la barre : ils s'ouvrent vers le haut. Le snippet peut porter un
-     `.dropdown-end` brut (ticket 06a) ; `ActionMenu` (details.dropdown) en
-     bénéficie aussi sans prop de surface. */
+  /* Menus de la barre : ancrés au bord droit de l'écran et ouverts vers le
+     haut, quel que soit l'emplacement du déclencheur (une pilule ancrée à
+     gauche sortirait sinon de l'écran). Le header desktop garde son propre
+     `dropdown-end`. */
   .page-action-dock :global(.dropdown .dropdown-content) {
+    position: fixed;
     top: auto;
-    bottom: 100%;
-    margin-block-end: 0.25rem;
+    left: auto;
+    right: 0.5rem;
+    bottom: calc(var(--dock-h) + 0.25rem);
+    max-width: calc(100vw - 1rem);
+    margin-block-end: 0;
     transform-origin: bottom;
+    z-index: 50;
   }
 </style>

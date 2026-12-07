@@ -255,6 +255,32 @@ describe("PageActionDock — slot de recherche", () => {
     expect(target.querySelector(".page-action-dock__search")).toBeNull();
     expect(document.activeElement).toBe(magnifier);
   });
+
+  it("se referme à la navigation, même de recherche à recherche", () => {
+    const makeSearch = () => ({
+      placeholder: "Rechercher",
+      value: () => "",
+      onInput: vi.fn(),
+    });
+    navBarStore.setConfig({ actions: oneAction, dockSearch: makeSearch() });
+    const target = mountSvelte(PageActionDock, {});
+    const magnifier = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Rechercher"]',
+    );
+    expect(magnifier).not.toBeNull();
+
+    magnifier!.click();
+    flushSync();
+    expect(target.querySelector(".page-action-dock__search")).not.toBeNull();
+
+    // Le transitoire `undefined` et le nouveau slot tombent dans le même
+    // flush : seule la comparaison de chemin referme la ligne.
+    navBarStore.setCurrentPath("/autre");
+    navBarStore.setConfig({ actions: oneAction, dockSearch: makeSearch() });
+    flushSync();
+
+    expect(target.querySelector(".page-action-dock__search")).toBeNull();
+  });
 });
 
 describe("PageActionDock — panneau", () => {

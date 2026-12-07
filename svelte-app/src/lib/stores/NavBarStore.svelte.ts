@@ -79,6 +79,11 @@ class NavBarStore {
     return this.#live(this.#config.dockSearch);
   }
 
+  /** Chemin courant poussé par la coquille — lecture seule pour la barre. */
+  get currentPath(): string | null {
+    return this.#currentPath;
+  }
+
   get hasUnsavedChanges() {
     return this.#config.hasUnsavedChanges || false;
   }

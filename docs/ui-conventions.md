@@ -383,78 +383,81 @@ de panneau. Elle est montée par la coquille
 **sœur** du conteneur de contenu : jamais dans le header, qui est transformé et
 masqué au scroll (un descendant `fixed` y serait positionné relativement).
 
-**Contrat de config.** `NavBarStore` porte quatre clés lues par la barre :
-`actions` (header), `dockActions` (barre, repli `?? actions`), `dockMode`
-(`"bar"` par défaut, ou `"compact"`) et `dockSearch` (slot de recherche).
-`actions`, `dockActions` et `dockSearch` passent par la même garde d'estampille
-de chemin (§ Actions navbar) ; `dockMode` est un simple défaut de page ; le
-header ne lit que `actions`. La page compose le contenu ; la barre le
-positionne.
+**Contrat de config.** `NavBarStore` porte trois clés lues par la barre :
+`actions` (header), `dockActions` (barre, repli `?? actions`) et `dockSearch`
+(recherche intégrée). Toutes passent par la même garde d'estampille de chemin
+(§ Actions navbar). Il n'y a plus de mode de rendu (`dockMode` supprimé) : la
+barre est toujours pleine. Le header ne lit que `actions`. La page compose le
+contenu ; la barre le positionne.
 
 **Ce que la barre rend.** Aucune source (ni panneau, ni recherche, ni action) →
 rien. Sinon, dans l'ordre : déclencheur de panneau, magnifier si `dockSearch`,
-puis le snippet `dockActions`. En mode `bar` (défaut), la barre est pleine
-largeur, ses items libellés se partagent la place et le primaire reste à
-droite. En mode `compact`, une pilule `fit-content` s'ancre à gauche, le
-déclencheur en tête, sans chrome pleine largeur ni filet supérieur : c'est le
-mode des pages à dominante utilitaire (Produits, Matériel, Affiches,
-Recettes d'événement). Panneau seul (sans action ni recherche)
-→ déclencheur compact à gauche, libellé visible : c'est sa seule matière, un
-item unique pleine largeur se lirait comme un CTA.
+puis le snippet `dockActions`. La barre est toujours pleine largeur, ses items
+libellés se partagent la place, le primaire reste à droite et l'overflow se
+pousse au bord droit. Panneau seul (sans action ni recherche) → déclencheur
+compact à gauche, libellé visible : c'est sa seule matière, un item unique
+pleine largeur se lirait comme un CTA.
 
 **Hiérarchie des items.** Les `.btn` du snippet sont normalisés en colonne
 icône + libellé, cible ≥ 44 px. Un item marqué `data-dock-icon` devient un
 carré de 44 px, libellé masqué au visuel, nom accessible conservé ; la règle
 vit dans la portée `.page-action-dock`, le header garde donc son libellé. Le
-déclencheur de panneau est une icône nommée **dans les deux modes de barre**
-(`bar` et `compact`), pas seulement en compact ; la variante panneau seul
-(`--panel`) garde son libellé. Effet transversal assumé : toute page en mode
-`bar` avec panneau (`EventEditPage`, `EventCreatePage`, `RecipesListPage`,
-`LoansPage`, `MaterielPage`, `LoanEditPage`) affiche elle aussi un déclencheur
-icône. En mode `compact`,
-les étirements sont neutralisés : rien ne prend la largeur restante.
+déclencheur de panneau est une icône nommée dans la barre pleine ; la variante
+panneau seul (`--panel`) garde son libellé. Effet transversal assumé : toute
+page avec panneau (`EventEditPage`, `EventCreatePage`, `RecipesListPage`,
+`LoansPage`, `MaterielPage`, `LoanEditPage`) affiche un déclencheur icône.
 `role="toolbar"` nomme la barre mais n'implémente pas la navigation aux
 flèches : les items restent tabbables dans l'ordre DOM (panneau → recherche →
 actions).
 
 **Menu d'overflow.** La barre ne fournit pas de primitive d'overflow : la page
-compose son `ActionMenu` (`label="Plus d'actions"`) **dans `dockActions`**, à la
-place que l'ordre de la page lui donne (tête, milieu ou fin). La barre ancre le
-menu **au bord droit de l'écran et l'ouvre vers le haut**
+compose son `ActionMenu` (`label="Plus d'actions"`) **dans `dockActions`**, et
+la barre le pousse **au bord droit** — c'est toujours le dernier item. Le
+déclencheur porte le marqueur `data-dock-overflow` via `ActionMenu.triggerAttrs`
+(`triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}`) ; la barre
+l'aligne à droite (`margin-inline-start: auto`) et le traite en carré
+(`summary[data-dock-icon]`). Le menu **vit dans le top layer** via la Popover
+API (attribut `popover="manual"`, piloté par `showPopover()`/`hidePopover()` à
+l'ouverture) : il passe **au-dessus** des flottants `z-50` (ScrollToTop,
+`StatusBar`, chip de filtres) sans élever le `z` de la barre. Il est ancré
+**au bord droit de l'écran et ouvert vers le haut**
 (`position: fixed; right: 0.5rem; bottom: calc(var(--dock-h) + 0.25rem)`,
-`max-width: calc(100vw - 1rem)`), quel que soit l'emplacement du déclencheur :
-dans une pilule ancrée à gauche, un ancrage relatif au déclencheur sortirait de
-l'écran. Elle neutralise aussi l'étirement d'un menu marqué
-(`summary[data-dock-icon]`). Le déclencheur porte le marqueur via
-`ActionMenu.triggerAttrs` ; ses entrées restent libellées. Le header desktop
-garde son `dropdown-end` et ouvre vers le bas. L'impression des pages
-d'utilitaires et de la fiche recette vit dans cet overflow, jamais en action de
-premier plan sur mobile ; le header desktop garde son bouton. Le menu peut aussi
-porter les actions secondaires de page : ajout d'item, catalogue et import
-d'équipe sur Matériel. Les pages d'édition font l'inverse : l'export est une
-icône seule dans la barre, le libellé reste dans le header.
+`max-width: calc(100vw - 1rem)`) : toujours entièrement visible, quel que soit
+l'emplacement du déclencheur. `dismissable` garde la fermeture au clic extérieur
+et à Échap, avec retour du focus au `<summary>`. Le header desktop garde son
+`dropdown-end` relatif et ouvre vers le bas. Les entrées du menu restent
+libellées. L'impression des pages utilitaires et de la fiche recette vit dans
+cet overflow ; le header desktop garde son bouton. Le menu peut aussi porter les
+actions secondaires de page : ajout d'item, catalogue et import d'équipe sur
+Matériel. Les pages d'édition font l'inverse : l'export est une icône seule dans
+la barre, le libellé reste dans le header.
 
-**Slot de recherche.** `dockSearch: { placeholder, ariaLabel?, value: () =>
-string, onInput: (value) => void }`. La barre rend le magnifier (nommé
-`ariaLabel ?? "Rechercher"`, marqué `data-dock-icon`) et possède la révélation :
-un tap déplie une ligne `ListSearchInput` **juste au-dessus** de la barre
-(`bottom: var(--dock-h)`, interstice à peine visible) et focalise l'input ;
-Échap referme et rend le focus au magnifier. La ligne se referme **à la
-navigation** (`navBarStore.currentPath`), y compris de page à recherche vers
-page à recherche où le transitoire `undefined` du store n'est pas observable,
-et quand `dockSearch` disparaît. L'effacement est celui de `ListSearchInput`
-(`data-action="clear-search"`) et écrit `onInput("")`. La ligne est une sœur
-`fixed` de la barre, jamais dans son nœud : `--dock-h` ne change pas. L'état
-appartient à la page — store ou `$state` — déjà partagé avec la recherche du
-contenu (Produits, Matériel, Recettes, Documents) ; sur Produits, l'ancien input
-inline mobile a disparu au profit de ce slot, une seule source.
+**Recherche intégrée au dock.** `dockSearch: { placeholder, ariaLabel?, value:
+() => string, onInput: (value) => void }`. La barre rend le magnifier (nommé
+`ariaLabel ?? "Rechercher"`, marqué `data-dock-icon`) et possède un **mode
+recherche** : un tap **remplace** le contenu du dock par
+`[←][ListSearchInput][X]`, à la même hauteur (`--dock-h` inchangé), et
+focalise l'input. Le bouton `←` (icône `ArrowLeft`, nommé « Quitter la
+recherche ») revient au dock normal **en conservant la requête** (la liste
+reste filtrée) et rend le focus au magnifier ; **Échap** fait de même. Le **X**
+de `ListSearchInput` (`data-action="clear-search"`) efface la saisie en restant
+en mode recherche. Le mode se referme **à la navigation**
+(`navBarStore.currentPath`), y compris de page à recherche vers page à recherche
+où le transitoire `undefined` du store n'est pas observable, et quand
+`dockSearch` disparaît. Quand la requête est non vide, le magnifier porte
+`aria-pressed="true"` et `btn-active` : la recherche active reste découvrable
+après un `←`. L'état appartient à la page — store ou `$state` — déjà partagé
+avec la recherche du contenu (Produits, Matériel, Recettes, Documents) ; sur
+Produits, l'ancien input inline mobile a disparu au profit de ce mode, une
+seule source.
 
 **Chip de filtres actifs** (page Produits). Sous `lg`, le chip flottant
 s'ancre en bas à gauche, juste au-dessus du déclencheur Filtres qu'il commente
-(`bottom: calc(var(--dock-h) + 2.5rem)`) ; au-dessus du seuil, son placement
-d'origine (`right-[15%] md:right-24`) est inchangé. Son reset efface d'abord la
-recherche active, sinon les filtres. Pas de badge de comptage sur le
-déclencheur : le chip est l'indicateur.
+(`bottom: calc(var(--dock-h) + 0.5rem)`) ; la ligne de recherche flottante
+ayant disparu, il n'a plus de voisin et se pose près de la barre. Au-dessus du
+seuil, son placement d'origine (`right-[15%] md:right-24`) est inchangé. Son
+reset efface d'abord la recherche active, sinon les filtres. Pas de badge de
+comptage sur le déclencheur : le chip est l'indicateur.
 
 **Bascule de vue** (page Produits). L'état `viewMode` (`"card"` | `"compact"`)
 vit dans la page et le composant de liste le reçoit en liaison ; la barre et le
@@ -470,9 +473,10 @@ deux fois : dans le contenu (`class="max-lg:hidden"`) et dans la barre. Même
 `favoritesStore` (`has`/`toggle`), donc même état ; une seule instance est
 visible par surface. Le bouton conserve `data-role="favorite-toggle"`,
 `aria-pressed` et son nom accessible sur les deux montages. Dans `dockActions`,
-le favori est en tête, l'impression est dans l'overflow, « Version
-alternative » et « Éditer » restent libellés ; le header desktop conserve ses
-trois boutons d'origine.
+l'ordre est `[Favori] [Version alternative] [Éditer] [⋮]` : le favori en tête,
+l'impression dans l'overflow en dernier (donc au bord droit), « Version
+alternative » et « Éditer » libellés ; le header desktop conserve ses trois
+boutons d'origine.
 
 **Jeton `--dock-h`.** Offset d'exécution, pas un token de thème : déclaré dans
 le `:root` hors `@layer` d'[`app.css`](../svelte-app/src/app.css), `0px` par
@@ -487,9 +491,15 @@ lit le jeton ; il n'invente pas de hauteur.
 | --- | --- |
 | contenu de page (`PageContent` par défaut) | `pb-[calc(5rem+var(--dock-h))]` |
 | page à padding propre (ex. `RecipeCreatePage`) | même expression, à parité |
-| `ScrollToTopButton`, `ActiveFiltersIndicator` | `bottom-[calc(var(--dock-h)+2.5rem)]` |
+| `ScrollToTopButton` | `bottom-[calc(var(--dock-h)+2.25rem)]` |
+| `ActiveFiltersIndicator` | `bottom-[calc(var(--dock-h)+0.5rem)]` |
 | `StatusBar` | `bottom-[calc(var(--dock-h)+0.25rem)]` |
 | toasts ancrés en bas | `--toast-y: calc(-1 * var(--dock-h))` sur `.toast.toast-bottom` |
+
+`ScrollToTopButton` et `StatusBar` partagent le bord droit : le premier se pose
+au-dessus du second (≈ 1,75 rem de haut), d'où `+2.25rem` — le minimum qui
+dégage `StatusBar` (0,25 rem de marge). `ActiveFiltersIndicator` borne le côté
+gauche, près du dock. Ces deux valeurs sont à confirmer au click-through.
 
 `toast-top` et `toast-middle` ne lisent pas le jeton. Les panneaux (aside,
 drawers) gardent leur padding interne : la barre recouvre la fenêtre, pas le
@@ -502,25 +512,26 @@ compte une seule fois pour tout ce qui flotte au-dessus.
 
 **Clavier mobile.** Le meta viewport porte aussi
 `interactive-widget=resizes-content` : à clavier ouvert, la fenêtre de mise en
-page se redimensionne et les surfaces `fixed` du bas (barre, ligne de
-recherche révélée) remontent au-dessus du clavier, sans défilement de secours.
-Le champ révélé reste donc atteignable au pouce.
+page se redimensionne et les surfaces `fixed` du bas (barre, mode recherche)
+remontent au-dessus du clavier, sans défilement de secours. L'input du mode
+recherche reste donc atteignable au pouce.
 
 **Échelle z.** Contenu < barre (`z-40`) ≈ flottants (`z-50`) < header
 (`z-1000`) < toasts (`z-1050`) < drawers de contenu (`z-1060`). Le drawer du
 panneau latéral (`LeftPanel`) vit à `z-50`, avec les flottants : sous le header
 et les toasts, c'est un chrome de barre, pas un drawer de contenu. La barre
-passe sous les toasts et sous tout drawer ouvert, jamais au-dessus. La ligne de
-recherche révélée vit à `z-40` avec la barre : elle ne passe pas devant les
-flottants. Le menu d'overflow ancré à l'écran vit à `z-50`, au-dessus de la
-barre et de la ligne de recherche.
+passe sous les toasts et sous tout drawer ouvert, jamais au-dessus. Le mode
+recherche vit dans le dock (`z-40`), même hauteur. Le menu d'overflow vit dans
+le **top layer** (Popover API) : au-dessus des flottants `z-50` et des toasts,
+**sans** changer le `z` de la barre — le drawer mobile recouvre toujours la
+barre.
 
 **Cycle de vie.** La config d'actions est estampillée par le chemin courant
 (`NavBarStore.setCurrentPath`, poussée par la coquille en `$effect.pre`) : une
 action d'une page précédente n'est jamais rendue, sur aucune des deux sources.
-La recherche révélée se referme au changement de chemin
+Le mode recherche se referme au changement de chemin
 (`navBarStore.currentPath`), même quand la page d'arrivée rouvre aussitôt un
-slot de recherche, et quand `dockSearch` disparaît. Le déclencheur de panneau
+`dockSearch`, et quand `dockSearch` disparaît. Le déclencheur de panneau
 est porté par `LeftPanel` — enregistré au montage, cleanup au démontage, jeton
 anti-course — et le focus lui revient à la fermeture du drawer. Une page ne pose
 `actions` ou `dockActions` que si sa source rend au moins une action visible : la

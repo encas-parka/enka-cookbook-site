@@ -536,6 +536,19 @@ export class EventsStore {
   }
 
   /**
+   * Événement relu depuis Dexie, hors du reflet dérivé `#enrichedMap`.
+   *
+   * Une écriture attendue a déjà atterri dans Dexie, alors que la projection
+   * liveQuery → SvelteMap → `$derived` peut retarder d'un tick. Les
+   * enchaînements lecture-après-écriture (idempotence d'un ajout au menu)
+   * lisent donc ici, pas `getEventById`.
+   */
+  async getEventByIdFromDb(eventId: string): Promise<EnrichedEvent | null> {
+    const record = await db.events.get(eventId);
+    return record ? this.#enrichEvent(record) : null;
+  }
+
+  /**
    * Récupère un événement depuis PocketBase (force refresh, sans cache).
    */
   async fetchEvent(eventId: string): Promise<EnrichedEvent | null> {
@@ -1283,7 +1296,10 @@ export class EventsStore {
     recipeUuid: string,
     typeR: RecettesTypeR,
   ): Promise<EnrichedEvent> {
-    const event = this.#enrichedMap.get(eventId);
+    // Lecture depuis Dexie : après une écriture attendue, le reflet dérivé
+    // #enrichedMap peut retarder d'un tick. Lire le reflet ici rendrait l'ajout
+    // non idempotent (doublon) ou faux (« déjà mise de côté ») selon le timing.
+    const event = await this.getEventByIdFromDb(eventId);
     if (!event) throw new Error("Événement introuvable");
 
     await this.assertEventUnlocked(eventId);
@@ -1296,7 +1312,8 @@ export class EventsStore {
     if (undatedMeal) {
       // Vérifier si la recette y est déjà
       if (undatedMeal.recipes.some((r) => r.recipeUuid === recipeUuid)) {
-        throw new Error("Recette déjà mise de côté pour cet événement");
+        // Idempotent : déjà mise de côté, rien à écrire (pas une erreur).
+        return event;
       }
       // Ajouter la recette au meal existant
       undatedMeal = {

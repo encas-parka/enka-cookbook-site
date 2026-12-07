@@ -161,7 +161,7 @@ async function seedRecipes(records: Recettes[]): Promise<void> {
   await waitForCondition(
     () =>
       records.every(
-        (record) => recipesStore.getRecipeIndexByUuid(record.id) !== undefined,
+        (record) => recipesStore.getRecipeIndexByUuid(record.id) !== null,
       ),
     "les recettes sont projetées dans l'index",
   );
@@ -704,6 +704,36 @@ describe("linkRecipeToEvent — consentement et entrée non datée", () => {
     expect(
       event.meals.flatMap((meal) =>
         meal.recipes.filter((r) => r.recipeUuid === TEST_RECIPE_ID),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("addRecipeToEvent deux fois : idempotent, une seule entrée", async () => {
+    await seedEvents([linkedEvent({ meals: [] })]);
+
+    const first = await eventsStore.addRecipeToEvent(
+      TEST_EVENT_ID,
+      OTHER_RECIPE_ID,
+      "dessert",
+    );
+    const second = await eventsStore.addRecipeToEvent(
+      TEST_EVENT_ID,
+      OTHER_RECIPE_ID,
+      "dessert",
+    );
+
+    // Le second appel relit Dexie (écriture du premier déjà attendue) : no-op.
+    expect(second.id).toBe(first.id);
+    expect(
+      second.meals
+        .flatMap((meal) => meal.recipes)
+        .filter((r) => r.recipeUuid === OTHER_RECIPE_ID),
+    ).toHaveLength(1);
+
+    const event = await serverEvent();
+    expect(
+      event.meals.flatMap((meal) =>
+        meal.recipes.filter((r) => r.recipeUuid === OTHER_RECIPE_ID),
       ),
     ).toHaveLength(1);
   });

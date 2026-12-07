@@ -138,7 +138,11 @@ export async function ensureRecipeInEventMenu(
   recipeId: string,
   typeR?: RecettesTypeR | null,
 ): Promise<boolean> {
-  if (isRecipeInEventMenu(eventId, recipeId)) return false;
+  // Décision sur la source locale fraîche (Dexie), pas sur le reflet du store :
+  // un second appel immédiat après une écriture lirait un reflet en retard et
+  // dupliquerait l'entrée de menu.
+  const event = await eventsStore.getEventByIdFromDb(eventId);
+  if (event && eventMenuReferencesRecipe(event, recipeId)) return false;
 
   await eventsStore.assertEventUnlocked(eventId);
   await eventsStore.addRecipeToEvent(

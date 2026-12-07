@@ -116,6 +116,7 @@ vi.mock("$lib/stores/RecipeDataStore.svelte", () => ({
 vi.mock("$lib/stores/EventsStore.svelte", () => ({
   eventsStore: {
     getEventById: vi.fn(() => null),
+    getEventByIdFromDb: vi.fn(async () => null),
     events: [],
     canUserEditEvent: () => true,
     assertEventUnlocked: vi.fn(async () => {}),
@@ -289,6 +290,9 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
       .mockReset()
       .mockResolvedValue(undefined);
     vi.mocked(eventsStore.getEventById).mockReset().mockReturnValue(null);
+    vi.mocked(eventsStore.getEventByIdFromDb)
+      .mockReset()
+      .mockResolvedValue(null);
     vi.mocked(eventsStore.assertEventUnlocked).mockReset().mockResolvedValue();
     vi.mocked(eventsStore.addRecipeToEvent)
       .mockReset()
@@ -751,7 +755,7 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
 
   it("save : un event déjà au menu n'y ajoute rien", async () => {
     const order: string[] = [];
-    vi.mocked(eventsStore.getEventById).mockReturnValue({
+    const linkedEvent = {
       id: LINKED_EVENT_ID,
       meals: [
         {
@@ -761,7 +765,9 @@ describe("RecipeEditPage — cycle de vie du verrou d'édition", () => {
           recipes: [{ recipeUuid: RECIPE_ID, plates: 2, typeR: "dessert" }],
         },
       ],
-    } as never);
+    } as never;
+    vi.mocked(eventsStore.getEventById).mockReturnValue(linkedEvent);
+    vi.mocked(eventsStore.getEventByIdFromDb).mockResolvedValue(linkedEvent);
     vi.mocked(recipesStore.updateRecipe).mockImplementation(async () => {
       order.push("update");
       return recipeData;

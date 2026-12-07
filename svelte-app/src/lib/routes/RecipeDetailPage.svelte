@@ -22,6 +22,7 @@
   import RecipeHistorySection from "$lib/components/recipes/RecipeHistorySection.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
+  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import { reportReadError } from "$lib/utils/report-read-error";
   import { canEditRecipe } from "$lib/recipes/recipe-event-sharing";
   import {
@@ -170,6 +171,8 @@
       // vide. Les actions ne sont donc posées que si elles sont visibles.
       actions:
         globalState.isAuthenticated && recipeDetails ? navActions : undefined,
+      dockActions:
+        globalState.isAuthenticated && recipeDetails ? dockActions : undefined,
     });
   });
 
@@ -241,6 +244,52 @@
       </button>
 
       <!-- Bouton Éditer (réservé aux utilisateurs avec droits d'écriture) -->
+      {#if canEdit}
+        <button
+          class="btn btn-primary btn-sm"
+          onclick={() =>
+            navigateTo(recipeEditHref(recipeDetails!.id, eventContextId))}
+        >
+          <PencilIcon size={18} />
+          <span>Éditer</span>
+        </button>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet dockActions()}
+  {#if globalState.isAuthenticated && recipeDetails}
+    <div class="flex items-center gap-2">
+      <FavoriteToggle {recipeId} dockIcon />
+      <!-- L'impression recule dans l'overflow : icône seule dans la barre. -->
+      <ActionMenu
+        label="Plus d'actions"
+        triggerAttrs={{ "data-dock-icon": "" }}
+      >
+        {#snippet items(close)}
+          <li>
+            <button
+              type="button"
+              onclick={() => {
+                close();
+                window.print();
+              }}
+            >
+              <Printer size={18} />
+              Imprimer
+            </button>
+          </li>
+        {/snippet}
+      </ActionMenu>
+      <button
+        class="btn btn-secondary btn-sm"
+        onclick={() =>
+          navigateTo(recipeDuplicateHref(recipeDetails!.id, eventContextId))}
+      >
+        <Copy size={18} />
+        <span>Version alternative</span>
+      </button>
       {#if canEdit}
         <button
           class="btn btn-primary btn-sm"

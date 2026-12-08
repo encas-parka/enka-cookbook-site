@@ -209,6 +209,9 @@ describe("PageActionDock — recherche intégrée", () => {
       'button[aria-label="Rechercher"]',
     );
     expect(magnifier).not.toBeNull();
+    // Icône seule du dock : tooltip vers le haut (invariant 11).
+    expect(magnifier!.getAttribute("data-tip")).toBe("Rechercher");
+    expect(magnifier!.classList.contains("tooltip-top")).toBe(true);
 
     magnifier!.click();
     flushSync();
@@ -220,6 +223,11 @@ describe("PageActionDock — recherche intégrée", () => {
     expect(
       row!.querySelector('button[aria-label="Quitter la recherche"]'),
     ).not.toBeNull();
+    const back = row!.querySelector<HTMLButtonElement>(
+      'button[aria-label="Quitter la recherche"]',
+    );
+    expect(back!.getAttribute("data-tip")).toBe("Quitter la recherche");
+    expect(back!.classList.contains("tooltip-top")).toBe(true);
     const input = row!.querySelector<HTMLInputElement>("input");
     expect(input?.getAttribute("placeholder")).toBe("Rechercher une recette");
 
@@ -320,6 +328,8 @@ describe("PageActionDock — panneau", () => {
     );
 
     expect(panelButton?.getAttribute("aria-label")).toBe("Réglages");
+    expect(panelButton?.getAttribute("data-tip")).toBe("Réglages");
+    expect(panelButton?.classList.contains("tooltip-top")).toBe(true);
     expect(
       panelButton?.querySelector(".page-action-dock__label")?.textContent,
     ).toBe("Réglages");
@@ -354,6 +364,8 @@ describe("PageActionDock — Inviter (slot partagé)", () => {
 
     expect(button).not.toBeNull();
     expect(button!.hasAttribute("data-dock-icon")).toBe(true);
+    expect(button!.getAttribute("data-tip")).toBe("Inviter");
+    expect(button!.classList.contains("tooltip-top")).toBe(true);
     // L'invitation n'est pas un panneau : la barre garde sa forme pleine.
     expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
   });

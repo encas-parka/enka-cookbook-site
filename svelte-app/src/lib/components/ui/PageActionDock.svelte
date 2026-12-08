@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { ArrowLeft, Search, UserPlus } from "@lucide/svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
   import { eventShareStore } from "$lib/stores/EventShareStore.svelte";
@@ -32,6 +33,7 @@
   const searchActive = $derived(!!search && search.value() !== "");
   const panelOnly = $derived(!!trigger && !actions && !search && !share);
   const visible = $derived(!!trigger || !!actions || !!search || share);
+  const searchLabel = $derived(search?.ariaLabel ?? "Rechercher");
 
   let triggerButton = $state<HTMLButtonElement | null>(null);
   let searchButton = $state<HTMLButtonElement | null>(null);
@@ -91,6 +93,7 @@
           class="btn btn-ghost"
           data-dock-icon
           aria-label="Quitter la recherche"
+          {@attach tooltip({ text: "Quitter la recherche", placement: "top" })}
           onclick={exitSearch}
         >
           <ArrowLeft class="size-5 shrink-0" />
@@ -112,6 +115,7 @@
             type="button"
             class="btn btn-ghost"
             aria-label={trigger.label}
+            {@attach tooltip({ text: trigger.label, placement: "top" })}
             onclick={trigger.onOpen}
           >
             <Icon class="size-5 shrink-0" />
@@ -126,6 +130,7 @@
           class="btn btn-ghost"
           data-dock-icon
           aria-label="Inviter"
+          {@attach tooltip({ text: "Inviter", placement: "top" })}
           onclick={() => eventShareStore.openModal()}
         >
           <UserPlus class="size-5 shrink-0" />
@@ -138,9 +143,10 @@
           type="button"
           class="btn btn-ghost"
           data-dock-icon
-          aria-label={search.ariaLabel ?? "Rechercher"}
+          aria-label={searchLabel}
           aria-pressed={searchActive}
           class:btn-active={searchActive}
+          {@attach tooltip({ text: searchLabel, placement: "top" })}
           onclick={enterSearch}
         >
           <Search class="size-5 shrink-0" />

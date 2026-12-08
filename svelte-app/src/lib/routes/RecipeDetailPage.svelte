@@ -29,6 +29,7 @@
   import RecipeSharingSummary from "$lib/components/recipeEdit/RecipeSharingSummary.svelte";
   import RecipeHistorySection from "$lib/components/recipes/RecipeHistorySection.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
   import ExportButton from "$lib/components/ui/ExportButton.svelte";
@@ -313,8 +314,8 @@
 
 {#snippet navActions()}
   {#if globalState.isAuthenticated && recipeDetails}
-    <!-- Export et impression en cercles icône-seule (« title » natif) :
-         « Modifier » reste le seul accent plein du header. -->
+    <!-- Export et impression en cercles icône-seule (`aria-label` +
+         tooltip bas) : « Modifier » reste le seul accent plein du header. -->
     <div class="flex items-center gap-2">
       <ExportButton
         entry={markdownExportEntry}
@@ -327,7 +328,7 @@
         class="btn btn-outline btn-circle btn-sm"
         onclick={() => window.print()}
         aria-label="Imprimer la recette"
-        title="Imprimer la recette"
+        {@attach tooltip({ text: "Imprimer la recette", placement: "bottom" })}
       >
         <Printer size={18} />
       </button>
@@ -352,6 +353,7 @@
          il s'ouvre au-dessus du carré, aligné à son bord gauche. -->
     <ActionMenu
       label="Modifier"
+      tooltipPlacement="top"
       triggerClass="btn btn-primary btn-sm"
       menuClass="w-56"
       anchor="trigger"
@@ -369,7 +371,7 @@
       class="btn btn-ghost btn-sm shrink-0"
       data-dock-icon
       aria-label="Partager la recette"
-      title="Partager la recette"
+      {@attach tooltip({ text: "Partager la recette", placement: "top" })}
       onclick={handleShareRecipe}
     >
       <Share2 class="size-5 shrink-0" aria-hidden="true" />
@@ -377,6 +379,7 @@
     <!-- Le burger ferme la barre, au bord droit ; export et impression y vivent. -->
     <ExportMenu
       label="Plus d'actions"
+      tooltipPlacement="top"
       triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
       menuClass="w-56"
       entries={exportEntries}

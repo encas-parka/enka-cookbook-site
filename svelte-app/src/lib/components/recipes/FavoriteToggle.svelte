@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Bookmark } from "@lucide/svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
   import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
 
   /**
@@ -37,7 +38,8 @@
   data-dock-icon={dockIcon ? "" : undefined}
   aria-label={label}
   aria-pressed={isFavorite}
-  title={label}
+  title={dockIcon ? undefined : label}
+  {@attach dockIcon && tooltip({ text: label, placement: "top" })}
   onclick={() => {
     if (recipeId) void favoritesStore.toggle(recipeId);
   }}

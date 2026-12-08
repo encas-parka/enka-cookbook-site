@@ -393,6 +393,7 @@
     {#if globalState.isAuthenticated}
       <ActionMenu
         label="Menu utilisateur"
+        tooltipPlacement="bottom"
         triggerClass="btn avatar btn-circle border-primary/20 bg-primary/10 btn-ghost text-primary sm:btn-sm border"
         menuClass="w-60 mt-3 border border-base-200"
       >

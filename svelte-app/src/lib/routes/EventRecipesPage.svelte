@@ -701,6 +701,7 @@
 {#snippet dockActions()}
   <ActionMenu
     label="Plus d'actions"
+    tooltipPlacement="top"
     triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
     menuClass="w-56"
   >

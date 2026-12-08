@@ -284,6 +284,10 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(dockFavorite).not.toBeNull();
     expect(dockFavorite).not.toBe(content);
     expect(dockFavorite!.hasAttribute("data-dock-icon")).toBe(true);
+    // Icône seule du dock : tooltip vers le haut, pas de `title` natif.
+    expect(dockFavorite!.getAttribute("data-tip")).toBe("Ajouter aux favoris");
+    expect(dockFavorite!.classList.contains("tooltip-top")).toBe(true);
+    expect(dockFavorite!.hasAttribute("title")).toBe(false);
 
     const container = bar.querySelector(".page-action-dock__actions");
     if (!container) throw new Error("Conteneur d'actions introuvable");
@@ -300,6 +304,8 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(editSummary?.getAttribute("aria-label")).toBe("Modifier");
     expect(editSummary?.hasAttribute("data-dock-icon")).toBe(true);
     expect(editSummary?.hasAttribute("data-dock-overflow")).toBe(false);
+    expect(editSummary?.getAttribute("data-tip")).toBe("Modifier");
+    expect(editSummary?.classList.contains("tooltip-top")).toBe(true);
     // Menu ancré au déclencheur : top layer, marqueur dédié.
     const editContent = editMenu.querySelector("ul.dropdown-content");
     expect(editContent?.getAttribute("popover")).toBe("manual");
@@ -307,12 +313,18 @@ describe("RecipeDetailPage — favori dans la barre", () => {
 
     expect(share.getAttribute("aria-label")).toBe("Partager la recette");
     expect(share.hasAttribute("data-dock-icon")).toBe(true);
+    expect(share.getAttribute("data-tip")).toBe("Partager la recette");
+    expect(share.classList.contains("tooltip-top")).toBe(true);
+    expect(share.hasAttribute("title")).toBe(false);
 
     // Le burger reste le dernier item, la plus ancienne surface d'overflow.
     expect(overflow).toBe(
       bar.querySelector("details.dropdown:has(> summary[data-dock-overflow])"),
     );
     expect(container.lastElementChild).toBe(overflow);
+    expect(
+      overflow.querySelector("summary")?.classList.contains("tooltip-top"),
+    ).toBe(true);
 
     // Les anciens boutons libellés ont disparu : la barre ne porte plus que
     // des carrés (favori et partage).
@@ -408,6 +420,10 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(favoriteButton(bar)?.getAttribute("aria-label")).toBe(
       "Retirer des favoris",
     );
+    // Le tooltip suit le libellé réactif du même contrôle.
+    expect(favoriteButton(bar)?.getAttribute("data-tip")).toBe(
+      "Retirer des favoris",
+    );
   });
 });
 
@@ -447,8 +463,13 @@ describe("RecipeDetailPage — header desktop", () => {
     expect(trigger.hasAttribute("aria-label")).toBe(false);
     expect(trigger.hasAttribute("data-tip")).toBe(false);
 
-    // Le libellé d'export quitte le header : l'icône et le title suffisent.
+    // Le libellé d'export quitte le header : l'icône et le tooltip suffisent.
     expect(probe.textContent).not.toContain("Exporter en Markdown");
+    for (const button of [exportButton, printButton]) {
+      expect(button.getAttribute("data-tip")).not.toBeNull();
+      expect(button.classList.contains("tooltip-bottom")).toBe(true);
+      expect(button.hasAttribute("title")).toBe(false);
+    }
 
     printButton.click();
     expect(window.print).toHaveBeenCalledOnce();

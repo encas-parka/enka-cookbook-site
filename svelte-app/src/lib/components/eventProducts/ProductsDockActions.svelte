@@ -6,6 +6,7 @@
     List,
     Printer,
   } from "@lucide/svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
   import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
   import type { ExportEntry } from "$lib/components/ui/export-entry";
 
@@ -68,7 +69,7 @@
   data-dock-icon
   aria-pressed={compact}
   aria-label={toggleLabel}
-  title={toggleLabel}
+  {@attach tooltip({ text: toggleLabel, placement: "top" })}
   onclick={toggleViewMode}
 >
   {#if compact}
@@ -80,6 +81,7 @@
 
 <ExportMenu
   label="Plus d'actions"
+  tooltipPlacement="top"
   triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
   menuClass="w-56"
   entries={exportEntries}

@@ -115,6 +115,23 @@ export interface ShareLinkOptions {
 }
 
 /**
+ * Copie explicite d'un lien dans le presse-papier, avec son toast — seule
+ * source de ce retour pour une copie demandée par l'utilisateur (le bouton
+ * « Copier »), distincte du repli de `shareLink`. `url` peut être relatif.
+ */
+export async function copyLink(url: string): Promise<boolean> {
+  const absoluteUrl = new URL(url, window.location.href).href;
+  try {
+    await navigator.clipboard.writeText(absoluteUrl);
+    toastService.success("Lien copié dans le presse-papier !");
+    return true;
+  } catch {
+    toastService.error("Impossible de copier le lien");
+    return false;
+  }
+}
+
+/**
  * Partage d'un lien : feuille native quand elle existe, sinon copie dans le
  * presse-papier avec toast.
  *
@@ -141,12 +158,5 @@ export async function shareLink(
     }
   }
 
-  try {
-    await navigator.clipboard.writeText(absoluteUrl);
-    toastService.success("Lien copié dans le presse-papier !");
-    return "copied";
-  } catch {
-    toastService.error("Impossible de copier le lien");
-    return "cancelled";
-  }
+  return (await copyLink(absoluteUrl)) ? "copied" : "cancelled";
 }

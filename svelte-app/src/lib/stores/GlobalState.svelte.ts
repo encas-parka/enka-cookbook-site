@@ -26,6 +26,18 @@ import {
 import { wireRealtimePresence } from "./realtime-presence";
 import { route } from "$lib/router";
 import { describeAuthError } from "$lib/utils/sync-error-messages";
+import { safeStorage } from "$lib/utils/safe-storage";
+import { hasLegacyAppwriteIdentity } from "$lib/auth/legacy-appwrite";
+import type { AuthView } from "$lib/auth/auth-view";
+
+/**
+ * Issue de `completeLoginAfterAuth` : soit la session n'est pas ouverte (rien
+ * à naviguer), soit elle l'est — avec la cible de navigation et le drapeau de
+ * ré-authentification du même compte.
+ */
+export type LoginCompletion =
+  | { authenticated: false }
+  | { authenticated: true; target: string; reauthenticated: boolean };
 
 /**
  * Marqueur localStorage de l'identité qui a produit le cache Dexie courant.
@@ -38,6 +50,14 @@ const CACHE_OWNER_KEY = "enka-cache-owner";
 
 /** Clé localStorage où le SDK PocketBase persiste la session (sa valeur par défaut). */
 const PB_AUTH_STORAGE_KEY = "pocketbase_auth";
+
+/**
+ * Marqueur navigateur : une authentification PocketBase a déjà réussi ici.
+ * Posé au boot avec session et à chaque login (mot de passe, reset auto-login,
+ * OTP). Il coupe le bandeau cutover même après un logout, sans jamais toucher
+ * aux clés Appwrite legacy (conservées en V1).
+ */
+const CUTOVER_RESOLVED_KEY = "enka-cutover-resolved";
 
 /**
  * Identité portée par la valeur `storage` d'un autre onglet.
@@ -61,6 +81,29 @@ function parseExternalIdentity(
   } catch {
     return undefined;
   }
+}
+
+/** Marqueur `enka-cutover-resolved` posé dans ce navigateur ? */
+function isCutoverResolved(): boolean {
+  return safeStorage.get(CUTOVER_RESOLVED_KEY) !== null;
+}
+
+/** Pose le marqueur de cutover résolu (idempotent). */
+function markCutoverResolved(): void {
+  safeStorage.set(CUTOVER_RESOLVED_KEY, "1");
+}
+
+/**
+ * Contexte de cutover : le navigateur porte une trace Appwrite legacy, aucune
+ * identité PocketBase n'existe et le marqueur n'est pas posé. Calculé à
+ * l'ouverture de la modale — jamais au boot.
+ */
+function computeCutover(): boolean {
+  return (
+    hasLegacyAppwriteIdentity() &&
+    getCurrentUser() === null &&
+    !isCutoverResolved()
+  );
 }
 
 /**
@@ -109,7 +152,10 @@ export const sessionOrchestrator = new SessionOrchestrator({
    */
   onAuthError: () => {
     presence.recordAuthExpired();
-    globalState.openAuthModal({ expired: true });
+    // Une session PocketBase existe mais le serveur la refuse : le contexte
+    // cutover (navigateur sans identité PB) ne s'applique pas. `expired` force
+    // `cutover = false` et conserve son échappatoire.
+    globalState.openAuthModal({ expired: true, cutover: false });
   },
 });
 
@@ -287,9 +333,12 @@ class GlobalState {
       const user = getCurrentUser();
       if (user) {
         this.#user = user;
-        localStorage.setItem("enka-user-name", user.name);
-        localStorage.setItem("enka-user-email", user.email);
-        localStorage.setItem("enka-user-id", user.id);
+        safeStorage.set("enka-user-name", user.name);
+        safeStorage.set("enka-user-email", user.email);
+        safeStorage.set("enka-user-id", user.id);
+        // Boot avec session : le navigateur a une identité PB établie, le
+        // bandeau cutover ne doit plus réapparaître (même après logout).
+        markCutoverResolved();
         console.log(`[GlobalState] Authentifié: ${user.name}`);
       } else {
         this.#user = null;
@@ -339,14 +388,84 @@ class GlobalState {
     this.#authLoading = true;
     this.#authError = null;
 
-    localStorage.setItem("enka-user-name", user.name);
-    localStorage.setItem("enka-user-email", user.email);
-    localStorage.setItem("enka-user-id", user.id);
+    safeStorage.set("enka-user-name", user.name);
+    safeStorage.set("enka-user-email", user.email);
+    safeStorage.set("enka-user-id", user.id);
+    // Première authentification réussie (login mot de passe, reset auto-login,
+    // OTP) : le contexte cutover est résolu pour ce navigateur.
+    markCutoverResolved();
 
     if (!this.#localReady || this.#localReadyFor !== user.id) {
       this.#startHydration(user);
     }
     return this.#localReady!;
+  }
+
+  /**
+   * Fin de connexion commune à tous les chemins d'authentification (mot de
+   * passe, code OTP, auto-login après reset) : ouvre la session au point
+   * « cache local prêt », signale la présence, arme la sûreté en cas de
+   * ré-authentification du même compte et le toast d'hydratation, puis rend la
+   * cible de navigation. Les composants ne gardent que leurs effets
+   * d'interface (fermeture de modale, `preload`, navigation avec garde
+   * d'origine).
+   *
+   * `expired` est lu puis effacé ici : il porte le signal de ré-authentification
+   * et n'a plus de sens une fois la session rouverte.
+   */
+  async completeLoginAfterAuth(): Promise<LoginCompletion> {
+    const wasExpired = this.authModal.expired;
+    const previousUserId = this.userId;
+    this.authModal.expired = false;
+
+    // Point de coupe : purge d'identité + cache Dexie. La synchronisation
+    // réseau continue derrière la navigation (les stores sont des singletons,
+    // rien ne l'interrompt).
+    await this.refreshAuthAfterLogin();
+    if (!this.isAuthenticated) return { authenticated: false };
+
+    // La session est de nouveau valide : seule l'évidence d'expiration est
+    // effacée. Le statut de connectivité repart de zéro et ce sont les
+    // observations suivantes (resync, SSE) qui tranchent.
+    presence.recordAuthOk();
+
+    const target = this.consumePendingPath() ?? "/dashboard";
+
+    // Ré-auth même compte : rester sur sa page (pas de redirection côté
+    // composant), resync delta en fond, SSE rétabli. `refreshAuthAfterLogin`
+    // relance une hydratation quand aucune n'est en vol ; le déclencheur de
+    // sûreté couvre le cas où une passe était déjà en cours pour la même
+    // identité.
+    if (
+      wasExpired &&
+      previousUserId !== null &&
+      previousUserId === this.userId
+    ) {
+      sessionOrchestrator.notifyAuthSafety();
+      return { authenticated: true, target, reauthenticated: true };
+    }
+
+    // Feedback différé : la navigation est immédiate, ce toast ne s'affiche
+    // qu'une fois les données réellement à jour (ou hors ligne assumé, session
+    // morte, accès refusé). Une hydratation remplacée/suspendue n'annonce rien.
+    void this.hydration.then((outcome) => {
+      if (!this.isAuthenticated) return;
+      if (outcome === "complete") {
+        toastService.success("Vos données sont à jour");
+      } else if (outcome === "forbidden") {
+        toastService.warning("Accès refusé : données mises en cache", {
+          autoCloseDelay: 5000,
+        });
+      } else if (outcome === "refused") {
+        toastService.warning("Session expirée", { autoCloseDelay: 3000 });
+      } else if (outcome === "incomplete") {
+        toastService.warning("Mode hors ligne : données mises en cache", {
+          autoCloseDelay: 5000,
+        });
+      }
+    });
+
+    return { authenticated: true, target, reauthenticated: false };
   }
 
   /**
@@ -555,7 +674,7 @@ class GlobalState {
   // =============================================================================
 
   #cacheOwner(): string | null {
-    return localStorage.getItem(CACHE_OWNER_KEY);
+    return safeStorage.get(CACHE_OWNER_KEY);
   }
 
   /**
@@ -590,9 +709,9 @@ class GlobalState {
   async #purgePrivateCaches(identity: string | null): Promise<void> {
     await sessionOrchestrator.purgeIdentity();
     if (identity === null) {
-      localStorage.removeItem(CACHE_OWNER_KEY);
+      safeStorage.remove(CACHE_OWNER_KEY);
     } else {
-      localStorage.setItem(CACHE_OWNER_KEY, identity);
+      safeStorage.set(CACHE_OWNER_KEY, identity);
     }
     console.log(
       `[GlobalState] Cache local re-scopé : ${identity ?? "visiteur"}`,
@@ -621,9 +740,9 @@ class GlobalState {
       // rejouer sous un autre compte réconcilierait un record étranger.
       clearPersistedIntentKeys();
 
-      localStorage.removeItem("enka-user-name");
-      localStorage.removeItem("enka-user-email");
-      localStorage.removeItem("enka-user-id");
+      safeStorage.remove("enka-user-name");
+      safeStorage.remove("enka-user-email");
+      safeStorage.remove("enka-user-id");
 
       // Même chemin que les autres transitions : purge des caches privés +
       // reset du marqueur d'identité (recipesStore préservé pour les
@@ -782,7 +901,7 @@ class GlobalState {
 
   get userName() {
     // Utiliser le user authentifié si disponible, sinon localStorage
-    return this.#user?.name || localStorage.getItem("enka-user-name") || "";
+    return this.#user?.name || safeStorage.get("enka-user-name") || "";
   }
 
   /** Accès aux toasts */
@@ -824,10 +943,19 @@ class GlobalState {
   authModal = $state({
     isOpen: false,
     showLogin: true,
+    /** Vue d'ouverture explicite (prioritaire sur `showLogin`). */
+    initialView: null as AuthView | null,
     /** Cible mémorisée par un guard refusé — rejouée après login. */
     pendingPath: null as string | null,
     /** Email prérempli (lien de réinitialisation de mot de passe). */
     prefillEmail: null as string | null,
+    /**
+     * Contexte cutover Appwrite → PocketBase : bandeau explicatif et actions
+     * de récupération dans la modale. Calculé à l'ouverture (trace legacy sans
+     * session PB ni marqueur résolu) — jamais au boot. Fermer le bandeau ne fait
+     * ni logout ni purge. `expired` le force à faux.
+     */
+    cutover: false,
     /**
      * Mode « session expirée » : bandeau dédié, croix/backdrop/Escape
      * désactivés (modale bloquante) et échappatoire « Continuer sans
@@ -847,11 +975,22 @@ class GlobalState {
     showLogin?: boolean;
     prefillEmail?: string;
     expired?: boolean;
+    /** Surcharge explicite du contexte cutover ; sinon calculé à l'ouverture. */
+    cutover?: boolean;
+    /** Vue d'ouverture explicite (repli « mot de passe oublié »). */
+    initialView?: AuthView;
   }): void {
+    const expired = opts?.expired ?? false;
     this.authModal.pendingPath = null;
     this.authModal.prefillEmail = opts?.prefillEmail ?? null;
     this.authModal.showLogin = opts?.showLogin ?? true;
-    this.authModal.expired = opts?.expired ?? false;
+    this.authModal.initialView = opts?.initialView ?? null;
+    this.authModal.expired = expired;
+    // `expired` (session PB refusée) et `cutover` (aucune identité PB) sont
+    // exclusifs : le mode bloquant ne porte jamais le bandeau cutover.
+    this.authModal.cutover = expired
+      ? false
+      : (opts?.cutover ?? computeCutover());
     this.authModal.isOpen = true;
   }
 
@@ -863,6 +1002,10 @@ class GlobalState {
     this.authModal.pendingPath = pathname;
     this.authModal.prefillEmail = null;
     this.authModal.showLogin = true;
+    // Un guard refusé revient à la connexion : une vue d'ouverture explicite
+    // laissée par une demande précédente ne doit pas ressurgir.
+    this.authModal.initialView = null;
+    this.authModal.cutover = computeCutover();
     this.authModal.isOpen = true;
   }
 

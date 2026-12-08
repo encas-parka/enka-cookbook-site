@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { cleanupLegacyCaches, ensureDbReady } from "$lib/db-sync/pb-sync";
-  import { presence } from "$lib/db-sync/presence";
   import ErrorAlert from "./lib/components/ui/ErrorAlert.svelte";
   import HeaderNav from "./lib/components/HeaderNav.svelte";
   import PageActionDock from "./lib/components/ui/PageActionDock.svelte";
@@ -15,6 +14,7 @@
   import { toastService } from "./lib/services/toast.service.svelte";
   import { describeBootError } from "$lib/utils/sync-error-messages";
   import { Router, navigateTo, preload, route } from "$lib/router";
+  import { readLegacyAppwriteEmail } from "$lib/auth/legacy-appwrite";
 
   type AppState = "BOOTING" | "READY" | "ERROR";
   let appState = $state<AppState>("BOOTING");
@@ -172,65 +172,28 @@
   }
 
   async function handleLoginSuccess() {
-    const wasExpired = globalState.authModal.expired;
-    const previousUserId = globalState.userId;
     const origin = route.pathname;
     globalState.authModal.isOpen = false;
-    globalState.authModal.expired = false;
+    // Une authentification réussie résout le cutover : plus de bandeau, plus
+    // de vue d'ouverture imposée au prochain « Se connecter ».
+    globalState.authModal.cutover = false;
+    globalState.authModal.initialView = null;
 
-    // Cible : la page qu'un guard avait refusée, sinon le dashboard.
-    const target = globalState.consumePendingPath() ?? "/dashboard";
+    // Toute la mécanique de session (cache local prêt, présence, sûreté de
+    // ré-authentification, toast d'hydratation, cible) vit dans le store.
+    const outcome = await globalState.completeLoginAfterAuth();
+    if (!outcome.authenticated) return;
+    // Ré-auth du même compte : l'utilisateur est déjà sur sa page, le resync
+    // delta est parti du store — aucune redirection.
+    if (outcome.reauthenticated) return;
+
     // `preload` type ses cibles par littéral ; la cible est un chemin runtime.
-    void preload(target as `/${string}`);
-
-    // Point de coupe : purge d'identité + cache Dexie. La synchronisation
-    // réseau continue derrière la navigation (les stores sont des
-    // singletons, rien ne l'interrompt).
-    await globalState.refreshAuthAfterLogin();
-    if (!globalState.isAuthenticated) return;
-
-    // La session est de nouveau valide : seule l'évidence d'expiration est
-    // effacée. Le statut de connectivité repart de zéro et ce sont les
-    // observations suivantes (resync, SSE) qui tranchent.
-    presence.recordAuthOk();
-
-    // Ré-auth même compte : rester sur sa page (pas de redirection), resync
-    // delta en fond, SSE rétabli. `refreshAuthAfterLogin` relance une
-    // hydratation quand aucune n'est en vol ; le déclencheur de sûreté couvre
-    // le cas où une passe était déjà en cours pour la même identité.
-    if (
-      wasExpired &&
-      previousUserId !== null &&
-      previousUserId === globalState.userId
-    ) {
-      sessionOrchestrator.notifyAuthSafety();
-      return;
-    }
-
-    // Feedback différé : la navigation est immédiate, ce toast ne s'affiche
-    // qu'une fois les données réellement à jour (ou hors ligne assumé, session
-    // morte, accès refusé). Une hydratation remplacée/suspendue n'annonce rien.
-    void globalState.hydration.then((outcome) => {
-      if (!globalState.isAuthenticated) return;
-      if (outcome === "complete") {
-        toastService.success("Vos données sont à jour");
-      } else if (outcome === "forbidden") {
-        toastService.warning("Accès refusé : données mises en cache", {
-          autoCloseDelay: 5000,
-        });
-      } else if (outcome === "refused") {
-        toastService.warning("Session expirée", { autoCloseDelay: 3000 });
-      } else if (outcome === "incomplete") {
-        toastService.warning("Mode hors ligne : données mises en cache", {
-          autoCloseDelay: 5000,
-        });
-      }
-    });
+    void preload(outcome.target as `/${string}`);
 
     // L'utilisateur a repris la main pendant l'hydratation locale : sa
     // navigation prime sur la redirection différée.
     if (route.pathname !== origin) return;
-    navigateTo(target);
+    navigateTo(outcome.target);
   }
 </script>
 
@@ -263,7 +226,7 @@
 </div>
 
 <!-- Hors du conteneur transformé du header : un descendant `fixed` y serait
-     positionné relativement (ticket 03). La barre lit les stores directement. -->
+     positionné relativement. La barre lit les stores directement. -->
 <PageActionDock />
 
 <Toast />
@@ -295,7 +258,11 @@
   <AuthModal
     bind:isOpen={globalState.authModal.isOpen}
     showLogin={globalState.authModal.showLogin}
-    defaultEmail={globalState.authModal.prefillEmail ?? ""}
+    initialView={globalState.authModal.initialView ?? undefined}
+    defaultEmail={globalState.authModal.cutover
+      ? (globalState.authModal.prefillEmail ?? readLegacyAppwriteEmail() ?? "")
+      : (globalState.authModal.prefillEmail ?? "")}
+    cutover={globalState.authModal.cutover}
     expired={globalState.authModal.expired}
     dismissible={!globalState.authModal.expired}
     onAuth_success={handleLoginSuccess}

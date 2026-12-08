@@ -14,18 +14,6 @@
  * action n'est posée.
  */
 
-const RECIPE = {
-  id: "recipe-a",
-  title: "Recette A",
-  typeR: "autre",
-  versionLabel: "v1",
-  regime: [],
-  categories: [],
-  ingredients: [],
-  astuces: [],
-  createdBy: "user1",
-};
-
 /**
  * Chargement de la fiche piloté par le test : `"deferred"` laisse la fiche
  * non chargée (état initial), `"immediate"` la résout au montage.
@@ -33,6 +21,21 @@ const RECIPE = {
 const loadState = vi.hoisted(() => ({
   mode: "immediate" as "deferred" | "immediate",
   resolve: null as null | ((value: unknown) => void),
+}));
+
+/** Fiche servie par le store doublé ; muter `createdBy` teste la garde. */
+const recipeState = vi.hoisted(() => ({
+  recipe: {
+    id: "recipe-a",
+    title: "Recette A",
+    typeR: "autre",
+    versionLabel: "v1",
+    regime: [],
+    categories: [],
+    ingredients: [],
+    astuces: [],
+    createdBy: "user1",
+  } as Record<string, unknown>,
 }));
 
 /** Contexte event de la route (lu par `readEventContextId`). */
@@ -81,7 +84,7 @@ vi.mock("$lib/stores/RecipesStore.svelte", () => ({
           loadState.resolve = resolve;
         });
       }
-      return Promise.resolve(RECIPE);
+      return Promise.resolve(recipeState.recipe);
     }),
   },
 }));
@@ -150,8 +153,10 @@ import {
 } from "$lib/stores/__tests__/harness/favorites-store-stub.svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { navBarStore } from "$lib/stores/NavBarStore.svelte";
+import { navigateTo } from "$lib/router";
 import PageActionDock from "$lib/components/ui/PageActionDock.svelte";
 import RecipeDetailPage from "../RecipeDetailPage.svelte";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 
 const mountPage = async (target: HTMLElement) => {
   await waitForCondition(
@@ -174,17 +179,33 @@ const mountDock = (): { target: HTMLElement; bar: HTMLElement | null } => {
 const favoriteButton = (root: ParentNode) =>
   root.querySelector<HTMLButtonElement>('[data-role="favorite-toggle"]');
 
+/** Ouvre un `<details>` comme le ferait un clic sur son `<summary>`. */
+const openDetails = (details: HTMLElement): HTMLElement => {
+  (details as HTMLDetailsElement).open = true;
+  details.dispatchEvent(new Event("toggle"));
+  flushSync();
+  return details;
+};
+
+const menuItems = (menu: ParentNode) => [
+  ...menu.querySelectorAll<HTMLButtonElement>(".dropdown-content button"),
+];
+
 const createObjectURL = vi.fn<(blob: Blob) => string>(() => "blob:export");
 let anchorClick: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   loadState.mode = "immediate";
   loadState.resolve = null;
+  recipeState.recipe.createdBy = "user1";
+  delete recipeState.recipe.permissionWrite;
+  delete recipeState.recipe.eventIds;
   routerState.event = "";
   favState.isFavorite = false;
   favState.favoriteIds = [];
   favState.authenticated = true;
   toggleMock.mockClear();
+  vi.mocked(navigateTo).mockClear();
   toastStub.reset();
   navBarStore.reset();
   window.print = vi.fn();
@@ -244,7 +265,7 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(bar).toBeNull();
   });
 
-  it("la barre compose favori, overflow d'impression, version alternative et édition", async () => {
+  it("la barre compose [Favori][Modifier][Partager][⋮], sans bouton libellé", async () => {
     const target = mountSvelte(RecipeDetailPage);
     await mountPage(target);
 
@@ -264,24 +285,50 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(dockFavorite).not.toBe(content);
     expect(dockFavorite!.hasAttribute("data-dock-icon")).toBe(true);
 
-    const overflow = bar.querySelector<HTMLElement>("details.dropdown");
-    const summary = overflow?.querySelector("summary");
-    expect(summary?.getAttribute("aria-label")).toBe("Plus d'actions");
-    expect(summary?.hasAttribute("data-dock-icon")).toBe(true);
-    expect(summary?.hasAttribute("data-dock-overflow")).toBe(true);
-    // v2.1 : le burger est le dernier item de la barre, au bord droit.
+    const container = bar.querySelector(".page-action-dock__actions");
+    if (!container) throw new Error("Conteneur d'actions introuvable");
+    const children = [...container.children];
+    expect(children).toHaveLength(4);
+
+    // Ordre documenté : [Favori][Modifier][Partager][⋮].
+    expect(children[0]).toBe(dockFavorite);
+    const editMenu = children[1] as HTMLElement;
+    const share = children[2] as HTMLElement;
+    const overflow = children[3] as HTMLElement;
+
+    const editSummary = editMenu.querySelector("summary");
+    expect(editSummary?.getAttribute("aria-label")).toBe("Modifier");
+    expect(editSummary?.hasAttribute("data-dock-icon")).toBe(true);
+    expect(editSummary?.hasAttribute("data-dock-overflow")).toBe(false);
+    // Menu ancré au déclencheur : top layer, marqueur dédié.
+    const editContent = editMenu.querySelector("ul.dropdown-content");
+    expect(editContent?.getAttribute("popover")).toBe("manual");
+    expect(editContent?.getAttribute("data-dock-anchor")).toBe("trigger");
+
+    expect(share.getAttribute("aria-label")).toBe("Partager la recette");
+    expect(share.hasAttribute("data-dock-icon")).toBe(true);
+
+    // Le burger reste le dernier item, la plus ancienne surface d'overflow.
+    expect(overflow).toBe(
+      bar.querySelector("details.dropdown:has(> summary[data-dock-overflow])"),
+    );
+    expect(container.lastElementChild).toBe(overflow);
+
+    // Les anciens boutons libellés ont disparu : la barre ne porte plus que
+    // des carrés (favori et partage).
+    const barButtons = [
+      ...container.querySelectorAll<HTMLButtonElement>(":scope > button"),
+    ];
     expect(
-      bar.querySelector(".page-action-dock__actions")?.lastElementChild,
-    ).toBe(overflow);
-    expect(bar.textContent).toContain("Version alternative");
-    expect(bar.textContent).toContain("Éditer");
+      barButtons.map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Ajouter aux favoris", "Partager la recette"]);
 
     // L'impression est dans l'overflow, pas un bouton de premier plan.
-    overflow!.open = true;
-    overflow!.dispatchEvent(new Event("toggle"));
+    (overflow as HTMLDetailsElement).open = true;
+    overflow.dispatchEvent(new Event("toggle"));
     flushSync();
     const print = [
-      ...overflow!.querySelectorAll<HTMLButtonElement>(
+      ...overflow.querySelectorAll<HTMLButtonElement>(
         ".dropdown-content button",
       ),
     ].find((button) => button.textContent?.trim() === "Imprimer");
@@ -289,6 +336,54 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     print.click();
     flushSync();
     expect(window.print).toHaveBeenCalledOnce();
+  });
+
+  it("le menu Modifier du dock : éditeur → édition de la recette", async () => {
+    const target = mountSvelte(RecipeDetailPage);
+    await mountPage(target);
+    const { bar } = mountDock();
+    if (!bar) throw new Error("Barre d'actions introuvable");
+
+    const menu = bar.querySelector<HTMLElement>(
+      'details:has(> summary[data-dock-icon][aria-label="Modifier"])',
+    );
+    if (!menu) throw new Error("Menu Modifier introuvable");
+    openDetails(menu);
+
+    const labels = menuItems(menu).map((item) => item.textContent?.trim());
+    expect(labels).toEqual([
+      "Éditer la recette",
+      "Créer une version alternative",
+    ]);
+
+    menuItems(menu)[0].click();
+    flushSync();
+    expect(navigateTo).toHaveBeenCalledWith("/recipe/recipe-a/edit");
+  });
+
+  it("le menu Modifier du dock : sans droit, hint puis version alternative", async () => {
+    recipeState.recipe.createdBy = "user-2";
+    const target = mountSvelte(RecipeDetailPage);
+    await mountPage(target);
+    const { bar } = mountDock();
+    if (!bar) throw new Error("Barre d'actions introuvable");
+
+    const menu = bar.querySelector<HTMLElement>(
+      'details:has(> summary[data-dock-icon][aria-label="Modifier"])',
+    );
+    if (!menu) throw new Error("Menu Modifier introuvable");
+    openDetails(menu);
+
+    expect(menu.querySelector(".menu-title")?.textContent?.trim()).toBe(
+      "Vous n'avez pas les droits d'édition de cette recette.",
+    );
+    expect(menuItems(menu).map((item) => item.textContent?.trim())).toEqual([
+      "Créer une version alternative",
+    ]);
+
+    menuItems(menu)[0].click();
+    flushSync();
+    expect(navigateTo).toHaveBeenCalledWith("/recipe/recipe-a/duplicate");
   });
 
   it("le favori de la barre appelle le même store et aria-pressed suit", async () => {
@@ -316,22 +411,106 @@ describe("RecipeDetailPage — favori dans la barre", () => {
   });
 });
 
+describe("RecipeDetailPage — header desktop", () => {
+  const headerMenu = (probe: HTMLElement): HTMLElement => {
+    const menu = probe.querySelector<HTMLElement>("details");
+    if (!menu) throw new Error("Menu Modifier introuvable");
+    return menu;
+  };
+
+  it("export et impression en cercles outline, Modifier seul accent plein", async () => {
+    const target = mountSvelte(RecipeDetailPage);
+    await mountPage(target);
+    const probe = mountNavActionsProbe();
+
+    const exportButton = probe.querySelector<HTMLButtonElement>(
+      '[aria-label="Exporter la recette en Markdown"]',
+    );
+    const printButton = probe.querySelector<HTMLButtonElement>(
+      '[aria-label="Imprimer la recette"]',
+    );
+    const trigger = probe.querySelector("summary");
+    if (!exportButton || !printButton || !trigger) {
+      throw new Error("Header incomplet");
+    }
+
+    for (const button of [exportButton, printButton]) {
+      expect(button.classList.contains("btn-circle")).toBe(true);
+      expect(button.classList.contains("btn-outline")).toBe(true);
+      expect(button.classList.contains("btn-primary")).toBe(false);
+      expect(button.textContent?.trim()).toBe("");
+    }
+
+    expect(trigger.textContent?.trim()).toBe("Modifier");
+    expect(trigger.classList.contains("btn-primary")).toBe(true);
+    // Le déclencheur header ne porte pas de `label` : pas de tooltip daisyUI.
+    expect(trigger.hasAttribute("aria-label")).toBe(false);
+    expect(trigger.hasAttribute("data-tip")).toBe(false);
+
+    // Le libellé d'export quitte le header : l'icône et le title suffisent.
+    expect(probe.textContent).not.toContain("Exporter en Markdown");
+
+    printButton.click();
+    expect(window.print).toHaveBeenCalledOnce();
+  });
+
+  it("le menu Modifier du header : éditeur → édition de la recette", async () => {
+    const target = mountSvelte(RecipeDetailPage);
+    await mountPage(target);
+    const probe = mountNavActionsProbe();
+    const menu = headerMenu(probe);
+
+    // Le header garde l'ancrage relatif du `<details>`, hors top layer.
+    expect(menu.querySelector("ul")?.hasAttribute("popover")).toBe(false);
+    expect(menu.querySelector("ul")?.hasAttribute("data-dock-anchor")).toBe(
+      false,
+    );
+
+    openDetails(menu);
+    expect(menuItems(menu).map((item) => item.textContent?.trim())).toEqual([
+      "Éditer la recette",
+      "Créer une version alternative",
+    ]);
+
+    menuItems(menu)[0].click();
+    flushSync();
+    expect(navigateTo).toHaveBeenCalledWith("/recipe/recipe-a/edit");
+  });
+
+  it("le menu Modifier du header : sans droit, hint puis version alternative", async () => {
+    recipeState.recipe.createdBy = "user-2";
+    const target = mountSvelte(RecipeDetailPage);
+    await mountPage(target);
+    const probe = mountNavActionsProbe();
+    const menu = headerMenu(probe);
+
+    expect(menu.querySelector("summary")?.textContent?.trim()).toBe("Modifier");
+    openDetails(menu);
+
+    expect(menu.querySelector(".menu-title")?.textContent?.trim()).toBe(
+      "Vous n'avez pas les droits d'édition de cette recette.",
+    );
+    expect(menuItems(menu).map((item) => item.textContent?.trim())).toEqual([
+      "Créer une version alternative",
+    ]);
+
+    menuItems(menu)[0].click();
+    flushSync();
+    expect(navigateTo).toHaveBeenCalledWith("/recipe/recipe-a/duplicate");
+  });
+});
+
 describe("RecipeDetailPage — partage et export dans la barre", () => {
   const dockShareButton = (root: ParentNode) =>
     root.querySelector<HTMLButtonElement>('[aria-label="Partager la recette"]');
 
   const openOverflow = (bar: HTMLElement): HTMLElement => {
-    const overflow = bar.querySelector<HTMLElement>("details.dropdown");
+    const overflow = bar.querySelector<HTMLElement>(
+      "details.dropdown:has(> summary[data-dock-overflow])",
+    );
     if (!overflow) throw new Error("Burger introuvable");
-    overflow.open = true;
-    overflow.dispatchEvent(new Event("toggle"));
-    flushSync();
-    return overflow;
+    return openDetails(overflow);
   };
-
-  const menuItems = (overflow: HTMLElement) => [
-    ...overflow.querySelectorAll<HTMLButtonElement>(".dropdown-content button"),
-  ];
 
   it("le dock expose un carré Partager qui partage le lien neutre", async () => {
     routerState.event = "event-1";
@@ -396,32 +575,6 @@ describe("RecipeDetailPage — partage et export dans la barre", () => {
     expect(toastStub.success).toHaveBeenCalledWith(
       "Lien copié dans le presse-papier !",
     );
-  });
-
-  it("l'ordre du dock place Partager après Éditer et avant le burger", async () => {
-    const target = mountSvelte(RecipeDetailPage);
-    await mountPage(target);
-    const { bar } = mountDock();
-    if (!bar) throw new Error("Barre d'actions introuvable");
-
-    const container = bar.querySelector(".page-action-dock__actions");
-    if (!container) throw new Error("Conteneur d'actions introuvable");
-    const children = [...container.children];
-
-    const edit = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent?.trim() === "Éditer",
-    );
-    const share = dockShareButton(container);
-    const overflow = container.querySelector("details.dropdown");
-    if (!edit || !share || !overflow) {
-      throw new Error("Actions du dock incomplètes");
-    }
-
-    // Ordre documenté : [Favori][Version alternative][Éditer][Partager][⋮].
-    expect(children.indexOf(edit)).toBeGreaterThanOrEqual(0);
-    expect(children.indexOf(share)).toBeGreaterThan(children.indexOf(edit));
-    expect(children.indexOf(share)).toBeLessThan(children.indexOf(overflow));
-    expect(children.at(-1)).toBe(overflow);
   });
 
   it("le burger expose l'export Markdown avant l'impression et l'exécute", async () => {

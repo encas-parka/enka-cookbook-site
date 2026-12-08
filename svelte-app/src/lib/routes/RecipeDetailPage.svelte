@@ -16,6 +16,7 @@
     CalendarDays,
     Share2,
     FileText,
+    ChevronDown,
   } from "@lucide/svelte";
   import { navigate, navigateTo, route } from "$lib/router";
   import { navBarStore } from "../stores/NavBarStore.svelte";
@@ -31,6 +32,7 @@
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
   import ExportButton from "$lib/components/ui/ExportButton.svelte";
+  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import type { ExportEntry } from "$lib/components/ui/export-entry";
   import { reportReadError } from "$lib/utils/report-read-error";
   import { shareLink, shareOrDownload, toSlug } from "$lib/utils/share-utils";
@@ -261,46 +263,84 @@
   );
 </script>
 
+{#snippet editTrigger()}
+  <PencilIcon size={18} />
+  <span>Modifier</span>
+  <ChevronDown size={16} aria-hidden="true" />
+{/snippet}
+
+{#snippet editDockTrigger()}
+  <PencilIcon size={18} aria-hidden="true" />
+{/snippet}
+
+<!--
+  Entrées du menu « Modifier », communes au header et à la barre : la même
+  garde `canEditRecipe` décide de l'édition ; sans droit, le hint explique et
+  la version alternative reste offerte.
+-->
+{#snippet editMenu(close)}
+  {#if canEdit}
+    <li>
+      <button
+        type="button"
+        onclick={() => {
+          close();
+          navigateTo(recipeEditHref(recipeDetails!.id, eventContextId));
+        }}
+      >
+        <PencilIcon size={18} />
+        Éditer la recette
+      </button>
+    </li>
+  {:else}
+    <li class="menu-title text-xs leading-snug whitespace-normal">
+      Vous n'avez pas les droits d'édition de cette recette.
+    </li>
+  {/if}
+  <li>
+    <button
+      type="button"
+      onclick={() => {
+        close();
+        navigateTo(recipeDuplicateHref(recipeDetails!.id, eventContextId));
+      }}
+    >
+      <Copy size={18} />
+      Créer une version alternative
+    </button>
+  </li>
+{/snippet}
+
 {#snippet navActions()}
   {#if globalState.isAuthenticated && recipeDetails}
-    <div class="flex items-center gap-4">
-      <!-- Export texte disponible aussi sur desktop ; l'accent plein reste
-           à Imprimer et à Éditer. -->
+    <!-- Export et impression en cercles icône-seule (« title » natif) :
+         « Modifier » reste le seul accent plein du header. -->
+    <div class="flex items-center gap-2">
       <ExportButton
         entry={markdownExportEntry}
         variant="outline"
+        iconOnly
         ariaLabel="Exporter la recette en Markdown"
       />
       <button
-        class="btn btn-primary btn-sm max-sm:hidden"
+        type="button"
+        class="btn btn-outline btn-circle btn-sm"
         onclick={() => window.print()}
         aria-label="Imprimer la recette"
+        title="Imprimer la recette"
       >
         <Printer size={18} />
-        <span>Imprimer</span>
       </button>
-      <!-- Bouton Créer une version alternative (disponible pour tous) -->
-      <button
-        class="btn btn-secondary btn-sm"
-        onclick={() =>
-          navigateTo(recipeDuplicateHref(recipeDetails!.id, eventContextId))}
+      <!-- Menu unique des actions d'écriture : édition et version alternative. -->
+      <ActionMenu
+        triggerClass="btn btn-primary btn-sm"
+        menuClass="w-56"
+        trigger={editTrigger}
       >
-        <Copy size={18} />
-
-        <span>Version alternative</span>
-      </button>
-
-      <!-- Bouton Éditer (réservé aux utilisateurs avec droits d'écriture) -->
-      {#if canEdit}
-        <button
-          class="btn btn-primary btn-sm"
-          onclick={() =>
-            navigateTo(recipeEditHref(recipeDetails!.id, eventContextId))}
-        >
-          <PencilIcon size={18} />
-          <span>Éditer</span>
-        </button>
-      {/if}
+        {#snippet items(close)}
+          {@render editMenu(close)}
+        {/snippet}
+      </ActionMenu>
     </div>
   {/if}
 {/snippet}
@@ -308,24 +348,21 @@
 {#snippet dockActions()}
   {#if globalState.isAuthenticated && recipeDetails}
     <FavoriteToggle {recipeId} dockIcon />
-    <button
-      class="btn btn-secondary btn-sm"
-      onclick={() =>
-        navigateTo(recipeDuplicateHref(recipeDetails!.id, eventContextId))}
+    <!-- Même menu que le header, ancré au déclencheur (`anchor="trigger"`) :
+         il s'ouvre au-dessus du carré, aligné à son bord gauche. -->
+    <ActionMenu
+      label="Modifier"
+      triggerClass="btn btn-primary btn-sm"
+      menuClass="w-56"
+      anchor="trigger"
+      align="start"
+      triggerAttrs={{ "data-dock-icon": "" }}
+      trigger={editDockTrigger}
     >
-      <Copy size={18} />
-      <span>Version alternative</span>
-    </button>
-    {#if canEdit}
-      <button
-        class="btn btn-primary btn-sm"
-        onclick={() =>
-          navigateTo(recipeEditHref(recipeDetails!.id, eventContextId))}
-      >
-        <PencilIcon size={18} />
-        <span>Éditer</span>
-      </button>
-    {/if}
+      {#snippet items(close)}
+        {@render editMenu(close)}
+      {/snippet}
+    </ActionMenu>
     <!-- Partage : le geste mobile, sur le lien neutre sans contexte event. -->
     <button
       type="button"

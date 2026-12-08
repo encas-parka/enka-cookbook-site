@@ -351,8 +351,9 @@ Un composant, posé au-dessus du titre de la page :
   bas). Le même snippet reste libellé dans le header : le marqueur décrit la
   barre, pas l'action. Le libellé à masquer doit être un `<span>` enfant direct
   du bouton marqué (règle `.page-action-dock [data-dock-icon] > span`).
-- Menus d'action : `ActionMenu` (§ Menus d'actions). En barre, le menu s'ouvre
-  **vers le haut** — règle du conteneur de barre, pas prop de surface.
+- Menus d'action : `ActionMenu` (§ Menus d'actions). En barre, le burger
+  s'ouvre **vers le haut**, ancré au bord droit — règle du conteneur de barre ;
+  un menu ancré à son déclencheur demande `anchor="trigger"` (fiche recette).
 - **Export et impression : trois types de surface.** Le jeu d'actions se déduit
   de l'archétype de la page, pas du domaine :
   - **liste ou fiche de lecture** — export texte, plus CSV pour les tableaux,
@@ -371,8 +372,9 @@ Un composant, posé au-dessus du titre de la page :
   l'accent plein reste au CTA (Enregistrer, Créer, Valider…) : l'export y est
   `outline`, donc plus de double `primary` export + enregistrement. Le header
   garde l'export en `primary` **quand il est l'action principale de la barre** ;
-  quand il porte déjà des actions pleines (fiche recette : Imprimer, Éditer),
-  l'export y passe en `outline` pour ne pas ajouter un accent. Les pages
+  quand il porte déjà l'action principale (fiche recette : « Modifier »),
+  l'export y passe en `outline` **cercle icône-seule** (`iconOnly`, `aria-label`
+  + `title` natif) pour ne pas ajouter un accent ni un libellé. Les pages
   d'édition composent leurs deux surfaces par un snippet commun
   `pageActions(variant)`, le variant est le seul écart.
 - **Feedback et libellés d'export.** `downloadFile` est le seul écrivain du
@@ -466,6 +468,20 @@ actions secondaires de page : ajout d'item, catalogue et import d'équipe sur
 Matériel. Les pages d'édition font l'inverse : l'export est une icône seule dans
 la barre, le libellé reste dans le header.
 
+**Ancrage au déclencheur (`anchor="trigger"`).** `ActionMenu` sait poser son
+menu en top layer au déclencheur plutôt qu'au bord droit : `anchor="trigger"`
+active le popover et un attachment
+([`popover-anchor`](../svelte-app/src/lib/attachments/popover-anchor.svelte.ts))
+qui mesure le `<summary>` et le menu au rAF suivant `showPopover()`, puis
+applique `position: fixed` avec les coordonnées dérivées de
+[`popover-position`](../svelte-app/src/lib/utils/popover-position.ts) —
+alignement `start`, clamp horizontal à la marge de la fenêtre, flip vertical
+vers le bas quand le haut manque de place. Un `resize` remesure. Le menu porte
+alors `data-dock-anchor="trigger"` et la barre ne lui applique plus l'ancrage
+bord droit (réservé à `summary[data-dock-overflow]`) ; seul le
+`max-width: calc(100vw - 1rem)` reste commun. Usage : le menu « Modifier » de
+la fiche recette.
+
 **Invitation partagée.** Le bouton « Inviter » est un **slot transverse**, pas
 une action de page : `EventLayout` l'enregistre une fois pour toute la branche
 `/event/:id` dans `eventShareStore` (id d'événement, droit d'édition, identité
@@ -524,18 +540,31 @@ est un toggle marqué : `aria-pressed` vrai en vue compacte, icône du mode
 courant, nom accessible qui annonce l'action (« Passer en vue compacte » /
 « Passer en vue cartes »).
 
-**Favori de la fiche recette.** `FavoriteToggle` est une implémentation montée
-deux fois : dans le contenu (`class="max-lg:hidden"`) et dans la barre. Même
-`favoritesStore` (`has`/`toggle`), donc même état ; une seule instance est
-visible par surface. Le bouton conserve `data-role="favorite-toggle"`,
-`aria-pressed` et son nom accessible sur les deux montages. Dans `dockActions`,
-l'ordre est `[Favori] [Version alternative] [Éditer] [Partager] [⋮]` : le favori
-en tête, le partage du lien neutre en carré icône après Éditer, l'export
-Markdown puis l'impression dans l'overflow en dernier (donc au bord droit),
-« Version alternative » et « Éditer » libellés. Le header desktop expose
-**Exporter** (`outline`), **Imprimer**, **Version alternative** et **Éditer** :
-l'export n'est pas réservé au mobile ; le partage du lien, lui, reste dans la
-barre mobile (décision produit).
+**Favori et menu Modifier de la fiche recette.** `FavoriteToggle` est une
+implémentation montée deux fois : dans le contenu (`class="max-lg:hidden"`) et
+dans la barre. Même `favoritesStore` (`has`/`toggle`), donc même état ; une
+seule instance est visible par surface. Le bouton conserve
+`data-role="favorite-toggle"`, `aria-pressed` et son nom accessible sur les deux
+montages. Dans `dockActions`, l'ordre est
+`[Favori] [Modifier ▾] [Partager] [⋮]` : le favori en tête, le carré
+« Modifier » (`ActionMenu` marqué `data-dock-icon`, menu `anchor="trigger"`),
+le partage du lien neutre en carré icône, puis le burger ; export Markdown et
+impression vivent dans l'overflow en dernier (donc au bord droit). Le header
+desktop expose **Export** et **Imprimer** en cercles `outline` icône-seule
+(`title` natif) et **Modifier** en menu accent plein (crayon + libellé +
+chevron) : l'export n'est pas réservé au mobile ; le partage du lien, lui,
+reste dans la barre mobile (décision produit).
+
+**Exception fiche recette — menu « Modifier ».** Les actions d'écriture de la
+fiche tiennent dans un menu unique au lieu de boutons libellés : « Éditer la
+recette » et « Créer une version alternative » quand `canEditRecipe` est vrai ;
+sinon un hint `text-xs` (« Vous n'avez pas les droits d'édition de cette
+recette. ») puis « Créer une version alternative ». Le déclencheur garde le
+même crayon dans les deux branches et sur les deux surfaces — jamais
+`createdBy` seul, la garde reste `canEditRecipe` (auteur, collaborateurs
+`permissionWrite`, participants de l'event lié). « Modifier » est le seul accent
+plein du header ; export et impression y sont des cercles `outline` icône-seule
+(`aria-label` + `title`), sans le libellé « Exporter en Markdown ».
 
 **Jeton `--dock-h`.** Offset d'exécution, pas un token de thème : déclaré dans
 le `:root` hors `@layer` d'[`app.css`](../svelte-app/src/app.css), `0px` par
@@ -786,6 +815,11 @@ omet `label` — le contenu fait le nom accessible ; `label` est requis pour une
 icône seule. L'ancrage se choisit par position, pas par bascule automatique :
 un menu centré sous un déclencheur centré (`center`) et un menu de bord droit
 (`end`) tiennent à 320 px, alors que `start` et `end` y débordent.
+
+`anchor="trigger"` change de mode : le menu vit en top layer et s'ancre au
+`<summary>` (voir § Chrome bas, Ancrage au déclencheur) au lieu de suivre le
+`<details>`. Le mode ne change pas le déclencheur : même `trigger`, même
+`label`, même `align`.
 
 Le menu d'export est `ExportMenu` : il enveloppe `ActionMenu`, rend les entrées
 d'`ExportEntry` (fermeture du menu avant chaque `onSelect`) puis un snippet

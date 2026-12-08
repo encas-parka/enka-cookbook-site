@@ -716,8 +716,8 @@
             </li>
             <li>
               <strong>Exporter</strong> la liste via le bouton export
-              <HelpAction icon={Download} shape="circle" /> (Texte (Markdown), CSV
-              (Excel)) et <strong>l'imprimer</strong> via le bouton impression <HelpAction
+              <HelpAction icon={Download} shape="circle" /> — Texte (Markdown), CSV
+              (Excel) — et <strong>l'imprimer</strong> via le bouton impression <HelpAction
                 icon={Printer}
                 shape="circle"
               />. L'export et l'impression tiennent compte des filtres actifs.

@@ -10,9 +10,10 @@
  * le seul écrivain du toast, dont le message porte le nom du fichier et
  * l'issue. Un partage annulé ne notifie rien.
  *
- * Aucun autre test ne double ce module (`LoanCard.test.ts` le mocke), d'où le
- * test unitaire direct : `navigator.share`/`canShare` simulés, URL de blob
- * stubée (jsdom n'implémente ni `createObjectURL` ni la navigation d'ancre).
+ * Seul test qui exerce directement le module ; `LoanCard.test.ts` le mocke.
+ * D'où le test unitaire direct : `navigator.share`/`canShare` simulés, URL de
+ * blob stubée (jsdom n'implémente ni `createObjectURL` ni la navigation
+ * d'ancre).
  */
 
 vi.mock("$lib/services/toast.service.svelte", async () => {

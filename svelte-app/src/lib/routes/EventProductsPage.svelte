@@ -624,8 +624,8 @@
             </li>
             <li>
               <strong>Exporter</strong> la liste via le bouton export
-              <HelpAction icon={Download} shape="circle" /> (Texte (Markdown), CSV
-              (Excel)) et <strong>l'imprimer</strong> via le bouton impression
+              <HelpAction icon={Download} shape="circle" /> — Texte (Markdown), CSV
+              (Excel) — et <strong>l'imprimer</strong> via le bouton impression
               <HelpAction icon={Printer} shape="circle" />. Les exports
               reprennent la liste filtrée telle qu'affichée.
             </li>

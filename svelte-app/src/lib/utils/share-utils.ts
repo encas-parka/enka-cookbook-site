@@ -115,9 +115,9 @@ export interface ShareLinkOptions {
 }
 
 /**
- * Copie explicite d'un lien dans le presse-papier, avec son toast — seule
- * source de ce retour pour une copie demandée par l'utilisateur (le bouton
- * « Copier »), distincte du repli de `shareLink`. `url` peut être relatif.
+ * Copie explicite d'un lien dans le presse-papier, avec son toast — source
+ * unique du toast de copie, utilisée par le bouton « Copier » et par le repli
+ * de `shareLink`. `url` peut être relatif.
  */
 export async function copyLink(url: string): Promise<boolean> {
   const absoluteUrl = new URL(url, window.location.href).href;

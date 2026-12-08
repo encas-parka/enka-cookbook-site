@@ -325,7 +325,7 @@
       />
       <button
         type="button"
-        class="btn btn-outline btn-circle btn-sm"
+        class="btn btn-soft btn-primary border-primary/40 btn-circle btn-sm"
         onclick={() => window.print()}
         aria-label="Imprimer la recette"
         {@attach tooltip({ text: "Imprimer la recette", placement: "bottom" })}

@@ -41,7 +41,7 @@
 
 <button
   type="button"
-  class="btn btn-{variant} btn-sm"
+  class="btn btn-{variant} btn-soft btn-primary border-primary/40 btn-sm"
   class:btn-circle={iconOnly}
   onclick={entry.onSelect}
   aria-label={iconOnly || dockIcon ? name : ariaLabel}

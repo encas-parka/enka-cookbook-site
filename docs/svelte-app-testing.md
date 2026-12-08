@@ -23,6 +23,27 @@ Maintenance: mettre à jour quand un harnais, un gate ou un piège mesuré chang
   restaure pas) et les singletons — 26 fichiers / 84 tests rouges. Un module
   natif en test imposerait le retour à `forks`.
 
+## Quand lancer quelle suite
+
+La complète coûte ~165 s (284 fichiers, 2 498 tests) dont **9 % seulement
+d'exécution** : import 38 %, transform 30 %, environnement jsdom 21 %. Le coût
+fixe par fichier domine (5 106 modules évalués ~113 fois chacun, un registre
+neuf par fichier sous isolation). Le choix se fait donc au **rayon d'impact**.
+Commandes depuis `svelte-app/`.
+
+| Changement | Commande |
+| --- | --- |
+| Itération sur un fichier | `bun run test -- <fichier>` |
+| Fichiers modifiés, impact à dériver | `bun run test:related -- <fichiers>` (Vitest remonte les importateurs) |
+| Zone isolée (grep des importateurs hors zone vide) | suites de la zone + `bun run check:app` |
+| Primitive partagée : stores, `db-sync`, services, harnais `stub-pb`/`setup.ts`, config vitest, migration PB | **complète avant le commit** |
+| Fin de run, pré-push, click-through signé, déploiement | **complète** |
+
+`test:related` reste large quand le module est très importé (mesuré : 28
+fichiers / ~30 s sur `products-display.ts`) : c'est une borne haute, pas un
+échec. `vitest --changed` (sans argument) cible le diff non indexé quand git
+est disponible.
+
 ## Harnais
 
 - `resolve.conditions: ["browser"]` dans `vitest.config.ts` **obligatoire**

@@ -178,8 +178,10 @@ et `$bindable`.
 - `bun run check` = `svelte-check-native` + `tsc` node : a11y, runes, compile —
   **pas** les erreurs de type des `.svelte`.
 - `bun run check-legacy` = le vrai audit de type, à lire en diff par fichier.
-- `bun run test` = vitest ; `bun run check:cycles` (racine) pour les cycles
-  d'import.
+- `bun run test` = vitest ; ciblés d'abord (`test -- <fichiers>`,
+  `test:related`), complète à l'atterrissage — table :
+  [svelte-app-testing.md](svelte-app-testing.md) § Quand lancer quelle suite.
+  `bun run check:cycles` (racine) pour les cycles d'import.
 
 ## Parcours compte (suppression) — lot 2
 

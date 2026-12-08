@@ -335,8 +335,9 @@ Un composant, posé au-dessus du titre de la page :
   rendu (compte authentifié, fiche chargée…). La barre se décide sur la
   présence de la source, pas sur son contenu : un snippet conditionnel vide
   monte une barre vide.
-- Ordre stable : panneau contextuel s'il existe, puis actions
-  contextuelles/export à gauche, action primaire à droite.
+- Ordre stable : panneau contextuel s'il existe, bouton « Inviter » sur une
+  page d'événement (§ Chrome bas), puis actions contextuelles/export à gauche,
+  action primaire à droite.
 - **Libellé visible pour les actions qui engagent** : créer, enregistrer,
   valider, dupliquer, annuler. En header comme en barre, elles gardent icône +
   texte.
@@ -352,6 +353,36 @@ Un composant, posé au-dessus du titre de la page :
   du bouton marqué (règle `.page-action-dock [data-dock-icon] > span`).
 - Menus d'action : `ActionMenu` (§ Menus d'actions). En barre, le menu s'ouvre
   **vers le haut** — règle du conteneur de barre, pas prop de surface.
+- **Export et impression : trois types de surface.** Le jeu d'actions se déduit
+  de l'archétype de la page, pas du domaine :
+  - **liste ou fiche de lecture** — export texte, plus CSV pour les tableaux,
+    et impression quand la page est construite pour le papier
+    (`EventProductsPage`, `EventMaterielPage`, fiche recette) ; les recettes
+    d'événement (`EventRecipesPage`) impriment sans export, et le catalogue
+    recettes ne porte ni l'un ni l'autre (décisions produit) ;
+  - **livrable visuel** — impression seule, un export texte n'aurait pas
+    d'usage (`EventPosterPage`, « Imprimer tout ») ;
+  - **formulaire ou éditeur** — export de secours seul (Markdown), l'objet
+    édité n'est pas un document à distribuer (`EditDocumentPage`,
+    `EventDocumentEditPage`, `LoanEditPage`, plan de menus d'`EventEditPage`).
+- **Variante d'accent : `primary` dans le header, `outline` dans la barre.**
+  `ExportButton` (export isolé) et `ExportMenu` (menu d'export) portent la même
+  action dans les deux surfaces ; seul le variant change. Dans la barre,
+  l'accent plein reste au CTA (Enregistrer, Créer, Valider…) : l'export y est
+  `outline`, donc plus de double `primary` export + enregistrement. Le header
+  garde l'export en `primary` (décision produit du run), même lorsqu'il
+  cohabite avec le CTA d'enregistrement : l'accent unique est une règle de
+  barre. Les pages d'édition composent leurs deux surfaces par un snippet
+  commun `pageActions(variant)`, le variant est le seul écart.
+- **Feedback et libellés d'export.** `downloadFile` (fichier), `shareLink` et
+  `copyLink` (lien) sont les seuls écrivains de leur toast : pour un fichier, le
+  message porte le nom et l'issue réelle (`Fichier « <nom> » partagé` /
+  `téléchargé`) ; une annulation n'affiche rien dans les deux cas. Pour un lien,
+  `shareLink` ne notifie qu'au repli de copie, `copyLink` annonce la copie ou son
+  échec. Les appelants ne composent aucun message. Libellés : menu du header
+  `Texte (Markdown)` / `CSV (Excel)` ; menu de la barre `Exporter en Markdown`
+  / `Exporter en CSV (Excel)` — préfixé, le menu y cohabite avec « Imprimer »
+  et les ajouts.
 - Spinner sur le primaire en cours (`loading loading-sm loading-spinner`).
 - Cibles tactiles : ≥ 24 px CSS (plancher WCAG 2.2 AA), 44 px visés ; les items
   marqués de la barre sont des carrés de 44 px. `gap-2` minimum entre cibles
@@ -368,17 +399,18 @@ Un composant, posé au-dessus du titre de la page :
   classes CSS (`lg:flex` / `lg:hidden`), pas de `globalState.isMobile` —
   réservé aux comportements, jamais au placement.
 - **La barre d'actions basse est une surface de chrome autorisée** : un geste
-  peut entrer par elle — action de navbar, déclencheur de panneau, recherche,
-  bascule de vue, favori, overflow. Hors ces gestes, la densité du header
-  mobile reste figée : un nouveau geste passe par le contenu (bouton `PageBack`
-  dans la rangée du titre, CTA dans la page).
+  peut entrer par elle — action de navbar, déclencheur de panneau, invitation,
+  recherche, bascule de vue, favori, overflow. Hors ces gestes, la densité du
+  header mobile reste figée : un nouveau geste passe par le contenu (bouton
+  `PageBack` dans la rangée du titre, CTA dans la page).
 - Le dropdown contextuel central (onglets event, section matos) est un
   sélecteur de section, pas un geste de retour.
 
 ## Chrome bas (barre d'actions mobile)
 
-Sous `lg` (1024 px), la barre rend les actions de la navbar et le déclencheur
-de panneau. Elle est montée par la coquille
+Sous `lg` (1024 px), la barre rend les actions de la navbar, le déclencheur de
+panneau et, sur une page d'événement, le bouton d'invitation. Elle est montée
+par la coquille
 ([`PageActionDock`](../svelte-app/src/lib/components/ui/PageActionDock.svelte)),
 **sœur** du conteneur de contenu : jamais dans le header, qui est transformé et
 masqué au scroll (un descendant `fixed` y serait positionné relativement).
@@ -390,13 +422,14 @@ masqué au scroll (un descendant `fixed` y serait positionné relativement).
 barre est toujours pleine. Le header ne lit que `actions`. La page compose le
 contenu ; la barre le positionne.
 
-**Ce que la barre rend.** Aucune source (ni panneau, ni recherche, ni action) →
-rien. Sinon, dans l'ordre : déclencheur de panneau, magnifier si `dockSearch`,
-puis le snippet `dockActions`. La barre est toujours pleine largeur, ses items
-libellés se partagent la place, le primaire reste à droite et l'overflow se
-pousse au bord droit. Panneau seul (sans action ni recherche) → déclencheur
-compact à gauche, libellé visible : c'est sa seule matière, un item unique
-pleine largeur se lirait comme un CTA.
+**Ce que la barre rend.** Aucune source (ni panneau, ni invitation, ni
+recherche, ni action) → rien. Sinon, dans l'ordre : déclencheur de panneau,
+bouton « Inviter » quand un éditeur est enregistré pour l'événement courant,
+magnifier si `dockSearch`, puis le snippet `dockActions`. La barre est toujours
+pleine largeur, ses items libellés se partagent la place, le primaire reste à
+droite et l'overflow se pousse au bord droit. Panneau seul (sans invitation,
+action ni recherche) → déclencheur compact à gauche, libellé visible : c'est sa
+seule matière, un item unique pleine largeur se lirait comme un CTA.
 
 **Hiérarchie des items.** Les `.btn` du snippet sont normalisés en colonne
 icône + libellé, cible ≥ 44 px. Un item marqué `data-dock-icon` devient un
@@ -407,8 +440,8 @@ panneau seul (`--panel`) garde son libellé. Effet transversal assumé : toute
 page avec panneau (`EventEditPage`, `EventCreatePage`, `RecipesListPage`,
 `LoansPage`, `MaterielPage`, `LoanEditPage`) affiche un déclencheur icône.
 `role="toolbar"` nomme la barre mais n'implémente pas la navigation aux
-flèches : les items restent tabbables dans l'ordre DOM (panneau → recherche →
-actions).
+flèches : les items restent tabbables dans l'ordre DOM (panneau → invitation →
+recherche → actions).
 
 **Menu d'overflow.** La barre ne fournit pas de primitive d'overflow : la page
 compose son `ActionMenu` (`label="Plus d'actions"`) **dans `dockActions`**, et
@@ -431,6 +464,28 @@ cet overflow ; le header desktop garde son bouton. Le menu peut aussi porter les
 actions secondaires de page : ajout d'item, catalogue et import d'équipe sur
 Matériel. Les pages d'édition font l'inverse : l'export est une icône seule dans
 la barre, le libellé reste dans le header.
+
+**Invitation partagée.** Le bouton « Inviter » est un **slot transverse**, pas
+une action de page : `EventLayout` l'enregistre une fois pour toute la branche
+`/event/:id` dans `eventShareStore` (id d'événement, droit d'édition, identité
+de session), la barre le lit et la modale en tire son contenu. Aucune page
+d'événement ne le monte, et aucune route hors `/event/:id` ne l'affiche
+(l'invitation des membres d'une équipe, sur le dashboard, est un autre geste).
+Rendu : icône `UserPlus` seule, `aria-label="Inviter"`, `data-dock-icon` (carré
+de 44 px, libellé masqué par la règle de barre), placé après le déclencheur de
+panneau et avant le magnifier ; le mode recherche remplace tout le dock, bouton
+compris. Garde : le bouton n'existe que si `canUserEditEvent(eventId,
+globalState.userId || "")` est vrai — créer le lien est une écriture — et
+l'ouverture de la modale est un no-op sans ce droit. La modale
+(`ModalContainer` `md`, titre « Inviter ») porte une alerte info qui explique à
+quoi sert le lien, le ou les liens `/join/<linkId>` avec **Copier** et
+**Partager**, et les états de chargement et d'erreur ; elle recharge à chaque
+ouverture (le lien est créé à la première demande) et **ne régénère rien** —
+aucune surface de régénération n'est active. L'explication, les liens, la copie
+et le partage sont l'implémentation unique `ShareLinkBlock`, réutilisée telle
+quelle par le fieldset « Lien de partage » des réglages d'édition ; Copier et
+Partager délèguent leurs toasts à `copyLink` / `shareLink`, aucun composant n'en
+compose.
 
 **Recherche intégrée au dock.** `dockSearch: { placeholder, ariaLabel?, value:
 () => string, onInput: (value) => void }`. La barre rend le magnifier (nommé
@@ -473,10 +528,11 @@ deux fois : dans le contenu (`class="max-lg:hidden"`) et dans la barre. Même
 `favoritesStore` (`has`/`toggle`), donc même état ; une seule instance est
 visible par surface. Le bouton conserve `data-role="favorite-toggle"`,
 `aria-pressed` et son nom accessible sur les deux montages. Dans `dockActions`,
-l'ordre est `[Favori] [Version alternative] [Éditer] [⋮]` : le favori en tête,
-l'impression dans l'overflow en dernier (donc au bord droit), « Version
-alternative » et « Éditer » libellés ; le header desktop conserve ses trois
-boutons d'origine.
+l'ordre est `[Favori] [Version alternative] [Éditer] [Partager] [⋮]` : le favori
+en tête, le partage du lien neutre en carré icône après Éditer, l'export
+Markdown puis l'impression dans l'overflow en dernier (donc au bord droit),
+« Version alternative » et « Éditer » libellés ; le header desktop conserve ses
+trois boutons d'origine (Imprimer, Version alternative, Éditer).
 
 **Jeton `--dock-h`.** Offset d'exécution, pas un token de thème : déclaré dans
 le `:root` hors `@layer` d'[`app.css`](../svelte-app/src/app.css), `0px` par
@@ -726,6 +782,12 @@ omet `label` — le contenu fait le nom accessible ; `label` est requis pour une
 icône seule. L'ancrage se choisit par position, pas par bascule automatique :
 un menu centré sous un déclencheur centré (`center`) et un menu de bord droit
 (`end`) tiennent à 320 px, alors que `start` et `end` y débordent.
+
+Le menu d'export est `ExportMenu` : il enveloppe `ActionMenu`, rend les entrées
+d'`ExportEntry` (fermeture du menu avant chaque `onSelect`) puis un snippet
+`extra` pour les entrées non-export (Imprimer, ajout d'item, import), et choisit
+son déclencheur : « Exporter » (icône + texte) sans `label`, le « … »
+d'`ActionMenu` avec `label` (menu de barre).
 
 `HeaderNav` consomme ce composant pour ses trois menus ; les autres `.dropdown`
 CSS-focus des pages restent à migrer au contact.

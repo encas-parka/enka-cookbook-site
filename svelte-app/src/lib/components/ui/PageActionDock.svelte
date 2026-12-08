@@ -299,22 +299,30 @@
     flex: 0 0 auto;
   }
 
-  /* Menus de la barre : ancrés au bord droit de l'écran et ouverts vers le
-     haut, quel que soit l'emplacement du déclencheur. Le menu marqué vit dans
-     le top layer (Popover API, `ActionMenu`) ; cette règle fixe sa position.
-     `margin`/`border` neutralisent les défauts du popover. Le header desktop
-     garde son propre `dropdown-end`. */
-  .page-action-dock :global(.dropdown .dropdown-content) {
+  /* Menus de la barre : le menu du burger s'ancre au bord droit de l'écran et
+     s'ouvre vers le haut, quel que soit l'emplacement du déclencheur. Le menu
+     marqué vit dans le top layer (Popover API, `ActionMenu`) ; cette règle fixe
+     sa position. `margin`/`border` neutralisent les défauts du popover. Le
+     header desktop garde son propre `dropdown-end`. */
+  .page-action-dock
+    :global(.dropdown:has(> summary[data-dock-overflow]) .dropdown-content) {
     position: fixed;
     top: auto;
     left: auto;
     right: 0.5rem;
     bottom: calc(var(--dock-h) + 0.25rem);
+    transform-origin: bottom;
+    z-index: 50;
+  }
+
+  /* Menu ancré au déclencheur (`data-dock-anchor="trigger"`) : ses coordonnées
+     viennent de l'attachment `popoverAnchor` (clamp/flip viewport). La barre ne
+     pose ici que le contrat commun des menus en top layer. */
+  .page-action-dock :global(.dropdown .dropdown-content) {
     max-width: calc(100vw - 1rem);
     margin: 0;
     border: 0;
     color: inherit;
-    transform-origin: bottom;
     z-index: 50;
   }
 </style>

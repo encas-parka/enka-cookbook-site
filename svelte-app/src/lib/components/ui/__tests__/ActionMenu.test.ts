@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { createRawSnippet, flushSync } from "svelte";
 import ActionMenu from "../ActionMenu.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
@@ -114,9 +114,70 @@ describe("ActionMenu", () => {
     const menu = target.querySelector<HTMLUListElement>("ul");
 
     expect(menu?.hasAttribute("popover")).toBe(false);
+    expect(menu?.hasAttribute("data-dock-anchor")).toBe(false);
 
     const details = openMenu(target);
     expect(details.classList.contains("dropdown-end")).toBe(true);
     expect(menu?.classList.contains("is-open")).toBe(false);
+  });
+
+  it('anchor="trigger" : top layer, marqueur d\'ancrage et fermeture extérieure', () => {
+    const target = mountMenu({ anchor: "trigger", align: "start" });
+    const menu = target.querySelector<HTMLUListElement>("ul");
+
+    expect(menu?.getAttribute("popover")).toBe("manual");
+    expect(menu?.getAttribute("data-dock-anchor")).toBe("trigger");
+
+    openMenu(target);
+    expect(menu?.classList.contains("is-open")).toBe(true);
+
+    document.body.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true }),
+    );
+    flushSync();
+    expect(menu?.classList.contains("is-open")).toBe(false);
+  });
+
+  it('anchor="trigger" : pose les coordonnées viewport du déclencheur au rAF', async () => {
+    const target = mountMenu({ anchor: "trigger", align: "start" });
+    const details = target.querySelector("details");
+    const summary = details?.querySelector("summary");
+    const menu = details?.querySelector<HTMLUListElement>("ul");
+    if (!details || !summary || !menu) throw new Error("Menu introuvable");
+
+    vi.spyOn(summary, "getBoundingClientRect").mockReturnValue({
+      top: 600,
+      left: 100,
+      width: 44,
+      height: 44,
+      right: 144,
+      bottom: 644,
+      x: 100,
+      y: 600,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(menu, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      left: 0,
+      width: 200,
+      height: 120,
+      right: 200,
+      bottom: 120,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    openMenu(target);
+    // L'attachment mesure après `showPopover`, au rAF suivant.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => resolve()),
+    );
+
+    expect(menu.style.position).toBe("fixed");
+    expect(menu.style.left).toBe("100px");
+    expect(menu.style.top).toBe("476px");
+    expect(menu.style.right).toBe("auto");
+    expect(menu.style.bottom).toBe("auto");
   });
 });

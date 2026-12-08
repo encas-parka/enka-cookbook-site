@@ -2,6 +2,7 @@
   import { Ellipsis } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import { dismissable } from "$lib/attachments/dismissable.svelte";
+  import { popoverAnchor } from "$lib/attachments/popover-anchor.svelte";
 
   interface Props {
     /**
@@ -14,6 +15,12 @@
     menuClass?: string;
     /** Ancrage du menu sous le déclencheur. */
     align?: "start" | "center" | "end";
+    /**
+     * `trigger` : le menu, en top layer, est positionné au déclencheur
+     * (`align`, au-dessus, clamp/flip viewport) au lieu de l'ancrage relatif
+     * du `<details>`. Le burger de dock garde son ancrage bord droit.
+     */
+    anchor?: "default" | "trigger";
     /** Contenu du déclencheur ; sans lui, le bouton « … ». */
     trigger?: Snippet;
     /** Attributs supplémentaires posés sur le `<summary>` (ex. marqueur de dock). */
@@ -27,6 +34,7 @@
     triggerClass = "btn btn-ghost btn-sm",
     menuClass = "w-52",
     align = "end",
+    anchor = "default",
     trigger,
     triggerAttrs = {},
     items,
@@ -36,11 +44,13 @@
   let menuEl = $state<HTMLUListElement | null>(null);
 
   /**
-   * Menu du dock (marqueur `data-dock-overflow`) : il vit dans le top layer
-   * pour passer au-dessus des flottants `z-50` sans élever le z de la barre.
-   * Les menus du header gardent leur ancrage relatif.
+   * Menu du dock (marqueur `data-dock-overflow`, ou `anchor="trigger"`) : il
+   * vit dans le top layer pour passer au-dessus des flottants `z-50` sans
+   * élever le z de la barre. Les menus du header gardent leur ancrage relatif.
    */
-  const topLayer = $derived(triggerAttrs["data-dock-overflow"] !== undefined);
+  const topLayer = $derived(
+    triggerAttrs["data-dock-overflow"] !== undefined || anchor === "trigger",
+  );
 
   function close() {
     open = false;
@@ -92,6 +102,8 @@
     popover={topLayer ? "manual" : undefined}
     class="menu dropdown-content bg-base-100 rounded-box z-10 {menuClass} p-2 shadow-sm"
     class:is-open={topLayer && open}
+    data-dock-anchor={anchor === "trigger" ? "trigger" : undefined}
+    {@attach open && anchor === "trigger" && popoverAnchor({ align })}
   >
     {@render items(close)}
   </ul>

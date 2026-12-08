@@ -30,7 +30,7 @@
   import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
   import { navigate } from "$lib/router";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
-  import { shareOrDownload } from "$lib/utils/share-utils";
+  import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
   import {
     getLoanEditPolicy,
     getLoanPhase,
@@ -227,11 +227,8 @@
   function handleExport() {
     const markdown = materielStore.exportLoanToMarkdown(loan.id);
     if (!markdown) return;
-    const slug = (loan.responsibleName ?? "reservation")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-    shareOrDownload(markdown, `${slug}-reservation.md`);
+    const slug = toSlug(loan.responsibleName ?? "reservation");
+    shareOrDownload(markdown, `${slug || "reservation"}-reservation.md`);
   }
 </script>
 

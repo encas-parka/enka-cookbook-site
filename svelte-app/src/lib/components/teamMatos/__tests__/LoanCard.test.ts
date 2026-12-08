@@ -17,14 +17,18 @@ vi.mock("$lib/stores/MaterielStore.svelte", () => ({
   materielStore: { exportLoanToMarkdown: vi.fn(() => "") },
 }));
 
-vi.mock("$lib/utils/share-utils", () => ({
-  shareOrDownload: vi.fn(),
-}));
+vi.mock("$lib/utils/share-utils", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("$lib/utils/share-utils")>();
+  return { ...actual, shareOrDownload: vi.fn() };
+});
 
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import type { EnrichedMaterielLoan } from "$lib/types/materiel.types";
 import { addCalendarDays, todayInputDate } from "$lib/utils/date-helpers";
+import { materielStore } from "$lib/stores/MaterielStore.svelte";
+import { shareOrDownload } from "$lib/utils/share-utils";
 import LoanCard from "../LoanCard.svelte";
 import {
   mountSvelte,
@@ -259,5 +263,28 @@ describe("LoanCard — actions par phase", () => {
     getByText(target, "button", "Fiche de retour").click();
     expect(onReturn).toHaveBeenCalledWith("loan-a");
     expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it("exporte sous un nom de fichier ASCII : les accents du responsable sont dépliés", () => {
+    vi.mocked(materielStore.exportLoanToMarkdown).mockReturnValueOnce(
+      "# Fiche",
+    );
+    vi.mocked(shareOrDownload).mockClear();
+    const target = mountCard(
+      makeLoan({
+        responsibleName: "Élodie",
+        startDate: TOMORROW,
+        endDate: IN_FIVE_DAYS,
+      }),
+    );
+
+    const button = exportButton(target);
+    if (!button) throw new Error("Bouton d'export introuvable");
+    button.click();
+
+    expect(shareOrDownload).toHaveBeenCalledWith(
+      "# Fiche",
+      "elodie-reservation.md",
+    );
   });
 });

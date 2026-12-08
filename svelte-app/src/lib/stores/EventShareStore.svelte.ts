@@ -58,7 +58,9 @@ class EventShareStore {
     this.#registeredEventId = config.eventId;
     this.#config = { ...config };
     // Un changement d'événement ou la perte du droit d'édition referme la
-    // modale : son contenu est indexé sur l'événement courant.
+    // modale : son contenu est indexé sur l'événement courant. Le cycle de
+    // l'effet d'EventLayout (nettoyage puis ré-enregistrement) la referme
+    // donc aussi à chaque ré-évaluation.
     if (changedEvent || !config.canEdit) this.#open = false;
     return () => {
       if (this.#token === token) {

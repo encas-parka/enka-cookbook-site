@@ -111,13 +111,17 @@ describe("EventShareStore — ouverture de la modale", () => {
     expect(eventShareStore.eventId).toBe("event-b");
   });
 
-  it("un ré-enregistrement du même événement garde la modale ouverte", () => {
-    eventShareStore.register(config());
+  it("cleanup puis ré-enregistrement (cycle de l'effet) referme la modale", () => {
+    const cleanup = eventShareStore.register(config());
     eventShareStore.openModal();
-
-    eventShareStore.register(config({ canEdit: true }));
-
     expect(eventShareStore.open).toBe(true);
+
+    // Ce que fait l'effet d'EventLayout : nettoyer, puis ré-enregistrer.
+    cleanup();
+    eventShareStore.register(config());
+
+    expect(eventShareStore.open).toBe(false);
+    expect(eventShareStore.eventId).toBe("event-a");
   });
 
   it("la perte du droit d'édition referme la modale", () => {

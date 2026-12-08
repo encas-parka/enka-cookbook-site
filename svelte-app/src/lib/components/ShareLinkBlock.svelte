@@ -63,6 +63,7 @@
         </div>
         <div class="flex shrink-0 gap-2">
           <button
+            type="button"
             class="btn btn-info btn-sm"
             aria-label="Copier"
             title="Copier le lien"
@@ -71,6 +72,7 @@
             <Copy class="h-4 w-4" />
           </button>
           <button
+            type="button"
             class="btn btn-info btn-sm"
             aria-label="Partager"
             title="Partager le lien"

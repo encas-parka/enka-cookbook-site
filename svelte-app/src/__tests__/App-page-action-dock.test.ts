@@ -93,7 +93,6 @@ import { createRawSnippet, flushSync } from "svelte";
 import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
 import { navBarStore } from "$lib/stores/NavBarStore.svelte";
 import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
-import { eventShareStore } from "$lib/stores/EventShareStore.svelte";
 import { routeStub } from "$lib/test/route-stub.svelte";
 import { routeActionsStub } from "$lib/test/RouteActionsStub.svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
@@ -121,7 +120,6 @@ beforeEach(() => {
   navBarStore.setCurrentPath(null);
   navBarStore.reset();
   panelTriggerStore.reset();
-  eventShareStore.reset();
 });
 
 afterEach(() => cleanupSvelte());
@@ -232,16 +230,10 @@ describe("App — barre d'actions mobile", () => {
     expect(navBarStore.dockActions).toBe(saveAction);
   });
 
-  it("hors des routes d'événement, aucun bouton Inviter", () => {
-    const target = mountSvelte(App);
-
-    navBarStore.setConfig({ actions: saveAction });
-    flushSync();
-
-    const bar = toolbar(target);
-    expect(bar).not.toBeNull();
-    expect(bar!.querySelector('[aria-label="Inviter"]')).toBeNull();
-  });
+  // La portée « routes d'événement » n'est pas vérifiée ici : la coquille ne
+  // monte jamais le slot (seul EventLayout l'enregistre). La garde de route se
+  // lit dans l'intégration EventLayout.share-journey.test.ts (non-éditeur /
+  // hors branche) et dans PageActionDock.test.ts (store non enregistré).
 
   it("navigation : dockActions périmé ne rend rien, ni header ni barre", () => {
     const target = mountSvelte(App);

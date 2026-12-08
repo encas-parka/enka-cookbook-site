@@ -37,10 +37,10 @@ describe("readResetTokenEmail", () => {
     const token = makeToken({
       id: "userghald00001",
       type: "passwordReset",
-      email: "dev-ghalb@example.org",
+      email: "user@example.org",
     });
 
-    expect(readResetTokenEmail(token)).toBe("dev-ghalb@example.org");
+    expect(readResetTokenEmail(token)).toBe("user@example.org");
   });
 
   it("décode un email non ASCII", () => {

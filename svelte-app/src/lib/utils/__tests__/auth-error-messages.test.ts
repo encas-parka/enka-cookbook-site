@@ -113,6 +113,13 @@ describe("describeAuthError — canal d'authentification", () => {
     );
   });
 
+  it("code OTP invalide ou expiré : message dédié sur 400/404", () => {
+    const expected = "Code invalide ou expiré.";
+
+    expect(describeAuthError(serverFailure(400), "otp")).toBe(expected);
+    expect(describeAuthError(serverFailure(404), "otp")).toBe(expected);
+  });
+
   it("lien de vérification mort : message dédié sur 400/404", () => {
     const expected =
       "Ce lien de vérification est invalide ou a expiré. Veuillez refaire une demande.";

@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 // Record de session mutable : les tests « sans session » le passent à null.
 const session = vi.hoisted(() => ({
-  record: { id: "user-1", email: "dev-ghalb@example.org" } as Record<
+  record: { id: "user-1", email: "user@example.org" } as Record<
     string,
     unknown
   > | null,
@@ -62,7 +62,7 @@ import {
 } from "$lib/services/pb-auth";
 
 beforeEach(() => {
-  session.record = { id: "user-1", email: "dev-ghalb@example.org" };
+  session.record = { id: "user-1", email: "user@example.org" };
   for (const fn of Object.values(mocks)) fn.mockClear();
 });
 
@@ -70,7 +70,7 @@ describe("requestVerification", () => {
   it("utilise l'email de la session courante", async () => {
     await requestVerification();
 
-    expect(mocks.requestVerification).toHaveBeenCalledWith("dev-ghalb@example.org");
+    expect(mocks.requestVerification).toHaveBeenCalledWith("user@example.org");
   });
 });
 

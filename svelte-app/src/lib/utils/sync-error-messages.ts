@@ -164,6 +164,7 @@ export type AuthErrorKind =
   | "reset-confirm"
   | "verify"
   | "join"
+  | "otp"
   | "generic";
 
 const AUTH_DUPLICATE_EMAIL_MESSAGE = "Un compte avec cet email existe déjà.";
@@ -173,6 +174,7 @@ const AUTH_RESET_LINK_MESSAGE =
 const AUTH_VERIFY_LINK_MESSAGE =
   "Ce lien de vérification est invalide ou a expiré. Veuillez refaire une demande.";
 const AUTH_JOIN_LINK_MESSAGE = "Ce lien d'invitation est invalide ou a expiré.";
+const AUTH_OTP_MESSAGE = "Code invalide ou expiré.";
 const AUTH_NETWORK_MESSAGE = "Serveur injoignable — vérifiez votre connexion.";
 const AUTH_RATE_LIMIT_MESSAGE = "Trop de tentatives — réessayez plus tard.";
 const AUTH_SESSION_MESSAGE = "Votre session a expiré. Reconnectez-vous.";
@@ -229,6 +231,7 @@ export function describeAuthError(
 
   if (status === 400 && kind === "login") return AUTH_BAD_CREDENTIALS_MESSAGE;
   if (status === 400 || status === 404) {
+    if (kind === "otp") return AUTH_OTP_MESSAGE;
     if (kind === "reset-confirm") return AUTH_RESET_LINK_MESSAGE;
     if (kind === "verify") return AUTH_VERIFY_LINK_MESSAGE;
     if (kind === "join") return AUTH_JOIN_LINK_MESSAGE;

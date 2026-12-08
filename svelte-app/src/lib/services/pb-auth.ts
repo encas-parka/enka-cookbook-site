@@ -33,6 +33,12 @@ export interface PBAuthUser {
    * Optionnel car absent d'un record antérieur à la migration.
    */
   favorites?: string[];
+  /**
+   * `true` quand l'utilisateur ne connaît pas de mot de passe valide (compte
+   * migré depuis Appwrite, ou connexion par code sans mot de passe choisi).
+   * La page compte l'adapte ; une connexion OTP ne l'efface pas.
+   */
+  passwordResetRequired: boolean;
 }
 
 // =============================================================================
@@ -56,6 +62,9 @@ function normalizeUser(record: Record<string, unknown>): PBAuthUser {
     favorites: Array.isArray(record.favorites)
       ? (record.favorites as string[])
       : undefined,
+    // Absent d'un record antérieur à la migration : le schéma PB a `false`
+    // par défaut, donc l'absence vaut « mot de passe connu ».
+    passwordResetRequired: Boolean(record.passwordResetRequired),
   };
 }
 
@@ -146,6 +155,31 @@ export function logout(): void {
  */
 export async function requestPasswordReset(email: string): Promise<void> {
   await pb.collection("users").requestPasswordReset(email);
+}
+
+/**
+ * Demande un code de connexion à usage unique (OTP) pour `email`.
+ *
+ * Retourne l'identifiant de la demande (`otpId`), exigé par `authWithOTP`. En
+ * cas d'email inconnu, PocketBase répond normalement et renvoie un `otpId`
+ * factice : l'anti-énumération est côté serveur, rien à filtrer ici.
+ */
+export async function requestOTP(email: string): Promise<string> {
+  const { otpId } = await pb.collection("users").requestOTP(email);
+  return otpId;
+}
+
+/**
+ * Ouvre une session à partir d'un code OTP et de l'`otpId` rendu par
+ * `requestOTP`. Le SDK stocke le token dans `pb.authStore`, comme pour
+ * `loginWithPassword`.
+ */
+export async function authWithOTP(
+  otpId: string,
+  code: string,
+): Promise<PBAuthUser> {
+  const result = await pb.collection("users").authWithOTP(otpId, code);
+  return normalizeUser(result.record);
 }
 
 /**

@@ -354,6 +354,10 @@ function main() {
       password,
       passwordConfirm: password,
       verified,
+      // Compte migré : le mot de passe aléatoire ci-dessus est inconnu de
+      // l'utilisateur. Le marqueur invite à en définir un (reset) et n'est
+      // jamais réécrit par un rejeu `--upsert` (cf. 3-import-pb.ts).
+      passwordResetRequired: true,
       created, // Mapped from $createdAt
       updated, // Mapped from $updatedAt
       _refId: refId,

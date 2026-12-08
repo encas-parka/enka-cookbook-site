@@ -603,6 +603,7 @@ export type UsersRecord = {
 	name?: string
 	notifyRecipeReviews?: boolean
 	password: string
+	passwordResetRequired?: boolean
 	recipeReviewsNotifiedAt?: IsoDateString
 	tokenKey: string
 	updated: IsoAutoDateString

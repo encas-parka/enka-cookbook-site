@@ -549,14 +549,17 @@ async function importUsers(): Promise<{
       }
       created++;
     } catch (err: any) {
-      // Upsert: never rotate credentials on a refresh — password/passwordConfirm
-      // are stripped from the PATCH (the source passwords are random per transform run)
+      // Upsert: never rotate credentials or reset the migrated-account marker
+      // on a refresh — password/passwordConfirm/passwordResetRequired are
+      // stripped from the PATCH (source passwords are random per transform
+      // run, and a replay must not undo a password already chosen).
       if (UPSERT && data.id && isNotUnique(err)) {
         try {
           const {
             id: _omit,
             password: _pw,
             passwordConfirm: _pc,
+            passwordResetRequired: _prr,
             ...patchBody
           } = data;
           const result = await pbPatch("users", data.id, patchBody);

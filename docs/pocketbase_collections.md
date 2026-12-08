@@ -154,6 +154,8 @@ ownerId.members ~ auth`.
 | `1795000000_recipe_reviews_createdby_optional.js`     | `recipe_reviews.createdBy` optionnel ; index unique `(recipe, createdBy)` partiel (`WHERE createdBy != ''`), ADR 0014                                                         |
 | `1795100000_recipes_event_sharing_revisions.js`       | `recipes` : `eventIds`/`forkReason`/`forkNote`, updateRule ouverte aux participants d'events liés ; `events` : `teams.members ?~` ; collection `recipe_revisions` (hors sync) |
 | `1795600000_teamdocs_content_max_10000.js`            | `teamdocs.content` : max 10 000 points de code (sinon défaut PocketBase 5 000)                                                                                                |
+| `1795700000_users_password_reset_required.js`         | `users` : champ `passwordResetRequired` (booléen, défaut faux, non masqué)                                                                                                    |
+| `1795700100_users_auth_templates.js`                  | `users` : templates reset/verify vers la SPA, OTP français 180 s sans lien                                                                                                    |
 
 ### Notes de lecture
 
@@ -328,6 +330,10 @@ Contrat de données, sémantique des grades et limites :
 9. **`users.listRule = id = @request.auth.id`** mais `viewRule` ouvert à
    tout authentifié : la liste est verrouillée, le détail non — c'est ce
    qui permet l'expand des `members` dans les stores.
+10. **`users.passwordResetRequired`** : booléen, défaut faux, non masqué ;
+    posé à l'import Appwrite, remis à faux à la confirmation de reset et par
+    le script dev. Il signifie « l'utilisateur ne connaît pas de mot de passe
+    valide ».
 
 ## Hooks et routes serveur
 
@@ -359,6 +365,7 @@ le handler : les handlers sont sérialisés puis rejoués isolément.
 | `reviews.pb.js`                            | recipe_reviews, model / request / after success | Pose `authorName` (nom → email → chaîne vide) ; réinitialise `createdBy`/`recipe`/`authorName` sur update ; recale `recipe_stats` après create/update/delete (recette absente tolérée)                |
 | `review-digest.pb.js`                      | cron `review_digest`, 07:00                     | Résumé quotidien opt-in des avis, un email groupé par auteur et par jour ; inactif sans `ENKA_REVIEW_DIGEST_ENABLED=1`                                                                                |
 | `tombstones.pb.js`                         | collections syncées, after delete               | Écrit la tombstone `deletions`                                                                                                                                                                        |
+| `password-reset-marker.pb.js`              | users, onRecordConfirmPasswordResetRequest      | Repasse `passwordResetRequired` à faux avant la sauvegarde du nouveau mot de passe                                                                                                                     |
 
 Les routes qui écrivent passent par `$app.save()`, qui contourne les API
 rules — la garde d'autorisation est donc portée par la route elle-même ;

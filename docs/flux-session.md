@@ -102,8 +102,10 @@ n'est pas affichée en toast (seul un `preload("/recipe")` est différé).
 ## 3. Login (point de coupe navigation)
 
 Le login ne repasse pas par `initializeApp` : il reprend à la phase locale,
-via `refreshAuthAfterLogin`, et la navigation part dès que le cache local est
-prêt — le réseau continue derrière.
+via `completeLoginAfterAuth`, et la navigation part dès que le cache local est
+prêt — le réseau continue derrière. La méthode possède toute la mécanique de
+session (rafraîchissement, présence, sûreté de ré-authentification, toast) et
+rend la cible ; le composant appelant ne garde que `preload` et la navigation.
 
 ```mermaid
 sequenceDiagram
@@ -114,18 +116,20 @@ sequenceDiagram
     participant PB as PocketBase (SSE)
 
     App->>GS: handleLoginSuccess()
-    App->>App: target = consumePendingPath() ?? "/dashboard"
-    App->>PB: preload(target)
-    App->>GS: refreshAuthAfterLogin()
+    App->>GS: completeLoginAfterAuth()
     Note over GS: #user posé SANS await (le guard lit isAuthenticated<br>dès la navigation qui suit)
     GS->>GS: ensureCacheForIdentity(userId)
     GS->>GS: loadLocalCache()
+    GS->>GS: target = consumePendingPath() ?? "/dashboard"
+    GS->>GS: presence.recordAuthOk()
     Note over App,GS: la promesse résout ici — c'est le point de coupe,<br>la navigation part, le réseau continue
+    App->>PB: preload(target)
+    App->>App: navigation (garde d'origine)
+    GS->>App: toast différé via toastService
     GS->>Orc: startSession({ userId }, () => !isCurrentUser())
     Orc->>PB: ensureRealtimeSignals() (handler app)
     Orc-->>GS: complete
     Note over GS: #hydrationOutcome publié → globalState.hydration
-    App->>App: toast différé selon hydration
 ```
 
 Cas particulier : **ré-authentification du même compte après expiration**. On
@@ -134,10 +138,16 @@ ne redirige pas (l'utilisateur est déjà sur sa page) et on déclenche
 jour — au lieu d'une nouvelle hydratation. Le déclencheur de sûreté couvre le
 cas où une passe était déjà en vol pour la même identité.
 
-`refreshAuthAfterLogin` est idempotent par identité : deux appels concurrents
-pour le même compte (modale, magic link, inscription) partagent la même
-hydratation. Un **autre** compte repart d'une hydratation neuve — réutiliser
+`completeLoginAfterAuth` s'appuie sur `refreshAuthAfterLogin`, qui est
+idempotent par identité : deux appels concurrents
+pour le même compte (modale, OTP, reset auto-login, inscription) partagent la
+même hydratation. Un **autre** compte repart d'une hydratation neuve — réutiliser
 celle du précédent laisserait son cache en place, sans purge ni fetch.
+
+Les entrées **code OTP** (saisi dans la modale) et **reset** (auto-login après
+confirmation) empruntent ce même chemin. Leur contrat de récupération —
+détection de l'identité Appwrite, bandeau cutover, marqueur de compte migré —
+est dans [`auth-cutover.md`](auth-cutover.md).
 
 La phase realtime de `startSession` déclare le topic utilisateur `user_<id>`
 au superviseur de session : la clé porte l'identité, un même compte ne crée

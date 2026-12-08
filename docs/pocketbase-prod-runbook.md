@@ -120,7 +120,7 @@ arrêté, conteneur one-off avec le volume monté, ou bind mount. Si le volume
 n'est pas accessible depuis l'hôte, les gestes 3 à 5 se font dans un conteneur
 one-off bâti sur l'image PB.
 
-## 5. Bootstrap des réglages prod
+## 5. Bootstrap des réglages prod et récupération d'accès
 
 | Réglage                     | Où                  | Valeur / vérification                                                                 |
 | --------------------------- | ------------------- | ------------------------------------------------------------------------------------- |
@@ -130,7 +130,9 @@ one-off bâti sur l'image PB.
 | SMTP                        | `_params`           | hôte, port, auth et expéditeur configurés ; sinon `getSenderAddress()` lève            |
 | Batch                       | `_params`           | `{enabled: true, maxRequests: 50, timeout: 3}`                                         |
 | Rate limits                 | `_params`           | relever le dev (`GET /api/settings`) et rejouer                                        |
-| Templates email             | migrations          | reset/verify pointent vers les routes SPA (`/reset-password`, `/verify-email`)          |
+| Templates email             | migrations          | reset/verify pointent vers les routes SPA (`/reset-password`, `/verify-email`) ; OTP en français, `{OTP}` seul, 180 s / 8 chiffres |
+| Délivrabilité email         | DNS + `_params`     | SPF/DKIM/DMARC du domaine d'envoi, expéditeur surveillé ; tester Proton, GMX et Riseup avant l'annonce |
+| Clés legacy navigateur      | app               | `appwrite-user-*`, `cookieFallback`, `enka-cutover-resolved` conservées pendant la fenêtre de stabilité |
 | `ENKA_REVIEW_DIGEST_ENABLED`| env du service      | `1` pour activer le cron du digest                                                     |
 | `TZ`                        | env du service      | `Europe/Paris` (le cron `0 7 * * *` est en heure serveur)                              |
 | Backups                     | `_params`           | S3/R2 activé, rétention, alerte d'échec (SMTP requis)                                  |
@@ -138,6 +140,63 @@ one-off bâti sur l'image PB.
 
 Les valeurs `_params` vivent dans `data.db` ; les variables d'environnement sont
 portées par le service Dokploy. Aucun secret prod dans un fichier versionné.
+
+### 5.1 Récupération d'accès au cutover
+
+Le contrat côté app (détection de l'identité legacy, bandeau, OTP, auto-login,
+marqueur `passwordResetRequired`) est dans [`auth-cutover.md`](auth-cutover.md).
+Les prérequis ci-dessous sont ceux sans lesquels le parcours échoue en prod.
+
+- **Templates vers la SPA.** La migration repointe le reset vers
+  `{APP_URL}/reset-password?token={TOKEN}`, la vérification vers
+  `{APP_URL}/verify-email?token={TOKEN}`, et réécrit l'OTP en français avec
+  `{OTP}` seul — aucun lien ne porte le code. `{APP_URL}` est l'URL publique de
+  la SPA ; les hooks JSVM gardent `ENKA_BASE_URL`.
+  Critère : envoyer un reset, une vérification et un OTP depuis la prod, ouvrir
+  chaque email sur un téléphone et suivre le lien ou saisir le code.
+- **SMTP et délivrabilité.** Hôte, port, auth et expéditeur configurés (sinon
+  `getSenderAddress()` lève) ; SPF/DKIM/DMARC du domaine d'envoi en place.
+  Tester les domaines réellement utilisés (Proton, GMX, Riseup) : un email de
+  récupération en spam fait passer le cutover pour une panne.
+- **Rate limits.** Relever les valeurs dev (`GET /api/settings`) et les rejouer
+  en prod. Le reset a un cooldown de 2 min par compte ; l'OTP a son propre rate
+  limit et un plafond de 10 OTP récents.
+- **Dernier export Appwrite.** Exporter aussi tard que possible après le gel
+  des écritures (P1/P2). Une adresse changée après l'export enverrait le lien au
+  mauvais endroit : garder un chemin support par superuser pour corriger l'email.
+- **Fenêtre de stabilité.** Ne pas purger les clés legacy du navigateur
+  (`appwrite-user-*`, `cookieFallback`, `enka-cutover-resolved`) et ne pas
+  archiver Appwrite avant la fin de la fenêtre. Un onglet legacy peut encore
+  s'appuyer sur `cookieFallback` ; le marqueur `enka-cutover-resolved` évite les
+  répétitions sans rien supprimer.
+
+### 5.2 Superuser de production — procédure manuelle
+
+Le superuser de prod ne dépend d'aucun script applicatif. Le script dev
+`reset-dev-passwords` ne patche que la collection `users`, **jamais
+`_superusers`** ; sa liste de comptes et son mot de passe commun restent des
+secrets de dev.
+
+1. **Création.** `pocketbase superuser upsert <prod-email> <prod-password>
+   --dir=<volume-pb_data>` (ou Admin UI `/_/` → Superusers). Compte dédié, mot
+   de passe fort, distinct de tout compte utilisateur.
+2. **Rotation.** Rejouer `superuser upsert` avec le nouveau mot de passe, puis
+   supprimer le superuser de provisioning avec `superuser delete <dev-email>`.
+   Critère : l'auth superuser répond 200 avec le nouveau secret et l'ancien
+   échoue.
+3. **Conservation des identifiants.** Le couple vit dans le coffre de secrets
+   d'équipe (jamais dans le repo, jamais dans `scripts_dev/.env.local`). Le
+   `.env.local` de dev ne porte que des comptes locaux.
+4. **Accès à l'admin.** `/_/` exposé en HTTPS uniquement ; restreindre les IP
+   avec `superuser ips` quand le poste opérateur a une adresse stable. Un accès
+   admin public sans allowlist n'est pas une option.
+5. **Contrôle post-cutover.** Vérifier : auth superuser 200, count `users`
+   conforme au build local, count `passwordResetRequired = true` noté comme
+   métrique de rappel, aucun superuser de dev restant, templates et email OTP
+   conformes (5.1).
+6. **Rollback.** `_superusers` vit dans `data.db` : restaurer le backup restaure
+   aussi l'état du superuser. Refaire la rotation après un rollback si le secret
+   avait déjà tourné.
 
 ## 6. Valider, basculer, rollback
 

@@ -19,13 +19,18 @@ export const TEAM_MARKER = "seed:demo";
 export const TEAM_DESCRIPTION = `${TEAM_MARKER} — données de démonstration générées par scripts_dev/seed-demo ; nettoyage via bun run seed:demo:clean`;
 export const EVENT_PREFIX = "[Démo]";
 
-export const DEV_EMAILS = {
-  ghalb: "dev-ghalb@example.org",
-  qaldek: "dev-qaldek@example.org",
+/**
+ * Variables d'environnement (scripts_dev/.env.local) portant l'email de chaque
+ * responsable. Les valeurs sont résolues à la frontière du script (`index.ts`),
+ * laissant ce module pur et importable sans environnement.
+ */
+export const DEV_EMAIL_ENV = {
+  ghalb: "DEV_EMAIL_GHALB",
+  qaldek: "DEV_EMAIL_QALDEK",
 } as const;
 
-export type ResponsibleKey = keyof typeof DEV_EMAILS;
-export const RESPONSIBLE_KEYS = Object.keys(DEV_EMAILS) as ResponsibleKey[];
+export type ResponsibleKey = keyof typeof DEV_EMAIL_ENV;
+export const RESPONSIBLE_KEYS = Object.keys(DEV_EMAIL_ENV) as ResponsibleKey[];
 
 export type RecipeTypeR = "entree" | "plat" | "dessert" | "autre";
 

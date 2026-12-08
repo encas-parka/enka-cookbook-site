@@ -80,8 +80,10 @@ bun run dev:pb    # port 8090, Admin UI: http://127.0.0.1:8090/_/
 ```bash
 # PocketBase Admin (requis par 3-import-pb, 4-fix-timestamps, validate-migration, cleanup-pb)
 PB_URL=http://127.0.0.1:8090
-PB_ADMIN_EMAIL=dev-qaldek@example.org
+PB_ADMIN_EMAIL=admin@example.org
 PB_ADMIN_PASSWORD=<password>
+# Comptes dev du reset (cf. docs/local/comptes-dev.md, non versionné)
+DEV_USERS=<email1>,<email2>,<email3>,<email4>
 
 # Appwrite (requis par 1-export-appwrite uniquement — lecture seule)
 APPWRITE_PROJECT_ID=696b7acb0037bde79e3f
@@ -688,8 +690,11 @@ bun run scripts_dev/reset-dev-passwords.ts
 PB_URL_OVERRIDE=http://127.0.0.1:8091 bun run scripts_dev/reset-dev-passwords.ts
 ```
 
-- **Comptes** : `dev-qaldek@example.org`, `dev-ghalb@example.org`, `dev-marionael@example.org` — retrouvés par email (ids PB recréés à chaque import)
-- **Mot de passe** : `REDACTED-DEV-PASSWORD` (`password` + `passwordConfirm`)
+- **Comptes** : lus depuis `DEV_USERS` dans `scripts_dev/.env.local` (la liste
+  reflète `docs/local/comptes-dev.md`, non versionné) — retrouvés par email
+  (ids PB recréés à chaque import)
+- **Mot de passe** : `DEV_DEFAULT_PASSWORD` dans `scripts_dev/.env.local`
+  (`password` + `passwordConfirm`)
 - **Cible** : `PB_URL_OVERRIDE` > `.env.local` `PB_URL` > 8090 (convention commune)
 - **`--dry-run`** : vérifie la présence des comptes sans envoyer de PATCH
 
@@ -726,7 +731,7 @@ Format : `aw_{appwriteId}` (ex: `aw_695d58fa000fa95a0fb9`). Déterministe et glo
 
 ### Users import
 
-Les users sont créés avec un mot de passe aléatoire (`randomBytes(32).toString("hex")`). Les mots de passe Appwrite (argon2) ne sont pas portables vers PB (bcrypt). En production, un mécanisme de reset (OTP/magic link) reste nécessaire ; en dev, `reset-dev-passwords.ts` remet `REDACTED-DEV-PASSWORD` sur les trois comptes de test.
+Les users sont créés avec un mot de passe aléatoire (`randomBytes(32).toString("hex")`). Les mots de passe Appwrite (argon2) ne sont pas portables vers PB (bcrypt). En production, un mécanisme de récupération (OTP ou lien de reset) reste nécessaire ; en dev, `reset-dev-passwords.ts` remet le mot de passe `DEV_DEFAULT_PASSWORD` sur les comptes de `DEV_USERS`.
 
 ### Dettes connues (qualité données)
 

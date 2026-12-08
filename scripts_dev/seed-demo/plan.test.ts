@@ -26,8 +26,8 @@ import {
 const TODAY = startOfToday(new Date(2026, 10, 27, 15, 30)); // 27 nov. 2026
 
 const USERS: Record<"ghalb" | "qaldek", DevUserLike> = {
-  ghalb: { id: "user-ghalb", name: "ghalb", email: "dev-ghalb@example.org" },
-  qaldek: { id: "user-qaldek", name: "qaldek", email: "dev-qaldek@example.org" },
+  ghalb: { id: "user-ghalb", name: "ghalb", email: "ghalb@example.org" },
+  qaldek: { id: "user-qaldek", name: "qaldek", email: "qaldek@example.org" },
 };
 
 const RECIPES: RecipeIndexEntry[] = [

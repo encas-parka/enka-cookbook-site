@@ -15,8 +15,13 @@
  *                     .env.local PB_URL, then http://127.0.0.1:8090
  *
  * Requires:
- *   - scripts_dev/.env.local with PB_ADMIN_EMAIL, PB_ADMIN_PASSWORD
+ *   - scripts_dev/.env.local with PB_ADMIN_EMAIL, PB_ADMIN_PASSWORD and
+ *     DEV_USERS — la liste des comptes à réinitialiser, séparée par des
+ *     virgules : `DEV_USERS=dev1@example.org,dev2@example.org`
  *   - PocketBase running locally with the imported users
+ *
+ * Le script ne patche QUE `users`, jamais `_superusers` : le superuser de prod
+ * est géré manuellement (docs/auth-cutover.md § Comptes dev).
  *
  * Jamais appelé par migrate.ts : outil de confort dev, pas une étape du
  * pipeline de production.
@@ -26,14 +31,8 @@ import { join } from "path";
 
 // --- Config ---
 const ENV_FILE = join(import.meta.dir, ".env.local");
-
-// Comptes dev de la base jetable locale (cf. AGENTS.md).
-const DEV_USERS = [
-  "dev-qaldek@example.org",
-  "dev-ghalb@example.org",
-  "dev-marionael@example.org",
-] as const;
-const DEFAULT_PASSWORD = "REDACTED-DEV-PASSWORD";
+const DEV_USERS_VAR = "DEV_USERS";
+const DEV_PASSWORD_VAR = "DEV_DEFAULT_PASSWORD";
 
 // --- Env loading ---
 
@@ -54,6 +53,15 @@ function loadEnv(): Record<string, string> {
     if (key) env[key] = val;
   }
   return env;
+}
+
+/** Découpe la liste `DEV_USERS` (séparateur virgule) en emails non vides. */
+function parseDevUsers(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((email) => email.trim())
+    .filter((email) => email !== "");
 }
 
 // --- PB HTTP helpers ---
@@ -103,7 +111,13 @@ async function pbSetPassword(id: string, password: string): Promise<void> {
       Authorization: pbToken,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ password, passwordConfirm: password }),
+    // Le mot de passe dev est explicitement choisi : le compte n'est plus
+    // « migré sans mot de passe ». On lève donc le marqueur posé à l'import.
+    body: JSON.stringify({
+      password,
+      passwordConfirm: password,
+      passwordResetRequired: false,
+    }),
   });
 
   if (!res.ok) {
@@ -142,6 +156,26 @@ async function main() {
     process.exit(1);
   }
 
+  const devUsers = parseDevUsers(env[DEV_USERS_VAR]);
+  if (devUsers.length === 0) {
+    console.error(
+      `❌ ${DEV_USERS_VAR} absent ou vide dans ${ENV_FILE}.\n` +
+        "   Ajoute cette ligne à scripts_dev/.env.local (liste : docs/local/comptes-dev.md) :\n\n" +
+        "   DEV_USERS=<email1>,<email2>,<email3>,<email4>\n",
+    );
+    process.exit(1);
+  }
+
+  const defaultPassword = env[DEV_PASSWORD_VAR];
+  if (!defaultPassword) {
+    console.error(
+      `❌ ${DEV_PASSWORD_VAR} absent ou vide dans ${ENV_FILE}.\n` +
+        "   Ajoute cette ligne à scripts_dev/.env.local :\n\n" +
+        "   DEV_DEFAULT_PASSWORD=<mot-de-passe-dev>\n",
+    );
+    process.exit(1);
+  }
+
   console.log("🔗 Connecting to PocketBase...");
   try {
     await pbAuth(adminEmail, adminPassword);
@@ -152,7 +186,7 @@ async function main() {
   }
 
   let failures = 0;
-  for (const email of DEV_USERS) {
+  for (const email of devUsers) {
     let user: any | null;
     try {
       user = await pbFindUserByEmail(email);
@@ -174,7 +208,7 @@ async function main() {
     }
 
     try {
-      await pbSetPassword(user.id, DEFAULT_PASSWORD);
+      await pbSetPassword(user.id, defaultPassword);
       console.log(`   ✅ ${email} (users/${user.id}): password reset`);
     } catch (err: any) {
       console.error(`   ❌ ${email}: ${err.message}`);
@@ -189,8 +223,8 @@ async function main() {
   }
   console.log(
     dryRun
-      ? `✅ Dry run complete — ${DEV_USERS.length} account(s) found.`
-      : `✅ ${DEV_USERS.length} dev password(s) reset to the default.`,
+      ? `✅ Dry run complete — ${devUsers.length} account(s) found.`
+      : `✅ ${devUsers.length} dev password(s) reset to the default.`,
   );
 }
 

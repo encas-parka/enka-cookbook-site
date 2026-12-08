@@ -16,7 +16,7 @@
 
 import { join } from "path";
 import {
-  DEV_EMAILS,
+  DEV_EMAIL_ENV,
   EVENT_PREFIX,
   EVENT_SCENARIOS,
   LOAN_SCENARIOS,
@@ -112,6 +112,37 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+/**
+ * Résout les emails des responsables depuis scripts_dev/.env.local. Un manque
+ * est un échec explicite : le seed ne peut pas rattacher ses données à un
+ * compte qui n'a pas été nommé par l'environnement.
+ */
+function resolveDevEmails(
+  env: Record<string, string>,
+): Record<ResponsibleKey, string> {
+  const emails = {} as Record<ResponsibleKey, string>;
+  const missing: string[] = [];
+  for (const key of RESPONSIBLE_KEYS) {
+    const varName = DEV_EMAIL_ENV[key];
+    const email = String(env[varName] ?? "").trim();
+    if (!email) {
+      missing.push(varName);
+      continue;
+    }
+    emails[key] = email;
+  }
+  if (missing.length > 0) {
+    fail(
+      `${missing.join(", ")} manquant(s) dans scripts_dev/.env.local.\n` +
+        "   Renseigne l'email du compte dev correspondant (liste : docs/local/comptes-dev.md) :\n" +
+        RESPONSIBLE_KEYS.map(
+          (key) => `     ${DEV_EMAIL_ENV[key]}=<email ${key}>`,
+        ).join("\n"),
+    );
+  }
+  return emails;
+}
+
 function section(title: string): void {
   console.log(`\n${"=".repeat(72)}\n${title}\n${"=".repeat(72)}`);
 }
@@ -182,10 +213,11 @@ function printSummary(
 
 async function loadDevUsers(
   pb: PbClient,
+  emails: Record<ResponsibleKey, string>,
 ): Promise<Record<ResponsibleKey, DevUserLike>> {
   const users = {} as Record<ResponsibleKey, DevUserLike>;
   for (const key of RESPONSIBLE_KEYS) {
-    const email = DEV_EMAILS[key];
+    const email = emails[key];
     const found = await pb.listAll<RawUser>("users", `email = "${email}"`);
     const user = found[0];
     if (!user) {
@@ -479,13 +511,15 @@ async function main(): Promise<void> {
     );
   }
 
+  const devEmails = resolveDevEmails(env);
+
   const today = startOfToday();
   section(`seed:demo — cible ${baseUrl} — J = ${localDay(today)}`);
 
   const pb = await PbClient.auth(baseUrl, adminEmail, adminPassword);
   console.log("   Superuser authentifié.");
 
-  const users = await loadDevUsers(pb);
+  const users = await loadDevUsers(pb, devEmails);
   console.log(
     `   Comptes : ${RESPONSIBLE_KEYS.map((key) => users[key].email).join(", ")}`,
   );

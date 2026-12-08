@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 // Sonde HTTP du flux join-by-link + email groupé BCC (lot participation RSVP).
 //
-// Contre un PocketBase de dev (comptes dev, base jetable) :
+// Contre un PocketBase de dev (comptes dev, base jetable). Les emails et le
+// mot de passe viennent de scripts_dev/.env.local (gitignoré) : aucune
+// adresse personnelle ni secret dans ce fichier.
 //   1. join par lien → entrée au registre en statut "invited" + accès guestUsers
 //   2. useCount incrémenté au premier join uniquement
 //   3. re-join idempotent : pas de doublon, statut préservé
@@ -17,12 +19,48 @@
 // Usage : bun scripts_dev/probe-rsvp-join.mjs
 // Sortie : PASS/FAIL par check, code de sortie = nombre d'échecs.
 
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// Bun ne charge pas scripts_dev/.env.local depuis la racine du dépôt : lecture
+// locale, `process.env` prioritaire pour les surcharges de shell.
+const ENV_FILE = join(import.meta.dir, ".env.local");
+if (existsSync(ENV_FILE)) {
+  for (const line of readFileSync(ENV_FILE, "utf-8").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    if (key && !(key in process.env)) {
+      process.env[key] = trimmed.slice(eq + 1).trim();
+    }
+  }
+}
+
 const BASE = process.env.PB_URL || "http://localhost:8090";
-const PASSWORD = "REDACTED-DEV-PASSWORD";
-const SUPERUSER = "dev-qaldek@example.org";
-const ORGANIZER = "dev-ghalb@example.org";
-const JOINER = "dev-marionael@example.org";
+const SUPERUSER = process.env.PB_ADMIN_EMAIL || "";
+const SUPERUSER_PASSWORD = process.env.PB_ADMIN_PASSWORD || "";
+const PASSWORD = process.env.DEV_DEFAULT_PASSWORD || "";
+const ORGANIZER = process.env.DEV_EMAIL_GHALB || "";
+const JOINER = process.env.DEV_JOINER_EMAIL || "";
 const SINK_LOG = "/tmp/opencode/smtp-sink.jsonl";
+
+const missing = [
+  ["PB_ADMIN_EMAIL", SUPERUSER],
+  ["PB_ADMIN_PASSWORD", SUPERUSER_PASSWORD],
+  ["DEV_DEFAULT_PASSWORD", PASSWORD],
+  ["DEV_EMAIL_GHALB", ORGANIZER],
+  ["DEV_JOINER_EMAIL", JOINER],
+]
+  .filter(([, value]) => !value)
+  .map(([name]) => name);
+if (missing.length > 0) {
+  console.error(
+    `❌ Variables absentes de scripts_dev/.env.local : ${missing.join(", ")}`,
+  );
+  process.exit(1);
+}
 
 let failures = 0;
 function check(label, ok, detail = "") {
@@ -54,10 +92,10 @@ async function api(path, { method = "GET", token, body } = {}) {
   return json;
 }
 
-async function auth(collection, identity) {
+async function auth(collection, identity, password) {
   const r = await api(`/api/collections/${collection}/auth-with-password`, {
     method: "POST",
-    body: { identity, password: PASSWORD },
+    body: { identity, password },
   });
   return { token: r.token, id: r.record.id, email: r.record.email };
 }
@@ -68,9 +106,9 @@ const sinkStartBytes = (await Bun.file(SINK_LOG).exists())
   ? (await Bun.file(SINK_LOG).text()).length
   : 0;
 
-const su = await auth("_superusers", SUPERUSER);
-const organizer = await auth("users", ORGANIZER);
-const joiner = await auth("users", JOINER);
+const su = await auth("_superusers", SUPERUSER, SUPERUSER_PASSWORD);
+const organizer = await auth("users", ORGANIZER, PASSWORD);
+const joiner = await auth("users", JOINER, PASSWORD);
 
 // Config SMTP → sink (l'ancienne config est restaurée en fin de run)
 const initialSettings = await api("/api/settings", { token: su.token });

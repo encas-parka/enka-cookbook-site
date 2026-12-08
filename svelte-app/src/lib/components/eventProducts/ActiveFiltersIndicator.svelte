@@ -37,7 +37,7 @@
 <!-- Indicateur flottant : visible quand des filtres OU une recherche sont actifs -->
 {#if hasActiveFilters || isSearchActive}
   <div
-    class="active-filters-indicator fixed right-[15%] bottom-[calc(var(--dock-h)+0.5rem)] z-50 md:right-24 print:hidden"
+    class="active-filters-indicator fixed right-[15%] bottom-[calc(var(--dock-h)+0.5rem)] z-30 md:right-24 print:hidden"
     transition:scale={{ duration: 200, start: 0.8 }}
   >
     <div

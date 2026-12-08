@@ -8,7 +8,6 @@
     PencilLine,
     Plus,
     X,
-    Copy,
     RefreshCw,
     Info,
   } from "@lucide/svelte";
@@ -28,6 +27,7 @@
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import ShareLinkBlock from "$lib/components/ShareLinkBlock.svelte";
   import Fieldset from "$lib/components/ui/Fieldset.svelte";
   import {
     getInvitableMembers,
@@ -374,13 +374,6 @@
     }
   }
 
-  function copyToClipboard(linkId: string) {
-    const url = `${window.location.origin}/join/${linkId}`;
-    navigator.clipboard.writeText(url).then(() => {
-      toastService.success("Lien copié dans le presse-papier !");
-    });
-  }
-
   onMount(() => {
     loadShareLinks();
   });
@@ -388,59 +381,25 @@
 
 {#if eventId && canEdit}
   <Fieldset bgClass="bg-base-100" legend="Lien de partage">
-    <div class="alert alert-info alert-soft">
-      <div class="text-sm">
-        <p>
-          Le lien d'invitation permet de rejoindre l'événement et d'accéder à
-          ces pages. Partagez-le avec des personnes que vous souhaitez inviter à
-          collaborer sur l'organisation de la cantine.
-        </p>
-      </div>
-    </div>
+    <!-- Explication, liens, copie et partage : implémentation partagée avec la
+         modale d'invitation (ShareLinkBlock). -->
+    <ShareLinkBlock links={shareLinkIds} />
 
-    <!-- Liste des liens déjà générés (chargée depuis la collection share_links) -->
-    {#if shareLinkIds.length > 0}
-      <div class="mt-4 space-y-2">
-        {#each shareLinkIds as linkId (linkId)}
-          <div
-            class="bg-info/10 ring-info flex items-center justify-between gap-2 rounded-md p-2 ring-2"
-          >
-            <div
-              class="text-base-content flex-1 overflow-auto font-mono text-sm"
-            >
-              {window.location.origin}/join/{linkId}
-            </div>
-            <button
-              class="btn btn-info btn-sm"
-              aria-label="Copier"
-              title="Copier le lien"
-              onclick={() => copyToClipboard(linkId)}
-            >
-              <Copy class="h-4 w-4" />
-            </button>
-          </div>
-        {/each}
-      </div>
-      <!-- <button
-        class="btn btn-outline btn-warning mt-4 w-full"
-        onclick={() => (showRegenerateConfirm = true)}
-        disabled={isGenerating}
-      >
-        {#if isGenerating}
-          <span
-            class="loading loading-xs loading-spinner hidden md:inline-block"
-          ></span>
-          Régénération...
-        {:else}
-          <RefreshCw class="mr-1 h-4 w-4" />
-          Régénérer le lien
-        {/if}
-      </button> -->
-    {:else}
-      <p class="text-base-content/50 mt-2 py-4 text-sm italic">
-        Lien de partage indisponible — réessayez en rouvrant cette page.
-      </p>
-    {/if}
+    <!-- <button
+      class="btn btn-outline btn-warning mt-4 w-full"
+      onclick={() => (showRegenerateConfirm = true)}
+      disabled={isGenerating}
+    >
+      {#if isGenerating}
+        <span
+          class="loading loading-xs loading-spinner hidden md:inline-block"
+        ></span>
+        Régénération...
+      {:else}
+        <RefreshCw class="mr-1 h-4 w-4" />
+        Régénérer le lien
+      {/if}
+    </button> -->
   </Fieldset>
 {/if}
 

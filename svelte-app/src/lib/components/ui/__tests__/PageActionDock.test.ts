@@ -18,6 +18,7 @@ import PageActionDock from "../PageActionDock.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import { navBarStore } from "$lib/stores/NavBarStore.svelte";
 import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
+import { eventShareStore } from "$lib/stores/EventShareStore.svelte";
 import DockOverflowProbe, {
   dockOverflowProbe,
 } from "./DockOverflowProbe.svelte";
@@ -48,6 +49,15 @@ function registerPanel(label = "Filtres") {
   return onOpen;
 }
 
+function registerShare(eventId = "event-a", canEdit = true) {
+  eventShareStore.register({ eventId, canEdit, userId: "user-a" });
+}
+
+/** `a` apparaît avant `b` dans le DOM. */
+function before(a: Element, b: Element): boolean {
+  return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
 function toolbar(target: HTMLElement): HTMLElement {
   const el = target.querySelector<HTMLElement>('[role="toolbar"]');
   if (!el) throw new Error("Barre introuvable");
@@ -58,6 +68,7 @@ beforeEach(() => {
   navBarStore.setCurrentPath("/test");
   navBarStore.reset();
   panelTriggerStore.reset();
+  eventShareStore.reset();
 });
 
 afterEach(() => cleanupSvelte());
@@ -325,5 +336,100 @@ describe("PageActionDock — panneau", () => {
 
     panelButton!.click();
     expect(onOpen).toHaveBeenCalledOnce();
+  });
+});
+
+describe("PageActionDock — Inviter (slot partagé)", () => {
+  function invite(target: HTMLElement): HTMLButtonElement | null {
+    return target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Inviter"]',
+    );
+  }
+
+  it("éditeur : bouton en tête, carré marqué, barre pleine largeur", () => {
+    registerShare();
+    const target = mountSvelte(PageActionDock, {});
+    const bar = toolbar(target);
+    const button = invite(target);
+
+    expect(button).not.toBeNull();
+    expect(button!.hasAttribute("data-dock-icon")).toBe(true);
+    // L'invitation n'est pas un panneau : la barre garde sa forme pleine.
+    expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
+  });
+
+  it("non-éditeur : aucun bouton, donc aucune barre sans autre source", () => {
+    registerShare("event-a", false);
+    const target = mountSvelte(PageActionDock, {});
+
+    expect(invite(target)).toBeNull();
+    expect(target.querySelector('[role="toolbar"]')).toBeNull();
+  });
+
+  it("hors événement (store non enregistré) : aucun bouton", () => {
+    navBarStore.setConfig({ actions: oneAction });
+    const target = mountSvelte(PageActionDock, {});
+
+    expect(invite(target)).toBeNull();
+  });
+
+  it("le clic ouvre la modale du store", () => {
+    registerShare();
+    const target = mountSvelte(PageActionDock, {});
+
+    invite(target)!.click();
+
+    expect(eventShareStore.open).toBe(true);
+  });
+
+  it("ordre : panneau → Inviter → recherche", () => {
+    registerPanel();
+    registerShare();
+    navBarStore.setConfig({
+      dockSearch: {
+        placeholder: "Rechercher",
+        value: () => "",
+        onInput: vi.fn(),
+      },
+    });
+    const target = mountSvelte(PageActionDock, {});
+    const bar = toolbar(target);
+    const panel = bar.querySelector(".page-action-dock__panel")!;
+    const button = invite(target)!;
+    const magnifier = bar.querySelector('button[aria-label="Rechercher"]')!;
+
+    expect(before(panel, button)).toBe(true);
+    expect(before(button, magnifier)).toBe(true);
+  });
+
+  it("Inviter précède la zone d'actions", () => {
+    registerShare();
+    navBarStore.setConfig({ actions: oneAction });
+    const target = mountSvelte(PageActionDock, {});
+    const bar = toolbar(target);
+    const button = invite(target)!;
+    const actionsRegion = bar.querySelector(".page-action-dock__actions")!;
+
+    expect(before(button, actionsRegion)).toBe(true);
+  });
+
+  it("le mode recherche remplace tout le dock : Inviter disparaît", () => {
+    registerShare();
+    navBarStore.setConfig({
+      dockSearch: {
+        placeholder: "Rechercher",
+        value: () => "",
+        onInput: vi.fn(),
+      },
+    });
+    const target = mountSvelte(PageActionDock, {});
+
+    target
+      .querySelector<HTMLButtonElement>('button[aria-label="Rechercher"]')!
+      .click();
+    flushSync();
+
+    expect(target.querySelector(".page-action-dock__search")).not.toBeNull();
+    expect(invite(target)).toBeNull();
   });
 });

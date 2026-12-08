@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { ArrowLeft, Search } from "@lucide/svelte";
+  import { ArrowLeft, Search, UserPlus } from "@lucide/svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
+  import { eventShareStore } from "$lib/stores/EventShareStore.svelte";
   import ListSearchInput from "./ListSearchInput.svelte";
 
   /**
@@ -10,9 +11,10 @@
    * à la racine du conteneur.
    *
    * Sources, dans cet ordre : le déclencheur de panneau enregistré par
-   * `LeftPanel`, le magnifier, puis le snippet d'actions de la navbar. La barre
-   * lit `navBarStore.dockActions`, qui applique le repli sur `actions` et la
-   * garde anti-périmé ; le header, lui, lit `navBarStore.actions`.
+   * `LeftPanel`, le bouton « Inviter » enregistré par `EventLayout`, le
+   * magnifier, puis le snippet d'actions de la navbar. La barre lit
+   * `navBarStore.dockActions`, qui applique le repli sur `actions` et la garde
+   * anti-périmé ; le header, lui, lit `navBarStore.actions`.
    *
    * Rendu : aucune source → rien ; panneau seul → déclencheur compact ;
    * sinon barre pleine largeur (les actions se partagent la place, sans
@@ -26,9 +28,10 @@
   const actions = $derived(navBarStore.dockActions);
   const trigger = $derived(panelTriggerStore.trigger);
   const search = $derived(navBarStore.dockSearch);
+  const share = $derived(eventShareStore.active);
   const searchActive = $derived(!!search && search.value() !== "");
-  const panelOnly = $derived(!!trigger && !actions && !search);
-  const visible = $derived(!!trigger || !!actions || !!search);
+  const panelOnly = $derived(!!trigger && !actions && !search && !share);
+  const visible = $derived(!!trigger || !!actions || !!search || share);
 
   let triggerButton = $state<HTMLButtonElement | null>(null);
   let searchButton = $state<HTMLButtonElement | null>(null);
@@ -115,6 +118,18 @@
             <span class="page-action-dock__label">{trigger.label}</span>
           </button>
         </div>
+      {/if}
+
+      {#if share}
+        <button
+          type="button"
+          class="btn btn-ghost"
+          data-dock-icon
+          aria-label="Inviter"
+          onclick={() => eventShareStore.openModal()}
+        >
+          <UserPlus class="size-5 shrink-0" />
+        </button>
       {/if}
 
       {#if search}

@@ -6,7 +6,8 @@
     List,
     Printer,
   } from "@lucide/svelte";
-  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
+  import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
+  import type { ExportEntry } from "$lib/components/ui/export-entry";
 
   /**
    * Actions de la barre mobile de la page Produits, composées par la page
@@ -40,6 +41,22 @@
     compact ? "Passer en vue cartes" : "Passer en vue compacte",
   );
 
+  // Libellés préfixés : le menu du dock cohabite avec Imprimer et les ajouts.
+  const exportEntries = $derived<ExportEntry[]>([
+    {
+      id: "markdown",
+      label: "Exporter en Markdown",
+      icon: FileText,
+      onSelect: onExportText,
+    },
+    {
+      id: "csv",
+      label: "Exporter en CSV (Excel)",
+      icon: FileSpreadsheet,
+      onSelect: onExportExcel,
+    },
+  ]);
+
   function toggleViewMode() {
     viewMode = compact ? "card" : "compact";
   }
@@ -61,36 +78,13 @@
   {/if}
 </button>
 
-<ActionMenu
+<ExportMenu
   label="Plus d'actions"
   triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
   menuClass="w-56"
+  entries={exportEntries}
 >
-  {#snippet items(close)}
-    <li>
-      <button
-        type="button"
-        onclick={() => {
-          close();
-          onExportText();
-        }}
-      >
-        <FileText class="size-4 shrink-0" />
-        Exporter en texte
-      </button>
-    </li>
-    <li>
-      <button
-        type="button"
-        onclick={() => {
-          close();
-          onExportExcel();
-        }}
-      >
-        <FileSpreadsheet class="size-4 shrink-0" />
-        Exporter en Excel
-      </button>
-    </li>
+  {#snippet extra(close)}
     <li>
       <button
         type="button"
@@ -104,4 +98,4 @@
       </button>
     </li>
   {/snippet}
-</ActionMenu>
+</ExportMenu>

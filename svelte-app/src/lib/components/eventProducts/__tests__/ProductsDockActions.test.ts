@@ -7,7 +7,7 @@
  *
  * Contrat : le toggle de la barre est une bascule (`aria-pressed`), son
  * icône reflète le mode courant et son nom accessible annonce l'action ; le
- * menu « Plus d'actions » porte les trois entrées libellées (texte, Excel,
+ * menu « Plus d'actions » porte les trois entrées libellées (Markdown, CSV,
  * impression) et chaque choix exécute son handler puis ferme le menu.
  *
  * Seam : la sonde compose la config comme la page (barre pleine, composant
@@ -107,7 +107,7 @@ describe("ProductsDockActions — overflow Plus d'actions", () => {
     expect(actionsRegion?.lastElementChild).toBe(details);
     expect(
       menuEntries(details).map((entry) => entry.textContent?.trim()),
-    ).toEqual(["Exporter en texte", "Exporter en Excel", "Imprimer"]);
+    ).toEqual(["Exporter en Markdown", "Exporter en CSV (Excel)", "Imprimer"]);
   });
 
   it("chaque entrée exécute son handler et referme le menu", () => {
@@ -127,10 +127,10 @@ describe("ProductsDockActions — overflow Plus d'actions", () => {
       expect(details.open).toBe(false);
     };
 
-    choose("Exporter en texte");
+    choose("Exporter en Markdown");
     expect(productsDockProbe.exportText).toHaveBeenCalledOnce();
 
-    choose("Exporter en Excel");
+    choose("Exporter en CSV (Excel)");
     expect(productsDockProbe.exportExcel).toHaveBeenCalledOnce();
 
     choose("Imprimer");

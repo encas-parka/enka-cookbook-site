@@ -6,7 +6,7 @@
  * EventMaterielDockActions — menu « Plus d'actions » de la barre Matériel.
  *
  * Contrat : la barre pleine rend le magnifier puis le menu marqué ; le menu
- * porte, dans cet ordre, l'export texte, l'export Excel, l'impression, l'ajout
+ * porte, dans cet ordre, l'export Markdown, l'export CSV, l'impression, l'ajout
  * d'item, les ajouts multiples (catalogue) et l'import d'équipe (une ou
  * plusieurs équipes, avec la mention de réservation existante). Chaque choix
  * exécute son handler puis referme le menu. Le slot de recherche est intégré
@@ -112,8 +112,8 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
     const labels = entryLabels(details);
 
     expect(labels.slice(0, 5)).toEqual([
-      "Exporter en texte",
-      "Exporter en Excel",
+      "Exporter en Markdown",
+      "Exporter en CSV (Excel)",
       "Imprimer",
       "Ajouter un item",
       "Ajouts multiples (catalogue)",
@@ -131,10 +131,10 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
     const target = mountSvelte(EventMaterielDockProbe);
     const details = overflow(target);
 
-    choose(details, (label) => label === "Exporter en texte");
+    choose(details, (label) => label === "Exporter en Markdown");
     expect(eventMaterielDockProbe.exportText).toHaveBeenCalledOnce();
 
-    choose(details, (label) => label === "Exporter en Excel");
+    choose(details, (label) => label === "Exporter en CSV (Excel)");
     expect(eventMaterielDockProbe.exportExcel).toHaveBeenCalledOnce();
 
     choose(details, (label) => label === "Imprimer");
@@ -188,13 +188,13 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
 
     // Exports et impression ne créent rien : ils restent ouverts à tous.
     expect(entryLabels(details)).toEqual([
-      "Exporter en texte",
-      "Exporter en Excel",
+      "Exporter en Markdown",
+      "Exporter en CSV (Excel)",
       "Imprimer",
     ]);
     expect(details.querySelector(".menu-title")).toBeNull();
 
-    choose(details, (label) => label === "Exporter en texte");
+    choose(details, (label) => label === "Exporter en Markdown");
     expect(eventMaterielDockProbe.exportText).toHaveBeenCalledOnce();
     expect(eventMaterielDockProbe.addItem).not.toHaveBeenCalled();
     expect(eventMaterielDockProbe.openCatalog).not.toHaveBeenCalled();

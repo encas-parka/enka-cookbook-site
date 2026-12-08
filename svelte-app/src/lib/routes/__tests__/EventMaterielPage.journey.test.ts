@@ -661,11 +661,11 @@ describe("EventMaterielPage — parcours de page", () => {
     expect(summary.getAttribute("aria-label")).toBeNull();
     expect(summary.textContent?.trim()).toBe("Exporter");
 
-    // Entrées inchangées, rendues par le menu.
+    // Libellés du header : courts, sous le déclencheur « Exporter ».
     const entries = Array.from(
       actions.querySelectorAll<HTMLButtonElement>("ul.menu button"),
     ).map((button) => button.textContent?.trim());
-    expect(entries).toEqual(["Texte", "Excel / Calc"]);
+    expect(entries).toEqual(["Texte (Markdown)", "CSV (Excel)"]);
 
     // Choix d'une entrée : le handler d'export reçoit la main, le menu se ferme.
     const exportSpy = vi
@@ -676,8 +676,9 @@ describe("EventMaterielPage — parcours de page", () => {
     flushSync();
     const markdownEntry = Array.from(
       actions.querySelectorAll<HTMLButtonElement>("ul.menu button"),
-    ).find((button) => button.textContent?.trim() === "Texte");
-    if (!markdownEntry) throw new Error("Entrée « Texte » introuvable");
+    ).find((button) => button.textContent?.trim() === "Texte (Markdown)");
+    if (!markdownEntry)
+      throw new Error("Entrée « Texte (Markdown) » introuvable");
     markdownEntry.click();
     flushSync();
     expect(exportSpy).toHaveBeenCalledTimes(1);
@@ -765,8 +766,8 @@ describe("EventMaterielPage — parcours de page", () => {
       ),
     ].map((button) => button.textContent?.trim());
     expect(entries).toEqual([
-      "Exporter en texte",
-      "Exporter en Excel",
+      "Exporter en Markdown",
+      "Exporter en CSV (Excel)",
       "Imprimer",
       "Ajouter un item",
       "Ajouts multiples (catalogue)",
@@ -819,8 +820,8 @@ describe("EventMaterielPage — parcours de page", () => {
         ),
       ].map((button) => button.textContent?.trim());
       expect(entries).toEqual([
-        "Exporter en texte",
-        "Exporter en Excel",
+        "Exporter en Markdown",
+        "Exporter en CSV (Excel)",
         "Imprimer",
       ]);
       expect(details.querySelector(".menu-title")).toBeNull();

@@ -38,13 +38,14 @@
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
+  import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
+  import type { ExportEntry } from "$lib/components/ui/export-entry";
   import HelpAction from "$lib/components/ui/HelpAction.svelte";
   import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
-  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
   import type { ActiveFilter } from "$lib/components/ui/ActiveFilterChips.svelte";
   import type {
@@ -348,6 +349,22 @@
     );
   }
 
+  // Menu d'export du header : libellés courts, l'accent reste au bouton.
+  const headerExportEntries: ExportEntry[] = [
+    {
+      id: "markdown",
+      label: "Texte (Markdown)",
+      icon: Download,
+      onSelect: handleExportMarkdown,
+    },
+    {
+      id: "csv",
+      label: "CSV (Excel)",
+      icon: Download,
+      onSelect: handleExportCsv,
+    },
+  ];
+
   function openAddForm() {
     materielModalId = null;
     materielModalOpen = true;
@@ -489,36 +506,11 @@
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    <ActionMenu triggerClass="btn btn-primary btn-sm" menuClass="w-48">
-      {#snippet trigger()}
-        <Download size={18} />
-        <span>Exporter</span>
-      {/snippet}
-      {#snippet items(close)}
-        <li>
-          <button
-            onclick={() => {
-              close();
-              handleExportMarkdown();
-            }}
-          >
-            <Download class="size-4" />
-            Texte
-          </button>
-        </li>
-        <li>
-          <button
-            onclick={() => {
-              close();
-              handleExportCsv();
-            }}
-          >
-            <Download class="size-4" />
-            Excel / Calc
-          </button>
-        </li>
-      {/snippet}
-    </ActionMenu>
+    <ExportMenu
+      triggerClass="btn btn-primary btn-sm"
+      menuClass="w-48"
+      entries={headerExportEntries}
+    />
     <button
       class="btn btn-primary btn-sm"
       onclick={() => (printModalOpen = true)}
@@ -724,8 +716,8 @@
             </li>
             <li>
               <strong>Exporter</strong> la liste via le bouton export
-              <HelpAction icon={Download} shape="circle" /> (Texte / Markdown, Excel
-              / Calc) et <strong>l'imprimer</strong> via le bouton impression <HelpAction
+              <HelpAction icon={Download} shape="circle" /> (Texte (Markdown), CSV
+              (Excel)) et <strong>l'imprimer</strong> via le bouton impression <HelpAction
                 icon={Printer}
                 shape="circle"
               />. L'export et l'impression tiennent compte des filtres actifs.

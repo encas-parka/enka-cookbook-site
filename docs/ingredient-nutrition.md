@@ -133,6 +133,17 @@ superuser et aux migrations.
   (« X ingrédients sur Y pris en compte »), le sel non compté et les
   ingrédients non comptés sont visibles d'emblée. Les lignes `au goût` sont
   signalées comme **non chiffrées** et sortent du dénominateur.
+- **Éditeur de recette** : les estimations y sont **générées à la demande**
+  (« Générer l'estimation », puis « Recalculer »), sur l'état du formulaire et
+  non sur la version enregistrée. Le calcul part de quantités normalisées
+  **recalculées sur une copie** : les champs persistés ne sont à jour qu'à la
+  sauvegarde, donc les relire tels quels donnerait des lignes à quantité nulle.
+  Les couverts du calcul sont **figés au clic** ; modifier une quantité, une
+  unité, la liste des ingrédients ou les couverts marque l'estimation « À
+  recalculer » sans effacer les chiffres affichés. La génération est impossible
+  sans couverts valides ni ingrédient chiffré, et le motif est annoncé en clair.
+  Le cache étant celui de la fiche, une recette déjà ouverte reste estimable
+  hors ligne.
 - **Dépendance aux unités** : la conversion pièce, botte, gousse, tête, pincée →
   grammes passe par [`UnitConverter`](../svelte-app/src/lib/utils/UnitConverter.ts).
   Une conversion manquante produit « non calculable », jamais une valeur

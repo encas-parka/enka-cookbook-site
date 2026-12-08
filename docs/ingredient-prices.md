@@ -121,6 +121,11 @@ client doit gérer l'absence d'une qualité (pas de bio connu, par exemple).
   et rappelle en bas les non comptabilisés avec leur motif. La date du
   snapshot est visible, et l'attribution ODbL rappelée en § Licence et
   exposition.
+- **Éditeur de recette** : même génération à la demande que la nutrition —
+  couverts **figés au clic**, marqueur « À recalculer » dès qu'une entrée
+  bouge. Le coût total reste celui des couverts du clic, jamais rescale par les
+  couverts courants du formulaire : une estimation périmée ne doit pas
+  ressembler à un calcul à jour.
 - **Confiance affichée** : ni lettre de grade, ni nombre de relevés. L'UI agrège
   la `confidence` et la couverture de chaque qualité en « Confiance : haute »
   (aucune ligne `D`, couverture ≥ 90 %), « Confiance : moyenne » (aucune ligne

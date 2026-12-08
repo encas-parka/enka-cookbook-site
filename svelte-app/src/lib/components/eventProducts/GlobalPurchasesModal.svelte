@@ -45,7 +45,7 @@ Modal de récapitulatif des dépenses
   // Initialiser "who" avec l'utilisateur courant
   $effect(() => {
     if (isOpen && !editingPurchaseId) {
-      const currentUser = localStorage.getItem("pb-user-name");
+      const currentUser = globalState.userName;
       if (currentUser) {
         newExpense.who = currentUser;
       }
@@ -157,7 +157,7 @@ Modal de récapitulatif des dépenses
   }
 
   function resetForm() {
-    const currentUser = localStorage.getItem("pb-user-name") || "";
+    const currentUser = globalState.userName;
     newExpense = {
       invoiceTotal: 0,
       store: "",

@@ -24,7 +24,8 @@
     Loader2,
   } from "@lucide/svelte";
 
-  const LINK_INVALID_MESSAGE = "Ce lien est invalide ou a expiré.";
+  const LINK_INVALID_MESSAGE =
+    "Ce lien de réinitialisation est invalide ou a expiré.";
   const RESET_SUCCESS_MESSAGE =
     "Votre mot de passe a bien été modifié. Connectez-vous avec votre nouveau mot de passe.";
 
@@ -117,7 +118,7 @@
     }
 
     if (!newPassword || !confirmPassword) {
-      errorMessage = "Veuillez remplir tous les champs";
+      errorMessage = "Veuillez remplir les deux champs.";
       return;
     }
 
@@ -211,7 +212,7 @@
         </h2>
         {#if !linkInvalid && !resetSucceeded}
           <p class="text-base-content/70 mt-2">
-            Entrez votre nouveau mot de passe
+            Choisissez votre nouveau mot de passe
           </p>
         {/if}
       </div>
@@ -228,7 +229,7 @@
             data-action="request-new-link"
             onclick={requestNewLink}
           >
-            Recevoir un nouveau lien
+            Nouveau lien Recevoir un nouveau lien
           </button>
           <button
             class="btn btn-ghost btn-sm"
@@ -236,7 +237,7 @@
             onclick={goToHome}
           >
             <ArrowLeft class="mr-1 h-4 w-4" />
-            Retour à l'accueil
+            Retour
           </button>
         </div>
       {:else if resetSucceeded}
@@ -264,7 +265,7 @@
             onclick={goToHome}
           >
             <ArrowLeft class="mr-1 h-4 w-4" />
-            Retour à l'accueil
+            Retour
           </button>
         </div>
       {:else}
@@ -331,7 +332,7 @@
                 <Loader2 class="mr-2 h-4 w-4 animate-spin" />
                 Réinitialisation en cours...
               {:else}
-                Réinitialiser le mot de passe
+                Réinitialiser
               {/if}
             </button>
           </div>
@@ -346,7 +347,7 @@
             disabled={isLoading}
           >
             <ArrowLeft class="mr-1 h-4 w-4" />
-            Retour à l'accueil
+            Retour
           </button>
         </div>
       {/if}

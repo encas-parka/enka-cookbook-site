@@ -30,20 +30,17 @@
     isDuplicateEmailError,
     statusOf,
   } from "$lib/utils/sync-error-messages";
+  import { resetLinkSentMessage } from "$lib/auth/messages";
   import { onDestroy, untrack } from "svelte";
 
   /** Cooldown PocketBase par compte sur la demande de reset. */
   const RESET_LINK_COOLDOWN_SECONDS = 120;
   /** Décompte court aligné sur le rate limit OTP. */
   const OTP_RESEND_COOLDOWN_SECONDS = 30;
-  /** Réponse identique quel que soit le compte, pour ne pas le révéler. */
-  const RESET_LINK_SENT_MESSAGE =
-    "Si un compte existe, un email vient de partir.";
   /** Rejet local commun aux formulaires email/mot de passe. */
-  const INVALID_FORM_MESSAGE =
-    "Formulaire invalide. Veuillez vérifier les champs.";
+  const INVALID_FORM_MESSAGE = "Vérifiez les champs saisis.";
   /** Rejet local du formulaire de saisie du code. */
-  const INVALID_CODE_MESSAGE = "Formulaire invalide. Vérifiez le code.";
+  const INVALID_CODE_MESSAGE = "Vérifiez le code saisi.";
 
   interface Props {
     isOpen?: boolean;
@@ -339,11 +336,7 @@
   const CUTOVER_ACTIONS: RecoveryAction[] = [
     { id: "receive-link", variant: "primary", countdown: true },
     { id: "receive-code", variant: "secondary" },
-    {
-      id: "sign-in",
-      variant: "ghost",
-      label: "Se connecter avec un mot de passe",
-    },
+    { id: "sign-in", variant: "ghost" },
   ];
 
   const LOGIN_RECOVERY_ACTIONS: RecoveryAction[] = [
@@ -382,7 +375,7 @@
     isLoading = true;
     try {
       await requestPasswordReset(target);
-      successMessage = RESET_LINK_SENT_MESSAGE;
+      successMessage = resetLinkSentMessage(target);
       linkCooldown = RESET_LINK_COOLDOWN_SECONDS;
       startTicker();
     } catch (error: unknown) {
@@ -417,8 +410,8 @@
   function recoveryLabel(action: RecoveryAction): string {
     if (action.id === "receive-link") {
       return action.countdown && linkCooldown > 0
-        ? `Recevoir un lien (${linkCooldown}s)`
-        : (action.label ?? "Recevoir un lien");
+        ? `Réinitialiser (${linkCooldown}s)`
+        : (action.label ?? "Réinitialiser");
     }
     if (action.id === "receive-code") {
       return action.label ?? "Recevoir un code";
@@ -541,7 +534,7 @@
         <div role="alert" class="alert alert-warning max-md:alert-vertical">
           <CircleAlert class="shrink-0 stroke-current" size={24} />
           <span>
-            Votre session n'est plus valide. Reconnectez-vous pour continuer.
+            Vous avez été déconnecté. Reconnectez-vous pour continuer.
           </span>
         </div>
       {/if}
@@ -578,9 +571,9 @@
           <CircleAlert class="shrink-0 stroke-current" size={24} />
           <div class="space-y-2">
             <p>
-              Votre session a été fermée lors de la migration. Vos équipes,
-              événements et recettes sont conservés, mais l'ancien mot de passe
-              ne fonctionne plus.
+              Suite à une mise à jour exceptionnelle de l'application, vous
+              devez renouveler votre mot de passe pour vous connecter. Vos
+              équipes, événements et recettes sont conservés.
             </p>
             {@render recoveryActions(CUTOVER_ACTIONS, activeEmail())}
           </div>
@@ -606,8 +599,8 @@
           <CircleAlert class="shrink-0 stroke-current" size={24} />
           <div class="space-y-2">
             <p>
-              Compte créé avant le cutover ? Votre ancien mot de passe Appwrite
-              ne fonctionne plus.
+              Vous avez déjà un compte ? Votre ancien mot de passe ne fonctionne
+              plus.
             </p>
             {@render recoveryActions(LOGIN_RECOVERY_ACTIONS, loginEmail)}
           </div>
@@ -658,9 +651,8 @@
           </fieldset>
 
           <div class="alert alert-soft alert-info">
-            Un email avec un lien vous sera envoyé pour renouveler votre mot de
-            passe. Pensez à vérifier s'il n'a pas atterri dans votre dossier
-            spam.
+            Saisissez votre adresse email. Vous recevrez un lien pour choisir un
+            nouveau mot de passe.
           </div>
         </form>
 
@@ -672,7 +664,7 @@
             disabled={isLoading}
             onclick={() => goTo("login")}
           >
-            ← Retour à la connexion
+            ← Retour
           </button>
         </div>
 
@@ -705,7 +697,7 @@
           </fieldset>
 
           <div class="alert alert-soft alert-info">
-            Un code à 8 chiffres vous sera envoyé. Il est valable 180 secondes.
+            Un code à 8 chiffres vous sera envoyé. Il est valable 3 minutes.
           </div>
         </form>
 
@@ -717,7 +709,7 @@
             disabled={isLoading}
             onclick={() => goTo("login")}
           >
-            ← Retour à la connexion
+            ← Retour
           </button>
         </div>
 
@@ -754,8 +746,8 @@
           </fieldset>
 
           <div class="alert alert-soft alert-info">
-            Si un compte existe, un code vient de partir. Il est valable 180
-            secondes. Adresse demandée : {otp.email}
+            Un code de connexion vient d'être envoyé à {otp.email}. Il est
+            valable 3 minutes. Pensez à vérifier votre dossier spam.
           </div>
         </form>
 
@@ -768,9 +760,9 @@
             onclick={handleOtpResend}
           >
             {#if otp.cooldown > 0}
-              Recevoir un nouveau code ({otp.cooldown}s)
+              Renvoyer ({otp.cooldown}s)
             {:else}
-              Recevoir un nouveau code
+              Renvoyer
             {/if}
           </button>
           <div>
@@ -781,7 +773,7 @@
               disabled={isLoading}
               onclick={() => goTo("login")}
             >
-              ← Retour à la connexion
+              ← Retour
             </button>
           </div>
         </div>
@@ -983,7 +975,7 @@
         {:else if linkCooldown > 0}
           Renvoyer dans {linkCooldown}s
         {:else}
-          Envoyer l'email de réinitialisation
+          Envoyer
         {/if}
       </button>
     {:else if view === "otp-request"}
@@ -996,7 +988,7 @@
         {#if isLoading}
           <span class="loading loading-spinner"></span>
         {:else}
-          Recevoir le code
+          Recevoir
         {/if}
       </button>
     {:else if view === "otp-entry"}

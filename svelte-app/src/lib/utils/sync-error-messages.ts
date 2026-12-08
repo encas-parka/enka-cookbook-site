@@ -167,12 +167,12 @@ export type AuthErrorKind =
   | "otp"
   | "generic";
 
-const AUTH_DUPLICATE_EMAIL_MESSAGE = "Un compte avec cet email existe déjà.";
+const AUTH_DUPLICATE_EMAIL_MESSAGE = "Un compte existe déjà avec cet email.";
 const AUTH_BAD_CREDENTIALS_MESSAGE = "Email ou mot de passe incorrect.";
 const AUTH_RESET_LINK_MESSAGE =
-  "Ce lien est invalide ou a expiré. Veuillez refaire une demande.";
+  "Ce lien de réinitialisation est invalide ou a expiré.";
 const AUTH_VERIFY_LINK_MESSAGE =
-  "Ce lien de vérification est invalide ou a expiré. Veuillez refaire une demande.";
+  "Ce lien de vérification est invalide ou a expiré.";
 const AUTH_JOIN_LINK_MESSAGE = "Ce lien d'invitation est invalide ou a expiré.";
 const AUTH_OTP_MESSAGE = "Code invalide ou expiré.";
 const AUTH_NETWORK_MESSAGE = "Serveur injoignable — vérifiez votre connexion.";
@@ -182,7 +182,7 @@ const AUTH_FORBIDDEN_MESSAGE = "Accès refusé.";
 const AUTH_SERVER_MESSAGE = "Erreur serveur — réessayez plus tard.";
 
 /** Repli du canal d'authentification : la cause est inconnue, pas le formulaire. */
-export const AUTH_FALLBACK_MESSAGE = "L'authentification a échoué. Réessayez.";
+export const AUTH_FALLBACK_MESSAGE = "La connexion a échoué. Réessayez.";
 
 /**
  * Email déjà pris, lu sur le **code** de validation PocketBase et jamais sur le

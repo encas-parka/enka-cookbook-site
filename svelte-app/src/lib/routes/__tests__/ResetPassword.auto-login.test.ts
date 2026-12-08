@@ -135,7 +135,7 @@ function newLinkAction(target: HTMLElement): HTMLButtonElement {
   const el = target.querySelector<HTMLButtonElement>(
     '[data-action="request-new-link"]',
   );
-  if (!el) throw new Error("Action « Recevoir un nouveau lien » introuvable");
+  if (!el) throw new Error("Action « Nouveau lien » introuvable");
   return el;
 }
 
@@ -255,7 +255,7 @@ describe("ResetPassword — auto-login et replis", () => {
 
     await waitForCondition(
       () => target.querySelector('[data-action="request-new-link"]') !== null,
-      "repli « recevoir un nouveau lien »",
+      "repli « nouveau lien »",
       100,
       flushSync,
     );

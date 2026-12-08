@@ -334,7 +334,7 @@ describe("AuthModal — doublon d'inscription", () => {
     ).toBe(EMAIL);
   });
 
-  it("« Recevoir un lien » part seulement au clic", async () => {
+  it("« Réinitialiser » part seulement au clic", async () => {
     const { target } = await mountWithDuplicate();
     expect(auth.requestPasswordReset).not.toHaveBeenCalled();
 

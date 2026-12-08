@@ -1,5 +1,6 @@
 <script lang="ts">
   import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { resetLinkSentMessage } from "$lib/auth/messages";
   import { navigate } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
   import {
@@ -150,8 +151,8 @@
       // Un compte migré n'a pas d'ancien mot de passe : le lien de reset est
       // la seule voie pour en définir un. Aucune écriture n'est faite ici.
       await toastService.track(requestPasswordReset(email), {
-        loading: "Envoi du lien de définition...",
-        success: "Si un compte existe, un email vient de partir.",
+        loading: "Envoi du lien de réinitialisation...",
+        success: resetLinkSentMessage(email),
       });
     } catch (error) {
       console.error(
@@ -226,13 +227,12 @@
       {#if passwordResetRequired}
         <h2 class="card-title mb-4 flex items-center gap-2">
           <Key class="size-5" />
-          Définir un mot de passe
+          Réinitialiser mon mot de passe
         </h2>
 
         <p class="mb-4 text-sm">
-          Définir un mot de passe est optionnel : vous pouvez continuer à vous
-          connecter par code. Nous vous envoyons un lien par email pour le
-          choisir.
+          La réinitialisation est optionnelle : vous pouvez continuer à vous
+          connecter par code. Nous vous envoyons un lien par email.
         </p>
 
         <div class="card-actions justify-end">
@@ -248,7 +248,7 @@
             {:else}
               <Key class="size-4" />
             {/if}
-            Recevoir un lien
+            Réinitialiser
           </button>
         </div>
       {:else}

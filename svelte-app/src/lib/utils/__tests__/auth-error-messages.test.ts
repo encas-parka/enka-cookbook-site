@@ -87,7 +87,7 @@ describe("describeAuthError — canal d'authentification", () => {
   it("email déjà pris : message métier, pas le texto PocketBase", () => {
     const message = describeAuthError(duplicateEmail(), "register");
 
-    expect(message).toBe("Un compte avec cet email existe déjà.");
+    expect(message).toBe("Un compte existe déjà avec cet email.");
     expect(message).not.toContain("Failed to create record");
   });
 
@@ -102,8 +102,7 @@ describe("describeAuthError — canal d'authentification", () => {
   });
 
   it("lien de réinitialisation mort : 400 et 404 donnent le même message", () => {
-    const expected =
-      "Ce lien est invalide ou a expiré. Veuillez refaire une demande.";
+    const expected = "Ce lien de réinitialisation est invalide ou a expiré.";
 
     expect(describeAuthError(serverFailure(400), "reset-confirm")).toBe(
       expected,
@@ -121,8 +120,7 @@ describe("describeAuthError — canal d'authentification", () => {
   });
 
   it("lien de vérification mort : message dédié sur 400/404", () => {
-    const expected =
-      "Ce lien de vérification est invalide ou a expiré. Veuillez refaire une demande.";
+    const expected = "Ce lien de vérification est invalide ou a expiré.";
 
     expect(describeAuthError(serverFailure(400), "verify")).toBe(expected);
     expect(describeAuthError(serverFailure(404), "verify")).toBe(expected);
@@ -173,9 +171,7 @@ describe("describeAuthError — canal d'authentification", () => {
     expect(describeAuthError({ status: 418 }, "login")).toBe(
       AUTH_FALLBACK_MESSAGE,
     );
-    expect(AUTH_FALLBACK_MESSAGE).toBe(
-      "L'authentification a échoué. Réessayez.",
-    );
+    expect(AUTH_FALLBACK_MESSAGE).toBe("La connexion a échoué. Réessayez.");
   });
 
   it("une requête annulée n'annonce pas un échec d'authentification", () => {

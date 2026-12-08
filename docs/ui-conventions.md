@@ -344,7 +344,9 @@ Un composant, posé au-dessus du titre de la page :
 - **Icône seule nommée pour les utilitaires et les déclencheurs de panneau** :
   exporter, imprimer, bascule de vue, favori, « Plus d'actions ». Le nom
   accessible (`aria-label` nominatif) est obligatoire ; un tooltip ne le
-  remplace pas. Une bascule porte en plus `aria-pressed`.
+  remplace pas. Une bascule porte en plus `aria-pressed`. Le tooltip est
+  requis sur ces contrôles des chromes : `top` dans la barre basse, `bottom`
+  dans le header (invariant 11, § Surfaces et profondeur).
 - **Le marqueur `data-dock-icon` porte la distinction.** La page le pose sur le
   bouton utilitaire (ou sur le `<summary>` d'un `ActionMenu` via sa prop
   `triggerAttrs`) ; seule la portée `.page-action-dock` l'interprète (§ Chrome
@@ -374,7 +376,7 @@ Un composant, posé au-dessus du titre de la page :
   garde l'export en `primary` **quand il est l'action principale de la barre** ;
   quand il porte déjà l'action principale (fiche recette : « Modifier »),
   l'export y passe en `outline` **cercle icône-seule** (`iconOnly`, `aria-label`
-  + `title` natif) pour ne pas ajouter un accent ni un libellé. Les pages
+  + tooltip `bottom`) pour ne pas ajouter un accent ni un libellé. Les pages
   d'édition composent leurs deux surfaces par un snippet commun
   `pageActions(variant)`, le variant est le seul écart.
 - **Feedback et libellés d'export.** `downloadFile` est le seul écrivain du
@@ -437,7 +439,8 @@ seule matière, un item unique pleine largeur se lirait comme un CTA.
 **Hiérarchie des items.** Les `.btn` du snippet sont normalisés en colonne
 icône + libellé, cible ≥ 44 px. Un item marqué `data-dock-icon` devient un
 carré de 44 px, libellé masqué au visuel, nom accessible conservé ; la règle
-vit dans la portée `.page-action-dock`, le header garde donc son libellé. Le
+vit dans la portée `.page-action-dock`, le header garde donc son libellé. Un
+item icône seule (marqué ou non) porte le tooltip `top` (invariant 11). Le
 déclencheur de panneau est une icône nommée dans la barre pleine ; la variante
 panneau seul (`--panel`) garde son libellé. Effet transversal assumé : toute
 page avec panneau (`EventEditPage`, `EventCreatePage`, `RecipesListPage`,
@@ -454,7 +457,7 @@ déclencheur porte le marqueur `data-dock-overflow` via `ActionMenu.triggerAttrs
 l'aligne à droite (`margin-inline-start: auto`) et le traite en carré
 (`summary[data-dock-icon]`). Le menu **vit dans le top layer** via la Popover
 API (attribut `popover="manual"`, piloté par `showPopover()`/`hidePopover()` à
-l'ouverture) : il passe **au-dessus** des flottants `z-50` (ScrollToTop,
+l'ouverture) : il passe **au-dessus** des flottants `z-30` (ScrollToTop,
 `StatusBar`, chip de filtres) sans élever le `z` de la barre. Il est ancré
 **au bord droit de l'écran et ouvert vers le haut**
 (`position: fixed; right: 0.5rem; bottom: calc(var(--dock-h) + 0.25rem)`,
@@ -551,9 +554,9 @@ montages. Dans `dockActions`, l'ordre est
 le partage du lien neutre en carré icône, puis le burger ; export Markdown et
 impression vivent dans l'overflow en dernier (donc au bord droit). Le header
 desktop expose **Export** et **Imprimer** en cercles `outline` icône-seule
-(`title` natif) et **Modifier** en menu accent plein (crayon + libellé +
-chevron) : l'export n'est pas réservé au mobile ; le partage du lien, lui,
-reste dans la barre mobile (décision produit).
+(`aria-label` + tooltip `bottom`) et **Modifier** en menu accent plein (crayon +
+libellé + chevron) : l'export n'est pas réservé au mobile ; le partage du lien,
+lui, reste dans la barre mobile (décision produit).
 
 **Exception fiche recette — menu « Modifier ».** Les actions d'écriture de la
 fiche tiennent dans un menu unique au lieu de boutons libellés : « Éditer la
@@ -564,7 +567,7 @@ même crayon dans les deux branches et sur les deux surfaces — jamais
 `createdBy` seul, la garde reste `canEditRecipe` (auteur, collaborateurs
 `permissionWrite`, participants de l'event lié). « Modifier » est le seul accent
 plein du header ; export et impression y sont des cercles `outline` icône-seule
-(`aria-label` + `title`), sans le libellé « Exporter en Markdown ».
+(`aria-label` + tooltip `bottom`), sans le libellé « Exporter en Markdown ».
 
 **Jeton `--dock-h`.** Offset d'exécution, pas un token de thème : déclaré dans
 le `:root` hors `@layer` d'[`app.css`](../svelte-app/src/app.css), `0px` par
@@ -604,15 +607,18 @@ page se redimensionne et les surfaces `fixed` du bas (barre, mode recherche)
 remontent au-dessus du clavier, sans défilement de secours. L'input du mode
 recherche reste donc atteignable au pouce.
 
-**Échelle z.** Contenu < barre (`z-40`) ≈ flottants (`z-50`) < header
-(`z-1000`) < toasts (`z-1050`) < drawers de contenu (`z-1060`). Le drawer du
-panneau latéral (`LeftPanel`) vit à `z-50`, avec les flottants : sous le header
-et les toasts, c'est un chrome de barre, pas un drawer de contenu. La barre
-passe sous les toasts et sous tout drawer ouvert, jamais au-dessus. Le mode
+**Échelle z.** Contenu < flottants (`z-30`) < barre (`z-40`) < drawer du
+panneau latéral (`z-50`) < header (`z-1000`) < toasts (`z-1050`) < drawers de
+contenu (`z-1060`). Les trois flottants du bas (`ScrollToTopButton`,
+`StatusBar`, chip de filtres) restent **sous** la barre : leurs offsets les
+posent au-dessus d'elle, mais le tooltip du dock doit primer sur eux. Le drawer
+du panneau (`LeftPanel`) reste un chrome de barre, pas un drawer de contenu :
+il vit au-dessus de la barre et de ses tooltips. La barre passe sous les toasts
+et sous tout drawer ouvert, jamais au-dessus. Le mode
 recherche vit dans le dock (`z-40`), même hauteur. Le menu d'overflow vit dans
-le **top layer** (Popover API) : au-dessus des flottants `z-50` et des toasts,
+le **top layer** (Popover API) : au-dessus des flottants et des toasts,
 **sans** changer le `z` de la barre — le drawer mobile recouvre toujours la
-barre.
+barre et son tooltip.
 
 **Cycle de vie.** La config d'actions est estampillée par le chemin courant
 (`NavBarStore.setCurrentPath`, poussée par la coquille en `$effect.pre`) : une
@@ -702,11 +708,18 @@ utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
    déjà des boutons.
 10. **Icônes `shrink-0`** dans les badges et les boutons : quand le libellé
     passe à la ligne, l'icône garde sa taille et ne se déforme pas.
-11. **Tooltip** : un contrôle à icône seule porte le tooltip daisyUI
-    (`tooltip tooltip-left` + `data-tip`) **et** un `aria-label` nominatif ; le
-    `title` natif seul est abandonné — un seul tooltip à l'écran, un nom
-    accessible explicite. Rail d'ancres et bouton « Paramètres de l'équipe » en
-    sont les modèles.
+11. **Tooltip** : un contrôle à icône seule des chromes (navbar, barre basse)
+    porte le tooltip daisyUI (`tooltip tooltip-{placement}` + `data-tip`) **et**
+    un `aria-label` nominatif. Placement : **`top` dans la barre basse**,
+    **`bottom` dans le header**. Le tooltip est une affordance de pointeur :
+    masqué au pointeur grossier (`@media (hover: none)`, `app.css`), jamais
+    affiché au focus tactile ; l'`aria-label` porte seul le nom. Pas de `title`
+    natif en double sur un contrôle qui porte un tooltip. Primitive :
+    `tooltip({ text, placement })` (`$lib/attachments/tooltip.svelte`) pour un
+    contrôle simple, prop `tooltipPlacement` pour un `ActionMenu`/`ExportMenu`.
+    Hors chrome (cartes, rail d'ancres, équipes) et ornements d'input
+    (effacement d'une recherche) : comportement inchangé, les tooltips existants
+    (`tooltip-left`) servent de modèle au `left`.
 12. **Badge de stats** : `badge badge-soft badge-{tone}` + bordure pâle
     explicite `border-{tone}/20`, `whitespace-nowrap`, icône `me-2`, et `grow`
     dans une rangée `flex` — les badges d'une même rangée partagent la largeur

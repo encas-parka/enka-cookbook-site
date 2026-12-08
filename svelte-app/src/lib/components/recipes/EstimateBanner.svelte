@@ -4,8 +4,10 @@
    *
    * Présentationnel : les chiffres arrivent déjà calculés. Il n'apparaît que
    * si au moins une estimation existe ; en chargement sans cache, il montre
-   * un squelette d'une ligne. Le lien est une vraie ancre vers la section
-   * `#recipe-estimates`.
+   * un squelette d'une ligne. Le lien reste une vraie ancre vers la section
+   * `#recipe-estimates`, mais son clic est intercepté par `scrollToAnchor`
+   * pour un défilement déterministe (marge d'ancre et
+   * `prefers-reduced-motion` respectés).
    */
   import type {
     CostTotals,
@@ -18,6 +20,7 @@
     formatCostTotal,
     formatKcal,
   } from "$lib/recipes/recipe-estimates-format";
+  import { scrollToAnchor } from "$lib/recipes/recipe-anchors";
 
   interface Props {
     nutrition: NutritionEstimate | null;
@@ -105,6 +108,7 @@
     <a
       href="#recipe-estimates"
       class="link link-primary print:hidden"
+      onclick={(event) => scrollToAnchor("recipe-estimates", event)}
       data-role="estimates-banner-link">Voir le détail</a
     >
   </div>

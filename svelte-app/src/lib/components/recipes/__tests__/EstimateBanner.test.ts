@@ -12,7 +12,7 @@
  * purement présentationnel (ni store, ni service, ni module de calcul).
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import type {
   NutrientEstimate,
@@ -165,6 +165,23 @@ describe("EstimateBanner — ancre et qualité", () => {
     ) as HTMLAnchorElement;
     expect(link.getAttribute("href")).toBe("#recipe-estimates");
     expect(text(link)).toBe("Voir le détail");
+  });
+
+  it("le clic sur le lien déclenche le défilement quand la section existe", () => {
+    const destination = document.createElement("div");
+    destination.id = "recipe-estimates";
+    document.body.appendChild(destination);
+    const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
+
+    const target = mountBanner({});
+    target
+      .querySelector<HTMLAnchorElement>("[data-role='estimates-banner-link']")!
+      .click();
+
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    expect(scrollSpy.mock.instances[0]).toBe(destination);
+    scrollSpy.mockRestore();
+    destination.remove();
   });
 
   it("badge « bio » seulement quand la qualité active est bio", () => {

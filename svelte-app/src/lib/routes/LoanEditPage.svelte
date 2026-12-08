@@ -54,6 +54,8 @@
   } from "$lib/utils/materiel.utils";
   import { formatDateRange } from "$lib/utils/date-helpers";
   import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
+  import ExportButton from "$lib/components/ui/ExportButton.svelte";
+  import type { ExportEntry } from "$lib/components/ui/export-entry";
 
   type Tab = "reservation" | "return";
 
@@ -227,6 +229,8 @@
   $effect(() => {
     navBarStore.setConfig({
       actions: navActions,
+      // Barre mobile : export en outline, l'accent reste au CTA de validation.
+      dockActions,
     });
   });
 
@@ -264,63 +268,93 @@
     );
     shareOrDownload(markdown, `${slug || "reservation"}-reservation.md`);
   }
+
+  const returnExportEntry: ExportEntry = {
+    id: "loan-return-markdown",
+    label: "Exporter",
+    icon: Download,
+    onSelect: () => returnForm?.exportSheet(),
+  };
+
+  const loanExportEntry: ExportEntry = {
+    id: "loan-reservation-markdown",
+    label: "Exporter",
+    icon: Download,
+    onSelect: handleExportLoan,
+  };
 </script>
+
+{#snippet exportAction(
+  entry: ExportEntry,
+  variant: "primary" | "outline",
+  ariaLabel: string,
+  disabled: boolean,
+)}
+  <ExportButton
+    {entry}
+    {variant}
+    {disabled}
+    dockIcon={variant === "outline"}
+    {ariaLabel}
+  />
+{/snippet}
+
+{#snippet pageActions(variant: "primary" | "outline")}
+  {#if tab === "return" && loan}
+    {@render exportAction(
+      returnExportEntry,
+      variant,
+      "Exporter la fiche de retour en Markdown",
+      returnSaving,
+    )}
+    {#if !returnReadOnly}
+      <button
+        class="btn btn-primary btn-sm"
+        onclick={() => returnForm?.submit()}
+        disabled={!returnValid || returnSaving || !returnDirty}
+      >
+        {#if returnSaving}
+          <span class="loading loading-sm loading-spinner"></span>
+        {:else}
+          <RotateCcw class="h-4 w-4" />
+        {/if}
+        <span>Valider le retour</span>
+      </button>
+    {/if}
+  {:else}
+    {#if !isCreate}
+      {@render exportAction(
+        loanExportEntry,
+        variant,
+        "Exporter la réservation en Markdown",
+        false,
+      )}
+    {/if}
+    {#if isCreate || policy?.canEditAny}
+      <button
+        class="btn btn-primary btn-sm"
+        onclick={() => form?.submit()}
+        disabled={!valid || busy || (!isCreate && !dirty)}
+      >
+        {#if busy}
+          <span class="loading loading-sm loading-spinner"></span>
+        {:else}
+          <Check class="h-4 w-4" />
+        {/if}
+        <span>{isCreate ? "Créer la réservation" : "Enregistrer"}</span>
+      </button>
+    {/if}
+  {/if}
+{/snippet}
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    {#if tab === "return" && loan}
-      <button
-        class="btn btn-primary btn-sm"
-        onclick={() => returnForm?.exportSheet()}
-        disabled={returnSaving}
-        aria-label="Exporter la fiche de retour en Markdown"
-        data-dock-icon
-      >
-        <Download class="h-4 w-4" />
-        <span>Exporter</span>
-      </button>
-      {#if !returnReadOnly}
-        <button
-          class="btn btn-primary btn-sm"
-          onclick={() => returnForm?.submit()}
-          disabled={!returnValid || returnSaving || !returnDirty}
-        >
-          {#if returnSaving}
-            <span class="loading loading-sm loading-spinner"></span>
-          {:else}
-            <RotateCcw class="h-4 w-4" />
-          {/if}
-          <span>Valider le retour</span>
-        </button>
-      {/if}
-    {:else}
-      {#if !isCreate}
-        <button
-          class="btn btn-primary btn-sm"
-          onclick={handleExportLoan}
-          aria-label="Exporter la réservation en Markdown"
-          data-dock-icon
-        >
-          <Download class="h-4 w-4" />
-          <span>Exporter</span>
-        </button>
-      {/if}
-      {#if isCreate || policy?.canEditAny}
-        <button
-          class="btn btn-primary btn-sm"
-          onclick={() => form?.submit()}
-          disabled={!valid || busy || (!isCreate && !dirty)}
-        >
-          {#if busy}
-            <span class="loading loading-sm loading-spinner"></span>
-          {:else}
-            <Check class="h-4 w-4" />
-          {/if}
-          <span>{isCreate ? "Créer la réservation" : "Enregistrer"}</span>
-        </button>
-      {/if}
-    {/if}
+    {@render pageActions("primary")}
   </div>
+{/snippet}
+
+{#snippet dockActions()}
+  {@render pageActions("outline")}
 {/snippet}
 
 <UnsavedChangesGuard

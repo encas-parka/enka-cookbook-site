@@ -53,6 +53,8 @@
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { online } from "svelte/reactivity/window";
   import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
+  import ExportButton from "$lib/components/ui/ExportButton.svelte";
+  import type { ExportEntry } from "$lib/components/ui/export-entry";
 
   // ============================================================================
   // PROPS & INITIALISATION
@@ -289,6 +291,8 @@
   $effect(() => {
     navBarStore.setConfig({
       actions: navActions,
+      // Barre mobile : export en outline, l'accent reste au CTA d'enregistrement.
+      dockActions,
       hasUnsavedChanges: isDirty && !isLockedByOthers,
     });
   });
@@ -804,43 +808,55 @@
       `${toSlug(eventName || "evenement")}-recettes.md`,
     );
   }
+
+  const exportEntry: ExportEntry = {
+    id: "event-recipes-markdown",
+    label: "Exporter",
+    icon: Download,
+    onSelect: handleExportRecipes,
+  };
 </script>
+
+{#snippet pageActions(variant: "primary" | "outline")}
+  {#if isEditing}
+    <button
+      class="btn btn-ghost btn-sm"
+      onclick={() => (showCancelEditModal = true)}
+      disabled={isBusy}
+    >
+      <XCircle size={18} class="mr-1" />
+      <span>Annuler</span>
+    </button>
+  {/if}
+  <ExportButton
+    entry={exportEntry}
+    {variant}
+    dockIcon={variant === "outline"}
+    ariaLabel="Exporter les recettes en Markdown"
+  />
+  <button
+    class="btn btn-accent btn-sm"
+    onclick={handleSave}
+    disabled={isBusy || !isDirty || !canEdit}
+    data-action="save"
+  >
+    {#if isBusy}
+      <span class="loading loading-xs loading-spinner text-primary"></span>
+    {:else}
+      <Save size={18} class="mr-1" />
+    {/if}
+    <span class="font-bold">Enregistrer</span>
+  </button>
+{/snippet}
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    {#if isEditing}
-      <button
-        class="btn btn-ghost btn-sm"
-        onclick={() => (showCancelEditModal = true)}
-        disabled={isBusy}
-      >
-        <XCircle size={18} class="mr-1" />
-        <span>Annuler</span>
-      </button>
-    {/if}
-    <button
-      class="btn btn-primary btn-sm"
-      onclick={handleExportRecipes}
-      aria-label="Exporter les recettes en Markdown"
-      data-dock-icon
-    >
-      <Download size={18} />
-      <span>Exporter</span>
-    </button>
-    <button
-      class="btn btn-accent btn-sm"
-      onclick={handleSave}
-      disabled={isBusy || !isDirty || !canEdit}
-      data-action="save"
-    >
-      {#if isBusy}
-        <span class="loading loading-xs loading-spinner text-primary"></span>
-      {:else}
-        <Save size={18} class="mr-1" />
-      {/if}
-      <span class="font-bold">Enregistrer</span>
-    </button>
+    {@render pageActions("primary")}
   </div>
+{/snippet}
+
+{#snippet dockActions()}
+  {@render pageActions("outline")}
 {/snippet}
 
 <div

@@ -43,6 +43,8 @@
 
   import { route, searchParams } from "$lib/router";
   import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
+  import ExportButton from "$lib/components/ui/ExportButton.svelte";
+  import type { ExportEntry } from "$lib/components/ui/export-entry";
 
   let teamId = $derived(route.params.teamId);
   let docId = $derived(route.params.docId);
@@ -413,6 +415,13 @@
     shareOrDownload(md, `${toSlug(title || storeDoc?.title || "document")}.md`);
   }
 
+  const exportEntry: ExportEntry = {
+    id: "document-markdown",
+    label: "Exporter",
+    icon: Download,
+    onSelect: handleExport,
+  };
+
   function goBack(): void {
     navigate(`/documents/${teamId}`);
   }
@@ -425,6 +434,8 @@
     navBarStore.setConfig({
       title: storeDoc ? `Document: ${storeDoc.title}` : "Modifier le document",
       actions: navActions,
+      // Barre mobile : export en outline, l'accent reste au CTA d'enregistrement.
+      dockActions,
     });
   });
 
@@ -453,33 +464,38 @@
 </script>
 
 <!-- ============================================================================ -->
-{#snippet navActions()}
-  <div class="flex items-center gap-2">
+{#snippet pageActions(variant: "primary" | "outline")}
+  <ExportButton
+    entry={exportEntry}
+    {variant}
+    dockIcon={variant === "outline"}
+    ariaLabel="Exporter le document"
+  />
+  {#if isDirty}
+    <!-- Save button -->
     <button
       class="btn btn-primary btn-sm"
-      onclick={handleExport}
-      aria-label="Exporter le document"
-      data-dock-icon
+      onclick={handleSave}
+      disabled={!canEdit || !isValid || isSaving}
     >
-      <Download size={18} />
-      <span>Exporter</span>
+      {#if isSaving}
+        <span class="loading loading-sm loading-spinner"></span>
+      {:else}
+        <Save class="h-4 w-4" />
+      {/if}
+      <span>Enregistrer</span>
     </button>
-    {#if isDirty}
-      <!-- Save button -->
-      <button
-        class="btn btn-primary btn-sm"
-        onclick={handleSave}
-        disabled={!canEdit || !isValid || isSaving}
-      >
-        {#if isSaving}
-          <span class="loading loading-sm loading-spinner"></span>
-        {:else}
-          <Save class="h-4 w-4" />
-        {/if}
-        <span>Enregistrer</span>
-      </button>
-    {/if}
+  {/if}
+{/snippet}
+
+{#snippet navActions()}
+  <div class="flex items-center gap-2">
+    {@render pageActions("primary")}
   </div>
+{/snippet}
+
+{#snippet dockActions()}
+  {@render pageActions("outline")}
 {/snippet}
 
 <!-- svelte-ignore /a11y_no_noninteractive_element_interactions  -->

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import RecipeIngredientsEditor from "$lib/components/recipeEdit/RecipeIngredientsEditor.svelte";
   import MarkdownEditor from "$lib/components/MarkdownEditor.svelte";
   import {
@@ -16,9 +17,16 @@
     recipe: any;
     validationErrors: any;
     canEdit: boolean;
+    /** Action posée à droite du titre de la carte Ingrédients (lien d'ancre). */
+    headerAction?: Snippet;
   }
 
-  let { recipe = $bindable(), validationErrors, canEdit }: Props = $props();
+  let {
+    recipe = $bindable(),
+    validationErrors,
+    canEdit,
+    headerAction,
+  }: Props = $props();
 </script>
 
 <div class="alert alert-info max-sm:alert-vertical mb-4">
@@ -50,10 +58,13 @@
       : ''}"
   >
     <div class="card-body">
-      <h2 class="card-title mb-4">
-        <Utensils class="h-5 w-4" />
-        Ingrédients
-      </h2>
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="card-title">
+          <Utensils class="h-5 w-4" />
+          Ingrédients
+        </h2>
+        {@render headerAction?.()}
+      </div>
       <!-- Éditeur d'ingrédients -->
       <RecipeIngredientsEditor
         bind:ingredients={recipe.ingredients}

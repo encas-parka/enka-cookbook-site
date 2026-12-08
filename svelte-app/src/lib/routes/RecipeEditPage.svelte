@@ -6,7 +6,7 @@
   import { reportReadError } from "$lib/utils/report-read-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { navigate, navigateTo, route, searchParams } from "$lib/router";
-  import { Save, Lock, Copy, Trash2 } from "@lucide/svelte";
+  import { Save, Lock, Copy, Trash2, Eye } from "@lucide/svelte";
   import { onDestroy, untrack } from "svelte";
   import { fade } from "svelte/transition";
   import { navBarStore } from "../stores/NavBarStore.svelte";
@@ -28,8 +28,17 @@
     determineAllergensAndRegimes,
     validateRecipe,
     deleteRecipe,
+    normalizeAllIngredients,
   } from "./RecipeEditPage";
   import RecipeVariants from "../components/recipes/RecipeVariants.svelte";
+  import RecipeEstimatesSection from "$lib/components/recipes/RecipeEstimatesSection.svelte";
+  import { RecipeEstimatesStore } from "$lib/recipes/recipe-estimates-store.svelte";
+  import { scrollToAnchor } from "$lib/recipes/recipe-anchors";
+  import {
+    estimateBlockReason,
+    estimateRunSignature,
+    type EstimateRun,
+  } from "$lib/recipes/recipe-estimates-run";
   import { online } from "svelte/reactivity/window";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { recipeRevisionsStore } from "$lib/stores/RecipeRevisionsStore.svelte";
@@ -305,6 +314,68 @@
     }
     if (state !== observationAtRelease) lock.destroy();
   });
+
+  // ============================================================================
+  // ESTIMATIONS NUTRITION ET COÛT — génération à la demande
+  // ============================================================================
+
+  /**
+   * Une passe n'est déclenchée que par un clic. Le store n'est pas un
+   * observateur : son `loading` initial (vrai dès la construction) ne doit
+   * jamais atteindre la section, qui afficherait un squelette sans calcul.
+   * La page ne transmet `loading`/`refreshing` qu'autour d'une passe.
+   */
+  const estimatesStore = new RecipeEstimatesStore();
+  /** Dernière passe : couverts figés et empreinte prise au clic. */
+  let estimateRun = $state<EstimateRun | null>(null);
+  let generating = $state(false);
+
+  const estimateBlock = $derived(
+    recipe
+      ? estimateBlockReason(recipe.ingredients, recipe.plate)
+      : "no-ingredients",
+  );
+
+  /** Les entrées ont bougé depuis la passe : les chiffres affichés sont périmés. */
+  const estimatesStale = $derived(
+    recipe !== null &&
+      estimateRun !== null &&
+      estimateRunSignature(recipe.ingredients, recipe.plate) !==
+        estimateRun.signature,
+  );
+
+  const canGenerateEstimate = $derived(
+    recipe !== null && estimateBlock === null && !generating,
+  );
+
+  /**
+   * Lance une passe sur l'état courant du formulaire.
+   *
+   * Les quantités normalisées sont recalculées sur une copie : au moment du
+   * clic, `normalizedQuantity`/`normalizedUnit` datent du dernier
+   * `validateRecipe` et ne suivent pas la saisie. Le calcul reçoit donc
+   * exactement ce que la sauvegarde écrirait.
+   */
+  async function generateEstimates(): Promise<void> {
+    const source = recipe;
+    if (!source || !canGenerateEstimate) return;
+
+    const plate = source.plate;
+    // Empreinte prise au clic : une saisie pendant l'attente rend la passe
+    // immédiatement périmée, ce qui est la vérité.
+    const signature = estimateRunSignature(source.ingredients, plate);
+
+    generating = true;
+    try {
+      await estimatesStore.load(
+        normalizeAllIngredients(source.ingredients),
+        plate,
+      );
+      estimateRun = { plate, signature };
+    } finally {
+      generating = false;
+    }
+  }
 
   // ============================================================================
   // NAVBAR CONFIGURATION
@@ -725,7 +796,82 @@
         bind:recipe
         validationErrors={validationErrors.value}
         {canEdit}
-      />
+      >
+        {#snippet headerAction()}
+          <!-- Découvrabilité : la carte d'estimation est plus bas dans la page. -->
+          <a
+            href="#recipe-estimates"
+            class="btn btn-link btn-sm"
+            onclick={(event) => scrollToAnchor("recipe-estimates", event)}
+          >
+            <Eye class="size-4" aria-hidden="true" />
+            Estimation nutrition et coût
+          </a>
+        {/snippet}
+      </RecipePrepaForm>
+
+      <!-- Estimations nutrition et coût : générées à la demande, sur l'état du
+           formulaire — pas sur la version enregistrée. Les couverts du calcul
+           sont figés au clic ; les modifier rend l'estimation périmée. -->
+      <RecipeEstimatesSection
+        nutrition={estimatesStore.nutrition}
+        price={estimatesStore.price}
+        loading={generating && !estimatesStore.hasAny}
+        refreshing={generating && estimatesStore.hasAny}
+        nutritionError={estimatesStore.nutritionError}
+        priceError={estimatesStore.priceError}
+        totals={estimateRun
+          ? estimatesStore.totalsFor(estimateRun.plate)
+          : null}
+        onRetry={generateEstimates}
+        servings={estimateRun?.plate ?? 1}
+        stale={estimatesStale}
+        description="Calculée sur les modifications en cours, pas sur la version enregistrée."
+      >
+        {#snippet headerAction()}
+          <div class="flex flex-col items-end gap-1">
+            <button
+              type="button"
+              class="btn btn-sm {estimatesStale
+                ? 'btn-warning'
+                : 'btn-secondary'}"
+              disabled={!canGenerateEstimate}
+              onclick={generateEstimates}
+              data-role="estimates-generate"
+              aria-describedby={estimateBlock
+                ? "recipe-estimates-block"
+                : undefined}
+            >
+              {#if generating}
+                <span
+                  class="loading loading-xs loading-spinner"
+                  aria-hidden="true"
+                ></span>
+              {/if}
+              {estimateRun ? "Recalculer" : "Générer l'estimation"}
+            </button>
+            {#if estimateBlock}
+              <p
+                id="recipe-estimates-block"
+                class="text-base-content/70 max-w-64 text-right text-xs"
+                data-role="estimates-block-reason"
+              >
+                {estimateBlock === "no-plate"
+                  ? "Renseignez le nombre de couverts pour générer l'estimation."
+                  : "Ajoutez des ingrédients avec leur quantité pour générer l'estimation."}
+              </p>
+            {/if}
+          </div>
+        {/snippet}
+
+        {#snippet emptyState()}
+          <p class="text-base-content/70 text-sm">
+            {estimateRun
+              ? "Aucune donnée nutritionnelle ni de prix n'est disponible pour ces ingrédients."
+              : "Aucune estimation n'a encore été calculée."}
+          </p>
+        {/snippet}
+      </RecipeEstimatesSection>
 
       <!-- Droits d'édition : brouillon local, persisté au save -->
       <RecipeSharingForm

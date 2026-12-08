@@ -335,11 +335,7 @@
     const name = currentEvent?.name ?? "materiel";
     const markdown = eventMaterielStore.exportToMarkdown(name, groupedItems);
     if (!markdown) return;
-    shareOrDownload(
-      markdown,
-      `${getExportSlug()}-materiel.md`,
-      "Matériel exporté en Markdown",
-    );
+    shareOrDownload(markdown, `${getExportSlug()}-materiel.md`);
   }
 
   function handleExportCsv() {
@@ -349,7 +345,6 @@
       csv,
       `${getExportSlug()}-materiel.csv`,
       "text/csv;charset=utf-8",
-      "Matériel exporté en CSV",
     );
   }
 

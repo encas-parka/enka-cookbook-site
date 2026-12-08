@@ -489,7 +489,7 @@
 
     const slug =
       toSlug(loan.eventName || loan.responsibleName || "") || "reservation";
-    shareOrDownload(markdown, `${slug}-retour.md`, "Fiche de retour exportée");
+    shareOrDownload(markdown, `${slug}-retour.md`);
   }
 
   // --- API impérative (l'enveloppe porte les boutons : navbar de la page) ---

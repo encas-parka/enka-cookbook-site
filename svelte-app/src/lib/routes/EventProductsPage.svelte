@@ -129,7 +129,6 @@
     shareOrDownload(
       markdown,
       `${getSlug()}-courses${getExportDateSuffix()}.md`,
-      "Liste de courses exportée en Markdown",
     );
   }
 
@@ -139,7 +138,6 @@
       csv,
       `${getSlug()}-courses${getExportDateSuffix()}.csv`,
       "text/csv;charset=utf-8",
-      "Liste de courses exportée en CSV",
     );
   }
 

@@ -435,11 +435,7 @@
 
   function handleExport() {
     const md = content || "";
-    shareOrDownload(
-      md,
-      `${toSlug(title || storeDoc?.title || "document")}.md`,
-      "Document exporté",
-    );
+    shareOrDownload(md, `${toSlug(title || storeDoc?.title || "document")}.md`);
   }
 
   function goBack(): void {

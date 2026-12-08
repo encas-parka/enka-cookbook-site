@@ -262,11 +262,7 @@
     const slug = toSlug(
       loan.eventName || loan.responsibleName || "reservation",
     );
-    shareOrDownload(
-      markdown,
-      `${slug || "reservation"}-reservation.md`,
-      "Réservation exportée",
-    );
+    shareOrDownload(markdown, `${slug || "reservation"}-reservation.md`);
   }
 </script>
 

@@ -231,7 +231,7 @@
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
-    shareOrDownload(markdown, `${slug}-reservation.md`, "Réservation exportée");
+    shareOrDownload(markdown, `${slug}-reservation.md`);
   }
 </script>
 

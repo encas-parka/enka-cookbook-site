@@ -11,6 +11,12 @@ export const materielTypeLabels: Record<string, string> = {
   hygiene: "Hygiène",
 };
 
+/**
+ * Issue d'un export : partage natif accepté, téléchargement de repli, ou
+ * annulation par l'utilisateur — ce dernier cas ne produit aucun toast.
+ */
+export type ExportOutcome = "shared" | "downloaded" | "cancelled";
+
 export function toSlug(text: string): string {
   return text
     .toLowerCase()
@@ -18,15 +24,32 @@ export function toSlug(text: string): string {
     .replace(/^-|-$/g, "");
 }
 
+/** Annonce l'issue réelle avec le nom du fichier — seule source du toast d'export. */
+function notifyExport(
+  filename: string,
+  outcome: Exclude<ExportOutcome, "cancelled">,
+): void {
+  toastService.success(
+    outcome === "shared"
+      ? `Fichier « ${filename} » partagé`
+      : `Fichier « ${filename} » téléchargé`,
+  );
+}
+
 /**
  * Download or share a file with arbitrary content and MIME type.
+ *
+ * Seul écrivain du toast d'export : le message porte le nom du fichier et
+ * l'issue réelle (partage natif ou téléchargement). Les appelants ne
+ * composent aucun message. Un partage annulé par l'utilisateur ne notifie
+ * rien ; une erreur de partage autre qu'une annulation retombe sur le
+ * téléchargement.
  */
 export async function downloadFile(
   content: string,
   filename: string,
   mimeType: string,
-  successMessage: string,
-): Promise<void> {
+): Promise<ExportOutcome> {
   const file = new File([content], filename, { type: mimeType });
 
   if (navigator.share && navigator.canShare?.({ files: [file] })) {
@@ -35,10 +58,14 @@ export async function downloadFile(
         files: [file],
         title: filename.replace(/\.[^.]+$/, ""),
       });
-      toastService.success(successMessage);
-      return;
+      notifyExport(filename, "shared");
+      return "shared";
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      // `navigator.share` rejette une `DOMException` d'annulation, pas
+      // toujours une `Error` selon l'environnement : le nom porte le contrat.
+      if ((err as { name?: unknown } | null)?.name === "AbortError") {
+        return "cancelled";
+      }
     }
   }
 
@@ -51,7 +78,8 @@ export async function downloadFile(
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
-  toastService.success(successMessage);
+  notifyExport(filename, "downloaded");
+  return "downloaded";
 }
 
 /**
@@ -60,12 +88,6 @@ export async function downloadFile(
 export async function shareOrDownload(
   markdown: string,
   filename: string,
-  successMessage: string,
-): Promise<void> {
-  return downloadFile(
-    markdown,
-    filename,
-    "text/markdown;charset=utf-8",
-    successMessage,
-  );
+): Promise<ExportOutcome> {
+  return downloadFile(markdown, filename, "text/markdown;charset=utf-8");
 }

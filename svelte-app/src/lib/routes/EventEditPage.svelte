@@ -802,7 +802,6 @@
     shareOrDownload(
       lines.join("\n"),
       `${toSlug(eventName || "evenement")}-recettes.md`,
-      "Recettes exportées",
     );
   }
 </script>

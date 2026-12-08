@@ -398,6 +398,32 @@ describe("RecipeDetailPage — partage et export dans la barre", () => {
     );
   });
 
+  it("l'ordre du dock place Partager après Éditer et avant le burger", async () => {
+    const target = mountSvelte(RecipeDetailPage);
+    await mountPage(target);
+    const { bar } = mountDock();
+    if (!bar) throw new Error("Barre d'actions introuvable");
+
+    const container = bar.querySelector(".page-action-dock__actions");
+    if (!container) throw new Error("Conteneur d'actions introuvable");
+    const children = [...container.children];
+
+    const edit = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Éditer",
+    );
+    const share = dockShareButton(container);
+    const overflow = container.querySelector("details.dropdown");
+    if (!edit || !share || !overflow) {
+      throw new Error("Actions du dock incomplètes");
+    }
+
+    // Ordre documenté : [Favori][Version alternative][Éditer][Partager][⋮].
+    expect(children.indexOf(edit)).toBeGreaterThanOrEqual(0);
+    expect(children.indexOf(share)).toBeGreaterThan(children.indexOf(edit));
+    expect(children.indexOf(share)).toBeLessThan(children.indexOf(overflow));
+    expect(children.at(-1)).toBe(overflow);
+  });
+
   it("le burger expose l'export Markdown avant l'impression et l'exécute", async () => {
     const target = mountSvelte(RecipeDetailPage);
     await mountPage(target);

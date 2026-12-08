@@ -30,6 +30,7 @@
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
+  import ExportButton from "$lib/components/ui/ExportButton.svelte";
   import type { ExportEntry } from "$lib/components/ui/export-entry";
   import { reportReadError } from "$lib/utils/report-read-error";
   import { shareLink, shareOrDownload, toSlug } from "$lib/utils/share-utils";
@@ -194,14 +195,14 @@
     });
   }
 
-  const exportEntries: ExportEntry[] = [
-    {
-      id: "markdown",
-      label: "Exporter en Markdown",
-      icon: FileText,
-      onSelect: handleExportRecipe,
-    },
-  ];
+  const markdownExportEntry: ExportEntry = {
+    id: "markdown",
+    label: "Exporter en Markdown",
+    icon: FileText,
+    onSelect: handleExportRecipe,
+  };
+
+  const exportEntries: ExportEntry[] = [markdownExportEntry];
 
   $effect(() => {
     navBarStore.setConfig({
@@ -263,6 +264,13 @@
 {#snippet navActions()}
   {#if globalState.isAuthenticated && recipeDetails}
     <div class="flex items-center gap-4">
+      <!-- Export texte disponible aussi sur desktop ; l'accent plein reste
+           à Imprimer et à Éditer. -->
+      <ExportButton
+        entry={markdownExportEntry}
+        variant="outline"
+        ariaLabel="Exporter la recette en Markdown"
+      />
       <button
         class="btn btn-primary btn-sm max-sm:hidden"
         onclick={() => window.print()}

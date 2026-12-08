@@ -2,7 +2,11 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { navigate } from "$lib/router";
   import { toastService } from "$lib/services/toast.service.svelte";
-  import { changePassword, updateUserName } from "$lib/services/pb-auth";
+  import {
+    changePassword,
+    requestPasswordReset,
+    updateUserName,
+  } from "$lib/services/pb-auth";
   import NotificationPreferencesCard from "$lib/components/account/NotificationPreferencesCard.svelte";
   import AccountDeletionModal from "$lib/components/account/AccountDeletionModal.svelte";
   import { onMount } from "svelte";
@@ -34,6 +38,7 @@
   let newPassword = $state("");
   let confirmPassword = $state("");
   let isUpdatingPassword = $state(false);
+  let isRequestingPasswordReset = $state(false);
 
   // Zone de danger — la modale est montée conditionnellement : un démontage
   // remet la machine à états au début (étape conséquences, audit refetché au
@@ -50,6 +55,13 @@
 
   const hasPasswordChanges = $derived(
     oldPassword !== "" && newPassword !== "" && confirmPassword !== "",
+  );
+
+  // Marqueur porté par la session (`PBAuthUser`), jamais refetché : une
+  // connexion OTP le laisse vrai, un reset confirmé le repasse à faux après
+  // le rafraîchissement de session. La page ne fait que le refléter.
+  const passwordResetRequired = $derived(
+    globalState.user?.passwordResetRequired ?? false,
   );
 
   const passwordError = $derived.by(() => {
@@ -126,12 +138,36 @@
     }
   }
 
+  async function handleRequestPasswordReset() {
+    if (isRequestingPasswordReset) return;
+
+    const email = globalState.user?.email;
+    if (!email) return;
+
+    isRequestingPasswordReset = true;
+
+    try {
+      // Un compte migré n'a pas d'ancien mot de passe : le lien de reset est
+      // la seule voie pour en définir un. Aucune écriture n'est faite ici.
+      await toastService.track(requestPasswordReset(email), {
+        loading: "Envoi du lien de définition...",
+        success: "Si un compte existe, un email vient de partir.",
+      });
+    } catch (error) {
+      console.error(
+        "[UserPage] Erreur lors de l'envoi du lien de définition:",
+        error,
+      );
+    } finally {
+      isRequestingPasswordReset = false;
+    }
+  }
+
   function handleBack() {
     navigate("/dashboard");
   }
 </script>
 
-<!-- TODO : ajouter un lien de reinitialisation du mot de passe -->
 <div class="container mx-auto max-w-6xl space-y-6 p-4">
   <!-- Header -->
   <div class="mb-6 flex items-center gap-4">
@@ -187,78 +223,108 @@
   <!-- Section 2 : Mot de passe -->
   <section class="card bg-base-100 shadow-xl">
     <div class="card-body">
-      <h2 class="card-title mb-4 flex items-center gap-2">
-        <Lock class="size-5" />
-        Modifier le mot de passe
-      </h2>
+      {#if passwordResetRequired}
+        <h2 class="card-title mb-4 flex items-center gap-2">
+          <Key class="size-5" />
+          Définir un mot de passe
+        </h2>
 
-      <form onsubmit={handleUpdatePassword}>
-        <fieldset class="fieldset mb-4">
-          <legend class="fieldset-legend">Ancien mot de passe</legend>
-          <label class="input flex items-center gap-2">
-            <Key class="h-4 w-4 opacity-50" />
-            <input
-              type="password"
-              bind:value={oldPassword}
-              placeholder="Entrez votre ancien mot de passe"
-              required
-              disabled={isUpdatingPassword}
-            />
-          </label>
-        </fieldset>
-
-        <fieldset class="fieldset mb-4">
-          <legend class="fieldset-legend">Nouveau mot de passe</legend>
-          <label class="input flex items-center gap-2">
-            <Lock class="h-4 w-4 opacity-50" />
-            <input
-              type="password"
-              bind:value={newPassword}
-              placeholder="Nouveau mot de passe (min. 8 caractères)"
-              required
-              disabled={isUpdatingPassword}
-            />
-          </label>
-        </fieldset>
-
-        <fieldset class="fieldset mb-4">
-          <legend class="fieldset-legend"
-            >Confirmer le nouveau mot de passe</legend
-          >
-          <label class="input flex items-center gap-2">
-            <Lock class="h-4 w-4 opacity-50" />
-            <input
-              type="password"
-              bind:value={confirmPassword}
-              placeholder="Confirmez le nouveau mot de passe"
-              required
-              disabled={isUpdatingPassword}
-            />
-          </label>
-          {#if passwordError && confirmPassword !== ""}
-            <div class="label text-error">
-              <span class="label-text-alt">{passwordError}</span>
-            </div>
-          {/if}
-        </fieldset>
+        <p class="mb-4 text-sm">
+          Définir un mot de passe est optionnel : vous pouvez continuer à vous
+          connecter par code. Nous vous envoyons un lien par email pour le
+          choisir.
+        </p>
 
         <div class="card-actions justify-end">
           <button
-            type="submit"
+            type="button"
             class="btn btn-primary"
-            disabled={!hasPasswordChanges ||
-              isUpdatingPassword ||
-              !!passwordError}
+            data-action="request-password-reset"
+            disabled={isRequestingPasswordReset}
+            onclick={handleRequestPasswordReset}
           >
-            {#if isUpdatingPassword}
+            {#if isRequestingPasswordReset}
               <span class="loading loading-sm loading-spinner"></span>
             {:else}
-              <Save class="size-4" />
+              <Key class="size-4" />
             {/if}
-            Mettre à jour
+            Recevoir un lien
           </button>
         </div>
-      </form>
+      {:else}
+        <h2 class="card-title mb-4 flex items-center gap-2">
+          <Lock class="size-5" />
+          Modifier le mot de passe
+        </h2>
+
+        <form onsubmit={handleUpdatePassword} data-section="password-change">
+          <fieldset class="fieldset mb-4">
+            <legend class="fieldset-legend">Ancien mot de passe</legend>
+            <label class="input flex items-center gap-2">
+              <Key class="h-4 w-4 opacity-50" />
+              <input
+                type="password"
+                bind:value={oldPassword}
+                placeholder="Entrez votre ancien mot de passe"
+                required
+                disabled={isUpdatingPassword}
+              />
+            </label>
+          </fieldset>
+
+          <fieldset class="fieldset mb-4">
+            <legend class="fieldset-legend">Nouveau mot de passe</legend>
+            <label class="input flex items-center gap-2">
+              <Lock class="h-4 w-4 opacity-50" />
+              <input
+                type="password"
+                bind:value={newPassword}
+                placeholder="Nouveau mot de passe (min. 8 caractères)"
+                required
+                disabled={isUpdatingPassword}
+              />
+            </label>
+          </fieldset>
+
+          <fieldset class="fieldset mb-4">
+            <legend class="fieldset-legend"
+              >Confirmer le nouveau mot de passe</legend
+            >
+            <label class="input flex items-center gap-2">
+              <Lock class="h-4 w-4 opacity-50" />
+              <input
+                type="password"
+                bind:value={confirmPassword}
+                placeholder="Confirmez le nouveau mot de passe"
+                required
+                disabled={isUpdatingPassword}
+              />
+            </label>
+            {#if passwordError && confirmPassword !== ""}
+              <div class="label text-error">
+                <span class="label-text-alt">{passwordError}</span>
+              </div>
+            {/if}
+          </fieldset>
+
+          <div class="card-actions justify-end">
+            <button
+              type="submit"
+              class="btn btn-primary"
+              disabled={!hasPasswordChanges ||
+                isUpdatingPassword ||
+                !!passwordError}
+            >
+              {#if isUpdatingPassword}
+                <span class="loading loading-sm loading-spinner"></span>
+              {:else}
+                <Save class="size-4" />
+              {/if}
+              Mettre à jour
+            </button>
+          </div>
+        </form>
+      {/if}
     </div>
   </section>
 

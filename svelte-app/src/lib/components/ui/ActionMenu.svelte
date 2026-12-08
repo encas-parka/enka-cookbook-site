@@ -16,6 +16,11 @@
     /** Ancrage du menu sous le déclencheur. */
     align?: "start" | "center" | "end";
     /**
+     * Côté du tooltip du déclencheur icône seule : `top` dans la barre basse,
+     * `bottom` dans le header. `left` reste le défaut hors chrome.
+     */
+    tooltipPlacement?: "top" | "bottom" | "left";
+    /**
      * `trigger` : le menu, en top layer, est positionné au déclencheur
      * (`align`, au-dessus, clamp/flip viewport) au lieu de l'ancrage relatif
      * du `<details>`. Le burger de dock garde son ancrage bord droit.
@@ -34,6 +39,7 @@
     triggerClass = "btn btn-ghost btn-sm",
     menuClass = "w-52",
     align = "end",
+    tooltipPlacement = "left",
     anchor = "default",
     trigger,
     triggerAttrs = {},
@@ -87,7 +93,9 @@
 >
   <summary
     {...triggerAttrs}
-    class="{triggerClass} list-none {label ? 'tooltip tooltip-left' : ''}"
+    class="{triggerClass} list-none {label
+      ? `tooltip tooltip-${tooltipPlacement}`
+      : ''}"
     aria-label={label}
     data-tip={label}
   >

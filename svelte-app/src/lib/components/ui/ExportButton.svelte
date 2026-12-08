@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
   import type { ExportEntry } from "./export-entry";
 
   /**
@@ -6,10 +7,12 @@
    * `outline` dans le dock — l'accent plein reste réservé au CTA de la page.
    *
    * `dockIcon` pose `data-dock-icon` : la barre mobile masque le libellé et
-   * garde le nom accessible porté par `ariaLabel`.
+   * le nom accessible reste porté par `ariaLabel` ; le tooltip s'affiche
+   * au-dessus (`top`).
    *
    * `iconOnly` rend un cercle d'icône seule hors barre (header compact) : le
-   * libellé quitte le DOM et `aria-label` + `title` natif portent le nom.
+   * libellé quitte le DOM, `aria-label` porte le nom et le tooltip s'affiche
+   * en dessous (`bottom`). Pas de `title` natif en double.
    */
   interface Props {
     entry: ExportEntry;
@@ -17,7 +20,7 @@
     /** Nom accessible ; requis quand la barre masque le libellé. */
     ariaLabel?: string;
     dockIcon?: boolean;
-    /** Cercle icône seule : libellé masqué, nom par `ariaLabel`/`title`. */
+    /** Cercle icône seule : libellé masqué, nom par `ariaLabel`. */
     iconOnly?: boolean;
     disabled?: boolean;
   }
@@ -41,9 +44,10 @@
   class="btn btn-{variant} btn-sm"
   class:btn-circle={iconOnly}
   onclick={entry.onSelect}
-  aria-label={iconOnly ? name : ariaLabel}
-  title={iconOnly ? name : undefined}
+  aria-label={iconOnly || dockIcon ? name : ariaLabel}
   data-dock-icon={dockIcon ? "" : undefined}
+  {@attach (iconOnly || dockIcon) &&
+    tooltip({ text: name, placement: iconOnly ? "bottom" : "top" })}
   {disabled}
 >
   <Icon size={18} />

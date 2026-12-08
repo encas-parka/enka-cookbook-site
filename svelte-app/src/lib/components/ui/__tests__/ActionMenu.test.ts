@@ -45,6 +45,28 @@ describe("ActionMenu", () => {
     expect(target.querySelector('[data-action="test"]')).not.toBeNull();
   });
 
+  it("place le tooltip du déclencheur : left par défaut, top/bottom selon le chrome", () => {
+    const byDefault = mountMenu();
+    expect(
+      byDefault.querySelector("summary")?.classList.contains("tooltip-left"),
+    ).toBe(true);
+    cleanupSvelte();
+
+    const dock = mountMenu({ tooltipPlacement: "top" });
+    expect(
+      dock.querySelector("summary")?.classList.contains("tooltip-top"),
+    ).toBe(true);
+    expect(dock.querySelector("summary")?.getAttribute("data-tip")).toBe(
+      "Plus d'actions",
+    );
+    cleanupSvelte();
+
+    const header = mountMenu({ tooltipPlacement: "bottom" });
+    expect(
+      header.querySelector("summary")?.classList.contains("tooltip-bottom"),
+    ).toBe(true);
+  });
+
   it("ferme sur un clic extérieur", () => {
     const target = mountMenu();
     const details = openMenu(target);

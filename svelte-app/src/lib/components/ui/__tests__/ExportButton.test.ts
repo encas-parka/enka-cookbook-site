@@ -46,6 +46,8 @@ describe("ExportButton", () => {
     expect(el.getAttribute("aria-label")).toBe("Exporter le document");
     expect(el.hasAttribute("title")).toBe(false);
     expect(el.hasAttribute("data-dock-icon")).toBe(false);
+    // Libellé visible : pas de tooltip redondant.
+    expect(el.hasAttribute("data-tip")).toBe(false);
   });
 
   it("outline + dockIcon : variante du dock et marqueur d'icône", () => {
@@ -63,11 +65,17 @@ describe("ExportButton", () => {
     expect(el.getAttribute("aria-label")).toBe(
       "Exporter la réservation en Markdown",
     );
-    // Le libellé reste dans le DOM : la barre le masque en CSS.
+    // Le libellé reste dans le DOM : la barre le masque en CSS. Le tooltip de
+    // barre pointe vers le haut, sans `title` natif.
     expect(el.textContent?.trim()).toBe("Exporter");
+    expect(el.getAttribute("data-tip")).toBe(
+      "Exporter la réservation en Markdown",
+    );
+    expect(el.classList.contains("tooltip-top")).toBe(true);
+    expect(el.hasAttribute("title")).toBe(false);
   });
 
-  it("iconOnly : cercle outline, libellé hors du DOM, nom par aria-label et title", () => {
+  it("iconOnly : cercle outline, libellé hors du DOM, nom par aria-label et tooltip bas", () => {
     const target = mountSvelte(ExportButton, {
       entry: makeEntry(),
       variant: "outline",
@@ -82,10 +90,13 @@ describe("ExportButton", () => {
     expect(el.getAttribute("aria-label")).toBe(
       "Exporter la recette en Markdown",
     );
-    expect(el.getAttribute("title")).toBe("Exporter la recette en Markdown");
+    expect(el.getAttribute("data-tip")).toBe("Exporter la recette en Markdown");
+    expect(el.classList.contains("tooltip-bottom")).toBe(true);
+    // Un seul tooltip à l'écran : pas de `title` natif en double.
+    expect(el.hasAttribute("title")).toBe(false);
   });
 
-  it("iconOnly sans ariaLabel : le libellé d'entrée porte le nom et le title", () => {
+  it("iconOnly sans ariaLabel : le libellé d'entrée porte le nom et le tooltip", () => {
     const target = mountSvelte(ExportButton, {
       entry: makeEntry(),
       iconOnly: true,
@@ -93,7 +104,8 @@ describe("ExportButton", () => {
     const el = button(target);
 
     expect(el.getAttribute("aria-label")).toBe("Exporter");
-    expect(el.getAttribute("title")).toBe("Exporter");
+    expect(el.getAttribute("data-tip")).toBe("Exporter");
+    expect(el.hasAttribute("title")).toBe(false);
   });
 
   it("disabled désactive le bouton", () => {

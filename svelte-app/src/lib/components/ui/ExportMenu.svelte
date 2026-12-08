@@ -24,6 +24,8 @@
     label?: string;
     triggerClass?: string;
     menuClass?: string;
+    /** Côté du tooltip du déclencheur icône seule (voir `ActionMenu`). */
+    tooltipPlacement?: "top" | "bottom" | "left";
     triggerAttrs?: Record<string, string>;
     /** Déclencheur personnalisé ; sans lui, icône + « Exporter » si `label` est absent. */
     trigger?: Snippet;
@@ -36,6 +38,7 @@
     label,
     triggerClass,
     menuClass,
+    tooltipPlacement,
     triggerAttrs,
     trigger,
     extra,
@@ -51,6 +54,7 @@
   {label}
   {triggerClass}
   {menuClass}
+  {tooltipPlacement}
   {triggerAttrs}
   trigger={trigger ?? (label ? undefined : defaultTrigger)}
 >

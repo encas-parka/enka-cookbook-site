@@ -11,8 +11,14 @@
    * la même ancre pendant un chargement sans cache ; une seule moitié prend
    * toute la largeur quand l'autre manque ; erreur sans cache → alerte
    * discrète. Le tout est masqué à l'impression.
+   *
+   * La section ne décide pas seule de son cycle de vie : la page fournit
+   * l'action d'en-tête (`headerAction`) et, si elle veut garder la section
+   * montée sans données, un état vide (`emptyState`) ; elle marque aussi la
+   * péremption (`stale`), qui atténue les chiffres sans masquer l'aide.
    */
   import { Scale } from "@lucide/svelte";
+  import type { Snippet } from "svelte";
   import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
   import { ANCHOR_SCROLL_MARGIN_PX } from "$lib/recipes/recipe-anchors";
   import type {
@@ -36,6 +42,15 @@
     onRetry?: () => void;
     /** Couverts courants : le coût total est établi pour ce nombre. */
     servings: number;
+    /** Action de l'en-tête, à droite (bouton de génération de l'éditeur). */
+    headerAction?: Snippet;
+    /** Contenu de remplacement quand il n'y a rien à montrer ; fourni, la
+     *  section reste montée au lieu de disparaître. */
+    emptyState?: Snippet;
+    /** Estimation périmée : les chiffres restent lisibles mais atténués. */
+    stale?: boolean;
+    /** Remplace la phrase d'en-tête par défaut. */
+    description?: string;
   }
 
   let {
@@ -48,6 +63,10 @@
     totals,
     onRetry,
     servings,
+    headerAction,
+    emptyState,
+    stale = false,
+    description,
   }: Props = $props();
 
   const hasNutrition = $derived(nutrition !== null);
@@ -66,8 +85,14 @@
       ? (nutritionError && !hasNutrition) || (priceError && !hasPrice)
       : !loading && hasError,
   );
-  /** Rien à dire : ni donnée, ni chargement, ni erreur. */
-  const hidden = $derived(!hasData && !loading && !hasError);
+  const descriptionText = $derived(
+    description ??
+      "Ordres de grandeur calculés à partir des ingrédients, pas des valeurs exactes.",
+  );
+  /** Rien à dire : ni donnée, ni chargement, ni erreur, ni état vide fourni. */
+  const hidden = $derived(!hasData && !loading && !hasError && !emptyState);
+  /** État vide rendu à la place des volets. */
+  const showEmpty = $derived(!hasData && !loading && !hasError && !!emptyState);
 </script>
 
 {#if !hidden}
@@ -81,28 +106,40 @@
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div class="min-w-0">
         <h3
-          class="text-primary flex items-center gap-2 text-base font-semibold"
+          class="text-primary flex flex-wrap items-center gap-2 text-base font-semibold"
         >
           <Scale class="size-4 shrink-0" aria-hidden="true" /> Nutrition et coût
+          {#if stale}
+            <span
+              class="badge badge-warning badge-sm"
+              data-role="estimates-stale">À recalculer</span
+            >
+          {/if}
         </h3>
         <p class="text-base-content/70 mt-1 text-sm">
-          Ordres de grandeur calculés à partir des ingrédients, pas des valeurs
-          exactes.
+          {descriptionText}
         </p>
       </div>
-      {#if refreshing && hasData}
-        <span
-          class="text-base-content/60 inline-flex items-center gap-1 text-xs"
-          data-role="estimates-refreshing"
-        >
-          <span class="loading loading-xs loading-spinner" aria-hidden="true"
-          ></span>
-          Actualisation…
-        </span>
-      {/if}
+      <div class="flex items-center gap-2">
+        {#if refreshing && hasData}
+          <span
+            class="text-base-content/60 inline-flex items-center gap-1 text-xs"
+            data-role="estimates-refreshing"
+          >
+            <span class="loading loading-xs loading-spinner" aria-hidden="true"
+            ></span>
+            Actualisation…
+          </span>
+        {/if}
+        {@render headerAction?.()}
+      </div>
     </header>
 
-    {#if showSkeleton}
+    {#if showEmpty}
+      <div class="mt-3" data-role="estimates-empty">
+        {@render emptyState?.()}
+      </div>
+    {:else if showSkeleton}
       <div
         class="mt-4 grid gap-4 md:grid-cols-2"
         data-role="estimates-section-skeleton"
@@ -146,6 +183,8 @@
           class="mt-4 grid gap-6 {hasNutrition && hasPrice
             ? 'md:grid-cols-2'
             : ''}"
+          class:opacity-60={stale}
+          data-stale={stale ? "true" : "false"}
           data-role="estimates-halves"
         >
           {#if nutrition}

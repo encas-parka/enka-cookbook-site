@@ -19,7 +19,7 @@
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { flushSync } from "svelte";
+import { createRawSnippet, flushSync, type Snippet } from "svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import type {
   CostTotalsByQuality,
@@ -126,6 +126,10 @@ interface SectionProps {
   totals: CostTotalsByQuality | null;
   onRetry?: () => void;
   servings: number;
+  headerAction?: Snippet;
+  emptyState?: Snippet;
+  stale?: boolean;
+  description?: string;
 }
 
 function mountSection(overrides: Partial<SectionProps> = {}): HTMLElement {
@@ -554,6 +558,92 @@ describe("RecipeEstimatesSection — volet coût", () => {
 
     expect(text(target.querySelector("[data-role='price-attribution']"))).toBe(
       "Prix estimés à partir d'Open Prices (ODbL), snapshot du 12/11/2025 — France, EUR.",
+    );
+  });
+});
+
+describe("RecipeEstimatesSection — cycle de vie délégué", () => {
+  it("emptyState fourni sans données : section montée, état vide, aucun squelette", () => {
+    const emptyState = createRawSnippet(() => ({
+      render: () => '<p data-testid="empty-hint">Aucune estimation.</p>',
+    }));
+    const target = mountSection({
+      nutrition: null,
+      price: null,
+      totals: null,
+      emptyState,
+    });
+
+    expect(target.querySelector("#recipe-estimates")).not.toBeNull();
+    const empty = target.querySelector("[data-role='estimates-empty']");
+    expect(empty).not.toBeNull();
+    expect(text(empty)).toBe("Aucune estimation.");
+    expect(target.querySelector("[data-testid='empty-hint']")).not.toBeNull();
+    expect(
+      target.querySelector("[data-role='estimates-section-skeleton']"),
+    ).toBeNull();
+  });
+
+  it("headerAction fourni : rendu dans l'en-tête, à côté des volets", () => {
+    const headerAction = createRawSnippet(() => ({
+      render: () =>
+        '<button data-testid="generate">Générer l’estimation</button>',
+    }));
+    const target = mountSection({ headerAction });
+
+    const action = target.querySelector("[data-testid='generate']");
+    expect(action).not.toBeNull();
+    expect(target.querySelector("header")!.contains(action)).toBe(true);
+    expect(
+      target.querySelector("[data-role='estimates-halves']"),
+    ).not.toBeNull();
+  });
+
+  it("stale : badge, grille atténuée, aide méthode non atténuée", () => {
+    const target = mountSection({ stale: true });
+
+    expect(
+      target.querySelector("[data-role='estimates-stale']"),
+    ).not.toBeNull();
+    const halves = target.querySelector(
+      "[data-role='estimates-halves']",
+    ) as HTMLElement;
+    expect(halves.classList.contains("opacity-60")).toBe(true);
+    expect(halves.dataset.stale).toBe("true");
+
+    // L'aide méthode reste à pleine opacité : elle vit hors de la grille.
+    const helpButton = Array.from(target.querySelectorAll("button")).find(
+      (node) => text(node).includes("Méthode, sources et limites"),
+    );
+    expect(helpButton).toBeTruthy();
+    expect(helpButton!.closest("[data-role='estimates-halves']")).toBeNull();
+  });
+
+  it("stale absent : pas de badge, data-stale à false", () => {
+    const target = mountSection({});
+
+    expect(target.querySelector("[data-role='estimates-stale']")).toBeNull();
+    const halves = target.querySelector(
+      "[data-role='estimates-halves']",
+    ) as HTMLElement;
+    expect(halves.dataset.stale).toBe("false");
+    expect(halves.classList.contains("opacity-60")).toBe(false);
+  });
+
+  it("description fournie remplace la phrase par défaut", () => {
+    const custom = "Estimations calculées à la demande.";
+    const target = mountSection({ description: custom });
+
+    const rendered = text(target);
+    expect(rendered).toContain(custom);
+    expect(rendered).not.toContain("Ordres de grandeur calculés");
+  });
+
+  it("sans description : la phrase par défaut reste affichée", () => {
+    const target = mountSection({});
+
+    expect(text(target)).toContain(
+      "Ordres de grandeur calculés à partir des ingrédients, pas des valeurs exactes.",
     );
   });
 });

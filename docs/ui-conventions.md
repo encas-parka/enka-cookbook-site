@@ -370,16 +370,17 @@ Un composant, posé au-dessus du titre de la page :
   action dans les deux surfaces ; seul le variant change. Dans la barre,
   l'accent plein reste au CTA (Enregistrer, Créer, Valider…) : l'export y est
   `outline`, donc plus de double `primary` export + enregistrement. Le header
-  garde l'export en `primary` (décision produit du run), même lorsqu'il
-  cohabite avec le CTA d'enregistrement : l'accent unique est une règle de
-  barre. Les pages d'édition composent leurs deux surfaces par un snippet
-  commun `pageActions(variant)`, le variant est le seul écart.
-- **Feedback et libellés d'export.** `downloadFile` (fichier), `shareLink` et
-  `copyLink` (lien) sont les seuls écrivains de leur toast : pour un fichier, le
-  message porte le nom et l'issue réelle (`Fichier « <nom> » partagé` /
-  `téléchargé`) ; une annulation n'affiche rien dans les deux cas. Pour un lien,
-  `shareLink` ne notifie qu'au repli de copie, `copyLink` annonce la copie ou son
-  échec. Les appelants ne composent aucun message. Libellés : menu du header
+  garde l'export en `primary` **quand il est l'action principale de la barre** ;
+  quand il porte déjà des actions pleines (fiche recette : Imprimer, Éditer),
+  l'export y passe en `outline` pour ne pas ajouter un accent. Les pages
+  d'édition composent leurs deux surfaces par un snippet commun
+  `pageActions(variant)`, le variant est le seul écart.
+- **Feedback et libellés d'export.** `downloadFile` est le seul écrivain du
+  toast de fichier : le message porte le nom et l'issue réelle (`Fichier
+  « <nom> » partagé` / `téléchargé`) ; une annulation n'affiche rien. Pour un
+  lien, `copyLink` est la source unique du toast de copie (succès ou échec),
+  utilisée par le bouton Copier et par le repli de `shareLink` ; la feuille
+  native, elle, ne notifie pas. Les appelants ne composent aucun message. Libellés : menu du header
   `Texte (Markdown)` / `CSV (Excel)` ; menu de la barre `Exporter en Markdown`
   / `Exporter en CSV (Excel)` — préfixé, le menu y cohabite avec « Imprimer »
   et les ajouts.
@@ -531,8 +532,10 @@ visible par surface. Le bouton conserve `data-role="favorite-toggle"`,
 l'ordre est `[Favori] [Version alternative] [Éditer] [Partager] [⋮]` : le favori
 en tête, le partage du lien neutre en carré icône après Éditer, l'export
 Markdown puis l'impression dans l'overflow en dernier (donc au bord droit),
-« Version alternative » et « Éditer » libellés ; le header desktop conserve ses
-trois boutons d'origine (Imprimer, Version alternative, Éditer).
+« Version alternative » et « Éditer » libellés. Le header desktop expose
+**Exporter** (`outline`), **Imprimer**, **Version alternative** et **Éditer** :
+l'export n'est pas réservé au mobile ; le partage du lien, lui, reste dans la
+barre mobile (décision produit).
 
 **Jeton `--dock-h`.** Offset d'exécution, pas un token de thème : déclaré dans
 le `:root` hors `@layer` d'[`app.css`](../svelte-app/src/app.css), `0px` par
@@ -762,8 +765,9 @@ retiré le 22-11 : la prop est requise, chaque appel choisit `bg-base-100`
 
 - `btn-soft` : uniquement sur `base-100`.
 - `btn-outline` / `btn` plein : partout ailleurs.
-- Un seul CTA plein par zone ; les actions secondaires restent `ghost` ou
-  `link`.
+- Un seul CTA plein par zone de barre ; les actions secondaires restent
+  `ghost`, `link` ou `outline` (un export ajouté à un header déjà chargé prend
+  `outline`, voir § Actions navbar).
 
 ### Menus d'actions
 

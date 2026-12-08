@@ -25,9 +25,9 @@ Maintenance: mettre à jour quand un harnais, un gate ou un piège mesuré chang
 
 ## Quand lancer quelle suite
 
-La complète coûte ~165 s (284 fichiers, 2 498 tests) dont **9 % seulement
+La complète coûte ~183 s (293 fichiers, 2 569 tests) dont **9 % seulement
 d'exécution** : import 38 %, transform 30 %, environnement jsdom 21 %. Le coût
-fixe par fichier domine (5 106 modules évalués ~113 fois chacun, un registre
+fixe par fichier domine (5 123 modules évalués ~116 fois chacun, un registre
 neuf par fichier sous isolation). Le choix se fait donc au **rayon d'impact**.
 Commandes depuis `svelte-app/`.
 

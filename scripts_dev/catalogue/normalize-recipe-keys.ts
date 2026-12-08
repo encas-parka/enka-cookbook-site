@@ -6,8 +6,7 @@
  * Contexte : les recettes importées depuis Hugo portent encore la clé `uuid`
  * (le frontmatter Hugo nommait ainsi la ref catalogue). L'app lit `ref || uuid`
  * (parseRecipeIngredient), mais la procédure de maintenance (fusion de refs)
- * exige une seule clé. Cf. .scratch/tracker/26-11-24_catalogue-cleanup-gaps/
- * procedure.md §4.
+ * exige une seule clé.
  *
  * Usage :
  *   bun run scripts_dev/catalogue/normalize-recipe-keys.ts            # dry-run

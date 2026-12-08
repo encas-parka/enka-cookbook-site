@@ -1,8 +1,7 @@
 /**
  * T03 probe — loan ↔ event_materiel write paths against a live PB dev instance.
  *
- * Reproduces the click-through 400 (ticket `03-loan-event-materiel-sync`) at the
- * HTTP seam: authenticates a regular user, inspects the live rules of
+ * Reproduces the click-through 400 at the HTTP seam: authenticates a regular user, inspects the live rules of
  * event_materiel and materiel_loan, computes the user's rule coverage on a
  * target event (teams.members / guestUsers / createdBy), then replays the exact
  * writes the SPA performs in CreateLoanModal → MaterielStore.createLoan →

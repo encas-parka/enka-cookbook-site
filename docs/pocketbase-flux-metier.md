@@ -138,8 +138,7 @@ déduplication du catalogue, qui est une autre opération (cf. ci-dessus).
   (race read-modify-save assumée, débordement d'une unité possible) ;
   expiresAt vérifié côté hook, pas dans les règles.
 - **Hooks JSVM actifs** : la liste de référence est le tableau de
-  § [Hooks et routes serveur](#hooks-et-routes-serveur) — elle dérive au fil
-  des tickets et n'est pas dupliquée ici. Les cascades delete de `share_links`
+  § [Hooks et routes serveur](#hooks-et-routes-serveur) — elle évolue et n'est pas dupliquée ici. Les cascades delete de `share_links`
   (`cascade-delete-event`, `cascade-delete-teams`) sont la raison du composite
   `(target_id, link_type)`.
 
@@ -385,7 +384,7 @@ filtre de `#removeItemsAndUpdateLoans`. Supprimer un matériel ou un prêt ne d�
 plus des projections passées (le hook de suppression du matériel n'a plus de
 projection à détacher).
 
-**Écriture (ticket 20)** : le prêt et sa projection partent dans un seul lot
+**Écriture** : le prêt et sa projection partent dans un seul lot
 transactionnel. Les lignes créées portent un id dérivé stable de
 `(prêt, matériel, rôle)` — un rejeu réécrit la même ligne. Un header auto-créé
 par un prêt porte `loanId` (provenance de projection) ; un header partagé ou
@@ -473,7 +472,7 @@ suppressions avant de refuser).
 ## Collection `deletions` (tombstones)
 
 Collection technique alimentée exclusivement par les hooks serveur
-`onRecordAfterDeleteSuccess` (`pocketbase/pb_hooks/tombstones.pb.js`, ticket 11,
+`onRecordAfterDeleteSuccess` (`pocketbase/pb_hooks/tombstones.pb.js`,
 ADR 0006). Chaque hard delete d'une collection suivie émet une tombstone ; le
 canal client (`svelte-app/src/lib/db-sync/deletions-channel.ts`) la draine pour
 purger la row locale correspondante. La table locale `db.deletions` (Dexie)

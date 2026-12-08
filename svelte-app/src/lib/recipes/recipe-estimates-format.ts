@@ -2,8 +2,7 @@
  * Formatage français des estimations « nutrition et coût » d'une recette.
  *
  * Module de présentation pur : aucune dépendance store, service, Dexie ou
- * réseau. Les règles viennent de la spec (`.scratch/tracker/
- * 26-11-25_nutrition-cout-recette/spec.md`) :
+ * réseau. Les règles de formatage :
  *
  * - **Énergie** : arrondie au multiple de 5 kcal. Un total partiel (un
  *   ingrédient inclus a `null`) est un plancher : on arrondit alors vers le

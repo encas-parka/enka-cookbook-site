@@ -1,6 +1,6 @@
 /**
  * T06 probe — RSVP invitation visibility for a KNOWN invitee, against a live
- * PB dev instance (ticket `06-rsvp-invitee-visibility`).
+ * PB dev instance.
  *
  * Reproduces the click-through failure at the HTTP seam with a controlled
  * two-user setup built and torn down by the probe itself:

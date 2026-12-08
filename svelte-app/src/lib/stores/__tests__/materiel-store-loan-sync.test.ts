@@ -3,7 +3,7 @@
  */
 
 /**
- * MaterielStore — write paths loan ↔ event_materiel (tickets 03 et 20).
+ * MaterielStore — write paths loan ↔ event_materiel.
  *
  * Seam : vrai store + vrai pb-sync + transport PB factice (sans réseau),
  * fake-indexeddb pour le vrai Dexie. Même machinerie que

@@ -35,7 +35,7 @@
  * - a batch executes every sub-request against shadow copies of the touched
  *   collections and commits only when ALL of them succeed: one failing
  *   sub-request (404, validation, injected) leaves the server untouched —
- *   this is the atomicity the write-path tickets assert
+ *   this is the atomicity the write paths assert
  * - `failNextBatch()` / `failBatchAt()` inject that failure deterministically
  *   (one queued failure consumed per `send()`, zero-based indices) and answer
  *   the real wire envelope: `400 "Batch transaction failed."` with the inner

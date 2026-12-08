@@ -1,7 +1,7 @@
 /**
  * T02 probe — products update path against a live PB dev instance.
  *
- * Confirms (ticket `02-product-update-upsert`) that the update rule covers the
+ * Confirms that the update rule covers the
  * event creator — T01's migration `1791700000` already extended all 5 rules of
  * products/purchases, so NO new migration is expected; this probe pins the
  * verdict at the HTTP seam before/after the client fix:

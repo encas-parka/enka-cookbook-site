@@ -56,7 +56,7 @@ export interface RecipeFormState extends Omit<
   versionLabel: string | null;
   /** Events liés portant le droit d'écriture (P1 : création contextualisée). */
   eventIds: string[] | null;
-  /** Métadonnées de fork, posées par le flux de fork (tickets 03-05). */
+  /** Métadonnées de fork, posées par le flux de fork. */
   forkReason: RecettesForkReason | null;
   forkSubReasons: RecipesForkSubReasonsOptions[] | null;
   manuallyAddedVariants: RecipeIndexEntry[];

@@ -580,47 +580,44 @@
         </div>
       {/if}
 
-      <div class="mt-8 grid gap-6 lg:grid-cols-5">
-        <!-- Colonne contenu : variantes, avis, alternatives -->
-        <div class="space-y-8 lg:col-span-3">
-          {#if recipeId}
-            <div
-              id="recipe-variants"
-              class="print:hidden"
-              style="scroll-margin-top: {ANCHOR_SCROLL_MARGIN_PX}px"
-            >
-              <RecipeVariants
-                {recipeId}
-                onCountChange={(count) => (variantCount = count)}
-              />
-            </div>
-          {/if}
-
-          <!-- Avis et notes (masqués à l'impression) -->
+      <div class="mt-8 space-y-8">
+        {#if recipeId}
           <div
-            id="recipe-reviews"
+            id="recipe-variants"
+            class="print:hidden"
             style="scroll-margin-top: {ANCHOR_SCROLL_MARGIN_PX}px"
           >
-            <RecipeReviewsSection
-              recipeId={recipeDetails.id}
-              recipeAuthorId={recipeDetails.createdBy}
+            <RecipeVariants
+              {recipeId}
+              onCountChange={(count) => (variantCount = count)}
             />
           </div>
+        {/if}
 
-          <!-- Préparations alternatives (prepAlt → recettes liées) -->
-          <RecipeAlternatives
-            alternatives={(recipeDetails.prepAlt ?? []).map((id) => ({
-              recetteAlt: id,
-            }))}
-            recipesIndex={recipesIndexMap}
+        <!-- Avis et notes (masqués à l'impression) -->
+        <div
+          id="recipe-reviews"
+          style="scroll-margin-top: {ANCHOR_SCROLL_MARGIN_PX}px"
+        >
+          <RecipeReviewsSection
+            recipeId={recipeDetails.id}
+            recipeAuthorId={recipeDetails.createdBy}
           />
         </div>
 
-        <!-- Colonne gouvernance : partage, historique, ajout à un événement -->
+        <!-- Préparations alternatives (prepAlt → recettes liées) -->
+        <RecipeAlternatives
+          alternatives={(recipeDetails.prepAlt ?? []).map((id) => ({
+            recetteAlt: id,
+          }))}
+          recipesIndex={recipesIndexMap}
+        />
+
+        <!-- Gouvernance : partage, historique, ajout à un événement, en dernier -->
         {#if globalState.isAuthenticated}
           <div
             id="recipe-sharing"
-            class="space-y-6 lg:col-span-2 print:hidden"
+            class="print:hidden"
             style="scroll-margin-top: {ANCHOR_SCROLL_MARGIN_PX}px"
           >
             <RecipeSharingSummary

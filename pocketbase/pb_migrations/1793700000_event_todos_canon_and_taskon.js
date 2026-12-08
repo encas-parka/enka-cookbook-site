@@ -8,7 +8,7 @@
 //    membre OU invité OU créateur de l'event. La « création d'un organisateur
 //    non membre » documentée pour event_materiel s'appliquait aussi ici
 //    (probe sqlite 07-15 : 5 règles strictement identiques, sans clause
-//    createdBy). L'asymétrie create/update supposée du ticket est réfutée.
+//    createdBy). L'asymétrie create/update supposée est réfutée.
 // 2. taskOn : le type JSON `EventTodo.taskOn` est un enum conceptuel
 //    ("beforeEvent" | "onEvent" | "afterEvent"), pas une date. La collection
 //    le déclarait en `date` ; le transform script forçait null. Bascule en

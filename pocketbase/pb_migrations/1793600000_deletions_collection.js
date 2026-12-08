@@ -1,6 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// Collection tombstone `deletions` (ticket 11, ADR 0006, spec §8.1).
+// Collection tombstone `deletions` (ADR 0006).
 // Post-commit tombstones : chaque delete insère une ligne ici ; le canal
 // client `deletions` purge la ligne cible localement. La logique de grant
 // vit dans LA règle API (pôle déclaratif, ADR 0006), pas en JS dupliqué par

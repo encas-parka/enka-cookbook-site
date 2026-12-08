@@ -1,11 +1,11 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// Autorisation des équipes centrée sur `owners` (spec team-owners §2.3).
+// Autorisation des équipes centrée sur `owners`.
 //
 // `owners` provient exclusivement du pipeline Appwrite → PB ; cette migration
 // ne lit ni `roles` ni `createdBy` et n'écrit aucune donnée. Sur une base déjà
 // peuplée, les équipes restent sans owner jusqu'au rejeu du pipeline : c'est
-// la reprise prévue (ticket 01b), pas un backfill.
+// la reprise prévue, pas un backfill.
 //
 // Règles : list/view inchangées (members) ; create impose owners et members =
 // auth ; update/delete réservés aux owners. Rappel : updateRule owner-only

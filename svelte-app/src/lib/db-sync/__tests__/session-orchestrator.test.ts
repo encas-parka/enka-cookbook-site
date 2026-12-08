@@ -1175,7 +1175,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 700));
 
-    // Séquence du ticket : reset d'identité PUIS resync de constatation.
+    // Séquence attendue : reset d'identité PUIS resync de constatation.
     expect(order).toEqual(["reset", "resync"]);
     // La récupération n'écrit AUCUN statut elle-même : le seul statut est
     // celui du resync de constatation, qui observe encore le direct dégradé.

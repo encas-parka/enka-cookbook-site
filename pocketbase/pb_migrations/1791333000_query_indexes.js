@@ -2,7 +2,7 @@
 
 // Index requêtes PB — parité avec les patterns réels de la sync (pb-collection
 // initialFetch) et des lookups hooks/services, preuve EXPLAIN QUERY PLAN
-// avant/après (run 26-10-07_parite-index-tags) :
+// avant/après :
 //   - delta simple `updated >= since` ORDER BY updated (7 collections non
 //     scopées : events, materiel, materiel_loan, recipes, teamdocs,
 //     ingredients, categories) — avant : SCAN + TEMP B-TREE ;
@@ -12,7 +12,7 @@
 //   - share_links : getEventShareLinks (`target_id = ? && isActive = true`)
 //     + cascades delete events/teams (`link_type = ? && target_id = ?`)
 //     — composite (target_id, link_type), le client utilise le préfixe.
-// Candidats rejetés (la preuve prime sur l'hypothèse du ticket) :
+// Candidats rejetés (la preuve EXPLAIN QUERY PLAN prime sur l'hypothèse) :
 //   - events.createdBy : les règles list/view sont des OR avec `teams ~` /
 //     `guestUsers ~` (LIKE JSON non-indexable) → l'optimiseur SQLite ignore
 //     l'index dans la forme réelle (mesuré : SCAN) ; le delete passe par PK ;

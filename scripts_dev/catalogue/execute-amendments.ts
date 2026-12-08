@@ -17,7 +17,7 @@
  * (scripts_dev/runs/amendments-<mode>.md, chemin fixe donc comparable d'un run
  * à l'autre). Rendu : catalogue/amendment-report.ts (module pur, testé).
  *
- * Garanties (cf. .scratch/tracker/26-11-24_catalogue-cleanup-gaps/procedure.md) :
+ * Garanties :
  *   - Écritures via l'API PocketBase superuser uniquement : `updated` auto-daté
  *     (delta-fetch des clients), tombstones `publicData` sur les deletes
  *     d'ingrédients, `recipe_revisions` ignore le superuser.

@@ -1,8 +1,7 @@
 /**
  * T01 probe — products/purchases write paths against a live PB dev instance.
  *
- * Reproduces the click-through 400s at the HTTP seam (ticket
- * `01-fix-product-purchase-create`): authenticates a regular user, inspects the
+ * Reproduces the click-through 400s at the HTTP seam: authenticates a regular user, inspects the
  * live create rules, computes the user's rule coverage on a target event
  * (teams.members / guestUsers / createdBy), then attempts the exact writes the
  * SPA performs and classifies each failure:

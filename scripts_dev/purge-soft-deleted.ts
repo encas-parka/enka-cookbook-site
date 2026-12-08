@@ -1,6 +1,6 @@
 /**
  * purge-soft-deleted.ts — Hard-delete rows still carrying soft-delete markers
- * (ticket 12, ADR 0006).
+ * (ADR 0006).
  *
  * Usage:
  *   bun run scripts_dev/purge-soft-deleted.ts [--yes]
@@ -13,7 +13,7 @@
  *     fallback « Recette inconnue » est équivalent côté UI).
  *
  * Rejouable sans effet : sans rows ciblées, le script ne supprime rien.
- * Chaque delete déclenche le hook serveur `tombstones.pb.js` (ticket 11) :
+ * Chaque delete déclenche le hook serveur `tombstones.pb.js` :
  * les clients reçoivent la tombstone et purgent leur miroir local.
  *
  * Prérequis :

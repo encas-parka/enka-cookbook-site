@@ -285,7 +285,7 @@ Contrat de données, sémantique des grades et limites :
 ## Points surprenants / asymétries notables
 
 1. **`events.todos` gelé** : le champ JSON reste dans le schéma serveur
-   (drop prévu dans une release ultérieure, hors ticket 13) mais l'app ne le
+   (drop prévu dans une release ultérieure) mais l'app ne le
    lit ni ne l'écrit plus — les todos vivent dans la collection `event_todos`
    (un record par todo, ids conservés par l'import one-shot). Aucun dual-write :
    le JSON est figé à l'état de la bascule.
@@ -305,7 +305,7 @@ Contrat de données, sémantique des grades et limites :
    « publique » n'est visible que de ses membres. Le champ promet ce que
    les règles ne tiennent pas. Voir § Collection `teams` — autorité
    `owners`.
-5. **Soft-delete unifié** (ticket 12) : `deleted: bool` sur `materiel` et
+5. **Soft-delete unifié** : `deleted: bool` sur `materiel` et
    `purchases` survit comme flag serveur, mais le client ne l'utilise plus
    pour masquer des rows. Les suppressions sont des hard deletes ; les
    collections suivies émettent une tombstone (`deletions`) que le canal
@@ -394,8 +394,7 @@ Toute nouvelle collection synchronisée passe cette liste avant de fusionner
    cette collection purgent la table locale (cible, champ de scope).
 6. **Règle d'authoring :** toute édition concurrente passe par des lignes
    (update/delete ciblés), pas par un JSON global — sinon `reconcile()` ne peut
-   pas distinguer une row absente d'une row légitimement hors fenêtre (leçon
-   ticket 04).
+   pas distinguer une row absente d'une row légitimement hors fenêtre.
 7. **Exclusion `reconcile` :** si la collection gère ses propres purges (ex.
    miroir de tombstones `deletions`, produits virtuels locaux), passer
    `reconcile: false` ou un prédicat d'exclusion dans les options de collection.

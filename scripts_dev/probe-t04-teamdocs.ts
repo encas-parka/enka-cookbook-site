@@ -1,8 +1,8 @@
 /**
  * T04 probe — teamdocs write + cross-user visibility against a live PB dev instance.
  *
- * Reproduces the click-through failures (ticket `04-event-docs-create-visibility`)
- * at the HTTP seam, with a controlled two-user setup built and torn down by the
+ * Reproduces the click-through failures at the HTTP seam, with a controlled
+ * two-user setup built and torn down by the
  * probe itself (no shared dev data touched):
  *   - event created by admin, `createdBy` = regular user (ghald), `guestUsers`
  *     = probe user → ghald is creator-NOT-covered (click-through condition),

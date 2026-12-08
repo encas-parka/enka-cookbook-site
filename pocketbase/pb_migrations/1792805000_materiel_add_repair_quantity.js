@@ -3,7 +3,7 @@
 // Stock multi-exemplaires (lot 1) : `repairQuantity` compte les exemplaires
 // actuellement en réparation — soustraits de la disponibilité, sans quitter le
 // stock. Le champ est purement additif ici : `status` reste en place jusqu'à ce
-// que ses lecteurs aient migré (ticket 06).
+// que ses lecteurs aient migré vers `repairQuantity`.
 //
 // Backfill conservateur des statuts hérités, appliqué aux données existantes :
 //   - « à réparer » → tout l'item en réparation (l'humain remet en service au

@@ -2,7 +2,7 @@
  * T10 probe — event creation idempotency semantics against a live PB dev instance.
  *
  * Measures the server-side contract the client-side double-create guard relies
- * on (ticket `10-event-double-create-hardening`): PocketBase create accepts a
+ * on: PocketBase create accepts a
  * client-provided record id and REJECTS a second create carrying the same id.
  * That rejection is what turns a client id into an idempotency key: after an
  * ambiguous network failure (request sent, response lost), resubmitting with

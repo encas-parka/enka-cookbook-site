@@ -2,7 +2,7 @@
  * T05 probe — teamdocs realtime (SSE) cross-user delivery against a live PB dev
  * instance.
  *
- * Ticket `05-teamdocs-realtime-content`: the page-level fix (propagate remote
+ * The page-level fix (propagate remote
  * updates into the edit form) rests on the server actually DELIVERING update
  * events cross-user. T04's probe measured REST visibility (list/GET per
  * viewRule) but never an actual SSE subscription — the delivery claim was

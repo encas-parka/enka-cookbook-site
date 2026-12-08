@@ -10,7 +10,7 @@
  * Les erreurs du moteur remontent telles quelles : `ResourceLockedError`
  * (verrou tiers) et `RecordWriteDeniedError` (404 de push sur un record
  * resté lisible = perte d'accès en écriture, copie locale conservée). Les
- * surfaces d'action (tickets 04/05) décident du message.
+ * surfaces d'action décident du message.
  */
 
 import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -358,8 +358,7 @@ export async function linkRecipeToEvent(
 
 /**
  * Events « vivants » (`proposition`/`confirmed`) dont le menu référence la
- * recette — source de l'avertissement de la modale de suppression (ticket
- * 05). Scan local : le serveur reste autoritaire et fail-closed sur tout
+ * recette — source de l'avertissement de la modale de suppression. Scan local : le serveur reste autoritaire et fail-closed sur tout
  * autre statut ; un event invisible à l'utilisateur ne peut pas être listé.
  */
 export function findEventsReferencingRecipe(recipeId: string): EnrichedEvent[] {

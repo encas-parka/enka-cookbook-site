@@ -134,8 +134,8 @@ async function mountPage(): Promise<{
 
 /**
  * Harnais page + barre réelle : le composant `PageActionDock` de la coquille
- * est monté à côté de la page et lit le même `NavBarStore` (ticket 07 —
- * parcours transversal du dock, sans le poids de `App`).
+ * est monté à côté de la page et lit le même `NavBarStore` (parcours
+ * transversal du dock, sans le poids de `App`).
  */
 async function mountPageWithDock(): Promise<{
   target: HTMLElement;

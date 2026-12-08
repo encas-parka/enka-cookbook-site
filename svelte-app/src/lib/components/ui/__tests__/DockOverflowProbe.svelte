@@ -12,7 +12,7 @@
 <script lang="ts">
   /**
    * Sonde de test : la page compose son overflow « Plus d'actions » dans
-   * `dockActions`, exactement comme le fera une page réelle (ticket 05), et
+   * `dockActions`, exactement comme le fera une page réelle, et
    * monte la barre réelle à côté. Le menu est le vrai `ActionMenu`.
    */
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";

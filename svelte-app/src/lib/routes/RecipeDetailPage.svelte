@@ -9,7 +9,14 @@
   import RecipeAlternatives from "$lib/components/recipes/RecipeAlternatives.svelte";
   import RecipeSectionNav from "$lib/components/recipes/RecipeSectionNav.svelte";
   import RecipeVariants from "$lib/components/recipes/RecipeVariants.svelte";
-  import { ChefHat, PencilIcon, Copy, CalendarDays } from "@lucide/svelte";
+  import {
+    ChefHat,
+    PencilIcon,
+    Copy,
+    CalendarDays,
+    Share2,
+    FileText,
+  } from "@lucide/svelte";
   import { navigate, navigateTo, route } from "$lib/router";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { globalState } from "../stores/GlobalState.svelte";
@@ -22,8 +29,11 @@
   import RecipeHistorySection from "$lib/components/recipes/RecipeHistorySection.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
-  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
+  import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
+  import type { ExportEntry } from "$lib/components/ui/export-entry";
   import { reportReadError } from "$lib/utils/report-read-error";
+  import { shareLink, shareOrDownload, toSlug } from "$lib/utils/share-utils";
+  import { exportRecipeToMarkdown } from "$lib/utils/recipe-markdown-export";
   import { canEditRecipe } from "$lib/recipes/recipe-event-sharing";
   import {
     eventRecipesHref,
@@ -31,6 +41,7 @@
     recipeDuplicateHref,
     recipeEditHref,
     recipeEditSharingHref,
+    recipeHref,
   } from "$lib/recipes/recipe-links";
   import { ANCHOR_SCROLL_MARGIN_PX } from "$lib/recipes/recipe-anchors";
   import { formatDateRange } from "$lib/utils/date-helpers";
@@ -164,6 +175,34 @@
     recipeDetails ? recipeDuplicateHref(recipeDetails.id, eventContextId) : "",
   );
 
+  /** Export Markdown de la fiche : `shareOrDownload` porte le toast d'issue. */
+  async function handleExportRecipe(): Promise<void> {
+    if (!recipeDetails) return;
+    const filename = `${toSlug(recipeDetails.title) || "recette"}.md`;
+    await shareOrDownload(exportRecipeToMarkdown(recipeDetails), filename);
+  }
+
+  /**
+   * Partage du lien neutre `/recipe/<id>`, sans `?event=` : la recette reste
+   * consultable hors du contexte événement d'origine.
+   */
+  async function handleShareRecipe(): Promise<void> {
+    if (!recipeDetails) return;
+    await shareLink(recipeHref(recipeDetails.id), {
+      title: recipeDetails.title,
+      text: `Recette « ${recipeDetails.title} »`,
+    });
+  }
+
+  const exportEntries: ExportEntry[] = [
+    {
+      id: "markdown",
+      label: "Exporter en Markdown",
+      icon: FileText,
+      onSelect: handleExportRecipe,
+    },
+  ];
+
   $effect(() => {
     navBarStore.setConfig({
       title: recipeDetails?.title || "Recette",
@@ -279,12 +318,25 @@
         <span>Éditer</span>
       </button>
     {/if}
-    <!-- Le burger ferme la barre, au bord droit ; l'impression y recule. -->
-    <ActionMenu
+    <!-- Partage : le geste mobile, sur le lien neutre sans contexte event. -->
+    <button
+      type="button"
+      class="btn btn-ghost btn-sm shrink-0"
+      data-dock-icon
+      aria-label="Partager la recette"
+      title="Partager la recette"
+      onclick={handleShareRecipe}
+    >
+      <Share2 class="size-5 shrink-0" aria-hidden="true" />
+    </button>
+    <!-- Le burger ferme la barre, au bord droit ; export et impression y vivent. -->
+    <ExportMenu
       label="Plus d'actions"
       triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
+      menuClass="w-56"
+      entries={exportEntries}
     >
-      {#snippet items(close)}
+      {#snippet extra(close)}
         <li>
           <button
             type="button"
@@ -298,7 +350,7 @@
           </button>
         </li>
       {/snippet}
-    </ActionMenu>
+    </ExportMenu>
   {/if}
 {/snippet}
 

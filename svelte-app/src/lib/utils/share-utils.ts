@@ -17,8 +17,19 @@ export const materielTypeLabels: Record<string, string> = {
  */
 export type ExportOutcome = "shared" | "downloaded" | "cancelled";
 
+/**
+ * Slug de nom de fichier : ASCII, minuscules, séparateurs `-`.
+ *
+ * Les diacritiques sont supprimés par décomposition NFD (`Crème` → `creme`) et
+ * les ligatures dépliées (`Œufs` → `oeufs`) ; le comportement ASCII est
+ * inchangé.
+ */
 export function toSlug(text: string): string {
   return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[œŒ]/g, "oe")
+    .replace(/[æÆ]/g, "ae")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
@@ -90,4 +101,52 @@ export async function shareOrDownload(
   filename: string,
 ): Promise<ExportOutcome> {
   return downloadFile(markdown, filename, "text/markdown;charset=utf-8");
+}
+
+/**
+ * Issue du partage d'un lien : feuille native acceptée, copie presse-papier, ou
+ * geste abandonné (annulation utilisateur ou copie impossible).
+ */
+export type ShareLinkOutcome = "shared" | "copied" | "cancelled";
+
+export interface ShareLinkOptions {
+  title?: string;
+  text?: string;
+}
+
+/**
+ * Partage d'un lien : feuille native quand elle existe, sinon copie dans le
+ * presse-papier avec toast.
+ *
+ * Comme `downloadFile`, le helper est seul écrivain de son toast : un partage
+ * natif accepté ou annulé ne notifie rien, le repli copie annonce le lien
+ * copié, un échec de copie sonne l'erreur. `url` peut être relatif — il est
+ * résolu contre la page, le lien partagé ou copié devant être absolu.
+ */
+export async function shareLink(
+  url: string,
+  { title, text }: ShareLinkOptions = {},
+): Promise<ShareLinkOutcome> {
+  const absoluteUrl = new URL(url, window.location.href).href;
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text, url: absoluteUrl });
+      return "shared";
+    } catch (err) {
+      // Même contrat d'annulation que `downloadFile` : le nom porte le sens.
+      if ((err as { name?: unknown } | null)?.name === "AbortError") {
+        return "cancelled";
+      }
+    }
+  }
+
+  try {
+    await navigator.clipboard.writeText(absoluteUrl);
+    toastService.success("Lien copié dans le presse-papier !");
+    return "copied";
+  } catch {
+    toastService.error("Impossible de copier le lien");
+    return "cancelled";
+  }
 }

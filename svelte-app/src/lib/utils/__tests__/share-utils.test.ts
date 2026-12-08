@@ -22,12 +22,18 @@ vi.mock("$lib/services/toast.service.svelte", async () => {
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toastStub } from "$lib/test/toast-stub";
-import { downloadFile, shareOrDownload } from "../share-utils";
+import {
+  downloadFile,
+  shareLink,
+  shareOrDownload,
+  toSlug,
+} from "../share-utils";
 
 const share = vi.fn<(data?: ShareData) => Promise<void>>();
 const canShare = vi.fn<(data?: ShareData) => boolean>();
 const createObjectURL = vi.fn<(blob: Blob) => string>(() => "blob:export");
 const revokeObjectURL = vi.fn<(url: string) => void>();
+const writeText = vi.fn<(text: string) => Promise<void>>();
 
 /** Installe `navigator.share`/`canShare` ; `undefined` retire la capacité. */
 function stubShare(
@@ -46,12 +52,23 @@ function stubShare(
   });
 }
 
+/** Installe (ou retire) `navigator.clipboard.writeText`. */
+function stubClipboard(writeTextImpl: (() => Promise<void>) | undefined): void {
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    writable: true,
+    value: writeTextImpl ? { writeText: writeTextImpl } : undefined,
+  });
+}
+
 beforeEach(() => {
   toastStub.reset();
   share.mockReset();
   canShare.mockReset();
   createObjectURL.mockClear();
   revokeObjectURL.mockClear();
+  writeText.mockReset();
+  stubClipboard(undefined);
 
   Object.defineProperty(URL, "createObjectURL", {
     configurable: true,
@@ -164,5 +181,93 @@ describe("shareOrDownload", () => {
     const blob = createObjectURL.mock.calls[0][0];
     expect(blob).toBeInstanceOf(Blob);
     expect(blob.type).toBe("text/markdown;charset=utf-8");
+  });
+});
+
+describe("toSlug", () => {
+  it("produit un slug ASCII inchangé", () => {
+    expect(toSlug("Recette A")).toBe("recette-a");
+    expect(toSlug("--Déjà  propre--")).toBe("deja-propre");
+  });
+
+  it("supprime les diacritiques et déplie les ligatures", () => {
+    expect(toSlug("Crème brûlée")).toBe("creme-brulee");
+    expect(toSlug("Œufs à la coque")).toBe("oeufs-a-la-coque");
+    expect(toSlug("Tarte à l'ancienne")).toBe("tarte-a-l-ancienne");
+  });
+});
+
+describe("shareLink", () => {
+  const absolute = (path: string) => new URL(path, window.location.href).href;
+
+  it("partage natif accepté : renvoie « shared » avec un lien absolu", async () => {
+    share.mockResolvedValue();
+    stubShare(share, undefined);
+
+    const outcome = await shareLink("/recipe/abc", {
+      title: "Recette",
+      text: "Une recette",
+    });
+
+    expect(outcome).toBe("shared");
+    expect(share).toHaveBeenCalledWith({
+      title: "Recette",
+      text: "Une recette",
+      url: absolute("/recipe/abc"),
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    expect(toastStub.success).not.toHaveBeenCalled();
+  });
+
+  it("annulation : renvoie « cancelled » sans copier ni notifier", async () => {
+    share.mockRejectedValue(new DOMException("annulé", "AbortError"));
+    stubShare(share, undefined);
+
+    const outcome = await shareLink("/recipe/abc");
+
+    expect(outcome).toBe("cancelled");
+    expect(writeText).not.toHaveBeenCalled();
+    expect(toastStub.success).not.toHaveBeenCalled();
+    expect(toastStub.error).not.toHaveBeenCalled();
+  });
+
+  it("sans partage natif : copie le lien absolu et le dit", async () => {
+    stubShare(undefined, undefined);
+    writeText.mockResolvedValue();
+    stubClipboard(writeText);
+
+    const outcome = await shareLink("/recipe/abc");
+
+    expect(outcome).toBe("copied");
+    expect(writeText).toHaveBeenCalledWith(absolute("/recipe/abc"));
+    expect(toastStub.success).toHaveBeenCalledWith(
+      "Lien copié dans le presse-papier !",
+    );
+  });
+
+  it("erreur de partage autre : retombe sur la copie", async () => {
+    share.mockRejectedValue(new Error("échec du partage"));
+    stubShare(share, undefined);
+    writeText.mockResolvedValue();
+    stubClipboard(writeText);
+
+    const outcome = await shareLink("/recipe/abc");
+
+    expect(outcome).toBe("copied");
+    expect(writeText).toHaveBeenCalledWith(absolute("/recipe/abc"));
+  });
+
+  it("copie impossible : renvoie « cancelled » et sonne l'erreur", async () => {
+    stubShare(undefined, undefined);
+    writeText.mockRejectedValue(new Error("refusé"));
+    stubClipboard(writeText);
+
+    const outcome = await shareLink("/recipe/abc");
+
+    expect(outcome).toBe("cancelled");
+    expect(toastStub.error).toHaveBeenCalledWith(
+      "Impossible de copier le lien",
+    );
+    expect(toastStub.success).not.toHaveBeenCalled();
   });
 });

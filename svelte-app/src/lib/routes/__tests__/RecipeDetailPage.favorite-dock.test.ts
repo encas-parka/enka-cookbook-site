@@ -3,14 +3,14 @@
  */
 
 /**
- * Fiche recette — instance du favori dans la barre d'actions mobile.
+ * Fiche recette — actions de la barre mobile.
  *
  * Le test de page (`RecipeDetailPage.favorites.test.ts`) monte la page seule :
  * l'instance de barre, rendue par la coquille `App`, lui échappe. Ici on monte
  * la page réelle **et** le vrai `PageActionDock` à côté (même `NavBarStore`),
  * sans le poids de `App` — même seam que `mountPageWithDock` du parcours
- * d'édition. Le contrat : la barre porte le favori, son clic appelle le même
- * store, `aria-pressed` suit ; sans fiche chargée ou sans compte, aucune
+ * d'édition. Le contrat : favori, partage (lien neutre), export Markdown et
+ * impression composent la barre ; sans fiche chargée ou sans compte, aucune
  * action n'est posée.
  */
 
@@ -35,13 +35,24 @@ const loadState = vi.hoisted(() => ({
   resolve: null as null | ((value: unknown) => void),
 }));
 
+/** Contexte event de la route (lu par `readEventContextId`). */
+const routerState = vi.hoisted(() => ({ event: "" }));
+
 vi.mock("$lib/router", () => ({
   route: { pathname: "/recipe/recipe-a", params: { uuid: "recipe-a" } },
-  searchParams: new URLSearchParams(),
+  searchParams: {
+    get: (key: string) =>
+      key === "event" && routerState.event ? routerState.event : null,
+  },
   navigate: vi.fn(),
   navigateTo: vi.fn(),
   p: (path: string) => path,
 }));
+
+vi.mock("$lib/services/toast.service.svelte", async () => {
+  const { mockToastService } = await import("$lib/test/toast-stub");
+  return mockToastService();
+});
 
 vi.mock("$lib/stores/GlobalState.svelte", async () => {
   const { favState } =
@@ -137,6 +148,7 @@ import {
   favState,
   toggleMock,
 } from "$lib/stores/__tests__/harness/favorites-store-stub.svelte";
+import { toastStub } from "$lib/test/toast-stub";
 import { navBarStore } from "$lib/stores/NavBarStore.svelte";
 import PageActionDock from "$lib/components/ui/PageActionDock.svelte";
 import RecipeDetailPage from "../RecipeDetailPage.svelte";
@@ -162,20 +174,52 @@ const mountDock = (): { target: HTMLElement; bar: HTMLElement | null } => {
 const favoriteButton = (root: ParentNode) =>
   root.querySelector<HTMLButtonElement>('[data-role="favorite-toggle"]');
 
-describe("RecipeDetailPage — favori dans la barre", () => {
-  beforeEach(() => {
-    loadState.mode = "immediate";
-    loadState.resolve = null;
-    favState.isFavorite = false;
-    favState.favoriteIds = [];
-    favState.authenticated = true;
-    toggleMock.mockClear();
-    navBarStore.reset();
-    window.print = vi.fn();
+const createObjectURL = vi.fn<(blob: Blob) => string>(() => "blob:export");
+let anchorClick: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  loadState.mode = "immediate";
+  loadState.resolve = null;
+  routerState.event = "";
+  favState.isFavorite = false;
+  favState.favoriteIds = [];
+  favState.authenticated = true;
+  toggleMock.mockClear();
+  toastStub.reset();
+  navBarStore.reset();
+  window.print = vi.fn();
+  createObjectURL.mockClear();
+  Object.defineProperty(navigator, "share", {
+    configurable: true,
+    writable: true,
+    value: undefined,
   });
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    writable: true,
+    value: undefined,
+  });
+  Object.defineProperty(URL, "createObjectURL", {
+    configurable: true,
+    writable: true,
+    value: createObjectURL,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    configurable: true,
+    writable: true,
+    value: vi.fn(),
+  });
+  anchorClick = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+});
 
-  afterEach(() => cleanupSvelte());
+afterEach(() => {
+  cleanupSvelte();
+  anchorClick.mockRestore();
+});
 
+describe("RecipeDetailPage — favori dans la barre", () => {
   it("sans fiche chargée, aucune action n'est posée dans la barre", () => {
     loadState.mode = "deferred";
     mountSvelte(RecipeDetailPage);
@@ -268,6 +312,118 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(favoriteButton(bar)?.getAttribute("aria-pressed")).toBe("true");
     expect(favoriteButton(bar)?.getAttribute("aria-label")).toBe(
       "Retirer des favoris",
+    );
+  });
+});
+
+describe("RecipeDetailPage — partage et export dans la barre", () => {
+  const dockShareButton = (root: ParentNode) =>
+    root.querySelector<HTMLButtonElement>('[aria-label="Partager la recette"]');
+
+  const openOverflow = (bar: HTMLElement): HTMLElement => {
+    const overflow = bar.querySelector<HTMLElement>("details.dropdown");
+    if (!overflow) throw new Error("Burger introuvable");
+    overflow.open = true;
+    overflow.dispatchEvent(new Event("toggle"));
+    flushSync();
+    return overflow;
+  };
+
+  const menuItems = (overflow: HTMLElement) => [
+    ...overflow.querySelectorAll<HTMLButtonElement>(".dropdown-content button"),
+  ];
+
+  it("le dock expose un carré Partager qui partage le lien neutre", async () => {
+    routerState.event = "event-1";
+    const share = vi.fn<(data?: ShareData) => Promise<void>>();
+    share.mockResolvedValue();
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      writable: true,
+      value: share,
+    });
+
+    const target = mountSvelte(RecipeDetailPage);
+    await mountPage(target);
+    const { bar } = mountDock();
+    if (!bar) throw new Error("Barre d'actions introuvable");
+
+    const button = dockShareButton(bar);
+    if (!button) throw new Error("Carré Partager introuvable");
+    expect(button.hasAttribute("data-dock-icon")).toBe(true);
+    expect(button.textContent?.trim()).toBe("");
+
+    button.click();
+    await waitForCondition(
+      () => share.mock.calls.length > 0,
+      "partage natif",
+      100,
+      flushSync,
+    );
+
+    const url = share.mock.calls[0][0]?.url ?? "";
+    expect(url).toBe(new URL("/recipe/recipe-a", window.location.href).href);
+    expect(url).not.toContain("event=");
+  });
+
+  it("sans partage natif, le carré Partager copie le lien et le dit", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>();
+    writeText.mockResolvedValue();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      writable: true,
+      value: { writeText },
+    });
+
+    const target = mountSvelte(RecipeDetailPage);
+    await mountPage(target);
+    const { bar } = mountDock();
+    if (!bar) throw new Error("Barre d'actions introuvable");
+
+    const button = dockShareButton(bar);
+    if (!button) throw new Error("Carré Partager introuvable");
+    button.click();
+    await waitForCondition(
+      () => writeText.mock.calls.length > 0,
+      "copie du lien",
+      100,
+      flushSync,
+    );
+
+    expect(writeText).toHaveBeenCalledWith(
+      new URL("/recipe/recipe-a", window.location.href).href,
+    );
+    expect(toastStub.success).toHaveBeenCalledWith(
+      "Lien copié dans le presse-papier !",
+    );
+  });
+
+  it("le burger expose l'export Markdown avant l'impression et l'exécute", async () => {
+    const target = mountSvelte(RecipeDetailPage);
+    await mountPage(target);
+    const { bar } = mountDock();
+    if (!bar) throw new Error("Barre d'actions introuvable");
+
+    const overflow = openOverflow(bar);
+    expect(menuItems(overflow).map((item) => item.textContent?.trim())).toEqual(
+      ["Exporter en Markdown", "Imprimer"],
+    );
+
+    const exportItem = menuItems(overflow).find(
+      (item) => item.textContent?.trim() === "Exporter en Markdown",
+    );
+    if (!exportItem) throw new Error("Entrée Exporter introuvable");
+    exportItem.click();
+    await waitForCondition(
+      () => toastStub.success.mock.calls.length > 0,
+      "toast d'export",
+      100,
+      flushSync,
+    );
+
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(toastStub.success).toHaveBeenCalledWith(
+      "Fichier « recette-a.md » téléchargé",
     );
   });
 });

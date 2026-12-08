@@ -110,6 +110,7 @@ Checklist « ajouter un store » :
   l'information, pas un repli.
 - Création idempotente : tout `create` d'écran porte une clé d'intention (`IntentKey`, `$lib/db-sync/intent-key`) passée au store ; la primitive `createWithIntent` en fait l'id client et relit sous la clé après un échec ambigu. La clé appartient à l'écran (`clear()` au succès), en mémoire pour les flux anodins, en `sessionStorage` pour les flux coûteux — le scope porte la cible (événement, équipe, facture), le slot l'identité de ligne (`intentSlot`), jamais sa position. Détail : `db-sync/README.md` § Seam d'idempotence de création.
 - Jamais copier de données store dans un état local — toujours `$derived`. Fichiers en kebab-case, stores en singletons importés directement.
+- **Clés des listes d'estimation** : le `ref` d'un ingrédient n'identifie pas une ligne de recette — une recette peut répéter volontairement le même ingrédient. Les `{#each}` des volets nutrition/prix utilisent donc la position (`index`) comme clé ; y remettre `item.ref` ou `line.ref` fait revenir `each_key_duplicate`. Ces lignes sont purement affichées : ni état par ligne, ni réordonnancement.
 - Partage recette ↔ event : `lib/recipes/recipe-event-sharing.ts` est le point
   unique — `canEditRecipe` (miroir de l'`updateRule` : auteur, `permissionWrite`,
   participant d'un event lié), fork d'event (détection serveur par racine +

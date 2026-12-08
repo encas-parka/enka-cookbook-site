@@ -249,7 +249,8 @@
           </tr>
         </thead>
         <tbody>
-          {#each estimate.lines as line (line.ref)}
+          <!-- Une recette peut répéter un ingrédient : le ref ne suffit pas comme clé. -->
+          {#each estimate.lines as line, index (index)}
             <tr>
               <th scope="row" class="pl-0 font-normal">
                 <span class="font-medium">{line.name}</span>

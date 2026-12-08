@@ -330,6 +330,23 @@ describe("RecipeEstimatesSection — volet nutrition", () => {
     ).toBe("Au goût, non chiffré par nature : Sel");
   });
 
+  it("affiche chaque occurrence d'un même ingrédient non compté", () => {
+    const nutrition = nutritionEstimate({
+      missing: [
+        { ref: "zc7zqe", name: "Tomate", reason: "no-data" },
+        { ref: "zc7zqe", name: "Tomate", reason: "no-data" },
+      ],
+    });
+    const target = mountSection({ nutrition, price: null, totals: null });
+
+    const items = target.querySelectorAll("[data-role='nutrition-missing'] li");
+    expect(items).toHaveLength(2);
+    expect(Array.from(items, (item) => text(item))).toEqual([
+      "Tomate (donnée absente)",
+      "Tomate (donnée absente)",
+    ]);
+  });
+
   it("affiche l'attribution des sources", () => {
     const target = mountSection({ price: null, totals: null });
 
@@ -504,6 +521,21 @@ describe("RecipeEstimatesSection — volet coût", () => {
         ),
       ),
     ).toBe("Non comptabilisés en Conventionnel : Ail (donnée absente)");
+  });
+
+  it("affiche chaque ligne d'un même ingrédient dans le détail", () => {
+    const line = priceEstimate().lines[0];
+    const estimate = priceEstimate({
+      lines: [
+        { ...line, ref: "zc7zqe", name: "Tomate" },
+        { ...line, ref: "zc7zqe", name: "Tomate" },
+      ],
+    });
+    const target = mountSection({ nutrition: null, price: estimate });
+
+    expect(
+      target.querySelectorAll("[data-role='price-details'] tbody tr"),
+    ).toHaveLength(2);
   });
 
   it("n'affiche ni lettre de grade ni compteur d'échantillon", () => {

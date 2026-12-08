@@ -115,7 +115,8 @@
     <div class="mt-3 text-sm" data-role="nutrition-missing">
       <p class="font-medium">Non comptés</p>
       <ul class="text-base-content/70 list-disc pl-5">
-        {#each estimate.missing as item (item.ref)}
+        <!-- Une recette peut répéter un ingrédient : le ref ne suffit pas comme clé. -->
+        {#each estimate.missing as item, index (index)}
           <li>
             {item.name}
             <span class="text-base-content/60">

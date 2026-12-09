@@ -7,6 +7,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { formatDateRelative } from "$lib/utils/date-helpers";
   import { getTypeDisplay } from "$lib/utils/recipeUtils";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import SectionCard from "$lib/components/ui/SectionCard.svelte";
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
 
@@ -21,6 +22,29 @@
       .reverse()
       .map((id) => byId.get(id))
       .filter((r): r is RecipeIndexEntry => Boolean(r));
+  });
+
+  type FavoritesView = "empty" | "ready" | "pending" | "failed";
+
+  // Les favoris sont hydratés depuis le localStorage au constructeur du store,
+  // les recettes viennent de Dexie : seul le second stockage peut être en
+  // retard. Du plus certain au plus incertain : aucun id favori est une vérité
+  // locale immédiate (aucune passe requise) ; un favori déjà résolu s'affiche
+  // sans attendre le réseau ; sinon c'est l'issue de la passe de recettes qui
+  // tranche — tant qu'elle n'a pas répondu (`isInitialized` faux ou
+  // `syncFailed` null) on ne sait pas, après un échec on propose de réessayer,
+  // après une passe réussie les ids restants sont orphelins (recette
+  // supprimée, absente de l'index) et le vide est alors vérifié.
+  const favoritesView = $derived.by((): FavoritesView => {
+    if (!globalState.isAuthenticated || favoritesStore.ids.length === 0) {
+      return "empty";
+    }
+    if (latestFavorites.length > 0) return "ready";
+    if (!recipesStore.isInitialized || recipesStore.syncFailed === null) {
+      return "pending";
+    }
+    if (recipesStore.syncFailed === true) return "failed";
+    return "empty";
   });
 
   onMount(() => {
@@ -51,7 +75,21 @@
     </button>
   {/snippet}
 
-  {#if latestFavorites.length === 0}
+  {#if favoritesView === "pending"}
+    <!-- Passe de recettes non tranchée : un squelette par ligne, à la hauteur
+         d'une ligne de favori (deux lignes de texte), pas d'une carte. -->
+    <div class="space-y-2 py-2 max-md:space-y-3">
+      <div class="skeleton h-16 w-full rounded-lg"></div>
+      <div class="skeleton h-16 w-full rounded-lg"></div>
+      <div class="skeleton h-16 w-full rounded-lg"></div>
+    </div>
+  {:else if favoritesView === "failed"}
+    <RetryNotice
+      message="Impossible de charger les favoris."
+      retrying={recipesStore.loading}
+      onRetry={() => recipesStore.retry()}
+    />
+  {:else if favoritesView === "empty"}
     <div class="py-6 text-center">
       <Bookmark class="mx-auto mb-3 h-12 w-12 opacity-20" />
       <p class="text-base-content/60 text-sm">Aucun favori pour l'instant</p>

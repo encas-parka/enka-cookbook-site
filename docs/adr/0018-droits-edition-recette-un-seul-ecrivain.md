@@ -85,7 +85,11 @@ clairement et la fiche écrit le consentement sans Save.
   plus, pour un geste rare et délibéré.
 - `RecipePermissionsManager` se scinde en un résumé en lecture (fiche) et un
   formulaire (éditeur + création). `readOnly`, `eventSharingMode`,
-  `onUnlinkEvent` et le snippet `history` disparaissent des contrats.
+  `onUnlinkEvent` et le snippet `history` disparaissent des contrats :
+  l'historique devient une section distincte, ouverte sur un panneau de
+  comparaison où vit le revert. L'ajout au menu suit l'audience de la règle
+  serveur (`createdBy`, `guestUsers`, membre d'équipe), pas seulement
+  `getUpcomingEventsForUser()`.
 - `unlinkRecipeFromEvent` n'a plus d'appelant UI après le lot ;
   `linkRecipeToEvent` reste pour la création. Les deux orchestrations sont
   auditées avant suppression.

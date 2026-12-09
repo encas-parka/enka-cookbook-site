@@ -13,6 +13,7 @@
 
 import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
+import { globalState } from "$lib/stores/GlobalState.svelte";
 import { eventMenuReferencesRecipe } from "$lib/recipes/recipe-event-sharing";
 import type { EnrichedEvent } from "$lib/types/events.d";
 
@@ -89,17 +90,65 @@ export function isLivingEvent(event: Pick<EnrichedEvent, "status">): boolean {
 }
 
 /**
- * Événements proposables à l'ajout au menu : vivants, et dont le menu ne
- * référence pas encore la recette. Un événement lié mais absent du menu reste
- * proposable — l'ajout répare l'usage sans toucher au consentement.
+ * L'utilisateur peut-il écrire sur l'événement ? Périmètre exact de la règle
+ * serveur `events.updateRule` : créateur, invité individuel (`guestUsers`),
+ * membre d'une équipe. Le registre RSVP n'y entre pas : un contributeur
+ * accepté qui n'est ni invité ni membre d'équipe serait refusé par le serveur.
+ */
+export function eventIsEditableByUser(
+  event: Pick<EnrichedEvent, "createdBy" | "guestUsers" | "teams">,
+  userId: string | null,
+  userTeams: readonly string[],
+): boolean {
+  if (!userId) return false;
+  if (event.createdBy === userId) return true;
+  if (event.guestUsers?.includes(userId)) return true;
+  return event.teams?.some((teamId) => userTeams.includes(teamId)) ?? false;
+}
+
+/**
+ * L'utilisateur fait-il partie de l'événement ? Périmètre de visibilité :
+ * le droit d'écriture ci-dessus, plus un contributeur accepté (RSVP), qui voit
+ * l'événement mais n'obtient pas pour autant l'écriture de son menu.
+ */
+export function eventIncludesUser(
+  event: Pick<
+    EnrichedEvent,
+    "createdBy" | "guestUsers" | "teams" | "contributors"
+  >,
+  userId: string | null,
+  userTeams: readonly string[],
+): boolean {
+  if (eventIsEditableByUser(event, userId, userTeams)) return true;
+  return (
+    event.contributors?.some(
+      (contributor) =>
+        contributor.id === userId && contributor.status === "accepted",
+    ) ?? false
+  );
+}
+
+/**
+ * Événements proposables à l'ajout au menu : vivants, appartenant à
+ * l'utilisateur au sens de la règle serveur, et dont le menu ne référence pas
+ * encore la recette. Un événement lié mais absent du menu reste proposable —
+ * l'ajout répare l'usage sans toucher au consentement.
+ *
+ * `getUpcomingEventsForUser()` reste la définition de « mes événements » pour
+ * la navigation : elle exclut les invités individuels, qui ont pourtant le
+ * droit d'ajouter au menu (règle serveur). Le lecteur dédié évite de changer
+ * la sémantique du header.
  */
 export function menuAddableEvents(recipeId: string): EnrichedEvent[] {
-  return eventsStore
-    .getUpcomingEventsForUser()
-    .filter(
-      (event) =>
-        isLivingEvent(event) && !eventMenuReferencesRecipe(event, recipeId),
-    );
+  const userId = globalState.userId;
+  if (!userId) return [];
+
+  return eventsStore.currentEvents.filter(
+    (event) =>
+      isLivingEvent(event) &&
+      eventIsEditableByUser(event, userId, globalState.userTeams) &&
+      !eventMenuReferencesRecipe(event, recipeId),
+  );
 }
 
 /**

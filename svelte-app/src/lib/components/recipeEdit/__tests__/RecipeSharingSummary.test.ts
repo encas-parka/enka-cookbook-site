@@ -6,11 +6,11 @@
  * RecipeSharingSummary — gouvernance en lecture seule de la fiche (ADR 0018,
  * docs/svelte-app-testing.md).
  *
- * Contrat : la fiche n'écrit jamais de droit. Elle lit auteur, collaborateurs
- * et `eventIds`, affiche le chip « N via événements » et l'état « pouvez /
- * ne pouvez pas modifier ». Seules actions : ajout au menu (mode `menu` →
- * `eventsStore.addRecipeToEvent` uniquement), CTA auteur vers l'éditeur,
- * orientation d'un non-auteur vers la version alternative.
+ * Contrat : la fiche n'écrit jamais de droit. Auteur : auteur, collaborateurs,
+ * tous les événements liés et le chip d'audience. Non-auteur : ligne compacte,
+ * événements liés dont il fait partie, lien discret vers la version
+ * alternative. Seule action d'usage : ajout au menu (`addRecipeToEvent`),
+ * ouvert aux événements que l'utilisateur peut modifier au sens serveur.
  */
 
 vi.mock("$lib/router", () => ({
@@ -18,22 +18,15 @@ vi.mock("$lib/router", () => ({
   p: (path: string) => path,
 }));
 
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    userId: "author00000001",
-    userName: "Aline",
-    isAuthenticated: true,
-    isMobile: false,
-    userTeams: [],
-  },
+const state = vi.hoisted(() => ({
+  userId: "author00000001",
+  userName: "Aline",
+  isAuthenticated: true,
+  isMobile: false,
+  userTeams: [] as string[],
 }));
 
-vi.mock("$lib/stores/TeamsStore.svelte", () => ({
-  teamsStore: {
-    teams: [],
-    getTeamById: (id: string) => teams.records.get(id),
-  },
-}));
+vi.mock("$lib/stores/GlobalState.svelte", () => ({ globalState: state }));
 
 const teams = vi.hoisted(() => {
   const records = new Map<
@@ -43,52 +36,38 @@ const teams = vi.hoisted(() => {
   return { records };
 });
 
+vi.mock("$lib/stores/TeamsStore.svelte", () => ({
+  teamsStore: {
+    teams: [],
+    getTeamById: (id: string) => teams.records.get(id),
+  },
+}));
+
 const events = vi.hoisted(() => {
-  const records = new Map<
-    string,
-    {
-      id: string;
-      name: string;
-      guestUsers?: string[] | null;
-      teams?: string[];
-      meals?: unknown[];
-    }
-  >();
+  const records = new Map<string, Record<string, unknown>>();
   return {
     records,
-    upcoming: [] as Array<{ id: string; status: string; meals?: unknown[] }>,
+    currentEvents: [] as Array<Record<string, unknown>>,
   };
 });
 
 const addToMenu = vi.hoisted(() => vi.fn(async () => ({})));
 
-vi.mock("$lib/stores/EventsStore.svelte", async () => {
-  const { mockEventsStoreModule } =
-    await import("$lib/stores/__tests__/harness/mock-events-store");
-  return mockEventsStoreModule({
+vi.mock("$lib/stores/EventsStore.svelte", () => ({
+  eventsStore: {
     getEventById: (id: string) => events.records.get(id),
-    getUpcomingEventsForUser: () => events.upcoming,
+    get currentEvents() {
+      return events.currentEvents;
+    },
     addRecipeToEvent: addToMenu,
-  });
-});
-
-const linkMock = vi.hoisted(() => vi.fn());
-
-// Prédicat de menu réel (source unique), orchestration espionnée : le contrat
-// testé est l'absence d'écriture de droits.
-vi.mock("$lib/recipes/recipe-event-sharing", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("$lib/recipes/recipe-event-sharing")>();
-  return {
-    ...actual,
-    linkRecipeToEvent: linkMock,
-  };
-});
+  },
+}));
 
 vi.mock("$lib/services/pb-users", () => ({
   lookupUserByEmail: vi.fn(),
   resolveUserNames: vi.fn(async (ids: string[]) => {
     const names = new Map<string, string>();
+    if (ids.includes("author00000001")) names.set("author00000001", "Aline");
     if (ids.includes("collab00000001")) names.set("collab00000001", "Benoît");
     return names;
   }),
@@ -113,6 +92,7 @@ import RecipeSharingSummary from "../RecipeSharingSummary.svelte";
 
 const AUTHOR = "author00000001";
 const COLLABORATOR = "collab00000001";
+const GUEST = "guest00000001";
 const RECIPE_ID = "recipe00000001";
 const EVENT_IN_MENU = "event000000001";
 const EVENT_ADDABLE = "event000000002";
@@ -126,6 +106,17 @@ function mealReferencing(recipeId: string) {
     date: "",
     guests: 4,
     recipes: [{ recipeUuid: recipeId, plates: 4, typeR: "plat" }],
+  };
+}
+
+function eventRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    createdBy: AUTHOR,
+    guestUsers: [],
+    teams: [],
+    contributors: [],
+    meals: [],
+    ...overrides,
   };
 }
 
@@ -144,7 +135,6 @@ function recipe(overrides: Record<string, unknown> = {}): RecipeForDisplay {
 function mountSummary(overrides: Record<string, unknown> = {}) {
   return mountSvelte(RecipeSharingSummary, {
     recipe: recipe(),
-    canEdit: true,
     isAuthor: true,
     editHref: `/recipe/${RECIPE_ID}/edit?focus=sharing`,
     duplicateHref: `/recipe/${RECIPE_ID}/duplicate`,
@@ -152,20 +142,8 @@ function mountSummary(overrides: Record<string, unknown> = {}) {
   });
 }
 
-function section(target: HTMLElement): HTMLElement {
-  const el = target.querySelector<HTMLElement>(
-    '[data-section="recipe-sharing"]',
-  );
-  if (!el) throw new Error("Section gouvernance introuvable");
-  return el;
-}
-
 function text(target: HTMLElement): string {
   return (target.textContent ?? "").replace(/\s+/g, " ").trim();
-}
-
-function shareChip(target: HTMLElement): HTMLElement | null {
-  return target.querySelector<HTMLElement>('[data-role="event-share-chip"]');
 }
 
 function openAddEvent(target: HTMLElement): void {
@@ -188,59 +166,81 @@ function confirmButton(target: HTMLElement): HTMLButtonElement {
 beforeEach(() => {
   toastStub.reset();
   addToMenu.mockClear();
-  linkMock.mockReset();
+  state.userId = AUTHOR;
+  state.userTeams = [];
   events.records.clear();
-  events.records.set(EVENT_IN_MENU, {
-    id: EVENT_IN_MENU,
-    name: "Fête des voisins",
-    guestUsers: ["guest00000001", "guest00000002"],
-    teams: [TEAM_VISIBLE],
-    meals: [mealReferencing(RECIPE_ID)],
-  });
-  events.records.set(EVENT_ADDABLE, {
-    id: EVENT_ADDABLE,
-    name: "Marché de Noël",
-    guestUsers: ["guest00000002", "guest00000003"],
-    teams: [],
-    meals: [],
-  });
-  events.records.set(EVENT_LINKED_NOT_IN_MENU, {
-    id: EVENT_LINKED_NOT_IN_MENU,
-    name: "Pique-nique du printemps",
-    guestUsers: ["guest00000004"],
-    teams: [],
-    meals: [],
-  });
+  events.records.set(
+    EVENT_IN_MENU,
+    eventRecord({
+      id: EVENT_IN_MENU,
+      name: "Fête des voisins",
+      guestUsers: [GUEST, "guest00000002"],
+      teams: [TEAM_VISIBLE],
+      meals: [mealReferencing(RECIPE_ID)],
+    }),
+  );
+  events.records.set(
+    EVENT_ADDABLE,
+    eventRecord({
+      id: EVENT_ADDABLE,
+      name: "Marché de Noël",
+      guestUsers: [GUEST, "guest00000003"],
+    }),
+  );
+  events.records.set(
+    EVENT_LINKED_NOT_IN_MENU,
+    eventRecord({
+      id: EVENT_LINKED_NOT_IN_MENU,
+      name: "Pique-nique du printemps",
+      guestUsers: [GUEST],
+    }),
+  );
   teams.records.clear();
   teams.records.set(TEAM_VISIBLE, {
     members: [
       { id: "teamMember00001", userId: "teamMember00001", name: "Dora" },
-      { id: "guest00000001", userId: "guest00000001", name: "Émile" },
+      { id: GUEST, userId: GUEST, name: "Émile" },
     ],
   });
-  events.upcoming = [
+  events.currentEvents = [
     {
       id: EVENT_IN_MENU,
       name: "Fête des voisins",
       status: "confirmed",
+      createdBy: AUTHOR,
+      guestUsers: [GUEST, "guest00000002"],
+      teams: [TEAM_VISIBLE],
+      contributors: [],
       meals: [mealReferencing(RECIPE_ID)],
     },
     {
       id: EVENT_ADDABLE,
       name: "Marché de Noël",
       status: "confirmed",
+      createdBy: AUTHOR,
+      guestUsers: [GUEST, "guest00000003"],
+      teams: [],
+      contributors: [],
       meals: [],
     },
     {
       id: EVENT_LINKED_NOT_IN_MENU,
       name: "Pique-nique du printemps",
       status: "proposition",
+      createdBy: AUTHOR,
+      guestUsers: [GUEST],
+      teams: [],
+      contributors: [],
       meals: [],
     },
     {
       id: "event000000009",
       name: "Vieux marché",
       status: "archive",
+      createdBy: AUTHOR,
+      guestUsers: [],
+      teams: [],
+      contributors: [],
       meals: [],
     },
   ];
@@ -248,47 +248,32 @@ beforeEach(() => {
 
 afterEach(() => cleanupSvelte());
 
-describe("RecipeSharingSummary — lecture seule", () => {
+describe("RecipeSharingSummary — auteur", () => {
   it("affiche auteur, collaborateurs, événements liés et le chip d'audience", async () => {
     const target = mountSummary();
 
     await waitForCondition(
-      () => text(section(target)).includes("Benoît"),
+      () => text(target).includes("Benoît"),
       "le nom du collaborateur est résolu",
       200,
       flushSync,
     );
 
-    const content = text(section(target));
+    const content = text(target);
     expect(content).toContain("Aline");
     expect(content).toContain("Benoît");
     expect(content).toContain("Fête des voisins");
-    expect(content).toContain("Vous pouvez modifier cette recette");
+    expect(content).not.toContain("Vous pouvez modifier cette recette");
 
     const hidden = target.querySelector(`[data-event-id="${EVENT_HIDDEN}"]`);
     expect(text(hidden as HTMLElement)).toContain("Événement non consultable");
 
-    const chip = shareChip(target);
+    const chip = target.querySelector<HTMLElement>(
+      '[data-role="event-share-chip"]',
+    );
     if (!chip) throw new Error("Chip de partage introuvable");
-    // guest00000001 + guest00000002 + teamMember00001 (Émile dédupliqué) ;
-    // Benoît (collaborateur) n'est pas un grant d'événement ; l'event
-    // invisible rend le compte incertain.
     expect(text(chip)).toBe("3+ via événements");
     expect(chip.getAttribute("data-hidden")).toBe("true");
-  });
-
-  it("n'offre ni invitation, ni retrait de collaborateur, ni retrait d'événement", () => {
-    const target = mountSummary();
-
-    expect(
-      target.querySelectorAll('[data-action="remove-contributor"]'),
-    ).toHaveLength(0);
-    expect(
-      target.querySelectorAll('[data-action="unlink-event"]'),
-    ).toHaveLength(0);
-    expect(text(target)).not.toContain("Ajouter des contributeur·ices");
-    expect(linkMock).not.toHaveBeenCalled();
-    expect(addToMenu).not.toHaveBeenCalled();
   });
 
   it("auteur : CTA vers l'éditeur, pas de note de version alternative", () => {
@@ -308,32 +293,66 @@ describe("RecipeSharingSummary — lecture seule", () => {
     ).toBeNull();
   });
 
-  it("non-auteur : note et CTA de version alternative, pas de CTA de droits", () => {
-    const target = mountSummary({ isAuthor: false });
+  it("n'offre ni invitation, ni retrait de collaborateur, ni retrait d'événement", () => {
+    const target = mountSummary();
+
+    expect(
+      target.querySelectorAll('[data-action="remove-contributor"]'),
+    ).toHaveLength(0);
+    expect(
+      target.querySelectorAll('[data-action="unlink-event"]'),
+    ).toHaveLength(0);
+    expect(addToMenu).not.toHaveBeenCalled();
+  });
+});
+
+describe("RecipeSharingSummary — non-auteur", () => {
+  it("compact, événements liés filtrés, lien de version alternative", async () => {
+    state.userId = GUEST;
+    const target = mountSummary({
+      isAuthor: false,
+      recipe: recipe({
+        eventIds: [EVENT_IN_MENU, EVENT_HIDDEN, EVENT_LINKED_NOT_IN_MENU],
+      }),
+    });
+
+    await waitForCondition(
+      () => text(target).includes("Benoît"),
+      "le nom du collaborateur est résolu",
+      200,
+      flushSync,
+    );
+
+    const compact = target.querySelector<HTMLElement>(
+      '[data-role="sharing-compact"]',
+    );
+    if (!compact) throw new Error("Ligne compacte introuvable");
+    expect(text(compact)).toContain("Auteur :");
+    expect(text(compact)).toContain("Aline");
+    expect(text(compact)).toContain("Collaborateurs :");
+    expect(text(compact)).toContain("Benoît");
+
+    const linked = target.querySelector<HTMLElement>(
+      '[data-role="sharing-events"]',
+    );
+    if (!linked) throw new Error("Événements liés introuvables");
+    expect(text(linked)).toContain("Fête des voisins");
+    expect(text(linked)).toContain("Pique-nique du printemps");
+    expect(text(linked)).not.toContain("Événement non consultable");
+
+    expect(target.querySelector('[data-action="edit-sharing"]')).toBeNull();
+    expect(target.querySelector('[data-role="event-share-chip"]')).toBeNull();
 
     const note = target.querySelector<HTMLElement>(
       '[data-role="non-author-note"]',
     );
     if (!note) throw new Error("Note non-auteur introuvable");
     expect(text(note)).toContain("créez votre propre version");
-
-    const alternative = target.querySelector<HTMLElement>(
-      '[data-action="create-alternative"]',
-    );
-    if (!alternative) throw new Error("CTA de version alternative introuvable");
-    expect(alternative.getAttribute("href")).toBe(
-      `/recipe/${RECIPE_ID}/duplicate`,
-    );
-    expect(target.querySelector('[data-action="edit-sharing"]')).toBeNull();
-  });
-
-  it("dit au lecteur s'il peut modifier la recette", () => {
-    const can = mountSummary();
-    expect(text(can)).toContain("Vous pouvez modifier cette recette");
-
-    cleanupSvelte();
-    const cannot = mountSummary({ canEdit: false });
-    expect(text(cannot)).toContain("Vous ne pouvez pas modifier cette recette");
+    expect(
+      note
+        .querySelector('[data-action="create-alternative"]')
+        ?.getAttribute("href"),
+    ).toBe(`/recipe/${RECIPE_ID}/duplicate`);
   });
 });
 
@@ -350,8 +369,7 @@ describe("RecipeSharingSummary — ajout au menu", () => {
     ).map((input) => input.closest("label")?.textContent?.trim() ?? "");
 
     // EVENT_IN_MENU : menu déjà porteur → exclu ; EVENT_ADDABLE : proposable ;
-    // EVENT_LINKED_NOT_IN_MENU : lié mais absent du menu → proposable (répare
-    // l'usage sans toucher au consentement) ; l'événement archivé est exclu.
+    // EVENT_LINKED_NOT_IN_MENU : lié mais absent du menu → proposable ; l'événement archivé est exclu.
     expect(names).toHaveLength(2);
     expect(names[0]).toContain("Marché de Noël");
     expect(names[1]).toContain("Pique-nique du printemps");
@@ -363,11 +381,15 @@ describe("RecipeSharingSummary — ajout au menu", () => {
 
     expect(text(target)).toContain("Ajouter au menu d'un événement");
     expect(text(target)).toContain("Cela ne donne aucun droit d'édition");
-    // Aucune carte de partage, même pour l'auteur.
     expect(target.querySelector('[data-role="choice-card"]')).toBeNull();
+
+    const note = target.querySelector<HTMLElement>('[data-role="menu-note"]');
+    if (!note) throw new Error("Note d'auteur introuvable");
+    expect(note.getAttribute("data-author")).toBe("true");
+    expect(text(note)).toContain("liez-la à l'événement depuis l'éditeur");
     expect(
-      target.querySelector('[data-role="menu-note"][data-author="true"]'),
-    ).not.toBeNull();
+      note.querySelector('[data-action="edit-sharing"]')?.getAttribute("href"),
+    ).toBe(`/recipe/${RECIPE_ID}/edit?focus=sharing`);
 
     confirmButton(target).click();
     await waitForCondition(
@@ -378,17 +400,17 @@ describe("RecipeSharingSummary — ajout au menu", () => {
     );
 
     expect(addToMenu).toHaveBeenCalledWith(EVENT_ADDABLE, RECIPE_ID, "plat");
-    expect(linkMock).not.toHaveBeenCalled();
   });
 
-  it("modal en mode menu, non-auteur : note et bouton de version alternative", () => {
+  it("modal en mode menu, non-auteur : note et lien de version alternative", () => {
+    state.userId = GUEST;
     const target = mountSummary({ isAuthor: false });
     openAddEvent(target);
 
     const note = target.querySelector<HTMLElement>('[data-role="menu-note"]');
     if (!note) throw new Error("Note du mode menu introuvable");
     expect(note.getAttribute("data-author")).toBe("false");
-    expect(text(note)).toContain("créez votre propre version de la recette");
+    expect(text(note)).toContain("créez votre propre version");
     expect(
       note
         .querySelector('[data-action="create-alternative"]')
@@ -397,24 +419,39 @@ describe("RecipeSharingSummary — ajout au menu", () => {
     expect(note.querySelector('[data-action="edit-sharing"]')).toBeNull();
   });
 
-  it("auteur : la note du modal renvoie vers l'éditeur", () => {
-    const target = mountSummary();
-    openAddEvent(target);
+  it("un invité individuel peut ajouter la recette au menu de son événement", () => {
+    state.userId = GUEST;
+    const target = mountSummary({ isAuthor: false });
 
-    const note = target.querySelector<HTMLElement>('[data-role="menu-note"]');
-    if (!note) throw new Error("Note du mode menu introuvable");
-    expect(text(note)).toContain("modifiez ses droits d'édition");
     expect(
-      note.querySelector('[data-action="edit-sharing"]')?.getAttribute("href"),
-    ).toBe(`/recipe/${RECIPE_ID}/edit?focus=sharing`);
-    expect(note.querySelector('[data-action="create-alternative"]')).toBeNull();
+      target.querySelector('[data-action="open-add-event"]'),
+    ).not.toBeNull();
+  });
+
+  it("un contributeur accepté non invité ne peut pas ajouter au menu", () => {
+    state.userId = GUEST;
+    events.currentEvents = [
+      {
+        id: "event000000010",
+        name: "Événement RSVP",
+        status: "confirmed",
+        createdBy: AUTHOR,
+        guestUsers: [],
+        teams: [],
+        contributors: [{ id: GUEST, status: "accepted" }],
+        meals: [],
+      },
+    ];
+    const target = mountSummary({ isAuthor: false });
+
+    expect(target.querySelector('[data-action="open-add-event"]')).toBeNull();
   });
 
   it("sans événement proposable : aucun point d'entrée d'ajout", () => {
-    events.upcoming = [];
+    events.currentEvents = [];
     const target = mountSummary();
 
     expect(target.querySelector('[data-action="open-add-event"]')).toBeNull();
-    expect(linkMock).not.toHaveBeenCalled();
+    expect(addToMenu).not.toHaveBeenCalled();
   });
 });

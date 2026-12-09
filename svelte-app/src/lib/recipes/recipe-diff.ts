@@ -82,7 +82,14 @@ function normalizePlate(plate: number): number {
   return plate > 0 ? plate : 1;
 }
 
-function diffKey(ingredient: RecipeIngredient): string {
+/**
+ * Identité d'un ingrédient pour l'appariement : `ref` canonique, repli sur le
+ * nom normalisé. Partagée par le diff de variantes et la comparaison
+ * d'historique — une seule définition pour les deux lecteurs.
+ */
+export function ingredientIdentityKey(
+  ingredient: Pick<RecipeIngredient, "ref" | "name">,
+): string {
   const ref = ingredient.ref?.trim();
   if (ref) return `ref:${ref}`;
   return `name:${ingredient.name.trim().toLowerCase()}`;
@@ -99,7 +106,7 @@ interface SideEntry {
 function aggregateSide(side: DiffSide): Map<string, SideEntry> {
   const entries = new Map<string, SideEntry>();
   for (const ingredient of side.ingredients) {
-    const key = diffKey(ingredient);
+    const key = ingredientIdentityKey(ingredient);
     const quantity = Number.isFinite(ingredient.normalizedQuantity)
       ? ingredient.normalizedQuantity
       : 0;

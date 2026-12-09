@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Component } from "svelte";
+  import { type Component, type Snippet } from "svelte";
 
   interface Props {
     legend: string;
@@ -17,6 +17,8 @@
     shadow?: boolean;
     /** Nom stable de la section, exposé en `data-section` (seam de test). */
     section?: string;
+    /** Contenu additionnel dans la légende (badge « modifié », compteur…). */
+    legendExtra?: Snippet;
   }
   let {
     legend,
@@ -28,6 +30,7 @@
     iconSize = 16,
     shadow = false,
     section,
+    legendExtra,
   }: Props = $props();
 </script>
 
@@ -45,6 +48,7 @@
       <IconComp size={iconSize} class="mr-1"></IconComp>
     {/if}
     {legend}
+    {@render legendExtra?.()}
   </legend>
   {@render children?.()}
 </fieldset>

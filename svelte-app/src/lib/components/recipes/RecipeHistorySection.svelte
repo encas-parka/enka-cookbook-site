@@ -1,230 +1,161 @@
 <script lang="ts">
   /**
-   * Historique d'une recette — lecture à la demande et revert en un geste.
+   * Historique d'une recette — versions passées, comparaison à la demande.
    *
-   * Chaque ligne est un **état de contenu** écrit par le serveur (attribution
-   * fiable, snapshot sans droits). Le revert est un update de contenu
-   * ordinaire : il ne restaure jamais `createdBy`, `permissionWrite` ni
-   * `eventIds`, et crée sa propre révision côté serveur.
+   * Le hook serveur stocke désormais l'**état avant remplacement** : chaque
+   * révision est une version écrasée, et la version actuelle reste portée par
+   * la fiche. La liste ne contient donc que des versions antérieures ; la
+   * restauration vit dans le panneau de comparaison, après consultation.
    *
-   * L'écriture hors formulaire respecte le verrou d'édition de la recette
-   * (convention `docs/ui-conventions.md`) : un verrou tiers illisible ne
-   * bloque pas, le serveur tranchera.
+   * La section est repliée par défaut et charge les révisions au premier
+   * dépliage : la fiche reste silencieuse tant qu'on ne demande pas
+   * l'historique.
    */
-  import { History, RotateCcw, RefreshCw } from "@lucide/svelte";
-  import { recipeRevisionsStore } from "$lib/stores/RecipeRevisionsStore.svelte";
-  import { toastService } from "$lib/services/toast.service.svelte";
-  import { ResourceLockedError } from "$lib/services/pb-locks";
-  import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { revertRecipeToRevision } from "$lib/recipes/recipe-revision";
-  import { assertRecipeUnlocked } from "$lib/recipes/recipe-locks";
-  import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
-  import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import { ChevronRight, Eye, History, RefreshCw } from "@lucide/svelte";
+  import {
+    recipeRevisionsStore,
+    type RecipeRevisionView,
+  } from "$lib/stores/RecipeRevisionsStore.svelte";
   import {
     formatDateRelative,
     formatDateWdDayMonthShort,
   } from "$lib/utils/date-helpers";
-  import type { Recettes } from "$lib/types/pb";
 
   interface Props {
     recipeId: string;
-    /** Droit d'édition dérivé par la page (`canEditRecipe`). */
-    canRevert: boolean;
-    /** Recette à jour après un revert (la page rafraîchit son affichage). */
-    onReverted?: (recipe: Recettes) => void;
+    /** Ouvre le panneau de comparaison sur la version choisie. */
+    onCompare: (revision: RecipeRevisionView) => void;
   }
 
-  let { recipeId, canRevert, onReverted = undefined }: Props = $props();
+  let { recipeId, onCompare }: Props = $props();
 
-  let loadedFor: string | null = null;
-  let revertTarget = $state<
-    ReturnType<typeof recipeRevisionsStore.revisions>[number] | null
-  >(null);
-  let reverting = $state(false);
-  let revertError = $state<string | null>(null);
+  let expanded = $state(false);
+  let trackedRecipeId: string | null = null;
+
+  // Navigation vers une autre recette : l'historique se replie et repartira
+  // d'une lecture fraîche au prochain dépliage.
+  $effect(() => {
+    if (recipeId !== trackedRecipeId) {
+      trackedRecipeId = recipeId;
+      expanded = false;
+    }
+  });
 
   const revisions = $derived(recipeRevisionsStore.revisions(recipeId));
   const loaded = $derived(recipeRevisionsStore.hasLoaded(recipeId));
   const loading = $derived(recipeRevisionsStore.loading);
   const readError = $derived(recipeRevisionsStore.readError);
 
-  $effect(() => {
-    const id = recipeId;
-    if (!id || id === loadedFor) return;
-    loadedFor = id;
-    void recipeRevisionsStore.load(id);
-  });
+  async function loadRevisions(force = false): Promise<void> {
+    if (!force && recipeRevisionsStore.hasLoaded(recipeId)) return;
+    await recipeRevisionsStore.load(recipeId, { force });
+  }
 
-  function authorLabel(authorName: string | null): string {
-    return authorName || "Auteur non renseigné";
+  function toggle(): void {
+    expanded = !expanded;
+    if (expanded) void loadRevisions();
   }
 
   function revisionDateLabel(created: string): string {
-    return `${formatDateRelative(created)} · ${formatDateWdDayMonthShort(created)}`;
-  }
-
-  async function retry(): Promise<void> {
-    await recipeRevisionsStore.load(recipeId, { force: true });
-  }
-
-  async function confirmRevert(): Promise<void> {
-    const target = revertTarget;
-    if (!target) return;
-    if (!allowWrite()) {
-      revertTarget = null;
-      return;
-    }
-
-    revertTarget = null;
-    reverting = true;
-    revertError = null;
-    // Toast piloté à la main : une perte d'accès en écriture doit rester
-    // silencieuse (ADR 0009 — canal par information), sans toast d'erreur ni purge visuelle.
-    const toastId = toastService.loading("Restauration de la version...");
-
-    try {
-      await assertRecipeUnlocked(recipeId);
-      const updated = await revertRecipeToRevision(recipeId, target);
-      await recipeRevisionsStore.load(recipeId, { force: true });
-      toastService.update(toastId, {
-        state: "success",
-        message: "Version restaurée",
-      });
-      onReverted?.(updated);
-    } catch (err) {
-      if (err instanceof RecordWriteDeniedError) {
-        toastService.dismiss(toastId);
-        console.warn("[RecipeHistorySection] Revert refusé (droits) :", err);
-        return;
-      }
-      const message =
-        err instanceof ResourceLockedError
-          ? `${err.holderName} modifie actuellement cette recette. Réessayez quand la modification sera terminée.`
-          : "La version n'a pas pu être restaurée. Réessayez.";
-      revertError = message;
-      toastService.update(toastId, { state: "error", message });
-      console.error("[RecipeHistorySection] Revert échoué:", err);
-    } finally {
-      reverting = false;
-    }
+    return formatDateWdDayMonthShort(created);
   }
 </script>
 
 <section class="print:hidden" data-section="recipe-history">
-  <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-    <h4 class="text-primary flex items-center gap-2 text-base font-semibold">
-      <History class="size-4" />
+  <button
+    type="button"
+    class="rounded-box border-line bg-base-100/80 flex w-full items-center justify-between gap-3 border p-4 text-left shadow-sm"
+    aria-expanded={expanded}
+    aria-controls="recipe-history-list"
+    data-action="toggle-history"
+    onclick={toggle}
+  >
+    <span class="text-primary flex items-center gap-2 text-base font-semibold">
+      <History class="size-4 shrink-0" aria-hidden="true" />
       Historique des modifications
-    </h4>
+      {#if loaded && revisions.length > 0}
+        <span class="badge badge-ghost badge-sm">{revisions.length}</span>
+      {/if}
+    </span>
+    <ChevronRight
+      class="text-base-content/60 size-4 shrink-0 transition-transform {expanded
+        ? 'rotate-90'
+        : ''}"
+      aria-hidden="true"
+    />
+  </button>
 
-    <button
-      type="button"
-      class="btn btn-ghost btn-xs gap-1"
-      onclick={retry}
-      disabled={loading}
-      data-action="refresh-history"
-    >
-      <RefreshCw class="size-3.5" aria-hidden="true" />
-      Actualiser
-    </button>
-  </div>
+  {#if expanded}
+    <div id="recipe-history-list" class="mt-3">
+      {#if readError}
+        <div class="alert alert-warning mb-3" data-role="history-error">
+          <span>{readError}</span>
+          <button
+            type="button"
+            class="btn btn-sm"
+            onclick={() => loadRevisions(true)}
+            disabled={loading}
+            data-action="retry-history"
+          >
+            Réessayer
+          </button>
+        </div>
+      {/if}
 
-  {#if readError}
-    <div class="alert alert-warning mb-3" data-role="history-error">
-      <span>{readError}</span>
-      <button
-        type="button"
-        class="btn btn-sm"
-        onclick={retry}
-        disabled={loading}
-        data-action="retry-history"
-      >
-        Réessayer
-      </button>
-    </div>
-  {/if}
-
-  {#if loading && revisions.length === 0}
-    <div class="flex items-center justify-center py-6">
-      <span class="loading loading-sm loading-spinner"></span>
-    </div>
-  {:else if !loaded && !readError}
-    <div class="flex items-center justify-center py-6">
-      <span class="loading loading-sm loading-spinner"></span>
-    </div>
-  {:else if revisions.length === 0}
-    {#if !readError}
-      <p class="text-base-content/60 text-sm">
-        Aucune modification enregistrée pour cette recette.
-      </p>
-    {/if}
-  {:else}
-    <ol class="space-y-2">
-      {#each revisions as revision, index (revision.id)}
-        <li
-          class="border-line bg-base-100 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2 max-md:shadow-sm"
-          data-revision-id={revision.id}
-        >
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span class="text-sm font-medium">
-                {authorLabel(revision.authorName)}
-              </span>
-              <time
-                class="text-base-content/60 text-xs"
-                datetime={revision.created}
-              >
-                {revisionDateLabel(revision.created)}
-              </time>
-              {#if index === 0}
-                <span class="badge badge-soft badge-xs badge-primary">
-                  Version actuelle
-                </span>
-              {/if}
-            </div>
-          </div>
-
-          {#if canRevert && index > 0}
-            <button
-              type="button"
-              class="btn btn-outline btn-primary btn-xs gap-1"
-              onclick={() => (revertTarget = revision)}
-              disabled={reverting}
-              data-action="revert-revision"
-              aria-label="Restaurer la version du {revisionDateLabel(
-                revision.created,
-              )}"
+      {#if loading && revisions.length === 0}
+        <div class="flex items-center justify-center py-6">
+          <span class="loading loading-sm loading-spinner"></span>
+        </div>
+      {:else if !loaded && !readError}
+        <div class="flex items-center justify-center py-6">
+          <span class="loading loading-sm loading-spinner"></span>
+        </div>
+      {:else if revisions.length === 0}
+        {#if !readError}
+          <p class="text-base-content/60 text-sm">
+            Aucune version antérieure enregistrée pour cette recette.
+          </p>
+        {/if}
+      {:else}
+        <ol class="space-y-2">
+          {#each revisions as revision (revision.id)}
+            <li
+              class="border-line bg-base-100 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2 max-md:shadow-sm"
+              data-revision-id={revision.id}
             >
-              <RotateCcw class="size-3.5" aria-hidden="true" />
-              Revenir à cette version
-            </button>
-          {/if}
-        </li>
-      {/each}
-    </ol>
+              <div class="min-w-0">
+                <p class="text-sm">
+                  Remplacée le {revisionDateLabel(revision.created)}
+                  {#if revision.authorName}
+                    <span class="text-base-content/70">
+                      · par {revision.authorName}
+                    </span>
+                  {/if}
+                </p>
+                <time
+                  class="text-base-content/60 text-xs"
+                  datetime={revision.created}
+                >
+                  {formatDateRelative(revision.created)}
+                </time>
+              </div>
 
-    {#if !canRevert}
-      <p class="text-base-content/60 mt-2 text-xs">
-        Seules les personnes qui peuvent modifier la recette peuvent restaurer
-        une version.
-      </p>
-    {/if}
-
-    {#if revertError}
-      <div class="alert alert-error mt-3 text-sm" data-role="revert-error">
-        <span>{revertError}</span>
-      </div>
-    {/if}
+              <button
+                type="button"
+                class="btn btn-outline btn-primary btn-xs gap-1"
+                onclick={() => onCompare(revision)}
+                data-action="compare-revision"
+                aria-label="Comparer la version du {revisionDateLabel(
+                  revision.created,
+                )}"
+              >
+                <Eye class="size-3.5" aria-hidden="true" />
+                Comparer
+              </button>
+            </li>
+          {/each}
+        </ol>
+      {/if}
+    </div>
   {/if}
 </section>
-
-<ConfirmModal
-  isOpen={revertTarget !== null}
-  title="Restaurer cette version ?"
-  message={`Le contenu de la version du ${revertTarget ? revisionDateLabel(revertTarget.created) : ""} sera restauré. Seul le contenu change : les droits d'édition et les événements liés restent intacts.`}
-  variant="warning"
-  confirmLabel="Restaurer"
-  cancelLabel="Annuler"
-  onConfirm={confirmRevert}
-  onCancel={() => (revertTarget = null)}
-/>

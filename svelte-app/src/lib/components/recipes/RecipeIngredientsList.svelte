@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RecipeIngredient } from "$lib/types/recipes.types";
+  import { ingredientIdentityKey } from "$lib/recipes/recipe-diff";
   import { scaleAndFormatIngredient } from "$lib/utils/QuantityFormatter";
   import { getProductTypeInfo } from "$lib/utils/products-display";
   import { TriangleAlert } from "@lucide/svelte";
@@ -12,6 +13,11 @@
     defaultServings: number;
     /** Liste posée sur la carte recette : ses fieldsets prennent `shadow-sm`. */
     shadow?: boolean;
+    /**
+     * Identités d'ingrédients à signaler (comparaison d'historique) : rendu
+     * jaune pâle et mention lue par les lecteurs d'écran.
+     */
+    highlightedKeys?: ReadonlySet<string>;
   }
 
   let {
@@ -19,6 +25,7 @@
     servings,
     defaultServings,
     shadow = false,
+    highlightedKeys = undefined,
   }: Props = $props();
 
   // Calculer le facteur de scaling
@@ -83,9 +90,17 @@
       <ul class="print-xs space-y-2 print:space-y-1">
         {#each items as ingredient, index (index)}
           {@const scaled = getScaledIngredient(ingredient)}
+          {@const highlighted =
+            highlightedKeys?.has(ingredientIdentityKey(ingredient)) ?? false}
           <li
-            class="mb-0.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-0 text-sm"
+            class="mb-0.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-0 text-sm {highlighted
+              ? 'bg-warning/15 rounded px-1'
+              : ''}"
+            data-highlighted={highlighted ? "true" : undefined}
           >
+            {#if highlighted}
+              <span class="sr-only">Différent de la version actuelle.</span>
+            {/if}
             <!-- Nom de l'ingrédient avec allergène -->
             <span
               class=" print-xs truncate font-medium"

@@ -888,8 +888,6 @@
       <!-- Métadonnées système -->
       {#if recipe.created}
         <RecipeMetadata
-          auteur={recipe.auteur}
-          createdBy={recipe.createdBy}
           id={recipe.id ?? ""}
           createdAt={recipe.created}
           updatedAt={recipe.updated}

@@ -154,16 +154,23 @@ lecture à la demande, cache TTL côté client (précédent ADR 0013).
 | Champ      | Type                     | Rôle                                                                                                                                                |
 | ---------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `recipeId` | relation mono, requis    | Recette révisée ; `cascadeDelete: true` (l'historique meurt avec elle)                                                                              |
-| `userId`   | relation mono, optionnel | Auteur de la modification ; `cascadeDelete: false` — la suppression de compte nullifie l'attribution sans détruire l'historique (ADR 0014)          |
+| `userId`   | relation mono, optionnel | Personne qui a écrasé cette version ; `cascadeDelete: false` — la suppression de compte nullifie l'attribution sans détruire l'historique (ADR 0014) |
 | `snapshot` | json, requis             | **Contenu seul** : exclut `createdBy`, `permissionWrite`, `eventIds` et les champs système/autodate — un revert ne peut jamais restaurer des droits |
-| `created`  | autodate                 | Horodatage de la révision                                                                                                                           |
+| `created`  | autodate                 | Horodatage du remplacement                                                                                                                          |
 
 Index `(recipeId, created)`. Règles : `list`/`view` = `@request.auth.id != ""` ;
 `create`/`update`/`delete` = `null` (hook serveur seulement ; un POST client
 répond 403).
 
-Le snapshot est l'**état après changement**. Un update limité aux champs de
-droits ne crée pas de révision ; le revert (update de contenu ordinaire) crée
-la sienne. Les écritures superuser (Admin UI, imports) ne créent rien.
-L'écriture est best-effort : un échec de révision est journalisé, il ne
-refuse jamais l'update de contenu.
+Le snapshot est l'**état avant remplacement** : la version qui vient d'être
+écrasée. La première modification capture donc l'état de création, et la
+version actuelle reste portée par la recette — elle n'apparaît jamais dans
+l'historique. `created` est l'heure du remplacement et `userId` son auteur.
+L'UI liste les versions antérieures, les compare au contenu actuel et
+n'offre le revert que dans le panneau de comparaison.
+
+Un update limité aux champs de droits ne crée pas de révision ; le revert
+(update de contenu ordinaire) stocke d'abord l'état qu'il remplace, puis
+restaure la version choisie. Les écritures superuser (Admin UI, imports) ne
+créent rien. L'écriture est best-effort : un échec de révision est journalisé,
+il ne refuse jamais l'update de contenu.

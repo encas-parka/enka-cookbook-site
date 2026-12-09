@@ -15,13 +15,7 @@
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
-  import {
-    CalendarPlus,
-    Copy,
-    Info,
-    PencilIcon,
-    UserPlus,
-  } from "@lucide/svelte";
+  import { CalendarPlus, UserPlus } from "@lucide/svelte";
   import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
@@ -181,48 +175,36 @@
     </fieldset>
 
     {#if mode === "menu"}
-      <div
-        class="alert alert-soft alert-info mt-4 items-start py-2 text-sm"
+      <p
+        class="text-base-content/60 mt-4 text-xs"
         data-role="menu-note"
         data-author={isAuthor ? "true" : "false"}
       >
-        <Info class="size-4 shrink-0" />
-        <div class="space-y-2">
-          {#if isAuthor}
-            <p>
-              Pour permettre aux personnes invitées de modifier cette recette,
-              modifiez ses droits d'édition.
-            </p>
-            {#if editHref}
-              <a
-                class="btn btn-sm w-fit"
-                href={editHref}
-                data-action="edit-sharing"
-                onclick={onClose}
-              >
-                <PencilIcon size={16} />
-                Modifier les droits d'édition
-              </a>
-            {/if}
-          {:else}
-            <p>
-              Pour accorder ce droit, créez votre propre version de la recette :
-              vous en serez l'auteur et pourrez configurer ses droits d'édition.
-            </p>
-            {#if duplicateHref}
-              <a
-                class="btn btn-sm w-fit"
-                href={duplicateHref}
-                data-action="create-alternative"
-                onclick={onClose}
-              >
-                <Copy size={16} />
-                Créer une version alternative
-              </a>
-            {/if}
+        {#if isAuthor}
+          Pour que les participant·es de cet événement puissent modifier cette
+          recette, liez-la à l'événement depuis l'éditeur.
+          {#if editHref}
+            <a
+              class="link link-primary"
+              href={editHref}
+              data-action="edit-sharing"
+              onclick={onClose}>Modifier les droits d'édition</a
+            >.
           {/if}
-        </div>
-      </div>
+        {:else}
+          Pour que les participant·es de cet événement puissent modifier cette
+          recette, créez votre propre version : vous en serez l'auteur·ice et
+          pourrez configurer ses droits.
+          {#if duplicateHref}
+            <a
+              class="link link-primary"
+              href={duplicateHref}
+              data-action="create-alternative"
+              onclick={onClose}>Créer une version alternative</a
+            >.
+          {/if}
+        {/if}
+      </p>
     {/if}
   </ModalContent>
   <ModalFooter>

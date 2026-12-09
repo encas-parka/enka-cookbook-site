@@ -129,7 +129,7 @@ describe("AddRecipeToEventModal — mode menu", () => {
     const note = target.querySelector<HTMLElement>('[data-role="menu-note"]');
     if (!note) throw new Error("Note d'auteur introuvable");
     expect(note.getAttribute("data-author")).toBe("true");
-    expect(text(note)).toContain("modifiez ses droits d'édition");
+    expect(text(note)).toContain("liez-la à l'événement depuis l'éditeur");
     expect(
       note.querySelector('[data-action="edit-sharing"]')?.getAttribute("href"),
     ).toBe(editHref);
@@ -155,7 +155,7 @@ describe("AddRecipeToEventModal — mode menu", () => {
     const note = target.querySelector<HTMLElement>('[data-role="menu-note"]');
     if (!note) throw new Error("Note non-auteur introuvable");
     expect(note.getAttribute("data-author")).toBe("false");
-    expect(text(note)).toContain("créez votre propre version de la recette");
+    expect(text(note)).toContain("créez votre propre version");
     expect(
       note
         .querySelector('[data-action="create-alternative"]')

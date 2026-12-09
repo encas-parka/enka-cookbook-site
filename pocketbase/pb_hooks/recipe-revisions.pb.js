@@ -8,8 +8,10 @@
  * là (`e.auth`, attribution fiable côté serveur), et les écritures internes
  * (nullification de relation à la suppression d'un compte, cascades) ne
  * doivent pas produire de révision. La convention du snapshot est
- * « état après changement » : l'historique est une timeline d'états, le
- * revert UI restaurera le contenu d'une version choisie.
+ * « état avant remplacement » : l'historique est la timeline des versions
+ * écrasées, la version actuelle restant portée par la recette elle-même.
+ * La première modification capture donc l'état de création ; un revert
+ * stocke l'état qu'il remplace avant de restaurer la version choisie.
  *
  * Le snapshot est le CONTENU SEUL : `createdBy`, `permissionWrite` et
  * `eventIds` sont exclus (un revert ne doit jamais pouvoir restaurer des
@@ -104,13 +106,18 @@ onRecordUpdateRequest(function (e) {
     return; // écriture limitée aux champs de droits : pas de révision
   }
 
+  // On stocke l'état ÉCRASÉ, pas l'état résultant : la révision est la
+  // version qui vient d'être remplacée, et la version actuelle reste la
+  // recette. `created` est donc l'heure du remplacement et `userId` son
+  // auteur.
+
   try {
     var revision = new Record(
       e.app.findCollectionByNameOrId("recipe_revisions"),
       {
         recipeId: saved.id,
         userId: e.auth ? e.auth.id : "",
-        snapshot: JSON.parse(after),
+        snapshot: JSON.parse(before),
       },
     );
     e.app.save(revision);

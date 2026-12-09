@@ -273,6 +273,15 @@ Un composant, posé au-dessus du titre de la page :
   disent « Droits d'édition » et « Ajouter au menu d'un événement » — jamais
   « Partage et modifications », « Éditeurs » ni « Ajouter à un événement ».
   Vocabulaire : [GLOSSARY.md](../GLOSSARY.md) § Recettes — droits et versions.
+- **Historique et comparaison** : la section s'intitule « Historique des
+  modifications », repliée par défaut ; chaque version passée porte
+  « Remplacée le … par … » et l'action « Comparer » (icône œil). Le panneau de
+  comparaison est un frère redimensionnable du contenu (desktop) et plein
+  écran sur mobile ; son en-tête sticky porte le badge « Version historique »,
+  la date de remplacement, l'auteur et le bouton retour. Les ingrédients
+  différents sont surlignés en jaune pâle ; les préparations portent un badge
+  « modifié » sur leur légende. Le revert est dans le panneau, jamais dans la
+  liste.
 
 ## Écriture hors ligne
 

@@ -127,7 +127,7 @@
         <span class="label-text">Statut :</span>
       </label>
       <div
-        class="bg-base-100 flex flex-wrap gap-1 rounded-xl p-2 font-semibold"
+        class="bg-base-100 border-line flex flex-wrap gap-1 rounded-xl border p-2 font-semibold"
         id="completion-status"
       >
         <button
@@ -192,7 +192,7 @@
         <span class="label-text">Groupement par:</span>
       </label>
       <div
-        class=" bg-base-100 flex gap-1 rounded-xl p-2 font-semibold"
+        class=" bg-base-100 border-line flex gap-1 rounded-xl border p-2 font-semibold"
         id="grouping-select"
       >
         <button

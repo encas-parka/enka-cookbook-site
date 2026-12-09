@@ -377,17 +377,18 @@ Un composant, posé au-dessus du titre de la page :
   - **formulaire ou éditeur** — export de secours seul (Markdown), l'objet
     édité n'est pas un document à distribuer (`EditDocumentPage`,
     `EventDocumentEditPage`, `LoanEditPage`, plan de menus d'`EventEditPage`).
-- **Variante d'accent : `primary` dans le header, `outline` dans la barre.**
-  `ExportButton` (export isolé) et `ExportMenu` (menu d'export) portent la même
-  action dans les deux surfaces ; seul le variant change. Dans la barre,
-  l'accent plein reste au CTA (Enregistrer, Créer, Valider…) : l'export y est
-  `outline`, donc plus de double `primary` export + enregistrement. Le header
-  garde l'export en `primary` **quand il est l'action principale de la barre** ;
-  quand il porte déjà l'action principale (fiche recette : « Modifier »),
-  l'export y passe en `outline` **cercle icône-seule** (`iconOnly`, `aria-label`
-  + tooltip `bottom`) pour ne pas ajouter un accent ni un libellé. Les pages
-  d'édition composent leurs deux surfaces par un snippet commun
-  `pageActions(variant)`, le variant est le seul écart.
+- **Utilitaires du header : cercles `secondary` icône-seule.** Exporter et
+  imprimer sont partout des cercles `btn btn-soft btn-secondary
+  border-secondary/40 btn-circle btn-sm`, `aria-label` nominatif + tooltip
+  `bottom` : `ExportButton` en mode `iconOnly` (export isolé), `ExportMenu` en
+  mode `iconOnly` (menu d'export), `PrintButton` (impression). La peau est une
+  seule constante (`header-utility.ts`) : export et impression ne divergent
+  jamais. L'accent plein reste aux actions qui engagent (Créer, Enregistrer,
+  Valider, Modifier). Dans la barre mobile, l'export garde sa variante
+  `outline` `primary` via `dockIcon` (l'accent y reste au CTA) et vit dans
+  l'overflow du burger. Les pages d'édition composent leurs deux surfaces par
+  un snippet commun `pageActions(surface)` : `header` rend le cercle, `dock`
+  le bouton marqué.
 - **Feedback et libellés d'export.** `downloadFile` est le seul écrivain du
   toast de fichier : le message porte le nom et l'issue réelle (`Fichier
   « <nom> » partagé` / `téléchargé`) ; une annulation n'affiche rien. Pour un
@@ -562,9 +563,10 @@ montages. Dans `dockActions`, l'ordre est
 « Modifier » (`ActionMenu` marqué `data-dock-icon`, menu `anchor="trigger"`),
 le partage du lien neutre en carré icône, puis le burger ; export Markdown et
 impression vivent dans l'overflow en dernier (donc au bord droit). Le header
-desktop expose **Export** et **Imprimer** en cercles `outline` icône-seule
-(`aria-label` + tooltip `bottom`) et **Modifier** en menu accent plein (crayon +
-libellé + chevron) : l'export n'est pas réservé au mobile ; le partage du lien,
+desktop expose **Export** et **Imprimer** en cercles `secondary` soft
+icône-seule (`aria-label` + tooltip `bottom`) et **Modifier** en menu accent
+plein (crayon + libellé + chevron) : l'export n'est pas réservé au mobile ; le
+partage du lien,
 lui, reste dans la barre mobile (décision produit).
 
 **Exception fiche recette — menu « Modifier ».** Les actions d'écriture de la
@@ -575,8 +577,9 @@ recette. ») puis « Créer une version alternative ». Le déclencheur garde le
 même crayon dans les deux branches et sur les deux surfaces — jamais
 `createdBy` seul, la garde reste `canEditRecipe` (auteur, collaborateurs
 `permissionWrite`, participants de l'event lié). « Modifier » est le seul accent
-plein du header ; export et impression y sont des cercles `outline` icône-seule
-(`aria-label` + tooltip `bottom`), sans le libellé « Exporter en Markdown ».
+plein du header ; export et impression y sont des cercles `secondary` soft
+icône-seule (`aria-label` + tooltip `bottom`), sans le libellé « Exporter en
+Markdown ».
 
 **Jeton `--dock-h`.** Offset d'exécution, pas un token de thème : déclaré dans
 le `:root` hors `@layer` d'[`app.css`](../svelte-app/src/app.css), `0px` par

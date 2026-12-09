@@ -819,6 +819,13 @@
 </script>
 
 {#snippet pageActions(surface: "header" | "dock")}
+  <ExportButton
+    entry={exportEntry}
+    variant="outline"
+    iconOnly={surface === "header"}
+    dockIcon={surface === "dock"}
+    ariaLabel="Exporter les recettes en Markdown"
+  />
   {#if isEditing}
     <button
       class="btn btn-ghost btn-sm"
@@ -829,13 +836,6 @@
       <span>Annuler</span>
     </button>
   {/if}
-  <ExportButton
-    entry={exportEntry}
-    variant="outline"
-    iconOnly={surface === "header"}
-    dockIcon={surface === "dock"}
-    ariaLabel="Exporter les recettes en Markdown"
-  />
   <button
     class="btn btn-accent btn-sm"
     onclick={handleSave}
@@ -1032,10 +1032,9 @@
             <h3>Enregistrer et exporter</h3>
             <ul>
               <li>
-                <strong>Enregistrer</strong> avec
-                <HelpAction icon={Save} label="Enregistrer" /> dans la barre de navigation,
-                ou le bouton flottant sur mobile. Le bouton reste désactivé tant qu'aucune
-                modification n'est en attente.
+                <strong>Exporter les recettes</strong> en Markdown avec le
+                bouton export <HelpAction icon={Download} shape="circle" /> de la
+                barre de navigation.
               </li>
               <li>
                 <strong>Annuler l'édition</strong> avec
@@ -1043,9 +1042,10 @@
                 non enregistrées demande confirmation.
               </li>
               <li>
-                <strong>Exporter les recettes</strong> en Markdown avec le
-                bouton export <HelpAction icon={Download} shape="circle" /> de la
-                barre de navigation.
+                <strong>Enregistrer</strong> avec
+                <HelpAction icon={Save} label="Enregistrer" /> dans la barre de navigation,
+                ou le bouton flottant sur mobile. Le bouton reste désactivé tant qu'aucune
+                modification n'est en attente.
               </li>
             </ul>
 

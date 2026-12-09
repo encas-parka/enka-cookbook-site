@@ -29,15 +29,13 @@
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
 
-  let {
-    productId,
-    initialTab = "recettes",
-    onClose,
-  } = $props<{
+  interface Props {
     productId: string;
     initialTab?: string;
     onClose: () => void;
-  }>();
+  }
+
+  let { productId, initialTab = "recettes", onClose }: Props = $props();
 
   // État du modal
   let modalState = $state<ProductModalState | null>(null);

@@ -1,19 +1,21 @@
 <script lang="ts">
   import { History, Lock } from "@lucide/svelte";
 
+  interface Props {
+    title?: string;
+    message?: string;
+    showData?: boolean;
+    data?: any;
+    dataLabel?: string;
+  }
+
   let {
     title = "Événement terminé",
     message = "Cet événement est terminé. Ces données ne sont plus modifiables mais sont conservées pour consultation.",
     showData = true,
     data = null,
     dataLabel = "",
-  } = $props<{
-    title?: string;
-    message?: string;
-    showData?: boolean;
-    data?: any;
-    dataLabel?: string;
-  }>();
+  }: Props = $props();
 </script>
 
 <div class="border-warning/20 bg-base-200 rounded-lg border p-4 text-center">

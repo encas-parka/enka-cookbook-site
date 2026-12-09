@@ -17,7 +17,7 @@ PocketBase (remote)  ↔  db-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 ```
 
 - Entrée unique : `import { createSyncCollection, bridgeToMap, db, pb } from "$lib/db-sync/pb-sync"`.
-- `pb-collection.ts` : CRUD + delta sync (curseur `updated`) + SSE → Dexie. `aw-bridge.ts` : `bridgeToMap()` / `bridgeToMapFiltered()` (liveQuery Dexie → SvelteMap, granulaire) — comparaison par défaut du couple `(updated, _rev)`, où `_rev` est la révision locale d'une écriture optimiste (jamais envoyée à PocketBase, ADR 0009 — révision locale `_rev`), ou d'une clé `version` fournie par le store pour un champ dérivé hors record (`teams` y ajoute les noms expandus, qui changent sans bump d'`updated`). `use-live-query.svelte.ts` : hook one-shot.
+- `pb-collection.ts` : CRUD + delta sync (curseur `updated`) + SSE → Dexie, barrière d'identité à mandat opaque et issue de passe obligatoire (ADR 0021 — barrière à jeton). `aw-bridge.ts` : `bridgeToMap()` / `bridgeToMapFiltered()` (liveQuery Dexie → SvelteMap, granulaire) — comparaison par défaut du couple `(updated, _rev)`, où `_rev` est la révision locale d'une écriture optimiste (jamais envoyée à PocketBase, ADR 0009 — révision locale `_rev`), ou d'une clé `version` fournie par le store pour un champ dérivé hors record (`teams` y ajoute les noms expandus, qui changent sans bump d'`updated`). `use-live-query.svelte.ts` : hook one-shot.
 - Temps réel et orchestration de session (superviseur pur, adaptateur de
   transport SDK, `session-realtime`, `session-orchestrator` — récupération `403`
   `auth-mismatch`, préambule de refresh du token à 7 j, contrat de souscription
@@ -46,9 +46,10 @@ await store.syncInitial(); // PB → Dexie (toggle #loading) ; variante silencie
 - champ `#bridge: BridgeResult<T> | null = $state.raw(null)` (ou `#subscription` pour une observation multi-tables, `MaterielStore`) ;
 - vue dérivée `$derived(this.#bridge?.map ?? EMPTY)` — constante vide module-level, jamais mutée ; pour une observation multi-tables (`MaterielStore`), `#raw = $state({ materiels, loans })` joue le même rôle, avec le même cycle `loadCache`/`destroy` ;
 - `#observeCache()` idempotent, appelé **en tête** de `loadCache()` ;
-- `purgeLocal()` laisse l'observation armée (re-scope d'identité) ; `destroy()` la désarme (`unsubscribe`, puis `null`).
+- `#recordPassOutcome(outcome)` est le seul écrivain du verdict : `complete` pose le succès, `failed` l'échec, `abandoned`/`skipped` n'écrivent rien — aucune comparaison d'identité après l'await, aucun `throw` « Utilisateur non connecté » sur le chargement de cache (les gardes de geste restent, ADR 0016) ;
+- `purgeLocal()` laisse l'observation armée (re-scope d'identité) et s'appuie sur le reset de session pour retirer sa déclaration — `teams` ne désabonne pas lui-même ; `destroy()` désarme (`unsubscribe`, puis `null`). La barrière est armée par la lib, pas par le store.
 
-Un store **public** (`RecipesStore`, `RecipeDataStore`) peut garder son pont au constructeur : ses tables ne sont jamais purgées aux transitions d'identité.
+Un store **public** (`RecipesStore`, `RecipeDataStore`) peut garder son pont au constructeur : ses tables ne sont jamais purgées aux transitions d'identité. Il consomme quand même son issue de passe (`onPassOutcome` obligatoire), sans verdict d'identité à poser.
 
 **Verdict d'init d'une page event** (ADR 0009) : `initializeForEvent(eventId)` (`EventMaterielStore`, `EventTodosStore`) et `ProductsStore.initialize(eventId)` posent le scope et l'observation, exécutent le réseau, puis rendent `ready` (cache + réseau), `stale` (cache rendu, réseau en échec) ou `failed` (ni cache ni réseau). La page ne marque le périmètre que pour `ready`/`stale`, via `createScopedInit` (`$lib/utils/scoped-init.svelte.ts`) : un essai par id, `failed` laisse le périmètre non marqué et affiche `RetryNotice` relié à `store.retry(eventId)`. Le helper re-marque au succès du retry ; le resync de l'orchestrateur reste le retry automatique. Le type `InitVerdict` vit dans `stores/init-verdict.ts`.
 
@@ -65,13 +66,13 @@ Chaque store déclare **une fois** ses capacités de **données** de sync au reg
 
 Checklist « ajouter un store » :
 
-1. Créer la collection (`createSyncCollection`) dans le store.
+1. Créer la collection (`createSyncCollection`) dans le store, avec `onPassOutcome` — obligation depuis la fin de la migration d'expansion : une passe sans observateur n'existe plus, et aucune valeur d'issue n'est inventée pour un abandon.
 2. Déclarer ses capacités de **données** **une fois** au registre dans le constructeur du singleton (wrapping des méthodes existantes ; `scope: "event-scoped"` si le fetch est scoppé par event — les phases de session l'ignorent, la revalidation y no-op hors scope actif). Sa portée realtime s'arme depuis le chemin de données (`loadCache` ou le flux de page), pas depuis le registre.
 3. **Inscrire l'import du module dans le module d'amorçage** `src/lib/stores/register-sync-stores.ts` (side-effect nu). Sans lui le store n'est pas évalué avant `startSession` — son participant est invisible pour l'orchestrateur ; le cycle MaterielStore ⇄ EventMaterielStore ne résout que depuis ce point d'entrée déterministe (ne pas réordonner le module).
 4. Le test d'architecture (`db-sync/__tests__/architecture.test.ts`) couvre l'oubli : il n'importe QUE le module d'amorçage et affirme l'**égalité** du registre avec l'inventaire attendu (13 collections + 2 participants hors collection, `joinLinks-cache` et `user-topics`) — un store absent de l'amorçage rougit, une collection sans participant aussi.
 5. Champ tableau éditable concurremment (JSON d'event) : déclarer sa stratégie de merge (`mergeStrategies`, write-side — `db-sync/README.md` § mergeByKey) **ou** passer la donnée en collection à lignes ; toute écriture destructrice du champ passe `update(…, { merge: false })` (l'union ne sait pas exprimer un retrait).
 
-`destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. La purge d'identité passe par l'orchestrateur (`withCapability("purgeLocal")`), câblée dans `GlobalState`.
+`destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. La purge d'identité passe par l'orchestrateur (`withCapability("purgeLocal")`), câblée dans `GlobalState` : elle est agrégée — un participant en échec n'arrête pas les suivants, le marqueur n'est posé que si tous ont réussi, et le token est effacé quoi qu'il arrive. `clearLocal()` arme le mandat de la barrière synchrônement, avant toute opération Dexie (ADR 0021).
 
 ## Routing — sv-router
 

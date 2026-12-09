@@ -534,7 +534,9 @@ export class EventMaterielStore {
 
     try {
       // Besoin + apport dans le même lot : un échec n'en laisse aucun.
-      const batch = createSyncBatch(pb);
+      const batch = createSyncBatch(pb, {
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      });
       batch
         .collection("event_materiel")
         .create(headerPayload as unknown as Record<string, unknown>);
@@ -1201,7 +1203,9 @@ export class EventMaterielStore {
     userId: string,
   ): Promise<void> {
     try {
-      const batch = createSyncBatch(pb);
+      const batch = createSyncBatch(pb, {
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      });
       const written = await this.stageLoanProjection(batch, {
         loanId,
         eventId,
@@ -1224,7 +1228,9 @@ export class EventMaterielStore {
 
   async removeByLoan(loanId: string): Promise<void> {
     try {
-      const batch = createSyncBatch(pb);
+      const batch = createSyncBatch(pb, {
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      });
       const written = await this.stageLoanRemoval(batch, loanId);
       if (written > 0) await batch.send();
 
@@ -1239,7 +1245,9 @@ export class EventMaterielStore {
 
   async removeByLoanAndEvent(loanId: string, eventId: string): Promise<void> {
     try {
-      const batch = createSyncBatch(pb);
+      const batch = createSyncBatch(pb, {
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      });
       const written = await this.stageLoanRemoval(batch, loanId, eventId);
       if (written > 0) await batch.send();
 
@@ -1301,7 +1309,9 @@ export class EventMaterielStore {
    * projection (sinon boucle et double écriture dans le même lot).
    */
   async #removeItemsAndUpdateLoans(items: EventMateriel[]): Promise<void> {
-    const batch = createSyncBatch(pb);
+    const batch = createSyncBatch(pb, {
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    });
     for (const item of items) {
       batch.collection("event_materiel").delete(item.id);
     }

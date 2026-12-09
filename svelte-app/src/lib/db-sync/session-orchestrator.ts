@@ -405,11 +405,12 @@ export class SessionOrchestrator {
   }
 
   /**
-   * Ferme la session (ADR 0011 — superviseur unique) : signaux SSE → purge
-   * d'identité (chaque `purgeLocal` désabonne AVANT de vider) → invalidation
-   * des déclarations restantes → transport. Une étape qui échoue n'empêche ni
-   * la purge ni l'effacement de l'auth côté app : la livraison doit être
-   * arrêtée avant que l'identité ne disparaisse.
+   * Ferme la session (ADR 0011 — superviseur unique) : signaux SSE → retrait
+   * des déclarations → purge d'identité agrégée → effacement du token côté
+   * app. Chaque `purgeLocal` est isolé : un échec est journalisé et rendu dans
+   * le résultat, les suivants continuent, et `GlobalState` efface le token
+   * quoi qu'il arrive. Les handlers de livraison sont rendus muets avant la
+   * purge, sans exiger que chaque participant désabonne lui-même.
    *
    * L'invalidation couvre les participants **sans** `purgeLocal` (données
    * publiques/page-scoped, ex. `RecipeDataStore`) : sans elle, leurs entrées

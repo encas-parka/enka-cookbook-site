@@ -99,6 +99,12 @@ chemin de données des participants publics n'arme aucune déclaration de
 session — pas de SSE pour un visiteur. L'issue réseau
 n'est pas affichée en toast (seul un `preload("/recipe")` est différé).
 
+La purge au boot est conditionnée au marqueur `enka-cache-owner` : un marqueur
+absent (localStorage évincé) est déjà « visiteur », donc `#ensureCacheForIdentity(null)`
+ne vide pas les tables privées résiduelles. Elles ne sont pas affichées — les
+stores privés ne sont pas chargés en visiteur — et sont purgées au login
+suivant, dont l'identité diffère du marqueur.
+
 ## 3. Login (point de coupe navigation)
 
 Le login ne repasse pas par `initializeApp` : il reprend à la phase locale,

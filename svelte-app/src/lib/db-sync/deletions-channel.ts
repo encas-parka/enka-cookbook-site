@@ -53,6 +53,17 @@ import { syncRegistry, type SyncParticipant } from "./registry";
 import { getSessionRealtime, peekSessionRealtime } from "./session-realtime";
 
 /**
+ * Consommateur d'issue quand le câblage n'a pas fourni d'observateur : le
+ * canal n'a pas de verdict d'UI à poser, mais il trace l'issue réelle de la
+ * passe au lieu de la remplacer par une valeur par défaut.
+ */
+const tracePassOutcome: PassOutcomeObserver = (outcome) => {
+  if (outcome !== "complete") {
+    console.debug(`[deletions] issue de passe ${outcome}`);
+  }
+};
+
+/**
  * Participant du canal — expose `drain()` en plus du contrat registre pour
  * les tests et le diagnostic (rejouer les tombstones locales à la demande).
  */
@@ -81,7 +92,11 @@ export function createDeletionsChannel(
     // par diff — les tombstones non encore drainées doivent survivre (le canal
     // les consomme pour purger les cibles ; le cron serveur 90 j purge le
     // miroir côté serveur, jamais le fetch client).
-    { sessionCursor: true, reconcile: false },
+    {
+      sessionCursor: true,
+      reconcile: false,
+      onPassOutcome: options.onPassOutcome ?? tracePassOutcome,
+    },
   );
 
   /** Plafond de tentatives de purge par tombstone et par session. */

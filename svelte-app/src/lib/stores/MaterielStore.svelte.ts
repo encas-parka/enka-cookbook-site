@@ -780,7 +780,9 @@ export class MaterielStore {
 
       // Prêt et projection dans UN lot : le serveur les committe ensemble ou
       // pas du tout — plus de compensation ni de prêt fantôme.
-      const batch = createSyncBatch(pb);
+      const batch = createSyncBatch(pb, {
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      });
       batch.collection("materiel_loan").create({
         id: loanKey,
         startDate: data.startDate,
@@ -995,7 +997,9 @@ export class MaterielStore {
       // Prêt et projection dans UN lot : plus de prêt « source de vérité »
       // avec une projection divergente.
       const updateData = this.#buildLoanUpdate(data);
-      const batch = createSyncBatch(pb);
+      const batch = createSyncBatch(pb, {
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      });
       await this.#stageLoanWrite(batch, loanId, data);
       try {
         await batch.send();
@@ -1043,7 +1047,9 @@ export class MaterielStore {
       return;
     }
 
-    const batch = createSyncBatch(pb);
+    const batch = createSyncBatch(pb, {
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    });
     await eventMaterielStore.stageLoanRemoval(batch, loanId);
     this.stageLoanUpdate(batch, loanId, { status } as Partial<MaterielLoan>);
     try {
@@ -1068,7 +1074,9 @@ export class MaterielStore {
     // Hypothèse structurelle : un item unique par materielId et par prêt — un doublon écraserait le premier décrément (update absolu) ; vérifié : aucun doublon dans les données exportées et LoanForm ne peut pas en produire.
     // Stock, prêt et projection dans UN lot : un retour ne peut plus laisser
     // le stock décrémenté d'un prêt resté ouvert (ou l'inverse).
-    const batch = createSyncBatch(pb);
+    const batch = createSyncBatch(pb, {
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    });
     for (const item of data.materiels) {
       const lost = item.lostQuantity || 0;
       const broken = item.brokenQuantity || 0;
@@ -1118,7 +1126,9 @@ export class MaterielStore {
       // Les projections sont des références faibles (ADR 0010) : elles
       // n'empêchent pas le delete, mais les retirer dans le même lot évite
       // de laisser des lignes d'événement orphelines en cas d'échec.
-      const batch = createSyncBatch(pb);
+      const batch = createSyncBatch(pb, {
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      });
       if (loan?.eventId) {
         await eventMaterielStore.stageLoanRemoval(batch, loanId);
       }

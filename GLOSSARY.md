@@ -247,6 +247,28 @@ Bannière discrète indiquant l'âge de la dernière synchronisation complète. 
 dit jamais la connectivité, et la connectivité ne dit jamais la fraîcheur.
 _Avoid_: bannière hors ligne, bannière de connexion
 
+**Autorité d'identité**:
+Le record de l'`authStore` PocketBase. L'identité affichée en est une vue en
+lecture, alimentée par la notification du SDK ; aucun état applicatif ne
+l'écrit. L'identité et la validité du token sont deux notions distinctes.
+_Avoid_: double source d'identité, `userId` local, état miroir
+
+**Barrière d'identité**:
+Mandat opaque capturé avant le réseau et revérifié au dernier point avant
+chaque écriture du périmètre déclaré. Une transition d'identité l'arme
+synchrônement avant que la vue ne bascule ; une passe de l'identité sortante
+n'écrit alors ni ligne, ni curseur, ni confirmation. Le noyau ne connaît aucun
+identifiant métier.
+_Avoid_: génération d'identité (terme historique), garde `uid` post-await,
+jeton d'événement
+
+**Issue de passe**:
+Résultat local d'une passe de synchronisation : `complete`, `failed`,
+`abandoned` ou `skipped`. Seuls les deux premiers alimentent un verdict ;
+`abandoned` et `skipped` n'écrivent ni succès ni échec et n'avancent ni
+curseur ni fraîcheur. Tout appelant consomme l'issue, sans valeur inventée.
+_Avoid_: verdict réseau, succès par défaut, statut de connexion
+
 **Toast**:
 Retour transitoire d'une action utilisateur (succès, échec, avertissement). Ne
 porte jamais un état de connexion.

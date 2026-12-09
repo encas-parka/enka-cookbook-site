@@ -35,6 +35,7 @@ import {
   db,
   pb,
   syncRegistry,
+  type PassOutcomeObserver,
 } from "$lib/db-sync/pb-sync";
 import {
   createWithIntent,
@@ -55,6 +56,19 @@ import { nanoid } from "nanoid";
 const KEY_CUSTOM_MATERIEL = "custom-materiel";
 const KEY_CUSTOM_REGIMES = "custom-regimes";
 
+/**
+ * Le catalogue est public : aucune identité à barrer, aucun `syncFailed` à
+ * poser. L'issue est quand même consommée — une passe hors du chemin nominal
+ * est tracée, sans inventer de succès ni d'échec.
+ */
+function traceCatalogOutcome(label: string): PassOutcomeObserver {
+  return (outcome) => {
+    if (outcome !== "complete") {
+      console.debug(`[RecipeDataStore] ${label}: issue de passe ${outcome}`);
+    }
+  };
+}
+
 // =============================================================================
 // STORE
 // =============================================================================
@@ -69,6 +83,7 @@ class RecipeDataStore {
     pb,
     db.ingredients,
     "ingredients",
+    { onPassOutcome: traceCatalogOutcome("ingredients") },
   );
 
   /** Sync collection : PocketBase categories ↔ Dexie categories */
@@ -76,6 +91,7 @@ class RecipeDataStore {
     pb,
     db.categories,
     "categories",
+    { onPassOutcome: traceCatalogOutcome("categories") },
   );
 
   // ===========================================================================

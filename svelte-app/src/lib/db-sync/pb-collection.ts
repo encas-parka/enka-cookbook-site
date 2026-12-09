@@ -915,7 +915,9 @@ async function sendBatch(
  *
  * @example
  * ```ts
- * const batch = createSyncBatch(pb);
+ * const batch = createSyncBatch(pb, {
+ *   onPassOutcome: (outcome) => store.recordOutcome(outcome),
+ * });
  * batch.collection("materiel_loan").create({ ...loan, id: loanId });
  * batch.collection("event_materiel").create({ ...projection, loanId });
  * await batch.send();
@@ -923,7 +925,7 @@ async function sendBatch(
  */
 export function createSyncBatch(
   pbClient: PocketBase,
-  options?: PbSyncBatchOptions,
+  options: PbSyncBatchOptions,
 ): PbSyncBatch {
   const ops: BatchOp[] = [];
 
@@ -981,11 +983,14 @@ export function createSyncBatch(
  * @param pb - PocketBase client instance
  * @param table - Dexie table (uses `id` as primary key)
  * @param collectionName - PocketBase collection name
- * @param options - Optional sync configuration (merge strategies, soft-delete)
+ * @param options - Sync configuration ; `onPassOutcome` is mandatory so every
+ *   pass reports its outcome and every caller consumes it (ADR 0021)
  *
  * @example
  * ```ts
- * const teamdocs = createSyncCollection<Teamdocs>(pb, db.teamdocs, 'teamdocs');
+ * const teamdocs = createSyncCollection<Teamdocs>(pb, db.teamdocs, 'teamdocs', {
+ *   onPassOutcome: (outcome) => store.recordOutcome(outcome),
+ * });
  *
  * await teamdocs.initialFetch();
  * teamdocs.subscribe();
@@ -996,12 +1001,12 @@ export function createSyncCollection<T extends PbDoc>(
   pb: PocketBase,
   table: Table<T>,
   collectionName: PbCollectionName,
-  options?: PbSyncOptions<T>,
+  options: PbSyncOptions<T>,
 ) {
   // Un scope qui exige une identité sans jeton armé est refusé AVANT toute
   // déclaration : l'oubli de l'armement ne peut pas laisser une collection
-  // privée sans barrière, ni la faire entrer dans le registre. Les appelants
-  // non migrés n'activent pas l'option et gardent leur contrat.
+  // privée sans barrière, ni la faire entrer dans le registre. Un scope public
+  // n'a pas d'identité à barrer ; il consomme quand même son issue de passe.
   if (options?.requiresIdentity && !isIdentityBarrierArmed()) {
     throw new Error(
       `[pb-sync] ${collectionName}: scope requiring identity refused — no identity token armed`,

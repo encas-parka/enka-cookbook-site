@@ -71,8 +71,9 @@ class FavoritesStore {
       // Même différé que GlobalState : le listener `storage` marque la
       // transition externe pendant ce microtask (docs/flux-session.md §6).
       queueMicrotask(() => {
-        // Conflit d'identité : la session est suspendue et la modale attend un
-        // choix. Ni purge de la file sortante, ni adoption du nouveau record.
+        // Transition externe : l'adoption du record appartient à GlobalState,
+        // qui arme la barrière avant de publier. Ce listener ne rejoue pas ses
+        // effets ici : la file reste attachée à son identité d'origine.
         if (this.#externalTransition || selfWrite) return;
         this.#handleAuthChange(next);
       });

@@ -8,7 +8,7 @@ Couche de synchronisation offline-first faisant le pont entre **PocketBase** (di
 - [Prérequis de déploiement](#prérequis-de-déploiement) — l'API batch doit être activée côté serveur
 - [Invariant du curseur de session](#invariant-du-curseur-de-session) — full de session vs delta
 - [Invariants d'écriture du fetch (ADR 0008)](#invariants-décriture-du-fetch-adr-0008) — ce qu'un fetch est autorisé à écrire
-- [Invariant d'identité du cache](#invariant-didentité-du-cache) — purge, générations, tombstones
+- [Invariant d'identité du cache](#invariant-didentité-du-cache) — mandat opaque, purge agrégée, tombstones
 - [Registre de sync (ADR 0005)](#registre-de-sync-adr-0005) — qui participe, avec quelles capacités de données
 - [Orchestrateur de session (ADR 0005)](#orchestrateur-de-session-adr-0005) — démarrage, resync, suspension, fin
 - [Seam d'idempotence de création](#seam-didempotence-de-création) · [Primitive upsert](#primitive-upsert)
@@ -23,7 +23,7 @@ Couche de synchronisation offline-first faisant le pont entre **PocketBase** (di
 
 Trois conséquences à poser d'emblée, car elles façonnent chaque module ci-dessous :
 
-1. **Le cache n'est pas le miroir de la dernière requête ; c'est le jeu de travail.** Une lecture n'attend jamais le réseau, une écriture est visible avant la réponse du serveur, et une écriture échouée est annulée (rollback). C'est pourquoi la couche possède les curseurs, les tombstones et les générations d'identité au lieu de les laisser aux appelants.
+1. **Le cache n'est pas le miroir de la dernière requête ; c'est le jeu de travail.** Une lecture n'attend jamais le réseau, une écriture est visible avant la réponse du serveur, et une écriture échouée est annulée (rollback). C'est pourquoi la couche possède les curseurs, les tombstones et la barrière d'identité à jeton au lieu de les laisser aux appelants.
 2. **Rien ici ne promet la livraison.** PocketBase accuse réception d'un _lot_ de topics realtime (`204` pour la liste entière), jamais d'un topic seul, et ne prouve jamais qu'un filtre côté serveur a laissé passer un événement. Le module realtime publie donc un verdict de **soumission**, pas une vivacité de chaque souscription (ADR 0011, § Superviseur realtime).
 3. **Un seul propriétaire par préoccupation.** La mise en file des fetchs, la purge d'identité, les déclarations realtime et le cycle de vie de session vivent chacun dans un seul module ; le reste du code s'adresse à ce propriétaire. Les tests affirment les frontières de propriété (suite d'architecture), afin qu'un nouveau participant ne puisse pas les contourner en silence.
 
@@ -63,7 +63,7 @@ flowchart TD
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Transfert distant ↔ local, ordonnancement, curseurs                  | `pb-collection.ts` (`createSyncCollection`)                                        | une file FIFO par collection + scope ; un delta ne rejoint ni n'annule jamais un full ; le curseur ne recule jamais (ADR 0008 — file sérialisée et curseur monotone) |
 | Quelles lignes de cache un fetch peut toucher                        | `pb-collection.ts` + `reconcileFilter`                                             | une purge par diff ne retire que les lignes autorisées par l'appelant (ADR 0008 — précédence de la tombstone)                                                        |
-| Distinguer les identités                                             | génération de collection (`clearLocal`) + génération de session de l'orchestrateur | une passe commencée avant une purge n'écrit rien (ADR 0008 — génération d'identité, ADR 0007)                                                                        |
+| Distinguer les identités                                             | mandat opaque de la barrière (`identity-barrier`) + génération de session de l'orchestrateur | une passe commencée avant une purge n'écrit rien (ADR 0021 — barrière à jeton ; ADR 0007 pour la session)                                                      |
 | Suppressions                                                         | `deletions-channel.ts` + le miroir `deletions` de Dexie                            | une tombstone est miroitée, puis purge sa cible ; rejouée une fois, tentatives bornées (ADR 0006)                                                                    |
 | Ce qui doit être synchronisé pour la session courante                | `registry.ts` + `register-sync-stores.ts`                                          | chaque participant déclare ses scopes et ses capacités de données, jamais celles de realtime (ADR 0005)                                                              |
 | Quand une session démarre, resync et se termine                      | `session-orchestrator.ts`                                                          | purge → cache → réseau, et reset realtime avant l'effacement de l'identité (ADR 0005, ADR 0007)                                                                      |
@@ -86,10 +86,10 @@ flowchart TD
     NET --> REC["reconcile — un lot ; accusé ou non accusé"]
     REC --> LIVE(["session établie"])
     LIVE -->|"login avec un autre compte"| PURGE
-    LIVE -->|"logout"| END["endSession — ranger les signaux → retirer les déclarations → purge → effacer l'auth"]
-    LIVE -->|"identité changée dans un autre onglet"| SUSP["suspend — signaux et transport fermés, cache conservé"]
+    LIVE -->|"logout"| END["endSession — ranger les signaux → retirer les déclarations → purge agrégée → effacer le token"]
+    LIVE -->|"identité changée dans un autre onglet"| ADOPT["barrière armée, vue alignée sur le cache partagé<br/>avis non bloquant — ni gel ni modale"]
     END --> AUTH
-    SUSP --> AUTH
+    ADOPT --> NET
 ```
 
 Deux détails que le diagramme cache et qui mordent quand on les change :
@@ -162,7 +162,7 @@ Les collections dont le grant d'autorisation est **dynamique** (`events`, `teamd
 
 Chaque fetch d'une collection + scope passe par une seule file FIFO (ADR 0008 — file sérialisée) : `initialFetch`, `revalidate` et `resetCursor` du même `collection + scopeKey` sont sérialisés, chaque appel faisant son propre travail dans l'ordre. Un full ne rejoint donc jamais (et n'annule jamais) un delta en vol, et un reset de curseur s'exécute toujours après la passe derrière laquelle il a été mis en file — une écriture de curseur en vol ne peut pas l'annuler. `revalidate` décide full vs delta au moment de son tour, pas au moment de sa mise en file.
 
-L'identité est barrée au point d'écriture (ADR 0008 — génération d'identité) : `clearLocal()` incrémente une génération de collection de façon synchrone, avant sa première opération Dexie. Un fetch capture la génération avant le réseau et la revérifie dans la transaction d'écriture ; une livraison realtime la capture à l'entrée et la revérifie avant d'écrire. Une purge entre-temps signifie que la passe n'écrit rien — aucune ligne, aucune purge de réconciliation, aucun curseur. C'est distinct de la génération de session de l'orchestrateur (ADR 0007), qui abandonne les protocoles realtime d'une session remplacée avant tout fetch : la génération de collection est la dernière ligne de défense, et elle couvre aussi les fetchs qu'aucune session ne possède (initialisation event-scoped, pages).
+L'identité est barrée au point d'écriture (ADR 0008 — garde au point d'écriture, ADR 0021 — barrière à jeton) : la lib possède un **mandat opaque**, armé de façon synchrone par `clearLocal()` et par chaque transition d'identité avant publication de la nouvelle vue. Un fetch capture le mandat avant le réseau et le revérifie au dernier point, y compris dans la transaction d'écriture ; une livraison realtime et une confirmation le capturent à l'entrée et le revérifient avant d'écrire. Une purge ou un changement d'identité entre-temps signifie que la passe n'écrit rien — aucune ligne, aucune purge de réconciliation, aucun curseur, aucune confirmation réinscrite. C'est distinct de la génération de session de l'orchestrateur (ADR 0007), qui abandonne les protocoles realtime d'une session remplacée : la barrière de la lib est la dernière ligne de défense et couvre aussi les fetchs qu'aucune session ne possède (initialisation event-scoped, pages de lecture). Le noyau ignore ce qu'est un utilisateur : il ne reçoit qu'un jeton opaque, que l'app lie au record de l'`authStore`.
 
 Le full de session d'`events` est borné par `epochFilter` (`dateEnd >= now - 90 days`, dates vides incluses) — une borne qui ne s'applique jamais aux fetchs incrémentaux. Les collections à curseur aligné (`ingredients` public, `products`/`purchases`/`event_materiel` scopés par `eventId`) gardent le delta simple : pas de `sessionCursor`, pas d'estampille, pas de TTL — leur scope de curseur correspond déjà à leur grant. `recipes` est l'exception délibérée : son grant est public, ses **suppressions ne le sont pas** (le canal `deletions` est auth-scoped). Un visiteur ne reçoit donc jamais de suppression de recette en realtime ; le full de session — boot, puis le TTL de 24 h — fait le rattrapage. Une suppression survenue pendant une longue session visiteur reste en cache jusqu'à l'expiration du TTL ou au boot suivant.
 
@@ -184,7 +184,7 @@ Chaque écriture dans un miroir passe par les mêmes règles, dans la transactio
 
 Le cache local (tables privées + curseurs `syncMeta`) appartient à **une seule identité**. Le propriétaire est consigné dans `localStorage` (`enka-cache-owner`, écrit par `GlobalState.#purgePrivateCaches` uniquement après une purge réussie).
 
-Chaque transition d'identité — boot, login, logout, inscription — exécute `GlobalState.#ensureCacheForIdentity` (sérialisé, idempotent, piloté par le watcher `onAuthChange` plus des appels explicites au boot/login) : quand l'identité observée diffère du marqueur, les stores privés sont purgés via leur `purgeLocal()` quand il existe : chaque participant ferme son chemin de livraison AVANT de vider ses tables (une livraison déjà en vol ne peut pas atterrir dans le cache), puis vide table + curseurs. Les déclarations de session elles-mêmes sont retirées par `resetSessionRealtime` (voir Câblage realtime de session) ; les ponts liveQuery restent vivants — le `setupRealtime` suivant rouvre le chemin. `recipes` est public et n'est jamais purgé. `ProductsStore` n'expose que `softReset()` (pas de `purgeLocal()`), il est donc réinitialisé par ce chemin à la place.
+Chaque transition d'identité — boot, login, logout, inscription, adoption depuis un autre onglet — exécute `GlobalState.#ensureCacheForIdentity` (sérialisé, idempotent, piloté par la notification `onAuthChange` du SDK plus des appels explicites au boot/login) : l'identité affichée est une **vue du record de l'`authStore`**, la seule autorité (ADR 0021), et le mandat est armé avant que la vue ne bascule. Quand l'identité observée diffère du marqueur, les stores privés sont purgés via leur `purgeLocal()` quand il existe : la livraison est rendue muette et la déclaration retirée du superviseur avant de vider table + curseurs — un participant n'a pas à désabonner lui-même (`teams` est le cas où le reset suffit). Les ponts liveQuery restent vivants — le `setupRealtime` suivant rouvre le chemin. La purge est **agrégée** : un participant en échec n'arrête pas les suivants, le marqueur n'est posé que si personne n'a échoué, et le token est effacé quoi qu'il arrive. `recipes` est public et n'est jamais purgé. `ProductsStore` n'expose que `softReset()` (pas de `purgeLocal()`), il est donc réinitialisé par ce chemin à la place.
 
 Pourquoi c'est important : un cache hérité d'une autre session (onglet fermé sans logout, token expiré) laisse un curseur delta périmé — le `syncInitial` suivant fetch `updated >= staleCursor` (muet) et le repli en fetch complet est bloqué parce que `localCount > 0`. Les données ne chargeraient jamais sans un rechargement manuel. Les curseurs sont des clés par collection dans `syncMeta` ; seul `clearLocal()` les retire — ne jamais traiter un curseur comme indépendant de l'identité.
 
@@ -196,7 +196,7 @@ Chaque participant de sync déclare **une fois** — à l'instanciation du singl
 
 - Les stores s'auto-enregistrent dans leur constructeur, **en enveloppant leurs méthodes existantes** — pas de réécriture. Les stores pilotant deux collections enregistrent deux participants qui partagent les mêmes méthodes (`materiel` + `materiel_loan`, `products` + `purchases`, `ingredients` + `categories`). `register` est idempotent par id (un ré-enregistrement remplace).
 - Les participants hors collection sont déclarés depuis `GlobalState` : `joinLinks-cache` (purgeLocal seul) et `user-topics` (son `loadCache` déclare le topic `user_*` — le chemin de données de la session, comme une collection). Le `deletions-channel` de la lib déclare le topic de session `deletions/*` depuis son `loadCache`/`setupRealtime`.
-- `teams` est un participant ordinaire : `createSyncCollection` sur la table brute `db.teams` (`TeamsStore`), `sessionCursor: true`, `reconcile` par défaut. Le fetch est filtré `members ~ userId` avec `expand: "members"` ; la déclaration de session `teams/*` et la vue enrichie se dérivent de cette table (voir plus bas, « Topic des équipes »).
+- `teams` est un participant ordinaire : `createSyncCollection` sur la table brute `db.teams` (`TeamsStore`), `sessionCursor: true`, `reconcile` par défaut. Le fetch demande seulement `expand: "members"` — le **périmètre de lignes appartient à la règle PocketBase** et n'est pas recopié dans le filtre client (ADR 0021 — une seule autorité sur la visibilité). La déclaration de session `teams/*` et la vue enrichie se dérivent de cette table (voir plus bas, « Topic des équipes »).
 - `createSyncCollection` déclare le nom de collection au registre à la création (`registeredCollectionNames()`). Les tests d'architecture (`__tests__/architecture.test.ts`) imposent la complétude — une nouvelle collection sans store participant échoue LÀ, pas en prod — un participant au contrat de données incohérent (`syncInitial` sans `syncRevalidate`, ou aucune capacité de données) échoue aussi, ainsi que la règle de dépendance (aucun import `$lib/stores|services|routes|components` dans `db-sync/**`, zéro exception depuis l'inversion du signal SSE dans l'adaptateur). Le test de complétude n'importe QUE le module d'amorçage côté app (`stores/register-sync-stores.ts`) et affirme l'**égalité** du registre avec l'inventaire attendu : un store absent de l'amorçage est aussi rouge qu'une collection sans participant.
 
 **Bascule livrée** : boot, login, resync, purge d'identité et reset de curseur `team_joined` itèrent tous des requêtes du registre — aucune liste nommée de stores ne survit dans `App.svelte` / `GlobalState` / `main.ts`. L'enregistrement doit avoir lieu AVANT `startSession` : les pages importent les stores en lazy, donc l'app les évalue de façon eager depuis UNE entrée déterministe — le module d'amorçage `stores/register-sync-stores.ts`, importé en premier par `main.ts` (l'ordre compte : le cycle d'import MaterielStore ⇄ EventMaterielStore ne se résout que depuis ce point d'entrée ; un graphe qui évalue `GlobalState` en premier saute silencieusement les deux modules).
@@ -214,12 +214,12 @@ La bannière elle-même suit la DERNIÈRE observation, passe ou lecture : chaque
 Cette section est le contrat d'API de la lib. L'ordre des appels côté app — qui purge et charge le cache avant `startSession`, en quoi le boot diffère du login, les seuils de resync et les écrivains de statut — est documenté dans `docs/flux-session.md`.
 
 - `startSession({ userId }, isStale)` — préambule d'auth proactif (`refreshAuthToken` quand le token entre dans la marge de 7 jours), puis `ensureRealtimeSignals()` (sessions authentifiées uniquement, avant toute souscription de store), puis phase réseau (`syncInitial` de chaque participant non event-scoped ; public uniquement pour un visiteur). Les déclarations realtime sont créées par le chemin de DONNÉES des participants (`loadCache`, exécuté avant cette passe par la phase locale côté app), **succès ou échec** de la phase réseau (symétrie C3 : le SSE armé après un fetch échoué portera les données du resync suivant). L'orchestrateur n'arme pas les participants : le transport a UN seul point d'entrée, `reconcileSessionRealtime()` — le superviseur regroupe l'ensemble déclaré en un lot, une soumission en attente n'est pas un flux dégradé. Retourne l'issue réseau (`false` = session incomplète, mode hors ligne — pas une erreur d'authentification). `isStale` écarte une session remplacée en vol sans réconcilier ni écrire de statut. Un refus serveur sur le refresh ou sur un fetch de phase avorte la passe et appelle `onAuthError` — l'app écrit `expired` et ouvre la modale bloquante de ré-authentification. La classification est par opération (ADR 0007 — taxonomie d'erreur par opération) : `401` partout, `400` uniquement sur `authRefresh` (ou `response.code === 401`) ; un `400` de validation ailleurs donne `incomplete`, et `403`/`404` donnent `forbidden` — aucun statut, aucune modale, le lot déclaré reste réconcilié (la sync de fond n'interrompt jamais l'utilisateur) ; `status === 0` est un échec réseau, jamais un refus.
-- `endSession()` — le cycle de vie est possédé ici (ADR 0011 — superviseur unique, amendé) : `closeSessionRealtime()` (statut `null`, `PB_CONNECT` rangé) → `resetSessionRealtime("logout")` → `purgeIdentity()`. Il n'y a pas de `pb.realtime.unsubscribe()` : une fois la map du SDK vide, le SDK ferme lui-même l'EventSource. Chaque `purgeLocal` se désabonne AVANT de vider ses tables, si bien qu'une livraison déjà en vol ne peut pas atterrir dans le cache. Le reset de session retire chaque déclaration (celles des portées publiques/page comprises) ; la map côté app d'une collection élague les entrées dont la déclaration n'existe plus, et le chemin de données de la session suivante les redéclare. L'effacement de l'auth reste côté app et s'exécute APRÈS `endSession`.
-- `suspend()` / `isSuspended` — gèle une session quand un autre onglet change d'identité dans le même profil de navigateur (ADR 0011 — superviseur unique) : annule le resync en attente, ferme le signal SSE et retire les déclarations, SANS purger. `startSession`, `performResync`, `#scheduleResync` et le listener de récupération deviennent des no-op pendant la suspension. La garantie est scopée à ce que possède l'orchestrateur : les fetchs déclenchés par une page et ceux déjà en vol sont couverts par la barrière de génération de fetch (ADR 0008 — génération d'identité), pas par ce drapeau. Idempotent ; `endSession` la lève (le login suivant repart proprement).
+- `endSession()` — le cycle de vie est possédé ici (ADR 0011 — superviseur unique, amendé) : `closeSessionRealtime()` (statut `null`, `PB_CONNECT` rangé) → `resetSessionRealtime("logout")` → `purgeIdentity()`. Il n'y a pas de `pb.realtime.unsubscribe()` : une fois la map du SDK vide, le SDK ferme lui-même l'EventSource. `purgeIdentity()` isole chaque participant : un rejet est journalisé et rendu dans `PurgeResult.failed`, les suivants continuent, et `GlobalState` efface le token dans un `finally` — une panne IndexedDB ne laisse pas un compte connecté. Le reset de session retire chaque déclaration (celles des portées publiques/page comprises) ; la map côté app d'une collection élague les entrées dont la déclaration n'existe plus, et le chemin de données de la session suivante les redéclare.
+- `suspend()` / `isSuspended` — primitive de l'orchestrateur pour une session remplacée en vol : annule le resync en attente et rend `startSession` / `performResync` / récupération no-op. **Un changement d'identité dans un autre onglet ne suspend plus** : le record de l'`authStore` est l'autorité, la vue est adoptée dans tous les onglets et le mandat est armé avant publication (ADR 0021, amendement du 09-12 de l'ADR 0011). Un avis non bloquant remplace l'ancien gel et sa modale. Les fetchs de page et déjà en vol sont couverts par la barrière de la lib, armée à la transition — pas par ce drapeau. Idempotent ; `endSession` la lève.
 - récupération — un `403` `isSameAuth` est vu par le superviseur comme l'issue d'un lot (le foyer de session le désigne à l'orchestrateur). La récupération est UNE séquence : `reset("auth-mismatch")` — déclarations conservées, retirées du transport — puis **recyclage de la socket** (`recycleSocket` : map SDK vidée, `disconnect()` efface `clientId`, `PB_CONNECT` ré-armé) et le rejeu. Sans un `clientId` neuf, le serveur refuserait à nouveau le rejeu (l'auth est liée à la socket). La récupération n'écrit **aucun statut** : un resync de constatation dédié (`reason: "realtime-recovery"`) écrit `connected` ou `realtime-unavailable`. Une récupération par session ; un second `403` ne fait que journaliser et ne programme rien — pas de boucle de retry. Les refresh de token de même identité ne produisent jamais de 403 (`isSameAuth` compare `Id` + collection).
 - échec de transport — la promesse du lot est rejetée ; les déclarations restent `submitted` (en attente n'est pas morte) et le SDK re-soumet sa map à la connexion suivante, où `onConnect` réconcilie une fois. Il n'y a pas de boucle de retry propre.
 - `resync` — mécanique des déclencheurs (`notifyVisibilityChange` / `notifyPageShow` / `notifyOnline` / `notifySseReconnect` / `notifyAuthSafety` câblés dans `main.ts` : debounce de 500 ms, seuil de 30 s) et `performResync` : préambule d'auth proactif, puis un `ensureRealtimeSignals()` idempotent (un boot/login dont la souscription `PB_CONNECT` a échoué est réparé par le premier déclencheur réseau/visibilité), puis `syncRevalidate` de chaque participant (visiteur : public uniquement), puis le verdict est lu au superviseur et UN `reconcile()` rejoue l'ensemble déclaré (aucun participant n'est ré-armé : les déclarations vivent pour la session). Un déclencheur arrivé pendant une passe est mémorisé et rejoué UNE fois à la fin de la passe (raison la plus récente, `forceReconnect` en OU) ; un déclencheur arrivé pendant le rejeu est abandonné avec un log — deux passes maximum, pas de boucle `PB_CONNECT` (ADR 0008 — rejeu des déclencheurs de resync).
-- `purgeIdentity()` — itère `withCapability("purgeLocal")` ; les participants publics (recettes, catalogues) ne la déclarent jamais et ne sont jamais purgés.
+- `purgeIdentity()` — itère `withCapability("purgeLocal")` et rend `PurgeResult.failed` ; les participants publics (recettes, catalogues) ne la déclarent jamais et ne sont jamais purgés. Un participant en échec n'empêche ni les suivants ni la fin de session.
 
 Contrat de statut — la lib rapporte des **observations**, `presence.ts` possède l'état d'affichage et `StatusBarStore` ne fait que le projeter. L'orchestrateur rapporte `unreachable` sur un resync ou une phase réseau de session en échec, `realtime-unavailable` quand une phase réseau réussit alors que le superviseur n'est pas live (socket basse, ou une déclaration refusée), et `connected` UNIQUEMENT sur un resync complet ET un flux live — une déclaration soumise ou mise en file pendant un lot en vol compte comme en attente, pas morte ; `forbidden` (`403`/`404`) ne rapporte rien. Les signaux SSE rapportent le transport lui-même : `up` à chaque `PB_CONNECT` (le premier compris), `down` après le debounce de perte de 3 s, `null` à la fermeture de session. `expired` vient du câblage app de `onAuthError` (401 partout, 400 sur `authRefresh`) et de toute réponse 401.
 
@@ -303,7 +303,7 @@ L'`isLive()` d'une déclaration de collection est dérivé du superviseur (`diag
 
 `deletions-channel.ts` est un participant dont la cible SSE est une **déclaration**, pas un handle : clé `deletions`, topic `deletions/*`, handler = miroiter puis purger la cible. La déclaration vit pour la session — `resetSessionRealtime` la retire ; `purgeLocal` ne vide que `processed`/`attempts` et la table `deletions` (le miroir de tombstones survit pour qu'une réponse de fetch en vol ne puisse pas ressusciter une ligne supprimée).
 
-Deux gardes de chemin de données rendent une livraison tardive inoffensive sans handle SDK par canal ni compteur de génération : le handler revérifie que la déclaration est toujours enregistrée (un reset de session), et `purgeLocal` ferme le chemin de livraison de façon synchrone (une purge d'identité). `drain()` rejoue toujours le miroir local au boot/à la revalidation avec l'ensemble `processed` et le plafond de 3 tentatives inchangés.
+Deux gardes de chemin de données rendent une livraison tardive inoffensive sans handle SDK par canal ni second compteur : le handler revérifie que la déclaration est toujours enregistrée (un reset de session), et le mandat de la barrière est revérifié avant chaque écriture locale (une purge d'identité). `drain()` rejoue toujours le miroir local au boot/à la revalidation avec l'ensemble `processed` et le plafond de 3 tentatives inchangés.
 
 ### Topic utilisateur (déclaration de session)
 
@@ -315,13 +315,13 @@ sans full réussi) et `resetCursorAndSync` fait `resetCursor()` puis `revalidate
 Les écritures passent par la collection puis terminent par un full : `createTeam`
 (`createWithIntent`), `updateTeam`, `removeMember`, `updateMemberRole` et
 `inviteTeamMember` (route `invite-to-team`) ; les retraits utilisent `merge: false`,
-`deleteTeam` passe par `collection.remove`, `leaveTeam` = route + `db.teams.delete`
-+ `resetCursorAndSync` best-effort, et `fetchTeam` = revalidate + lookup dans la
-vue (aucun `getOne`).
+`deleteTeam` passe par `collection.remove`, `leaveTeam` = route +
+`deleteGuarded(db.teams, …)` (aide barrée de la lib) + `resetCursorAndSync`
+best-effort, et `fetchTeam` = revalidate + lookup dans la vue (aucun `getOne`).
 
 ### Topic des équipes (déclaration de session)
 
-`TeamsStore.svelte.ts` déclare `{ key: "teams", topic: "teams/*" }` depuis son `loadCache` (chemin de données de session) : le store ne garde ni handle SDK ni compteur de génération realtime. Le handler n'applique jamais l'événement brut — le SSE ne porte pas `expand.members`. `delete` purge la ligne locale (`db.teams.delete(id)`) puis revalide ; `create`/`update` revalident. Le delta ramène la row avec `expand.members` (noms des nouveaux membres). Les lectures d'état passent par `peekSessionRealtime()` (`has` / `supervisor.liveFor(["teams"])`). Le reset de session retire la déclaration ; une livraison déjà en vol est arrêtée par les deux mêmes faits que le canal des suppressions : la déclaration n'est plus enregistrée, et le handler revérifie l'identité pour laquelle elle a été déclarée.
+`TeamsStore.svelte.ts` déclare `{ key: "teams", topic: "teams/*" }` depuis son `loadCache` (chemin de données de session) : le store ne garde ni handle SDK ni compteur de génération realtime. Le handler n'applique jamais l'événement brut — le SSE ne porte pas `expand.members`. `delete` purge la ligne locale par `deleteGuarded` (mandat de la livraison revérifié par la lib) puis revalide ; `create`/`update` revalident. Le delta ramène la row avec `expand.members` (noms des nouveaux membres). Les lectures d'état passent par `peekSessionRealtime()` (`has` / `supervisor.liveFor(["teams"])`). Le reset de session retire la déclaration ; une livraison déjà en vol est arrêtée par les deux mêmes faits que le canal des suppressions : la déclaration n'est plus enregistrée, et le mandat de la barrière est revérifié avant l'écriture locale.
 
 ## Conformité du SDK realtime (client seul)
 
@@ -347,7 +347,7 @@ Ce que cette suite ne prouve PAS : les faits serveur. Le `204` pour la liste ent
 
 ### 1. Fetch initial — sync delta
 
-`initialFetch()` ne récupère que les records modifiés depuis le curseur persisté de cette collection — scopé par `scopeKey` quand le fetch est filtré (par ex. par event), clé `collection:scope` dans la table `syncMeta`. Les fetchs d'une même collection + scope sont mis en file (ADR 0008 — file sérialisée) ; le curseur est écrit dans la MÊME transaction Dexie que les upserts, après revérification de la génération de collection capturée avant le réseau (ADR 0008 — génération d'identité). Le filtre delta est `updated >= since` (les records frontière sont rejoués ; l'upsert par id le rend idempotent). Sans curseur encore (première sync d'un scope), `since` est l'époque — un fetch complet du scope, qui guérit aussi les caches laissés par l'ancien curseur dérivé de la table (bump Dexie v10).
+`initialFetch()` ne récupère que les records modifiés depuis le curseur persisté de cette collection — scopé par `scopeKey` quand le fetch est filtré (par ex. par event), clé `collection:scope` dans la table `syncMeta`. Les fetchs d'une même collection + scope sont mis en file (ADR 0008 — file sérialisée) ; le curseur est écrit dans la MÊME transaction Dexie que les upserts, après revérification du mandat capturé avant le réseau (ADR 0008 — garde au point d'écriture, ADR 0021). Le filtre delta est `updated >= since` (les records frontière sont rejoués ; l'upsert par id le rend idempotent). Sans curseur encore (première sync d'un scope), `since` est l'époque — un fetch complet du scope, qui guérit aussi les caches laissés par l'ancien curseur dérivé de la table (bump Dexie v10).
 
 Dans cette transaction s'appliquent les règles d'écriture de l'ADR 0008 : les ids tombstonés sont collectés d'abord et leurs upserts sautés, un record plus vieux que la copie locale est sauté (l'égalité est écrite), la purge par diff ne touche que les lignes autorisées par le `reconcileFilter` de l'appelant, et le curseur vaut `max(stored, observed)` — lu et écrit dans la même transaction, il ne recule donc jamais.
 
@@ -374,10 +374,10 @@ sequenceDiagram
     end
 
     SC->>DX: transaction d'écriture
-    Note over SC,DX: génération capturée avant le réseau, revérifiée dans la transaction
+    Note over SC,DX: mandat capturé avant le réseau, revérifié dans la transaction
     alt identité purgée entre-temps
         SC-->>UI: abandonnée — aucune ligne, aucun curseur
-    else génération inchangée
+    else mandat toujours courant
         SC->>DX: lecture des ids tombstonés (miroir deletions)
         SC->>DX: upserts (saute plus vieux / tombstonés) + reconcile (reconcileFilter) + syncMeta.put(max(cursor, observed))
     end
@@ -469,7 +469,7 @@ sequenceDiagram
 
 ### 4. Opérations batch — multi-record atomique
 
-`createBatch()` chaîne des opérations sur UNE collection ; `createSyncBatch(pb)` en couvre plusieurs. Les deux passent par le même cœur : un `pb.createBatch()`, donc une transaction serveur, des écritures Dexie optimistes avant l'appel et un rollback en cas d'échec. La forme multi-collection fait un rollback **par collection** — chaque collection restaure ses propres snapshots, et les lignes créées par un upsert optimiste sont supprimées — donc une opération échouée ne laisse ni ligne orpheline ni miroir à moitié appliqué. Aucune des deux formes ne découpe : au-delà de `PB_BATCH_MAX_REQUESTS`, l'envoi est refusé (`SyncBatchLimitError`). Les opérations `bulk*` sont l'outil de découpage, pour des records indépendants d'une seule collection.
+`createBatch()` chaîne des opérations sur UNE collection ; `createSyncBatch(pb, { onPassOutcome })` en couvre plusieurs. Les deux passent par le même cœur : un `pb.createBatch()`, donc une transaction serveur, des écritures Dexie optimistes avant l'appel et un rollback en cas d'échec. La forme multi-collection fait un rollback **par collection** — chaque collection restaure ses propres snapshots, et les lignes créées par un upsert optimiste sont supprimées — donc une opération échouée ne laisse ni ligne orpheline ni miroir à moitié appliqué. Aucune des deux formes ne découpe : au-delà de `PB_BATCH_MAX_REQUESTS`, l'envoi est refusé (`SyncBatchLimitError`). Les opérations `bulk*` sont l'outil de découpage, pour des records indépendants d'une seule collection.
 
 **Exemple — un emprunt et sa projection d'événement.** `MaterielStore` écrit un emprunt (`materiel_loan`) et sa projection `event_materiel` dans UN seul batch : création, update (changement d'événement, quantités), retour (mises à jour de stock `materiel` + statut), refus/annulation et suppression (retrait de la projection + statut/delete). Une jambe échouée annule toutes les collections, donc il n'existe pas d'état « emprunt enregistré, projection manquante » ; l'appelant reçoit `EventMaterielSyncError` (message métier côté app) et rien n'a été écrit. Les lignes de projection créées par un emprunt portent un **id dérivé** (`derivePbId` dans `$lib/utils/pb-id`), stable pour un `(loan, material, role)` donné : un rejeu réécrit la même ligne au lieu d'en ajouter une seconde, et l'en-tête auto-créé porte le `loanId` de l'emprunt comme provenance. Le retrait conserve un en-tête encore référencé par une allocation hors emprunt, en le détachant (`loanId: null`).
 
@@ -495,7 +495,7 @@ sequenceDiagram
     participant DX as Dexie
     participant PB as PocketBase
 
-    UI->>B: createBatch() / createSyncBatch(pb)
+    UI->>B: createBatch() / createSyncBatch(pb, { onPassOutcome })
     loop chaîne
         UI->>B: .create() .upsert() .update() .delete()
     end
@@ -564,7 +564,7 @@ Groupés par la responsabilité dont ils répondent (voir § Architecture) : un 
 
 ## Référence d'API
 
-### `createSyncCollection<T>(pb, table, collectionName, options?)`
+### `createSyncCollection<T>(pb, table, collectionName, options)`
 
 Crée une collection de sync qui lie une collection PocketBase à une table Dexie, avec souscriptions realtime et stratégies de résolution de conflits.
 
@@ -575,7 +575,7 @@ Crée une collection de sync qui lie une collection PocketBase à une table Dexi
 | `pb`             | `PocketBase`       | instance client PocketBase                  |
 | `table`          | `Dexie.Table<T>`   | table Dexie à synchroniser                  |
 | `collectionName` | `PbCollectionName` | nom de la collection PocketBase             |
-| `options`        | `PbSyncOptions<T>` | configuration optionnelle (voir ci-dessous) |
+| `options`        | `PbSyncOptions<T>` | configuration ; `onPassOutcome` y est obligatoire (voir ci-dessous) |
 
 **Options :**
 
@@ -586,8 +586,17 @@ interface PbSyncOptions<T> {
     [K in keyof T]?: (local: T[K], remote: T[K]) => T[K];
   };
   onSubscriptionChange?: (active: boolean) => void;
+  // Obligatoire : chaque passe remonte UNE issue, sans valeur par défaut.
+  onPassOutcome: (outcome: PassOutcome) => void;
+  // Absent sur un scope public ; requis pour une collection privée.
+  requiresIdentity?: boolean;
 }
 ```
+
+`PassOutcome` est un vocabulaire fermé : `complete`, `failed`, `abandoned`,
+`skipped`. Seuls `complete` et `failed` alimentent un verdict ; `abandoned` et
+`skipped` n'écrivent ni succès ni échec et n'avancent ni curseur ni fraîcheur
+(ADR 0021 — barrière à jeton).
 
 **Retourne** un objet avec les méthodes suivantes :
 
@@ -595,7 +604,7 @@ interface PbSyncOptions<T> {
 
 | Méthode            | Signature                                                               | Description                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `initialFetch`     | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Fetch de début de session. Avec `sessionCursor` : TOUJOURS complet — le curseur persisté est ignoré (rattrape les mutations et les élargissements de grant). Sans : delta classique depuis le curseur persisté (scopé par `scopeKey`). Mis en file par collection + `scopeKey` ; curseur + upserts écrits dans une seule transaction, après revérification de la génération de collection.                                           |
+| `initialFetch`     | `(fetchOptions?: PbFetchOptions) => Promise<void>`                      | Fetch de début de session. Avec `sessionCursor` : TOUJOURS complet — le curseur persisté est ignoré (rattrape les mutations et les élargissements de grant). Sans : delta classique depuis le curseur persisté (scopé par `scopeKey`). Mis en file par collection + `scopeKey` ; curseur + upserts écrits dans une seule transaction, après revérification du mandat de la barrière.                                           |
 | `revalidate`       | `(fetchOptions?: PbFetchOptions, forceFull?: boolean) => Promise<void>` | Rattrapage intra-session : delta pur tant que le dernier full de session est frais ; fetch complet au-delà du filet TTL (`sessionCursor.ttlMs`, défaut `SESSION_FULL_SYNC_TTL_MS`) ou quand aucun full n'a encore réussi. `forceFull` affirme un début de session. La fraîcheur est évaluée à l'exécution, pas à la mise en file. Delta simple sans `sessionCursor`. Mis en file avec `initialFetch` et `resetCursor` du même scope. |
 | `subscribe`        | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef`                | Déclare le scope au superviseur de session (clé = `subId` interne, cible = topic préfixé + filtre résolu + query, handler = application du record). N'appelle plus le SDK. Synchrone, ne lève jamais ; `ref.established` résout `true` quand un lot contenant la déclaration est accepté, `false` en cas de rejet ou de retrait avant l'issue.                                                                                       |
 | `ensureSubscribed` | `(subOptions?: PbSubscribeOptions) => PbSubscriptionRef \| null`        | Déclare un scope uniquement quand le triplet `topic + filtre résolu + query` n'est pas déjà enregistré ; retourne `null` sinon. C'est l'idempotence de scope côté store — aucun store ne lit les filtres du registre.                                                                                                                                                                                                                |
@@ -655,17 +664,19 @@ interface CollectionBatch<T> {
 | ---------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `getTable`       | `() => Table<T>`                       | Retourne la table Dexie sous-jacente pour des requêtes directes.                                                                                                                                                                                |
 | `collectionName` | getter                                 | Retourne le nom de la collection PocketBase.                                                                                                                                                                                                    |
-| `clearLocal`     | `() => Promise<void>`                  | Vide la table Dexie + les curseurs `syncMeta` de cette collection (logout / identité). Incrémente la génération d'identité de façon synchrone avant de toucher Dexie : un fetch ou une livraison realtime commencé avant la purge n'écrit rien. |
+| `clearLocal`     | `() => Promise<void>`                  | Vide la table Dexie + les curseurs `syncMeta` de cette collection (logout / identité). Arme un mandat neuf de façon synchrone avant de toucher Dexie : un fetch, une livraison realtime ou une confirmation commencés avant la purge n'écrivent rien. |
 | `resetCursor`    | `(scopeKey?: string) => Promise<void>` | Supprime le curseur delta de ce scope sans toucher aux lignes locales ; le fetch suivant repart de l'époque. Mis en file avec les fetchs de ce scope, donc une passe en vol ne peut pas l'écraser.                                              |
 
 ---
 
-### `createSyncBatch(pb: PocketBase)`
+### `createSyncBatch(pb: PocketBase, options: PbSyncBatchOptions)`
 
-Une transaction atomique sur plusieurs collections. Chaque opération mise en file est envoyée par un seul `pb.createBatch()` ; si le serveur rejette une sous-requête, tout le batch est annulé — côté serveur et localement.
+Une transaction atomique sur plusieurs collections. Chaque opération mise en file est envoyée par un seul `pb.createBatch()` ; si le serveur rejette une sous-requête, tout le batch est annulé — côté serveur et localement. `options.onPassOutcome` est obligatoire : un lot abandonné remonte `abandoned`, jamais une valeur par défaut.
 
 ```ts
-const batch = createSyncBatch(pb);
+const batch = createSyncBatch(pb, {
+  onPassOutcome: (outcome) => store.recordOutcome(outcome),
+});
 batch.collection("materiel_loan").create({ ...loan, id: loanId });
 batch.collection("event_materiel").create({ ...projection, loanId });
 const { records } = await batch.send();

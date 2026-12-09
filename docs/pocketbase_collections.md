@@ -63,8 +63,9 @@ famille.
 ### Principes
 
 - **Authentification requise partout**, sauf la lecture publique de `recipes`,
-  `ingredients` et `categories` (`listRule`/`viewRule` vides = accès anonyme),
-  la lecture des `recipe_stats`, et celle des avis de recettes publiées
+  `ingredients`, `categories`, `recipe_stats`, `ingredient_prices` et
+  `ingredient_nutrition` (`listRule`/`viewRule` vides = accès anonyme), et
+  celle des avis de recettes publiées
   (`@request.auth.id != "" || recipe.draft != true`).
 - **Prédicat participant** (event et ses enfants) : membre d'une équipe
   (`teams.members ~`), invité (`guestUsers ~`) ou créateur (`createdBy =`).
@@ -296,10 +297,16 @@ Contrat de données, sémantique des grades et limites :
    superusers contournent les API rules). L'app crée des catégories
    (`CreateCategoryModal`) mais ne les modifie ni ne les supprime ;
    la lecture reste publique (`listRule`/`viewRule` vides).
-3. **Lecture publique** `recipes` / `ingredients` / `categories` :
+3. **Lecture publique** `recipes` / `ingredients` / `categories`, ainsi que
+   `recipe_stats`, `ingredient_prices` et `ingredient_nutrition` :
    `listRule`/`viewRule` vides = accessibles sans authentification.
    Héritage de l'ère Hugo (recettes = contenu public). `recipes` est en
    plus la seule collection jamais purgée du cache local.
+   **Asymétrie à connaître** : `recipes.listRule = ''` rend aussi les
+   brouillons (`draft = true`) lisibles par l'API ; seul le client les masque
+   (`filterRecipesForViewer`). À l'inverse `recipe_reviews` protège les avis
+   des brouillons (`recipe.draft != true`). Le masquage côté client n'est pas
+   une règle d'accès.
 4. **`teams.isPublic`** : le champ existe et est éditable en UI
    (`CreateTeamModal`), mais **aucune règle ne l'utilise** — une team
    « publique » n'est visible que de ses membres. Le champ promet ce que
@@ -329,7 +336,10 @@ Contrat de données, sémantique des grades et limites :
    toucher aux dates.
 9. **`users.listRule = id = @request.auth.id`** mais `viewRule` ouvert à
    tout authentifié : la liste est verrouillée, le détail non — c'est ce
-   qui permet l'expand des `members` dans les stores.
+   qui permet l'expand des `members` dans les stores. Conséquence de
+   confidentialité : `favorites` et `notifyRecipeReviews` sont des champs
+   lisibles par tout authentifié (`emailVisibility = false` masque l'email,
+   pas les champs JSON). Leur accès en écriture reste self-only.
 10. **`users.passwordResetRequired`** : booléen, défaut faux, non masqué ;
     posé à l'import Appwrite, remis à faux à la confirmation de reset et par
     le script dev. Il signifie « l'utilisateur ne connaît pas de mot de passe

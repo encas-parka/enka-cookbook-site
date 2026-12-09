@@ -150,10 +150,14 @@ export interface PbSyncBatch {
   send(): Promise<PbSyncBatchResult>;
 }
 
-/** Options additives du lot multi-collections (`createSyncBatch`). */
+/** Options du lot multi-collections (`createSyncBatch`). */
 export interface PbSyncBatchOptions {
-  /** Même seam d'issue que les collections, pour les confirmations du lot. */
-  onPassOutcome?: PassOutcomeObserver;
+  /**
+   * Même seam d'issue que les collections, pour les confirmations du lot.
+   * Obligatoire : un lot abandonné remonte `abandoned`, jamais une valeur
+   * par défaut qui le ferait passer pour réussi.
+   */
+  onPassOutcome: PassOutcomeObserver;
 }
 
 // =============================================================================
@@ -183,19 +187,20 @@ export interface PbSyncOptions<T extends PbDoc> {
   /** Called when realtime subscription becomes active / inactive */
   onSubscriptionChange?: (active: boolean) => void;
   /**
-   * Seam additif d'issue de passe (sur le modèle de `onSubscriptionChange`) :
-   * chaque passe remonte UNE issue, `complete` / `failed` / `abandoned` /
-   * `skipped`. Aucune signature existante ne change : une lecture rend toujours
-   * `Promise<void>`, une écriture son record. Les issues locales ne deviennent
-   * jamais un verdict réseau — la traduction appartient à l'orchestrateur.
+   * Observateur d'issue de passe. Chaque passe remonte UNE issue, `complete` /
+   * `failed` / `abandoned` / `skipped`, et tout appelant la consomme : plus
+   * d'observateur optionnel depuis la fin de la migration d'expansion. Aucune
+   * valeur par défaut n'est inventée — un abandon n'est jamais un succès. Les
+   * signatures des opérations restent inchangées ; les issues locales ne
+   * deviennent jamais un verdict réseau, dont la traduction appartient à
+   * l'orchestrateur.
    */
-  onPassOutcome?: PassOutcomeObserver;
+  onPassOutcome: PassOutcomeObserver;
   /**
    * Exige qu'un jeton d'identité ait été armé avant la création de la
    * collection. Une collection privée sans jeton armé est refusée : l'oubli ne
-   * peut pas laisser un scope protégé sans barrière. Optionnelle et `false`
-   * par défaut pour que les appelants non migrés gardent leur contrat (les
-   * scopes publics n'ont pas d'identité à barrer).
+   * peut pas laisser un scope protégé sans barrière. Absent sur les scopes
+   * publics, qui n'ont pas d'identité à barrer.
    */
   requiresIdentity?: boolean;
   /**

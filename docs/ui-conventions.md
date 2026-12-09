@@ -724,9 +724,11 @@ utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
     (`matchMedia` `(hover: none)`) : aucun tooltip, l'`aria-label` reste seul.
     Pas de `title` natif en double sur un contrôle qui porte un tooltip.
     Primitive pour un `ActionMenu`/`ExportMenu` : prop `tooltipPlacement`.
-    daisyUI (`tooltip tooltip-{placement}` + `data-tip`) reste sur les surfaces
-    non migrées (cartes, rail d'ancres, équipes, `Tooltip.svelte`) jusqu'à leur
-    migration ; le CSS `@media (hover: none)` de `app.css` les couvre encore.
+    La primitive couvre **toutes** les surfaces : plus de `data-tip` ni de
+    classe `tooltip-*` dans `src/`. Les tooltips de contenu (non contrôles :
+    notes d'allocation, `DateBadge`, bulle d'aide de `Tooltip.svelte`, cartes
+    produit) passent par la même primitive, sans `aria-label` — il n'y a pas
+    de nom de contrôle à porter ; la bulle reste `aria-hidden`.
 12. **Badge de stats** : `badge badge-soft badge-{tone}` + bordure pâle
     explicite `border-{tone}/20`, `whitespace-nowrap`, icône `me-2`, et `grow`
     dans une rangée `flex` — les badges d'une même rangée partagent la largeur

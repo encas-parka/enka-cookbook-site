@@ -410,35 +410,58 @@ describe("RecipeEstimatesSection — volet coût", () => {
     expect(text(target)).not.toContain("fourchette");
   });
 
-  it("porte la confiance et la couverture au-dessus des cartes", () => {
-    const target = mountSection({ nutrition: null });
+  it("porte la fiabilité dans le pied de la carte de sa qualité", () => {
+    const estimate = priceEstimate();
+    estimate.byQuality.conventional.missing = [
+      { ref: "ail", name: "Ail", reason: "no-data" },
+    ];
+    const target = mountSection({ nutrition: null, price: estimate });
 
-    const conventional = target.querySelector(
+    const conventionalCard = target.querySelector(
+      "[data-role='price-card-conventional']",
+    ) as HTMLElement;
+    const organicCard = target.querySelector(
+      "[data-role='price-card-organic']",
+    ) as HTMLElement;
+    expect(conventionalCard.dataset.confidence).toBe("haute");
+    expect(organicCard.dataset.confidence).toBe("haute");
+
+    const confidence = conventionalCard.querySelector(
       "[data-role='price-confidence-conventional']",
     ) as HTMLElement;
-    const organic = target.querySelector(
-      "[data-role='price-confidence-organic']",
-    ) as HTMLElement;
-    expect(conventional.dataset.confidence).toBe("haute");
-    expect(text(conventional)).toContain("Confiance : haute");
-    expect(organic.dataset.confidence).toBe("haute");
-    expect(text(organic)).toContain("Confiance : haute");
+    expect(confidence.dataset.confidence).toBe("haute");
+    expect(text(confidence)).toContain("Confiance : haute");
     expect(
-      text(target.querySelector("[data-role='price-coverage-conventional']")),
+      text(
+        conventionalCard.querySelector(
+          "[data-role='price-coverage-conventional']",
+        ),
+      ),
     ).toBe("6 sur 6 comptabilisés");
     expect(
-      text(target.querySelector("[data-role='price-coverage-organic']")),
-    ).toBe("6 sur 6 comptabilisés");
+      text(
+        conventionalCard.querySelector(
+          "[data-role='price-missing-conventional']",
+        ),
+      ),
+    ).toBe("Non comptabilisés : Ail");
 
-    const band = target.querySelector(
-      "[data-role='price-confidence-band']",
+    // Pied de carte : la fiabilité vient après les chiffres, dans sa carte.
+    const numbers = conventionalCard.querySelector(
+      "[data-role='price-per-cover-line-conventional']",
     ) as HTMLElement;
-    const total = target.querySelector(
-      "[data-role='price-total']",
+    const reliability = conventionalCard.querySelector(
+      "[data-role='price-reliability-conventional']",
     ) as HTMLElement;
     expect(
-      band.compareDocumentPosition(total) & Node.DOCUMENT_POSITION_FOLLOWING,
+      numbers.compareDocumentPosition(reliability) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+
+    // Aucune redite : la carte bio ne porte pas la fiabilité conventionnelle.
+    expect(
+      organicCard.querySelector("[data-role='price-confidence-conventional']"),
+    ).toBeNull();
   });
 
   it("garde les deux colonnes de détail, sans mise en avant, coût de ligne au-dessus du prix unitaire", () => {

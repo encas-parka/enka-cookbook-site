@@ -108,19 +108,19 @@ client doit gérer l'absence d'une qualité (pas de bio connu, par exemple).
   terre, concombre, chou, patate douce…). Une conversion manquante doit produire
   « coût indisponible », jamais une valeur inventée.
 - **UI de coût** : dans la section « Nutrition et coût » de la fiche recette,
-  les deux qualités sont affichées côte à côte, sans toggle. Une bande de
-  fiabilité au-dessus des deux cartes porte, par qualité, la confiance
-  (« Confiance : haute/moyenne/basse »), la couverture (« N sur M
-  comptabilisés ») et les ingrédients non comptabilisés, nommés. Les deux
-  cartes alignées — « Coût pour N couverts », qui suit le nombre de couverts,
-  et « Coût par couvert » (invariant) — affichent pour chaque qualité la
-  médiane puis l'intervalle `p10 < p90`. Le bio porte un pictogramme de
-  feuille. Une qualité sans ligne affiche « — », sans confiance. Le tableau
-  détaille les deux qualités, sans mise en avant, avec le coût de la ligne
-  au-dessus du prix unitaire, sans colonne de grade ni compteur de relevés,
-  et rappelle en bas les non comptabilisés avec leur motif. La date du
-  snapshot est visible, et l'attribution ODbL rappelée en § Licence et
-  exposition.
+  une carte par qualité, côte à côte, sans toggle. Chaque carte porte, dans
+  cet ordre, le coût pour N couverts, le coût par couvert (invariant), puis en
+  pied la fiabilité de sa propre qualité : confiance (« Confiance :
+  haute/moyenne/basse »), couverture (« N sur M comptabilisés ») et
+  ingrédients non comptabilisés, nommés. La fiabilité est un attribut de la
+  qualité, jamais d'une métrique : elle n'apparaît qu'une fois, dans la carte
+  concernée. Chaque montant affiche la médiane puis l'intervalle `p10 < p90`.
+  Le bio porte un pictogramme de feuille. Une qualité sans ligne affiche
+  « — », sans confiance. Le tableau détaille les deux qualités, sans mise en
+  avant, avec le coût de la ligne au-dessus du prix unitaire, sans colonne de
+  grade ni compteur de relevés, et rappelle en bas les non comptabilisés avec
+  leur motif. La date du snapshot est visible, et l'attribution ODbL rappelée
+  en § Licence et exposition.
 - **Éditeur de recette** : même génération à la demande que la nutrition —
   couverts **figés au clic**, marqueur « À recalculer » dès qu'une entrée
   bouge. Le coût total reste celui des couverts du clic, jamais rescale par les

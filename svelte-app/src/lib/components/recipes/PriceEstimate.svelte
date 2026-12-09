@@ -3,12 +3,13 @@
    * Volet coût de la section « Nutrition et coût ».
    *
    * Présentationnel : reçoit un `PriceEstimate` déjà calculé et les totaux des
-   * deux qualités pour les couverts courants. Aucune qualité n'est « active » :
-   * une bande de fiabilité porte, par qualité, la confiance et la couverture
-   * (ingrédients comptabilisés, non comptabilisés nommés) ; les deux cartes
-   * alignées affichent chacune la médiane et l'intervalle bas &lt; haut, pour le
-   * coût total et pour le coût par couvert. Aucune lettre de grade, aucun
-   * compteur de relevés, de produits ou de magasins.
+   * deux qualités pour les couverts courants. Une carte par qualité
+   * (conventionnel, bio) : coût pour N couverts, coût par couvert, puis, en
+   * pied de carte, la fiabilité de l'estimation — confiance, couverture et
+   * ingrédients non comptabilisés. Ces trois informations sont des attributs
+   * de la qualité, pas d'une métrique : elles n'ont de place que dans la carte
+   * de leur qualité. Aucune lettre de grade, aucun compteur de relevés, de
+   * produits ou de magasins.
    */
   import { Leaf } from "@lucide/svelte";
   import type {
@@ -96,66 +97,88 @@
   }
 </script>
 
-<!-- Ligne qualité partagée par les deux cartes : mêmes classes, donc mêmes
-     hauteurs de ligne, alignement garanti entre « coût pour N couverts » et
-     « coût par couvert ». -->
-{#snippet qualityLine(
-  quality: PriceQuality,
-  median: string,
-  range: string | null,
-  role: string,
-)}
-  <div data-role="{role}-line-{quality}" data-quality={quality}>
-    <dt class="flex items-center gap-1 text-sm font-medium">
-      {#if isOrganic(quality)}
-        <Leaf class="size-3.5 shrink-0" aria-hidden="true" />
-      {/if}
-      {priceQualityLabel(quality)}
-    </dt>
-    <dd
-      class="mt-0.5 flex flex-wrap items-baseline justify-end gap-x-2 text-right tabular-nums"
-    >
-      <span class="text-xl font-semibold" data-role="{role}-median-{quality}">
-        {median}
-      </span>
-      {#if range}
-        <span
-          class="text-base-content/70 text-sm"
-          data-role="{role}-range-{quality}"
-        >
-          {range}
-        </span>
-      {/if}
-    </dd>
-  </div>
-{/snippet}
-
 <div class="min-w-0" data-role="price-estimate">
   <h4 class="text-sm font-semibold">Coût de la recette</h4>
 
-  <!-- Fiabilité par qualité : attribut de la qualité, pas d'une carte, donc
-       au-dessus des deux cartes. -->
-  <div
-    class="mt-2 flex flex-wrap gap-x-6 gap-y-2"
-    data-role="price-confidence-band"
-  >
+  <!-- Une carte par qualité : la fiabilité est un attribut de la qualité, elle
+       vit donc dans sa carte, en pied — les chiffres passent devant. -->
+  <div class="mt-2 grid gap-3 sm:grid-cols-2">
     {#each QUALITIES as quality (quality)}
       {@const qualityEstimate = estimate.byQuality[quality]}
+      {@const qualityTotals = totals?.[quality]}
       {@const confidence = confidenceLabel(qualityEstimate.confidence)}
-      <div
-        data-role="price-status-{quality}"
+      {@const totalRange = totalRangeText(rangeOf(qualityTotals))}
+      {@const perCoverRange = perCoverRangeText(
+        perCoverRangeOf(qualityEstimate),
+      )}
+      <section
+        class="bg-base-200 rounded-box flex flex-col p-3"
+        data-role="price-card-{quality}"
+        data-quality={quality}
         data-confidence={qualityEstimate.confidence ?? "none"}
       >
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <span class="flex items-center gap-1 font-medium">
-            {#if isOrganic(quality)}
-              <Leaf class="size-3.5 shrink-0" aria-hidden="true" />
-            {/if}
-            {priceQualityLabel(quality)}
-          </span>
+        <h5 class="flex items-center gap-1 text-sm font-medium">
+          {#if isOrganic(quality)}
+            <Leaf class="size-3.5 shrink-0" aria-hidden="true" />
+          {/if}
+          {priceQualityLabel(quality)}
+        </h5>
+
+        <dl class="my-2 space-y-2">
+          <div data-role="price-total-line-{quality}">
+            <dt class="text-base-content/70 text-xs">
+              Coût pour {servings} couvert{servings > 1 ? "s" : ""}
+            </dt>
+            <dd
+              class="flex flex-wrap items-baseline justify-end gap-x-2 text-right tabular-nums"
+            >
+              <span
+                class="text-xl font-semibold"
+                data-role="price-total-median-{quality}"
+              >
+                {formatCostTotal(qualityTotals?.median ?? null)}
+              </span>
+              {#if totalRange}
+                <span
+                  class="text-base-content/70 text-sm"
+                  data-role="price-total-range-{quality}"
+                >
+                  {totalRange}
+                </span>
+              {/if}
+            </dd>
+          </div>
+
+          <div data-role="price-per-cover-line-{quality}">
+            <dt class="text-base-content/70 text-xs">Coût par couvert</dt>
+            <dd
+              class="flex flex-wrap items-baseline justify-end gap-x-2 text-right tabular-nums"
+            >
+              <span
+                class="text-xl font-semibold"
+                data-role="price-per-cover-median-{quality}"
+              >
+                {formatCostPerCover(qualityEstimate.medianPerCover)}
+              </span>
+              {#if perCoverRange}
+                <span
+                  class="text-base-content/70 text-sm"
+                  data-role="price-per-cover-range-{quality}"
+                >
+                  {perCoverRange}
+                </span>
+              {/if}
+            </dd>
+          </div>
+        </dl>
+
+        <div
+          class="border-line mt-auto flex flex-col gap-1 border-t pt-2"
+          data-role="price-reliability-{quality}"
+        >
           {#if confidence}
-            <span
-              class="flex items-center gap-1"
+            <p
+              class="flex flex-wrap items-center gap-1 text-sm"
               data-role="price-confidence-{quality}"
               data-confidence={qualityEstimate.confidence ?? "none"}
             >
@@ -170,60 +193,28 @@
                 {/each}
               </span>
               <span>Confiance : {confidence}</span>
-            </span>
+            </p>
           {/if}
-          <span
+          <p
             class="text-base-content/70 text-xs"
             data-role="price-coverage-{quality}"
           >
             {qualityEstimate.includedCount} sur {qualityEstimate.countableCount}
             comptabilisés
-          </span>
-        </div>
-        {#if qualityEstimate.missing.length > 0}
-          <p
-            class="text-base-content/70 mt-0.5 text-xs"
-            data-role="price-missing-{quality}"
-          >
-            Non comptabilisés : {missingNamesOf(qualityEstimate)}
           </p>
-        {/if}
-      </div>
+          {#if qualityEstimate.missing.length > 0}
+            <p
+              class="text-base-content/70 text-xs"
+              data-role="price-missing-{quality}"
+            >
+              Non comptabilisés : <strong>
+                {missingNamesOf(qualityEstimate)}</strong
+              >
+            </p>
+          {/if}
+        </div>
+      </section>
     {/each}
-  </div>
-
-  <div class="mt-3 grid gap-3 sm:grid-cols-2">
-    <section class="bg-base-200 rounded-box p-3" data-role="price-total">
-      <h5 class="text-base-content/70 text-sm">
-        Coût pour {servings} couvert{servings > 1 ? "s" : ""}
-      </h5>
-      <dl class="mt-2 space-y-3">
-        {#each QUALITIES as quality (quality)}
-          {@const qualityTotals = totals?.[quality]}
-          {@render qualityLine(
-            quality,
-            formatCostTotal(qualityTotals?.median ?? null),
-            totalRangeText(rangeOf(qualityTotals)),
-            "price-total",
-          )}
-        {/each}
-      </dl>
-    </section>
-
-    <section class="bg-base-200 rounded-box p-3" data-role="price-per-cover">
-      <h5 class="text-base-content/70 text-sm">Coût par couvert</h5>
-      <dl class="mt-2 space-y-3">
-        {#each QUALITIES as quality (quality)}
-          {@const qualityEstimate = estimate.byQuality[quality]}
-          {@render qualityLine(
-            quality,
-            formatCostPerCover(qualityEstimate.medianPerCover),
-            perCoverRangeText(perCoverRangeOf(qualityEstimate)),
-            "price-per-cover",
-          )}
-        {/each}
-      </dl>
-    </section>
   </div>
 
   <details class="bg-base-200 rounded-box mt-3 p-3" data-role="price-details">

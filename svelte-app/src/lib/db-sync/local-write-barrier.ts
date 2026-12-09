@@ -104,3 +104,55 @@ export async function deleteGuarded<T>(
   await table.delete(id);
   return true;
 }
+
+/** Lots d'un miroir local : lignes à écrire et identifiants à retirer. */
+export interface GuardedReconcileChanges<T> {
+  put?: T[];
+  delete?: string[];
+}
+
+/**
+ * Réconcilie une table locale sous un SEUL mandat, capturé avant la lecture
+ * serveur par l'appelant et fourni dans les options. Les deux lots sont
+ * écrits ensemble ou pas du tout : une purge intercalée n'insère ni ne retire
+ * de ligne. Le noyau ne connaît ni la table métier ni son filtre — il ne reçoit
+ * qu'une table Dexie et des identifiants opaques de ligne.
+ */
+export async function reconcileLocalGuarded<T>(
+  table: Table<T>,
+  changes: GuardedReconcileChanges<T>,
+  options: GuardedWriteOptions = {},
+): Promise<boolean> {
+  const mandate = options.mandate ?? captureIdentityMandate();
+
+  if (!isMandateCurrent(mandate)) {
+    options.onPassOutcome?.("abandoned");
+    return false;
+  }
+  if (changes.delete && changes.delete.length > 0) {
+    await table.bulkDelete(changes.delete);
+  }
+  if (changes.put && changes.put.length > 0) {
+    await table.bulkPut(changes.put);
+  }
+  return true;
+}
+
+/**
+ * Purge locale sous le mandat courant. Utilisée après un `clearLocal()` qui a
+ * armé la barrière de façon synchrone : aucune confirmation en vol ne survit à
+ * la purge, et la table reste vide.
+ */
+export async function clearGuarded<T>(
+  table: Table<T>,
+  options: GuardedWriteOptions = {},
+): Promise<boolean> {
+  const mandate = options.mandate ?? captureIdentityMandate();
+
+  if (!isMandateCurrent(mandate)) {
+    options.onPassOutcome?.("abandoned");
+    return false;
+  }
+  await table.clear();
+  return true;
+}

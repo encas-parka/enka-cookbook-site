@@ -54,12 +54,16 @@ import { eventsStore } from "./EventsStore.svelte";
 import { recipesStore } from "./RecipesStore.svelte";
 import type { InitVerdict } from "./init-verdict";
 import {
+  captureIdentityMandate,
+  clearGuarded,
   createSyncCollection,
   db,
   pb,
+  reconcileLocalGuarded,
   syncRegistry,
   RecordNotFoundError,
   PartialBatchError,
+  type PassOutcome,
   type ProductNeedRow,
 } from "$lib/db-sync/pb-sync";
 import {
@@ -208,13 +212,20 @@ class ProductsStore {
     pb,
     db.products,
     "products",
-    { scopeField: "eventId", reconcileExclude: isVirtualProductRow },
+    {
+      scopeField: "eventId",
+      reconcileExclude: isVirtualProductRow,
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    },
   );
   #purchasesCollection = createSyncCollection<Purchases>(
     pb,
     db.purchases,
     "purchases",
-    { scopeField: "eventId" },
+    {
+      scopeField: "eventId",
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    },
   );
 
   // Map stable de ProductModel — UNIQUE source de vérité pour l'UI
@@ -258,6 +269,12 @@ class ProductsStore {
    * event après le fetch.
    */
   #scopeEpoch = 0;
+  /**
+   * Collecteurs d'issue pour les passes groupées (produits + achats). Chaque
+   * appelant ouvre le sien : deux passes concurrentes ne partagent jamais
+   * leur verdict. `abandoned`/`skipped` n'écrivent ni fraîcheur ni verdict.
+   */
+  #outcomeCollectors = new Set<{ outcomes: PassOutcome[] }>();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
@@ -269,29 +286,50 @@ class ProductsStore {
     // le scope du participant : chaque participant suit sa propre collection, et
     // « rien à armer » vaut hors scope (event fermé).
     //
-    // Politique d'échec du durcissement : syncRevalidate ne rethrow pas — un
-    // échec partiel se lit sur lastSync non rafraîchi (null = store sans
-    // event actif, jamais initialisé — pas un signal). Le wrapper convertit
-    // ce signal en rejet visible du registre, que le resync orchestrateur
-    // compte dans son verdict (« unreachable »).
+    // Fraîcheur : `lastSync` n'avance que si TOUTES les passes de la
+    // revalidation sont `complete`. Un abandon (`abandoned`/`skipped`) est une
+    // issue locale : il n'avance aucun curseur et ne devient pas une panne
+    // réseau — aucun rejet artificiel au registre (ADR 0009).
     const store = this;
     for (const id of ["products", "purchases"] as const) {
       syncRegistry.register({
         id,
         scope: "event-scoped",
         syncInitial: () => store.syncInitial(),
-        syncRevalidate: async () => {
-          const lastSyncBefore = store.lastSync;
-          await store.syncRevalidate();
-          if (store.lastSync !== null && store.lastSync === lastSyncBefore) {
-            throw new Error(
-              "[ProductsStore] syncRevalidate partiel — lastSync non rafraîchi",
-            );
-          }
-        },
+        syncRevalidate: () => store.syncRevalidate(),
         purgeLocal: () => store.softReset(),
       });
     }
+  }
+
+  /**
+   * Une issue par passe : `complete` efface l'erreur, `failed` est porté par
+   * le verdict d'initialisation, abandon et skip n'écrivent rien.
+   */
+  #recordPassOutcome(outcome: PassOutcome): void {
+    for (const collector of this.#outcomeCollectors) {
+      collector.outcomes.push(outcome);
+    }
+    if (outcome === "complete") this.#error = null;
+  }
+
+  /** Ouvre un collecteur d'issues pour un groupe de passes. */
+  #beginOutcomeBatch(): { outcomes: PassOutcome[]; done(): void } {
+    const collector = { outcomes: [] as PassOutcome[] };
+    this.#outcomeCollectors.add(collector);
+    return {
+      outcomes: collector.outcomes,
+      done: () => {
+        this.#outcomeCollectors.delete(collector);
+      },
+    };
+  }
+
+  /** Une passe abandonnée/skipée n'a ni verdict à poser ni curseur à avancer. */
+  #passAbandoned(outcomes: PassOutcome[]): boolean {
+    return outcomes.some(
+      (outcome) => outcome === "abandoned" || outcome === "skipped",
+    );
   }
 
   // Filters
@@ -1183,6 +1221,9 @@ class ProductsStore {
     this.#error = null;
     const epoch = ++this.#scopeEpoch;
     this.#scopeTransitions++;
+    // Les deux passes de fetch portent chacune leur issue : la fraîcheur et
+    // le verdict d'init ne se posent que sur un groupe complet et courant.
+    const batch = this.#beginOutcomeBatch();
     try {
       // Périmètre realtime (ADR 0007 — filtrage serveur des souscriptions event-scoped) : les souscriptions en place portent
       // le filtre de l'event quitté. `reset()` les ferme quand il tourne ; un
@@ -1209,17 +1250,26 @@ class ProductsStore {
 
       // 1. Delta sync PocketBase → Dexie (cursor scoped to this event)
       this.#syncing = true;
-      await this.#productsCollection.initialFetch({
-        filter: ["eventId = {:eventId}", { eventId: this.#currentEventId! }],
-        scopeKey: this.#currentEventId!,
-      });
-      await this.#purchasesCollection.initialFetch({
-        filter: ["eventId = {:eventId}", { eventId: this.#currentEventId! }],
-        scopeKey: this.#currentEventId!,
-      });
+      try {
+        await this.#productsCollection.initialFetch({
+          filter: ["eventId = {:eventId}", { eventId: this.#currentEventId! }],
+          scopeKey: this.#currentEventId!,
+        });
+        await this.#purchasesCollection.initialFetch({
+          filter: ["eventId = {:eventId}", { eventId: this.#currentEventId! }],
+          scopeKey: this.#currentEventId!,
+        });
+      } finally {
+        batch.done();
+      }
       this.#syncing = false;
       if (epoch !== this.#scopeEpoch) return "stale";
-      this.#lastSync = new Date().toISOString();
+      // Une passe abandonnée n'est ni un succès ni une panne : aucun verdict,
+      // aucun curseur de fraîcheur, aucun abonnement realtime.
+      if (this.#passAbandoned(batch.outcomes)) return "stale";
+      if (batch.outcomes.every((outcome) => outcome === "complete")) {
+        this.#lastSync = new Date().toISOString();
+      }
 
       // 2. Calculate needs if none in Dexie yet
       const existingNeedsCount = await db.productNeeds
@@ -1281,6 +1331,8 @@ class ProductsStore {
       console.error("[ProductsStore]", message, err);
       this.#syncing = false;
       if (epoch !== this.#scopeEpoch) return "stale";
+      // Abandon/skip : ni verdict d'init ni avancée de lastSync.
+      if (this.#passAbandoned(batch.outcomes)) return "stale";
 
       // Réseau en échec : le liveQuery déjà ouvert rend le cache du périmètre.
       // Du contenu → `stale` ; rien → `failed` (action « Réessayer »).
@@ -1294,6 +1346,7 @@ class ProductsStore {
       this.#lastVerdict = verdict;
       return verdict;
     } finally {
+      batch.done();
       this.#scopeTransitions--;
       if (epoch === this.#scopeEpoch) this.#loading = false;
     }
@@ -1354,11 +1407,21 @@ class ProductsStore {
   }
 
   async #calculateAndPersistNeeds(event: EnrichedEvent): Promise<void> {
+    // Mandat capturé avant le calcul : une purge intercalée ne doit pas
+    // réinsérer les besoins du périmètre sortant dans le cache entrant.
+    const mandate = captureIdentityMandate();
     const products = await createEnrichedProductsFromEvent(event, event.id);
 
-    // Persist to Dexie as ProductNeedRows
+    // Persist to Dexie as ProductNeedRows — écriture portée par la lib.
     const rows = await this.#resolveNeedRows(products, event.id);
-    await db.productNeeds.bulkPut(rows);
+    await reconcileLocalGuarded(
+      db.productNeeds,
+      { put: rows },
+      {
+        mandate,
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      },
+    );
 
     console.log(
       `[ProductsStore] ${products.length} besoins calculés et persistés depuis ${event.meals.length} repas`,
@@ -1428,6 +1491,9 @@ class ProductsStore {
     );
     this.#lastMealsHash = mealsHash;
 
+    // Mandat capturé avant le recalcul : les besoins et leur purge par diff
+    // sont écrits ensemble sous la même barrière (ADR 0008).
+    const mandate = captureIdentityMandate();
     // Recalculate needs and persist to Dexie
     // The bridge will detect changes → $derived merge fires automatically
     // Capture fresh IDs for stale cleanup (avoids duplicate calculation)
@@ -1439,12 +1505,6 @@ class ProductsStore {
     // Persist to Dexie as ProductNeedRows (clées sur les produits synchronisés
     // correspondants — voir #resolveNeedRows)
     const rows = await this.#resolveNeedRows(freshProducts, event.id);
-    await db.productNeeds.bulkPut(rows);
-    console.log(
-      `[ProductsStore] ${freshProducts.length} besoins calculés et persistés depuis ${event.meals.length} repas`,
-    );
-
-    // Delete stale needs from Dexie
     const freshIds = new Set(rows.map((r) => r.id));
     const existingNeeds = await db.productNeeds
       .where("mainId")
@@ -1453,10 +1513,19 @@ class ProductsStore {
     const staleIds = existingNeeds
       .filter((n) => !freshIds.has(n.id))
       .map((n) => n.id);
-    if (staleIds.length > 0) {
-      await db.productNeeds.bulkDelete(staleIds);
-    }
+    const applied = await reconcileLocalGuarded(
+      db.productNeeds,
+      { put: rows, delete: staleIds },
+      {
+        mandate,
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      },
+    );
+    if (!applied) return;
 
+    console.log(
+      `[ProductsStore] ${freshProducts.length} besoins calculés et persistés depuis ${event.meals.length} repas`,
+    );
     this.dateStore.setAvailableDates(getEventDates(event));
   }
 
@@ -1887,15 +1956,25 @@ class ProductsStore {
     this.#lastSync = null;
     await this.#productsCollection.clearLocal();
     await this.#purchasesCollection.clearLocal();
+    // `clearLocal()` a armé la barrière : le mandat courant porte la purge
+    // des besoins, écrite par la lib comme toute écriture locale.
+    const mandate = captureIdentityMandate();
+    const onPassOutcome = (outcome: PassOutcome) =>
+      this.#recordPassOutcome(outcome);
     // Calculated needs are event-scoped (the `mainId` index holds the eventId):
     // purge only the current event's rows, keep other events' caches intact.
     if (this.#currentEventId) {
-      await db.productNeeds
+      const rows = await db.productNeeds
         .where("mainId")
         .equals(this.#currentEventId)
-        .delete();
+        .toArray();
+      await reconcileLocalGuarded(
+        db.productNeeds,
+        { delete: rows.map((row) => row.id) },
+        { mandate, onPassOutcome },
+      );
     } else {
-      await db.productNeeds.clear();
+      await clearGuarded(db.productNeeds, { mandate, onPassOutcome });
     }
     console.log("[ProductsStore] Cache vidé");
   }
@@ -1907,12 +1986,10 @@ class ProductsStore {
    * sérialisés par la file du moteur (collection + périmètre) : chacun
    * exécute son fetch, dans l'ordre.
    *
-   * Politique d'échec héritée du durcissement T13 : `Promise.allSettled` —
-   * les rejets sont loggés, `#lastSync` n'avance que si TOUT réussit. Pas de
-   * rethrow : un échec partiel reste observable via `lastSync` non rafraîchi
-   * (le participant du registre convertit ce signal en rejet visible du
-   * resync orchestrateur).
-   * Un changement d'utilisateur en vol (logout) discard le résultat.
+   * Fraîcheur pilotée par l'issue de passe : `lastSync` n'avance que si les
+   * DEUX passes sont `complete`. Une passe `abandoned`/`skipped` est une issue
+   * locale — ni verdict, ni curseur, ni rejet artificiel. Un échec partiel
+   * reste observable par `lastSync` non rafraîchi (ADR 0009).
    */
   async syncRevalidate(): Promise<void> {
     return this.#runRevalidation();
@@ -1929,26 +2006,31 @@ class ProductsStore {
     // Une passe n'est pas un état de page : l'erreur est effacée au départ et
     // un échec de transport ne la réécrit pas (ADR 0009 — canal par information).
     this.#error = null;
-    const uid = globalState.userId;
-    const results = await Promise.allSettled([
-      this.#productsCollection.initialFetch({
-        filter: ["eventId = {:eventId}", { eventId: this.#currentEventId }],
-        scopeKey: this.#currentEventId,
-      }),
-      this.#purchasesCollection.initialFetch({
-        filter: ["eventId = {:eventId}", { eventId: this.#currentEventId }],
-        scopeKey: this.#currentEventId,
-      }),
-    ]);
+    const batch = this.#beginOutcomeBatch();
+    let results: PromiseSettledResult<void>[];
+    try {
+      results = await Promise.allSettled([
+        this.#productsCollection.initialFetch({
+          filter: ["eventId = {:eventId}", { eventId: this.#currentEventId }],
+          scopeKey: this.#currentEventId,
+        }),
+        this.#purchasesCollection.initialFetch({
+          filter: ["eventId = {:eventId}", { eventId: this.#currentEventId }],
+          scopeKey: this.#currentEventId,
+        }),
+      ]);
+    } finally {
+      batch.done();
+    }
 
-    // Logout en vol : ne pas livrer les données de l'utilisateur précédent
-    // à la cache du suivant — surtout, ne pas marquer la cache fraîche.
-    if (globalState.userId !== uid) return;
+    // La barrière de la lib a déjà abandonné les écritures en vol : aucune
+    // comparaison d'identité ici, seule l'issue des passes décide.
+    if (this.#passAbandoned(batch.outcomes)) return;
 
     const rejected = results.filter(
       (r): r is PromiseRejectedResult => r.status === "rejected",
     );
-    if (rejected.length > 0) {
+    if (rejected.length > 0 || batch.outcomes.length === 0) {
       // #lastSync only advances on a fully successful pass — a partial sync
       // must not look fresh.
       for (const r of rejected) {
@@ -1957,7 +2039,6 @@ class ProductsStore {
       return;
     }
 
-    this.#error = null;
     this.#lastSync = new Date().toISOString();
     console.log("[ProductsStore] syncRevalidate() terminé");
   }
@@ -2888,10 +2969,17 @@ class ProductsStore {
    * immédiatement après ; contrairement à destroy(), rien d'irréversible.
    */
   async softReset(): Promise<void> {
+    // Invalide toute initialisation en vol AVANT le premier await : elle ne
+    // doit ni réarmer les souscriptions ni poser de verdict après la purge.
+    ++this.#scopeEpoch;
     this.reset();
     await this.#productsCollection.clearLocal();
     await this.#purchasesCollection.clearLocal();
-    await db.productNeeds.clear();
+    const mandate = captureIdentityMandate();
+    await clearGuarded(db.productNeeds, {
+      mandate,
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    });
   }
 
   async destroy() {

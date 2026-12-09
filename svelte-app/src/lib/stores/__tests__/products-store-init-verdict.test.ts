@@ -58,7 +58,11 @@ import {
 } from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-import { db } from "$lib/db-sync/pb-sync";
+import {
+  armIdentityBarrier,
+  db,
+  resetIdentityBarrier,
+} from "$lib/db-sync/pb-sync";
 
 /** Au moins un produit groupé — la vue que rend la page, pas seulement le cache. */
 function groupedIds(): string[] {
@@ -167,5 +171,36 @@ describe("ProductsStore — verdict d'initialisation (ADR 0009 — init d'une pa
     expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(true);
     // Le verdict est le seul canal ; `#error` reste hors contrat.
     expect(productsStore.error).toBeNull();
+  });
+
+  it("une passe abandonnée rend stale sans lastSync ni erreur", async () => {
+    const fake = currentFakePb();
+    const originalCollection = fake.collection;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "products" || name === "purchases") {
+        const originalGetFullList = collection.getFullList.bind(collection);
+        collection.getFullList = async (options) => {
+          const rows = await originalGetFullList(options);
+          armIdentityBarrier();
+          return rows;
+        };
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      await expect(productsStore.initialize(TEST_EVENT_ID)).resolves.toBe(
+        "stale",
+      );
+      // Un abandon n'est ni un succès (lastSync avancé) ni une panne (#error).
+      expect(productsStore.lastSync).toBeNull();
+      expect(productsStore.syncing).toBe(false);
+      expect(productsStore.error).toBeNull();
+      expect(groupedIds()).toEqual([]);
+    } finally {
+      fake.collection = originalCollection;
+      resetIdentityBarrier();
+    }
   });
 });

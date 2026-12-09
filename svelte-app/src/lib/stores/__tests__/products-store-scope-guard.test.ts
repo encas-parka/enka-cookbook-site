@@ -44,12 +44,24 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb } from "./harness/stub-pb";
-import { clearDexie } from "./harness/seed-dexie";
+import { clearDexie, seedProductNeeds } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
-import { makeEvent, TEST_EVENT_ID } from "./harness/fixtures";
+import {
+  makeEvent,
+  makeNeedRow,
+  makeProductRecord,
+  makePurchaseRecord,
+  TEST_DATE,
+  TEST_EVENT_ID,
+  TEST_PRODUCT_ID,
+} from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-import { pb } from "$lib/db-sync/pb-sync";
+import {
+  armIdentityBarrier,
+  pb,
+  resetIdentityBarrier,
+} from "$lib/db-sync/pb-sync";
 import {
   peekSessionRealtime,
   resetSessionRealtime,
@@ -181,5 +193,48 @@ describe("ProductsStore — garde de transition de scope", () => {
         ?.diagnostics()
         .some((declaration) => declaration.topic.startsWith("products/")),
     ).toBe(true);
+  });
+
+  it("une passe abandonnée n'avance pas lastSync et n'est pas une panne réseau", async () => {
+    const fake = currentFakePb();
+    fake.seed("products", [makeProductRecord()]);
+    fake.seed("purchases", [makePurchaseRecord()]);
+    await seedProductNeeds([makeNeedRow()]);
+    vi.mocked(eventsStore.getEventById).mockImplementation((id: string) =>
+      id === TEST_EVENT_ID ? makeEvent({ date: [TEST_DATE] }) : null,
+    );
+    await productsStore.initialize(TEST_EVENT_ID);
+    const syncedAt = productsStore.lastSync;
+    expect(syncedAt).not.toBeNull();
+    // La vue est peuplée : l'abandon ne doit pas la déclarer périmée.
+    expect(
+      productsStore.getEnrichedProductById(TEST_PRODUCT_ID),
+    ).not.toBeNull();
+
+    const originalCollection = fake.collection;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "products" || name === "purchases") {
+        const originalGetFullList = collection.getFullList.bind(collection);
+        collection.getFullList = async (options) => {
+          const rows = await originalGetFullList(options);
+          // Transition d'identité entre la réponse et l'écriture locale.
+          armIdentityBarrier();
+          return rows;
+        };
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      // Aucun rejet artificiel : la passe rend normalement, mais la fraîcheur
+      // reste celle de la dernière passe complétée.
+      await expect(productsStore.syncRevalidate()).resolves.toBeUndefined();
+      expect(productsStore.lastSync).toBe(syncedAt);
+      expect(productsStore.error).toBeNull();
+    } finally {
+      fake.collection = originalCollection;
+      resetIdentityBarrier();
+    }
   });
 });

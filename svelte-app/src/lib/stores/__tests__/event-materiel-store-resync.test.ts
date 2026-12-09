@@ -47,7 +47,12 @@ import {
 } from "./harness/fixtures";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
-import { db, pb } from "$lib/db-sync/pb-sync";
+import {
+  armIdentityBarrier,
+  db,
+  pb,
+  resetIdentityBarrier,
+} from "$lib/db-sync/pb-sync";
 import {
   peekSessionRealtime,
   resetSessionRealtime,
@@ -522,6 +527,54 @@ describe("EventMaterielStore — périmètre realtime (ADR 0007 — filtrage ser
     }
   });
 
+  it("une purge pendant une init en vol ne ré-arme ni l'event ni sa souscription", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+        updated: T0,
+      }),
+    ]);
+    const subs = recordSubscriptions(fake);
+    const originalCollection = fake.collection;
+    let releaseFirst!: () => void;
+    let deferred = true;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name !== "event_materiel") return collection;
+      const originalGetFullList = collection.getFullList.bind(collection);
+      collection.getFullList = (options) => {
+        if (deferred && options?.filter?.includes(TEST_EVENT_ID)) {
+          deferred = false;
+          return new Promise((resolve) => {
+            releaseFirst = () => resolve(originalGetFullList(options));
+          });
+        }
+        return originalGetFullList(options);
+      };
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      const first = eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+      await waitForCondition(
+        () => typeof releaseFirst === "function",
+        "la première passe est bloquée dans son fetch",
+      );
+      await eventMaterielStore.purgeLocal();
+      releaseFirst();
+
+      await expect(first).resolves.toBe("stale");
+      // Aucun abonnement de l'event purgé ne survit à la purge.
+      expect(subs.calls).toEqual([]);
+      expect(eventMaterielStore.error).toBeNull();
+    } finally {
+      fake.collection = originalCollection;
+      subs.restore();
+    }
+  });
+
   it("un échec de transition libère la garde (try/finally)", async () => {
     const fake = currentFakePb();
     const originalCollection = fake.collection;
@@ -626,6 +679,35 @@ describe("EventMaterielStore — verdict d'initialisation (ADR 0009 — init d'u
       expect(eventMaterielStore.isInitialized).toBe(false);
     } finally {
       offline.restore();
+    }
+  });
+
+  it("une passe abandonnée rend stale sans erreur ni abonnement", async () => {
+    const fake = currentFakePb();
+    const originalCollection = fake.collection;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "event_materiel") {
+        const originalGetFullList = collection.getFullList.bind(collection);
+        collection.getFullList = async (options) => {
+          const rows = await originalGetFullList(options);
+          // Purge intercalée entre la réponse réseau et l'écriture locale.
+          armIdentityBarrier();
+          return rows;
+        };
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      await expect(
+        eventMaterielStore.initializeForEvent(TEST_EVENT_ID),
+      ).resolves.toBe("stale");
+      expect(eventMaterielStore.error).toBeNull();
+      expect(eventMaterielStore.isInitialized).toBe(false);
+    } finally {
+      fake.collection = originalCollection;
+      resetIdentityBarrier();
     }
   });
 

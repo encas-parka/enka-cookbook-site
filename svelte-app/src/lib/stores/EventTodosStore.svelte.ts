@@ -37,6 +37,7 @@ import {
   pb,
   syncRegistry,
   type BridgeResult,
+  type PassOutcome,
 } from "$lib/db-sync/pb-sync";
 import { globalState } from "./GlobalState.svelte";
 import type { InitVerdict } from "./init-verdict";
@@ -107,7 +108,10 @@ export class EventTodosStore {
     pb,
     db.eventTodos,
     "event_todos",
-    { scopeField: "eventId" },
+    {
+      scopeField: "eventId",
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    },
   );
 
   // Bridge scoped dynamiquement par eventId
@@ -137,6 +141,11 @@ export class EventTodosStore {
    * event après le fetch.
    */
   #scopeEpoch = 0;
+  /**
+   * Issue de la passe d'initialisation en cours, posée par `onPassOutcome` :
+   * un abandon ou un skip n'écrivent ni verdict ni erreur (ADR 0009).
+   */
+  #initPass: { epoch: number; outcome: PassOutcome | null } | null = null;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant event-scoped —
@@ -150,6 +159,18 @@ export class EventTodosStore {
       syncRevalidate: () => store.syncRevalidate(),
       purgeLocal: () => store.purgeLocal(),
     });
+  }
+
+  /**
+   * L'issue de passe décide de l'état : `complete` efface l'erreur, `failed`
+   * est porté par le verdict d'init, abandon et skip n'écrivent rien. L'epoch
+   * garde l'issue de la passe courante, pas celle d'un scope dépassé.
+   */
+  #recordPassOutcome(outcome: PassOutcome): void {
+    if (this.#initPass && this.#initPass.epoch === this.#scopeEpoch) {
+      this.#initPass.outcome = outcome;
+    }
+    if (outcome === "complete") this.#error = null;
   }
 
   // Getters simples
@@ -196,6 +217,11 @@ export class EventTodosStore {
     // écritures au prochain point d'attente.
     const epoch = ++this.#scopeEpoch;
     this.#scopeTransitions++;
+    const initPass: { epoch: number; outcome: PassOutcome | null } = {
+      epoch,
+      outcome: null,
+    };
+    this.#initPass = initPass;
 
     try {
       // Changement de périmètre (ADR 0007 — filtrage serveur des souscriptions event-scoped) : la souscription en place
@@ -234,6 +260,11 @@ export class EventTodosStore {
         bridge.subscription.unsubscribe();
         return "stale";
       }
+      // Issue de passe : un abandon n'est pas une panne réseau, aucun verdict.
+      if (initPass.outcome === "abandoned" || initPass.outcome === "skipped") {
+        bridge.subscription.unsubscribe();
+        return "stale";
+      }
 
       // Phase 3: Realtime — même prédicat serveur que `initialFetch`
       // (ADR 0007 — filtrage serveur des souscriptions event-scoped) : le serveur ne délivre que les mutations de cet event,
@@ -253,6 +284,10 @@ export class EventTodosStore {
       return "ready";
     } catch (err) {
       if (epoch !== this.#scopeEpoch) return "stale";
+      // Abandon/skip : ni verdict ni erreur, même si le catch a été atteint.
+      if (initPass.outcome === "abandoned" || initPass.outcome === "skipped") {
+        return "stale";
+      }
 
       // Le pont est déjà ouvert : du cache présent rend le périmètre affichable
       // (`stale`) ; sans cache ni réseau, la page doit proposer « Réessayer ».
@@ -266,6 +301,7 @@ export class EventTodosStore {
       this.#lastVerdict = verdict;
       return verdict;
     } finally {
+      if (this.#initPass === initPass) this.#initPass = null;
       this.#scopeTransitions--;
       if (epoch === this.#scopeEpoch) this.#loading = false;
     }
@@ -483,6 +519,8 @@ export class EventTodosStore {
   // =============================================================================
 
   async destroy(): Promise<void> {
+    // Invalide toute initialisation en vol avant le premier await.
+    ++this.#scopeEpoch;
     this.#collection.unsubscribeAll();
     if (this.#bridge) {
       this.#bridge.subscription.unsubscribe();
@@ -505,12 +543,17 @@ export class EventTodosStore {
    * `initializeForEvent` ré-arme la souscription.
    */
   async purgeLocal(): Promise<void> {
+    // Avancée synchrone : l'init en vol revérifie après ses awaits et
+    // abandonne au lieu de ré-armer l'ancien event et sa souscription.
+    ++this.#scopeEpoch;
     await this.#collection.unsubscribeAll();
     await this.#collection.clearLocal();
     this.#rows = new Map();
     this.#currentEventId = null;
     this.#isInitialized = false;
     this.#lastVerdict = null;
+    this.#loading = false;
+    this.#error = null;
   }
 }
 

@@ -31,13 +31,16 @@ import { globalState } from "./GlobalState.svelte";
 import { materielStore } from "./MaterielStore.svelte";
 import type { InitVerdict } from "./init-verdict";
 import {
+  captureIdentityMandate,
   createSyncBatch,
   createSyncCollection,
   bridgeToMapFiltered,
   db,
   pb,
+  reconcileLocalGuarded,
   syncRegistry,
   type BridgeResult,
+  type PassOutcome,
   type PbSyncBatch,
 } from "$lib/db-sync/pb-sync";
 import {
@@ -125,7 +128,10 @@ export class EventMaterielStore {
     pb,
     db.eventMateriels,
     "event_materiel",
-    { scopeField: "eventId" },
+    {
+      scopeField: "eventId",
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    },
   );
 
   // Bridge scoped dynamiquement par eventId
@@ -155,6 +161,12 @@ export class EventMaterielStore {
    * event après le fetch.
    */
   #scopeEpoch = 0;
+  /**
+   * Issue de la passe d'initialisation en cours. Posée par `onPassOutcome`,
+   * elle décide du verdict : un abandon ou un skip n'écrivent ni état ni
+   * erreur (ADR 0009 — issue locale distincte du verdict réseau).
+   */
+  #initPass: { epoch: number; outcome: PassOutcome | null } | null = null;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant event-scoped —
@@ -168,6 +180,19 @@ export class EventMaterielStore {
       syncRevalidate: () => store.syncRevalidate(),
       purgeLocal: () => store.purgeLocal(),
     });
+  }
+
+  /**
+   * Une seule issue par passe : `complete` efface l'erreur, `failed` est porté
+   * par le verdict d'init (le message vient du catch), `abandoned` et `skipped`
+   * n'écrivent rien. L'epoch garde l'issue de la passe courante : une init
+   * dépassée par une purge ne peut pas poser son verdict sur le nouveau scope.
+   */
+  #recordPassOutcome(outcome: PassOutcome): void {
+    if (this.#initPass && this.#initPass.epoch === this.#scopeEpoch) {
+      this.#initPass.outcome = outcome;
+    }
+    if (outcome === "complete") this.#error = null;
   }
 
   // Getters simples
@@ -237,6 +262,11 @@ export class EventMaterielStore {
     // écritures au prochain point d'attente.
     const epoch = ++this.#scopeEpoch;
     this.#scopeTransitions++;
+    const initPass: { epoch: number; outcome: PassOutcome | null } = {
+      epoch,
+      outcome: null,
+    };
+    this.#initPass = initPass;
 
     try {
       // Changement de périmètre (ADR 0007 — filtrage serveur des souscriptions event-scoped) : la souscription en place
@@ -275,6 +305,12 @@ export class EventMaterielStore {
         bridge.subscription.unsubscribe();
         return "stale";
       }
+      // Une passe abandonnée/skipée rend `stale` sans poser de verdict :
+      // l'issue de passe, pas une comparaison d'identité, décide ici.
+      if (initPass.outcome === "abandoned" || initPass.outcome === "skipped") {
+        bridge.subscription.unsubscribe();
+        return "stale";
+      }
 
       // Phase 3: Realtime — même prédicat serveur que `initialFetch`
       // (ADR 0007 — filtrage serveur des souscriptions event-scoped) : le serveur ne délivre que les mutations de cet event,
@@ -294,6 +330,10 @@ export class EventMaterielStore {
       return "ready";
     } catch (err) {
       if (epoch !== this.#scopeEpoch) return "stale";
+      // Un abandon n'est pas une panne réseau : aucun verdict, aucune erreur.
+      if (initPass.outcome === "abandoned" || initPass.outcome === "skipped") {
+        return "stale";
+      }
 
       // Le pont est déjà ouvert : du cache présent rend le périmètre affichable
       // (`stale`) ; sans cache ni réseau, la page doit proposer « Réessayer ».
@@ -307,6 +347,7 @@ export class EventMaterielStore {
       this.#lastVerdict = verdict;
       return verdict;
     } finally {
+      if (this.#initPass === initPass) this.#initPass = null;
       this.#scopeTransitions--;
       if (epoch === this.#scopeEpoch) this.#loading = false;
     }
@@ -1101,12 +1142,21 @@ export class EventMaterielStore {
    * @returns `true` quand la lecture serveur a abouti.
    */
   async #hydrateLoanProjection(loanId: string): Promise<boolean> {
+    // Mandat capturé AVANT la relecture serveur : le miroir ne doit pas
+    // réinsérer les projections d'une identité sortante après sa purge.
+    const mandate = captureIdentityMandate();
     try {
       const rows = await this.#fetchLoanProjection(loanId);
-      if (rows.length > 0) {
-        await this.#collection.getTable().bulkPut(rows);
-      }
-      return true;
+      if (rows.length === 0) return true;
+      const applied = await reconcileLocalGuarded(
+        this.#collection.getTable(),
+        { put: rows },
+        {
+          mandate,
+          onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+        },
+      );
+      return applied;
     } catch (err) {
       console.debug("[EventMaterielStore] hydrate projection failed:", err);
       return false;
@@ -1120,6 +1170,10 @@ export class EventMaterielStore {
    * committer (les suppressions serveur doivent aussi disparaître du cache).
    */
   async repairLoanProjection(loanId: string): Promise<void> {
+    // Une purge entre la relecture serveur et la réconciliation abandonne
+    // les deux lots : ni résurrection de lignes supprimées, ni miroir du
+    // prêt d'une identité sortante (ADR 0008 — garde au point d'écriture).
+    const mandate = captureIdentityMandate();
     const rows = await this.#fetchLoanProjection(loanId);
     const serverIds = new Set(rows.map((row) => row.id));
     const table = this.#collection.getTable();
@@ -1128,8 +1182,14 @@ export class EventMaterielStore {
     )
       .filter((row) => !serverIds.has(row.id))
       .map((row) => row.id);
-    if (staleIds.length > 0) await table.bulkDelete(staleIds);
-    if (rows.length > 0) await table.bulkPut(rows);
+    await reconcileLocalGuarded(
+      table,
+      { delete: staleIds, put: rows },
+      {
+        mandate,
+        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+      },
+    );
   }
 
   async syncFromLoan(
@@ -1379,6 +1439,9 @@ export class EventMaterielStore {
   // =============================================================================
 
   async destroy(): Promise<void> {
+    // Invalide toute initialisation en vol avant le premier await : elle ne
+    // doit pas ré-armer le scope ni sa souscription après la destruction.
+    ++this.#scopeEpoch;
     this.#collection.unsubscribeAll();
     if (this.#bridge) {
       this.#bridge.subscription.unsubscribe();
@@ -1401,12 +1464,18 @@ export class EventMaterielStore {
    * `initializeForEvent` ré-arme la souscription.
    */
   async purgeLocal(): Promise<void> {
+    // L'epoch est avancée SYNCHRÔNEMENT : une initialisation en vol revérifie
+    // après chacun de ses awaits et abandonne au lieu de ré-armer l'event
+    // précédent et sa souscription sur une base déjà purgée (ADR 0008).
+    ++this.#scopeEpoch;
     await this.#collection.unsubscribeAll();
     await this.#collection.clearLocal();
     this.#items = new Map();
     this.#currentEventId = null;
     this.#isInitialized = false;
     this.#lastVerdict = null;
+    this.#loading = false;
+    this.#error = null;
   }
 }
 

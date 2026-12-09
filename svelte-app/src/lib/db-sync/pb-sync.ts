@@ -80,10 +80,13 @@ export {
 export {
   mirrorGuarded,
   deleteGuarded,
+  reconcileLocalGuarded,
+  clearGuarded,
   type GuardedMirrorTarget,
   type GuardedMirrorOptions,
   type GuardedWriteOptions,
   type GuardedDeleteOptions,
+  type GuardedReconcileChanges,
 } from "./local-write-barrier";
 
 // Sync registry (ADR 0005 — chaque participant déclare ses capacités une fois)

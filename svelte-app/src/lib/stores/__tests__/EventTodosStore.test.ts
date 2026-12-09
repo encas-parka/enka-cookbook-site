@@ -48,10 +48,12 @@ import {
 } from "$lib/db-sync/session-realtime";
 import { IntentKey, intentSlots } from "$lib/db-sync/intent-key";
 import {
+  armIdentityBarrier,
   db,
   pb,
   PB_BATCH_MAX_REQUESTS,
   PartialBatchError,
+  resetIdentityBarrier,
 } from "$lib/db-sync/pb-sync";
 import type { EventTodoRecord } from "$lib/types/pb";
 import type { EventTodo } from "$lib/types/events";
@@ -511,6 +513,54 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
       expect(calls).toEqual([
         pb.filter("eventId = {:eventId}", { eventId: EVENT_B }),
       ]);
+    } finally {
+      fake.collection = originalCollection;
+    }
+  });
+
+  it("une purge pendant une init en vol ne ré-arme ni l'event ni sa souscription", async () => {
+    const fake = currentFakePb();
+    fake.seed("event_todos", [
+      makeEventTodoRecord({ id: TODO_ID_1, eventId: EVENT_A }),
+    ]);
+    const calls: Array<string | undefined> = [];
+    const originalCollection = fake.collection;
+    let releaseFirst!: () => void;
+    let deferred = true;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "event_todos") {
+        const originalGetFullList = collection.getFullList.bind(collection);
+        const originalSubscribe = collection.subscribe.bind(collection);
+        collection.getFullList = (options) => {
+          if (deferred && options?.filter?.includes(EVENT_A)) {
+            deferred = false;
+            return new Promise((resolve) => {
+              releaseFirst = () => resolve(originalGetFullList(options));
+            });
+          }
+          return originalGetFullList(options);
+        };
+        collection.subscribe = (topic, cb, options) => {
+          calls.push(options?.filter);
+          return originalSubscribe(topic, cb, options);
+        };
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      const first = eventTodosStore.initializeForEvent(EVENT_A);
+      await waitForCondition(
+        () => typeof releaseFirst === "function",
+        "la première passe est bloquée dans son fetch",
+      );
+      await eventTodosStore.purgeLocal();
+      releaseFirst();
+
+      await expect(first).resolves.toBe("stale");
+      expect(calls).toEqual([]);
+      expect(eventTodosStore.error).toBeNull();
     } finally {
       fake.collection = originalCollection;
     }
@@ -1194,6 +1244,41 @@ describe("EventTodosStore — verdict d'initialisation (ADR 0009 — init d'une 
       expect(eventTodosStore.isInitialized).toBe(false);
     } finally {
       offline.restore();
+    }
+  });
+
+  it("une passe abandonnée rend stale sans erreur ni abonnement", async () => {
+    const fake = currentFakePb();
+    const calls: Array<string | undefined> = [];
+    const originalCollection = fake.collection;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "event_todos") {
+        const originalGetFullList = collection.getFullList.bind(collection);
+        const originalSubscribe = collection.subscribe.bind(collection);
+        collection.getFullList = async (options) => {
+          const rows = await originalGetFullList(options);
+          armIdentityBarrier();
+          return rows;
+        };
+        collection.subscribe = (topic, cb, options) => {
+          calls.push(options?.filter);
+          return originalSubscribe(topic, cb, options);
+        };
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      await expect(eventTodosStore.initializeForEvent(EVENT_A)).resolves.toBe(
+        "stale",
+      );
+      expect(eventTodosStore.error).toBeNull();
+      expect(eventTodosStore.isInitialized).toBe(false);
+      expect(calls).toEqual([]);
+    } finally {
+      fake.collection = originalCollection;
+      resetIdentityBarrier();
     }
   });
 

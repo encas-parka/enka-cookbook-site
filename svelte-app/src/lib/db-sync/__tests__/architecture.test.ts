@@ -548,6 +548,18 @@ const GUARDED_WRITES: readonly GuardedWriteSite[] = [
     reason:
       "Suppression locale barrée : mandat capturé avant l'opération réseau, revérifié avant le delete",
   },
+  {
+    file: "lib/db-sync/local-write-barrier.ts",
+    symbol: "reconcileLocalGuarded",
+    reason:
+      "Miroir par diff : bulkPut et bulkDelete portés par la lib sous un seul mandat capturé avant la lecture serveur",
+  },
+  {
+    file: "lib/db-sync/local-write-barrier.ts",
+    symbol: "clearGuarded",
+    reason:
+      "Purge locale : mandat armé par clearLocal revérifié avant le clear de la table",
+  },
 ];
 
 const DEXIE_WRITE =
@@ -622,6 +634,67 @@ describe("périmètre des écritures barrées", () => {
     expect(types).toMatch(/requiresIdentity\?: boolean/);
     expect(engine).toMatch(
       /options\?\.requiresIdentity && !isIdentityBarrierArmed\(\)/,
+    );
+  });
+});
+
+/**
+ * Périmètre des stores event-scoped (ticket 04). Le concept d'événement reste
+ * dans les stores : le noyau ne reçoit qu'un mandat opaque et des issues de
+ * passe. Les écritures locales de projection et de besoins passent par
+ * l'aide barrée de la lib — aucun `db.*.put`/`getTable().bulkPut` dans ces
+ * stores, y compris les purges.
+ */
+const EVENT_SCOPED_STORE_FILES = [
+  "lib/stores/EventMaterielStore.svelte.ts",
+  "lib/stores/EventTodosStore.svelte.ts",
+  "lib/stores/ProductsStore.svelte.ts",
+] as const;
+
+const STORE_DEXIE_WRITE =
+  /\b(?:db\.\w+|[\w$#.]+getTable\(\))\s*\??\.\s*(?:put|bulkPut|update|delete|bulkDelete|clear)\s*\(/g;
+
+describe("périmètre des stores event-scoped", () => {
+  it("aucune écriture Dexie directe : miroirs et purges passent par la lib", () => {
+    const srcRoot = join(process.cwd(), "src");
+    for (const file of EVENT_SCOPED_STORE_FILES) {
+      const source = readFileSync(join(srcRoot, file), "utf8");
+      const sites = [
+        ...source.matchAll(new RegExp(STORE_DEXIE_WRITE.source, "g")),
+      ].map((match) => match[0]);
+      expect(sites, file).toEqual([]);
+    }
+  });
+
+  it("le noyau de barrière ne connaît aucun identifiant métier", () => {
+    const lib = join(process.cwd(), "src", "lib", "db-sync");
+    for (const name of [
+      "identity-barrier.ts",
+      "pass-outcomes.ts",
+      "local-write-barrier.ts",
+    ]) {
+      const source = readFileSync(join(lib, name), "utf8");
+      expect(source, name).not.toMatch(
+        /\beventId\b|\bevent_id\b|\beventToken\b|\bscopeEpoch\b/,
+      );
+    }
+  });
+
+  it("les participants event-scoped restent hors de la phase initiale de session", () => {
+    for (const id of [
+      "event_materiel",
+      "event_todos",
+      "products",
+      "purchases",
+    ]) {
+      expect(syncRegistry.get(id)?.scope, id).toBe("event-scoped");
+    }
+    const orchestrator = readFileSync(
+      join(process.cwd(), "src", "lib", "db-sync", "session-orchestrator.ts"),
+      "utf8",
+    );
+    expect(orchestrator).toMatch(
+      /withCapability\("syncInitial"\)[\s\S]{0,180}p\.scope !== "event-scoped"/,
     );
   });
 });

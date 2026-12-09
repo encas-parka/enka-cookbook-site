@@ -67,17 +67,12 @@ import {
 } from "./harness/fixtures";
 import type { DeletionRecord } from "$lib/db-sync/aw-db";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
-import { globalState } from "$lib/stores/GlobalState.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-
-/**
- * The GlobalState mock replaces a getter-only `userId` — the runtime mock is
- * a plain mutable object, only the (real) type is read-only.
- */
-const setMockUserId = (id: string) => {
-  (globalState as { userId: string }).userId = id;
-};
-import { db } from "$lib/db-sync/pb-sync";
+import {
+  armIdentityBarrier,
+  db,
+  resetIdentityBarrier,
+} from "$lib/db-sync/pb-sync";
 
 describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => {
   beforeEach(async () => {
@@ -462,8 +457,9 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
       "la passe est partie",
     );
 
-    // Un autre utilisateur prend le relais pendant que le fetch est en vol.
-    setMockUserId("next-user");
+    // Transition d'identité en vol : la barrière est armée avant la fin du
+    // fetch. L'issue `abandoned`, pas une comparaison d'identité, décide.
+    armIdentityBarrier();
     try {
       gate.release();
       await pending;
@@ -481,7 +477,7 @@ describe("pb-sync — delta fetch et realtime via le serveur PB simulé", () => 
       );
       expect(productsStore.lastSync).not.toBe(lastSyncBefore);
     } finally {
-      setMockUserId("test-user");
+      resetIdentityBarrier();
     }
   });
 });

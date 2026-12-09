@@ -190,6 +190,16 @@ Un composant, posé au-dessus du titre de la page :
   dock, un bouton possible ne se masque pas selon un état transitoire
   (`dirty`) : il reste visible et passe `disabled`, pour que la barre ne se
   recompose pas à chaque frappe.
+- **Sortie d'édition sans écrire** : un bouton Annuler (`XCircle` + libellé,
+  `btn-ghost btn-sm`) vit à côté de Save dans les deux surfaces. Il rend le bail
+  et ramène en aperçu ; il confirme (`ConfirmModal` warning) seulement si le
+  brouillon est sale, et remet alors les champs à la version persistée.
+  Référence : `EditDocumentPage` / `EventDocumentEditPage` ; pendant du modèle
+  inline d'`EventEditPage`.
+- **Passage en aperçu** : basculer en aperçu commite le brouillon sale
+  (écriture, toast, puis verrou rendu) ; en cas d'échec (hors ligne, validation,
+  serveur), l'aperçu s'ouvre quand même avec le brouillon et le verrou
+  conservés. Un autosave en vol diffère la demande (`pendingManualSave`).
 - **Guard sur toute surface d'édition** : `UnsavedChangesGuard` avec
   `shouldProtect` branché sur le `dirty` de l'onglet actif.
 - **Bail d'édition** : une page d'édition (recette, document d'équipe, document
@@ -702,6 +712,12 @@ règle de niveau.
 valeur de `--color-line` reste à définir à son activation (le jeton actuel est
 calé pour le thème clair).
 
+`--color-line-strong` (`oklch(84% 0.008 38.5)`, ≈1.60:1 sur `base-100`,
+≈1.48:1 sur `base-200`) est réservé à la **frontière de section** quand le N2
+s'aplatit en mobile. Il doit se lire avant la marque des rangées
+(`border-line` : 1.28), sinon la section passe derrière son propre contenu.
+Même statut que `--color-line` pour le thème sombre : non calibré.
+
 ### Invariants
 
 1. **`btn-soft` hors `base-100`.** DaisyUI compose son fond sur `base-100` en
@@ -740,7 +756,9 @@ utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
    (bordure accentuée). Si elle contient des actions, la surface d'ouverture est
    un bouton superposé (`absolute inset-0`, nom accessible), les actions passent
    au-dessus en `relative` — jamais `role="button"` sur un conteneur qui porte
-   déjà des boutons.
+   déjà des boutons. Une surface **sans** action imbriquée dont la cible est une
+   route est un `<a href>` réel ; le bouton superposé reste réservé aux
+   déclencheurs (`ActionRow`).
 10. **Icônes `shrink-0`** dans les badges et les boutons : quand le libellé
     passe à la ligne, l'icône garde sa taille et ne se déforme pas.
 11. **Tooltip** : un contrôle à icône seule des chromes (navbar, barre basse)
@@ -782,7 +800,7 @@ utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
 | Conteneur d'interaction (accordéon)                           | bordure franche + fond `base-200`                                                                                               | au premier niveau (posé sur N0) → N1 `base-100` ; jamais la bordure seule (1.05:1) |
 | Rangée sur surface plate (mobile)                             | bordure + `shadow-sm` + `space-y-3`                                                                                             | —                                                                                  |
 | Rangée cliquable                                              | `border-accent` au survol + flèche                                                                                              | —                                                                                  |
-| Surface en mobile                                             | bords retirés (padding réduit, pas de bordure de fieldset)                                                                      | conserver N2 / N3 lisibles par bordure interne                                     |
+| Surface en mobile                                             | bords retirés (padding réduit, pas de bordure de fieldset) ; section N2 → filet `border-line-strong`, titre `text-base font-semibold`, rythme `gap-5` + `pt-5` | conserver N2 / N3 lisibles par bordure interne                                     |
 
 Un groupe est **solidaire** quand ses contrôles n'ont de sens qu'ensemble —
 par exemple email + rôle + bouton d'ajout de l'invitation. Une suite de champs
@@ -799,31 +817,44 @@ l'appel : la variante surface / séparateur est toujours explicite.
 Quatre mécanismes retirent le bord des surfaces sur petit écran :
 
 - **padding de page réduit** — `DashboardPage` : `px-1 sm:px-4` ;
-- **padding de carte réduit** — `max-sm:card-sm` / `card-xs`
-  (`ExternalEventsCard`, `RecipeHeaderForm`, `RecipePrepaForm`, `LoanForm`,
-  `LoanReturnForm`, `LoanCard`) et `max-sm:px-2` sur le corps de
-  `TeamDashboardCard` ;
+- **padding de carte réduit** — `max-sm:card-sm` (`RecipeHeaderForm`,
+  `RecipePrepaForm`, `LoanCard`) et `max-sm:card-xs` (`LoanForm`,
+  `LoanReturnForm`) ; les deux cartes du dashboard gardent la hauteur de corps
+  par défaut et se contentent de `max-sm:px-3`. `card-sm` n'y est plus utilisé :
+  il rabaisse aussi `--card-fs` (0.75 rem) et `card-title` (1 rem), donc il écrase
+  la hiérarchie au lieu de seulement resserrer le padding ;
 - **bordure latérale retirée** — `Fieldset.svelte` : `border-line border-y-2
 p-4 md:border`, les côtés n'existent qu'à partir de `md` (le filet haut/bas
   reste) ;
 - **creux N2 aplati** — sous `md`, le groupe perd fond, rayon et padding
   (`max-md:bg-transparent max-md:rounded-none max-md:p-0`) et gagne un filet
-  en haut (`max-md:border-t max-md:border-line max-md:pt-4`) ; les rangées N3
-  reprennent `max-md:shadow-sm` et l'espacement `space-y-3`. Le seuil suit
-  `globalState.isMobile` (768 px).
+  en haut (`max-md:border-t max-md:border-line-strong max-md:pt-5`) ; le
+  conteneur qui empile les sections prend `max-md:gap-5`, soit 1.25 rem de part
+  et d'autre du filet. Les rangées N3 reprennent `max-md:shadow-sm` et
+  l'espacement `space-y-3`. Le seuil suit `globalState.isMobile` (768 px).
 
-C'est un arbitrage assumé, pas un défaut à corriger : sur une largeur étroite,
-chaque bord coûte du contenu. Le prix est précis : **le bord de la carte
-disparaît et ses marges se resserrent**, l'empilement ne se lit plus par le
-trait. La translucence de N1 prend le relais : `bg-base-100/80` laisse
-transparaître N0 sous la carte, qui se détache par sa teinte même sans bordure
-ni fond de page visible autour d'elle.
+C'est un arbitrage assumé sur le **remplissage**, pas sur la **frontière** :
+sur une largeur étroite, chaque bord coûte du contenu, donc le fond, le rayon
+et le padding du N2 tombent. Mais la teinte ne peut pas reprendre le relais à
+l'intérieur d'une carte : mesurées sur le thème clair (`Y ≈ L³`), `base-100/80`
+sur `base-200` vaut 1.07, une tuile N2 dans la carte 1.07, une rangée N3 1.02
+— soit le plancher de la fenêtre de lisibilité (1.05–1.30). Tout ce qui se lit
+là se lit par l'encre. Retirer le filet reviendrait à retirer le seul marqueur
+de la section, alors que la rangée garde bordure, ombre et fond : elle passe
+devant.
 
-Conséquence à respecter : en mobile, la hiérarchie s'appuie sur la teinte des
-surfaces et sur les niveaux **internes** (bordure N3, filet de section, titre
-de groupe, `space-y-3`). Le `Fieldset` garde pour cela un fond explicite
-(`surface` sur un panneau `base-200`) : sa bordure latérale ne prend pas le
-relais sous `md`.
+La frontière porte donc trois signaux, dont deux ne coûtent aucune largeur :
+le filet `border-line-strong` (≈1.60 sur la carte, au-dessus de la marque des
+rangées à 1.28), le delta de taille entre le titre de carte (échelle native du
+`h2`, 1.25 rem) et le titre de section (`text-base font-semibold`, 1 rem — et
+non `card-title`, qui les égalisait), et un rythme symétrique de 1.25 rem de
+part et d'autre du filet.
+
+Conséquence à respecter : en mobile, la hiérarchie s'appuie sur les niveaux
+**internes** (filet de section, titre de groupe, bordure N3, `space-y-3`) et
+non sur la teinte, qui ne sépare plus rien à ce stade. Le `Fieldset` garde pour
+cela un fond explicite (`surface` sur un panneau `base-200`) : sa bordure
+latérale ne prend pas le relais sous `md`.
 
 ### Fieldset : deux variantes, pas de défaut
 
@@ -854,6 +885,35 @@ retiré le 22-11 : la prop est requise, chaque appel choisit `bg-base-100`
 - Un seul CTA plein par zone de barre ; les actions secondaires restent
   `ghost`, `link` ou `outline` (un export ajouté à un header déjà chargé prend
   `outline`, voir § Actions navbar).
+
+### Actions découvrables (`ActionList` / `ActionRow`)
+
+Une action qui a besoin de plus qu'un libellé de bouton — dire ce qu'elle fait
+— se rend en rangées groupées. `ActionList` porte la surface : N1
+(`bg-base-100/80` + `border-line` + `rounded-box` + `shadow-sm`), séparateurs
+`divide-y divide-line`, `overflow-hidden` pour le débordement arrondi.
+`ActionRow` porte une intention : icône, titre, description optionnelle
+(`line-clamp-2`), flèche `→` persistante en fin de rangée.
+
+- **Un geste, une rangée.** Aucune action imbriquée : la surface entière est la
+  cible.
+- **Sémantique choisie à l'appel.** `href` rend un `<a href>` réel (navigation
+  SPA du routeur, ctrl/clic-milieu natifs, nom accessible = titre +
+  description) ; `onActivate` rend un bouton superposé `absolute inset-0`,
+  nommé par `aria-labelledby`/`aria-describedby` et contenu au-dessus en
+  `pointer-events-none` (un `<button>` ne peut pas contenir de bloc). Le
+  contenu est un snippet partagé : les deux rendus ne divergent jamais.
+- **Liste mixte autorisée.** Liens et déclencheurs cohabitent dans une même
+  `ActionList` : le dashboard mêle deux destinations et une modale. La
+  séparation link/button appartient à la rangée, jamais à la coque — une coque
+  « tout-link » ou « tout-button » ne peut pas rendre ce bloc.
+- **Pas de plan de titres.** Le titre de rangée est un texte `font-semibold`,
+  pas une `h4` : une liste d'actions ne structure pas le document.
+- **Mobile : mêmes rangées**, pleine largeur. L'accordéon de l'ancien
+  `ActionCard` — un bouton imbriqué dans un autre — n'existe plus ; la
+  description reste visible et la rangée est l'unique cible.
+- **Contexte de page : sous le `PageHeader`** (contenu N1), pas dans le slot
+  L3, où une rangée de 20 rem concurrence la hiérarchie du titre.
 
 ### Menus d'actions
 
@@ -991,6 +1051,10 @@ qu'en passe globale :
 
 ### Dashboard
 
+Les trois actions de création sont une `ActionList` unique, une rangée par
+action (deux liens et un déclencheur de modale), placée au-dessus de
+l'activité.
+
 Le dashboard personnel est une N1 unique
 (`DashboardActivityCard`) avec un en-tête `h2` « Vos activités » et un lien
 « Mon compte » vers `/dashboard/user` ; ses sections N2 sont en `h3` :
@@ -1005,6 +1069,11 @@ invitations déclinées et suit l'invariant 9 (bouton d'ouverture superposé,
 actions au-dessus) ; `DocCard` expose une variante `row`. Leur défaut `card`
 reste en place pour les pages listes.
 
+Le titre de carte garde l'échelle native du `h2` (1.25 rem) ; les `h3` de
+section prennent `text-base font-semibold` (1 rem) et non `card-title`, qui les
+ramenait à la taille du titre de carte — et à 1 rem sous 640 px, où
+`card-sm` rabaissait aussi `--card-fs` à 0.75 rem.
+
 La liste d'événements personnelle n'est pas plafonnée : elle est seule sur sa
 ligne, donc son volume n'écrase aucune colonne. Le plafonnement reste propre
 aux sections qui partagent une rangée (carte équipe).
@@ -1013,7 +1082,13 @@ aux sections qui partagent une rangée (carte équipe).
 
 L'identité d'équipe est un **en-tête N1**, pas une section N2 : nom, ville,
 compteur de membres avec quatre noms puis `+N`, bouton Inviter, et description
-limitée à deux lignes (`line-clamp-2`, texte complet dans le `title`).
+limitée à deux lignes (`line-clamp-2`, texte complet dans le `title`). Le nom
+garde l'échelle native du `h2` ; les `h3` des trois sections (« Événements »,
+« Matériel », « Documents récents ») prennent `text-base font-semibold`.
+
+Sous `md`, les trois sections s'empilent : chacune perd son fond et gagne le
+filet `border-line-strong`, la section prend `pt-5` et le conteneur `gap-5`
+(voir § Mobile : les bords tombent).
 
 Le contenu suit un seul axe vertical : **événements en pleine largeur**, puis
 deux colonnes égales **matériel / documents**. Les listes sont bornées — quatre

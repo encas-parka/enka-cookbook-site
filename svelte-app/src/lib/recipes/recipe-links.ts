@@ -21,6 +21,11 @@ function eventQuery(eventId: string | null | undefined): string {
   return eventId ? `?event=${encodeURIComponent(eventId)}` : "";
 }
 
+/** Création contextualisée : l'éditeur neuf rattache la recette à l'event. */
+export function recipeCreateHref(eventId?: string | null): string {
+  return `${p("/recipe/new")}${eventQuery(eventId)}`;
+}
+
 /** Fiche de consultation, avec le contexte event d'origine. */
 export function recipeHref(recipeId: string, eventId?: string | null): string {
   return `${p(`/recipe/${recipeId}`)}${eventQuery(eventId)}`;

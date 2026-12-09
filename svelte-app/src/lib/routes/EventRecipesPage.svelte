@@ -5,7 +5,7 @@
     getTotalGuests,
     getTotalRecipes,
   } from "$lib/utils/event-stats-helpers";
-  import { navigateTo, route, searchParams } from "$lib/router";
+  import { route, searchParams } from "$lib/router";
   import { onMount, tick } from "svelte";
   import EventStats from "$lib/components/EventStats.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
@@ -22,7 +22,11 @@
     findEventFork,
     forkRecipeForEvent,
   } from "$lib/recipes/recipe-event-sharing";
-  import { recipeEditHref, recipeHref } from "$lib/recipes/recipe-links";
+  import {
+    recipeCreateHref,
+    recipeEditHref,
+    recipeHref,
+  } from "$lib/recipes/recipe-links";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
@@ -34,6 +38,8 @@
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import ActionList from "$lib/components/ui/ActionList.svelte";
+  import ActionRow from "$lib/components/ui/ActionRow.svelte";
   import PrintButton from "$lib/components/ui/PrintButton.svelte";
   import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
@@ -50,7 +56,6 @@
     Funnel,
     Printer,
     CalendarMinus,
-    Plus,
   } from "@lucide/svelte";
   import {
     extractTime,
@@ -560,13 +565,8 @@
   }
 
   // ============================================================================
-  // CRÉATION CONTEXTUALISÉE (P1) ET VERSION D'ÉVÉNEMENT
+  // VERSIONS D'ÉVÉNEMENT
   // ============================================================================
-
-  function openCreateRecipe() {
-    if (!eventId) return;
-    navigateTo("/recipe/new", { search: { event: eventId } });
-  }
 
   function openVariantsDrawer(recipe: RecipeForDisplay) {
     variantsRecipeId = recipe.id;
@@ -733,16 +733,18 @@
           <EventStats {currentEvent} />
         {/if}
       {/snippet}
-
-      {#snippet actions()}
-        {#if globalState.userId}
-          <button class="btn btn-primary" onclick={openCreateRecipe}>
-            <Plus class="size-4" aria-hidden="true" />
-            Nouvelle recette
-          </button>
-        {/if}
-      {/snippet}
     </PageHeader>
+
+    {#if globalState.userId && eventId}
+      <ActionList>
+        <ActionRow
+          icon={CookingPot}
+          title="Nouvelle recette"
+          description="Ajoutez une recette à cet événement, puis assignez-la à un repas."
+          href={recipeCreateHref(eventId)}
+        />
+      </ActionList>
+    {/if}
 
     {#if hasActiveFilter}
       <div class="flex flex-wrap items-center justify-center gap-2">

@@ -32,29 +32,9 @@
   $effect(() => {
     navBarStore.setConfig({
       title: "Dashboard",
-      actions: navActions,
     });
   });
 </script>
-
-{#snippet navActions()}
-  <div class="flex shrink-0 gap-2">
-    <button
-      class="btn btn-primary btn-sm"
-      onclick={() => navigate("/dashboard/eventCreate")}
-    >
-      <Plus class="h-4 w-4 shrink-0" />
-      Créer un Événement
-    </button>
-    <button
-      class="btn btn-primary btn-sm"
-      onclick={() => navigate("/recipe/new")}
-    >
-      <Plus class="h-4 w-4 shrink-0" />
-      Créer une Recette
-    </button>
-  </div>
-{/snippet}
 
 <div class="min-h-screen" in:fade>
   <!-- Alerte de vérification d'email -->

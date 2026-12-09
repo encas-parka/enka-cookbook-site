@@ -37,7 +37,7 @@
 
   let {
     label,
-    triggerClass = "btn btn-ghost btn-sm",
+    triggerClass = "btn btn-primary btn-soft border-primary/40 btn-sm",
     menuClass = "w-52",
     align = "end",
     tooltipPlacement = "left",

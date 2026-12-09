@@ -1,23 +1,17 @@
 <script lang="ts">
-  import { navigate } from "$lib/router";
+  import { p } from "$lib/router";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
-  import {
-    CalendarPlus,
-    CookingPot,
-    Plus,
-    Settings,
-    Users,
-  } from "@lucide/svelte";
+  import { CalendarPlus, CookingPot, Settings, Users } from "@lucide/svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
-  import { tooltip } from "$lib/attachments/tooltip.svelte";
 
   import DashboardActivityCard from "../components/dashboard/DashboardActivityCard.svelte";
   import TeamDashboardCard from "../components/dashboard/TeamDashboardCard.svelte";
   import { fade } from "svelte/transition";
   import EmailVerificationAlert from "../components/ui/EmailVerificationAlert.svelte";
-  import ActionCard from "../components/ui/ActionCard.svelte";
+  import ActionList from "../components/ui/ActionList.svelte";
+  import ActionRow from "../components/ui/ActionRow.svelte";
 
   let createModalOpen = $state(false);
 
@@ -70,73 +64,26 @@
 
       <!-- Actions rapides -->
       <div class="mb-8">
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <ActionCard
+        <ActionList>
+          <ActionRow
+            icon={CalendarPlus}
             title="Créer un Événement"
             description="Organisez un nouvel événement et invitez des équipes ou des individus à participer"
-          >
-            {#snippet icon()}
-              <CalendarPlus class="size-5" />
-            {/snippet}
-            {#snippet action()}
-              <button
-                class="btn btn-primary btn-sm"
-                aria-label="Créer un événement"
-                {@attach tooltip({
-                  text: "Créer un événement",
-                  placement: "left",
-                })}
-                onclick={() => navigate("/dashboard/eventCreate")}
-              >
-                <Plus class="size-5 shrink-0" />
-              </button>
-            {/snippet}
-          </ActionCard>
-
-          <ActionCard
+            href={p("/dashboard/eventCreate")}
+          />
+          <ActionRow
+            icon={CookingPot}
             title="Créer une Recette"
             description="Partager une nouvelle recette pour pouvoir l'ajouter à des événements"
-          >
-            {#snippet icon()}
-              <CookingPot class="size-5" />
-            {/snippet}
-            {#snippet action()}
-              <button
-                class="btn btn-primary btn-sm"
-                aria-label="Créer une recette"
-                {@attach tooltip({
-                  text: "Créer une recette",
-                  placement: "left",
-                })}
-                onclick={() => navigate("/recipe/new")}
-              >
-                <Plus class="size-5 shrink-0" />
-              </button>
-            {/snippet}
-          </ActionCard>
-
-          <ActionCard
+            href={p("/recipe/new")}
+          />
+          <ActionRow
+            icon={Users}
             title="Créer une Équipe"
             description="Créez un groupe et invitez des membres pour ensuite vous organiser ensemble sur des événements, gérer du matos en commun, partager des documents..."
-          >
-            {#snippet icon()}
-              <Users class="size-5" />
-            {/snippet}
-            {#snippet action()}
-              <button
-                class="btn btn-primary btn-sm"
-                aria-label="Créer une équipe"
-                {@attach tooltip({
-                  text: "Créer une équipe",
-                  placement: "left",
-                })}
-                onclick={() => (createModalOpen = true)}
-              >
-                <Plus class="size-5 shrink-0" />
-              </button>
-            {/snippet}
-          </ActionCard>
-        </div>
+            onActivate={() => (createModalOpen = true)}
+          />
+        </ActionList>
       </div>
 
       <!-- SECTION 1: Activité personnelle (événements, recettes, documents) -->

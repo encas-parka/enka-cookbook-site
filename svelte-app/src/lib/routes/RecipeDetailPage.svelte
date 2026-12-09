@@ -24,6 +24,7 @@
   import { getTypeDisplay } from "$lib/utils/recipeUtils";
   import RecipeMetadata from "$lib/components/recipes/RecipeMetadata.svelte";
   import { fade } from "svelte/transition";
+  import { tick } from "svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import RecipeReviewsSection from "$lib/components/reviews/RecipeReviewsSection.svelte";
   import RecipeSharingSummary from "$lib/components/recipeEdit/RecipeSharingSummary.svelte";
@@ -256,6 +257,29 @@
     void refreshRecipe();
   }
 
+  /**
+   * Ouvre la comparaison. En desktop, la fenêtre revient au sommet de la
+   * fiche : la liste d'historique vit en fin de page, et les deux colonnes
+   * doivent démarrer au même niveau. En mobile, le panneau remplace le
+   * contenu et le document se replie de lui-même.
+   */
+  async function openComparison(revision: RecipeRevisionView): Promise<void> {
+    selectedRevision = revision;
+    const isDesktop =
+      window.matchMedia?.("(min-width: 64rem)")?.matches ?? false;
+    if (!isDesktop) return;
+
+    await tick();
+    const top = document.getElementById("recipe-top");
+    if (!top) return;
+    const reduceMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+    top.scrollIntoView?.({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  }
+
   /** Réessai du fetch après une erreur sans cache (bouton de la section). */
   function retryEstimates(): void {
     if (!recipeDetails) return;
@@ -417,9 +441,15 @@
   />
 {/if}
 
-<ResizableSidePanel open={selectedRevision !== null}>
+<ResizableSidePanel
+  open={selectedRevision !== null}
+  resetKey={selectedRevision?.id}
+>
   {#snippet main()}
-    <PageContent width="wide" class="lg:pr-16">
+    <PageContent
+      width="wide"
+      class={selectedRevision === null ? "lg:pr-16" : ""}
+    >
       <div in:fade>
         {#if eventContextId}
           <div class="print:hidden">
@@ -750,7 +780,7 @@
               >
                 <RecipeHistorySection
                   recipeId={recipeDetails.id}
-                  onCompare={(revision) => (selectedRevision = revision)}
+                  onCompare={openComparison}
                 />
               </div>
             {/if}

@@ -113,9 +113,9 @@
   }
 </script>
 
-<article class="bg-base-100" data-section="recipe-version-panel">
+<article data-section="recipe-version-panel">
   <header
-    class="bg-base-100/95 border-line sticky top-0 z-10 flex items-center gap-2 border-b px-3 py-3 backdrop-blur"
+    class="bg-base-100/95 border-line sticky top-0 z-10 flex items-center gap-2 border-b px-3 py-3 shadow backdrop-blur"
   >
     <button
       type="button"
@@ -157,7 +157,7 @@
     </div>
   </header>
 
-  <div class="space-y-6 p-4 pb-[calc(5rem+var(--dock-h))]">
+  <div class="space-y-6 p-4 pb-[calc(1.5rem+var(--dock-h))]">
     <div class="border-line border-b pb-4" data-role="version-identity">
       <div class="flex items-center gap-2 pr-2">
         <svg class="size-6 shrink-0" aria-hidden="true">
@@ -234,7 +234,7 @@
       />
 
       {#if comparison.addedIngredientCount > 0}
-        <p class="text-base-content/60 text-xs" data-role="added-ingredients">
+        <p class="text-warning text-sm" data-role="added-ingredients">
           {comparison.addedIngredientCount} ingrédient{comparison.addedIngredientCount >
           1
             ? "s"

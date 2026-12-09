@@ -4,12 +4,16 @@
   /**
    * Séparateur redimensionnable à deux zones : contenu principal + panneau
    * latéral. La primitive ne connaît ni la recette ni la comparaison : elle
-   * possède la largeur, la poignée et la bascule mobile.
+   * possède la largeur, la poignée, la bascule mobile et le scroll du panneau.
    *
-   * Desktop : deux zones côte à côte, panneau `sticky` sous la navbar avec
-   * son propre scroll. Mobile : le contenu principal est masqué, le panneau
-   * occupe la largeur et garde son propre scroll — le bouton retour de son
-   * en-tête reste donc toujours visible.
+   * Desktop : deux zones côte à côte ; le panneau est une carte collée sous la
+   * navbar, de la hauteur de son contenu, plafonnée au viewport et scrollable.
+   * Mobile : le contenu principal est masqué, le panneau occupe la largeur et
+   * garde son propre scroll — le bouton retour de son en-tête reste donc
+   * toujours visible.
+   *
+   * `resetKey` remet le scroll du panneau au sommet quand il change (changer
+   * de version comparée), sans démonter le contenu.
    */
   interface Props {
     open: boolean;
@@ -20,6 +24,8 @@
     minWidth?: number;
     maxWidth?: number;
     sideLabel?: string;
+    /** Change de valeur ⇒ le panneau repart de son sommet. */
+    resetKey?: string | number;
   }
 
   let {
@@ -30,6 +36,7 @@
     minWidth = 320,
     maxWidth = 640,
     sideLabel = "Panneau de comparaison",
+    resetKey = undefined,
   }: Props = $props();
 
   // svelte-ignore state_referenced_locally
@@ -40,6 +47,10 @@
   let dragging = $state(false);
   let dragStartX = 0;
   let dragStartWidth = 0;
+
+  let scrollEl = $state<HTMLDivElement | null>(null);
+  // Variable simple : écrire la trace ne doit pas relancer l'effet.
+  let appliedResetKey: string | number | undefined = undefined;
 
   // La moitié de l'écran est le plafond réel : au-delà, le contenu principal
   // n'a plus de place pour rester comparable.
@@ -56,6 +67,17 @@
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
+  });
+
+  // Le conteneur est créé à l'ouverture mais survit à un changement de
+  // version : sans remise à zéro, la comparaison suivante s'ouvrirait au
+  // milieu du contenu précédent.
+  $effect(() => {
+    const key = resetKey;
+    const el = scrollEl;
+    if (!el || key === appliedResetKey) return;
+    appliedResetKey = key;
+    el.scrollTop = 0;
   });
 
   function clamp(value: number): number {
@@ -113,7 +135,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
-      class="border-line hover:bg-primary/20 focus-visible:bg-primary/30 sticky top-12 hidden h-[calc(100dvh-3rem)] w-2 shrink-0 cursor-col-resize self-start border-x transition-colors lg:block {dragging
+      class="bg-primary/10 hover:bg-primary/20 focus-visible:bg-primary/30 border-line sticky top-12 hidden h-[calc(100dvh-3rem)] w-2 shrink-0 cursor-col-resize self-start border-x transition-colors lg:block {dragging
         ? 'bg-primary/30'
         : ''}"
       role="separator"
@@ -139,7 +161,9 @@
       data-role="comparison-panel"
     >
       <div
-        class="sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain"
+        bind:this={scrollEl}
+        class="bg-base-100/80 lg:rounded-box lg:border-line sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:h-auto lg:max-h-[calc(100dvh-4rem)] lg:border lg:shadow-lg"
+        data-role="comparison-scroll"
       >
         {@render side()}
       </div>

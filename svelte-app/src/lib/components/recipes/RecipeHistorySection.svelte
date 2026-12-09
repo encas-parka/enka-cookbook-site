@@ -61,10 +61,13 @@
   }
 </script>
 
-<section class="print:hidden" data-section="recipe-history">
+<section
+  class="rounded-box border-line bg-base-100/80 border shadow-sm print:hidden"
+  data-section="recipe-history"
+>
   <button
     type="button"
-    class="rounded-box border-line bg-base-100/80 flex w-full items-center justify-between gap-3 border p-4 text-left shadow-sm"
+    class="flex w-full items-center justify-between gap-3 p-4 text-left"
     aria-expanded={expanded}
     aria-controls="recipe-history-list"
     data-action="toggle-history"
@@ -86,7 +89,7 @@
   </button>
 
   {#if expanded}
-    <div id="recipe-history-list" class="mt-3">
+    <div id="recipe-history-list" class="border-line border-t px-4 py-3">
       {#if readError}
         <div class="alert alert-warning mb-3" data-role="history-error">
           <span>{readError}</span>
@@ -117,32 +120,30 @@
           </p>
         {/if}
       {:else}
-        <ol class="space-y-2">
+        <ol class="divide-line divide-y">
           {#each revisions as revision (revision.id)}
             <li
-              class="border-line bg-base-100 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2 max-md:shadow-sm"
+              class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
               data-revision-id={revision.id}
             >
-              <div class="min-w-0">
-                <p class="text-sm">
-                  Remplacée le {revisionDateLabel(revision.created)}
-                  {#if revision.authorName}
-                    <span class="text-base-content/70">
-                      · par {revision.authorName}
-                    </span>
-                  {/if}
-                </p>
-                <time
-                  class="text-base-content/60 text-xs"
-                  datetime={revision.created}
-                >
-                  {formatDateRelative(revision.created)}
-                </time>
-              </div>
+              <span class="text-sm">
+                Remplacée le {revisionDateLabel(revision.created)}
+                {#if revision.authorName}
+                  <span class="text-base-content/70">
+                    · par {revision.authorName}
+                  </span>
+                {/if}
+              </span>
+              <time
+                class="text-base-content/60 text-xs max-sm:hidden"
+                datetime={revision.created}
+              >
+                {formatDateRelative(revision.created)}
+              </time>
 
               <button
                 type="button"
-                class="btn btn-outline btn-primary btn-xs gap-1"
+                class="btn btn-outline btn-primary btn-xs ml-auto gap-1"
                 onclick={() => onCompare(revision)}
                 data-action="compare-revision"
                 aria-label="Comparer la version du {revisionDateLabel(

@@ -20,6 +20,7 @@ import {
   createSyncBatch,
   createSyncCollection,
   db,
+  mirrorGuarded,
   pb,
   RecordConflictError,
   RecordForbiddenError,
@@ -27,6 +28,7 @@ import {
   RecordValidationError,
   syncRegistry,
   SyncBatchLimitError,
+  type PassOutcome,
   type PbSyncBatch,
 } from "$lib/db-sync/pb-sync";
 import {
@@ -215,14 +217,20 @@ export class MaterielStore {
     pb,
     db.materiels,
     "materiel",
-    { sessionCursor: true },
+    {
+      sessionCursor: true,
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    },
   );
 
   #loanCollection = createSyncCollection<MaterielLoan>(
     pb,
     db.materielLoans,
     "materiel_loan",
-    { sessionCursor: true },
+    {
+      sessionCursor: true,
+      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
+    },
   );
 
   // Single liveQuery subscription (observes both tables)
@@ -256,6 +264,20 @@ export class MaterielStore {
         purgeLocal: () => store.purgeLocal(),
         resetCursorAndSync: () => store.resetCursorAndSync(),
       });
+    }
+  }
+
+  /**
+   * Verdict attribué à la passe qui a émis l'issue. Les deux collections
+   * partagent le même observateur : chaque passe porte le sien, une abandonnée
+   * n'écrasant pas le verdict d'une passe complétée.
+   */
+  #recordPassOutcome(outcome: PassOutcome): void {
+    if (outcome === "complete") {
+      this.#error = null;
+      this.#syncFailed = false;
+    } else if (outcome === "failed") {
+      this.#syncFailed = true;
     }
   }
 
@@ -464,7 +486,8 @@ export class MaterielStore {
    * moteur (collection + périmètre) : chacun exécute son fetch, dans l'ordre.
    * Rethrow pour laisser l'appelant (orchestrateur de resync) décider du
    * signalement.
-   * Un changement d'utilisateur en vol (logout) discard le résultat.
+   * Un changement d'identité en vol abandonne la passe dans la barrière de la
+   * lib : ni données ni verdict ne sont écrits pour l'identité entrante.
    * `forceFull` asserte un début de session : full inconditionnel des deux
    * collections (le filet TTL des sessions longévives vit dans chacune). Un
    * full qui survient pendant un delta part après lui.
@@ -487,27 +510,17 @@ export class MaterielStore {
   }
 
   async #runRevalidation(forceFull: boolean): Promise<void> {
+    // Hors périmètre (visiteur) : passes `skipped`, sans erreur ni verdict.
+    if (!globalState.userId) return;
+
     this.#error = null;
 
     try {
-      if (!globalState.userId) return;
-
-      const uid = globalState.userId;
       await this.#materielCollection.revalidate(undefined, forceFull);
-      // Logout en vol : ne pas livrer les données de l'utilisateur précédent
-      // à la cache du suivant.
-      if (globalState.userId !== uid) return;
       await this.#loanCollection.revalidate(undefined, forceFull);
-      if (globalState.userId !== uid) return;
-
-      this.#error = null;
-      this.#syncFailed = false;
-      console.log(
-        `[MaterielStore] Sync terminé : ${this.#raw.materiels.length} matériels, ${this.#raw.loans.length} emprunts`,
-      );
     } catch (err) {
-      // Échec de transport : StatusBar / bannière, pas l'état de page.
-      this.#syncFailed = true;
+      // Le verdict est porté par l'issue de la passe qui a échoué ; ce catch
+      // ne juge pas l'identité courante.
       console.error("[MaterielStore] SyncRevalidate error:", err);
       throw err;
     }
@@ -938,16 +951,20 @@ export class MaterielStore {
     loanId: string,
     expected: Record<string, unknown>,
   ): Promise<boolean> {
-    let server: MaterielLoan;
     try {
-      server = await this.#loanCollection.view(loanId);
-    } catch {
-      return false;
-    }
-    if (!loanUpdateApplied(server, expected)) return false;
-
-    try {
-      await this.#loanCollection.getTable().put(server);
+      // Miroir barré : le mandat est capturé avant la relecture serveur et
+      // revérifié par la lib juste avant l'écriture locale. Une transition
+      // d'identité n'insère pas le prêt de l'identité sortante dans le cache
+      // entrant ; l'abandon n'est pas un échec, l'issue seule l'observe.
+      const server = await mirrorGuarded(
+        {
+          view: (id) => this.#loanCollection.view(id),
+          table: db.materielLoans,
+        },
+        loanId,
+        { accept: (record) => loanUpdateApplied(record, expected) },
+      );
+      if (!server) return false;
       await eventMaterielStore.repairLoanProjection(loanId);
       return true;
     } catch (repairErr) {

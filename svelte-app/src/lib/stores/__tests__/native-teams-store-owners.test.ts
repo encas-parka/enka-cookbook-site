@@ -19,7 +19,8 @@
  *  - `transferOwnership` n'écrit que si le compte est le dernier owner, via la
  *    collection du moteur (no-op silencieux sinon, l'audit fait foi) ;
  *  - `leaveTeam` passe par `POST /api/enka/leave-team` (jamais par un update
- *    de la row, interdit aux non-owners) puis purge l'équipe et resynchronise ;
+ *    de la row, interdit aux non-owners) puis purge l'équipe et resynchronise,
+ *    le périmètre de lignes venant de la règle serveur ;
  *  - `inviteTeamMember` transmet le rôle d'invitation (`"member"` par défaut).
  */
 
@@ -266,11 +267,14 @@ describe("TeamsStore — leaveTeam", () => {
     expect(await db.teams.get(TEAM_ID)).toBeTruthy();
 
     sendMock.mockImplementation(async (path) => {
-      // Le serveur retire l'utilisateur : la revalidation ne doit pas le
-      // réinscrire dans le cache.
+      // La règle serveur `teams` ne livre plus l'équipe au membre sortant :
+      // la revalidation ne doit pas la réinscrire dans le cache. Le stub ne
+      // porte pas de règle, on retire donc la ligne du « serveur » pour
+      // reproduire le périmètre qu'elle applique.
       if (path === "/api/enka/leave-team") {
-        const record = fake.records("teams").find((row) => row.id === TEAM_ID)!;
-        fake.putRecord("teams", { ...record, members: [OTHER_ID] });
+        const rows = fake.records("teams");
+        const index = rows.findIndex((row) => row.id === TEAM_ID);
+        if (index >= 0) rows.splice(index, 1);
       }
       return {};
     });

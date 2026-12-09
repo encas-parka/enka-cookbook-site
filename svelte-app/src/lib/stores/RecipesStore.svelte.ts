@@ -32,6 +32,7 @@ import {
   pb,
   syncRegistry,
   type BridgeResult,
+  type PassOutcome,
 } from "$lib/db-sync/pb-sync";
 import {
   createWithIntent,
@@ -46,6 +47,9 @@ class RecipesStore {
   // réconciliation par diff purge les recettes absentes de la réponse.
   #collection = createSyncCollection<Recettes>(pb, db.recipes, "recipes", {
     sessionCursor: true,
+    // Verdict attribué à la passe qui l'a émise : `complete` / `failed`
+    // seulement ; un abandon ou une passe hors périmètre n'écrivent rien.
+    onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
   });
 
   #bridge: BridgeResult<Recettes> = bridgeToMap<Recettes>(() =>
@@ -96,6 +100,16 @@ class RecipesStore {
       syncInitial: () => store.syncInitial(),
       syncRevalidate: () => store.syncRevalidate(),
     });
+  }
+
+  /** Le verdict suit l'issue de la passe, pas l'identité qui observe le catch. */
+  #recordPassOutcome(outcome: PassOutcome): void {
+    if (outcome === "complete") {
+      this.#error = null;
+      this.#syncFailed = false;
+    } else if (outcome === "failed") {
+      this.#syncFailed = true;
+    }
   }
 
   // =============================================================================
@@ -206,7 +220,8 @@ class RecipesStore {
    * moteur : aucun ne rend la main avant un fetch à lui, et `syncInitial`
    * n'annonce `syncReady` qu'après sa propre passe. Rethrow explicite pour
    * laisser l'appelant (orchestrateur de resync) décider du signalement.
-   * Un changement d'utilisateur en vol (logout) discard le résultat.
+   * Un changement d'identité en vol abandonne la passe dans la barrière de la
+   * lib : ni données ni verdict ne sont écrits pour l'identité entrante.
    * `forceFull` asserte un début de session ; hors de là, la collection
    * reste en delta et repasse full au-delà du TTL (24 h par défaut).
    */
@@ -229,24 +244,16 @@ class RecipesStore {
 
   async #fetchAndMerge(forceFull: boolean): Promise<void> {
     // Une passe n'est pas un état de page : erreur effacée au départ, jamais
-    // réécrite en échec de transport (ADR 0009 — canal par information).
+    // réécrite en échec de transport (ADR 0009 — canal par information). Le
+    // verdict `syncFailed` est posé par l'observateur sur l'issue de la passe.
     this.#error = null;
     console.log("[RecipesStore] Synchronisation depuis PocketBase...");
 
     try {
-      const uid = globalState.userId;
       await this.#collection.revalidate(undefined, forceFull);
-      // Logout en vol : ne pas livrer les données de l'utilisateur précédent
-      // à la cache du suivant.
-      if (globalState.userId !== uid) return;
-      this.#error = null;
-      this.#syncFailed = false;
-
-      console.log(
-        `[RecipesStore] Synchronisation terminée: ${this.#recipesIndex.size} recettes`,
-      );
     } catch (err) {
-      this.#syncFailed = true;
+      // L'issue `failed` porte le verdict de CETTE passe ; ce catch ne juge
+      // pas l'identité courante.
       console.error("[RecipesStore] Synchronisation échouée:", err);
       throw err;
     }

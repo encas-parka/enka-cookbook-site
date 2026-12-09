@@ -536,6 +536,18 @@ const GUARDED_WRITES: readonly GuardedWriteSite[] = [
     reason:
       "Miroir d'une intention relue : le record est rendu mais non réinscrit si le mandat a changé",
   },
+  {
+    file: "lib/db-sync/local-write-barrier.ts",
+    symbol: "mirrorGuarded",
+    reason:
+      "Miroir local d'une lecture barrée : mandat capturé avant le réseau, revérifié avant le put",
+  },
+  {
+    file: "lib/db-sync/local-write-barrier.ts",
+    symbol: "deleteGuarded",
+    reason:
+      "Suppression locale barrée : mandat capturé avant l'opération réseau, revérifié avant le delete",
+  },
 ];
 
 const DEXIE_WRITE =
@@ -590,6 +602,7 @@ describe("périmètre des écritures barrées", () => {
       "pb-collection.ts",
       "deletions-channel.ts",
       "intent-key.ts",
+      "local-write-barrier.ts",
     ]) {
       const source = readFileSync(join(lib, name), "utf8");
       expect(source, `${name} capture le mandat`).toMatch(

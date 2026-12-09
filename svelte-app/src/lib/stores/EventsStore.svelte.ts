@@ -50,10 +50,12 @@ import {
   bridgeToMap,
   db,
   mergeByKey,
+  mirrorGuarded,
   pb,
   pbDate,
   syncRegistry,
   type BridgeResult,
+  type PassOutcome,
   type PbFetchOptions,
   type PbUpdateOptions,
 } from "$lib/db-sync/pb-sync";
@@ -71,6 +73,10 @@ export class EventsStore {
   // pb-sync collection for events (PocketBase 'events' table)
   #collection = createSyncCollection<Main>(pb, db.events, "events", {
     sessionCursor: true,
+    // Le verdict est attribué à la passe qui l'a produite, pas à l'identité
+    // courante : seuls `complete` et `failed` écrivent ; `abandoned` et
+    // `skipped` ne livrent ni succès ni échec.
+    onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     // Merge write-side du registre RSVP : au push, le payload est unionné par
     // id avec le record serveur relu à cet instant — une entrée arrivée du
     // serveur entre-temps n'est pas écrasée par un cache local périmé.
@@ -121,6 +127,21 @@ export class EventsStore {
       purgeLocal: () => store.purgeLocal(),
       resetCursorAndSync: () => store.resetCursorAndSync(),
     });
+  }
+
+  /**
+   * Verdict de la passe qui a émis l'issue. Une transition d'identité abandonne
+   * la passe en vol dans la lib : aucun verdict n'est écrit ici pour
+   * l'identité entrante, et aucun échec n'est attribué à tort à la courante.
+   */
+  #recordPassOutcome(outcome: PassOutcome): void {
+    if (outcome === "complete") {
+      this.#error = null;
+      this.#syncFailed = false;
+    } else if (outcome === "failed") {
+      this.#syncFailed = true;
+    }
+    // `abandoned` et `skipped` : ni succès ni échec, aucun curseur avancé.
   }
 
   // =============================================================================
@@ -306,29 +327,15 @@ export class EventsStore {
     this.#loading = true;
     this.#error = null;
 
-    try {
-      if (!globalState.isAuthenticated) {
-        throw new Error("Utilisateur non connecté");
-      }
-
-      // #userId et #userTeams sont maintenant des $derived de globalState,
-      // pas besoin de les assigner manuellement
-
-      this.#isInitialized = true;
-      console.log(
-        `[EventsStore] Cache chargé: ${this.#rawEvents.size} événements`,
-      );
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Erreur lors du chargement du cache";
-      this.#error = message;
-      console.error("[EventsStore]", message, err);
-      throw err;
-    } finally {
-      this.#loading = false;
-    }
+    // Un visiteur n'ouvre pas de portée privée : l'orchestrateur filtre les
+    // participants `auth-scoped` en amont. Aucun throw, aucun verdict — la
+    // passe hors périmètre est `skipped` sans erreur, et le pont Dexie reste
+    // armé pour la suite de la session.
+    this.#isInitialized = true;
+    console.log(
+      `[EventsStore] Cache chargé: ${this.#rawEvents.size} événements`,
+    );
+    this.#loading = false;
   }
 
   /**
@@ -358,7 +365,8 @@ export class EventsStore {
    * moteur (collection + périmètre) : chacun exécute son fetch, dans l'ordre,
    * et l'appelant attend la fin réelle. Rethrow explicite pour laisser
    * l'appelant (orchestrateur de resync) décider du signalement.
-   * Un changement d'utilisateur en vol (logout) discard le résultat.
+   * Un changement d'identité en vol est abandonné par la barrière de la lib :
+   * la passe ne livre ni données ni verdict à l'identité entrante.
    * `forceFull` asserte un début de session : full inconditionnel (le filet
    * TTL des sessions longévives vit dans la collection). Un full qui survient
    * pendant un delta part après lui : il ne joint pas le fetch en vol, il le
@@ -382,25 +390,21 @@ export class EventsStore {
   }
 
   async #runRevalidation(forceFull: boolean): Promise<void> {
+    // Hors périmètre (visiteur) : passe `skipped`, sans erreur ni verdict.
+    if (!globalState.userId) return;
+
     // Une passe de synchronisation n'est pas un état de page : elle efface
     // l'erreur au départ et ne la réécrit jamais en échec (le canal est la
-    // StatusBar / la bannière, ADR 0009 — canal par information).
+    // StatusBar / la bannière, ADR 0009 — canal par information). Le verdict
+    // `syncFailed` est posé par l'observateur sur l'issue de CETTE passe.
     this.#error = null;
     console.log("[EventsStore] Synchronisation depuis PocketBase...");
 
     try {
-      const uid = globalState.userId;
       await this.#collection.revalidate(this.#sessionFetchOptions(), forceFull);
-      // Logout en vol : ne pas livrer les données de l'utilisateur précédent
-      // à la cache du suivant.
-      if (globalState.userId !== uid) return;
-      this.#error = null;
-      this.#syncFailed = false;
-      console.log(
-        `[EventsStore] Synchronisation terminée: ${this.#rawEvents.size} événements`,
-      );
     } catch (err) {
-      this.#syncFailed = true;
+      // Aucun verdict ici : l'issue `failed` est déjà attribuée à la passe par
+      // l'observateur, pas à l'identité qui lit ce catch.
       console.error("[EventsStore] Synchronisation échouée:", err);
       throw err;
     }
@@ -584,11 +588,14 @@ export class EventsStore {
 
     const fetchPromise = (async () => {
       try {
-        const record = await this.#collection.view(eventId);
-        // Écriture locale : la source de vérité UI reste le bridge liveQuery,
-        // pas le retour de `view` (sinon deux chemins de lecture).
-        await db.events.put(record);
-        return this.#enrichEvent(record);
+        // Miroir barré : la lecture est capturée avant le réseau et l'écriture
+        // locale revérifiée au dernier point par la lib. La source de vérité
+        // UI reste le bridge liveQuery, pas le retour de `view`.
+        const record = await mirrorGuarded(
+          { view: (id) => this.#collection.view(id), table: db.events },
+          eventId,
+        );
+        return record ? this.#enrichEvent(record) : null;
       } catch (err) {
         console.warn(
           `[EventsStore] ensureEvent(${eventId}) indisponible:`,

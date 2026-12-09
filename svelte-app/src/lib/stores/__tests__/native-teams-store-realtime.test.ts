@@ -40,6 +40,10 @@ import {
   peekSessionRealtime,
   resetSessionRealtime,
 } from "$lib/db-sync/session-realtime";
+import {
+  armIdentityBarrier,
+  resetIdentityBarrier,
+} from "$lib/db-sync/identity-barrier";
 
 const USER_ID = "userteams00001";
 const TEAM_ID = "teamrealtime0001";
@@ -77,6 +81,7 @@ function teamsLive(): boolean {
 describe("TeamsStore — déclaration SSE de session", () => {
   beforeEach(async () => {
     currentFakePb().reset();
+    resetIdentityBarrier();
     // Le foyer de session vit au module : entre deux cas, ses déclarations
     // (y compris celles d'autres suites) sont retirées du transport.
     await resetSessionRealtime("logout");
@@ -223,10 +228,12 @@ describe("TeamsStore — déclaration SSE de session", () => {
       const fetchesBefore = fake.fetchCalls("teams").length;
 
       // La déclaration existe encore (fenêtre entre le login suivant et le
-      // reset du superviseur) : la garde d'identité du handler doit refuser.
+      // reset du superviseur) : la barrière, armée avant la publication de la
+      // nouvelle identité, rend la livraison périmée et le handler refuse.
       const session = globalState as unknown as { userId: string };
       const previousUserId = session.userId;
       session.userId = "userteams00099";
+      armIdentityBarrier();
       try {
         listener!({ action: "update", record: serverTeam() });
         await waitForTick(5);

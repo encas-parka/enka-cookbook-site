@@ -8,6 +8,7 @@ import {
   pb,
   syncRegistry,
   type BridgeResult,
+  type PassOutcome,
 } from "$lib/db-sync/pb-sync";
 import {
   createWithIntent,
@@ -21,6 +22,9 @@ const EMPTY_TEAMDOCS = new SvelteMap<string, Teamdocs>();
 export class TeamdocsStore {
   #collection = createSyncCollection<Teamdocs>(pb, db.teamdocs, "teamdocs", {
     sessionCursor: true,
+    // Verdict attaché à l'issue de la passe : aucun succès ni échec écrit
+    // quand la passe est abandonnée ou hors périmètre.
+    onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
   });
 
   /** Vue brute observée — armée par `loadCache()`, jamais au constructeur. */
@@ -47,6 +51,16 @@ export class TeamdocsStore {
       purgeLocal: () => store.purgeLocal(),
       resetCursorAndSync: () => store.resetCursorAndSync(),
     });
+  }
+
+  /** L'issue porte le verdict de sa passe, pas de l'identité qui l'observe. */
+  #recordPassOutcome(outcome: PassOutcome): void {
+    if (outcome === "complete") {
+      this.#error = null;
+      this.#syncFailed = false;
+    } else if (outcome === "failed") {
+      this.#syncFailed = true;
+    }
   }
 
   get loading() {
@@ -168,7 +182,8 @@ export class TeamdocsStore {
    * moteur (collection + périmètre) : chacun exécute son fetch, dans l'ordre.
    * Rethrow pour laisser l'appelant (orchestrateur de resync) décider du
    * signalement.
-   * Un changement d'utilisateur en vol (logout) discard le résultat.
+   * Un changement d'identité en vol abandonne la passe dans la barrière de la
+   * lib : ni données ni verdict ne sont écrits pour l'identité entrante.
    * `forceFull` asserte un début de session : full inconditionnel (le filet
    * TTL des sessions longévives vit dans la collection).
    */
@@ -190,28 +205,16 @@ export class TeamdocsStore {
   }
 
   async #runRevalidation(forceFull: boolean): Promise<void> {
-    if (!globalState.userId) {
-      console.log("[TeamdocsStore] Pas de userId, skip syncRevalidate");
-      return;
-    }
+    // Hors périmètre : passe `skipped`, sans erreur ni verdict.
+    if (!globalState.userId) return;
 
     this.#error = null;
 
     try {
-      const uid = globalState.userId;
       await this.#collection.revalidate(undefined, forceFull);
-      // Logout en vol : ne pas livrer les données de l'utilisateur précédent
-      // à la cache du suivant.
-      if (globalState.userId !== uid) return;
-
-      this.#error = null;
-      this.#syncFailed = false;
-      console.log(
-        `[TeamdocsStore] Sync terminé : ${this.#documents.size} documents`,
-      );
     } catch (err) {
-      // Échec de transport : StatusBar / bannière, pas l'état de page.
-      this.#syncFailed = true;
+      // L'issue `failed` porte le verdict de la passe ; ce catch ne pose rien
+      // au nom de l'identité courante.
       console.error("[TeamdocsStore] SyncRevalidate error:", err);
       throw err;
     }

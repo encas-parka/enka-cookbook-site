@@ -6,10 +6,15 @@ import { globalState } from "./GlobalState.svelte";
 import {
   pb,
   db,
+  captureIdentityMandate,
+  deleteGuarded,
+  isMandateCurrent,
   syncRegistry,
   createSyncCollection,
   bridgeToMap,
   type BridgeResult,
+  type IdentityMandate,
+  type PassOutcome,
 } from "$lib/db-sync/pb-sync";
 import {
   getSessionRealtime,
@@ -41,15 +46,13 @@ export interface TeamPrefs {
 }
 
 /**
- * Options de fetch du périmètre équipes : uniquement les équipes dont
- * l'utilisateur est membre, membres résolus pour l'affichage. Le filtre est
- * la clé du périmètre de réconciliation (un full purge les équipes quittées).
+ * Options de fetch des équipes : seuls les noms des membres sont résolus pour
+ * l'affichage. Le périmètre de lignes appartient à la règle PocketBase — le
+ * filtre `members ~ {:userId}` recopié côté client n'était qu'une seconde
+ * autorité, capable seulement de restreindre ce que le serveur autorise.
  */
-function fetchOptions(userId: string) {
-  return {
-    filter: pb.filter("members ~ {:userId}", { userId }),
-    expand: "members",
-  };
+function fetchOptions() {
+  return { expand: "members" };
 }
 
 /**
@@ -108,6 +111,9 @@ export class TeamsStore {
    */
   #collection = createSyncCollection<TeamsRow>(pb, db.teams, "teams", {
     sessionCursor: true,
+    // Le verdict suit l'issue de CETTE passe : abandon et skip n'écrivent
+    // aucun succès ni échec pour l'identité qui les observe.
+    onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
   });
 
   /** Vue brute observée — armée par `loadCache()`, jamais au constructeur. */
@@ -141,6 +147,16 @@ export class TeamsStore {
       purgeLocal: () => store.purgeLocal(),
       resetCursorAndSync: () => store.resetCursorAndSync(),
     });
+  }
+
+  /** Verdict attribué à la passe qui a émis l'issue, pas à l'identité courante. */
+  #recordPassOutcome(outcome: PassOutcome): void {
+    if (outcome === "complete") {
+      this.#error = null;
+      this.#syncFailed = false;
+    } else if (outcome === "failed") {
+      this.#syncFailed = true;
+    }
   }
 
   /**
@@ -276,23 +292,16 @@ export class TeamsStore {
   }
 
   async #runRevalidation(forceFull: boolean): Promise<void> {
-    const userId = globalState.userId;
-    if (!userId) return;
+    // Hors périmètre (visiteur) : passe `skipped`, sans erreur ni verdict.
+    if (!globalState.userId) return;
 
     this.#error = null;
 
     try {
-      await this.#collection.revalidate(fetchOptions(userId), forceFull);
-      // Logout en vol : ne pas livrer les données de l'utilisateur précédent
-      // à la cache du suivant.
-      if (globalState.userId !== userId) return;
-
-      this.#error = null;
-      this.#syncFailed = false;
-      console.log(`[TeamsStore] Sync terminé : ${this.#rows.size} équipes`);
+      await this.#collection.revalidate(fetchOptions(), forceFull);
     } catch (err) {
-      // Échec de transport : StatusBar / bannière, pas l'état de page.
-      this.#syncFailed = true;
+      // L'issue `failed` porte le verdict de la passe ; aucun verdict posé ici
+      // au nom de l'identité qui lit ce catch.
       console.error("[TeamsStore] SyncRevalidate error:", err);
       throw err;
     }
@@ -326,23 +335,24 @@ export class TeamsStore {
    * le delta (qui ne verrait jamais la suppression).
    */
   async setupRealtime(): Promise<void> {
-    if (!globalState.isAuthenticated) {
+    if (!globalState.isAuthenticated || !globalState.userId) {
       return;
     }
-    const userId = globalState.userId;
-    if (!userId) {
-      return;
-    }
+    // Mandat de la déclaration : une livraison en file porte celui de son
+    // entrée. La transition d'identité l'a armé à neuf avant publication.
+    const declarationMandate = captureIdentityMandate();
 
     getSessionRealtime().declare({
       key: TEAMS_DECLARATION_KEY,
       topic: TEAMS_DECLARATION_TOPIC,
       onEvent: (event) => {
-        // Reset de session pendant que la livraison était en file : la
-        // déclaration est partie avant tout `await`, la passe ne doit pas
-        // repeupler l'état de l'identité sortante (ADR 0011 — superviseur unique).
+        // Garde de LIVRAISON de cette déclaration custom (ADR 0011) : le
+        // superviseur peut encore la porter dans la fenêtre entre la
+        // publication d'une autre identité et son reset. C'est le mandat
+        // opaque de la barrière, pas une comparaison d'identité : une passe
+        // sortante ne déclenche ni écriture ni verdict dans l'état entrant.
         if (!this.#declarationRegistered()) return;
-        if (globalState.userId !== userId) return;
+        if (!isMandateCurrent(declarationMandate)) return;
 
         const payload = event as {
           action?: string;
@@ -357,7 +367,7 @@ export class TeamsStore {
         void this.#applyRealtimeEvent(
           payload.action,
           payload.record?.id,
-          userId,
+          declarationMandate,
         ).catch((err) => {
           console.error("[TeamsStore] Realtime refresh error:", err);
         });
@@ -369,14 +379,16 @@ export class TeamsStore {
   async #applyRealtimeEvent(
     action: string | undefined,
     recordId: string | undefined,
-    userId: string,
+    mandate: IdentityMandate,
   ): Promise<void> {
     if (action === "delete" && recordId) {
-      await db.teams.delete(recordId);
+      // Suppression locale barrée : le mandat de la livraison est revérifié
+      // par la lib juste avant le delete, sans verdict d'échec.
+      await deleteGuarded(db.teams, recordId, { mandate });
     }
     // create/update : refetch avec expand (noms des nouveaux membres). delete :
     // le delta ne ramène rien, la purge locale ci-dessus fait foi.
-    await this.#collection.revalidate(fetchOptions(userId));
+    await this.#collection.revalidate(fetchOptions());
   }
 
   /**
@@ -406,9 +418,8 @@ export class TeamsStore {
 
   async fetchTeam(teamId: string): Promise<EnrichedNativeTeam | null> {
     try {
-      const userId = globalState.userId;
-      if (!userId) return null;
-      await this.#collection.revalidate(fetchOptions(userId), true);
+      if (!globalState.userId) return null;
+      await this.#collection.revalidate(fetchOptions(), true);
       return this.getTeamById(teamId) ?? null;
     } catch (err) {
       console.error(`[TeamsStore] Error fetching team ${teamId}:`, err);
@@ -684,12 +695,16 @@ export class TeamsStore {
    * acquise.
    */
   async leaveTeam(teamId: string): Promise<void> {
-    await pb.send("/api/enka/leave-team", {
-      method: "POST",
-      body: { teamId },
+    await deleteGuarded(db.teams, teamId, {
+      // Le mandat est capturé avant la route serveur : une transition
+      // d'identité pendant l'aller-retour abandonne la purge locale.
+      before: async () => {
+        await pb.send("/api/enka/leave-team", {
+          method: "POST",
+          body: { teamId },
+        });
+      },
     });
-
-    await db.teams.delete(teamId);
 
     try {
       await this.resetCursorAndSync();
@@ -748,9 +763,8 @@ export class TeamsStore {
 
   /** Refetch full borné du périmètre équipes après une écriture. */
   async #revalidateTeams(): Promise<void> {
-    const userId = globalState.userId;
-    if (!userId) return;
-    await this.#collection.revalidate(fetchOptions(userId), true);
+    if (!globalState.userId) return;
+    await this.#collection.revalidate(fetchOptions(), true);
   }
 }
 

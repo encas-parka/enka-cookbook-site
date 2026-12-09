@@ -75,6 +75,17 @@ export {
   type PassOutcomeObserver,
 } from "./pass-outcomes";
 
+// Aide barrée d'écriture locale — miroirs et suppressions des stores, sans
+// identité applicative dans le noyau (issue et mandat seulement).
+export {
+  mirrorGuarded,
+  deleteGuarded,
+  type GuardedMirrorTarget,
+  type GuardedMirrorOptions,
+  type GuardedWriteOptions,
+  type GuardedDeleteOptions,
+} from "./local-write-barrier";
+
 // Sync registry (ADR 0005 — chaque participant déclare ses capacités une fois)
 export {
   syncRegistry,

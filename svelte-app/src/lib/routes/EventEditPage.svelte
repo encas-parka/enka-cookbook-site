@@ -9,6 +9,7 @@
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { getContributors } from "$lib/utils/event-stats-helpers";
   import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
   import type { EventMeal, EventMealRecipe } from "$lib/types/events";
   import type { RecettesTypeR } from "$lib/types/recipes.types";
   import { getRecipeTypeColor } from "$lib/utils/recipeUtils";
@@ -1161,7 +1162,7 @@
                         <span class="leading-none">{recipeName}</span>
                         {#if sortedDatedMeals.length > 0}
                           <button
-                            class="btn btn-square btn-outline btn-primary btn-sm tooltip"
+                            class="btn btn-square btn-outline btn-primary btn-sm"
                             onclick={() =>
                               openAssignDateModal(
                                 undatedMeal.id || "",
@@ -1169,7 +1170,10 @@
                                 recipe.typeR,
                               )}
                             disabled={!canEdit}
-                            data-tip="Assigner une date"
+                            {@attach tooltip({
+                              text: "Assigner une date",
+                              placement: "top",
+                            })}
                             aria-label="Assigner une date"
                           >
                             <CalendarPlus class="" />

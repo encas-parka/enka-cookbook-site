@@ -4,6 +4,7 @@
     DateDisplayInfo,
   } from "$lib/types/store.types";
   import { getTimeIconComponent } from "$lib/utils/time-icon";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
 
   interface Props {
     dateDisplayInfo: DateDisplayInfo;
@@ -26,7 +27,7 @@
   );
 </script>
 
-<div class="tooltip" data-tip={tooltipText}>
+<div {@attach tooltip({ text: tooltipText, placement: "top" })}>
   <div
     class="badge badge-soft hover:badge-primary sm:badge-sm flex items-center gap-1"
   >

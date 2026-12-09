@@ -25,6 +25,7 @@
   } from "@lucide/svelte";
   import { ANCHOR_SCROLL_MARGIN_PX } from "$lib/recipes/recipe-anchors";
   import { recipeStatsStore } from "$lib/stores/RecipeStatsStore.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
 
   interface Props {
     /** Recette affichée : clé de l'agrégat d'avis lu par le badge. */
@@ -164,10 +165,10 @@
       {/if}
       <button
         type="button"
-        class="btn btn-square tooltip tooltip-left {active
+        class="btn btn-square {active
           ? 'bg-primary/15 text-primary'
           : 'btn-ghost text-base-content/60'}"
-        data-tip={entry.label}
+        {@attach tooltip({ text: entry.label, placement: "left" })}
         aria-label={badge === null ? entry.label : `${entry.label} (${badge})`}
         aria-current={active ? "location" : undefined}
         data-role="section-nav-entry"

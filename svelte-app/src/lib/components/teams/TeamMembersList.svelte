@@ -8,6 +8,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
 
   interface Props {
     team: EnrichedTeam;
@@ -161,11 +162,14 @@
               {#if canManageMembers && !isCurrentUser}
                 <!-- Bouton de gestion du membre (uniquement pour les owners sur les autres membres) -->
                 <button
-                  class="btn btn-circle btn-ghost btn-sm tooltip tooltip-left"
+                  class="btn btn-circle btn-ghost btn-sm"
                   onclick={() => openManageModal(member)}
                   disabled={loading}
                   aria-label="Gérer ce membre"
-                  data-tip="Gérer ce membre"
+                  {@attach tooltip({
+                    text: "Gérer ce membre",
+                    placement: "left",
+                  })}
                 >
                   <Pencil class="h-4 w-4 shrink-0" />
                 </button>
@@ -177,11 +181,14 @@
               {#if isCurrentUser}
                 <!-- Bouton de désinscription -->
                 <button
-                  class="btn btn-error btn-sm tooltip tooltip-left"
+                  class="btn btn-error btn-sm"
                   onclick={() => (confirmLeaveTeam = true)}
                   disabled={loading}
                   aria-label="Quitter l'équipe"
-                  data-tip="Quitter l'équipe"
+                  {@attach tooltip({
+                    text: "Quitter l'équipe",
+                    placement: "left",
+                  })}
                 >
                   <LogOut class="h-4 w-4 shrink-0" />
                 </button>

@@ -12,6 +12,7 @@
     getMaterielTypeConfig,
   } from "$lib/utils/materiel.utils";
   import EventMaterielBadgeStatus from "./EventMaterielBadgeStatus.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
   import {
     Check,
     ChefHat,
@@ -162,8 +163,8 @@
 
                   {#if alloc.notes}
                     <div
-                      class="tooltip tooltip-info max-w-24"
-                      data-tip={alloc.notes}
+                      class="max-w-24"
+                      {@attach tooltip({ text: alloc.notes, placement: "top" })}
                     >
                       <span class="text-base-content/60 max-w-24 truncate">
                         <MessageSquareWarning class="inline-block size-4" />

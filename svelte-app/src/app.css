@@ -158,19 +158,6 @@
   .textarea.textarea {
     @apply shadow-sm;
   }
-
-  /* Tooltips : affordance de pointeur uniquement. Au pointeur grossier
-     (tactile) il n'y a pas de survol à honorer : les pseudo-éléments de
-     daisyUI (`[data-tip]:before`, `:after`) restent masqués, y compris au
-     focus — l'`aria-label` porte seul le nom. Même exception que ci-dessus :
-     la règle vit dans `utilities`, après l'import daisyUI, et double la
-     classe pour passer devant `.tooltip[data-tip]:before`. */
-  @media (hover: none) {
-    .tooltip.tooltip::before,
-    .tooltip.tooltip::after {
-      display: none;
-    }
-  }
 }
 
 @plugin "daisyui/theme" {

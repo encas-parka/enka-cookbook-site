@@ -11,6 +11,7 @@
     Users,
   } from "@lucide/svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
 
   import DashboardActivityCard from "../components/dashboard/DashboardActivityCard.svelte";
   import TeamDashboardCard from "../components/dashboard/TeamDashboardCard.svelte";
@@ -99,9 +100,12 @@
             {/snippet}
             {#snippet action()}
               <button
-                class="btn btn-primary btn-sm tooltip tooltip-left"
+                class="btn btn-primary btn-sm"
                 aria-label="Créer un événement"
-                data-tip="Créer un événement"
+                {@attach tooltip({
+                  text: "Créer un événement",
+                  placement: "left",
+                })}
                 onclick={() => navigate("/dashboard/eventCreate")}
               >
                 <Plus class="size-5 shrink-0" />
@@ -118,9 +122,12 @@
             {/snippet}
             {#snippet action()}
               <button
-                class="btn btn-primary btn-sm tooltip tooltip-left"
+                class="btn btn-primary btn-sm"
                 aria-label="Créer une recette"
-                data-tip="Créer une recette"
+                {@attach tooltip({
+                  text: "Créer une recette",
+                  placement: "left",
+                })}
                 onclick={() => navigate("/recipe/new")}
               >
                 <Plus class="size-5 shrink-0" />
@@ -137,9 +144,12 @@
             {/snippet}
             {#snippet action()}
               <button
-                class="btn btn-primary btn-sm tooltip tooltip-left"
+                class="btn btn-primary btn-sm"
                 aria-label="Créer une équipe"
-                data-tip="Créer une équipe"
+                {@attach tooltip({
+                  text: "Créer une équipe",
+                  placement: "left",
+                })}
                 onclick={() => (createModalOpen = true)}
               >
                 <Plus class="size-5 shrink-0" />

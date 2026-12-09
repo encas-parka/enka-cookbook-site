@@ -43,6 +43,7 @@
   // UI Components
   import Tooltip from "$lib/components/ui/Tooltip.svelte";
   import DateBadge from "$lib/components/ui/DateBadge.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
   import IconSprite from "../ui/IconSprite.svelte";
   import ProductRecipeDetails from "./ProductRecipeDetails.svelte";
 
@@ -134,8 +135,10 @@
           {/if}
           {#if !product.ingredientRef}
             <div
-              class="tooltip"
-              data-tip="Ajouté manuellement, ne fait pas partie des recette"
+              {@attach tooltip({
+                text: "Ajouté manuellement, ne fait pas partie des recette",
+                placement: "top",
+              })}
             >
               <ClipboardPenLine class="text-warning h-4 w-4" />
             </div>
@@ -376,8 +379,11 @@
               <!-- affichage override -->
               {#if totalNeededOverride?.totalOverride}
                 <div
-                  class="tooltip flex items-center gap-2"
-                  data-tip="Besoin total modifié manuellement"
+                  class="flex items-center gap-2"
+                  {@attach tooltip({
+                    text: "Besoin total modifié manuellement",
+                    placement: "top",
+                  })}
                 >
                   <span class="text-base-content/70 line-through"
                     >{productInDateRange.formattedQuantities}</span

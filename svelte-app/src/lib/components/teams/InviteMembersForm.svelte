@@ -13,6 +13,7 @@
   import { isValidEmail } from "@/lib/utils/utils";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { globalState } from "@/lib/stores/GlobalState.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
   interface Props {
     team: EnrichedTeam;
     invitedEmails?: string[];
@@ -171,11 +172,14 @@
               <Mail class="h-3 w-3 shrink-0" />
               {email}
               <button
-                class="btn btn-circle btn-ghost btn-xs tooltip tooltip-left"
+                class="btn btn-circle btn-ghost btn-xs"
                 onclick={() => removeEmail(email)}
                 disabled={loading}
                 aria-label="Retirer {email}"
-                data-tip="Retirer {email}"
+                {@attach tooltip({
+                  text: `Retirer ${email}`,
+                  placement: "left",
+                })}
               >
                 <X class="h-3 w-3 shrink-0" />
               </button>

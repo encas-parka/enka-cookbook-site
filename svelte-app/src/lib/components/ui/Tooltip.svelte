@@ -1,5 +1,6 @@
 <script lang="ts">
   import { type Icon as IconType } from "@lucide/svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
 
   interface Props {
     tip: string;
@@ -13,7 +14,10 @@
   let Icon = icon || undefined;
 </script>
 
-<div class="tooltip text-xs font-normal" data-tip={tip}>
+<div
+  class="text-xs font-normal"
+  {@attach tooltip({ text: tip, placement: "top" })}
+>
   {#if icon}
     <Icon
       size={iconSize}

@@ -15,6 +15,7 @@
   import type { EnrichedNativeTeam } from "$lib/types/aw_native_team.d";
   import type { EnrichedEvent } from "$lib/types/events.d";
   import DocQuickAccess from "$lib/components/documents/DocQuickAccess.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
 
   interface Props {
     team: EnrichedNativeTeam;
@@ -97,9 +98,12 @@
         </div>
 
         <button
-          class="btn btn-circle btn-ghost tooltip tooltip-left"
+          class="btn btn-circle btn-ghost"
           aria-label="Paramètres de l'équipe"
-          data-tip="Paramètres de l'équipe"
+          {@attach tooltip({
+            text: "Paramètres de l'équipe",
+            placement: "left",
+          })}
           onclick={openTeamModal}
         >
           <Settings />

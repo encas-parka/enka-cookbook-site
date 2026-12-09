@@ -611,14 +611,14 @@ recherche reste donc atteignable au pouce.
 panneau latéral (`z-50`) < header (`z-1000`) < toasts (`z-1050`) < drawers de
 contenu (`z-1060`). Les trois flottants du bas (`ScrollToTopButton`,
 `StatusBar`, chip de filtres) restent **sous** la barre : leurs offsets les
-posent au-dessus d'elle, mais le tooltip du dock doit primer sur eux. Le drawer
-du panneau (`LeftPanel`) reste un chrome de barre, pas un drawer de contenu :
-il vit au-dessus de la barre et de ses tooltips. La barre passe sous les toasts
-et sous tout drawer ouvert, jamais au-dessus. Le mode
-recherche vit dans le dock (`z-40`), même hauteur. Le menu d'overflow vit dans
-le **top layer** (Popover API) : au-dessus des flottants et des toasts,
-**sans** changer le `z` de la barre — le drawer mobile recouvre toujours la
-barre et son tooltip.
+posent au-dessus d'elle. Le drawer du panneau (`LeftPanel`) reste un chrome de
+barre, pas un drawer de contenu : il vit au-dessus de la barre. La barre passe
+sous les toasts et sous tout drawer ouvert, jamais au-dessus. Le mode
+recherche vit dans le dock (`z-40`), même hauteur. Le menu d'overflow et le
+tooltip vivent dans le **top layer** (Popover API) : au-dessus des flottants,
+de la barre et des toasts, **sans** changer le `z` de la barre. Ils sont
+transitoires : un `pointerdown` ouvre le drawer et masque le tooltip dans le
+même geste (`docs/ui-conventions.md`, invariant 11).
 
 **Cycle de vie.** La config d'actions est estampillée par le chemin courant
 (`NavBarStore.setCurrentPath`, poussée par la coquille en `$effect.pre`) : une
@@ -709,17 +709,24 @@ utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
 10. **Icônes `shrink-0`** dans les badges et les boutons : quand le libellé
     passe à la ligne, l'icône garde sa taille et ne se déforme pas.
 11. **Tooltip** : un contrôle à icône seule des chromes (navbar, barre basse)
-    porte le tooltip daisyUI (`tooltip tooltip-{placement}` + `data-tip`) **et**
-    un `aria-label` nominatif. Placement : **`top` dans la barre basse**,
-    **`bottom` dans le header**. Le tooltip est une affordance de pointeur :
-    masqué au pointeur grossier (`@media (hover: none)`, `app.css`), jamais
-    affiché au focus tactile ; l'`aria-label` porte seul le nom. Pas de `title`
-    natif en double sur un contrôle qui porte un tooltip. Primitive :
-    `tooltip({ text, placement })` (`$lib/attachments/tooltip.svelte`) pour un
-    contrôle simple, prop `tooltipPlacement` pour un `ActionMenu`/`ExportMenu`.
-    Hors chrome (cartes, rail d'ancres, équipes) et ornements d'input
-    (effacement d'une recherche) : comportement inchangé, les tooltips existants
-    (`tooltip-left`) servent de modèle au `left`.
+    porte la primitive `tooltip({ text, placement })`
+    (`$lib/attachments/tooltip.svelte`) **et** un `aria-label` nominatif. La
+    bulle vit en **top layer** (`popover="manual"`, ajoutée au `body`) et
+    réutilise la géométrie des menus (`computePopoverPosition`) : alignement
+    centré, `offset` 6, marge 8, clamp sur les deux axes et flip. Placement :
+    **`top` dans la barre basse**, **`bottom` dans le header**, `left` hors
+    chrome (cartes). Le nom accessible reste l'`aria-label` : la bulle est
+    `aria-hidden` et `pointer-events: none`, sans `role="tooltip"` ni
+    `aria-describedby` (double annonce d'un libellé identique). Intention :
+    survol pointeur fin après **300 ms**, focus `:focus-visible` immédiat ;
+    masquage sur sortie, blur, Échap, scroll, resize et `pointerdown`/clic ;
+    **un seul tooltip à la fois** (singleton module). Pointeur grossier
+    (`matchMedia` `(hover: none)`) : aucun tooltip, l'`aria-label` reste seul.
+    Pas de `title` natif en double sur un contrôle qui porte un tooltip.
+    Primitive pour un `ActionMenu`/`ExportMenu` : prop `tooltipPlacement`.
+    daisyUI (`tooltip tooltip-{placement}` + `data-tip`) reste sur les surfaces
+    non migrées (cartes, rail d'ancres, équipes, `Tooltip.svelte`) jusqu'à leur
+    migration ; le CSS `@media (hover: none)` de `app.css` les couvre encore.
 12. **Badge de stats** : `badge badge-soft badge-{tone}` + bordure pâle
     explicite `border-{tone}/20`, `whitespace-nowrap`, icône `me-2`, et `grow`
     dans une rangée `flex` — les badges d'une même rangée partagent la largeur

@@ -115,4 +115,87 @@ describe("computePopoverPosition", () => {
 
     expect(position.left).toBe(8);
   });
+
+  it("ouvre à gauche, aligné au centre vertical", () => {
+    const position = computePopoverPosition({
+      triggerRect: trigger(300, 300),
+      menuSize,
+      viewport,
+      placement: "left",
+      align: "center",
+    });
+
+    expect(position.placement).toBe("left");
+    expect(position.left).toBe(300 - 4 - 200);
+    expect(position.top).toBe(300 + (44 - 120) / 2);
+  });
+
+  it("flip à droite quand la gauche manque de place et que la droite accueille le menu", () => {
+    const position = computePopoverPosition({
+      triggerRect: trigger(300, 100),
+      menuSize,
+      viewport,
+      placement: "left",
+    });
+
+    expect(position.placement).toBe("right");
+    expect(position.left).toBe(100 + 44 + 4);
+  });
+
+  it("flip à gauche quand la droite manque de place et que la gauche accueille le menu", () => {
+    const position = computePopoverPosition({
+      triggerRect: trigger(300, 300),
+      menuSize,
+      viewport,
+      placement: "right",
+    });
+
+    expect(position.placement).toBe("left");
+    expect(position.left).toBe(300 - 4 - 200);
+  });
+
+  it("ne flippe pas horizontalement quand aucun côté n'accueille le menu : le côté demandé est ramené dans la fenêtre", () => {
+    const position = computePopoverPosition({
+      triggerRect: trigger(300, 100),
+      menuSize: { width: 320, height: 120 },
+      viewport: { width: 400, height: 800 },
+      placement: "left",
+    });
+
+    expect(position.placement).toBe("left");
+    expect(position.left).toBe(8);
+  });
+
+  it("clampe l'axe vertical d'un placement horizontal", () => {
+    const position = computePopoverPosition({
+      triggerRect: trigger(10, 300),
+      menuSize,
+      viewport,
+      placement: "left",
+      align: "center",
+    });
+
+    expect(position.placement).toBe("left");
+    expect(position.top).toBe(8);
+  });
+
+  it("aligne start et end verticalement sur un placement horizontal", () => {
+    const start = computePopoverPosition({
+      triggerRect: trigger(300, 300),
+      menuSize,
+      viewport,
+      placement: "left",
+      align: "start",
+    });
+    expect(start.top).toBe(300);
+
+    const end = computePopoverPosition({
+      triggerRect: trigger(300, 300),
+      menuSize,
+      viewport,
+      placement: "left",
+      align: "end",
+    });
+    expect(end.top).toBe(300 + 44 - 120);
+  });
 });

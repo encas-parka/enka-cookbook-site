@@ -114,6 +114,35 @@
     border-radius: 2px;
     padding: 0 1px;
   }
+
+  /* Bulle de la primitive tooltip (`$lib/attachments/tooltip.svelte`) : un
+     `popover="manual"` du top layer. Les coordonnées viennent de
+     `placePopover` ; `inset`/`margin`/`border`/fond neutralisent les styles UA
+     du popover, qui centrerait la bulle et lui donnerait sa propre peau. */
+  .floating-tooltip {
+    @apply text-xs shadow-sm;
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    z-index: 1100;
+    width: max-content;
+    max-width: 16rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    line-height: 1.35;
+    pointer-events: none;
+    overflow-wrap: anywhere;
+    transition: opacity 120ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .floating-tooltip {
+      transition: none;
+    }
+  }
 }
 
 /* Champs de saisie : même profondeur que les rangées N3. Les cases et radios
@@ -299,6 +328,7 @@
   .no-print,
   .btn,
   .loading,
+  .floating-tooltip,
   .alert:not(.alert-print) {
     display: none !important;
   }

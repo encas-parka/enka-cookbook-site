@@ -60,18 +60,18 @@ describe("ExportButton", () => {
     const el = button(target);
 
     expect(el.classList.contains("btn-outline")).toBe(true);
-    expect(el.classList.contains("btn-primary")).toBe(false);
+    // Harmonisation des boutons d'action : l'accent `primary` est porté en
+    // `btn-soft` sur les deux variantes, la bordure tenant la forme.
+    expect(el.classList.contains("btn-soft")).toBe(true);
+    expect(el.classList.contains("btn-primary")).toBe(true);
     expect(el.hasAttribute("data-dock-icon")).toBe(true);
     expect(el.getAttribute("aria-label")).toBe(
       "Exporter la réservation en Markdown",
     );
-    // Le libellé reste dans le DOM : la barre le masque en CSS. Le tooltip de
-    // barre pointe vers le haut, sans `title` natif.
+    // Le libellé reste dans le DOM : la barre le masque en CSS. La bulle est
+    // portée par la primitive, sans `data-tip` ni `title` natif.
     expect(el.textContent?.trim()).toBe("Exporter");
-    expect(el.getAttribute("data-tip")).toBe(
-      "Exporter la réservation en Markdown",
-    );
-    expect(el.classList.contains("tooltip-top")).toBe(true);
+    expect(el.hasAttribute("data-tip")).toBe(false);
     expect(el.hasAttribute("title")).toBe(false);
   });
 
@@ -90,8 +90,7 @@ describe("ExportButton", () => {
     expect(el.getAttribute("aria-label")).toBe(
       "Exporter la recette en Markdown",
     );
-    expect(el.getAttribute("data-tip")).toBe("Exporter la recette en Markdown");
-    expect(el.classList.contains("tooltip-bottom")).toBe(true);
+    expect(el.hasAttribute("data-tip")).toBe(false);
     // Un seul tooltip à l'écran : pas de `title` natif en double.
     expect(el.hasAttribute("title")).toBe(false);
   });
@@ -104,7 +103,7 @@ describe("ExportButton", () => {
     const el = button(target);
 
     expect(el.getAttribute("aria-label")).toBe("Exporter");
-    expect(el.getAttribute("data-tip")).toBe("Exporter");
+    expect(el.hasAttribute("data-tip")).toBe(false);
     expect(el.hasAttribute("title")).toBe(false);
   });
 

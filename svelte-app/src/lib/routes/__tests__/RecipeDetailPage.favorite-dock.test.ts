@@ -284,9 +284,11 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(dockFavorite).not.toBeNull();
     expect(dockFavorite).not.toBe(content);
     expect(dockFavorite!.hasAttribute("data-dock-icon")).toBe(true);
-    // Icône seule du dock : tooltip vers le haut, pas de `title` natif.
-    expect(dockFavorite!.getAttribute("data-tip")).toBe("Ajouter aux favoris");
-    expect(dockFavorite!.classList.contains("tooltip-top")).toBe(true);
+    // Icône seule du dock : nom accessible seul, pas de tooltip daisyUI.
+    expect(dockFavorite!.getAttribute("aria-label")).toBe(
+      "Ajouter aux favoris",
+    );
+    expect(dockFavorite!.hasAttribute("data-tip")).toBe(false);
     expect(dockFavorite!.hasAttribute("title")).toBe(false);
 
     const container = bar.querySelector(".page-action-dock__actions");
@@ -304,8 +306,7 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(editSummary?.getAttribute("aria-label")).toBe("Modifier");
     expect(editSummary?.hasAttribute("data-dock-icon")).toBe(true);
     expect(editSummary?.hasAttribute("data-dock-overflow")).toBe(false);
-    expect(editSummary?.getAttribute("data-tip")).toBe("Modifier");
-    expect(editSummary?.classList.contains("tooltip-top")).toBe(true);
+    expect(editSummary?.hasAttribute("data-tip")).toBe(false);
     // Menu ancré au déclencheur : top layer, marqueur dédié.
     const editContent = editMenu.querySelector("ul.dropdown-content");
     expect(editContent?.getAttribute("popover")).toBe("manual");
@@ -313,8 +314,7 @@ describe("RecipeDetailPage — favori dans la barre", () => {
 
     expect(share.getAttribute("aria-label")).toBe("Partager la recette");
     expect(share.hasAttribute("data-dock-icon")).toBe(true);
-    expect(share.getAttribute("data-tip")).toBe("Partager la recette");
-    expect(share.classList.contains("tooltip-top")).toBe(true);
+    expect(share.hasAttribute("data-tip")).toBe(false);
     expect(share.hasAttribute("title")).toBe(false);
 
     // Le burger reste le dernier item, la plus ancienne surface d'overflow.
@@ -322,9 +322,9 @@ describe("RecipeDetailPage — favori dans la barre", () => {
       bar.querySelector("details.dropdown:has(> summary[data-dock-overflow])"),
     );
     expect(container.lastElementChild).toBe(overflow);
-    expect(
-      overflow.querySelector("summary")?.classList.contains("tooltip-top"),
-    ).toBe(true);
+    expect(overflow.querySelector("summary")?.hasAttribute("data-tip")).toBe(
+      false,
+    );
 
     // Les anciens boutons libellés ont disparu : la barre ne porte plus que
     // des carrés (favori et partage).
@@ -420,10 +420,6 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(favoriteButton(bar)?.getAttribute("aria-label")).toBe(
       "Retirer des favoris",
     );
-    // Le tooltip suit le libellé réactif du même contrôle.
-    expect(favoriteButton(bar)?.getAttribute("data-tip")).toBe(
-      "Retirer des favoris",
-    );
   });
 });
 
@@ -434,7 +430,7 @@ describe("RecipeDetailPage — header desktop", () => {
     return menu;
   };
 
-  it("export et impression en cercles outline, Modifier seul accent plein", async () => {
+  it("export et impression en cercles soft, Modifier seul accent plein", async () => {
     const target = mountSvelte(RecipeDetailPage);
     await mountPage(target);
     const probe = mountNavActionsProbe();
@@ -452,22 +448,23 @@ describe("RecipeDetailPage — header desktop", () => {
 
     for (const button of [exportButton, printButton]) {
       expect(button.classList.contains("btn-circle")).toBe(true);
-      expect(button.classList.contains("btn-outline")).toBe(true);
-      expect(button.classList.contains("btn-primary")).toBe(false);
+      expect(button.classList.contains("btn-soft")).toBe(true);
+      expect(button.classList.contains("btn-primary")).toBe(true);
       expect(button.textContent?.trim()).toBe("");
     }
 
     expect(trigger.textContent?.trim()).toBe("Modifier");
     expect(trigger.classList.contains("btn-primary")).toBe(true);
-    // Le déclencheur header ne porte pas de `label` : pas de tooltip daisyUI.
+    expect(trigger.classList.contains("btn-soft")).toBe(false);
+    // Le déclencheur header ne porte pas de `label` : pas de tooltip.
     expect(trigger.hasAttribute("aria-label")).toBe(false);
     expect(trigger.hasAttribute("data-tip")).toBe(false);
 
-    // Le libellé d'export quitte le header : l'icône et le tooltip suffisent.
+    // Le libellé d'export quitte le header : l'icône et son nom suffisent.
     expect(probe.textContent).not.toContain("Exporter en Markdown");
     for (const button of [exportButton, printButton]) {
-      expect(button.getAttribute("data-tip")).not.toBeNull();
-      expect(button.classList.contains("tooltip-bottom")).toBe(true);
+      expect(button.hasAttribute("data-tip")).toBe(false);
+      expect(button.classList.contains("tooltip")).toBe(false);
       expect(button.hasAttribute("title")).toBe(false);
     }
 

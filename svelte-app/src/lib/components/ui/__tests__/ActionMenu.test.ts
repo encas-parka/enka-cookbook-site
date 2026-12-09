@@ -45,26 +45,89 @@ describe("ActionMenu", () => {
     expect(target.querySelector('[data-action="test"]')).not.toBeNull();
   });
 
-  it("place le tooltip du déclencheur : left par défaut, top/bottom selon le chrome", () => {
-    const byDefault = mountMenu();
-    expect(
-      byDefault.querySelector("summary")?.classList.contains("tooltip-left"),
-    ).toBe(true);
-    cleanupSvelte();
+  it("déclencheur nommé sans tooltip daisyUI : la primitive porte la bulle", () => {
+    const target = mountMenu();
+    const summary = target.querySelector("summary");
 
-    const dock = mountMenu({ tooltipPlacement: "top" });
-    expect(
-      dock.querySelector("summary")?.classList.contains("tooltip-top"),
-    ).toBe(true);
-    expect(dock.querySelector("summary")?.getAttribute("data-tip")).toBe(
-      "Plus d'actions",
-    );
-    cleanupSvelte();
+    expect(summary?.getAttribute("aria-label")).toBe("Plus d'actions");
+    expect(summary?.hasAttribute("data-tip")).toBe(false);
+    expect(summary?.classList.contains("tooltip")).toBe(false);
+  });
 
-    const header = mountMenu({ tooltipPlacement: "bottom" });
-    expect(
-      header.querySelector("summary")?.classList.contains("tooltip-bottom"),
-    ).toBe(true);
+  it("au survol, la bulle suit tooltipPlacement : top en dock, bottom en header", () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(
+        HTMLDivElement.prototype,
+        "getBoundingClientRect",
+      ).mockReturnValue({
+        top: 0,
+        left: 0,
+        width: 200,
+        height: 40,
+        right: 200,
+        bottom: 40,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+        (callback) => {
+          callback(0);
+          return 1;
+        },
+      );
+      const triggerRect = {
+        top: 300,
+        left: 100,
+        width: 44,
+        height: 44,
+        right: 144,
+        bottom: 344,
+        x: 100,
+        y: 300,
+        toJSON: () => ({}),
+      };
+
+      const dock = mountMenu({ tooltipPlacement: "top" });
+      const dockSummary = dock.querySelector("summary");
+      if (!dockSummary) throw new Error("Déclencheur introuvable");
+      vi.spyOn(dockSummary, "getBoundingClientRect").mockReturnValue(
+        triggerRect,
+      );
+      dockSummary.dispatchEvent(new Event("pointerenter"));
+      vi.advanceTimersByTime(300);
+
+      const dockBubble =
+        document.querySelector<HTMLElement>(".floating-tooltip");
+      expect(dockBubble?.textContent).toBe("Plus d'actions");
+      // top : au-dessus du déclencheur (300 - 6 - 40).
+      expect(dockBubble?.style.top).toBe("254px");
+
+      dockSummary.dispatchEvent(new Event("pointerleave"));
+      cleanupSvelte();
+
+      const header = mountMenu({ tooltipPlacement: "bottom" });
+      const headerSummary = header.querySelector("summary");
+      if (!headerSummary) throw new Error("Déclencheur introuvable");
+      vi.spyOn(headerSummary, "getBoundingClientRect").mockReturnValue(
+        triggerRect,
+      );
+      headerSummary.dispatchEvent(new Event("pointerenter"));
+      vi.advanceTimersByTime(300);
+
+      const headerBubble =
+        document.querySelector<HTMLElement>(".floating-tooltip");
+      expect(headerBubble?.textContent).toBe("Plus d'actions");
+      // bottom : sous le déclencheur (300 + 44 + 6).
+      expect(headerBubble?.style.top).toBe("350px");
+
+      headerSummary.dispatchEvent(new Event("pointerleave"));
+    } finally {
+      cleanupSvelte();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 
   it("ferme sur un clic extérieur", () => {

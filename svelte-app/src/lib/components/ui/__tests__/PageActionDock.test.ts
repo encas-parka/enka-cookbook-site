@@ -209,9 +209,9 @@ describe("PageActionDock — recherche intégrée", () => {
       'button[aria-label="Rechercher"]',
     );
     expect(magnifier).not.toBeNull();
-    // Icône seule du dock : tooltip vers le haut (invariant 11).
-    expect(magnifier!.getAttribute("data-tip")).toBe("Rechercher");
-    expect(magnifier!.classList.contains("tooltip-top")).toBe(true);
+    // Icône seule du dock : nom accessible seul, pas de tooltip daisyUI.
+    expect(magnifier!.getAttribute("aria-label")).toBe("Rechercher");
+    expect(magnifier!.hasAttribute("data-tip")).toBe(false);
 
     magnifier!.click();
     flushSync();
@@ -226,8 +226,8 @@ describe("PageActionDock — recherche intégrée", () => {
     const back = row!.querySelector<HTMLButtonElement>(
       'button[aria-label="Quitter la recherche"]',
     );
-    expect(back!.getAttribute("data-tip")).toBe("Quitter la recherche");
-    expect(back!.classList.contains("tooltip-top")).toBe(true);
+    expect(back!.getAttribute("aria-label")).toBe("Quitter la recherche");
+    expect(back!.hasAttribute("data-tip")).toBe(false);
     const input = row!.querySelector<HTMLInputElement>("input");
     expect(input?.getAttribute("placeholder")).toBe("Rechercher une recette");
 
@@ -328,8 +328,7 @@ describe("PageActionDock — panneau", () => {
     );
 
     expect(panelButton?.getAttribute("aria-label")).toBe("Réglages");
-    expect(panelButton?.getAttribute("data-tip")).toBe("Réglages");
-    expect(panelButton?.classList.contains("tooltip-top")).toBe(true);
+    expect(panelButton?.hasAttribute("data-tip")).toBe(false);
     expect(
       panelButton?.querySelector(".page-action-dock__label")?.textContent,
     ).toBe("Réglages");
@@ -364,8 +363,8 @@ describe("PageActionDock — Inviter (slot partagé)", () => {
 
     expect(button).not.toBeNull();
     expect(button!.hasAttribute("data-dock-icon")).toBe(true);
-    expect(button!.getAttribute("data-tip")).toBe("Inviter");
-    expect(button!.classList.contains("tooltip-top")).toBe(true);
+    expect(button!.getAttribute("aria-label")).toBe("Inviter");
+    expect(button!.hasAttribute("data-tip")).toBe(false);
     // L'invitation n'est pas un panneau : la barre garde sa forme pleine.
     expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
   });

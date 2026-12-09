@@ -3,6 +3,7 @@
   import type { Snippet } from "svelte";
   import { dismissable } from "$lib/attachments/dismissable.svelte";
   import { popoverAnchor } from "$lib/attachments/popover-anchor.svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
 
   interface Props {
     /**
@@ -93,11 +94,9 @@
 >
   <summary
     {...triggerAttrs}
-    class="{triggerClass} list-none {label
-      ? `tooltip tooltip-${tooltipPlacement}`
-      : ''}"
+    class="{triggerClass} list-none"
     aria-label={label}
-    data-tip={label}
+    {@attach label && tooltip({ text: label, placement: tooltipPlacement })}
   >
     {#if trigger}
       {@render trigger()}

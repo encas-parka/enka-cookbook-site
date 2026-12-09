@@ -16,6 +16,7 @@
 // =============================================================================
 
 import type { PbDoc } from "./aw-types";
+import type { PassOutcomeObserver } from "./pass-outcomes";
 
 export type { PbDoc } from "./aw-types";
 
@@ -149,6 +150,12 @@ export interface PbSyncBatch {
   send(): Promise<PbSyncBatchResult>;
 }
 
+/** Options additives du lot multi-collections (`createSyncBatch`). */
+export interface PbSyncBatchOptions {
+  /** Même seam d'issue que les collections, pour les confirmations du lot. */
+  onPassOutcome?: PassOutcomeObserver;
+}
+
 // =============================================================================
 // MERGE STRATEGIES
 // =============================================================================
@@ -175,6 +182,22 @@ export interface PbSyncOptions<T extends PbDoc> {
   };
   /** Called when realtime subscription becomes active / inactive */
   onSubscriptionChange?: (active: boolean) => void;
+  /**
+   * Seam additif d'issue de passe (sur le modèle de `onSubscriptionChange`) :
+   * chaque passe remonte UNE issue, `complete` / `failed` / `abandoned` /
+   * `skipped`. Aucune signature existante ne change : une lecture rend toujours
+   * `Promise<void>`, une écriture son record. Les issues locales ne deviennent
+   * jamais un verdict réseau — la traduction appartient à l'orchestrateur.
+   */
+  onPassOutcome?: PassOutcomeObserver;
+  /**
+   * Exige qu'un jeton d'identité ait été armé avant la création de la
+   * collection. Une collection privée sans jeton armé est refusée : l'oubli ne
+   * peut pas laisser un scope protégé sans barrière. Optionnelle et `false`
+   * par défaut pour que les appelants non migrés gardent leur contrat (les
+   * scopes publics n'ont pas d'identité à barrer).
+   */
+  requiresIdentity?: boolean;
   /**
    * Session-cursor policy (ADR 0001): the cursor does not survive across
    * sessions. `initialFetch` ignores the persisted cursor and always runs

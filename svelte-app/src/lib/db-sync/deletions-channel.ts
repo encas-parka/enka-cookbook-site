@@ -42,6 +42,12 @@
 import type PocketBase from "pocketbase";
 import { pb } from "./pb";
 import { db, type EnkaPB, type DeletionRecord } from "./aw-db";
+import {
+  captureIdentityMandate,
+  isMandateCurrent,
+  type IdentityMandate,
+} from "./identity-barrier";
+import type { PassOutcomeObserver } from "./pass-outcomes";
 import { createSyncCollection, localTableFor } from "./pb-collection";
 import { syncRegistry, type SyncParticipant } from "./registry";
 import { getSessionRealtime, peekSessionRealtime } from "./session-realtime";
@@ -63,6 +69,7 @@ export interface DeletionsChannel extends SyncParticipant {
 export function createDeletionsChannel(
   pbClient: PocketBase = pb,
   database: EnkaPB = db,
+  options: { onPassOutcome?: PassOutcomeObserver } = {},
 ): DeletionsChannel {
   const collection = createSyncCollection<DeletionRecord>(
     pbClient,
@@ -99,13 +106,12 @@ export function createDeletionsChannel(
    *
    * Booléen seul insuffisant : `loadCache` le rouvre dès la session
    * suivante, si bien qu'une livraison retenue sur un `await` traverserait le
-   * logout et purgerait la cible de la nouvelle identité. `purgeEpoch` est
-   * l'époque d'identité — incrémentée par `purgeLocal`, capturée au départ
-   * d'une livraison et comparée après chaque attente. La garde vit ici, côté
-   * données : le superviseur ne connaît pas l'identité.
+   * logout et purgerait la cible de la nouvelle identité. L'époque d'identité
+   * est le mandat de la barrière unique de la lib — capturé au départ d'une
+   * livraison et comparé après chaque attente, sans second mécanisme : le
+   * superviseur ne connaît pas l'identité.
    */
   let deliveryAllowed = false;
-  let purgeEpoch = 0;
 
   /**
    * Purge la cible d'une tombstone dans la table Dexie résolue par
@@ -138,15 +144,15 @@ export function createDeletionsChannel(
    */
   async function consumeTombstone(
     record: DeletionRecord,
-    label = "",
-    epoch = purgeEpoch,
+    label: string,
+    mandate: IdentityMandate,
   ): Promise<void> {
-    // Purge d'identité intercalée : la tombstone appartient à l'époque
-    // précédente, sa cible n'est plus celle de la session courante.
-    if (epoch !== purgeEpoch) return;
+    // Purge d'identité intercalée : la tombstone appartient au mandat
+    // précédent, sa cible n'est plus celle de la session courante.
+    if (!isMandateCurrent(mandate)) return;
     try {
       await purgeTarget(record);
-      if (epoch !== purgeEpoch) return;
+      if (!isMandateCurrent(mandate)) return;
       processed.add(record.id);
       attempts.delete(record.id);
       console.log(
@@ -192,11 +198,15 @@ export function createDeletionsChannel(
     record: DeletionRecord;
   }): Promise<void> {
     if (!deliveryAllowed || !declarationRegistered()) return;
-    // Époque d'identité capturée UNE fois, avant le premier await : une purge
-    // intercalée invalide la livraison même si la session suivante a rouvert
-    // la voie et réinstallé la déclaration (même clé).
-    const epoch = purgeEpoch;
+    // Mandat capturé UNE fois, avant le premier await : une purge intercalée
+    // invalide la livraison même si la session suivante a rouvert la voie et
+    // réinstallé la déclaration (même clé).
+    const mandate = captureIdentityMandate();
     const record = event.record;
+    if (!isMandateCurrent(mandate)) {
+      options.onPassOutcome?.("abandoned");
+      return;
+    }
     if (event.action === "delete") {
       // Le cron serveur purge une vieille tombstone : nettoyer le miroir
       // local sans toucher à la cible.
@@ -209,7 +219,13 @@ export function createDeletionsChannel(
     }
     // Miroir AVANT la purge : une réponse de fetch en vol qui atterrit après
     // ce point lit la tombstone dans sa transaction et renonce à réinsérer la
-    // ligne (ADR 0008 — précédence de la tombstone).
+    // ligne (ADR 0008 — précédence de la tombstone). Le mandat est revérifié
+    // ici pour qu'une tombstone de l'identité sortante ne soit pas miroitée
+    // dans le cache de la suivante.
+    if (!isMandateCurrent(mandate)) {
+      options.onPassOutcome?.("abandoned");
+      return;
+    }
     try {
       await database.deletions.put(record);
     } catch (err) {
@@ -217,11 +233,18 @@ export function createDeletionsChannel(
     }
     // Purge intercalée pendant le miroir (époque changée), ou déclaration
     // retirée par un reset de session : la cible de l'identité suivante n'est
-    // pas purgée.
-    if (epoch !== purgeEpoch || !deliveryAllowed || !declarationRegistered()) {
+    // pas purgée, et une tombstone réinscrite après la purge est retirée.
+    if (!isMandateCurrent(mandate)) {
+      try {
+        await database.deletions.delete(record.id);
+      } catch (err) {
+        console.debug("[deletions] retrait du miroir périmé échoué", err);
+      }
+      options.onPassOutcome?.("abandoned");
       return;
     }
-    await consumeTombstone(record, "SSE ", epoch);
+    if (!deliveryAllowed || !declarationRegistered()) return;
+    await consumeTombstone(record, "SSE ", mandate);
   }
 
   /**
@@ -230,7 +253,7 @@ export function createDeletionsChannel(
    * tombstones ne sont pas retirées de la table (miroir serveur).
    */
   async function drain(): Promise<void> {
-    const epoch = purgeEpoch;
+    const mandate = captureIdentityMandate();
     let rows: DeletionRecord[];
     try {
       rows = await database.deletions.toArray();
@@ -239,9 +262,9 @@ export function createDeletionsChannel(
       return;
     }
     for (const row of rows) {
-      if (epoch !== purgeEpoch) return;
+      if (!isMandateCurrent(mandate)) return;
       if (processed.has(row.id)) continue;
-      await consumeTombstone(row, "", epoch);
+      await consumeTombstone(row, "", mandate);
     }
   }
 
@@ -301,7 +324,8 @@ export function createDeletionsChannel(
      */
     async purgeLocal() {
       deliveryAllowed = false;
-      purgeEpoch++;
+      // L'époque d'identité est armée par `collection.clearLocal()` : aucun
+      // second compteur dans le canal (barrière unique de la lib).
       processed.clear();
       attempts.clear();
       await collection.clearLocal();

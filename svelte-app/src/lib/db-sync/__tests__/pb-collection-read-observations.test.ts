@@ -28,6 +28,7 @@ import type PocketBase from "pocketbase";
 import { currentFakePb, pbDate } from "../../stores/__tests__/harness/stub-pb";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import { makeProductRecord } from "../../stores/__tests__/harness/fixtures";
+import { waitForCondition } from "../../stores/__tests__/harness/wait-for-condition";
 import { createSyncCollection, db, pb } from "$lib/db-sync/pb-sync";
 import { INITIAL_PRESENCE, PresenceTracker } from "$lib/db-sync/presence";
 import {
@@ -177,6 +178,31 @@ describe("pb-collection — observations de lecture", () => {
 
     expect(seen).toEqual([{ outcome: "ok" }]);
     expect(await db.products.get(PB_PRODUCT_ID)).toBeDefined();
+  });
+
+  it("une passe abandonnée par purge n'émet aucun `ok`", async () => {
+    currentFakePb().seed("products", [
+      makeProductRecord({
+        id: PB_PRODUCT_ID,
+        eventId: EVENT_A,
+        updated: pbDate(new Date("2026-01-10T09:00:00.000Z")),
+      }),
+    ]);
+    const col = productsCollection();
+    const gate = currentFakePb().deferFetch("products");
+    const seen = observe();
+
+    const inFlight = col.initialFetch();
+    await waitForCondition(
+      () => currentFakePb().fetchCalls("products").length === 1,
+      "le fetch est parti",
+    );
+    await col.clearLocal();
+    gate.release();
+    await inFlight;
+
+    expect(seen).toEqual([]);
+    expect(await db.products.count()).toBe(0);
   });
 });
 

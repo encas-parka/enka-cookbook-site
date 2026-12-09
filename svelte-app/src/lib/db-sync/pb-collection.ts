@@ -19,11 +19,12 @@
  *   `revalidate` and `resetCursor`. A full fetch never joins an in-flight
  *   delta (each call does its work, in order), and a cursor reset runs after
  *   the pass it was queued behind (ADR 0008 — file sérialisée).
- * - **Identity generation**: `clearLocal()` bumps a collection generation
- *   synchronously; fetch writes and realtime deliveries re-check it inside
- *   their Dexie write, so a pass started before an identity purge writes
- *   nothing — row, reconciliation purge or cursor
- *   (ADR 0008 — génération d'identité).
+ * - **Identity barrier**: a single opaque mandate is captured before every
+ *   network call and re-checked at the last point before every write of the
+ *   declared perimeter — fetch, realtime delivery, tombstones, confirmations
+ *   and the intent mirror. `clearLocal()` arms a fresh mandate synchronously,
+ *   so a pass started before an identity purge writes nothing — row, cursor,
+ *   reconciliation purge or confirmation (ADR 0008 — garde au point d'écriture).
  * - **Cache never regresses**: an incoming record strictly older than the
  *   local copy is skipped (equality is written — the `>=` boundary replay
  *   stays intact), an id present in the local `deletions` mirror is never
@@ -61,6 +62,14 @@ import type PocketBase from "pocketbase";
 import type { RecordModel, SubBatchService } from "pocketbase";
 import { SESSION_FULL_SYNC_TTL_MS } from "../constants/sync";
 import { db, type SyncMetaRow } from "./aw-db";
+import {
+  armIdentityBarrier,
+  captureIdentityMandate,
+  isIdentityBarrierArmed,
+  isMandateCurrent,
+  type IdentityMandate,
+} from "./identity-barrier";
+import type { PassOutcomeObserver } from "./pass-outcomes";
 import { emitReadObservation, isTransportFailure } from "./read-observations";
 import {
   isForbiddenRealtimeError,
@@ -80,6 +89,7 @@ import type {
   PbCollectionName,
   PbSyncBatch,
   PbSyncBatchCollection,
+  PbSyncBatchOptions,
 } from "./pb-types";
 import type { PbDoc } from "./aw-types";
 
@@ -618,6 +628,17 @@ interface BatchOp {
 }
 
 /**
+ * Mandat capturé avant le réseau du lot, et seam d'issue. Le lot partage le
+ * même cœur pour `createBatch()` et `createSyncBatch()` : la garde de
+ * confirmation n'est écrite qu'ici (une écriture confirmée après un changement
+ * d'identité ne réinsère aucune ligne, ADR 0008).
+ */
+interface BatchBarrier {
+  mandate: IdentityMandate;
+  onPassOutcome?: PassOutcomeObserver;
+}
+
+/**
  * Dexie mirror per PocketBase collection. A collection absent from this map
  * (`notifications`) has no local mirror: its batch legs are server-only —
  * nothing to write optimistically, nothing to roll back.
@@ -742,6 +763,7 @@ async function sendBatch(
   pbClient: PocketBase,
   ops: BatchOp[],
   tableFor: (collection: PbCollectionName) => Table<PbDoc> | null,
+  barrier: BatchBarrier,
 ): Promise<PbDoc[]> {
   if (ops.length === 0) return [];
   if (ops.length > PB_BATCH_MAX_REQUESTS) {
@@ -813,6 +835,13 @@ async function sendBatch(
 
     const results = await batch.send();
 
+    // Le mandat a été capturé avant les écritures optimistes et le réseau :
+    // une purge intercalée a déjà vidé le miroir. Ni confirmation, ni
+    // rollback — restaurer les snapshots réinsérerait les lignes de
+    // l'identité sortante dans le cache de la suivante. Les records sont
+    // rendus comme aujourd'hui : le serveur a accepté l'écriture.
+    const abandoned = !isMandateCurrent(barrier.mandate);
+
     // Confirm per collection — a mixed batch must never write one
     // collection's rows into another table — keeping the caller's order.
     const confirmed = new Map<PbCollectionName, PbDoc[]>();
@@ -826,12 +855,28 @@ async function sendBatch(
       if (rows) rows.push(record);
       else confirmed.set(op.collection, [record]);
     });
+    if (abandoned) {
+      barrier.onPassOutcome?.("abandoned");
+      console.warn(
+        "[pb-sync] lot confirmé après un changement d'identité — miroir abandonné",
+      );
+      return records;
+    }
     for (const [collection, rows] of confirmed) {
       await tableFor(collection)?.bulkPut(rows);
     }
 
     return records;
   } catch (err) {
+    if (!isMandateCurrent(barrier.mandate)) {
+      // Même abandon sur une jambe en échec : aucun rollback ne doit
+      // réinsérer l'état de l'identité sortante.
+      barrier.onPassOutcome?.("abandoned");
+      console.warn(
+        "[pb-sync] lot échoué après un changement d'identité — rollback abandonné",
+      );
+      throw err;
+    }
     // Rollback per collection. Restoring the snapshots undoes update/delete
     // and upserts on existing rows; a row an optimistic upsert CREATED has
     // no snapshot and is dropped. Creates are never written before the
@@ -876,7 +921,10 @@ async function sendBatch(
  * await batch.send();
  * ```
  */
-export function createSyncBatch(pbClient: PocketBase): PbSyncBatch {
+export function createSyncBatch(
+  pbClient: PocketBase,
+  options?: PbSyncBatchOptions,
+): PbSyncBatch {
   const ops: BatchOp[] = [];
 
   const batch: PbSyncBatch = {
@@ -904,7 +952,15 @@ export function createSyncBatch(pbClient: PocketBase): PbSyncBatch {
     },
 
     async send() {
-      return { records: await sendBatch(pbClient, ops, localTableFor) };
+      // Capturé à l'entrée, avant les lectures Dexie et le réseau : une purge
+      // survenue pendant le lot rend la confirmation inoffensive.
+      const mandate = captureIdentityMandate();
+      return {
+        records: await sendBatch(pbClient, ops, localTableFor, {
+          mandate,
+          onPassOutcome: options?.onPassOutcome,
+        }),
+      };
     },
   };
 
@@ -942,6 +998,16 @@ export function createSyncCollection<T extends PbDoc>(
   collectionName: PbCollectionName,
   options?: PbSyncOptions<T>,
 ) {
+  // Un scope qui exige une identité sans jeton armé est refusé AVANT toute
+  // déclaration : l'oubli de l'armement ne peut pas laisser une collection
+  // privée sans barrière, ni la faire entrer dans le registre. Les appelants
+  // non migrés n'activent pas l'option et gardent leur contrat.
+  if (options?.requiresIdentity && !isIdentityBarrierArmed()) {
+    throw new Error(
+      `[pb-sync] ${collectionName}: scope requiring identity refused — no identity token armed`,
+    );
+  }
+
   // Registre SyncManager : la collection se déclare à sa création — le test
   // d'architecture de complétude affirme qu'un participant de store la
   // couvre (une collection sans participant rougit le test, pas le prod).
@@ -949,6 +1015,7 @@ export function createSyncCollection<T extends PbDoc>(
 
   const mergeStrategies = options?.mergeStrategies;
   const onSubscriptionChange = options?.onSubscriptionChange;
+  const onPassOutcome = options?.onPassOutcome;
   const reconcileEnabled = options?.reconcile ?? true;
   const scopeField = options?.scopeField;
   const reconcileExclude = options?.reconcileExclude;
@@ -964,21 +1031,19 @@ export function createSyncCollection<T extends PbDoc>(
   let lastSessionFullAt: number | null = null;
 
   /**
-   * Génération d'identité de cette collection (ADR 0008 — génération
-   * d'identité) — incrémentée SYNCHRONIQUEMENT par `clearLocal()`, avant sa
-   * première opération Dexie. Un fetch capture sa génération avant le réseau
-   * et la revérifie DANS la transaction d'écriture : une purge survenue
-   * entre-temps annule toute écriture — ligne, purge de réconciliation et
-   * curseur.
+   * Barrière d'identité (ADR 0008 — garde au point d'écriture) : un seul
+   * mandat opaque pour toute la lib, armé synchrone par `clearLocal()` et par
+   * la transition d'identité avant publication. Chaque passe le capture avant
+   * le réseau et le revérifie au dernier point avant d'écrire. Aucun second
+   * compteur local, aucun identifiant métier : le canal des suppressions et
+   * le miroir d'intention lisent la même barrière.
    *
-   * Elle est distincte de la génération de session de l'orchestrateur
+   * Distincte de la génération de session de l'orchestrateur
    * (`#sessionGeneration`, ADR 0007) : celle-ci abandonne les protocoles
-   * realtime d'une session remplacée, avant tout fetch ; celle-là barre le
-   * dernier point d'écriture, y compris les fetchs qu'aucune session ne
-   * possède (initialisation event-scoped, pages) et les livraisons SSE déjà
-   * planifiées. Une passe est légitime si les deux la laissent passer.
+   * realtime d'une session remplacée ; celle-là barre le dernier point
+   * d'écriture, y compris les fetchs qu'aucune session ne possède
+   * (initialisation event-scoped, pages).
    */
-  let generation = 0;
   /**
    * File des fetchs par périmètre (`syncMetaKey`). `initialFetch`,
    * `revalidate` et `resetCursor` partagent la même entrée : un reset ne peut
@@ -1176,9 +1241,18 @@ export function createSyncCollection<T extends PbDoc>(
     fetchOptions: PbFetchOptions<T> | undefined,
     sessionFull: boolean,
   ): Promise<void> {
+    // Un scope qui exige une identité sans jeton armé est ignoré : ni réseau,
+    // ni écriture, ni verdict — `skipped` est une issue locale.
+    if (options?.requiresIdentity && !isIdentityBarrierArmed()) {
+      onPassOutcome?.("skipped");
+      console.warn(
+        `[pb-sync] ${collectionName}: passe ignorée — jeton d'identité non armé`,
+      );
+      return;
+    }
     // Mandat d'identité : capturé avant toute lecture Dexie et tout appel
-    // réseau. La purge le révoque en incrémentant `generation`.
-    const fetchGeneration = generation;
+    // réseau. `clearLocal()` le révoque de façon synchrone.
+    const mandate = captureIdentityMandate();
 
     // 1. Read the persisted delta cursor (scoped when scopeKey is provided;
     //    ignored when sessionFull — a session start catches everything)
@@ -1260,6 +1334,7 @@ export function createSyncCollection<T extends PbDoc>(
       if (isTransportFailure(error)) {
         emitReadObservation({ outcome: "transport-failure" });
       }
+      onPassOutcome?.("failed");
       throw error;
     }
 
@@ -1272,61 +1347,80 @@ export function createSyncCollection<T extends PbDoc>(
     //    le réseau. Elle est revérifiée DANS la transaction — point où Dexie a
     //    sérialisé les deux opérations : le fetch renonce, ou sa transaction
     //    précède la purge qui effacera ses écritures.
-    if (generation !== fetchGeneration) {
+    if (!isMandateCurrent(mandate)) {
       console.warn(
         `[pb-sync] ${collectionName}: fetch abandonné — identité purgée pendant la passe`,
       );
+      onPassOutcome?.("abandoned");
       return;
     }
     const records = freshRecords as unknown as T[];
     const shouldReconcile = reconcileEnabled && exhaustive;
+    let abandonedInTransaction = false;
 
     if (records.length > 0 || shouldReconcile) {
-      await db.transaction(
-        "rw",
-        [table, db.syncMeta, db.deletions],
-        async () => {
-          if (generation !== fetchGeneration) return;
+      try {
+        await db.transaction(
+          "rw",
+          [table, db.syncMeta, db.deletions],
+          async () => {
+            if (!isMandateCurrent(mandate)) {
+              abandonedInTransaction = true;
+              return;
+            }
 
-          // Précédence tombstone : les suppressions visibles localement
-          // bloquent la réinsertion d'une réponse capturée avant elles.
-          const tombstoned = await readTombstonedIds(collectionName);
-          for (const record of records) {
-            await applyIfFresh(record, tombstoned);
-          }
+            // Précédence tombstone : les suppressions visibles localement
+            // bloquent la réinsertion d'une réponse capturée avant elles.
+            const tombstoned = await readTombstonedIds(collectionName);
+            for (const record of records) {
+              await applyIfFresh(record, tombstoned);
+            }
 
-          if (shouldReconcile) {
-            await reconcileLocalRows(
-              records,
-              fetchOptions?.scopeKey,
-              fetchOptions?.reconcileFilter,
-            );
-          }
+            if (shouldReconcile) {
+              await reconcileLocalRows(
+                records,
+                fetchOptions?.scopeKey,
+                fetchOptions?.reconcileFilter,
+              );
+            }
 
-          // Curseur monotone (ADR 0008 — curseur monotone) : l'existant est
-          // relu DANS la transaction qui l'écrit — un `max()` calculé hors
-          // transaction pouvait régresser sur une passe concurrente. Un recul
-          // serait sûr, mais n'a plus de cause légitime ; `resetCursor` et
-          // `clearLocal` restent des suppressions, non concernées.
-          const storedCursor = (await db.syncMeta.get(syncKey))?.lastSync ?? "";
-          const observedCursor = capToClientClock(maxUpdated(records));
-          const nextCursor =
-            observedCursor > storedCursor ? observedCursor : storedCursor;
-          if (nextCursor) {
-            await db.syncMeta.put({
-              collectionId: syncKey,
-              lastSync: nextCursor,
-            } satisfies SyncMetaRow);
-          }
-        },
+            // Curseur monotone (ADR 0008 — curseur monotone) : l'existant est
+            // relu DANS la transaction qui l'écrit — un `max()` calculé hors
+            // transaction pouvait régresser sur une passe concurrente. Un recul
+            // serait sûr, mais n'a plus de cause légitime ; `resetCursor` et
+            // `clearLocal` restent des suppressions, non concernées.
+            const storedCursor =
+              (await db.syncMeta.get(syncKey))?.lastSync ?? "";
+            const observedCursor = capToClientClock(maxUpdated(records));
+            const nextCursor =
+              observedCursor > storedCursor ? observedCursor : storedCursor;
+            if (nextCursor) {
+              await db.syncMeta.put({
+                collectionId: syncKey,
+                lastSync: nextCursor,
+              } satisfies SyncMetaRow);
+            }
+          },
+        );
+      } catch (error) {
+        onPassOutcome?.("failed");
+        throw error;
+      }
+    }
+
+    if (abandonedInTransaction) {
+      console.warn(
+        `[pb-sync] ${collectionName}: fetch abandonné — écriture annulée par un changement d'identité`,
       );
+      onPassOutcome?.("abandoned");
+      return;
     }
 
     // A successful fetch NOT bounded by a persisted cursor is a completed
     // session catch-up — the TTL fallback restarts from it. A failed fetch
     // never reaches this line: the next revalidate retries the full. La purge
     // d'identité ne dote pas la session suivante d'un full « déjà fait ».
-    if (sessionMode && !meta?.lastSync && generation === fetchGeneration) {
+    if (sessionMode && !meta?.lastSync) {
       lastSessionFullAt = Date.now();
     }
 
@@ -1338,6 +1432,7 @@ export function createSyncCollection<T extends PbDoc>(
     // lorsqu'elle a lieu, aussi. `afterSend` observe déjà la réponse pour la
     // présence ; la fraîcheur de lecture s'abonne à cette issue.
     emitReadObservation({ outcome: "ok" });
+    onPassOutcome?.("complete");
   }
 
   /**
@@ -1396,7 +1491,14 @@ export function createSyncCollection<T extends PbDoc>(
   async function resetCursor(scopeKey?: string): Promise<void> {
     // Même file que les fetchs du périmètre : un curseur écrit par une passe
     // en vol ne peut plus annuler ce reset (ADR 0008 — file sérialisée).
+    // Capturé à la mise en file : une purge survenue pendant la passe
+    // précédente a déjà supprimé ce curseur, le reset devient inutile.
+    const mandate = captureIdentityMandate();
     return enqueueFetch(scopeKey, async () => {
+      if (!isMandateCurrent(mandate)) {
+        onPassOutcome?.("abandoned");
+        return;
+      }
       await db.syncMeta.delete(syncMetaKey(scopeKey));
       console.log(`[pb-sync] resetCursor ${syncMetaKey(scopeKey)}`);
     });
@@ -1508,12 +1610,15 @@ export function createSyncCollection<T extends PbDoc>(
   ): Promise<void> {
     if (!entry.active) return;
     // Mandat d'identité de CETTE livraison : une purge survenue pendant
-    // les awaits ci-dessous l'invalide (ADR 0008 — génération d'identité).
-    const deliveryGeneration = generation;
+    // les awaits ci-dessous l'invalide (ADR 0008 — garde au point d'écriture).
+    const mandate = captureIdentityMandate();
     const record = event.record;
 
     if (event.action === "delete") {
-      if (generation !== deliveryGeneration) return;
+      if (!isMandateCurrent(mandate)) {
+        onPassOutcome?.("abandoned");
+        return;
+      }
       await table.delete(record.id);
       console.log(`[pb-sync] realtime DELETE ${collectionName}/${record.id}`);
       return;
@@ -1528,13 +1633,25 @@ export function createSyncCollection<T extends PbDoc>(
     const tombstoned = await readTombstonedIds(collectionName);
     const written = await applyIfFresh(record, tombstoned, {
       origin: `realtime ${event.action.toUpperCase()}`,
-      stillValid: () => entry.active && generation === deliveryGeneration,
+      stillValid: () => entry.active && isMandateCurrent(mandate),
     });
-    if (!written) return;
+    if (!written) {
+      if (!isMandateCurrent(mandate)) onPassOutcome?.("abandoned");
+      return;
+    }
+    if (!isMandateCurrent(mandate)) {
+      onPassOutcome?.("abandoned");
+      return;
+    }
     // Une tombstone a pu être mirroirée pendant l'écriture : la purge du
     // drain a alors pu précéder notre put. On la rejoue ici pour que la
-    // suppression reste la dernière écriture.
+    // suppression reste la dernière écriture — sous réserve que le mandat
+    // soit toujours le nôtre.
     if (await isTombstoned(collectionName, record.id)) {
+      if (!isMandateCurrent(mandate)) {
+        onPassOutcome?.("abandoned");
+        return;
+      }
       await table.delete(record.id);
       console.debug(
         `[pb-sync] realtime ${event.action.toUpperCase()} ${collectionName}/${record.id}: annulé par une tombstone intercalée`,
@@ -1693,12 +1810,22 @@ export function createSyncCollection<T extends PbDoc>(
   async function create(
     data: Omit<T, "id" | "created" | "updated"> & { id?: string },
   ): Promise<T> {
+    // Mandat capturé avant le réseau ; la confirmation n'écrit que s'il est
+    // toujours courant (ADR 0008 — garde au point d'écriture).
+    const mandate = captureIdentityMandate();
     const pbData = stripSystemFields(toPlain(data) as Partial<T>, true);
 
     try {
       const pbResult = await pb.collection(collectionName).create(pbData);
 
       const confirmed = pbResult as unknown as T;
+      if (!isMandateCurrent(mandate)) {
+        onPassOutcome?.("abandoned");
+        console.warn(
+          `[pb-sync] create abandonné ${collectionName}/${confirmed.id} — identité changée`,
+        );
+        return confirmed;
+      }
       await table.put(confirmed);
       console.log(`[pb-sync] create ${collectionName}/${confirmed.id}`);
       return confirmed;
@@ -1735,6 +1862,9 @@ export function createSyncCollection<T extends PbDoc>(
     data: Partial<T>,
     options?: PbUpdateOptions,
   ): Promise<T> {
+    // Mandat capturé avant le premier appel réseau (rattachement, merge,
+    // push) : toute confirmation ou rollback ultérieur est barré.
+    const mandate = captureIdentityMandate();
     // 0. Normalize the payload: dereference $state proxies BEFORE the
     //    optimistic Dexie write (structured clone cannot clone proxies)
     data = toPlain(data);
@@ -1797,10 +1927,24 @@ export function createSyncCollection<T extends PbDoc>(
       //    que `create` et le `bulkPut` des lots) : la révision locale
       //    disparaît, elle ne marque qu'une écriture optimiste en attente.
       const confirmed = pbResult as unknown as T;
+      if (!isMandateCurrent(mandate)) {
+        // Ni put ni rollback : le rollback remettrait la ligne de l'identité
+        // sortante dans le cache de la suivante. Le serveur a accepté
+        // l'écriture, l'absence de ligne locale est observée par l'issue.
+        onPassOutcome?.("abandoned");
+        console.warn(
+          `[pb-sync] update abandonné ${collectionName}/${id} — identité changée`,
+        );
+        return confirmed;
+      }
       await table.put(confirmed);
       console.log(`[pb-sync] update ${collectionName}/${id}`);
       return confirmed;
     } catch (err: any) {
+      if (!isMandateCurrent(mandate)) {
+        onPassOutcome?.("abandoned");
+        throw toDomainWriteError(err, "update", collectionName, id);
+      }
       if (err?.status === 404) {
         // 6. Un 404 au push est ambigu : record hard-deleted côté serveur, OU
         //    rejet de la règle d'update sur un record resté lisible (PB répond
@@ -1845,6 +1989,7 @@ export function createSyncCollection<T extends PbDoc>(
    * @param id - Record id
    */
   async function remove(id: string): Promise<void> {
+    const mandate = captureIdentityMandate();
     const snapshot = await table.get(id);
     if (!snapshot) {
       throw new Error(
@@ -1859,8 +2004,18 @@ export function createSyncCollection<T extends PbDoc>(
       // Push to PocketBase
       await pb.collection(collectionName).delete(id);
 
+      if (!isMandateCurrent(mandate)) {
+        // La suppression optimiste a déjà été emportée par la purge ; aucun
+        // rollback ne doit la réinscrire.
+        onPassOutcome?.("abandoned");
+        return;
+      }
       console.log(`[pb-sync] remove ${collectionName}/${id}`);
     } catch (err: any) {
+      if (!isMandateCurrent(mandate)) {
+        onPassOutcome?.("abandoned");
+        throw toDomainWriteError(err, "remove", collectionName, id);
+      }
       if (err?.status === 404) {
         // Already deleted on server — consider it done
         await table.delete(id);
@@ -1909,7 +2064,11 @@ export function createSyncCollection<T extends PbDoc>(
       },
 
       async send(): Promise<BatchResult<T>> {
-        const records = await sendBatch(pb, ops, tableFor);
+        const mandate = captureIdentityMandate();
+        const records = await sendBatch(pb, ops, tableFor, {
+          mandate,
+          onPassOutcome,
+        });
         return { records: records as T[] };
       },
     };
@@ -2076,9 +2235,9 @@ export function createSyncCollection<T extends PbDoc>(
    */
   async function clearLocal(): Promise<void> {
     // SYNCHRONE, avant toute opération Dexie : une transaction d'écriture
-    // déjà ouverte par un fetch gagne (sa purge suit), mais toute transaction
-    // qui s'ouvre ensuite voit la nouvelle génération et s'abandonne.
-    generation++;
+    // déjà ouverte par un fetch gagne (sa purge suit), mais toute passe qui
+    // ouvre son écriture ensuite voit le mandat révoqué et s'abandonne.
+    armIdentityBarrier();
     await db.transaction("rw", [table, db.syncMeta], async () => {
       await table.clear();
       await db.syncMeta

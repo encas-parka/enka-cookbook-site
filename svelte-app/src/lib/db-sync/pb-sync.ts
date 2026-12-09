@@ -58,6 +58,23 @@ export {
   SyncBatchLimitError,
 } from "./pb-collection";
 
+// Barrière d'identité et issue de passe — surface publique actionnée par ses
+// jetons (les tests l'arment comme l'app, sans espion interne).
+export {
+  armIdentityBarrier,
+  captureIdentityMandate,
+  isIdentityBarrierArmed,
+  isMandateCurrent,
+  resetIdentityBarrier,
+  type IdentityMandate,
+} from "./identity-barrier";
+export {
+  PASS_OUTCOMES,
+  isPassOutcome,
+  type PassOutcome,
+  type PassOutcomeObserver,
+} from "./pass-outcomes";
+
 // Sync registry (ADR 0005 — chaque participant déclare ses capacités une fois)
 export {
   syncRegistry,
@@ -97,6 +114,7 @@ export type {
   PbCollectionName,
   PbSyncBatch,
   PbSyncBatchCollection,
+  PbSyncBatchOptions,
   PbSyncBatchResult,
   PbDoc,
 } from "./pb-types";

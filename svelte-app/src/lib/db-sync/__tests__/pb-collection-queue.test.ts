@@ -32,7 +32,12 @@ import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import { makeProductRecord } from "../../stores/__tests__/harness/fixtures";
 import { waitForCondition } from "../../stores/__tests__/harness/wait-for-condition";
 import { waitForTick } from "../../stores/__tests__/harness/wait-for-tick";
-import { createSyncCollection, db, pb } from "$lib/db-sync/pb-sync";
+import {
+  createSyncCollection,
+  db,
+  pb,
+  type PassOutcome,
+} from "$lib/db-sync/pb-sync";
 
 const E1 = "t13event00000e1";
 const E2 = "t13event00000e2";
@@ -181,19 +186,25 @@ describe("pb-collection — file de fetch", () => {
       makeProductRecord({ id: "t13prod00000003", eventId: E1, updated: T_MID }),
     ]);
 
+    const outcomes: PassOutcome[] = [];
+    const guarded = createSyncCollection(pb, db.products, "products", {
+      scopeField: "eventId",
+      onPassOutcome: (outcome) => outcomes.push(outcome),
+    });
     const gate = fakePb.deferFetch("products");
-    const inFlight = products.initialFetch(eventFilter(E1));
+    const inFlight = guarded.initialFetch(eventFilter(E1));
     await waitForCondition(
       () => fakePb.fetchCalls("products").length === 1,
       "le fetch est parti",
     );
 
     // Logout : purge d'identité pendant que la réponse est encore en vol.
-    await products.clearLocal();
+    await guarded.clearLocal();
     gate.release();
     await inFlight;
 
     expect(await db.products.count()).toBe(0);
     expect(await db.syncMeta.get(`products:${E1}`)).toBeUndefined();
+    expect(outcomes).toEqual(["abandoned"]);
   });
 });

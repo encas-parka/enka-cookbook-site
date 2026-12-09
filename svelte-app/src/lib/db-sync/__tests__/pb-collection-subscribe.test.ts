@@ -41,7 +41,11 @@ vi.mock("$lib/db-sync/pb", async () => {
 
 import type PocketBase from "pocketbase";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { createSyncCollection, db } from "$lib/db-sync/pb-sync";
+import {
+  createSyncCollection,
+  db,
+  type PassOutcome,
+} from "$lib/db-sync/pb-sync";
 import { RealtimeAuthMismatchError } from "$lib/db-sync/realtime-auth-mismatch";
 import { onSessionRealtimeAuthMismatch } from "$lib/db-sync/session-realtime";
 import {
@@ -52,6 +56,7 @@ import type { Main } from "$lib/types/pb";
 import { clearDexie } from "../../stores/__tests__/harness/seed-dexie";
 import { makeEvent } from "../../stores/__tests__/harness/fixtures";
 import { waitForTick } from "../../stores/__tests__/harness/wait-for-tick";
+import { waitForCondition } from "../../stores/__tests__/harness/wait-for-condition";
 import { FakeRealtime, sdkKey } from "./harness/fake-sdk-realtime";
 
 const sdk = (globalThis as Record<string, unknown>).__pbSdk as FakeRealtime;
@@ -244,7 +249,10 @@ describe("pb-collection — déclarations realtime", () => {
   });
 
   it("une purge d'identité intercalée invalide la livraison", async () => {
-    const col = eventsCollection();
+    const outcomes: PassOutcome[] = [];
+    const col = eventsCollection({
+      onPassOutcome: (outcome) => outcomes.push(outcome),
+    });
     const ref = col.subscribe();
     await reconcileAccepted();
     await ref.established;
@@ -265,15 +273,21 @@ describe("pb-collection — déclarations realtime", () => {
         action: "create",
         record: makeEvent({ id: "t99event00000001" }),
       });
-      // La livraison est asynchrone et non attendue par le transport :
-      // laisser le handler atteindre la lecture locale avant de rendre le spy.
-      await waitForTick(3);
+      // La livraison est asynchrone et non attendue par le transport : attendre
+      // l'issue observable, pas un nombre de ticks (la purge est elle-même
+      // asynchrone et s'insère dans la lecture locale).
+      await waitForCondition(
+        () => outcomes.length > 0,
+        "l'abandon de la livraison est observé",
+      );
     } finally {
       spy.mockRestore();
     }
 
     expect(purged).toBe(true);
     expect(await db.events.count()).toBe(0);
+    // L'issue locale porte l'abandon — la livraison n'est pas un échec réseau.
+    expect(outcomes).toContain("abandoned");
   });
 
   it("un échec de transport résout `established` à false sans retirer la déclaration", async () => {

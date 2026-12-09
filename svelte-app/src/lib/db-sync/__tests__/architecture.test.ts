@@ -443,3 +443,172 @@ describe("périmètre des souscriptions temps réel", () => {
     expect(imported).toEqual(["$lib/db-sync/realtime-supervisor"]);
   });
 });
+
+/**
+ * Périmètre des écritures barrées (ADR 0008 — garde au point d'écriture).
+ *
+ * Un site = une écriture directe sur une table Dexie de la lib (`put`,
+ * `bulkPut`, `update`, `delete`, `bulkDelete`, `clear`), quel que soit le
+ * récepteur (`table`, `db.*`, `database.*`, `tableFor(…)`, `target.getTable()`).
+ * Un site est identifié par SON SYMBOLE PORTEUR : un nouveau site, ou un site
+ * déplacé hors de son symbole classé, rougit ici avant la prod. Les stores ne
+ * sont pas scannés dans ce ticket : leurs écritures privées sont inventoriées
+ * par les tickets suivants, aucun fichier de store n'étant touché ici.
+ */
+interface GuardedWriteSite {
+  file: string;
+  symbol: string;
+  reason: string;
+}
+
+const GUARDED_WRITES: readonly GuardedWriteSite[] = [
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "applyIfFresh",
+    reason:
+      "Upsert conditionnel du fetch ET de la livraison : la validité est fournie par le mandat capturé de la passe",
+  },
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "reconcileLocalRows",
+    reason:
+      "Purge par diff dans la transaction du fetch, derrière la revérification du mandat",
+  },
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "runFetch",
+    reason:
+      "Curseur monotone écrit dans la transaction, après revérification du mandat capturé avant le réseau",
+  },
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "resetCursor",
+    reason:
+      "Suppression du curseur en file avec les fetchs mandatés — pas de donnée écrite",
+  },
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "create",
+    reason: "Confirmation d'un create : miroir barré, record rendu tel quel",
+  },
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "update",
+    reason:
+      "Confirmation et rollback d'un update : tous deux barrés, aucun snapshot restauré sous une autre identité",
+  },
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "remove",
+    reason: "Suppression optimiste et son rollback, tous deux barrés",
+  },
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "sendBatch",
+    reason:
+      "Cœur commun des confirmations de lots, upsert et bulk* : ni bulkPut ni rollback après un changement de mandat",
+  },
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "clearLocal",
+    reason: "Arme la barrière de façon synchrone avant toute opération Dexie",
+  },
+  {
+    file: "lib/db-sync/pb-collection.ts",
+    symbol: "applyRealtimeEvent",
+    reason:
+      "Livraison SSE : mandat capturé à l'entrée, revérifié avant chaque écriture",
+  },
+  {
+    file: "lib/db-sync/deletions-channel.ts",
+    symbol: "purgeTarget",
+    reason: "Purge de la cible d'une tombstone sous le mandat de la livraison",
+  },
+  {
+    file: "lib/db-sync/deletions-channel.ts",
+    symbol: "handleEvent",
+    reason:
+      "Miroir de la tombstone ; l'époque est le mandat de la barrière unique",
+  },
+  {
+    file: "lib/db-sync/intent-key.ts",
+    symbol: "reconcileIntent",
+    reason:
+      "Miroir d'une intention relue : le record est rendu mais non réinscrit si le mandat a changé",
+  },
+];
+
+const DEXIE_WRITE =
+  /\b(?:table|db\.\w+|database\.\w+|target(?:\.getTable\(\))?|localTableFor\([^)]*\)|tableFor\([^)]*\))\s*\??\.\s*(?:put|bulkPut|update|delete|bulkDelete|clear)\s*\(/g;
+
+const FUNCTION_DECLARATION =
+  /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(/gm;
+
+/** Symbole porteur le plus proche — ancre d'un site, jamais un numéro de ligne. */
+function enclosingSymbol(source: string, index: number): string | null {
+  const declarations = [
+    ...source.slice(0, index).matchAll(FUNCTION_DECLARATION),
+  ];
+  return declarations.at(-1)?.[1] ?? null;
+}
+
+function detectedWriteSites(): string[] {
+  const srcRoot = join(process.cwd(), "src");
+  const dbSyncDir = join(srcRoot, "lib", "db-sync");
+  const sites = listSources(dbSyncDir)
+    .flatMap((path) => {
+      const source = readFileSync(path, "utf8");
+      const file = relative(srcRoot, path).split(sep).join("/");
+      return [...source.matchAll(new RegExp(DEXIE_WRITE.source, "g"))].map(
+        (match) => {
+          const symbol = enclosingSymbol(source, match.index ?? 0);
+          return symbol === null ? null : `${file}::${symbol}`;
+        },
+      );
+    })
+    .filter((site): site is string => site !== null);
+  // Un symbole peut porter plusieurs écritures (confirmation + rollback) :
+  // l'inventaire est un ensemble de SITES, pas un compteur d'appels.
+  return [...new Set(sites)].sort();
+}
+
+describe("périmètre des écritures barrées", () => {
+  it("toute écriture directe sur une table locale est classée", () => {
+    expect(detectedWriteSites()).toEqual(
+      GUARDED_WRITES.map((site) => `${site.file}::${site.symbol}`).sort(),
+    );
+  });
+
+  it("chaque site classé a un motif lisible et une barrière dans son module", () => {
+    for (const site of GUARDED_WRITES) {
+      expect(site.symbol.length).toBeGreaterThan(0);
+      expect(site.reason.trim().length).toBeGreaterThan(20);
+    }
+
+    const lib = join(process.cwd(), "src", "lib", "db-sync");
+    for (const name of [
+      "pb-collection.ts",
+      "deletions-channel.ts",
+      "intent-key.ts",
+    ]) {
+      const source = readFileSync(join(lib, name), "utf8");
+      expect(source, `${name} capture le mandat`).toMatch(
+        /captureIdentityMandate\(\)/,
+      );
+      expect(source, `${name} revérifie le mandat`).toMatch(
+        /isMandateCurrent\(/,
+      );
+    }
+  });
+
+  it("un scope privé sans jeton armé est refusé à la création", () => {
+    const lib = join(process.cwd(), "src", "lib", "db-sync");
+    const types = readFileSync(join(lib, "pb-types.ts"), "utf8");
+    const engine = readFileSync(join(lib, "pb-collection.ts"), "utf8");
+
+    expect(types).toMatch(/requiresIdentity\?: boolean/);
+    expect(engine).toMatch(
+      /options\?\.requiresIdentity && !isIdentityBarrierArmed\(\)/,
+    );
+  });
+});

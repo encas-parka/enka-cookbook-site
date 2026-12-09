@@ -38,7 +38,7 @@ import {
   peekSessionRealtime,
   resetSessionRealtime,
 } from "$lib/db-sync/session-realtime";
-import { db } from "$lib/db-sync/pb-sync";
+import { db, type PassOutcome } from "$lib/db-sync/pb-sync";
 import type { DeletionRecord } from "$lib/db-sync/aw-db";
 
 /** La session porte-t-elle la déclaration `deletions` ? (état, pas socket) */
@@ -83,6 +83,7 @@ async function rowExists(tableName: string, id: string): Promise<boolean> {
 
 describe("canal deletions", () => {
   let channel: DeletionsChannel;
+  let outcomes: PassOutcome[];
 
   beforeEach(async () => {
     await resetSessionRealtime("logout");
@@ -90,7 +91,10 @@ describe("canal deletions", () => {
     await clearDexie();
     await db.deletions.clear();
     stoneCounter = 0;
-    channel = createDeletionsChannel();
+    outcomes = [];
+    channel = createDeletionsChannel(undefined, undefined, {
+      onPassOutcome: (outcome) => outcomes.push(outcome),
+    });
   });
 
   it("purge delta — tombstone récupérée au fetch initial purge la cible", async () => {
@@ -195,9 +199,10 @@ describe("canal deletions", () => {
     try {
       await channel.loadCache();
       currentFakePb().emit("deletions", "create", stone);
-      // Observation bornée : la livraison tardive doit rester sans effet sur
-      // la cible comme sur le miroir.
-      await waitForTick(5);
+      await waitForCondition(
+        () => outcomes.includes("abandoned"),
+        "l'abandon de la tombstone est observé",
+      );
     } finally {
       spy.mockRestore();
     }
@@ -205,6 +210,52 @@ describe("canal deletions", () => {
     // La seconde vérification coupe la livraison : la cible de l'identité
     // sortante n'est pas purgée, et le miroir reste vide après la purge.
     expect(await rowExists("products", "product00000011")).toBe(true);
+    expect(await db.deletions.get(stone.id)).toBeUndefined();
+    // Le canal aligne son époque sur la barrière : l'abandon est une issue
+    // locale, pas un second compteur ni un échec de tombstone.
+    expect(outcomes).toContain("abandoned");
+  });
+
+  it("purge intercalée avant le miroir : ni tombstone résiduelle ni purge de cible", async () => {
+    await putRow("products", { id: "product00000012" });
+    const stone = makeTombstone({
+      targetCollection: "products",
+      targetId: "product00000012",
+    });
+    await channel.loadCache();
+    await waitForCondition(
+      () =>
+        deletionsDeclared() &&
+        getSessionRealtime()
+          .diagnostics()
+          .some(
+            (diagnostic) =>
+              diagnostic.key === "deletions" && diagnostic.state === "acked",
+          ),
+      "la déclaration deletions est accusée",
+    );
+
+    // La purge s'intercale entre la revérification et l'écriture du miroir :
+    // la tombstone de l'identité sortante ne doit pas survivre dans le cache.
+    const originalPut = db.deletions.put.bind(db.deletions);
+    const spy = vi
+      .spyOn(db.deletions, "put")
+      .mockImplementation(async (row) => {
+        await channel.purgeLocal();
+        return originalPut(row);
+      });
+
+    try {
+      currentFakePb().emit("deletions", "create", stone);
+      await waitForCondition(
+        () => outcomes.includes("abandoned"),
+        "l'abandon de la tombstone est observé",
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(await rowExists("products", "product00000012")).toBe(true);
     expect(await db.deletions.get(stone.id)).toBeUndefined();
   });
 

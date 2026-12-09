@@ -17,6 +17,8 @@
  */
 
 import { newPbId } from "$lib/utils/pb-id";
+import { captureIdentityMandate, isMandateCurrent } from "./identity-barrier";
+import type { PassOutcomeObserver } from "./pass-outcomes";
 
 export { newPbId };
 
@@ -200,6 +202,12 @@ export interface IntentCreateTarget<
 export interface IntentCreateOptions<T> {
   /** Refuse un record qui n'appartient pas à l'intention (collision de clé). */
   accept?: (record: T) => boolean;
+  /**
+   * Miroir d'une intention réconciliée après un changement d'identité : le
+   * record est rendu, mais rien n'est écrit localement et l'abandon est
+   * observé ici (jamais transformé en échec réseau).
+   */
+  onPassOutcome?: PassOutcomeObserver;
 }
 
 /**
@@ -235,6 +243,9 @@ export async function reconcileIntent<T extends { id: string }>(
   key: string,
   options: IntentCreateOptions<T> = {},
 ): Promise<T | null> {
+  // Mandat capturé avant la lecture serveur : une purge survenue pendant le
+  // `view` empêche le miroir de réinsérer la ligne de l'identité sortante.
+  const mandate = captureIdentityMandate();
   let record: T;
   try {
     record = await target.view(key);
@@ -243,6 +254,11 @@ export async function reconcileIntent<T extends { id: string }>(
   }
 
   if (options.accept && !options.accept(record)) return null;
+
+  if (!isMandateCurrent(mandate)) {
+    options.onPassOutcome?.("abandoned");
+    return record;
+  }
 
   if (target.mirror) {
     await target.mirror(record);

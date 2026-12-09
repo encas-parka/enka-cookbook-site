@@ -14,9 +14,15 @@ import {
   createWithIntent,
   intentSlot,
   intentSlots,
+  reconcileIntent,
   reconcileIntents,
   type IntentCreateTarget,
 } from "$lib/db-sync/intent-key";
+import {
+  armIdentityBarrier,
+  resetIdentityBarrier,
+} from "$lib/db-sync/identity-barrier";
+import type { PassOutcome } from "$lib/db-sync/pass-outcomes";
 
 const PB_ID = /^[a-z0-9]{15}$/;
 
@@ -181,6 +187,7 @@ describe("intentSlot — identité de ligne, jamais position", () => {
 describe("createWithIntent — création idempotente", () => {
   beforeEach(() => {
     sessionStorage.clear();
+    resetIdentityBarrier();
   });
 
   it("transmet la clé comme id de création", async () => {
@@ -261,6 +268,30 @@ describe("createWithIntent — création idempotente", () => {
     await expect(
       createWithIntent(target, { name: "" }, "intentkey000005"),
     ).rejects.toBe(validation);
+  });
+
+  it("miroir barré : purge pendant la relecture rend le record sans l'écrire", async () => {
+    const id = "intentkey000010";
+    const { target, put } = makeTarget([{ id, name: "Riz" }]);
+    const originalView = target.view;
+    let armed = false;
+    target.view = vi.fn(async (key: string) => {
+      const found = await originalView(key);
+      if (!armed) {
+        armed = true;
+        armIdentityBarrier();
+      }
+      return found;
+    });
+    const outcomes: PassOutcome[] = [];
+
+    const reconciled = await reconcileIntent(target, id, {
+      onPassOutcome: (outcome) => outcomes.push(outcome),
+    });
+
+    expect(reconciled).toMatchObject({ id, name: "Riz" });
+    expect(put).not.toHaveBeenCalled();
+    expect(outcomes).toEqual(["abandoned"]);
   });
 });
 

@@ -15,6 +15,7 @@
   import type { EnrichedNativeTeam } from "$lib/types/aw_native_team.d";
   import type { EnrichedEvent } from "$lib/types/events.d";
   import DocQuickAccess from "$lib/components/documents/DocQuickAccess.svelte";
+  import SectionCard from "$lib/components/ui/SectionCard.svelte";
   import { tooltip } from "$lib/attachments/tooltip.svelte";
 
   interface Props {
@@ -82,7 +83,7 @@
 </script>
 
 <div class="card border-line bg-base-100/80 border shadow-lg">
-  <div class="card-body gap-4 max-sm:px-2 md:gap-6">
+  <div class="card-body gap-4 max-sm:px-3 md:gap-6">
     <!-- === EN-TÊTE IDENTITÉ === -->
     <header class="flex flex-col gap-2">
       <div class="flex flex-wrap items-start justify-between gap-2">
@@ -141,16 +142,10 @@
       {/if}
     </header>
 
-    <div class="flex flex-col gap-4 text-sm md:gap-6">
+    <div class="flex flex-col gap-10 text-sm md:gap-6">
       <!-- === ÉVÉNEMENTS (pleine largeur) === -->
-      <section
-        class="bg-base-200 border-line rounded-box flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
-        data-section="events"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="card-title items-center">
-            <Calendar class="text-primary size-5" /> Événements
-          </h3>
+      <SectionCard section="events" title="Événements" icon={Calendar}>
+        {#snippet actions()}
           <a
             class="btn btn-link btn-sm"
             href={`${p("/eventList")}?team=${team.id}`}
@@ -158,7 +153,7 @@
             Voir les événements passés
             <ArrowRight class="size-4 shrink-0" />
           </a>
-        </div>
+        {/snippet}
 
         <!-- Événements à venir -->
         <ListEventCard
@@ -191,8 +186,7 @@
           <ListEventCard events={teamPastEvents} {loading} />
         {/if}
 
-        <div class="mt-auto flex items-center justify-end">
-          <!-- Bouton Créer un événement -->
+        {#snippet footer()}
           <a
             class="btn btn-primary sm:btn-sm"
             href={p(`/dashboard/eventCreate/${team.id}`)}
@@ -200,11 +194,11 @@
             <Plus class="h-4 w-4 shrink-0" />
             Créer un événement
           </a>
-        </div>
-      </section>
+        {/snippet}
+      </SectionCard>
 
       <!-- === MATÉRIEL | DOCUMENTS === -->
-      <div class="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
+      <div class="grid grid-cols-1 gap-10 md:grid-cols-2 md:gap-6">
         <TeamMaterielCard teamId={team.id} />
         <DocQuickAccess teamId={team.id} />
       </div>

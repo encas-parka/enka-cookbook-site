@@ -5,6 +5,7 @@
   import { p } from "$lib/router";
   import ListEventCard from "./ListEventCard.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
+  import SectionCard from "$lib/components/ui/SectionCard.svelte";
   import type { EnrichedEvent } from "$lib/types/events.d";
 
   interface Props {
@@ -74,50 +75,38 @@
   }
 </script>
 
-<!-- Section N2 : la carte N1 est portée par DashboardActivityCard. Les états
-     vides parlent (alertes) et le CTA reste accessible quel que soit le
-     contenu. -->
-<div
-  class="bg-base-200 rounded-box border-line flex flex-col gap-4 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
-  data-section="events"
+<!-- Les états vides parlent (alertes) et le CTA reste accessible quel que
+     soit le contenu. La surface N2 et l'en-tête viennent de `SectionCard`. -->
+<SectionCard
+  section="events"
+  title={showAllEvents ? "Tous vos événements" : "Invitations externes"}
+  icon={Calendar}
+  {subtitle}
 >
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-center gap-3">
-      <Calendar class="text-primary h-6 w-6 stroke-3" />
-      <div>
-        <h3 class="card-title mb-1">
-          {showAllEvents ? "Tous vos événements" : "Invitations externes"}
-        </h3>
-        <p class="text-base-content/60 text-sm" data-subtitle>{subtitle}</p>
-      </div>
-    </div>
-
-    <!-- Actions : toggle invitations + accès à l'historique -->
-    <div class="ms-auto flex flex-wrap items-center justify-end gap-1">
-      {#if teamEvents.length > 0}
-        <!-- Expose le jeu de données affiché (tous / externes) : c'est
-             l'état du filtre, pas son libellé qui fait contrat. -->
-        <button
-          class="btn btn-link btn-secondary btn-sm"
-          data-scope={showAllEvents ? "all" : "external"}
-          onclick={toggleEventsView}
-        >
-          {#if showAllEvents}
-            Voir les invitations externes uniquement
-          {:else}
-            Voir tous mes événements
-            <div class="badge badge-soft badge-sm badge-secondary">
-              {totalEventsCount}
-            </div>
-          {/if}
-        </button>
-      {/if}
-      <a class="btn btn-link btn-sm" href={p("/eventList")}>
-        Voir les événements passés
-        <ArrowRight class="ml-2 h-4 w-4 shrink-0" />
-      </a>
-    </div>
-  </div>
+  {#snippet actions()}
+    {#if teamEvents.length > 0}
+      <!-- Expose le jeu de données affiché (tous / externes) : c'est
+           l'état du filtre, pas son libellé qui fait contrat. -->
+      <button
+        class="btn btn-link btn-secondary btn-sm"
+        data-scope={showAllEvents ? "all" : "external"}
+        onclick={toggleEventsView}
+      >
+        {#if showAllEvents}
+          Voir les invitations externes uniquement
+        {:else}
+          Voir tous mes événements
+          <div class="badge badge-soft badge-sm badge-secondary">
+            {totalEventsCount}
+          </div>
+        {/if}
+      </button>
+    {/if}
+    <a class="btn btn-link btn-sm" href={p("/eventList")}>
+      Voir les événements passés
+      <ArrowRight class="ml-2 h-4 w-4 shrink-0" />
+    </a>
+  {/snippet}
 
   {#if !loading && currentEvents.length === 0}
     {#if eventsStore.count === 0 && eventsStore.syncFailed === null}
@@ -162,10 +151,10 @@
     />
   {/if}
 
-  <div class="mt-auto flex justify-end">
+  {#snippet footer()}
     <a class="btn btn-primary sm:btn-sm" href={p("/dashboard/eventCreate")}>
       <Plus class="h-4 w-4 shrink-0" />
       Créer un événement
     </a>
-  </div>
-</div>
+  {/snippet}
+</SectionCard>

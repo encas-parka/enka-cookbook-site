@@ -7,6 +7,7 @@
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { formatDateRelative } from "$lib/utils/date-helpers";
   import { getTypeDisplay } from "$lib/utils/recipeUtils";
+  import SectionCard from "$lib/components/ui/SectionCard.svelte";
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
 
   // La relation multi PB est ordonnée ≈ chronologie d'ajout : la fin du
@@ -37,15 +38,8 @@
   }
 </script>
 
-<div
-  class="bg-base-200 rounded-box border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
-  data-section="favorites"
->
-  <div class="flex items-center justify-between">
-    <h3 class="card-title flex items-center gap-2">
-      <Bookmark class="text-primary size-5 stroke-3" />
-      Vos favoris
-    </h3>
+<SectionCard section="favorites" title="Vos favoris" icon={Bookmark}>
+  {#snippet actions()}
     <button
       class="btn btn-link btn-sm"
       onclick={viewAllFavorites}
@@ -55,7 +49,7 @@
       Voir tout
       <ArrowRight class="size-4 shrink-0" />
     </button>
-  </div>
+  {/snippet}
 
   {#if latestFavorites.length === 0}
     <div class="py-6 text-center">
@@ -102,4 +96,4 @@
       {/each}
     </div>
   {/if}
-</div>
+</SectionCard>

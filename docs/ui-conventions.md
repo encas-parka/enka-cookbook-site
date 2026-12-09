@@ -696,14 +696,15 @@ fiche / liste / formulaire / fieldset / accordéon / bloc d'action).
 | ------ | ----------------------------- | --------------------------------------------------------------------------------------------------- |
 | N0     | fond de page                  | `bg-base-200`, posé une seule fois (`App.svelte`) ; une page ne le repose pas                       |
 | N1     | objet autonome (carte, fiche) | `bg-base-100/80` + `border-line` + ombre (échelle, invariant 7) + `rounded-box`                     |
-| N2     | groupe dans un objet          | `bg-base-200` + `rounded-box` ; `border-line` + `md:border` admis (filet desktop, aplati sous `md`) |
+| N2     | groupe dans un objet          | `bg-base-200` + `rounded-box` ; `border-line` + `md:border` admis (filet desktop, aplati sous `md`) ; une section N2 passe par `SectionCard` (`ui/SectionCard.svelte`) |
 | N3     | rangée                        | `bg-base-100` + `border-line` + `rounded-lg`, sans ombre                                            |
 
 Le `/80` est le défaut de la fiche recette : N0 transparaît sous la carte, qui
 se détache par sa teinte autant que par sa bordure. La variante d'instance
-`base-200/80` (sections de carte, dashboard) et l'aplat plein `bg-base-100`
-(cartes de liste) restent pratiqués : c'est un choix d'instance, pas une
-règle de niveau.
+`base-200/80` reste pratiquée sur un bloc interne (`EventMaterielForm`), et
+l'aplat plein `bg-base-100` sur les cartes de liste : c'est un choix
+d'instance, pas une règle de niveau. Les sections du dashboard sont en
+`bg-base-200` plein, une seule recette pour toutes.
 
 `border-line` est un jeton `@theme` défini dans
 [`app.css`](../svelte-app/src/app.css) (`--color-line: oklch(91% 0.006 38.5)`) :
@@ -800,7 +801,7 @@ utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
 | Conteneur d'interaction (accordéon)                           | bordure franche + fond `base-200`                                                                                               | au premier niveau (posé sur N0) → N1 `base-100` ; jamais la bordure seule (1.05:1) |
 | Rangée sur surface plate (mobile)                             | bordure + `shadow-sm` + `space-y-3`                                                                                             | —                                                                                  |
 | Rangée cliquable                                              | `border-accent` au survol + flèche                                                                                              | —                                                                                  |
-| Surface en mobile                                             | bords retirés (padding réduit, pas de bordure de fieldset) ; section N2 → filet `border-line-strong`, titre `text-base font-semibold`, rythme `gap-5` + `pt-5` | conserver N2 / N3 lisibles par bordure interne                                     |
+| Surface en mobile                                             | bords retirés (padding réduit, pas de bordure de fieldset) ; section N2 → filet `border-line-strong`, titre `text-base font-semibold`, rythme `gap-10` + `pt-6` | conserver N2 / N3 lisibles par bordure interne                                     |
 
 Un groupe est **solidaire** quand ses contrôles n'ont de sens qu'ensemble —
 par exemple email + rôle + bouton d'ajout de l'invitation. Une suite de champs
@@ -828,10 +829,13 @@ p-4 md:border`, les côtés n'existent qu'à partir de `md` (le filet haut/bas
   reste) ;
 - **creux N2 aplati** — sous `md`, le groupe perd fond, rayon et padding
   (`max-md:bg-transparent max-md:rounded-none max-md:p-0`) et gagne un filet
-  en haut (`max-md:border-t max-md:border-line-strong max-md:pt-5`) ; le
-  conteneur qui empile les sections prend `max-md:gap-5`, soit 1.25 rem de part
-  et d'autre du filet. Les rangées N3 reprennent `max-md:shadow-sm` et
+  en haut (`max-md:border-t max-md:border-line-strong max-md:pt-6`) ; le
+  conteneur qui empile les sections prend `max-md:gap-10`, soit 2.5 rem avant
+  le filet et 1.5 rem après. Les rangées N3 reprennent `max-md:shadow-sm` et
   l'espacement `space-y-3`. Le seuil suit `globalState.isMobile` (768 px).
+  La recette vit dans `SectionCard` (`ui/SectionCard.svelte`), qui porte aussi
+  l'en-tête : icône `text-primary size-5`, `h3` en `text-base font-semibold`,
+  sous-titre optionnel, actions à droite et pied de section.
 
 C'est un arbitrage assumé sur le **remplissage**, pas sur la **frontière** :
 sur une largeur étroite, chaque bord coûte du contenu, donc le fond, le rayon
@@ -847,8 +851,9 @@ La frontière porte donc trois signaux, dont deux ne coûtent aucune largeur :
 le filet `border-line-strong` (≈1.60 sur la carte, au-dessus de la marque des
 rangées à 1.28), le delta de taille entre le titre de carte (échelle native du
 `h2`, 1.25 rem) et le titre de section (`text-base font-semibold`, 1 rem — et
-non `card-title`, qui les égalisait), et un rythme symétrique de 1.25 rem de
-part et d'autre du filet.
+non `card-title`, qui les égalisait), et un rythme asymétrique de 2.5 rem avant
+le filet (`gap-10`) pour 1.5 rem après (`pt-6`) : le titre se rattache à sa
+section plus qu'à la précédente.
 
 Conséquence à respecter : en mobile, la hiérarchie s'appuie sur les niveaux
 **internes** (filet de section, titre de groupe, bordure N3, `space-y-3`) et
@@ -1057,7 +1062,8 @@ l'activité.
 
 Le dashboard personnel est une N1 unique
 (`DashboardActivityCard`) avec un en-tête `h2` « Vos activités » et un lien
-« Mon compte » vers `/dashboard/user` ; ses sections N2 sont en `h3` :
+« Mon compte » vers `/dashboard/user` ; ses sections passent par `SectionCard`,
+qui rend le `h3` :
 événements en pleine largeur, puis documents récents et recettes en deux
 colonnes, plus une troisième colonne « Vos favoris » pour une identité avec
 compte (`LatestFavoritesCard`, absente pour un visiteur). `ExternalEventsCard`,
@@ -1083,11 +1089,12 @@ aux sections qui partagent une rangée (carte équipe).
 L'identité d'équipe est un **en-tête N1**, pas une section N2 : nom, ville,
 compteur de membres avec quatre noms puis `+N`, bouton Inviter, et description
 limitée à deux lignes (`line-clamp-2`, texte complet dans le `title`). Le nom
-garde l'échelle native du `h2` ; les `h3` des trois sections (« Événements »,
-« Matériel », « Documents récents ») prennent `text-base font-semibold`.
+garde l'échelle native du `h2` ; les trois sections (« Événements »,
+« Matériel », « Documents récents ») passent par `SectionCard`, qui rend leur
+`h3` en `text-base font-semibold`.
 
 Sous `md`, les trois sections s'empilent : chacune perd son fond et gagne le
-filet `border-line-strong`, la section prend `pt-5` et le conteneur `gap-5`
+filet `border-line-strong`, la section prend `pt-6` et le conteneur `gap-10`
 (voir § Mobile : les bords tombent).
 
 Le contenu suit un seul axe vertical : **événements en pleine largeur**, puis

@@ -7,6 +7,7 @@
   import { FileText, Plus, FilePlus, ArrowRight } from "@lucide/svelte";
   import DocCard from "./DocCard.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
+  import SectionCard from "$lib/components/ui/SectionCard.svelte";
   import type { Teamdocs } from "$lib/types/pb";
 
   interface Props {
@@ -62,22 +63,25 @@
   });
 </script>
 
-<!-- Section N2 : la carte N1 est portée par DashboardActivityCard ou
-     TeamDashboardCard. -->
-<div
-  class="bg-base-200 rounded-box border-line flex flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
-  data-section="documents"
+{#snippet createFooter()}
+  <a
+    class="btn btn-primary sm:btn-sm"
+    href={p(`/createdocument/${teamId}/new`)}
+  >
+    <Plus class="h-4 w-4 shrink-0" />
+    Créer un document
+  </a>
+{/snippet}
+
+<!-- La carte N1 est portée par DashboardActivityCard ou TeamDashboardCard. -->
+<SectionCard
+  section="documents"
+  title="Documents récents"
+  icon={FileText}
+  subtitle={teamId ? undefined : "Toutes équipes"}
+  footer={teamId ? createFooter : undefined}
 >
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div>
-      <h3 class="card-title flex items-center gap-2">
-        <FileText class="text-primary h-5 w-5" />
-        Documents récents
-      </h3>
-      {#if !teamId}
-        <p class="text-base-content/60 text-sm">Toutes équipes</p>
-      {/if}
-    </div>
+  {#snippet actions()}
     {#if teamId}
       <a
         class="btn btn-link btn-sm"
@@ -88,7 +92,7 @@
         <ArrowRight class="size-4 shrink-0" />
       </a>
     {/if}
-  </div>
+  {/snippet}
 
   {#if latestDocs.length === 0 && teamdocsStore.syncFailed === null}
     <div class="py-6 text-center">
@@ -119,16 +123,4 @@
       {/each}
     </div>
   {/if}
-
-  {#if teamId}
-    <div class="mt-auto flex justify-end">
-      <a
-        class="btn btn-primary sm:btn-sm"
-        href={p(`/createdocument/${teamId}/new`)}
-      >
-        <Plus class="h-4 w-4 shrink-0" />
-        Créer un document
-      </a>
-    </div>
-  {/if}
-</div>
+</SectionCard>

@@ -6,6 +6,7 @@
   import type { RecipeIndexEntry } from "$lib/types/recipes.types";
   import { getTypeDisplay } from "$lib/utils/recipeUtils";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
+  import SectionCard from "$lib/components/ui/SectionCard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
 
   // Récupérer les dernières recettes créées par l'utilisateur
@@ -96,16 +97,9 @@
   </div>
 {/snippet}
 
-<!-- Section N2 : la carte N1 est portée par DashboardActivityCard. -->
-<div
-  class="bg-base-200/80 rounded-box border-line flex flex-col gap-3 border-t p-4 max-md:rounded-none max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
-  data-section="recipes"
->
-  <div class="flex items-center justify-between">
-    <h3 class="card-title flex items-center gap-2">
-      <BookOpen class="text-primary h-5 w-5 stroke-3" />
-      Vos dernières recettes
-    </h3>
+<!-- La carte N1 est portée par DashboardActivityCard. -->
+<SectionCard section="recipes" title="Vos dernières recettes" icon={BookOpen}>
+  {#snippet actions()}
     <button
       class="btn btn-link btn-sm"
       onclick={viewAllRecipes}
@@ -115,7 +109,7 @@
       Voir tout
       <ArrowRight class="size-4 shrink-0" />
     </button>
-  </div>
+  {/snippet}
 
   {#if recipesStore.count === 0 && recipesStore.syncFailed === null}
     <!-- Première passe pas encore tranchée : pas de « vide » affirmé. -->
@@ -144,8 +138,7 @@
     </div>
   {/if}
 
-  <!-- Bouton création rapide -->
-  <div class="mt-auto flex justify-end">
+  {#snippet footer()}
     <button
       class="btn btn-primary sm:btn-sm"
       onclick={createNewRecipe}
@@ -154,5 +147,5 @@
       <BookOpen class="mr-2 h-4 w-4 shrink-0" />
       Créer une recette
     </button>
-  </div>
-</div>
+  {/snippet}
+</SectionCard>

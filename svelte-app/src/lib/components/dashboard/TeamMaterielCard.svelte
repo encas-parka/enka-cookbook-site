@@ -11,6 +11,7 @@
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { p } from "$lib/router";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
+  import SectionCard from "$lib/components/ui/SectionCard.svelte";
   import {
     formatDateDayMonthShort,
     todayInputDate,
@@ -122,15 +123,7 @@
   </a>
 {/snippet}
 
-<div
-  class="bg-base-200 rounded-box border-line mb-auto flex w-full flex-col gap-3 p-4 max-md:rounded-none max-md:border-t max-md:bg-transparent max-md:p-0 max-md:pt-4 md:border"
-  data-section="materiel"
->
-  <h3 class="card-title items-center">
-    <Package class="text-primary size-5" />
-    Matériel
-  </h3>
-
+<SectionCard section="materiel" title="Matériel" icon={Package} class="mb-auto">
   <div class="flex w-full flex-wrap justify-around gap-2">
     <a
       class="btn btn-outline btn-primary flex-1"
@@ -216,4 +209,4 @@
       </p>
     {/if}
   {/if}
-</div>
+</SectionCard>

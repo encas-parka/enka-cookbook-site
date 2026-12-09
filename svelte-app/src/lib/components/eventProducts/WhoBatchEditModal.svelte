@@ -8,7 +8,6 @@
   import type { BatchUpdateResult } from "$lib/types/store.types";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
   import BtnGroupCheck from "../ui/BtnGroupCheck.svelte";
   import WhoInput from "../ui/WhoInput.svelte";
 
@@ -98,12 +97,6 @@
 
     productsStore.setSyncStatus(selectedProductIds, true);
 
-    globalState.backgroundOperation = {
-      isRunning: true,
-      name: `Mise à jour volontaires (${selectedProductIds.length} produits)`,
-      progress: 0,
-    };
-
     onClose();
 
     try {
@@ -141,11 +134,6 @@
       productsStore.clearSyncStatus();
     } finally {
       loading = false;
-      globalState.backgroundOperation = {
-        isRunning: false,
-        name: "",
-        progress: 0,
-      };
     }
   }
 

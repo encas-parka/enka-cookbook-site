@@ -24,8 +24,6 @@ import {
   openSessionRealtime,
 } from "$lib/db-sync/session-realtime";
 import { wireRealtimePresence } from "./realtime-presence";
-import { route } from "$lib/router";
-import { describeAuthError } from "$lib/utils/sync-error-messages";
 import { safeStorage } from "$lib/utils/safe-storage";
 import { hasLegacyAppwriteIdentity } from "$lib/auth/legacy-appwrite";
 import type { AuthView } from "$lib/auth/auth-view";
@@ -169,8 +167,6 @@ class GlobalState {
 
   #user = $state<PBAuthUser | null>(null);
   #userTeams = $derived(teamsStore.myTeams.map((t) => t.id));
-  #authLoading = $state(false);
-  #authError = $state<string | null>(null);
   #authInitialized = $state(false);
   // Transition d'identité venue d'un autre onglet : le listener `storage`
   // la marque avant que l'action différée de `onAuthChange` ne s'exécute.
@@ -262,18 +258,6 @@ class GlobalState {
     return this.#user !== null;
   }
 
-  get authLoading() {
-    return this.#authLoading;
-  }
-
-  get authError() {
-    return this.#authError;
-  }
-
-  get authInitialized() {
-    return this.#authInitialized;
-  }
-
   /**
    * Transition d'identité venue d'un autre onglet (ADR 0011 — superviseur unique) : même
    * identité = no-op, session effacée = logout local sans modal, autre
@@ -326,8 +310,6 @@ class GlobalState {
     }
 
     console.log("[GlobalState] Initialisation de l'authentification...");
-    this.#authLoading = true;
-    this.#authError = null;
 
     try {
       const user = getCurrentUser();
@@ -346,11 +328,9 @@ class GlobalState {
       }
     } catch (error) {
       this.#user = null;
-      this.#authError = describeAuthError(error, "generic");
 
       console.log("[GlobalState] Utilisateur non connecté");
     } finally {
-      this.#authLoading = false;
       this.#authInitialized = true;
       // Boot : purge des résidus d'une session précédente (visiteur ou autre
       // identité) — sans elle, le curseur d'un tiers rend la delta sync muette
@@ -377,16 +357,11 @@ class GlobalState {
    */
   async refreshAuthAfterLogin(): Promise<void> {
     const user = getCurrentUser();
-    if (!user) {
-      this.#authError = "Aucun utilisateur après login";
-      return;
-    }
+    if (!user) return;
 
     // Synchrone : `authGuard` lit `isAuthenticated` dès la navigation qui
     // suit, la session doit être posée avant le premier `await`.
     this.#user = user;
-    this.#authLoading = true;
-    this.#authError = null;
 
     safeStorage.set("enka-user-name", user.name);
     safeStorage.set("enka-user-email", user.email);
@@ -482,11 +457,6 @@ class GlobalState {
     return this.#hydration ?? Promise.resolve(this.#hydrationOutcome);
   }
 
-  /** Dernière issue d'hydratation connue, ou null avant toute hydratation. */
-  get hydrationOutcome(): SessionStartOutcome | null {
-    return this.#hydrationOutcome;
-  }
-
   /**
    * Phase locale de session : cache IDB des stores → état réactif (requête
    * registre `loadCache`, hors event-scopés ; en visiteur, le public seul).
@@ -547,7 +517,7 @@ class GlobalState {
         // et du login (orchestrateur, requêtes registre). L'issue est exposée
         // telle quelle par `hydration` — une session incomplète reste ouverte
         // en mode hors ligne ; un échec réseau n'est pas une erreur d'auth,
-        // `#authError` reste réservé à l'authentification. `isStale` = session
+        // il se lit sur le verdict d'hydratation. `isStale` = session
         // remplacée en vol (négatif du guard d'identité).
         outcome = await sessionOrchestrator.startSession(
           { userId: user.id },
@@ -565,7 +535,6 @@ class GlobalState {
           "[GlobalState] Synchronisation de session incomplète:",
           error,
         );
-        this.#authError = describeAuthError(error, "generic");
       } finally {
         if (this.#localReady === local) {
           this.#localReady = null;
@@ -577,7 +546,6 @@ class GlobalState {
         if (this.#hydration === full) {
           this.#hydration = null;
           this.#hydrationOutcome = outcome;
-          this.#authLoading = false;
         }
       }
 
@@ -778,46 +746,6 @@ class GlobalState {
     return member?.roles?.includes("owner") ?? false;
   }
 
-  /**
-   * Vérifie si l'utilisateur courant a un rôle spécifique pour une équipe
-   * @param teamId - L'ID de l'équipe à vérifier
-   * @param role - Le rôle à vérifier (ex: "owner", "member")
-   * @returns true si l'utilisateur a ce rôle pour cette équipe
-   */
-  hasTeamRole(teamId: string, role: string): boolean {
-    if (!this.#user) return false;
-
-    const team = teamsStore.myTeams.find((t) => t.id === teamId);
-    if (!team) return false;
-
-    const member = team.members.find((m) => m.id === this.#user!.id);
-    return member?.roles?.includes(role) ?? false;
-  }
-
-  // =============================================================================
-  // CURRENT EVENT CONTEXT
-  // =============================================================================
-
-  #currentMainId = $derived.by(() => {
-    const path = route.pathname;
-    const mainId = route.params.id;
-
-    // Vérifier si on est sur une route produits
-    if (path.includes("/event/") && mainId) {
-      console.log(`[GlobalState] ✅ currentMainId dérivé: ${mainId}`);
-      return mainId;
-    }
-
-    console.log(
-      `[GlobalState] ⚠️ Pas de mainId: path=${path}, params.id=${mainId}`,
-    );
-    return null;
-  });
-
-  get currentMainId() {
-    return this.#currentMainId;
-  }
-
   // =============================================================================
   // UI STATE
   // =============================================================================
@@ -903,31 +831,6 @@ class GlobalState {
     // Utiliser le user authentifié si disponible, sinon localStorage
     return this.#user?.name || safeStorage.get("enka-user-name") || "";
   }
-
-  /** Accès aux toasts */
-  get toasts() {
-    return toastService.toasts;
-  }
-
-  /** Accès direct au service de toast */
-  get toast() {
-    return toastService;
-  }
-
-  modalOverride = $state({
-    isOpen: false,
-    conflicts: [],
-  });
-
-  modal = $state({
-    isOpen: false,
-  });
-
-  backgroundOperation = $state({
-    isRunning: false,
-    name: "",
-    progress: 0,
-  });
 
   /**
    * Conflit d'identité inter-onglets : un autre onglet a pris un autre compte

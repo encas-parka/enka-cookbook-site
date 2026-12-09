@@ -6,9 +6,11 @@
   import type { RecipeForDisplay } from "$lib/types/recipes.types";
   import type { SavedPosterConfig } from "$lib/components/eventPoster/poster.types";
   import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { toastService } from "$lib/services/toast.service.svelte";
   import { navigate, route } from "$lib/router";
   import { AlertCircle, Image, Info, Printer } from "@lucide/svelte";
   import { allowWrite, isOnline } from "$lib/utils/write-guard.svelte";
+  import { describeActionError } from "$lib/utils/sync-error-messages";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import LeftPanel from "../components/ui/LeftPanel.svelte";
   import PageContent from "../components/ui/PageContent.svelte";
@@ -198,12 +200,12 @@
     if (!allowWrite()) return;
     try {
       await eventsStore.savePosterConfig(eventId, $state.snapshot(config));
-      globalState.toast.success("Configuration sauvegardée", {
+      toastService.success("Configuration sauvegardée", {
         details: "Les réglages courants sont enregistrés localement.",
       });
     } catch (err) {
       console.error("[EventPoster] Erreur sauvegarde config cache:", err);
-      globalState.toast.error("Erreur de sauvegarde", {
+      toastService.error("Erreur de sauvegarde", {
         details: "Impossible d'enregistrer la configuration localement.",
       });
     }
@@ -232,13 +234,13 @@
         activeVersionId = newVersion.id;
       }
 
-      globalState.toast.success("Version créée", {
+      toastService.success("Version créée", {
         details: "Une nouvelle version de la configuration a été archivée.",
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("[EventPoster] Erreur création version:", err);
-      globalState.toast.error("Erreur de création", {
-        details: err.message || "Impossible de créer une nouvelle version.",
+      toastService.error("Erreur de création", {
+        details: describeActionError(err),
       });
     }
   }
@@ -255,12 +257,12 @@
         activeVersionId = null;
       }
 
-      globalState.toast.success("Version supprimée", {
+      toastService.success("Version supprimée", {
         details: "La version archivée a été supprimée.",
       });
     } catch (err) {
       console.error("[EventPoster] Erreur suppression version:", err);
-      globalState.toast.error("Erreur de suppression", {
+      toastService.error("Erreur de suppression", {
         details: "Impossible de supprimer la version.",
       });
     }
@@ -269,7 +271,7 @@
   function loadVersion(version: SavedPosterConfig) {
     config = { ...config, ...version.config };
     activeVersionId = version.id;
-    globalState.toast.info("Version chargée", {
+    toastService.info("Version chargée", {
       details: `La configuration "${version.name}" a été appliquée.`,
     });
   }

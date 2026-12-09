@@ -8,7 +8,6 @@
   import { describeActionError } from "$lib/utils/sync-error-messages";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import type { EnrichedProduct, DeliveryStatus } from "$lib/types/store.types";
   import { formatDateWdDayMonthShort } from "$lib/utils/date-helpers";
@@ -127,12 +126,6 @@
     const productIds = activeProducts.map((p) => p.id);
     productsStore.setSyncStatus(productIds, true);
 
-    globalState.backgroundOperation = {
-      isRunning: true,
-      name: `Achat groupé (${activeProducts.length} produits)`,
-      progress: 0,
-    };
-
     const productsData: Array<{
       productId: string;
       isSynced: boolean;
@@ -223,11 +216,6 @@
       productsStore.clearSyncStatus();
     } finally {
       loading = false;
-      globalState.backgroundOperation = {
-        isRunning: false,
-        name: "",
-        progress: 0,
-      };
     }
   }
 

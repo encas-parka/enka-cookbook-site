@@ -12,7 +12,6 @@ import { recipesStore } from "../stores/RecipesStore.svelte";
 import { teamsStore } from "../stores/TeamsStore.svelte";
 import { eventsStore } from "../stores/EventsStore.svelte";
 import { materielStore } from "../stores/MaterielStore.svelte";
-import { globalState } from "../stores/GlobalState.svelte";
 
 /**
  * Rafraîchit tous les stores de l'application avec hard reset

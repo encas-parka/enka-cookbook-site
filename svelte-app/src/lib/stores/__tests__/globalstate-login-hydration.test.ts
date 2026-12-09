@@ -256,7 +256,6 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
 
     gate.resolve();
     expect(await globalState.hydration).toBe("complete");
-    expect(globalState.authError).toBeNull();
   });
 
   it("phase réseau en échec : hydration incomplete, session conservée", async () => {
@@ -270,9 +269,6 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
 
     expect(await globalState.hydration).toBe("incomplete");
     expect(globalState.isAuthenticated).toBe(true);
-    // L'échec réseau n'est pas une erreur d'auth : l'issue se lit sur le
-    // verdict d'hydratation (toast différé), authError reste réservé à l'auth.
-    expect(globalState.authError).toBeNull();
     // Symétrie C3 : la déclaration SSE naît du chemin de données (loadCache)
     // malgré l'échec de la phase réseau (le resync à venir portera les
     // données) — épinglé au superviseur de session.

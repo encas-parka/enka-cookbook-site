@@ -1,6 +1,5 @@
 <script lang="ts">
   import { route } from "$lib/router";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
   import {
     allEventTabs,
     getEventActiveIndex,

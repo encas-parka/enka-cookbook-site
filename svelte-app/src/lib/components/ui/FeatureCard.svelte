@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { globalState } from "../../stores/GlobalState.svelte";
   import type { Snippet } from "svelte";
 
   interface Props {

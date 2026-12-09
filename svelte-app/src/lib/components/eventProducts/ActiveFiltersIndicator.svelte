@@ -1,7 +1,6 @@
 <script lang="ts">
   import { FunnelX } from "@lucide/svelte";
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
   import { scale } from "svelte/transition";
 
   const activeFilters = $derived(productsStore.activeFiltersDescription);

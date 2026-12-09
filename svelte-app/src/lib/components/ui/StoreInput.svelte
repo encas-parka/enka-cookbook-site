@@ -2,7 +2,6 @@
   import { Store } from "@lucide/svelte";
   import Suggestions from "./Suggestions.svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { globalState } from "@/lib/stores/GlobalState.svelte";
 
   interface Props {
     value: string | null;

@@ -239,12 +239,6 @@
   <StatusBar />
 {/await}
 
-{#if globalState.isAuthenticated}
-  {#await import("./lib/components/OverrideConflictModal.svelte") then { default: OverrideConflictModal }}
-    <OverrideConflictModal />
-  {/await}
-{/if}
-
 {#await import("./lib/components/IdentityConflictModal.svelte") then { default: IdentityConflictModal }}
   <IdentityConflictModal
     bind:isOpen={globalState.sessionConflict.isOpen}

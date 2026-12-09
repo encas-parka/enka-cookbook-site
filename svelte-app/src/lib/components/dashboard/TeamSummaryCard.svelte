@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Users, Calendar, CheckCircle, XCircle, Plus } from "@lucide/svelte";
   import { p } from "$lib/router";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
   import TeamDetailModal from "$lib/components/teams/TeamDetailModal.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import CreateTeamModal from "../teams/CreateTeamModal.svelte";

@@ -16,12 +16,17 @@
       "cycle": [
         "lib/router/guards.ts",
         "lib/router/index.ts",
-        "lib/router/routes.ts",
+        "lib/router/routes.ts"
+      ],
+      "reason": "Cycle de valeurs du routeur. Toutes les lectures croisées sont différées : guards.ts n'utilise `navigate` que dans le corps des hooks. Sûr tant que l'entrée est `router/index.ts`."
+    },
+    {
+      "cycle": [
         "lib/stores/EventsStore.svelte.ts",
         "lib/stores/GlobalState.svelte.ts",
         "lib/stores/TeamsStore.svelte.ts"
       ],
-      "reason": "Cycle de valeurs router ↔ stores. Toutes les lectures croisées sont différées : guards.ts n'utilise `navigate` que dans le corps des hooks, GlobalState ne lit `route` que dans une fonction. Sûr tant que l'entrée est `router/index.ts`. Point ouvert suivi au ticket 17 (seam d'injection + test d'ordre)."
+      "reason": "Cycle de stores : EventsStore dérive `userId`/`userTeams` de GlobalState, TeamsStore lit `globalState.userId`, et GlobalState importe les deux pour son dérivé d'équipes et le rafraîchissement realtime. Sortie : seam d'injection de l'identité (les stores reçoivent `userId` au lieu de lire GlobalState)."
     },
     {
       "cycle": [

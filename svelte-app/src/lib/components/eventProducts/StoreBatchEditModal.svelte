@@ -7,7 +7,6 @@
   } from "$lib/stores/ProductsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
   import BtnGroupCheck from "../ui/BtnGroupCheck.svelte";
   import StoreInput from "../ui/StoreInput.svelte";
   import CommentTextarea from "../ui/CommentTextarea.svelte";
@@ -111,13 +110,6 @@
     // 🚀 UX IMMÉDIAT : Marquer les produits comme "isSyncing"
     productsStore.setSyncStatus(selectedProductIds, true);
 
-    // Signaler l'opération en arrière-plan
-    globalState.backgroundOperation = {
-      isRunning: true,
-      name: `Mise à jour magasin (${selectedProductIds.length} produits)`,
-      progress: 0,
-    };
-
     // ⚡ FERMER LE MODAL IMMÉDIATEMENT POUR UX
     onClose();
 
@@ -169,12 +161,6 @@
       productsStore.clearSyncStatus();
     } finally {
       loading = false;
-      // Reset background operation
-      globalState.backgroundOperation = {
-        isRunning: false,
-        name: "",
-        progress: 0,
-      };
     }
   }
 

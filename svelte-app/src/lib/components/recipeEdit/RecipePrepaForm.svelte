@@ -29,7 +29,9 @@
   }: Props = $props();
 </script>
 
-<div class="alert alert-info max-sm:alert-vertical mb-4">
+<div
+  class="alert alert-info alert-soft border-info/60 max-sm:alert-vertical mb-4"
+>
   <TriangleAlert class="size-6" />
   <span>
     <ul class="mt-1 list-disc pl-5 text-sm">

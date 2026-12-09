@@ -76,7 +76,7 @@
   </p>
 
   <dl
-    class="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm"
+    class="my-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm"
     data-role="nutrition-values"
   >
     {#each VALUE_ROWS as row (row.key)}

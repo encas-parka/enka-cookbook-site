@@ -7,7 +7,8 @@
  *
  * Contrat : la variante porte l'accent (`primary` par défaut, `outline` dans
  * le dock), `dockIcon` pose le marqueur qui masque le libellé dans la barre
- * et `ariaLabel` donne alors le nom accessible ; le clic exécute `onSelect`.
+ * et `ariaLabel` donne alors le nom accessible ; `iconOnly` rend le cercle
+ * `secondary` du header ; le clic exécute `onSelect`.
  *
  * Seam : composant réel monté seul, entrée réelle ; aucune assertion de
  * géométrie (jsdom sans layout, docs/svelte-app-testing.md).
@@ -75,17 +76,17 @@ describe("ExportButton", () => {
     expect(el.hasAttribute("title")).toBe(false);
   });
 
-  it("iconOnly : cercle outline, libellé hors du DOM, nom par aria-label et tooltip bas", () => {
+  it("iconOnly : cercle secondary, libellé hors du DOM, nom par aria-label et tooltip bas", () => {
     const target = mountSvelte(ExportButton, {
       entry: makeEntry(),
-      variant: "outline",
       iconOnly: true,
       ariaLabel: "Exporter la recette en Markdown",
     });
     const el = button(target);
 
     expect(el.classList.contains("btn-circle")).toBe(true);
-    expect(el.classList.contains("btn-outline")).toBe(true);
+    expect(el.classList.contains("btn-secondary")).toBe(true);
+    expect(el.classList.contains("btn-primary")).toBe(false);
     expect(el.textContent?.trim()).toBe("");
     expect(el.getAttribute("aria-label")).toBe(
       "Exporter la recette en Markdown",

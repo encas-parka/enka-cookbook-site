@@ -195,7 +195,9 @@ describe("EventEditPage — parcours d'édition", () => {
 
     // Le snippet est la seule source des actions : plus de doublon dans le corps.
     expect(target.querySelector('button[data-action="save"]')).toBeNull();
-    expect(actions.textContent).toContain("Exporter");
+    expect(
+      actions.querySelector('[aria-label="Exporter les recettes en Markdown"]'),
+    ).not.toBeNull();
     expect(actions.textContent).toContain("Enregistrer");
     expect(saveButton(actions)?.disabled).toBe(true);
 

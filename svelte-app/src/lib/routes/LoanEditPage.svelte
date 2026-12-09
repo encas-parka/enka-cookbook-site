@@ -286,24 +286,25 @@
 
 {#snippet exportAction(
   entry: ExportEntry,
-  variant: "primary" | "outline",
+  surface: "header" | "dock",
   ariaLabel: string,
   disabled: boolean,
 )}
   <ExportButton
     {entry}
-    {variant}
+    variant="outline"
+    iconOnly={surface === "header"}
+    dockIcon={surface === "dock"}
     {disabled}
-    dockIcon={variant === "outline"}
     {ariaLabel}
   />
 {/snippet}
 
-{#snippet pageActions(variant: "primary" | "outline")}
+{#snippet pageActions(surface: "header" | "dock")}
   {#if tab === "return" && loan}
     {@render exportAction(
       returnExportEntry,
-      variant,
+      surface,
       "Exporter la fiche de retour en Markdown",
       returnSaving,
     )}
@@ -325,7 +326,7 @@
     {#if !isCreate}
       {@render exportAction(
         loanExportEntry,
-        variant,
+        surface,
         "Exporter la réservation en Markdown",
         false,
       )}
@@ -349,12 +350,12 @@
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    {@render pageActions("primary")}
+    {@render pageActions("header")}
   </div>
 {/snippet}
 
 {#snippet dockActions()}
-  {@render pageActions("outline")}
+  {@render pageActions("dock")}
 {/snippet}
 
 <UnsavedChangesGuard

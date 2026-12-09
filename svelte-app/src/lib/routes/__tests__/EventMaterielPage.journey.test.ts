@@ -636,7 +636,7 @@ describe("EventMaterielPage — parcours de page", () => {
     );
   });
 
-  it("la barre expose l'export et l'impression avec leurs libellés, et le menu ferme au choix", async () => {
+  it("la barre expose l'export et l'impression, et le menu ferme au choix", async () => {
     currentFakePb().seed("event_materiel", [
       makeEventMaterielRecord({
         id: HEADER_ID,
@@ -656,10 +656,10 @@ describe("EventMaterielPage — parcours de page", () => {
     if (!details) throw new Error("Menu d'export introuvable");
     const summary = details.querySelector<HTMLElement>("summary");
     if (!summary) throw new Error("Déclencheur d'export introuvable");
-    // Le texte visible fait le nom : pas d'aria-label ni de tooltip redondants
-    // (contrat d'ActionMenu : `label` s'omet quand le déclencheur porte du texte).
-    expect(summary.getAttribute("aria-label")).toBeNull();
-    expect(summary.textContent?.trim()).toBe("Exporter");
+    // Le déclencheur est un cercle icône-seule : nom par `aria-label`, tooltip
+    // bas porté par la primitive, aucun texte visible.
+    expect(summary.getAttribute("aria-label")).toBe("Exporter");
+    expect(summary.textContent?.trim()).toBe("");
 
     // Libellés du header : courts, sous le déclencheur « Exporter ».
     const entries = Array.from(
@@ -685,12 +685,12 @@ describe("EventMaterielPage — parcours de page", () => {
     expect(details.open).toBe(false);
     exportSpy.mockRestore();
 
-    // « Imprimer » : libellé visible et nom accessible, handler inchangé.
+    // « Imprimer » : cercle icône-seule, nom accessible, handler inchangé.
     const print = actions.querySelector<HTMLButtonElement>(
       'button[aria-label="Imprimer la liste"]',
     );
     if (!print) throw new Error("Bouton d'impression introuvable");
-    expect(print.textContent?.trim()).toContain("Imprimer");
+    expect(print.textContent?.trim()).toBe("");
     print.click();
     flushSync();
     expect(target.querySelector('[role="dialog"]')?.textContent).toContain(

@@ -39,6 +39,7 @@
   import EventStats from "$lib/components/EventStats.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
   import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
+  import PrintButton from "$lib/components/ui/PrintButton.svelte";
   import type { ExportEntry } from "$lib/components/ui/export-entry";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
@@ -385,19 +386,11 @@
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    <ExportMenu
-      triggerClass="btn btn-primary btn-sm"
-      menuClass="w-48"
-      entries={headerExportEntries}
-    />
-    <button
-      class="btn btn-primary btn-sm"
+    <ExportMenu iconOnly menuClass="w-48" entries={headerExportEntries} />
+    <PrintButton
+      label="Imprimer la liste"
       onclick={() => (printModalOpen = true)}
-      aria-label="Imprimer la liste"
-    >
-      <Printer size={18} />
-      <span>Imprimer</span>
-    </button>
+    />
   </div>
 {/snippet}
 

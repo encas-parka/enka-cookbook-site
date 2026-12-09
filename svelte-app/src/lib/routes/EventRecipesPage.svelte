@@ -34,6 +34,7 @@
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import PrintButton from "$lib/components/ui/PrintButton.svelte";
   import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import AutocompleteInput from "$lib/components/ui/AutocompleteInput.svelte";
@@ -687,14 +688,7 @@
 
 {#snippet navActions()}
   <div class="flex gap-2">
-    <button
-      class="btn btn-primary btn-sm"
-      onclick={printRecipes}
-      aria-label="Imprimer les recettes"
-    >
-      <Printer size={18} />
-      <span>Imprimer</span>
-    </button>
+    <PrintButton label="Imprimer les recettes" onclick={printRecipes} />
   </div>
 {/snippet}
 

@@ -487,11 +487,12 @@
   });
 </script>
 
-{#snippet pageActions(variant: "primary" | "outline")}
+{#snippet pageActions(surface: "header" | "dock")}
   <ExportButton
     entry={exportEntry}
-    {variant}
-    dockIcon={variant === "outline"}
+    variant="outline"
+    iconOnly={surface === "header"}
+    dockIcon={surface === "dock"}
     ariaLabel="Exporter le document"
   />
   {#if isDirty}
@@ -512,12 +513,12 @@
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    {@render pageActions("primary")}
+    {@render pageActions("header")}
   </div>
 {/snippet}
 
 {#snippet dockActions()}
-  {@render pageActions("outline")}
+  {@render pageActions("dock")}
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

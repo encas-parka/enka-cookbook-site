@@ -818,7 +818,7 @@
   };
 </script>
 
-{#snippet pageActions(variant: "primary" | "outline")}
+{#snippet pageActions(surface: "header" | "dock")}
   {#if isEditing}
     <button
       class="btn btn-ghost btn-sm"
@@ -831,8 +831,9 @@
   {/if}
   <ExportButton
     entry={exportEntry}
-    {variant}
-    dockIcon={variant === "outline"}
+    variant="outline"
+    iconOnly={surface === "header"}
+    dockIcon={surface === "dock"}
     ariaLabel="Exporter les recettes en Markdown"
   />
   <button
@@ -852,12 +853,12 @@
 
 {#snippet navActions()}
   <div class="flex items-center gap-2">
-    {@render pageActions("primary")}
+    {@render pageActions("header")}
   </div>
 {/snippet}
 
 {#snippet dockActions()}
-  {@render pageActions("outline")}
+  {@render pageActions("dock")}
 {/snippet}
 
 <div

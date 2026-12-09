@@ -36,6 +36,7 @@
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
   import ExportButton from "$lib/components/ui/ExportButton.svelte";
+  import PrintButton from "$lib/components/ui/PrintButton.svelte";
   import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import type { ExportEntry } from "$lib/components/ui/export-entry";
   import { reportReadError } from "$lib/utils/report-read-error";
@@ -330,19 +331,10 @@
     <div class="flex items-center gap-2">
       <ExportButton
         entry={markdownExportEntry}
-        variant="outline"
         iconOnly
         ariaLabel="Exporter la recette en Markdown"
       />
-      <button
-        type="button"
-        class="btn btn-soft btn-primary border-primary/40 btn-circle btn-sm"
-        onclick={() => window.print()}
-        aria-label="Imprimer la recette"
-        {@attach tooltip({ text: "Imprimer la recette", placement: "bottom" })}
-      >
-        <Printer size={18} />
-      </button>
+      <PrintButton label="Imprimer la recette" onclick={() => window.print()} />
       <!-- Menu unique des actions d'écriture : édition et version alternative. -->
       <ActionMenu
         triggerClass="btn btn-primary btn-sm"

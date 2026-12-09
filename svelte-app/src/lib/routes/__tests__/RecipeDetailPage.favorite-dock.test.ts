@@ -449,9 +449,12 @@ describe("RecipeDetailPage — header desktop", () => {
     for (const button of [exportButton, printButton]) {
       expect(button.classList.contains("btn-circle")).toBe(true);
       expect(button.classList.contains("btn-soft")).toBe(true);
-      expect(button.classList.contains("btn-primary")).toBe(true);
       expect(button.textContent?.trim()).toBe("");
     }
+    // Export et impression en secondary soft : « Modifier » reste le seul
+    // accent plein du header.
+    expect(exportButton.classList.contains("btn-secondary")).toBe(true);
+    expect(printButton.classList.contains("btn-secondary")).toBe(true);
 
     expect(trigger.textContent?.trim()).toBe("Modifier");
     expect(trigger.classList.contains("btn-primary")).toBe(true);

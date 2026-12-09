@@ -13,6 +13,7 @@
   import LeftPanel from "../components/ui/LeftPanel.svelte";
   import PageContent from "../components/ui/PageContent.svelte";
   import ActionMenu from "../components/ui/ActionMenu.svelte";
+  import PrintButton from "../components/ui/PrintButton.svelte";
 
   import PosterDisplay from "../components/eventPoster/PosterDisplay.svelte";
   import PosterConfiguration from "../components/eventPoster/PosterConfiguration.svelte";
@@ -412,8 +413,8 @@
     return recipeNames[recipeKey] || originalName;
   }
 
-  // Configure nav bar : header desktop (impression libellée) et barre mobile
-  // pleine largeur `[Affiche] [⋮ → Imprimer]`.
+  // Configure nav bar : header desktop (impression en cercle secondary) et barre
+  // mobile pleine largeur `[Affiche] [⋮ → Imprimer]`.
   $effect(() => {
     if (event) {
       navBarStore.setConfig({
@@ -426,14 +427,7 @@
 </script>
 
 {#snippet navActions()}
-  <button
-    class="btn btn-primary btn-sm"
-    onclick={printAll}
-    aria-label="Imprimer tout"
-  >
-    <Printer size={18} />
-    <span>Imprimer</span>
-  </button>
+  <PrintButton label="Imprimer tout" onclick={printAll} />
 {/snippet}
 
 {#snippet dockActions()}

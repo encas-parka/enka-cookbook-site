@@ -495,20 +495,20 @@
     dockIcon={surface === "dock"}
     ariaLabel="Exporter le document"
   />
-  {#if isDirty}
-    <button
-      class="btn btn-primary btn-sm"
-      onclick={handleSave}
-      disabled={!canEdit || !isValid || isSaving}
-    >
-      {#if isSaving}
-        <span class="loading loading-sm loading-spinner"></span>
-      {:else}
-        <Save class="h-4 w-4" />
-      {/if}
-      <span>Enregistrer</span>
-    </button>
-  {/if}
+  <!-- Save toujours rendu : l'état `dirty` le grise, il ne le masque pas —
+       la barre du dock ne se recompose pas à chaque frappe. -->
+  <button
+    class="btn btn-primary btn-sm"
+    onclick={handleSave}
+    disabled={!canEdit || !isValid || isSaving || !isDirty}
+  >
+    {#if isSaving}
+      <span class="loading loading-sm loading-spinner"></span>
+    {:else}
+      <Save class="h-4 w-4" />
+    {/if}
+    <span>Enregistrer</span>
+  </button>
 {/snippet}
 
 {#snippet navActions()}

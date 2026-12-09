@@ -183,10 +183,13 @@ Un composant, posé au-dessus du titre de la page :
 - La baseline initiale se capture **après le remplissage du formulaire**
   (ordre de déclaration des effets), et se recapture après un save sans
   changement de route ; le `$derived` rend ces recaptures fiables.
-- **Save désactivé tant que `!dirty`** en édition :
+- **Save désactivé tant que `!dirty`, jamais masqué** en édition :
   `disabled={!valid || busy || !dirty}` — canon
   [EventEditPage.svelte](../svelte-app/src/lib/routes/EventEditPage.svelte).
-  En création, `valid` suffit (le formulaire vierge est invalide).
+  En création, `valid` suffit (le formulaire vierge est invalide). Dans le
+  dock, un bouton possible ne se masque pas selon un état transitoire
+  (`dirty`) : il reste visible et passe `disabled`, pour que la barre ne se
+  recompose pas à chaque frappe.
 - **Guard sur toute surface d'édition** : `UnsavedChangesGuard` avec
   `shouldProtect` branché sur le `dirty` de l'onglet actif.
 - **Bail d'édition** : une page d'édition (recette, document d'équipe, document

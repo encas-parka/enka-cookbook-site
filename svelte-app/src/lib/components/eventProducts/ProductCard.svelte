@@ -48,7 +48,8 @@
   import ProductRecipeDetails from "./ProductRecipeDetails.svelte";
 
   // Stores
-  import { globalState, hoverHelp } from "$lib/stores/GlobalState.svelte";
+  import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { hoverHelp } from "$lib/stores/hover-help.svelte";
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
   import { fade, slide } from "svelte/transition";
 

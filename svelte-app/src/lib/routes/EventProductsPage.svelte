@@ -43,7 +43,8 @@
   import type { ExportEntry } from "$lib/components/ui/export-entry";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
-  import { globalState, hoverHelp } from "$lib/stores/GlobalState.svelte";
+  import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { hoverHelp } from "$lib/stores/hover-help.svelte";
   // Services
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";

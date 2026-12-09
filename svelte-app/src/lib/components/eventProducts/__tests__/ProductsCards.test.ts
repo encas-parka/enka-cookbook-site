@@ -50,6 +50,9 @@ vi.mock("$lib/stores/ProductsStore.svelte", async () => {
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
   globalState: { isMobile: false },
+}));
+
+vi.mock("$lib/stores/hover-help.svelte", () => ({
   hoverHelp: {},
 }));
 

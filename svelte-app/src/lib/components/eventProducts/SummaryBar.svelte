@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import { BadgeEuro, PackageCheck, Plus } from "@lucide/svelte";
-  import { hoverHelp } from "$lib/stores/GlobalState.svelte";
+  import { hoverHelp } from "$lib/stores/hover-help.svelte";
 
   interface Props {
     completed: number;

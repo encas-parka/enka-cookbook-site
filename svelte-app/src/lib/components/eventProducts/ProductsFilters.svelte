@@ -16,7 +16,7 @@
   import Fieldset from "../ui/Fieldset.svelte";
   import FilterChips from "../ui/FilterChips.svelte";
   import { slide } from "svelte/transition";
-  import { hoverHelp } from "@/lib/stores/GlobalState.svelte";
+  import { hoverHelp } from "@/lib/stores/hover-help.svelte";
 
   const filters = $derived(productsStore.filters);
   const uniqueStores = $derived(productsStore.uniqueStores);

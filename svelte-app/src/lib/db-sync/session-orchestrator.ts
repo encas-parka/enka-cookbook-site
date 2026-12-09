@@ -126,6 +126,16 @@ export type NetworkPhaseOutcome =
   "complete" | "refused" | "forbidden" | "incomplete";
 
 /**
+ * Résultat agrégé d'une purge d'identité : les seuls participants en échec.
+ * Une liste vide signifie que le cache peut changer de propriétaire ; une
+ * liste non vide laisse le marqueur en place pour que la transition suivante
+ * retente la purge. Aucun participant n'interrompt les suivants.
+ */
+export interface PurgeResult {
+  readonly failed: string[];
+}
+
+/**
  * Issue d'un démarrage de session : le verdict réseau quand une passe a eu
  * lieu, ou la cause de la sortie anticipée — `"suspended"` (session gelée par
  * une transition d'identité externe) ou `"superseded"` (session remplacée en
@@ -406,7 +416,7 @@ export class SessionOrchestrator {
    * app-side survivraient au wipe SDK en se croyant déclarées et l'armement de
    * session suivant ne les ré-armerait jamais.
    */
-  async endSession(): Promise<void> {
+  async endSession(): Promise<PurgeResult> {
     // Une session fermée n'a plus d'identité externe à protéger : une
     // prochaine ouverture (login dans cet onglet) repart d'un état neuf.
     this.#isSuspended = false;
@@ -433,8 +443,9 @@ export class SessionOrchestrator {
     } catch (err) {
       console.error("[sync] Reset des déclarations realtime échoué:", err);
     }
-    await this.purgeIdentity();
+    const purge = await this.purgeIdentity();
     console.log("[sync] Session fermée");
+    return purge;
   }
 
   // ===========================================================================
@@ -927,12 +938,21 @@ export class SessionOrchestrator {
   /**
    * Purge les caches liés à l'identité : itère `withCapability("purgeLocal")`
    * (les participants publics — recettes, catalogues — ne déclarent pas la
-   * capacité et ne sont jamais purgés). Le marqueur de cache (qui possède le
-   * Dexie courant) reste app-side : il s'écrit après une purge réussie.
+   * capacité et ne sont jamais purgés). Chaque participant est isolé : un
+   * rejet est journalisé, ajouté au résultat, et les suivants continuent —
+   * la sortie doit se terminer même si IndexedDB échoue. Le marqueur de cache
+   * reste app-side : il ne s'écrit que si `failed` est vide.
    */
-  async purgeIdentity(): Promise<void> {
+  async purgeIdentity(): Promise<PurgeResult> {
+    const failed: string[] = [];
     for (const participant of this.#registry.withCapability("purgeLocal")) {
-      await participant.purgeLocal!();
+      try {
+        await participant.purgeLocal!();
+      } catch (err) {
+        failed.push(participant.id);
+        console.error(`[sync] Purge de ${participant.id} échouée:`, err);
+      }
     }
+    return { failed };
   }
 }

@@ -1,6 +1,7 @@
 # ADR 0011 — Temps réel : le lot comme unité, badge global, superviseur unique
 
 > Statut : accepté (04-11-2026). **Amendé 06-11-2026 — design livré.**
+> **Amendé 09-12-2026 — adoption inter-onglets et sortie robuste.**
 
 Fixe ce qui lie toute correction du temps réel. L'ADR est née avec le
 séquencement « correctifs minimaux d'abord, superviseur unique différé » ;
@@ -77,6 +78,34 @@ L'ancien filet « deux resyncs dégradés » et le compteur associé ont disparu
 **Repris par cet amendement** : l'ordre et les propriétaires du cycle de vie,
 la fermeture de session, les états de souscription au registre, la récupération
 `403` en une séquence, et la note « remplacement prévu ».
+
+## Amendement 09-12-2026 — adoption inter-onglets et sortie robuste
+
+Le cycle de vie de session reste possédé par l'orchestrateur ; l'ancienne
+réponse à un changement d'identité dans un autre onglet — gel de la session,
+modal impératif, cache de l'identité sortante conservé — est écartée. Le record
+de l'`authStore` est désormais la seule autorité d'identité : `GlobalState` en
+expose une vue alimentée par la notification du SDK, sans état writable
+concurrent. Un changement externe est adopté dans tous les onglets avant que la
+vue ne bascule, la barrière d'identité étant armée synchrônement au même
+instant ; un avis non bloquant remplace le gel et la modale. Un token localement
+expiré conserve son identité au boot et c'est le refresh proactif qui tranche.
+
+La fermeture de session garde son ordre — livraison arrêtée, déclarations
+retirées, purge, effacement du token — mais la purge devient agrégée : un
+participant en échec n'arrête ni les suivants ni la fin de session, le marqueur
+de cache n'est posé que si personne n'a échoué, et le token est effacé quoi
+qu'il arrive. Les issues locales abandonnées ou ignorées n'écrivent aucun
+verdict réseau.
+
+La règle opérante — table d'état complète, ordre de purge, garde du topic
+utilisateur — vit dans `docs/flux-session.md` § Transitions d'identité
+inter-onglets. Le corps d'origine de cet ADR et l'amendement du 06-11 restent
+comme histoire ; la section historique de l'ADR 0007 n'est pas réécrite.
+
+**Alternatives écartées** : le gel d'affichage (la base Dexie partagée est déjà
+repeuplée par l'onglet qui a changé de compte), la seconde identité concurrente
+dans l'état applicatif, et la modale impérative à deux actions.
 
 ## Alternatives rejetées
 

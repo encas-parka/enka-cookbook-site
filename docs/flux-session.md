@@ -288,46 +288,70 @@ Conséquence côté UI : `startSession` renvoie l'issue de la session —
 (`suspended`, `superseded`). L'app en dérive son message directement :
 `complete` = données à jour, `forbidden` = accès refusé (cache conservé),
 `refused` = session expirée, `incomplete` = mode hors ligne,
-`suspended`/`superseded` = aucun message (session gelée ou remplacée en vol).
+`suspended`/`superseded` = aucun message (session fermée par un appel
+explicite, ou remplacée en vol). Le gel n'est plus utilisé comme protection
+d'affichage : un changement d'identité est adopté (§ 6).
 Une sync incomplète n'invalide pas la session ; l'utilisateur garde ses
 données en cache. Plus de relecture de `lastOutcome` à la frontière : ce
 getter reste le canal de fraîcheur/statut, pas le verdict de démarrage.
 
 ## 6. Transitions d'identité inter-onglets
 
-Le SDK PocketBase persiste la session dans `localStorage` et réécrit son
-`authStore` sur l'événement `storage` — délivré aux **autres** onglets
-seulement. `GlobalState` écoute le même événement et décide de la transition
-(ADR 0011 — superviseur unique) ; l'action différée de `onAuthChange` est
-repoussée d'un microtask pour que le listener marque la transition comme
-externe avant toute purge.
+Le **record de l'authStore PocketBase est la seule autorité** d'identité. Le
+SDK persiste la session dans `localStorage`, réécrit son `authStore` sur
+l'événement `storage` (délivré aux **autres** onglets seulement) et notifie
+`onAuthChange`. `GlobalState` n'expose qu'une **vue** de ce record : un seul
+site d'écriture, alimenté par la notification, aucun état d'identité
+concurrent. Boot, login et logout font converger le record lu au même endroit
+(ADR 0011 — superviseur unique, amendement 09-12).
 
-| Changement externe       | Comportement                                                                                                                                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| même `user.id`           | no-op                                                                                                                                                                                                          |
-| session effacée (`null`) | logout local (`endSession` + purge + `#user = null`), **sans modal**                                                                                                                                           |
-| autre `user.id`          | `sessionOrchestrator.suspend()` (signaux + transport fermés, **sans purge**) + modal impératif non fermable à deux actions : « Recharger » (recharge la page, adopte l'identité externe) et « Se déconnecter » |
+Identité et validité du token sont deux notions : `getCurrentUser()` rend le
+record d'un token **localement expiré**, tandis que `isAuthenticated()`
+teste `authStore.isValid`. Au boot, l'identité est donc conservée et c'est le
+refresh proactif de l'orchestrateur qui tranche (refus serveur → réauth,
+panne réseau → « Serveur indisponible »).
 
-Pendant la suspension, `startSession`, `performResync`, les déclencheurs
-(`#scheduleResync`), le ré-armement realtime et la récupération 403 sont des
-no-ops. La fermeture d'une session (logout local ou externe) retire ses
-déclarations au superviseur — topic utilisateur compris — **avant** que
-`pbLogout()` n'efface l'authentification. Un changement d'identité **sans**
-`logout()` (réauth autre compte après expiration) retire aussi le topic
-`user_*` de l'identité précédente : la clé porte l'identité, une nouvelle clé
-ne remplacerait pas l'ancienne. Une livraison tardive du topic d'une session
-close est ignorée par la garde d'identité du handler
-([`db-sync/README.md`](../svelte-app/src/lib/db-sync/README.md) § Topic utilisateur
-(déclaration de session)). **La garantie porte sur ce que l'orchestrateur
-possède** : les fetchs
-déclenchés par une page (`initializeForEvent`, `ProductsStore.initialize`) ou
-déjà en vol ne sont pas filtrés par ce drapeau — l'un d'eux peut encore partir
-avec le token externe. Il n'écrit plus après une purge en revanche : chaque
-collection porte une génération d'identité (ADR 0008), incrémentée
-synchroniquement par `clearLocal()`, que la transaction d'écriture du fetch et
-le handler SSE revérifient. Le cache de l'identité sortante reste visible sans
-purge — l'utilisateur tranche. `endSession` lève la suspension (le login
-suivant repart d'un état neuf).
+Sur changement d'identité, la barrière est armée **synchrone, avant que la
+vue ne bascule** (ADR 0008 — garde au point d'écriture) : toute passe capturée
+sous l'identité sortante est abandonnée avant d'écrire une ligne, un curseur ou
+un verdict. Les effets de la transition sont différés d'un microtask pour que
+le listener `storage` marque l'origine externe ; le drapeau est consommé par la
+transition, pas chronométré.
+
+| Situation                     | Valeur exposée     | Jeton armé        | Cache                         | Auteur                                  |
+| ----------------------------- | ------------------ | ----------------- | ----------------------------- | --------------------------------------- |
+| Boot, token valide            | record du SDK      | oui, avant publication | purgé si le marqueur diffère | `initializeAuth`                        |
+| Boot, token localement expiré | record conservé    | oui               | conservé, puis refresh        | `getCurrentUser` puis orchestrateur     |
+| Login, même identité          | inchangée          | non               | conservé                      | `refreshAuthAfterLogin`                 |
+| Login, autre identité         | nouveau record     | oui, avant publication | purgé puis rechargé        | `completeLoginAfterAuth`                |
+| Logout                        | aucun record       | oui, avant effacement | purgé puis marqueur        | `logout`                                |
+| `storage` même identité       | inchangée          | non               | inchangée                     | notification SDK                        |
+| `storage` autre identité      | nouveau record     | oui, avant publication | déjà purgé par l'autre onglet | notification SDK + adoption             |
+| `storage` session effacée     | aucun record       | oui               | purgé                         | `logout`                                |
+| Refresh de token              | inchangée          | non               | inchangé                      | rotation proactive                      |
+| Mise à jour de son propre record | inchangée       | non               | inchangé                      | retour `users.update`                   |
+| Suppression de compte         | aucun record       | oui               | purgé                         | `logout` après succès serveur           |
+
+Un `storage` d'autre identité est **adopté** dans l'onglet courant : la vue
+suit le cache partagé déjà repeuplé par l'autre onglet, la session est rouverte
+pour le nouveau compte, et un **avis non bloquant** remplace l'ancien gel et
+la modale impérative. Il n'y a ni seconde identité concurrente, ni écran figé
+sur l'identité sortante. La fermeture de session — locale ou externe — retire
+ses déclarations au superviseur, topic utilisateur compris, **avant** que
+`pbLogout()` n'efface le token ; une livraison déjà en file sur ce topic est
+ignorée par la garde d'identité du handler
+([`db-sync/README.md`](../svelte-app/src/lib/db-sync/README.md) § Topic
+utilisateur (déclaration de session)). La clé porte l'identité : un changement
+sans `logout()` (réauth autre compte après expiration) retire le topic `user_*`
+précédent.
+
+La purge d'identité est **agrégée** : chaque participant est isolé, les
+suivants continuent après un rejet, le marqueur de propriété du cache n'est
+posé que si aucun n'a échoué, et le token est effacé quoi qu'il arrive. L'ordre
+est conservé : livraison arrêtée → déclarations retirées → purge → effacement
+du token. Les issues locales `abandoned` et `skipped` (ADR 0008) n'écrivent
+aucun verdict et n'avancent ni `lastSyncAt` ni `lastSync` : seules les passes
+`complete` et `failed` alimentent la fraîcheur.
 
 **403 realtime résiduel** (`isSameAuth`) : il est vu par le superviseur comme
 l'issue d'un lot (`session-realtime.ts` désigne le `403` à l'orchestrateur).

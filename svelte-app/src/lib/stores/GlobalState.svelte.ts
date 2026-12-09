@@ -18,6 +18,7 @@ import {
   SessionOrchestrator,
 } from "$lib/db-sync/pb-sync";
 import type { SessionStartOutcome } from "$lib/db-sync/session-orchestrator";
+import { armIdentityBarrier } from "$lib/db-sync/identity-barrier";
 import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import {
   getSessionRealtime,
@@ -56,30 +57,6 @@ const PB_AUTH_STORAGE_KEY = "pocketbase_auth";
  * aux clés Appwrite legacy (conservées en V1).
  */
 const CUTOVER_RESOLVED_KEY = "enka-cutover-resolved";
-
-/**
- * Identité portée par la valeur `storage` d'un autre onglet.
- * `null` = session effacée, `undefined` = valeur illisible (pas une transition).
- */
-function parseExternalIdentity(
-  raw: string | null,
-): { id: string; email: string | null } | null | undefined {
-  if (raw === null || raw === "") return null;
-  try {
-    const parsed = JSON.parse(raw) as {
-      record?: { id?: unknown; email?: unknown } | null;
-      model?: { id?: unknown; email?: unknown } | null;
-    };
-    const record = parsed?.record ?? parsed?.model ?? null;
-    if (!record || typeof record.id !== "string" || !record.id) return null;
-    return {
-      id: record.id,
-      email: typeof record.email === "string" ? record.email : null,
-    };
-  } catch {
-    return undefined;
-  }
-}
 
 /** Marqueur `enka-cutover-resolved` posé dans ce navigateur ? */
 function isCutoverResolved(): boolean {
@@ -165,16 +142,21 @@ class GlobalState {
   // AUTHENTIFICATION
   // =============================================================================
 
+  /**
+   * Vue de l'identité : CETTE affectation est le seul site d'écriture. Tous les
+   * chemins (notification SDK, boot, login, logout) y font converger le record
+   * de l'`authStore`, qui est l'autorité — aucun état d'identité concurrent.
+   */
   #user = $state<PBAuthUser | null>(null);
   #userTeams = $derived(teamsStore.myTeams.map((t) => t.id));
   #authInitialized = $state(false);
   // Transition d'identité venue d'un autre onglet : le listener `storage`
   // la marque avant que l'action différée de `onAuthChange` ne s'exécute.
   #externalTransition = false;
-  // Identité gelée : le profil navigateur porte déjà un autre compte et
-  // cette session attend le choix de l'utilisateur (recharger / se
-  // déconnecter). Aucune purge, aucun fetch tant que le conflit dure.
-  #identityFrozen = false;
+  // `pbLogout()` notifie `onAuthChange(null)` : la sortie locale porte déjà le
+  // teardown, son microtask différé ne doit pas rejouer un logout, même après
+  // que `#endingSession` a été relâché.
+  #suppressAuthLogout = false;
   // Purge d'identité en vol — sérialise le watcher onAuthChange et les
   // appels explicites (boot, login) vers une seule purge.
   #identityPurge: Promise<void> | null = null;
@@ -194,24 +176,18 @@ class GlobalState {
   #endingSession = false;
 
   constructor() {
-    // Consomme onAuthChange : toute transition d'identité (login modal,
-    // inscription, magic link) re-scope le cache local. Idempotent — un
-    // refresh de token (même identité) ne purge pas. Différé d'un microtask :
-    // le listener `storage` ci-dessous doit marquer une transition venue d'un
-    // autre onglet AVANT que la purge (ou le logout) ne démarre.
-    onAuthChange((user) => {
-      const identity = user?.id ?? null;
-      queueMicrotask(() => {
-        if (this.#externalTransition || this.#identityFrozen) return;
-        // Purge non attendue par le listener d'auth : l'hydratation de
-        // session sérialise ses propres appels sur la même purge.
-        void this.#ensureCacheForIdentity(identity);
-      });
-    });
+    // L'autorité est le record de l'authStore : la vue en est une projection,
+    // alimentée par l'unique notification du SDK. `#publishIdentity` arme la
+    // barrière AVANT de publier quand l'identité change, et diffère les effets
+    // d'un microtask pour laisser le listener `storage` marquer une transition
+    // externe (ADR 0011 — superviseur unique). Un refresh de même identité ne
+    // déclenche ni armement ni purge.
+    onAuthChange((user) => this.#publishIdentity(user, true));
 
-    // Une seule identité par profil navigateur (ADR 0011 — superviseur unique) : l'événement
-    // `storage` n'est délivré qu'aux autres onglets — c'est la transition
-    // externe, jamais une écriture de cet onglet-ci.
+    // Une seule identité par profil navigateur (ADR 0011 — superviseur unique) :
+    // `storage` n'est délivré qu'aux autres onglets. Le SDK y réécrit son
+    // authStore et notifie `onAuthChange` — ce listener ne fait que marquer
+    // l'origine externe, il n'écrit aucune identité.
     if (typeof window !== "undefined") {
       window.addEventListener("storage", (event) => this.#handleStorage(event));
     }
@@ -259,44 +235,104 @@ class GlobalState {
   }
 
   /**
-   * Transition d'identité venue d'un autre onglet (ADR 0011 — superviseur unique) : même
-   * identité = no-op, session effacée = logout local sans modal, autre
-   * identité = gel de la session + modal impératif (le cache affiché reste
-   * celui de l'identité sortante, sans purge).
+   * Marqueur d'origine externe (ADR 0011 — superviseur unique). Le SDK possède
+   * la lecture de la valeur `storage` et notifie `onAuthChange` ; cet onglet ne
+   * lit ni n'écrit l'identité ici — il sait seulement que la notification qui
+   * suit vient d'un autre onglet, pour adopter le nouveau record sans gel ni
+   * modale. Le drapeau est consommé par la transition, effacé aussi par toute
+   * publication explicite (boot/login/logout).
    */
   #handleStorage(event: StorageEvent): void {
     if (event.key !== PB_AUTH_STORAGE_KEY) return;
-
-    // L'action différée de `onAuthChange` doit ignorer cette émission : le
-    // SDK a déjà réécrit son authStore dans cet onglet.
+    // Consommé par `#adoptIdentity`, pas par un timer : l'ordre des listeners
+    // du même événement `storage` ne doit pas décider de l'adoption.
     this.#externalTransition = true;
-    queueMicrotask(() => {
+  }
+
+  /**
+   * Unique site d'écriture de la vue d'identité. Le record fourni est toujours
+   * l'autorité (notification SDK ou `getCurrentUser()`), jamais une copie
+   * approximative. Sur changement d'identité, la barrière est armée
+   * SYNCHRONEMENT avant la publication ; les effets (cache, session, avis) sont
+   * différés d'un microtask quand la source est la notification, pour que le
+   * marqueur `storage` soit déjà posé.
+   */
+  #publishIdentity(
+    user: PBAuthUser | null,
+    fromAuthNotification: boolean,
+  ): void {
+    const previousId = this.#user?.id ?? null;
+    const nextId = user?.id ?? null;
+    const changed = previousId !== nextId;
+
+    if (changed) {
+      // Avant toute publication : les passes capturées sous l'identité
+      // sortante sont révoquées immédiatement (ADR 0008 — garde au point
+      // d'écriture).
+      this.#beginIdentityTransition();
+    }
+    this.#user = user;
+
+    // Seule la notification SDK déclenche les effets de transition : boot,
+    // login et logout explicites pilotent les leurs (purge, hydratation,
+    // teardown). Sinon `initializeAuth` visiteur rejouerait un logout.
+    if (!fromAuthNotification) {
       this.#externalTransition = false;
-    });
-
-    const external = parseExternalIdentity(event.newValue);
-    if (external === undefined) return;
-    const currentId = this.#user?.id ?? null;
-
-    if (external === null) {
-      if (currentId === null) return;
-      console.log("[GlobalState] Déconnexion dans un autre onglet");
-      // Le listener `storage` reste synchrone : le logout se poursuit seul.
-      void this.logout();
       return;
     }
+    if (!changed) return;
+    queueMicrotask(() => this.#adoptIdentity(nextId));
+  }
 
-    if (external.id === currentId) return;
-    if (this.#identityFrozen) return;
+  /** Arme la barrière d'identité au début d'une transition, avant publication. */
+  #beginIdentityTransition(): void {
+    armIdentityBarrier();
+  }
 
-    console.warn(
-      "[GlobalState] Identité changée dans un autre onglet — session suspendue",
+  /**
+   * Effets d'un changement d'identité : session effacée → sortie ; autre
+   * identité adoptée depuis un autre onglet → cache aligné, session rouverte
+   * et avis non bloquant. Un login local est piloté par
+   * `refreshAuthAfterLogin` : aucun double hydratation ici.
+   */
+  #adoptIdentity(nextId: string | null): void {
+    const external = this.#externalTransition;
+    this.#externalTransition = false;
+    if (nextId === null) {
+      // `pbLogout()` notifie aussi `onAuthChange(null)` : la sortie locale
+      // porte déjà le teardown, ne pas le rejouer — y compris quand son
+      // microtask s'exécute après le relâchement de `#endingSession`.
+      if (!this.#suppressAuthLogout) void this.logout();
+      return;
+    }
+    if (!external) return;
+    const user = getCurrentUser();
+    if (!user || user.id !== nextId) return;
+    void this.#adoptExternalIdentity(user);
+  }
+
+  /**
+   * Adoption inter-onglets : l'autre onglet a déjà purgé la base partagée et
+   * posé le marqueur ; `#ensureCacheForIdentity` est donc un no-op quand tout
+   * est aligné. La vue suit le cache, sans gel ni modale — un avis non
+   * bloquant explique le changement.
+   */
+  async #adoptExternalIdentity(user: PBAuthUser): Promise<void> {
+    console.log(
+      `[GlobalState] Identité adoptée depuis un autre onglet: ${user.name}`,
     );
-    this.#identityFrozen = true;
-    this.sessionConflict.externalEmail = external.email;
-    this.sessionConflict.isOpen = true;
-    // Le gel se poursuit seul : la modal doit s'ouvrir sans attendre.
-    void sessionOrchestrator.suspend();
+    try {
+      await this.#ensureCacheForIdentity(user.id);
+      this.#startHydration(user);
+      toastService.info(
+        "Compte changé dans un autre onglet — données mises à jour",
+      );
+    } catch (err) {
+      console.error(
+        "[GlobalState] Adoption de l'identité externe échouée:",
+        err,
+      );
+    }
   }
 
   /**
@@ -313,8 +349,10 @@ class GlobalState {
 
     try {
       const user = getCurrentUser();
+      // Boot : le record est publié même si le token est localement expiré —
+      // identité et validité sont deux notions (le refresh proactif tranche).
+      this.#publishIdentity(user, false);
       if (user) {
-        this.#user = user;
         safeStorage.set("enka-user-name", user.name);
         safeStorage.set("enka-user-email", user.email);
         safeStorage.set("enka-user-id", user.id);
@@ -323,13 +361,10 @@ class GlobalState {
         markCutoverResolved();
         console.log(`[GlobalState] Authentifié: ${user.name}`);
       } else {
-        this.#user = null;
         console.log("[GlobalState] Utilisateur non connecté");
       }
     } catch (error) {
-      this.#user = null;
-
-      console.log("[GlobalState] Utilisateur non connecté");
+      console.log("[GlobalState] Utilisateur non connecté", error);
     } finally {
       this.#authInitialized = true;
       // Boot : purge des résidus d'une session précédente (visiteur ou autre
@@ -360,8 +395,9 @@ class GlobalState {
     if (!user) return;
 
     // Synchrone : `authGuard` lit `isAuthenticated` dès la navigation qui
-    // suit, la session doit être posée avant le premier `await`.
-    this.#user = user;
+    // suit, la vue doit être publiée avant le premier `await`. Le même compte
+    // (refresh, `users.update`) ne déclenche ni armement ni purge.
+    this.#publishIdentity(user, false);
 
     safeStorage.set("enka-user-name", user.name);
     safeStorage.set("enka-user-email", user.email);
@@ -667,15 +703,22 @@ class GlobalState {
   }
 
   /**
-   * Purge unique des caches liés à l'identité — logout délègue ici aussi
-   * (exemplaire unique du destroy list). La liste vient du registre
+   * Purge unique des caches liés à l'identité. La liste vient du registre
    * (`withCapability("purgeLocal")` via l'orchestrateur) : les participants
    * publics (recettes, catalogues) ne déclarent pas la capacité et ne sont
-   * jamais purgés. Le marqueur n'est écrit qu'après succès : un échec IDB
-   * laisse le cache « sans propriétaire », la transition suivante re-purge.
+   * jamais purgés. Le marqueur n'est posé que si aucun participant n'a échoué :
+   * un échec IDB laisse le cache « sans propriétaire », la transition suivante
+   * re-purge.
    */
   async #purgePrivateCaches(identity: string | null): Promise<void> {
-    await sessionOrchestrator.purgeIdentity();
+    const result = await sessionOrchestrator.purgeIdentity();
+    if (result.failed.length > 0) {
+      console.error(
+        "[GlobalState] Purge incomplète — marqueur de cache conservé:",
+        result.failed,
+      );
+      return;
+    }
     if (identity === null) {
       safeStorage.remove(CACHE_OWNER_KEY);
     } else {
@@ -687,48 +730,53 @@ class GlobalState {
   }
 
   /**
-   * Déconnexion : ferme la session puis efface l'authentification.
-   * `endSession` garantit l'ordre signaux → purge → transport (ADR 0011 — superviseur unique) :
-   * une livraison authentifiée avec l'identité sortante ne peut plus écrire
-   * dans le cache après la purge. PocketBase : pas de cache centralisé à
-   * détruire.
+   * Déconnexion : livraison arrêtée → déclarations retirées → purge →
+   * effacement du token (ADR 0011 — superviseur unique). `endSession` possède
+   * les trois premières étapes et rend un résultat agrégé : le marqueur de
+   * cache n'est retiré que si tous les participants ont réussi, et le token
+   * est effacé quoi qu'il arrive — une panne IndexedDB ne doit jamais
+   * laisser un compte connecté.
    */
   async logout(): Promise<void> {
-    // L'utilisateur reprend la main sur le profil : le conflit est résolu.
-    this.#identityFrozen = false;
     this.sessionConflict.isOpen = false;
     this.sessionConflict.externalEmail = null;
     this.#endingSession = true;
+    let purgeFailed = true;
     try {
-      await sessionOrchestrator.endSession();
-
+      const result = await sessionOrchestrator.endSession();
+      purgeFailed = result.failed.length > 0;
+      if (purgeFailed) {
+        console.error(
+          "[GlobalState] Déconnexion avec purge incomplète:",
+          result.failed,
+        );
+      }
+    } catch (error) {
+      console.error("[GlobalState] Fermeture de session échouée:", error);
+    } finally {
+      // Le token est effacé dans TOUS les chemins, y compris une panne IDB.
+      // Le microtask que cette notification enfile doit être ignoré : la
+      // sortie locale est déjà en cours.
+      this.#suppressAuthLogout = true;
       pbLogout();
-
+      // Le reset est enfile APRÈS la notification : son microtask (adopt) doit
+      // voir le drapeau encore posé avant qu'on le relâche.
+      queueMicrotask(() => {
+        this.#suppressAuthLogout = false;
+      });
       // Une intention persistée appartient à l'identité qui l'a créée : la
       // rejouer sous un autre compte réconcilierait un record étranger.
       clearPersistedIntentKeys();
-
       safeStorage.remove("enka-user-name");
       safeStorage.remove("enka-user-email");
       safeStorage.remove("enka-user-id");
-
-      // Même chemin que les autres transitions : purge des caches privés +
-      // reset du marqueur d'identité (recipesStore préservé pour les
-      // visiteurs — données publiques). Idempotent après la purge d'endSession :
-      // c'est ici que le marqueur redevient « visiteur ».
-      await this.#ensureCacheForIdentity(null);
-
-      this.#user = null;
+      if (!purgeFailed) safeStorage.remove(CACHE_OWNER_KEY);
+      this.#publishIdentity(null, false);
       this.#authInitialized = false;
       syncFreshnessStore.reset();
-
-      console.log("[GlobalState] Déconnexion réussie");
-    } catch (error) {
-      console.error("[GlobalState] Erreur lors de la déconnexion:", error);
-      throw error;
-    } finally {
       this.#endingSession = false;
     }
+    console.log("[GlobalState] Déconnexion réussie");
   }
 
   /**
@@ -833,10 +881,10 @@ class GlobalState {
   }
 
   /**
-   * Conflit d'identité inter-onglets : un autre onglet a pris un autre compte
-   * dans ce profil navigateur. Le modal est impératif (non fermable, deux
-   * actions) et le cache affiché reste celui de l'identité sortante — aucune
-   * purge tant que l'utilisateur n'a pas choisi.
+   * Ancien état de modale impérative, conservé pour les composants qui le
+   * lisent. L'adoption inter-onglets est désormais automatique (vue dérivée du
+   * record, avis non bloquant) : `isOpen` reste à false, aucun gel ni choix
+   * bloquant n'est demandé à la personne.
    */
   sessionConflict = $state({
     isOpen: false,

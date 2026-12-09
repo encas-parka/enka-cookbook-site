@@ -665,10 +665,57 @@ describe("purge d'identité — délégation registre", () => {
     registry.register(purgableB);
     registry.register(publicitaire);
 
-    await orchestrator.purgeIdentity();
+    const result = await orchestrator.purgeIdentity();
 
     expect(order).toEqual(["a", "b"]);
     expect(publicitaire.purgeLocal).toBeUndefined();
+    expect(result).toEqual({ failed: [] });
+  });
+
+  it("un participant en échec n'arrête pas les suivants et apparaît dans le résultat agrégé", async () => {
+    const { registry, orchestrator } = makeHarness();
+    const order: string[] = [];
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          purgeLocal: vi.fn(async () => {
+            order.push("a");
+            throw new Error("IndexedDB indisponible");
+          }),
+        },
+      }),
+    );
+    registry.register(
+      stubParticipant("b", {
+        caps: {
+          purgeLocal: vi.fn(async () => {
+            order.push("b");
+          }),
+        },
+      }),
+    );
+
+    const result = await orchestrator.purgeIdentity();
+
+    expect(order).toEqual(["a", "b"]);
+    expect(result).toEqual({ failed: ["a"] });
+  });
+
+  it("endSession rend le résultat agrégé même quand un participant rejette", async () => {
+    const { registry, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("purgé", {
+        caps: {
+          purgeLocal: vi.fn(async () => {
+            throw new Error("purge impossible");
+          }),
+        },
+      }),
+    );
+
+    const result = await orchestrator.endSession();
+
+    expect(result).toEqual({ failed: ["purgé"] });
   });
 });
 

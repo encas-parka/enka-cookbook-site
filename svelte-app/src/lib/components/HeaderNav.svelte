@@ -177,6 +177,17 @@
     eventsStore.getUpcomingEventsForUser().slice(0, 2),
   );
 
+  /**
+   * Sélecteur de section du header (event, matériel/réservations). Ghost quand
+   * la barre d'onglets est visible (≥ md) ; tint accent sous md, où la barre
+   * est masquée : le sélecteur reprend le chrome de `EventTabs` et porte seul
+   * le rappel de la navigation par onglets. Le `min-w-0` et le `flex-nowrap`
+   * laissent le nom d'événement se réduire en ellipsis au lieu de passer à la
+   * ligne.
+   */
+  const SECTION_SELECTOR_TRIGGER =
+    "btn font-family-fredoka max-sm:btn-sm gap-2 font-bold uppercase min-w-0 max-w-full flex-nowrap md:btn-ghost max-md:btn-soft max-md:btn-accent max-md:border-accent/40";
+
   // Obtenir le chemin pour la page matériel
   function getMaterielPath(): string {
     const teamId =
@@ -274,7 +285,7 @@
     ? '-translate-y-full'
     : ''}"
 >
-  <div class="navbar-start w-fit flex-1 shrink-0 gap-2">
+  <div class="navbar-start w-fit flex-1 shrink-0 gap-2 max-md:grow-0">
     <!-- Brand -->
     <a
       href={globalState.isAuthenticated ? p("/dashboard") : p("/")}
@@ -302,17 +313,24 @@
   >
     {#if eventContext && eventActiveTab}
       <ActionMenu
-        triggerClass="btn btn-ghost font-family-fredoka max-sm:btn-sm gap-2 font-bold uppercase"
+        triggerClass={SECTION_SELECTOR_TRIGGER}
+        rootClass="min-w-0 max-w-full"
         menuClass="w-48 mt-3 border border-base-200"
         align="center"
       >
         {#snippet trigger()}
           {#if globalState.isDesktop && eventTitle}
-            <span class="max-w-28 truncate opacity-70">{eventTitle}</span>
-            <span class="text-xs opacity-40">›</span>
+            <span class="min-w-0 truncate opacity-70" title={eventTitle}
+              >{eventTitle}</span
+            >
+            <span class="shrink-0 text-xs opacity-40">›</span>
           {/if}
-          <span class="opacity-80">{eventActiveTab.label}</span>
-          <ChevronDown class="size-4 opacity-50" />
+          <span
+            class="max-md:text-base-content/80 min-w-0 truncate opacity-80 max-md:opacity-100 md:shrink-0"
+          >
+            {eventActiveTab.label}
+          </span>
+          <ChevronDown class="size-4 shrink-0 opacity-50" />
         {/snippet}
         {#snippet items(close)}
           {#each eventOtherTabs as tab (tab.relativePath)}
@@ -336,19 +354,24 @@
     {:else if context?.type === "materiel" || context?.type === "loans"}
       <!-- Inventaire / Réservations, avec le nom d'équipe (pattern events) -->
       <ActionMenu
-        triggerClass="btn btn-ghost font-family-fredoka max-sm:btn-sm gap-2 font-bold uppercase"
+        triggerClass={SECTION_SELECTOR_TRIGGER}
+        rootClass="min-w-0 max-w-full"
         menuClass="w-48 mt-3 border border-base-200"
         align="center"
       >
         {#snippet trigger()}
           {#if globalState.isDesktop && matosTeamName}
-            <span class="max-w-28 truncate opacity-70">{matosTeamName}</span>
-            <span class="text-xs opacity-40">›</span>
+            <span class="min-w-0 truncate opacity-70" title={matosTeamName}
+              >{matosTeamName}</span
+            >
+            <span class="shrink-0 text-xs opacity-40">›</span>
           {/if}
-          <span class="opacity-80">
+          <span
+            class="max-md:text-base-content/80 min-w-0 truncate opacity-80 max-md:opacity-100 md:shrink-0"
+          >
             {context?.type === "loans" ? "Réservations" : "Inventaire"}
           </span>
-          <ChevronDown class="size-4 opacity-50" />
+          <ChevronDown class="size-4 shrink-0 opacity-50" />
         {/snippet}
         {#snippet items(close)}
           {#if context?.type === "loans"}
@@ -380,7 +403,9 @@
     {/if}
   </div>
 
-  <div class="navbar-end z-10 ms-auto w-fit flex-1 shrink-0 gap-4">
+  <div
+    class="navbar-end z-10 ms-auto w-fit flex-1 shrink-0 gap-4 max-md:grow-0"
+  >
     <!-- Actions : la barre d'actions mobile prend le relais sous lg, seuil où
          le panneau latéral bascule aside ↔ drawer (isDesktop, 1024 px). -->
     <div class="hidden items-center gap-2 lg:flex" data-nav-actions>

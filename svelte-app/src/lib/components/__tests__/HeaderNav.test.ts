@@ -60,6 +60,7 @@ vi.mock("$lib/stores/TeamsStore.svelte", () => ({
 
 import HeaderNav from "../HeaderNav.svelte";
 import { flushSync } from "svelte";
+import { route } from "$lib/router";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 
 function userMenu(target: HTMLElement): HTMLDetailsElement {
@@ -77,7 +78,14 @@ function openMenu(details: HTMLDetailsElement): void {
   flushSync();
 }
 
-afterEach(() => cleanupSvelte());
+afterEach(() => {
+  cleanupSvelte();
+  route.pathname = "/dashboard";
+  route.params = {};
+  globalStateMock.isDesktop = false;
+  eventsStoreMock.getEventById.mockReturnValue(null);
+  teamsStoreMock.getTeamById.mockReturnValue(null);
+});
 
 describe("HeaderNav", () => {
   it("n'expose plus role=button ni tabindex sur les déclencheurs", () => {
@@ -149,5 +157,69 @@ describe("HeaderNav", () => {
     expect(actionsZone!.classList.contains("hidden")).toBe(true);
     expect(actionsZone!.classList.contains("lg:flex")).toBe(true);
     expect(actionsZone!.classList.contains("md:flex")).toBe(false);
+  });
+
+  it("le sélecteur event expose l'onglet actif et les autres sections", () => {
+    route.pathname = "/event/e1/recipes";
+    route.params = { id: "e1" };
+    globalStateMock.isDesktop = true;
+    eventsStoreMock.getEventById.mockReturnValue({
+      id: "e1",
+      name: "Un événement au nom très long",
+    });
+
+    const target = mountSvelte(HeaderNav, {});
+    const details = target.querySelector<HTMLDetailsElement>(
+      ".navbar-center details",
+    );
+    const summary = details?.querySelector("summary");
+    if (!details || !summary) throw new Error("Sélecteur event introuvable");
+
+    // Le nom complet reste accessible au survol, même si l'affichage le tronque.
+    const title = summary.querySelector<HTMLElement>("span[title]");
+    expect(title?.getAttribute("title")).toBe("Un événement au nom très long");
+    expect(title?.textContent?.trim()).toBe("Un événement au nom très long");
+    expect(summary.textContent).toContain("Recettes");
+
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    flushSync();
+
+    const hrefs = Array.from(details.querySelectorAll("a")).map((a) =>
+      a.getAttribute("href"),
+    );
+    expect(hrefs).toContain("/event/e1/products");
+    expect(hrefs).toContain("/event/e1/documents");
+    expect(hrefs).not.toContain("/event/e1/recipes");
+  });
+
+  it("le sélecteur matériel expose Inventaire et le lien Réservations", () => {
+    route.pathname = "/dashboard/materiel/t1";
+    route.params = { teamId: "t1" };
+    globalStateMock.isDesktop = true;
+    teamsStoreMock.getTeamById.mockReturnValue({
+      id: "t1",
+      name: "Équipe test",
+    });
+
+    const target = mountSvelte(HeaderNav, {});
+    const details = target.querySelector<HTMLDetailsElement>(
+      ".navbar-center details",
+    );
+    const summary = details?.querySelector("summary");
+    if (!details || !summary) throw new Error("Sélecteur matériel introuvable");
+
+    expect(summary.textContent).toContain("Inventaire");
+    const title = summary.querySelector<HTMLElement>("span[title]");
+    expect(title?.getAttribute("title")).toBe("Équipe test");
+
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    flushSync();
+
+    const reservations = Array.from(details.querySelectorAll("a")).find(
+      (a) => a.textContent?.trim() === "Réservations",
+    );
+    expect(reservations?.getAttribute("href")).toBe("/dashboard/loans/t1");
   });
 });

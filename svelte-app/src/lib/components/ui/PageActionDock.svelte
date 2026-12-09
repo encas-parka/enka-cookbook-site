@@ -259,6 +259,21 @@
     margin-inline-start: auto;
   }
 
+  /* Primaire marqué (`data-dock-primary`) : l'espace libre se place avant lui,
+     pas entre lui et l'overflow, pour que l'accent reste collé au burger. Le
+     burger qui le suit abandonne son propre `margin-inline-start: auto`, sinon
+     l'espace libre se partagerait entre les deux marges. */
+  .page-action-dock__actions > :global(:has(> summary[data-dock-primary])) {
+    margin-inline-start: auto;
+  }
+
+  .page-action-dock__actions
+    > :global(
+      :has(> summary[data-dock-primary]) + :has(> summary[data-dock-overflow])
+    ) {
+    margin-inline-start: 0;
+  }
+
   /* Normalisation du snippet : colonne icône + libellé, cible ≥ 44 px. */
   .page-action-dock :global(.btn) {
     display: flex;

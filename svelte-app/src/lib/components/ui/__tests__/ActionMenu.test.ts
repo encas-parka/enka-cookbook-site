@@ -45,6 +45,13 @@ describe("ActionMenu", () => {
     expect(target.querySelector('[data-action="test"]')).not.toBeNull();
   });
 
+  it("applique rootClass au conteneur details", () => {
+    const target = mountMenu({ rootClass: "test-root" });
+    const details = target.querySelector("details");
+
+    expect(details?.classList.contains("test-root")).toBe(true);
+  });
+
   it("déclencheur nommé sans tooltip daisyUI : la primitive porte la bulle", () => {
     const target = mountMenu();
     const summary = target.querySelector("summary");

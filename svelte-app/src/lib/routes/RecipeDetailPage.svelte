@@ -376,22 +376,6 @@
 {#snippet dockActions()}
   {#if globalState.isAuthenticated && recipeDetails}
     <FavoriteToggle {recipeId} dockIcon />
-    <!-- Même menu que le header, ancré au déclencheur (`anchor="trigger"`) :
-         il s'ouvre au-dessus du carré, aligné à son bord gauche. -->
-    <ActionMenu
-      label="Modifier"
-      tooltipPlacement="top"
-      triggerClass="btn btn-primary btn-sm"
-      menuClass="w-56"
-      anchor="trigger"
-      align="start"
-      triggerAttrs={{ "data-dock-icon": "" }}
-      trigger={editDockTrigger}
-    >
-      {#snippet items(close)}
-        {@render editMenu(close)}
-      {/snippet}
-    </ActionMenu>
     <!-- Partage : le geste mobile, sur le lien neutre sans contexte event. -->
     <button
       type="button"
@@ -403,6 +387,24 @@
     >
       <Share2 class="size-5 shrink-0" aria-hidden="true" />
     </button>
+    <!-- Même menu que le header, ancré au déclencheur (`anchor="trigger"`) :
+         il s'ouvre au-dessus du carré, aligné à son bord gauche. Marqué
+         `data-dock-primary`, il absorbe l'espace libre du dock : l'accent reste
+         collé au burger au bord droit, après les actions contextuelles. -->
+    <ActionMenu
+      label="Modifier"
+      tooltipPlacement="top"
+      triggerClass="btn btn-primary btn-sm"
+      menuClass="w-56"
+      anchor="trigger"
+      align="start"
+      triggerAttrs={{ "data-dock-icon": "", "data-dock-primary": "" }}
+      trigger={editDockTrigger}
+    >
+      {#snippet items(close)}
+        {@render editMenu(close)}
+      {/snippet}
+    </ActionMenu>
     <!-- Le burger ferme la barre, au bord droit ; export et impression y vivent. -->
     <ExportMenu
       label="Plus d'actions"

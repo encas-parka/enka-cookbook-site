@@ -13,6 +13,11 @@
      */
     label?: string;
     triggerClass?: string;
+    /**
+     * Classes du conteneur `<details>`. Sert aux contraintes de largeur du
+     * déclencheur (`min-w-0` pour laisser un libellé `truncate` se réduire).
+     */
+    rootClass?: string;
     menuClass?: string;
     /** Ancrage du menu sous le déclencheur. */
     align?: "start" | "center" | "end";
@@ -38,6 +43,7 @@
   let {
     label,
     triggerClass = "btn btn-primary btn-soft border-primary/40 btn-sm",
+    rootClass = "",
     menuClass = "w-52",
     align = "end",
     tooltipPlacement = "left",
@@ -88,7 +94,7 @@
 </script>
 
 <details
-  class="dropdown dropdown-{align} pointer-events-auto"
+  class="dropdown dropdown-{align} pointer-events-auto {rootClass}"
   bind:open
   {@attach open && dismissable({ onDismiss: close, returnFocusTo: "summary" })}
 >

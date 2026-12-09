@@ -265,7 +265,7 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     expect(bar).toBeNull();
   });
 
-  it("la barre compose [Favori][Modifier][Partager][⋮], sans bouton libellé", async () => {
+  it("la barre compose [Favori][Partager][Modifier][⋮], sans bouton libellé", async () => {
     const target = mountSvelte(RecipeDetailPage);
     await mountPage(target);
 
@@ -296,15 +296,18 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     const children = [...container.children];
     expect(children).toHaveLength(4);
 
-    // Ordre documenté : [Favori][Modifier][Partager][⋮].
+    // Ordre documenté : [Favori][Partager][Modifier][⋮]. Le primaire marqué
+    // absorbe l'espace libre avant lui : il reste collé au burger.
     expect(children[0]).toBe(dockFavorite);
-    const editMenu = children[1] as HTMLElement;
-    const share = children[2] as HTMLElement;
+    const share = children[1] as HTMLElement;
+    const editMenu = children[2] as HTMLElement;
     const overflow = children[3] as HTMLElement;
 
     const editSummary = editMenu.querySelector("summary");
     expect(editSummary?.getAttribute("aria-label")).toBe("Modifier");
     expect(editSummary?.hasAttribute("data-dock-icon")).toBe(true);
+    // Marqueur de placement : l'espace libre du dock se pose avant ce primaire.
+    expect(editSummary?.hasAttribute("data-dock-primary")).toBe(true);
     expect(editSummary?.hasAttribute("data-dock-overflow")).toBe(false);
     expect(editSummary?.hasAttribute("data-tip")).toBe(false);
     // Menu ancré au déclencheur : top layer, marqueur dédié.

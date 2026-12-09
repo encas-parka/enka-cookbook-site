@@ -22,7 +22,14 @@ latéraux contextuels : elle occupe toute la largeur de la page, y compris
 au-dessus d'une sidebar. La barre matériel (`MaterielTabs`, Inventaire /
 Réservation) suit le même chrome accent et le même placement. Sous `md`, la
 barre event est masquée : le dropdown central de la navbar reste le sélecteur
-de section.
+de section. Ce sélecteur (event comme matériel/réservations) reprend alors le
+chrome accent des onglets — bouton `btn-soft btn-accent` — pour porter le
+rappel de la navigation masquée. Au-dessus de `md`, il reste `btn-ghost`, la
+barre étant visible. Le nom d'événement qu'il
+préfixe prend la largeur laissée par `navbar-center` (`min-w-0` + `truncate`,
+via `rootClass` d'`ActionMenu`), sans plafond fixe. Sous `md`, `navbar-start` et
+`navbar-end` passent en `grow-0` : le centre prend l'espace restant et le
+libellé du sélecteur n'est pas tronqué par un tiers de barre.
 
 Toutes les pages à leftBar partagent la même mécanique, quel que soit le
 domaine (event ou matériel) : `LeftPanel` en mode `sticky` dans une rangée
@@ -484,6 +491,15 @@ cet overflow ; le header desktop garde son bouton. Le menu peut aussi porter les
 actions secondaires de page : ajout d'item, catalogue et import d'équipe sur
 Matériel. Les pages d'édition font l'inverse : l'export est une icône seule dans
 la barre, le libellé reste dans le header.
+
+**Primaire collé à l'overflow.** Une page qui porte à la fois une action
+primaire et le burger marque son primaire `data-dock-primary` (via
+`ActionMenu.triggerAttrs`, à côté de `data-dock-icon`). La barre pose alors
+l'espace libre **avant** lui (`margin-inline-start: auto`) et neutralise le
+`margin-inline-start: auto` du burger qui le suit : l'accent reste collé à
+l'overflow au bord droit au lieu de flotter au milieu du dock. Rangée de la
+fiche recette : `[Favori][Partager] … [Modifier][⋮]`. Sans primaire marqué,
+l'overflow reste seul poussé au bord droit.
 
 **Ancrage au déclencheur (`anchor="trigger"`).** `ActionMenu` sait poser son
 menu en top layer au déclencheur plutôt qu'au bord droit : `anchor="trigger"`

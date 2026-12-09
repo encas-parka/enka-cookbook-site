@@ -122,7 +122,7 @@
           </div>
           <!-- Allocations (always visible) -->
           {#if group.allocations.length > 0}
-            <div class="p61 flex flex-wrap items-center gap-x-2">
+            <div class="flex flex-wrap items-center gap-x-2 p-1">
               {#each group.allocations as alloc (alloc.id)}
                 {@const allocStatus = eventMaterielStore.resolveStatus(alloc)}
                 {@const allocConfig = getEventMaterielStatusConfig(allocStatus)}
@@ -133,7 +133,7 @@
                       ? CircleDot
                       : CircleAlert}
                 <button
-                  class="flex items-center gap-2 rounded-md px-2 py-1 {allocConfig.bgClass} group hover:cursor-pointer hover:shadow-sm"
+                  class="flex flex-wrap items-center gap-2 rounded-md px-2 py-1 {allocConfig.bgClass} group hover:cursor-pointer hover:shadow-sm"
                   onclick={(e) => {
                     e.stopPropagation();
                     onEditItem?.(alloc);

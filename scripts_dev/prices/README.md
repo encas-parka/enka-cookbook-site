@@ -142,7 +142,7 @@ met dans un **cache Dexie public**, lue en cache-first puis rafraîchie en
 arrière-plan, conservée hors ligne et jamais purgée aux transitions
 d'identité.
 
-- Migration : `pocketbase/pb_migrations/1795400000_create_ingredient_prices.js`.
+- Schéma : la collection `ingredient_prices` du snapshot `pocketbase/pb_migrations/`.
 - Import : [`import.ts`](./import.ts), idempotent (comparaison ligne à ligne,
   aucune écriture si rien ne change) ; à lancer depuis la racine du dépôt.
 

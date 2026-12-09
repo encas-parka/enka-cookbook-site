@@ -482,12 +482,12 @@ migrate((app) => {
           "type": "text"
         },
         {
-          "exceptDomains": null,
+          "exceptDomains": [],
           "help": "",
           "hidden": false,
           "id": "email3885137012",
           "name": "email",
-          "onlyDomains": null,
+          "onlyDomains": [],
           "presentable": false,
           "required": true,
           "system": true,
@@ -603,7 +603,7 @@ migrate((app) => {
       },
       "authRule": "",
       "authToken": {
-        "duration": 604800
+        "duration": 2592000
       },
       "confirmEmailChangeTemplate": {
         "body": "<p>Hello,</p>\n<p>Click on the button below to confirm your new email address.</p>\n<p>\n  <a class=\"btn\" href=\"{APP_URL}/_/#/auth/confirm-email-change/{TOKEN}\" target=\"_blank\" rel=\"noopener\">Confirm new email</a>\n</p>\n<p><i>If you didn't ask to change your email address, you can ignore this email.</i></p>\n<p>\n  Thanks,<br/>\n  {APP_NAME} team\n</p>",
@@ -660,12 +660,12 @@ migrate((app) => {
           "type": "text"
         },
         {
-          "exceptDomains": null,
+          "exceptDomains": [],
           "help": "",
           "hidden": false,
           "id": "email3885137012",
           "name": "email",
-          "onlyDomains": null,
+          "onlyDomains": [],
           "presentable": false,
           "required": true,
           "system": true,
@@ -724,7 +724,7 @@ migrate((app) => {
           "protected": false,
           "required": false,
           "system": false,
-          "thumbs": null,
+          "thumbs": [],
           "type": "file"
         },
         {
@@ -746,6 +746,52 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "bool7301452821",
+          "name": "notifyRecipeReviews",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "bool"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "date7301452822",
+          "max": "",
+          "min": "",
+          "name": "recipeReviewsNotifiedAt",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "date"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "pbc_842702175",
+          "help": "",
+          "hidden": false,
+          "id": "relation1795200001",
+          "maxSelect": 999,
+          "minSelect": 0,
+          "name": "favorites",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "bool1795700000",
+          "name": "passwordResetRequired",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "bool"
         }
       ],
       "fileToken": {
@@ -776,8 +822,8 @@ migrate((app) => {
       "otp": {
         "duration": 180,
         "emailTemplate": {
-          "body": "<p>Hello,</p>\n<p>Your one-time password is: <strong>{OTP}</strong></p>\n<p><i>If you didn't ask for the one-time password, you can ignore this email.</i></p>\n<p>\n  Thanks,<br/>\n  {APP_NAME} team\n</p>",
-          "subject": "OTP for {APP_NAME}"
+          "body": "<p>Bonjour,</p>\n<p>Voici votre code de connexion enka-cookbook :</p>\n<p style=\"font-size:28px;font-weight:bold;letter-spacing:4px;\">{OTP}</p>\n<p>Il est valable 3 minutes. Ne le partagez avec personne.</p>\n<p><i>Si vous n'avez pas demandé ce code, vous pouvez ignorer cet email.</i></p>\n<p>\n  À bientôt,<br/>\n  {APP_NAME}\n</p>",
+          "subject": "Votre code de connexion enka-cookbook"
         },
         "enabled": true,
         "length": 8
@@ -792,15 +838,15 @@ migrate((app) => {
         "duration": 1800
       },
       "resetPasswordTemplate": {
-        "body": "<p>Hello,</p>\n<p>Click on the button below to reset your password.</p>\n<p>\n  <a class=\"btn\" href=\"{APP_URL}/_/#/auth/confirm-password-reset/{TOKEN}\" target=\"_blank\" rel=\"noopener\">Reset password</a>\n</p>\n<p><i>If you didn't ask to reset your password, you can ignore this email.</i></p>\n<p>\n  Thanks,<br/>\n  {APP_NAME} team\n</p>",
-        "subject": "Reset your {APP_NAME} password"
+        "body": "<p>Bonjour,</p>\n<p>Vous avez demandé à réinitialiser le mot de passe de votre compte enka-cookbook.</p>\n<p>Cliquez sur le bouton ci-dessous pour choisir un nouveau mot de passe :</p>\n<p>\n  <a class=\"btn\" href=\"{APP_URL}/reset-password?token={TOKEN}\" target=\"_blank\" rel=\"noopener\">Réinitialiser</a>\n</p>\n<p>Ce lien est valable 30 minutes.</p>\n<p><i>Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet email.</i></p>\n<p>\n  À bientôt,<br/>\n  {APP_NAME}\n</p>",
+        "subject": "Réinitialisez votre mot de passe enka-cookbook"
       },
       "system": false,
       "type": "auth",
       "updateRule": "id = @request.auth.id",
       "verificationTemplate": {
-        "body": "<p>Hello,</p>\n<p>Thank you for joining us at {APP_NAME}.</p>\n<p>Click on the button below to verify your email address.</p>\n<p>\n  <a class=\"btn\" href=\"{APP_URL}/_/#/auth/confirm-verification/{TOKEN}\" target=\"_blank\" rel=\"noopener\">Verify</a>\n</p>\n<p>\n  Thanks,<br/>\n  {APP_NAME} team\n</p>",
-        "subject": "Verify your {APP_NAME} email"
+        "body": "<p>Bonjour,</p>\n<p>Merci d'avoir rejoint enka-cookbook.</p>\n<p>Cliquez sur le bouton ci-dessous pour confirmer votre adresse email :</p>\n<p>\n  <a class=\"btn\" href=\"{APP_URL}/verify-email?token={TOKEN}\" target=\"_blank\" rel=\"noopener\">Vérifier</a>\n</p>\n<p><i>Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet email.</i></p>\n<p>\n  À bientôt,<br/>\n  {APP_NAME}\n</p>",
+        "subject": "Vérifiez votre adresse email enka-cookbook"
       },
       "verificationToken": {
         "duration": 259200
@@ -808,8 +854,8 @@ migrate((app) => {
       "viewRule": "@request.auth.id != \"\""
     },
     {
-      "createRule": "@request.auth.id != \"\"",
-      "deleteRule": "@request.auth.id != \"\" && members ~ @request.auth.id",
+      "createRule": "@request.auth.id != \"\" && @request.body.owners ~ @request.auth.id && @request.body.members ~ @request.auth.id",
+      "deleteRule": "@request.auth.id != \"\" && owners ~ @request.auth.id",
       "fields": [
         {
           "autogeneratePattern": "[a-z0-9]{15}",
@@ -874,6 +920,60 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text2956104837",
+          "max": 0,
+          "min": 0,
+          "name": "description",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": false,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text7382910564",
+          "max": 0,
+          "min": 0,
+          "name": "city",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": false,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "bool5510293847",
+          "name": "isPublic",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "bool"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "_pb_users_auth_",
+          "help": "",
+          "hidden": false,
+          "id": "relation7710293845",
+          "maxSelect": 999,
+          "minSelect": 0,
+          "name": "owners",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "relation"
         }
       ],
       "id": "pbc_1568971955",
@@ -882,11 +982,11 @@ migrate((app) => {
       "name": "teams",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\" && members ~ @request.auth.id",
+      "updateRule": "@request.auth.id != \"\" && owners ~ @request.auth.id",
       "viewRule": "@request.auth.id != \"\" && members ~ @request.auth.id"
     },
     {
-      "createRule": "@request.auth.id != \"\"",
+      "createRule": "@request.auth.id != \"\" && @request.body.userId = @request.auth.id",
       "deleteRule": "@request.auth.id != \"\" && userId = @request.auth.id",
       "fields": [
         {
@@ -894,10 +994,10 @@ migrate((app) => {
           "help": "",
           "hidden": false,
           "id": "text3208210256",
-          "max": 15,
+          "max": 255,
           "min": 15,
           "name": "id",
-          "pattern": "^[a-z0-9]+$",
+          "pattern": "^[a-z0-9_-]+$",
           "presentable": false,
           "primaryKey": true,
           "required": true,
@@ -979,6 +1079,21 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text3847261950",
+          "max": 0,
+          "min": 0,
+          "name": "userName",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": false,
+          "system": false,
+          "type": "text"
         }
       ],
       "id": "pbc_930599804",
@@ -987,156 +1102,12 @@ migrate((app) => {
       "name": "locks",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\" && userId = @request.auth.id",
+      "updateRule": "@request.auth.id != \"\" && (userId = @request.auth.id || userId = \"\" || expiresAt < @now)",
       "viewRule": "@request.auth.id != \"\""
     },
     {
-      "createRule": "@request.auth.id != \"\"",
-      "deleteRule": "@request.auth.id != \"\" && userId = @request.auth.id",
-      "fields": [
-        {
-          "autogeneratePattern": "[a-z0-9]{15}",
-          "help": "",
-          "hidden": false,
-          "id": "text3208210256",
-          "max": 15,
-          "min": 15,
-          "name": "id",
-          "pattern": "^[a-z0-9]+$",
-          "presentable": false,
-          "primaryKey": true,
-          "required": true,
-          "system": true,
-          "type": "text"
-        },
-        {
-          "cascadeDelete": false,
-          "collectionId": "_pb_users_auth_",
-          "help": "",
-          "hidden": false,
-          "id": "relation1689669068",
-          "maxSelect": 1,
-          "minSelect": 0,
-          "name": "userId",
-          "presentable": false,
-          "required": true,
-          "system": false,
-          "type": "relation"
-        },
-        {
-          "autogeneratePattern": "",
-          "help": "",
-          "hidden": false,
-          "id": "text2363381545",
-          "max": 0,
-          "min": 0,
-          "name": "type",
-          "pattern": "",
-          "presentable": false,
-          "primaryKey": false,
-          "required": false,
-          "system": false,
-          "type": "text"
-        },
-        {
-          "autogeneratePattern": "",
-          "help": "",
-          "hidden": false,
-          "id": "text724990059",
-          "max": 0,
-          "min": 0,
-          "name": "title",
-          "pattern": "",
-          "presentable": false,
-          "primaryKey": false,
-          "required": false,
-          "system": false,
-          "type": "text"
-        },
-        {
-          "autogeneratePattern": "",
-          "help": "",
-          "hidden": false,
-          "id": "text3065852031",
-          "max": 0,
-          "min": 0,
-          "name": "message",
-          "pattern": "",
-          "presentable": false,
-          "primaryKey": false,
-          "required": false,
-          "system": false,
-          "type": "text"
-        },
-        {
-          "help": "",
-          "hidden": false,
-          "id": "bool2555855207",
-          "name": "read",
-          "presentable": false,
-          "required": false,
-          "system": false,
-          "type": "bool"
-        },
-        {
-          "help": "",
-          "hidden": false,
-          "id": "json2918445923",
-          "maxSize": 0,
-          "name": "data",
-          "presentable": false,
-          "required": false,
-          "system": false,
-          "type": "json"
-        },
-        {
-          "autogeneratePattern": "",
-          "help": "",
-          "hidden": false,
-          "id": "text917281265",
-          "max": 0,
-          "min": 0,
-          "name": "link",
-          "pattern": "",
-          "presentable": false,
-          "primaryKey": false,
-          "required": false,
-          "system": false,
-          "type": "text"
-        },
-        {
-          "hidden": false,
-          "id": "autodate2990389176",
-          "name": "created",
-          "onCreate": true,
-          "onUpdate": false,
-          "presentable": false,
-          "system": false,
-          "type": "autodate"
-        },
-        {
-          "hidden": false,
-          "id": "autodate3332085495",
-          "name": "updated",
-          "onCreate": true,
-          "onUpdate": true,
-          "presentable": false,
-          "system": false,
-          "type": "autodate"
-        }
-      ],
-      "id": "pbc_2301922722",
-      "indexes": [],
-      "listRule": "@request.auth.id != \"\" && userId = @request.auth.id",
-      "name": "notifications",
-      "system": false,
-      "type": "base",
-      "updateRule": "@request.auth.id != \"\" && userId = @request.auth.id",
-      "viewRule": "@request.auth.id != \"\" && userId = @request.auth.id"
-    },
-    {
-      "createRule": "@request.auth.id != \"\"",
-      "deleteRule": "@request.auth.id != \"\"",
+      "createRule": "@request.auth.id != \"\" && @request.body.createdBy = @request.auth.id",
+      "deleteRule": "@request.auth.id != \"\" && createdBy = @request.auth.id",
       "fields": [
         {
           "autogeneratePattern": "[a-z0-9]{15}",
@@ -1280,16 +1251,32 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "_pb_users_auth_",
+          "help": "",
+          "hidden": false,
+          "id": "relation3091827465",
+          "maxSelect": 1,
+          "minSelect": 0,
+          "name": "createdBy",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "relation"
         }
       ],
       "id": "pbc_2820501121",
-      "indexes": [],
-      "listRule": "@request.auth.id != \"\"",
+      "indexes": [
+        "CREATE INDEX `idx_share_links_target` ON `share_links` (`target_id`, `link_type`)"
+      ],
+      "listRule": "@request.auth.id != \"\" && createdBy = @request.auth.id",
       "name": "share_links",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\"",
-      "viewRule": "@request.auth.id != \"\""
+      "updateRule": "@request.auth.id != \"\" && createdBy = @request.auth.id",
+      "viewRule": "@request.auth.id != \"\" && createdBy = @request.auth.id"
     },
     {
       "createRule": "@request.auth.id != \"\"",
@@ -1402,11 +1389,32 @@ migrate((app) => {
           "required": false,
           "system": false,
           "type": "json"
+        },
+        {
+          "hidden": false,
+          "id": "autodate2990389176",
+          "name": "created",
+          "onCreate": true,
+          "onUpdate": false,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        },
+        {
+          "hidden": false,
+          "id": "autodate3332085495",
+          "name": "updated",
+          "onCreate": true,
+          "onUpdate": true,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
         }
       ],
       "id": "pbc_3146854971",
       "indexes": [
-        "CREATE UNIQUE INDEX `idx_ingredients_uuid` ON `ingredients` (`ref`)"
+        "CREATE UNIQUE INDEX `idx_ingredients_uuid` ON `ingredients` (`ref`)",
+        "CREATE INDEX `idx_ingredients_updated` ON `ingredients` (`updated`)"
       ],
       "listRule": "",
       "name": "ingredients",
@@ -1463,10 +1471,32 @@ migrate((app) => {
             "category",
             "equipment_tag"
           ]
+        },
+        {
+          "hidden": false,
+          "id": "autodate2990389176",
+          "name": "created",
+          "onCreate": true,
+          "onUpdate": false,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        },
+        {
+          "hidden": false,
+          "id": "autodate3332085495",
+          "name": "updated",
+          "onCreate": true,
+          "onUpdate": true,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
         }
       ],
       "id": "pbc_3292755704",
-      "indexes": [],
+      "indexes": [
+        "CREATE INDEX `idx_categories_updated` ON `categories` (`updated`)"
+      ],
       "listRule": "",
       "name": "categories",
       "system": false,
@@ -1475,7 +1505,7 @@ migrate((app) => {
       "viewRule": ""
     },
     {
-      "createRule": "@request.auth.id != \"\"",
+      "createRule": "@request.auth.id != \"\" && @request.body.createdBy = @request.auth.id",
       "deleteRule": "@request.auth.id != \"\" && @request.auth.id = createdBy",
       "fields": [
         {
@@ -1875,19 +1905,70 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "pbc_1687431684",
+          "help": "",
+          "hidden": false,
+          "id": "relation1795100001",
+          "maxSelect": 999,
+          "minSelect": 0,
+          "name": "eventIds",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "select1795100002",
+          "maxSelect": 1,
+          "name": "forkReason",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "select",
+          "values": [
+            "corriger",
+            "adapter"
+          ]
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "select1795300001",
+          "maxSelect": 7,
+          "name": "forkSubReasons",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "select",
+          "values": [
+            "economique",
+            "simple",
+            "gourmande",
+            "quantites",
+            "temps",
+            "etape",
+            "autre"
+          ]
         }
       ],
       "id": "pbc_842702175",
-      "indexes": [],
+      "indexes": [
+        "CREATE INDEX `idx_recipes_updated` ON `recipes` (`updated`)"
+      ],
       "listRule": "",
       "name": "recipes",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\" && (@request.auth.id = createdBy || permissionWrite ?= @request.auth.id)",
+      "updateRule": "@request.auth.id != \"\" && (@request.auth.id = createdBy || permissionWrite ~ @request.auth.id || eventIds.guestUsers ?~ @request.auth.id || eventIds.teams.members ?~ @request.auth.id) && (@request.auth.id = createdBy || (@request.body.createdBy:changed = false && @request.body.permissionWrite:changed = false && @request.body.eventIds:changed = false))",
       "viewRule": ""
     },
     {
-      "createRule": "@request.auth.id != \"\"",
+      "createRule": "@request.auth.id != \"\" && @request.body.createdBy = @request.auth.id",
       "deleteRule": "@request.auth.id != \"\" && createdBy = @request.auth.id",
       "fields": [
         {
@@ -1994,17 +2075,6 @@ migrate((app) => {
           "type": "relation"
         },
         {
-          "help": "",
-          "hidden": false,
-          "id": "json3572209388",
-          "maxSize": 0,
-          "name": "guestEmails",
-          "presentable": false,
-          "required": false,
-          "system": false,
-          "type": "json"
-        },
-        {
           "cascadeDelete": false,
           "collectionId": "_pb_users_auth_",
           "help": "",
@@ -2030,7 +2100,6 @@ migrate((app) => {
           "type": "select",
           "values": [
             "archive",
-            "locked",
             "proposition",
             "confirmed",
             "canceled"
@@ -2093,20 +2162,50 @@ migrate((app) => {
           "required": false,
           "system": false,
           "type": "relation"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text6104938275",
+          "max": 0,
+          "min": 0,
+          "name": "description",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": false,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number4209183756",
+          "max": null,
+          "min": null,
+          "name": "minContrib",
+          "onlyInt": false,
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "number"
         }
       ],
       "id": "pbc_1687431684",
-      "indexes": [],
-      "listRule": "@request.auth.id != \"\" && (teams.members ~ @request.auth.id || guestUsers ~ @request.auth.id)",
+      "indexes": [
+        "CREATE INDEX `idx_events_updated` ON `events` (`updated`)"
+      ],
+      "listRule": "@request.auth.id != \"\" && (teams.members ?~ @request.auth.id || guestUsers ~ @request.auth.id || createdBy = @request.auth.id)",
       "name": "events",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\" && (teams.members ~ @request.auth.id || guestUsers ~ @request.auth.id || createdBy = @request.auth.id)",
-      "viewRule": "@request.auth.id != \"\" && (teams.members ~ @request.auth.id || guestUsers ~ @request.auth.id)"
+      "updateRule": "@request.auth.id != \"\" && (teams.members ?~ @request.auth.id || guestUsers ~ @request.auth.id || createdBy = @request.auth.id)",
+      "viewRule": "@request.auth.id != \"\" && (teams.members ?~ @request.auth.id || guestUsers ~ @request.auth.id || createdBy = @request.auth.id)"
     },
     {
-      "createRule": "@request.auth.id != \"\"",
-      "deleteRule": "@request.auth.id != \"\" && createdBy = @request.auth.id",
+      "createRule": "@request.auth.id != \"\" && (@request.body.teamId.members ~ @request.auth.id || @request.body.ownerUser = @request.auth.id) && @request.body.createdBy = @request.auth.id",
+      "deleteRule": "@request.auth.id != \"\" && (createdBy = @request.auth.id || teamId.members ~ @request.auth.id)",
       "fields": [
         {
           "autogeneratePattern": "[a-z0-9]{15}",
@@ -2201,22 +2300,6 @@ migrate((app) => {
           "required": false,
           "system": false,
           "type": "relation"
-        },
-        {
-          "help": "",
-          "hidden": false,
-          "id": "select2063623452",
-          "maxSelect": 1,
-          "name": "status",
-          "presentable": false,
-          "required": false,
-          "system": false,
-          "type": "select",
-          "values": [
-            "ok",
-            "lost",
-            "torepair"
-          ]
         },
         {
           "help": "",
@@ -2327,10 +2410,25 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number1031184101",
+          "max": null,
+          "min": 0,
+          "name": "repairQuantity",
+          "onlyInt": true,
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "number"
         }
       ],
       "id": "pbc_1486678152",
-      "indexes": [],
+      "indexes": [
+        "CREATE INDEX `idx_materiel_updated` ON `materiel` (`updated`)"
+      ],
       "listRule": "@request.auth.id != \"\" && (ownerUser = @request.auth.id || teamId.members ~ @request.auth.id)",
       "name": "materiel",
       "system": false,
@@ -2339,8 +2437,8 @@ migrate((app) => {
       "viewRule": "@request.auth.id != \"\" && (ownerUser = @request.auth.id || teamId.members ~ @request.auth.id)"
     },
     {
-      "createRule": "@request.auth.id != \"\"",
-      "deleteRule": "@request.auth.id != \"\" && createdBy = @request.auth.id",
+      "createRule": "@request.auth.id != \"\" && (@request.body.responsibleId = @request.auth.id || @request.body.ownerId.members ~ @request.auth.id)",
+      "deleteRule": "@request.auth.id != \"\" && (createdBy = @request.auth.id || ownerId.members ~ @request.auth.id)",
       "fields": [
         {
           "autogeneratePattern": "[a-z0-9]{15}",
@@ -2600,10 +2698,24 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "date1794400001",
+          "max": "",
+          "min": "",
+          "name": "expectedReturnDate",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "date"
         }
       ],
       "id": "pbc_2361424212",
-      "indexes": [],
+      "indexes": [
+        "CREATE INDEX `idx_materiel_loan_updated` ON `materiel_loan` (`updated`)"
+      ],
       "listRule": "@request.auth.id != \"\" && (borrowerUser = @request.auth.id || ownerId.members ~ @request.auth.id)",
       "name": "materiel_loan",
       "system": false,
@@ -2612,8 +2724,8 @@ migrate((app) => {
       "viewRule": "@request.auth.id != \"\" && (borrowerUser = @request.auth.id || ownerId.members ~ @request.auth.id)"
     },
     {
-      "createRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "deleteRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "createRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "deleteRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "fields": [
         {
           "autogeneratePattern": "[a-z0-9]{15}",
@@ -2776,20 +2888,6 @@ migrate((app) => {
           "type": "text"
         },
         {
-          "cascadeDelete": false,
-          "collectionId": "pbc_1486678152",
-          "help": "",
-          "hidden": false,
-          "id": "relation3822674676",
-          "maxSelect": 1,
-          "minSelect": 0,
-          "name": "sourceMaterielId",
-          "presentable": false,
-          "required": false,
-          "system": false,
-          "type": "relation"
-        },
-        {
           "autogeneratePattern": "",
           "help": "",
           "hidden": false,
@@ -2834,20 +2932,6 @@ migrate((app) => {
           "type": "text"
         },
         {
-          "cascadeDelete": false,
-          "collectionId": "pbc_2361424212",
-          "help": "",
-          "hidden": false,
-          "id": "relation2132912479",
-          "maxSelect": 1,
-          "minSelect": 0,
-          "name": "loanId",
-          "presentable": false,
-          "required": false,
-          "system": false,
-          "type": "relation"
-        },
-        {
           "hidden": false,
           "id": "autodate2990389176",
           "name": "created",
@@ -2866,20 +2950,52 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text2104196813",
+          "max": 0,
+          "min": 0,
+          "name": "sourceMaterielId",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": false,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text1946075832",
+          "max": 0,
+          "min": 0,
+          "name": "loanId",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": false,
+          "system": false,
+          "type": "text"
         }
       ],
       "id": "pbc_2044013782",
-      "indexes": [],
-      "listRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "indexes": [
+        "CREATE INDEX `idx_event_materiel_eventId_updated` ON `event_materiel` (`eventId`, `updated`)"
+      ],
+      "listRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "name": "event_materiel",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "viewRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)"
+      "updateRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "viewRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)"
     },
     {
-      "createRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "deleteRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "createRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "deleteRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "fields": [
         {
           "autogeneratePattern": "[a-z0-9]{15}",
@@ -2928,18 +3044,6 @@ migrate((app) => {
         {
           "help": "",
           "hidden": false,
-          "id": "date1707115695",
-          "max": "",
-          "min": "",
-          "name": "taskOn",
-          "presentable": false,
-          "required": false,
-          "system": false,
-          "type": "date"
-        },
-        {
-          "help": "",
-          "hidden": false,
           "id": "select1655102503",
           "maxSelect": 1,
           "name": "priority",
@@ -2977,7 +3081,7 @@ migrate((app) => {
           "help": "",
           "hidden": false,
           "id": "relation1535054327",
-          "maxSelect": 1,
+          "maxSelect": 99,
           "minSelect": 0,
           "name": "assignedTo",
           "presentable": false,
@@ -3054,30 +3158,46 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "select1707115695",
+          "maxSelect": 1,
+          "name": "taskOn",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "select",
+          "values": [
+            "beforeEvent",
+            "onEvent",
+            "afterEvent"
+          ]
         }
       ],
       "id": "pbc_2087251981",
       "indexes": [],
-      "listRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "listRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "name": "event_todos",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "viewRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)"
+      "updateRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "viewRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)"
     },
     {
-      "createRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "deleteRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "createRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "deleteRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "fields": [
         {
           "autogeneratePattern": "[a-z0-9]{15}",
           "help": "",
           "hidden": false,
           "id": "text3208210256",
-          "max": 15,
-          "min": 15,
+          "max": 76,
+          "min": 11,
           "name": "id",
-          "pattern": "^[a-z0-9]+$",
+          "pattern": "^[a-z0-9_-]+$",
           "presentable": false,
           "primaryKey": true,
           "required": true,
@@ -3118,13 +3238,13 @@ migrate((app) => {
           "help": "",
           "hidden": false,
           "id": "text1398119645",
-          "max": 0,
+          "max": 60,
           "min": 0,
           "name": "productName",
           "pattern": "",
           "presentable": false,
           "primaryKey": false,
-          "required": false,
+          "required": true,
           "system": false,
           "type": "text"
         },
@@ -3362,17 +3482,20 @@ migrate((app) => {
         }
       ],
       "id": "pbc_4092854851",
-      "indexes": [],
-      "listRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "indexes": [
+        "CREATE INDEX `idx_products_eventId_updated` ON `products` (`eventId`, `updated`)",
+        "CREATE UNIQUE INDEX `idx_products_event_name_unique` ON `products` (`eventId`, `productName`)"
+      ],
+      "listRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "name": "products",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "viewRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)"
+      "updateRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "viewRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)"
     },
     {
-      "createRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "deleteRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "createRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "deleteRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "fields": [
         {
           "autogeneratePattern": "[a-z0-9]{15}",
@@ -3612,17 +3735,19 @@ migrate((app) => {
         }
       ],
       "id": "pbc_3461338982",
-      "indexes": [],
-      "listRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "indexes": [
+        "CREATE INDEX `idx_purchases_eventId_updated` ON `purchases` (`eventId`, `updated`)"
+      ],
+      "listRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "name": "purchases",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "viewRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)"
+      "updateRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "viewRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)"
     },
     {
-      "createRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "deleteRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "createRule": "@request.auth.id != \"\" && (@request.body.teamId.members ~ @request.auth.id || eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "deleteRule": "@request.auth.id != \"\" && (teamId.members ~ @request.auth.id || eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "fields": [
         {
           "autogeneratePattern": "[a-z0-9]{15}",
@@ -3687,7 +3812,7 @@ migrate((app) => {
           "help": "",
           "hidden": false,
           "id": "text4274335913",
-          "max": 0,
+          "max": 10000,
           "min": 0,
           "name": "content",
           "pattern": "",
@@ -3731,16 +3856,909 @@ migrate((app) => {
           "presentable": false,
           "system": false,
           "type": "autodate"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "json4321650987",
+          "maxSize": 0,
+          "name": "tags",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "json"
         }
       ],
       "id": "pbc_115466480",
-      "indexes": [],
-      "listRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
+      "indexes": [
+        "CREATE INDEX `idx_teamdocs_updated` ON `teamdocs` (`updated`)"
+      ],
+      "listRule": "@request.auth.id != \"\" && (teamId.members ~ @request.auth.id || eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
       "name": "teamdocs",
       "system": false,
       "type": "base",
-      "updateRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)",
-      "viewRule": "@request.auth.id != \"\" && (eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id)"
+      "updateRule": "@request.auth.id != \"\" && (teamId.members ~ @request.auth.id || eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)",
+      "viewRule": "@request.auth.id != \"\" && (teamId.members ~ @request.auth.id || eventId.teams.members ~ @request.auth.id || eventId.guestUsers ~ @request.auth.id || eventId.createdBy = @request.auth.id)"
+    },
+    {
+      "createRule": null,
+      "deleteRule": null,
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "help": "",
+          "hidden": false,
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "presentable": false,
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text3392714195",
+          "max": 0,
+          "min": 0,
+          "name": "targetCollection",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text962958965",
+          "max": 0,
+          "min": 0,
+          "name": "targetId",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "_pb_users_auth_",
+          "help": "",
+          "hidden": false,
+          "id": "relation344172009",
+          "maxSelect": 999,
+          "minSelect": 0,
+          "name": "users",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "pbc_1568971955",
+          "help": "",
+          "hidden": false,
+          "id": "relation2529305176",
+          "maxSelect": 999,
+          "minSelect": 0,
+          "name": "teams",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "pbc_1687431684",
+          "help": "",
+          "hidden": false,
+          "id": "relation1001261735",
+          "maxSelect": 1,
+          "minSelect": 0,
+          "name": "event",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "bool2898475629",
+          "name": "publicData",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "bool"
+        },
+        {
+          "hidden": false,
+          "id": "autodate2990389176",
+          "name": "created",
+          "onCreate": true,
+          "onUpdate": false,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        },
+        {
+          "hidden": false,
+          "id": "autodate3332085495",
+          "name": "updated",
+          "onCreate": true,
+          "onUpdate": true,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        }
+      ],
+      "id": "pbc_873209869",
+      "indexes": [
+        "CREATE INDEX idx_deletions_target ON deletions (targetCollection, targetId)",
+        "CREATE INDEX idx_deletions_created ON deletions (created)"
+      ],
+      "listRule": "@request.auth.id != \"\" && (users ~ @request.auth.id || (event != \"\" && (event.teams.members ~ @request.auth.id || event.guestUsers ~ @request.auth.id || event.createdBy = @request.auth.id)) || teams.members ~ @request.auth.id || publicData = true)",
+      "name": "deletions",
+      "system": false,
+      "type": "base",
+      "updateRule": null,
+      "viewRule": "@request.auth.id != \"\" && (users ~ @request.auth.id || (event != \"\" && (event.teams.members ~ @request.auth.id || event.guestUsers ~ @request.auth.id || event.createdBy = @request.auth.id)) || teams.members ~ @request.auth.id || publicData = true)"
+    },
+    {
+      "createRule": "@request.auth.id != \"\" && @request.body.createdBy = @request.auth.id && (@request.body.rating > 0 || @request.body.comment != \"\")",
+      "deleteRule": "@request.auth.id != \"\" && (createdBy = @request.auth.id || recipe.createdBy = @request.auth.id)",
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "help": "",
+          "hidden": false,
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "presentable": false,
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "_pb_users_auth_",
+          "help": "",
+          "hidden": false,
+          "id": "relation7301452802",
+          "maxSelect": 1,
+          "minSelect": 0,
+          "name": "createdBy",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "cascadeDelete": true,
+          "collectionId": "pbc_842702175",
+          "help": "",
+          "hidden": false,
+          "id": "relation7301452801",
+          "maxSelect": 1,
+          "minSelect": 1,
+          "name": "recipe",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text7301452803",
+          "max": 255,
+          "min": 0,
+          "name": "authorName",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": false,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number7301452804",
+          "max": 5,
+          "min": 0,
+          "name": "rating",
+          "onlyInt": true,
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text7301452805",
+          "max": 2000,
+          "min": 0,
+          "name": "comment",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": false,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "hidden": false,
+          "id": "autodate7301452806",
+          "name": "created",
+          "onCreate": true,
+          "onUpdate": false,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        },
+        {
+          "hidden": false,
+          "id": "autodate7301452807",
+          "name": "updated",
+          "onCreate": true,
+          "onUpdate": true,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        }
+      ],
+      "id": "pbc_41914584",
+      "indexes": [
+        "CREATE INDEX idx_recipe_reviews_recipe_created ON recipe_reviews (recipe, created)",
+        "CREATE INDEX idx_recipe_reviews_created ON recipe_reviews (created)",
+        "CREATE UNIQUE INDEX `idx_recipe_reviews_recipe_createdBy` ON `recipe_reviews` (`recipe`, `createdBy`) WHERE `createdBy` != ''"
+      ],
+      "listRule": "@request.auth.id != \"\" || recipe.draft != true",
+      "name": "recipe_reviews",
+      "system": false,
+      "type": "base",
+      "updateRule": "@request.auth.id != \"\" && createdBy = @request.auth.id",
+      "viewRule": "@request.auth.id != \"\" || recipe.draft != true"
+    },
+    {
+      "createRule": null,
+      "deleteRule": null,
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "help": "",
+          "hidden": false,
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "presentable": false,
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "cascadeDelete": true,
+          "collectionId": "pbc_842702175",
+          "help": "",
+          "hidden": false,
+          "id": "relation7301452811",
+          "maxSelect": 1,
+          "minSelect": 1,
+          "name": "recipe",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number7301452812",
+          "max": null,
+          "min": 0,
+          "name": "ratingSum",
+          "onlyInt": true,
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number7301452813",
+          "max": null,
+          "min": 0,
+          "name": "ratingCount",
+          "onlyInt": true,
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number7301452814",
+          "max": null,
+          "min": 0,
+          "name": "reviewCount",
+          "onlyInt": true,
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "hidden": false,
+          "id": "autodate7301452815",
+          "name": "created",
+          "onCreate": true,
+          "onUpdate": false,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        },
+        {
+          "hidden": false,
+          "id": "autodate7301452816",
+          "name": "updated",
+          "onCreate": true,
+          "onUpdate": true,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        }
+      ],
+      "id": "pbc_382531507",
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_recipe_stats_recipe ON recipe_stats (recipe)"
+      ],
+      "listRule": "",
+      "name": "recipe_stats",
+      "system": false,
+      "type": "base",
+      "updateRule": null,
+      "viewRule": ""
+    },
+    {
+      "createRule": null,
+      "deleteRule": null,
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "help": "",
+          "hidden": false,
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "presentable": false,
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "cascadeDelete": true,
+          "collectionId": "pbc_842702175",
+          "help": "",
+          "hidden": false,
+          "id": "relation1795100011",
+          "maxSelect": 1,
+          "minSelect": 1,
+          "name": "recipeId",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "_pb_users_auth_",
+          "help": "",
+          "hidden": false,
+          "id": "relation1795100012",
+          "maxSelect": 1,
+          "minSelect": 0,
+          "name": "userId",
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "relation"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "json1795100013",
+          "maxSize": 2000000,
+          "name": "snapshot",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "json"
+        },
+        {
+          "hidden": false,
+          "id": "autodate1795100014",
+          "name": "created",
+          "onCreate": true,
+          "onUpdate": false,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        }
+      ],
+      "id": "pbc_2149561062",
+      "indexes": [
+        "CREATE INDEX idx_recipe_revisions_recipeId_created ON recipe_revisions (recipeId, created)"
+      ],
+      "listRule": "@request.auth.id != \"\"",
+      "name": "recipe_revisions",
+      "system": false,
+      "type": "base",
+      "updateRule": null,
+      "viewRule": "@request.auth.id != \"\""
+    },
+    {
+      "createRule": null,
+      "deleteRule": null,
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "help": "",
+          "hidden": false,
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "presentable": false,
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text342834851",
+          "max": 0,
+          "min": 0,
+          "name": "ref",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text1400097126",
+          "max": 2,
+          "min": 0,
+          "name": "country",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text1767278655",
+          "max": 3,
+          "min": 0,
+          "name": "currency",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "select2092043024",
+          "maxSelect": 1,
+          "name": "quality",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "select",
+          "values": [
+            "conventional",
+            "organic"
+          ]
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "select2234088071",
+          "maxSelect": 1,
+          "name": "pricePer",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "select",
+          "values": [
+            "kg",
+            "l",
+            "unit"
+          ]
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number1909769048",
+          "max": null,
+          "min": null,
+          "name": "median",
+          "onlyInt": false,
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number1261733468",
+          "max": null,
+          "min": null,
+          "name": "p10",
+          "onlyInt": false,
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number2213350484",
+          "max": null,
+          "min": null,
+          "name": "p90",
+          "onlyInt": false,
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number2768976176",
+          "max": null,
+          "min": null,
+          "name": "sampleCount",
+          "onlyInt": true,
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number2497001948",
+          "max": null,
+          "min": null,
+          "name": "productCount",
+          "onlyInt": true,
+          "presentable": false,
+          "required": false,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "number4219778483",
+          "max": null,
+          "min": null,
+          "name": "storeCount",
+          "onlyInt": true,
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "number"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text1578109838",
+          "max": 0,
+          "min": 0,
+          "name": "periodFrom",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text3983930493",
+          "max": 0,
+          "min": 0,
+          "name": "periodTo",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "select158830993",
+          "maxSelect": 1,
+          "name": "confidence",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "select",
+          "values": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text1602912115",
+          "max": 0,
+          "min": 0,
+          "name": "source",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text3747586322",
+          "max": 0,
+          "min": 0,
+          "name": "sourceRef",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text2696654055",
+          "max": 0,
+          "min": 0,
+          "name": "snapshotDate",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text1469549024",
+          "max": 0,
+          "min": 0,
+          "name": "computedAt",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text3303934062",
+          "max": 0,
+          "min": 0,
+          "name": "protocolVersion",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "hidden": false,
+          "id": "autodate2990389176",
+          "name": "created",
+          "onCreate": true,
+          "onUpdate": false,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        },
+        {
+          "hidden": false,
+          "id": "autodate3332085495",
+          "name": "updated",
+          "onCreate": true,
+          "onUpdate": true,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        }
+      ],
+      "id": "pbc_2508043529",
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_ingredient_prices_ref_country_quality` ON `ingredient_prices` (`ref`, `country`, `quality`)",
+        "CREATE INDEX `idx_ingredient_prices_country` ON `ingredient_prices` (`country`)"
+      ],
+      "listRule": "",
+      "name": "ingredient_prices",
+      "system": false,
+      "type": "base",
+      "updateRule": null,
+      "viewRule": ""
+    },
+    {
+      "createRule": null,
+      "deleteRule": null,
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "help": "",
+          "hidden": false,
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "presentable": false,
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "autogeneratePattern": "",
+          "help": "",
+          "hidden": false,
+          "id": "text342834851",
+          "max": 0,
+          "min": 0,
+          "name": "ref",
+          "pattern": "",
+          "presentable": false,
+          "primaryKey": false,
+          "required": true,
+          "system": false,
+          "type": "text"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "json984042726",
+          "maxSize": 0,
+          "name": "values",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "json"
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "select1602912115",
+          "maxSelect": 1,
+          "name": "source",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "select",
+          "values": [
+            "ciqual",
+            "off",
+            "label",
+            "manual"
+          ]
+        },
+        {
+          "help": "",
+          "hidden": false,
+          "id": "select158830993",
+          "maxSelect": 1,
+          "name": "confidence",
+          "presentable": false,
+          "required": true,
+          "system": false,
+          "type": "select",
+          "values": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        {
+          "hidden": false,
+          "id": "autodate2990389176",
+          "name": "created",
+          "onCreate": true,
+          "onUpdate": false,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        },
+        {
+          "hidden": false,
+          "id": "autodate3332085495",
+          "name": "updated",
+          "onCreate": true,
+          "onUpdate": true,
+          "presentable": false,
+          "system": false,
+          "type": "autodate"
+        }
+      ],
+      "id": "pbc_2963019678",
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_ingredient_nutrition_ref` ON `ingredient_nutrition` (`ref`)"
+      ],
+      "listRule": "",
+      "name": "ingredient_nutrition",
+      "system": false,
+      "type": "base",
+      "updateRule": null,
+      "viewRule": ""
     }
   ];
 

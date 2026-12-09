@@ -23,7 +23,7 @@ rendre l'accès en un geste, sans dépendre d'un lookup pré-authentification.
 ## Portes d'authentification
 
 `passwordAuth` et `otp` sont **activés ensemble** sur la collection `users`
-(`pocketbase/pb_migrations/1791277647_collections_snapshot.js`). Le mot de passe
+(snapshot `pocketbase/pb_migrations/`). Le mot de passe
 reste disponible pour tous ; le code OTP est une seconde porte permanente, pas
 un remplacement.
 

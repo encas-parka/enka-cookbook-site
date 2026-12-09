@@ -376,9 +376,9 @@ doit pas traiter ces ids comme une corruption.
 
 ### `event_materiel.sourceMaterielId` et `loanId`
 
-Passés de relation à texte par la migration
-[`1793729545_event_materiel_weak_refs.js`](../pocketbase/pb_migrations/1793729545_event_materiel_weak_refs.js)
-(valeurs conservées : les ids PB de `materiel` et `materiel_loan`). Ces ids ne
+Passés de relation à texte par le durcissement des références faibles
+(valeurs conservées : les ids PB de `materiel` et `materiel_loan` — voir
+[ADR 0010](adr/0010-weak-references-and-relations.md)). Ces ids ne
 servent qu'au client : clé d'appariement de `EventMaterielStore.syncFromLoan` et
 filtre de `#removeItemsAndUpdateLoans`. Supprimer un matériel ou un prêt ne dépend
 plus des projections passées (le hook de suppression du matériel n'a plus de

@@ -45,7 +45,7 @@ appertisé), `method` (exact, alias, approx), `sourceId` et la note de décision
 restent dans `curation.tsv`, jamais en base : ce sont des traces d'atelier, pas
 des données d'affichage.
 
-Migration : `1795500000_create_ingredient_nutrition.js`.
+Schéma : collection `ingredient_nutrition` du snapshot `pb_migrations/`.
 
 ## Sémantique des valeurs
 

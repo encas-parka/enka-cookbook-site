@@ -26,9 +26,8 @@ les avis, les notes et l'historique des recettes dans
 18 collections applicatives (+ `users` built-in), plus `ingredient_prices`
 et `ingredient_nutrition` (hors sync). Modèle d'accès dominant : règles OR
 `teams.members ~` / `guestUsers ~` / `createdBy =` (le `~` sur relation
-multi se traduit en LIKE sur JSON — non indexable, mesuré : voir
-`1791333000_query_indexes.js`). Index requêtes posés par cette même
-migration (delta sync `updated`, composites `(eventId, updated)`,
+multi se traduit en LIKE sur JSON — non indexable). Index de requête posés
+par le snapshot (delta sync `updated`, composites `(eventId, updated)`,
 `share_links (target_id, link_type)`).
 
 | Collection         | Sync app                       | Règles (résumé)                                                                                                                                                                  |
@@ -56,10 +55,10 @@ migration (delta sync `updated`, composites `(eventId, updated)`,
 
 ## Modèle de règles API
 
-Les règles sont écrites **exclusivement** par les migrations de
-`pocketbase/pb_migrations/`, rejouées dans l'ordre chronologique : c'est la
-source de vérité. La table ci-dessus résume ; cette section donne le modèle et
-les prédicats par famille.
+Les règles sont écrites **exclusivement** par la migration de
+`pocketbase/pb_migrations/`, appliquée au boot : c'est la source de vérité. La
+table ci-dessus résume ; cette section donne le modèle et les prédicats par
+famille.
 
 ### Principes
 
@@ -75,8 +74,8 @@ les prédicats par famille.
   `responsibleId` selon la collection).
 - **Aucun champ d'emails dénormalisé** : la visibilité invité est une relation
   (`events.guestUsers`), l'état RSVP un json (`events.contributors`, non
-  traversable par le moteur de règles). `guestEmails` est supprimé par
-  `1792600000_events_drop_guest_emails.js` ; il n'y a pas de `joinToken` :
+  traversable par le moteur de règles). Il n'y a pas de `guestEmails` ni de
+  `joinToken` :
   le partage est un record `share_links` dont l'`id` sert de token.
 
 ### Règles par famille
@@ -91,9 +90,9 @@ les prédicats par famille.
 - **`teamdocs`** — 5 règles = `teamId.members ~ auth` OU prédicat participant
   via `eventId` ; le `create` évalue la clause team sur `@request.body.teamId`
   (le record n'existe pas encore).
-  **Contenu** : `content` est limité à **10 000 points de code** (runes) par
-  `1795600000_teamdocs_content_max_10000.js` — le snapshot le laissait à
-  `max: 0`, que PocketBase 0.41 interprète comme le défaut de 5 000. Le client
+  **Contenu** : `content` est limité à **10 000 points de code** (runes) — le
+  schéma par défaut le laisse à `max: 0`, que PocketBase 0.41 interprète comme
+  le défaut de 5 000. Le client
   applique la même limite (`TEAMDOC_CONTENT_MAX_LENGTH` dans
   `$lib/utils/teamdocs.ts`) et compte en points de code, car `String.length`
   compte les unités UTF-16 (un emoji vaut 2) là où le serveur en compte 1.
@@ -133,34 +132,35 @@ ownerId.members ~ auth`.
   `publicData`) ; `create`/`update`/`delete` = `null` (hooks serveur
   uniquement).
 
-### Migrations qui font foi
+### Le snapshot fait foi
 
-| Migration                                             | Effet sur les règles                                                                                                                                                          |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `1791277647_collections_snapshot.js`                  | État initial : collections, champs et règles de base                                                                                                                          |
-| `1791278800_rules_api_hardening.js`                   | `events` list/view participant ; `recipes` `permissionWrite` ; `share_links` strictement `createdBy` ; create `userId`/`responsibleId`/`ownerUser`                            |
-| `1791280500_teamdocs_team_scoped_rules.js`            | `teamdocs` : accès par `teamId.members`                                                                                                                                       |
-| `1791304200_create_identity_guards.js`                | Create `createdBy = auth` (events, recipes, teams, materiel)                                                                                                                  |
-| `1791400000_locks_takeover_rule.js`                   | `locks` update : reprise d'un lock libéré ou expiré                                                                                                                           |
-| `1791500000_teams_roles_and_materiel_delete_rules.js` | Delete `materiel`/`materiel_loan` : créateur ou équipe                                                                                                                        |
-| `1791700000_products_purchases_creator_rules.js`      | Enfants : clause `eventId.createdBy` sur les 5 règles                                                                                                                         |
-| `1791800000_event_materiel_creator_rules.js`          | Idem pour `event_materiel`                                                                                                                                                    |
-| `1791900000_teamdocs_creator_rules.js`                | `teamdocs` : clause `eventId.createdBy`                                                                                                                                       |
-| `1792600000_events_drop_guest_emails.js`              | Suppression du champ `guestEmails`                                                                                                                                            |
-| `1793700000_event_todos_canon_and_taskon.js`          | `event_todos` : canon des enfants (clause créateur incluse)                                                                                                                   |
-| `1793930000_teams_owners.js`                          | `teams` : autorité `owners`, champs `createdBy`/`roles` supprimés                                                                                                             |
-| `1794600000_recipe_reviews_stats.js`                  | Collections `recipe_reviews`/`recipe_stats` ; champs users `notifyRecipeReviews`/`recipeReviewsNotifiedAt`                                                                    |
-| `1794778075_deleted_notifications.js`                 | Suppression de la collection `notifications`                                                                                                                                  |
-| `1795000000_recipe_reviews_createdby_optional.js`     | `recipe_reviews.createdBy` optionnel ; index unique `(recipe, createdBy)` partiel (`WHERE createdBy != ''`), ADR 0014                                                         |
-| `1795100000_recipes_event_sharing_revisions.js`       | `recipes` : `eventIds`/`forkReason`/`forkNote`, updateRule ouverte aux participants d'events liés ; `events` : `teams.members ?~` ; collection `recipe_revisions` (hors sync) |
-| `1795600000_teamdocs_content_max_10000.js`            | `teamdocs.content` : max 10 000 points de code (sinon défaut PocketBase 5 000)                                                                                                |
-| `1795700000_users_password_reset_required.js`         | `users` : champ `passwordResetRequired` (booléen, défaut faux, non masqué)                                                                                                    |
-| `1795700100_users_auth_templates.js`                  | `users` : templates reset/verify vers la SPA, OTP français 180 s sans lien                                                                                                    |
+`1796832300_collections_snapshot.js` porte l'état complet du schéma — champs,
+règles, index, options d'auth et templates email — et s'applique au premier boot
+d'une base neuve. Les migrations antérieures ont été aplaties le 09-12-2026,
+avant le cutover ; leur chronologie et le détail de chaque durcissement restent
+lisibles dans l'historique git (`git log -p -- pocketbase/pb_migrations`). Les
+arbitrages qu'elles portent vivent dans les ADR : RSVP client
+([ADR 0002](adr/0002-client-side-rsvp.md)), suppressions
+([ADR 0006](adr/0006-delete-semantics-tombstones.md)), avis et notes
+([ADR 0013](adr/0013-recipe-reviews.md)), suppression de compte
+([ADR 0014](adr/0014-suppression-de-compte.md)), prix
+([ADR 0019](adr/0019-prix-estimation-graduee.md),
+[ADR 0020](adr/0020-prix-donnees-separees-publiques.md)).
+
+Une base de dev existante se resynchronise en deux gestes :
+
+```bash
+./pocketbase/pocketbase migrate history-sync --dir=pocketbase/pb_data \
+  --migrationsDir=pocketbase/pb_migrations
+```
+
+puis un boot normal (le snapshot s'applique en mode *extend* : il ajoute et met
+à jour, ne supprime rien, conserve les ids et les données).
 
 ### Notes de lecture
 
 - `~` sur une relation multi se traduit en LIKE sur le JSON : non indexable.
-  Mesures et index de requête dans `1791333000_query_indexes.js`.
+  Index de requête : voir la vue d'ensemble et le snapshot.
 - L'opérateur `?=` est cassé dans ce projet : les règles utilisent `~`.
 - Un update/delete refusé par une règle répond **404** (leak-protection).
   Côté client : un `update` re-fetch (`getOne`) pour trancher — record resté
@@ -173,8 +173,8 @@ ownerId.members ~ auth`.
 
 ## Collection `teams` — autorité `owners`
 
-Depuis la migration `1793930000_teams_owners.js`, l'autorité d'équipe est
-portée par la relation `owners` (users, multi, `maxSelect: 999`) :
+Depuis le durcissement des rôles, l'autorité d'équipe est portée par la
+relation `owners` (users, multi, `maxSelect: 999`) :
 
 | Règle    | Valeur                                                                                                          |
 | -------- | --------------------------------------------------------------------------------------------------------------- |
@@ -222,7 +222,7 @@ Une ligne par `ref` × `country` × `quality`, index unique
 [`scripts_dev/prices/build.ts`](../scripts_dev/prices/build.ts) depuis les
 dumps Open Prices, poussée par
 [`import.ts`](../scripts_dev/prices/import.ts) (idempotent : une seconde passe
-n'écrit rien). Migration : `1795400000_create_ingredient_prices.js`.
+n'écrit rien). Schéma : collection `ingredient_prices` du snapshot.
 L'import filtre le seed sur le catalogue `ingredients` et ne purge que les
 refs mortes (voir [`doc_migrationPb.md`](../scripts_dev/doc_migrationPb.md),
 phase E).
@@ -251,7 +251,7 @@ Contrat de données, sémantique des grades et limites :
 Une ligne par `ref`, index unique `idx_ingredient_nutrition_ref`. Produite par
 [`scripts_dev/nutrition/build.ts`](../scripts_dev/nutrition/build.ts) et poussée
 par [`scripts_dev/nutrition/import.ts`](../scripts_dev/nutrition/import.ts),
-idempotent. Migration : `1795500000_create_ingredient_nutrition.js`.
+idempotent. Schéma : collection `ingredient_nutrition` du snapshot.
 
 - L'import **filtre le seed sur le catalogue** : une ligne dont la `ref`
   n'existe pas dans `ingredients` est ignorée. Le prune ne supprime que ces
@@ -435,7 +435,8 @@ nom. Retirer puis ré-ajouter un champ sous le même `id` avec un autre type est
 refusé au save (`Field type cannot be changed`) et fait échouer le démarrage du
 serveur — utiliser un `id` neuf (le `down` peut récupérer l'ancien, libre à ce
 moment), et restaurer les valeurs en SQL brut pour ne pas réécrire les autodates
-(patron : `1793729545_event_materiel_weak_refs.js`). **Passer une relation de
+(patron : `event_materiel.sourceMaterielId` / `loanId`, passés de relation à
+texte avec conservation des ids PB). **Passer une relation de
 mono à multi** (`maxSelect > 1`) ne demande
 pas de nouvel id : même type, PocketBase recrée la colonne en `JSON` et convertit
 les valeurs existantes au save.

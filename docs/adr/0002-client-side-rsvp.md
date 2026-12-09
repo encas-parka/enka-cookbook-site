@@ -11,8 +11,8 @@ Héritage Appwrite : l'invitation d'emails extérieurs vivait dans un champ de
 tracking `guestEmails[]` (transposé en json PocketBase à l'import), sans
 chemin d'entrée pour l'invité — le champ servait de liste d'adresses
 pré-enregistrées que rien ne consommait. Le durcissement des règles
-([1791278800](../../pocketbase/pb_migrations/1791278800_rules_api_hardening.js))
-avait déjà enterré le champ : aucune règle ne le lisait.
+([`pocketbase_collections.md`](../pocketbase_collections.md) § Modèle de règles
+API) avait déjà enterré le champ : aucune règle ne le lisait.
 
 ## Décision
 

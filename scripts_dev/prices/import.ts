@@ -1,8 +1,8 @@
 /**
  * import.ts — importe le seed de prix dans PocketBase.
  *
- * Prérequis : migration `1795400000_create_ingredient_prices.js` appliquée
- * (collection `ingredient_prices`, lecture publique, écriture serveur).
+ * Prérequis : collection `ingredient_prices` dans le schéma appliqué
+ * (snapshot `pb_migrations/`, lecture publique, écriture serveur).
  *
  * Usage :
  *   bun run scripts_dev/prices/import.ts --dry-run
@@ -288,7 +288,7 @@ async function main(): Promise<void> {
     schema = await pbFetch(`/api/collections/${COLLECTION}`);
   } catch (error) {
     fail(
-      `Collection ${COLLECTION} inaccessible. Applique la migration 1795400000_create_ingredient_prices.js puis redémarre bun run dev:pb. Détail : ${(error as Error).message}`,
+      `Collection ${COLLECTION} inaccessible. Applique le snapshot de pb_migrations puis redémarre bun run dev:pb. Détail : ${(error as Error).message}`,
     );
   }
   const fieldNames = new Set<string>(

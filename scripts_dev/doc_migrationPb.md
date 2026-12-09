@@ -103,19 +103,21 @@ APPWRITE_ENDPOINT=https://aw.oupla.net/v1
 
 Les migrations dans `pocketbase/pb_migrations/` sont appliquées automatiquement au démarrage de PB.
 
-- **39 migrations** ; l'état courant fait foi dans `_collections`
-- **17 collections applicatives** + `users` built-in : teams, events, products, purchases, materiel, materiel_loan, event_materiel, teamdocs, locks, event_todos, share_links, ingredients, categories, recipes, deletions, recipe_reviews, recipe_stats
+- **Un snapshot unique** (`*_collections_snapshot.js`) ; l'état courant fait foi dans `_collections`
+- **20 collections applicatives** + `users` built-in : teams, events, products, purchases, materiel, materiel_loan, event_materiel, teamdocs, locks, event_todos, share_links, ingredients, ingredient_prices, ingredient_nutrition, recipe_revisions, categories, recipes, deletions, recipe_reviews, recipe_stats
 - Voir `pocketbase/pb_migrations/` pour le détail
 
 ### Collections hors pipeline
 
-Trois collections ne sont jamais peuplées par l'import : `deletions` (journal
+Quatre collections ne sont jamais peuplées par l'import : `deletions` (journal
 de tombstones alimenté par les hooks serveur, ADR 0006), `recipe_reviews` et
-`recipe_stats` (avis et notes, ADR 0013). Elles sont absentes de
-`migration-map.json`, délibérément ignorées par `validate-migration.ts` (elles
-ne figurent ni dans `COLLECTIONS` ni dans `RELATION_FIELDS`, faute de source
-Appwrite/Hugo) et purgées par `cleanup-pb.ts`. Ne pas les ajouter aux listes du
-validateur : il n'existe aucune source à laquelle comparer leurs comptes.
+`recipe_stats` (avis et notes, ADR 0013), et `recipe_revisions` (historique
+attribué, écrit par le hook serveur des recettes, ADR 0013). Elles sont
+absentes de `migration-map.json`, délibérément ignorées par
+`validate-migration.ts` (elles ne figurent ni dans `COLLECTIONS` ni dans
+`RELATION_FIELDS`, faute de source Appwrite/Hugo) et purgées par
+`cleanup-pb.ts`. Ne pas les ajouter aux listes du validateur : il n'existe
+aucune source à laquelle comparer leurs comptes.
 
 ### Démarrage
 

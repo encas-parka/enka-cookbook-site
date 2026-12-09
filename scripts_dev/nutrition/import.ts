@@ -1,8 +1,8 @@
 /**
  * nutrition/import.ts — importe le seed de nutrition dans PocketBase.
  *
- * Prérequis : migration `1795500000_create_ingredient_nutrition.js` appliquée
- * (collection `ingredient_nutrition`, lecture publique, écriture serveur) et
+ * Prérequis : collection `ingredient_nutrition` dans le schéma appliqué
+ * (snapshot `pb_migrations/`, lecture publique, écriture serveur) et
  * catalogue `ingredients` déjà importé (le seed est filtré sur ses refs).
  *
  * Usage :
@@ -233,7 +233,7 @@ async function main(): Promise<void> {
     schema = await pbFetch(`/api/collections/${COLLECTION}`);
   } catch (error) {
     fail(
-      `Collection ${COLLECTION} inaccessible. Applique la migration 1795500000_create_ingredient_nutrition.js puis redémarre bun run dev:pb. Détail : ${(error as Error).message}`,
+      `Collection ${COLLECTION} inaccessible. Applique le snapshot de pb_migrations puis redémarre bun run dev:pb. Détail : ${(error as Error).message}`,
     );
   }
   const fieldNames = new Set<string>(

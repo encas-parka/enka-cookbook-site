@@ -20,11 +20,13 @@
     Loader2,
     PlusIcon,
     Download,
+    XCircle,
   } from "@lucide/svelte";
   import { fade } from "svelte/transition";
   import MarkdownEditorAdvanced from "$lib/components/MarkdownEditorAdvanced.svelte";
   import BtnGroupCheck from "$lib/components/ui/BtnGroupCheck.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
+  import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
@@ -69,6 +71,7 @@
 
   let isLoading = $state(true);
   let isSaving = $state(false);
+  let showCancelModal = $state(false);
   let initialDocumentSnapshot = $state<string>("");
   let unmounted = false;
   let pendingBegin: Promise<boolean> | null = null;
@@ -318,9 +321,28 @@
   // MODE TOGGLE
   // ============================================================================
 
-  function handleModeChange(newMode: "edit" | "preview") {
+  async function handleModeChange(newMode: "edit" | "preview") {
     if (newMode === "edit" && isLockedByOthers) return;
-    searchParams.set("mode", newMode);
+    if (newMode !== "preview") {
+      searchParams.set("mode", newMode);
+      return;
+    }
+    // Passage en aperçu : le brouillon sale est commité avant de rendre le bail.
+    // En cas d'échec (hors ligne, validation, serveur), l'aperçu s'ouvre quand
+    // même avec le brouillon et le verrou conservés.
+    if (!isDirty || !lock.lease.held) {
+      searchParams.set("mode", "preview");
+      return;
+    }
+    if (!isValid) {
+      toastService.warning(
+        "Le document n'est pas valide : aperçu sans enregistrement",
+      );
+      searchParams.set("mode", "preview");
+      return;
+    }
+    const saved = await handleSave();
+    if (!saved) searchParams.set("mode", "preview");
   }
 
   // ============================================================================
@@ -362,16 +384,16 @@
   /**
    * Sauvegarde le document
    */
-  async function handleSave() {
+  async function handleSave(): Promise<boolean> {
     // Revalide un bail potentiellement expiré (onglet en veille) avant de
     // capturer le jeton : un refresh qui découvre autrui ferme la session.
     await lock.refresh();
     // Jeton capturé avant toute écriture : un bail rendu pendant l'await
     // n'autorise plus la mise à jour ni la fin de session.
     const token = lock.token();
-    if (!token || !allowWrite()) return;
-    if (!isValid || isSaving || !storeDoc || !docId) return;
-    if (!lock.holds(token)) return;
+    if (!token || !allowWrite()) return false;
+    if (!isValid || isSaving || !storeDoc || !docId) return false;
+    if (!lock.holds(token)) return false;
 
     isSaving = true;
 
@@ -381,7 +403,7 @@
         content,
         tags: tags.length > 0 ? [...tags] : null,
       });
-      if (!lock.holds(token)) return;
+      if (!lock.holds(token)) return false;
 
       initialDocumentSnapshot = JSON.stringify({
         title,
@@ -392,11 +414,48 @@
       searchParams.set("mode", "preview");
 
       toastService.success("Document enregistré avec succès");
+      return true;
     } catch (error) {
       reportActionError(error, { context: "EditDocumentPage.save" });
+      return false;
     } finally {
       isSaving = false;
     }
+  }
+
+  /**
+   * Demande d'annulation : confirmation seulement si un brouillon est en jeu.
+   */
+  function requestCancelEdit() {
+    if (isDirty) {
+      showCancelModal = true;
+      return;
+    }
+    void handleCancelEdit();
+  }
+
+  /**
+   * Ferme le mode édition sans écrire : les inputs reviennent à la version
+   * persistée, le snapshot suit (page de nouveau propre), puis le bail est
+   * rendu et la route repasse en aperçu.
+   */
+  async function handleCancelEdit() {
+    showCancelModal = false;
+    if (storeDoc) {
+      const nextTitle = storeDoc.title || "";
+      const nextContent = storeDoc.content || "";
+      const nextTags = storeDoc.tags || [];
+      title = nextTitle;
+      content = nextContent;
+      tags = nextTags;
+      initialDocumentSnapshot = JSON.stringify({
+        title: nextTitle,
+        content: nextContent,
+        tags: nextTags,
+      });
+    }
+    await lock.end();
+    searchParams.set("mode", "preview");
   }
 
   /**
@@ -472,6 +531,18 @@
     dockIcon={surface === "dock"}
     ariaLabel="Exporter le document"
   />
+  <!-- Annuler : geste de sortie du mode édition sans écrire. Visible tant
+       que le bail est tenu (édition, ou aperçu d'un brouillon sale). -->
+  {#if isLockedByMe}
+    <button
+      class="btn btn-ghost btn-sm"
+      onclick={requestCancelEdit}
+      disabled={isSaving}
+    >
+      <XCircle size={18} class="mr-1" />
+      <span>Annuler</span>
+    </button>
+  {/if}
   <!-- Save toujours rendu : l'état `dirty` le grise, il ne le masque pas —
        la barre du dock ne se recompose pas à chaque frappe. -->
   <button
@@ -654,6 +725,17 @@
     void lock.end();
   }}
   message="Vous avez des modifications non sauvegardées. Voulez-vous quitter sans sauvegarder ?"
+/>
+
+<ConfirmModal
+  isOpen={showCancelModal}
+  title="Annuler les modifications"
+  message="Vos modifications non enregistrées seront perdues. La dernière version sauvegardée du document sera rétablie."
+  variant="warning"
+  confirmLabel="Oui, annuler"
+  cancelLabel="Continuer l'édition"
+  onConfirm={handleCancelEdit}
+  onCancel={() => (showCancelModal = false)}
 />
 
 <style>

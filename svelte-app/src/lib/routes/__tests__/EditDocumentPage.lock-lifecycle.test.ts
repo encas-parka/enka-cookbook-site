@@ -67,10 +67,6 @@ vi.mock("$lib/stores/TeamsStore.svelte", () => ({
   },
 }));
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
-
 vi.mock("$lib/stores/StatusBarStore.svelte", () => ({
   statusBarStore: { setLockStatus: vi.fn(), clearLockStatus: vi.fn() },
 }));
@@ -93,7 +89,11 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
-import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import {
+  mountSvelte,
+  cleanupSvelte,
+  setInputValue,
+} from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
@@ -101,6 +101,7 @@ import { clearDexie } from "$lib/stores/__tests__/harness/seed-dexie";
 import { makeTeamdocsRecord } from "$lib/stores/__tests__/harness/fixtures";
 import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
 import { locksControl, deferred, makeLock } from "./harness/locks-control";
+import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import EditDocumentPage from "../EditDocumentPage.svelte";
 
 const mine = () => makeLock(RESOURCE_ID, USER_ID, "Aline");
@@ -126,6 +127,23 @@ async function seedDoc(): Promise<void> {
 function titleInput(target: HTMLElement): HTMLInputElement | null {
   return target.querySelector<HTMLInputElement>(
     'input[placeholder="Titre du document"]',
+  );
+}
+
+function makeDirty(target: HTMLElement): void {
+  const input = titleInput(target);
+  expect(input).not.toBeNull();
+  setInputValue(input!, "Doc modifié");
+}
+
+function queryButton(
+  target: HTMLElement,
+  text: string,
+): HTMLButtonElement | null {
+  return (
+    Array.from(target.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === text,
+    ) ?? null
   );
 }
 
@@ -226,5 +244,127 @@ describe("EditDocumentPage — cycle de vie du verrou (rouges d'acceptation T2)"
 
     // Contrat visé : sans verrou tenu, aucun chemin d'écriture n'aboutit.
     expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it("Annuler jette le brouillon, rend le verrou et repasse en aperçu", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine());
+    await seedDoc();
+
+    const target = mountSvelte(EditDocumentPage);
+    await waitForCondition(
+      () => {
+        const input = titleInput(target);
+        return input !== null && !input.disabled;
+      },
+      "formulaire éditable (verrou tenu)",
+      300,
+      flushSync,
+    );
+    const actions = mountNavActionsProbe();
+    const updateSpy = vi
+      .spyOn(teamdocsStore, "updateDocument")
+      .mockResolvedValue(undefined as never);
+
+    makeDirty(target);
+    flushSync();
+
+    const cancel = queryButton(actions, "Annuler");
+    if (!cancel) throw new Error("Bouton Annuler introuvable");
+    cancel.click();
+    flushSync();
+
+    // Brouillon sale → confirmation avant de jeter ; un propre ne l'exigerait pas.
+    const confirm = queryButton(target, "Oui, annuler");
+    if (!confirm) throw new Error("Confirmation Annuler introuvable");
+    confirm.click();
+    flushSync();
+
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length >= 1,
+      "verrou rendu",
+      300,
+      flushSync,
+    );
+
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(routerState.mode).toBe("preview");
+    // Le mock de searchParams n'est pas réactif : le formulaire reste monté ici,
+    // et porte la valeur persistée — le brouillon a bien été jeté.
+    expect(titleInput(target)?.value).toBe("Doc test");
+  });
+
+  it("Aperçu d'un brouillon sale sauvegarde puis rend le verrou", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine());
+    await seedDoc();
+
+    const target = mountSvelte(EditDocumentPage);
+    await waitForCondition(
+      () => {
+        const input = titleInput(target);
+        return input !== null && !input.disabled;
+      },
+      "formulaire éditable (verrou tenu)",
+      300,
+      flushSync,
+    );
+    const updateSpy = vi
+      .spyOn(teamdocsStore, "updateDocument")
+      .mockResolvedValue(undefined as never);
+
+    makeDirty(target);
+    flushSync();
+
+    const preview = queryButton(target, "Aperçu");
+    if (!preview) throw new Error("Onglet Aperçu introuvable");
+    preview.click();
+    flushSync();
+
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length >= 1,
+      "verrou rendu après sauvegarde",
+      300,
+      flushSync,
+    );
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(routerState.mode).toBe("preview");
+  });
+
+  it("Aperçu en échec ouvre quand même l'aperçu, brouillon et verrou conservés", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine());
+    await seedDoc();
+
+    const target = mountSvelte(EditDocumentPage);
+    await waitForCondition(
+      () => {
+        const input = titleInput(target);
+        return input !== null && !input.disabled;
+      },
+      "formulaire éditable (verrou tenu)",
+      300,
+      flushSync,
+    );
+    const updateSpy = vi
+      .spyOn(teamdocsStore, "updateDocument")
+      .mockRejectedValue(new Error("réseau"));
+
+    makeDirty(target);
+    flushSync();
+
+    const preview = queryButton(target, "Aperçu");
+    if (!preview) throw new Error("Onglet Aperçu introuvable");
+    preview.click();
+    flushSync();
+
+    await waitForCondition(
+      () => routerState.mode === "preview",
+      "aperçu ouvert malgré l'échec",
+      300,
+      flushSync,
+    );
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(locksControl.releaseLock).not.toHaveBeenCalled();
+    expect(titleInput(target)?.value).toBe("Doc modifié");
   });
 });

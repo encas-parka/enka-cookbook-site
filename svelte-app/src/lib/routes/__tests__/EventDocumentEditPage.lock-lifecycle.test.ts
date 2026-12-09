@@ -315,4 +315,126 @@ describe("EventDocumentEditPage — cycle de vie verrou + autosave (rouges T2)",
     expect(updateSpy).not.toHaveBeenCalled();
     expect(locksControl.releaseLock).not.toHaveBeenCalled();
   });
+
+  it("Annuler jette le brouillon, rend le verrou et repasse en aperçu", async () => {
+    await seedDoc();
+    locksControl.acquireLock.mockResolvedValue(mine());
+
+    const target = mountSvelte(EventDocumentEditPage);
+    await waitForCondition(
+      () => {
+        const input = titleInput(target);
+        return input !== null && !input.disabled;
+      },
+      "formulaire éditable (verrou tenu)",
+      300,
+      flushSync,
+    );
+    const actions = mountNavActionsProbe();
+    const updateSpy = vi
+      .spyOn(teamdocsStore, "updateDocument")
+      .mockResolvedValue(undefined as never);
+
+    makeDirty(target);
+    flushSync();
+
+    const cancel = queryButton(actions, "Annuler");
+    if (!cancel) throw new Error("Bouton Annuler introuvable");
+    cancel.click();
+    flushSync();
+
+    // Brouillon sale → confirmation avant de jeter ; un propre ne l'exigerait pas.
+    const confirm = queryButton(target, "Oui, annuler");
+    if (!confirm) throw new Error("Confirmation Annuler introuvable");
+    confirm.click();
+    flushSync();
+
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length >= 1,
+      "verrou rendu",
+      300,
+      flushSync,
+    );
+
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(routerState.mode).toBe("preview");
+    // Le mock de searchParams n'est pas réactif : le formulaire reste monté ici,
+    // et porte la valeur persistée — le brouillon a bien été jeté.
+    expect(titleInput(target)?.value).toBe("Doc événement");
+  });
+
+  it("Aperçu d'un brouillon sale sauvegarde puis rend le verrou", async () => {
+    await seedDoc();
+    locksControl.acquireLock.mockResolvedValue(mine());
+
+    const target = mountSvelte(EventDocumentEditPage);
+    await waitForCondition(
+      () => {
+        const input = titleInput(target);
+        return input !== null && !input.disabled;
+      },
+      "formulaire éditable (verrou tenu)",
+      300,
+      flushSync,
+    );
+    const updateSpy = vi
+      .spyOn(teamdocsStore, "updateDocument")
+      .mockResolvedValue(undefined as never);
+
+    makeDirty(target);
+    flushSync();
+
+    const preview = queryButton(target, "Aperçu");
+    if (!preview) throw new Error("Onglet Aperçu introuvable");
+    preview.click();
+    flushSync();
+
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length >= 1,
+      "verrou rendu après sauvegarde",
+      300,
+      flushSync,
+    );
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(routerState.mode).toBe("preview");
+  });
+
+  it("Aperçu en échec ouvre quand même l'aperçu, brouillon et verrou conservés", async () => {
+    await seedDoc();
+    locksControl.acquireLock.mockResolvedValue(mine());
+
+    const target = mountSvelte(EventDocumentEditPage);
+    await waitForCondition(
+      () => {
+        const input = titleInput(target);
+        return input !== null && !input.disabled;
+      },
+      "formulaire éditable (verrou tenu)",
+      300,
+      flushSync,
+    );
+    const updateSpy = vi
+      .spyOn(teamdocsStore, "updateDocument")
+      .mockRejectedValue(new Error("réseau"));
+
+    makeDirty(target);
+    flushSync();
+
+    const preview = queryButton(target, "Aperçu");
+    if (!preview) throw new Error("Onglet Aperçu introuvable");
+    preview.click();
+    flushSync();
+
+    await waitForCondition(
+      () => routerState.mode === "preview",
+      "aperçu ouvert malgré l'échec",
+      300,
+      flushSync,
+    );
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(locksControl.releaseLock).not.toHaveBeenCalled();
+    expect(titleInput(target)?.value).toBe("Doc modifié");
+  });
 });

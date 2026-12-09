@@ -13,11 +13,19 @@
   import { navigate, route, searchParams } from "$lib/router";
   import { onDestroy, onMount, untrack } from "svelte";
   import { fade } from "svelte/transition";
-  import { Save, Lock as LockIcon, Edit3, Eye, Download } from "@lucide/svelte";
+  import {
+    Save,
+    Lock as LockIcon,
+    Edit3,
+    Eye,
+    Download,
+    XCircle,
+  } from "@lucide/svelte";
   import MarkdownEditorAdvanced from "$lib/components/MarkdownEditorAdvanced.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
+  import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
@@ -51,6 +59,7 @@
   let content = $state("");
   let isLoading = $state(true);
   let isSaving = $state(false);
+  let showCancelModal = $state(false);
   // Timeout réarmé après chaque passe : une seule sauvegarde en vol, jamais
   // d'intervalle orphelin à la fin de session.
   let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -378,29 +387,49 @@
   // MODE TOGGLE
   // ============================================================================
 
-  function handleModeChange(newMode: "edit" | "preview") {
+  async function handleModeChange(newMode: "edit" | "preview") {
     if (newMode === "edit" && !canEditEvent) return;
     if (newMode === "edit" && isLockedByOthers) return;
-    searchParams.set("mode", newMode);
+    if (newMode !== "preview") {
+      searchParams.set("mode", newMode);
+      return;
+    }
+    // Passage en aperçu : le brouillon sale est commité avant de rendre le bail.
+    // Un autosave en vol diffère la demande (`pendingManualSave`) ; l'aperçu
+    // garde alors le brouillon et le verrou jusqu'à la fin de l'écriture. En cas
+    // d'échec, l'aperçu s'ouvre quand même avec le brouillon et le verrou.
+    if (!isDirty || !lock.lease.held) {
+      searchParams.set("mode", "preview");
+      return;
+    }
+    if (!isValid) {
+      toastService.warning(
+        "Le document n'est pas valide : aperçu sans enregistrement",
+      );
+      searchParams.set("mode", "preview");
+      return;
+    }
+    const saved = await handleSave();
+    if (!saved) searchParams.set("mode", "preview");
   }
 
   // ============================================================================
   // HANDLERS
   // ============================================================================
 
-  async function handleSave() {
+  async function handleSave(): Promise<boolean> {
     // Revalide un bail potentiellement expiré (onglet en veille) avant de
     // capturer le jeton : un refresh qui découvre autrui ferme la session.
     await lock.refresh();
     const token = lock.token();
-    if (!token || !allowWrite()) return;
-    if (!canEditEvent) return;
-    if (!lock.holds(token)) return;
-    if (!isValid || !storeDoc) return;
+    if (!token || !allowWrite()) return false;
+    if (!canEditEvent) return false;
+    if (!lock.holds(token)) return false;
+    if (!isValid || !storeDoc) return false;
     // Si un autosave est en cours, on mémorise la demande pour l'exécuter après
     if (isSaving) {
       pendingManualSave = true;
-      return;
+      return false;
     }
     isSaving = true;
     try {
@@ -409,7 +438,7 @@
         content,
         tags: [...selectedTags],
       });
-      if (!lock.holds(token)) return;
+      if (!lock.holds(token)) return false;
 
       initialDocumentSnapshot = JSON.stringify({
         title,
@@ -421,11 +450,49 @@
       searchParams.set("mode", "preview");
 
       toastService.success("Document enregistré");
+      return true;
     } catch (error) {
       reportActionError(error, { context: "EventDocumentEditPage.save" });
+      return false;
     } finally {
       isSaving = false;
     }
+  }
+
+  /**
+   * Demande d'annulation : confirmation seulement si un brouillon est en jeu.
+   */
+  function requestCancelEdit() {
+    if (isDirty) {
+      showCancelModal = true;
+      return;
+    }
+    void handleCancelEdit();
+  }
+
+  /**
+   * Ferme le mode édition sans écrire : les inputs reviennent à la version
+   * persistée, le snapshot suit (page de nouveau propre), le timer d'autosave
+   * s'arrête, puis le bail est rendu et la route repasse en aperçu.
+   */
+  async function handleCancelEdit() {
+    showCancelModal = false;
+    if (storeDoc) {
+      const nextTitle = storeDoc.title || "";
+      const nextContent = storeDoc.content || "";
+      const nextTags = storeDoc.tags || [];
+      title = nextTitle;
+      content = nextContent;
+      selectedTags = nextTags;
+      initialDocumentSnapshot = JSON.stringify({
+        title: nextTitle,
+        content: nextContent,
+        tags: nextTags,
+      });
+    }
+    stopAutosave();
+    await lock.end();
+    searchParams.set("mode", "preview");
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -495,6 +562,18 @@
     dockIcon={surface === "dock"}
     ariaLabel="Exporter le document"
   />
+  <!-- Annuler : geste de sortie du mode édition sans écrire. Visible tant
+       que le bail est tenu (édition, ou aperçu d'un brouillon sale). -->
+  {#if isLockedByMe}
+    <button
+      class="btn btn-ghost btn-sm"
+      onclick={requestCancelEdit}
+      disabled={isSaving}
+    >
+      <XCircle size={18} class="mr-1" />
+      <span>Annuler</span>
+    </button>
+  {/if}
   <!-- Save toujours rendu : l'état `dirty` le grise, il ne le masque pas —
        la barre du dock ne se recompose pas à chaque frappe. -->
   <button
@@ -674,6 +753,17 @@
     void lock.end();
   }}
   message="Vous avez des modifications non sauvegardées. Voulez-vous quitter sans sauvegarder ?"
+/>
+
+<ConfirmModal
+  isOpen={showCancelModal}
+  title="Annuler les modifications"
+  message="Vos modifications non enregistrées seront perdues. La dernière version sauvegardée du document sera rétablie."
+  variant="warning"
+  confirmLabel="Oui, annuler"
+  cancelLabel="Continuer l'édition"
+  onConfirm={handleCancelEdit}
+  onCancel={() => (showCancelModal = false)}
 />
 
 <style>

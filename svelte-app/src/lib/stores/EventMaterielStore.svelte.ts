@@ -716,6 +716,21 @@ export class EventMaterielStore {
     return (header.quantity || 0) - allocated;
   }
 
+  getAllocationSummary(headerId: string): {
+    confirmedQty: number;
+    toCheckQty: number;
+  } {
+    const allocations = this.getAllocationsForHeader(headerId);
+    const sumByStatus = (status: "confirmed" | "to_check") =>
+      allocations
+        .filter((a) => this.resolveStatus(a) === status)
+        .reduce((sum, a) => sum + (a.quantity || 0), 0);
+    return {
+      confirmedQty: sumByStatus("confirmed"),
+      toCheckQty: sumByStatus("to_check"),
+    };
+  }
+
   getGroupedItems(
     filters: EventMaterielFilters,
     sort: EventMaterielSort,

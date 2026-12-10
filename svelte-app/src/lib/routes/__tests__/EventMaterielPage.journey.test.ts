@@ -209,6 +209,13 @@ describe("EventMaterielPage — parcours de page", () => {
       'input[aria-label="Personne responsable"]',
     )!;
     setInputValue(who, "Gérard");
+    // Ouverture sans quantité touchée : 0 par défaut, rien ne serait écrit.
+    expect(target.textContent).toContain("Manque: 3");
+    const quantity = target.querySelector<HTMLInputElement>(
+      'input[aria-label="Quantité"]',
+    )!;
+    expect(quantity.value).toBe("0");
+    setInputValue(quantity, "1");
 
     const save = target.querySelector<HTMLButtonElement>(
       'button[data-action="save"]',

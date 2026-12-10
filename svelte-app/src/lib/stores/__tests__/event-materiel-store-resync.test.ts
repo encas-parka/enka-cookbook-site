@@ -40,6 +40,8 @@ import {
   makeLoanRecord,
   makeMaterielRecord,
   TEST_EM_ALLOC_ID,
+  TEST_EM_ALLOC2_ID,
+  TEST_EM_LOANITEM_ID,
   TEST_EM_HEADER_ID,
   TEST_EVENT_ID,
   TEST_LOAN_ID,
@@ -984,5 +986,72 @@ describe("EventMaterielStore — projection de prêt à cache froid", () => {
     );
     expect(items.some((i) => i.id === derivedId)).toBe(false);
     expect(await db.eventMateriels.toArray()).toHaveLength(2);
+  });
+});
+
+describe("EventMaterielStore.getAllocationSummary — quantités par statut résolu", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    await eventMaterielStore.destroy();
+    await clearDexie();
+  });
+
+  afterEach(async () => {
+    await eventMaterielStore.destroy();
+  });
+
+  it("somme confirmé/à vérifier du header, legacy sans statut compté confirmé via son lieu, autres headers ignorés", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        eventId: TEST_EVENT_ID,
+        quantity: 10,
+        updated: T0,
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC_ID,
+        eventId: TEST_EVENT_ID,
+        quantity: 2,
+        status: "confirmed",
+        groupId: TEST_EM_HEADER_ID,
+        updated: T0,
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC2_ID,
+        eventId: TEST_EVENT_ID,
+        quantity: 3,
+        status: "to_check",
+        groupId: TEST_EM_HEADER_ID,
+        updated: T0,
+      }),
+      // Legacy : pas de statut, mais un lieu → résolu confirmé.
+      makeEventMaterielRecord({
+        id: TEST_EM_LOANITEM_ID,
+        eventId: TEST_EVENT_ID,
+        quantity: 1,
+        status: null,
+        where: "Réserve",
+        groupId: TEST_EM_HEADER_ID,
+        updated: T0,
+      }),
+      makeEventMaterielRecord({
+        id: "t12evem00000009",
+        eventId: TEST_EVENT_ID,
+        quantity: 7,
+        status: "confirmed",
+        groupId: "t12evem00000002",
+        updated: T0,
+      }),
+    ]);
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+    await waitForCondition(
+      () => eventMaterielStore.items.length === 5,
+      "allocations chargées dans le store",
+    );
+
+    expect(eventMaterielStore.getAllocationSummary(TEST_EM_HEADER_ID)).toEqual({
+      confirmedQty: 3,
+      toCheckQty: 3,
+    });
   });
 });

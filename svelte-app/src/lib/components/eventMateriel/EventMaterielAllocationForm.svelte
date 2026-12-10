@@ -1,16 +1,14 @@
 <script lang="ts">
-  import type {
-    EventMaterielType,
-    EventMaterielStatus,
-  } from "$lib/types/event-materiel.types";
+  import type { EventMaterielStatus } from "$lib/types/event-materiel.types";
   import { getEventMaterielStatusConfig } from "$lib/utils/materiel.utils";
   import { Hash, MapPin, User, CircleDot, CircleAlert } from "@lucide/svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
 
   interface Props {
-    maxQuantity: number;
-    headerName: string;
-    headerType: EventMaterielType;
+    remainingQuantity: number;
+    confirmedQuantity: number;
+    toCheckQuantity: number;
+    whereSuggestions?: string[];
     presetStatus?: EventMaterielStatus;
     defaultWho?: string;
     onSubmit: (data: {
@@ -24,17 +22,17 @@
   }
 
   let {
-    maxQuantity,
-    headerName,
-    headerType,
+    remainingQuantity,
+    confirmedQuantity,
+    toCheckQuantity,
+    whereSuggestions = [],
     presetStatus,
     defaultWho,
     onSubmit,
     onCancel,
   }: Props = $props();
 
-  // svelte-ignore state_referenced_locally
-  let quantity = $state(Math.min(1, maxQuantity));
+  let quantity = $state(0);
   // svelte-ignore state_referenced_locally
   let status = $state<EventMaterielStatus>(presetStatus ?? "to_check");
   // svelte-ignore state_referenced_locally
@@ -65,7 +63,11 @@
   const whoError = $derived(whoOrWhereError && !who.trim());
   const whereError = $derived(whoOrWhereError && !where.trim());
 
-  const exceedsMax = $derived(maxQuantity > 0 && quantity > maxQuantity);
+  const missingQty = $derived(Math.max(0, remainingQuantity));
+
+  const exceedsMax = $derived(
+    remainingQuantity > 0 && quantity > remainingQuantity,
+  );
   const quantityError = $derived(attempted && quantity <= 0);
 
   const validationErrors = $derived.by(() => {
@@ -102,13 +104,18 @@
 
 <form onsubmit={handleSubmit} class="space-y-4">
   <div class="text-base-content/70 py-2 text-sm">
-    <div class="mb-2">
-      <strong>{headerName}</strong>
-      {#if maxQuantity > 0}
-        <span class="badge badge-warning float-end"
-          >besoin total: {maxQuantity}</span
-        >
-      {/if}
+    <div class="mb-2 flex flex-wrap items-center gap-1">
+      <span class="ml-auto flex flex-wrap gap-1">
+        {#if missingQty > 0}
+          <span class="badge badge-error">Manque: {missingQty}</span>
+        {/if}
+        {#if toCheckQuantity > 0}
+          <span class="badge badge-warning">vérifier: {toCheckQuantity}</span>
+        {/if}
+        {#if confirmedQuantity > 0}
+          <span class="badge badge-success">Ok: {confirmedQuantity}</span>
+        {/if}
+      </span>
     </div>
     <p>Indiquez la quantité disponible, empruntable ou à demander.</p>
   </div>
@@ -128,11 +135,23 @@
           class="grow"
           required
         />
+        {#if missingQty > 0}
+          <button
+            type="button"
+            class="btn btn-primary btn-soft btn-sm"
+            disabled={quantity === remainingQuantity}
+            onclick={() => (quantity = remainingQuantity)}
+            aria-label="Utiliser la quantité manquante ({remainingQuantity})"
+            title="Utiliser la quantité manquante ({remainingQuantity})"
+          >
+            +{remainingQuantity}
+          </button>
+        {/if}
       </label>
       {#if exceedsMax}
         <span class="text-warning/80 flex items-center gap-1 text-xs">
           <CircleAlert class="size-3" />
-          Dépasse la quantité à trouver ({maxQuantity})
+          Dépasse la quantité à trouver ({remainingQuantity})
         </span>
       {/if}
     </fieldset>
@@ -150,7 +169,7 @@
 
     <fieldset class="fieldset">
       <legend class="required fieldset-legend"
-        ><User class="inline size-4" /> Qui ?</legend
+        ><User class="inline size-4" /> Qui s'en charge ?</legend
       >
       <label class="input w-full {whoError ? 'input-error' : ''}">
         <input
@@ -171,11 +190,19 @@
         <input
           type="text"
           bind:value={where}
+          list="allocation-where-suggestions"
           placeholder="Lieu de stockage"
           aria-label="Lieu de stockage"
           class="grow"
         />
       </label>
+      {#if whereSuggestions.length > 0}
+        <datalist id="allocation-where-suggestions">
+          {#each whereSuggestions as suggestion (suggestion)}
+            <option value={suggestion}></option>
+          {/each}
+        </datalist>
+      {/if}
     </fieldset>
 
     <fieldset class="fieldset">

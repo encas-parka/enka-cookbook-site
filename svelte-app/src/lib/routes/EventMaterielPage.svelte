@@ -946,6 +946,9 @@
   {@const allocRemaining = eventMaterielStore.getRemainingQuantity(
     allocatingForHeaderId,
   )}
+  {@const allocSummary = eventMaterielStore.getAllocationSummary(
+    allocatingForHeaderId,
+  )}
   {#if allocHeader}
     <ModalContainer isOpen={true} maxWidth="sm" onClose={closeAllocationModal}>
       <ModalHeader
@@ -955,9 +958,10 @@
       <ModalContent>
         <div bind:this={allocFormRef}>
           <EventMaterielAllocationForm
-            maxQuantity={allocRemaining}
-            headerName={""}
-            headerType={allocHeader.type as any}
+            remainingQuantity={allocRemaining}
+            confirmedQuantity={allocSummary.confirmedQty}
+            toCheckQuantity={allocSummary.toCheckQty}
+            whereSuggestions={availableWhere}
             presetStatus={allocationPresetStatus}
             defaultWho={globalState.userName}
             onSubmit={handleAllocation}

@@ -5,7 +5,8 @@
  * `globalState` pendant la construction.
  *
  * Participants non-collection déclarés une fois au chargement ; aucune session
- * n'est ouverte ici, seul le superviseur temps réel est armé.
+ * n'est ouverte ici, seul le superviseur temps réel est armé. Le boot reste
+ * possédé par App.svelte ; ce module couvre login, adoption et sortie.
  */
 
 import {
@@ -15,6 +16,8 @@ import {
   syncRegistry,
   SessionOrchestrator,
 } from "$lib/db-sync/pb-sync";
+import type { SessionStartOutcome } from "$lib/db-sync/session-orchestrator";
+import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import {
   getSessionRealtime,
   openSessionRealtime,
@@ -22,14 +25,49 @@ import {
 import { wireRealtimePresence } from "$lib/stores/realtime-presence";
 import { favoritesStore } from "$lib/stores/FavoritesStore.svelte";
 import { syncFreshnessStore } from "$lib/stores/SyncFreshnessStore.svelte";
+import { toastService } from "$lib/services/toast.service.svelte";
+import {
+  getCurrentUser,
+  logout as pbLogout,
+  type PBAuthUser,
+} from "$lib/services/pb-auth";
+import { safeStorage } from "$lib/utils/safe-storage";
 import { authIdentity, type AuthIdentity } from "./auth-identity.svelte";
-import { authUI, type AuthUI } from "./auth-ui.svelte";
+import { authUI, markCutoverResolved, type AuthUI } from "./auth-ui.svelte";
+
+/**
+ * Marqueur localStorage de l'identité qui a produit le cache Dexie courant.
+ * Sans lui, un résidu de session précédente (onglet fermé sans logout, token
+ * expiré) survit aux transitions : le curseur syncMeta de l'ancienne identité
+ * rend la delta sync muette au login et le fallback full-fetch est bloqué par
+ * les lignes résiduelles (localCount > 0).
+ */
+const CACHE_OWNER_KEY = "enka-cache-owner";
+
+/** Vue minimale des équipes injectée : évite un import runtime du store ici. */
+type TeamView = { id: string; members: Array<{ id: string; roles: string[] }> };
+type TeamsView = { readonly myTeams: readonly TeamView[] };
 
 export class SessionCoordinator {
   readonly sessionOrchestrator: SessionOrchestrator;
   // Fermeture en cours : une livraison realtime tardive ne doit pas écrire
   // pour une session en train de se terminer.
   #endingSession = false;
+  // Purge d'identité en vol — sérialise le watcher onAuthChange et les appels
+  // explicites (boot, login, logout) vers une seule purge.
+  #identityPurge: Promise<void> | null = null;
+  // `#localReady` = point de navigation (purge + cache Dexie), `#hydration` =
+  // phase réseau (fetch + realtime). `#localReadyFor` porte l'identité de
+  // l'hydratation en vol : un autre compte repart d'une purge et d'un fetch.
+  #localReady: Promise<void> | null = null;
+  #localReadyFor: string | null = null;
+  #hydration: Promise<SessionStartOutcome | null> | null = null;
+  #hydrationOutcome: SessionStartOutcome | null = null;
+  // Les dérivés d'équipes reçoivent le store : aucun import runtime depuis ce
+  // module, la baseline de cycles garde son cycle à trois stores jusqu'à la
+  // phase 3.
+  #teamsStore: TeamsView | null = null;
+  #userTeams = $derived(this.#teamsStore?.myTeams.map((t) => t.id) ?? []);
   // Rafraîchissement des events injecté : aucun import du store depuis ce module
   // pendant que la baseline de cycles contient encore le cycle des trois stores.
   #onTeamUpdate: (() => Promise<void>) | null = null;
@@ -38,6 +76,13 @@ export class SessionCoordinator {
     private readonly identity: AuthIdentity,
     private readonly ui: AuthUI,
   ) {
+    // Les effets de transition sont injectés dans le pont : ce module possède
+    // la sortie locale et l'adoption inter-onglets, sans import de la façade.
+    this.identity.setLocalLogout(() => this.logout());
+    this.identity.setExternalAdoption((user) =>
+      this.adoptExternalIdentity(user),
+    );
+
     // Câblage app des signaux SSE : la lib observe l'état du transport, l'app
     // en fait une observation de présence. Enregistré au chargement — aucun
     // transport créé tant qu'aucune déclaration n'existe.
@@ -108,16 +153,311 @@ export class SessionCoordinator {
     });
   }
 
+  setTeamsStore(store: TeamsView): void {
+    this.#teamsStore = store;
+  }
+
   setTeamUpdateHandler(handler: () => Promise<void>): void {
     this.#onTeamUpdate = handler;
   }
 
-  beginSessionEnd(): void {
-    this.#endingSession = true;
+  get userTeams() {
+    return this.#userTeams;
   }
 
-  endSessionEnd(): void {
-    this.#endingSession = false;
+  /**
+   * Initialise l'authentification
+   * Récupère uniquement l'utilisateur connecté (pas les stores)
+   */
+  async initializeAuth(): Promise<void> {
+    if (this.identity.authInitialized) {
+      console.log("[GlobalState] Authentification déjà initialisée");
+      return;
+    }
+
+    console.log("[GlobalState] Initialisation de l'authentification...");
+
+    try {
+      const user = getCurrentUser();
+      // Boot : le record est publié même si le token est localement expiré —
+      // identité et validité sont deux notions (le refresh proactif tranche).
+      this.identity.publish(user, false);
+      if (user) {
+        // Boot avec session : le navigateur a une identité PB établie, le
+        // bandeau cutover ne doit plus réapparaître (même après logout).
+        markCutoverResolved();
+        console.log(`[GlobalState] Authentifié: ${user.name}`);
+      } else {
+        console.log("[GlobalState] Utilisateur non connecté");
+      }
+    } catch (error) {
+      console.log("[GlobalState] Utilisateur non connecté", error);
+    } finally {
+      this.identity.markInitialized();
+      // Boot : purge des résidus d'une session précédente (visiteur ou autre
+      // identité) — sans elle, le curseur d'un tiers rend la delta sync muette
+      // au prochain login. Ne bloque pas le boot en cas d'échec IDB.
+      await this.ensureCacheForIdentity(this.identity.userId).catch((err) =>
+        console.error("[GlobalState] Purge du cache au boot échouée:", err),
+      );
+    }
+  }
+
+  /**
+   * Ouvre la session authentifiée après un login/inscription réussie.
+   *
+   * Résout au point « cache local prêt » (purge d'identité + `loadCache`) :
+   * c'est le seul état dont la navigation a besoin pour afficher des données
+   * cohérentes. La phase réseau continue en arrière-plan — son issue est
+   * exposée par `hydration`.
+   *
+   * Idempotent : deux appels concurrents pour la même identité partagent la
+   * même hydratation ; un autre compte repart d'une hydratation neuve.
+   */
+  async refreshAuthAfterLogin(): Promise<void> {
+    const user = getCurrentUser();
+    if (!user) return;
+
+    // Synchrone : `authGuard` lit `isAuthenticated` dès la navigation qui
+    // suit, la vue doit être publiée avant le premier `await`.
+    this.identity.publish(user, false);
+
+    // Première authentification réussie (login mot de passe, reset auto-login,
+    // OTP) : le contexte cutover est résolu pour ce navigateur.
+    markCutoverResolved();
+
+    if (!this.#localReady || this.#localReadyFor !== user.id) {
+      this.startHydration(user);
+    }
+    return this.#localReady!;
+  }
+
+  /**
+   * Adoption inter-onglets : l'autre onglet a déjà purgé la base partagée et
+   * posé le marqueur ; `ensureCacheForIdentity` est donc un no-op quand tout
+   * est aligné. La vue suit le cache, sans gel ni modale — un avis non
+   * bloquant explique le changement.
+   */
+  async adoptExternalIdentity(user: PBAuthUser): Promise<void> {
+    console.log(
+      `[GlobalState] Identité adoptée depuis un autre onglet: ${user.name}`,
+    );
+    try {
+      await this.ensureCacheForIdentity(user.id);
+      this.startHydration(user);
+      toastService.info(
+        "Compte changé dans un autre onglet — données mises à jour",
+      );
+    } catch (err) {
+      console.error(
+        "[GlobalState] Adoption de l'identité externe échouée:",
+        err,
+      );
+    }
+  }
+
+  /**
+   * Résout à la fin de la phase réseau avec son issue (`complete` = tous les
+   * stores à jour ; `incomplete` = mode hors ligne assumé ; `refused` =
+   * session morte ; `forbidden` = accès refusé). `null` quand aucune
+   * hydratation n'a eu lieu. Ne rejette jamais.
+   *
+   * L'issue reste lisible après coup : une fois la phase terminée, la
+   * promesse n'existe plus mais `#hydrationOutcome` porte le même verdict.
+   */
+  get hydration(): Promise<SessionStartOutcome | null> {
+    return this.#hydration ?? Promise.resolve(this.#hydrationOutcome);
+  }
+
+  /**
+   * Phase locale de session : cache IDB des stores → état réactif (requête
+   * registre `loadCache`, hors event-scopés ; en visiteur, le public seul).
+   * Miroir boot/login — le boot l'appelle avant la phase réseau de
+   * `startSession`, le login au point de coupe navigation.
+   */
+  loadLocalCache(): Promise<void> {
+    const authenticated = this.identity.isAuthenticated;
+    const targets = syncRegistry
+      .withCapability("loadCache")
+      .filter((p) =>
+        authenticated ? p.scope !== "event-scoped" : p.scope === "public",
+      );
+    return Promise.all(targets.map((p) => p.loadCache!())).then(() => {});
+  }
+
+  startHydration(user: PBAuthUser): void {
+    console.log("[GlobalState] Hydratation de la session...");
+    // Une session remplacée en vol (logout, autres identifiants) ne doit ni
+    // peupler les stores ni souscrire au realtime pour un compte sorti.
+    const isCurrentUser = () =>
+      !this.#endingSession && this.identity.userId === user.id;
+
+    const local = (async () => {
+      try {
+        // Ferme la course auth/stores : si le cache porte encore l'identité
+        // précédente (résidu de session crashée), la purge AVANT les 3 phases
+        // évite une delta sync muette (curseur étranger + fallback bloqué).
+        await this.ensureCacheForIdentity(user.id).catch((err) =>
+          console.error("[GlobalState] Purge du cache au login échouée:", err),
+        );
+
+        // Phase 0: cache IDB des stores — la navigation attend ce point.
+        await this.loadLocalCache();
+      } catch (err) {
+        // Un cache local indisponible ne doit pas condamner la session :
+        // les stores se rempliront par la phase réseau.
+        console.error("[GlobalState] Hydratation locale échouée:", err);
+      }
+    })();
+
+    this.#localReady = local;
+    this.#localReadyFor = user.id;
+
+    const full = local.then(async () => {
+      // `outcome` est posé dans TOUS les chemins (y compris les sorties
+      // anticipées) : le `finally` ci-dessous le publie, et un `return`
+      // prématuré hors du `try` laisserait la promesse et le flag de
+      // chargement pendants pour toujours.
+      let outcome: SessionStartOutcome | null = null;
+      try {
+        if (!isCurrentUser()) {
+          outcome = "superseded";
+          return outcome;
+        }
+
+        // Phases réseau + realtime + extensions : le chemin unique du boot
+        // et du login (orchestrateur, requêtes registre). L'issue est exposée
+        // telle quelle par `hydration` — une session incomplète reste ouverte
+        // en mode hors ligne ; un échec réseau n'est pas une erreur d'auth.
+        outcome = await this.sessionOrchestrator.startSession(
+          { userId: user.id },
+          () => !isCurrentUser(),
+        );
+
+        console.log(
+          `[GlobalState] Session prête: ${user.name} (${this.userTeams.length} équipes)`,
+        );
+      } catch (error) {
+        // Session ouverte, phase réseau interrompue : l'app affiche le cache
+        // local (mode hors ligne), ce n'est pas une erreur d'authentification.
+        outcome = "incomplete";
+        console.error(
+          "[GlobalState] Synchronisation de session incomplète:",
+          error,
+        );
+      } finally {
+        if (this.#localReady === local) {
+          this.#localReady = null;
+          this.#localReadyFor = null;
+        }
+        // L'hydratation courante seulement : une hydratation remplacée (autre
+        // compte) ne doit ni voler l'issue de la nouvelle, ni relâcher son
+        // flag de chargement.
+        if (this.#hydration === full) {
+          this.#hydration = null;
+          this.#hydrationOutcome = outcome;
+        }
+      }
+
+      return outcome;
+    });
+
+    this.#hydration = full;
+  }
+
+  #cacheOwner(): string | null {
+    return safeStorage.get(CACHE_OWNER_KEY);
+  }
+
+  /**
+   * Re-scope le cache local (tables privées + curseurs delta) à l'identité
+   * donnée ; no-op si le cache lui appartient déjà. Sérialisé : le watcher
+   * onAuthChange et les appels explicites (boot, login, logout) convergent
+   * vers une seule purge.
+   */
+  async ensureCacheForIdentity(identity: string | null): Promise<void> {
+    if (this.#cacheOwner() === identity) return;
+    while (this.#identityPurge) {
+      await this.#identityPurge;
+      if (this.#cacheOwner() === identity) return;
+    }
+    const purge = this.#purgePrivateCaches(identity);
+    this.#identityPurge = purge;
+    try {
+      await purge;
+    } finally {
+      if (this.#identityPurge === purge) this.#identityPurge = null;
+    }
+  }
+
+  /**
+   * Purge unique des caches liés à l'identité. La liste vient du registre
+   * (`withCapability("purgeLocal")` via l'orchestrateur) : les participants
+   * publics (recettes, catalogues) ne déclarent pas la capacité et ne sont
+   * jamais purgés. Le marqueur n'est posé que si aucun participant n'a échoué.
+   */
+  async #purgePrivateCaches(identity: string | null): Promise<void> {
+    const result = await this.sessionOrchestrator.purgeIdentity();
+    if (result.failed.length > 0) {
+      console.error(
+        "[GlobalState] Purge incomplète — marqueur de cache conservé:",
+        result.failed,
+      );
+      return;
+    }
+    if (identity === null) {
+      safeStorage.remove(CACHE_OWNER_KEY);
+    } else {
+      safeStorage.set(CACHE_OWNER_KEY, identity);
+    }
+    console.log(
+      `[GlobalState] Cache local re-scopé : ${identity ?? "visiteur"}`,
+    );
+  }
+
+  /**
+   * Déconnexion : livraison arrêtée → déclarations retirées → purge →
+   * effacement du token (ADR 0011 — superviseur unique). `endSession` possède
+   * les trois premières étapes et rend un résultat agrégé : le marqueur de
+   * cache n'est retiré que si tous les participants ont réussi, et le token
+   * est effacé quoi qu'il arrive — une panne IndexedDB ne doit jamais
+   * laisser un compte connecté.
+   */
+  async logout(): Promise<void> {
+    this.#endingSession = true;
+    let purgeFailed = true;
+    try {
+      const result = await this.sessionOrchestrator.endSession();
+      purgeFailed = result.failed.length > 0;
+      if (purgeFailed) {
+        console.error(
+          "[GlobalState] Déconnexion avec purge incomplète:",
+          result.failed,
+        );
+      }
+    } catch (error) {
+      console.error("[GlobalState] Fermeture de session échouée:", error);
+    } finally {
+      // Le token est effacé dans TOUS les chemins, y compris une panne IDB.
+      // Le microtask que cette notification enfile doit être ignoré : la
+      // sortie locale est déjà en cours.
+      this.identity.beginLocalLogout();
+      pbLogout();
+      // Le reset est enfile APRÈS la notification : son microtask (adopt) doit
+      // voir le drapeau encore posé avant qu'on le relâche.
+      queueMicrotask(() => {
+        this.identity.endLocalLogout();
+      });
+      // Une intention persistée appartient à l'identité qui l'a créée : la
+      // rejouer sous un autre compte réconcilierait un record étranger.
+      clearPersistedIntentKeys();
+      if (!purgeFailed) safeStorage.remove(CACHE_OWNER_KEY);
+      this.identity.publish(null, false);
+      this.identity.resetInitialized();
+      syncFreshnessStore.reset();
+      this.#endingSession = false;
+    }
+    console.log("[GlobalState] Déconnexion réussie");
   }
 
   /**
@@ -200,6 +540,17 @@ export class SessionCoordinator {
         await this.#onTeamUpdate?.();
       }
     }
+  }
+
+  /** Vérifie si l'utilisateur courant est owner d'une équipe spécifique. */
+  isTeamOwner(teamId: string): boolean {
+    if (!this.identity.user) return false;
+
+    const team = this.#teamsStore?.myTeams.find((t) => t.id === teamId);
+    if (!team) return false;
+
+    const member = team.members.find((m) => m.id === this.identity.user!.id);
+    return member?.roles?.includes("owner") ?? false;
   }
 }
 

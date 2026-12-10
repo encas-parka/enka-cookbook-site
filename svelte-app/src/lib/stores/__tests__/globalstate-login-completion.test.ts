@@ -13,8 +13,9 @@
  * ré-authentification) aux composants qui ne gardent que leurs effets
  * d'interface.
  *
- * Seam : vrai GlobalState + vrais stores + vrai pb-sync + transport PB factice
- * (FakePocketBase) + fake-indexeddb. `pb-auth` pilote l'identité,
+ * Seam : vraie façade GlobalState (composition) + SessionCoordinator + AuthUI
+ * + vrais stores + vrai pb-sync + transport PB factice (FakePocketBase) +
+ * fake-indexeddb. `pb-auth` pilote l'identité,
  * `openSessionRealtime` est doublé (aucun transport réel), `toastService` est
  * remplacé par le stub partagé, et `presence` / `notifyAuthSafety` sont
  * espionnés pour prouver les effets de session.

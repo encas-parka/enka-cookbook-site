@@ -19,7 +19,8 @@
  * syncInitial concurrent ne joint plus la passe en vol : il en exécute une à
  * lui, après elle, et `syncReady` attend la sienne.
  *
- * Seam : vrai GlobalState + vrais stores + vrai pb-sync + transport PB factice
+ * Seam : vraie façade GlobalState + SessionCoordinator (hydratation en deux
+ * phases) + vrais stores + vrai pb-sync + transport PB factice
  * (FakePocketBase) + fake-indexeddb. `pb-auth` est mocké (identité pilotable).
  *
  * Contrats épinglés :
@@ -140,7 +141,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeEvent, T1 } from "./harness/fixtures";
-import { globalState } from "$lib/stores/GlobalState.svelte";
+import {
+  globalState,
+  sessionOrchestrator,
+} from "$lib/stores/GlobalState.svelte";
 import { peekSessionRealtime } from "$lib/db-sync/session-realtime";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
@@ -334,6 +338,35 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     expect(await globalState.hydration).toBe("superseded");
     expect(openSessionRealtimeMock).not.toHaveBeenCalled();
     expect(globalState.isAuthenticated).toBe(false);
+  });
+
+  it("boot + storage concurrent sur la même identité : une seule session ouverte", async () => {
+    seedServerEventsForUserA();
+    authMock.set(authMock.USER_A);
+    const startSpy = vi.spyOn(sessionOrchestrator, "startSession");
+
+    // Boot (chemin App.svelte) : identité, cache local, puis phase réseau.
+    await globalState.initializeAuth();
+    await globalState.loadLocalCache();
+    const boot = sessionOrchestrator.startSession(
+      { userId: authMock.USER_A.id },
+      () => false,
+    );
+
+    // Un `storage` sur la même identité pendant le boot ne rouvre pas de
+    // session : un changement d'id identique ne déclenche aucune adoption.
+    await authMock.loginWithPassword("ghald@dev.local", "x");
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "pocketbase_auth",
+        newValue: JSON.stringify({ token: "token", record: authMock.USER_A }),
+      }),
+    );
+    await waitForTick(3);
+    await boot;
+
+    expect(startSpy).toHaveBeenCalledTimes(1);
+    startSpy.mockRestore();
   });
 });
 

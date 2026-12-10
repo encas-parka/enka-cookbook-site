@@ -15,9 +15,10 @@
  * Les events du user n'atterrissent jamais en cache — Ctrl-R « réparait »
  * uniquement parce que la session repartait d'un autre chemin.
  *
- * Seam : vraie façade GlobalState + SessionCoordinator (registre et signaux SSE)
- * + vrais stores + vrai pb-sync + transport PB factice (FakePocketBase) +
- * fake-indexeddb. `pb-auth` est mocké (source d'identité pilotable :
+ * Seam : vraie façade GlobalState + SessionCoordinator (registre, purge du
+ * cache et signaux SSE) + vrais stores + vrai pb-sync + transport PB factice
+ * (FakePocketBase) + fake-indexeddb. `pb-auth` est mocké (source d'identité
+ * pilotable :
  * getCurrentUser / loginWithPassword / onAuthChange capturé).
  *
  * Contrats épinglés :

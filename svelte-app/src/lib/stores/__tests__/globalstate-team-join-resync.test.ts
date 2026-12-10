@@ -14,9 +14,10 @@
  * ne les voit pas. Les resets sont indépendants : un échec de resync
  * n'empêche pas les autres collections de réparer leur curseur.
  *
- * Seam : même machinerie que globalstate-identity-cache — vrai GlobalState
- * + vrais stores + vrai pb-sync + transport PB factice. `pb.realtime` du
- * stub délivre le topic custom `user_${id}` (payload libre des hooks JSVM).
+ * Seam : même machinerie que globalstate-identity-cache — vraie façade
+ * GlobalState + SessionCoordinator (topic `user_<id>` et resets via registre)
+ * + vrais stores + vrai pb-sync + transport PB factice. `pb.realtime` du stub
+ * délivre le topic custom `user_${id}` (payload libre des hooks JSVM).
  */
 
 const authMock = vi.hoisted(() => {

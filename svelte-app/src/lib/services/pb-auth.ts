@@ -28,6 +28,11 @@ export interface PBAuthUser {
    */
   notifyRecipeReviews: boolean;
   /**
+   * Opt-out des campagnes d'emails (`users.mailingOptOut`). Porté par le
+   * record de session : la page compte l'affiche sans fetch supplémentaire.
+   */
+  mailingOptOut: boolean;
+  /**
    * Favoris personnels (ids de recettes) portés par le record `users`.
    * Donnée d'identité hors moteur de sync : source = `pb.authStore.record`.
    * Optionnel car absent d'un record antérieur à la migration.
@@ -59,6 +64,9 @@ function normalizeUser(record: Record<string, unknown>): PBAuthUser {
     // Absent d'un record antérieur à la migration : le défaut du schéma est
     // `false`, la valeur affichée est donc juste sans fetch supplémentaire.
     notifyRecipeReviews: Boolean(record.notifyRecipeReviews),
+    // Absent d'un record antérieur à la migration : le défaut du schéma est
+    // `false`, donc l'absence vaut « pas d'opt-out ».
+    mailingOptOut: Boolean(record.mailingOptOut),
     favorites: Array.isArray(record.favorites)
       ? (record.favorites as string[])
       : undefined,
@@ -313,6 +321,18 @@ export async function updateReviewNotifications(
     notifyRecipeReviews: enabled,
     recipeReviewsNotifiedAt: new Date().toISOString(),
   });
+}
+
+/**
+ * Active ou désactive l'opt-out des campagnes d'emails.
+ *
+ * Le hook de `mailings` lit ce champ sur `users` au moment de résoudre
+ * l'audience : un compte opt-out est exclu même s'il appartient à un groupe
+ * ciblé. Aucun curseur à remettre à zéro ici.
+ */
+export async function updateMailingOptOut(optOut: boolean): Promise<void> {
+  const { id } = requireCurrentUser();
+  await pb.collection("users").update(id, { mailingOptOut: optOut });
 }
 
 /** Clé localStorage où le SDK PocketBase persiste la session. */

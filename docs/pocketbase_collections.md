@@ -24,8 +24,8 @@ les avis, les notes et l'historique des recettes dans
 
 ## Vue d'ensemble
 
-18 collections applicatives (+ `users` built-in), plus `ingredient_prices`
-et `ingredient_nutrition` (hors sync). Modèle d'accès dominant : règles OR
+18 collections applicatives (+ `users` built-in), plus `ingredient_prices`,
+`ingredient_nutrition` et `mailings` (hors sync). Modèle d'accès dominant : règles OR
 participant (`?~` sur traversée de relation multi, `~` sur champ multi
 direct, `=` sur relation mono). Le `~` direct sur un champ multi est un LIKE
 sur le JSON des ids (non indexable) ; sur une traversée à racine multiple il
@@ -55,6 +55,7 @@ requête posés par le snapshot (delta sync `updated`, composites
 | `locks`            | pb-locks.ts (PK directe)       | auth ; update = owner ou lock vide/expiré (takeover)                                                                                                                             |
 | `share_links`      | pb-invitations.ts              | strictement `createdBy =`                                                                                                                                                        |
 | `deletions`        | canal `deletions`              | lecture par grant ; écriture `null`                                                                                                                                              |
+| `mailings`         | console superuser (hors sync)  | 5 règles `null` — lecture/écriture superuser uniquement ; envoi par hook sur transition de statut                                                                                |
 
 ## Modèle de règles API
 
@@ -311,6 +312,61 @@ idempotent. Schéma : collection `ingredient_nutrition` du snapshot.
 Contrat de données, sémantique des grades et limites :
 [`ingredient-nutrition.md`](ingredient-nutrition.md).
 
+## Collection `mailings` — campagnes superuser, hors sync
+
+Une ligne par campagne d'emails. Les cinq règles API sont `null` : ni lecture,
+ni écriture hors superuser ; l'envoi se pilote depuis la console PocketBase
+(`/_/`), pas depuis l'app. **Hors moteur de sync** (ADR 0006) : ni registre, ni
+tombstone, ni cache Dexie. Migration `1796900300_mailings.js`.
+
+| Champ              | Type    | Rôle                                                                                                      |
+| ------------------ | ------- | --------------------------------------------------------------------------------------------------------- |
+| `subject`          | text    | Sujet de la campagne                                                                                      |
+| `bodyHtml`         | editor  | Corps HTML                                                                                                |
+| `audience`         | select  | `all` ou `groups`                                                                                         |
+| `groups`           | select  | Groupes ciblés (multi, non vide requis à l'envoi pour `groups`)                                           |
+| `status`           | select  | `draft` → `sending` → `sent` / `failed` ; `failed` → `sending` pour un rejeu                              |
+| `dispatched`       | bool    | Verrou d'idempotence : posé par le hook avec la trace, remis à `false` par le superuser pour un rejeu    |
+| `dispatchCount`    | number  | Nombre de transitions d'envoi effectivement traitées                                                     |
+| `audienceSnapshot` | json    | Destinataires résolus au moment de l'envoi (`userId`, `email`)                                           |
+| `results`          | json    | Issue par destinataire (`userId`, `email`, `ok`, `error`) ; source du rejeu                              |
+| `sentAt`           | date    | Horodatage du dernier envoi                                                                               |
+| `lastError`        | text    | Dernière erreur d'orchestration (vide si tout est envoyé)                                                |
+
+`users` porte deux champs ajoutés par la même migration :
+
+- `groupes` — select **multi** et **Hidden**. Un compte ordinaire ne voit pas
+  le champ dans ses réponses API et ses écritures dessus sont ignorées ; le
+  superuser le lit, l'écrit et filtre dessus (`groupes ?~ "vip"`). Valeurs :
+  `vip`, `donnator` (modifiées depuis l'Admin UI, migrations de suivi
+  `1796902660`, `1796902669` et `1796902728`). C'est un champ d'audience, pas
+  un groupe d'appartenance aux équipes.
+- **Cohérence des deux sélecteurs** : `users.groupes` et `mailings.groups`
+  doivent porter exactement les mêmes valeurs et la même cardinalité, sinon un
+  groupe attribué à un compte ne peut pas être ciblé par une campagne (ou
+  l'inverse). `mailings-schema-coherence.test.ts` rejoue les migrations dans
+  un app factice et vérifie l'état final des deux champs, les constantes
+  générées dans `pb-generated.ts` et la présence des textes d'aide. Toute
+  modification des choix depuis l'Admin
+  UI doit donc être suivie d'un `bun run generate-types`.
+- `mailingOptOut` — bool ordinaire, réglable dans « Mon compte »
+  (`NotificationPreferencesCard.svelte`) via `updateMailingOptOut`. Un compte
+  opt-out est exclu de toute campagne, même s'il appartient à un groupe ciblé.
+
+Mesuré sur PocketBase **0.41.1**, serveur jetable sur copie de `pb_data`, API
+réelle : un PATCH superuser sur un champ Hidden
+est accepté et le champ est filtrable par le superuser ; un utilisateur
+authentifié ne le voit pas dans son propre record, son PATCH est accepté (200)
+sans modifier la valeur, et un filtre sur ce champ lui répond 400. Le hook
+modèle `onRecordAfterUpdateSuccess` est ré-entrant : le `$app.save()` du hook
+le redéclenche, d'où la garde `dispatched` (le verrou, pas le type de hook,
+porte l'idempotence). `onRecordAfterUpdateRequest`, disponible côté Go,
+n'est pas définie en JSVM 0.41.1 (`ReferenceError` au chargement) : le hook
+modèle est le seul point d'entrée.
+
+Flux complet, lots et rejeu : [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
+§ Campagnes d'emails.
+
 ## Champs inutilisés (morts à l'exécution)
 
 | Champ                    | Collection  | État                                                                                                                                                                                                                                   |
@@ -426,6 +482,7 @@ aucune configuration des logs) — périmètre de mesure, pas une règle univers
 | `account-deletion.pb.js`                   | users, before delete                            | Refuse un prêt actif ou un dernier owner sans successeur ; sinon supprime ou re-sauve les équipes (`team_left`) et nettoie les snapshots `events` ; route d'audit `account-deletion-audit` (ADR 0014) |
 | `reviews.pb.js`                            | recipe_reviews, model / request / after success | Pose `authorName` (nom → email → chaîne vide) ; réinitialise `createdBy`/`recipe`/`authorName` sur update ; recale `recipe_stats` après create/update/delete (recette absente tolérée)                |
 | `review-digest.pb.js`                      | cron `review_digest`, 07:00                     | Résumé quotidien opt-in des avis, un email groupé par auteur et par jour ; inactif sans `ENKA_REVIEW_DIGEST_ENABLED=1`                                                                                |
+| `mailings.pb.js`                           | `mailings`, after update (modèle)               | Campagnes superuser : envoi par lots sur `sending` + `dispatched = false`, garde d'idempotence, trace et rejeu ; inactif sans `ENKA_MAILINGS_ENABLED=1`, transport fictif avec `ENKA_MAILINGS_DRY_RUN=1` |
 | `tombstones.pb.js`                         | collections syncées, after delete               | Écrit la tombstone `deletions`                                                                                                                                                                        |
 | `password-reset-marker.pb.js`              | users, onRecordConfirmPasswordResetRequest      | Repasse `passwordResetRequired` à faux avant la sauvegarde du nouveau mot de passe                                                                                                                     |
 

@@ -516,3 +516,59 @@ JSVM sont sérialisés isolément, un helper déclaré au top-level de
    `(targetCollection, targetId)` sont contradictoires : le client purgerait la
    ligne à chaque session. `validate-migration.ts` échoue sur cet invariant
    (`deletions.coherence`, exécutable seul avec `--only=deletions`).
+
+## Campagnes d'emails — audience, garde d'envoi et rejeu
+
+Schéma, règles et champs : [`pocketbase_collections.md`](pocketbase_collections.md)
+§ Collection `mailings`. Le pilotage se fait depuis la console PocketBase :
+créer un record `mailings` en `draft`, puis passer `status` à `sending`. Les
+règles de la collection sont toutes `null`, donc ce geste est superuser-only.
+Aucun chemin d'envoi côté app ; `mailings` est hors registre de sync.
+
+**Résolution de l'audience.** `audience: "all"` interroge tous les comptes
+pourvu d'un email ; `audience: "groups"` interroge les comptes dont
+`users.groupes` intersecte la liste non vide de `groups` (filtre lié
+`groupes ?~ {:gN}` relisé par OR, pagination par 500). Le helper pur
+`resolveAudience` déduplique ensuite par email (insensible à la casse), exclut
+les comptes sans email et ceux dont `mailingOptOut = true`. Un `groups` vide est
+refusé à l'envoi (`status: "failed"`, `lastError: "Audience groupes vide"`,
+aucun email). Une audience qui se résout à zéro destinataire (aucun compte dans
+les groupes, tous en opt-out, ou aucun compte avec email) est traitée de même
+avec `lastError: "Audience vide"` et la transition consommée : `dispatched`
+passe à true pour qu'une re-sauvegarde ne relance pas la résolution. Les groupes
+sont portés par `users.groupes`, select multi Hidden : éditables et filtrables
+par le superuser seulement (mesuré sur 0.41.1, voir le doc collections).
+
+**Une seule expédition par transition.** Le hook modèle
+`onRecordAfterUpdateSuccess` (`pocketbase/pb_hooks/mailings.pb.js`) ne réagit
+que si `status = "sending"` **et** `dispatched = false`. Il résout l'audience,
+envoie, puis réécrit la campagne avec `dispatched = true`, `dispatchCount + 1`,
+`audienceSnapshot`, `results`, `sentAt` et `lastError`. Ce hook est ré-entrant :
+le `$app.save()` de la réécriture le déclenche à nouveau, mais la garde
+`dispatched` coupe court. Sauvegarder un brouillon, ré-enregistrer une campagne
+déjà envoyée ou reposer `sending` sans rouvrir le verrou n'expédie rien.
+Le rejeu est une autre transition explicite : le superuser repasse
+`dispatched` à `false` avec `status = "sending"` ; `selectPending` ne garde
+alors que les emails en échec de `results`, et `buildResults` conserve les
+succès précédents. `dispatchCount` permet de vérifier le nombre de transitions
+traitées sans se fier aux logs.
+
+**Lots.** `mailer.sendBatch` reçoit des tranches de 50 destinataires au plus
+(plafond 1000). Un lot qui lève une exception est marqué en échec pour chacun
+de ses destinataires ; les lots suivants partent quand même. Le statut final
+est `sent` seulement si tous les destinataires résolus ont réussi, sinon
+`failed`. L'issue par destinataire reste dans `results`, y compris après
+rejeu partiel.
+
+**Environnement.** `ENKA_MAILINGS_ENABLED=1` est requis pour toute action :
+sans ce flag, le hook sort avant le chargement du mailer (aucun email réel en
+dev). `ENKA_MAILINGS_DRY_RUN=1` remplace le transport SMTP par
+`lib/mailings-dry-mailer.js`, qui consigne les lots sans rien envoyer ; les
+adresses `fail@…`/`throw@…` simulent un échec individuel/de lot pour la sonde.
+La logique d'audience, de lots et de rejeu vit dans `lib/mailings.js`, module
+pur sans `$app` ni mailer : les contrats sont couverts par
+`svelte-app/src/lib/db-sync/__tests__/mailings.test.ts`. La preuve par API
+réelle est une sonde sur copie jetable de `pb_data` :
+PATCH superuser → un seul lot, re-sauvegarde → aucun, non-superuser → champ
+Hidden invisible et non modifiable, filtre superuser par groupe → audience
+résolue, rejeu → seuls les échecs repartent.

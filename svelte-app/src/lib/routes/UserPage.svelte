@@ -331,6 +331,7 @@
   <!-- Section 3 : Notifications -->
   <NotificationPreferencesCard
     enabled={globalState.user?.notifyRecipeReviews ?? false}
+    mailingOptOut={globalState.user?.mailingOptOut ?? false}
   />
 
   <!-- Section 4 : Zone de danger -->

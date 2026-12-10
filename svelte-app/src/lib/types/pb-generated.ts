@@ -20,6 +20,7 @@ export const Collections = {
 	IngredientPrices: "ingredient_prices",
 	Ingredients: "ingredients",
 	Locks: "locks",
+	Mailings: "mailings",
 	Materiel: "materiel",
 	MaterielLoan: "materiel_loan",
 	Products: "products",
@@ -346,6 +347,40 @@ export type LocksRecord = {
 	userName?: string
 }
 
+export const MailingsAudienceOptions = {
+	"all": "all",
+	"groups": "groups",
+} as const
+export type MailingsAudienceOptions = typeof MailingsAudienceOptions[keyof typeof MailingsAudienceOptions]
+
+export const MailingsGroupsOptions = {
+	"vip": "vip",
+	"donnator": "donnator",
+} as const
+export type MailingsGroupsOptions = typeof MailingsGroupsOptions[keyof typeof MailingsGroupsOptions]
+
+export const MailingsStatusOptions = {
+	"draft": "draft",
+	"sending": "sending",
+	"sent": "sent",
+	"failed": "failed",
+} as const
+export type MailingsStatusOptions = typeof MailingsStatusOptions[keyof typeof MailingsStatusOptions]
+export type MailingsRecord<TaudienceSnapshot = unknown, Tresults = unknown> = {
+	audience: MailingsAudienceOptions
+	audienceSnapshot?: null | TaudienceSnapshot
+	bodyHtml: HTMLString
+	dispatchCount?: number
+	dispatched?: boolean
+	groups?: MailingsGroupsOptions[]
+	id: string
+	lastError?: string
+	results?: null | Tresults
+	sentAt?: IsoDateString
+	status: MailingsStatusOptions
+	subject: string
+}
+
 export const MaterielTypeOptions = {
 	"electronic": "electronic",
 	"manual": "manual",
@@ -593,13 +628,20 @@ export type TeamsRecord = {
 	updated: IsoAutoDateString
 }
 
+export const UsersGroupesOptions = {
+	"vip": "vip",
+	"donnator": "donnator",
+} as const
+export type UsersGroupesOptions = typeof UsersGroupesOptions[keyof typeof UsersGroupesOptions]
 export type UsersRecord = {
 	avatar?: FileNameString
 	created: IsoAutoDateString
 	email: string
 	emailVisibility?: boolean
 	favorites?: RecordIdString[]
+	groupes?: UsersGroupesOptions[]
 	id: string
+	mailingOptOut?: boolean
 	name?: string
 	notifyRecipeReviews?: boolean
 	password: string
@@ -625,6 +667,7 @@ export type IngredientNutritionResponse<Tvalues = unknown, Texpand = unknown> = 
 export type IngredientPricesResponse<Texpand = unknown> = Required<IngredientPricesRecord> & BaseSystemFields<Texpand>
 export type IngredientsResponse<Tallergens = unknown, Tsaisons = unknown, Texpand = unknown> = Required<IngredientsRecord<Tallergens, Tsaisons>> & BaseSystemFields<Texpand>
 export type LocksResponse<Texpand = unknown> = Required<LocksRecord> & BaseSystemFields<Texpand>
+export type MailingsResponse<TaudienceSnapshot = unknown, Tresults = unknown, Texpand = unknown> = Required<MailingsRecord<TaudienceSnapshot, Tresults>> & BaseSystemFields<Texpand>
 export type MaterielResponse<Texpand = unknown> = Required<MaterielRecord> & BaseSystemFields<Texpand>
 export type MaterielLoanResponse<Tmateriels = unknown, Texpand = unknown> = Required<MaterielLoanRecord<Tmateriels>> & BaseSystemFields<Texpand>
 export type ProductsResponse<TmergedFrom = unknown, TpreviousNames = unknown, Tspecs = unknown, TstockReel = unknown, Tstore = unknown, TtotalNeededOverride = unknown, Twho = unknown, Texpand = unknown> = Required<ProductsRecord<TmergedFrom, TpreviousNames, Tspecs, TstockReel, Tstore, TtotalNeededOverride, Twho>> & BaseSystemFields<Texpand>
@@ -655,6 +698,7 @@ export type CollectionRecords = {
 	ingredient_prices: IngredientPricesRecord
 	ingredients: IngredientsRecord
 	locks: LocksRecord
+	mailings: MailingsRecord
 	materiel: MaterielRecord
 	materiel_loan: MaterielLoanRecord
 	products: ProductsRecord
@@ -684,6 +728,7 @@ export type CollectionResponses = {
 	ingredient_prices: IngredientPricesResponse
 	ingredients: IngredientsResponse
 	locks: LocksResponse
+	mailings: MailingsResponse
 	materiel: MaterielResponse
 	materiel_loan: MaterielLoanResponse
 	products: ProductsResponse

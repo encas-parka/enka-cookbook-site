@@ -13,8 +13,9 @@
  *  - autre identité → adoption immédiate du nouveau record, cache aligné,
  *    session rouverte, avis non bloquant — ni gel, ni modale impérative.
  *
- * Seam : vrai GlobalState + vrais stores + vrai pb-sync + transport PB factice
- * + fake-indexeddb ; `pb-auth` est mocké (source d'identité pilotable).
+ * Seam : vraie façade GlobalState + vrai AuthIdentity (listener `storage` et
+ * adoption) + vrais stores + vrai pb-sync + transport PB factice +
+ * fake-indexeddb ; `pb-auth` est mocké (source d'identité pilotable).
  * L'émission SDK qui accompagne la transition en production est simulée par
  * un `StorageEvent` + `authMock.emit` — le transport factice n'écoute pas
  * `storage`.

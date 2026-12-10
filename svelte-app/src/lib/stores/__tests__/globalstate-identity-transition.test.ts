@@ -14,8 +14,9 @@
  *    réussi ;
  *  - le topic utilisateur ignore une livraison déjà en file après la clôture.
  *
- * Seam : vrai GlobalState + vrais stores + vrai pb-sync + transport PB factice
- * (fake-indexeddb) ; `pb-auth` est mocké (source d'identité pilotable).
+ * Seam : vraie façade GlobalState + vrai AuthIdentity (pont d'identité) + vrais
+ * stores + vrai pb-sync + transport PB factice (fake-indexeddb) ; `pb-auth` est
+ * mocké (source d'identité pilotable).
  */
 
 const authMock = vi.hoisted(() => {

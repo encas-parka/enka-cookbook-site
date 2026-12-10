@@ -2,8 +2,6 @@ import { toastService } from "../services/toast.service.svelte";
 import {
   getCurrentUser,
   logout as pbLogout,
-  onAuthChange,
-  PB_AUTH_STORAGE_KEY,
   type PBAuthUser,
 } from "../services/pb-auth";
 import { teamsStore } from "./TeamsStore.svelte";
@@ -18,7 +16,6 @@ import {
   SessionOrchestrator,
 } from "$lib/db-sync/pb-sync";
 import type { SessionStartOutcome } from "$lib/db-sync/session-orchestrator";
-import { armIdentityBarrier } from "$lib/db-sync/identity-barrier";
 import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import {
   getSessionRealtime,
@@ -26,6 +23,7 @@ import {
 } from "$lib/db-sync/session-realtime";
 import { wireRealtimePresence } from "./realtime-presence";
 import { safeStorage } from "$lib/utils/safe-storage";
+import { authIdentity } from "./globalstate/auth-identity.svelte";
 import {
   authUI,
   markCutoverResolved,
@@ -108,21 +106,7 @@ class GlobalState {
   // AUTHENTIFICATION
   // =============================================================================
 
-  /**
-   * Vue de l'identité : CETTE affectation est le seul site d'écriture. Tous les
-   * chemins (notification SDK, boot, login, logout) y font converger le record
-   * de l'`authStore`, qui est l'autorité — aucun état d'identité concurrent.
-   */
-  #user = $state<PBAuthUser | null>(null);
   #userTeams = $derived(teamsStore.myTeams.map((t) => t.id));
-  #authInitialized = $state(false);
-  // Transition d'identité venue d'un autre onglet : le listener `storage`
-  // la marque avant que l'action différée de `onAuthChange` ne s'exécute.
-  #externalTransition = false;
-  // `pbLogout()` notifie `onAuthChange(null)` : la sortie locale porte déjà le
-  // teardown, son microtask différé ne doit pas rejouer un logout, même après
-  // que `#endingSession` a été relâché.
-  #suppressAuthLogout = false;
   // Purge d'identité en vol — sérialise le watcher onAuthChange et les
   // appels explicites (boot, login) vers une seule purge.
   #identityPurge: Promise<void> | null = null;
@@ -138,25 +122,16 @@ class GlobalState {
   #hydrationOutcome: SessionStartOutcome | null = null;
   // Fermeture de session en cours : une hydratation qui atteint sa phase
   // réseau pendant le teardown est périmée (aucune souscription pour un
-  // compte sortant), même si `#user` n'est pas encore remis à null.
+  // compte sortant), même si la vue n'est pas encore remise à null.
   #endingSession = false;
 
   constructor() {
-    // L'autorité est le record de l'authStore : la vue en est une projection,
-    // alimentée par l'unique notification du SDK. `#publishIdentity` arme la
-    // barrière AVANT de publier quand l'identité change, et diffère les effets
-    // d'un microtask pour laisser le listener `storage` marquer une transition
-    // externe (ADR 0011 — superviseur unique). Un refresh de même identité ne
-    // déclenche ni armement ni purge.
-    onAuthChange((user) => this.#publishIdentity(user, true));
-
-    // Une seule identité par profil navigateur (ADR 0011 — superviseur unique) :
-    // `storage` n'est délivré qu'aux autres onglets. Le SDK y réécrit son
-    // authStore et notifie `onAuthChange` — ce listener ne fait que marquer
-    // l'origine externe, il n'écrit aucune identité.
-    if (typeof window !== "undefined") {
-      window.addEventListener("storage", (event) => this.#handleStorage(event));
-    }
+    // Les effets de transition sont injectés dans le pont : sortie locale et
+    // adoption inter-onglets restent possédées par la façade.
+    authIdentity.setLocalLogout(() => this.logout());
+    authIdentity.setExternalAdoption((user) =>
+      this.#adoptExternalIdentity(user),
+    );
 
     // Participants non-collection (ADR 0005) : déclarés une fois — la purge
     // des joinLinks et l'ouverture du topic utilisateur sont consommées par
@@ -183,15 +158,15 @@ class GlobalState {
   }
 
   get user() {
-    return this.#user;
+    return authIdentity.user;
   }
 
   get userId() {
-    return this.#user?.id ?? null;
+    return authIdentity.userId;
   }
 
   get userEmail() {
-    return this.#user?.email ?? null;
+    return authIdentity.userEmail;
   }
 
   get userTeams() {
@@ -199,79 +174,7 @@ class GlobalState {
   }
 
   get isAuthenticated() {
-    return this.#user !== null;
-  }
-
-  /**
-   * Marqueur d'origine externe (ADR 0011 — superviseur unique). Le SDK possède
-   * la lecture de la valeur `storage` et notifie `onAuthChange` ; cet onglet ne
-   * lit ni n'écrit l'identité ici — il sait seulement que la notification qui
-   * suit vient d'un autre onglet, pour adopter le nouveau record sans gel ni
-   * modale. Le drapeau est consommé par la transition, effacé aussi par toute
-   * publication explicite (boot/login/logout).
-   */
-  #handleStorage(event: StorageEvent): void {
-    if (event.key !== PB_AUTH_STORAGE_KEY) return;
-    // Consommé par `#adoptIdentity`, pas par un timer : l'ordre des listeners
-    // du même événement `storage` ne doit pas décider de l'adoption.
-    this.#externalTransition = true;
-  }
-
-  /**
-   * Unique site d'écriture de la vue d'identité. Le record fourni est toujours
-   * l'autorité (notification SDK ou `getCurrentUser()`), jamais une copie
-   * approximative. Sur changement d'identité, la barrière est armée
-   * SYNCHRONEMENT avant la publication ; les effets (cache, session, avis) sont
-   * différés d'un microtask quand la source est la notification, pour que le
-   * marqueur `storage` soit déjà posé.
-   */
-  #publishIdentity(
-    user: PBAuthUser | null,
-    fromAuthNotification: boolean,
-  ): void {
-    const previousId = this.#user?.id ?? null;
-    const nextId = user?.id ?? null;
-    const changed = previousId !== nextId;
-
-    if (changed) {
-      // Avant toute publication : les passes capturées sous l'identité
-      // sortante sont révoquées immédiatement (ADR 0008 — garde au point
-      // d'écriture).
-      armIdentityBarrier();
-    }
-    this.#user = user;
-
-    // Seule la notification SDK déclenche les effets de transition : boot,
-    // login et logout explicites pilotent les leurs (purge, hydratation,
-    // teardown). Sinon `initializeAuth` visiteur rejouerait un logout.
-    if (!fromAuthNotification) {
-      this.#externalTransition = false;
-      return;
-    }
-    if (!changed) return;
-    queueMicrotask(() => this.#adoptIdentity(nextId));
-  }
-
-  /**
-   * Effets d'un changement d'identité : session effacée → sortie ; autre
-   * identité adoptée depuis un autre onglet → cache aligné, session rouverte
-   * et avis non bloquant. Un login local est piloté par
-   * `refreshAuthAfterLogin` : aucun double hydratation ici.
-   */
-  #adoptIdentity(nextId: string | null): void {
-    const external = this.#externalTransition;
-    this.#externalTransition = false;
-    if (nextId === null) {
-      // `pbLogout()` notifie aussi `onAuthChange(null)` : la sortie locale
-      // porte déjà le teardown, ne pas le rejouer — y compris quand son
-      // microtask s'exécute après le relâchement de `#endingSession`.
-      if (!this.#suppressAuthLogout) void this.logout();
-      return;
-    }
-    if (!external) return;
-    const user = getCurrentUser();
-    if (!user || user.id !== nextId) return;
-    void this.#adoptExternalIdentity(user);
+    return authIdentity.isAuthenticated;
   }
 
   /**
@@ -303,7 +206,7 @@ class GlobalState {
    * Récupère uniquement l'utilisateur connecté (pas les stores)
    */
   async initializeAuth(): Promise<void> {
-    if (this.#authInitialized) {
+    if (authIdentity.authInitialized) {
       console.log("[GlobalState] Authentification déjà initialisée");
       return;
     }
@@ -314,7 +217,7 @@ class GlobalState {
       const user = getCurrentUser();
       // Boot : le record est publié même si le token est localement expiré —
       // identité et validité sont deux notions (le refresh proactif tranche).
-      this.#publishIdentity(user, false);
+      authIdentity.publish(user, false);
       if (user) {
         // Boot avec session : le navigateur a une identité PB établie, le
         // bandeau cutover ne doit plus réapparaître (même après logout).
@@ -326,11 +229,11 @@ class GlobalState {
     } catch (error) {
       console.log("[GlobalState] Utilisateur non connecté", error);
     } finally {
-      this.#authInitialized = true;
+      authIdentity.markInitialized();
       // Boot : purge des résidus d'une session précédente (visiteur ou autre
       // identité) — sans elle, le curseur d'un tiers rend la delta sync muette
       // au prochain login. Ne bloque pas le boot en cas d'échec IDB.
-      await this.#ensureCacheForIdentity(this.#user?.id ?? null).catch((err) =>
+      await this.#ensureCacheForIdentity(authIdentity.userId).catch((err) =>
         console.error("[GlobalState] Purge du cache au boot échouée:", err),
       );
     }
@@ -357,7 +260,7 @@ class GlobalState {
     // Synchrone : `authGuard` lit `isAuthenticated` dès la navigation qui
     // suit, la vue doit être publiée avant le premier `await`. Le même compte
     // (refresh, `users.update`) ne déclenche ni armement ni purge.
-    this.#publishIdentity(user, false);
+    authIdentity.publish(user, false);
 
     // Première authentification réussie (login mot de passe, reset auto-login,
     // OTP) : le contexte cutover est résolu pour ce navigateur.
@@ -470,7 +373,7 @@ class GlobalState {
     // Une session remplacée en vol (logout, autres identifiants) ne doit ni
     // peupler les stores ni souscrire au realtime pour un compte sorti.
     const isCurrentUser = () =>
-      !this.#endingSession && this.#user?.id === user.id;
+      !this.#endingSession && authIdentity.userId === user.id;
 
     const local = (async () => {
       try {
@@ -576,7 +479,7 @@ class GlobalState {
         // Le superviseur a déjà retiré la déclaration d'une session close ;
         // cette garde couvre la livraison déjà en file : elle ne doit pas
         // écrire pour un compte sorti (ADR 0011 — superviseur unique).
-        if (this.#endingSession || this.#user?.id !== userId) return;
+        if (this.#endingSession || authIdentity.userId !== userId) return;
         // Le superviseur n'attend pas les handlers : les effets (resync,
         // rafraîchissement) portent leurs propres gardes.
         void this.#handleUserTopicEvent(event);
@@ -711,19 +614,19 @@ class GlobalState {
       // Le token est effacé dans TOUS les chemins, y compris une panne IDB.
       // Le microtask que cette notification enfile doit être ignoré : la
       // sortie locale est déjà en cours.
-      this.#suppressAuthLogout = true;
+      authIdentity.beginLocalLogout();
       pbLogout();
       // Le reset est enfile APRÈS la notification : son microtask (adopt) doit
       // voir le drapeau encore posé avant qu'on le relâche.
       queueMicrotask(() => {
-        this.#suppressAuthLogout = false;
+        authIdentity.endLocalLogout();
       });
       // Une intention persistée appartient à l'identité qui l'a créée : la
       // rejouer sous un autre compte réconcilierait un record étranger.
       clearPersistedIntentKeys();
       if (!purgeFailed) safeStorage.remove(CACHE_OWNER_KEY);
-      this.#publishIdentity(null, false);
-      this.#authInitialized = false;
+      authIdentity.publish(null, false);
+      authIdentity.resetInitialized();
       syncFreshnessStore.reset();
       this.#endingSession = false;
     }
@@ -736,12 +639,12 @@ class GlobalState {
    * @returns true si l'utilisateur a le rôle "owner" pour cette équipe
    */
   isTeamOwner(teamId: string): boolean {
-    if (!this.#user) return false;
+    if (!authIdentity.user) return false;
 
     const team = teamsStore.myTeams.find((t) => t.id === teamId);
     if (!team) return false;
 
-    const member = team.members.find((m) => m.id === this.#user!.id);
+    const member = team.members.find((m) => m.id === authIdentity.user!.id);
     return member?.roles?.includes("owner") ?? false;
   }
 
@@ -778,8 +681,7 @@ class GlobalState {
   }
 
   get userName() {
-    // Le nom vient de l'identité publiée ; visiteur (ou nom vide) → chaîne vide.
-    return this.#user?.name ?? "";
+    return authIdentity.userName;
   }
 
   /**

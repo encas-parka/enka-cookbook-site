@@ -73,7 +73,7 @@ describe("EventsStore — invitation RSVP (write path)", () => {
     await resetSessionRealtime("logout");
     eventsStore.setIdentity({
       userId: "userorganizer01",
-      userTeams: [],
+      getUserTeams: () => [],
       userEmail: null,
       userName: "organizer",
     });

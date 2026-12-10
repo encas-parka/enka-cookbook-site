@@ -92,7 +92,7 @@ describe("EventsStore — sync de session", () => {
     currentFakePb().reset();
     eventsStore.setIdentity({
       userId: "testuser12345678",
-      userTeams: [],
+      getUserTeams: () => [],
       userEmail: null,
       userName: "test-user",
     });

@@ -61,7 +61,7 @@ describe("EventsStore — création d'event + idempotence réseau", () => {
     currentFakePb().reset();
     eventsStore.setIdentity({
       userId: ORGANIZER_ID,
-      userTeams: [],
+      getUserTeams: () => [],
       userEmail: null,
       userName: "organizer",
     });

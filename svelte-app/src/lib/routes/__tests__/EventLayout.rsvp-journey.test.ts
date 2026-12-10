@@ -123,7 +123,7 @@ describe("EventLayout — décision d'invitation", () => {
     await resetTestState({ stores: [eventsStore], sessionStorage: true });
     eventsStore.setIdentity({
       userId: "t02user000000001",
-      userTeams: ["t02team000000001"],
+      getUserTeams: () => ["t02team000000001"],
       userEmail: "camille@enka.test",
       userName: "Camille",
     });

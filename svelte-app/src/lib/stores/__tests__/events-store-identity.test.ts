@@ -69,7 +69,7 @@ describe("EventsStore — observation au boot", () => {
     const store = new EventsStore();
     store.setIdentity({
       userId: USER_ID,
-      userTeams: [],
+      getUserTeams: () => [],
       userEmail: null,
       userName: "boot-user",
     });

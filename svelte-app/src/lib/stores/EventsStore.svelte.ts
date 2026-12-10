@@ -69,6 +69,18 @@ import { EVENTS_EPOCH_FLOOR_DAYS } from "$lib/constants/sync";
 /** Vue vide partagée tant que `loadCache()` n'a pas armé l'observation Dexie. */
 const EMPTY_EVENTS = new SvelteMap<string, Main>();
 
+/**
+ * Contexte d'identité reçu de la façade. Les équipes sont une lecture vivante :
+ * le thunk est évalué dans le `$derived` du store, jamais copié à la publication
+ * (le cache d'équipes se remplit après elle).
+ */
+type IdentitySnapshot = {
+  userId: string;
+  userEmail: string | null;
+  userName: string;
+  getUserTeams: () => readonly string[];
+};
+
 export class EventsStore {
   // pb-sync collection for events (PocketBase 'events' table)
   #collection = createSyncCollection<Main>(pb, db.events, "events", {
@@ -98,15 +110,13 @@ export class EventsStore {
   #syncFailed = $state<boolean | null>(null);
 
   // Contexte utilisateur reçu de la façade : le store ne lit pas l'identité
-  // à la source et ne la déduit pas d'un autre store.
-  #identity: {
-    userId: string;
-    userTeams: readonly string[];
-    userEmail: string | null;
-    userName: string;
-  } | null = $state.raw(null);
+  // à la source et ne la déduit pas d'un autre store. Seul le thunk d'équipes
+  // est évalué ici, dans un dérivé qui suit le chargement du cache d'équipes.
+  #identity: IdentitySnapshot | null = $state.raw(null);
   #userId = $derived(this.#identity?.userId ?? null);
-  #userTeams = $derived(this.#identity?.userTeams ?? []);
+  #userTeams = $derived(
+    this.#identity ? [...this.#identity.getUserTeams()] : [],
+  );
 
   // Dedup init
   #initPromise: Promise<void> | null = null;
@@ -139,17 +149,12 @@ export class EventsStore {
 
   /**
    * Reçoit le contexte d'identité complet (équipes comprises, pour les
-   * `contributors`). La garde d'égalité évite de réveiller les dérivés quand
-   * une même identité est repoussée sans changement.
+   * `contributors`). La garde porte sur les valeurs immuables de l'identité :
+   * le thunk est une fonction neuve à chaque poussée, mais les équipes sont
+   * lues en direct par le dérivé — une même identité repoussée ne réveille
+   * donc aucun état.
    */
-  setIdentity(
-    snapshot: {
-      userId: string;
-      userTeams: readonly string[];
-      userEmail: string | null;
-      userName: string;
-    } | null,
-  ): void {
+  setIdentity(snapshot: IdentitySnapshot | null): void {
     const current = this.#identity;
     if (
       current === snapshot ||
@@ -157,9 +162,7 @@ export class EventsStore {
         snapshot &&
         current.userId === snapshot.userId &&
         current.userEmail === snapshot.userEmail &&
-        current.userName === snapshot.userName &&
-        current.userTeams.length === snapshot.userTeams.length &&
-        current.userTeams.every((id, i) => id === snapshot.userTeams[i]))
+        current.userName === snapshot.userName)
     ) {
       return;
     }

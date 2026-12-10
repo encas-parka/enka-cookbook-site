@@ -80,7 +80,7 @@ beforeEach(async () => {
   await resetSessionRealtime("logout");
   eventsStore.setIdentity({
     userId: session.userId,
-    userTeams: session.userTeams,
+    getUserTeams: () => session.userTeams,
     userEmail: session.userEmail,
     userName: session.userName,
   });

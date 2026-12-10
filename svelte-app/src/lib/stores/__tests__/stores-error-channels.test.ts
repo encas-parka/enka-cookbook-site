@@ -62,7 +62,7 @@ describe("Stores de session — erreur effacée par une passe réussie", () => {
     currentFakePb().reset();
     eventsStore.setIdentity({
       userId: "testuser12345678",
-      userTeams: [],
+      getUserTeams: () => [],
       userEmail: null,
       userName: "test-user",
     });

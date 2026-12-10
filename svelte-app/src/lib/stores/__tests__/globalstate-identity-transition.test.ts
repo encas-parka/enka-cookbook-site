@@ -101,7 +101,8 @@ vi.mock("pocketbase", async () => {
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
-import { makeEvent, T1 } from "./harness/fixtures";
+import { waitForCondition } from "./harness/wait-for-condition";
+import { makeEvent, makeTeamRow, T1 } from "./harness/fixtures";
 import {
   globalState,
   sessionOrchestrator,
@@ -152,6 +153,45 @@ describe("GlobalState — vue d'identité et armement", () => {
     expect(globalState.isAuthenticated).toBe(true);
     // Boot avec identité : la barrière a été armée avant publication.
     expect(isMandateCurrent(mandate)).toBe(false);
+  });
+
+  it("boot : l'équipe chargée après la publication est visible sans republication", async () => {
+    const teamId = "teamidentitylive1";
+    const eventId = "eventidentitylive1";
+    const otherUserId = "otherowner00001";
+    // Cache déjà possédé par cette identité : le boot ne le purge pas, et
+    // l'observation Dexie s'arme après la publication de l'identité.
+    localStorage.setItem(CACHE_OWNER_KEY, authMock.USER_A.id);
+    await db.teams.put(
+      makeTeamRow({
+        id: teamId,
+        members: [authMock.USER_A.id],
+        owners: [authMock.USER_A.id],
+      }),
+    );
+    const event = makeEvent({
+      id: eventId,
+      createdBy: otherUserId,
+      teams: [teamId],
+      dateStart: pbDate(new Date("2099-06-08T00:00:00.000Z")),
+      dateEnd: pbDate(new Date("2099-06-09T00:00:00.000Z")),
+      updated: pbDate(T1),
+    });
+    await db.events.put(event);
+    currentFakePb().seed("events", [event]);
+
+    authMock.set(authMock.USER_A);
+    await globalState.initializeAuth();
+    // Aucune republication d'identité entre la publication et la fin du boot.
+    await globalState.startBootSession();
+
+    await waitForCondition(
+      () => eventsStore.getRsvpStatus(eventId) === "invited",
+      "l'invitation par équipe est visible une fois le cache d'équipes chargé",
+    );
+    expect(eventsStore.getUpcomingEventsForUser().map((e) => e.id)).toContain(
+      eventId,
+    );
   });
 
   it("refresh et mise à jour de son propre record : ni armement, ni purge", async () => {

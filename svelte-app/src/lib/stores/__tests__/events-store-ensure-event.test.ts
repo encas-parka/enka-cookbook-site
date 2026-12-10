@@ -49,7 +49,7 @@ describe("EventsStore — ensureEvent", () => {
     await resetSessionRealtime("logout");
     eventsStore.setIdentity({
       userId: "testuser12345678",
-      userTeams: [],
+      getUserTeams: () => [],
       userEmail: null,
       userName: "test-user",
     });

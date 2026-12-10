@@ -43,7 +43,7 @@ class GlobalState {
         user
           ? {
               userId: user.id,
-              userTeams: [...sessionCoordinator.userTeams],
+              getUserTeams: () => sessionCoordinator.userTeams,
               userEmail: user.email,
               userName: user.name,
             }

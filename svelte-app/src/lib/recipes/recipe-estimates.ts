@@ -15,6 +15,10 @@
  * - `plate` ≤ 0 ou non fini → 1 (jamais de division par zéro) ;
  * - les lignes « au goût » sont non chiffrables par nature : hors dénominateur
  *   de couverture et listées à part (`unquantified`) ;
+ * - les consommables non-alimentaires (`type === "non-alimentaire"`) n'ont
+ *   aucune donnée nutritionnelle à manquer : hors dénominateur et hors
+ *   listes en nutrition. En prix, aucune exception : valorisés quand une
+ *   ligne de prix existe, manquants génériques sinon.
  * - une ligne sans donnée, sans conversion ou de quantité nulle n'est jamais
  *   zéro : elle est `missing`, avec son motif, et reste dans le dénominateur ;
  * - les totaux p10/p90 sont `null` dès qu'une ligne incluse n'a pas de borne
@@ -111,6 +115,10 @@ export function computeNutritionEstimate(
   for (const ingredient of ingredients) {
     const ref = ingredient.ref ?? "";
     const name = ingredient.name ?? "";
+
+    // Consommable non-alimentaire (papier aluminium, brochette…) : hors
+    // dénominateur et hors listes — il n'y a aucune donnée à manquer.
+    if (ingredient.type === "non-alimentaire") continue;
 
     if (isUnquantifiedUnit(ingredient.normalizedUnit)) {
       unquantified.push({ ref, name, reason: "unquantified" });

@@ -15,6 +15,7 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
+  import { getProductTypeInfo } from "$lib/utils/products-display";
 
   /** Vie de la modale : une création resoumise garde son id. */
   const createIntent = new IntentKey("ingredient:create");
@@ -97,6 +98,10 @@
     { value: "sec", label: "Sec (riz, pâtes, lentilles...)" },
     { value: "animaux", label: "Viandes et Poissons" },
     { value: "autres", label: "Autres" },
+    {
+      value: "non-alimentaire",
+      label: "Non-alimentaire (papier alu, brochette en bois…)",
+    },
   ];
 
   const ALLERGENS = [
@@ -375,7 +380,8 @@
                         >{@html result.highlighted}</span
                       >
                       <span class="text-base-content/50 ml-auto text-xs"
-                        >{result.ingredient.type}</span
+                        >{getProductTypeInfo(result.ingredient.type)
+                          .displayName}</span
                       >
                     </button>
                   {/each}

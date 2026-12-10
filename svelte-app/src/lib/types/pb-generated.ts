@@ -321,6 +321,7 @@ export const IngredientsTypeOptions = {
 	"sucres": "sucres",
 	"animaux": "animaux",
 	"frais": "frais",
+	"non-alimentaire": "non-alimentaire",
 } as const
 export type IngredientsTypeOptions = typeof IngredientsTypeOptions[keyof typeof IngredientsTypeOptions]
 export type IngredientsRecord<Tallergens = unknown, Tsaisons = unknown> = {

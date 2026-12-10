@@ -14,10 +14,25 @@ vi.mock("@lucide/svelte", () => ({
   Package: {},
 }));
 
-import { formatPurchasesWithBadges } from "../products-display";
+import {
+  formatPurchasesWithBadges,
+  getProductTypeInfo,
+  getProductTypeRawKey,
+} from "../products-display";
 
 // Les badges consommés par ProductCard / ProductCardCompact : prouve que la
 // date de livraison y est affichée formatée, jamais au format brut PocketBase
+describe("getProductTypeInfo — rayon non-alimentaire", () => {
+  it("affiche « Non-alimentaire » et se résout dans les deux sens", () => {
+    expect(getProductTypeInfo("non-alimentaire").displayName).toBe(
+      "Non-alimentaire",
+    );
+    expect(getProductTypeRawKey("Non-alimentaire")).toBe("non-alimentaire");
+    // distinct du fourre-tout alimentaire existant
+    expect(getProductTypeInfo("autres").displayName).toBe("Autres");
+  });
+});
+
 describe("formatPurchasesWithBadges", () => {
   it("formate deliveryDate (fr-FR) et n'expose jamais le format brut PB", () => {
     const [badge] = formatPurchasesWithBadges([

@@ -126,6 +126,11 @@ superuser et aux migrations.
   ingrédients inclus, divisée par `plate`. Changer le nombre de couverts met à
   l'échelle quantités et diviseur de la même façon : la valeur par couvert est
   invariante. Les ingrédients non résolus sont comptés à part, jamais à zéro.
+  Les lignes de type `non-alimentaire` (consommables de recette) sont
+  exclues du calcul et du dénominateur — aucune donnée n'est attendue pour
+  elles (voir [ingredient-catalogue.md](ingredient-catalogue.md)). En prix,
+  elles sont traitées comme toute ligne : manquantes tant qu'aucune source
+  ne les couvre, valorisées dès qu'une ligne de prix existe.
 - **UI** : la section « Nutrition et coût » de la fiche recette affiche les
   huit valeurs **par couvert** directement, sans repli — l'énergie en tête,
   les sept autres en grille. Un nutriment `null` s'affiche « non renseigné » ;
@@ -173,9 +178,15 @@ superuser et aux migrations.
 ## Limites connues
 
 - **24 refs sans données** : mélanges d'épices sans proportions (ras el hanout,
-  garam masala, zaatar), additifs (colorants, liquid smoke), matériaux (papier
-  cuisson), formes absentes de CIQUAL (aquafaba, ortie, shiso, verveine,
-  férule). Elles sont listées avec leur raison dans le rapport de build.
+  garam masala, zaatar), additifs (colorants, liquid smoke), matériaux
+  reclassés depuis en `non-alimentaire` et exclus par construction (papier
+  cuisson, voir ci-dessous), formes absentes de CIQUAL (aquafaba, ortie,
+  shiso, verveine, férule). Elles sont listées avec leur raison dans le
+  rapport de build.
+- **Consommables `non-alimentaire`** : les entrées de ce type (papiers de
+  cuisson, brochettes, serviettes, film alimentaire…) n'ont pas de ligne
+  nutrition et ne dégradent plus la couverture — elles sont hors
+  dénominateur par construction.
 - **4 refs sans énergie**, laissées `null` plutôt que d'inventer : agar-agar,
   champignon noir séché, gousse de vanille, estragon.
 - **16 énergies dérivées par Atwater** (`4 P + 4 G + 9 L + 2 fibres`), confiance

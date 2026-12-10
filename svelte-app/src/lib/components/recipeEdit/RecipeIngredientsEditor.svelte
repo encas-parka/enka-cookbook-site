@@ -416,6 +416,14 @@
                         <span class="fuzzysort-highlight text-sm font-medium"
                           >{@html result.highlighted}</span
                         >
+                        {#if result.ingredient.type}
+                          <span
+                            class="badge badge-outline badge-xs ml-2 align-middle"
+                          >
+                            {getProductTypeInfo(result.ingredient.type)
+                              .displayName}
+                          </span>
+                        {/if}
                       </div>
                     </button>
                   {/each}

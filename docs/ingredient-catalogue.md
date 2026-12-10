@@ -24,7 +24,8 @@ fleurette) ou non (brique UHT), et l'inverse existe aussi.
 Valeurs de `t` (libellé d'affichage entre parenthèses) : `legumes` (Fruits et
 Légumes), `sec` (Produits Sec), `frais` (Produits Frais), `lof` (L.O.F —
 laitiers, œufs, fromages), `animaux` (Viandes et Poissons), `epices`
-(Assaisonnements), `sucres` (Sucrées), `autres`.
+(Assaisonnements), `sucres` (Sucrées), `autres`, `non-alimentaire`
+(Non-alimentaire — consommables de recette, voir la règle dédiée plus bas).
 
 Le rayonnage n'est **pas une règle absolue** : `t` regroupe l'affichage, il ne
 décrit pas l'implantation d'un magasin. Une `(conserve)` peut donc rester dans
@@ -50,6 +51,28 @@ ouverture).
 
 `pS = true` quand le produit est vendu et conservé **surgelé**. Un surgelé n'est
 pas un « frais » : `(surgelé)` implique `pS = true` **et** `pF = false`.
+
+## Règle `non-alimentaire` — consommables de recette
+
+`t = non-alimentaire` pour les entrées de recette qui ne sont **jamais des
+aliments** mais des consommables achetés pour la recette : papier aluminium,
+papier cuisson, brochettes en bois, serviettes en papier, film alimentaire,
+pailles et autres consommables courants créés comme entrées du même type.
+Ces lignes portent une quantité en
+unités — souvent proportionnelle aux couverts (8 brochettes, 4 feuilles) —
+et entrent dans les listes de courses comme les autres lignes.
+
+- **Pas de nutrition attendue** : aucune ligne `ingredient_nutrition` ;
+  l'app les exclut du calcul nutritionnel et de son dénominateur de
+  couverture (il n'y a aucune donnée à manquer). En prix, aucun traitement
+  spécial : valorisées si une ligne `ingredient_prices` existe un jour,
+  manquantes génériques sinon.
+- **Pas `autres`** : `autres` reste le fourre-tout alimentaire (eau, pain,
+  agar-agar…) ; un consommable rangé là devient indiscernable d'un aliment
+  dans les listes groupées.
+- **Pas le champ `materiel`** : on garde la ligne d'ingrédient consommable
+  (quantité achetable et déclinable par couverts) plutôt que de la décrire
+  en équipement de recette.
 
 ## Grammaire des libellés
 

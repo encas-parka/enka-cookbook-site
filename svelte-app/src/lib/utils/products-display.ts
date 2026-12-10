@@ -27,6 +27,8 @@ export function getProductTypeInfo(type: string) {
       return { displayName: "L.O.F", icon: Egg };
     case "autres":
       return { displayName: "Autres", icon: ChefHat };
+    case "non-alimentaire":
+      return { displayName: "Non-alimentaire", icon: Package };
     case "epices":
       return { displayName: "Assaisonnements", icon: Leaf };
     case "frais":
@@ -43,6 +45,7 @@ const TYPE_LABEL_TO_KEY: Record<string, string> = {
   Sucrées: "sucres",
   "L.O.F": "lof",
   Autres: "autres",
+  "Non-alimentaire": "non-alimentaire",
   Assaisonnements: "epices",
   "Produits Frais": "frais",
 };

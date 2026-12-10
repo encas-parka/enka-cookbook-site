@@ -262,6 +262,33 @@ describe("computeNutritionEstimate — couverture et motifs", () => {
     expect(estimation.missing).toEqual([]);
   });
 
+  it("consommable non-alimentaire : ni compté, ni manquant, ni « au goût »", () => {
+    const ingredients = [
+      ing({
+        ref: "pvyqkq",
+        name: "papier aluminium",
+        normalizedQuantity: 4,
+        normalizedUnit: "unité",
+        type: "non-alimentaire",
+      }),
+      ing({
+        ref: "tomate",
+        name: "Tomate",
+        normalizedQuantity: 100,
+        normalizedUnit: "gr.",
+      }),
+    ];
+    const rows = [nutritionRow("tomate", nutritionValues({ energyKcal: 20 }))];
+
+    const estimation = computeNutritionEstimate(ingredients, 1, rows);
+
+    expect(estimation.countableCount).toBe(1);
+    expect(estimation.includedCount).toBe(1);
+    expect(estimation.missing).toEqual([]);
+    expect(estimation.unquantified).toEqual([]);
+    expect(estimation.values.energyKcal.perCover).toBe(20);
+  });
+
   it("ref vide et quantité nulle restent dans le dénominateur", () => {
     const ingredients = [
       ing({
@@ -608,6 +635,48 @@ describe("computePriceEstimate — deux qualités, kg / l / unité", () => {
         { ref: "sel", name: "Sel", reason: "unquantified" },
       ]);
     }
+  });
+
+  it("consommable non-alimentaire : prix calculé s'il existe, manquant générique sinon", () => {
+    const ingredients = [
+      ing({
+        ref: "pvyqkq",
+        name: "papier aluminium",
+        normalizedQuantity: 4,
+        normalizedUnit: "unité",
+        type: "non-alimentaire",
+      }),
+      ing({
+        ref: "dtvho0",
+        name: "Brochette en bois",
+        normalizedQuantity: 8,
+        normalizedUnit: "unité",
+        type: "non-alimentaire",
+      }),
+    ];
+    const rows = [
+      priceRow("pvyqkq", "conventional", { pricePer: "unit", median: 0.5 }),
+      priceRow("pvyqkq", "organic", { pricePer: "unit", median: 0.8 }),
+    ];
+
+    const estimation = computePriceEstimate(ingredients, 1, rows);
+
+    // Ligne prixée : aucun traitement spécial selon le type.
+    expect(estimation.lines[0].missingReason).toEqual({});
+    expect(estimation.lines[0].byQuality.conventional?.cost).toBeCloseTo(2);
+    // Ligne sans prix : manquant générique, dans le dénominateur.
+    expect(estimation.lines[1].missingReason).toEqual({
+      conventional: "no-data",
+      organic: "no-data",
+    });
+    for (const quality of QUALITIES) {
+      expect(estimation.byQuality[quality].countableCount).toBe(2);
+      expect(estimation.byQuality[quality].includedCount).toBe(1);
+      expect(estimation.byQuality[quality].missing).toEqual([
+        { ref: "dtvho0", name: "Brochette en bois", reason: "no-data" },
+      ]);
+    }
+    expect(estimation.byQuality.conventional.medianTotal).toBeCloseTo(2);
   });
 
   it("ligne sans ref : non valorisée, dénominateur inchangé", () => {

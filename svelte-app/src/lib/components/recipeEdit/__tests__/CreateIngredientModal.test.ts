@@ -213,6 +213,35 @@ describe("CreateIngredientModal — création", () => {
     expect(record?.pF).toBe(true);
     expect(record?.pS).toBe(false);
   });
+  it("un type non-alimentaire se crée et s'écrit tel quel", async () => {
+    const { target, holder } = mountModal();
+
+    setInputValue(nameInput(target), "Film alimentaire test");
+    setSelectValue(typeSelect(target), "non-alimentaire");
+    allergenCheckbox(target, "Aucun").click();
+    flushSync();
+    pfpsButtons(target)[1].click(); // pF = Non
+    flushSync();
+    pfpsButtons(target)[3].click(); // pS = Non
+    flushSync();
+
+    submit(target);
+
+    await waitForCondition(
+      () => modalDialog(target) === null,
+      "la modale se ferme après la création",
+      100,
+      flushSync,
+    );
+    expect(holder.open).toBe(false);
+
+    const records = (await pb
+      .collection("ingredients")
+      .getFullList({})) as Array<Record<string, unknown>>;
+    const record = records.find((r) => r.name === "Film alimentaire test");
+    expect(record).toBeDefined();
+    expect(record?.type).toBe("non-alimentaire");
+  });
 });
 
 describe("CreateIngredientModal — garde anti-doublon", () => {

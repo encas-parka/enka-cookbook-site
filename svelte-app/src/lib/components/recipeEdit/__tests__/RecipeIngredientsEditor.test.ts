@@ -199,6 +199,10 @@ describe("RecipeIngredientsEditor — ajout par recherche", () => {
       flushSync,
     );
 
+    // Le badge de type accompagne le nom dans le résultat : sans lui, un
+    // consommable et un aliment sont indiscernables à la sélection.
+    expect(optionsList(target)[0].textContent).toContain("Autres");
+
     optionsList(target)[0].click();
     flushSync();
 

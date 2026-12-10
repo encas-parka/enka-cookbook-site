@@ -1039,6 +1039,183 @@
       "reason": "Le socle sec porte explicitement (sec) face à « Haricots rouges (conserve) » iwdje3.",
       "evidence": "catalogue : dr1py6 « Haricots rouges » t=sec ; 5 lignes de recette (dont chili cat-0152)",
       "foundIn": "précision des socles 27-11"
+    },
+    {
+      "id": "cat-0183",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "pvyqkq",
+      "set": { "t": "non-alimentaire" },
+      "propagate": true,
+      "reason": "Papier aluminium : consommable de recette (quantité en unités, proportionnelle aux couverts), pas un aliment. Le type non-alimentaire le sort du fourre-tout « autres », l'exclut de la couverture nutritionnelle et lui donne son groupe dans les listes de courses.",
+      "evidence": "catalogue : pvyqkq « papier aluminium » t=autres ; 1 ligne de recette (risotto citron confit, 4 unité). Pattern consommables assumé le 25-11.",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0184",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "wkp8a0",
+      "set": { "t": "non-alimentaire" },
+      "propagate": true,
+      "reason": "Papier cuisson : consommable de recette, pas un aliment. Décision mainteneur : l'entrée est conservée comme ingrédient consommable retypé non-alimentaire (le finding qui proposait le retrait vers le champ materiel est supprimé).",
+      "evidence": "catalogue : wkp8a0 « papier cuisson » t=autres ; 2 lignes de recette (les deux cookies, 1 unité) ; source nutrition : matériaux sans données (docs/ingredient-nutrition.md).",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0185",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "dtvho0",
+      "set": { "t": "non-alimentaire" },
+      "propagate": true,
+      "reason": "Brochette en bois : consommable de recette (8 unités pour le plat, proportionnel aux couverts), pas un aliment. Même zone « autres » que papier aluminium et papier cuisson.",
+      "evidence": "catalogue : dtvho0 « Brochette en bois » t=autres ; 1 ligne de recette (kefta libanais au four, 8 unité).",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0186",
+      "status": "accepted",
+      "op": "add",
+      "ref": "svtpap",
+      "record": {
+        "n": "Serviettes en papier",
+        "t": "non-alimentaire",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Consommable de service courant des recettes événementielles, quantité par couvert. Absent du catalogue : sans entrée, la ligne resterait une ref libre sans type ni liste de courses.",
+      "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique (887 entrées) et de la base — ref libre vérifiée",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0187",
+      "status": "accepted",
+      "op": "add",
+      "ref": "esstou",
+      "record": {
+        "n": "Essuie-tout",
+        "t": "non-alimentaire",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Papier absorbant de plan de travail, consommable récurrent en cuisine collective.",
+      "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique et de la base — ref libre vérifiée",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0188",
+      "status": "accepted",
+      "op": "add",
+      "ref": "filalm",
+      "record": {
+        "n": "Film alimentaire",
+        "t": "non-alimentaire",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Film étirable de conservation et de marinade, cousin des papiers aluminium/cuisson déjà au catalogue.",
+      "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique et de la base — ref libre vérifiée",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0189",
+      "status": "accepted",
+      "op": "add",
+      "ref": "sacgel",
+      "record": {
+        "n": "Sacs de congélation",
+        "t": "non-alimentaire",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Sacs de conservation/marinade à usage unique, quantité en unités.",
+      "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique et de la base — ref libre vérifiée",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0190",
+      "status": "accepted",
+      "op": "add",
+      "ref": "gnitje",
+      "record": {
+        "n": "Gants nitrile jetables",
+        "t": "non-alimentaire",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Gants d'hygiène jetables de la cuisine collective, consommable d'événement et de préparation.",
+      "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique et de la base — ref libre vérifiée",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0191",
+      "status": "accepted",
+      "op": "add",
+      "ref": "pchdou",
+      "record": {
+        "n": "Poche à douille jetable",
+        "t": "non-alimentaire",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Poche jetable de dressage et de pâtisserie, usage ponctuel en unités.",
+      "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique et de la base — ref libre vérifiée",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0192",
+      "status": "accepted",
+      "op": "add",
+      "ref": "curdbo",
+      "record": {
+        "n": "Cure-dents en bois",
+        "t": "non-alimentaire",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Pics en bois d'apéro et de présentation, même famille que les brochettes en bois dtvho0.",
+      "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique et de la base — ref libre vérifiée",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0193",
+      "status": "accepted",
+      "op": "add",
+      "ref": "ficalm",
+      "record": {
+        "n": "Ficelle alimentaire",
+        "t": "non-alimentaire",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Ficelle de cuisine (rôtis, paupiettes), consommable en rouleau compté en unités/morceaux.",
+      "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique et de la base — ref libre vérifiée",
+      "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0194",
+      "status": "accepted",
+      "op": "add",
+      "ref": "paillx",
+      "record": {
+        "n": "Pailles",
+        "t": "non-alimentaire",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Pailles de boissons événementielles, quantité par couvert. Libellé nu « Pailles » (pas de qualificatif de matière).",
+      "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique et de la base — ref libre vérifiée",
+      "foundIn": "chantier consommables"
     }
   ]
 }

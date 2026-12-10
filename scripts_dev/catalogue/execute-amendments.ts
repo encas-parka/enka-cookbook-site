@@ -393,6 +393,7 @@ const INGREDIENT_TYPES = new Set([
   "sucres",
   "animaux",
   "frais",
+  "non-alimentaire",
 ]);
 
 /**

@@ -34,13 +34,17 @@ Commandes depuis `svelte-app/`.
 | Changement | Commande |
 | --- | --- |
 | Itération sur un fichier | `bun run test -- <fichier>` |
-| Fichiers modifiés, impact à dériver | `bun run test:related -- <fichiers>` (Vitest remonte les importateurs) |
-| Zone isolée (grep des importateurs hors zone vide) | suites de la zone + `bun run check:app` |
-| Primitive partagée : stores, `db-sync`, services, harnais `stub-pb`/`setup.ts`, config vitest, migration PB | **complète avant le commit** |
-| Fin de run, pré-push, click-through signé, déploiement | **complète** |
+| Tests seuls modifiés | les fichiers modifiés |
+| Code de production — zone isolée **ou primitive partagée** (stores, `db-sync`, services) | `test:related -- <fichiers prod modifiés>` + `bun run check:app` (le graphe inclut les mocks : mesuré, 18 fichiers dérivés sur `TeamdocsStore`) |
+| Migrations / hooks PocketBase (hors graphe d'imports : `related` rend zéro, exit 0) | les suites de cohérence schéma (motif `schema`) + la suite du hook concerné |
+| Harnais `stub-pb`/`setup.ts`, config vitest, dépendances (dépendances implicites de toute la suite) | **complète avant le commit** |
+| Pré-push, click-through signé, déploiement | complète **proposée** à l'utilisateur et jouée sur son accord — l'agent ne détermine pas seul qu'une session est « finie » |
 
 `test:related` reste large quand le module est très importé : c'est une
-borne haute, pas un échec. `vitest --changed` (sans argument) cible le diff non indexé quand git
+borne haute, pas un échec. `related` **vide** sur un changement de code de
+production dans une zone testée est une alerte (fichier hors graphe ?
+consommation dynamique ?), pas un feu vert : appliquer le fallback de la
+zone. `vitest --changed` (sans argument) cible le diff non indexé quand git
 est disponible.
 
 ## Harnais

@@ -12,15 +12,6 @@
  * idempotente et `destroy()` la rend de nouveau armable.
  */
 
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    isAuthenticated: true,
-    userId: "userboot0000001",
-    userName: "boot-user",
-    userTeams: [],
-  },
-}));
-
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
   return { default: FakePocketBase };
@@ -76,6 +67,12 @@ describe("EventsStore — observation au boot", () => {
     currentFakePb().seed("events", [bootEvent(bootId)]);
 
     const store = new EventsStore();
+    store.setIdentity({
+      userId: USER_ID,
+      userTeams: [],
+      userEmail: null,
+      userName: "boot-user",
+    });
     await store.purgeLocal();
     await store.loadCache();
     await store.syncInitial();

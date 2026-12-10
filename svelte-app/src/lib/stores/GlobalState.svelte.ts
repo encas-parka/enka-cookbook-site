@@ -39,6 +39,16 @@ class GlobalState {
     sessionCoordinator.setTeamsStore(teamsStore);
     authIdentity.setIdentityObserver((user) => {
       teamsStore.setIdentity(user?.id ?? null);
+      eventsStore.setIdentity(
+        user
+          ? {
+              userId: user.id,
+              userTeams: [...sessionCoordinator.userTeams],
+              userEmail: user.email,
+              userName: user.name,
+            }
+          : null,
+      );
     });
   }
 

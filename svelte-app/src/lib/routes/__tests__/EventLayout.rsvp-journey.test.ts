@@ -121,6 +121,12 @@ describe("EventLayout — décision d'invitation", () => {
   beforeEach(async () => {
     await resetSessionRealtime("logout");
     await resetTestState({ stores: [eventsStore], sessionStorage: true });
+    eventsStore.setIdentity({
+      userId: "t02user000000001",
+      userTeams: ["t02team000000001"],
+      userEmail: "camille@enka.test",
+      userName: "Camille",
+    });
     await eventsStore.loadCache();
     await seedInvitedEvent();
   });

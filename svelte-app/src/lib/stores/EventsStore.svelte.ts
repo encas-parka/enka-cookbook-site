@@ -39,7 +39,6 @@ import {
   type Lock,
 } from "$lib/services/pb-locks";
 import { toastService } from "$lib/services/toast.service.svelte";
-import { globalState } from "./GlobalState.svelte";
 import {
   parseEventMeals,
   parseEventContributors,
@@ -98,9 +97,16 @@ export class EventsStore {
   /** Dernière passe réseau : null avant la première, true si échouée. */
   #syncFailed = $state<boolean | null>(null);
 
-  // User context — dérivé réactif de globalState pour rester synchronisé
-  #userId = $derived(globalState.userId);
-  #userTeams = $derived(globalState.userTeams);
+  // Contexte utilisateur reçu de la façade : le store ne lit pas l'identité
+  // à la source et ne la déduit pas d'un autre store.
+  #identity: {
+    userId: string;
+    userTeams: readonly string[];
+    userEmail: string | null;
+    userName: string;
+  } | null = $state.raw(null);
+  #userId = $derived(this.#identity?.userId ?? null);
+  #userTeams = $derived(this.#identity?.userTeams ?? []);
 
   // Dedup init
   #initPromise: Promise<void> | null = null;
@@ -129,6 +135,35 @@ export class EventsStore {
       purgeLocal: () => store.purgeLocal(),
       resetCursorAndSync: () => store.resetCursorAndSync(),
     });
+  }
+
+  /**
+   * Reçoit le contexte d'identité complet (équipes comprises, pour les
+   * `contributors`). La garde d'égalité évite de réveiller les dérivés quand
+   * une même identité est repoussée sans changement.
+   */
+  setIdentity(
+    snapshot: {
+      userId: string;
+      userTeams: readonly string[];
+      userEmail: string | null;
+      userName: string;
+    } | null,
+  ): void {
+    const current = this.#identity;
+    if (
+      current === snapshot ||
+      (current &&
+        snapshot &&
+        current.userId === snapshot.userId &&
+        current.userEmail === snapshot.userEmail &&
+        current.userName === snapshot.userName &&
+        current.userTeams.length === snapshot.userTeams.length &&
+        current.userTeams.every((id, i) => id === snapshot.userTeams[i]))
+    ) {
+      return;
+    }
+    this.#identity = snapshot;
   }
 
   /**
@@ -316,7 +351,7 @@ export class EventsStore {
     // s'ouvre (boot, login, retour de page), hors ligne compris. Idempotent —
     // un scope déjà déclaré n'est pas empilé. Best-effort : un échec de
     // déclaration ne condamne pas le chargement du cache.
-    if (globalState.isAuthenticated) {
+    if (this.#identity) {
       await this.setupRealtime().catch((err) =>
         console.error("[EventsStore] Déclaration realtime échouée:", err),
       );
@@ -394,7 +429,7 @@ export class EventsStore {
 
   async #runRevalidation(forceFull: boolean): Promise<void> {
     // Hors périmètre (visiteur) : passe `skipped`, sans erreur ni verdict.
-    if (!globalState.userId) return;
+    if (!this.#userId) return;
 
     // Une passe de synchronisation n'est pas un état de page : elle efface
     // l'erreur au départ et ne la réécrit jamais en échec (le canal est la
@@ -721,7 +756,7 @@ export class EventsStore {
    * email enchaînent sur cette promesse.
    */
   #ensureEventShareLink(eventId: string): Promise<{ id: string } | null> {
-    const userId = globalState.userId;
+    const userId = this.#userId;
     if (!userId) return Promise.resolve(null);
     return getOrCreateShareLink(eventId, userId).catch((err) => {
       console.warn(
@@ -813,7 +848,7 @@ export class EventsStore {
     submissionKey?: string,
     options: { notifyUserIds?: string[] } = {},
   ): Promise<EnrichedEvent> {
-    if (!globalState.userId) throw new Error("Utilisateur non connecté");
+    if (!this.#userId) throw new Error("Utilisateur non connecté");
 
     const payload = {
       name: data.name,
@@ -822,7 +857,7 @@ export class EventsStore {
       dateEnd: data.dateEnd,
       date: getEventDates({ meals: data.meals ?? [] }),
       meals: data.meals ?? [],
-      createdBy: globalState.userId,
+      createdBy: this.#userId,
       teams: data.teams ?? [],
       contributors: data.contributors ?? [],
       status: data.status || "proposition",
@@ -830,7 +865,7 @@ export class EventsStore {
 
     const key = submissionKey ?? newPbId();
     const record = await createWithIntent(this.#collection, payload, key, {
-      accept: (created) => created.createdBy === globalState.userId,
+      accept: (created) => created.createdBy === this.#userId,
     });
 
     console.log(
@@ -956,8 +991,8 @@ export class EventsStore {
     if (index === -1) {
       contributors.push({
         id: this.#userId,
-        email: globalState.userEmail || undefined,
-        name: globalState.userName || undefined,
+        email: this.#identity?.userEmail || undefined,
+        name: this.#identity?.userName || undefined,
         status,
         invitedAt: new Date().toISOString(),
         respondedAt: new Date().toISOString(),
@@ -1197,7 +1232,7 @@ export class EventsStore {
     // ici ne remet pas en cause l'invitation déjà posée.
     let shareLinkId: string | null = null;
     try {
-      const userId = globalState.userId || event.createdBy;
+      const userId = this.#userId || event.createdBy;
       if (userId) {
         const link = await getOrCreateShareLink(eventId, userId);
         shareLinkId = link.id;
@@ -1292,7 +1327,7 @@ export class EventsStore {
       );
       return;
     }
-    if (lock && lock.userId !== globalState.userId) {
+    if (lock && lock.userId !== this.#userId) {
       throw new ResourceLockedError(lock.userName || "un autre utilisateur");
     }
   }

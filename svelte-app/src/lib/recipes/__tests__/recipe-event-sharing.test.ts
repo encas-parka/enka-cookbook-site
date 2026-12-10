@@ -206,6 +206,12 @@ beforeEach(async () => {
   session.userEmail = "ghald@enka-dev.local";
   session.userTeams = [TEST_TEAM_ID];
   session.isAuthenticated = true;
+  eventsStore.setIdentity({
+    userId: session.userId,
+    userTeams: session.userTeams,
+    userEmail: session.userEmail,
+    userName: session.userName,
+  });
   await eventsStore.loadCache();
 });
 

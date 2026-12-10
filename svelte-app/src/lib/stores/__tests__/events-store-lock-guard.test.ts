@@ -23,10 +23,6 @@ vi.mock("$lib/services/pb-users", () => ({
   lookupUsersByEmails: vi.fn(),
 }));
 
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: session,
-}));
-
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
   return { default: FakePocketBase };
@@ -75,6 +71,12 @@ async function serverMeals(): Promise<unknown[]> {
 beforeEach(async () => {
   currentFakePb().reset();
   await resetSessionRealtime("logout");
+  eventsStore.setIdentity({
+    userId: session.userId,
+    userTeams: session.userTeams,
+    userEmail: session.userEmail,
+    userName: session.userName,
+  });
   await eventsStore.loadCache();
   await seedEvent();
 });

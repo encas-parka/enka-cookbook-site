@@ -25,6 +25,7 @@ vi.mock("$lib/services/pb-invitations", () => ({
   getOrCreateShareLink: vi.fn(async () => ({ id: "sharelinkmock0001" })),
 }));
 
+// MaterielStore lit encore globalState : ce mock reste nécessaire pour lui.
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
   globalState: {
     userName: "test-user",
@@ -89,6 +90,12 @@ function rejectFetches(
 describe("EventsStore — sync de session", () => {
   beforeEach(async () => {
     currentFakePb().reset();
+    eventsStore.setIdentity({
+      userId: "testuser12345678",
+      userTeams: [],
+      userEmail: null,
+      userName: "test-user",
+    });
     await clearDexie();
     await waitForTick(1);
   });

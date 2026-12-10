@@ -40,15 +40,6 @@ vi.mock("$lib/services/pb-invitations", () => ({
   }),
 }));
 
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    userName: "organizer",
-    userId: "userorganizer01",
-    isAuthenticated: true,
-    userTeams: [],
-  },
-}));
-
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
   return { default: FakePocketBase };
@@ -80,6 +71,12 @@ describe("EventsStore — invitation RSVP (write path)", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await resetSessionRealtime("logout");
+    eventsStore.setIdentity({
+      userId: "userorganizer01",
+      userTeams: [],
+      userEmail: null,
+      userName: "organizer",
+    });
     await eventsStore.loadCache();
     vi.mocked(lookupUsersByEmails).mockReset();
     vi.mocked(resolveUserNames).mockReset().mockResolvedValue(new Map());

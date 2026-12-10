@@ -22,13 +22,6 @@
     },
     {
       "cycle": [
-        "lib/stores/EventsStore.svelte.ts",
-        "lib/stores/GlobalState.svelte.ts"
-      ],
-      "reason": "Cycle de stores résiduel : EventsStore dérive `userId`/`userTeams` de GlobalState et lit son nom/email, tandis que GlobalState importe EventsStore pour le rafraîchissement des events. Sortie : injection d'un snapshot d'identité dans EventsStore."
-    },
-    {
-      "cycle": [
         "lib/models/ProductModel.svelte.ts",
         "lib/stores/DateRangeStore.svelte.ts",
         "lib/types/store.types.ts",

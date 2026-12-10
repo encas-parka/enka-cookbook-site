@@ -23,14 +23,6 @@ vi.mock("$lib/services/toast.service.svelte", async () => {
   return mockToastService();
 });
 
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    userName: "test-user",
-    userId: "testuser12345678",
-    isAuthenticated: true,
-  },
-}));
-
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
   return { default: FakePocketBase };
@@ -68,6 +60,12 @@ function rejectCollectionFetches(
 describe("Stores de session — erreur effacée par une passe réussie", () => {
   beforeEach(async () => {
     currentFakePb().reset();
+    eventsStore.setIdentity({
+      userId: "testuser12345678",
+      userTeams: [],
+      userEmail: null,
+      userName: "test-user",
+    });
     await clearDexie();
     toastStub.reset();
   });

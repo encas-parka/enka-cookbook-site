@@ -28,14 +28,6 @@ vi.mock("$lib/services/pb-invitations", () => ({
   getOrCreateShareLink: vi.fn(async () => ({ id: "sharelinkmock0001" })),
 }));
 
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    userName: "test-user",
-    userId: "testuser12345678",
-    isAuthenticated: true,
-  },
-}));
-
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
   return { default: FakePocketBase };
@@ -55,6 +47,12 @@ describe("EventsStore — ensureEvent", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await resetSessionRealtime("logout");
+    eventsStore.setIdentity({
+      userId: "testuser12345678",
+      userTeams: [],
+      userEmail: null,
+      userName: "test-user",
+    });
     await clearDexie();
     await eventsStore.loadCache();
     await waitForTick(1);

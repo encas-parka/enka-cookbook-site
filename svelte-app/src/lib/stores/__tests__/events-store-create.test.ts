@@ -35,15 +35,6 @@ vi.mock("$lib/services/pb-invitations", () => ({
   getOrCreateShareLink: vi.fn(async () => ({ id: "sharelinknew00001" })),
 }));
 
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    userName: "organizer",
-    userId: "userorganizer01",
-    isAuthenticated: true,
-    userTeams: [],
-  },
-}));
-
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
   return { default: FakePocketBase };
@@ -68,6 +59,12 @@ const NOTIFY_CATCHUP_KEY = "t10catchup000000";
 describe("EventsStore — création d'event + idempotence réseau", () => {
   beforeEach(() => {
     currentFakePb().reset();
+    eventsStore.setIdentity({
+      userId: ORGANIZER_ID,
+      userTeams: [],
+      userEmail: null,
+      userName: "organizer",
+    });
     db.events.clear();
   });
 

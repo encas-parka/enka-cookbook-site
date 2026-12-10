@@ -351,9 +351,6 @@ class GlobalState {
       // identité et validité sont deux notions (le refresh proactif tranche).
       this.#publishIdentity(user, false);
       if (user) {
-        safeStorage.set("enka-user-name", user.name);
-        safeStorage.set("enka-user-email", user.email);
-        safeStorage.set("enka-user-id", user.id);
         // Boot avec session : le navigateur a une identité PB établie, le
         // bandeau cutover ne doit plus réapparaître (même après logout).
         markCutoverResolved();
@@ -397,9 +394,6 @@ class GlobalState {
     // (refresh, `users.update`) ne déclenche ni armement ni purge.
     this.#publishIdentity(user, false);
 
-    safeStorage.set("enka-user-name", user.name);
-    safeStorage.set("enka-user-email", user.email);
-    safeStorage.set("enka-user-id", user.id);
     // Première authentification réussie (login mot de passe, reset auto-login,
     // OTP) : le contexte cutover est résolu pour ce navigateur.
     markCutoverResolved();
@@ -765,9 +759,6 @@ class GlobalState {
       // Une intention persistée appartient à l'identité qui l'a créée : la
       // rejouer sous un autre compte réconcilierait un record étranger.
       clearPersistedIntentKeys();
-      safeStorage.remove("enka-user-name");
-      safeStorage.remove("enka-user-email");
-      safeStorage.remove("enka-user-id");
       if (!purgeFailed) safeStorage.remove(CACHE_OWNER_KEY);
       this.#publishIdentity(null, false);
       this.#authInitialized = false;
@@ -874,8 +865,8 @@ class GlobalState {
   }
 
   get userName() {
-    // Utiliser le user authentifié si disponible, sinon localStorage
-    return this.#user?.name || safeStorage.get("enka-user-name") || "";
+    // Le nom vient de l'identité publiée ; visiteur (ou nom vide) → chaîne vide.
+    return this.#user?.name ?? "";
   }
 
   /**

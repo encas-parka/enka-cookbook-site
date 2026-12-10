@@ -1415,97 +1415,6 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
     expect(sessionState.resets).toEqual([]);
     expect(sessionState.reconciles).toBe(0);
   });
-
-  it("suspendue, la récupération est ignorée", async () => {
-    const { orchestrator } = makeHarness();
-    await orchestrator.suspend();
-    sessionState.resets = [];
-
-    sessionState.mismatchListener?.();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(sessionState.resets).toEqual([]);
-  });
-});
-
-describe("transition d'identité — adoption immédiate, purge agrégée et token effacé", () => {
-  it("suspend ferme signaux puis déclarations et gèle session + resync", async () => {
-    const { registry, statuses, orchestrator } = makeHarness();
-    const participant = stubParticipant("a", {
-      caps: {
-        syncInitial: vi.fn(async () => {}),
-        syncRevalidate: vi.fn(async () => {}),
-      },
-    });
-    registry.register(participant);
-
-    await orchestrator.suspend();
-
-    expect(orchestrator.isSuspended).toBe(true);
-    expect(closeSessionRealtime).toHaveBeenCalledTimes(1);
-    expect(sessionState.resets).toEqual(["logout"]);
-    expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
-
-    const outcome = await orchestrator.startSession(
-      { userId: "user123456789" },
-      () => false,
-    );
-    await orchestrator.performResync(false, "online");
-
-    expect(outcome).toBe("suspended");
-    expect(participant.syncInitial).not.toHaveBeenCalled();
-    expect(participant.syncRevalidate).not.toHaveBeenCalled();
-    expect(statuses).toEqual([]);
-  });
-
-  it("suspend est idempotent : une seule fermeture de session", async () => {
-    const { orchestrator } = makeHarness();
-
-    await orchestrator.suspend();
-    await orchestrator.suspend();
-
-    expect(closeSessionRealtime).toHaveBeenCalledTimes(1);
-    expect(sessionState.resets).toEqual(["logout"]);
-    expect(realtimeState.unsubscribe).not.toHaveBeenCalled();
-  });
-
-  it("un déclencheur pendant la suspension ne programme aucun resync", async () => {
-    vi.useFakeTimers();
-    try {
-      const { registry, orchestrator } = makeHarness();
-      const revalidate = vi.fn(async () => {});
-      registry.register(
-        stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
-      );
-      await orchestrator.suspend();
-
-      orchestrator.notifyOnline();
-      await vi.advanceTimersByTimeAsync(600);
-
-      expect(revalidate).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("endSession lève la suspension : le login suivant repart d'un état neuf", async () => {
-    const { registry, orchestrator } = makeHarness();
-    const participant = stubParticipant("a", {
-      caps: { syncInitial: vi.fn(async () => {}) },
-    });
-    registry.register(participant);
-
-    await orchestrator.suspend();
-    await orchestrator.endSession();
-
-    expect(orchestrator.isSuspended).toBe(false);
-    const outcome = await orchestrator.startSession(
-      { userId: "user123456789" },
-      () => false,
-    );
-    expect(outcome).toBe("complete");
-    expect(participant.syncInitial).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe("timer de sûreté 24 h (filet best-effort)", () => {
@@ -1659,27 +1568,6 @@ describe("startSession — union discriminée à la frontière", () => {
     );
 
     expect(outcome).toBe("superseded");
-    expect(orchestrator.lastOutcome).toBe("complete");
-    expect(passes).toHaveLength(passesBefore);
-  });
-
-  it("session suspendue → suspended, sans passe ni écrasement de lastOutcome", async () => {
-    const { registry, passes, orchestrator } = makeHarness();
-    registry.register(
-      stubParticipant("a", { caps: { syncInitial: vi.fn(async () => {}) } }),
-    );
-
-    await orchestrator.startSession({ userId: "user123456789" }, () => false);
-    expect(orchestrator.lastOutcome).toBe("complete");
-    const passesBefore = passes.length;
-
-    await orchestrator.suspend();
-    const outcome = await orchestrator.startSession(
-      { userId: "user123456789" },
-      () => false,
-    );
-
-    expect(outcome).toBe("suspended");
     expect(orchestrator.lastOutcome).toBe("complete");
     expect(passes).toHaveLength(passesBefore);
   });

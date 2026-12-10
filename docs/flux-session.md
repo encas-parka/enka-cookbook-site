@@ -290,13 +290,15 @@ elle ne remplace jamais la StatusBar.
 
 Conséquence côté UI : `startSession` renvoie l'issue de la session —
 `NetworkPhaseOutcome` quand une passe réseau a eu lieu (`complete`,
-`forbidden`, `refused`, `incomplete`) ou la cause de la sortie anticipée
-(`suspended`, `superseded`). L'app en dérive son message directement :
+`forbidden`, `refused`, `incomplete`) ou `superseded` quand une session l'a
+remplacée avant toute passe. L'app en dérive son message directement :
 `complete` = données à jour, `forbidden` = accès refusé (cache conservé),
 `refused` = session expirée, `incomplete` = mode hors ligne,
-`suspended`/`superseded` = aucun message (session fermée par un appel
-explicite, ou remplacée en vol). Le gel n'est plus utilisé comme protection
-d'affichage : un changement d'identité est adopté (§ 6).
+`superseded` = aucun message (session remplacée en vol). Il n'y a plus de
+primitive de suspension : une session dépassée est écartée par `isStale` au
+démarrage et par la génération de session au resync et à la récupération ; un
+changement d'identité est adopté (§ 6), les passes en vol étant couvertes par
+la barrière à jeton.
 Une sync incomplète n'invalide pas la session ; l'utilisateur garde ses
 données en cache. Plus de relecture de `lastOutcome` à la frontière : ce
 getter reste le canal de fraîcheur/statut, pas le verdict de démarrage.
@@ -388,5 +390,5 @@ disparu. Le registre ne porte plus de capacité realtime et les anciens
 protocoles (`pb-realtime`, wipe global, ré-armement par participant) sont
 supprimés. L'écart `startSession` → booléen est fermé : `SessionStartOutcome`
 remonte l'union discriminée à la frontière (`complete`, `incomplete`, `refused`,
-`forbidden`, plus `suspended`/`superseded` pour les sorties anticipées), et
-l'app en dérive son message sans reconstruire la cause depuis `lastOutcome`.
+`forbidden`, plus `superseded` pour la sortie anticipée), et l'app en dérive
+son message sans reconstruire la cause depuis `lastOutcome`.

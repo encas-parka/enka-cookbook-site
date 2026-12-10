@@ -97,8 +97,8 @@
                 autoCloseDelay: 5000,
               });
             } else {
-              // Session remplacée ou suspendue en vol : le toast d'attente
-              // n'a plus de sujet, aucun message ne doit s'afficher.
+              // Session remplacée en vol : le toast d'attente n'a plus de
+              // sujet, aucun message ne doit s'afficher.
               toastService.dismiss(syncToastId);
             }
 

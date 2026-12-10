@@ -110,10 +110,7 @@ import { currentFakePb } from "./harness/stub-pb";
 import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { makeEvent, T1 } from "./harness/fixtures";
-import {
-  globalState,
-  sessionOrchestrator,
-} from "$lib/stores/GlobalState.svelte";
+import { globalState } from "$lib/stores/GlobalState.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 import {
@@ -198,7 +195,6 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     expect(isMandateCurrent(mandate)).toBe(true);
     expect(purge).not.toHaveBeenCalled();
     expect(notice).not.toHaveBeenCalled();
-    expect(sessionOrchestrator.isSuspended).toBe(false);
     expect(globalState.sessionConflict.isOpen).toBe(false);
     expect(await db.events.count()).toBe(1);
     expect(globalState.user?.id).toBe(authMock.USER_A.id);
@@ -229,7 +225,6 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     expect(globalState.user?.id).toBe(authMock.USER_B.id);
     expect(await db.events.get(EV_A)).toBeUndefined();
     // Aucun gel, aucune modale impérative : un avis non bloquant suffit.
-    expect(sessionOrchestrator.isSuspended).toBe(false);
     expect(globalState.sessionConflict.isOpen).toBe(false);
     expect(notice).toHaveBeenCalledWith(
       expect.stringContaining("Compte changé dans un autre onglet"),
@@ -243,7 +238,6 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     dispatchAuthStorage("{pas du json");
     await waitForTick(2);
 
-    expect(sessionOrchestrator.isSuspended).toBe(false);
     expect(globalState.sessionConflict.isOpen).toBe(false);
     expect(globalState.user?.id).toBe(authMock.USER_A.id);
     expect(notice).not.toHaveBeenCalled();
@@ -262,7 +256,6 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
 
     expect(globalState.user).toBeNull();
     expect(globalState.sessionConflict.isOpen).toBe(false);
-    expect(sessionOrchestrator.isSuspended).toBe(false);
     // Le cache privé de l'identité sortante est purgé, comme un logout local.
     expect(await db.events.count()).toBe(0);
     expect(notice).not.toHaveBeenCalled();

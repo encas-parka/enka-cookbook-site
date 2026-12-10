@@ -55,14 +55,12 @@
  * ré-ouvre le signal en préambule (idempotent) : un boot hors-ligne dont
  * l'init avait échoué se répare au premier retour réseau ou d'onglet.
  *
- * Suspension (ADR 0011 — superviseur unique) : `suspend()` coupe une session
- * remplacée en vol — signaux et transport fermés, AUCUNE purge. Toutes les
- * phases, déclencheurs et l'armement realtime deviennent des no-ops jusqu'à
- * `endSession`. Un changement d'identité dans un autre onglet ne suspend pas :
- * le record de l'`authStore` est l'autorité, adopté immédiatement dans tous
- * les onglets avec le mandat armé avant publication ; un avis non bloquant
- * remplace l'ancien gel et sa modale (ADR 0021). Les passes déjà en vol sont
- * couvertes par la barrière de la lib, pas par ce drapeau.
+ * Une session remplacée en vol est écartée par `isStale` (startSession) et par
+ * la génération de session (resync, récupération) : aucun drapeau de gel. Un
+ * changement d'identité dans un autre onglet est adopté immédiatement avec le
+ * mandat armé avant publication ; un avis non bloquant remplace l'ancien gel
+ * et sa modale (ADR 0021). Les passes déjà en vol sont couvertes par la
+ * barrière de la lib.
  *
  * Refresh proactif : préambule de `startSession` et de
  * `performResync` — token dans la marge d'expiration → rotation silencieuse
@@ -141,15 +139,13 @@ export interface PurgeResult {
 
 /**
  * Issue d'un démarrage de session : le verdict réseau quand une passe a eu
- * lieu, ou la cause de la sortie anticipée — `"suspended"` (session coupée
- * par `suspend()`, sans passe) ou `"superseded"` (session remplacée en vol
- * avant toute passe). Un changement d'identité externe n'est PAS une cause
- * de suspension : il est adopté dans tous les onglets (ADR 0021). Les sorties
- * anticipées n'écrivent pas de verdict de passe : elles ne doivent pas être
- * confondues avec un mode hors ligne.
+ * lieu, ou `"superseded"` quand une session l'a remplacée avant toute passe.
+ * Un changement d'identité externe est adopté dans tous les onglets (ADR 0021)
+ * et n'est pas une sortie anticipée. Les sorties anticipées n'écrivent pas de
+ * verdict de passe : elles ne doivent pas être confondues avec un mode hors
+ * ligne.
  */
-export type SessionStartOutcome =
-  NetworkPhaseOutcome | "suspended" | "superseded";
+export type SessionStartOutcome = NetworkPhaseOutcome | "superseded";
 
 /** Opération qui a produit l'erreur — la classification du `400` en dépend. */
 type AuthOperation = "authRefresh" | "fetch";
@@ -248,14 +244,6 @@ export class SessionOrchestrator {
   /** Vrai pendant la passe de rejeu — un déclencheur y est abandonné. */
   #isReplaying = false;
   /**
-   * Session suspendue par `suspend()` — session remplacée en vol (ADR 0011 —
-   * superviseur unique) : tout fetch/resync de cette session doit être coupé
-   * sans purger le cache affiché. Un changement d'identité dans un autre
-   * onglet ne pose pas ce drapeau : l'identité est adoptée immédiatement dans
-   * tous les onglets, sans gel ni modale impérative (ADR 0021).
-   */
-  #isSuspended = false;
-  /**
    * Une seule **récupération** `isSameAuth` par session
    * (ADR 0011 — superviseur unique). Ce
    * garde ne fige pas le statut : il empêche un second reset d'identité.
@@ -306,9 +294,8 @@ export class SessionOrchestrator {
    * session authentifiée.
    *
    * Retourne l'issue : le verdict de la phase réseau (`complete`, `refused`,
-   * `forbidden`, `incomplete`) quand elle a eu lieu, ou la cause de la sortie
-   * anticipée (`suspended`, `superseded`) quand aucune passe n'a été
-   * enregistrée. Consommée par le feedback d'hydratation de l'app ; une
+   * `forbidden`, `incomplete`) quand elle a eu lieu, ou `superseded` quand
+   * aucune passe n'a été enregistrée. Consommée par le feedback d'hydratation de l'app ; une
    * session incomplète est un mode hors ligne, pas un échec
    * d'authentification. `isStale` discard une session remplacée en vol sans
    * connaître l'identité : la suite est alors abandonnée sans souscrire ni
@@ -318,10 +305,6 @@ export class SessionOrchestrator {
     identity: { userId: string | null },
     isStale: () => boolean,
   ): Promise<SessionStartOutcome> {
-    if (this.#isSuspended) {
-      console.warn("[sync] Session suspendue — démarrage ignoré");
-      return "suspended";
-    }
     this.#sessionClosed = false;
     this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
@@ -427,7 +410,6 @@ export class SessionOrchestrator {
   async endSession(): Promise<PurgeResult> {
     // Une session fermée n'a plus d'identité externe à protéger : une
     // prochaine ouverture (login dans cet onglet) repart d'un état neuf.
-    this.#isSuspended = false;
     this.#sessionClosed = true;
     this.#sessionGeneration++;
     this.#realtimeAuthRecovered = false;
@@ -456,15 +438,6 @@ export class SessionOrchestrator {
     return purge;
   }
 
-  // ===========================================================================
-  // SUSPENSION — session remplacée en vol (ADR 0011 — superviseur unique)
-  // ===========================================================================
-
-  /** Vrai quand `suspend()` a coupé cette session (remplacée en vol), jamais sur un changement d'identité externe adopté. */
-  get isSuspended(): boolean {
-    return this.#isSuspended;
-  }
-
   /** Horodatage (ms) de la dernière passe réseau complète, ou null. */
   get lastSyncAt(): number | null {
     return this.#lastSyncAt;
@@ -485,42 +458,6 @@ export class SessionOrchestrator {
     this.#lastOutcome = outcome;
     if (outcome === "complete") this.#lastSyncAt = Date.now();
     this.#handlers.onSyncPass?.(outcome, this.#lastSyncAt);
-  }
-
-  /**
-   * Coupe la session sans purger : une session l'a remplacée en vol. La
-   * connexion SSE est fermée (plus aucune livraison n'atteint le cache
-   * affiché) ; phases, déclencheurs et récupérations deviennent no-ops
-   * jusqu'à `endSession`, qui lève le drapeau. Idempotent.
-   *
-   * Un changement d'identité dans un autre onglet NE passe PAS ici : le record
-   * de l'`authStore` est l'autorité, adopté immédiatement dans tous les
-   * onglets avec le mandat armé avant publication ; un avis non bloquant
-   * remplace l'ancien gel et sa modale (ADR 0021 ; `db-sync/README.md`,
-   * `docs/flux-session.md`). Les fetchs déjà en vol sont couverts par la
-   * barrière de la lib, pas par ce drapeau.
-   */
-  async suspend(): Promise<void> {
-    if (this.#isSuspended) return;
-    this.#isSuspended = true;
-    this.#sessionGeneration++;
-    this.#pendingTrigger = null;
-    this.#isReplaying = false;
-    if (this.#resyncTimeout) {
-      clearTimeout(this.#resyncTimeout);
-      this.#resyncTimeout = null;
-    }
-    console.warn(
-      "[sync] Session suspendue — identité modifiée dans un autre onglet",
-    );
-    // Signaux puis déclarations : plus aucune livraison n'atteint le cache
-    // affiché, et la map SDK vidée laisse le SDK fermer la socket.
-    closeSessionRealtime();
-    try {
-      await resetSessionRealtime("logout");
-    } catch (err) {
-      console.error("[sync] Reset des déclarations realtime échoué:", err);
-    }
   }
 
   // ===========================================================================
@@ -589,7 +526,6 @@ export class SessionOrchestrator {
    * (ADR 0008 — rejeu des déclencheurs de resync).
    */
   #scheduleResync(trigger: ResyncTrigger): void {
-    if (this.#isSuspended) return;
     if (this.#sessionClosed) return;
     if (this.#isResyncing) {
       if (this.#isReplaying) {
@@ -628,9 +564,9 @@ export class SessionOrchestrator {
       const pending = this.#pendingTrigger;
       this.#pendingTrigger = null;
       if (!pending) return;
-      if (this.#isSuspended || this.#sessionClosed) {
+      if (this.#sessionClosed) {
         console.warn(
-          `[sync] Rejeu abandonné — session indisponible (reason=${pending.reason})`,
+          `[sync] Rejeu abandonné — session fermée (reason=${pending.reason})`,
         );
         return;
       }
@@ -663,19 +599,13 @@ export class SessionOrchestrator {
     forceReconnect: boolean,
     reason: ResyncReason,
   ): Promise<void> {
-    if (this.#isSuspended) {
-      console.warn("[sync] Resync ignoré — session suspendue");
-      return;
-    }
     if (this.#sessionClosed) {
       console.warn("[sync] Resync ignoré — session fermée");
       return;
     }
     const sessionGeneration = this.#sessionGeneration;
     const staleSession = () =>
-      this.#isSuspended ||
-      this.#sessionClosed ||
-      sessionGeneration !== this.#sessionGeneration;
+      this.#sessionClosed || sessionGeneration !== this.#sessionGeneration;
     if (forceReconnect && !sessionRealtimeConnected()) {
       console.warn(
         "[sync] SSE déconnecté — reconnexion laissée au SDK PocketBase (resync delta en cours)",
@@ -692,15 +622,15 @@ export class SessionOrchestrator {
     if ((await this.#proactiveAuthRefresh(authenticated)) === "refused") {
       return;
     }
-    // Session fermée/suspendue pendant le refresh : ne pas armer les signaux
-    // d'une session morte (sinon PB_CONNECT démarre après le teardown).
+    // Session fermée pendant le refresh : ne pas armer les signaux d'une
+    // session morte (sinon PB_CONNECT démarre après le teardown).
     if (staleSession()) return;
 
     // Préambule signaux (idempotent) : un boot/login hors-ligne dont l'init
     // PB_CONNECT avait échoué se répare au premier retour réseau/onglet.
     if (authenticated) {
       await this.#handlers.ensureRealtimeSignals();
-      if (this.#isSuspended || this.#sessionClosed) {
+      if (this.#sessionClosed) {
         // L'init s'est résolue après le teardown de la session : ranger le
         // signal qu'elle vient d'installer (aucun `PB_CONNECT` zombie).
         closeSessionRealtime();
@@ -903,12 +833,11 @@ export class SessionOrchestrator {
    * Une seule récupération par session (`#realtimeAuthRecovered`) : un second
    * `403` est journalisé sans nouveau reset et **sans** programmer de resync —
    * un resync qui se rappellerait sur un refus persistant ferait une boucle.
-   * Bornée à la session : un `403` tardif après `endSession`/`suspend` est
-   * ignoré, et un changement de génération pendant le reset abandonne la
-   * suite à son prochain await.
+   * Bornée à la session : un `403` tardif après `endSession` est ignoré, et un
+   * changement de génération pendant le reset abandonne la suite à son
+   * prochain await.
    */
   async #recoverAuthMismatch(): Promise<void> {
-    if (this.#isSuspended) return;
     if (this.#sessionClosed) return;
     if (!this.#handlers.isAuthenticated()) return;
     if (this.#realtimeAuthRecovered) {
@@ -921,9 +850,7 @@ export class SessionOrchestrator {
     this.#realtimeAuthRecovered = true;
     const sessionGeneration = this.#sessionGeneration;
     const stale = () =>
-      this.#isSuspended ||
-      this.#sessionClosed ||
-      sessionGeneration !== this.#sessionGeneration;
+      this.#sessionClosed || sessionGeneration !== this.#sessionGeneration;
 
     console.warn(
       "[sync] 403 d'auth realtime — reset d'identité puis réconciliation",

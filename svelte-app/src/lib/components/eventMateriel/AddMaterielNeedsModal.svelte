@@ -1,0 +1,714 @@
+<script lang="ts">
+  import { Check, LoaderCircle, Search, X } from "@lucide/svelte";
+  import fuzzysort from "fuzzysort";
+  import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
+  import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
+  import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
+  import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
+  import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import AddMaterielNeedsRow from "./AddMaterielNeedsRow.svelte";
+  import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
+  import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
+  import { eventsStore } from "$lib/stores/EventsStore.svelte";
+  import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { materielStore } from "$lib/stores/MaterielStore.svelte";
+  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
+  import { toastService } from "$lib/services/toast.service.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { IntentKey } from "$lib/db-sync/intent-key";
+  import { getLoanEditPolicy } from "$lib/utils/loan-lifecycle";
+  import {
+    buildMaterielNeedLines,
+    materielNeedSourceKey,
+    normalizeMaterielName,
+    type MaterielNeedLine,
+    type MaterielNeedSourceInput,
+  } from "$lib/utils/materiel-needs-lines";
+  import type { CreateEventMaterielData } from "$lib/types/event-materiel.types";
+  import type {
+    EnrichedMaterielLoan,
+    MaterielLoanItem,
+  } from "$lib/types/materiel.types";
+
+  interface Props {
+    isOpen: boolean;
+    onClose: () => void;
+    eventId: string;
+  }
+
+  let { isOpen, onClose, eventId }: Props = $props();
+
+  interface ReservationState {
+    checked: boolean;
+    quantity: number;
+  }
+
+  interface TeamGroup {
+    teamId: string;
+    teamName: string;
+    loan: EnrichedMaterielLoan | undefined;
+    entries: { source: MaterielNeedSourceInput; quantity: number }[];
+    displayedIds: Set<string>;
+  }
+
+  let searchQuery = $state("");
+  let quantities = $state<Record<string, number>>({});
+  let customLines = $state<MaterielNeedLine[]>([]);
+  let reservations = $state<Record<string, ReservationState>>({});
+  let highlighted = $state(-1);
+  let loading = $state(false);
+  let confirmOpen = $state(false);
+  let confirmMessage = $state("");
+  let listElement: HTMLElement | undefined;
+
+  /** Init à l'ouverture seulement : les écritures ne réinitialisent pas la saisie. */
+  let wasOpen = false;
+
+  const createIntent = $derived(
+    new IntentKey(`event-materiel:add-needs:${eventId}`),
+  );
+  /** Intents de prêt persistés : un échec les garde pour un rejeu sûr. */
+  const loanIntents = new Map<string, IntentKey>();
+
+  const currentEvent = $derived(eventsStore.getEventById(eventId));
+  const myTeams = $derived(teamsStore.myTeams);
+
+  function shiftDay(day: string | null | undefined, offset: number): string {
+    if (!day) return "";
+    const date = new Date(`${day.slice(0, 10)}T00:00:00.000Z`);
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.toISOString().slice(0, 10);
+  }
+
+  const periodStart = $derived(shiftDay(currentEvent?.dateStart, -1));
+  const periodEnd = $derived(shiftDay(currentEvent?.dateEnd, 1));
+
+  const teamInputs = $derived.by(() =>
+    myTeams.map((team) => {
+      const teamId = team.id;
+      const existingLoan = materielStore.loans.find(
+        (loan) => loan.ownerId === teamId && loan.eventId === eventId,
+      );
+      const loanEditable = existingLoan
+        ? getLoanEditPolicy(existingLoan).canEditItems
+        : true;
+      const allByMaterielId = new Map(
+        materielStore.getMaterielsByOwner(teamId).map((m) => [m.id, m]),
+      );
+      const sources: MaterielNeedSourceInput[] = materielStore
+        .getAvailableMaterielsForPeriod(
+          teamId,
+          periodStart,
+          periodEnd,
+          existingLoan?.id,
+        )
+        .map((available) => {
+          const materiel = allByMaterielId.get(available.id);
+          const baseline =
+            existingLoan?.materielItems.find(
+              (item) => item.materielId === available.id,
+            )?.quantity ?? 0;
+          return {
+            teamId,
+            teamName: team.name,
+            materielId: available.id,
+            materielName: available.name,
+            type: available.type ?? materiel?.type ?? "other",
+            location: materiel?.location ?? null,
+            totalQty: materiel?.quantity ?? available.quantity ?? 0,
+            availableForPeriod: available.availableForPeriod,
+            reservedBaseline: baseline,
+            dispoRelative: available.availableForPeriod + baseline,
+            existingLoanId: existingLoan?.id ?? null,
+            loanEditable,
+          };
+        });
+
+      // Un matériel du prêt qui n'est plus disponible sur la période reste
+      // visible : sa baseline est la seule quantité que l'utilisateur voit.
+      for (const item of existingLoan?.materielItems ?? []) {
+        if (sources.some((s) => s.materielId === item.materielId)) continue;
+        const materiel = allByMaterielId.get(item.materielId);
+        sources.push({
+          teamId,
+          teamName: team.name,
+          materielId: item.materielId,
+          materielName: item.materielName,
+          type: materiel?.type ?? "other",
+          location: materiel?.location ?? null,
+          totalQty: materiel?.quantity ?? item.quantity,
+          availableForPeriod: 0,
+          reservedBaseline: item.quantity,
+          dispoRelative: item.quantity,
+          existingLoanId: existingLoan?.id ?? null,
+          loanEditable,
+        });
+      }
+
+      return { teamId, teamName: team.name, sources };
+    }),
+  );
+
+  const catalogLines = $derived(
+    buildMaterielNeedLines({
+      catalog: MATERIEL_CATALOG,
+      headers: eventMaterielStore.headers,
+      teams: teamInputs,
+    }),
+  );
+  const allLines = $derived([...customLines, ...catalogLines]);
+
+  /** Une ligne dont le header porte des allocations ne peut pas être vidée. */
+  const minQuantities = $derived.by(() => {
+    const map: Record<string, number> = {};
+    for (const line of allLines) {
+      if (!line.headerId) continue;
+      const allocated = eventMaterielStore
+        .getAllocationsForHeader(line.headerId)
+        .reduce((sum, item) => sum + (item.quantity || 0), 0);
+      if (allocated > 0) map[line.id] = allocated;
+    }
+    return map;
+  });
+
+  const sourceIndex = $derived.by(() => {
+    const map = new Map<
+      string,
+      { line: MaterielNeedLine; source: MaterielNeedSourceInput }
+    >();
+    for (const line of allLines) {
+      for (const source of line.sources) {
+        map.set(materielNeedSourceKey(source.teamId, source.materielId), {
+          line,
+          source,
+        });
+      }
+    }
+    return map;
+  });
+
+  const visibleLines = $derived.by(() => {
+    const query = searchQuery.trim();
+    const results =
+      query.length === 0
+        ? allLines
+        : fuzzysort
+            .go(query, allLines, {
+              key: (line) =>
+                `${line.name} ${line.catalogName ?? ""} ${line.sources
+                  .map((s) => s.teamName)
+                  .join(" ")}`,
+              threshold: 0.3,
+              limit: 50,
+            })
+            .map((result) => result.obj);
+    const customIds = new Set(customLines.map((line) => line.id));
+    return [
+      ...results.filter((line) => customIds.has(line.id)),
+      ...results.filter((line) => !customIds.has(line.id)),
+    ];
+  });
+
+  const hasChanges = $derived.by(() => {
+    for (const line of allLines) {
+      if ((quantities[line.id] ?? 0) !== line.besoinInitial) return true;
+    }
+    for (const line of allLines) {
+      for (const source of line.sources) {
+        const key = materielNeedSourceKey(source.teamId, source.materielId);
+        const state = reservations[key] ?? {
+          checked: source.reservedBaseline > 0,
+          quantity: source.reservedBaseline,
+        };
+        const target = state.checked
+          ? Math.min(state.quantity, source.dispoRelative)
+          : 0;
+        if (target !== source.reservedBaseline) return true;
+      }
+    }
+    return false;
+  });
+
+  $effect(() => {
+    if (!isOpen) {
+      wasOpen = false;
+      return;
+    }
+    if (wasOpen) return;
+    wasOpen = true;
+    const nextQuantities: Record<string, number> = {};
+    const nextReservations: Record<string, ReservationState> = {};
+    for (const line of catalogLines) {
+      nextQuantities[line.id] = Math.max(
+        line.besoinInitial,
+        minQuantities[line.id] ?? 0,
+      );
+      for (const source of line.sources) {
+        nextReservations[
+          materielNeedSourceKey(source.teamId, source.materielId)
+        ] = {
+          checked: source.reservedBaseline > 0,
+          quantity: source.reservedBaseline,
+        };
+      }
+    }
+    quantities = nextQuantities;
+    reservations = nextReservations;
+    customLines = [];
+    searchQuery = "";
+    highlighted = -1;
+    loading = false;
+    confirmOpen = false;
+  });
+
+  function setNeed(line: MaterielNeedLine, value: number) {
+    if (!Number.isFinite(value)) return;
+    const floor = minQuantities[line.id] ?? 0;
+    const next = Math.max(floor, Math.floor(value));
+    const previous = quantities[line.id] ?? line.besoinInitial;
+    quantities = { ...quantities, [line.id]: next };
+    if (next >= previous) return;
+    // Baisser le besoin clampe les réservations cochées, sans toucher à une
+    // quantité ajustée manuellement quand le besoin remonte ensuite.
+    const patch: Record<string, ReservationState> = {};
+    for (const source of line.sources) {
+      const key = materielNeedSourceKey(source.teamId, source.materielId);
+      const state = reservations[key];
+      if (state?.checked && state.quantity > next) {
+        patch[key] = {
+          checked: true,
+          quantity: Math.min(next, source.dispoRelative),
+        };
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      reservations = { ...reservations, ...patch };
+    }
+  }
+
+  function renameCustom(line: MaterielNeedLine, value: string) {
+    customLines = customLines.map((item) =>
+      item.id === line.id ? { ...item, name: value } : item,
+    );
+  }
+
+  function toggleReservation(sourceKey: string, checked: boolean) {
+    const found = sourceIndex.get(sourceKey);
+    if (!found || !found.source.loanEditable) return;
+    const need = quantities[found.line.id] ?? 0;
+    reservations = {
+      ...reservations,
+      [sourceKey]: {
+        checked,
+        quantity: checked ? Math.min(need, found.source.dispoRelative) : 0,
+      },
+    };
+  }
+
+  function setReservationQuantity(sourceKey: string, value: number) {
+    const found = sourceIndex.get(sourceKey);
+    if (!found || !found.source.loanEditable || !Number.isFinite(value)) return;
+    reservations = {
+      ...reservations,
+      [sourceKey]: {
+        checked: true,
+        quantity: Math.max(
+          0,
+          Math.min(Math.floor(value), found.source.dispoRelative),
+        ),
+      },
+    };
+  }
+
+  function createCustomLine(rawName: string) {
+    const name = rawName.trim();
+    if (name.length < 2) return;
+    const normalized = normalizeMaterielName(name);
+    if (
+      allLines.some(
+        (line) =>
+          normalizeMaterielName(line.name) === normalized ||
+          normalizeMaterielName(line.catalogName) === normalized,
+      )
+    ) {
+      return;
+    }
+    const line: MaterielNeedLine = {
+      id: `custom:${normalized}`,
+      name,
+      type: "other",
+      besoinInitial: 0,
+      headerId: null,
+      catalogName: null,
+      sources: [],
+    };
+    customLines = [line, ...customLines];
+    quantities = { ...quantities, [line.id]: 1 };
+    searchQuery = "";
+    highlighted = -1;
+  }
+
+  /** Focus de la recherche à l'ouverture, sans attribut `autofocus` (a11y). */
+  function focusOnMount(node: HTMLInputElement) {
+    node.focus();
+  }
+
+  function focusNeedInput(lineId: string) {
+    const rows = Array.from(
+      listElement?.querySelectorAll<HTMLElement>("[data-line-id]") ?? [],
+    );
+    const row = rows.find((el) => el.dataset.lineId === lineId);
+    const input = row?.querySelector<HTMLInputElement>(
+      'input[aria-label="Quantité"]',
+    );
+    input?.focus();
+    input?.select();
+  }
+
+  function handleSearchKeydown(event: KeyboardEvent) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (visibleLines.length === 0) return;
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      highlighted =
+        (highlighted + step + visibleLines.length) % visibleLines.length;
+      return;
+    }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (highlighted >= 0 && visibleLines[highlighted]) {
+      focusNeedInput(visibleLines[highlighted].id);
+      return;
+    }
+    const query = searchQuery.trim();
+    if (query.length < 2) return;
+    const exact = allLines.some(
+      (line) =>
+        normalizeMaterielName(line.name) === normalizeMaterielName(query) ||
+        normalizeMaterielName(line.catalogName) ===
+          normalizeMaterielName(query),
+    );
+    if (!exact) createCustomLine(query);
+  }
+
+  function plannedGroups(): Map<string, TeamGroup> {
+    const groups = new Map<string, TeamGroup>();
+    for (const line of allLines) {
+      for (const source of line.sources) {
+        if (!source.loanEditable) continue;
+        const key = materielNeedSourceKey(source.teamId, source.materielId);
+        const state = reservations[key] ?? {
+          checked: source.reservedBaseline > 0,
+          quantity: source.reservedBaseline,
+        };
+        const quantity = state.checked
+          ? Math.max(0, Math.min(state.quantity, source.dispoRelative))
+          : 0;
+        let group = groups.get(source.teamId);
+        if (!group) {
+          const loan = materielStore.loans.find(
+            (item) =>
+              item.ownerId === source.teamId && item.eventId === eventId,
+          );
+          group = {
+            teamId: source.teamId,
+            teamName: source.teamName,
+            loan,
+            entries: [],
+            displayedIds: new Set<string>(),
+          };
+          groups.set(source.teamId, group);
+        }
+        group.entries.push({ source, quantity });
+        group.displayedIds.add(source.materielId);
+      }
+    }
+    return groups;
+  }
+
+  function mergedLoanItems(group: TeamGroup): MaterielLoanItem[] {
+    const preserved = (group.loan?.materielItems ?? []).filter(
+      (item) => !group.displayedIds.has(item.materielId),
+    );
+    const replacements = group.entries
+      .filter((entry) => entry.quantity > 0)
+      .map((entry) => ({
+        materielId: entry.source.materielId,
+        materielName: entry.source.materielName,
+        quantity: entry.quantity,
+      }));
+    return [...preserved, ...replacements];
+  }
+
+  function sameItems(a: MaterielLoanItem[], b: MaterielLoanItem[]): boolean {
+    if (a.length !== b.length) return false;
+    const key = (item: MaterielLoanItem) =>
+      `${item.materielId}:${item.quantity}`;
+    const left = a.map(key).sort();
+    const right = b.map(key).sort();
+    return left.every((value, index) => value === right[index]);
+  }
+
+  function reductionsOf(groups: Map<string, TeamGroup>) {
+    const reductions: {
+      teamName: string;
+      materielName: string;
+      before: number;
+      after: number;
+    }[] = [];
+    for (const group of groups.values()) {
+      for (const entry of group.entries) {
+        if (entry.quantity < entry.source.reservedBaseline) {
+          reductions.push({
+            teamName: group.teamName,
+            materielName: entry.source.materielName,
+            before: entry.source.reservedBaseline,
+            after: entry.quantity,
+          });
+        }
+      }
+    }
+    return reductions;
+  }
+
+  function buildConfirmMessage(
+    reductions: ReturnType<typeof reductionsOf>,
+    groups: Map<string, TeamGroup>,
+  ): string {
+    const details = reductions.map(
+      (item) =>
+        `- ${item.teamName} / ${item.materielName} : ${item.before} → ${item.after} (${item.after === 0 ? "apport retiré du besoin" : "apport ajusté"}), manque +${item.before - item.after}`,
+    );
+    const canceled = [...groups.values()]
+      .filter((group) => group.loan && mergedLoanItems(group).length === 0)
+      .map((group) => group.teamName);
+    const effects = ["apports ajustés ou retirés du besoin, manques augmentés"];
+    if (canceled.length > 0) {
+      effects.push(`prêt annulé chez ${canceled.join(", ")}`);
+    }
+    return `${details.join("\n")}\nEffets : ${effects.join(" ; ")}. Annuler conserve l'état actuel.`;
+  }
+
+  async function persist(groups: Map<string, TeamGroup>) {
+    loading = true;
+    let created = 0;
+    let updated = 0;
+    let removed = 0;
+    const loanParts: string[] = [];
+
+    try {
+      for (const line of allLines) {
+        const quantity = quantities[line.id] ?? 0;
+        if (quantity === line.besoinInitial) continue;
+        if (line.headerId) {
+          if (quantity > 0) {
+            await eventMaterielStore.updateItem(line.headerId, { quantity });
+            updated++;
+          } else if ((minQuantities[line.id] ?? 0) === 0) {
+            await eventMaterielStore.deleteItem(line.headerId);
+            removed++;
+          }
+          // Un header avec allocations reste en place : le vidage est bloqué.
+          continue;
+        }
+        if (quantity === 0) continue;
+        const identity = line.catalogName
+          ? `catalog:${normalizeMaterielName(line.catalogName)}`
+          : `custom:${normalizeMaterielName(line.name)}`;
+        const data: CreateEventMaterielData = {
+          eventId,
+          name: line.name,
+          quantity,
+          type: line.type as CreateEventMaterielData["type"],
+          status: "to_find",
+        };
+        await eventMaterielStore.addItem(
+          data,
+          globalState.userId || "",
+          createIntent,
+          identity,
+        );
+        created++;
+      }
+
+      for (const group of groups.values()) {
+        const loan = group.loan;
+        const items = mergedLoanItems(group);
+        if (!loan) {
+          if (items.length === 0) continue;
+          let intent = loanIntents.get(group.teamId);
+          if (!intent) {
+            intent = new IntentKey(`loan:create:${eventId}:${group.teamId}`, {
+              persist: true,
+            });
+            loanIntents.set(group.teamId, intent);
+          }
+          await materielStore.createLoan(
+            {
+              startDate: periodStart,
+              endDate: periodEnd,
+              responsibleId: globalState.userId || "",
+              responsibleName: globalState.userName || "",
+              ownerId: group.teamId,
+              ownerName: group.teamName,
+              materiels: items,
+              status: "accepted",
+              eventId,
+              eventName: currentEvent?.name ?? "",
+            },
+            intent,
+          );
+          loanParts.push(`${group.teamName} : créée`);
+          continue;
+        }
+        if (!getLoanEditPolicy(loan).canEditItems) continue;
+        if (items.length === 0) {
+          await materielStore.cancelLoan(loan.id);
+          loanParts.push(`${group.teamName} : annulée`);
+        } else if (!sameItems(items, loan.materielItems)) {
+          await materielStore.updateLoan(loan.id, { materiels: items });
+          loanParts.push(`${group.teamName} : modifiée`);
+        }
+      }
+
+      const parts: string[] = [];
+      const needParts: string[] = [];
+      if (created > 0)
+        needParts.push(`${created} créé${created > 1 ? "s" : ""}`);
+      if (updated > 0) needParts.push(`${updated} mis à jour`);
+      if (removed > 0)
+        needParts.push(`${removed} retiré${removed > 1 ? "s" : ""}`);
+      if (needParts.length > 0) parts.push(`Besoins : ${needParts.join(", ")}`);
+      if (loanParts.length > 0) {
+        parts.push(`Réservations — ${loanParts.join(", ")}`);
+      }
+      if (parts.length > 0) toastService.success(parts.join(" · "));
+
+      createIntent.clear();
+      for (const intent of loanIntents.values()) intent.clear();
+      loanIntents.clear();
+      handleClose();
+    } catch (err) {
+      // Le prêt n'est pas clearé : un rejeu réutilise la même clé persistée.
+      reportActionError(err, { context: "AddMaterielNeedsModal" });
+    } finally {
+      loading = false;
+    }
+  }
+
+  function handleSubmit() {
+    if (!allowWrite() || loading || !hasChanges) return;
+    const groups = plannedGroups();
+    const reductions = reductionsOf(groups);
+    if (reductions.length > 0) {
+      confirmMessage = buildConfirmMessage(reductions, groups);
+      confirmOpen = true;
+      return;
+    }
+    void persist(groups);
+  }
+
+  function handleConfirm() {
+    confirmOpen = false;
+    void persist(plannedGroups());
+  }
+
+  function handleClose() {
+    searchQuery = "";
+    quantities = {};
+    customLines = [];
+    reservations = {};
+    highlighted = -1;
+    confirmOpen = false;
+    onClose();
+  }
+</script>
+
+<ModalContainer {isOpen} onClose={handleClose} maxWidth="lg">
+  <ModalHeader title="Ajouter du matériel" onClose={handleClose} />
+  <ModalContent>
+    <div class="mb-4">
+      <label class="input w-full">
+        <Search class="size-4 opacity-50" />
+        <input
+          type="text"
+          bind:value={searchQuery}
+          onkeydown={handleSearchKeydown}
+          placeholder="Rechercher un besoin ou du matériel..."
+          aria-label="Rechercher un besoin ou du matériel"
+          use:focusOnMount
+        />
+      </label>
+      <p class="text-base-content/60 mt-1 text-xs">
+        Flèches pour surligner, Entrée pour régler le besoin, ou saisissez un
+        nom (2 caractères minimum) pour créer un besoin personnalisé.
+      </p>
+    </div>
+
+    <div class="space-y-2" bind:this={listElement}>
+      {#each visibleLines as line, index (line.id)}
+        <AddMaterielNeedsRow
+          {line}
+          name={line.name}
+          quantity={quantities[line.id] ?? 0}
+          minQuantity={minQuantities[line.id] ?? 0}
+          editableName={line.id.startsWith("custom:")}
+          highlighted={highlighted === index}
+          {reservations}
+          onQuantityChange={(value) => setNeed(line, value)}
+          onNameChange={(value) => renameCustom(line, value)}
+          onReservationToggle={toggleReservation}
+          onReservationQuantityChange={setReservationQuantity}
+        />
+      {:else}
+        <div class="text-base-content/60 py-8 text-center">
+          {#if searchQuery.trim().length > 1}
+            Aucun résultat — Entrée crée « {searchQuery.trim()} »
+          {:else}
+            Aucun matériel à afficher
+          {/if}
+        </div>
+      {/each}
+    </div>
+  </ModalContent>
+
+  <ModalFooter>
+    <div class="flex w-full items-center justify-between">
+      <span class="text-base-content/70 text-sm">
+        {#if loading}
+          Enregistrement…
+        {:else}
+          Catalogue, besoins et réservations d'une seule vue
+        {/if}
+      </span>
+      <div class="flex gap-2">
+        <button class="btn btn-ghost btn-sm" onclick={handleClose}>
+          <X class="size-4" />
+          Annuler
+        </button>
+        <button
+          class="btn btn-primary btn-sm"
+          onclick={handleSubmit}
+          disabled={!hasChanges || loading}
+        >
+          {#if loading}
+            <LoaderCircle class="size-4 animate-spin" />
+          {:else}
+            <Check class="size-4" />
+          {/if}
+          Enregistrer
+        </button>
+      </div>
+    </div>
+  </ModalFooter>
+</ModalContainer>
+
+<ConfirmModal
+  isOpen={confirmOpen}
+  title="Réduire des réservations existantes ?"
+  message={confirmMessage}
+  confirmLabel="Confirmer les réductions"
+  onConfirm={handleConfirm}
+  onCancel={() => (confirmOpen = false)}
+/>

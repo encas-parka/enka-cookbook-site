@@ -30,6 +30,7 @@
   } from "$lib/components/eventMateriel/EventMaterielFilters.svelte";
   import EventMaterielModal from "$lib/components/eventMateriel/EventMaterielModal.svelte";
   import QuickAddEventCatalogModal from "$lib/components/eventMateriel/QuickAddEventCatalogModal.svelte";
+  import AddMaterielNeedsModal from "$lib/components/eventMateriel/AddMaterielNeedsModal.svelte";
   import EventMaterielDockActions from "$lib/components/eventMateriel/EventMaterielDockActions.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
@@ -92,6 +93,7 @@
   let materielModalOpen = $state(false);
   let materielModalId = $state<string | null>(null);
   let catalogModalOpen = $state(false);
+  let needsModalOpen = $state(false);
   let deleteTarget = $state<EventMateriel | null>(null);
   let editLoanId = $state<string | null>(null);
   let importLoanModalOpen = $state(false);
@@ -371,6 +373,10 @@
     materielModalOpen = true;
   }
 
+  function openNeedsModal() {
+    needsModalOpen = true;
+  }
+
   function openEditForm(itemId: string) {
     materielModalId = itemId;
     materielModalOpen = true;
@@ -544,15 +550,9 @@
       class="menu dropdown-content border-base-200 bg-base-100 z-1 mt-3 w-52 rounded-xl border p-2 font-medium shadow-xl"
     >
       <li>
-        <button onclick={openAddForm}>
+        <button onclick={openNeedsModal}>
           <Plus class="size-4" />
           Ajouter
-        </button>
-      </li>
-      <li>
-        <button onclick={() => (catalogModalOpen = true)}>
-          <ListPlus class="size-4" />
-          Catalogue
         </button>
       </li>
       {#if myTeams.length === 1}
@@ -754,16 +754,9 @@
             </p>
             {#if eventMaterielStore.count === 0 && canEdit}
               <div class="mt-4 flex flex-wrap justify-center gap-2">
-                <button class="btn btn-primary btn-sm" onclick={openAddForm}>
+                <button class="btn btn-primary btn-sm" onclick={openNeedsModal}>
                   <Plus class="h-4 w-4" />
                   Ajouter un item
-                </button>
-                <button
-                  class="btn btn-outline btn-sm"
-                  onclick={() => (catalogModalOpen = true)}
-                >
-                  <ListPlus class="h-4 w-4" />
-                  Ajouts multiples
                 </button>
                 {#if myTeams.length === 1}
                   <button
@@ -992,7 +985,14 @@
   {/if}
 {/if}
 
-<!-- Modal catalogue rapide -->
+<!-- Modale unifiée : catalogue, besoins et réservations team -->
+<AddMaterielNeedsModal
+  isOpen={needsModalOpen}
+  onClose={() => (needsModalOpen = false)}
+  {eventId}
+/>
+
+<!-- Modal catalogue rapide (conservée en fallback) -->
 <QuickAddEventCatalogModal
   isOpen={catalogModalOpen}
   onClose={() => (catalogModalOpen = false)}

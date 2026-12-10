@@ -1,0 +1,167 @@
+/**
+ * Fusion catalogue + besoins de l'événement + stock des équipes en lignes
+ * d'ajout. Le helper est pur : l'appelant prépare les sources (disponibilité,
+ * baseline de prêt, politique d'édition) et ne lui passe que des données.
+ *
+ * L'identité d'une ligne est le nom normalisé EXACT (minuscules, accents
+ * retirés, espaces collapsés). Le flou sert uniquement la recherche UI, jamais
+ * à confondre deux matériels. Un header existant porte son id ; les headers
+ * homonymes restent des lignes distinctes. Un matériel d'équipe sans équivalent
+ * ouvre sa propre ligne ; plusieurs équipes sur le même nom se partagent une
+ * ligne avec plusieurs sources.
+ */
+
+export interface MaterielNeedCatalogInput {
+  name: string;
+  type: string;
+}
+
+export interface MaterielNeedHeaderInput {
+  id: string;
+  name: string | null;
+  type: string | null;
+  quantity: number | null;
+}
+
+/** Une source team déjà enrichie par l'appelant (aucun accès store ici). */
+export interface MaterielNeedSourceInput {
+  teamId: string;
+  teamName: string;
+  materielId: string;
+  materielName: string;
+  type: string;
+  location: string | null;
+  totalQty: number;
+  availableForPeriod: number;
+  reservedBaseline: number;
+  /** Disponibilité relative au prêt courant : période + baseline. */
+  dispoRelative: number;
+  existingLoanId: string | null;
+  loanEditable: boolean;
+}
+
+export interface MaterielNeedTeamInput {
+  teamId: string;
+  teamName: string;
+  sources: MaterielNeedSourceInput[];
+}
+
+export interface BuildMaterielNeedLinesInput {
+  catalog: readonly MaterielNeedCatalogInput[];
+  headers: readonly MaterielNeedHeaderInput[];
+  teams: readonly MaterielNeedTeamInput[];
+}
+
+export interface MaterielNeedLine {
+  /** Identité stable de la ligne (header, catalogue ou première source team). */
+  id: string;
+  name: string;
+  type: string;
+  besoinInitial: number;
+  headerId: string | null;
+  catalogName: string | null;
+  sources: MaterielNeedSourceInput[];
+}
+
+/** Normalisation d'identité — jamais utilisée pour la recherche floue. */
+export function normalizeMaterielName(name: string | null | undefined): string {
+  return (name ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/** Clé stable d'une source team, partagée par la modale et la ligne UI. */
+export function materielNeedSourceKey(
+  teamId: string,
+  materielId: string,
+): string {
+  return `${teamId}::${materielId}`;
+}
+
+export function buildMaterielNeedLines(
+  input: BuildMaterielNeedLinesInput,
+): MaterielNeedLine[] {
+  const lines: MaterielNeedLine[] = [];
+  /** Ligne principale par nom normalisé : c'est elle qui reçoit les sources. */
+  const byName = new Map<string, MaterielNeedLine>();
+  /** Un header homonyme déjà reçu interdit de fusionner les suivants. */
+  const headerSeen = new Set<string>();
+
+  for (const item of input.catalog) {
+    const key = normalizeMaterielName(item.name);
+    if (!key || byName.has(key)) continue;
+    const line: MaterielNeedLine = {
+      id: `catalog:${key}`,
+      name: item.name,
+      type: item.type,
+      besoinInitial: 0,
+      headerId: null,
+      catalogName: item.name,
+      sources: [],
+    };
+    lines.push(line);
+    byName.set(key, line);
+  }
+
+  for (const header of input.headers) {
+    const key = normalizeMaterielName(header.name);
+    const line: MaterielNeedLine = {
+      id: `header:${header.id}`,
+      name: header.name?.trim() || (byName.get(key)?.name ?? ""),
+      type: header.type || byName.get(key)?.type || "other",
+      besoinInitial: header.quantity ?? 0,
+      headerId: header.id,
+      catalogName: byName.get(key)?.catalogName ?? null,
+      sources: [],
+    };
+
+    if (key && !headerSeen.has(key) && byName.has(key)) {
+      // Le header adopte la ligne catalogue : une seule identité, son id.
+      const existing = byName.get(key)!;
+      existing.id = line.id;
+      existing.name = line.name;
+      existing.type = line.type;
+      existing.besoinInitial = line.besoinInitial;
+      existing.headerId = line.headerId;
+      existing.sources = line.sources;
+      headerSeen.add(key);
+    } else {
+      // Doublon de nom normalisé : ligne propre, sans écraser la première.
+      lines.push(line);
+      if (key) {
+        headerSeen.add(key);
+        if (!byName.has(key)) byName.set(key, line);
+      }
+    }
+  }
+
+  for (const team of input.teams) {
+    for (const source of team.sources) {
+      const key = normalizeMaterielName(source.materielName);
+      let line = key ? byName.get(key) : undefined;
+      if (!line) {
+        line = {
+          id: `team:${key}`,
+          name: source.materielName,
+          type: source.type,
+          besoinInitial: 0,
+          headerId: null,
+          catalogName: null,
+          sources: [],
+        };
+        lines.push(line);
+        if (key) byName.set(key, line);
+      }
+      line.sources.push({
+        ...source,
+        teamId: team.teamId,
+        teamName: team.teamName,
+      });
+    }
+  }
+
+  return lines;
+}

@@ -451,9 +451,9 @@ describe("périmètre des souscriptions temps réel", () => {
  * `bulkPut`, `update`, `delete`, `bulkDelete`, `clear`), quel que soit le
  * récepteur (`table`, `db.*`, `database.*`, `tableFor(…)`, `target.getTable()`).
  * Un site est identifié par SON SYMBOLE PORTEUR : un nouveau site, ou un site
- * déplacé hors de son symbole classé, rougit ici avant la prod. Les stores ne
- * sont pas scannés dans ce ticket : leurs écritures privées sont inventoriées
- * par les tickets suivants, aucun fichier de store n'étant touché ici.
+ * déplacé hors de son symbole classé, rougit ici avant la prod. Cet inventaire
+ * porte sur les sites d'écriture de la lib : aucun fichier de store n'est
+ * scanné par ce test.
  */
 interface GuardedWriteSite {
   file: string;
@@ -639,11 +639,11 @@ describe("périmètre des écritures barrées", () => {
 });
 
 /**
- * Périmètre des stores event-scoped (ticket 04). Le concept d'événement reste
- * dans les stores : le noyau ne reçoit qu'un mandat opaque et des issues de
- * passe. Les écritures locales de projection et de besoins passent par
- * l'aide barrée de la lib — aucun `db.*.put`/`getTable().bulkPut` dans ces
- * stores, y compris les purges.
+ * Périmètre des stores event-scoped (ADR 0021 — mandat opaque). Le concept
+ * d'événement reste dans les stores : le noyau ne reçoit qu'un mandat opaque
+ * et des issues de passe. Les écritures locales de projection et de besoins
+ * passent par l'aide barrée de la lib — aucun `db.*.put`/`getTable().bulkPut`
+ * dans ces stores, y compris les purges.
  */
 const EVENT_SCOPED_STORE_FILES = [
   "lib/stores/EventMaterielStore.svelte.ts",

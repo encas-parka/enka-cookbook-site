@@ -223,7 +223,7 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
       "le cache est repeuplé pour la nouvelle identité",
     );
 
-    // Armement synchrône, AVANT que la vue ne bascule : la passe sortante est
+    // Armement synchrone, AVANT que la vue ne bascule : la passe sortante est
     // périmée immédiatement.
     expect(isMandateCurrent(mandate)).toBe(false);
     expect(globalState.user?.id).toBe(authMock.USER_B.id);

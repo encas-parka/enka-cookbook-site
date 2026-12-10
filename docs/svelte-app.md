@@ -72,7 +72,7 @@ Checklist « ajouter un store » :
 4. Le test d'architecture (`db-sync/__tests__/architecture.test.ts`) couvre l'oubli : il n'importe QUE le module d'amorçage et affirme l'**égalité** du registre avec l'inventaire attendu (13 collections + 2 participants hors collection, `joinLinks-cache` et `user-topics`) — un store absent de l'amorçage rougit, une collection sans participant aussi.
 5. Champ tableau éditable concurremment (JSON d'event) : déclarer sa stratégie de merge (`mergeStrategies`, write-side — `db-sync/README.md` § mergeByKey) **ou** passer la donnée en collection à lignes ; toute écriture destructrice du champ passe `update(…, { merge: false })` (l'union ne sait pas exprimer un retrait).
 
-`destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. La purge d'identité passe par l'orchestrateur (`withCapability("purgeLocal")`), câblée dans `GlobalState` : elle est agrégée — un participant en échec n'arrête pas les suivants, le marqueur n'est posé que si tous ont réussi, et le token est effacé quoi qu'il arrive. `clearLocal()` arme le mandat de la barrière synchrônement, avant toute opération Dexie (ADR 0021).
+`destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. La purge d'identité passe par l'orchestrateur (`withCapability("purgeLocal")`), câblée dans `GlobalState` : elle est agrégée — un participant en échec n'arrête pas les suivants, le marqueur n'est posé que si tous ont réussi, et le token est effacé quoi qu'il arrive. `clearLocal()` arme le mandat de la barrière de façon synchrone, avant toute opération Dexie (ADR 0021).
 
 ## Routing — sv-router
 

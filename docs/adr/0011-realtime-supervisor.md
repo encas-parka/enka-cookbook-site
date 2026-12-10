@@ -87,7 +87,7 @@ modal impératif, cache de l'identité sortante conservé — est écartée. Le 
 de l'`authStore` est désormais la seule autorité d'identité : `GlobalState` en
 expose une vue alimentée par la notification du SDK, sans état writable
 concurrent. Un changement externe est adopté dans tous les onglets avant que la
-vue ne bascule, la barrière d'identité étant armée synchrônement au même
+vue ne bascule, la barrière d'identité étant armée de façon synchrone au même
 instant ; un avis non bloquant remplace le gel et la modale. Un token localement
 expiré conserve son identité au boot et c'est le refresh proactif qui tranche.
 

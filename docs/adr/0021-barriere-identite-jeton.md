@@ -34,7 +34,7 @@ déjà repeuplée.
    d'intention et écritures locales privées des stores. Le noyau ne connaît
    aucun identifiant métier : ni utilisateur, ni événement ; l'application lui
    fournit un jeton qu'il ne peut ni deviner ni fabriquer. L'armement est
-   synchrône, avant toute opération Dexie et avant publication de la nouvelle
+   synchrone, avant toute opération Dexie et avant publication de la nouvelle
    vue.
 2. **Le record d'identité de l'`authStore` est la seule autorité.** L'état
    applicatif en est une vue en lecture, alimentée par la notification du SDK ;

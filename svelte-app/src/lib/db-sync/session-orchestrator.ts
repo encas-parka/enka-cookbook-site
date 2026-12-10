@@ -55,10 +55,14 @@
  * ré-ouvre le signal en préambule (idempotent) : un boot hors-ligne dont
  * l'init avait échoué se répare au premier retour réseau ou d'onglet.
  *
- * Suspension (ADR 0011 — superviseur unique) : `suspend()` gèle la session
- * quand un autre onglet change d'identité dans le même profil — signaux et
- * transport fermés, AUCUNE purge. Toutes les phases, déclencheurs et
- * l'armement realtime deviennent des no-ops jusqu'à `endSession`.
+ * Suspension (ADR 0011 — superviseur unique) : `suspend()` coupe une session
+ * remplacée en vol — signaux et transport fermés, AUCUNE purge. Toutes les
+ * phases, déclencheurs et l'armement realtime deviennent des no-ops jusqu'à
+ * `endSession`. Un changement d'identité dans un autre onglet ne suspend pas :
+ * le record de l'`authStore` est l'autorité, adopté immédiatement dans tous
+ * les onglets avec le mandat armé avant publication ; un avis non bloquant
+ * remplace l'ancien gel et sa modale (ADR 0021). Les passes déjà en vol sont
+ * couvertes par la barrière de la lib, pas par ce drapeau.
  *
  * Refresh proactif : préambule de `startSession` et de
  * `performResync` — token dans la marge d'expiration → rotation silencieuse
@@ -137,10 +141,12 @@ export interface PurgeResult {
 
 /**
  * Issue d'un démarrage de session : le verdict réseau quand une passe a eu
- * lieu, ou la cause de la sortie anticipée — `"suspended"` (session gelée par
- * une transition d'identité externe) ou `"superseded"` (session remplacée en
- * vol avant toute passe). Les sorties anticipées n'écrivent pas de verdict de
- * passe : elles ne doivent pas être confondues avec un mode hors ligne.
+ * lieu, ou la cause de la sortie anticipée — `"suspended"` (session coupée
+ * par `suspend()`, sans passe) ou `"superseded"` (session remplacée en vol
+ * avant toute passe). Un changement d'identité externe n'est PAS une cause
+ * de suspension : il est adopté dans tous les onglets (ADR 0021). Les sorties
+ * anticipées n'écrivent pas de verdict de passe : elles ne doivent pas être
+ * confondues avec un mode hors ligne.
  */
 export type SessionStartOutcome =
   NetworkPhaseOutcome | "suspended" | "superseded";
@@ -242,10 +248,11 @@ export class SessionOrchestrator {
   /** Vrai pendant la passe de rejeu — un déclencheur y est abandonné. */
   #isReplaying = false;
   /**
-   * Session suspendue par une transition d'identité externe (ADR 0011 —
-   * superviseur unique) : le profil navigateur porte déjà un autre compte,
-   * tout fetch/resync de cette session doit être coupé sans purger le cache
-   * affiché.
+   * Session suspendue par `suspend()` — session remplacée en vol (ADR 0011 —
+   * superviseur unique) : tout fetch/resync de cette session doit être coupé
+   * sans purger le cache affiché. Un changement d'identité dans un autre
+   * onglet ne pose pas ce drapeau : l'identité est adoptée immédiatement dans
+   * tous les onglets, sans gel ni modale impérative (ADR 0021).
    */
   #isSuspended = false;
   /**
@@ -450,10 +457,10 @@ export class SessionOrchestrator {
   }
 
   // ===========================================================================
-  // SUSPENSION — transition d'identité externe (ADR 0011 — superviseur unique)
+  // SUSPENSION — session remplacée en vol (ADR 0011 — superviseur unique)
   // ===========================================================================
 
-  /** Vrai quand une transition d'identité externe a gelé cette session. */
+  /** Vrai quand `suspend()` a coupé cette session (remplacée en vol), jamais sur un changement d'identité externe adopté. */
   get isSuspended(): boolean {
     return this.#isSuspended;
   }
@@ -481,11 +488,17 @@ export class SessionOrchestrator {
   }
 
   /**
-   * Gèle la session sans purger : un autre onglet a changé d'identité dans
-   * le même profil navigateur. La connexion SSE est coupée (sinon un
-   * resync d'arrière-plan fetcherait avec le token externe et écrirait une
-   * autre identité dans le cache affiché) ; l'utilisateur garde ses données
-   * et choisit de recharger ou de se déconnecter. Idempotent.
+   * Coupe la session sans purger : une session l'a remplacée en vol. La
+   * connexion SSE est fermée (plus aucune livraison n'atteint le cache
+   * affiché) ; phases, déclencheurs et récupérations deviennent no-ops
+   * jusqu'à `endSession`, qui lève le drapeau. Idempotent.
+   *
+   * Un changement d'identité dans un autre onglet NE passe PAS ici : le record
+   * de l'`authStore` est l'autorité, adopté immédiatement dans tous les
+   * onglets avec le mandat armé avant publication ; un avis non bloquant
+   * remplace l'ancien gel et sa modale (ADR 0021 ; `db-sync/README.md`,
+   * `docs/flux-session.md`). Les fetchs déjà en vol sont couverts par la
+   * barrière de la lib, pas par ce drapeau.
    */
   async suspend(): Promise<void> {
     if (this.#isSuspended) return;

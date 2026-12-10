@@ -255,8 +255,8 @@ _Avoid_: double source d'identité, `userId` local, état miroir
 
 **Barrière d'identité**:
 Mandat opaque capturé avant le réseau et revérifié au dernier point avant
-chaque écriture du périmètre déclaré. Une transition d'identité l'arme
-synchrônement avant que la vue ne bascule ; une passe de l'identité sortante
+chaque écriture du périmètre déclaré. Une transition d'identité l'arme de
+façon synchrone avant que la vue ne bascule ; une passe de l'identité sortante
 n'écrit alors ni ligne, ni curseur, ni confirmation. Le noyau ne connaît aucun
 identifiant métier.
 _Avoid_: génération d'identité (terme historique), garde `uid` post-await,

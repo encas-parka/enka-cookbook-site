@@ -89,12 +89,10 @@ describe("tooltip", () => {
     const bubble = bubbleEl();
     expect(bubble).not.toBeNull();
     expect(bubble!.textContent).toBe("Exporter");
-    expect(bubble!.classList.contains("floating-tooltip")).toBe(true);
     expect(bubble!.getAttribute("popover")).toBe("manual");
     expect(bubble!.getAttribute("aria-hidden")).toBe("true");
     expect(bubble!.hasAttribute("role")).toBe(false);
     expect(button.hasAttribute("data-tip")).toBe(false);
-    expect(button.classList.contains("tooltip")).toBe(false);
   });
 
   it("positionne la bulle selon le placement demandé, centrée sur le déclencheur", () => {

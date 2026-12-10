@@ -181,7 +181,6 @@ describe("GroupPurchaseModal — présentation du lot", () => {
     expect(target.textContent).toContain("Achat groupé (2 produits)");
     expect(hasProductBadge(target, "Eau")).toBe(true);
     expect(hasProductBadge(target, "Riz")).toBe(true);
-    expect(target.textContent).toContain("Valider");
     expect(target.textContent).toContain("2 produits");
   });
 
@@ -267,7 +266,6 @@ describe("GroupPurchaseModal — validation du lot", () => {
 
     productToggle(target, "Riz").click();
     flushSync();
-    expect(target.textContent).toContain("Valider");
     expect(target.textContent).toContain("1 produit");
     expect(target.textContent).not.toContain("1 produits");
 

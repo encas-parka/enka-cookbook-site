@@ -62,7 +62,6 @@ describe("EventInvitationBanner", () => {
     const target = mountBanner();
 
     expect(target.textContent).toContain("Invitation à participer");
-    expect(target.textContent).toContain("menus, repas, tâches");
     getByText(target, "button", "Accepter");
     getByText(target, "button", "Refuser");
   });

@@ -45,20 +45,12 @@ describe("ActionMenu", () => {
     expect(target.querySelector('[data-action="test"]')).not.toBeNull();
   });
 
-  it("applique rootClass au conteneur details", () => {
-    const target = mountMenu({ rootClass: "test-root" });
-    const details = target.querySelector("details");
-
-    expect(details?.classList.contains("test-root")).toBe(true);
-  });
-
   it("déclencheur nommé sans tooltip daisyUI : la primitive porte la bulle", () => {
     const target = mountMenu();
     const summary = target.querySelector("summary");
 
     expect(summary?.getAttribute("aria-label")).toBe("Plus d'actions");
     expect(summary?.hasAttribute("data-tip")).toBe(false);
-    expect(summary?.classList.contains("tooltip")).toBe(false);
   });
 
   it("au survol, la bulle suit tooltipPlacement : top en dock, bottom en header", () => {
@@ -107,7 +99,6 @@ describe("ActionMenu", () => {
 
       const dockBubble =
         document.querySelector<HTMLElement>(".floating-tooltip");
-      expect(dockBubble?.textContent).toBe("Plus d'actions");
       // top : au-dessus du déclencheur (300 - 6 - 40).
       expect(dockBubble?.style.top).toBe("254px");
 
@@ -125,7 +116,6 @@ describe("ActionMenu", () => {
 
       const headerBubble =
         document.querySelector<HTMLElement>(".floating-tooltip");
-      expect(headerBubble?.textContent).toBe("Plus d'actions");
       // bottom : sous le déclencheur (300 + 44 + 6).
       expect(headerBubble?.style.top).toBe("350px");
 
@@ -208,8 +198,7 @@ describe("ActionMenu", () => {
     expect(menu?.hasAttribute("popover")).toBe(false);
     expect(menu?.hasAttribute("data-dock-anchor")).toBe(false);
 
-    const details = openMenu(target);
-    expect(details.classList.contains("dropdown-end")).toBe(true);
+    openMenu(target);
     expect(menu?.classList.contains("is-open")).toBe(false);
   });
 

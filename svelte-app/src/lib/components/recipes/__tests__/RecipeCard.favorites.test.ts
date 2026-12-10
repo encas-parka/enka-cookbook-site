@@ -76,7 +76,6 @@ describe("RecipeCard — badge favori", () => {
     expect(badge).not.toBeNull();
     expect(badge?.getAttribute("role")).toBe("img");
     expect(badge?.getAttribute("aria-label")).toBe("Recette dans mes favoris");
-    expect(badge?.getAttribute("title")).toBe("Dans mes favoris");
   });
 
   it("absent pour une recette non favorite ou un visiteur", () => {

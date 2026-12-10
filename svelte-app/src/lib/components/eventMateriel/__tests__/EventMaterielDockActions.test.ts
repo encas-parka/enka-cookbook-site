@@ -225,7 +225,7 @@ describe("EventMaterielDockActions — recherche intégrée", () => {
       row!.querySelector('button[aria-label="Quitter la recherche"]'),
     ).not.toBeNull();
     const input = row!.querySelector<HTMLInputElement>("input");
-    expect(input?.getAttribute("placeholder")).toBe("Rechercher du matériel…");
+    expect(input).not.toBeNull();
 
     await vi.waitFor(() => {
       expect(document.activeElement).toBe(input);

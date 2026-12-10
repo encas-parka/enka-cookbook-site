@@ -54,31 +54,26 @@ function mountChips(
 describe("FilterChips — facettes contrôlées", () => {
   afterEach(() => cleanupSvelte());
 
-  it("sans sélection : « Tous » plein, les facettes en soft", () => {
+  it("sans sélection : « Tous » pressé, les facettes non pressées", () => {
     const { target } = mountChips();
 
     const all = chipFor(target, "Tous");
     expect(all.getAttribute("aria-pressed")).toBe("true");
-    expect(all.classList.contains("btn-secondary")).toBe(true);
 
     const late = chipFor(target, "En retard");
     expect(late.getAttribute("aria-pressed")).toBe("false");
-    expect(late.classList.contains("btn-soft")).toBe(true);
-    expect(late.classList.contains("btn-dash")).toBe(false);
   });
 
-  it("avec une sélection : les inclus sont pleins, les autres en pointillés", () => {
+  it("avec une sélection : seule la facette incluse est pressée", () => {
     const { target } = mountChips(["late"]);
 
     const late = chipFor(target, "En retard");
     expect(late.getAttribute("aria-pressed")).toBe("true");
-    expect(late.classList.contains("btn-secondary")).toBe(true);
 
     const returned = chipFor(target, "Retourné");
     expect(returned.getAttribute("aria-pressed")).toBe("false");
-    expect(returned.classList.contains("btn-dash")).toBe(true);
 
-    expect(chipFor(target, "Tous").classList.contains("btn-soft")).toBe(true);
+    expect(chipFor(target, "Tous").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("un clic délègue l'identifiant basculé", async () => {

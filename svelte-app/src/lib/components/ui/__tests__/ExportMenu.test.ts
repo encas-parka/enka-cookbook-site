@@ -73,7 +73,6 @@ describe("ExportMenu — déclencheur", () => {
 
     expect(summary?.textContent?.trim()).toBe("Exporter");
     expect(summary?.getAttribute("aria-label")).toBeNull();
-    expect(summary?.classList.contains("btn-primary")).toBe(true);
   });
 
   it("dock avec label : bouton « … » nommé et marqueurs de barre", () => {

@@ -267,7 +267,6 @@ describe("RecipeCard — footer variantes", () => {
       "[data-role='card-variants-panel']",
     ) as HTMLElement;
     expect(panel).not.toBeNull();
-    expect(panel.className).not.toContain("hidden");
     expect(footer(target)?.getAttribute("aria-expanded")).toBe("true");
 
     await waitForCondition(
@@ -285,7 +284,7 @@ describe("RecipeCard — footer variantes", () => {
       "[data-role='card-variants-panel']",
     ) as HTMLElement;
     expect(panelAfter).not.toBeNull();
-    expect(panelAfter.className).toContain("hidden");
+    expect(footer(target)?.getAttribute("aria-expanded")).toBe("false");
     expect(recipesStoreMock.getVariantGroup).toHaveBeenCalledTimes(1);
   });
 });

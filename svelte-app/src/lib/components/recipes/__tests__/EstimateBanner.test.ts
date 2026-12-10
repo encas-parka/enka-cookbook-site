@@ -146,14 +146,6 @@ describe("EstimateBanner — valeurs", () => {
       target.querySelector("[data-role='estimates-banner-total']"),
     ).toBeNull();
   });
-
-  it("est masqué à l'impression", () => {
-    const target = mountBanner({});
-    const banner = target.querySelector(
-      "[data-role='estimates-banner']",
-    ) as HTMLElement;
-    expect(banner.classList.contains("print:hidden")).toBe(true);
-  });
 });
 
 describe("EstimateBanner — ancre et qualité", () => {

@@ -17,17 +17,17 @@ Maintenance: mettre à jour quand un harnais, un gate ou un piège mesuré chang
 - `bun run test` = vitest. `bun run check:cycles` (racine) pour les cycles
   d'import.
 - **Coût d'exécution** : `test.pool: "threads"` (défaut Vitest 5 = `forks`) —
-  121,9 s contre 155,8 s sur 1508 tests, le gain venant du démarrage des
-  workers, pas d'un partage de modules. `isolate: false` est rejeté malgré ses
-  38 s : il laisse fuiter les mocks de module (`vi.restoreAllMocks()` ne les
-  restaure pas) et les singletons — 26 fichiers / 84 tests rouges. Un module
+  le gain vient du démarrage des workers, pas d'un partage de modules.
+  `isolate: false` est rejeté malgré le gain de temps : il laisse fuiter les
+  mocks de module (`vi.restoreAllMocks()` ne les restaure pas) et les
+  singletons — de nombreux fichiers rouges. Un module
   natif en test imposerait le retour à `forks`.
 
 ## Quand lancer quelle suite
 
-La complète coûte ~210 s (≈300 fichiers, ≈2 600 tests) dont **9 % seulement
-d'exécution** : import 36 %, transform 33 %, environnement jsdom 20 %. Le coût
-fixe par fichier domine (≈5 100 modules évalués ~116 fois chacun, un registre
+La complète est longue, et son coût croît avec le nombre de fichiers de
+test : l'exécution des tests n'en représente qu'une petite part, le coût
+fixe par fichier domine (import/transform, environnement jsdom, registre
 neuf par fichier sous isolation). Le choix se fait donc au **rayon d'impact**.
 Commandes depuis `svelte-app/`.
 
@@ -39,9 +39,8 @@ Commandes depuis `svelte-app/`.
 | Primitive partagée : stores, `db-sync`, services, harnais `stub-pb`/`setup.ts`, config vitest, migration PB | **complète avant le commit** |
 | Fin de run, pré-push, click-through signé, déploiement | **complète** |
 
-`test:related` reste large quand le module est très importé (mesuré : 28
-fichiers / ~30 s sur `products-display.ts`) : c'est une borne haute, pas un
-échec. `vitest --changed` (sans argument) cible le diff non indexé quand git
+`test:related` reste large quand le module est très importé : c'est une
+borne haute, pas un échec. `vitest --changed` (sans argument) cible le diff non indexé quand git
 est disponible.
 
 ## Harnais
@@ -131,7 +130,7 @@ est disponible.
   `POST /api/realtime` fait échouer le harnais bruyamment. Fake timers
   (`vi.useFakeTimers`) : le backoff de reconnexion se pilote par
   `advanceTimersByTime(200)`, aucun test n'attend un vrai timer ; les attentes
-  async passent par `vi.waitFor`. Coût : ~0,5 s, 7 cas.
+  async passent par `vi.waitFor`. Coût : faible, quelques cas.
   - Épingle la gestion client : un seul `EventSource` ; corps
     `{clientId, subscriptions}` et suffixe `?options=` ; `204` couvre la liste
     entière ; `4xx` sur connexion établie sans déconnexion ; reconnexion = map
@@ -193,7 +192,12 @@ pas pour la présentation pure.
   (requis par `svelte/reactivity/window`).
 - **Gate de valeur** — trois questions avant d'écrire : quel bug concret le test
   empêche ; contrat de données/comportement ou présentation ; survivrait-il à un
-  refactor sans changement de comportement. Un libellé, un placeholder, un
+  refactor sans changement de comportement. Le critère qui départage est la
+  **falsifiabilité par notre code** : une modification plausible chez nous doit
+  pouvoir faire rougir le test ; un changement de wording, de classe ou de
+  version de framework ne compte pas comme un bug. Politique complète (quoi
+  asserter, attributs natifs, couches) : skill globale `test-policy`, chargée en
+  ouverture de toute session qui écrit ou modifie un test. Un libellé, un placeholder, un
   tooltip ou une classe CSS décorative ne sont pas des contrats : un seul test
   de page si le produit en fait un contrat explicite, jamais une assertion
   dupliquée par composant. Les tests existants se classent garder / réécrire /
@@ -209,6 +213,16 @@ pas pour la présentation pure.
   **différée, pas rejetée** — à construire en calquant `scripts_dev/migrate.ts`
   quand les règles évoluent (multi-rôles, partages) ou après un incident
   règle/coercition.
+- **Modèles à copier** (les exemples propagent la politique plus sûrement que
+  les interdits) : [edit-lock.test.ts](../svelte-app/src/lib/locks/__tests__/edit-lock.test.ts)
+  (machine à états sur journal d'effets observable),
+  [loan-lifecycle.test.ts](../svelte-app/src/lib/utils/__tests__/loan-lifecycle.test.ts)
+  et [recipe-estimates.test.ts](../svelte-app/src/lib/recipes/__tests__/recipe-estimates.test.ts)
+  (calculs purs, fixtures tabulaires),
+  [architecture.test.ts](../svelte-app/src/lib/db-sync/__tests__/architecture.test.ts)
+  (invariant scanné dans la production). Garde mécanique :
+  `python3 ~/.agents/skills/test-policy/scripts/audit_test_assertions.py --root svelte-app/src --allowlist svelte-app/scripts/test-audit-allowlist.txt`
+  (zéro motif hors exceptions justifiées dans l'allowlist).
 - **Sélecteurs** : trouver par le rôle, un `aria-label`, un titre sémantique
   (`role="heading"`), un marqueur stable (`data-section` sur `Fieldset`,
   `data-value` sur `CheckboxBadge`, `data-action`, `data-sort`,

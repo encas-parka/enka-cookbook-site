@@ -169,7 +169,7 @@ describe("LeftPanel — ouverture et focus", () => {
 
     const dialog = drawerDialog(target);
     expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain("Filtres de test");
+    expect(dialog?.querySelector("[data-content]")).not.toBeNull();
   });
 
   it("rend le focus au déclencheur de la barre à la fermeture", async () => {
@@ -198,8 +198,6 @@ describe("LeftPanel — desktop", () => {
     expect(panelTriggerStore.trigger).toBeNull();
     expect(target.querySelector("[data-content]")).not.toBeNull();
 
-    const aside = target.querySelector<HTMLElement>("div");
-    expect(aside?.className).toContain("sticky top-12");
     expect(target.querySelector("button")).toBeNull();
   });
 });

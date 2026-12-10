@@ -89,20 +89,16 @@ describe("ActionRow — sémantique", () => {
   });
 });
 
-describe("ActionList — surface", () => {
+describe("ActionList — rendu", () => {
   afterEach(() => cleanupSvelte());
 
-  it("porte la surface N1 et les séparateurs des rangées", () => {
+  it("rend les rangées passées en children", () => {
     const children = createRawSnippet(() => ({
       render: () => '<div data-testid="row"></div>',
     }));
 
     const target = mountSvelte(ActionList, { children });
 
-    const surface = target.firstElementChild;
-    expect(surface?.className).toContain("divide-y");
-    expect(surface?.className).toContain("divide-line");
-    expect(surface?.className).toContain("rounded-box");
-    expect(surface?.querySelector('[data-testid="row"]')).toBeTruthy();
+    expect(target.querySelector('[data-testid="row"]')).toBeTruthy();
   });
 });

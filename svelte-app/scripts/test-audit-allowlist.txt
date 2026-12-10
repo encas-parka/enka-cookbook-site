@@ -1,0 +1,9 @@
+# Exceptions a l'audit de la skill test-policy : une ligne par fichier/categorie.
+# Format : <sous-chaine du chemin relatif a svelte-app/src>  <categorie>  <raison>
+# Une ligne sans raison est ignoree par le script (volontairement bruyant).
+lib/components/reviews/__tests__/ReviewForm.test.ts maxlength seule barriere de la borne 2000 : pas de garde JS a la sauvegarde, le compteur n'est qu'affichage ; l'attribut EST le comportement
+lib/components/recipes/__tests__/RecipeAlternatives.test.ts empty-text not.toBe("") = contrat du libelle de repli (lien a nom accessible) ; echoue si le nom de repli est undefined, et seul observable jsdom (pas d'aria-label sur le lien de repli)
+lib/components/ui/__tests__/ActionMenu.test.ts css-class is-open est l'etat ouvert/ferme ; jsdom n'implemente pas la Popover API, c'est le seul observable de l'ouverture (repli documente dans le composant)
+lib/components/ui/__tests__/LeftPanel.test.ts css-class page-action-dock--panel est l'etat derive panelOnly (mode compact) ; aucun data-*/aria equivalent et jsdom ne rend pas la largeur pilotee
+lib/components/ui/__tests__/PageActionDock.test.ts css-class page-action-dock--panel : meme etat derive panelOnly, seul observable direct du booleen (notamment barre share-only)
+lib/components/ui/__tests__/StatusSelect.test.ts css-class la visibilite de l'aide est portee uniquement par la classe hidden ; pas d'aria-hidden/data-* ni de layout en jsdom

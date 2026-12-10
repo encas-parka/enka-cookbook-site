@@ -102,12 +102,11 @@ afterEach(() => {
 });
 
 describe("ProductsCards — bascule de vue du contenu", () => {
-  it("masque la bascule sous lg ; le label Détails recettes reste", () => {
+  it("garde les contrôles de bascule montés ; le label Détails recettes reste", () => {
     const target = mountCards(eventWithRecipes);
 
     const group = target.querySelector<HTMLElement>(".join");
     expect(group).not.toBeNull();
-    expect(group!.classList.contains("max-lg:hidden")).toBe(true);
     // Le contrôle reste monté pour ≥ lg (masquage CSS, pas de démontage).
     expect(target.querySelector('button[title="Vue cartes"]')).not.toBeNull();
     expect(target.querySelector('button[title="Vue compacte"]')).not.toBeNull();
@@ -116,7 +115,6 @@ describe("ProductsCards — bascule de vue du contenu", () => {
       el.textContent?.includes("Détails recettes"),
     );
     expect(label).not.toBeUndefined();
-    expect(label!.classList.contains("max-lg:hidden")).toBe(false);
   });
 });
 

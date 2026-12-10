@@ -165,7 +165,6 @@ describe("EventDocumentsBloc", () => {
       canEdit: false,
     });
     expect(hidden.querySelector("*")).toBeNull();
-    expect(hidden.textContent).toBe("");
 
     const empty = mountSvelte(EventDocumentsBloc, PROPS);
     expect(empty.querySelector('[data-state="empty"]')).not.toBeNull();

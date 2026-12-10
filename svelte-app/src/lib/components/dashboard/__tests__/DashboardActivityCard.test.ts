@@ -113,13 +113,11 @@ describe("DashboardActivityCard", () => {
     const titles = target.querySelectorAll("h2");
 
     expect(titles).toHaveLength(1);
-    expect(titles[0].textContent?.trim()).not.toBe("");
 
     const account = target.querySelector<HTMLAnchorElement>(
       'a[href="/dashboard/user"]',
     );
     expect(account).not.toBeNull();
-    expect(account?.textContent?.trim()).not.toBe("");
   });
 
   it("ordonne les sections : événements, documents, recettes", () => {

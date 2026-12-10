@@ -51,7 +51,6 @@ describe("FilterToggles — filtres togglables d'une liste", () => {
     const inputs =
       target.querySelectorAll<HTMLInputElement>("input[data-value]");
     expect(inputs).toHaveLength(3);
-    expect(target.textContent).toContain("Filtres :");
     expect(checkboxByValue(target, "dessert").checked).toBe(true);
     expect(checkboxByValue(target, "vegan").checked).toBe(false);
     expect(target.querySelector('[data-action="reset-filters"]')).toBeNull();

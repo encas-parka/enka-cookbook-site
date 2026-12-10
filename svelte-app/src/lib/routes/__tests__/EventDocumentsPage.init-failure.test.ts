@@ -106,7 +106,6 @@ describe("EventDocumentsPage — boot hors ligne sans cache", () => {
         200,
         flushSync,
       );
-      expect(target.textContent).toContain("Réessayer");
       expect(target.textContent).not.toContain(
         "Aucun document pour cet événement",
       );

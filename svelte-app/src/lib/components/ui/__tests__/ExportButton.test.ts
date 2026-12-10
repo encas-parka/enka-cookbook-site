@@ -34,15 +34,13 @@ function button(target: HTMLElement): HTMLButtonElement {
 afterEach(() => cleanupSvelte());
 
 describe("ExportButton", () => {
-  it("primary par défaut : accent plein, libellé visible et nom accessible", () => {
+  it("libellé visible et nom accessible", () => {
     const target = mountSvelte(ExportButton, {
       entry: makeEntry(),
       ariaLabel: "Exporter le document",
     });
     const el = button(target);
 
-    expect(el.classList.contains("btn-primary")).toBe(true);
-    expect(el.classList.contains("btn-outline")).toBe(false);
     expect(el.textContent?.trim()).toBe("Exporter");
     expect(el.getAttribute("aria-label")).toBe("Exporter le document");
     expect(el.hasAttribute("title")).toBe(false);
@@ -51,7 +49,7 @@ describe("ExportButton", () => {
     expect(el.hasAttribute("data-tip")).toBe(false);
   });
 
-  it("outline + dockIcon : variante du dock et marqueur d'icône", () => {
+  it("dockIcon : marqueur d'icône et libellé conservé dans le DOM", () => {
     const target = mountSvelte(ExportButton, {
       entry: makeEntry(),
       variant: "outline",
@@ -60,11 +58,6 @@ describe("ExportButton", () => {
     });
     const el = button(target);
 
-    expect(el.classList.contains("btn-outline")).toBe(true);
-    // Harmonisation des boutons d'action : l'accent `primary` est porté en
-    // `btn-soft` sur les deux variantes, la bordure tenant la forme.
-    expect(el.classList.contains("btn-soft")).toBe(true);
-    expect(el.classList.contains("btn-primary")).toBe(true);
     expect(el.hasAttribute("data-dock-icon")).toBe(true);
     expect(el.getAttribute("aria-label")).toBe(
       "Exporter la réservation en Markdown",
@@ -76,7 +69,7 @@ describe("ExportButton", () => {
     expect(el.hasAttribute("title")).toBe(false);
   });
 
-  it("iconOnly : cercle secondary, libellé hors du DOM, nom par aria-label et tooltip bas", () => {
+  it("iconOnly : libellé hors du DOM, nom par aria-label et tooltip bas", () => {
     const target = mountSvelte(ExportButton, {
       entry: makeEntry(),
       iconOnly: true,
@@ -84,9 +77,6 @@ describe("ExportButton", () => {
     });
     const el = button(target);
 
-    expect(el.classList.contains("btn-circle")).toBe(true);
-    expect(el.classList.contains("btn-secondary")).toBe(true);
-    expect(el.classList.contains("btn-primary")).toBe(false);
     expect(el.textContent?.trim()).toBe("");
     expect(el.getAttribute("aria-label")).toBe(
       "Exporter la recette en Markdown",

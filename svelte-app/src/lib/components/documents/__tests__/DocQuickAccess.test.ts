@@ -76,7 +76,9 @@ describe("DocQuickAccess", () => {
   it("rend son titre en h3 sous le titre de la carte", () => {
     const target = mountSvelte(DocQuickAccess, {});
 
-    expect(target.querySelector("h3")?.textContent?.trim()).not.toBe("");
+    const heading = target.querySelector("h3");
+    expect(heading).not.toBeNull();
+    expect(heading?.textContent?.trim()).toBeTruthy();
     expect(target.querySelector("h2")).toBeNull();
   });
 

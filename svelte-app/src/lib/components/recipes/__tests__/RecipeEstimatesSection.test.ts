@@ -157,7 +157,7 @@ function headings(target: Element): string[] {
 afterEach(() => cleanupSvelte());
 
 describe("RecipeEstimatesSection — coquille", () => {
-  it("porte l'ancre, l'en-tête et le masquage à l'impression", () => {
+  it("porte l'ancre et l'en-tête", () => {
     const target = mountSection({});
 
     const section = target.querySelector(
@@ -165,8 +165,6 @@ describe("RecipeEstimatesSection — coquille", () => {
     ) as HTMLElement | null;
     expect(section).not.toBeNull();
     expect(section?.dataset.section).toBe("recipe-estimates");
-    expect(section?.classList.contains("print:hidden")).toBe(true);
-    expect(section?.classList.contains("rounded-box")).toBe(true);
     expect(section?.getAttribute("style")).toContain("scroll-margin-top");
 
     expect(text(target.querySelector("h3"))).toBe("Nutrition et coût");
@@ -175,28 +173,20 @@ describe("RecipeEstimatesSection — coquille", () => {
     );
   });
 
-  it("rend les deux volets côte à côte et le pied méthode", () => {
+  it("rend les deux volets et le pied méthode", () => {
     const target = mountSection({});
 
     expect(headings(target)).toEqual([
       "Valeurs nutritionnelles",
       "Coût de la recette",
     ]);
-    const halves = target.querySelector(
-      "[data-role='estimates-halves']",
-    ) as HTMLElement;
-    expect(halves.classList.contains("md:grid-cols-2")).toBe(true);
     expect(text(target)).toContain("Méthode, sources et limites");
   });
 
-  it("une seule moitié : l'autre disparaît, celle qui reste prend toute la largeur", () => {
+  it("une seule moitié : l'autre disparaît", () => {
     const target = mountSection({ price: null, totals: null });
 
     expect(headings(target)).toEqual(["Valeurs nutritionnelles"]);
-    const halves = target.querySelector(
-      "[data-role='estimates-halves']",
-    ) as HTMLElement;
-    expect(halves.classList.contains("md:grid-cols-2")).toBe(false);
   });
 
   it("deux moitiés vides, hors chargement et sans erreur : rien n'est rendu", () => {
@@ -622,7 +612,7 @@ describe("RecipeEstimatesSection — cycle de vie délégué", () => {
     ).not.toBeNull();
   });
 
-  it("stale : badge, grille atténuée, aide méthode non atténuée", () => {
+  it("stale : badge, grille marquée stale, aide méthode hors grille", () => {
     const target = mountSection({ stale: true });
 
     expect(
@@ -631,7 +621,6 @@ describe("RecipeEstimatesSection — cycle de vie délégué", () => {
     const halves = target.querySelector(
       "[data-role='estimates-halves']",
     ) as HTMLElement;
-    expect(halves.classList.contains("opacity-60")).toBe(true);
     expect(halves.dataset.stale).toBe("true");
 
     // L'aide méthode reste à pleine opacité : elle vit hors de la grille.
@@ -650,7 +639,6 @@ describe("RecipeEstimatesSection — cycle de vie délégué", () => {
       "[data-role='estimates-halves']",
     ) as HTMLElement;
     expect(halves.dataset.stale).toBe("false");
-    expect(halves.classList.contains("opacity-60")).toBe(false);
   });
 
   it("description fournie remplace la phrase par défaut", () => {

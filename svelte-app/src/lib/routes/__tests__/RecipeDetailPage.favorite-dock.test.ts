@@ -269,11 +269,9 @@ describe("RecipeDetailPage — favori dans la barre", () => {
     const target = mountSvelte(RecipeDetailPage);
     await mountPage(target);
 
-    // L'instance contenu reste montée, masquée sous `lg` par classe (jsdom
-    // ne calcule pas les styles : on épingle la classe, pas la visibilité).
+    // L'instance contenu reste montée en parallèle de celle du dock.
     const content = favoriteButton(target);
     expect(content).not.toBeNull();
-    expect(content!.classList.contains("max-lg:hidden")).toBe(true);
 
     const { bar } = mountDock();
     if (!bar) throw new Error("Barre d'actions introuvable");
@@ -433,7 +431,7 @@ describe("RecipeDetailPage — header desktop", () => {
     return menu;
   };
 
-  it("export et impression en cercles soft, Modifier seul accent plein", async () => {
+  it("export et impression : boutons icône-seule sans tooltip, impression câblée", async () => {
     const target = mountSvelte(RecipeDetailPage);
     await mountPage(target);
     const probe = mountNavActionsProbe();
@@ -449,28 +447,11 @@ describe("RecipeDetailPage — header desktop", () => {
       throw new Error("Header incomplet");
     }
 
-    for (const button of [exportButton, printButton]) {
-      expect(button.classList.contains("btn-circle")).toBe(true);
-      expect(button.classList.contains("btn-soft")).toBe(true);
-      expect(button.textContent?.trim()).toBe("");
-    }
-    // Export et impression en secondary soft : « Modifier » reste le seul
-    // accent plein du header.
-    expect(exportButton.classList.contains("btn-secondary")).toBe(true);
-    expect(printButton.classList.contains("btn-secondary")).toBe(true);
-
-    expect(trigger.textContent?.trim()).toBe("Modifier");
-    expect(trigger.classList.contains("btn-primary")).toBe(true);
-    expect(trigger.classList.contains("btn-soft")).toBe(false);
-    // Le déclencheur header ne porte pas de `label` : pas de tooltip.
+    // Icône seule : nom accessible par `aria-label`, sans tooltip daisyUI.
     expect(trigger.hasAttribute("aria-label")).toBe(false);
     expect(trigger.hasAttribute("data-tip")).toBe(false);
-
-    // Le libellé d'export quitte le header : l'icône et son nom suffisent.
-    expect(probe.textContent).not.toContain("Exporter en Markdown");
     for (const button of [exportButton, printButton]) {
       expect(button.hasAttribute("data-tip")).toBe(false);
-      expect(button.classList.contains("tooltip")).toBe(false);
       expect(button.hasAttribute("title")).toBe(false);
     }
 
@@ -508,7 +489,6 @@ describe("RecipeDetailPage — header desktop", () => {
     const probe = mountNavActionsProbe();
     const menu = headerMenu(probe);
 
-    expect(menu.querySelector("summary")?.textContent?.trim()).toBe("Modifier");
     openDetails(menu);
 
     expect(menu.querySelector(".menu-title")?.textContent?.trim()).toBe(
@@ -554,7 +534,6 @@ describe("RecipeDetailPage — partage et export dans la barre", () => {
     const button = dockShareButton(bar);
     if (!button) throw new Error("Carré Partager introuvable");
     expect(button.hasAttribute("data-dock-icon")).toBe(true);
-    expect(button.textContent?.trim()).toBe("");
 
     button.click();
     await waitForCondition(

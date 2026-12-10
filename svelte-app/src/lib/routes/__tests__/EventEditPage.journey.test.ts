@@ -198,7 +198,6 @@ describe("EventEditPage — parcours d'édition", () => {
     expect(
       actions.querySelector('[aria-label="Exporter les recettes en Markdown"]'),
     ).not.toBeNull();
-    expect(actions.textContent).toContain("Enregistrer");
     expect(saveButton(actions)?.disabled).toBe(true);
 
     const title = titleButton(target);
@@ -318,8 +317,6 @@ describe("EventEditPage — parcours d'édition", () => {
   it("sauvegarde depuis la barre d'actions réelle : le dock porte l'action et son clic persiste", async () => {
     await seedEvent(USER_ID);
     const { target, bar } = await mountPageWithDock();
-
-    expect(bar.textContent).toContain("Enregistrer");
 
     const title = titleButton(target);
     await waitForCondition(

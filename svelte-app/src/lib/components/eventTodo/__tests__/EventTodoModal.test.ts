@@ -240,15 +240,6 @@ describe("EventTodoModal — création individuelle", () => {
 });
 
 describe("EventTodoModal — limites de longueur", () => {
-  it("borne les champs aux max serveur PB (titre 250, description 2000)", () => {
-    const { target } = mountModal();
-
-    expect(titleInput(target).maxLength).toBe(250);
-    expect(
-      target.querySelector<HTMLTextAreaElement>("textarea")?.maxLength,
-    ).toBe(2000);
-  });
-
   it("titre trop long (valeur préexistante) : avertissement, zéro write", () => {
     const { target } = mountModal({
       todoToEdit: makeTodo({ taskName: "a".repeat(251) }),

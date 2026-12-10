@@ -173,7 +173,6 @@ describe("ListActionBar — orchestration des listes", () => {
     });
 
     expect(target.querySelector("[data-facet]")).toBeNull();
-    expect(target.textContent).not.toContain("Filtres actifs :");
   });
 
   it("le snippet filterRow remplace la ligne de chips", () => {
@@ -181,6 +180,5 @@ describe("ListActionBar — orchestration des listes", () => {
 
     expect(target.querySelector('[data-slot="filter-row"]')).not.toBeNull();
     expect(target.querySelector("[data-facet]")).toBeNull();
-    expect(target.textContent).not.toContain("Filtres actifs :");
   });
 });

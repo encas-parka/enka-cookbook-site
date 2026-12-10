@@ -659,7 +659,6 @@ describe("EventMaterielPage — parcours de page", () => {
     // Le déclencheur est un cercle icône-seule : nom par `aria-label`, tooltip
     // bas porté par la primitive, aucun texte visible.
     expect(summary.getAttribute("aria-label")).toBe("Exporter");
-    expect(summary.textContent?.trim()).toBe("");
 
     // Libellés du header : courts, sous le déclencheur « Exporter ».
     const entries = Array.from(
@@ -690,7 +689,6 @@ describe("EventMaterielPage — parcours de page", () => {
       'button[aria-label="Imprimer la liste"]',
     );
     if (!print) throw new Error("Bouton d'impression introuvable");
-    expect(print.textContent?.trim()).toBe("");
     print.click();
     flushSync();
     expect(target.querySelector('[role="dialog"]')?.textContent).toContain(

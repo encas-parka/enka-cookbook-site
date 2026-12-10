@@ -215,7 +215,6 @@ describe("LoanEditPage — vue par défaut et politique de phase", () => {
 
     getByText(target, "button", "Emprunt non effectué").click();
     flushSync();
-    expect(target.textContent).toContain("Clôturer l'emprunt");
     getByText(target, "button", "Clôturer l'emprunt").click();
 
     await waitForCondition(

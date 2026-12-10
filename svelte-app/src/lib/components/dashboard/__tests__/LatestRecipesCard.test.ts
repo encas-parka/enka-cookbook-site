@@ -78,7 +78,7 @@ describe("LatestRecipesCard", () => {
   it("rend son titre en h3 sous le titre de la carte", () => {
     const target = mountSvelte(LatestRecipesCard, {});
 
-    expect(target.querySelector("h3")?.textContent?.trim()).not.toBe("");
+    expect(target.querySelector("h3")).not.toBeNull();
     expect(target.querySelector("h2")).toBeNull();
   });
 

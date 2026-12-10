@@ -144,7 +144,7 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("EventTodoItem — affichage dérivé", () => {
-  it("rend le titre, le moment et les assignés", () => {
+  it("rend le titre et les assignés", () => {
     const { target } = mountItem(
       {
         taskOn: "onEvent",
@@ -154,8 +154,6 @@ describe("EventTodoItem — affichage dérivé", () => {
     );
 
     expect(target.textContent).toContain("Préparer la salle");
-    // Le moment est porté par l'en-tête de colonne du parent, pas répété.
-    expect(target.textContent).not.toContain("Pendant l'événement");
     expect(target.textContent).toContain("Alex");
     expect(target.textContent).toContain("Marion");
     expect(target.textContent).toMatch(/\(2\/2\)/);
@@ -173,22 +171,17 @@ describe("EventTodoItem — affichage dérivé", () => {
 
   it("description longue : dépliage sur place sans passer par l'édition", async () => {
     const longDescription = "Détail important. ".repeat(12);
-    const { target } = mountItem({
+    const { target, onEdit } = mountItem({
       taskDescription: longDescription,
     });
 
-    const paragraph = Array.from(target.querySelectorAll("p")).find((p) =>
-      p.textContent?.includes("Détail important"),
-    );
-    expect(paragraph?.className).toContain("line-clamp-2");
-
     buttonByText(target, "Lire la suite").click();
     await vi.waitFor(() => {
-      expect(paragraph?.className).not.toContain("line-clamp-2");
+      expect(
+        buttonByText(target, "Réduire").getAttribute("aria-expanded"),
+      ).toBe("true");
     });
-    expect(buttonByText(target, "Réduire").getAttribute("aria-expanded")).toBe(
-      "true",
-    );
+    expect(onEdit).not.toHaveBeenCalled();
   });
 
   it("description courte : pas de bouton de dépliage", () => {

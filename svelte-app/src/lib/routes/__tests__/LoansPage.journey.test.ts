@@ -277,7 +277,6 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
 
     getByText(target, "button", "Annuler").click();
     flushSync();
-    expect(target.textContent).toContain("Annuler la réservation");
 
     getByText(target, "button", "Confirmer l'annulation").click();
     await waitForCondition(
@@ -319,7 +318,6 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
 
     getByText(canceledCard, "button", "Supprimer").click();
     flushSync();
-    expect(target.textContent).toContain("Supprimer la réservation");
 
     const confirmButtons = Array.from(target.querySelectorAll("button")).filter(
       (button) => button.textContent?.trim() === "Supprimer",
@@ -406,7 +404,6 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
 
     getByText(target, "button", "Emprunt non effectué").click();
     flushSync();
-    expect(target.textContent).toContain("Clôturer l'emprunt");
     getByText(target, "button", "Clôturer l'emprunt").click();
 
     await waitForCondition(

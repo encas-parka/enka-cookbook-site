@@ -52,7 +52,6 @@ describe("MarkdownEditorAdvanced — compteur maxLength", () => {
       )}`,
     );
     expect(span?.getAttribute("aria-live")).toBeNull();
-    expect(span?.classList.contains("text-error")).toBe(false);
   });
 
   it("annonce l'erreur (role=alert) sans lire le compteur à chaque frappe", () => {
@@ -68,7 +67,7 @@ describe("MarkdownEditorAdvanced — compteur maxLength", () => {
     expect(counter(target)?.getAttribute("aria-live")).toBeNull();
   });
 
-  it("passe en erreur au dépassement sans tronquer le texte", () => {
+  it("compte au-delà de la limite sans tronquer le texte", () => {
     const overLimit = "a".repeat(TEAMDOC_CONTENT_MAX_LENGTH + 1);
     const holder = bindableProps({
       value: overLimit,
@@ -82,7 +81,6 @@ describe("MarkdownEditorAdvanced — compteur maxLength", () => {
         TEAMDOC_CONTENT_MAX_LENGTH + 1,
       )} / ${formatTeamdocCount(TEAMDOC_CONTENT_MAX_LENGTH)}`,
     );
-    expect(span?.classList.contains("text-error")).toBe(true);
     expect(holder.value).toBe(overLimit);
   });
 });

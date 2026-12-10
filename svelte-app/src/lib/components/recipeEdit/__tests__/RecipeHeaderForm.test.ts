@@ -205,7 +205,7 @@ describe("RecipeHeaderForm — édition de la version", () => {
     expect(target.querySelector("#recipe-version")).toBeNull();
   });
 
-  it("erreur de libellé : input-error sur le champ et message affiché", () => {
+  it("erreur de libellé : message affiché sur le champ", () => {
     const { target } = mountForm({
       recipe: makeRecipe({ versionLabel: "corrigée" }),
       validationErrors: {
@@ -213,9 +213,6 @@ describe("RecipeHeaderForm — édition de la version", () => {
       },
     });
 
-    const input = target.querySelector<HTMLInputElement>("#recipe-version");
-    const wrapper = input?.closest("label");
-    expect(wrapper?.classList.contains("input-error")).toBe(true);
     expect(target.textContent).toContain(
       "Une recette avec ce nom et cette version existe déjà",
     );

@@ -73,7 +73,6 @@ describe("ProductsDockActions — bascule carte / compact", () => {
     expect(toggle.getAttribute("aria-label")).toBe("Passer en vue compacte");
     // Icône seule du dock : nom accessible seul, pas de tooltip daisyUI.
     expect(toggle.hasAttribute("data-tip")).toBe(false);
-    expect(toggle.classList.contains("tooltip")).toBe(false);
     expect(toggle.hasAttribute("title")).toBe(false);
   });
 
@@ -105,7 +104,6 @@ describe("ProductsDockActions — overflow Plus d'actions", () => {
     expect(summary?.hasAttribute("data-dock-icon")).toBe(true);
     expect(summary?.hasAttribute("data-dock-overflow")).toBe(true);
     expect(summary?.hasAttribute("data-tip")).toBe(false);
-    expect(summary?.classList.contains("tooltip")).toBe(false);
     // Le burger est le dernier item et poussé au bord droit.
     const actionsRegion = toolbar(target).querySelector(
       ".page-action-dock__actions",

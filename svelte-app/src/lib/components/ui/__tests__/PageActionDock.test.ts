@@ -80,15 +80,12 @@ describe("PageActionDock — surfaces", () => {
     expect(target.querySelector('[role="toolbar"]')).toBeNull();
   });
 
-  it("rend une barre nommée, masquée en impression et au-dessus du breakpoint", () => {
+  it("rend une barre nommée", () => {
     navBarStore.setConfig({ actions: oneAction });
     const target = mountSvelte(PageActionDock, {});
     const bar = toolbar(target);
 
     expect(bar.getAttribute("aria-label")).toBe("Actions de la page");
-    expect(bar.classList.contains("page-action-dock")).toBe(true);
-    expect(bar.classList.contains("print:hidden")).toBe(true);
-    expect(bar.classList.contains("lg:hidden")).toBe(true);
     expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
   });
 
@@ -229,7 +226,6 @@ describe("PageActionDock — recherche intégrée", () => {
     expect(back!.getAttribute("aria-label")).toBe("Quitter la recherche");
     expect(back!.hasAttribute("data-tip")).toBe(false);
     const input = row!.querySelector<HTMLInputElement>("input");
-    expect(input?.getAttribute("placeholder")).toBe("Rechercher une recette");
 
     await vi.waitFor(() => {
       expect(document.activeElement).toBe(input);

@@ -144,7 +144,6 @@ describe("EventMaterielAllocationForm — validation et payload", () => {
   it("presetStatus positionne le statut initial (ouverture par le badge « Ok »)", () => {
     const { target } = mountAllocationForm({ presetStatus: "confirmed" });
     expect(statusSelect(target).value).toBe("confirmed");
-    expect(statusSelect(target).selectedOptions[0].textContent).toBe("Ok");
   });
 
   it("sans defaultWho : le champ « Qui ? » reste vide", () => {

@@ -333,13 +333,11 @@ describe("RecipeVariants — résumé du diff", () => {
       '[data-role="diff-summary"][data-diff-dir="up"]',
     );
     expect(text(upChip)).toBe("1 quantité en hausse");
-    expect(upChip?.className).toContain("badge-success");
 
     const downChip = adapter.querySelector(
       '[data-role="diff-summary"][data-diff-dir="down"]',
     );
     expect(text(downChip)).toBe("1 quantité en baisse");
-    expect(downChip?.className).toContain("badge-warning");
   });
 
   it("badge « ingrédients identiques » pour la variante sans différence", async () => {
@@ -488,13 +486,11 @@ describe("RecipeVariants — détail du diff déplié", () => {
       '[data-diff-kind="changed"][data-diff-dir="up"]',
     ) as HTMLElement;
     expect(text(up)).toBe("Beurre : 80 gr. (+30 gr.)");
-    expect(up.className).toContain("badge-success");
 
     const down = block.querySelector(
       '[data-diff-kind="changed"][data-diff-dir="down"]',
     ) as HTMLElement;
     expect(text(down)).toBe("Farine : 200 gr. (-100 gr.)");
-    expect(down.className).toContain("badge-warning");
 
     const addedItems = block.querySelectorAll('[data-diff-kind="added"]');
     expect(text(addedItems[0] as HTMLElement)).toBe("Tofu (200 gr.)");

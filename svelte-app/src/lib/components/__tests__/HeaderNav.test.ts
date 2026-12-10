@@ -141,22 +141,13 @@ describe("HeaderNav", () => {
     expect(details.open).toBe(false);
   });
 
-  it("ancre le menu utilisateur à droite", () => {
-    const target = mountSvelte(HeaderNav, {});
-
-    expect(userMenu(target).classList.contains("dropdown-end")).toBe(true);
-  });
-
-  it("réserve les actions à la surface header à partir de lg, sous un sélecteur stable", () => {
+  it("expose la zone d'actions du header sous un sélecteur stable", () => {
     const target = mountSvelte(HeaderNav, {});
     const actionsZone = target.querySelector<HTMLElement>(
       ".navbar-end > [data-nav-actions]",
     );
 
     expect(actionsZone).not.toBeNull();
-    expect(actionsZone!.classList.contains("hidden")).toBe(true);
-    expect(actionsZone!.classList.contains("lg:flex")).toBe(true);
-    expect(actionsZone!.classList.contains("md:flex")).toBe(false);
   });
 
   it("le sélecteur event expose l'onglet actif et les autres sections", () => {

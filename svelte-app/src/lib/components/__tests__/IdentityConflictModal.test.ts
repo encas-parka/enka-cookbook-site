@@ -45,14 +45,11 @@ function button(target: HTMLElement, label: string): HTMLButtonElement {
 describe("IdentityConflictModal — deux issues, aucune fermeture", () => {
   afterEach(() => cleanupSvelte());
 
-  it("affiche le compte externe et le choix proposé", () => {
+  it("affiche le compte externe", () => {
     const { target } = mountConflictModal({
       externalEmail: "autre@dev.local",
     });
-    expect(target.textContent).toContain("Compte changé");
     expect(target.textContent).toContain("autre@dev.local");
-    expect(target.textContent).toContain("Recharger");
-    expect(target.textContent).toContain("Se déconnecter");
   });
 
   it("sans email connu, le message reste honnête", () => {

@@ -112,10 +112,6 @@ describe("EventLayout — invitation partagée", () => {
       400,
       flushSync,
     );
-    // Seule source de la barre : elle est pleine, pas compacte « panneau seul ».
-    const bar = target.querySelector<HTMLElement>('[role="toolbar"]')!;
-    expect(bar.classList.contains("page-action-dock--panel")).toBe(false);
-
     inviteButton(target)!.click();
     flushSync();
 

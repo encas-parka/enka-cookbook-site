@@ -303,7 +303,6 @@ describe("RecipeEditPage — estimations à la demande", () => {
     const link = target.querySelector('[data-testid="prepa-header"] a');
     expect(link).not.toBeNull();
     expect(link!.getAttribute("href")).toBe("#recipe-estimates");
-    expect(link!.textContent).toContain("Estimation nutrition et coût");
 
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
     link!.dispatchEvent(

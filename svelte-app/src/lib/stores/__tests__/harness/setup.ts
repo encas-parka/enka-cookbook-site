@@ -9,6 +9,11 @@
  */
 import "fake-indexeddb/auto";
 
+// Même armement synchrone que l'app : les singlets de stores construisent des
+// collections privées qui exigent un jeton (ADR 0021). Un test qui sonde
+// l'état non armé appelle `resetIdentityBarrier()` lui-même.
+import "$lib/stores/arm-identity-at-boot";
+
 // jsdom n'implémente pas matchMedia — requis par svelte/reactivity/window :
 // l'import du module construit un DevicePixelRatio (ex. `online`, importé
 // par MaterielCard). Stub minimal, hors environnement node (pas de window).

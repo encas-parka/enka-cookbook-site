@@ -30,6 +30,7 @@ import {
 import { globalState } from "./GlobalState.svelte";
 import { materielStore } from "./MaterielStore.svelte";
 import type { InitVerdict } from "./init-verdict";
+import { currentInitPass, startInitPass, type InitPass } from "./init-pass";
 import {
   captureIdentityMandate,
   createSyncBatch,
@@ -37,6 +38,8 @@ import {
   bridgeToMapFiltered,
   db,
   pb,
+  hasPassVerdict,
+  passVerdict,
   reconcileLocalGuarded,
   syncRegistry,
   type BridgeResult,
@@ -129,6 +132,7 @@ export class EventMaterielStore {
     db.eventMateriels,
     "event_materiel",
     {
+      requiresIdentity: true,
       scopeField: "eventId",
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     },
@@ -166,7 +170,7 @@ export class EventMaterielStore {
    * elle décide du verdict : un abandon ou un skip n'écrivent ni état ni
    * erreur (ADR 0009 — issue locale distincte du verdict réseau).
    */
-  #initPass: { epoch: number; outcome: PassOutcome | null } | null = null;
+  #initPass: InitPass | null = null;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant event-scoped —
@@ -189,10 +193,9 @@ export class EventMaterielStore {
    * dépassée par une purge ne peut pas poser son verdict sur le nouveau scope.
    */
   #recordPassOutcome(outcome: PassOutcome): void {
-    if (this.#initPass && this.#initPass.epoch === this.#scopeEpoch) {
-      this.#initPass.outcome = outcome;
-    }
-    if (outcome === "complete") this.#error = null;
+    const initPass = currentInitPass(this.#initPass, this.#scopeEpoch);
+    if (initPass) initPass.outcome = outcome;
+    if (passVerdict(outcome) === "success") this.#error = null;
   }
 
   // Getters simples
@@ -262,10 +265,7 @@ export class EventMaterielStore {
     // écritures au prochain point d'attente.
     const epoch = ++this.#scopeEpoch;
     this.#scopeTransitions++;
-    const initPass: { epoch: number; outcome: PassOutcome | null } = {
-      epoch,
-      outcome: null,
-    };
+    const initPass = startInitPass(epoch);
     this.#initPass = initPass;
 
     try {
@@ -307,7 +307,7 @@ export class EventMaterielStore {
       }
       // Une passe abandonnée/skipée rend `stale` sans poser de verdict :
       // l'issue de passe, pas une comparaison d'identité, décide ici.
-      if (initPass.outcome === "abandoned" || initPass.outcome === "skipped") {
+      if (initPass.outcome !== null && !hasPassVerdict(initPass.outcome)) {
         bridge.subscription.unsubscribe();
         return "stale";
       }
@@ -331,7 +331,7 @@ export class EventMaterielStore {
     } catch (err) {
       if (epoch !== this.#scopeEpoch) return "stale";
       // Un abandon n'est pas une panne réseau : aucun verdict, aucune erreur.
-      if (initPass.outcome === "abandoned" || initPass.outcome === "skipped") {
+      if (initPass.outcome !== null && !hasPassVerdict(initPass.outcome)) {
         return "stale";
       }
 

@@ -9,6 +9,7 @@ import {
   captureIdentityMandate,
   deleteGuarded,
   isMandateCurrent,
+  passVerdict,
   syncRegistry,
   createSyncCollection,
   bridgeToMap,
@@ -110,6 +111,7 @@ export class TeamsStore {
    * `createSyncCollection`. `sessionCursor` : full de session + filet TTL.
    */
   #collection = createSyncCollection<TeamsRow>(pb, db.teams, "teams", {
+    requiresIdentity: true,
     sessionCursor: true,
     // Le verdict suit l'issue de CETTE passe : abandon et skip n'écrivent
     // aucun succès ni échec pour l'identité qui les observe.
@@ -151,10 +153,11 @@ export class TeamsStore {
 
   /** Verdict attribué à la passe qui a émis l'issue, pas à l'identité courante. */
   #recordPassOutcome(outcome: PassOutcome): void {
-    if (outcome === "complete") {
+    const verdict = passVerdict(outcome);
+    if (verdict === "success") {
       this.#error = null;
       this.#syncFailed = false;
-    } else if (outcome === "failed") {
+    } else if (verdict === "failure") {
       this.#syncFailed = true;
     }
   }

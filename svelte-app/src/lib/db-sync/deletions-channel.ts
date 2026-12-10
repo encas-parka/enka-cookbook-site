@@ -93,6 +93,7 @@ export function createDeletionsChannel(
     // les consomme pour purger les cibles ; le cron serveur 90 j purge le
     // miroir côté serveur, jamais le fetch client).
     {
+      requiresIdentity: true,
       sessionCursor: true,
       reconcile: false,
       onPassOutcome: options.onPassOutcome ?? tracePassOutcome,

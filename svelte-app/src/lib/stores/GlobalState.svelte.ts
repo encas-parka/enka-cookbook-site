@@ -13,6 +13,7 @@ import { syncFreshnessStore } from "./SyncFreshnessStore.svelte";
 import { favoritesStore } from "./FavoritesStore.svelte";
 import {
   db,
+  clearGuarded,
   presence,
   syncRegistry,
   SessionOrchestrator,
@@ -198,7 +199,9 @@ class GlobalState {
     syncRegistry.register({
       id: "joinLinks-cache",
       scope: "auth-scoped",
-      purgeLocal: () => db.joinLinks.clear(),
+      purgeLocal: async () => {
+        await clearGuarded(db.joinLinks);
+      },
     });
     const state = this;
     syncRegistry.register({
@@ -269,7 +272,7 @@ class GlobalState {
       // Avant toute publication : les passes capturées sous l'identité
       // sortante sont révoquées immédiatement (ADR 0008 — garde au point
       // d'écriture).
-      this.#beginIdentityTransition();
+      armIdentityBarrier();
     }
     this.#user = user;
 
@@ -282,11 +285,6 @@ class GlobalState {
     }
     if (!changed) return;
     queueMicrotask(() => this.#adoptIdentity(nextId));
-  }
-
-  /** Arme la barrière d'identité au début d'une transition, avant publication. */
-  #beginIdentityTransition(): void {
-    armIdentityBarrier();
   }
 
   /**
@@ -458,7 +456,7 @@ class GlobalState {
 
     // Feedback différé : la navigation est immédiate, ce toast ne s'affiche
     // qu'une fois les données réellement à jour (ou hors ligne assumé, session
-    // morte, accès refusé). Une hydratation remplacée/suspendue n'annonce rien.
+    // morte, accès refusé). Une hydratation remplacée n'annonce rien.
     void this.hydration.then((outcome) => {
       if (!this.isAuthenticated) return;
       if (outcome === "complete") {

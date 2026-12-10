@@ -22,6 +22,7 @@ import {
   db,
   mirrorGuarded,
   pb,
+  passVerdict,
   RecordConflictError,
   RecordForbiddenError,
   RecordReferencedError,
@@ -218,6 +219,7 @@ export class MaterielStore {
     db.materiels,
     "materiel",
     {
+      requiresIdentity: true,
       sessionCursor: true,
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     },
@@ -228,6 +230,7 @@ export class MaterielStore {
     db.materielLoans,
     "materiel_loan",
     {
+      requiresIdentity: true,
       sessionCursor: true,
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     },
@@ -273,10 +276,11 @@ export class MaterielStore {
    * n'écrasant pas le verdict d'une passe complétée.
    */
   #recordPassOutcome(outcome: PassOutcome): void {
-    if (outcome === "complete") {
+    const verdict = passVerdict(outcome);
+    if (verdict === "success") {
       this.#error = null;
       this.#syncFailed = false;
-    } else if (outcome === "failed") {
+    } else if (verdict === "failure") {
       this.#syncFailed = true;
     }
   }

@@ -15,6 +15,11 @@
  * 3. Seam de lecture — le module `read-observations` reste pur, seul
  *    `pb-collection` émet, et `main.ts` porte le câblage (présence et
  *    fraîcheur).
+ * 4. Écritures barrées — l'inventaire couvre LA LIB ET LES STORES : toute
+ *    écriture directe non classée rougit, y compris un site déplacé hors de
+ *    son symbole porteur.
+ * 5. Identité — le mandat est armé avant l'évaluation des singletons et
+ *    chaque collection privée exige un jeton à sa création.
  *
  * Le scan exclut `__tests__` (fixtures : transport mocké — la frontière
  * visée est le code de production).
@@ -451,9 +456,9 @@ describe("périmètre des souscriptions temps réel", () => {
  * `bulkPut`, `update`, `delete`, `bulkDelete`, `clear`), quel que soit le
  * récepteur (`table`, `db.*`, `database.*`, `tableFor(…)`, `target.getTable()`).
  * Un site est identifié par SON SYMBOLE PORTEUR : un nouveau site, ou un site
- * déplacé hors de son symbole classé, rougit ici avant la prod. Cet inventaire
- * porte sur les sites d'écriture de la lib : aucun fichier de store n'est
- * scanné par ce test.
+ * déplacé hors de son symbole classé, rougit ici avant la prod. L'inventaire
+ * couvre les sites de la lib ET des stores : une écriture directe survivante
+ * est classée avec son motif, jamais laissée hors périmètre.
  */
 interface GuardedWriteSite {
   file: string;
@@ -560,36 +565,81 @@ const GUARDED_WRITES: readonly GuardedWriteSite[] = [
     reason:
       "Purge locale : mandat armé par clearLocal revérifié avant le clear de la table",
   },
+  {
+    file: "lib/stores/EventsStore.svelte.ts",
+    symbol: "savePosterConfig",
+    reason:
+      "Configuration d'affiche : état UI local non synchronisé, aucune ligne serveur à réinscrire sous une autre identité",
+  },
+  {
+    file: "lib/stores/EventsStore.svelte.ts",
+    symbol: "createPosterVersion",
+    reason:
+      "Version d'affiche : même miroir local non synchronisé que savePosterConfig",
+  },
+  {
+    file: "lib/stores/EventsStore.svelte.ts",
+    symbol: "deletePosterVersion",
+    reason:
+      "Retrait d'une version d'affiche : même miroir local non synchronisé que savePosterConfig",
+  },
+  {
+    file: "lib/stores/RecipeDataStore.svelte.ts",
+    symbol: "#putCatalogList",
+    reason:
+      "Cache local dérivé du catalogue public : ni donnée privée ni curseur de sync, aucune ligne serveur à réinscrire",
+  },
 ];
 
 const DEXIE_WRITE =
   /\b(?:table|db\.\w+|database\.\w+|target(?:\.getTable\(\))?|localTableFor\([^)]*\)|tableFor\([^)]*\))\s*\??\.\s*(?:put|bulkPut|update|delete|bulkDelete|clear)\s*\(/g;
 
-const FUNCTION_DECLARATION =
-  /^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(/gm;
+/**
+ * Fonctions et méthodes de classe — les deux formes porteuses d'une écriture.
+ * Seul le début d'une signature est ancré : les paramètres des fonctions peuvent
+ * contenir des types objets et des lambdas (parenthèses et accolades imbriquées).
+ * Un appel posé en tête de ligne n'est pas une déclaration.
+ */
+const FUNCTION_START =
+  /^\s*(?:export\s+)?(?:async\s+)?function\s+(#?[A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(/gm;
+const METHOD_START =
+  /^\s*(?:async\s+)?(#?[A-Za-z_$][\w$]*)\s*\([^)]*\)\s*:\s*[^{]+\{\s*$/gm;
 
 /** Symbole porteur le plus proche — ancre d'un site, jamais un numéro de ligne. */
 function enclosingSymbol(source: string, index: number): string | null {
+  const before = source.slice(0, index);
   const declarations = [
-    ...source.slice(0, index).matchAll(FUNCTION_DECLARATION),
-  ];
-  return declarations.at(-1)?.[1] ?? null;
+    ...[...before.matchAll(new RegExp(FUNCTION_START))].map((match) => ({
+      at: match.index ?? 0,
+      name: match[1],
+    })),
+    ...[...before.matchAll(new RegExp(METHOD_START))].map((match) => ({
+      at: match.index ?? 0,
+      name: match[1],
+    })),
+  ].sort((a, b) => a.at - b.at);
+  return declarations.at(-1)?.name ?? null;
 }
 
 function detectedWriteSites(): string[] {
   const srcRoot = join(process.cwd(), "src");
-  const dbSyncDir = join(srcRoot, "lib", "db-sync");
-  const sites = listSources(dbSyncDir)
-    .flatMap((path) => {
-      const source = readFileSync(path, "utf8");
-      const file = relative(srcRoot, path).split(sep).join("/");
-      return [...source.matchAll(new RegExp(DEXIE_WRITE.source, "g"))].map(
-        (match) => {
-          const symbol = enclosingSymbol(source, match.index ?? 0);
-          return symbol === null ? null : `${file}::${symbol}`;
-        },
-      );
-    })
+  const scopes = [
+    { dir: join(srcRoot, "lib", "db-sync"), write: DEXIE_WRITE },
+    { dir: join(srcRoot, "lib", "stores"), write: STORE_DEXIE_WRITE },
+  ];
+  const sites = scopes
+    .flatMap(({ dir, write }) =>
+      listSources(dir).flatMap((path) => {
+        const source = readFileSync(path, "utf8");
+        const file = relative(srcRoot, path).split(sep).join("/");
+        return [...source.matchAll(new RegExp(write.source, "g"))].map(
+          (match) => {
+            const symbol = enclosingSymbol(source, match.index ?? 0);
+            return symbol === null ? null : `${file}::${symbol}`;
+          },
+        );
+      }),
+    )
     .filter((site): site is string => site !== null);
   // Un symbole peut porter plusieurs écritures (confirmation + rollback) :
   // l'inventaire est un ensemble de SITES, pas un compteur d'appels.
@@ -635,6 +685,53 @@ describe("périmètre des écritures barrées", () => {
     expect(engine).toMatch(
       /options\?\.requiresIdentity && !isIdentityBarrierArmed\(\)/,
     );
+  });
+
+  it("l'app arme le mandat avant tout singleton et exige un jeton sur chaque collection privée", () => {
+    const srcRoot = join(process.cwd(), "src");
+    const stores = join(srcRoot, "lib", "stores");
+    const read = (path: string) => readFileSync(path, "utf8");
+
+    const boot = read(join(stores, "arm-identity-at-boot.ts"));
+    expect(boot).toMatch(/armIdentityBarrier\(\);/);
+
+    const bootstrap = read(join(stores, "register-sync-stores.ts"));
+    const firstImport = bootstrap.match(/^import\s+["']([^"']+)["'];/m)?.[1];
+    expect(firstImport).toBe("./arm-identity-at-boot");
+    expect(read(join(srcRoot, "main.ts"))).toMatch(
+      /import "\$lib\/stores\/register-sync-stores";/,
+    );
+    expect(read(join(stores, "__tests__", "harness", "setup.ts"))).toMatch(
+      /import "\$lib\/stores\/arm-identity-at-boot";/,
+    );
+
+    const PRIVATE_COLLECTIONS = [
+      "EventsStore.svelte.ts",
+      "TeamdocsStore.svelte.ts",
+      "MaterielStore.svelte.ts",
+      "TeamsStore.svelte.ts",
+      "ProductsStore.svelte.ts",
+      "EventMaterielStore.svelte.ts",
+      "EventTodosStore.svelte.ts",
+    ];
+    for (const file of PRIVATE_COLLECTIONS) {
+      const source = read(join(stores, file));
+      const collections = source.match(/createSyncCollection</g)?.length ?? 0;
+      const required = source.match(/requiresIdentity: true/g)?.length ?? 0;
+      expect(collections, `${file}: une collection privée sans jeton`).toBe(
+        required,
+      );
+    }
+    const channel = read(
+      join(srcRoot, "lib", "db-sync", "deletions-channel.ts"),
+    );
+    expect(channel).toMatch(/requiresIdentity: true/);
+    for (const file of [
+      "RecipesStore.svelte.ts",
+      "RecipeDataStore.svelte.ts",
+    ]) {
+      expect(read(join(stores, file))).not.toMatch(/requiresIdentity/);
+    }
   });
 });
 

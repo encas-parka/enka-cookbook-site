@@ -23,6 +23,10 @@
  * sur tout écart à l'inventaire attendu.
  */
 
+// Le mandat opaque est armé avant tout singleton : une collection privée
+// construite sans jeton est refusée (ADR 0021). L'ordre de ces imports fait
+// partie du contrat — ne pas déplacer cette ligne.
+import "./arm-identity-at-boot";
 import "./EventsStore.svelte";
 import "./RecipesStore.svelte";
 import "./MaterielStore.svelte";

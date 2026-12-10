@@ -53,6 +53,7 @@ import {
   mirrorGuarded,
   pb,
   pbDate,
+  passVerdict,
   syncRegistry,
   type BridgeResult,
   type PassOutcome,
@@ -72,6 +73,7 @@ const EMPTY_EVENTS = new SvelteMap<string, Main>();
 export class EventsStore {
   // pb-sync collection for events (PocketBase 'events' table)
   #collection = createSyncCollection<Main>(pb, db.events, "events", {
+    requiresIdentity: true,
     sessionCursor: true,
     // Le verdict est attribué à la passe qui l'a produite, pas à l'identité
     // courante : seuls `complete` et `failed` écrivent ; `abandoned` et
@@ -135,13 +137,14 @@ export class EventsStore {
    * l'identité entrante, et aucun échec n'est attribué à tort à la courante.
    */
   #recordPassOutcome(outcome: PassOutcome): void {
-    if (outcome === "complete") {
+    const verdict = passVerdict(outcome);
+    if (verdict === "success") {
       this.#error = null;
       this.#syncFailed = false;
-    } else if (outcome === "failed") {
+    } else if (verdict === "failure") {
       this.#syncFailed = true;
     }
-    // `abandoned` et `skipped` : ni succès ni échec, aucun curseur avancé.
+    // Aucun verdict pour un abandon ou un skip : aucun curseur avancé.
   }
 
   // =============================================================================

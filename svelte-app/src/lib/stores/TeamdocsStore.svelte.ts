@@ -6,6 +6,7 @@ import {
   bridgeToMap,
   db,
   pb,
+  passVerdict,
   syncRegistry,
   type BridgeResult,
   type PassOutcome,
@@ -21,6 +22,7 @@ const EMPTY_TEAMDOCS = new SvelteMap<string, Teamdocs>();
 
 export class TeamdocsStore {
   #collection = createSyncCollection<Teamdocs>(pb, db.teamdocs, "teamdocs", {
+    requiresIdentity: true,
     sessionCursor: true,
     // Verdict attaché à l'issue de la passe : aucun succès ni échec écrit
     // quand la passe est abandonnée ou hors périmètre.
@@ -55,10 +57,11 @@ export class TeamdocsStore {
 
   /** L'issue porte le verdict de sa passe, pas de l'identité qui l'observe. */
   #recordPassOutcome(outcome: PassOutcome): void {
-    if (outcome === "complete") {
+    const verdict = passVerdict(outcome);
+    if (verdict === "success") {
       this.#error = null;
       this.#syncFailed = false;
-    } else if (outcome === "failed") {
+    } else if (verdict === "failure") {
       this.#syncFailed = true;
     }
   }

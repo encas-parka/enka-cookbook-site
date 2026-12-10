@@ -35,12 +35,15 @@ import {
   bridgeToMapFiltered,
   db,
   pb,
+  hasPassVerdict,
+  passVerdict,
   syncRegistry,
   type BridgeResult,
   type PassOutcome,
 } from "$lib/db-sync/pb-sync";
 import { globalState } from "./GlobalState.svelte";
 import type { InitVerdict } from "./init-verdict";
+import { currentInitPass, startInitPass, type InitPass } from "./init-pass";
 import { normalizeTaskOn } from "$lib/utils/event-todo.utils";
 import {
   createWithIntent,
@@ -109,6 +112,7 @@ export class EventTodosStore {
     db.eventTodos,
     "event_todos",
     {
+      requiresIdentity: true,
       scopeField: "eventId",
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     },
@@ -145,7 +149,7 @@ export class EventTodosStore {
    * Issue de la passe d'initialisation en cours, posée par `onPassOutcome` :
    * un abandon ou un skip n'écrivent ni verdict ni erreur (ADR 0009).
    */
-  #initPass: { epoch: number; outcome: PassOutcome | null } | null = null;
+  #initPass: InitPass | null = null;
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : participant event-scoped —
@@ -167,10 +171,9 @@ export class EventTodosStore {
    * garde l'issue de la passe courante, pas celle d'un scope dépassé.
    */
   #recordPassOutcome(outcome: PassOutcome): void {
-    if (this.#initPass && this.#initPass.epoch === this.#scopeEpoch) {
-      this.#initPass.outcome = outcome;
-    }
-    if (outcome === "complete") this.#error = null;
+    const initPass = currentInitPass(this.#initPass, this.#scopeEpoch);
+    if (initPass) initPass.outcome = outcome;
+    if (passVerdict(outcome) === "success") this.#error = null;
   }
 
   // Getters simples
@@ -217,10 +220,7 @@ export class EventTodosStore {
     // écritures au prochain point d'attente.
     const epoch = ++this.#scopeEpoch;
     this.#scopeTransitions++;
-    const initPass: { epoch: number; outcome: PassOutcome | null } = {
-      epoch,
-      outcome: null,
-    };
+    const initPass = startInitPass(epoch);
     this.#initPass = initPass;
 
     try {
@@ -261,7 +261,7 @@ export class EventTodosStore {
         return "stale";
       }
       // Issue de passe : un abandon n'est pas une panne réseau, aucun verdict.
-      if (initPass.outcome === "abandoned" || initPass.outcome === "skipped") {
+      if (initPass.outcome !== null && !hasPassVerdict(initPass.outcome)) {
         bridge.subscription.unsubscribe();
         return "stale";
       }
@@ -285,7 +285,7 @@ export class EventTodosStore {
     } catch (err) {
       if (epoch !== this.#scopeEpoch) return "stale";
       // Abandon/skip : ni verdict ni erreur, même si le catch a été atteint.
-      if (initPass.outcome === "abandoned" || initPass.outcome === "skipped") {
+      if (initPass.outcome !== null && !hasPassVerdict(initPass.outcome)) {
         return "stale";
       }
 

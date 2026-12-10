@@ -59,6 +59,7 @@ import {
   createSyncCollection,
   db,
   pb,
+  passVerdict,
   reconcileLocalGuarded,
   syncRegistry,
   RecordNotFoundError,
@@ -213,6 +214,7 @@ class ProductsStore {
     db.products,
     "products",
     {
+      requiresIdentity: true,
       scopeField: "eventId",
       reconcileExclude: isVirtualProductRow,
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
@@ -223,6 +225,7 @@ class ProductsStore {
     db.purchases,
     "purchases",
     {
+      requiresIdentity: true,
       scopeField: "eventId",
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     },
@@ -310,7 +313,7 @@ class ProductsStore {
     for (const collector of this.#outcomeCollectors) {
       collector.outcomes.push(outcome);
     }
-    if (outcome === "complete") this.#error = null;
+    if (passVerdict(outcome) === "success") this.#error = null;
   }
 
   /** Ouvre un collecteur d'issues pour un groupe de passes. */
@@ -327,9 +330,7 @@ class ProductsStore {
 
   /** Une passe abandonnée/skipée n'a ni verdict à poser ni curseur à avancer. */
   #passAbandoned(outcomes: PassOutcome[]): boolean {
-    return outcomes.some(
-      (outcome) => outcome === "abandoned" || outcome === "skipped",
-    );
+    return outcomes.some((outcome) => passVerdict(outcome) === null);
   }
 
   // Filters

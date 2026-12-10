@@ -394,6 +394,20 @@ anticipée (un handler qui l'omet coupe silencieusement le reste de la chaîne).
 Les helpers partagés sont chargés par `require(__hooks + "/lib/…")` **dans**
 le handler : les handlers sont sérialisés puis rejoués isolément.
 
+Deux comportements mesurés sur **PocketBase 0.41.1 en JSVM**, sur l'instance
+jetable utilisée pour la gate du topic `user_<id>` (hooks et migrations copiés,
+aucune configuration des logs) — périmètre de mesure, pas une règle universelle
+à généraliser sans re-mesure :
+
+- lancer `$apis.newForbiddenError(...)` depuis un hook donne un **400 générique**
+  (« Something went wrong while processing your request. »), alors que
+  `throw new ForbiddenError(...)` donne le **403** attendu. Les hooks du dépôt
+  utilisent les classes globales (`BadRequestError`, `ForbiddenError`, …) ;
+- `$app.logger().warn(...)` n'apparaît ni dans la console du serveur ni dans
+  `/api/logs` sur cette instance (collection `logs` vide), alors que
+  `console.log(...)` écrit bien dans le log du serveur — c'est ce dernier qui a
+  permis de consigner clientId, topic et identité lors des refus.
+
 | Hook                                       | Déclencheur / route                             | Rôle                                                                                                                                                                                                  |
 | ------------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `join-event.pb.js`                         | POST `/api/enka/join-event`                     | Vérifie le `share_links` (type, actif, expiration, `maxUses`), ajoute l'utilisateur à `guestUsers`, pose l'entrée `contributors` en `invited` (ou rattache l'entrée existante), incrémente `useCount` |

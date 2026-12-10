@@ -5,8 +5,9 @@
  * `globalState` pendant la construction.
  *
  * Participants non-collection déclarés une fois au chargement ; aucune session
- * n'est ouverte ici, seul le superviseur temps réel est armé. Le boot reste
- * possédé par App.svelte ; ce module couvre login, adoption et sortie.
+ * n'est ouverte au chargement, seul le superviseur temps réel est armé. Boot,
+ * login, adoption et sortie partagent ce module comme unique propriétaire du
+ * démarrage de session ; l'app ne garde que l'affichage de l'issue.
  */
 
 import {
@@ -283,6 +284,72 @@ export class SessionCoordinator {
         authenticated ? p.scope !== "event-scoped" : p.scope === "public",
       );
     return Promise.all(targets.map((p) => p.loadCache!())).then(() => {});
+  }
+
+  /**
+   * Démarre la session au boot : cache local puis phase réseau, sous un seul
+   * propriétaire. En visiteur, la passe publique s'exécute sans signaux SSE —
+   * l'orchestrateur les conditionne déjà à la présence d'une identité.
+   *
+   * La dédup par identité est partagée avec l'hydratation login/adoption : la
+   * clé `null` du boot visiteur ne fusionne jamais avec une session
+   * authentifiée ultérieure. `hydration` expose le même verdict dans les deux
+   * branches et ne rejette jamais.
+   */
+  startBootSession(
+    onLocalReady?: () => void,
+  ): Promise<SessionStartOutcome | null> {
+    const userId = this.identity.userId;
+    if (this.#localReady && this.#localReadyFor === userId) {
+      return this.#hydration ?? Promise.resolve(this.#hydrationOutcome);
+    }
+
+    const local = (async () => {
+      try {
+        // `initializeAuth` a déjà re-scopé le cache au boot : pas de seconde purge.
+        await this.loadLocalCache();
+      } catch (err) {
+        console.error("[GlobalState] Cache local indisponible au boot:", err);
+      }
+      onLocalReady?.();
+    })();
+    this.#localReady = local;
+    this.#localReadyFor = userId;
+
+    const isStale =
+      userId === null
+        ? () => this.identity.isAuthenticated
+        : () => this.identity.userId !== userId;
+
+    const full = local.then(async () => {
+      let outcome: SessionStartOutcome | null = null;
+      try {
+        outcome = await this.sessionOrchestrator.startSession(
+          { userId },
+          isStale,
+        );
+      } catch (error) {
+        // Une phase réseau interrompue est un mode hors ligne, pas un login raté.
+        outcome = "incomplete";
+        console.error(
+          "[GlobalState] Synchronisation de session incomplète:",
+          error,
+        );
+      } finally {
+        if (this.#localReady === local) {
+          this.#localReady = null;
+          this.#localReadyFor = null;
+        }
+        if (this.#hydration === full) {
+          this.#hydration = null;
+          this.#hydrationOutcome = outcome;
+        }
+      }
+      return outcome;
+    });
+
+    this.#hydration = full;
+    return full;
   }
 
   startHydration(user: PBAuthUser): void {

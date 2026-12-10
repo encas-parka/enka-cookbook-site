@@ -345,13 +345,9 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
     authMock.set(authMock.USER_A);
     const startSpy = vi.spyOn(sessionOrchestrator, "startSession");
 
-    // Boot (chemin App.svelte) : identité, cache local, puis phase réseau.
+    // Boot : l'entrée de façade possède la séquence cache local + session.
     await globalState.initializeAuth();
-    await globalState.loadLocalCache();
-    const boot = sessionOrchestrator.startSession(
-      { userId: authMock.USER_A.id },
-      () => false,
-    );
+    const boot = globalState.startBootSession();
 
     // Un `storage` sur la même identité pendant le boot ne rouvre pas de
     // session : un changement d'id identique ne déclenche aucune adoption.
@@ -363,9 +359,37 @@ describe("GlobalState — hydratation au login (point de navigation)", () => {
       }),
     );
     await waitForTick(3);
-    await boot;
+    const outcome = await boot;
 
+    // `hydration` couvre aussi le boot : même verdict, lisible après la passe.
+    expect(await globalState.hydration).toBe(outcome);
     expect(startSpy).toHaveBeenCalledTimes(1);
+    startSpy.mockRestore();
+  });
+
+  it("boot visiteur : passe publique sans realtime, puis hydratation neuve au login", async () => {
+    authMock.set(null);
+    const startSpy = vi.spyOn(sessionOrchestrator, "startSession");
+
+    await globalState.initializeAuth();
+    const outcome = await globalState.startBootSession();
+
+    // La clé `null` garde la syncInitial publique (REC-2) sans SSE ni realtime.
+    expect(startSpy).toHaveBeenCalledWith(
+      { userId: null },
+      expect.any(Function),
+    );
+    expect(openSessionRealtimeMock).not.toHaveBeenCalled();
+    expect(await globalState.hydration).toBe(outcome);
+
+    // Le boot visiteur ne fusionne pas avec l'hydratation du compte suivant.
+    authMock.set(authMock.USER_A);
+    await globalState.refreshAuthAfterLogin();
+    await globalState.hydration;
+    expect(startSpy).toHaveBeenCalledTimes(2);
+    expect(startSpy.mock.calls[1]?.[0]).toEqual({
+      userId: authMock.USER_A.id,
+    });
     startSpy.mockRestore();
   });
 });

@@ -6,10 +6,7 @@
   import PageActionDock from "./lib/components/ui/PageActionDock.svelte";
   import SyncFreshnessBanner from "./lib/components/ui/SyncFreshnessBanner.svelte";
   import Toast from "./lib/components/ui/Toast.svelte";
-  import {
-    globalState,
-    sessionOrchestrator,
-  } from "./lib/stores/GlobalState.svelte";
+  import { globalState } from "./lib/stores/GlobalState.svelte";
   import { navBarStore } from "./lib/stores/NavBarStore.svelte";
   import { toastService } from "./lib/services/toast.service.svelte";
   import { describeBootError } from "$lib/utils/sync-error-messages";
@@ -40,22 +37,14 @@
       if (globalState.isAuthenticated) {
         const syncToastId = toastService.loading("Chargement des données...");
 
-        // Le chemin unique du boot et du login (ADR 0005) : phase locale
-        // (cache Dexie, miroir du point de coupe du login) puis orchestrateur
-        // — phase réseau, realtime TOUJOURS armé (succès ou échec réseau),
-        // extensions. L'issue réseau pilote le toast.
+        // La séquence cache local + session vit dans le coordinateur ; l'app
+        // garde le toast de chargement et le toast d'issue.
         void globalState
-          .loadLocalCache()
-          .then(() => {
+          .startBootSession(() => {
             toastService.update(syncToastId, {
               state: "loading",
               message: "Mise à jour des données en cours...",
             });
-            const userId = globalState.userId;
-            return sessionOrchestrator.startSession(
-              { userId },
-              () => globalState.userId !== userId,
-            );
           })
           .then((outcome) => {
             // Session expirée : le callback onAuthError a déjà ouvert la
@@ -113,13 +102,7 @@
       } else {
         // Visiteur : catalogue recettes public seul (REC-2) — pas de realtime.
         void globalState
-          .loadLocalCache()
-          .then(() =>
-            sessionOrchestrator.startSession(
-              { userId: null },
-              () => globalState.isAuthenticated,
-            ),
-          )
+          .startBootSession()
           .then(() => {
             setTimeout(() => {
               preload("/recipe");

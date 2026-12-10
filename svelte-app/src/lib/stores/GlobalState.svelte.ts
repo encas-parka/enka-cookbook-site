@@ -72,6 +72,13 @@ class GlobalState {
     return sessionCoordinator.initializeAuth();
   }
 
+  /** Démarre la session au boot (authentifiée ou visiteur) ; l'app garde l'affichage. */
+  startBootSession(
+    onLocalReady?: () => void,
+  ): Promise<SessionStartOutcome | null> {
+    return sessionCoordinator.startBootSession(onLocalReady);
+  }
+
   async refreshAuthAfterLogin(): Promise<void> {
     return sessionCoordinator.refreshAuthAfterLogin();
   }

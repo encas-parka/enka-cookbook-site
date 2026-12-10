@@ -51,10 +51,7 @@ import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { toastStub } from "$lib/test/toast-stub";
-import {
-  globalState,
-  sessionOrchestrator,
-} from "$lib/stores/GlobalState.svelte";
+import { globalState } from "$lib/stores/GlobalState.svelte";
 import App from "../App.svelte";
 
 /** Le store fautif est doublé : la racine ne doit plus le consulter. */
@@ -78,6 +75,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => {
       pendingPath: null,
     },
     initializeAuth: vi.fn(async () => {}),
+    startBootSession: vi.fn(async () => "complete"),
     initializeScrollDirection: vi.fn(),
     loadLocalCache: vi.fn(async () => {}),
     consumePendingPath: vi.fn(() => null),
@@ -100,8 +98,8 @@ describe("App — canaux d'erreur", () => {
   beforeEach(() => {
     vi.mocked(globalState.initializeAuth).mockReset();
     vi.mocked(globalState.initializeAuth).mockResolvedValue(undefined);
-    vi.mocked(sessionOrchestrator.startSession).mockReset();
-    vi.mocked(sessionOrchestrator.startSession).mockResolvedValue("complete");
+    vi.mocked(globalState.startBootSession).mockReset();
+    vi.mocked(globalState.startBootSession).mockResolvedValue("complete");
     toastStub.reset();
   });
 
@@ -118,9 +116,7 @@ describe("App — canaux d'erreur", () => {
   });
 
   it("un refus de permission au boot n'est pas présenté comme une panne réseau", async () => {
-    vi.mocked(sessionOrchestrator.startSession).mockResolvedValueOnce(
-      "forbidden",
-    );
+    vi.mocked(globalState.startBootSession).mockResolvedValueOnce("forbidden");
 
     mountSvelte(App);
     await waitForCondition(

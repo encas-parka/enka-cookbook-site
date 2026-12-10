@@ -53,6 +53,7 @@ const appStateMock = vi.hoisted(() => ({
     expired: false,
   },
   initializeAuth: vi.fn(async () => {}),
+  startBootSession: vi.fn(async () => "complete"),
   initializeScrollDirection: vi.fn(),
   loadLocalCache: vi.fn(async () => {}),
   completeLoginAfterAuth: vi.fn(async () => ({

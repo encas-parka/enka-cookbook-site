@@ -305,9 +305,9 @@ guestUsers (relation) = visibilité individuelle
     par les règles events list/view/update
 
 teams (relation) = grant équipe vivant
-    équipes entières cochées : la règle `teams.members ~` rend leurs membres
-    visibles sans individualisation ; leur statut « invité » est dérivé côté
-    UI à la lecture, jamais persisté
+    équipes entières cochées : la règle `teams.members ?~` (any-element sur
+    la relation multi) rend leurs membres visibles sans individualisation ;
+    leur statut « invité » est dérivé côté UI à la lecture, jamais persisté
 ```
 
 À la création d'un événement, l'écriture des équipes cochées sur `events.teams`
@@ -501,7 +501,11 @@ JSVM sont sérialisés isolément, un helper déclaré au top-level de
    créer de tombstone (le client consomme, il ne produit pas).
 2. **Lecture :** règle API de visibilité par users/teams/event/publicData —
    les transporteurs sont figés au delete (les relations sont déjà nullifiées
-   en `AfterDeleteSuccess`), d'où l'écriture sur `e.record` en mémoire.
+   en `AfterDeleteSuccess`), d'où l'écriture sur `e.record` en mémoire. Les
+   traversées multi `event.teams.members` et `teams.members` utilisent `?~`
+   (any-element) depuis la migration `1796897051` ; `users ~` reste un LIKE
+   sur champ multi direct. Avec `~`, une tombstone liée à un event à deux
+   équipes était invisible pour un membre d'une seule équipe.
 3. **Purge :** le cron serveur `purge_deletions` (90 jours) nettoie le journal ;
    le miroir local est purgé aux transitions d'identité (`purgeLocal`) et sur
    le `delete` SSE de la tombstone — jamais par `reconcile` (`reconcile: false`).

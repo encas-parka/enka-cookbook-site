@@ -2,7 +2,8 @@
 
 > État des lieux au 24-10-2026 (worktree `enka-cookbook-mig`, phase 1) ;
 > sync `teams` mise à jour le 07-11-2026 ; avis et notes de recettes le
-> 14-11-2026 ; prix des ingrédients le 25-11-2026.
+> 14-11-2026 ; prix des ingrédients le 25-11-2026 ; règles de traversée
+> multi-racine corrigées le 10-12-2026 (migration `1796897051`).
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
@@ -25,10 +26,12 @@ les avis, les notes et l'historique des recettes dans
 
 18 collections applicatives (+ `users` built-in), plus `ingredient_prices`
 et `ingredient_nutrition` (hors sync). Modèle d'accès dominant : règles OR
-`teams.members ~` / `guestUsers ~` / `createdBy =` (le `~` sur relation
-multi se traduit en LIKE sur JSON — non indexable). Index de requête posés
-par le snapshot (delta sync `updated`, composites `(eventId, updated)`,
-`share_links (target_id, link_type)`).
+participant (`?~` sur traversée de relation multi, `~` sur champ multi
+direct, `=` sur relation mono). Le `~` direct sur un champ multi est un LIKE
+sur le JSON des ids (non indexable) ; sur une traversée à racine multiple il
+serait un match-all et est donc proscrit (voir § Notes de lecture). Index de
+requête posés par le snapshot (delta sync `updated`, composites
+`(eventId, updated)`, `share_links (target_id, link_type)`).
 
 | Collection         | Sync app                       | Règles (résumé)                                                                                                                                                                  |
 | ------------------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -68,8 +71,11 @@ famille.
   celle des avis de recettes publiées
   (`@request.auth.id != "" || recipe.draft != true`).
 - **Prédicat participant** (event et ses enfants) : membre d'une équipe
-  (`teams.members ~`), invité (`guestUsers ~`) ou créateur (`createdBy =`).
-  Les enfants le rejouent via `eventId.*` ; `teamdocs` ajoute `teamId.members`.
+  (`teams.members ?~` sur `events`, racine multi ; `?~` aussi sous
+  `eventId.teams.members` chez les enfants), invité (`guestUsers ~`, champ
+  multi direct), ou créateur (`createdBy =`). Les enfants le rejouent via
+  `eventId.*` ; `teamdocs` ajoute `teamId.members ~` (racine mono, feuille
+  multi → LIKE).
 - **Garde d'identité au create** : le client revendique sa propre identité
   (`@request.body.createdBy = @request.auth.id`, ou `userId` /
   `responsibleId` selon la collection).
@@ -86,11 +92,15 @@ famille.
   match-all sur un event multi-équipes) ; `create` =
   `@request.body.createdBy = auth` ; `delete` = `createdBy = auth`.
 - **`products`, `purchases`, `event_materiel`, `event_todos`** — les 5 règles :
-  `@request.auth.id != "" && (eventId.teams.members ~ auth || eventId.guestUsers
-~ auth || eventId.createdBy = auth)`.
-- **`teamdocs`** — 5 règles = `teamId.members ~ auth` OU prédicat participant
-  via `eventId` ; le `create` évalue la clause team sur `@request.body.teamId`
-  (le record n'existe pas encore).
+  `@request.auth.id != "" && (eventId.teams.members ?~ auth || eventId.guestUsers
+~ auth || eventId.createdBy = auth)`. Le `?~` porte sur la traversée `eventId`
+  (mono) → `teams` (multi) : sans lui, un event à deux équipes masquerait ses
+  enfants au membre d'une seule équipe. Le snapshot porte encore `~` sur ces
+  25 occurrences ; la migration de suivi `1796897051` les corrige au boot.
+- **`teamdocs`** — 5 règles = `teamId.members ~ auth` (LIKE sur champ multi
+  direct, racine mono) OU prédicat participant via `eventId` (`?~`) ; le
+  `create` évalue la clause team sur `@request.body.teamId` (le record
+  n'existe pas encore).
   **Contenu** : `content` est limité à **10 000 points de code** (runes) — le
   schéma par défaut le laisse à `max: 0`, que PocketBase 0.41 interprète comme
   le défaut de 5 000. Le client
@@ -131,7 +141,9 @@ ownerId.members ~ auth`.
   `create` ajoute `@request.body.createdBy = auth`.
 - **`deletions`** — `list`/`view` = grant de lecture (users/teams/event/
   `publicData`) ; `create`/`update`/`delete` = `null` (hooks serveur
-  uniquement).
+  uniquement). Les deux clauses de traversée multi (`event.teams.members`,
+  `teams.members`) utilisent `?~` depuis la migration `1796897051` ; `users ~`
+  reste un LIKE sur champ multi direct.
 
 ### Le snapshot fait foi
 
@@ -148,6 +160,16 @@ arbitrages qu'elles portent vivent dans les ADR : RSVP client
 ([ADR 0019](adr/0019-prix-estimation-graduee.md),
 [ADR 0020](adr/0020-prix-donnees-separees-publiques.md)).
 
+Le correctif `1796897051_rule-multi-root-any-element.js` est postérieur au
+snapshot et s'applique **après** lui sur toute base, neuve ou déjà migrée : le
+snapshot n'est pas réécrit (il a déjà été joué au cutover). Son `up` remplace
+`~` par `?~` sur les 25 traversées `eventId.teams.members` de `products`,
+`purchases`, `event_materiel`, `event_todos` et `teamdocs`, et sur les deux
+clauses `event.teams.members` / `teams.members` de `deletions` ; son `down`
+restitue l'état antérieur. Les règles décrites dans ce document sont celles
+**après** correctif. Sur une base déjà au snapshot, l'ordre est donc
+snapshot → correctif, sans réécriture de l'historique.
+
 Une base de dev existante se resynchronise en deux gestes :
 
 ```bash
@@ -160,9 +182,24 @@ puis un boot normal (le snapshot s'applique en mode *extend* : il ajoute et met
 
 ### Notes de lecture
 
-- `~` sur une relation multi se traduit en LIKE sur le JSON : non indexable.
-  Index de requête : voir la vue d'ensemble et le snapshot.
-- L'opérateur `?=` est cassé dans ce projet : les règles utilisent `~`.
+- **`~` sur un champ multi direct** (`teams.members`, `guestUsers`,
+  `users`, `@request.body.owners`, …) est un LIKE sur le JSON des ids :
+  « au moins un », non indexable.
+- **`~` sur une traversée à racine multiple** (`eventId.teams.members`,
+  `event.teams.members`, où `teams` est une relation multi) est un
+  **match-all** : le record ne passe que si *chaque* élément de la racine
+  satisfait le prédicat. Un event à deux équipes masque alors ses enfants à
+  un membre d'une seule équipe — sur-restriction, pas fuite.
+- **`?~` est any-element** : le record passe dès qu'un élément correspond.
+  C'est l'opérateur requis sur ces traversées ; le `~` y est proscrit. Une
+  racine mono dont la feuille est multi (`teamId.members`,
+  `eventId.guestUsers`) retombe dans le cas du LIKE direct.
+  Mesure : event `[T1, T2]`, A membre de T1 seul — `~` rend 404 en lecture
+  directe et une liste vide ; `?~` rend 200 avec le bon id, indépendamment
+  de l'ordre des équipes. Correctif : migration `1796897051`.
+- L'opérateur `?=` est cassé dans ce projet : les règles utilisent `~` sur
+  les champs multi directs et `?~` sur les traversées multi. Index de
+  requête : voir la vue d'ensemble et le snapshot.
 - Un update/delete refusé par une règle répond **404** (leak-protection).
   Côté client : un `update` re-fetch (`getOne`) pour trancher — record resté
   lisible → perte d'accès en écriture (`RecordWriteDeniedError`, copie locale

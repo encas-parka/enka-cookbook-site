@@ -38,6 +38,12 @@ const authMock = vi.hoisted(() => {
       email: "alice@dev.local",
       emailVerification: true,
     },
+    USER_B: {
+      id: "usertransitionb1",
+      name: "bob",
+      email: "bob@dev.local",
+      emailVerification: true,
+    },
     set(user: FakeUser | null) {
       current = user;
     },
@@ -108,6 +114,7 @@ import {
   sessionOrchestrator,
 } from "$lib/stores/GlobalState.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
+import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 import { peekSessionRealtime } from "$lib/db-sync/session-realtime";
 import {
@@ -209,6 +216,34 @@ describe("GlobalState — vue d'identité et armement", () => {
     expect(await globalState.hydration).toBe(hydrationBefore);
     expect(globalState.user?.id).toBe(authMock.USER_A.id);
     purge.mockRestore();
+  });
+
+  it("barrière armée avant la publication aux stores (login A → B)", async () => {
+    await loginAs(authMock.USER_A);
+    const mandate = captureIdentityMandate();
+
+    // Le premier appel à `setIdentity` est la publication aux stores : la
+    // barrière doit déjà être révoquée à cet instant, pas seulement à la fin
+    // du login.
+    let currentAtPublication: boolean | null = null;
+    const originalSetIdentity = teamsStore.setIdentity.bind(teamsStore);
+    const setIdentity = vi
+      .spyOn(teamsStore, "setIdentity")
+      .mockImplementation((userId) => {
+        if (currentAtPublication === null) {
+          currentAtPublication = isMandateCurrent(mandate);
+        }
+        originalSetIdentity(userId);
+      });
+
+    try {
+      authMock.set(authMock.USER_B);
+      await globalState.refreshAuthAfterLogin();
+
+      expect(currentAtPublication).toBe(false);
+    } finally {
+      setIdentity.mockRestore();
+    }
   });
 
   it("un login même identité n'arme pas la barrière", async () => {

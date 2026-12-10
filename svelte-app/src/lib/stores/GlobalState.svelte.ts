@@ -1,5 +1,3 @@
-import { MediaQuery } from "svelte/reactivity";
-
 import { toastService } from "../services/toast.service.svelte";
 import {
   getCurrentUser,
@@ -28,8 +26,11 @@ import {
 } from "$lib/db-sync/session-realtime";
 import { wireRealtimePresence } from "./realtime-presence";
 import { safeStorage } from "$lib/utils/safe-storage";
-import { hasLegacyAppwriteIdentity } from "$lib/auth/legacy-appwrite";
-import type { AuthView } from "$lib/auth/auth-view";
+import {
+  authUI,
+  markCutoverResolved,
+  type AuthModalOptions,
+} from "./globalstate/auth-ui.svelte";
 
 /**
  * Issue de `completeLoginAfterAuth` : soit la session n'est pas ouverte (rien
@@ -48,37 +49,6 @@ export type LoginCompletion =
  * les lignes résiduelles (localCount > 0).
  */
 const CACHE_OWNER_KEY = "enka-cache-owner";
-
-/**
- * Marqueur navigateur : une authentification PocketBase a déjà réussi ici.
- * Posé au boot avec session et à chaque login (mot de passe, reset auto-login,
- * OTP). Il coupe le bandeau cutover même après un logout, sans jamais toucher
- * aux clés Appwrite legacy (conservées en V1).
- */
-const CUTOVER_RESOLVED_KEY = "enka-cutover-resolved";
-
-/** Marqueur `enka-cutover-resolved` posé dans ce navigateur ? */
-function isCutoverResolved(): boolean {
-  return safeStorage.get(CUTOVER_RESOLVED_KEY) !== null;
-}
-
-/** Pose le marqueur de cutover résolu (idempotent). */
-function markCutoverResolved(): void {
-  safeStorage.set(CUTOVER_RESOLVED_KEY, "1");
-}
-
-/**
- * Contexte de cutover : le navigateur porte une trace Appwrite legacy, aucune
- * identité PocketBase n'existe et le marqueur n'est pas posé. Calculé à
- * l'ouverture de la modale — jamais au boot.
- */
-function computeCutover(): boolean {
-  return (
-    hasLegacyAppwriteIdentity() &&
-    getCurrentUser() === null &&
-    !isCutoverResolved()
-  );
-}
 
 /**
  * Câblage app des signaux SSE : la lib observe l'état du transport, l'app en
@@ -134,9 +104,6 @@ export const sessionOrchestrator = new SessionOrchestrator({
 });
 
 class GlobalState {
-  private isMobileQuery = new MediaQuery("max-width: 768px");
-  private isDesktopQuery = new MediaQuery("min-width: 1024px");
-
   // =============================================================================
   // AUTHENTIFICATION
   // =============================================================================
@@ -780,84 +747,35 @@ class GlobalState {
   }
 
   // =============================================================================
-  // UI STATE
+  // UI — délégation à AuthUI : mêmes getters, même objet `authModal`.
   // =============================================================================
 
+  get authModal() {
+    return authUI.authModal;
+  }
+
   get isMobile() {
-    return this.isMobileQuery.current;
+    return authUI.isMobile;
   }
 
   get isDesktop() {
-    return this.isDesktopQuery.current;
+    return authUI.isDesktop;
   }
 
-  // =============================================================================
-  // SMART HEADER STATE (Mobile only)
-  // =============================================================================
-
-  #lastScrollY = 0;
-  #headerVisible = $state(true);
-  #scrollDirection = $state<"up" | "down">("down");
-  #scrollHandler: (() => void) | null = null;
-
   get headerVisible() {
-    return this.#headerVisible;
+    return authUI.headerVisible;
   }
 
   get scrollDirection() {
-    return this.#scrollDirection;
+    return authUI.scrollDirection;
   }
 
-  /**
-   * Initialise la détection de scroll pour le smart header
-   * Utilise un event listener natif car scrollY de svelte/reactivity/window
-   * ne se met pas à jour après les navigations côté client (bug Svelte 5 #17412)
-   */
   initializeScrollDirection() {
-    // Éviter les doublons
-    if (this.#scrollHandler) return;
-
-    this.#scrollHandler = () => {
-      const currentScroll = window.scrollY ?? 0;
-
-      // Calcul de la direction du scroll
-      if (currentScroll > this.#lastScrollY) {
-        this.#scrollDirection = "down";
-      } else if (currentScroll < this.#lastScrollY) {
-        this.#scrollDirection = "up";
-      }
-
-      // Ne rien faire sur desktop pour le header
-      if (this.isDesktop) {
-        this.#headerVisible = true;
-        this.#lastScrollY = currentScroll;
-        return;
-      }
-
-      // Scroll down et au-delà de 100px → cacher le header (mobile only)
-      if (currentScroll > this.#lastScrollY && currentScroll > 100) {
-        this.#headerVisible = false;
-      }
-      // Scroll up → montrer le header (mobile only)
-      else if (currentScroll < this.#lastScrollY) {
-        this.#headerVisible = true;
-      }
-
-      // Mettre à jour la dernière position
-      this.#lastScrollY = currentScroll;
-    };
-
-    window.addEventListener("scroll", this.#scrollHandler, { passive: true });
+    authUI.initializeScrollDirection();
   }
 
-  /**
-   * Nettoie l'event listener de détection de scroll
-   */
   destroyScrollDirection() {
-    if (this.#scrollHandler) {
-      window.removeEventListener("scroll", this.#scrollHandler);
-      this.#scrollHandler = null;
-    }
+    authUI.destroyScrollDirection();
   }
 
   get userName() {
@@ -865,83 +783,22 @@ class GlobalState {
     return this.#user?.name ?? "";
   }
 
-  authModal = $state({
-    isOpen: false,
-    showLogin: true,
-    /** Vue d'ouverture explicite (prioritaire sur `showLogin`). */
-    initialView: null as AuthView | null,
-    /** Cible mémorisée par un guard refusé — rejouée après login. */
-    pendingPath: null as string | null,
-    /** Email prérempli (lien de réinitialisation de mot de passe). */
-    prefillEmail: null as string | null,
-    /**
-     * Contexte cutover Appwrite → PocketBase : bandeau explicatif et actions
-     * de récupération dans la modale. Calculé à l'ouverture (trace legacy sans
-     * session PB ni marqueur résolu) — jamais au boot. Fermer le bandeau ne fait
-     * ni logout ni purge. `expired` le force à faux.
-     */
-    cutover: false,
-    /**
-     * Mode « session expirée » : bandeau dédié, croix/backdrop/Escape
-     * désactivés (modale bloquante) et échappatoire « Continuer sans
-     * compte » (logout propre → purge → home visiteur). Écrit uniquement
-     * par le callback `onAuthError` de l'orchestrateur (refus serveur
-     * 401/400) — jamais sur un échec réseau.
-     */
-    expired: false,
-  });
-
   /**
    * Ouvre la modale d'authentification (header, home, reset password).
-   * Efface l'intention mémorisée : une cible refusée il y a longtemps ne doit
-   * pas ressurgir au login suivant.
+   * L'intention mémorisée est effacée par AuthUI.
    */
-  openAuthModal(opts?: {
-    showLogin?: boolean;
-    prefillEmail?: string;
-    expired?: boolean;
-    /** Surcharge explicite du contexte cutover ; sinon calculé à l'ouverture. */
-    cutover?: boolean;
-    /** Vue d'ouverture explicite (repli « mot de passe oublié »). */
-    initialView?: AuthView;
-  }): void {
-    const expired = opts?.expired ?? false;
-    this.authModal.pendingPath = null;
-    this.authModal.prefillEmail = opts?.prefillEmail ?? null;
-    this.authModal.showLogin = opts?.showLogin ?? true;
-    this.authModal.initialView = opts?.initialView ?? null;
-    this.authModal.expired = expired;
-    // `expired` (session PB refusée) et `cutover` (aucune identité PB) sont
-    // exclusifs : le mode bloquant ne porte jamais le bandeau cutover.
-    this.authModal.cutover = expired
-      ? false
-      : (opts?.cutover ?? computeCutover());
-    this.authModal.isOpen = true;
+  openAuthModal(opts?: AuthModalOptions): void {
+    authUI.openAuthModal(opts);
   }
 
-  /**
-   * Ouvre la modale de connexion sur une cible refusée : la navigation
-   * reprendra là après login, au lieu de laisser l'utilisateur sur l'accueil.
-   */
+  /** Ouvre la modale sur une cible refusée, rejouée après login. */
   requestAuth(pathname: string): void {
-    this.authModal.pendingPath = pathname;
-    this.authModal.prefillEmail = null;
-    this.authModal.showLogin = true;
-    // Un guard refusé revient à la connexion : une vue d'ouverture explicite
-    // laissée par une demande précédente ne doit pas ressurgir.
-    this.authModal.initialView = null;
-    this.authModal.cutover = computeCutover();
-    this.authModal.isOpen = true;
+    authUI.requestAuth(pathname);
   }
 
-  /**
-   * Lit et oublie l'intention (usage unique) : un login ultérieur depuis
-   * l'accueil ne doit pas renvoyer sur la dernière page refusée.
-   */
+  /** Lit et oublie l'intention de navigation (usage unique). */
   consumePendingPath(): string | null {
-    const path = this.authModal.pendingPath;
-    this.authModal.pendingPath = null;
-    return path;
+    return authUI.consumePendingPath();
   }
 }
 

@@ -11,7 +11,8 @@
  * quand la modale s'ouvre, jamais au boot, et seulement tant qu'une
  * authentification PocketBase n'a pas réussi (`enka-cutover-resolved`).
  *
- * Seam : vrai GlobalState + vrais stores + vrai pb-sync + transport PB factice
+ * Seam : vraie façade GlobalState + vrai AuthUI (propriétaire de la modale et
+ * du cutover) + vrais stores + vrai pb-sync + transport PB factice
  * (FakePocketBase) + fake-indexeddb. `pb-auth` est mocké (identité pilotable),
  * `openSessionRealtime` est doublé (aucun transport réel).
  *
@@ -70,8 +71,8 @@ const authMock = vi.hoisted(() => {
   };
 });
 
-// jsdom n'implémente pas matchMedia — requis par MediaQuery (champ de classe
-// de GlobalState, évalué au chargement du module).
+// Le navigateur de test n'implémente pas matchMedia — requis par les
+// MediaQuery d'AuthUI, évaluées au chargement du module.
 vi.hoisted(() => {
   if (typeof window !== "undefined" && !window.matchMedia) {
     Object.defineProperty(window, "matchMedia", {

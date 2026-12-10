@@ -23,7 +23,7 @@ import { safeStorage } from "$lib/utils/safe-storage";
 const CUTOVER_RESOLVED_KEY = "enka-cutover-resolved";
 
 /** Marqueur `enka-cutover-resolved` posé dans ce navigateur ? */
-export function isCutoverResolved(): boolean {
+function isCutoverResolved(): boolean {
   return safeStorage.get(CUTOVER_RESOLVED_KEY) !== null;
 }
 
@@ -205,6 +205,9 @@ export class AuthUI {
    */
   openAuthModal(opts?: AuthModalOptions): void {
     const expired = opts?.expired ?? false;
+    // Une ouverture neuve repart sans évidence d'expiration : celle-ci ne
+    // survit qu'à la fermeture de la modale qui l'a portée.
+    this.#pendingExpired = false;
     this.authModal.pendingPath = null;
     this.authModal.prefillEmail = opts?.prefillEmail ?? null;
     this.authModal.showLogin = opts?.showLogin ?? true;
@@ -223,6 +226,9 @@ export class AuthUI {
    * reprendra là après login, au lieu de laisser l'utilisateur sur l'accueil.
    */
   requestAuth(pathname: string): void {
+    // Un guard refusé ouvre un nouveau flux : aucune évidence d'expiration
+    // n'est héritée d'une modale précédente.
+    this.#pendingExpired = false;
     this.authModal.pendingPath = pathname;
     this.authModal.prefillEmail = null;
     this.authModal.showLogin = true;

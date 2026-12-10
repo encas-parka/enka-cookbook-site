@@ -64,14 +64,16 @@ export class SessionCoordinator {
   #localReadyFor: string | null = null;
   #hydration: Promise<SessionStartOutcome | null> | null = null;
   #hydrationOutcome: SessionStartOutcome | null = null;
-  // Les dérivés d'équipes reçoivent le store : aucun import runtime depuis ce
-  // module, la baseline de cycles garde son cycle à trois stores jusqu'à la
-  // phase 3.
+  // Le store d'équipes est injecté : le dérivé lit `myTeams` sans import
+  // runtime inverse, ce qui évite un cycle avec la façade.
   #teamsStore: TeamsView | null = null;
   #userTeams = $derived(this.#teamsStore?.myTeams.map((t) => t.id) ?? []);
-  // Rafraîchissement des events injecté : aucun import du store depuis ce module
-  // pendant que la baseline de cycles contient encore le cycle des trois stores.
+  // Le rafraîchissement des events est injecté pour la même raison : aucun
+  // import du store depuis ce module.
   #onTeamUpdate: (() => Promise<void>) | null = null;
+  // Un `team_updated` sans handler ne rafraîchit rien : journalisé une seule
+  // fois pour rendre le câblage manquant visible sans noyer la console.
+  #missingTeamUpdateHandlerWarned = false;
 
   constructor(
     private readonly identity: AuthIdentity,
@@ -198,7 +200,7 @@ export class SessionCoordinator {
       // Boot : purge des résidus d'une session précédente (visiteur ou autre
       // identité) — sans elle, le curseur d'un tiers rend la delta sync muette
       // au prochain login. Ne bloque pas le boot en cas d'échec IDB.
-      await this.ensureCacheForIdentity(this.identity.userId).catch((err) =>
+      await this.#ensureCacheForIdentity(this.identity.userId).catch((err) =>
         console.error("[GlobalState] Purge du cache au boot échouée:", err),
       );
     }
@@ -235,7 +237,7 @@ export class SessionCoordinator {
 
   /**
    * Adoption inter-onglets : l'autre onglet a déjà purgé la base partagée et
-   * posé le marqueur ; `ensureCacheForIdentity` est donc un no-op quand tout
+   * posé le marqueur ; `#ensureCacheForIdentity` est donc un no-op quand tout
    * est aligné. La vue suit le cache, sans gel ni modale — un avis non
    * bloquant explique le changement.
    */
@@ -244,7 +246,7 @@ export class SessionCoordinator {
       `[GlobalState] Identité adoptée depuis un autre onglet: ${user.name}`,
     );
     try {
-      await this.ensureCacheForIdentity(user.id);
+      await this.#ensureCacheForIdentity(user.id);
       this.startHydration(user);
       toastService.info(
         "Compte changé dans un autre onglet — données mises à jour",
@@ -364,7 +366,7 @@ export class SessionCoordinator {
         // Ferme la course auth/stores : si le cache porte encore l'identité
         // précédente (résidu de session crashée), la purge AVANT les 3 phases
         // évite une delta sync muette (curseur étranger + fallback bloqué).
-        await this.ensureCacheForIdentity(user.id).catch((err) =>
+        await this.#ensureCacheForIdentity(user.id).catch((err) =>
           console.error("[GlobalState] Purge du cache au login échouée:", err),
         );
 
@@ -442,7 +444,7 @@ export class SessionCoordinator {
    * onAuthChange et les appels explicites (boot, login, logout) convergent
    * vers une seule purge.
    */
-  async ensureCacheForIdentity(identity: string | null): Promise<void> {
+  async #ensureCacheForIdentity(identity: string | null): Promise<void> {
     if (this.#cacheOwner() === identity) return;
     while (this.#identityPurge) {
       await this.#identityPurge;
@@ -604,7 +606,14 @@ export class SessionCoordinator {
       } else {
         // team_updated (renommage) : pas d'impact visibilité, le delta
         // suffit.
-        await this.#onTeamUpdate?.();
+        if (this.#onTeamUpdate) {
+          await this.#onTeamUpdate();
+        } else if (!this.#missingTeamUpdateHandlerWarned) {
+          this.#missingTeamUpdateHandlerWarned = true;
+          console.warn(
+            "[GlobalState] team_updated sans handler : rafraîchissement des events ignoré",
+          );
+        }
       }
     }
   }

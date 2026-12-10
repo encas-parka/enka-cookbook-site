@@ -88,7 +88,10 @@ export class AuthIdentity {
     this.#localLogout = logout;
   }
 
-  /** Notifié à chaque publication : la façade pousse l'identité aux stores. */
+  /**
+   * Notifié à chaque publication : la façade pousse l'identité aux stores.
+   * Un seul abonné : un second appel écrase le premier.
+   */
   setIdentityObserver(observer: (user: PBAuthUser | null) => void): void {
     this.#identityObserver = observer;
   }

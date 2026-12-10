@@ -33,8 +33,8 @@ export type LoginCompletion =
 
 class GlobalState {
   constructor() {
-    // Events et équipes restent des lectures sortantes de la façade : la
-    // baseline de cycles garde son cycle de stores jusqu'à la fin du chantier.
+    // Les dépendances events/équipes du coordinateur sont injectées ici :
+    // aucun import runtime inverse, donc aucun cycle à réintroduire.
     sessionCoordinator.setTeamUpdateHandler(() => eventsStore.forceRefresh());
     sessionCoordinator.setTeamsStore(teamsStore);
     authIdentity.setIdentityObserver((user) => {

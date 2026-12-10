@@ -215,31 +215,38 @@ export const EVENT_SCENARIOS: EventScenario[] = [
     name: `${EVENT_PREFIX} Cantine solidaire — à venir`,
     status: "confirmed",
     startOffset: 10,
-    endOffset: 12,
+    endOffset: 15,
     location: "Salle des fêtes",
     description:
-      "Événement à venir (J+10 → J+12) : menus planifiés, aucun achat encore engagé.",
+      "Événement à venir (J+10 → J+15, 6 jours) : menus planifiés midi et soir, petits-déjeuners certains matins, aucun achat encore engagé.",
     minContrib: 10,
     createdBy: "qaldek",
     meals: [
+      { offset: 10, hour: 12, guests: 90, recipeTypes: ["plat"] },
       {
         offset: 10,
         hour: 20,
-        guests: 100,
-        recipeTypes: ["entree", "plat", "plat", "dessert"],
+        guests: 110,
+        recipeTypes: ["entree", "plat", "dessert"],
       },
+      { offset: 11, hour: 8, guests: 70, recipeTypes: ["entree"] },
+      { offset: 11, hour: 12, guests: 120, recipeTypes: ["plat", "dessert"] },
+      { offset: 11, hour: 20, guests: 130, recipeTypes: ["entree", "plat"] },
+      { offset: 12, hour: 12, guests: 120, recipeTypes: ["plat"] },
+      { offset: 12, hour: 20, guests: 130, recipeTypes: ["plat", "dessert"] },
+      { offset: 13, hour: 8, guests: 70, recipeTypes: ["entree"] },
+      { offset: 13, hour: 12, guests: 130, recipeTypes: ["entree", "plat"] },
+      { offset: 13, hour: 20, guests: 140, recipeTypes: ["plat", "dessert"] },
+      { offset: 14, hour: 12, guests: 130, recipeTypes: ["plat", "dessert"] },
       {
-        offset: 11,
-        hour: 12,
-        guests: 100,
-        recipeTypes: ["plat", "dessert"],
-      },
-      {
-        offset: 12,
-        hour: 12,
+        offset: 14,
+        hour: 20,
         guests: 140,
-        recipeTypes: ["plat"],
+        recipeTypes: ["entree", "plat", "dessert"],
       },
+      { offset: 15, hour: 8, guests: 80, recipeTypes: ["entree"] },
+      { offset: 15, hour: 12, guests: 140, recipeTypes: ["plat"] },
+      { offset: 15, hour: 20, guests: 150, recipeTypes: ["plat", "dessert"] },
     ],
   },
 ];
@@ -590,3 +597,432 @@ export const LOAN_SCENARIOS: LoanScenario[] = [
     notes: "Refusé : matériel indisponible sur la période.",
   },
 ];
+
+// =============================================================================
+// DOCUMENTS — teamdocs bimorphiques : doc d'équipe (teamId) ou d'événement
+// (eventId + tags reliant aux pages produit / recette / tache / materiel)
+// =============================================================================
+
+export interface DocumentFixture {
+  title: string;
+  content: string;
+  tags: string[];
+  /** Absent : document d'équipe. Présent : document rattaché à cet événement. */
+  eventKey?: "past" | "current" | "upcoming";
+}
+
+export const DOCUMENT_FIXTURES: DocumentFixture[] = [
+  // --- Documents d'équipe ---
+  {
+    title: "Règles d'hygiène en cuisine",
+    content:
+      "# Hygiène\n\n- Lavage des mains avant chaque service.\n- Chaîne du froid : produits frais sous 4 °C.\n- Nettoyage des plans de travail entre deux préparations.",
+    tags: ["hygiene"],
+  },
+  {
+    title: "Contacts des bénévoles",
+    content:
+      "# Contacts\n\n- ghalb : coordinateur cuisine.\n- qaldek : logistique et matériel.\n- Urgences : 112.",
+    tags: ["contacts"],
+  },
+  {
+    title: "Consignes d'utilisation de la démo",
+    content:
+      "Données générées par `bun run seed:demo` dans l'équipe Demo-0000.\n\nRelancer le script rafraîchit les dates relatives à aujourd'hui ; `bun run seed:demo:clean` supprime tout.",
+    tags: ["equipe"],
+  },
+
+  // --- Documents d'événement : tags reliant aux pages event ---
+  {
+    title: "Bilan des menus servis",
+    content:
+      "Deux services, 200 couverts au total. Les desserts sont partis en premier : prévoir 20 % de plus la prochaine fois.",
+    tags: ["recette"],
+    eventKey: "past",
+  },
+  {
+    title: "Achats livrés et écarts de prix",
+    content:
+      "Tout a été livré sauf deux rouleaux de sacs poubelle, achetés en dépannage 0,70 € plus cher.",
+    tags: ["produit"],
+    eventKey: "past",
+  },
+  {
+    title: "Retour du matériel prêté",
+    content:
+      "Matériel rendu propre et complet, sauf 2 assiettes perdues et 3 cassées (constatées au retour).",
+    tags: ["materiel"],
+    eventKey: "past",
+  },
+  {
+    title: "Repas du jour : préparation",
+    content:
+      "120 couverts midi. Mise en place à partir de 9 h, service à 12 h.",
+    tags: ["recette"],
+    eventKey: "current",
+  },
+  {
+    title: "Courses en cours",
+    content:
+      "Éponges en attente de livraison, bois de chauffage commandé. Sel fin réceptionné ce matin.",
+    tags: ["produit"],
+    eventKey: "current",
+  },
+  {
+    title: "Tâches du jour",
+    content:
+      "- [ ] Sortir la vaisselle du stock\n- [ ] Vérifier les bouteilles de gaz\n- [ ] Ranger le local technique",
+    tags: ["tache"],
+    eventKey: "current",
+  },
+  {
+    title: "Planning des menus",
+    content:
+      "Trois services du J+10 au J+12 : entrée + deux plats le premier soir, puis plat + dessert.",
+    tags: ["recette"],
+    eventKey: "upcoming",
+  },
+  {
+    title: "Matériel à réserver",
+    content:
+      "Cuisinières, bouteilles de gaz et bidons grand format à réserver auprès de la salle des fêtes.",
+    tags: ["materiel"],
+    eventKey: "upcoming",
+  },
+];
+
+// =============================================================================
+// MATÉRIEL EVENT ET TÂCHES — événements en cours et à venir
+// =============================================================================
+
+export interface EventMaterielFixture {
+  name: string;
+  quantity: number;
+  /** Mêmes 8 valeurs que `EventMaterielTypeOptions` (pb-generated). */
+  type: CatalogType;
+  /** Allocation fournie : absent = besoin non couvert (header `to_find` seul). */
+  provided?: {
+    quantity: number;
+    who: ResponsibleKey;
+    where: string;
+    status?: "confirmed" | "to_check";
+  };
+}
+
+/**
+ * Matériel nécessaire par événement : couverts, ustensiles, gastro, four,
+ * hygiène. Un header `to_find` porte le besoin ; l'allocation (même nom,
+ * `groupId` du header) porte ce qui est fourni et par qui.
+ */
+export const EVENT_MATERIEL_FIXTURES: Record<
+  "current" | "upcoming",
+  EventMaterielFixture[]
+> = {
+  current: [
+    // Couverts
+    {
+      name: "Assiettes plates",
+      quantity: 150,
+      type: "dish",
+      provided: { quantity: 150, who: "ghalb", where: "Cuisine" },
+    },
+    {
+      name: "Assiettes à dessert",
+      quantity: 120,
+      type: "dish",
+      provided: { quantity: 120, who: "ghalb", where: "Cuisine" },
+    },
+    {
+      name: "Fourchettes",
+      quantity: 150,
+      type: "dish",
+      provided: { quantity: 150, who: "ghalb", where: "Cuisine" },
+    },
+    {
+      name: "Couteaux",
+      quantity: 150,
+      type: "dish",
+      provided: {
+        quantity: 120,
+        who: "ghalb",
+        where: "Cuisine",
+        status: "to_check",
+      },
+    },
+    { name: "Cuillères", quantity: 150, type: "dish" },
+    {
+      name: "Verres",
+      quantity: 200,
+      type: "dish",
+      provided: { quantity: 200, who: "qaldek", where: "Stock" },
+    },
+    // Ustensiles
+    {
+      name: "Casseroles",
+      quantity: 6,
+      type: "cooking",
+      provided: { quantity: 6, who: "ghalb", where: "Cuisine" },
+    },
+    {
+      name: "Poêles",
+      quantity: 4,
+      type: "cooking",
+      provided: {
+        quantity: 3,
+        who: "ghalb",
+        where: "Cuisine",
+        status: "to_check",
+      },
+    },
+    {
+      name: "Marmites",
+      quantity: 2,
+      type: "cooking",
+      provided: { quantity: 2, who: "qaldek", where: "Cuisine" },
+    },
+    {
+      name: "Louches",
+      quantity: 4,
+      type: "manual",
+      provided: { quantity: 4, who: "ghalb", where: "Cuisine" },
+    },
+    { name: "Planches à découper", quantity: 6, type: "manual" },
+    {
+      name: "Couteaux de cuisine",
+      quantity: 4,
+      type: "tools",
+      provided: { quantity: 4, who: "ghalb", where: "Atelier" },
+    },
+    // Gastro
+    {
+      name: "Bacs gastronormes",
+      quantity: 12,
+      type: "other",
+      provided: { quantity: 12, who: "qaldek", where: "Local technique" },
+    },
+    {
+      name: "Chambre chaude",
+      quantity: 1,
+      type: "electronic",
+      provided: { quantity: 1, who: "qaldek", where: "Cuisine" },
+    },
+    { name: "Thermomètres à sonde", quantity: 2, type: "electronic" },
+    // Four
+    {
+      name: "Four à convection",
+      quantity: 2,
+      type: "cooking",
+      provided: { quantity: 2, who: "ghalb", where: "Cuisine" },
+    },
+    // Hygiène
+    {
+      name: "Torchons",
+      quantity: 30,
+      type: "hygiene",
+      provided: { quantity: 30, who: "ghalb", where: "Cuisine" },
+    },
+    {
+      name: "Gants",
+      quantity: 2,
+      type: "hygiene",
+      provided: { quantity: 2, who: "qaldek", where: "Stock" },
+    },
+  ],
+  upcoming: [
+    // Couverts
+    {
+      name: "Assiettes plates",
+      quantity: 300,
+      type: "dish",
+      provided: {
+        quantity: 150,
+        who: "qaldek",
+        where: "Salle des fêtes",
+        status: "to_check",
+      },
+    },
+    { name: "Assiettes creuses", quantity: 150, type: "dish" },
+    { name: "Fourchettes", quantity: 300, type: "dish" },
+    { name: "Couteaux", quantity: 300, type: "dish" },
+    { name: "Cuillères", quantity: 300, type: "dish" },
+    {
+      name: "Verres",
+      quantity: 400,
+      type: "dish",
+      provided: {
+        quantity: 200,
+        who: "qaldek",
+        where: "Salle des fêtes",
+        status: "to_check",
+      },
+    },
+    // Ustensiles
+    {
+      name: "Marmites",
+      quantity: 4,
+      type: "cooking",
+      provided: {
+        quantity: 2,
+        who: "ghalb",
+        where: "Cuisine",
+        status: "to_check",
+      },
+    },
+    { name: "Casseroles", quantity: 8, type: "cooking" },
+    { name: "Poêles", quantity: 6, type: "cooking" },
+    { name: "Louches", quantity: 6, type: "manual" },
+    { name: "Planches à découper", quantity: 10, type: "manual" },
+    // Gastro
+    {
+      name: "Bacs gastronormes",
+      quantity: 24,
+      type: "other",
+      provided: {
+        quantity: 12,
+        who: "qaldek",
+        where: "Local technique",
+        status: "to_check",
+      },
+    },
+    { name: "Chambre chaude", quantity: 2, type: "electronic" },
+    { name: "Thermoplongeurs", quantity: 2, type: "electronic" },
+    // Four
+    { name: "Four à convection", quantity: 3, type: "cooking" },
+    // Hygiène
+    { name: "Torchons", quantity: 60, type: "hygiene" },
+    { name: "Gants", quantity: 4, type: "hygiene" },
+  ],
+};
+
+export type TodoTaskOn = "beforeEvent" | "onEvent" | "afterEvent";
+export type TodoStatus =
+  "todo" | "done" | "waiting" | "canceled" | "inprogress";
+export type TodoPriority = "low" | "medium" | "high";
+
+export interface TodoFixture {
+  task: string;
+  taskOn: TodoTaskOn;
+  description?: string;
+  priority?: TodoPriority;
+  status?: TodoStatus;
+  requiredPeopleNb?: number;
+  /** Offset en jours pour l'échéance (`dueDate`), relatif à J. */
+  dueOffset?: number;
+  assignedTo?: ResponsibleKey[];
+}
+
+/**
+ * Listes prédéfinies de l'app (onglet « Listes prédéfinies » du modal de
+ * tâche) : copie de EventTodoModal.svelte, que le seed ne peut pas importer
+ * (constante locale au composant). La liste complète fait 12 tâches.
+ */
+export const PREDEFINED_TODO_TASKS: Record<TodoTaskOn, readonly string[]> = {
+  beforeEvent: [
+    "Gestion de l'approvisionnement / courses",
+    "Choix des recettes/menus",
+    "Coordination",
+    "Communication (mail, texto, affiches)",
+    "Gestion matos",
+  ],
+  onEvent: [
+    "Préparations des recettes",
+    "Service",
+    "Rangement",
+    "Vaisselle",
+    "Gestion des restes",
+  ],
+  afterEvent: ["Retour matos", "Démontage cuisine"],
+};
+
+const DUE_OFFSET_BY_TASK_ON: Record<TodoTaskOn, number> = {
+  beforeEvent: 5,
+  onEvent: 10,
+  afterEvent: 16,
+};
+
+/** La liste prédéfinie complète, prête à semer sur l'événement à venir. */
+function buildUpcomingTodos(): TodoFixture[] {
+  return (Object.keys(PREDEFINED_TODO_TASKS) as TodoTaskOn[]).flatMap(
+    (taskOn) =>
+      PREDEFINED_TODO_TASKS[taskOn].map((task, index) => ({
+        task,
+        taskOn,
+        status: "todo" as TodoStatus,
+        priority: taskOn === "beforeEvent" ? "high" : "medium",
+        dueOffset: DUE_OFFSET_BY_TASK_ON[taskOn] + index,
+        requiredPeopleNb: taskOn === "onEvent" ? 2 : 1,
+      })),
+  );
+}
+
+export const TODO_FIXTURES: Record<"current" | "upcoming", TodoFixture[]> = {
+  current: [
+    {
+      task: "Gestion de l'approvisionnement / courses",
+      taskOn: "beforeEvent",
+      status: "done",
+      priority: "high",
+      dueOffset: -3,
+      assignedTo: ["qaldek"],
+      requiredPeopleNb: 2,
+    },
+    {
+      task: "Choix des recettes/menus",
+      taskOn: "beforeEvent",
+      status: "done",
+      priority: "medium",
+      dueOffset: -5,
+      assignedTo: ["ghalb"],
+    },
+    {
+      task: "Coordination",
+      taskOn: "beforeEvent",
+      status: "inprogress",
+      priority: "high",
+      dueOffset: 0,
+      assignedTo: ["ghalb"],
+      requiredPeopleNb: 2,
+    },
+    {
+      task: "Communication (mail, texto, affiches)",
+      taskOn: "beforeEvent",
+      status: "done",
+      priority: "low",
+      dueOffset: -4,
+    },
+    {
+      task: "Préparations des recettes",
+      taskOn: "onEvent",
+      status: "inprogress",
+      priority: "high",
+      dueOffset: 0,
+      assignedTo: ["ghalb", "qaldek"],
+      requiredPeopleNb: 3,
+      description: "Mise en place du service du midi",
+    },
+    {
+      task: "Service",
+      taskOn: "onEvent",
+      status: "todo",
+      priority: "medium",
+      dueOffset: 0,
+      requiredPeopleNb: 2,
+    },
+    {
+      task: "Vaisselle",
+      taskOn: "onEvent",
+      status: "waiting",
+      priority: "low",
+      dueOffset: 1,
+    },
+    {
+      task: "Gestion des restes",
+      taskOn: "onEvent",
+      status: "todo",
+      priority: "medium",
+      dueOffset: 1,
+      assignedTo: ["qaldek"],
+    },
+  ],
+  upcoming: buildUpcomingTodos(),
+};

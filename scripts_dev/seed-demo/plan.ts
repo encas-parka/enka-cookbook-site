@@ -9,12 +9,15 @@
 import {
   EVENT_PREFIX,
   RESPONSIBLE_KEYS,
+  type DocumentFixture,
+  type EventMaterielFixture,
   type EventScenario,
   type LoanScenario,
   type MaterialSpec,
   type ProductFixture,
   type RecipeTypeR,
   type ResponsibleKey,
+  type TodoFixture,
 } from "./config.ts";
 
 // =============================================================================
@@ -426,6 +429,131 @@ export function buildLoanPayloads(
       },
     };
   });
+}
+
+// =============================================================================
+// DOCUMENTS (teamdocs)
+// =============================================================================
+
+/**
+ * Payloads `teamdocs` : un document d'équipe porte `teamId`, un document
+ * d'événement porte `eventId` (jamais les deux), comme les deux chemins de
+ * création de l'app. Le statut `doc` et les tags sont communs.
+ */
+export function buildTeamdocPayloads(
+  fixtures: DocumentFixture[],
+  teamId: string,
+  eventsByKey: Map<string, EventRecordLike>,
+): Array<{ fixture: DocumentFixture; payload: Record<string, unknown> }> {
+  return fixtures.map((fixture) => {
+    const base = {
+      title: fixture.title,
+      content: fixture.content,
+      status: "doc",
+      tags: fixture.tags,
+    };
+
+    if (!fixture.eventKey) {
+      return { fixture, payload: { ...base, teamId } };
+    }
+
+    const event = eventsByKey.get(fixture.eventKey);
+    if (!event) {
+      throw new Error(
+        `Événement inconnu dans le document « ${fixture.title} » : ${fixture.eventKey}`,
+      );
+    }
+    return { fixture, payload: { ...base, eventId: event.id } };
+  });
+}
+
+// =============================================================================
+// MATÉRIEL EVENT (header + allocation) ET TÂCHES
+// =============================================================================
+
+/** Besoin : header sans `groupId`, statut `to_find`, aucune allocation. */
+export function buildEventMaterielHeaderPayload(
+  fixture: EventMaterielFixture,
+  eventId: string,
+  createdBy: string,
+): Record<string, unknown> {
+  return {
+    eventId,
+    name: fixture.name,
+    quantity: fixture.quantity,
+    type: fixture.type,
+    status: "to_find",
+    groupId: null,
+    specs: null,
+    deleted: false,
+    who: null,
+    where: null,
+    sourceMaterielId: null,
+    loanId: null,
+    notes: null,
+    createdBy,
+    fromTeamName: null,
+  };
+}
+
+/**
+ * Apport rattaché au header. Invariant du store : une allocation (avec
+ * `groupId`) n'est jamais `to_find`. `null` quand le besoin n'est pas couvert.
+ */
+export function buildEventMaterielAllocationPayload(
+  fixture: EventMaterielFixture,
+  eventId: string,
+  headerId: string,
+  users: UsersByKey,
+  createdBy: string,
+): Record<string, unknown> | null {
+  const provided = fixture.provided;
+  if (!provided) return null;
+
+  return {
+    eventId,
+    name: fixture.name,
+    quantity: provided.quantity,
+    type: fixture.type,
+    status: provided.status ?? "confirmed",
+    groupId: headerId,
+    specs: null,
+    deleted: false,
+    who: users[provided.who].name,
+    where: provided.where,
+    sourceMaterielId: null,
+    loanId: null,
+    notes: null,
+    createdBy,
+    fromTeamName: null,
+  };
+}
+
+/** Payloads `event_todos` : même mapping que le store (`toPbPayload`). */
+export function buildTodoPayloads(
+  fixtures: TodoFixture[],
+  eventId: string,
+  users: UsersByKey,
+  today: Date,
+): Array<{ fixture: TodoFixture; payload: Record<string, unknown> }> {
+  return fixtures.map((fixture) => ({
+    fixture,
+    payload: {
+      eventId,
+      task: fixture.task,
+      taskDescription: fixture.description ?? "",
+      dueDate:
+        fixture.dueOffset !== undefined
+          ? dayFrom(today, fixture.dueOffset)
+          : null,
+      priority: fixture.priority ?? "medium",
+      status: fixture.status ?? "todo",
+      taskOn: fixture.taskOn,
+      requiredPeopleNb: fixture.requiredPeopleNb ?? 1,
+      assignedTo: (fixture.assignedTo ?? []).map((key) => users[key].id),
+      locked: false,
+    },
+  }));
 }
 
 // =============================================================================

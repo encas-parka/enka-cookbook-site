@@ -17,6 +17,8 @@
 import { join } from "path";
 import {
   DEV_EMAIL_ENV,
+  DOCUMENT_FIXTURES,
+  EVENT_MATERIEL_FIXTURES,
   EVENT_PREFIX,
   EVENT_SCENARIOS,
   LOAN_SCENARIOS,
@@ -25,10 +27,13 @@ import {
   TEAM_DESCRIPTION,
   TEAM_MARKER,
   TEAM_NAME,
+  TODO_FIXTURES,
   buildMaterialSpecs,
   type ResponsibleKey,
 } from "./config.ts";
 import {
+  buildEventMaterielAllocationPayload,
+  buildEventMaterielHeaderPayload,
   buildEventPayloads,
   buildLoanPayloads,
   buildMaterialPayloads,
@@ -36,6 +41,8 @@ import {
   buildProjectionHeaderPayload,
   buildProjectionSourcedPayload,
   buildPurchasePayloads,
+  buildTeamdocPayloads,
+  buildTodoPayloads,
   isDemoEvent,
   localDay,
   selectRecipesForEvents,
@@ -99,6 +106,9 @@ interface SeedResult {
   purchaseCount: number;
   loanCount: number;
   projectionCount: number;
+  eventMaterielCount: number;
+  todoCount: number;
+  documentCount: number;
   selectedTitles: string[];
   missingTypes: string[];
 }
@@ -196,6 +206,9 @@ function printSummary(
   console.log(`   Achats      : ${result.purchaseCount}`);
   console.log(`   Prêts       : ${result.loanCount}`);
   console.log(`   Projections : ${result.projectionCount}`);
+  console.log(`   Matériel ev : ${result.eventMaterielCount}`);
+  console.log(`   Tâches      : ${result.todoCount}`);
+  console.log(`   Documents   : ${result.documentCount}`);
   console.log(`   Recettes    : ${result.selectedTitles.length}`);
   if (result.missingTypes.length > 0) {
     console.log(`   Types absents (repli) : ${result.missingTypes.join(", ")}`);
@@ -475,6 +488,62 @@ async function createSeed(
     `   Prêts : ${loanPlans.length} (projections event_materiel : ${projectionCount})`,
   );
 
+  // --- Matériel event et tâches (événements en cours et à venir) ---
+  let eventMaterielCount = 0;
+  let todoCount = 0;
+  for (const eventKey of ["current", "upcoming"] as const) {
+    const event = eventsByKey.get(eventKey);
+    if (!event) continue;
+
+    let materielRows = 0;
+    for (const fixture of EVENT_MATERIEL_FIXTURES[eventKey]) {
+      const header = await pb.create<{ id: string }>(
+        "event_materiel",
+        buildEventMaterielHeaderPayload(fixture, event.id, users.ghalb.id),
+      );
+      materielRows++;
+
+      const allocation = buildEventMaterielAllocationPayload(
+        fixture,
+        event.id,
+        header.id,
+        users,
+        users.ghalb.id,
+      );
+      if (allocation) {
+        await pb.create("event_materiel", allocation);
+        materielRows++;
+      }
+    }
+    eventMaterielCount += materielRows;
+
+    const todoPlans = buildTodoPayloads(
+      TODO_FIXTURES[eventKey],
+      event.id,
+      users,
+      today,
+    );
+    for (const { payload } of todoPlans) {
+      await pb.create("event_todos", payload);
+    }
+    todoCount += todoPlans.length;
+
+    console.log(
+      `   ${eventKey} : ${materielRows} lignes event_materiel, ${todoPlans.length} tâches`,
+    );
+  }
+
+  // --- Documents d'équipe et d'événement (teamdocs) ---
+  const documentPlans = buildTeamdocPayloads(
+    DOCUMENT_FIXTURES,
+    team.id,
+    eventsByKey,
+  );
+  for (const { payload } of documentPlans) {
+    await pb.create("teamdocs", payload);
+  }
+  console.log(`   Documents : ${documentPlans.length}`);
+
   return {
     team,
     materialCount: materialPlans.length,
@@ -484,6 +553,9 @@ async function createSeed(
     purchaseCount,
     loanCount: loanPlans.length,
     projectionCount,
+    eventMaterielCount,
+    todoCount,
+    documentCount: documentPlans.length,
     selectedTitles: selection.selectedTitles,
     missingTypes: selection.missingTypes,
   };

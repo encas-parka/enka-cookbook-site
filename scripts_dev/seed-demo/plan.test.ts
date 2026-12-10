@@ -1,12 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import {
+  DOCUMENT_FIXTURES,
+  EVENT_MATERIEL_FIXTURES,
   EVENT_PREFIX,
   EVENT_SCENARIOS,
   LOAN_SCENARIOS,
+  PREDEFINED_TODO_TASKS,
   PRODUCT_FIXTURES,
+  TODO_FIXTURES,
   buildMaterialSpecs,
 } from "./config.ts";
 import {
+  buildEventMaterielAllocationPayload,
+  buildEventMaterielHeaderPayload,
   buildEventPayloads,
   buildLoanPayloads,
   buildMaterialPayloads,
@@ -14,6 +20,8 @@ import {
   buildProjectionHeaderPayload,
   buildProjectionSourcedPayload,
   buildPurchasePayloads,
+  buildTeamdocPayloads,
+  buildTodoPayloads,
   dayFrom,
   isDemoEvent,
   isoAt,
@@ -162,6 +170,34 @@ describe("événements", () => {
       expect(meals).toHaveLength(scenario.meals.length);
       expect(meals.every((meal) => meal.recipes.length > 0)).toBe(true);
     }
+  });
+
+  test("l'événement à venir dure 6 jours, midi et soir chaque jour, petit-déjeuner certains matins", () => {
+    const upcoming = EVENT_SCENARIOS.find(
+      (scenario) => scenario.key === "upcoming",
+    )!;
+    const days = upcoming.endOffset - upcoming.startOffset + 1;
+    expect(days).toBe(6);
+
+    for (
+      let offset = upcoming.startOffset;
+      offset <= upcoming.endOffset;
+      offset++
+    ) {
+      const hours = upcoming.meals
+        .filter((meal) => meal.offset === offset)
+        .map((meal) => meal.hour);
+      expect(hours).toContain(12);
+      expect(hours).toContain(20);
+    }
+
+    const mornings = upcoming.meals.filter((meal) => meal.hour === 8);
+    expect(mornings.length).toBeGreaterThan(0);
+    expect(mornings.length).toBeLessThan(days);
+    // Un matin ne précède jamais l'ouverture (dateStart à midi).
+    expect(mornings.every((meal) => meal.offset > upcoming.startOffset)).toBe(
+      true,
+    );
   });
 });
 
@@ -316,6 +352,157 @@ describe("projections event_materiel", () => {
     expect(sourced.groupId).toBe("header-1");
     expect(sourced.sourceMaterielId).toBe("mat-1");
     expect(sourced.fromTeamName).toBe("Demo-0000");
+  });
+});
+
+describe("documents", () => {
+  const eventsByKey = new Map([
+    ["past", { id: "ev-past", name: "Passé" }],
+    ["current", { id: "ev-current", name: "En cours" }],
+    ["upcoming", { id: "ev-upcoming", name: "À venir" }],
+  ]);
+  const docs = buildTeamdocPayloads(DOCUMENT_FIXTURES, "team-1", eventsByKey);
+
+  test("chaque document est soit d'équipe, soit d'événement, jamais les deux", () => {
+    expect(docs).toHaveLength(DOCUMENT_FIXTURES.length);
+    for (const { fixture, payload } of docs) {
+      expect(payload.status).toBe("doc");
+      expect(payload.tags).toEqual(fixture.tags);
+      if (fixture.eventKey) {
+        expect(payload.eventId).toBe(`ev-${fixture.eventKey}`);
+        expect(payload.teamId).toBeUndefined();
+      } else {
+        expect(payload.teamId).toBe("team-1");
+        expect(payload.eventId).toBeUndefined();
+      }
+    }
+  });
+
+  test("les quatre tags des pages event sont couverts", () => {
+    const eventTags = new Set(
+      docs
+        .filter(({ fixture }) => fixture.eventKey)
+        .flatMap(({ fixture }) => fixture.tags),
+    );
+    expect(eventTags).toEqual(
+      new Set(["produit", "recette", "tache", "materiel"]),
+    );
+  });
+
+  test("chaque événement reçoit au moins un document", () => {
+    for (const key of ["past", "current", "upcoming"] as const) {
+      expect(docs.some(({ fixture }) => fixture.eventKey === key)).toBe(true);
+    }
+  });
+
+  test("un événement inconnu lève", () => {
+    expect(() =>
+      buildTeamdocPayloads(
+        [
+          {
+            title: "Doc orphelin",
+            content: "",
+            tags: [],
+            eventKey: "past",
+          },
+        ],
+        "team-1",
+        new Map(),
+      ),
+    ).toThrow(/Événement inconnu/);
+  });
+});
+
+describe("matériel event", () => {
+  const fixtures = EVENT_MATERIEL_FIXTURES.current;
+
+  test("les deux événements ont couverts, ustensiles, gastro et four", () => {
+    for (const key of ["current", "upcoming"] as const) {
+      const names = EVENT_MATERIEL_FIXTURES[key].map((f) =>
+        f.name.toLowerCase(),
+      );
+      expect(names.some((n) => n.includes("assiettes"))).toBe(true);
+      expect(
+        names.some((n) => n.includes("casseroles") || n.includes("marmites")),
+      ).toBe(true);
+      expect(
+        names.some(
+          (n) => n.includes("gastronormes") || n.includes("chambre chaude"),
+        ),
+      ).toBe(true);
+      expect(names.some((n) => n.includes("four"))).toBe(true);
+    }
+  });
+
+  test("header to_find sans groupId ; allocation groupée jamais to_find", () => {
+    expect(fixtures.some((f) => f.provided)).toBe(true);
+    expect(fixtures.some((f) => !f.provided)).toBe(true);
+
+    for (const fixture of fixtures) {
+      const header = buildEventMaterielHeaderPayload(
+        fixture,
+        "ev-current",
+        "user-ghalb",
+      );
+      expect(header.eventId).toBe("ev-current");
+      expect(header.status).toBe("to_find");
+      expect(header.groupId).toBeNull();
+
+      const allocation = buildEventMaterielAllocationPayload(
+        fixture,
+        "ev-current",
+        "header-1",
+        USERS,
+        "user-ghalb",
+      );
+      if (!fixture.provided) {
+        expect(allocation).toBeNull();
+        continue;
+      }
+      expect(allocation!.groupId).toBe("header-1");
+      expect(allocation!.status).not.toBe("to_find");
+      expect(allocation!.who).toBe(USERS[fixture.provided.who].name);
+    }
+  });
+});
+
+describe("tâches", () => {
+  test("l'événement à venir reçoit la liste prédéfinie complète", () => {
+    const expected = Object.values(PREDEFINED_TODO_TASKS).flat();
+    const actual = TODO_FIXTURES.upcoming.map((todo) => todo.task);
+    expect(TODO_FIXTURES.upcoming).toHaveLength(12);
+    expect(actual.sort()).toEqual([...expected].sort());
+  });
+
+  test("payload : mapping PB (task, taskOn, dueDate relative, assignés)", () => {
+    const plans = buildTodoPayloads(
+      TODO_FIXTURES.current,
+      "ev-current",
+      USERS,
+      TODAY,
+    );
+    expect(plans).toHaveLength(TODO_FIXTURES.current.length);
+
+    for (const { fixture, payload } of plans) {
+      expect(payload.eventId).toBe("ev-current");
+      expect(payload.task).toBe(fixture.task);
+      expect(payload.taskOn).toBe(fixture.taskOn);
+      expect(payload.status).toBe(fixture.status ?? "todo");
+      expect(payload.locked).toBe(false);
+      if (fixture.dueOffset !== undefined) {
+        expect(payload.dueDate).toBe(dayFrom(TODAY, fixture.dueOffset));
+      }
+      expect(payload.assignedTo).toEqual(
+        (fixture.assignedTo ?? []).map((key) => USERS[key].id),
+      );
+    }
+  });
+
+  test("l'événement en cours couvre des statuts variés", () => {
+    const statuses = new Set(
+      TODO_FIXTURES.current.map((todo) => todo.status ?? "todo"),
+    );
+    expect(statuses.size).toBeGreaterThanOrEqual(3);
   });
 });
 

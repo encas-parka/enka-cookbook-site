@@ -196,7 +196,6 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     expect(isMandateCurrent(mandate)).toBe(true);
     expect(purge).not.toHaveBeenCalled();
     expect(notice).not.toHaveBeenCalled();
-    expect(globalState.sessionConflict.isOpen).toBe(false);
     expect(await db.events.count()).toBe(1);
     expect(globalState.user?.id).toBe(authMock.USER_A.id);
     purge.mockRestore();
@@ -225,8 +224,7 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     expect(isMandateCurrent(mandate)).toBe(false);
     expect(globalState.user?.id).toBe(authMock.USER_B.id);
     expect(await db.events.get(EV_A)).toBeUndefined();
-    // Aucun gel, aucune modale impérative : un avis non bloquant suffit.
-    expect(globalState.sessionConflict.isOpen).toBe(false);
+    // Adoption automatique : un avis non bloquant suffit.
     expect(notice).toHaveBeenCalledWith(
       expect.stringContaining("Compte changé dans un autre onglet"),
     );
@@ -239,7 +237,6 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     dispatchAuthStorage("{pas du json");
     await waitForTick(2);
 
-    expect(globalState.sessionConflict.isOpen).toBe(false);
     expect(globalState.user?.id).toBe(authMock.USER_A.id);
     expect(notice).not.toHaveBeenCalled();
   });
@@ -256,7 +253,6 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     );
 
     expect(globalState.user).toBeNull();
-    expect(globalState.sessionConflict.isOpen).toBe(false);
     // Le cache privé de l'identité sortante est purgé, comme un logout local.
     expect(await db.events.count()).toBe(0);
     expect(notice).not.toHaveBeenCalled();

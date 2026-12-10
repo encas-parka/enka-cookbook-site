@@ -52,7 +52,6 @@ const appStateMock = vi.hoisted(() => ({
     cutover: false,
     expired: false,
   },
-  sessionConflict: { isOpen: false, externalEmail: null },
   initializeAuth: vi.fn(async () => {}),
   initializeScrollDirection: vi.fn(),
   loadLocalCache: vi.fn(async () => {}),

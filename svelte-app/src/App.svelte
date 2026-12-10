@@ -160,17 +160,6 @@
     navigateTo("/");
   }
 
-  /**
-   * Conflit d'identité inter-onglets : « Se déconnecter » quitte le profil
-   * (le profil navigateur porte déjà l'identité externe, le logout l'efface
-   * aussi pour l'autre onglet). « Recharger » est géré par le modal lui-même.
-   */
-  async function handleIdentityConflictLogout() {
-    globalState.sessionConflict.isOpen = false;
-    await globalState.logout();
-    navigateTo("/");
-  }
-
   async function handleLoginSuccess() {
     const origin = route.pathname;
     globalState.authModal.isOpen = false;
@@ -237,15 +226,6 @@
 
 {#await import("./lib/components/ui/StatusBar.svelte") then { default: StatusBar }}
   <StatusBar />
-{/await}
-
-{#await import("./lib/components/IdentityConflictModal.svelte") then { default: IdentityConflictModal }}
-  <IdentityConflictModal
-    bind:isOpen={globalState.sessionConflict.isOpen}
-    externalEmail={globalState.sessionConflict.externalEmail}
-    onReload={() => window.location.reload()}
-    onLogout={handleIdentityConflictLogout}
-  />
 {/await}
 
 {#await import("./lib/components/AuthModal.svelte") then { default: AuthModal }}

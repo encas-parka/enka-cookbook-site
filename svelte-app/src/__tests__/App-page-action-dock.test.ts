@@ -72,7 +72,6 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
       prefillEmail: null,
       pendingPath: null,
     },
-    sessionConflict: { isOpen: false, externalEmail: null },
     initializeAuth: vi.fn(async () => {}),
     initializeScrollDirection: vi.fn(),
     loadLocalCache: vi.fn(async () => {}),

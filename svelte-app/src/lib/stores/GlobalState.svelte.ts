@@ -728,8 +728,6 @@ class GlobalState {
    * laisser un compte connecté.
    */
   async logout(): Promise<void> {
-    this.sessionConflict.isOpen = false;
-    this.sessionConflict.externalEmail = null;
     this.#endingSession = true;
     let purgeFailed = true;
     try {
@@ -866,17 +864,6 @@ class GlobalState {
     // Le nom vient de l'identité publiée ; visiteur (ou nom vide) → chaîne vide.
     return this.#user?.name ?? "";
   }
-
-  /**
-   * Ancien état de modale impérative, conservé pour les composants qui le
-   * lisent. L'adoption inter-onglets est désormais automatique (vue dérivée du
-   * record, avis non bloquant) : `isOpen` reste à false, aucun gel ni choix
-   * bloquant n'est demandé à la personne.
-   */
-  sessionConflict = $state({
-    isOpen: false,
-    externalEmail: null as string | null,
-  });
 
   authModal = $state({
     isOpen: false,

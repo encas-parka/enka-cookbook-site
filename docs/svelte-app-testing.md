@@ -27,8 +27,12 @@ Maintenance: mettre à jour quand un harnais, un gate ou un piège mesuré chang
 
 La complète est longue, et son coût croît avec le nombre de fichiers de
 test : l'exécution des tests n'en représente qu'une petite part, le coût
-fixe par fichier domine (import/transform, environnement jsdom, registre
-neuf par fichier sous isolation). Le choix se fait donc au **rayon d'impact**.
+fixe par fichier domine (import/transform, environnement happy-dom,
+registre neuf par fichier sous isolation). Mesure comparative du 10-12
+(2758 tests) : la phase environnement passe de ~19 % (jsdom) à ~10 %
+(happy-dom), mais import+transform restent ~75 % dans les deux cas — le
+gain wall-clock constaté est de l'ordre de 15 % sur la complète, pas un
+facteur 2. Le choix se fait donc au **rayon d'impact**.
 Commandes depuis `svelte-app/`.
 
 | Changement | Commande |
@@ -47,10 +51,18 @@ consommation dynamique ?), pas un feu vert : appliquer le fallback de la
 zone. `vitest --changed` (sans argument) cible le diff non indexé quand git
 est disponible.
 
+**Ordre d'exécution** : quand la complète est le déclencheur retenu
+(harnais/config/dépendances, ou atterrissage accepté par l'utilisateur),
+elle se joue directement — son périmètre inclut les suites ciblées et le
+résultat de `related`, les relancer avant est du temps perdu. `related`
+sert en itération, quand la complète n'est pas retenue. `check:app` reste
+toujours requis : la suite ne type pas les `.svelte`.
+
 ## Harnais
 
 - `resolve.conditions: ["browser"]` dans `vitest.config.ts` **obligatoire**
-  (réactivité Svelte 5 en test) ; `@vitest-environment jsdom` par docblock.
+  (réactivité Svelte 5 en test) ; `@vitest-environment happy-dom` par docblock
+  (les fichiers sans docblock restent en environnement `node`).
 - **Faux SDK PocketBase** : `src/lib/stores/__tests__/harness/stub-pb.ts` —
   dates `YYYY-MM-DD HH:mm:ss.SSSZ`, évaluation lexicale du delta. Son contrat
   est épinglé par `harness/stub-pb.test.ts` :
@@ -67,15 +79,26 @@ est disponible.
   - Limites (réseau, cycle de vie SSE/`pb.realtime`, règles API,
     `fields`/`expand`) listées en tête du stub ; l'instance est atteignable
     depuis tout test via `currentFakePb()`.
-- **Stubs jsdom** (`src/lib/stores/__tests__/harness/setup.ts`) : `matchMedia`,
+- **Stubs d'environnement**
+  (`src/lib/stores/__tests__/harness/setup.ts`) : `matchMedia`,
   `scrollIntoView`, `IntersectionObserver` (sv-router), `getAnimations` —
   Svelte l'appelle pour `animate:flip` dès qu'une liste à clés est réordonnée
   ou raccourcie — et `Element.prototype.animate`, appelé par `transition:`
-  (ex. `fade` au montage d'une page). Piège : Svelte 5 assigne
+  (ex. `fade` au montage d'une page). Ils sont installés **inconditionnellement** :
+  happy-dom implémente ces APIs partiellement, et une installation « si absent »
+  laisserait ces implémentations décider à la place des stubs (matchMedia réel
+  → `isDesktop` de GlobalState inversé partout ; WAAPI réel → outros calées
+  sur ses timers au lieu de la microtâche). Piège : Svelte 5 assigne
   `animation.onfinish` (jamais `.finished`) et ne retire le nœud qu'au
   déclenchement par l'UA ; le stub déclenche donc `onfinish` en microtâche
   suivante — les outros s'achèvent après `flushSync` + `waitForTick(2)`, et
-  aucune animation n'est mesurable en jsdom.
+  aucune animation n'est mesurable dans l'environnement simulé. Même fichier :
+  `confirm`/`alert`/`prompt` absents de happy-dom (sans eux,
+  `vi.spyOn(window, "confirm")` échoue), et raccord `:checked` — le moteur de
+  sélecteurs de happy-dom ne fait pas correspondre `:checked` à une
+  `<option selected>` alors que Svelte 5 relit un `<select>` lié via
+  `querySelector(':checked')` à chaque `change` : le setup intercepte ce seul
+  cas sur `HTMLSelectElement`.
 - **Stub toast partagé** : `vi.mock("$lib/services/toast.service.svelte", …)`
   avec la factory `mockToastService()` de `$lib/test/toast-stub` (import
   dynamique — hoisting) ; mêmes instances via `toastStub` pour les assertions,
@@ -209,7 +232,7 @@ pas pour la présentation pure.
   pour un changement de wording.
 - **Périmètre et alternatives** — la couche reste limitée aux contrats de
   données : couvrir tous les composants coûte cher à maintenir et donne une
-  fausse confiance (jsdom ne rend ni CSS ni layout). Le click-through manuel
+  fausse confiance (l'environnement simulé ne rend ni CSS ni layout). Le click-through manuel
   garde la cohérence visuelle, les décisions produit et un parcours condensé par
   lot. Un E2E navigateur (Playwright) couvrirait les parcours, au prix de
   binaires, de flakiness et de CI : à réévaluer seulement si la passe manuelle
@@ -246,6 +269,11 @@ pas pour la présentation pure.
 
 ## Pièges mesurés
 
+- **Spy sur `Storage.prototype` inefficace sous happy-dom** : les méthodes sont
+  liées par instance dès le premier accès, un spy sur le prototype n'intercepte
+  rien (échec silencieux — la valeur est réellement écrite). Spyler
+  `window.localStorage` / `window.sessionStorage` (mesuré 10-12, fichiers
+  `safe-storage.test.ts` et `intent-key.test.ts`).
 - **Un seul événement délégué par montage** sur un composant qui réassigne une
   prop `$bindable` → un scénario d'interaction par montage, état initial via
   props. Quand l'état est possédé par la page (filtres de page), plusieurs clics
@@ -254,7 +282,7 @@ pas pour la présentation pure.
 - **Un clic qui change l'état planifie le re-rendu** : `flushSync()` après le
   clic (ou attente par condition) avant toute lecture du DOM ; `setInputValue`
   ne flush que sa propre saisie. La cohérence visuelle reste à la passe
-  click-through (jsdom ne fait pas de layout).
+  click-through (l'environnement simulé ne fait pas de layout).
 - **Pages à précondition de mount** : une page qui exige l'entité au mount et
   navigue sinon (« introuvable ») ne se monte pas sur un store froid — en test,
   chauffer le store avant `mountSvelte` (seed → `initialize()` → attente de
@@ -270,7 +298,7 @@ pas pour la présentation pure.
 - **Assertions textuelles vs inputs** : une valeur dans un `<input>` lié n'existe
   pas dans `textContent` — attendre un marqueur agnostique du mode rendu
   (`.tabs`, une notice) plutôt que le titre/contenu quand la page peut s'ouvrir
-  en édition. TipTap (`MarkdownEditorAdvanced`) monte correctement en jsdom : ne
+  en édition. TipTap (`MarkdownEditorAdvanced`) monte correctement en happy-dom : ne
   pas le mocker préventivement.
 - **Pièges de page** : en mobile, `LeftPanel` ne rend les filtres que dans son
   `Drawer` et seulement quand celui-ci est ouvert (le contenu reste dans la

@@ -113,10 +113,11 @@ export interface GuardedReconcileChanges<T> {
 
 /**
  * Réconcilie une table locale sous un SEUL mandat, capturé avant la lecture
- * serveur par l'appelant et fourni dans les options. Les deux lots sont
- * écrits ensemble ou pas du tout : une purge intercalée n'insère ni ne retire
- * de ligne. Le noyau ne connaît ni la table métier ni son filtre — il ne reçoit
- * qu'une table Dexie et des identifiants opaques de ligne.
+ * serveur par l'appelant et fourni dans les options. Le mandat est revérifié
+ * au dernier point avant CHAQUE lot : une purge intercalée entre le
+ * `bulkDelete` et le `bulkPut` n'insère pas les lignes de l'identité sortante.
+ * Le noyau ne connaît ni la table métier ni son filtre — il ne reçoit qu'une
+ * table Dexie et des identifiants opaques de ligne.
  */
 export async function reconcileLocalGuarded<T>(
   table: Table<T>,
@@ -133,6 +134,13 @@ export async function reconcileLocalGuarded<T>(
     await table.bulkDelete(changes.delete);
   }
   if (changes.put && changes.put.length > 0) {
+    // Dernier point avant la SECONDE écriture : une purge peut survenir entre
+    // le bulkDelete et le bulkPut. Sans cette revérification, des lignes de
+    // l'identité sortante seraient réinsérées dans le cache de la suivante.
+    if (!isMandateCurrent(mandate)) {
+      options.onPassOutcome?.("abandoned");
+      return false;
+    }
     await table.bulkPut(changes.put);
   }
   return true;

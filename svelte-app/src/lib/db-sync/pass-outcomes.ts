@@ -24,12 +24,22 @@ export const PASS_OUTCOMES: readonly PassOutcome[] = Object.freeze([
   "skipped",
 ]);
 
-/** Garde d'entrée : aucune autre valeur ne traverse le seam. */
-export function isPassOutcome(value: unknown): value is PassOutcome {
-  return (
-    typeof value === "string" &&
-    (PASS_OUTCOMES as readonly string[]).includes(value)
-  );
+/** Verdict d'affichage issu d'une passe : succès, échec, ou aucun des deux. */
+export type PassVerdict = "success" | "failure" | null;
+
+/**
+ * Unique traduction d'une issue en verdict. `abandoned`, `skipped` et l'absence
+ * d'issue n'écrivent ni succès ni échec : aucun store ne recopie cette règle.
+ */
+export function passVerdict(outcome: PassOutcome | null): PassVerdict {
+  if (outcome === "complete") return "success";
+  if (outcome === "failed") return "failure";
+  return null;
+}
+
+/** Une issue a-t-elle alimenté un verdict ? Un abandon ou un skip ne le fait pas. */
+export function hasPassVerdict(outcome: PassOutcome | null): boolean {
+  return passVerdict(outcome) !== null;
 }
 
 /** Observateur d'issue — même forme que `onSubscriptionChange`. */

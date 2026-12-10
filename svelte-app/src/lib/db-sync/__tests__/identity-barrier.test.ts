@@ -18,7 +18,7 @@ import {
   isMandateCurrent,
   resetIdentityBarrier,
 } from "$lib/db-sync/identity-barrier";
-import { PASS_OUTCOMES, isPassOutcome } from "$lib/db-sync/pass-outcomes";
+import { PASS_OUTCOMES, passVerdict } from "$lib/db-sync/pass-outcomes";
 
 describe("barrière d'identité", () => {
   beforeEach(() => {
@@ -59,7 +59,7 @@ describe("barrière d'identité", () => {
 });
 
 describe("vocabulaire d'issue", () => {
-  it("figé : exactement quatre valeurs, gelées, et rien d'autre n'entre", () => {
+  it("figé : quatre valeurs gelées et une seule traduction en verdict", () => {
     expect(Object.isFrozen(PASS_OUTCOMES)).toBe(true);
     expect([...PASS_OUTCOMES]).toEqual([
       "complete",
@@ -67,23 +67,10 @@ describe("vocabulaire d'issue", () => {
       "abandoned",
       "skipped",
     ]);
-
-    for (const outcome of PASS_OUTCOMES) {
-      expect(isPassOutcome(outcome)).toBe(true);
-    }
-    for (const invalid of [
-      "incomplete",
-      "refused",
-      "forbidden",
-      "ok",
-      "transport-failure",
-      "done",
-      "",
-      null,
-      undefined,
-      0,
-    ]) {
-      expect(isPassOutcome(invalid)).toBe(false);
-    }
+    expect(passVerdict("complete")).toBe("success");
+    expect(passVerdict("failed")).toBe("failure");
+    expect(passVerdict("abandoned")).toBe(null);
+    expect(passVerdict("skipped")).toBe(null);
+    expect(passVerdict(null)).toBe(null);
   });
 });

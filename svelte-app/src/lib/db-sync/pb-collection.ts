@@ -865,6 +865,7 @@ async function sendBatch(
     for (const [collection, rows] of confirmed) {
       await tableFor(collection)?.bulkPut(rows);
     }
+    barrier.onPassOutcome?.("complete");
 
     return records;
   } catch (err) {
@@ -1832,6 +1833,7 @@ export function createSyncCollection<T extends PbDoc>(
         return confirmed;
       }
       await table.put(confirmed);
+      onPassOutcome?.("complete");
       console.log(`[pb-sync] create ${collectionName}/${confirmed.id}`);
       return confirmed;
     } catch (err) {
@@ -1943,6 +1945,7 @@ export function createSyncCollection<T extends PbDoc>(
         return confirmed;
       }
       await table.put(confirmed);
+      onPassOutcome?.("complete");
       console.log(`[pb-sync] update ${collectionName}/${id}`);
       return confirmed;
     } catch (err: any) {
@@ -2015,6 +2018,7 @@ export function createSyncCollection<T extends PbDoc>(
         onPassOutcome?.("abandoned");
         return;
       }
+      onPassOutcome?.("complete");
       console.log(`[pb-sync] remove ${collectionName}/${id}`);
     } catch (err: any) {
       if (!isMandateCurrent(mandate)) {
@@ -2024,6 +2028,7 @@ export function createSyncCollection<T extends PbDoc>(
       if (err?.status === 404) {
         // Already deleted on server — consider it done
         await table.delete(id);
+        onPassOutcome?.("complete");
         return;
       }
       // Rollback
@@ -2285,6 +2290,8 @@ export function createSyncCollection<T extends PbDoc>(
 
     // Utility
     getTable,
+    /** Observateur de passe des chemins qui empruntent la collection (intents). */
+    reportPassOutcome: (outcome) => onPassOutcome(outcome),
     get collectionName() {
       return collectionName;
     },

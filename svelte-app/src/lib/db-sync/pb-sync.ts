@@ -70,9 +70,11 @@ export {
 } from "./identity-barrier";
 export {
   PASS_OUTCOMES,
-  isPassOutcome,
+  passVerdict,
+  hasPassVerdict,
   type PassOutcome,
   type PassOutcomeObserver,
+  type PassVerdict,
 } from "./pass-outcomes";
 
 // Aide barrée d'écriture locale — miroirs et suppressions des stores, sans

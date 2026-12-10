@@ -13,7 +13,11 @@ import {
   captureIdentityMandate,
   resetIdentityBarrier,
 } from "$lib/db-sync/identity-barrier";
-import { deleteGuarded, mirrorGuarded } from "$lib/db-sync/local-write-barrier";
+import {
+  deleteGuarded,
+  mirrorGuarded,
+  reconcileLocalGuarded,
+} from "$lib/db-sync/local-write-barrier";
 import type { PassOutcomeObserver } from "$lib/db-sync/pass-outcomes";
 
 interface Doc {
@@ -30,11 +34,24 @@ function fakeTable() {
   const del = vi.fn(async (id: string) => {
     rows.delete(id);
   });
+  const bulkDel = vi.fn(async (ids: string[]) => {
+    for (const id of ids) rows.delete(id);
+  });
+  const bulkP = vi.fn(async (docs: Doc[]) => {
+    for (const doc of docs) rows.set(doc.id, doc);
+  });
   return {
     rows,
     put,
     del,
-    table: { put, delete: del } as unknown as Table<Doc>,
+    bulkDel,
+    bulkP,
+    table: {
+      put,
+      delete: del,
+      bulkDelete: bulkDel,
+      bulkPut: bulkP,
+    } as unknown as Table<Doc>,
   };
 }
 
@@ -142,5 +159,45 @@ describe("aide barrée — suppression locale", () => {
     expect(del).not.toHaveBeenCalled();
     expect(rows.has("r1")).toBe(true);
     expect(outcomes).toEqual(["abandoned"]);
+  });
+});
+
+describe("aide barrée — réconciliation par diff", () => {
+  beforeEach(() => resetIdentityBarrier());
+
+  it("une purge entre bulkDelete et bulkPut n'insère rien et remonte abandoned", async () => {
+    const { table, bulkDel, bulkP } = fakeTable();
+    // La purge est déclenchée par la première écriture : le mandat change
+    // APRÈS le bulkDelete, juste avant le bulkPut.
+    bulkDel.mockImplementationOnce(async () => {
+      armIdentityBarrier();
+    });
+    const outcomes: string[] = [];
+
+    const applied = await reconcileLocalGuarded(
+      table,
+      { delete: ["gone"], put: [{ id: "stale", value: 1 }] },
+      { onPassOutcome: (outcome) => outcomes.push(outcome) },
+    );
+
+    expect(applied).toBe(false);
+    expect(bulkDel).toHaveBeenCalledWith(["gone"]);
+    expect(bulkP).not.toHaveBeenCalled();
+    expect(outcomes).toEqual(["abandoned"]);
+  });
+
+  it("sans transition, les deux lots sont écrits", async () => {
+    const { rows, table, bulkDel, bulkP } = fakeTable();
+    rows.set("gone", { id: "gone", value: 0 });
+
+    const applied = await reconcileLocalGuarded(table, {
+      delete: ["gone"],
+      put: [{ id: "fresh", value: 1 }],
+    });
+
+    expect(applied).toBe(true);
+    expect(bulkDel).toHaveBeenCalledWith(["gone"]);
+    expect(bulkP).toHaveBeenCalledWith([{ id: "fresh", value: 1 }]);
+    expect([...rows.keys()]).toEqual(["fresh"]);
   });
 });

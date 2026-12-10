@@ -212,6 +212,20 @@ describe("pb-collection — issue de passe et barrière", () => {
     expect(logs.some((line) => line.includes("records synced"))).toBe(false);
   });
 
+  it("create/update/remove/lot confirmés remontent complete", async () => {
+    const id = "t01prod00000020";
+    await db.products.put(record(id));
+    currentFakePb().seed("products", [record(id)]);
+    const { col, outcomes } = observed();
+
+    await col.create(record("t01prod00000021"));
+    await col.update(id, { name: "confirmé" });
+    await col.remove(id);
+    await col.createBatch().create(record("t01prod00000022")).send();
+
+    expect(outcomes).toEqual(["complete", "complete", "complete", "complete"]);
+  });
+
   it("create abandonné : record rendu, ni put ni rollback", async () => {
     const { col, outcomes } = observed();
     const gate = gateWrite("create");

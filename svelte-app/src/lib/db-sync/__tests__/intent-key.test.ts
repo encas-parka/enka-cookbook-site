@@ -55,14 +55,16 @@ function makeTarget(seed: Row[] = []) {
   });
 
   const put = vi.fn(async () => undefined);
+  const outcomes: PassOutcome[] = [];
 
   const target: IntentCreateTarget<Row, Payload> = {
     create,
     view,
     getTable: () => ({ put }),
+    reportPassOutcome: (outcome) => outcomes.push(outcome),
   };
 
-  return { target, records, create, view, put };
+  return { target, records, create, view, put, outcomes };
 }
 
 describe("IntentKey — cycle de vie de la clé", () => {
@@ -272,7 +274,7 @@ describe("createWithIntent — création idempotente", () => {
 
   it("miroir barré : purge pendant la relecture rend le record sans l'écrire", async () => {
     const id = "intentkey000010";
-    const { target, put } = makeTarget([{ id, name: "Riz" }]);
+    const { target, put, outcomes } = makeTarget([{ id, name: "Riz" }]);
     const originalView = target.view;
     let armed = false;
     target.view = vi.fn(async (key: string) => {
@@ -283,11 +285,7 @@ describe("createWithIntent — création idempotente", () => {
       }
       return found;
     });
-    const outcomes: PassOutcome[] = [];
-
-    const reconciled = await reconcileIntent(target, id, {
-      onPassOutcome: (outcome) => outcomes.push(outcome),
-    });
+    const reconciled = await reconcileIntent(target, id);
 
     expect(reconciled).toMatchObject({ id, name: "Riz" });
     expect(put).not.toHaveBeenCalled();

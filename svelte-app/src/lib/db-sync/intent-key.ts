@@ -190,6 +190,12 @@ export interface IntentReconcileTarget<T extends { id: string }> {
    * `mirror` n'est pas fourni.
    */
   getTable?(): { put(record: T): Promise<unknown> };
+  /**
+   * Observateur de la passe porté par la collection : une réconciliation
+   * abandonnée est remontée ici, sans option à mémoriser à chaque appelant
+   * (ADR 0021 — un observateur par passe, sans valeur inventée).
+   */
+  reportPassOutcome: PassOutcomeObserver;
 }
 
 export interface IntentCreateTarget<
@@ -202,12 +208,6 @@ export interface IntentCreateTarget<
 export interface IntentCreateOptions<T> {
   /** Refuse un record qui n'appartient pas à l'intention (collision de clé). */
   accept?: (record: T) => boolean;
-  /**
-   * Miroir d'une intention réconciliée après un changement d'identité : le
-   * record est rendu, mais rien n'est écrit localement et l'abandon est
-   * observé ici (jamais transformé en échec réseau).
-   */
-  onPassOutcome?: PassOutcomeObserver;
 }
 
 /**
@@ -256,7 +256,9 @@ export async function reconcileIntent<T extends { id: string }>(
   if (options.accept && !options.accept(record)) return null;
 
   if (!isMandateCurrent(mandate)) {
-    options.onPassOutcome?.("abandoned");
+    // Le record reste rendu à l'appelant, mais rien n'est miroité : l'issue
+    // remonte à l'observateur DE LA COLLECTION, présent en production.
+    target.reportPassOutcome("abandoned");
     return record;
   }
 

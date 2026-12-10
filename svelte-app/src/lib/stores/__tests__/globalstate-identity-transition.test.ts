@@ -8,7 +8,7 @@
  * Contrats épinglés :
  *  - la vue est une projection du record de l'authStore : boot avec session,
  *    même identité sur refresh / `users.update`, aucune transition ni purge ;
- *  - `beginIdentityTransition` arme la barrière avant la publication ;
+ *  - la transition arme la barrière avant la publication ;
  *  - purge agrégée : un participant en échec n'empêche ni la fin de session ni
  *    l'effacement du token, et le marqueur n'est repositionné que si tout a
  *    réussi ;

@@ -30,6 +30,7 @@ import {
   bridgeToMap,
   db,
   pb,
+  passVerdict,
   syncRegistry,
   type BridgeResult,
   type PassOutcome,
@@ -104,10 +105,11 @@ class RecipesStore {
 
   /** Le verdict suit l'issue de la passe, pas l'identité qui observe le catch. */
   #recordPassOutcome(outcome: PassOutcome): void {
-    if (outcome === "complete") {
+    const verdict = passVerdict(outcome);
+    if (verdict === "success") {
       this.#error = null;
       this.#syncFailed = false;
-    } else if (outcome === "failed") {
+    } else if (verdict === "failure") {
       this.#syncFailed = true;
     }
   }

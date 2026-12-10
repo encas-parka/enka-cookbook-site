@@ -88,13 +88,16 @@
         <span class="text-base font-medium">{name}</span>
       {/if}
 
-      {#if line.besoinInitial > 0}
-        <span class="badge badge-ghost badge-sm flex-none"
-          >besoin existant {line.besoinInitial}</span
-        >
-      {/if}
-
       {#each line.sources as source (materielNeedSourceKey(source.teamId, source.materielId))}
+        <span
+          class="badge badge-soft badge-sm flex-none tabular-nums {source.availableForPeriod >
+          0
+            ? 'badge-success'
+            : 'badge-neutral'}"
+          title={source.teamName}
+        >
+          {source.teamName.slice(0, 8)} : {source.availableForPeriod}/{source.totalQty}
+        </span>
         {#if source.reservedBaseline > 0}
           <span class="badge badge-success badge-xs flex-none gap-0.5">
             <Check class="size-2.5" />
@@ -106,20 +109,20 @@
 
     <div class="flex flex-none items-center justify-end gap-1">
       <button
-        class="btn btn-square btn-ghost btn-xs"
+        class="btn btn-square btn-ghost btn-md scroll-mt-40"
         onclick={() => setNeed(0)}
         disabled={minQuantity > 0 || quantity <= 0}
         aria-label="Tout retirer"
       >
-        <X class="size-3" />
+        <X class="size-5" />
       </button>
       <button
-        class="btn btn-square btn-ghost btn-xs"
+        class="btn btn-square btn-ghost btn-md scroll-mt-40"
         onclick={() => setNeed(quantity - 1)}
         disabled={!canDecrement}
         aria-label="Diminuer"
       >
-        <Minus class="size-3" />
+        <Minus class="size-5" />
       </button>
       <input
         type="number"
@@ -129,17 +132,17 @@
         autocomplete="off"
         onfocus={(e) => e.currentTarget.select()}
         oninput={(e) => setNeed(parseInt(e.currentTarget.value))}
-        class="qty-input input input-xs w-14 text-center font-semibold tabular-nums {isActive
+        class="qty-input input input-md w-16 scroll-mt-40 text-center font-semibold tabular-nums {isActive
           ? 'input-primary'
           : ''}"
         aria-label="Quantité"
       />
       <button
-        class="btn btn-square btn-ghost btn-xs"
+        class="btn btn-square btn-ghost btn-md scroll-mt-40"
         onclick={() => setNeed(quantity + 1)}
         aria-label="Augmenter"
       >
-        <Plus class="size-3" />
+        <Plus class="size-5" />
       </button>
     </div>
   </div>
@@ -178,7 +181,7 @@
         {#if source.loanEditable && reservation.checked}
           <div class="ml-auto flex items-center gap-1">
             <button
-              class="btn btn-square btn-ghost btn-xs"
+              class="btn btn-square btn-ghost btn-xs scroll-mt-40"
               onclick={() =>
                 onReservationQuantityChange(
                   sourceKey,
@@ -201,11 +204,11 @@
                   sourceKey,
                   parseInt(e.currentTarget.value),
                 )}
-              class="input input-xs w-14 text-center font-semibold tabular-nums"
+              class="qty-input input input-xs w-14 scroll-mt-40 [appearance:textfield] text-center font-semibold tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               aria-label="Réservation chez {source.teamName}"
             />
             <button
-              class="btn btn-square btn-ghost btn-xs"
+              class="btn btn-square btn-ghost btn-xs scroll-mt-40"
               onclick={() =>
                 onReservationQuantityChange(
                   sourceKey,
@@ -240,7 +243,7 @@
               type="number"
               value={source.reservedBaseline}
               disabled={true}
-              class="input input-xs w-14 text-center tabular-nums"
+              class="qty-input input input-xs w-14 scroll-mt-40 [appearance:textfield] text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               aria-label="Réservation chez {source.teamName}"
             />
             <span class="text-base-content/60 text-xs"

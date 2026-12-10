@@ -2,7 +2,6 @@ import type { EnrichedNativeTeam } from "$lib/types/aw_native_team.d";
 import type { TeamsRow } from "$lib/db-sync/aw-db";
 import { SvelteMap } from "svelte/reactivity";
 import { toastService } from "$lib/services/toast.service.svelte";
-import { globalState } from "./GlobalState.svelte";
 import {
   pb,
   db,
@@ -129,11 +128,20 @@ export class TeamsStore {
   /** Dernière passe réseau : null avant la première, true si échouée. */
   #syncFailed = $state<boolean | null>(null);
 
+  /** Identité reçue de la façade : le store ne lit pas la source d'identité. */
+  #identityUserId: string | null = $state(null);
+
   #rowsList = $derived(Array.from(this.#rows.values()));
   #teamsList = $derived(this.#rowsList.map((row) => enrichTeamFromPB(row)));
   #teamsById = $derived(
     new Map(this.#teamsList.map((team) => [team.id, team])),
   );
+
+  /** Identité courante : la garde évite de réveiller les dérivés pour rien. */
+  setIdentity(userId: string | null): void {
+    if (userId === this.#identityUserId) return;
+    this.#identityUserId = userId;
+  }
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : wrapping des méthodes existantes,
@@ -217,7 +225,7 @@ export class TeamsStore {
   }
 
   get myTeams() {
-    if (!globalState.userId) return [];
+    if (!this.#identityUserId) return [];
     return this.#teamsList;
   }
 
@@ -296,7 +304,7 @@ export class TeamsStore {
 
   async #runRevalidation(forceFull: boolean): Promise<void> {
     // Hors périmètre (visiteur) : passe `skipped`, sans erreur ni verdict.
-    if (!globalState.userId) return;
+    if (!this.#identityUserId) return;
 
     this.#error = null;
 
@@ -338,7 +346,7 @@ export class TeamsStore {
    * le delta (qui ne verrait jamais la suppression).
    */
   async setupRealtime(): Promise<void> {
-    if (!globalState.isAuthenticated || !globalState.userId) {
+    if (!this.#identityUserId) {
       return;
     }
     // Mandat de la déclaration : une livraison en file porte celui de son
@@ -421,7 +429,7 @@ export class TeamsStore {
 
   async fetchTeam(teamId: string): Promise<EnrichedNativeTeam | null> {
     try {
-      if (!globalState.userId) return null;
+      if (!this.#identityUserId) return null;
       await this.#collection.revalidate(fetchOptions(), true);
       return this.getTeamById(teamId) ?? null;
     } catch (err) {
@@ -472,7 +480,7 @@ export class TeamsStore {
     prefs?: TeamPrefs,
     intent?: IntentKey,
   ): Promise<EnrichedNativeTeam> {
-    const userId = globalState.userId;
+    const userId = this.#identityUserId;
     if (!userId) throw new Error("Utilisateur non connecté");
 
     const rawTeam = await createWithIntent(
@@ -521,7 +529,7 @@ export class TeamsStore {
    * refetché juste après et fait foi.
    */
   async transferOwnership(teamId: string, successorId: string): Promise<void> {
-    const userId = globalState.userId;
+    const userId = this.#identityUserId;
     if (!userId) return;
 
     let team = await db.teams.get(teamId);
@@ -766,7 +774,7 @@ export class TeamsStore {
 
   /** Refetch full borné du périmètre équipes après une écriture. */
   async #revalidateTeams(): Promise<void> {
-    if (!globalState.userId) return;
+    if (!this.#identityUserId) return;
     await this.#collection.revalidate(fetchOptions(), true);
   }
 }

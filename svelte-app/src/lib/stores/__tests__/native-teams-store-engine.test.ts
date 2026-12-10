@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -15,14 +15,6 @@
  *  - les passes `teams` entrent dans le seam d'observation des lectures
  *    (`transport-failure` / `ok`).
  */
-
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    isAuthenticated: true,
-    userId: "userengine00001",
-    userName: "engine-user",
-  },
-}));
 
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
@@ -79,6 +71,7 @@ describe("TeamsStore — moteur de sync", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await teamsStore.softReset();
+    teamsStore.setIdentity(USER_ID);
     await teamsStore.loadCache();
     await waitForTick(5);
   });
@@ -241,6 +234,7 @@ describe("TeamsStore — observations de lecture", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await teamsStore.softReset();
+    teamsStore.setIdentity(USER_ID);
     await teamsStore.loadCache();
     await waitForTick(5);
     seen = [];

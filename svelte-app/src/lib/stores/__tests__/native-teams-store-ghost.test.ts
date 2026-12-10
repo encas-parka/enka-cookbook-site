@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -14,14 +14,6 @@
  * `purgeLocal` n'écrit ni la table ni le curseur après la purge, même si sa
  * réponse arrive plus tard.
  */
-
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    isAuthenticated: true,
-    userId: "userghost000001",
-    userName: "ghost-user",
-  },
-}));
 
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
@@ -53,6 +45,7 @@ function serverTeam(id: string, name: string) {
 async function freshStore(): Promise<void> {
   currentFakePb().reset();
   await teamsStore.softReset();
+  teamsStore.setIdentity(USER_ID);
   await teamsStore.loadCache();
   await waitForTick(5);
 }

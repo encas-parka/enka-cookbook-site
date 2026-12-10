@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -11,14 +11,6 @@
  * (docs/svelte-app.md § Pattern store, ADR 0009 — observation Dexie avant le réseau). L'observation est
  * idempotente et `destroy()` la rend de nouveau armable.
  */
-
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    isAuthenticated: true,
-    userId: "userboot0000001",
-    userName: "boot-user",
-  },
-}));
 
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
@@ -71,6 +63,7 @@ describe("TeamsStore — observation au boot", () => {
     ]);
 
     const store = new TeamsStore();
+    store.setIdentity(USER_ID);
     await store.purgeLocal();
     await store.loadCache();
     await store.syncInitial();

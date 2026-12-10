@@ -34,9 +34,12 @@ export type LoginCompletion =
 class GlobalState {
   constructor() {
     // Events et équipes restent des lectures sortantes de la façade : la
-    // baseline de cycles garde son cycle à trois stores jusqu'à la phase 3.
+    // baseline de cycles garde son cycle de stores jusqu'à la fin du chantier.
     sessionCoordinator.setTeamUpdateHandler(() => eventsStore.forceRefresh());
     sessionCoordinator.setTeamsStore(teamsStore);
+    authIdentity.setIdentityObserver((user) => {
+      teamsStore.setIdentity(user?.id ?? null);
+    });
   }
 
   get user() {

@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -15,14 +15,6 @@
  *  - le store ne détient ni handle ni compteur app-side.
  */
 
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    isAuthenticated: true,
-    userId: "userteams00001",
-    userName: "team-user",
-  },
-}));
-
 vi.mock("pocketbase", async () => {
   const { FakePocketBase } = await import("./harness/stub-pb");
   return { default: FakePocketBase };
@@ -34,7 +26,6 @@ import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeTeamServerRecord, T1 } from "./harness/fixtures";
 import { teamsStore } from "$lib/stores/TeamsStore.svelte";
-import { globalState } from "$lib/stores/GlobalState.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 import {
   peekSessionRealtime,
@@ -86,6 +77,7 @@ describe("TeamsStore — déclaration SSE de session", () => {
     // (y compris celles d'autres suites) sont retirées du transport.
     await resetSessionRealtime("logout");
     await teamsStore.softReset();
+    teamsStore.setIdentity(USER_ID);
     await teamsStore.loadCache();
     await waitForTick(5);
   });
@@ -230,15 +222,13 @@ describe("TeamsStore — déclaration SSE de session", () => {
       // La déclaration existe encore (fenêtre entre le login suivant et le
       // reset du superviseur) : la barrière, armée avant la publication de la
       // nouvelle identité, rend la livraison périmée et le handler refuse.
-      const session = globalState as unknown as { userId: string };
-      const previousUserId = session.userId;
-      session.userId = "userteams00099";
+      teamsStore.setIdentity("userteams00099");
       armIdentityBarrier();
       try {
         listener!({ action: "update", record: serverTeam() });
         await waitForTick(5);
       } finally {
-        session.userId = previousUserId;
+        teamsStore.setIdentity(USER_ID);
       }
 
       expect(fake.fetchCalls("teams")).toHaveLength(fetchesBefore);

@@ -23,10 +23,9 @@
     {
       "cycle": [
         "lib/stores/EventsStore.svelte.ts",
-        "lib/stores/GlobalState.svelte.ts",
-        "lib/stores/TeamsStore.svelte.ts"
+        "lib/stores/GlobalState.svelte.ts"
       ],
-      "reason": "Cycle de stores : EventsStore dérive `userId`/`userTeams` de GlobalState, TeamsStore lit `globalState.userId`, et GlobalState importe les deux pour son dérivé d'équipes et le rafraîchissement realtime. Sortie : seam d'injection de l'identité (les stores reçoivent `userId` au lieu de lire GlobalState)."
+      "reason": "Cycle de stores résiduel : EventsStore dérive `userId`/`userTeams` de GlobalState et lit son nom/email, tandis que GlobalState importe EventsStore pour le rafraîchissement des events. Sortie : injection d'un snapshot d'identité dans EventsStore."
     },
     {
       "cycle": [

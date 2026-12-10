@@ -30,6 +30,7 @@ export class AuthIdentity {
   #suppressAuthLogout = false;
   #adoptExternal: ExternalAdoption | null = null;
   #localLogout: (() => Promise<void>) | null = null;
+  #identityObserver: ((user: PBAuthUser | null) => void) | null = null;
 
   constructor() {
     // L'autorité est le record de l'authStore : la vue en est une projection,
@@ -87,6 +88,11 @@ export class AuthIdentity {
     this.#localLogout = logout;
   }
 
+  /** Notifié à chaque publication : la façade pousse l'identité aux stores. */
+  setIdentityObserver(observer: (user: PBAuthUser | null) => void): void {
+    this.#identityObserver = observer;
+  }
+
   beginLocalLogout(): void {
     this.#suppressAuthLogout = true;
   }
@@ -122,6 +128,9 @@ export class AuthIdentity {
       armIdentityBarrier();
     }
     this.#user = user;
+    // La vue est publiée : les stores injectés reçoivent la nouvelle valeur
+    // avant tout effet de session différé.
+    this.#identityObserver?.(user);
 
     // Seule la notification SDK déclenche les effets de transition : boot,
     // login et logout explicites pilotent les leurs (purge, hydratation,

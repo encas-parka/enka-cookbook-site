@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -23,14 +23,6 @@
  *    le périmètre de lignes venant de la règle serveur ;
  *  - `inviteTeamMember` transmet le rôle d'invitation (`"member"` par défaut).
  */
-
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    isAuthenticated: true,
-    userId: "userowner000001",
-    userName: "owner-user",
-  },
-}));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
   const { mockToastService } = await import("$lib/test/toast-stub");
@@ -94,6 +86,7 @@ beforeEach(async () => {
   // softReset : purge table + curseur sans désabonner le bridge liveQuery
   // du singleton (destroy le rendrait de nouveau armable).
   await teamsStore.softReset();
+  teamsStore.setIdentity(USER_ID);
   await teamsStore.loadCache();
   await waitForTick(5);
   sendMock.mockReset();

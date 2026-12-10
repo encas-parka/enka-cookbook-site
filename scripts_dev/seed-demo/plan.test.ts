@@ -470,7 +470,7 @@ describe("tâches", () => {
   test("l'événement à venir reçoit la liste prédéfinie complète", () => {
     const expected = Object.values(PREDEFINED_TODO_TASKS).flat();
     const actual = TODO_FIXTURES.upcoming.map((todo) => todo.task);
-    expect(TODO_FIXTURES.upcoming).toHaveLength(12);
+    expect(TODO_FIXTURES.upcoming).toHaveLength(13);
     expect(actual.sort()).toEqual([...expected].sort());
   });
 
@@ -495,6 +495,33 @@ describe("tâches", () => {
       expect(payload.assignedTo).toEqual(
         (fixture.assignedTo ?? []).map((key) => USERS[key].id),
       );
+    }
+  });
+
+  test("chaque échéance respecte la fenêtre de son moment", () => {
+    for (const key of ["current", "upcoming"] as const) {
+      const scenario = EVENT_SCENARIOS.find((s) => s.key === key);
+      if (!scenario) throw new Error(`Scénario ${key} introuvable`);
+      for (const todo of TODO_FIXTURES[key]) {
+        // Sans moment : échéance libre, rien à contraindre.
+        if (todo.taskOn === null) continue;
+        if (todo.dueOffset === undefined) continue;
+        const label = `${key}/${todo.task} (${todo.taskOn}, dueOffset ${todo.dueOffset})`;
+        if (todo.taskOn === "beforeEvent") {
+          expect(todo.dueOffset, label).toBeLessThanOrEqual(
+            scenario.startOffset,
+          );
+        } else if (todo.taskOn === "onEvent") {
+          expect(todo.dueOffset, label).toBeGreaterThanOrEqual(
+            scenario.startOffset,
+          );
+          expect(todo.dueOffset, label).toBeLessThanOrEqual(scenario.endOffset);
+        } else {
+          expect(todo.dueOffset, label).toBeGreaterThanOrEqual(
+            scenario.endOffset,
+          );
+        }
+      }
     }
   });
 

@@ -156,7 +156,7 @@
 </script>
 
 <!-- Header / Actions + filtres -->
-<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+<div class="my-10 flex flex-wrap items-center justify-between gap-2">
   {#if todos.length > 0}
     <div
       class="flex flex-wrap gap-2"

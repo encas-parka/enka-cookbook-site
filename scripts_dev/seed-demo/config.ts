@@ -901,7 +901,8 @@ export type TodoPriority = "low" | "medium" | "high";
 
 export interface TodoFixture {
   task: string;
-  taskOn: TodoTaskOn;
+  /** `null` = moment non précisé : échéance libre. */
+  taskOn: TodoTaskOn | null;
   description?: string;
   priority?: TodoPriority;
   status?: TodoStatus;
@@ -914,27 +915,29 @@ export interface TodoFixture {
 /**
  * Listes prédéfinies de l'app (onglet « Listes prédéfinies » du modal de
  * tâche) : copie de EventTodoModal.svelte, que le seed ne peut pas importer
- * (constante locale au composant). La liste complète fait 12 tâches.
+ * (constante locale au composant). La liste complète fait 13 tâches.
  */
-export const PREDEFINED_TODO_TASKS: Record<TodoTaskOn, readonly string[]> = {
+/** Clé du groupe « non précisé » dans les listes prédéfinies (`taskOn: null`). */
+export type TodoPredefinedKey = TodoTaskOn | "unspecified";
+
+export const PREDEFINED_TODO_TASKS: Record<
+  TodoPredefinedKey,
+  readonly string[]
+> = {
+  unspecified: ["Coordination", "Gestion matos"],
   beforeEvent: [
     "Gestion de l'approvisionnement / courses",
     "Choix des recettes/menus",
-    "Coordination",
     "Communication (mail, texto, affiches)",
-    "Gestion matos",
+    "Préparation Matos",
   ],
-  onEvent: [
-    "Préparations des recettes",
-    "Service",
-    "Rangement",
-    "Vaisselle",
-    "Gestion des restes",
-  ],
-  afterEvent: ["Retour matos", "Démontage cuisine"],
+  onEvent: ["Préparations des recettes", "Service", "Rangement", "Vaisselle"],
+  afterEvent: ["Retour matos", "Démontage cuisine", "Gestion des restes"],
 };
 
-const DUE_OFFSET_BY_TASK_ON: Record<TodoTaskOn, number> = {
+const DUE_OFFSET_BY_TASK_ON: Record<TodoPredefinedKey, number> = {
+  // Non précisé : échéance libre (ici dans la fenêtre → affichée « pendant »).
+  unspecified: 12,
   beforeEvent: 5,
   onEvent: 10,
   afterEvent: 16,
@@ -942,15 +945,15 @@ const DUE_OFFSET_BY_TASK_ON: Record<TodoTaskOn, number> = {
 
 /** La liste prédéfinie complète, prête à semer sur l'événement à venir. */
 function buildUpcomingTodos(): TodoFixture[] {
-  return (Object.keys(PREDEFINED_TODO_TASKS) as TodoTaskOn[]).flatMap(
-    (taskOn) =>
-      PREDEFINED_TODO_TASKS[taskOn].map((task, index) => ({
+  return (Object.keys(PREDEFINED_TODO_TASKS) as TodoPredefinedKey[]).flatMap(
+    (key) =>
+      PREDEFINED_TODO_TASKS[key].map((task, index) => ({
         task,
-        taskOn,
+        taskOn: key === "unspecified" ? null : key,
         status: "todo" as TodoStatus,
-        priority: taskOn === "beforeEvent" ? "high" : "medium",
-        dueOffset: DUE_OFFSET_BY_TASK_ON[taskOn] + index,
-        requiredPeopleNb: taskOn === "onEvent" ? 2 : 1,
+        priority: key === "beforeEvent" ? "high" : "medium",
+        dueOffset: DUE_OFFSET_BY_TASK_ON[key] + index,
+        requiredPeopleNb: key === "onEvent" ? 2 : 1,
       })),
   );
 }
@@ -976,10 +979,10 @@ export const TODO_FIXTURES: Record<"current" | "upcoming", TodoFixture[]> = {
     },
     {
       task: "Coordination",
-      taskOn: "beforeEvent",
+      taskOn: null,
       status: "inprogress",
       priority: "high",
-      dueOffset: 0,
+      dueOffset: -1,
       assignedTo: ["ghalb"],
       requiredPeopleNb: 2,
     },
@@ -1017,7 +1020,7 @@ export const TODO_FIXTURES: Record<"current" | "upcoming", TodoFixture[]> = {
     },
     {
       task: "Gestion des restes",
-      taskOn: "onEvent",
+      taskOn: "afterEvent",
       status: "todo",
       priority: "medium",
       dueOffset: 1,

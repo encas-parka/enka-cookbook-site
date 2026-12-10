@@ -959,6 +959,7 @@
             headerName={""}
             headerType={allocHeader.type as any}
             presetStatus={allocationPresetStatus}
+            defaultWho={globalState.userName}
             onSubmit={handleAllocation}
             onCancel={closeAllocationModal}
           />

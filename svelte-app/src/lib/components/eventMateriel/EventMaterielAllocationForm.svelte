@@ -12,6 +12,7 @@
     headerName: string;
     headerType: EventMaterielType;
     presetStatus?: EventMaterielStatus;
+    defaultWho?: string;
     onSubmit: (data: {
       quantity: number;
       status: EventMaterielStatus;
@@ -27,6 +28,7 @@
     headerName,
     headerType,
     presetStatus,
+    defaultWho,
     onSubmit,
     onCancel,
   }: Props = $props();
@@ -35,7 +37,8 @@
   let quantity = $state(Math.min(1, maxQuantity));
   // svelte-ignore state_referenced_locally
   let status = $state<EventMaterielStatus>(presetStatus ?? "to_check");
-  let who = $state("");
+  // svelte-ignore state_referenced_locally
+  let who = $state(defaultWho ?? "");
   let where = $state("");
   let notes = $state("");
   let submitting = $state(false);

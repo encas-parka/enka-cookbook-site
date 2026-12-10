@@ -146,4 +146,20 @@ describe("EventMaterielAllocationForm — validation et payload", () => {
     expect(statusSelect(target).value).toBe("confirmed");
     expect(statusSelect(target).selectedOptions[0].textContent).toBe("Ok");
   });
+
+  it("sans defaultWho : le champ « Qui ? » reste vide", () => {
+    const { target } = mountAllocationForm();
+    expect(whoInput(target).value).toBe("");
+  });
+
+  it("defaultWho préremplit « Qui ? » et le submit passe sans saisie", async () => {
+    const { target, onSubmit } = mountAllocationForm({ defaultWho: "Jean" });
+    expect(whoInput(target).value).toBe("Jean");
+
+    target.querySelector("form")!.requestSubmit();
+    flushSync();
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].who).toBe("Jean");
+  });
 });

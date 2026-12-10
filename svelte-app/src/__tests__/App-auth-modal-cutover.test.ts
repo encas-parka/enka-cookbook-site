@@ -61,6 +61,7 @@ const appStateMock = vi.hoisted(() => ({
     reauthenticated: false,
   })),
   openAuthModal: vi.fn(),
+  closeAuthModal: vi.fn(),
   logout: vi.fn(async () => {}),
 }));
 
@@ -156,6 +157,14 @@ describe("App — câblage AuthModal / cutover", () => {
     appStateMock.userId = null;
     appStateMock.user = null;
     vi.clearAllMocks();
+    appStateMock.closeAuthModal.mockImplementation(() => {
+      Object.assign(appStateMock.authModal, {
+        isOpen: false,
+        expired: false,
+        cutover: false,
+        initialView: null,
+      });
+    });
     route.pathname = "/";
     localStorage.clear();
     resetAuthModal();

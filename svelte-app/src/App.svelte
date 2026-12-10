@@ -152,8 +152,7 @@
   });
 
   async function handleContinueWithoutAccount() {
-    globalState.authModal.isOpen = false;
-    globalState.authModal.expired = false;
+    globalState.closeAuthModal();
     // Logout propre : clear authStore, purge des caches privés (le participant
     // du registre s'en charge), recettes publiques préservées.
     await globalState.logout();
@@ -162,11 +161,9 @@
 
   async function handleLoginSuccess() {
     const origin = route.pathname;
-    globalState.authModal.isOpen = false;
     // Une authentification réussie résout le cutover : plus de bandeau, plus
     // de vue d'ouverture imposée au prochain « Se connecter ».
-    globalState.authModal.cutover = false;
-    globalState.authModal.initialView = null;
+    globalState.closeAuthModal();
 
     // Toute la mécanique de session (cache local prêt, présence, sûreté de
     // ré-authentification, toast d'hydratation, cible) vit dans le store.

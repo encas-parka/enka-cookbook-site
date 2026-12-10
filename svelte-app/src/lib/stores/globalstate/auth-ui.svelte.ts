@@ -170,6 +170,34 @@ export class AuthUI {
     expired: false,
   });
 
+  // L'évidence d'expiration survit à la fermeture : elle porte la
+  // ré-authentification du même compte, arbitrée par `completeLoginAfterAuth`.
+  #pendingExpired = false;
+
+  /**
+   * Ferme la modale sans logout ni purge. Le marqueur cutover et la vue
+   * d'ouverture sont oubliés ; le signal d'expiration est conservé pour la fin
+   * de connexion.
+   */
+  closeAuthModal(): void {
+    if (this.authModal.expired) this.#pendingExpired = true;
+    this.authModal.isOpen = false;
+    this.authModal.expired = false;
+    this.authModal.cutover = false;
+    this.authModal.initialView = null;
+  }
+
+  /**
+   * Lit et efface l'évidence d'expiration : un login qui suit une modale fermée
+   * reste reconnu comme ré-authentification du même compte.
+   */
+  consumeExpired(): boolean {
+    const wasExpired = this.authModal.expired || this.#pendingExpired;
+    this.authModal.expired = false;
+    this.#pendingExpired = false;
+    return wasExpired;
+  }
+
   /**
    * Ouvre la modale d'authentification (header, home, reset password).
    * Efface l'intention mémorisée : une cible refusée il y a longtemps ne doit

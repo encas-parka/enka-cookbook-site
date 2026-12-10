@@ -378,13 +378,12 @@ class GlobalState {
    * d'interface (fermeture de modale, `preload`, navigation avec garde
    * d'origine).
    *
-   * `expired` est lu puis effacé ici : il porte le signal de ré-authentification
-   * et n'a plus de sens une fois la session rouverte.
+   * `expired` est lu puis effacé via AuthUI : il porte le signal de
+   * ré-authentification et n'a plus de sens une fois la session rouverte.
    */
   async completeLoginAfterAuth(): Promise<LoginCompletion> {
-    const wasExpired = this.authModal.expired;
+    const wasExpired = authUI.consumeExpired();
     const previousUserId = this.userId;
-    this.authModal.expired = false;
 
     // Point de coupe : purge d'identité + cache Dexie. La synchronisation
     // réseau continue derrière la navigation (les stores sont des singletons,
@@ -789,6 +788,11 @@ class GlobalState {
    */
   openAuthModal(opts?: AuthModalOptions): void {
     authUI.openAuthModal(opts);
+  }
+
+  /** Ferme la modale sans logout ni purge ; le signal d'expiration est gardé. */
+  closeAuthModal(): void {
+    authUI.closeAuthModal();
   }
 
   /** Ouvre la modale sur une cible refusée, rejouée après login. */

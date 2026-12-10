@@ -78,6 +78,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
     consumePendingPath: vi.fn(() => null),
     refreshAuthAfterLogin: vi.fn(async () => {}),
     openAuthModal: vi.fn(),
+    closeAuthModal: vi.fn(),
     logout: vi.fn(async () => {}),
   },
   sessionOrchestrator: {

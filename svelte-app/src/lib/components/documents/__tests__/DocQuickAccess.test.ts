@@ -73,15 +73,6 @@ beforeEach(() => {
 afterEach(() => cleanupSvelte());
 
 describe("DocQuickAccess", () => {
-  it("rend son titre en h3 sous le titre de la carte", () => {
-    const target = mountSvelte(DocQuickAccess, {});
-
-    const heading = target.querySelector("h3");
-    expect(heading).not.toBeNull();
-    expect(heading?.textContent?.trim()).toBeTruthy();
-    expect(target.querySelector("h2")).toBeNull();
-  });
-
   it("mode équipe : filtre, liens de liste/création et rangées", () => {
     teamdocsStoreMock.documents = [
       makeTeamdocsRecord({

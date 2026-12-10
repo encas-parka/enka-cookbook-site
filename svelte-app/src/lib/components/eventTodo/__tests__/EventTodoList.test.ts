@@ -12,7 +12,8 @@
  *
  * Contrats épinglés :
  *  - vide : zone d'appel « Aucune tâche » qui ouvre la modale de création
- *  - groupement par moment (colonnes « Avant / Pendant / Après » avec compte)
+ *  - groupement par moment (colonnes « Avant / Pendant / Après » avec compte
+ *    terminées/total dans l'en-tête)
  *  - tri dans un groupe par échéance croissante (sans échéance en dernier),
  *    terminées reléguées sous les non-terminées quel que soit l'échéance
  *  - « Nouvelle tâche » ouvre la modale en création ; le crayon d'un item
@@ -123,11 +124,11 @@ describe("EventTodoList — groupement", () => {
       { eventStartDay: "2026-10-20", eventEndDay: "2026-10-22" },
     );
 
-    expect(target.textContent).toContain("Non précisé (1)");
-    expect(target.textContent).toContain("Avant l'événement (1)");
-    expect(target.textContent).toContain("Pendant l'événement (1)");
+    expect(target.textContent).toContain("Non précisé (0/1)");
+    expect(target.textContent).toContain("Avant l'événement (0/1)");
+    expect(target.textContent).toContain("Pendant l'événement (0/1)");
     // Le moment stocké prime sur l'échéance legacy incohérente.
-    expect(target.textContent).toContain("Après l'événement (1)");
+    expect(target.textContent).toContain("Après l'événement (0/1)");
     // La bande non précisé est rendue avant les trois colonnes.
     const text = target.textContent ?? "";
     expect(text.indexOf("Non précisé")).toBeLessThan(
@@ -151,9 +152,9 @@ describe("EventTodoList — groupement", () => {
       }),
     ]);
 
-    expect(target.textContent).toContain("Avant l'événement (1)");
-    expect(target.textContent).toContain("Pendant l'événement (2)");
-    expect(target.textContent).toContain("Après l'événement (1)");
+    expect(target.textContent).toContain("Avant l'événement (0/1)");
+    expect(target.textContent).toContain("Pendant l'événement (0/2)");
+    expect(target.textContent).toContain("Après l'événement (0/1)");
     expect(target.textContent).toContain("Courses");
     expect(target.textContent).toContain("Vaisselle");
   });
@@ -168,9 +169,42 @@ describe("EventTodoList — groupement", () => {
       }),
     ]);
 
-    expect(target.textContent).toContain("Non précisé (1)");
+    expect(target.textContent).toContain("Non précisé (0/1)");
     expect(target.textContent).toContain("Sans moment");
     expect(target.textContent).not.toContain("Aucune tâche");
+  });
+
+  it("en-tête : compteur terminées/total, colonnes et bande non précisé", () => {
+    const { target } = mountList([
+      makeEventTodo({
+        id: "todo-done-a",
+        taskName: "Faite avant",
+        taskOn: "beforeEvent",
+        status: "done",
+      }),
+      makeEventTodo({
+        id: "todo-open-a",
+        taskName: "Reste avant",
+        taskOn: "beforeEvent",
+      }),
+      makeEventTodo({
+        id: "todo-done-b",
+        taskName: "Faite pendant",
+        taskOn: "onEvent",
+        status: "done",
+      }),
+      makeEventTodo({
+        id: "todo-libre-done",
+        taskName: "Libre faite",
+        taskOn: null,
+        dueDate: null,
+        status: "done",
+      }),
+    ]);
+
+    expect(target.textContent).toContain("Avant l'événement (1/2)");
+    expect(target.textContent).toContain("Pendant l'événement (1/1)");
+    expect(target.textContent).toContain("Non précisé (1/1)");
   });
 
   it("les terminées passent sous les non-terminées, quelle que soit l'échéance", () => {

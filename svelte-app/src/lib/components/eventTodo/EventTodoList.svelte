@@ -123,12 +123,19 @@
   });
 
   const unspecifiedTodos = $derived(groups.get("unspecified") ?? []);
+  const unspecifiedDoneCount = $derived(
+    unspecifiedTodos.filter(isTodoCompleted).length,
+  );
   const columns = $derived(
-    TASK_ON_ORDER.filter((key) => groups.has(key)).map((key) => ({
-      key,
-      label: TASK_ON_LABELS[key],
-      todos: groups.get(key) ?? [],
-    })),
+    TASK_ON_ORDER.filter((key) => groups.has(key)).map((key) => {
+      const columnTodos = groups.get(key) ?? [];
+      return {
+        key,
+        label: TASK_ON_LABELS[key],
+        todos: columnTodos,
+        doneCount: columnTodos.filter(isTodoCompleted).length,
+      };
+    }),
   );
 
   const numColumns = $derived(Math.min(Math.max(columns.length, 1), 3));
@@ -225,11 +232,11 @@
   {#if unspecifiedTodos.length > 0}
     <div class="mb-10">
       <div
-        class="border-base-200 text-base-content/70 border-b pb-2 text-sm font-medium"
+        class="border-base-200 text-primary border-b pb-2 text-base font-semibold"
       >
         {TASK_COLUMN_LABELS.unspecified}
         <span class="text-base-content/40 ml-1 text-xs"
-          >({unspecifiedTodos.length})</span
+          >({unspecifiedDoneCount}/{unspecifiedTodos.length})</span
         >
       </div>
       <div class="mt-3 grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -260,11 +267,11 @@
       <div class="flex flex-col gap-3">
         <!-- Column Header -->
         <div
-          class="border-base-200 text-base-content/70 border-b pb-2 text-sm font-medium"
+          class="border-base-200 text-primary border-b pb-2 text-sm font-semibold"
         >
           {column.label}
           <span class="text-base-content/40 ml-1 text-xs"
-            >({column.todos.length})</span
+            >({column.doneCount}/{column.todos.length})</span
           >
         </div>
 

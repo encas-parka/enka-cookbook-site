@@ -174,11 +174,11 @@ export class SessionCoordinator {
    */
   async initializeAuth(): Promise<void> {
     if (this.identity.authInitialized) {
-      console.log("[GlobalState] Authentification déjà initialisée");
+      console.log("[SessionCoordinator] Authentification déjà initialisée");
       return;
     }
 
-    console.log("[GlobalState] Initialisation de l'authentification...");
+    console.log("[SessionCoordinator] Initialisation de l'authentification...");
 
     try {
       const user = getCurrentUser();
@@ -189,19 +189,22 @@ export class SessionCoordinator {
         // Boot avec session : le navigateur a une identité PB établie, le
         // bandeau cutover ne doit plus réapparaître (même après logout).
         markCutoverResolved();
-        console.log(`[GlobalState] Authentifié: ${user.name}`);
+        console.log(`[SessionCoordinator] Authentifié: ${user.name}`);
       } else {
-        console.log("[GlobalState] Utilisateur non connecté");
+        console.log("[SessionCoordinator] Utilisateur non connecté");
       }
     } catch (error) {
-      console.log("[GlobalState] Utilisateur non connecté", error);
+      console.log("[SessionCoordinator] Utilisateur non connecté", error);
     } finally {
       this.identity.markInitialized();
       // Boot : purge des résidus d'une session précédente (visiteur ou autre
       // identité) — sans elle, le curseur d'un tiers rend la delta sync muette
       // au prochain login. Ne bloque pas le boot en cas d'échec IDB.
       await this.#ensureCacheForIdentity(this.identity.userId).catch((err) =>
-        console.error("[GlobalState] Purge du cache au boot échouée:", err),
+        console.error(
+          "[SessionCoordinator] Purge du cache au boot échouée:",
+          err,
+        ),
       );
     }
   }
@@ -243,7 +246,7 @@ export class SessionCoordinator {
    */
   async adoptExternalIdentity(user: PBAuthUser): Promise<void> {
     console.log(
-      `[GlobalState] Identité adoptée depuis un autre onglet: ${user.name}`,
+      `[SessionCoordinator] Identité adoptée depuis un autre onglet: ${user.name}`,
     );
     try {
       await this.#ensureCacheForIdentity(user.id);
@@ -253,7 +256,7 @@ export class SessionCoordinator {
       );
     } catch (err) {
       console.error(
-        "[GlobalState] Adoption de l'identité externe échouée:",
+        "[SessionCoordinator] Adoption de l'identité externe échouée:",
         err,
       );
     }
@@ -311,7 +314,10 @@ export class SessionCoordinator {
         // `initializeAuth` a déjà re-scopé le cache au boot : pas de seconde purge.
         await this.loadLocalCache();
       } catch (err) {
-        console.error("[GlobalState] Cache local indisponible au boot:", err);
+        console.error(
+          "[SessionCoordinator] Cache local indisponible au boot:",
+          err,
+        );
       }
       onLocalReady?.();
     })();
@@ -334,7 +340,7 @@ export class SessionCoordinator {
         // Une phase réseau interrompue est un mode hors ligne, pas un login raté.
         outcome = "incomplete";
         console.error(
-          "[GlobalState] Synchronisation de session incomplète:",
+          "[SessionCoordinator] Synchronisation de session incomplète:",
           error,
         );
       } finally {
@@ -355,7 +361,7 @@ export class SessionCoordinator {
   }
 
   startHydration(user: PBAuthUser): void {
-    console.log("[GlobalState] Hydratation de la session...");
+    console.log("[SessionCoordinator] Hydratation de la session...");
     // Une session remplacée en vol (logout, autres identifiants) ne doit ni
     // peupler les stores ni souscrire au realtime pour un compte sorti.
     const isCurrentUser = () =>
@@ -367,7 +373,10 @@ export class SessionCoordinator {
         // précédente (résidu de session crashée), la purge AVANT les 3 phases
         // évite une delta sync muette (curseur étranger + fallback bloqué).
         await this.#ensureCacheForIdentity(user.id).catch((err) =>
-          console.error("[GlobalState] Purge du cache au login échouée:", err),
+          console.error(
+            "[SessionCoordinator] Purge du cache au login échouée:",
+            err,
+          ),
         );
 
         // Phase 0: cache IDB des stores — la navigation attend ce point.
@@ -375,7 +384,7 @@ export class SessionCoordinator {
       } catch (err) {
         // Un cache local indisponible ne doit pas condamner la session :
         // les stores se rempliront par la phase réseau.
-        console.error("[GlobalState] Hydratation locale échouée:", err);
+        console.error("[SessionCoordinator] Hydratation locale échouée:", err);
       }
     })();
 
@@ -404,14 +413,14 @@ export class SessionCoordinator {
         );
 
         console.log(
-          `[GlobalState] Session prête: ${user.name} (${this.userTeams.length} équipes)`,
+          `[SessionCoordinator] Session prête: ${user.name} (${this.userTeams.length} équipes)`,
         );
       } catch (error) {
         // Session ouverte, phase réseau interrompue : l'app affiche le cache
         // local (mode hors ligne), ce n'est pas une erreur d'authentification.
         outcome = "incomplete";
         console.error(
-          "[GlobalState] Synchronisation de session incomplète:",
+          "[SessionCoordinator] Synchronisation de session incomplète:",
           error,
         );
       } finally {
@@ -469,7 +478,7 @@ export class SessionCoordinator {
     const result = await this.sessionOrchestrator.purgeIdentity();
     if (result.failed.length > 0) {
       console.error(
-        "[GlobalState] Purge incomplète — marqueur de cache conservé:",
+        "[SessionCoordinator] Purge incomplète — marqueur de cache conservé:",
         result.failed,
       );
       return;
@@ -480,7 +489,7 @@ export class SessionCoordinator {
       safeStorage.set(CACHE_OWNER_KEY, identity);
     }
     console.log(
-      `[GlobalState] Cache local re-scopé : ${identity ?? "visiteur"}`,
+      `[SessionCoordinator] Cache local re-scopé : ${identity ?? "visiteur"}`,
     );
   }
 
@@ -500,12 +509,15 @@ export class SessionCoordinator {
       purgeFailed = result.failed.length > 0;
       if (purgeFailed) {
         console.error(
-          "[GlobalState] Déconnexion avec purge incomplète:",
+          "[SessionCoordinator] Déconnexion avec purge incomplète:",
           result.failed,
         );
       }
     } catch (error) {
-      console.error("[GlobalState] Fermeture de session échouée:", error);
+      console.error(
+        "[SessionCoordinator] Fermeture de session échouée:",
+        error,
+      );
     } finally {
       // Le token est effacé dans TOUS les chemins, y compris une panne IDB.
       // Le microtask que cette notification enfile doit être ignoré : la
@@ -526,7 +538,7 @@ export class SessionCoordinator {
       syncFreshnessStore.reset();
       this.#endingSession = false;
     }
-    console.log("[GlobalState] Déconnexion réussie");
+    console.log("[SessionCoordinator] Déconnexion réussie");
   }
 
   /**
@@ -548,7 +560,9 @@ export class SessionCoordinator {
     for (const diagnostic of session.diagnostics()) {
       if (diagnostic.key.startsWith("user_") && diagnostic.key !== topic) {
         await session.undeclare(diagnostic.key);
-        console.log(`[GlobalState] Topic custom retiré: ${diagnostic.key}`);
+        console.log(
+          `[SessionCoordinator] Topic custom retiré: ${diagnostic.key}`,
+        );
       }
     }
     session.declare({
@@ -564,7 +578,7 @@ export class SessionCoordinator {
         void this.#handleUserTopicEvent(event);
       },
     });
-    console.log(`[GlobalState] Topic custom déclaré: ${topic}`);
+    console.log(`[SessionCoordinator] Topic custom déclaré: ${topic}`);
   }
 
   async #handleUserTopicEvent(e: unknown): Promise<void> {
@@ -577,7 +591,7 @@ export class SessionCoordinator {
       action === "team_updated"
     ) {
       console.log(
-        `[GlobalState] Realtime custom: ${action} — team ${data.teamName || data.teamId}`,
+        `[SessionCoordinator] Realtime custom: ${action} — team ${data.teamName || data.teamId}`,
       );
       if (action === "team_joined" || action === "team_left") {
         // Élargissement (join) OU rétrécissement (left) de périmètre :
@@ -598,7 +612,7 @@ export class SessionCoordinator {
         for (const result of results) {
           if (result.status === "rejected") {
             console.error(
-              `[GlobalState] ${action} — resync post-${action === "team_joined" ? "join" : "left"} échoué:`,
+              `[SessionCoordinator] ${action} — resync post-${action === "team_joined" ? "join" : "left"} échoué:`,
               result.reason,
             );
           }
@@ -611,7 +625,7 @@ export class SessionCoordinator {
         } else if (!this.#missingTeamUpdateHandlerWarned) {
           this.#missingTeamUpdateHandlerWarned = true;
           console.warn(
-            "[GlobalState] team_updated sans handler : rafraîchissement des events ignoré",
+            "[SessionCoordinator] team_updated sans handler : rafraîchissement des events ignoré",
           );
         }
       }

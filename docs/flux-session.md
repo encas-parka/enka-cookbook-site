@@ -80,7 +80,7 @@ Trois garanties à ne pas casser :
 - **L'ordre purge → cache → réseau.** La purge d'identité précède les trois
   phases : un curseur delta hérité d'une autre identité rend la sync muette
   (curseur étranger, fallback bloqué). Au boot elle est dans
-  `initializeAuth` (`finally`), au login dans `GlobalState.#startHydration`.
+  `initializeAuth` (`finally`), au login dans `SessionCoordinator.startHydration`.
 - **L'observation démarre au cache.** `loadCache` ouvre le pont liveQuery
   Dexie (idempotent) avant toute phase réseau : le contenu déjà synchronisé
   s'affiche même si `startSession` échoue, et les passes suivantes ne

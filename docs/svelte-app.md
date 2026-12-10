@@ -46,10 +46,15 @@ composition dans la façade.
 
 L'identité est injectée dans les stores au lieu d'être lue depuis `globalState` :
 `TeamsStore` reçoit l'`userId`, `EventsStore` un snapshot
-`{ userId, userTeams, userEmail, userName }`. Le trio `GlobalState` /
+`{ userId, getUserTeams, userEmail, userName }` où `getUserTeams` lit les
+équipes à la source. Le trio `GlobalState` /
 `TeamsStore` / `EventsStore` ne forme plus de cycle et n'a plus d'entrée dans
 `scripts/cycles-baseline.json` ; pour un nouveau store à identité, suivre le
 patron `RecipeReviewsStore.setIdentity` plutôt qu'un import de la façade.
+L'injection ne couvre que `TeamsStore` et `EventsStore` : `RecipesStore`,
+`TeamdocsStore`, `ProductsStore`, `MaterielStore`, `EventMaterielStore`,
+`EventTodosStore`, `ProductModalState` et l'aide `recipe-share-names.svelte.ts`
+lisent encore la façade.
 
 ## Pattern store (3-phase)
 

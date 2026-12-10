@@ -31,6 +31,26 @@ PocketBase (remote)  ↔  db-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 - État vide vs non chargé : les stores de session exposent `syncFailed` (`null` avant la première passe, `false` après une passe réussie, `true` après un échec) et `retry()`. Une page ou une carte n'affirme « Aucun … » qu'après `false` ; sinon elle montre le chargement ou `RetryNotice`. Le cache Dexie n'est pas masqué par `isInitialized`.
 - **Hors moteur de sync (exceptions assumées)** : l'auth (`pb-auth`), les invitations (`pb-invitations`), les verrous (`pb-locks`), la résolution de comptes (`pb-users`), les avis (`pb-reviews`) et l'historique des recettes (`pb-recipe-revisions`) parlent directement à PocketBase. Pour les avis et notes, `services/pb-reviews.ts` alimente `RecipeReviewsStore` et `RecipeStatsStore` : caches mémoire par onglet (TTL 60 s, page de 10 avis), sans table Dexie, sans participant au registre, sans tombstone ni SSE. L'absence de ligne locale est l'état normal ; un rechargement vide le cache, un échec de lecture s'affiche inline. `recipe_revisions` suit le même modèle (ADR 0006) : `RecipeRevisionsStore` cache 60 s par recette, invalidation après une écriture de contenu, pas de Dexie/SSE/tombstone. Toute autre donnée de recette reste dans `RecipesStore`/Dexie. Décision : [ADR 0013](adr/0013-recipe-reviews.md).
 
+### GlobalState : façade et modules
+
+`GlobalState.svelte.ts` est une façade à surface publique stable : elle délègue à
+trois modules sous `src/lib/stores/globalstate/`. `auth-ui` possède la modale
+d'authentification, le cutover, le viewport et le smart header ; `auth-identity`
+est le pont réactif depuis `pb.authStore` — l'autorité d'identité reste le SDK
+([ADR 0021](adr/0021-barriere-identite-jeton.md)) ; `session-coordinator` possède
+l'hydratation et le boot, la purge du cache d'identité, le topic utilisateur, le
+logout et le câblage de l'orchestrateur avec dépendances injectées
+([ADR 0005](adr/0005-sync-registry-session-orchestrator.md),
+[ADR 0011](adr/0011-realtime-supervisor.md)). `completeLoginAfterAuth` reste une
+composition dans la façade.
+
+L'identité est injectée dans les stores au lieu d'être lue depuis `globalState` :
+`TeamsStore` reçoit l'`userId`, `EventsStore` un snapshot
+`{ userId, userTeams, userEmail, userName }`. Le trio `GlobalState` /
+`TeamsStore` / `EventsStore` ne forme plus de cycle et n'a plus d'entrée dans
+`scripts/cycles-baseline.json` ; pour un nouveau store à identité, suivre le
+patron `RecipeReviewsStore.setIdentity` plutôt qu'un import de la façade.
+
 ## Pattern store (3-phase)
 
 ```typescript
@@ -62,7 +82,7 @@ ni par un toast ni par une alerte globale. Un échec réseau de session ne crée
 pas d'état d'erreur d'auth : il s'affiche comme un mode hors ligne assumé, et
 l'issue se lit sur `globalState.hydration`.
 
-Chaque store déclare **une fois** ses capacités de **données** de sync au registre (`syncRegistry.register(...)` dans son constructeur, wrapping des méthodes ci-dessus — ADR 0005, voir `db-sync/README.md` § Registre de sync). Le temps réel n'y figure pas : un store arme sa portée depuis son chemin de données (`loadCache` / `setupRealtime` / `subscribe`) et l'état se lit au superviseur (`peekSessionRealtime()`). L'orchestrateur de session (`db-sync/session-orchestrator.ts`, singleton câblé dans `GlobalState`) pilote boot/login/resync/purge par des requêtes du registre — **plus aucune liste nommée de stores** dans `App.svelte`/`GlobalState`/`main.ts` (la classe de bug « liste oubliée » est structurellement morte).
+Chaque store déclare **une fois** ses capacités de **données** de sync au registre (`syncRegistry.register(...)` dans son constructeur, wrapping des méthodes ci-dessus — ADR 0005, voir `db-sync/README.md` § Registre de sync). Le temps réel n'y figure pas : un store arme sa portée depuis son chemin de données (`loadCache` / `setupRealtime` / `subscribe`) et l'état se lit au superviseur (`peekSessionRealtime()`). L'orchestrateur de session (`db-sync/session-orchestrator.ts`, singleton câblé par `SessionCoordinator` puis ré-exporté par `GlobalState`) pilote boot/login/resync/purge par des requêtes du registre — **plus aucune liste nommée de stores** dans `App.svelte`/`GlobalState`/`main.ts` (la classe de bug « liste oubliée » est structurellement morte).
 
 Checklist « ajouter un store » :
 
@@ -72,7 +92,7 @@ Checklist « ajouter un store » :
 4. Le test d'architecture (`db-sync/__tests__/architecture.test.ts`) couvre l'oubli : il n'importe QUE le module d'amorçage et affirme l'**égalité** du registre avec l'inventaire attendu (13 collections + 2 participants hors collection, `joinLinks-cache` et `user-topics`) — un store absent de l'amorçage rougit, une collection sans participant aussi.
 5. Champ tableau éditable concurremment (JSON d'event) : déclarer sa stratégie de merge (`mergeStrategies`, write-side — `db-sync/README.md` § mergeByKey) **ou** passer la donnée en collection à lignes ; toute écriture destructrice du champ passe `update(…, { merge: false })` (l'union ne sait pas exprimer un retrait).
 
-`destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. La purge d'identité passe par l'orchestrateur (`withCapability("purgeLocal")`), câblée dans `GlobalState` : elle est agrégée — un participant en échec n'arrête pas les suivants, le marqueur n'est posé que si tous ont réussi, et le token est effacé quoi qu'il arrive. `clearLocal()` arme le mandat de la barrière de façon synchrone, avant toute opération Dexie (ADR 0021).
+`destroy()` (logout) : `bridge.subscription.unsubscribe()` + `collection.unsubscribeAll()` + `clearLocal()`. La purge d'identité passe par l'orchestrateur (`withCapability("purgeLocal")`), câblée par le coordinateur de session : elle est agrégée — un participant en échec n'arrête pas les suivants, le marqueur n'est posé que si tous ont réussi, et le token est effacé quoi qu'il arrive. `clearLocal()` arme le mandat de la barrière de façon synchrone, avant toute opération Dexie (ADR 0021).
 
 ## Routing — sv-router
 
@@ -241,5 +261,5 @@ La page ne porte que le geste : le refus reste autoritaire au serveur
 
 ## Pistes
 
-- `GlobalState` (identité/session) n'importe plus `$lib/router` : le dérivé `currentMainId` n'avait aucun lecteur et a été retiré ; le contexte d'événement se lit sur `productsStore.currentMainId` ou `route`. Dette restante : `GlobalState` importe `EventsStore`/`TeamsStore`, qui le réimportent (SCC tolérée dans `scripts/cycles-baseline.json`) ; la sortie est un seam d'injection de l'identité — les stores reçoivent `userId` au lieu de lire `GlobalState`. Le chrome (media queries, scroll) et l'état des modales restent dans le module par décision : une extraction ne retirerait aucune arête de cycle et coûterait la surface de test qui mocke déjà le module.
+- `GlobalState` (identité/session) n'importe plus `$lib/router` : le dérivé `currentMainId` n'avait aucun lecteur et a été retiré ; le contexte d'événement se lit sur `productsStore.currentMainId` ou `route`. Le cycle de stores est sorti : l'identité est injectée dans `TeamsStore`/`EventsStore` (voir § « GlobalState : façade et modules »), sans entrée dans `scripts/cycles-baseline.json` pour ce trio. Le chrome (media queries, scroll) et l'état des modales vivent dans `auth-ui`.
 - Pièges PocketBase (JSVM, `?=` cassé jusqu'à 0.41.1, ids `_pb_users_auth_`) : skill `pocketbase-best-practices` dans `.agents/skills/`

@@ -402,6 +402,7 @@ le handler : les handlers sont sérialisés puis rejoués isolément.
 | `leave-team.pb.js`                         | POST `/api/enka/leave-team`                     | Sortie volontaire d'un membre (contourne `updateRule` owner-only)                                                                                                                                     |
 | `lookup-user.pb.js` / `lookup-users.pb.js` | GET `/api/enka/lookup-user(s)`                  | Résolution email → compte / ids → comptes (la `listRule` users est self-only)                                                                                                                         |
 | `teams-resync-events.pb.js`                | teams, after update                             | Signale `team_joined` / `team_left` / `team_updated` en SSE ciblé — signal de refetch, plus aucune dénormalisation                                                                                    |
+| `user-topic-guard.pb.js`                   | realtime, onRealtimeSubscribeRequest            | Refuse (403) tout topic `user_*` dont l'identité diffère de `e.auth.id` ; laisse les topics de collection inchangés                                                                                  |
 | `teams-owners-guard.pb.js`                 | teams, model hooks                              | Invariants `owners ⊆ members` / au moins un owner                                                                                                                                                     |
 | `cascade-delete-event.pb.js`               | events, before delete                           | Purge les enfants et `share_links` de l'event                                                                                                                                                         |
 | `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel/teamdocs/share_links/loans de l'équipe et la retire des `events.teams`                                                                                                                 |
@@ -413,6 +414,30 @@ le handler : les handlers sont sérialisés puis rejoués isolément.
 | `review-digest.pb.js`                      | cron `review_digest`, 07:00                     | Résumé quotidien opt-in des avis, un email groupé par auteur et par jour ; inactif sans `ENKA_REVIEW_DIGEST_ENABLED=1`                                                                                |
 | `tombstones.pb.js`                         | collections syncées, after delete               | Écrit la tombstone `deletions`                                                                                                                                                                        |
 | `password-reset-marker.pb.js`              | users, onRecordConfirmPasswordResetRequest      | Repasse `passwordResetRequired` à faux avant la sauvegarde du nouveau mot de passe                                                                                                                     |
+
+### Gate des topics SSE custom
+
+Le seul topic custom de l'application est `user_<auth.id>` : déclaré par
+`GlobalState.svelte.ts` (`#setupUserRealtime`) et publié par
+`teams-resync-events.pb.js`. Les autres topics sont des topics de collection
+(`teams/*`, `deletions/*`, `locks/<id>`, ...) ou `PB_CONNECT` : ils ne portent
+pas d'identité dans leur nom et ne sont pas concernés.
+
+`user-topic-guard.pb.js` (`onRealtimeSubscribeRequest`) refuse avec un 403
+toute souscription à un topic `user_*` dont l'identité n'est pas `e.auth.id`,
+y compris une souscription anonyme. L'identité est lue avant le `?options=`
+qu'ajoute le SDK. La garantie est serveur : un futur publieur qui dériverait
+le topic du record ne pourrait pas exposer `user_<cible>` à un autre abonné.
+Les topics de collection restent inchangés — un utilisateur authentifié peut
+souscrire `teams/*` en même temps que son `user_<id>`, et un renommage
+d'équipe délivre bien `team_updated` sur ce topic.
+
+Mesuré sur PocketBase 0.41.1 (serveur jetable, hooks et migrations copiés,
+deux comptes A et B) : sans le hook, B s'abonne à `user_<A>` en 204 et la
+souscription est enregistrée ; avec le hook, anonyme et B sont refusés en
+403 sans souscription enregistrée, A accepte son topic en 204, le message
+envoyé à `user_<A>` n'est reçu que par A, et le signal `team_updated` arrive
+par le chemin réel de `teams-resync-events`.
 
 Les routes qui écrivent passent par `$app.save()`, qui contourne les API
 rules — la garde d'autorisation est donc portée par la route elle-même ;

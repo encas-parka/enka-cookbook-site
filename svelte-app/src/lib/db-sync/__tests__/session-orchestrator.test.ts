@@ -1428,7 +1428,7 @@ describe("récupération bornée d'un 403 realtime (isSameAuth)", () => {
   });
 });
 
-describe("suspension — transition d'identité externe", () => {
+describe("transition d'identité — adoption immédiate, purge agrégée et token effacé", () => {
   it("suspend ferme signaux puis déclarations et gèle session + resync", async () => {
     const { registry, statuses, orchestrator } = makeHarness();
     const participant = stubParticipant("a", {

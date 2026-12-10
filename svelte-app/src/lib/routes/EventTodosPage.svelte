@@ -13,7 +13,7 @@
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
-  import { formatDateRange } from "$lib/utils/date-helpers";
+  import { formatDateRange, toInputDate } from "$lib/utils/date-helpers";
   import { online } from "svelte/reactivity/window";
 
   // Event data — le guard matérialise l'event (ensureEvent) ; la lecture
@@ -26,6 +26,12 @@
 
   // Contributors derived from currentEvent
   const contributors = $derived(getContributors(currentEvent));
+  // Journées de l'événement pour la cohérence échéance/moment des tâches
+  // (normalisées ici, source unique du tuyau vers liste, items et modale).
+  const eventStartDay = $derived(
+    toInputDate(currentEvent?.dateStart) || undefined,
+  );
+  const eventEndDay = $derived(toInputDate(currentEvent?.dateEnd) || undefined);
   const todoCount = $derived(eventTodosStore.todos.length);
 
   // Permissions
@@ -99,6 +105,8 @@
         eventId={currentEvent.id}
         todos={eventTodosStore.todos}
         {contributors}
+        {eventStartDay}
+        {eventEndDay}
         disabled={!canEdit}
       />
     {:else}

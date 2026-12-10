@@ -21,6 +21,14 @@
   import { nanoid } from "nanoid";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
+  import {
+    dueDateWindow,
+    isDueDateCoherent,
+    normalizeTaskOn,
+    taskColumnFor,
+    TASK_COLUMN_LABELS,
+  } from "$lib/utils/event-todo.utils";
+  import { formatInputDayMonth } from "$lib/utils/date-helpers";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -35,6 +43,9 @@
     eventId: string;
     todoToEdit?: EventTodo | null;
     contributors?: EventContributor[];
+    /** Journées locales `YYYY-MM-DD` de l'événement ; absentes = échéance non bornée. */
+    eventStartDay?: string;
+    eventEndDay?: string;
     onClose: () => void;
   }
 
@@ -43,6 +54,8 @@
     eventId,
     todoToEdit,
     contributors = [],
+    eventStartDay,
+    eventEndDay,
     onClose,
   }: Props = $props();
 
@@ -52,11 +65,16 @@
    */
   const intent = $derived(new IntentKey(`event-todo:modal:${eventId}`));
 
-  // Form State
+  // Limites alignées sur les `max` PocketBase des champs `task` (250) et
+  // `taskDescription` (2000) de `event_todos` — jamais l'une sans l'autre.
+  const TASK_NAME_MAX_LENGTH = 250;
+  const TASK_DESCRIPTION_MAX_LENGTH = 2000;
+
+  // Form State — `taskOn` vide = moment non précisé (état légitime, aucun défaut forcé).
   let taskName = $state("");
   let taskDescription = $state("");
   let priority = $state<EventTodoPriority>("medium" as EventTodoPriority);
-  let taskOn = $state<EventTodoTaskOn>("onEvent" as EventTodoTaskOn);
+  let taskOn = $state<EventTodoTaskOn | "">("");
   let requiredPeopleNb = $state(1);
   let dueDate = $state<string>(""); // YYYY-MM-DD
   let assignedTo = $state<string[]>([]); // Array of user IDs
@@ -69,21 +87,15 @@
 
   // Predefined tasks
   const predefinedTasks = {
+    unspecified: ["Coordination", "Gestion matos"],
     beforeEvent: [
       "Gestion de l'approvisionnement / courses",
       "Choix des recettes/menus",
-      "Coordination",
       "Communication (mail, texto, affiches)",
-      "Gestion matos",
+      "Préparation Matos",
     ],
-    onEvent: [
-      "Préparations des recettes",
-      "Service",
-      "Rangement",
-      "Vaisselle",
-      "Gestion des restes",
-    ],
-    afterEvent: ["Retour matos", "Démontage cuisine"],
+    onEvent: ["Préparations des recettes", "Service", "Rangement", "Vaisselle"],
+    afterEvent: ["Retour matos", "Démontage cuisine", "Gestion des restes"],
   } as const;
 
   // Initialize from edit mode - use derived to compute initial values
@@ -93,7 +105,7 @@
         taskName: "",
         taskDescription: "",
         priority: "medium" as EventTodoPriority,
-        taskOn: "onEvent" as EventTodoTaskOn,
+        taskOn: "" as EventTodoTaskOn | "",
         requiredPeopleNb: 1,
         dueDate: "",
         assignedTo: [] as string[],
@@ -104,12 +116,49 @@
       taskName: todoToEdit.taskName,
       taskDescription: todoToEdit.taskDescription || "",
       priority: (todoToEdit.priority || "medium") as EventTodoPriority,
-      taskOn: (todoToEdit.taskOn || "onEvent") as EventTodoTaskOn,
+      taskOn: (todoToEdit.taskOn || "") as EventTodoTaskOn | "",
       requiredPeopleNb: todoToEdit.requiredPeopleNb || 1,
       dueDate: todoToEdit.dueDate ? todoToEdit.dueDate.split("T")[0] : "",
       assignedTo: todoToEdit.assignedTo ? [...todoToEdit.assignedTo] : [],
     };
   });
+
+  // Fenêtre d'échéance du moment choisi (bornes incluses) : pilote les
+  // min/max de l'input date et le texte d'aide. Absente = non bornée.
+  const dueWindow = $derived(dueDateWindow(taskOn, eventStartDay, eventEndDay));
+  const dueWindowHint = $derived.by(() => {
+    // Moment choisi : fenêtre attendue. Moment non précisé + échéance :
+    // aperçu de la colonne d'affichage dérivée de l'échéance.
+    if (!normalizeTaskOn(taskOn)) {
+      if (!dueDate) return "";
+      const column = taskColumnFor(null, dueDate, eventStartDay, eventEndDay);
+      return column === "unspecified"
+        ? "Sans fenêtre d'événement, affichée dans « Non précisé »"
+        : `Affichée dans « ${TASK_COLUMN_LABELS[column]} »`;
+    }
+    const { min, max } = dueWindow;
+    if (min && max)
+      return `Du ${formatInputDayMonth(min)} au ${formatInputDayMonth(max)}`;
+    if (max) return `Au plus tard le ${formatInputDayMonth(max)}`;
+    if (min) return `À partir du ${formatInputDayMonth(min)}`;
+    return "";
+  });
+
+  /**
+   * Changement de Moment : une échéance devenue incohérente est vidée
+   * (plutôt que de bloquer la sauvegarde sur un champ que l'utilisateur
+   * vient de déclasser). À l'ouverture en édition, une échéance legacy
+   * incohérente n'est pas effacée en silence : la sauvegarde la bloque.
+   */
+  function handleTaskOnChange(event: Event) {
+    const next = (event.currentTarget as HTMLSelectElement).value;
+    if (
+      dueDate &&
+      !isDueDateCoherent(next, dueDate, eventStartDay, eventEndDay)
+    ) {
+      dueDate = "";
+    }
+  }
 
   // Initialize form when modal opens
   $effect(() => {
@@ -136,7 +185,7 @@
     taskName = "";
     taskDescription = "";
     priority = "medium" as EventTodoPriority;
-    taskOn = "onEvent" as EventTodoTaskOn;
+    taskOn = "";
     requiredPeopleNb = 1;
     dueDate = "";
     assignedTo = [];
@@ -146,6 +195,22 @@
     if (!allowWrite()) return;
     if (!taskName.trim()) {
       toastService.warning("Le titre de la tâche est requis");
+      return;
+    }
+    if (taskName.length > TASK_NAME_MAX_LENGTH) {
+      toastService.warning(
+        `Le titre ne peut pas dépasser ${TASK_NAME_MAX_LENGTH} caractères`,
+      );
+      return;
+    }
+    if (taskDescription.length > TASK_DESCRIPTION_MAX_LENGTH) {
+      toastService.warning(
+        `La description ne peut pas dépasser ${TASK_DESCRIPTION_MAX_LENGTH} caractères`,
+      );
+      return;
+    }
+    if (!isDueDateCoherent(taskOn, dueDate, eventStartDay, eventEndDay)) {
+      toastService.warning("Échéance incohérente avec le moment de la tâche");
       return;
     }
 
@@ -159,7 +224,7 @@
           taskName,
           taskDescription: taskDescription || null,
           priority,
-          taskOn,
+          taskOn: taskOn || null,
           requiredPeopleNb,
           dueDate: dueDate ? new Date(dueDate).toISOString() : null,
           assignedTo: assignedTo.length > 0 ? assignedTo : null,
@@ -175,7 +240,7 @@
           taskName,
           taskDescription: taskDescription || null,
           priority,
-          taskOn,
+          taskOn: taskOn || null,
           requiredPeopleNb,
           dueDate: dueDate ? new Date(dueDate).toISOString() : null,
           assignedTo: assignedTo.length > 0 ? assignedTo : null,
@@ -216,7 +281,7 @@
   // Bulk task state
   type BulkTaskItem = {
     taskName: string;
-    taskOn: EventTodoTaskOn;
+    taskOn: EventTodoTaskOn | "";
     enabled: boolean;
     requiredPeopleNb: number;
   };
@@ -226,6 +291,15 @@
   $effect(() => {
     if (open && activeTab === "bulk") {
       bulkTasks = [
+        ...predefinedTasks.unspecified.map(
+          (taskName) =>
+            ({
+              taskName,
+              taskOn: "",
+              enabled: true,
+              requiredPeopleNb: 1,
+            }) as BulkTaskItem,
+        ),
         ...predefinedTasks.beforeEvent.map(
           (taskName) =>
             ({
@@ -274,7 +348,7 @@
         taskName: task.taskName,
         taskDescription: null,
         priority: "medium" as EventTodoPriority,
-        taskOn: task.taskOn,
+        taskOn: task.taskOn || null,
         requiredPeopleNb: task.requiredPeopleNb,
         dueDate: null,
         assignedTo: null,
@@ -367,6 +441,7 @@
             <input
               type="text"
               placeholder="Ex: Acheter du pain, Préparer la salle..."
+              maxlength={TASK_NAME_MAX_LENGTH}
               class="grow"
               bind:value={taskName}
             />
@@ -381,6 +456,7 @@
           <textarea
             class="textarea h-24 w-full"
             placeholder="Détails supplémentaires..."
+            maxlength={TASK_DESCRIPTION_MAX_LENGTH}
             bind:value={taskDescription}></textarea>
         </fieldset>
 
@@ -402,7 +478,12 @@
             <legend class="fieldset-legend flex items-center gap-2">
               <Clock class="size-4 opacity-50" /> Moment
             </legend>
-            <select class="select" bind:value={taskOn}>
+            <select
+              class="select"
+              bind:value={taskOn}
+              onchange={handleTaskOnChange}
+            >
+              <option value="">Non précisé</option>
               <option value="beforeEvent">Avant l'événement</option>
               <option value="onEvent">Pendant l'événement</option>
               <option value="afterEvent">Après l'événement</option>
@@ -414,8 +495,17 @@
               <Calendar class="size-4 opacity-50" /> Échéance
             </legend>
             <label class="input w-full">
-              <input type="date" class="grow" bind:value={dueDate} />
+              <input
+                type="date"
+                class="grow"
+                min={dueWindow.min}
+                max={dueWindow.max}
+                bind:value={dueDate}
+              />
             </label>
+            {#if dueWindowHint}
+              <p class="mt-1 text-xs opacity-70">{dueWindowHint}</p>
+            {/if}
           </fieldset>
 
           <!-- Required People -->
@@ -459,13 +549,15 @@
       </div>
     {:else}
       <div class="space-y-6">
-        {#each ["beforeEvent", "onEvent", "afterEvent"] as moment}
+        {#each ["", "beforeEvent", "onEvent", "afterEvent"] as moment}
           {@const momentLabel =
-            moment === "beforeEvent"
-              ? "Avant l'événement"
-              : moment === "onEvent"
-                ? "Pendant l'événement"
-                : "Après l'événement"}
+            moment === ""
+              ? "Non précisé"
+              : moment === "beforeEvent"
+                ? "Avant l'événement"
+                : moment === "onEvent"
+                  ? "Pendant l'événement"
+                  : "Après l'événement"}
           {@const momentTasks = bulkTasks.filter((t) => t.taskOn === moment)}
 
           {#if momentTasks.length > 0}

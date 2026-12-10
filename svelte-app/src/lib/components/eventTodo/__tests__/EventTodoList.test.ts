@@ -13,7 +13,8 @@
  * Contrats épinglés :
  *  - vide : zone d'appel « Aucune tâche » qui ouvre la modale de création
  *  - groupement par moment (colonnes « Avant / Pendant / Après » avec compte)
- *  - tri dans un groupe par échéance croissante (sans échéance en dernier)
+ *  - tri dans un groupe par échéance croissante (sans échéance en dernier),
+ *    terminées reléguées sous les non-terminées quel que soit l'échéance
  *  - « Nouvelle tâche » ouvre la modale en création ; le crayon d'un item
  *    l'ouvre en édition préremplie
  *  - la modale écrit directement dans le store (plus de callback onSave)
@@ -90,6 +91,50 @@ describe("EventTodoList — groupement", () => {
     expect(modalDialog(target)?.textContent).toContain("Nouvelle Tâche");
   });
 
+  it("sans moment stocké : classée par l'échéance, non précisé en tête", () => {
+    const { target } = mountList(
+      [
+        makeEventTodo({
+          id: "todo-libre-avant",
+          taskName: "Libre avant",
+          taskOn: null,
+          dueDate: "2026-10-18T12:00:00.000Z",
+        }),
+        makeEventTodo({
+          id: "todo-libre-pendant",
+          taskName: "Libre pendant",
+          taskOn: null,
+          // Dernier jour de l'événement : pendant, pas après.
+          dueDate: "2026-10-22T12:00:00.000Z",
+        }),
+        makeEventTodo({
+          id: "todo-libre-sans-date",
+          taskName: "Libre sans date",
+          taskOn: null,
+          dueDate: null,
+        }),
+        makeEventTodo({
+          id: "todo-stockee-apres",
+          taskName: "Stockée après",
+          taskOn: "afterEvent",
+          dueDate: "2026-10-01T12:00:00.000Z",
+        }),
+      ],
+      { eventStartDay: "2026-10-20", eventEndDay: "2026-10-22" },
+    );
+
+    expect(target.textContent).toContain("Non précisé (1)");
+    expect(target.textContent).toContain("Avant l'événement (1)");
+    expect(target.textContent).toContain("Pendant l'événement (1)");
+    // Le moment stocké prime sur l'échéance legacy incohérente.
+    expect(target.textContent).toContain("Après l'événement (1)");
+    // La bande non précisé est rendue avant les trois colonnes.
+    const text = target.textContent ?? "";
+    expect(text.indexOf("Non précisé")).toBeLessThan(
+      text.indexOf("Avant l'événement"),
+    );
+  });
+
   it("une colonne par moment présent, avec compte", () => {
     const { target } = mountList([
       makeEventTodo({
@@ -113,7 +158,7 @@ describe("EventTodoList — groupement", () => {
     expect(target.textContent).toContain("Vaisselle");
   });
 
-  it("une tâche sans moment tombe dans « Pendant » au lieu de disparaître", () => {
+  it("une tâche sans moment ni échéance tombe dans « Non précisé » au lieu de disparaître", () => {
     const { target } = mountList([
       // Valeur possible hors type : ligne importée avant la bascule select.
       makeEventTodo({
@@ -123,9 +168,32 @@ describe("EventTodoList — groupement", () => {
       }),
     ]);
 
-    expect(target.textContent).toContain("Pendant l'événement (1)");
+    expect(target.textContent).toContain("Non précisé (1)");
     expect(target.textContent).toContain("Sans moment");
     expect(target.textContent).not.toContain("Aucune tâche");
+  });
+
+  it("les terminées passent sous les non-terminées, quelle que soit l'échéance", () => {
+    const { target } = mountList([
+      makeEventTodo({
+        id: "todo-done",
+        taskName: "Faite tôt",
+        taskOn: "onEvent",
+        status: "done",
+        dueDate: "2026-10-01T08:00:00.000Z",
+      }),
+      makeEventTodo({
+        id: "todo-open",
+        taskName: "Reste à faire tard",
+        taskOn: "onEvent",
+        dueDate: "2026-12-31T08:00:00.000Z",
+      }),
+    ]);
+
+    const columnText = target.textContent ?? "";
+    expect(columnText.indexOf("Reste à faire tard")).toBeLessThan(
+      columnText.indexOf("Faite tôt"),
+    );
   });
 
   it("dans un groupe, les échéances passent avant (croissant), sans échéance en dernier", () => {
@@ -150,6 +218,82 @@ describe("EventTodoList — groupement", () => {
     expect(columnText.indexOf("Tard")).toBeLessThan(
       columnText.indexOf("Sans date"),
     );
+  });
+});
+
+describe("EventTodoList — filtres", () => {
+  function filterCheckbox(
+    target: HTMLElement,
+    label: string,
+  ): HTMLInputElement {
+    const el = Array.from(target.querySelectorAll("label")).find(
+      (l) => l.textContent?.trim() === label,
+    );
+    const input = el?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!input) throw new Error(`Filtre « ${label} » introuvable`);
+    return input;
+  }
+
+  function filterTodos() {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    yesterday.setHours(12, 0, 0, 0);
+    return [
+      makeEventTodo({
+        id: "todo-mine",
+        taskName: "Mine pleine",
+        taskOn: "onEvent",
+        requiredPeopleNb: 1,
+        assignedTo: ["user0000000001"],
+      }),
+      makeEventTodo({
+        id: "todo-late",
+        taskName: "Mine en retard",
+        taskOn: "onEvent",
+        requiredPeopleNb: 2,
+        assignedTo: ["user0000000001"],
+        dueDate: yesterday.toISOString(),
+      }),
+      makeEventTodo({
+        id: "todo-other",
+        taskName: "Autre incomplète",
+        taskOn: "onEvent",
+        requiredPeopleNb: 2,
+        assignedTo: [],
+      }),
+    ];
+  }
+
+  it("« Mes tâches » ne garde que les miennes, compteurs affichés", async () => {
+    const { target } = mountList(filterTodos());
+
+    expect(target.textContent).toContain("Mes tâches (2)");
+    expect(target.textContent).toContain("À compléter (2)");
+    expect(target.textContent).toContain("En retard (1)");
+
+    filterCheckbox(target, "Mes tâches (2)").click();
+    await waitForCondition(
+      () => !target.textContent?.includes("Autre incomplète"),
+      "les tâches des autres sont filtrées",
+      100,
+      flushSync,
+    );
+    expect(target.textContent).toContain("Mine pleine");
+    expect(target.textContent).toContain("Mine en retard");
+  });
+
+  it("« En retard » combiné à « Mes tâches » (ET) garde la seule tâche en retard", async () => {
+    const { target } = mountList(filterTodos());
+
+    filterCheckbox(target, "Mes tâches (2)").click();
+    filterCheckbox(target, "En retard (1)").click();
+    await waitForCondition(
+      () => !target.textContent?.includes("Mine pleine"),
+      "la tâche mienne à l'heure est filtrée par le cumul",
+      100,
+      flushSync,
+    );
+    expect(target.textContent).toContain("Mine en retard");
   });
 });
 
@@ -191,5 +335,49 @@ describe("EventTodoList — wiring modale", () => {
       100,
       flushSync,
     );
+  });
+
+  it("dates d'événement : transmises à l'item (gate « Fait ») et à la modale (bornes)", async () => {
+    const { target } = mountList(
+      [
+        makeEventTodo({
+          id: "todo-date",
+          taskName: "Service",
+          taskOn: "onEvent",
+        }),
+      ],
+      { eventStartDay: "2099-01-10", eventEndDay: "2099-01-12" },
+    );
+
+    const faitLabel = Array.from(target.querySelectorAll("label")).find(
+      (l) => l.textContent?.trim() === "Fait",
+    );
+    const box = faitLabel?.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    );
+    expect(box?.disabled).toBe(true);
+
+    getByText(target, "button", "Nouvelle tâche").click();
+    await waitForCondition(
+      () => modalDialog(target) !== null,
+      "la modale s'ouvre",
+      100,
+      flushSync,
+    );
+    const date =
+      modalDialog(target)?.querySelector<HTMLInputElement>(
+        'input[type="date"]',
+      );
+    // Défaut non précisé : pas de bornes tant qu'aucun moment n'est choisi.
+    expect(date?.min).toBe("");
+    expect(date?.max).toBe("");
+    const select =
+      modalDialog(target)?.querySelector<HTMLSelectElement>("select");
+    if (!select) throw new Error("Sélecteur de moment introuvable");
+    select.value = "onEvent";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(date?.min).toBe("2099-01-10");
+    expect(date?.max).toBe("2099-01-12");
   });
 });

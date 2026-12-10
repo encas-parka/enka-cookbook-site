@@ -10,6 +10,12 @@
       | "warning"
       | "error"
       | "info";
+    /**
+     * Classes de fond explicites par état (prioritaire sur `color`).
+     * Permet p. ex. un survol qui prévisualise l'état inverse au clic.
+     */
+    bgChecked?: string;
+    bgUnchecked?: string;
     rounded?: string;
     padding?: string;
     disabled?: boolean;
@@ -25,6 +31,8 @@
     checked,
     label,
     color = "secondary",
+    bgChecked = undefined,
+    bgUnchecked = undefined,
     rounded = "rounded-lg",
     padding = "ps-2 py-1 pe-3",
     disabled = false,
@@ -99,7 +107,11 @@
   }
 
   // Classes calculées
-  const bgClass = $derived(getColorClasses(color, checked));
+  const bgClass = $derived(
+    checked
+      ? (bgChecked ?? getColorClasses(color, true))
+      : (bgUnchecked ?? getColorClasses(color, false)),
+  );
   const badgeColorClass = $derived(getBadgeColorClass(color));
   const sizeClass = $derived(getSizeClass(size));
 </script>

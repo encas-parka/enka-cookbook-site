@@ -12,10 +12,12 @@
  * Contrats épinglés :
  *  - affichage : titre, moment, assignés (noms des contributeurs), compteur
  *    N/M pers.
- *  - bascule de statut (tâches « avant » seulement) : updateTodo status done,
- *    et retour à todo depuis une tâche faite
+ *  - bascule de statut : updateTodo status done, et retour à todo depuis
+ *    une tâche faite ; présente pour les trois moments, mais désactivée
+ *    tant que le moment n'est pas atteint (onEvent avant le début de
+ *    l'événement, afterEvent avant sa fin)
  *  - volontariat (relation multi-valuée) : « M'inscrire » ajoute l'utilisateur
- *    courant aux assignés sans écraser les autres, « me désinscrire » le retire
+ *    courant aux assignés sans écraser les autres, « Se désinscrire » le retire
  *    (assignedTo null quand plus personne)
  *  - bouton d'édition : onEdit(todo)
  */
@@ -47,12 +49,7 @@ import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import EventTodoItem from "../EventTodoItem.svelte";
 import { bindableProps } from "$lib/test/bindable-props.svelte";
-import {
-  mountSvelte,
-  cleanupSvelte,
-  getByText,
-  queryByText,
-} from "$lib/test/mount-svelte";
+import { mountSvelte, cleanupSvelte, getByText } from "$lib/test/mount-svelte";
 import type { EventTodo, EventContributor } from "$lib/types/events";
 
 const TEST_EVENT_ID = "event000000001";
@@ -105,12 +102,38 @@ function mountItem(
   return { target, onEdit };
 }
 
-function buttonByTitle(target: HTMLElement, title: string): HTMLButtonElement {
-  const button = target.querySelector<HTMLButtonElement>(
-    `button[title="${title}"]`,
+function buttonByText(target: HTMLElement, text: string): HTMLButtonElement {
+  return getByText(target, "button", text) as HTMLButtonElement;
+}
+
+function statusCheckbox(target: HTMLElement): HTMLInputElement {
+  const label = Array.from(target.querySelectorAll("label")).find(
+    (l) => l.textContent?.trim() === "Fait",
   );
-  if (!button) throw new Error(`Bouton « ${title} » introuvable`);
+  const input = label?.querySelector<HTMLInputElement>(
+    'input[type="checkbox"]',
+  );
+  if (!input) throw new Error("Case « Fait » introuvable");
+  return input;
+}
+
+function buttonByAriaLabel(
+  target: HTMLElement,
+  label: string,
+): HTMLButtonElement {
+  const button = target.querySelector<HTMLButtonElement>(
+    `button[aria-label="${label}"]`,
+  );
+  if (!button) throw new Error(`Bouton « ${label} » introuvable`);
   return button;
+}
+
+/** Journée locale YYYY-MM-DD décalée de `n` jours depuis aujourd'hui. */
+function dayOffset(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  const pad = (v: number) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 beforeEach(() => {
@@ -131,10 +154,12 @@ describe("EventTodoItem — affichage dérivé", () => {
     );
 
     expect(target.textContent).toContain("Préparer la salle");
-    expect(target.textContent).toContain("Pendant l'événement");
+    // Le moment est porté par l'en-tête de colonne du parent, pas répété.
+    expect(target.textContent).not.toContain("Pendant l'événement");
     expect(target.textContent).toContain("Alex");
     expect(target.textContent).toContain("Marion");
-    expect(target.textContent).toMatch(/2\/2/);
+    expect(target.textContent).toMatch(/\(2\/2\)/);
+    expect(target.textContent).not.toContain("Manque");
   });
 
   it("sans assigné : aucun nom d'assigné, compteur à zéro", () => {
@@ -142,13 +167,55 @@ describe("EventTodoItem — affichage dérivé", () => {
 
     expect(target.textContent).not.toContain("Marion");
     expect(target.textContent).not.toContain("Alex");
-    expect(target.textContent).toMatch(/0\/2/);
+    expect(target.textContent).toMatch(/Manque 2 pers\./);
+    expect(target.textContent).toMatch(/\(0\/2\)/);
+  });
+
+  it("description longue : dépliage sur place sans passer par l'édition", async () => {
+    const longDescription = "Détail important. ".repeat(12);
+    const { target } = mountItem({
+      taskDescription: longDescription,
+    });
+
+    const paragraph = Array.from(target.querySelectorAll("p")).find((p) =>
+      p.textContent?.includes("Détail important"),
+    );
+    expect(paragraph?.className).toContain("line-clamp-2");
+
+    buttonByText(target, "Lire la suite").click();
+    await vi.waitFor(() => {
+      expect(paragraph?.className).not.toContain("line-clamp-2");
+    });
+    expect(buttonByText(target, "Réduire").getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+  });
+
+  it("description courte : pas de bouton de dépliage", () => {
+    const { target } = mountItem({ taskDescription: "Court." });
+
+    expect(target.textContent).not.toContain("Lire la suite");
+  });
+
+  it("échéance : badge « En retard » si passée, « Aujourd'hui » si le jour même", () => {
+    const localISO = (offsetDays: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
+      d.setHours(12, 0, 0, 0);
+      return d.toISOString();
+    };
+
+    const overdue = mountItem({ dueDate: localISO(-1) });
+    expect(overdue.target.textContent).toContain("En retard");
+
+    const today = mountItem({ dueDate: localISO(0) });
+    expect(today.target.textContent).toContain("Aujourd'hui");
   });
 
   it("tâche faite : la bascule renvoie vers « à faire »", async () => {
     const { target } = mountItem({ status: "done", taskOn: "beforeEvent" });
 
-    buttonByTitle(target, "Marquer à faire").click();
+    statusCheckbox(target).click();
     await vi.waitFor(() => {
       expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
         TEST_EVENT_ID,
@@ -163,7 +230,7 @@ describe("EventTodoItem — écritures", () => {
   it("bascule le statut d'une tâche « avant » (updateTodo status done)", async () => {
     const { target } = mountItem({ taskOn: "beforeEvent" });
 
-    buttonByTitle(target, "Marquer fait").click();
+    statusCheckbox(target).click();
     await vi.waitFor(() => {
       expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
         TEST_EVENT_ID,
@@ -173,17 +240,72 @@ describe("EventTodoItem — écritures", () => {
     });
   });
 
-  it("les tâches « pendant » n'ont pas de bascule de statut", () => {
-    const { target } = mountItem({ taskOn: "onEvent" });
+  it("tâche « pendant » avant le début de l'événement : « Fait » présente mais désactivée, zéro write", () => {
+    const { target } = mountItem(
+      { taskOn: "onEvent" },
+      { eventStartDay: dayOffset(1), eventEndDay: dayOffset(3) },
+    );
 
-    expect(queryByText(target, "button", "Fait ?")).toBeNull();
+    const box = statusCheckbox(target);
+    expect(box.disabled).toBe(true);
+    box.click();
     expect(eventTodosStoreMock.updateTodo).not.toHaveBeenCalled();
+  });
+
+  it("tâche « pendant » dès le jour de début : bascule autorisée", async () => {
+    const { target } = mountItem(
+      { taskOn: "onEvent" },
+      { eventStartDay: dayOffset(0), eventEndDay: dayOffset(2) },
+    );
+
+    const box = statusCheckbox(target);
+    expect(box.disabled).toBe(false);
+    box.click();
+    await vi.waitFor(() => {
+      expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
+        TEST_EVENT_ID,
+        "todo000000001",
+        { status: "done" },
+      );
+    });
+  });
+
+  it("tâche « après » : désactivée avant la fin, autorisée le dernier jour", async () => {
+    const beforeEnd = mountItem(
+      { taskOn: "afterEvent" },
+      { eventStartDay: dayOffset(-2), eventEndDay: dayOffset(1) },
+    );
+    expect(statusCheckbox(beforeEnd.target).disabled).toBe(true);
+
+    const lastDay = mountItem(
+      { taskOn: "afterEvent" },
+      { eventStartDay: dayOffset(-2), eventEndDay: dayOffset(0) },
+    );
+    const box = statusCheckbox(lastDay.target);
+    expect(box.disabled).toBe(false);
+    box.click();
+    await vi.waitFor(() => {
+      expect(eventTodosStoreMock.updateTodo).toHaveBeenCalledWith(
+        TEST_EVENT_ID,
+        "todo000000001",
+        { status: "done" },
+      );
+    });
+  });
+
+  it("taskOn absent : moment non précisé, « Fait » toujours actif", () => {
+    const { target } = mountItem(
+      { taskOn: null },
+      { eventStartDay: dayOffset(1), eventEndDay: dayOffset(3) },
+    );
+
+    expect(statusCheckbox(target).disabled).toBe(false);
   });
 
   it("« M'inscrire » ajoute l'utilisateur courant à assignedTo", async () => {
     const { target } = mountItem({ assignedTo: null });
 
-    buttonByTitle(target, "Me porter volontaire pour cette tâche").click();
+    buttonByText(target, "M'inscrire").click();
     await vi.waitFor(() => {
       expect(toastStub.success).toHaveBeenCalledWith(
         "Vous avez rejoint la tâche",
@@ -196,10 +318,10 @@ describe("EventTodoItem — écritures", () => {
     );
   });
 
-  it("« me désinscrire » retire l'utilisateur (null quand il était seul)", async () => {
+  it("« Se désinscrire » retire l'utilisateur (null quand il était seul)", async () => {
     const { target } = mountItem({ assignedTo: ["user0000000001"] });
 
-    buttonByTitle(target, "Quitter cette tâche").click();
+    buttonByText(target, "Se désinscrire").click();
     await vi.waitFor(() => {
       expect(toastStub.success).toHaveBeenCalledWith(
         "Vous avez quitté la tâche",
@@ -215,7 +337,7 @@ describe("EventTodoItem — écritures", () => {
   it("« M'inscrire » s'ajoute aux assignés existants", async () => {
     const { target } = mountItem({ assignedTo: ["user0000000002"] });
 
-    buttonByTitle(target, "Me porter volontaire pour cette tâche").click();
+    buttonByText(target, "M'inscrire").click();
     await vi.waitFor(() => {
       expect(toastStub.success).toHaveBeenCalledWith(
         "Vous avez rejoint la tâche",
@@ -228,12 +350,12 @@ describe("EventTodoItem — écritures", () => {
     );
   });
 
-  it("« me désinscrire » ne retire que l'utilisateur courant", async () => {
+  it("« Se désinscrire » ne retire que l'utilisateur courant", async () => {
     const { target } = mountItem({
       assignedTo: ["user0000000001", "user0000000002"],
     });
 
-    buttonByTitle(target, "Quitter cette tâche").click();
+    buttonByText(target, "Se désinscrire").click();
     await vi.waitFor(() => {
       expect(toastStub.success).toHaveBeenCalledWith(
         "Vous avez quitté la tâche",
@@ -249,7 +371,7 @@ describe("EventTodoItem — écritures", () => {
   it("le bouton d'édition remonte la tâche au parent", () => {
     const { target, onEdit } = mountItem();
 
-    buttonByTitle(target, "Modifier la tâche").click();
+    buttonByAriaLabel(target, "Modifier la tâche").click();
 
     expect(onEdit).toHaveBeenCalledTimes(1);
     expect(onEdit.mock.calls[0][0]).toMatchObject({
@@ -261,7 +383,9 @@ describe("EventTodoItem — écritures", () => {
   it("désactivé : la bascule de statut est neutralisée", () => {
     const { target } = mountItem({ taskOn: "beforeEvent" }, { disabled: true });
 
-    expect(buttonByTitle(target, "Marquer fait").disabled).toBe(true);
+    expect(statusCheckbox(target).disabled).toBe(true);
+    expect(buttonByText(target, "M'inscrire").disabled).toBe(true);
+    expect(buttonByAriaLabel(target, "Modifier la tâche").disabled).toBe(true);
     expect(eventTodosStoreMock.updateTodo).not.toHaveBeenCalled();
   });
 });

@@ -22,10 +22,10 @@
  * - `assignedTo` : relation PB multi-valuée (maxSelect 99) alignée sur le type
  *   UI `string[] | null` — mapping direct, sans perte ; `[]` côté PB ↔ `null`
  *   côté UI (aucun assigné).
- * - `taskOn` : select PB (`beforeEvent`/`onEvent`/`afterEvent`) ; toute autre
- *   valeur (ligne importée à vide, cache local périmé) est ramenée à `onEvent`
- *   par `normalizeTaskOn` — même défaut que le formulaire, aucune tâche ne sort
- *   de la vue groupée.
+ * - `taskOn` : select PB (`beforeEvent`/`onEvent`/`afterEvent`) ; une
+ *   valeur vide ou inconnue reste `null` côté UI (`normalizeTaskOn`) : le
+ *   moment non précisé est un état légitime, classé à l'affichage par
+ *   l'échéance (`taskColumnFor`), jamais forcé à `onEvent`.
  */
 
 import type { EventTodoRecord } from "$lib/types/pb";

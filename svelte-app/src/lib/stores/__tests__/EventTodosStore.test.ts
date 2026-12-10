@@ -241,7 +241,7 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
     expect(second.assignedTo).toBeNull();
   });
 
-  it("une row sans moment (taskOn vide) est exposée à onEvent — filet de lecture", async () => {
+  it("une row sans moment (taskOn vide) est exposée à null — moment non précisé", async () => {
     const fake = currentFakePb();
     fake.seed("event_todos", [
       // Valeur servie par une ligne importée avant la bascule select.
@@ -254,11 +254,11 @@ describe("EventTodosStore — event-scoped CRUD sur event_todos", () => {
 
     await eventTodosStore.initializeForEvent(EVENT_A);
     await waitForCondition(
-      () => eventTodosStore.todos[0]?.taskOn === "onEvent",
+      () => eventTodosStore.todos[0]?.taskOn === null,
       "la row sans moment est propagée",
     );
 
-    expect(eventTodosStore.todos[0].taskOn).toBe("onEvent");
+    expect(eventTodosStore.todos[0].taskOn).toBeNull();
   });
 
   it("initializeForEvent sur un event vide laisse todos vide", async () => {

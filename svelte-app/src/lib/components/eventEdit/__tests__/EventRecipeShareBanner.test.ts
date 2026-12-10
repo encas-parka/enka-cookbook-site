@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * EventRecipeShareBanner — option de partage de la création contextualisée
  * (docs/svelte-app-testing.md, P1).
  *
- * Seam : composant monté en jsdom, propriété `checked` bindable remontée par
+ * Seam : composant monté en happy-dom, propriété `checked` bindable remontée par
  * `bindableProps`. Le contrat est l'intention portée par l'événement (id) et
  * l'option pré-cochée, désactivable.
  */

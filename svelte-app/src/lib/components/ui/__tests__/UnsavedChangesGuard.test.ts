@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -14,7 +14,7 @@
  *  - le message (défaut ou prop) est transmis au confirm natif ;
  *  - au démontage, le blocker est libéré (pas de closure fantôme).
  *
- * Seam : vrai composant monté en jsdom ; `$lib/router` mocké au niveau
+ * Seam : vrai composant monté en happy-dom ; `$lib/router` mocké au niveau
  * module (le guard enregistré est capturé et invoqué par le test) ;
  * `window.confirm` espionné — convention § Canons.
  */

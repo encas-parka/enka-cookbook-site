@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -16,7 +16,7 @@
  * Seam : la sonde compose la config comme la page (barre pleine, `dockSearch`
  * et composant d'actions réel) et monte la barre réelle à côté. Les assertions
  * portent la structure, les noms accessibles et l'état, jamais la géométrie
- * (jsdom sans layout, docs/svelte-app-testing.md).
+ * (happy-dom sans layout, docs/svelte-app-testing.md).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

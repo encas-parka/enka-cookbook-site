@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * EventRecipeCard — la fiche d'une recette dans le contexte d'un repas
  * d'événement (docs/svelte-app-testing.md, D).
  *
- * Seam : vrai composant monté en jsdom sur une fixture de recette minimale
+ * Seam : vrai composant monté en happy-dom sur une fixture de recette minimale
  * (les enfants ingrédients/préparation sont de purs affichages) ; les
  * overrides du repas (`meal`, `mealRecipe`) portent le contexte événement.
  *

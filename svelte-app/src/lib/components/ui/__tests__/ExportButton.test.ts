@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -11,7 +11,7 @@
  * `secondary` du header ; le clic exécute `onSelect`.
  *
  * Seam : composant réel monté seul, entrée réelle ; aucune assertion de
- * géométrie (jsdom sans layout, docs/svelte-app-testing.md).
+ * géométrie (happy-dom sans layout, docs/svelte-app-testing.md).
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";

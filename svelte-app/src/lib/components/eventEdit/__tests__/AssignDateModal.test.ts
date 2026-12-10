@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -7,7 +7,7 @@
  * côté (docs/svelte-app-testing.md, W).
  *
  * Seam : vraie modale (ModalContainer rend en place quand isOpen) montée en
- * jsdom sur des repas fixtures ; onClose/onAssign sont des espions.
+ * happy-dom sur des repas fixtures ; onClose/onAssign sont des espions.
  *
  * Contrats épinglés :
  *  - chaque repas daté affiche son libellé, ses convives et son nombre de

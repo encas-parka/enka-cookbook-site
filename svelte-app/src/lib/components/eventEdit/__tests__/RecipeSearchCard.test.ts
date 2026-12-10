@@ -1,11 +1,11 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * RecipeSearchCard — recherche et sélection d'une recette à ajouter (docs/svelte-app-testing.md, D).
  *
- * Seam : vrai composant monté en jsdom ; le catalogue (`recipesStore`) est
+ * Seam : vrai composant monté en happy-dom ; le catalogue (`recipesStore`) est
  * remplacé par deux listes pilotées par le test (`searchRecipes` /
  * `getAllRecipes`), l'index n'est pas en jeu ici.
  *

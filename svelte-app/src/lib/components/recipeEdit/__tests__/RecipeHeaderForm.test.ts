@@ -1,11 +1,11 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * RecipeHeaderForm — l'en-tête d'édition recette (docs/svelte-app-testing.md, V).
  *
- * Seam : vrai composant monté en jsdom, fixture `recipe` minimale (les props
+ * Seam : vrai composant monté en happy-dom, fixture `recipe` minimale (les props
  * sont typées `any` — la forme suit le patron MaterielCard : la forme ne lit
  * qu'un sous-ensemble des champs). Les modales de création enfants rendent
  * fermées ; le catalogue (recipeDataStore) est mocké à leur borne PB.

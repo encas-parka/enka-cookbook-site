@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -12,7 +12,7 @@
  * `pointerdown`/clic. Le nom accessible (`aria-label`) reste l'affaire du
  * composant, jamais de la primitive (docs/ui-conventions.md, invariant 11).
  *
- * Seam : attachement réel sur un nœud DOM, sans composant — jsdom sans layout,
+ * Seam : attachement réel sur un nœud DOM, sans composant — happy-dom sans layout,
  * donc la géométrie n'est assertée qu'avec des rectangles simulés et une frame
  * synchrone (docs/svelte-app-testing.md).
  */

@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -12,7 +12,7 @@
  * attendue (les badges remontent au parent).
  *
  * Comportement épinglé : le libellé long (« Manque : N ») vit dans un
- * span masqué sur mobile — en jsdom les deux variantes sont rendues,
+ * span masqué sur mobile — en happy-dom les deux variantes sont rendues,
  * l'assert porte le span libellé.
  */
 

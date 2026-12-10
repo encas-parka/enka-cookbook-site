@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -14,7 +14,7 @@
  *  - desktop : aside intact, aucun enregistrement.
  *
  * Seam : composant réel et vrais stores (singletons du fichier de test),
- * `GlobalState` doublé (`isDesktop`). Aucune géométrie (jsdom sans layout,
+ * `GlobalState` doublé (`isDesktop`). Aucune géométrie (happy-dom sans layout,
  * docs/svelte-app-testing.md).
  *
  * Le démontage suffit à purger l'enregistrement au changement de route : le

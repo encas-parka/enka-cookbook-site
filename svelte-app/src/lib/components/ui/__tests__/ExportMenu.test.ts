@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -11,7 +11,7 @@
  * accessible (header), bouton « … » nommé quand `label` est fourni (dock).
  *
  * Seam : composant réel monté seul ; `extra` est un snippet brut comme dans
- * `ActionMenu.test.ts`. Aucune assertion de géométrie (jsdom sans layout).
+ * `ActionMenu.test.ts`. Aucune assertion de géométrie (happy-dom sans layout).
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";

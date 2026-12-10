@@ -56,7 +56,7 @@ export function startPresenceRuntime(
   const handleOffline = (): void => presence.recordNetwork(false);
   const handleOnline = (): void => presence.recordNetwork(true);
 
-  // jsdom et SSR : `window` peut manquer — le réducteur reste utilisable.
+  // Sans `window` (SSR, node de test) : il peut manquer — le réducteur reste utilisable.
   const hasWindow = typeof window !== "undefined";
   if (hasWindow) {
     window.addEventListener("offline", handleOffline);

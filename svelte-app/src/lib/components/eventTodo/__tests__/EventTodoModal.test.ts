@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * EventTodoModal — création, édition en série et édition d'une tâche
  * (docs/svelte-app-testing.md, W/V).
  *
- * Seam : vraie modale montée en jsdom ; `eventTodosStore` est remplacé par
+ * Seam : vraie modale montée en happy-dom ; `eventTodosStore` est remplacé par
  * des espions — le contrat du composant est l'appel store (arguments exacts),
  * les toasts et la fermeture ; le write path du store est couvert par les
  * tests store (`EventTodosStore.test.ts`).

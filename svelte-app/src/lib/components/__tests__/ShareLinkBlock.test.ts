@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -13,7 +13,7 @@
  *  - la liste vide affiche le message d'indisponibilité.
  *
  * Seam : vrai composant monté seul ; `navigator.share`/`clipboard` redéfinis
- * par `Object.defineProperty` (jsdom ne les fournit pas), toast doublé.
+ * par `Object.defineProperty` (non fournis par l'environnement simulé), toast doublé.
  */
 
 vi.mock("$lib/services/toast.service.svelte", async () => {

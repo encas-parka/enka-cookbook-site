@@ -1,11 +1,11 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * EventTodoItem — la ligne d'une tâche (docs/svelte-app-testing.md, W/D).
  *
- * Seam : vrai composant monté en jsdom ; `eventTodosStore` remplacé par des
+ * Seam : vrai composant monté en happy-dom ; `eventTodosStore` remplacé par des
  * espions (le write path store est couvert par les tests store) ;
  * `globalState` fixe l'utilisateur courant.
  *

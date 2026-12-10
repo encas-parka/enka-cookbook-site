@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -14,7 +14,7 @@
  *  - requête sans résultat → « Aucun résultat trouvé » ;
  *  - `minQueryLength` gate la recherche (pas de liste, pas de message).
  *
- * Seam : vrai composant monté en jsdom, une interaction déléguée par
+ * Seam : vrai composant monté en happy-dom, une interaction déléguée par
  * montage (le focus est un canal non délégué). blur arme un délai de
  * 150 ms — les scénarios n'en dépendent pas.
  */

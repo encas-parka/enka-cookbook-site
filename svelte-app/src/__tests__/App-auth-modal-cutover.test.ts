@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -19,7 +19,7 @@
  * (`globalstate-cutover.test.ts`, `globalstate-login-completion.test.ts`).
  */
 
-// jsdom n'a pas EventSource : les lazy imports de pages ouvrent un realtime PB.
+// happy-dom n'a pas EventSource : les lazy imports de pages ouvrent un realtime PB.
 vi.hoisted(() => {
   class EventSourceStub {
     static CONNECTING = 0;

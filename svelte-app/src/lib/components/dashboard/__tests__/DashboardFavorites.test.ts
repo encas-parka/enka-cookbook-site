@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /** Dashboard — 3e colonne « Vos favoris » et absence pour un visiteur. */

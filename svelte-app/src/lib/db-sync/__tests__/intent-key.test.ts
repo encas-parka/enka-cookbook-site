@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -126,7 +126,7 @@ describe("IntentKey — cycle de vie de la clé", () => {
     const storageKey = `enka:intent:${encodeURIComponent("quota-scope")}:default`;
     const originalSetItem = Storage.prototype.setItem;
     const spy = vi
-      .spyOn(Storage.prototype, "setItem")
+      .spyOn(window.sessionStorage, "setItem")
       .mockImplementation(function (this: Storage, key: string, value: string) {
         // Le probe de disponibilité passe ; seule l'écriture de la vraie clé
         // échoue (quota, mode privé).

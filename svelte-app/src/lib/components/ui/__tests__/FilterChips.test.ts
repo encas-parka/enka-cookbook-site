@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -10,7 +10,7 @@
  * (plein), exclu (pointillés) et neutre (soft) ; compteur et icône sont
  * rendus ; un chip désactivé ne bascule pas.
  *
- * Seam : vrai composant monté en jsdom, une interaction par montage.
+ * Seam : vrai composant monté en happy-dom, une interaction par montage.
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";

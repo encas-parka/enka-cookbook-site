@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * AccountDeletionModal — parcours de suppression de compte en 3 étapes
  * (docs/svelte-app-testing.md, ADR 0014 lot 2).
  *
- * Seam : vraie modale montée en jsdom ; le service `pb-account-deletion`,
+ * Seam : vraie modale montée en happy-dom ; le service `pb-account-deletion`,
  * `globalState`, `teamsStore`, le routeur et les toasts sont remplacés par
  * des espions. Le contrat du composant est la machine à états (conséquences
  * → points à régler → confirmation), les appels service/store (arguments

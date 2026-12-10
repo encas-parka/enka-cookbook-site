@@ -1,10 +1,10 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * ConfirmModal — la modale de confirmation Svelte (jamais le confirm
- * natif : les boutons sont pilotables en jsdom, convention § Canons).
+ * natif : les boutons sont pilotables en happy-dom, convention § Canons).
  *
  * Contrats de données (docs/svelte-app-testing.md) :
  *  - le bouton de confirmation appelle `onConfirm` — et lui seul ;

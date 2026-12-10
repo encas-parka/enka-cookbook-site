@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { createRawSnippet, flushSync } from "svelte";
@@ -176,8 +176,8 @@ describe("ActionMenu", () => {
     const target = mountMenu({ triggerAttrs: { "data-dock-overflow": "" } });
     const menu = target.querySelector<HTMLUListElement>("ul");
 
-    // Le popover est demandé ; jsdom n'implémente pas l'API, l'état équivalent
-    // reste `is-open` (jamais `:popover-open` asserté en dur).
+    // Le popover est demandé ; l'API est partielle dans l'environnement simulé,
+    // l'état équivalent observable reste `is-open` (jamais `:popover-open` asserté en dur).
     expect(menu?.getAttribute("popover")).toBe("manual");
     expect(menu?.classList.contains("is-open")).toBe(false);
 

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+/** @vitest-environment happy-dom */
 
 /**
  * scrollToAnchor — défilement commun des liens internes de la fiche recette.

@@ -46,7 +46,7 @@ function prefersCoarsePointer(): boolean {
 }
 
 /**
- * `:focus-visible` n'est pas évaluable partout (jsdom, navigateur ancien) :
+ * `:focus-visible` n'est pas évaluable partout (environnement simulé, navigateur ancien) :
  * en cas d'échec on affiche au focus, faute d'un signal plus fin.
  */
 function isFocusVisible(node: HTMLElement): boolean {

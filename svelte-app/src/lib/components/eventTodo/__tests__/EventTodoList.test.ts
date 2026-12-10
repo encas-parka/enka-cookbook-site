@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * EventTodoList — la vue tâches groupée par moment (docs/svelte-app-testing.md, D + wiring).
  *
  * Seam : vraie liste (avec ses enfants EventTodoItem et EventTodoModal)
- * montée en jsdom ; `eventTodosStore` est remplacé par des espions — la
+ * montée en happy-dom ; `eventTodosStore` est remplacé par des espions — la
  * liste reçoit `eventId` + `todos` (dérivés du store par la page), le store
  * ne sert qu'aux écritures des enfants.
  *

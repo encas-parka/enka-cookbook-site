@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
@@ -151,7 +151,7 @@ describe("ExternalEventsCard", () => {
     expect(toggle.dataset.scope).toBe("external");
     expect(counter(target)).toMatch(/^2\b/);
     // La disparition effective de la carte d'équipe est visuelle : `EventCard`
-    // porte `transition:slide`, dont la sortie ne se termine pas sous jsdom.
+    // porte `transition:slide`, dont la sortie ne se termine pas sous happy-dom.
     // Le marqueur de jeu de données et le compteur prouvent le changement.
   });
 

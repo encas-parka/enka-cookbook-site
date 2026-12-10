@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -77,7 +77,7 @@ function listSources(dir: string): string[] {
 describe("frontière lib db-sync", () => {
   it("aucun import $lib/stores|services|routes|components dans db-sync/**", () => {
     // Résolu depuis le cwd du run canonique (svelte-app/) — import.meta.url
-    // n'est pas un chemin fichier sous l'environnement jsdom de vitest.
+    // n'est pas un chemin fichier sous l'environnement de test de vitest.
     const dbSyncDir = join(process.cwd(), "src", "lib", "db-sync");
     const offenders = listSources(dbSyncDir)
       .map((path) => ({ path, content: readFileSync(path, "utf8") }))

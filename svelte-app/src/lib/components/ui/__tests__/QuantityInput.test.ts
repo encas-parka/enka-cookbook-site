@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -16,7 +16,7 @@
  * Le placeholder et le libellé d'unité sont de la présentation : les tests
  * portent les valeurs de la source, la liaison et l'état disabled.
  *
- * Seam : vrai composant monté en jsdom, une interaction par montage. La
+ * Seam : vrai composant monté en happy-dom, une interaction par montage. La
  * remontée au parent passe par `bindableProps` (proxy `$state` — `mount()`
  * seul n'écrit pas en retour).
  */

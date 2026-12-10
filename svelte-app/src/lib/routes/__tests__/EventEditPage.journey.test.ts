@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -284,7 +284,7 @@ describe("EventEditPage — parcours d'édition", () => {
 
     // Retour à la lecture : le titre re-rendu porte la valeur enregistrée.
     // Le save désactive le champ au passage : attendre sa réactivation, puis
-    // lui délivrer le blur que jsdom ne propage pas hors focus.
+    // lui délivrer le blur que happy-dom ne propage pas hors focus.
     expect(nameInput.value).toBe("Fête du hameau");
     await waitForCondition(
       () => nameInput.disabled === false,

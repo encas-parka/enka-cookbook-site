@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -10,7 +10,7 @@
  * est initialisé par l'effet de l'éditeur mais reste vide — hors contrat
  * ici, voir RecipeIngredientsEditor.test). La saisie dans TipTap est
  * pilotée par le canal réel DOMObserver (mutation DOM + event input) —
- * sonde de lot 5 : TipTap monte et écrit en jsdom.
+ * sonde de lot 5 : TipTap monte et écrit en happy-dom.
  *
  * Contrats épinglés :
  *  - « + Ajouter une astuce » pousse { astuce: "" } dans recipe.astuces

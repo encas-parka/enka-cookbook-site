@@ -1,11 +1,11 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * ResizableSidePanel — deux zones, une poignée accessible.
  *
- * jsdom ne fait pas de layout : les assertions portent sur la structure, la
+ * happy-dom ne fait pas de layout : les assertions portent sur la structure, la
  * présence de la poignée et la valeur ARIA pilotée au clavier, pas sur les
  * pixels rendus.
  */

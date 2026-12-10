@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -7,7 +7,7 @@
  *
  * Seam composant avec les vrais stores (singletons) : on configure les sources
  * avant le montage. Les assertions portent la structure, les noms accessibles
- * et la variante « panneau seul » ; jamais la géométrie (jsdom sans layout,
+ * et la variante « panneau seul » ; jamais la géométrie (happy-dom sans layout,
  * docs/svelte-app-testing.md).
  */
 
@@ -313,7 +313,7 @@ describe("PageActionDock — panneau", () => {
   // Le libellé du déclencheur est masqué au visuel dans les deux modes de la
   // barre (voir `<style>`), pas la variante panneau seul. Le nom accessible
   // reste porté par `aria-label` : c'est ce contrat-là qui se vérifie ici
-  // (jsdom ne calcule pas les styles, docs/svelte-app-testing.md).
+  // (l'environnement simulé ne calcule pas les styles, docs/svelte-app-testing.md).
   it("déclencheur de panneau : nom accessible conservé en barre pleine largeur", () => {
     registerPanel("Réglages");
     navBarStore.setConfig({ actions: oneAction });

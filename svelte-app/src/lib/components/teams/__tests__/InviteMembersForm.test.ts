@@ -1,11 +1,11 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * InviteMembersForm — la liste d'emails à inviter (docs/svelte-app-testing.md, W/V).
  *
- * Seam : vrai composant monté en jsdom sur un team fixture ; le store n'est
+ * Seam : vrai composant monté en happy-dom sur un team fixture ; le store n'est
  * pas en jeu ici (l'envoi appartient aux parents) — le contrat est la
  * constitution de la liste ($bindable invitedEmails) et ses validations.
  *

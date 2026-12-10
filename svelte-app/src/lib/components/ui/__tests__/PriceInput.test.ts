@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -9,7 +9,7 @@
  * centime via step=1) et remontée $bindable ; champ vidé, la valeur vaut
  * null (prix inconnu), distinct de 0 (gratuit).
  *
- * Seam : vrai composant monté en jsdom, une interaction par montage. La
+ * Seam : vrai composant monté en happy-dom, une interaction par montage. La
  * remontée au parent passe par `bindableProps` (proxy `$state` — `mount()`
  * seul n'écrit pas en retour).
  */

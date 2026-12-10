@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -14,24 +14,6 @@
 const captured = vi.hoisted(() => ({
   handlers: null as Record<string, unknown> | null,
 }));
-
-vi.hoisted(() => {
-  if (typeof window !== "undefined" && !window.matchMedia) {
-    Object.defineProperty(window, "matchMedia", {
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        dispatchEvent: () => false,
-      }),
-    });
-  }
-});
 
 vi.mock("$lib/db-sync/pb-sync", async (importOriginal) => {
   const actual = await importOriginal<typeof import("$lib/db-sync/pb-sync")>();

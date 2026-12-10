@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -14,7 +14,7 @@
  *  - sans correspondance, « Aucune option disponible » puis l'action de
  *    création (`onCreateNew`), qui ferme le menu.
  *
- * Seam : vrai composant monté en jsdom, une interaction déléguée par
+ * Seam : vrai composant monté en happy-dom, une interaction déléguée par
  * montage (l'ouverture passe par le focus, canal non délégué).
  * Remontée via `bindableProps`.
  */

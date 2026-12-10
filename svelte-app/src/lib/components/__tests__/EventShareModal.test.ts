@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -15,7 +15,7 @@
  *
  * Seam : vrai composant + vrai `ShareLinkBlock` ; service d'invitation doublé
  * (états contrôlés), GlobalState doublé (ModalContainer lit `isMobile`),
- * `navigator` redéfini (jsdom sans partage ni presse-papier).
+ * `navigator` redéfini (partage/presse-papier de test).
  */
 
 vi.mock("$lib/stores/GlobalState.svelte", () => ({

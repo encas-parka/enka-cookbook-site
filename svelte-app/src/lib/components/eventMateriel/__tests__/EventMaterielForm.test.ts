@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * EventMaterielForm — validation, remontées $bindable et garde
  * « lié à une réservation » (docs/svelte-app-testing.md).
  *
- * Seam : vrai composant monté en jsdom. Le formulaire ne possède pas
+ * Seam : vrai composant monté en happy-dom. Le formulaire ne possède pas
  * l'écriture (onSubmit est un callback du parent) : les scénarios
  * d'écriture via store vivent dans EventMaterielModal.test.ts. Ici on
  * épingle :
@@ -23,7 +23,7 @@
  *  - la suggestion d'un besoin existant bascule vers l'édition via
  *    onExistingSelected (le parent décide, le nom n'est pas écrasé)
  *
- * Contrainte jsdom : les réassignations $bindable (errors notamment) se
+ * Contrainte de l'environnement simulé : les réassignations $bindable (errors notamment) se
  * font dans le handler de submit — les scénarios de saisie + submit
  * repartent d'un montage frais (une interaction décisionnelle par
  * montage, docs/svelte-app-testing.md).

@@ -1,7 +1,7 @@
 /**
  * `computePopoverPosition` — géométrie pure de l'ancrage d'un menu au
  * déclencheur. Aucun DOM : les rectangles mesurés sont fournis par le test, ce
- * qui couvre les cas que jsdom ne sait pas layout (clamp, flip, marge).
+ * qui couvre les cas que l'environnement simulé ne sait pas layout (clamp, flip, marge).
  */
 
 import { describe, expect, it } from "vitest";

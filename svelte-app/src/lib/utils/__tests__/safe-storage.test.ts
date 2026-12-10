@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -91,7 +91,7 @@ describe("safeStorage", () => {
     });
 
     it("ne lève pas sur un quota plein (setItem refusé)", () => {
-      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
         throw new DOMException("Quota exceeded", "QuotaExceededError");
       });
 
@@ -100,7 +100,7 @@ describe("safeStorage", () => {
     });
 
     it("lit null quand getItem est refusé", () => {
-      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
         throw new DOMException("Denied", "SecurityError");
       });
 
@@ -108,7 +108,7 @@ describe("safeStorage", () => {
     });
 
     it("ne lève pas quand removeItem est refusé", () => {
-      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      vi.spyOn(window.localStorage, "removeItem").mockImplementation(() => {
         throw new DOMException("Denied", "SecurityError");
       });
 

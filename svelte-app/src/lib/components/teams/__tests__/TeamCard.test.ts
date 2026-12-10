@@ -1,11 +1,11 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * TeamCard — la carte d'une équipe (docs/svelte-app-testing.md, D + W légère).
  *
- * Seam : vrai composant monté en jsdom sur un team fixture ;
+ * Seam : vrai composant monté en happy-dom sur un team fixture ;
  * `teamsStore` est espionné (retrait de membre) et `globalState`
  * fixe l'utilisateur courant.
  *

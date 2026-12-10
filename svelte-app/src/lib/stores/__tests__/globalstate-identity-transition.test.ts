@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -62,24 +62,6 @@ const authMock = vi.hoisted(() => {
       };
     },
   };
-});
-
-vi.hoisted(() => {
-  if (typeof window !== "undefined" && !window.matchMedia) {
-    Object.defineProperty(window, "matchMedia", {
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        dispatchEvent: () => false,
-      }),
-    });
-  }
 });
 
 vi.mock("$lib/services/pb-auth", () => ({

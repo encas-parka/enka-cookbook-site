@@ -1,11 +1,11 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * MaterielCard — le badge d'état dérivé (jamais persisté, ADR 0003).
  *
- * Seam : vrai composant monté en jsdom, fixture EnrichedMateriel minimale
+ * Seam : vrai composant monté en happy-dom, fixture EnrichedMateriel minimale
  * (le cast suit le patron de materiel-list.utils.test.ts — la carte ne
  * lit qu'un sous-ensemble des champs enrichis).
  *

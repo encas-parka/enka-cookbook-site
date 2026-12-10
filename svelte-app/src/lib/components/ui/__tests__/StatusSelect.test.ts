@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -13,7 +13,7 @@
  *  - l'aide « Modifiez s'il s'agit d'une commande » n'est visible que sur
  *    « Acheté ».
  *
- * Seam : vrai composant monté en jsdom, une interaction par montage
+ * Seam : vrai composant monté en happy-dom, une interaction par montage
  * (réassignation de props $bindable, voir docs/svelte-app-testing.md) — l'état initial passe
  * par les props. La remontée au parent passe par `bindableProps` (proxy
  * `$state` — `mount()` seul n'écrit pas en retour).

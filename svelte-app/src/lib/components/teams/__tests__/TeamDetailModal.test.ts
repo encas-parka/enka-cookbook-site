@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * TeamDetailModal — détail et gestion d'une équipe (docs/svelte-app-testing.md, W/D).
  *
  * Seam : vraie modale (avec TeamMembersList, TeamFormFields et
- * InviteMembersForm réels) montée en jsdom ; `teamsStore` fournit la
+ * InviteMembersForm réels) montée en happy-dom ; `teamsStore` fournit la
  * team par id et espionne les écritures, `globalState` fixe l'utilisateur
  * courant.
  *

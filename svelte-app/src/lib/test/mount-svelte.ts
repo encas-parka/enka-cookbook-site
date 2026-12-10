@@ -6,7 +6,7 @@
  *
  * Svelte 5 requiert le runtime client en test : `resolve.conditions:
  * ["browser"]` est posé dans vitest.config.ts (réactivité des runes).
- * jsdom ne fait pas de layout CSS — les assertions portent la structure
+ * l'environnement simulé ne fait pas de layout CSS — les assertions portent la structure
  * et le texte, jamais l'apparence : la cohérence visuelle reste du
  * ressort de la passe click-through (docs/svelte-app-testing.md).
  */

@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 
@@ -71,7 +71,7 @@ function userMenu(target: HTMLElement): HTMLDetailsElement {
   return details;
 }
 
-/** jsdom ne déclenche pas `toggle` au clic : on pose l'état puis on notifie. */
+/** happy-dom ne déclenche pas `toggle` au clic : on pose l'état puis on notifie. */
 function openMenu(details: HTMLDetailsElement): void {
   details.open = true;
   details.dispatchEvent(new Event("toggle"));

@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -25,8 +25,8 @@ function helpContent() {
 }
 
 /**
- * Svelte affecte `inert` par la propriété DOM. jsdom ne l'implémente pas et
- * ne la reflète donc pas en attribut : on teste la propriété, qui est le
+ * Svelte affecte `inert` par la propriété DOM. L'environnement simulé ne
+ * la reflète donc pas en attribut : on teste la propriété, qui est le
  * contrat réel dans le navigateur.
  */
 function contentWrapper(target: HTMLElement): HTMLElement & { inert: boolean } {

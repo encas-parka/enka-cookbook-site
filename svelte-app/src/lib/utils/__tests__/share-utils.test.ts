@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -12,8 +12,7 @@
  *
  * Seul test qui exerce directement le module ; `LoanCard.test.ts` le mocke.
  * D'où le test unitaire direct : `navigator.share`/`canShare` simulés, URL de
- * blob stubée (jsdom n'implémente ni `createObjectURL` ni la navigation
- * d'ancre).
+ * blob stubée (pas de navigation d'ancre dans l'environnement simulé).
  */
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
@@ -81,7 +80,7 @@ beforeEach(() => {
     writable: true,
     value: revokeObjectURL,
   });
-  // jsdom tenterait une navigation réelle au clic de l'ancre de repli.
+  // L'environnement de test tenterait une navigation réelle au clic de l'ancre de repli.
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 });
 

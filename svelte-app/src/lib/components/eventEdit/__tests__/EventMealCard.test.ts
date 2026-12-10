@@ -1,11 +1,11 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * EventMealCard — édition d'un repas d'événement (docs/svelte-app-testing.md, W/V + D).
  *
- * Seam : vrai composant monté en jsdom sur un `meal` fixture ; seul
+ * Seam : vrai composant monté en happy-dom sur un `meal` fixture ; seul
  * `recipesStore.getRecipeIndexByUuid` est remplacé (Map pilotée par le
  * test) — le catalogue de recettes est hors contrat ici. Les deux effets
  * d'écriture du composant (tri par type, synchro des parts) mutent le

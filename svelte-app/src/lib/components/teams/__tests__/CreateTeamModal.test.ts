@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * CreateTeamModal — création d'équipe en deux pas (docs/svelte-app-testing.md, W).
  *
  * Seam : vraie modale (avec ses enfants TeamFormFields et InviteMembersForm)
- * montée en jsdom ; `teamsStore` est remplacé par des espions — le
+ * montée en happy-dom ; `teamsStore` est remplacé par des espions — le
  * contrat du composant est l'appel store (nom + prefs description/city,
  * emails + message), la bascule d'étape, la fermeture AVANT l'envoi des
  * invitations et la remontée `onSuccess`.

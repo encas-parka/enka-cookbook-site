@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -9,7 +9,7 @@
  * affiche la longueur en points de code (format fr-FR), passe en erreur au
  * dépassement et le texte de l'utilisateur n'est jamais tronqué.
  *
- * TipTap monte en jsdom (docs/svelte-app-testing.md § Pièges mesurés) : pas de
+ * TipTap monte en happy-dom (docs/svelte-app-testing.md § Pièges mesurés) : pas de
  * mock de l'éditeur.
  */
 

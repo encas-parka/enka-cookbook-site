@@ -1,11 +1,11 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * EventInvitationBanner — le bandeau RSVP (ADR 0002, D/W).
  *
- * Seam : vrai composant monté en jsdom ; `route.params.id` est figé par le
+ * Seam : vrai composant monté en happy-dom ; `route.params.id` est figé par le
  * mock du routeur et `eventsStore.getRsvpStatus`/`respondToInvitation` sont
  * des espions — le contrat du composant est sa décision d'occupation
  * (invité / décliné / rien) et l'appel RSVP avec le bon verdict ; le flux

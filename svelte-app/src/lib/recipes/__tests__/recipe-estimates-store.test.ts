@@ -173,7 +173,7 @@ function cachedPrice(
   };
 }
 
-/** Force l'état réseau du navigateur vu par le store (node ou jsdom). */
+/** Force l'état réseau du navigateur vu par le store (node ou happy-dom). */
 function setNetwork(online: boolean): void {
   vi.stubGlobal("navigator", { onLine: online });
 }

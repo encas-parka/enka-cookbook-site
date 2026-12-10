@@ -1,5 +1,5 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
@@ -15,7 +15,7 @@
  *  - suppression → ConfirmModal puis deleteItemAndRemoveFromLoan, avec la
  *    cascade header → allocations
  *  - réattachement d'une allocation à un autre besoin (select natif
- *    pilotable en jsdom, contrairement au driver click-through) ; à
+ *    pilotable en happy-dom, contrairement au driver click-through) ; à
  *    quantité différente, l'ancien besoin survit — le nettoyage de
  *    l'orphelin (quantité égale) n'est PAS épinglé : la re-vérification
  *    du store lit le bridge liveQuery juste après l'await du link, la
@@ -320,7 +320,7 @@ describe("EventMaterielModal — réattachement et liaison", () => {
     ]);
     const { target } = mountModal({ itemId: TEST_EM_ALLOC_ID });
 
-    // Section réattachement : select natif pilotable en jsdom
+    // Section réattachement : select natif pilotable en happy-dom
     const select = [...target.querySelectorAll("select")].find((s) =>
       s.textContent?.includes("Choisir un besoin"),
     )!;

@@ -115,7 +115,7 @@
 
   // Reset du formulaire à l'ouverture du modal. Le focus différé est annulé
   // par le cleanup de l'effet : sinon le timer survit au démontage (et, en
-  // test, à la destruction de `document` par jsdom).
+  // test, à la destruction de `document` par l'environnement de test).
   $effect(() => {
     if (!open) return;
     const focusTimer = setTimeout(() => {

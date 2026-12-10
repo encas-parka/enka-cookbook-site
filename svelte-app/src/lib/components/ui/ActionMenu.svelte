@@ -69,7 +69,7 @@
     open = false;
   }
 
-  // Top layer piloté par l'état `open`. Sans Popover API (jsdom, navigateur
+  // Top layer piloté par l'état `open`. Sans Popover API (environnement simulé, navigateur
   // ancien), la classe `is-open` reste l'état équivalent testable.
   $effect(() => {
     if (!topLayer) return;

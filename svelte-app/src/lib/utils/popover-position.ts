@@ -3,7 +3,7 @@
  *
  * Fonction pure : aucune lecture ni écriture du DOM. L'appelant fournit les
  * rectangles mesurés (déclencheur et menu) et la taille de la fenêtre ; il ne
- * reste que de l'arithmétique, donc testable sans layout (jsdom n'en a pas).
+ * reste que de l'arithmétique, donc testable sans layout (l'environnement simulé n'en a pas).
  */
 
 /** Côté d'ouverture du menu, relatif au déclencheur. */

@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * TeamMembersList — la liste des membres d'une équipe (docs/svelte-app-testing.md, W/D).
  *
  * Seam : vraie liste avec ses enfants réels (ManageMemberModal, ConfirmModal)
- * montée en jsdom ; `teamsStore` est remplacé par des espions et
+ * montée en happy-dom ; `teamsStore` est remplacé par des espions et
  * `globalState` fixe l'utilisateur courant.
  *
  * Contrats épinglés :

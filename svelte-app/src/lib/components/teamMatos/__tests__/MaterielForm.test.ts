@@ -1,12 +1,12 @@
 /**
- * @vitest-environment jsdom
+ * @vitest-environment happy-dom
  */
 
 /**
  * MaterielForm — les gestes de réparation et les contrats du formulaire
  * (granularité des dommages, docs/svelte-app-testing.md pour l'approche).
  *
- * Seam : vrai composant monté en jsdom + vrai store (harness stub-pb +
+ * Seam : vrai composant monté en happy-dom + vrai store (harness stub-pb +
  * fake-indexeddb). On épingle les contrats de données portés par l'UI :
  *  - les gestes n'apparaissent qu'en édition et si repairQuantity > 0
  *  - après un geste, le formulaire est resynchronisé sur la vérité du
@@ -306,7 +306,7 @@ describe("MaterielForm — garde de soumission", () => {
 
     // Non-réentrance : la garde doit tenir même si le DOM n'a pas encore
     // répercuté le disabled (fenêtre avant re-rendu). On retire l'attribut
-    // pour que jsdom délivre réellement le clic.
+    // pour que happy-dom délivre réellement le clic.
     save.removeAttribute("disabled");
     save.click();
     flushSync();

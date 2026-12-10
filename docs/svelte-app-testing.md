@@ -7,13 +7,16 @@ Maintenance: mettre à jour quand un harnais, un gate ou un piège mesuré chang
 
 ## Quel check voit quoi
 
-- `bun run check` (depuis `svelte-app/`) = `svelte-check-native --incremental`
-  puis `tsc -p tsconfig.node.json` : a11y, runes, compile. Il **ne voit PAS les
-  erreurs de type des `.svelte`** (mesuré 06-10) — le `tsc` ne couvre que la
-  config node.
-- `bun run check-legacy` = `svelte-check` puis `tsc` : le vrai audit de type.
-  Se lit **en diff par fichier** — la dette préexistante (~193 erreurs au 06-10)
-  n'est pas une cible à 0.
+- `bun run check` (depuis `svelte-app/`) = `svelte-check-native` (1.17+)
+  `--incremental` puis `tsc -p tsconfig.node.json` : a11y, runes, compile,
+  CSS et **erreurs de type des `.svelte`** — vérifié par sonde (erreur de
+  type dans le `<script>` et dans le template vues aux mêmes positions que
+  l'ancien `svelte-check`). `--incremental` est obligatoire tant que
+  `tsconfig.app.json` déclare `composite: true` : sans lui, l'overlay
+  échoue sur « Composite projects may not disable incremental
+  compilation » et masque tous les diagnostics.
+- Plus de `check-legacy` : `svelte-check` a été retiré des devDependencies,
+  le natif est le seul audit de type des `.svelte`.
 - `bun run test` = vitest. `bun run check:cycles` (racine) pour les cycles
   d'import.
 - **Coût d'exécution** : `test.pool: "threads"` (défaut Vitest 5 = `forks`) —

@@ -17,11 +17,8 @@ import type { RecordModel } from "pocketbase";
 import { SvelteSet } from "svelte/reactivity";
 
 import { pb } from "$lib/db-sync/pb-sync";
-import { refreshAuthToken } from "$lib/services/pb-auth";
+import { PB_AUTH_STORAGE_KEY, refreshAuthToken } from "$lib/services/pb-auth";
 import { reportActionError } from "$lib/utils/report-action-error";
-
-/** Même clé que `GlobalState` : clé localStorage de la session PocketBase. */
-const PB_AUTH_STORAGE_KEY = "pocketbase_auth";
 
 /** Fraîcheur d'une surface qui affiche des favoris (spec D5). */
 export const FAVORITES_TTL_MS = 15 * 60 * 1000;
@@ -78,6 +75,8 @@ class FavoritesStore {
         this.#handleAuthChange(next);
       });
     });
+    // La session PocketBase porte les transitions inter-onglets : un `storage`
+    // sur sa clé précède l'adoption du record par GlobalState.
     window.addEventListener("storage", (event) => {
       if (event.key !== PB_AUTH_STORAGE_KEY) return;
       this.#externalTransition = true;

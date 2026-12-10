@@ -103,6 +103,7 @@ vi.mock("$lib/services/pb-auth", () => ({
   loginWithPassword: authMock.loginWithPassword,
   logout: authMock.logout,
   onAuthChange: authMock.onAuthChange,
+  PB_AUTH_STORAGE_KEY: "pocketbase_auth",
 }));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {

@@ -112,6 +112,7 @@ vi.mock("$lib/services/pb-auth", () => ({
   loginWithPassword: authMock.loginWithPassword,
   logout: authMock.logout,
   onAuthChange: authMock.onAuthChange,
+  PB_AUTH_STORAGE_KEY: "pocketbase_auth",
 }));
 
 // Le foyer de session est partiellement mocké : l'ouverture des signaux est

@@ -86,6 +86,7 @@ vi.mock("$lib/services/pb-auth", () => ({
   loginWithPassword: authMock.loginWithPassword,
   logout: authMock.logout,
   onAuthChange: authMock.onAuthChange,
+  PB_AUTH_STORAGE_KEY: "pocketbase_auth",
 }));
 
 const { openSessionRealtimeMock, closeSessionRealtimeMock } = vi.hoisted(

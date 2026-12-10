@@ -315,6 +315,9 @@ export async function updateReviewNotifications(
   });
 }
 
+/** Clé localStorage où le SDK PocketBase persiste la session. */
+export const PB_AUTH_STORAGE_KEY = "pocketbase_auth";
+
 /**
  * Écoute les changements d'authentification (login/logout).
  * Retourne une fonction de désabonnement.

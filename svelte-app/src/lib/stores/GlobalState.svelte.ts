@@ -5,6 +5,7 @@ import {
   getCurrentUser,
   logout as pbLogout,
   onAuthChange,
+  PB_AUTH_STORAGE_KEY,
   type PBAuthUser,
 } from "../services/pb-auth";
 import { teamsStore } from "./TeamsStore.svelte";
@@ -47,9 +48,6 @@ export type LoginCompletion =
  * les lignes résiduelles (localCount > 0).
  */
 const CACHE_OWNER_KEY = "enka-cache-owner";
-
-/** Clé localStorage où le SDK PocketBase persiste la session (sa valeur par défaut). */
-const PB_AUTH_STORAGE_KEY = "pocketbase_auth";
 
 /**
  * Marqueur navigateur : une authentification PocketBase a déjà réussi ici.

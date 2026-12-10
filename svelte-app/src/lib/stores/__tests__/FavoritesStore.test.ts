@@ -115,6 +115,7 @@ const favHarness = vi.hoisted(() => {
 vi.mock("$lib/db-sync/pb-sync", () => ({ pb: favHarness.pbMock }));
 vi.mock("$lib/services/pb-auth", () => ({
   refreshAuthToken: () => favHarness.refresh(),
+  PB_AUTH_STORAGE_KEY: "pocketbase_auth",
 }));
 vi.mock("$lib/utils/report-action-error", () => ({
   reportActionError: vi.fn(() => "Favori non synchronisé"),

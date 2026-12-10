@@ -95,6 +95,7 @@ vi.mock("$lib/services/pb-auth", () => ({
   loginWithPassword: authMock.loginWithPassword,
   logout: authMock.logout,
   onAuthChange: authMock.onAuthChange,
+  PB_AUTH_STORAGE_KEY: "pocketbase_auth",
 }));
 
 // Les signaux de session ne doivent pas armer un vrai transport dans ces

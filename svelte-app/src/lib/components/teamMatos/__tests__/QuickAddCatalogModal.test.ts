@@ -9,7 +9,8 @@
  * l'état dérivé affiché (badge de rattachement), jamais sur le style.
  *
  * Contrats épinglés :
- *  - une création catalogue emporte lieu, description et type choisis ;
+ *  - une création catalogue emporte lieu et description choisis, avec le
+ *    type par défaut de l'entrée de catalogue ;
  *  - une création hors catalogue infère son slug depuis le nom, et le
  *    détachement confirmé écrit "" (pas de dérivation par le store) ;
  *  - un nom exact (catalogue ou inventaire) n'offre pas la création, un alias
@@ -57,7 +58,6 @@ import {
   getByText,
   mountSvelte,
   setInputValue,
-  setSelectValue,
 } from "$lib/test/mount-svelte";
 
 type StoredMateriel = Record<string, unknown> & { quantity: number };
@@ -117,26 +117,21 @@ describe("QuickAddCatalogModal — créations", () => {
 
   afterEach(() => cleanupSvelte());
 
-  it("création catalogue : lieu, description et type choisis écrits avec le slug", async () => {
+  it("création catalogue : lieu et description choisis écrits avec le slug, type du catalogue par défaut", async () => {
     const target = mountModal();
     setInputValue(quantityInput(findRow(target, "Gamelle Inox 50L")), "2");
     flushSync();
 
     // La sous-ligne n'apparaît que sur une création.
     const row = findRow(target, "Gamelle Inox 50L");
-    const description = row.querySelector<HTMLTextAreaElement>(
-      'textarea[placeholder="Décrivez le matériel..."]',
+    const description = row.querySelector<HTMLInputElement>(
+      'input[placeholder="Décrivez le matériel..."]',
     )!;
-    setInputValue(
-      description as unknown as HTMLInputElement,
-      "Grosses gamelles",
-    );
+    setInputValue(description, "Grosses gamelles");
     // Le lieu peut venir d'une suggestion dérivée de l'inventaire de l'équipe.
     getByText(row, "button", "Réserve").click();
-    setSelectValue(
-      row.querySelector<HTMLSelectElement>('select[aria-label="Type"]')!,
-      "tools",
-    );
+    // Aucun champ Type dans le détail : le type écrit est celui du catalogue.
+    expect(row.querySelector('select[aria-label="Type"]')).toBeNull();
 
     getByText(target, "button", "Enregistrer").click();
     await waitForCondition(
@@ -152,7 +147,7 @@ describe("QuickAddCatalogModal — créations", () => {
       quantity: 2,
       description: "Grosses gamelles",
       location: "Réserve",
-      type: "tools",
+      type: "cooking",
       catalogRef: "gamelle-inox-50l",
     });
   });
@@ -273,7 +268,7 @@ describe("QuickAddCatalogModal — items déjà possédés", () => {
     const target = mountModal();
     const row = findRow(target, "Gamelle Inox 50L");
     expect(
-      row.querySelector('textarea[placeholder="Décrivez le matériel..."]'),
+      row.querySelector('input[placeholder="Décrivez le matériel..."]'),
     ).toBeNull();
 
     setInputValue(quantityInput(row), "3");

@@ -76,14 +76,18 @@
   class="bg-base-100 border-base-300 flex flex-col gap-2 rounded-lg border px-3 py-2 transition-colors {disabled
     ? 'border-base-300 bg-base-300/50 opacity-60 '
     : isActive
-      ? 'text-primary ring-neutral/30 border-0 font-medium ring-2 ring-inset'
+      ? 'ring-neutral/30 border-0 ring-2 ring-inset'
       : ''}"
 >
   <div
-    class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+    class="flex flex-col gap-x-2 gap-y-1 sm:flex-row sm:items-center sm:justify-between"
   >
     <div class="flex min-w-0 items-center gap-2">
-      <span class="text-base sm:truncate">{name}</span>
+      <span
+        class="text-base sm:truncate {isActive
+          ? 'text-primary font-medium'
+          : ''}">{name}</span
+      >
       {#if showStatusBadge}
         <span class="badge badge-sm badge-error flex-none"
           >{unavailableLabel}</span
@@ -94,7 +98,7 @@
         >
       {:else if hasExisting}
         <span class="badge badge-ghost badge-sm flex-none"
-          >{existingLabel} {existingQuantity}</span
+          >{existingLabel}: {existingQuantity}</span
         >
       {/if}
       {#if sourcedBatches.length > 0}

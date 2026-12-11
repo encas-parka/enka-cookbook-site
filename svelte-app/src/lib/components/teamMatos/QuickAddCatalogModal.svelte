@@ -9,6 +9,7 @@
     Minus,
     Plus,
     MapPin,
+    ChevronDown,
   } from "@lucide/svelte";
   import { onMount, tick } from "svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
@@ -77,6 +78,8 @@
   let quantities = $state<Record<string, number>>({});
   let customLines = $state<CustomLine[]>([]);
   let detailsByKey = $state<Record<string, LineDetails>>({});
+  /** Ouverture mobile du bloc description/lieu d'une création catalogue, par `detailKey` ; sans effet ≥ sm. */
+  let detailsExpandedByKey = $state<Record<string, boolean>>({});
   let loading = $state(false);
   /** Miroir PocketBase rafraîchi au montage (handler, jamais en $effect) ; repli = source versionnée. */
   let catalogOverride = $state<CatalogItem[] | null>(null);
@@ -470,6 +473,7 @@
     customLines = [];
     detailsByKey = {};
     detachConfirmId = null;
+    detailsExpandedByKey = {};
     onClose();
   }
 </script>
@@ -509,7 +513,7 @@
         <div
           class="flex flex-col gap-2 rounded-lg border px-3 py-2 {line.quantity >
           0
-            ? 'border-neutral/30 bg-base-100 text-primary ring-neutral/30 font-medium ring-2 ring-inset'
+            ? 'border-neutral/30 bg-base-100 ring-neutral/30 ring-2 ring-inset'
             : 'border-neutral/20 bg-base-100/80'}"
           data-line-id={line.id}
         >
@@ -519,15 +523,15 @@
             <div class="flex min-w-0 flex-wrap items-center gap-2">
               <input
                 type="text"
-                class="input input-ghost input-sm w-full min-w-40 font-medium sm:w-auto"
+                class="input min-w-40 flex-1 font-medium sm:w-auto"
                 value={line.name}
                 aria-label="Nom du matériel"
                 oninput={(e) => renameCustom(line, e.currentTarget.value)}
               />
-              <label class="flex items-center gap-1 text-xs">
-                <span>Type</span>
+              <label class="select flex max-w-52 items-center gap-1">
+                <span class="label">Type</span>
                 <select
-                  class="select select-sm"
+                  class=" select-sm"
                   value={detailsByKey[line.id]?.type ?? "other"}
                   aria-label="Type"
                   onchange={(e) => setCustomType(line, e.currentTarget.value)}
@@ -596,20 +600,19 @@
 
           <div class="flex flex-col gap-2 border-t pt-2 sm:flex-row sm:gap-4">
             <label class="flex flex-1 flex-col gap-1">
-              <span class="label-text-alt text-base-content/70"
-                >Description</span
-              >
-              <textarea
-                class="textarea textarea-bordered w-full"
-                rows="1"
-                maxlength="500"
+              <span class="label text-xs">Description (optionnel)</span>
+              <input
+                type="text"
+                class="input w-full"
+                maxlength="100"
                 placeholder="Décrivez le matériel..."
                 value={detailsByKey[line.id]?.description ?? ""}
                 oninput={(e) =>
                   setDetail(line.id, "description", e.currentTarget.value)}
-              ></textarea>
+              />
             </label>
             <div class="flex flex-1 flex-col gap-1">
+              <span class="label text-xs"> Lieux </span>
               <label class="input w-full">
                 <MapPin class="size-4 opacity-50" />
                 <input
@@ -676,70 +679,82 @@
                       onchange={(qty) => setQuantity(item.name, qty)}
                     >
                       {#snippet details()}
-                        <div class="flex flex-col gap-2 sm:flex-row sm:gap-4">
-                          <label class="flex flex-1 flex-col gap-1">
-                            <span class="label-text-alt text-base-content/70"
-                              >Description</span
-                            >
-                            <textarea
-                              class="textarea textarea-bordered w-full"
-                              rows="1"
-                              maxlength="500"
-                              placeholder="Décrivez le matériel..."
-                              value={detailsByKey[detailKey]?.description ?? ""}
-                              oninput={(e) =>
-                                setDetail(
-                                  detailKey,
-                                  "description",
-                                  e.currentTarget.value,
-                                )}></textarea>
-                          </label>
-                          <div class="flex flex-1 flex-col gap-1">
-                            <label class="input w-full">
-                              <MapPin class="size-4 opacity-50" />
+                        <div class="flex flex-col gap-2">
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-xs gap-1 self-start sm:hidden"
+                            aria-expanded={detailsExpandedByKey[detailKey] ??
+                              false}
+                            aria-controls={`catalog-details-${item.slug}`}
+                            onclick={() =>
+                              (detailsExpandedByKey[detailKey] = !(
+                                detailsExpandedByKey[detailKey] ?? false
+                              ))}
+                          >
+                            Plus d’options
+                            <ChevronDown
+                              class="size-3 transition-transform {detailsExpandedByKey[
+                                detailKey
+                              ]
+                                ? 'rotate-180'
+                                : ''}"
+                            />
+                          </button>
+                          <div
+                            id={`catalog-details-${item.slug}`}
+                            class="flex flex-col gap-2 sm:flex-row sm:gap-4 {detailsExpandedByKey[
+                              detailKey
+                            ]
+                              ? ''
+                              : 'max-sm:hidden'}"
+                          >
+                            <label class="flex flex-1 flex-col gap-1">
+                              <span class="label text-xs"
+                                >Description (optionnel)</span
+                              >
                               <input
                                 type="text"
-                                placeholder="Où c'est stocké"
-                                maxlength="50"
-                                value={detailsByKey[detailKey]?.location ?? ""}
+                                class="input w-full"
+                                maxlength="100"
+                                placeholder="Décrivez le matériel..."
+                                value={detailsByKey[detailKey]?.description ??
+                                  ""}
                                 oninput={(e) =>
                                   setDetail(
                                     detailKey,
-                                    "location",
+                                    "description",
                                     e.currentTarget.value,
                                   )}
                               />
                             </label>
-                            <Suggestions
-                              suggestions={locationSuggestions(
-                                detailsByKey[detailKey]?.location ?? "",
-                              )}
-                              onSuggestionClick={(s) =>
-                                setDetail(detailKey, "location", s.label)}
-                              buttonSize="btn-xs"
-                            />
-                          </div>
-                          <label class="flex items-center gap-1 text-xs">
-                            <span>Type</span>
-                            <select
-                              class="select select-sm"
-                              value={detailsByKey[detailKey]?.type ?? item.type}
-                              aria-label="Type"
-                              onchange={(e) =>
-                                setDetail(
-                                  detailKey,
-                                  "type",
-                                  e.currentTarget.value,
+                            <div class="flex flex-1 flex-col gap-1">
+                              <span class="label text-xs">Lieux</span>
+                              <label class="input w-full">
+                                <MapPin class="size-4 opacity-50" />
+                                <input
+                                  type="text"
+                                  placeholder="Où c'est stocké"
+                                  maxlength="50"
+                                  value={detailsByKey[detailKey]?.location ??
+                                    ""}
+                                  oninput={(e) =>
+                                    setDetail(
+                                      detailKey,
+                                      "location",
+                                      e.currentTarget.value,
+                                    )}
+                                />
+                              </label>
+                              <Suggestions
+                                suggestions={locationSuggestions(
+                                  detailsByKey[detailKey]?.location ?? "",
                                 )}
-                            >
-                              {#each MATERIEL_TYPE_ORDER as typeOption (typeOption)}
-                                <option value={typeOption}
-                                  >{getMaterielTypeConfig(typeOption)
-                                    .label}</option
-                                >
-                              {/each}
-                            </select>
-                          </label>
+                                onSuggestionClick={(s) =>
+                                  setDetail(detailKey, "location", s.label)}
+                                buttonSize="btn-xs"
+                              />
+                            </div>
+                          </div>
                         </div>
                       {/snippet}
                     </CatalogItemRow>
@@ -804,11 +819,7 @@
 <ConfirmModal
   isOpen={detachConfirmId !== null}
   title="Retirer le rattachement au catalogue ?"
-  message={"Ce rattachement fait proposer « " +
-    (detachConfirmLine?.name ?? "") +
-    " » quand un événement déclare un besoin de la famille « " +
-    (detachConfirmLine?.ref?.entryName ?? "") +
-    " » (et inversement). Ne le retirez que si ce matériel n'a rien à voir avec cette famille."}
+  message={"Ce rattachement aide à catégorisé le matériel. Ne le retirez que s'il n'a pas de rapport avec votre matériel."}
   confirmLabel="Retirer le rattachement"
   onConfirm={confirmDetach}
   onCancel={() => (detachConfirmId = null)}

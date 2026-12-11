@@ -300,13 +300,16 @@
     <!-- Description -->
     <fieldset class="fieldset bg-base-100">
       <legend class="fieldset-legend">Description</legend>
-      <textarea
-        class="textarea-bordered textarea w-full"
-        rows="2"
-        bind:value={description}
-        placeholder="Décrivez le matériel..."
-        maxlength="500"
-        disabled={loading}></textarea>
+      <label class="input w-full">
+        <input
+          type="text"
+          class="grow"
+          bind:value={description}
+          placeholder="Décrivez le matériel..."
+          maxlength="100"
+          disabled={loading}
+        />
+      </label>
     </fieldset>
   </div>
 

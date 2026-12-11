@@ -1210,16 +1210,29 @@
     <div
       class="bg-base-100 border-line sticky -top-4 z-10 mb-2 space-y-2 border-b py-2 sm:-top-2"
     >
-      <label class="input input-md w-full">
-        <Search class="size-4 opacity-50" />
+      <label class="input input-md flex w-full min-w-0 items-center gap-2">
+        <Search class="size-4 shrink-0 opacity-50" />
         <input
           type="text"
+          class="min-w-0 flex-1"
           bind:value={searchQuery}
           onkeydown={handleSearchKeydown}
           placeholder="Rechercher du matériel..."
           aria-label="Rechercher du matériel"
           use:focusOnMount
         />
+        {#if searchQuery}
+          <button
+            type="button"
+            class="btn btn-circle btn-ghost btn-sm -me-2 shrink-0"
+            onclick={() => (searchQuery = "")}
+            aria-label="Effacer la recherche"
+            title="Effacer la recherche"
+            data-action="clear-search"
+          >
+            <X class="size-4" />
+          </button>
+        {/if}
       </label>
 
       {#if canCreateCustom}

@@ -304,6 +304,45 @@ describe("AddMaterielNeedsModal — création de besoin personnalisé", () => {
   });
 });
 
+describe("AddMaterielNeedsModal — recherche", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("le X efface la requête et restaure les lignes filtrées", async () => {
+    await seedAndInit({
+      items: [
+        makeEventMaterielRecord({
+          name: "Tables pliantes",
+          quantity: 2,
+          type: "other",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_HEADER2_ID,
+          name: "Casserole spéciale",
+          quantity: 1,
+          type: "cooking",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    setInputValue(searchInput(target), "Casserole");
+    flushSync();
+    expect(() => rowFor(target, "Tables pliantes")).toThrow();
+
+    const clear = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Effacer la recherche"]',
+    );
+    if (!clear) throw new Error("Bouton d'effacement introuvable");
+    clear.click();
+    flushSync();
+
+    expect(searchInput(target).value).toBe("");
+    expect(rowFor(target, "Tables pliantes")).toBeTruthy();
+    expect(rowFor(target, "Casserole spéciale")).toBeTruthy();
+  });
+});
+
 describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
   beforeEach(resetState);
   afterEach(() => cleanupSvelte());

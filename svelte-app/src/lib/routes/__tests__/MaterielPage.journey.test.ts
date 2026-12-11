@@ -7,7 +7,8 @@
  *
  * Contrat : les six états dérivés sont proposés ; cocher un état filtre les
  * cartes, décocher le retire ; deux états se cumulent (OU) et « Effacer »
- * restaure l'inventaire complet.
+ * restaure l'inventaire complet. La rangée d'ajout en haut de page ouvre la
+ * modale catalogue de l'équipe active.
  *
  * Seam : vraie page, vrai materielStore, vrai pb-sync et Dexie, transport PB
  * factice. Sont doublés : routeur, session, équipes, navbar et toasts.
@@ -43,9 +44,25 @@ vi.mock("$lib/stores/TeamsStore.svelte", () => ({
   },
 }));
 
-vi.mock("$lib/stores/NavBarStore.svelte", () => ({
-  navBarStore: { setConfig: vi.fn() },
-}));
+vi.mock("$lib/stores/NavBarStore.svelte", () => {
+  // Capture fonctionnelle : le test du dock monte la vraie PageActionDock,
+  // qui lit `dockActions` (repli sur `actions`) comme en production.
+  const state: {
+    config: { actions?: unknown; dockActions?: unknown } | undefined;
+  } = { config: undefined };
+  return {
+    navBarStore: {
+      setConfig: vi.fn(
+        (config: { actions?: unknown; dockActions?: unknown }) => {
+          state.config = config;
+        },
+      ),
+      get dockActions() {
+        return state.config?.dockActions ?? state.config?.actions;
+      },
+    },
+  };
+});
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
   const { mockToastService } = await import("$lib/test/toast-stub");
@@ -69,6 +86,7 @@ import { makeMaterielRecord } from "$lib/stores/__tests__/harness/fixtures";
 import type { MaterielDisplayState } from "$lib/types/materiel.types";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import MaterielPage from "../MaterielPage.svelte";
+import PageActionDock from "$lib/components/ui/PageActionDock.svelte";
 
 const ALL_STATES: MaterielDisplayState[] = [
   "complete",
@@ -78,6 +96,19 @@ const ALL_STATES: MaterielDisplayState[] = [
   "loan",
   "reserved",
 ];
+
+/** La rangée d'ajout, nommée par son titre résolu (`aria-labelledby`). */
+function addCatalogEntry(target: HTMLElement): HTMLButtonElement {
+  const entry = Array.from(target.querySelectorAll("button")).find((button) => {
+    const titleId = button.getAttribute("aria-labelledby") ?? "";
+    return (
+      titleId !== "" &&
+      target.querySelector(`#${titleId}`)?.textContent === "Ajouter du matériel"
+    );
+  });
+  if (!entry) throw new Error("Rangée « Ajouter du matériel » introuvable");
+  return entry;
+}
 
 /** Noms des cartes de l'inventaire, triés pour ignorer l'ordre des groupes. */
 function cardNames(target: HTMLElement): string[] {
@@ -187,5 +218,40 @@ describe("MaterielPage — facettes d'inventaire", () => {
     expect(cardNames(target)).toEqual(["Gastro", "Mixeur", "Table"]);
     expect(stateCheckbox(target, "repair").checked).toBe(false);
     expect(stateCheckbox(target, "depleted").checked).toBe(false);
+  });
+
+  it("la rangée d'ajout ouvre la modale catalogue de l'équipe active", async () => {
+    const target = await seedAndMount();
+
+    addCatalogEntry(target).click();
+    flushSync();
+
+    const dialog = target.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Ajouter du matériel");
+    expect(dialog?.textContent).toContain(
+      "Catalogue et créations hors catalogue",
+    );
+  });
+
+  it("le dock mobile ajoute « Ajouter matériel » et ouvre la même modale catalogue", async () => {
+    const target = await seedAndMount();
+    const dock = mountSvelte(PageActionDock);
+
+    const addMaterial = Array.from(dock.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Ajouter matériel"),
+    );
+    if (!addMaterial)
+      throw new Error("Action de dock « Ajouter matériel » introuvable");
+    // La réservation du header reste dans la barre, à côté du nouvel ajout.
+    expect(dock.textContent).toContain("Nouvelle réservation");
+
+    addMaterial.click();
+    flushSync();
+
+    const dialog = target.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Ajouter du matériel");
+    expect(dialog?.textContent).toContain(
+      "Catalogue et créations hors catalogue",
+    );
   });
 });

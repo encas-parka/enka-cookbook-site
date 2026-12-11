@@ -65,7 +65,7 @@
     {/if}
   </span>
   <ArrowRight
-    class="text-base-content/50 group-hover:text-accent size-5 shrink-0 transition-transform group-hover:translate-x-0.5"
+    class="text-base-content/50 group-hover:text-accent [@media(hover:none)]:text-accent size-5 shrink-0 transition-transform group-hover:translate-x-0.5"
     aria-hidden="true"
   />
 {/snippet}

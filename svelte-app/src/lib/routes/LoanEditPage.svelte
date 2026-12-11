@@ -8,8 +8,9 @@
    * - `/dashboard/loans/:teamId/loan/:loanId` → dossier (réservation + retour).
    *
    * La vue par défaut est pilotée par la phase : réservation avant et le jour
-   * du début, fiche de retour ensuite. Un bouton en L3 du header bascule vers
-   * l'autre vue ; les onglets internes ont disparu. Les actions globales
+   * du début, fiche de retour ensuite. Les gestes de retour restent des
+   * boutons en L3 du header ; une rangée sous le header bascule vers l'autre
+   * vue ; les onglets internes ont disparu. Les actions globales
    * vivent dans la navbar, les facettes de la liste dans la sidebar (desktop)
    * ou le drawer (mobile), et seulement tant que les items sont éditables.
    */
@@ -18,6 +19,7 @@
     CalendarClock,
     Check,
     Download,
+    Eye,
     LoaderCircle,
     RotateCcw,
     User,
@@ -38,6 +40,8 @@
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
+  import ActionList from "$lib/components/ui/ActionList.svelte";
+  import ActionRow from "$lib/components/ui/ActionRow.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
   import type { LoanSelectionSummary } from "$lib/components/teamMatos/loan/loan.types";
   import {
@@ -169,28 +173,47 @@
     returnForm.focusAnnounce();
   });
 
-  /** Bouton de header : bascule ou geste attendu selon la phase. */
-  const headerAction = $derived.by(() => {
-    if (isCreate || !loan || !policy) return null;
+  /**
+   * Gestes de retour en L3 du header : ajuster la date tant qu'elle est
+   * éditable, sinon annoncer un retard. Boutons stylés selon `primary`,
+   * pas des bascules : le second ne fait que cibler le champ d'annonce
+   * du formulaire déjà affiché.
+   */
+  const returnAction = $derived.by(() => {
+    if (tab !== "return" || !loan || !policy) return null;
+
+    if (policy.canEditEndDate) {
+      return {
+        label: "Ajuster la date de retour",
+        primary: false,
+        run: () => (tab = "reservation"),
+      };
+    }
+    if (policy.canAnnounceLateReturn) {
+      return {
+        label: "Annoncer un retard",
+        primary: true,
+        run: () => returnForm?.focusAnnounce(),
+      };
+    }
+    return null;
+  });
+
+  /**
+   * Bascule de vue en rangée découvrable, sur sa propre ligne sous le
+   * header : vers la réservation quand la fiche de retour n'offre plus
+   * de geste propre, vers la fiche de retour dès qu'elle est visible.
+   */
+  const viewSwitch = $derived.by(() => {
+    if (!loan || !policy || isCreate) return null;
 
     if (tab === "return") {
-      if (policy.canEditEndDate) {
-        return {
-          label: "Ajuster la date de retour",
-          primary: false,
-          run: () => (tab = "reservation"),
-        };
-      }
-      if (policy.canAnnounceLateReturn) {
-        return {
-          label: "Annoncer un retard",
-          primary: true,
-          run: () => returnForm?.focusAnnounce(),
-        };
-      }
+      if (returnAction) return null;
       return {
         label: "Voir la réservation",
-        primary: false,
+        icon: Eye,
+        description:
+          "Consultez la réservation sans toucher à la fiche de retour.",
         run: () => (tab = "reservation"),
       };
     }
@@ -198,7 +221,8 @@
     if (policy.canViewReturn) {
       return {
         label: "Fiche de retour",
-        primary: false,
+        icon: RotateCcw,
+        description: "Déclarez l'état du matériel rendu, item par item.",
         run: () => (tab = "return"),
       };
     }
@@ -439,18 +463,29 @@
               Emprunt non effectué
             </button>
           {/if}
-          {#if headerAction}
+          {#if returnAction}
             <button
-              class="btn {headerAction.primary
+              class="btn {returnAction.primary
                 ? 'btn-primary'
                 : 'btn-outline btn-primary'}"
-              onclick={headerAction.run}
+              onclick={returnAction.run}
             >
-              {headerAction.label}
+              {returnAction.label}
             </button>
           {/if}
         {/snippet}
       </PageHeader>
+
+      {#if viewSwitch}
+        <ActionList class="ms-auto mb-6 w-full lg:max-w-2/3">
+          <ActionRow
+            icon={viewSwitch.icon}
+            title={viewSwitch.label}
+            description={viewSwitch.description}
+            onActivate={viewSwitch.run}
+          />
+        </ActionList>
+      {/if}
 
       <!-- Contenu -->
       {#if tab === "return" && loan}

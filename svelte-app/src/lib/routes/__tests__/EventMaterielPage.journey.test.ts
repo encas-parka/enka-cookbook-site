@@ -315,8 +315,24 @@ describe("EventMaterielPage — parcours de page", () => {
     sortBy("type");
     expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
 
-    // Le snippet addAction de la barre de contrôles est rendu pour un éditeur.
-    expect(target.querySelector('[data-action="add-materiel"]')).not.toBeNull();
+    // La rangée d'ajout sous la barre est rendue pour un éditeur et ouvre la modale unifiée.
+    const addEntry = Array.from(target.querySelectorAll("button")).find(
+      (button) => {
+        const titleId = button.getAttribute("aria-labelledby") ?? "";
+        return (
+          titleId !== "" &&
+          target.querySelector(`#${titleId}`)?.textContent ===
+            "Ajouter du matériel"
+        );
+      },
+    );
+    if (!addEntry)
+      throw new Error("Rangée « Ajouter du matériel » introuvable");
+    addEntry.click();
+    flushSync();
+    expect(target.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Ajouter du matériel",
+    );
   });
 
   it("cocher un type filtre la liste et produit un badge retirable", async () => {

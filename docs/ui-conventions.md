@@ -83,9 +83,11 @@ dériver l'un de l'autre quand la taille racine fluide change.
   pas de filtres : il n'y a rien à filtrer. Le dossier d'emprunt applique la
   règle aux items : la leftbar disparaît dès qu'ils sont figés.
 - **Dossier d'emprunt piloté par la phase** : la vue par défaut est la
-  réservation avant et le jour du début, la fiche de retour ensuite. Un bouton
-  en L3 du header bascule vers l'autre vue ; les onglets internes « Réservation /
-  Fiche de retour » ont disparu. La phase affichée (En attente, À venir, En
+  réservation avant et le jour du début, la fiche de retour ensuite. Les gestes
+  de retour (ajuster la date, annoncer un retard) restent des boutons en L3 du
+  header ; la bascule vers l'autre vue est une rangée découvrable sur sa propre
+  ligne sous le header ; les onglets internes « Réservation / Fiche de retour »
+  ont disparu. La phase affichée (En attente, À venir, En
   cours, En retard, Retourné, Annulée) est dérivée, jamais un statut persisté.
 - Dans une rangée `flex-wrap` de groupes, la largeur minimale se pose en
   `min-w-0 sm:min-w-sm` : deux colonnes à partir de `sm`, sans débordement
@@ -502,7 +504,7 @@ et à Échap, avec retour du focus au `<summary>`. Le header desktop garde son
 libellées. L'impression des pages utilitaires et de la fiche recette vit dans
 cet overflow ; le header desktop garde son bouton. Le menu peut aussi porter les
 actions secondaires de page : ajout d'item et import d'équipe sur
-Matériel — l'ajout de matériel a sa voie unique dans le bouton principal. Les pages d'édition font l'inverse : l'export est une icône seule dans
+Matériel — l'ajout de matériel a sa voie unique dans la rangée principale. Les pages d'édition font l'inverse : l'export est une icône seule dans
 la barre, le libellé reste dans le header.
 
 **Primaire collé à l'overflow.** Une page qui porte à la fois une action
@@ -514,8 +516,9 @@ l'overflow au bord droit au lieu de flotter au milieu du dock. Rangée de la
 fiche recette : `[Favori][Partager] … [Modifier][⋮]`. Sans primaire marqué,
 l'overflow reste seul poussé au bord droit.
 
-Sur la page Matériel, l'ajout d'item passe par le bouton « Ajouter du matériel »
-et l'overflow ne porte plus d'action « Catalogue » séparée : la modale unique
+Sur la page Matériel, l'ajout d'item passe par la rangée « Ajouter du matériel »
+en haut de page — doublée sur mobile par l'action de dock « Ajouter matériel »
+— et l'overflow ne porte plus d'action « Catalogue » séparée : la modale unique
 couvre les deux.
 
 **Ancrage au déclencheur (`anchor="trigger"`).** `ActionMenu` sait poser son
@@ -1148,8 +1151,9 @@ toutes les variantes derrière les mains d'autres familles. Un alias de main
 (typer « marmite » pour « Gamelle ») est un pont de recherche seulement : il ne
 crée jamais de rapprochement besoin↔stock.
 
-**Voie d'ajout unique et rattachement.** La page Matériel n'offre qu'un bouton
-« Ajouter du matériel », qui ouvre la modale catalogue : l'ancien bouton
+**Voie d'ajout unique et rattachement.** La page Matériel n'offre qu'une voie
+d'ajout — la rangée « Ajouter du matériel », doublée sur mobile par l'action
+de dock « Ajouter matériel » — qui ouvre la modale catalogue : l'ancien bouton
 « Catalogue » et la création par la fiche (`MaterielForm`) disparaissent. Dans
 la modale, un item déjà possédé ne montre que sa quantité ; lieu, description et
 type ne sont saisis que pour les créations. Une recherche sans nom catalogue ni

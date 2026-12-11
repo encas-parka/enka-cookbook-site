@@ -54,6 +54,8 @@
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
+  import ActionList from "$lib/components/ui/ActionList.svelte";
+  import ActionRow from "$lib/components/ui/ActionRow.svelte";
   import type { ActiveFilter } from "$lib/components/ui/ActiveFilterChips.svelte";
   import type {
     SortDirection,
@@ -689,22 +691,6 @@
   />
 {/snippet}
 
-{#snippet addDropDown()}
-  <button
-    type="button"
-    class="btn btn-primary ms-auto"
-    data-action="add-materiel"
-    onclick={openNeedsModal}
-  >
-    <Plus class="size-4" />
-    Ajouter
-  </button>
-{/snippet}
-
-{#snippet barAction(_compact: boolean)}
-  {@render addDropDown()}
-{/snippet}
-
 {#snippet emptyAction(_compact: boolean)}{/snippet}
 
 <div class="overflow-x-clip print:hidden">
@@ -768,16 +754,16 @@
         />
 
         <InfoCollapse
-          summary="Lister le matériel requis pour l'événement et suivre ce qui est trouvé, emprunté ou confirmé. Chaque besoin peut recevoir plusieurs apports."
+          summary="Lister le matériel requis pour l'événement et suivre ce qui est trouvé, emprunté ou confirmé. Chaque ligne requise peut recevoir plusieurs apports."
           class="my-8"
         >
-          <h3>Ajouter des besoins</h3>
+          <h3>Ajouter du matériel requis</h3>
           <ul>
             <li>
-              <strong>Ajouter</strong> via le bouton
-              <HelpAction icon={Plus} label="Ajouter" /> au-dessus de la liste : la
-              modale unifiée permet d'ajouter un besoin, plusieurs items du catalogue
-              ou une réservation d'équipe.
+              <strong>Ajouter du matériel</strong> via la rangée
+              <HelpAction icon={Plus} label="Ajouter du matériel" /> sous la barre
+              de recherche : la modale unifiée permet de compléter la liste de matériel
+              requis, de chercher au catalogue ou de réserver depuis vos équipes.
             </li>
             <li>
               <strong>Importer le matériel d'une équipe</strong>
@@ -789,7 +775,7 @@
           <h3>Suivre les apports</h3>
           <ul>
             <li>
-              Un besoin (ex. 5 tables pliantes) se couvre par
+              Le matériel requis (ex. 5 tables pliantes) se couvre par
               <strong>plusieurs apports</strong> : une personne en apporte 3, une
               autre 2.
             </li>
@@ -839,7 +825,7 @@
           </ul>
         </InfoCollapse>
 
-        <!-- Barre d'actions : recherche, tri, ajout contextuel, filtres actifs -->
+        <!-- Barre d'actions : recherche, tri, filtres actifs -->
         <ListActionBar
           search={filters.search}
           onSearch={(value) => (filters.search = value)}
@@ -853,8 +839,19 @@
           activeFilters={visibleFilters}
           onRemoveFilter={removeFilter}
           onResetFilters={resetFilters}
-          contextAction={canEdit ? barAction : emptyAction}
+          contextAction={emptyAction}
         />
+
+        {#if canEdit}
+          <ActionList class="ms-auto w-full lg:max-w-2/3">
+            <ActionRow
+              icon={Plus}
+              title="Ajouter du matériel"
+              description="Complétez ou modifiez la liste de matériel requis pour cet événement, ou réservez-en depuis vos équipes."
+              onActivate={openNeedsModal}
+            />
+          </ActionList>
+        {/if}
 
         <!-- Loading -->
         {#if eventMaterielStore.loading && eventMaterielStore.count === 0}

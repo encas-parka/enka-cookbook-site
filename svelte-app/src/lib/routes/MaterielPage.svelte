@@ -8,6 +8,8 @@
   import QuickAddCatalogModal from "$lib/components/teamMatos/QuickAddCatalogModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
+  import ActionList from "$lib/components/ui/ActionList.svelte";
+  import ActionRow from "$lib/components/ui/ActionRow.svelte";
   import HelpAction from "$lib/components/ui/HelpAction.svelte";
   import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
@@ -185,6 +187,7 @@
     navBarStore.setConfig({
       title: teamName,
       actions: navActions,
+      dockActions,
     });
   });
 </script>
@@ -197,6 +200,19 @@
   >
     <Plus class="h-4 w-4" />
     <span>Nouvelle réservation</span>
+  </button>
+{/snippet}
+
+{#snippet dockActions()}
+  {@render navActions()}
+  <button
+    type="button"
+    class="btn btn-primary"
+    disabled={!activeTeamId}
+    onclick={() => (catalogModalOpen = true)}
+  >
+    <Plus class="h-4 w-4" />
+    <span>Ajouter matériel</span>
   </button>
 {/snippet}
 
@@ -223,16 +239,6 @@
     <!-- Contenu principal -->
     <div class="min-w-0 flex-1" transition:fade>
       <PageContent>
-        <div class="mb-6 flex justify-end gap-2">
-          <button
-            class="btn btn-primary"
-            onclick={() => (catalogModalOpen = true)}
-          >
-            <Plus class="h-4 w-4" />
-            Ajouter du matériel
-          </button>
-        </div>
-
         <InfoCollapse
           summary="Inventaire du matériel de l'équipe : ce qu'elle possède, son état et sa disponibilité. Les états sont calculés à partir du stock et des réservations."
           class="mb-6"
@@ -240,10 +246,10 @@
           <h3>Ajouter du matériel</h3>
           <ul>
             <li>
-              <strong>Une seule voie d'ajout</strong> avec
-              <HelpAction icon={Plus} label="Ajouter du matériel" /> : choisissez
-              les items du catalogue qui vous manquent. Lieu, description et type
-              se renseignent pour chaque création.
+              <strong>Une seule voie d'ajout</strong> via la rangée
+              <HelpAction icon={Plus} label="Ajouter du matériel" /> en haut de la
+              page : choisissez les items du catalogue qui vous manquent. Lieu, description
+              et type se renseignent pour chaque création.
             </li>
             <li>
               <strong>Hors catalogue</strong> : saisissez le nom voulu (au moins deux
@@ -306,7 +312,14 @@
             <li>L'édition est désactivée hors ligne.</li>
           </ul>
         </InfoCollapse>
-
+        <ActionList class="ms-auto mb-6 w-full lg:max-w-2/3">
+          <ActionRow
+            icon={Plus}
+            title="Ajouter du matériel"
+            description="Completez ou modifiez la liste de matériel de votre équipes."
+            onActivate={() => (catalogModalOpen = true)}
+          />
+        </ActionList>
         <!-- Contenu -->
         {#if !globalState.isAuthenticated}
           <div class="alert alert-warning">

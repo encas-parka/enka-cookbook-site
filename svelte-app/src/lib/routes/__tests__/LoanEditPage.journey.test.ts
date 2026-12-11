@@ -157,6 +157,22 @@ function responsibleInput(target: HTMLElement): HTMLInputElement {
   return input;
 }
 
+/** La rangée de bascule de vue, nommée par son titre résolu (`aria-labelledby`). */
+function viewSwitchEntry(
+  target: HTMLElement,
+  label: string,
+): HTMLButtonElement {
+  const entry = Array.from(target.querySelectorAll("button")).find((button) => {
+    const titleId = button.getAttribute("aria-labelledby") ?? "";
+    return (
+      titleId !== "" &&
+      target.querySelector(`#${titleId}`)?.textContent === label
+    );
+  });
+  if (!entry) throw new Error(`Rangée de bascule « ${label} » introuvable`);
+  return entry;
+}
+
 describe("LoanEditPage — vue par défaut et politique de phase", () => {
   beforeEach(async () => {
     ROUTE.params = {
@@ -182,10 +198,14 @@ describe("LoanEditPage — vue par défaut et politique de phase", () => {
     expect(responsibleInput(target).value).toBe("Alice");
     expect(target.textContent).toContain("Filtres");
     expect(getByText(target, "button", "Annuler la réservation")).toBeTruthy();
-    expect(getByText(target, "button", "Fiche de retour")).toBeTruthy();
+    expect(viewSwitchEntry(target, "Fiche de retour")).toBeTruthy();
     // Les onglets internes ont disparu : la seule mention d'onglet est la
     // barre de section (Inventaire / Réservation).
     expect(queryByText(target, ".tab", "Fiche de retour")).toBeNull();
+
+    viewSwitchEntry(target, "Fiche de retour").click();
+    flushSync();
+    expect(target.textContent).toContain("Matériels empruntés");
   });
 
   it("après le début, non échu : fiche de retour par défaut, sans facettes ni annulation", async () => {

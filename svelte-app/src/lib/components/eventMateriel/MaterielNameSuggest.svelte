@@ -3,6 +3,8 @@
   import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
   import type { EventMaterielType } from "$lib/types/event-materiel.types";
   import { Plus, Search } from "@lucide/svelte";
+  import { searchMaterielCatalog } from "$lib/utils/materiel-search";
+  import { normalizeMaterielName } from "$lib/utils/materiel-catalog-graph";
 
   interface Suggestion {
     name: string;
@@ -11,6 +13,8 @@
     quantity?: number;
     alreadyExists?: boolean;
     itemId?: string;
+    /** Slug catalogue de l'item (ADR 0022), `null` hors catalogue. */
+    catalogRef?: string | null;
   }
 
   interface Props {
@@ -36,64 +40,59 @@
 
   const MIN_CHARS = 2;
 
-  const suggestions = $derived.by(() => {
-    const q = value.toLowerCase().trim();
+  // Déclaration de besoin : moteur catalogue, contexte "need" (le main
+  // générique précède ses variantes — ADR 0022). Les besoins existants
+  // restent proposés en premier, dédupliqués par nom normalisé.
+  const suggestions = $derived.by((): Suggestion[] => {
+    const q = value.trim();
     if (q.length < MIN_CHARS) return [];
 
     const results: Suggestion[] = [];
     const seenNames = new Set<string>();
 
-    const headerNames = new Map<
-      string,
-      { type: EventMaterielType; quantity: number }
-    >();
-    for (const header of eventMaterielStore.headers) {
-      const n = (header.name || "").toLowerCase().trim();
-      if (n && n.includes(q)) {
-        headerNames.set(n, {
-          type: header.type as EventMaterielType,
-          quantity: header.quantity || 0,
-        });
-      }
-    }
-
-    for (const [name, info] of headerNames) {
-      const headerItem = eventMaterielStore.headers.find(
-        (h) => (h.name || "").toLowerCase().trim() === name,
+    const allHeaders = eventMaterielStore.headers.filter((h) => h.name?.trim());
+    const rankedHeaders = searchMaterielCatalog(
+      q,
+      allHeaders.map((h) => ({
+        slug: h.catalogRef || undefined,
+        name: h.name as string,
+        type: (h.type ?? "other") as EventMaterielType,
+      })),
+      { context: "need", limit: 10 },
+    );
+    for (const hit of rankedHeaders) {
+      const key = normalizeMaterielName(hit.item.name);
+      if (seenNames.has(key)) continue;
+      const header = allHeaders.find(
+        (h) => normalizeMaterielName(h.name) === key,
       );
-      const originalName = headerItem?.name || name;
+      if (!header) continue;
+      seenNames.add(key);
       results.push({
-        name: originalName,
-        type: info.type,
+        name: header.name as string,
+        type: (header.type ?? "other") as EventMaterielType,
         source: "header",
-        quantity: info.quantity,
+        quantity: header.quantity || 0,
         alreadyExists: true,
-        itemId: headerItem?.id,
+        itemId: header.id,
+        catalogRef: header.catalogRef || hit.item.slug || null,
       });
-      seenNames.add(name);
     }
 
-    for (const item of MATERIEL_CATALOG) {
-      const n = item.name.toLowerCase().trim();
-      if (n.includes(q) && !seenNames.has(n)) {
-        results.push({
-          name: item.name,
-          type: item.type as EventMaterielType,
-          source: "catalog",
-        });
-        seenNames.add(n);
-      }
+    for (const hit of searchMaterielCatalog(q, MATERIEL_CATALOG, {
+      context: "need",
+      limit: 10,
+    })) {
+      const key = normalizeMaterielName(hit.item.name);
+      if (seenNames.has(key)) continue;
+      seenNames.add(key);
+      results.push({
+        name: hit.item.name,
+        type: hit.item.type as EventMaterielType,
+        source: "catalog",
+        catalogRef: hit.item.slug,
+      });
     }
-
-    const exact = q;
-    results.sort((a, b) => {
-      const aStarts = a.name.toLowerCase().startsWith(exact) ? 0 : 1;
-      const bStarts = b.name.toLowerCase().startsWith(exact) ? 0 : 1;
-      if (aStarts !== bStarts) return aStarts - bStarts;
-      if (a.source === "header" && b.source !== "header") return -1;
-      if (a.source !== "header" && b.source === "header") return 1;
-      return a.name.localeCompare(b.name, "fr");
-    });
 
     return results.slice(0, 10);
   });

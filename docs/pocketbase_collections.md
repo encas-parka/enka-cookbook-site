@@ -2,7 +2,8 @@
 
 > État des lieux au 24-10-2026 (worktree `enka-cookbook-mig`, phase 1) ;
 > sync `teams` mise à jour le 07-11-2026 ; avis et notes de recettes le
-> 14-11-2026 ; prix des ingrédients le 25-11-2026 ; règles de traversée
+> 14-11-2026 ; prix des ingrédients le 25-11-2026 ; catalogue matériel le
+> 11-12-2026 ; règles de traversée
 > multi-racine corrigées le 10-12-2026 (migration `1796897051`).
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
@@ -25,7 +26,7 @@ les avis, les notes et l'historique des recettes dans
 ## Vue d'ensemble
 
 18 collections applicatives (+ `users` built-in), plus `ingredient_prices`,
-`ingredient_nutrition` et `mailings` (hors sync). Modèle d'accès dominant : règles OR
+`ingredient_nutrition`, `materiel_catalog` et `mailings` (hors sync). Modèle d'accès dominant : règles OR
 participant (`?~` sur traversée de relation multi, `~` sur champ multi
 direct, `=` sur relation mono). Le `~` direct sur un champ multi est un LIKE
 sur le JSON des ids (non indexable) ; sur une traversée à racine multiple il
@@ -50,6 +51,7 @@ requête posés par le snapshot (delta sync `updated`, composites
 | `ingredients`      | RecipeDataStore                | **lecture publique** ; écriture authentifiée                                                                                                                                     |
 | `ingredient_prices`| lecture à la demande (hors sync) | **lecture publique** ; écriture serveur uniquement (`null`) ; unique `(ref, country, quality)`                                                                                  |
 | `ingredient_nutrition`| lecture à la demande (hors sync) | **lecture publique** ; écriture serveur uniquement (`null`) ; unique `ref`                                                                                                      |
+| `materiel_catalog`  | cache public Dexie (hors sync)   | **lecture publique** ; écriture serveur uniquement (`null`) ; unique `slug` ; `ref` auto-référent (profondeur 1)                                        |
 | `categories`       | RecipeDataStore                | **lecture publique** ; create authentifié ; **update/delete : None**                                                                                                             |
 | `teamdocs`         | TeamdocsStore                  | team OU event (membres/guests/créateur)                                                                                                                                          |
 | `locks`            | pb-locks.ts (PK directe)       | auth ; update = owner ou lock vide/expiré (takeover)                                                                                                                             |
@@ -380,6 +382,38 @@ idempotent. Schéma : collection `ingredient_nutrition` du snapshot.
 Contrat de données, sémantique des grades et limites :
 [`ingredient-nutrition.md`](ingredient-nutrition.md).
 
+## Collection `materiel_catalog` — hors sync, lecture publique, main + variantes
+
+Catalogue matériel curé (ADR 0022) : une ligne par entrée, `slug` stable
+(index unique `idx_materiel_catalog_slug`), `name` riche humain, `type`
+nominal (select des 8 types), `aliases` JSON (mains seulement), `ref`
+relation simple optionnelle auto-référente vers le main (index
+`idx_materiel_catalog_ref`, profondeur 1 : `ref` vide = main ou standalone).
+Source de vérité versionnée : `svelte-app/src/lib/constants/materiel-catalog.ts`,
+projetée par [`scripts_dev/materiel-catalog/import.ts`](../scripts_dev/materiel-catalog/import.ts)
+(upsert par slug — mains d'abord, puis variantes avec `ref` résolu — prune des
+lignes mortes, idempotent ; rejet des cibles non locales sans `--allow-remote`).
+
+- Règles : `listRule` / `viewRule` vides ; `create` / `update` / `delete` à
+  `null` (superuser et seed uniquement). Aucune écriture utilisateur.
+- **Hors moteur de sync, cache Dexie public** (`materielCatalog`, schéma v14,
+  clé métier `slug`) : ni registre, ni tombstone, jamais purgé aux transitions
+  d'identité — même patron que `ingredient_prices`. Le service
+  `pb-materiel-catalog` lit cache-first et ne rafraîchit le réseau que depuis
+  un handler (jamais un `$effect` lecteur) ; la source TS sert de repli.
+- **Main cross-type** : un main peut porter un type nominal neutre différent de
+  celui d'une variante (« Gamelle » `cooking` / « Marmite Bain-Marie » `gaz`) ;
+  le type utile est celui de la variante et aucune surface ne filtre une
+  déclaration par le type du main.
+- `catalogRef` (slug, texte optionnel) posé par la migration `1796920000` sur
+  `materiel` et `event_materiel` : dérivé du nom exact à la création par les
+  stores, vide hors catalogue. **Aucun backfill des inventaires existants** :
+  la requalification des lignes préexistantes (renommages et item absorbé de
+  la curation) est consignée pour un chantier séparé, jamais exécutée ici.
+
+Arbitrage complet (règle des trois questions, matrice descendante) :
+[ADR 0022](adr/0022-catalogue-materiel-main-variantes.md).
+
 ## Collection `mailings` — campagnes superuser, hors sync
 
 Une ligne par campagne d'emails. Les cinq règles API sont `null` : ni lecture,
@@ -546,9 +580,10 @@ pures (faux sous Vitest) plutôt que `Math.random` maison. Routes :
 `$apis.bodyLimit(octets)` borne le payload d'une route avant le handler
 (413 natif au-delà) — patron de la route `event-loan-reduce` (32 Ko).
 
-Deux comportements mesurés sur **PocketBase 0.41.1 en JSVM**, sur l'instance
-jetable utilisée pour la gate du topic `user_<id>` (hooks et migrations copiés,
-aucune configuration des logs) — périmètre de mesure, pas une règle universelle
+Trois comportements mesurés sur **PocketBase 0.41.1 en JSVM**, sur des
+instances jetables (hooks et migrations copiés, aucune configuration des
+logs — gate du topic `user_<id>` pour les deux premiers, sondes du run
+catalogue pour le troisième) — périmètre de mesure, pas une règle universelle
 à généraliser sans re-mesure :
 
 - lancer `$apis.newForbiddenError(...)` depuis un hook donne un **400 générique**
@@ -559,6 +594,12 @@ aucune configuration des logs) — périmètre de mesure, pas une règle univers
   `/api/logs` sur cette instance (collection `logs` vide), alors que
   `console.log(...)` écrit bien dans le log du serveur — c'est ce dernier qui a
   permis de consigner clientId, topic et identité lors des refus.
+- à la **création d'une collection via JSVM** (migration), les champs doivent
+  être des **objets nus** (`{name, type, …}`) : des instances `Field` passées
+  au constructeur `new Collection({…})` perdent silencieusement leurs colonnes
+  (le schéma enregistré ignore les types). Patrons vivants : `mailings` et
+  `materiel_catalog` (`pb_migrations/1796920000_materiel_catalog.js`), prouvé
+  par sondes sur copie jetable lors du run catalogue.
 
 | Hook                                       | Déclencheur / route                             | Rôle                                                                                                                                                                                                  |
 | ------------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

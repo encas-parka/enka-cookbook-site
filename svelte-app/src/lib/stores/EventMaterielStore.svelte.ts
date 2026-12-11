@@ -23,6 +23,8 @@ import type {
 } from "$lib/types/event-materiel.types";
 import type { MaterielLoanItem } from "$lib/types/materiel.types";
 import { getMaterielTypeConfig } from "$lib/utils/materiel.utils";
+import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
+import { deriveCatalogRef } from "$lib/utils/materiel-search";
 import {
   exportMaterielToCsv,
   formatAllocations,
@@ -457,6 +459,12 @@ export class EventMaterielStore {
           status,
           groupId: data.groupId || null,
           notes: data.notes || null,
+          // catalogRef (ADR 0022) : slug dérivé du nom exact quand il n'est
+          // pas fourni (ligne catalogue), "" hors catalogue.
+          catalogRef:
+            data.catalogRef ||
+            deriveCatalogRef(data.name, MATERIEL_CATALOG) ||
+            "",
           createdBy: userId,
         } as Omit<EventMateriel, "id" | "created" | "updated">,
         intent?.key(slot) ?? newPbId(),

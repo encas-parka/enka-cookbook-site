@@ -1,0 +1,111 @@
+# ADR 0022 — Catalogue matériel : modèle main + variantes, relation `ref` par slug stable, matrice de compatibilité descendante
+
+> Statut : accepté (11-12-2026). Le schéma de collection et les règles vivent
+> dans [`pocketbase_collections.md`](../pocketbase_collections.md) § Collection
+> `materiel_catalog` ; le tri incitatif des surfaces dans
+> [`ui-conventions.md`](../ui-conventions.md). Cet ADR enregistre l'arbitrage,
+> la règle de curation et le coût des options écartées.
+
+## Contexte
+
+Le catalogue matériel était une liste plate de 151 entrées `{name, type}`
+(`svelte-app/src/lib/constants/materiel-catalog.ts`), sans liens entre elles :
+impossible de déclarer un besoin générique (« une gamelle ») servi par n'importe
+quelle variante en stock, ni un besoin précis servi par un stock générique.
+Les noms sont appariés aux inventaires existants par nom normalisé : chaque
+renommage coûte une migration de données, donc la curation minimise les renoms
+et justifie les siens.
+
+## Décision
+
+1. **Modèle main + variantes, profondeur 1.** Chaque entrée garde un nom riche
+   humain. Le groupement passe par une relation unique `ref` ciblant un
+   identifiant stable de l'entrée main — le `slug` (clé métier en base, id
+   PocketBase en relation), jamais son nom : un renommage futur ne casse aucun
+   lien. `ref` vide/`null` = main ou standalone, posé = variante ; jamais
+   transitif. Le main est lui-même déclarable (besoin générique).
+2. **Règle de curation en trois questions.**
+   - (1) Une caractéristique qui conditionne le lieu ou la compatibilité avec
+     un autre équipement sépare les mains — pleinement quand elle est nommée
+     et vérifiable des deux côtés de l'appariement dans les noms du catalogue
+     (formats GN, énergie friteuse/plancha/four, congélation ≠ réfrigération) ;
+     sinon (relative, sans métrique au côté opposé, ou non documentée dans les
+     inventaires réels : diamètre trépied, taille couvercle gamelle, fixation
+     bouteille) le besoin générique reste déclarable et l'entorse est
+     documentée. Arbitrés : AMB-07=C (génériques « Bouteille de Gaz » /
+     « Détendeur » + variantes), AMB-08=B (main générique « Trépied Gaz »),
+     AMB-09=B (main générique « Couvercle Gamelle »).
+   - (2) La substituabilité d'usage courant fait la variante.
+   - (3) Un alias est un pont de recherche vers un main que le mot tapé ne
+     nomme pas — recherche seule, jamais rapprochement ; tri exact-avant-alias ;
+     la double inscription (nom de variante et alias du main, ex.
+     « chambre froide ») est légitime pour faire remonter le générique
+     déclarable. Les alias ne vivent que sur les mains/standalone.
+2. **Collection PocketBase `materiel_catalog`** auto-référente (`ref` relation
+   simple optionnelle), lecture publique, écriture superuser/seed uniquement,
+   hors moteur db-sync avec cache Dexie public — patron `ingredient_prices`
+   (ADR 0020). Source versionnée unique : le TS du catalogue, projeté par le
+   seed rejouable `scripts_dev/materiel-catalog/import.ts` (upsert par slug,
+   idempotent). Les champs `catalogRef` sur `materiel` et `event_materiel`
+   (slug, texte) sont posés à la création depuis le nom exact, vides hors
+   catalogue ; aucun backfill des inventaires existants n'est exécuté par ce
+   chantier (consigné en doc future).
+3. **Matrice de compatibilité descendante (profondeur 1).** Besoin générique
+   servi par ses variantes, besoin précis servi par un stock générique, jamais
+   entre variantes sœurs, jamais par alias. Le rapprochement reste par nom
+   normalisé exact ou par slug `catalogRef` ; le matériel hors catalogue reste
+   apparié par nom normalisé exact. Dans le modèle de lignes, les sources
+   compatibles sont séparées des sources exactes (`compatibleSources`) pour ne
+   jamais double-compter une réservation ; l'UI les montre en sous-ligne
+   informative sous le besoin, la réservation se joue sur la ligne exacte.
+4. **Type du main cross-type.** Un main accueillant une variante d'un autre
+   type (ex. « Gamelle » `cooking` / « Marmite Bain-Marie » `gaz`) porte un
+   type nominal neutre ; le type utile est celui de la variante choisie et
+   aucune surface ne filtre une déclaration par le type du main.
+5. **Tri incitatif contextuel** (voir `ui-conventions.md`) : création
+   d'inventaire → variantes avant le main ; déclaration de besoin → main avant
+   les variantes, à l'intérieur de chaque famille et après les niveaux de
+   pertinence (nom exact > couverture complète/alias exact > partiel).
+
+## Alternatives rejetées
+
+**Grouper par le nom du main (`ref` texte = nom).** Rejetée : les noms servent
+l'appariement aux inventaires existants et sont voués à évoluer ; un lien par
+nom casse à chaque renommage.
+
+**Séparer les mains sur toute caractéristique conditionnante théorique**
+(bouteille×détendeur par gaz×fixation en huit mains). Rejetée : la fixation
+n'est documentée dans aucun inventaire réel ; des mains sans prise sur le réel
+empêcheraient de déclarer le besoin générique que les équipes expriment.
+
+**Fusionner les sources compatibles dans les sources exactes des lignes.**
+Rejetée : une même source servirait deux lignes et risquerait le double
+comptage de réservation dans la modale unifiée ; les sources compatibles sont
+donc un canal séparé, informatif.
+
+**Synchroniser le catalogue via le moteur db-sync.** Rejetée pour les mêmes
+raisons qu'ADR 0020 : donnée de référence en lecture seule, écrite par seed.
+
+## Conséquences
+
+- La curation résultante compte 206 entrées (150 placées — dont 27 renommées
+  justifiées — et 56 ajouts ; 1 absorbé, « Clé Plate Grande » résorbée dans les
+  tailles 17/19). Chaque renommage reste une migration de données à mener sur
+  les inventaires existants, hors périmètre de ce chantier.
+- Le premier chargement du cache Dexie nécessite un accès réseau ; la source
+  TS versionnée sert de repli hors ligne, identique par construction du seed.
+- `catalogRef` ne couvre que les créations postérieures au schéma ; le
+  backfill des lignes existantes (dont les 3 items absorbés/renommés
+  sensibles) est un chantier séparé, consigné mais jamais exécuté ici.
+- Toute évolution du catalogue = édition du TS + rejeu du seed ; un renommage
+  ne change ni slug ni `ref`.
+
+## Conditions de réouverture
+
+- **Appariement bouteille↔détendeur documenté dans les inventaires réels** :
+  la fixation deviendrait nommée et vérifiable des deux côtés, AMB-07
+  basculerait en mains par combinaisons (Q1 pleine).
+- **Profondeur > 1 exigée par un cas réel** (variante de variante) : le graphe
+  et la matrice descendante devraient être redéfinis, pas étendus en silence.
+- **Réservation directe depuis un besoin générique** (sans passer par la ligne
+  variante exacte) : exigerait un arbitrage de double comptage nouveau.

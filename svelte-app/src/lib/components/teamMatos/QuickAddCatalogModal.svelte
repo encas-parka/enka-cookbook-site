@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Soup, Zap, Flame, Package, Search, X, Check } from "@lucide/svelte";
+  import { onMount } from "svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
@@ -14,7 +15,12 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
-  import type { CatalogType } from "$lib/constants/materiel-catalog";
+  import type {
+    CatalogItem,
+    CatalogType,
+  } from "$lib/constants/materiel-catalog";
+  import { searchMaterielCatalog } from "$lib/utils/materiel-search";
+  import { fetchAndCacheMaterielCatalog } from "$lib/services/pb-materiel-catalog";
 
   interface Props {
     isOpen: boolean;
@@ -28,6 +34,17 @@
   let searchQuery = $state("");
   let quantities = $state<Record<string, number>>({});
   let loading = $state(false);
+  /** Miroir PocketBase rafraîchi au montage (handler, jamais en $effect) ; repli = source versionnée. */
+  let catalogOverride = $state<CatalogItem[] | null>(null);
+  const catalog = $derived(catalogOverride ?? MATERIEL_CATALOG);
+
+  onMount(() => {
+    void fetchAndCacheMaterielCatalog()
+      .then((fresh) => {
+        if (fresh.length > 0) catalogOverride = fresh;
+      })
+      .catch(() => {});
+  });
 
   /** Slots par nom catalogue : un rejeu dans la session garde les ids. */
   const createIntent = $derived(new IntentKey(`materiel:quick-add:${teamId}`));
@@ -40,11 +57,19 @@
     return result;
   });
 
+  // Création d'inventaire : moteur catalogue, contexte "inventory"
+  // (variantes avant leur main dans chaque famille — ADR 0022).
   const catalogByType = $derived.by(() => {
-    const map = new Map<CatalogType, typeof MATERIEL_CATALOG>();
-    for (const item of MATERIEL_CATALOG) {
-      const q = searchQuery.toLowerCase().trim();
-      if (q && !item.name.toLowerCase().includes(q)) continue;
+    const map = new Map<CatalogType, CatalogItem[]>();
+    const q = searchQuery.trim();
+    const items =
+      q.length > 0
+        ? searchMaterielCatalog(q, catalog, {
+            context: "inventory",
+            limit: 0,
+          }).map((hit) => hit.item)
+        : catalog;
+    for (const item of items) {
       const list = map.get(item.type) || [];
       list.push(item);
       map.set(item.type, list);
@@ -82,10 +107,17 @@
     quantities[itemName] = qty;
   }
 
+  let wasOpen = false;
   $effect(() => {
-    if (isOpen) {
+    if (!isOpen) {
+      wasOpen = false;
+      return;
+    }
+    if (wasOpen) return;
+    wasOpen = true;
+    {
       const init: Record<string, number> = {};
-      for (const item of MATERIEL_CATALOG) {
+      for (const item of catalog) {
         const existing = existingByCatalogName[item.name];
         if (existing) {
           init[item.name] = existing.quantity;
@@ -106,7 +138,7 @@
       let created = 0;
       let updated = 0;
 
-      for (const item of MATERIEL_CATALOG) {
+      for (const item of catalog) {
         const newQty = quantities[item.name] ?? 0;
         const existing = existingByCatalogName[item.name];
 
@@ -116,6 +148,7 @@
               name: item.name,
               type: item.type,
               quantity: newQty,
+              catalogRef: item.slug,
               teamId,
             },
             createIntent,

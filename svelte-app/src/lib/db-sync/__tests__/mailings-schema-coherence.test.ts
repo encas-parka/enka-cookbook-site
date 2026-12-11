@@ -144,6 +144,8 @@ function applyMigrations() {
         NumberField: FakeField,
         JSONField: FakeField,
         DateField: FakeField,
+        JSONField: FakeField,
+        RelationField: FakeField,
         console,
       },
       { filename: file },

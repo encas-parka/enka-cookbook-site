@@ -875,3 +875,183 @@ describe("deriveHeaderTeamAvailabilities — sources d'un header pour l'allocati
     ).toEqual([]);
   });
 });
+
+describe("graphe de compatibilité profondeur 1 (ADR 0022) — besoin↔stock", () => {
+  const catalog = [
+    { slug: "gamelle", name: "Gamelle", type: "cooking", ref: null },
+    {
+      slug: "gamelle-inox-50l",
+      name: "Gamelle Inox 50L",
+      type: "cooking",
+      ref: "gamelle",
+    },
+    {
+      slug: "gamelle-alu-50l",
+      name: "Gamelle Alu 50L",
+      type: "cooking",
+      ref: "gamelle",
+    },
+    { slug: "bassine", name: "Bassine", type: "other", ref: null },
+  ];
+
+  it("besoin générique : les variantes sont compatibles, sans doubler les sources exactes", () => {
+    const lines = buildMaterielNeedLines({
+      catalog,
+      headers: [{ id: "h-1", name: "Gamelle", type: "cooking", quantity: 2 }],
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          sources: [
+            source({ materielName: "Gamelle Inox 50L" }),
+            source({ materielId: "mat-g", materielName: "Gamelle" }),
+          ],
+        },
+      ],
+    });
+
+    const generic = lines.find((line) => line.name === "Gamelle")!;
+    expect(generic.isGeneric).toBe(true);
+    expect(generic.familySlug).toBe("gamelle");
+    expect(generic.sources.map((s) => s.materielName)).toEqual(["Gamelle"]);
+    expect(generic.compatibleSources?.map((s) => s.materielName)).toEqual([
+      "Gamelle Inox 50L",
+    ]);
+  });
+
+  it("besoin précis : le stock générique est compatible ; la variante sœur ne l'est pas", () => {
+    const lines = buildMaterielNeedLines({
+      catalog,
+      headers: [
+        { id: "h-1", name: "Gamelle Inox 50L", type: "cooking", quantity: 1 },
+      ],
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          sources: [
+            source({ materielName: "Gamelle" }),
+            source({ materielId: "mat-alu", materielName: "Gamelle Alu 50L" }),
+          ],
+        },
+      ],
+    });
+
+    const precise = lines.find((line) => line.name === "Gamelle Inox 50L")!;
+    expect(precise.isGeneric).toBe(false);
+    expect(precise.familySlug).toBe("gamelle");
+    expect(precise.sources).toEqual([]);
+    expect(precise.compatibleSources?.map((s) => s.materielName)).toEqual([
+      "Gamelle",
+    ]);
+  });
+
+  it("un alias ne crée jamais de rapprochement (« Marmite » ne sert pas « Gamelle »)", () => {
+    const withAliases = [
+      ...catalog,
+      {
+        slug: "gamelle",
+        name: "Gamelle",
+        type: "cooking",
+        ref: null,
+        aliases: ["marmite"],
+      },
+    ];
+    const lines = buildMaterielNeedLines({
+      catalog: withAliases,
+      headers: [{ id: "h-1", name: "Marmite", type: "other", quantity: 1 }],
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          sources: [source({ materielName: "Gamelle Inox 50L" })],
+        },
+      ],
+    });
+    const need = lines.find((line) => line.name === "Marmite")!;
+    expect(need.compatibleSources ?? []).toEqual([]);
+  });
+
+  it("hors catalogue : appariement par nom normalisé exact seulement", () => {
+    const lines = buildMaterielNeedLines({
+      catalog,
+      headers: [
+        { id: "h-1", name: "Percolateur maison", type: "other", quantity: 1 },
+      ],
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          sources: [
+            source({ materielName: "percolateur  MAISON" }),
+            source({ materielId: "mat-g2", materielName: "Gamelle Inox 50L" }),
+          ],
+        },
+      ],
+    });
+    const need = lines.find((line) => line.headerId === "h-1")!;
+    expect(need.sources.map((s) => s.materielId)).toEqual(["mat-a"]);
+    expect(need.compatibleSources ?? []).toEqual([]);
+    expect(need.catalogSlug ?? null).toBeNull();
+  });
+
+  it("deriveHeaderTeamAvailabilities : graphe actif seulement quand le catalogue est fourni", () => {
+    const teams = [
+      {
+        teamId: "team-a",
+        teamName: "Team A",
+        availableMateriels: [
+          {
+            materielId: "mat-var",
+            materielName: "Gamelle Inox 50L",
+            totalQty: 4,
+            availableForPeriod: 3,
+          },
+          {
+            materielId: "mat-sis",
+            materielName: "Gamelle Alu 50L",
+            totalQty: 4,
+            availableForPeriod: 2,
+          },
+        ],
+      },
+    ];
+
+    expect(
+      deriveHeaderTeamAvailabilities({
+        headerName: "Gamelle",
+        teams,
+        loanAllocations: [],
+      }),
+    ).toEqual([]);
+
+    const generic = deriveHeaderTeamAvailabilities({
+      headerName: "Gamelle",
+      catalog,
+      teams,
+      loanAllocations: [],
+    });
+    expect(generic[0].availableForPeriod).toBe(5);
+
+    const precise = deriveHeaderTeamAvailabilities({
+      headerName: "Gamelle Inox 50L",
+      catalog,
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          availableMateriels: [
+            {
+              materielId: "mat-gen",
+              materielName: "Gamelle",
+              totalQty: 2,
+              availableForPeriod: 2,
+            },
+          ],
+        },
+      ],
+      loanAllocations: [],
+    });
+    expect(precise[0].availableForPeriod).toBe(2);
+  });
+});

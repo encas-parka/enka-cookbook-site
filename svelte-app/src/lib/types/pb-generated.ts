@@ -22,6 +22,7 @@ export const Collections = {
 	Locks: "locks",
 	Mailings: "mailings",
 	Materiel: "materiel",
+	MaterielCatalog: "materiel_catalog",
 	MaterielLoan: "materiel_loan",
 	Products: "products",
 	Purchases: "purchases",
@@ -158,6 +159,7 @@ export const EventMaterielStatusOptions = {
 } as const
 export type EventMaterielStatusOptions = typeof EventMaterielStatusOptions[keyof typeof EventMaterielStatusOptions]
 export type EventMaterielRecord<Tspecs = unknown> = {
+	catalogRef?: string
 	created: IsoAutoDateString
 	createdBy?: RecordIdString
 	deleted?: boolean
@@ -394,6 +396,7 @@ export const MaterielTypeOptions = {
 } as const
 export type MaterielTypeOptions = typeof MaterielTypeOptions[keyof typeof MaterielTypeOptions]
 export type MaterielRecord = {
+	catalogRef?: string
 	created: IsoAutoDateString
 	createdBy?: RecordIdString
 	deleted?: boolean
@@ -410,6 +413,26 @@ export type MaterielRecord = {
 	teamId?: RecordIdString
 	type?: MaterielTypeOptions
 	updated: IsoAutoDateString
+}
+
+export const MaterielCatalogTypeOptions = {
+	"electronic": "electronic",
+	"manual": "manual",
+	"other": "other",
+	"tools": "tools",
+	"dish": "dish",
+	"cooking": "cooking",
+	"gaz": "gaz",
+	"hygiene": "hygiene",
+} as const
+export type MaterielCatalogTypeOptions = typeof MaterielCatalogTypeOptions[keyof typeof MaterielCatalogTypeOptions]
+export type MaterielCatalogRecord<Taliases = unknown> = {
+	aliases?: null | Taliases
+	id: string
+	name: string
+	ref?: RecordIdString
+	slug: string
+	type: MaterielCatalogTypeOptions
 }
 
 export const MaterielLoanStatusOptions = {
@@ -673,6 +696,7 @@ export type IngredientsResponse<Tallergens = unknown, Tsaisons = unknown, Texpan
 export type LocksResponse<Texpand = unknown> = Required<LocksRecord> & BaseSystemFields<Texpand>
 export type MailingsResponse<TaudienceSnapshot = unknown, Tresults = unknown, Texpand = unknown> = Required<MailingsRecord<TaudienceSnapshot, Tresults>> & BaseSystemFields<Texpand>
 export type MaterielResponse<Texpand = unknown> = Required<MaterielRecord> & BaseSystemFields<Texpand>
+export type MaterielCatalogResponse<Taliases = unknown, Texpand = unknown> = Required<MaterielCatalogRecord<Taliases>> & BaseSystemFields<Texpand>
 export type MaterielLoanResponse<Tmateriels = unknown, Tmodifications = unknown, Texpand = unknown> = Required<MaterielLoanRecord<Tmateriels, Tmodifications>> & BaseSystemFields<Texpand>
 export type ProductsResponse<TmergedFrom = unknown, TpreviousNames = unknown, Tspecs = unknown, TstockReel = unknown, Tstore = unknown, TtotalNeededOverride = unknown, Twho = unknown, Texpand = unknown> = Required<ProductsRecord<TmergedFrom, TpreviousNames, Tspecs, TstockReel, Tstore, TtotalNeededOverride, Twho>> & BaseSystemFields<Texpand>
 export type PurchasesResponse<Tstore = unknown, Texpand = unknown> = Required<PurchasesRecord<Tstore>> & BaseSystemFields<Texpand>
@@ -704,6 +728,7 @@ export type CollectionRecords = {
 	locks: LocksRecord
 	mailings: MailingsRecord
 	materiel: MaterielRecord
+	materiel_catalog: MaterielCatalogRecord
 	materiel_loan: MaterielLoanRecord
 	products: ProductsRecord
 	purchases: PurchasesRecord
@@ -734,6 +759,7 @@ export type CollectionResponses = {
 	locks: LocksResponse
 	mailings: MailingsResponse
 	materiel: MaterielResponse
+	materiel_catalog: MaterielCatalogResponse
 	materiel_loan: MaterielLoanResponse
 	products: ProductsResponse
 	purchases: PurchasesResponse

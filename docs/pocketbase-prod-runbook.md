@@ -83,6 +83,24 @@ Critères de sortie :
 - `validate-migration` : 0 check en échec, 0 écart non-verdicté ;
 - rapport de run et logs notés (`scripts_dev/runs/<date>.md`).
 
+Seed du catalogue matériel sur la base neuve, **avant l'empreinte** — sinon
+la promotion (§ 4) ne l'emporte pas, la collection `materiel_catalog` étant
+hors pipeline de données (vocabulaire dev-curated, ADR 0022 ; le pipeline
+résout `catalogRef` par nom exact pendant la transform, la collection doit
+exister pour que le graphe la résolve) :
+
+```bash
+./pocketbase/pocketbase serve \
+  --dir=/tmp/enka-cutover/pb_data \
+  --migrationsDir=pocketbase/pb_migrations \
+  --http=127.0.0.1:8091 &
+bun run scripts_dev/materiel-catalog/import.ts --url http://127.0.0.1:8091
+kill %1  # arrêt propre avant l'empreinte
+```
+
+Critère : 206 lignes en lecture publique, second jeu sans écriture
+(idempotent, upsert par slug).
+
 Empreinte de l'artefact :
 
 ```bash
@@ -125,6 +143,7 @@ one-off bâti sur l'image PB.
 | Réglage                     | Où                  | Valeur / vérification                                                                 |
 | --------------------------- | ------------------- | ------------------------------------------------------------------------------------- |
 | Superuser prod              | `_superusers`       | compte dédié, mot de passe fort, IP allowlist si possible (`superuser ips`)            |
+| Catalogue matériel          | `materiel_catalog`  | seedé au build (§ 3) ; à défaut re-seeder ici : `bun run scripts_dev/materiel-catalog/import.ts --url https://<prod> --allow-remote` (superuser prod en env, jamais le `.env.local` de dev) — critère : 206 lignes en lecture publique, re-jeu sans écriture |
 | `appURL`                    | `_params`           | URL publique de la SPA — base des `{APP_URL}` des templates                            |
 | `ENKA_BASE_URL`             | env du service      | URL publique de la SPA (liens des hooks)                                               |
 | SMTP                        | `_params`           | hôte, port, auth et expéditeur configurés ; sinon `getSenderAddress()` lève            |
@@ -214,8 +233,9 @@ PB_URL_OVERRIDE=https://<prod> bun run scripts_dev/validate-migration.ts
 Critère : 0 check en échec, 0 écart non-verdicté, échantillon de timestamps
 conforme. Puis :
 
-- smoke test API : `/api/health` 200, auth superuser 200, un count `recipes` et
-  un count `teams` conformes au build local ;
+- smoke test API : `/api/health` 200, auth superuser 200, un count `recipes`,
+  un count `teams` et le count `materiel_catalog` (206) conformes au build
+  local ;
 - smoke test SPA : gate click-through post-déploiement (les write paths réels) ;
 - vérifier que le build servi pointe bien `VITE_POCKETBASE_URL` prod ;
 - purger le cache edge Cloudflare si nécessaire.

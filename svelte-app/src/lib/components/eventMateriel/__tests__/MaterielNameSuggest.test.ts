@@ -128,9 +128,13 @@ describe("MaterielNameSuggest — suggestions dérivées", () => {
     setInputValue(input, "Table Pliante");
 
     const names = suggestionNames(target);
-    // Le besoin existant éclipse l'item de catalogue de même nom,
-    // l'autre item de catalogue qui matche reste proposé
-    expect(names).toEqual(["Table Pliante Bois", "Table Pliante Plastique"]);
+    // Le besoin existant éclipse l'item de catalogue de même nom (une seule
+    // entrée « Table Pliante Bois »), l'autre variante catalogue reste
+    // proposée ; le main « Table » et ses croisements remontent aussi
+    // (catalogue main+variantes, recherche par tokens).
+    expect(names[0]).toBe("Table Pliante Bois");
+    expect(names).toContain("Table Pliante Plastique");
+    expect(names.filter((n) => n === "Table Pliante Bois")).toHaveLength(1);
     const button = getByText(target, "span", "Table Pliante Bois").closest(
       "button",
     )!;

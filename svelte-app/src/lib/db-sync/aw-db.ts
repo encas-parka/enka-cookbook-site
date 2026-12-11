@@ -35,6 +35,7 @@ import type {
   CachedIngredientNutrition,
   CachedIngredientPrice,
 } from "$lib/types/ingredient-estimates";
+import type { CachedMaterielCatalog } from "$lib/types/materiel-catalog-cache";
 
 /**
  * Ligne brute de la collection `teams`, telle que le moteur de sync la met
@@ -201,6 +202,7 @@ export class EnkaPB extends Dexie {
   // d'identité : aucune participante `purgeLocal` ne les déclare.
   ingredientNutrition!: Table<CachedIngredientNutrition, string>;
   ingredientPrices!: Table<CachedIngredientPrice, [string, string]>;
+  materielCatalog!: Table<CachedMaterielCatalog, string>;
 
   // --- Tombstones deletes (ADR 0006) ---
   deletions!: Table<DeletionRecord, string>;
@@ -349,6 +351,13 @@ export class EnkaPB extends Dexie {
     this.version(13).stores({
       ingredientNutrition: "ref, updated",
       ingredientPrices: "[ref+quality], ref, quality, updated",
+    });
+
+    // v14: cache public du catalogue materiel (ADR 0022), hors moteur de
+    // sync comme nutrition/prix. `slug` est la cle metier ; `ref` y reste
+    // un id PocketBase, resolu en slug par le service a la lecture.
+    this.version(14).stores({
+      materielCatalog: "slug, updated",
     });
   }
 }

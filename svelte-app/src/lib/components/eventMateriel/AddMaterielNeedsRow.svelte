@@ -356,4 +356,26 @@
       </div>
     {/if}
   {/each}
+
+  {#if (line.compatibleSources?.length ?? 0) > 0 && quantity > 0}
+    <details class="border-base-200 bg-base-200/30 rounded-md px-2 py-1.5">
+      <summary class="text-base-content/70 cursor-pointer text-xs">
+        Compatibles (variante ou générique) : {line.compatibleSources!.length}
+      </summary>
+      <ul class="mt-1 space-y-0.5">
+        {#each line.compatibleSources! as source (materielNeedSourceKey(source.teamId, source.materielId))}
+          <li class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span class="font-medium">{source.materielName}</span>
+            <span class="badge badge-ghost badge-sm tabular-nums">
+              {source.teamName} — dispo {source.availableForPeriod}/{source.totalQty}
+            </span>
+            <span class="text-base-content/60">compatible</span>
+          </li>
+        {/each}
+      </ul>
+      <p class="text-base-content/60 mt-1 text-xs">
+        Réservation sur la ligne exacte du matériel (variante ou générique).
+      </p>
+    </details>
+  {/if}
 </div>

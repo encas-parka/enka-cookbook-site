@@ -19,6 +19,8 @@ import {
   isTerminalLoanStatus,
 } from "$lib/utils/loan-lifecycle";
 import { materielTypeLabels } from "$lib/utils/share-utils";
+import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
+import { deriveCatalogRef } from "$lib/utils/materiel-search";
 import { globalState } from "./GlobalState.svelte";
 import { teamsStore } from "./TeamsStore.svelte";
 import { eventMaterielStore } from "./EventMaterielStore.svelte";
@@ -640,6 +642,8 @@ export class MaterielStore {
       location?: string;
       shareableWith?: string[];
       teamId?: string | null;
+      /** Slug catalogue explicite ; sinon dérivé du nom exact à la création. */
+      catalogRef?: string;
     },
     intent?: IntentKey,
     slot = "default",
@@ -666,6 +670,12 @@ export class MaterielStore {
           createdBy: globalState.userId,
           isStorage: false,
           storeIn: null,
+          // catalogRef (ADR 0022) : slug du catalogue dérivé du nom exact,
+          // "" hors catalogue. Ecrit a la creation seulement (pas de backfill).
+          catalogRef:
+            data.catalogRef ??
+            deriveCatalogRef(data.name, MATERIEL_CATALOG) ??
+            "",
         } as Omit<Materiel, "id" | "created" | "updated">,
         intent?.key(slot) ?? newPbId(),
         { accept: (record) => record.createdBy === globalState.userId },

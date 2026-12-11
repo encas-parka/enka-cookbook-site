@@ -1119,6 +1119,35 @@ arrive avec son plafond et sa sortie (dépliage ou lien de liste).
 celui-ci ne s'affiche que si la liste est vide. Les événements annulés restent
 visibles ; leur badge sert d'avertissement.
 
+## Catalogue matériel — tri incitatif main/variantes
+
+Le catalogue matériel est un graphe main + variantes (ADR 0022) : le main est
+déclarable (« Gamelle ») et chaque variante le précise (« Gamelle Inox 50L »).
+La recherche (`materiel-search`, normalisation par tokens type ingrédients)
+tranche les résultats par niveaux — nom exact, puis couverture complète ou
+alias exact, puis partiel, exact-avant-alias toujours — puis groupe par
+famille. À l'intérieur d'une famille, le tri est **contextuel** :
+
+- **Création d'inventaire** (`QuickAddCatalogModal`,
+  `TeamMaterielNameSuggest`) : les variantes précèdent leur main — on déclare
+  du stock précis.
+- **Déclaration de besoin** (`MaterielNameSuggest`, `AddMaterielNeedsModal`) :
+  le main précède ses variantes — mieux vaut une gamelle alu 50L que pas de
+  gamelle du tout ; le besoin générique reste déclarable et servi par toute
+  variante compatible.
+
+Le contextuel ne départage qu'à l'intérieur d'une famille : il n'expulse jamais
+toutes les variantes derrière les mains d'autres familles. Un alias de main
+(typer « marmite » pour « Gamelle ») est un pont de recherche seulement : il ne
+crée jamais de rapprochement besoin↔stock.
+
+**Sources compatibles sous un besoin générique.** Les sources compatibles
+(profondeur 1 : variantes du besoin générique, ou générique du besoin précis)
+sont séparées des sources exactes dans le modèle de lignes : la modale des
+besoins les affiche en sous-ligne repliable informative (« Compatibles :
+n»), sans case de réservation — la réservation se joue sur la ligne exacte
+de la variante ou du générique, ce qui interdit tout double comptage.
+
 ## Aide contextuelle (`InfoCollapse`)
 
 [`InfoCollapse`](../svelte-app/src/lib/components/ui/InfoCollapse.svelte)

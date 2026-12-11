@@ -4,6 +4,8 @@
     type CatalogType,
   } from "$lib/constants/materiel-catalog";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
+  import { searchMaterielCatalog } from "$lib/utils/materiel-search";
+  import { normalizeMaterielName } from "$lib/utils/materiel-catalog-graph";
   import { Search, Package, Plus } from "@lucide/svelte";
 
   interface Suggestion {
@@ -11,6 +13,8 @@
     type: CatalogType;
     source: "existing" | "catalog";
     materielId?: string;
+    /** Slug catalogue de l'item (ADR 0022), `null` hors catalogue. */
+    catalogRef?: string | null;
   }
 
   interface Props {
@@ -36,45 +40,57 @@
 
   const MIN_CHARS = 2;
 
-  const suggestions = $derived.by(() => {
-    const q = value.toLowerCase().trim();
+  // Création d'inventaire : moteur catalogue, contexte "inventory"
+  // (les variantes précèdent leur main — ADR 0022). Les items déjà à
+  // l'inventaire restent proposés en premier, dédupliqués par nom normalisé.
+  const suggestions = $derived.by((): Suggestion[] => {
+    const q = value.trim();
     if (q.length < MIN_CHARS) return [];
 
     const results: Suggestion[] = [];
     const seenNames = new Set<string>();
 
     if (teamId) {
-      for (const m of materielStore.getMaterielsByOwner(teamId)) {
-        const n = m.name.toLowerCase().trim();
-        if (n.includes(q) && !seenNames.has(n)) {
-          results.push({
-            name: m.name,
-            type: m.type as CatalogType,
-            source: "existing",
-            materielId: m.id,
-          });
-          seenNames.add(n);
-        }
+      const existing = materielStore.getMaterielsByOwner(teamId);
+      const byId = new Map(existing.map((m) => [m.id, m]));
+      const ranked = searchMaterielCatalog(
+        q,
+        existing.map((m) => ({
+          slug: m.catalogRef || undefined,
+          name: m.name,
+          type: m.type as CatalogType,
+        })),
+        { context: "inventory", limit: 10 },
+      );
+      for (const hit of ranked) {
+        const m = existing.find((item) => item.name === hit.item.name);
+        const key = normalizeMaterielName(hit.item.name);
+        if (!m || seenNames.has(key)) continue;
+        seenNames.add(key);
+        results.push({
+          name: m.name,
+          type: m.type as CatalogType,
+          source: "existing",
+          materielId: byId.get(m.id)?.id ?? m.id,
+          catalogRef: m.catalogRef || hit.item.slug || null,
+        });
       }
     }
 
-    for (const item of MATERIEL_CATALOG) {
-      const n = item.name.toLowerCase().trim();
-      if (n.includes(q) && !seenNames.has(n)) {
-        results.push({ name: item.name, type: item.type, source: "catalog" });
-        seenNames.add(n);
-      }
+    for (const hit of searchMaterielCatalog(q, MATERIEL_CATALOG, {
+      context: "inventory",
+      limit: 10,
+    })) {
+      const key = normalizeMaterielName(hit.item.name);
+      if (seenNames.has(key)) continue;
+      seenNames.add(key);
+      results.push({
+        name: hit.item.name,
+        type: hit.item.type,
+        source: "catalog",
+        catalogRef: hit.item.slug,
+      });
     }
-
-    const exact = q;
-    results.sort((a, b) => {
-      const aStarts = a.name.toLowerCase().startsWith(exact) ? 0 : 1;
-      const bStarts = b.name.toLowerCase().startsWith(exact) ? 0 : 1;
-      if (aStarts !== bStarts) return aStarts - bStarts;
-      if (a.source === "existing" && b.source !== "existing") return -1;
-      if (a.source !== "existing" && b.source === "existing") return 1;
-      return a.name.localeCompare(b.name, "fr");
-    });
 
     return results.slice(0, 10);
   });

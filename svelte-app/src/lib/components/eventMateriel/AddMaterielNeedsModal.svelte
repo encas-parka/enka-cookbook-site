@@ -1,6 +1,5 @@
 <script lang="ts">
   import { Check, LoaderCircle, Search, X } from "@lucide/svelte";
-  import fuzzysort from "fuzzysort";
   import { tick } from "svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
@@ -26,6 +25,10 @@
     getLoanEditPolicy,
     getTeamEventReservationLoan,
   } from "$lib/utils/loan-lifecycle";
+  import {
+    deriveCatalogRef,
+    searchMaterielCatalog,
+  } from "$lib/utils/materiel-search";
   import {
     buildMaterielNeedLines,
     filterNeedsLines,
@@ -177,6 +180,9 @@
             existingLoanId: existingLoan?.id ?? null,
             loanEditable,
             responsibleName,
+            catalogRef:
+              materiel?.catalogRef ||
+              deriveCatalogRef(available.name, MATERIEL_CATALOG),
           };
         });
 
@@ -199,6 +205,9 @@
           existingLoanId: existingLoan?.id ?? null,
           loanEditable,
           responsibleName,
+          catalogRef:
+            materiel?.catalogRef ||
+            deriveCatalogRef(item.materielName, MATERIEL_CATALOG),
         });
       }
 
@@ -223,6 +232,7 @@
       name: header.name,
       type: header.type,
       quantity: header.quantity,
+      catalogRef: header.catalogRef || null,
       allocations: eventMaterielStore
         .getAllocationsForHeader(header.id)
         .map((item) => ({
@@ -296,21 +306,41 @@
     filterNeedsLines(allLines, { segment: needsSegment, teamId: teamFilter }),
   );
 
+  /** Alias du catalogue par slug, pour la recherche des lignes (contexte "need"). */
+  const aliasesBySlug = new Map(
+    MATERIEL_CATALOG.filter((item) => item.aliases?.length).map((item) => [
+      item.slug,
+      item.aliases ?? [],
+    ]),
+  );
+
   const visibleLines = $derived.by(() => {
     const query = searchQuery.trim();
     const results =
       query.length === 0
         ? facetLines
-        : fuzzysort
-            .go(query, facetLines, {
-              key: (line) =>
-                `${line.name} ${line.catalogName ?? ""} ${line.sources
-                  .map((s) => s.teamName)
-                  .join(" ")}`,
-              threshold: 0.3,
-              limit: 50,
+        : (() => {
+            const pseudo = facetLines.map((line) => ({
+              slug: line.catalogSlug ?? undefined,
+              name: line.name,
+              type: line.type,
+              ref:
+                line.catalogSlug &&
+                line.familySlug &&
+                line.familySlug !== line.catalogSlug
+                  ? line.familySlug
+                  : null,
+              aliases: aliasesBySlug.get(line.catalogSlug ?? "") ?? [],
+              lineId: line.id,
+            }));
+            const byId = new Map(facetLines.map((line) => [line.id, line]));
+            return searchMaterielCatalog(query, pseudo, {
+              context: "need",
+              limit: 0,
             })
-            .map((result) => result.obj);
+              .map((hit) => byId.get(hit.item.lineId))
+              .filter((line): line is MaterielNeedLine => Boolean(line));
+          })();
     const customIds = new Set(customLines.map((line) => line.id));
     return [
       ...results.filter((line) => customIds.has(line.id)),
@@ -874,6 +904,8 @@
           quantity,
           type: line.type as CreateEventMaterielData["type"],
           status: "to_find",
+          catalogRef:
+            line.catalogSlug ?? deriveCatalogRef(line.name, MATERIEL_CATALOG),
         };
         await eventMaterielStore.addItem(
           data,

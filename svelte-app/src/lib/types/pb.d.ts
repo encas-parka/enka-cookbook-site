@@ -224,6 +224,8 @@ export type Materiel = PbDoc & {
   ownerUser: string | null;
   teamId: string | null;
   deleted: boolean;
+  /** Slug catalogue (ADR 0022), "" hors catalogue ou cache anterieur. */
+  catalogRef?: string;
   createdBy: string | null;
   quantity: number | null;
   /** Exemplaires actuellement en réparation (non empruntables). */
@@ -280,6 +282,8 @@ export type EventMateriel = PbDoc & {
   groupId: string | null;
   specs: string | null;
   deleted: boolean;
+  /** Slug catalogue (ADR 0022), "" hors catalogue ou cache anterieur. */
+  catalogRef?: string;
   name: string | null;
   quantity: number | null;
   who: string | null;

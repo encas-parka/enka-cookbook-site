@@ -71,6 +71,8 @@ export interface CreateEventMaterielData {
   sourceMaterielId?: string | null;
   loanId?: string | null;
   notes?: string | null;
+  /** Slug catalogue explicite ; sinon dérivé du nom exact à la création. */
+  catalogRef?: string | null;
 }
 
 export type UpdateEventMaterielData = Partial<CreateEventMaterielData>;

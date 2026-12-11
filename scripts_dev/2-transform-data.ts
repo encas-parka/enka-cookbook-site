@@ -7,6 +7,10 @@
  * Key principles:
  *   - refId format: aw_${appwriteId} (deterministic, globally unique)
  *   - Relation fields contain refIds (resolved during import)
+ *   - catalogRef (ADR 0022): catalog slug resolved from the exact
+ *     normalized name against the versioned catalog; "" off-catalog —
+ *     legacy renamed entries stay unresolved (exact identity, never
+ *     fuzzy or alias), the app falls back to normalized-name matching
  *   - JSON fields preserve Appwrite format (app handles both)
  *   - No-product purchases (not expense/deleted) are skipped and reported in
  *     pb-import/skipped-purchases.json; a positive price becomes an autonomous
@@ -20,6 +24,11 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
 import { randomBytes } from "crypto";
 import { emitVerdicts, VERDICT_CATEGORY } from "./verdicts-file.ts";
+import { MATERIEL_CATALOG } from "../svelte-app/src/lib/constants/materiel-catalog.ts";
+import {
+  buildCatalogIndex,
+  resolveCatalogEntryByName,
+} from "../svelte-app/src/lib/utils/materiel-catalog-graph.ts";
 
 // --- Config ---
 const EXPORT_DIR = join(import.meta.dir, "appwrite-export");
@@ -95,6 +104,12 @@ function saveImport(name: string, records: any[]): void {
 
 function generatePassword(): string {
   return randomBytes(32).toString("hex");
+}
+
+/** Slug catalogue d'un nom par identité normalisée exacte (ADR 0022) — "" hors catalogue, comme aux stores. */
+const catalogIndex = buildCatalogIndex(MATERIEL_CATALOG);
+function catalogSlugForName(name: string | null | undefined): string {
+  return resolveCatalogEntryByName(name, catalogIndex)?.slug ?? "";
 }
 
 /** Extract event IDs from Appwrite labels (20-char hex strings, excluding "owner", "admin") */
@@ -505,6 +520,7 @@ function main() {
   console.log("🔄 Transforming materiel...");
   const pbMateriel: any[] = [];
   let matSkipped = 0;
+  let matCatalogResolved = 0;
 
   for (const awMat of materielExport.rows) {
     const appwriteId = awMat.$id;
@@ -583,8 +599,12 @@ function main() {
       awMat.status === "torepair" ? (awMat.quantity ?? 0) : 0;
     const quantity = awMat.status === "lost" ? 0 : (awMat.quantity ?? null);
 
+    const catalogRef = catalogSlugForName(awMat.name);
+    if (catalogRef) matCatalogResolved++;
+
     pbMateriel.push({
       name: awMat.name,
+      catalogRef,
       type: awMat.type || null,
       description: awMat.description || null,
       ownerUser,
@@ -605,7 +625,7 @@ function main() {
   }
   saveImport("materiel", pbMateriel);
   console.log(
-    `   ✅ ${pbMateriel.length} materiel items transformed${matSkipped ? `, ${matSkipped} skipped` : ""}\n`,
+    `   ✅ ${pbMateriel.length} materiel items transformed${matSkipped ? `, ${matSkipped} skipped` : ""} (${matCatalogResolved} catalogRef resolved)\n`,
   );
 
   const materielMap = migrationMap.materiel;
@@ -1203,6 +1223,7 @@ function main() {
   console.log("🔄 Transforming event_materiel...");
   const pbEventMateriel: any[] = [];
   let emSkipped = 0;
+  let emCatalogResolved = 0;
 
   for (const awEm of eventMaterielExport.rows) {
     const appwriteId = awEm.$id;
@@ -1249,6 +1270,9 @@ function main() {
 
     migrationMap.event_materiel[appwriteId] = { refId };
 
+    const emCatalogRef = catalogSlugForName(awEm.name);
+    if (emCatalogRef) emCatalogResolved++;
+
     pbEventMateriel.push({
       eventId,
       type: awEm.type || null,
@@ -1257,6 +1281,7 @@ function main() {
       specs: awEm.specs || null,
       deleted: awEm.deleted || false,
       name: awEm.name || null,
+      catalogRef: emCatalogRef,
       quantity: awEm.quantity ?? null,
       who: resolveWhoName(awEm.who, userMap),
       where: awEm.where || null,
@@ -1303,7 +1328,7 @@ function main() {
 
   saveImport("event_materiel", pbEventMaterielSorted);
   console.log(
-    `   ✅ ${pbEventMaterielSorted.length} event_materiel transformed (${emFinalHeaders.length} headers, ${emFinalAllocations.length} allocations)${emSkipped ? `, ${emSkipped} skipped (orphan eventId)` : ""}${emOrphans ? `, ${emOrphans} orphan groupIds cleared` : ""}\n`,
+    `   ✅ ${pbEventMaterielSorted.length} event_materiel transformed (${emFinalHeaders.length} headers, ${emFinalAllocations.length} allocations)${emSkipped ? `, ${emSkipped} skipped (orphan eventId)` : ""}${emOrphans ? `, ${emOrphans} orphan groupIds cleared` : ""} (${emCatalogResolved} catalogRef resolved)\n`,
   );
 
   // =========================================================================

@@ -16,8 +16,18 @@
  */
 
 import { groupByTypeOrder } from "./materiel-list.utils";
+import {
+  buildCatalogIndex,
+  catalogSlugsCompatible,
+  materielNamesCompatible,
+  normalizeMaterielName,
+  type MaterielCatalogEntryLike,
+} from "./materiel-catalog-graph";
 
-export interface MaterielNeedCatalogInput {
+export { normalizeMaterielName } from "./materiel-catalog-graph";
+export type { MaterielCatalogEntryLike } from "./materiel-catalog-graph";
+
+export interface MaterielNeedCatalogInput extends MaterielCatalogEntryLike {
   name: string;
   type: string;
 }
@@ -29,6 +39,8 @@ export interface MaterielNeedHeaderInput {
   quantity: number | null;
   /** Apports déjà enregistrés sur ce header, statut déjà résolu par l'appelant. */
   allocations?: readonly MaterielNeedAllocationInput[];
+  /** Slug catalogue porté par le record (`catalogRef`), quand il est résolu. */
+  catalogRef?: string | null;
 }
 
 /** Un apport enregistré sur un header, préparé par l'appelant (aucun store ici). */
@@ -121,6 +133,8 @@ export interface MaterielNeedSourceInput {
   loanEditable: boolean;
   /** Responsable du prêt existant, affiché sans jamais être modifié ici. */
   responsibleName: string | null;
+  /** Slug catalogue porté par le record (`catalogRef`), quand il est résolu. */
+  catalogRef?: string | null;
 }
 
 export interface MaterielNeedTeamInput {
@@ -153,6 +167,20 @@ export interface MaterielNeedLine {
   toCheckTotalQty: number;
   /** Réservations de prêts étrangers déjà enregistrées, par team d'origine. */
   foreignReservations: MaterielNeedForeignReservation[];
+  /** Slug catalogue de la ligne (main, variante ou standalone), `null` hors catalogue. */
+  catalogSlug?: string | null;
+  /** Slug de la famille : le main si variante, sinon son propre slug, `null` hors catalogue. */
+  familySlug?: string | null;
+  /** Vrai si la ligne est un besoin générique (main porteur de variantes). */
+  isGeneric?: boolean;
+  /**
+   * Sources compatibles profondeur 1 (ADR 0022) qui ne sont PAS des sources
+   * exactes de cette ligne : variante(s) sous un besoin générique, ou stock
+   * générique sous un besoin précis. Séparées de `sources` pour ne jamais
+   * double-compter une réservation (la réservation se joue sur la ligne
+   * exacte de la source) ; l'UI les montre en sous-ligne informative.
+   */
+  compatibleSources?: MaterielNeedSourceInput[];
 }
 
 /**
@@ -189,16 +217,6 @@ function apportBuckets(allocations: readonly MaterielNeedAllocationInput[]) {
     toCheckTotalQty,
     foreignReservations: Array.from(foreign.values()),
   };
-}
-
-/** Normalisation d'identité — jamais utilisée pour la recherche floue. */
-export function normalizeMaterielName(name: string | null | undefined): string {
-  return (name ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, " ");
 }
 
 /** Clé stable d'une source team, partagée par la modale et la ligne UI. */
@@ -371,6 +389,7 @@ export function buildMaterielNeedLines(
   input: BuildMaterielNeedLinesInput,
 ): MaterielNeedLine[] {
   const lines: MaterielNeedLine[] = [];
+  const catalogIndex = buildCatalogIndex(input.catalog);
   /** Ligne principale par nom normalisé : c'est elle qui reçoit les sources. */
   const byName = new Map<string, MaterielNeedLine>();
   /** Un header homonyme déjà reçu interdit de fusionner les suivants. */
@@ -390,6 +409,10 @@ export function buildMaterielNeedLines(
       confirmedTotalQty: 0,
       toCheckTotalQty: 0,
       foreignReservations: [],
+      catalogSlug: item.slug ?? null,
+      familySlug: item.ref ?? item.slug ?? null,
+      isGeneric: Boolean(item.slug && catalogIndex.mainSlugs.has(item.slug)),
+      compatibleSources: [],
     };
     lines.push(line);
     byName.set(key, line);
@@ -406,7 +429,24 @@ export function buildMaterielNeedLines(
       catalogName: byName.get(key)?.catalogName ?? null,
       sources: [],
       ...apportBuckets(header.allocations ?? []),
+      catalogSlug:
+        header.catalogRef ??
+        catalogIndex.byNormalizedName.get(key)?.slug ??
+        null,
+      familySlug: null,
+      isGeneric: false,
+      compatibleSources: [],
     };
+    {
+      const entry =
+        (header.catalogRef
+          ? catalogIndex.bySlug.get(header.catalogRef)
+          : undefined) ?? catalogIndex.byNormalizedName.get(key);
+      line.familySlug = entry?.ref ?? entry?.slug ?? null;
+      line.isGeneric = Boolean(
+        entry?.slug && catalogIndex.mainSlugs.has(entry.slug),
+      );
+    }
 
     if (key && !headerSeen.has(key) && byName.has(key)) {
       // Le header adopte la ligne catalogue : une seule identité, son id.
@@ -420,6 +460,9 @@ export function buildMaterielNeedLines(
       existing.confirmedTotalQty = line.confirmedTotalQty;
       existing.toCheckTotalQty = line.toCheckTotalQty;
       existing.foreignReservations = line.foreignReservations;
+      existing.catalogSlug = line.catalogSlug ?? existing.catalogSlug;
+      existing.familySlug = line.familySlug ?? existing.familySlug;
+      existing.isGeneric = line.isGeneric ?? existing.isGeneric;
       headerSeen.add(key);
     } else {
       // Doublon de nom normalisé : ligne propre, sans écraser la première.
@@ -447,7 +490,19 @@ export function buildMaterielNeedLines(
           confirmedTotalQty: 0,
           toCheckTotalQty: 0,
           foreignReservations: [],
+          catalogSlug: null,
+          familySlug: null,
+          isGeneric: false,
+          compatibleSources: [],
         };
+        {
+          const entry = catalogIndex.byNormalizedName.get(key);
+          line.catalogSlug = entry?.slug ?? null;
+          line.familySlug = entry?.ref ?? entry?.slug ?? null;
+          line.isGeneric = Boolean(
+            entry?.slug && catalogIndex.mainSlugs.has(entry.slug),
+          );
+        }
         lines.push(line);
         if (key) byName.set(key, line);
       }
@@ -456,6 +511,41 @@ export function buildMaterielNeedLines(
         teamId: team.teamId,
         teamName: team.teamName,
       });
+    }
+  }
+
+  // Graphe de compatibilité profondeur 1 (ADR 0022) : une source exacte
+  // d'une autre ligne peut servir cette ligne (variante sous générique,
+  // générique sous précis). Résolution par nom normalisé exact ou par slug
+  // `catalogRef` — jamais par alias. Les sources exactes restent dans
+  // `sources` ; les compatibles vont dans `compatibleSources`, sans doublon.
+  if (input.catalog.length > 0) {
+    const allSources: MaterielNeedSourceInput[] = [];
+    for (const line of lines) allSources.push(...line.sources);
+    for (const line of lines) {
+      const exactKeys = new Set(
+        line.sources.map((s) => materielNeedSourceKey(s.teamId, s.materielId)),
+      );
+      const seen = new Set<string>();
+      for (const source of allSources) {
+        const key = materielNeedSourceKey(source.teamId, source.materielId);
+        if (exactKeys.has(key) || seen.has(key)) continue;
+        const byNameCompat = materielNamesCompatible(
+          line.name,
+          source.materielName,
+          catalogIndex,
+        );
+        const bySlugCompat =
+          Boolean(line.catalogSlug) &&
+          catalogSlugsCompatible(
+            line.catalogSlug,
+            source.catalogRef ?? null,
+            catalogIndex,
+          );
+        if (!byNameCompat && !bySlugCompat) continue;
+        seen.add(key);
+        (line.compatibleSources ??= []).push(source);
+      }
     }
   }
 
@@ -518,6 +608,12 @@ export interface HeaderTeamAvailabilityAllocationInput {
 
 export interface DeriveHeaderTeamAvailabilitiesInput {
   headerName: string | null | undefined;
+  /**
+   * Catalogue (main+variantes) : quand il est fourni, le rapprochement
+   * s'étend au graphe profondeur 1 (générique ↔ variante) en plus de
+   * l'égalité exacte. Sans catalogue, égalité exacte seulement.
+   */
+  catalog?: readonly MaterielCatalogEntryLike[];
   teams: readonly HeaderTeamAvailabilityTeamInput[];
   loanAllocations: readonly HeaderTeamAvailabilityAllocationInput[];
 }
@@ -540,6 +636,11 @@ export function deriveHeaderTeamAvailabilities(
 ): HeaderTeamAvailability[] {
   const headerKey = normalizeMaterielName(input.headerName);
   if (!headerKey) return [];
+  const catalogIndex = input.catalog ? buildCatalogIndex(input.catalog) : null;
+  const matchesHeader = (materielName: string): boolean =>
+    normalizeMaterielName(materielName) === headerKey ||
+    (catalogIndex !== null &&
+      materielNamesCompatible(input.headerName, materielName, catalogIndex));
 
   const baselineByTeam = new Map<string, number>();
   const baselineByTeamMateriel = new Map<string, number>();
@@ -569,7 +670,7 @@ export function deriveHeaderTeamAvailabilities(
       { totalQty: number; availableForPeriod: number }
     >();
     for (const materiel of team.availableMateriels) {
-      if (normalizeMaterielName(materiel.materielName) !== headerKey) continue;
+      if (!matchesHeader(materiel.materielName)) continue;
       const existing = candidates.get(materiel.materielId);
       if (existing) {
         existing.totalQty += materiel.totalQty;
@@ -583,7 +684,7 @@ export function deriveHeaderTeamAvailabilities(
     }
     for (const item of team.loanItems ?? []) {
       if (candidates.has(item.materielId)) continue;
-      if (normalizeMaterielName(item.materielName) !== headerKey) continue;
+      if (!matchesHeader(item.materielName)) continue;
       candidates.set(item.materielId, {
         totalQty: item.totalQty,
         availableForPeriod: 0,

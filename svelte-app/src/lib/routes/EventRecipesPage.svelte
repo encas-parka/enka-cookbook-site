@@ -35,6 +35,12 @@
   import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
   import { toastService } from "$lib/services/toast.service.svelte";
   import type { RecipeForDisplay } from "$lib/types/recipes.types";
+  import type {
+    EventMeal,
+    EventMealRecipe,
+    MealIngredientAdjustment,
+  } from "$lib/types/events.d";
+  import MealIngredientAdjustDrawer from "$lib/components/eventEdit/MealIngredientAdjustDrawer.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
@@ -109,6 +115,18 @@
   // recette dont on compare les versions (le diff est monté par RecipeVariants).
   let variantsDrawerOpen = $state(false);
   let variantsRecipeId = $state<string | null>(null);
+
+  // Drawer des ajustements d'ingrédients : une seule instance pour la page,
+  // la cible porte l'occurrence (recette dans un repas) à ajuster. Le
+  // bouton d'ouverture vivra dans le footer de la carte recette ; le cycle
+  // remonte le drawer à chaque ouverture pour relire les ajustements.
+  let adjustDrawerOpen = $state(false);
+  let adjustTarget = $state<{
+    recipe: RecipeForDisplay;
+    meal: EventMeal;
+    mealRecipe: EventMealRecipe;
+  } | null>(null);
+  let adjustCycle = $state(0);
 
   const forkExistingHref = $derived(
     forkExisting && eventId ? recipeHref(forkExisting.id, eventId) : "",
@@ -575,6 +593,50 @@
 
   function closeVariantsDrawer() {
     variantsDrawerOpen = false;
+  }
+
+  function openMealAdjustDrawer(
+    recipe: RecipeForDisplay,
+    meal: EventMeal,
+    mealRecipe: EventMealRecipe,
+  ) {
+    adjustTarget = { recipe, meal, mealRecipe };
+    adjustCycle++;
+    adjustDrawerOpen = true;
+  }
+
+  function closeMealAdjustDrawer() {
+    adjustDrawerOpen = false;
+  }
+
+  async function handleSaveMealAdjustments(
+    adjustments: MealIngredientAdjustment[] | undefined,
+  ) {
+    if (!adjustTarget || !eventId || !globalState.userId) return;
+    if (!allowWrite()) return;
+
+    const { meal, mealRecipe } = adjustTarget;
+    try {
+      await eventsStore.setMealRecipeAdjustments(
+        eventId,
+        meal.id ?? "",
+        mealRecipe.recipeUuid,
+        adjustments,
+      );
+      toastService.success("Ajustements des ingrédients enregistrés");
+    } catch (err) {
+      if (err instanceof RecordWriteDeniedError) {
+        // Perte d'accès en écriture : canal silencieux, aucune redirection.
+        return;
+      }
+      reportActionError(err, {
+        resolveDomainMessage: (error) =>
+          error instanceof ResourceLockedError
+            ? `Événement en cours d'édition par ${error.holderName} — réessayez dans un instant.`
+            : undefined,
+        context: "EventRecipesPage.ingredients-adjustments",
+      });
+    }
   }
 
   async function openForkModal(recipe: RecipeForDisplay) {
@@ -1783,6 +1845,36 @@
       {#if variantsRecipeId}
         {#key variantsRecipeId}
           <RecipeVariants recipeId={variantsRecipeId} />
+        {/key}
+      {/if}
+    </div>
+  </DrawerContent>
+</Drawer>
+
+<!-- Ajustements des ingrédients d'une recette du repas -->
+<Drawer bind:open={adjustDrawerOpen} direction="right">
+  <DrawerOverlay class="fixed inset-0 z-1050 bg-black/40 backdrop-blur-sm" />
+  <DrawerContent
+    class="bg-base-100 fixed top-0 right-0 bottom-0 z-1060 flex h-full w-[90vw] max-w-lg flex-row shadow-xl"
+  >
+    <DrawerHandle class="mx-1 my-auto items-center bg-black/20 px-1" />
+
+    <div
+      class="min-h-0 flex-1 overflow-y-auto px-2 pt-16 pb-24"
+      style="touch-action: pan-y;"
+      role="presentation"
+      onpointerdown={(e) => e.stopPropagation()}
+      ontouchstart={(e) => e.stopPropagation()}
+    >
+      {#if adjustTarget}
+        {#key adjustCycle}
+          <MealIngredientAdjustDrawer
+            recipe={adjustTarget.recipe}
+            meal={adjustTarget.meal}
+            mealRecipe={adjustTarget.mealRecipe}
+            onSaveAdjustments={handleSaveMealAdjustments}
+            onClose={closeMealAdjustDrawer}
+          />
         {/key}
       {/if}
     </div>

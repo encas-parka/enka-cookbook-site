@@ -1208,32 +1208,38 @@
 <ModalContainer {isOpen} onClose={handleContainerClose} maxWidth="lg">
   <ModalHeader title="Ajouter du matériel" onClose={handleContainerClose} />
   <ModalContent>
-    <!-- Barre collante : recherche, création explicite et filtres combinables -->
+    <!-- Recherche sticky sur mobile (les filtres défilent avec le contenu) ;
+         barre complète sticky dès sm. En mobile le wrapper est en display:contents
+         pour que la recherche se colle dans tout le scroll, pas seulement dans le wrapper. -->
     <div
-      class="bg-base-100 border-line sticky -top-4 z-10 mb-2 space-y-2 border-b py-2 sm:-top-2"
+      class="sm:bg-base-100 sm:border-line contents sm:sticky sm:-top-2 sm:z-10 sm:mb-2 sm:block sm:space-y-2 sm:border-b sm:py-2"
     >
-      <div {@attach focusSearchInput}>
-        <ListSearchInput
-          value={searchQuery}
-          onInput={(value) => (searchQuery = value)}
-          placeholder="Rechercher du matériel..."
-          ariaLabel="Rechercher du matériel"
-          onKeydown={handleSearchKeydown}
-        />
+      <div
+        class="bg-base-100 border-line sticky -top-4 z-10 mb-2 space-y-2 border-b py-2 sm:static sm:z-auto sm:mb-0 sm:border-b-0 sm:py-0"
+      >
+        <div {@attach focusSearchInput}>
+          <ListSearchInput
+            value={searchQuery}
+            onInput={(value) => (searchQuery = value)}
+            placeholder="Rechercher du matériel..."
+            ariaLabel="Rechercher du matériel"
+            onKeydown={handleSearchKeydown}
+          />
+        </div>
+
+        {#if canCreateCustom}
+          <button
+            type="button"
+            class="btn btn-primary btn-soft border-primary/60 mb-2 w-full"
+            data-action="create-custom"
+            onclick={() => void createCustomFromQuery()}
+          >
+            Créer « {searchQuery.trim()} »
+          </button>
+        {/if}
       </div>
 
-      {#if canCreateCustom}
-        <button
-          type="button"
-          class="btn btn-primary btn-soft border-primary/60 mb-2 w-full"
-          data-action="create-custom"
-          onclick={() => void createCustomFromQuery()}
-        >
-          Créer « {searchQuery.trim()} »
-        </button>
-      {/if}
-
-      <div class="flex flex-wrap items-center gap-4">
+      <div class="my-2 flex flex-wrap items-center gap-4 sm:mb-0">
         <CheckboxBadge
           checked={needsSegment === "declared"}
           label="Besoins déclarés"

@@ -43,6 +43,7 @@
     EnrichedMaterielLoan,
     MaterielLoanItem,
   } from "$lib/types/materiel.types";
+  import { authUI } from "@/lib/stores/globalstate/auth-ui.svelte";
 
   interface Props {
     isOpen: boolean;
@@ -1197,13 +1198,12 @@
           </select>
         </label>
       </div>
-
-      {#if foreignReservingHint}
-        <p class="text-base-content/60 text-xs" data-foreign-reserving-hint>
-          {foreignReservingHint}
-        </p>
-      {/if}
     </div>
+    {#if foreignReservingHint}
+      <p class="text-base-content/60 mb-2 text-sm" data-foreign-reserving-hint>
+        {foreignReservingHint}
+      </p>
+    {/if}
 
     <div class="space-y-3" bind:this={listElement}>
       {#snippet needRow(line: MaterielNeedLine)}
@@ -1255,7 +1255,7 @@
       <span class="text-base-content/70 text-sm">
         {#if loading}
           Enregistrement…
-        {:else}
+        {:else if authUI.isDesktop}
           Déclarer vos besoins, réserver depuis le matériels de vos équipes...
         {/if}
       </span>

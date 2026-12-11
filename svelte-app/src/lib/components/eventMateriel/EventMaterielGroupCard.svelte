@@ -86,7 +86,11 @@
     <div class="flex flex-wrap items-center gap-3">
       <div class="flex flex-1 flex-col gap-1">
         <div class="item-center flex flex-wrap gap-x-4 gap-y-2">
-          <div class="flex flex-wrap items-center gap-2">
+          <button
+            class="btn btn-ghost btn-sm"
+            onclick={handleEditHeader}
+            title="Editer"
+          >
             <!-- Type icon -->
             <TypeIcon
               class="{getMaterielTypeColorClass(header.type)} size-5 shrink-0"
@@ -98,7 +102,11 @@
               role={header.name ? "heading" : undefined}
               aria-level={header.name ? 2 : undefined}>{header.name || ""}</span
             >
-            {#if canEdit}
+
+            <!-- Quantity -->
+            <span class="badge badge-ghost">x{header.quantity || 0}</span>
+
+            <!-- {#if canEdit}
               <button
                 class="btn-squarre btn btn-ghost btn-sm"
                 onclick={handleEditHeader}
@@ -106,23 +114,19 @@
               >
                 <Pencil class="size-3" />
               </button>
-            {/if}
-
-            <!-- Quantity -->
-            <span class="badge badge-ghost">x{header.quantity || 0}</span>
-
+            {/if} -->
             <!-- Type badge -->
-            <span
+            <!-- <span
               class="badge hidden sm:flex {getMaterielTypeBadgeClass(
                 header.type,
               )} badge-soft badge-sm gap-1 py-0"
             >
               {getMaterielTypeConfig(header.type).label}
-            </span>
-          </div>
+            </span> -->
+          </button>
           <!-- Allocations (always visible) -->
           {#if group.allocations.length > 0}
-            <div class="flex flex-wrap items-center gap-x-2 p-1">
+            <div class="flex flex-wrap items-center gap-x-2">
               {#each group.allocations as alloc (alloc.id)}
                 {@const allocStatus = eventMaterielStore.resolveStatus(alloc)}
                 {@const allocConfig = getEventMaterielStatusConfig(allocStatus)}

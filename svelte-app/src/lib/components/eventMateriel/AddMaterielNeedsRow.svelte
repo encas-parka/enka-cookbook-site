@@ -257,7 +257,7 @@
         <label class="flex cursor-pointer items-center gap-1.5 text-sm">
           <input
             type="checkbox"
-            class="checkbox checkbox-xs"
+            class="checkbox checkbox-sm"
             checked={reservation.checked}
             disabled={!source.loanEditable}
             onchange={(e) =>

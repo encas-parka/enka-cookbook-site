@@ -252,7 +252,7 @@
     search: "",
   });
 
-  // Tri (défaut : par type) — asc pour les trois critères texte du prototype.
+  // Tri (défaut : par type) — asc pour les deux critères texte.
   let currentSort = $state<EventMaterielSort>({
     field: "type",
     direction: "asc",
@@ -261,7 +261,6 @@
   const sortOptions: SortOption[] = [
     { id: "type", label: "Type" },
     { id: "name", label: "Nom" },
-    { id: "where", label: "Lieu" },
   ];
 
   const availableTypes = [
@@ -675,7 +674,7 @@
     <div
       tabindex="0"
       role="button"
-      class="btn btn-primary btn-sm"
+      class="btn btn-primary"
       data-action="add-materiel"
     >
       <Plus class="size-4" />
@@ -836,7 +835,7 @@
               {:else}
                 — panneau de gauche
               {/if}. La <strong>recherche</strong> se fait dans la barre
-              au-dessus de la liste. <strong>Trier</strong> par type, nom ou lieu.
+              au-dessus de la liste. <strong>Trier</strong> par type ou nom.
             </li>
             <li>
               Les chips « Filtres actifs : » de la barre indiquent les filtres

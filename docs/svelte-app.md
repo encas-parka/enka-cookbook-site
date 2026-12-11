@@ -188,7 +188,7 @@ Checklist « ajouter un store » :
 ## Typage
 
 - `src/lib/types/pb-generated.ts` = vérité du schéma PB (pocketbase-typegen, **ne pas modifier à la main**, régénérer via `bun run generate-types`). Les valeurs d'enum (select) n'existent qu'ici, en `as const`.
-- Les shapes JSON métier (`events.meals`, `recipes.ingredients/astuces`, `products.store`, `recipe_revisions.snapshot` typé `RecipeRevisionSnapshot`) sont typées dans `pb.d.ts` — le typegen les produit en `unknown`. Toute nouvelle collection JSON doit y être typée, sinon résurrection du cluster `{}`/`unknown` au `check-legacy`. Les parse fns acceptent le natif PB + le legacy `string[]`. Les todos ne sont plus un JSON d'event : la collection `event_todos` est typée dans `pb-generated.ts` et `pb.d.ts`.
+- Les shapes JSON métier (`events.meals`, `recipes.ingredients/astuces`, `products.store`, `recipe_revisions.snapshot` typé `RecipeRevisionSnapshot`) sont typées dans `pb.d.ts` — le typegen les produit en `unknown`. Toute nouvelle collection JSON doit y être typée, sinon résurrection du cluster `{}`/`unknown` au `check`. Les parse fns acceptent le natif PB + le legacy `string[]`. Les todos ne sont plus un JSON d'event : la collection `event_todos` est typée dans `pb-generated.ts` et `pb.d.ts`.
 - Les record types applicatifs (`Materiel`, `MaterielLoan`, …) dans `pb.d.ts` sont alignés **à la main** sur `pb-generated.ts` : `generate-types` ne les touche pas. Tout champ ajouté au schéma doit y être répercuté à la main, sinon il reste invisible côté app malgré une regen verte.
 
 ## Build & dev
@@ -205,9 +205,11 @@ de store) ; tests d'architecture, de registre et de conformité SDK ; attente pa
 condition ; gate de valeur d'un test composant ; sélecteurs ; pièges de montage
 et `$bindable`.
 
-- `bun run check` = `svelte-check-native` + `tsc` node : a11y, runes, compile —
-  **pas** les erreurs de type des `.svelte`.
-- `bun run check-legacy` = le vrai audit de type, à lire en diff par fichier.
+- `bun run check` = `svelte-check-native` (1.17+) `--incremental` + `tsc`
+  node : a11y, runes, compile, CSS et erreurs de type des `.svelte`
+  (`--incremental` obligatoire tant que `tsconfig.app.json` est
+  `composite: true` — voir [svelte-app-testing.md](svelte-app-testing.md)
+  § Quel check voit quoi).
 - `bun run test` = vitest ; ciblés d'abord (`test -- <fichiers>`,
   `test:related`), complète à l'atterrissage — table :
   [svelte-app-testing.md](svelte-app-testing.md) § Quand lancer quelle suite.

@@ -137,35 +137,37 @@
         {#if confirmedQuantity > 0}
           <span class="badge badge-success">Ok: {confirmedQuantity}</span>
         {/if}
-        {#each teamAvailabilities as source (source.teamId)}
-          {#if source.reservedBaseline <= 0}
-            <span
-              class="badge badge-soft badge-sm flex-none tabular-nums {source.availableForPeriod >
-              0
-                ? 'badge-info'
-                : 'badge-neutral'}"
-              title={source.teamName}
-            >
-              {source.teamName.slice(0, 8)} : {source.dispoRelative}/{source.totalQty}
-            </span>
-          {/if}
-          {#if source.reservedBaseline > 0}
-            <span class="badge badge-success badge-sm flex-none gap-0.5">
-              <Check class="size-2.5" />
-              {source.teamName}: {source.reservedBaseline}
-            </span>
-          {/if}
-          {#if onReserveTeam}
-            <button
-              type="button"
-              class="btn btn-ghost text-secondary btn-xs gap-1"
-              onclick={() => onReserveTeam(source.teamId)}
-            >
-              <ExternalLink class="size-3" />
-              Réserver chez {source.teamName}
-            </button>
-          {/if}
-        {/each}
+        <div class="flex flex-wrap items-center gap-1">
+          {#each teamAvailabilities as source (source.teamId)}
+            {#if source.reservedBaseline <= 0}
+              <span
+                class="badge badge-soft badge-sm flex-none tabular-nums {source.availableForPeriod >
+                0
+                  ? 'badge-info'
+                  : 'badge-neutral'}"
+                title={source.teamName}
+              >
+                {source.teamName.slice(0, 8)} : {source.dispoRelative}/{source.totalQty}
+              </span>
+            {/if}
+            {#if source.reservedBaseline > 0}
+              <span class="badge badge-success badge-sm flex-none gap-0.5">
+                <Check class="size-2.5" />
+                {source.teamName}: {source.reservedBaseline}
+              </span>
+            {/if}
+            {#if onReserveTeam}
+              <button
+                type="button"
+                class="btn btn-ghost text-secondary btn-sm gap-1"
+                onclick={() => onReserveTeam(source.teamId)}
+              >
+                <ExternalLink class="size-3" />
+                Réserver chez {source.teamName}
+              </button>
+            {/if}
+          {/each}
+        </div>
       </span>
     </div>
     <p>Indiquez la quantité disponible, empruntable ou à demander.</p>

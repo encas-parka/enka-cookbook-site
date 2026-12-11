@@ -810,12 +810,6 @@ export class EventMaterielStore {
         case "who":
           cmp = (a.header.who || "").localeCompare(b.header.who || "");
           break;
-        case "where":
-          cmp = (a.header.where || "").localeCompare(b.header.where || "");
-          if (cmp === 0) {
-            cmp = (a.header.name || "").localeCompare(b.header.name || "");
-          }
-          break;
       }
       return sort.direction === "desc" ? -cmp : cmp;
     });

@@ -83,7 +83,7 @@
   {/if}
 {/snippet}
 
-<div class="border-base-300 bg-base-200 h-fit flex-1 rounded-lg border">
+<div class="border-base-300 bg-base-200/60 h-fit flex-1 rounded-lg border">
   {#if interactive}
     <button
       class="flex w-full items-center gap-2 p-3 text-left text-base font-semibold"

@@ -117,7 +117,7 @@
   <div
     class=" flex flex-wrap items-start justify-between gap-x-4 gap-y-2 @md:my-2"
   >
-    <div class="min-w-2/3 flex-1">
+    <div class="min-w-2/5 flex-1">
       <!-- title mobile-->
       {#if !globalState.isDesktop}
         <div class="flex gap-4">

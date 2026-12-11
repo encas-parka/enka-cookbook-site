@@ -43,8 +43,7 @@ export interface EventMaterielFilters {
   search?: string;
 }
 
-export type EventMaterielSortField =
-  "name" | "type" | "status" | "who" | "where";
+export type EventMaterielSortField = "name" | "type" | "status" | "who";
 
 export type SortDirection = "asc" | "desc";
 

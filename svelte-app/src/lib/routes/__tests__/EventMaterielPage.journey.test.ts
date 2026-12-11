@@ -277,7 +277,6 @@ describe("EventMaterielPage — parcours de page", () => {
         name: "Verres",
         type: "dish",
         quantity: 6,
-        where: "Réserve",
       }),
       makeEventMaterielRecord({
         id: HEADER2_ID,
@@ -285,7 +284,6 @@ describe("EventMaterielPage — parcours de page", () => {
         name: "Ampoule",
         type: "electronic",
         quantity: 3,
-        where: "Cave",
       }),
     ]);
     const target = await mountPage();
@@ -316,10 +314,6 @@ describe("EventMaterielPage — parcours de page", () => {
 
     sortBy("type");
     expect(headerNames(target)).toEqual(["Verres", "Ampoule"]);
-
-    // Lieu : « Cave » avant « Réserve ».
-    sortBy("where");
-    expect(headerNames(target)).toEqual(["Ampoule", "Verres"]);
 
     // Le snippet addAction de la barre de contrôles est rendu pour un éditeur.
     expect(target.querySelector('[data-action="add-materiel"]')).not.toBeNull();

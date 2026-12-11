@@ -7,6 +7,7 @@
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import ListSearchInput from "$lib/components/ui/ListSearchInput.svelte";
+  import CheckboxBadge from "$lib/components/ui/CheckboxBadge.svelte";
   import AddMaterielNeedsRow from "./AddMaterielNeedsRow.svelte";
   import MaterielTypeGroup from "$lib/components/teamMatos/MaterielTypeGroup.svelte";
   import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
@@ -1232,31 +1233,14 @@
         </button>
       {/if}
 
-      <div class="flex flex-wrap gap-4">
-        <div
-          class="bg-base-200 flex flex-1 flex-wrap gap-1 rounded-xl p-1 font-semibold"
-        >
-          <button
-            type="button"
-            class="btn btn-sm flex-1 {needsSegment === ''
-              ? 'btn-secondary'
-              : ''}"
-            aria-pressed={needsSegment === ""}
-            onclick={() => (needsSegment = "")}
-          >
-            Tout
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm flex-1 {needsSegment === 'declared'
-              ? 'btn-secondary'
-              : ''}"
-            aria-pressed={needsSegment === "declared"}
-            onclick={() => (needsSegment = "declared")}
-          >
-            Besoins Déclarés
-          </button>
-        </div>
+      <div class="flex flex-wrap items-center gap-4">
+        <CheckboxBadge
+          checked={needsSegment === "declared"}
+          label="Besoins déclarés"
+          color="secondary"
+          onchange={() =>
+            (needsSegment = needsSegment === "declared" ? "" : "declared")}
+        />
 
         <label class="select flex items-center gap-2 text-sm">
           <span class="label">Équipe</span>

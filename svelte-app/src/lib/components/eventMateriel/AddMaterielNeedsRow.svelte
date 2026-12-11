@@ -132,9 +132,9 @@
 </script>
 
 <div
-  class="flex flex-col gap-2 rounded-lg border px-3 py-2 {isActive
-    ? 'border-neutral/30 bg-base-100'
-    : 'border-neutral/20 bg-base-100/80 '}"
+  class="border-line bg-base-100 flex flex-col gap-2 rounded-lg border px-3 py-2 {isActive
+    ? 'ring-neutral/30 ring-2 ring-inset'
+    : ''}"
   data-line-id={line.id}
 >
   <div
@@ -144,13 +144,17 @@
       {#if editableName}
         <input
           type="text"
-          class="input input-ghost input-sm w-full min-w-40 font-medium sm:w-auto"
+          class="input input-ghost input-sm w-full min-w-40 font-medium {isActive
+            ? 'text-primary'
+            : ''} sm:w-auto"
           value={name}
           aria-label="Nom du besoin"
           oninput={(e) => onNameChange?.(e.currentTarget.value)}
         />
       {:else}
-        <span class="text-base font-medium">{name}</span>
+        <span class="text-base font-medium {isActive ? 'text-primary' : ''}"
+          >{name}</span
+        >
       {/if}
 
       {#if editableType}

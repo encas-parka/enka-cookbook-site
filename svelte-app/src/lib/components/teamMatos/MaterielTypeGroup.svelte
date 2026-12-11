@@ -4,7 +4,9 @@
    * libellé, compteur, actions à droite) au-dessus d'un contenu libre
    * (rangées de sélection, rangées de lecture, cards d'inventaire).
    *
-   * En desktop l'en-tête est une structure de lecture non interactive.
+   * En desktop l'en-tête est une structure de lecture non interactive,
+   * sauf avec `desktopCollapsible` : repli propre à chaque groupe,
+   * ouvert par défaut (listes catalogue) et indépendant des autres.
    * Avec `collapsible`, il devient un accordéon en mobile — un seul
    * groupe ouvert à la fois : l'état `openType` est possédé par le
    * parent et partagé entre les groupes ; `forcedOpen` l'emporte
@@ -32,6 +34,8 @@
     countBadgeClass?: string;
     /** Accordéon mobile ; l'état d'ouverture vit dans le parent. */
     collapsible?: boolean;
+    /** Repli desktop propre au groupe, ouvert par défaut. */
+    desktopCollapsible?: boolean;
     /** Force l'ouverture en mobile, quel que soit `openType`. */
     forcedOpen?: boolean;
     /** Type du groupe actuellement déplié (accordéon). */
@@ -48,6 +52,7 @@
     count,
     countBadgeClass = "badge-ghost",
     collapsible = false,
+    desktopCollapsible = false,
     forcedOpen = false,
     openType = $bindable(null),
     headerRight,
@@ -55,24 +60,45 @@
     children,
   }: Props = $props();
 
-  const interactive = $derived(collapsible && !globalState.isDesktop);
-  const open = $derived(!interactive || forcedOpen || openType === type);
+  /** État du repli desktop, propre à chaque groupe ; ouvert par défaut. */
+  let desktopOpen = $state(true);
+
+  const mobileInteractive = $derived(collapsible && !globalState.isDesktop);
+  const desktopInteractive = $derived(
+    desktopCollapsible && globalState.isDesktop,
+  );
+  const interactive = $derived(mobileInteractive || desktopInteractive);
+  const open = $derived.by(
+    () =>
+      !interactive ||
+      forcedOpen ||
+      (desktopInteractive ? desktopOpen : openType === type),
+  );
   const Icon = $derived(getMaterielTypeIcon(type));
 
-  /** Accordéon : déplier ce groupe replie l'éventuel autre. */
+  /**
+   * Mobile : accordéon — déplier ce groupe replie l'éventuel autre.
+   * Desktop : repli indépendant, les autres groupes restent dépliés.
+   */
   function toggle() {
-    openType = openType === type ? null : type;
+    if (desktopInteractive) {
+      desktopOpen = !desktopOpen;
+    } else {
+      openType = openType === type ? null : type;
+    }
   }
 </script>
 
 {#snippet headerInner()}
-  <span class="{getMaterielTypeBgClass(type)} rounded-lg p-1.5">
-    <Icon class="{getMaterielTypeColorClass(type)} size-4" />
-  </span>
-  <span>{label ?? getMaterielTypeConfig(type).label}</span>
-  {#if count !== undefined}
-    <span class="badge badge-sm tabular-nums {countBadgeClass}">{count}</span>
-  {/if}
+  <div class="flex items-center gap-2">
+    <span class="{getMaterielTypeBgClass(type)} rounded-lg p-1.5">
+      <Icon class="{getMaterielTypeColorClass(type)} size-4" />
+    </span>
+    <span>{label ?? getMaterielTypeConfig(type).label}</span>
+    {#if count !== undefined}
+      <span class="badge badge-sm tabular-nums {countBadgeClass}">{count}</span>
+    {/if}
+  </div>
   {@render headerRight?.()}
   {#if interactive}
     <ChevronDown
@@ -83,7 +109,7 @@
   {/if}
 {/snippet}
 
-<div class="border-base-300 bg-base-200/60 h-fit flex-1 rounded-lg border">
+<div class="border-line bg-base-200 rounded-box h-fit flex-1 border">
   {#if interactive}
     <button
       class="flex w-full items-center gap-2 p-3 text-left text-base font-semibold"

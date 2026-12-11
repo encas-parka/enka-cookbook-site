@@ -73,10 +73,10 @@
 </script>
 
 <div
-  class="bg-base-100 border-base-300 flex flex-col gap-2 rounded-lg border px-3 py-2 transition-colors {disabled
-    ? 'border-base-300 bg-base-300/50 opacity-60 '
+  class="bg-base-100 border-line flex flex-col gap-2 rounded-lg border px-3 py-2 transition-colors {disabled
+    ? 'bg-base-300/50 opacity-60'
     : isActive
-      ? 'ring-neutral/30 border-0 ring-2 ring-inset'
+      ? 'ring-neutral/30 ring-2 ring-inset'
       : ''}"
 >
   <div

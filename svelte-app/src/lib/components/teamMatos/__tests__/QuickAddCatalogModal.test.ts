@@ -16,7 +16,10 @@
  *  - un nom exact (catalogue ou inventaire) n'offre pas la création, un alias
  *    exact l'offre ;
  *  - un item déjà possédé ne voit que sa quantité : rien n'est écrasé, et 0
- *    ne supprime rien.
+ *    ne supprime rien ;
+ *  - le filtre Inventorié ne garde que les items possédés — rangées
+ *    catalogue et lignes custom inventoriées (nom ou rattachement) — et
+ *    les groupes catalogue, repliables en desktop, sont dépliés par défaut.
  */
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
@@ -83,6 +86,16 @@ function searchInput(target: HTMLElement): HTMLInputElement {
     'input[aria-label="Rechercher dans le catalogue"]',
   );
   if (!input) throw new Error("Recherche introuvable");
+  return input;
+}
+
+/** Checkbox de filtre libellée (barre sous la recherche), ex. « Inventorié ». */
+function filterToggle(target: HTMLElement, label: string): HTMLInputElement {
+  const el = Array.from(target.querySelectorAll("label")).find((l) =>
+    l.textContent?.includes(label),
+  );
+  const input = el?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!input) throw new Error(`Toggle « ${label} » introuvable`);
   return input;
 }
 
@@ -299,5 +312,67 @@ describe("QuickAddCatalogModal — items déjà possédés", () => {
     const records = await storedMateriels();
     expect(records).toHaveLength(1);
     expect(records[0]?.quantity).toBe(1);
+  });
+
+  it("filtre Inventorié : catalogue possédé seul, ligne custom inventoriée gardée", () => {
+    const target = mountModal();
+    const createFromSearch = (name: string) => {
+      setInputValue(searchInput(target), name);
+      flushSync();
+      target
+        .querySelector<HTMLButtonElement>('[data-action="create-custom"]')!
+        .click();
+      flushSync();
+    };
+    const customNames = () =>
+      Array.from(
+        target.querySelectorAll<HTMLInputElement>(
+          'input[aria-label="Nom du matériel"]',
+        ),
+      ).map((i) => i.value);
+
+    createFromSearch("Truc improvisé");
+    createFromSearch("Bidule neuf");
+    // Renommée vers un nom déjà inventorié, la seconde ligne le devient.
+    const renamed = Array.from(
+      target.querySelectorAll<HTMLInputElement>(
+        'input[aria-label="Nom du matériel"]',
+      ),
+    ).find((i) => i.value === "Bidule neuf")!;
+    setInputValue(renamed, "Gamelle Inox 50L");
+    flushSync();
+    expect(customNames()).toContain("Truc improvisé");
+
+    filterToggle(target, "Inventorié").click();
+    flushSync();
+    expect(filterToggle(target, "Inventorié").checked).toBe(true);
+    // Catalogue : seul l'item possédé survit au filtre.
+    expect(findRow(target, "Gamelle Inox 50L")).toBeTruthy();
+    expect(target.textContent).not.toContain("Gamelle Inox 20L");
+    // Custom : la renommée inventoriée reste, l'improvisée est masquée.
+    expect(customNames()).toEqual(["Gamelle Inox 50L"]);
+
+    filterToggle(target, "Inventorié").click();
+    flushSync();
+    expect(filterToggle(target, "Inventorié").checked).toBe(false);
+    expect(target.textContent).toContain("Gamelle Inox 20L");
+    expect(customNames()).toContain("Truc improvisé");
+  });
+
+  it("groupe catalogue desktop : déplié par défaut, repliable au clic sur l'en-tête", () => {
+    const target = mountModal();
+    const header = Array.from(target.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Cuisine"),
+    );
+    expect(header).toBeTruthy();
+    expect(findRow(target, "Gamelle Inox 50L")).toBeTruthy();
+
+    header!.click();
+    flushSync();
+    expect(target.textContent).not.toContain("Gamelle Inox 50L");
+
+    header!.click();
+    flushSync();
+    expect(findRow(target, "Gamelle Inox 50L")).toBeTruthy();
   });
 });

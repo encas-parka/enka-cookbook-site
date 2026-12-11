@@ -199,12 +199,16 @@ function reserveInput(
   return input;
 }
 
-function segmentButton(target: HTMLElement, label: string): HTMLButtonElement {
-  const button = Array.from(
-    target.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"),
-  ).find((el) => el.textContent?.trim() === label);
-  if (!button) throw new Error(`Segment « ${label} » introuvable`);
-  return button;
+/** Checkbox « Besoins déclarés » de la barre de filtres (décochée = tout). */
+function declaredToggle(target: HTMLElement): HTMLInputElement {
+  const label = Array.from(target.querySelectorAll("label")).find((el) =>
+    el.textContent?.includes("Besoins déclarés"),
+  );
+  const input = label?.querySelector<HTMLInputElement>(
+    'input[type="checkbox"]',
+  );
+  if (!input) throw new Error("Toggle « Besoins déclarés » introuvable");
+  return input;
 }
 
 function typeSelect(row: HTMLElement): HTMLSelectElement {
@@ -671,7 +675,7 @@ describe("AddMaterielNeedsModal — groupes et filtres", () => {
     expect(rowFor(target, "Casserole spéciale")).toBeTruthy();
   });
 
-  it("le segment Déclaré et le filtre team masquent les bonnes lignes", async () => {
+  it("le filtre Besoins déclarés et le filtre team masquent les bonnes lignes", async () => {
     await seedAndInit({
       items: [
         makeEventMaterielRecord({
@@ -685,13 +689,16 @@ describe("AddMaterielNeedsModal — groupes et filtres", () => {
 
     // La ligne catalogue a une source team, mais aucun besoin déclaré.
     expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
-    segmentButton(target, "Besoins Déclarés").click();
+    declaredToggle(target).click();
     flushSync();
+    expect(declaredToggle(target).checked).toBe(true);
 
     expect(rowFor(target, "Besoin déclaré")).toBeTruthy();
     expect(queryByText(target, "span", MATERIEL_NAME)).toBeNull();
 
-    segmentButton(target, "Tout").click();
+    declaredToggle(target).click();
+    flushSync();
+    expect(declaredToggle(target).checked).toBe(false);
     flushSync();
     const teamSelect = target.querySelector<HTMLSelectElement>(
       'select[aria-label="Filtrer par équipe"]',
@@ -2219,12 +2226,7 @@ describe("AddMaterielNeedsModal — preset d'ouverture (Voir la réservation)", 
       initialSegment: "declared",
     });
 
-    expect(
-      segmentButton(target, "Besoins Déclarés").getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(segmentButton(target, "Tout").getAttribute("aria-pressed")).toBe(
-      "false",
-    );
+    expect(declaredToggle(target).checked).toBe(true);
     expect(teamFilterSelect(target).value).toBe(TEST_TEAM_ID);
     // Seule la ligne déclarée avec une source Team One disponible survit aux filtres.
     const rows = target.querySelectorAll("[data-line-id]");
@@ -2238,9 +2240,7 @@ describe("AddMaterielNeedsModal — preset d'ouverture (Voir la réservation)", 
       initialTeamId: TEST_TEAM_ID,
       initialSegment: "declared",
     });
-    expect(
-      segmentButton(target, "Besoins Déclarés").getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(declaredToggle(target).checked).toBe(true);
 
     getByText(target, "button", "Annuler").click();
     flushSync();
@@ -2249,9 +2249,7 @@ describe("AddMaterielNeedsModal — preset d'ouverture (Voir la réservation)", 
     holder.isOpen = true;
     flushSync();
 
-    expect(segmentButton(target, "Tout").getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    expect(declaredToggle(target).checked).toBe(false);
     expect(teamFilterSelect(target).value).toBe("");
   });
 
@@ -2277,9 +2275,7 @@ describe("AddMaterielNeedsModal — preset d'ouverture (Voir la réservation)", 
     flushSync();
 
     expect(searchInput(target).value).toBe("");
-    expect(segmentButton(target, "Tout").getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    expect(declaredToggle(target).checked).toBe(false);
     expect(teamFilterSelect(target).value).toBe("");
   });
 });
@@ -2385,9 +2381,7 @@ describe("AddMaterielNeedsModal — filtre équipe réservante étrangère", () 
     });
 
     expect(teamFilterSelect(target).value).toBe(foreignKey);
-    expect(
-      segmentButton(target, "Besoins Déclarés").getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(declaredToggle(target).checked).toBe(true);
     expect(target.querySelectorAll("[data-line-id]")).toHaveLength(1);
     expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
   });

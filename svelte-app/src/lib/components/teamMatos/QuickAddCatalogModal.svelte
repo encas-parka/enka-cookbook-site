@@ -1,16 +1,5 @@
 <script lang="ts">
-  import {
-    Soup,
-    Zap,
-    Flame,
-    Package,
-    X,
-    Check,
-    Minus,
-    Plus,
-    MapPin,
-    ChevronDown,
-  } from "@lucide/svelte";
+  import { X, Check, Minus, Plus, MapPin, ChevronDown } from "@lucide/svelte";
   import { onMount, tick } from "svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
@@ -19,7 +8,9 @@
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import Suggestions from "$lib/components/ui/Suggestions.svelte";
   import ListSearchInput from "$lib/components/ui/ListSearchInput.svelte";
+  import CheckboxBadge from "$lib/components/ui/CheckboxBadge.svelte";
   import CatalogItemRow from "$lib/components/teamMatos/CatalogItemRow.svelte";
+  import MaterielTypeGroup from "$lib/components/teamMatos/MaterielTypeGroup.svelte";
   import {
     MATERIEL_CATALOG,
     CATALOG_TYPE_GROUPS,
@@ -80,6 +71,10 @@
   let detailsByKey = $state<Record<string, LineDetails>>({});
   /** Ouverture mobile du bloc description/lieu d'une création catalogue, par `detailKey` ; sans effet ≥ sm. */
   let detailsExpandedByKey = $state<Record<string, boolean>>({});
+  /** Filtre « Inventorié » : ne garder que les items déjà possédés. */
+  let inventoriedOnly = $state(false);
+  /** Accordéon mobile des groupes catalogue ; ignoré en desktop. */
+  let openType = $state<string | null>(null);
   let loading = $state(false);
   /** Miroir PocketBase rafraîchi au montage (handler, jamais en $effect) ; repli = source versionnée. */
   let catalogOverride = $state<CatalogItem[] | null>(null);
@@ -118,6 +113,15 @@
     return result;
   });
 
+  /** Noms normalisés de tout l'inventaire de l'équipe (source du filtre Inventorié). */
+  const inventoriedKeys = $derived(
+    new Set(
+      materielStore
+        .getMaterielsByOwner(teamId)
+        .map((m) => normalizeMaterielName(m.name)),
+    ),
+  );
+
   const availableLocations = $derived.by(() => {
     const locations = new Set<string>();
     for (const m of materielStore.getMaterielsByOwner(teamId)) {
@@ -131,13 +135,18 @@
   const catalogByType = $derived.by(() => {
     const map = new Map<CatalogType, CatalogItem[]>();
     const q = searchQuery.trim();
-    const items =
+    const searched =
       q.length > 0
         ? searchMaterielCatalog(q, catalog, {
             context: "inventory",
             limit: 0,
           }).map((hit) => hit.item)
         : catalog;
+    const items = inventoriedOnly
+      ? searched.filter((item) =>
+          inventoriedKeys.has(normalizeMaterielName(item.name)),
+        )
+      : searched;
     for (const item of items) {
       const list = map.get(item.type) || [];
       list.push(item);
@@ -145,6 +154,31 @@
     }
     return map;
   });
+
+  /** Recherche ou filtre Inventorié : tous les groupes catalogue sont dépliés. */
+  const catalogForcedOpen = $derived(
+    searchQuery.trim().length > 0 || inventoriedOnly,
+  );
+
+  /**
+   * Une ligne custom est inventoriée si son nom — ou le nom catalogue de
+   * son rattachement non détaché — désigne un item déjà possédé : créée
+   * sous un nom libre, un renommage peut donc la rendre inventoriée.
+   */
+  function isInventoriedCustomLine(line: CustomLine): boolean {
+    if (inventoriedKeys.has(normalizeMaterielName(line.name))) return true;
+    return (
+      !line.detached &&
+      line.ref !== null &&
+      inventoriedKeys.has(normalizeMaterielName(line.ref.entryName))
+    );
+  }
+
+  const visibleCustomLines = $derived(
+    inventoriedOnly
+      ? customLines.filter((line) => isInventoriedCustomLine(line))
+      : customLines,
+  );
 
   const summary = $derived.by(() => {
     let itemCount = 0;
@@ -360,6 +394,8 @@
     customLines = [];
     searchQuery = "";
     detachConfirmId = null;
+    inventoriedOnly = false;
+    openType = CATALOG_TYPE_GROUPS.find((g) => g.defaultOpen)?.type ?? null;
   });
 
   /**
@@ -474,6 +510,8 @@
     detailsByKey = {};
     detachConfirmId = null;
     detailsExpandedByKey = {};
+    inventoriedOnly = false;
+    openType = null;
     onClose();
   }
 </script>
@@ -506,15 +544,23 @@
           Créer « {searchQuery.trim()} »
         </button>
       {/if}
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <CheckboxBadge
+          checked={inventoriedOnly}
+          label="Inventorié"
+          color="secondary"
+          onchange={() => (inventoriedOnly = !inventoriedOnly)}
+        />
+      </div>
     </div>
 
-    <div class="space-y-2" bind:this={listElement}>
-      {#each customLines as line (line.id)}
+    <div class="space-y-3" bind:this={listElement}>
+      {#each visibleCustomLines as line (line.id)}
         <div
-          class="flex flex-col gap-2 rounded-lg border px-3 py-2 {line.quantity >
+          class="border-line bg-base-100 flex flex-col gap-2 rounded-lg border px-3 py-2 {line.quantity >
           0
-            ? 'border-neutral/30 bg-base-100 ring-neutral/30 ring-2 ring-inset'
-            : 'border-neutral/20 bg-base-100/80'}"
+            ? 'ring-neutral/30 ring-2 ring-inset'
+            : ''}"
           data-line-id={line.id}
         >
           <div
@@ -640,144 +686,128 @@
       {#each CATALOG_TYPE_GROUPS as group (group.type)}
         {@const items = catalogByType.get(group.type) || []}
         {#if items.length > 0}
-          <div class="collapse-arrow bg-base-200 collapse">
-            <input
-              type="checkbox"
-              checked={group.defaultOpen ||
-                searchQuery.trim().length > 0 ||
-                customLines.length > 0}
-            />
-            <div
-              class="collapse-title flex items-center gap-2 text-sm font-semibold"
-            >
-              {#if group.icon === "Soup"}
-                <Soup class="size-4" />
-              {:else if group.icon === "Zap"}
-                <Zap class="size-4" />
-              {:else if group.icon === "Flame"}
-                <Flame class="size-4" />
-              {:else}
-                <Package class="size-4" />
-              {/if}
-              {group.label}
-              <span class="badge badge-ghost badge-sm">{items.length}</span>
-            </div>
-            <div class="collapse-content">
-              <div class="space-y-1 pt-1">
-                {#each items as item (item.name)}
-                  {@const isCreation =
-                    !existingByCatalogName[item.name] &&
-                    (quantities[item.name] ?? 0) > 0}
-                  {@const detailKey = `catalog:${item.slug}`}
-                  {#if isCreation}
-                    <CatalogItemRow
-                      name={item.name}
-                      quantity={quantities[item.name] || 0}
-                      existingQuantity={existingByCatalogName[item.name]
-                        ?.quantity || 0}
-                      existingLabel="déjà possédé"
-                      onchange={(qty) => setQuantity(item.name, qty)}
-                    >
-                      {#snippet details()}
-                        <div class="flex flex-col gap-2">
-                          <button
-                            type="button"
-                            class="btn btn-ghost btn-xs gap-1 self-start sm:hidden"
-                            aria-expanded={detailsExpandedByKey[detailKey] ??
-                              false}
-                            aria-controls={`catalog-details-${item.slug}`}
-                            onclick={() =>
-                              (detailsExpandedByKey[detailKey] = !(
-                                detailsExpandedByKey[detailKey] ?? false
-                              ))}
+          <MaterielTypeGroup
+            type={group.type}
+            label={group.label}
+            count={items.length}
+            collapsible
+            desktopCollapsible
+            forcedOpen={catalogForcedOpen}
+            bind:openType
+          >
+            {#each items as item (item.name)}
+              {@const isCreation =
+                !existingByCatalogName[item.name] &&
+                (quantities[item.name] ?? 0) > 0}
+              {@const detailKey = `catalog:${item.slug}`}
+              {#if isCreation}
+                <CatalogItemRow
+                  name={item.name}
+                  quantity={quantities[item.name] || 0}
+                  existingQuantity={existingByCatalogName[item.name]
+                    ?.quantity || 0}
+                  existingLabel="déjà possédé"
+                  onchange={(qty) => setQuantity(item.name, qty)}
+                >
+                  {#snippet details()}
+                    <div class="flex flex-col gap-2">
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-xs gap-1 self-start sm:hidden"
+                        aria-expanded={detailsExpandedByKey[detailKey] ?? false}
+                        aria-controls={`catalog-details-${item.slug}`}
+                        onclick={() =>
+                          (detailsExpandedByKey[detailKey] = !(
+                            detailsExpandedByKey[detailKey] ?? false
+                          ))}
+                      >
+                        Plus d’options
+                        <ChevronDown
+                          class="size-3 transition-transform {detailsExpandedByKey[
+                            detailKey
+                          ]
+                            ? 'rotate-180'
+                            : ''}"
+                        />
+                      </button>
+                      <div
+                        id={`catalog-details-${item.slug}`}
+                        class="flex flex-col gap-2 sm:flex-row sm:gap-4 {detailsExpandedByKey[
+                          detailKey
+                        ]
+                          ? ''
+                          : 'max-sm:hidden'}"
+                      >
+                        <label class="flex flex-1 flex-col gap-1">
+                          <span class="label text-xs"
+                            >Description (optionnel)</span
                           >
-                            Plus d’options
-                            <ChevronDown
-                              class="size-3 transition-transform {detailsExpandedByKey[
-                                detailKey
-                              ]
-                                ? 'rotate-180'
-                                : ''}"
-                            />
-                          </button>
-                          <div
-                            id={`catalog-details-${item.slug}`}
-                            class="flex flex-col gap-2 sm:flex-row sm:gap-4 {detailsExpandedByKey[
-                              detailKey
-                            ]
-                              ? ''
-                              : 'max-sm:hidden'}"
-                          >
-                            <label class="flex flex-1 flex-col gap-1">
-                              <span class="label text-xs"
-                                >Description (optionnel)</span
-                              >
-                              <input
-                                type="text"
-                                class="input w-full"
-                                maxlength="100"
-                                placeholder="Décrivez le matériel..."
-                                value={detailsByKey[detailKey]?.description ??
-                                  ""}
-                                oninput={(e) =>
-                                  setDetail(
-                                    detailKey,
-                                    "description",
-                                    e.currentTarget.value,
-                                  )}
-                              />
-                            </label>
-                            <div class="flex flex-1 flex-col gap-1">
-                              <span class="label text-xs">Lieux</span>
-                              <label class="input w-full">
-                                <MapPin class="size-4 opacity-50" />
-                                <input
-                                  type="text"
-                                  placeholder="Où c'est stocké"
-                                  maxlength="50"
-                                  value={detailsByKey[detailKey]?.location ??
-                                    ""}
-                                  oninput={(e) =>
-                                    setDetail(
-                                      detailKey,
-                                      "location",
-                                      e.currentTarget.value,
-                                    )}
-                                />
-                              </label>
-                              <Suggestions
-                                suggestions={locationSuggestions(
-                                  detailsByKey[detailKey]?.location ?? "",
+                          <input
+                            type="text"
+                            class="input w-full"
+                            maxlength="100"
+                            placeholder="Décrivez le matériel..."
+                            value={detailsByKey[detailKey]?.description ?? ""}
+                            oninput={(e) =>
+                              setDetail(
+                                detailKey,
+                                "description",
+                                e.currentTarget.value,
+                              )}
+                          />
+                        </label>
+                        <div class="flex flex-1 flex-col gap-1">
+                          <span class="label text-xs">Lieux</span>
+                          <label class="input w-full">
+                            <MapPin class="size-4 opacity-50" />
+                            <input
+                              type="text"
+                              placeholder="Où c'est stocké"
+                              maxlength="50"
+                              value={detailsByKey[detailKey]?.location ?? ""}
+                              oninput={(e) =>
+                                setDetail(
+                                  detailKey,
+                                  "location",
+                                  e.currentTarget.value,
                                 )}
-                                onSuggestionClick={(s) =>
-                                  setDetail(detailKey, "location", s.label)}
-                                buttonSize="btn-xs"
-                              />
-                            </div>
-                          </div>
+                            />
+                          </label>
+                          <Suggestions
+                            suggestions={locationSuggestions(
+                              detailsByKey[detailKey]?.location ?? "",
+                            )}
+                            onSuggestionClick={(s) =>
+                              setDetail(detailKey, "location", s.label)}
+                            buttonSize="btn-xs"
+                          />
                         </div>
-                      {/snippet}
-                    </CatalogItemRow>
-                  {:else}
-                    <CatalogItemRow
-                      name={item.name}
-                      quantity={quantities[item.name] || 0}
-                      existingQuantity={existingByCatalogName[item.name]
-                        ?.quantity || 0}
-                      existingLabel="déjà possédé"
-                      onchange={(qty) => setQuantity(item.name, qty)}
-                    />
-                  {/if}
-                {/each}
-              </div>
-            </div>
-          </div>
+                      </div>
+                    </div>
+                  {/snippet}
+                </CatalogItemRow>
+              {:else}
+                <CatalogItemRow
+                  name={item.name}
+                  quantity={quantities[item.name] || 0}
+                  existingQuantity={existingByCatalogName[item.name]
+                    ?.quantity || 0}
+                  existingLabel="déjà possédé"
+                  onchange={(qty) => setQuantity(item.name, qty)}
+                />
+              {/if}
+            {/each}
+          </MaterielTypeGroup>
         {/if}
       {/each}
 
-      {#if catalogByType.size === 0 && customLines.length === 0}
+      {#if catalogByType.size === 0 && visibleCustomLines.length === 0}
         <div class="text-base-content/60 py-8 text-center">
-          Aucun résultat pour "{searchQuery}"
+          {searchQuery.trim().length > 0
+            ? `Aucun résultat pour "${searchQuery}"`
+            : inventoriedOnly
+              ? "Aucun matériel inventorié"
+              : "Aucun résultat"}
         </div>
       {/if}
     </div>

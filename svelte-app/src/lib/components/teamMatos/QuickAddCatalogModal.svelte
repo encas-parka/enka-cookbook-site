@@ -819,7 +819,7 @@
 <ConfirmModal
   isOpen={detachConfirmId !== null}
   title="Retirer le rattachement au catalogue ?"
-  message={"Ce rattachement aide à catégorisé le matériel. Ne le retirez que s'il n'a pas de rapport avec votre matériel."}
+  message={"Ce rattachement aide à catégoriser le matériel. Ne le retirez que s'il n'a pas de rapport avec votre matériel."}
   confirmLabel="Retirer le rattachement"
   onConfirm={confirmDetach}
   onCancel={() => (detachConfirmId = null)}

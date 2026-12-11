@@ -3,10 +3,12 @@
  * (`pocketbase/pb_hooks/lib/event-loan-reduce.js`), chargée par le handler
  * `event-loan-reduce.pb.js`. Le test importe le module réel : pas de copie.
  *
- * Couvre la validation décroissante (hausse, inconnu, non-entier), le
- * prédicat participant (réplique de la règle `event_materiel` du snapshot),
- * la phase éditable minimale (miroir de `canEditItems`), la transformation
- * des items (retrait à 0, liste vidée conservée) et le plan de projections.
+ * Couvre la validation décroissante (hausse, inconnu, non-entier, doublon
+ * stocké), le prédicat participant (réplique de la règle `event_materiel`
+ * vivante `?~`), le jour client borné ±1, la phase éditable minimale
+ * (miroir de `canEditItems`, statut vide inclus), la transformation des
+ * items (retrait à 0, liste vidée conservée), le plan de projections
+ * (header partiel conservé) et la collecte paginée.
  */
 
 import { describe, it, expect } from "vitest";
@@ -58,8 +60,14 @@ interface ReduceModule {
   ) => {
     deleteIds: string[];
     updates: Array<{ id: string; quantity: number }>;
-    detachIds: string[];
   };
+  isValidDay: (value: unknown) => boolean;
+  resolveClientToday: (clientToday: unknown, serverToday: string) => string;
+  collectPaged: (
+    fetchPage: (offset: number, limit: number) => unknown[],
+    pageSize?: number,
+  ) => unknown[];
+  PAGE_SIZE: number;
   randomEntryId: (random: () => number) => string;
 }
 
@@ -137,6 +145,20 @@ describe("validateReduction — décroissance seule", () => {
     }
   });
 
+  it("doublon de materiel dans les materiels STOCKÉS : refus explicite (pas « le dernier gagne »)", () => {
+    const incoherent = [
+      { materielId: "mat-a", quantity: 5 },
+      { materielId: "mat-a", quantity: 2 },
+    ];
+    expect(
+      mod.validateReduction([{ materielId: "mat-a", quantity: 1 }], incoherent),
+    ).toEqual({
+      ok: false,
+      code: "materiel_doublon",
+      message: mod.MESSAGES.pretIncoherent,
+    });
+  });
+
   it("doublon de materiel dans le payload : refus", () => {
     expect(
       mod.validateReduction(
@@ -180,7 +202,7 @@ describe("applyReduction — transformation, prêt vidé conservé", () => {
   });
 });
 
-describe("isEventParticipant — prédicat event_materiel du snapshot", () => {
+describe("isEventParticipant — prédicat event_materiel vivant (?~ any-element)", () => {
   const base = {
     userId: "user-1",
     createdBy: "creator",
@@ -239,6 +261,26 @@ describe("isLoanEditableForReduction — phase éditable minimale", () => {
     ).toBe(true);
   });
 
+  it("statut vide : éditable comme asked (phase asked côté loan-lifecycle), même à dates passées", () => {
+    expect(
+      mod.isLoanEditableForReduction(
+        loan({
+          status: "",
+          startDate: "2026-12-01",
+          endDate: "2026-12-02",
+        }),
+        TODAY,
+      ),
+    ).toBe(true);
+    // …mais un retour posé sort toujours du flux.
+    expect(
+      mod.isLoanEditableForReduction(
+        loan({ status: "", returnedAt: "2026-12-10 09:00:00.000Z" }),
+        TODAY,
+      ),
+    ).toBe(false);
+  });
+
   it("accepted à venir : éditable ; jour de début non échu : éditable", () => {
     expect(mod.isLoanEditableForReduction(loan(), TODAY)).toBe(true);
     expect(
@@ -291,6 +333,112 @@ describe("isLoanEditableForReduction — phase éditable minimale", () => {
         TODAY,
       ),
     ).toBe(false);
+  });
+});
+
+describe("resolveClientToday — jour local client borné à ±1 jour du jour UTC serveur", () => {
+  const SERVER = "2026-12-11";
+
+  it("absent, invalide ou non-chaîne : repli sur le jour UTC serveur", () => {
+    for (const bad of [
+      undefined,
+      null,
+      "",
+      "11/12/2026",
+      "2026-13-01",
+      "2026-02-30",
+      20261211,
+    ]) {
+      expect(mod.resolveClientToday(bad, SERVER)).toBe(SERVER);
+    }
+    expect(mod.isValidDay("2026-02-29")).toBe(false); // 2026 non bissextile
+    expect(mod.isValidDay("2024-02-29")).toBe(true);
+  });
+
+  it("dans la fenêtre ±1 jour : le jour client est accepté tel quel", () => {
+    expect(mod.resolveClientToday("2026-12-11", SERVER)).toBe("2026-12-11");
+    expect(mod.resolveClientToday("2026-12-10", SERVER)).toBe("2026-12-10");
+    expect(mod.resolveClientToday("2026-12-12", SERVER)).toBe("2026-12-12");
+  });
+
+  it("à ±2 jours ou plus : ramené au jour UTC serveur (un mensonge ne gagne qu'un jour de bord)", () => {
+    expect(mod.resolveClientToday("2026-12-09", SERVER)).toBe(SERVER);
+    expect(mod.resolveClientToday("2026-12-13", SERVER)).toBe(SERVER);
+    expect(mod.resolveClientToday("2020-01-01", SERVER)).toBe(SERVER);
+  });
+
+  it("bord de minuit, client en retard (UTC−) : le prêt figé côté UI locale l'est aussi côté serveur", () => {
+    // Serveur UTC déjà le 11, client local encore le 10 : un prêt accepté
+    // démarré le 10 est éditable le jour de début NON échu — avec le seul
+    // jour UTC serveur il serait refusé (start < today) alors que l'UI
+    // locale l'affiche encore éditable.
+    const loan = {
+      status: "accepted",
+      startDate: "2026-12-10",
+      endDate: "2026-12-20",
+      returnedAt: "",
+    };
+    const resolved = mod.resolveClientToday("2026-12-10", SERVER);
+    expect(mod.isLoanEditableForReduction(loan, resolved)).toBe(true);
+    expect(mod.isLoanEditableForReduction(loan, SERVER)).toBe(false);
+  });
+
+  it("bord de minuit, client en avance (UTC+) : le prêt déjà échu côté UI locale l'est aussi côté serveur", () => {
+    // Client local déjà le 12 : prêt démarré le 11 avec promesse au 11 —
+    // échu pour le client, encore éditable au seul jour UTC serveur.
+    const loan = {
+      status: "accepted",
+      startDate: "2026-12-11",
+      endDate: "2026-12-11",
+      returnedAt: "",
+    };
+    const resolved = mod.resolveClientToday("2026-12-12", SERVER);
+    expect(mod.isLoanEditableForReduction(loan, resolved)).toBe(false);
+    expect(mod.isLoanEditableForReduction(loan, SERVER)).toBe(true);
+  });
+});
+
+describe("collectPaged — lecture complète par batches avec offset", () => {
+  it("multi-pages : concatène toutes les pages et s'arrête à la page incomplète", () => {
+    const all = ["a", "b", "c", "d", "e"];
+    const calls: Array<[number, number]> = [];
+    const rows = mod.collectPaged((offset, limit) => {
+      calls.push([offset, limit]);
+      return all.slice(offset, offset + limit);
+    }, 2);
+    expect(rows).toEqual(all);
+    expect(calls).toEqual([
+      [0, 2],
+      [2, 2],
+      [4, 2],
+    ]);
+  });
+
+  it("total multiple exact de la page : une dernière page vide termine", () => {
+    const all = [1, 2, 3, 4];
+    const calls: Array<[number, number]> = [];
+    const rows = mod.collectPaged((offset, limit) => {
+      calls.push([offset, limit]);
+      return all.slice(offset, offset + limit);
+    }, 2);
+    expect(rows).toEqual(all);
+    expect(calls).toEqual([
+      [0, 2],
+      [2, 2],
+      [4, 2],
+    ]);
+  });
+
+  it("aucune ligne : un seul appel, tableau vide ; PAGE_SIZE vaut 999 par défaut", () => {
+    const calls: number[] = [];
+    expect(
+      mod.collectPaged((offset) => {
+        calls.push(offset);
+        return [];
+      }),
+    ).toEqual([]);
+    expect(calls).toEqual([0]);
+    expect(mod.PAGE_SIZE).toBe(999);
   });
 });
 
@@ -351,7 +499,6 @@ describe("planProjectionUpdates — allocations et headers", () => {
       expect.arrayContaining(["alloc-a", "header-auto"]),
     );
     expect(plan.updates).toEqual([]);
-    expect(plan.detachIds).toEqual([]);
   });
 
   it("cible partielle : allocation mise à jour, header auto conservé tel quel", () => {
@@ -360,18 +507,16 @@ describe("planProjectionUpdates — allocations et headers", () => {
     ]);
     expect(plan.updates).toEqual([{ id: "alloc-a", quantity: 2 }]);
     expect(plan.deleteIds).toEqual([]);
-    expect(plan.detachIds).toEqual([]);
   });
 
-  it("header manuel : l'allocation part, le header reste (ni delete ni detach)", () => {
+  it("header manuel : l'allocation part, le header reste intact", () => {
     const plan = mod.planProjectionUpdates(rows, "loan-1", [
       { materielId: "mat-b", quantity: 0 },
     ]);
-    expect(plan.deleteIds).toEqual(["alloc-b"]);
-    expect(plan.detachIds).toEqual([]);
+    expect(plan).toEqual({ deleteIds: ["alloc-b"], updates: [] });
   });
 
-  it("header auto encore référencé par un autre apport : détaché, pas supprimé", () => {
+  it("header auto encore référencé par un apport manuel : CONSERVÉ tel quel — loanId inchangé, ni supprimé ni détaché", () => {
     const withManual = [
       ...rows,
       {
@@ -385,8 +530,26 @@ describe("planProjectionUpdates — allocations et headers", () => {
     const plan = mod.planProjectionUpdates(withManual, "loan-1", [
       { materielId: "mat-a", quantity: 0 },
     ]);
-    expect(plan.deleteIds).toEqual(["alloc-a"]);
-    expect(plan.detachIds).toEqual(["header-auto"]);
+    // Le plan ne contient aucune écriture sur header-auto : le handler ne
+    // le supprime pas et ne vide pas son loanId — il survit tel quel.
+    expect(plan).toEqual({ deleteIds: ["alloc-a"], updates: [] });
+  });
+
+  it("header auto encore référencé par une AUTRE allocation du même prêt : conservé tel quel", () => {
+    const withSibling = [
+      ...rows,
+      {
+        id: "alloc-bis",
+        loanId: "loan-1",
+        groupId: "header-auto",
+        sourceMaterielId: "mat-b",
+        quantity: 4,
+      },
+    ];
+    const plan = mod.planProjectionUpdates(withSibling, "loan-1", [
+      { materielId: "mat-a", quantity: 0 },
+    ]);
+    expect(plan).toEqual({ deleteIds: ["alloc-a"], updates: [] });
   });
 
   it("randomEntryId : 15 caractères [a-z0-9], déterministe sous random stubbé", () => {

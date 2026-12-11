@@ -92,6 +92,7 @@ import {
   pressEscape,
 } from "$lib/test/__tests__/modal-harness";
 import { bindableProps } from "$lib/test/bindable-props.svelte";
+import { todayInputDate } from "$lib/utils/date-helpers";
 
 const MATERIEL_NAME = "Gastro 1/1 (10cm)";
 const USER_ID = "testuser12345678";
@@ -1151,6 +1152,8 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
         eventId: TEST_EVENT_ID,
         loanId: FOREIGN_LOAN_ID,
         items: [{ materielId: TEST_MATERIEL_ID, quantity: 0 }],
+        // Le service joint le jour local courant (phase éditable côté route).
+        clientToday: todayInputDate(),
       });
       // Effet serveur simulé : la route supprime l'allocation étrangère
       // (delete + événement realtime, comme le vrai serveur après commit).

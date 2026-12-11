@@ -90,10 +90,16 @@ Deux traces cohabitent sur `materiel_loan` (migration `1796910800`, hook
   `accepted` quand l'écriture ne porte que l'acceptation, sinon `amended`.
   Les transitions terminales n'y entrent pas : la clôture est portée par le
   tampon. Le client propose (`MaterielStore` : `stageLoanUpdate` en lot,
-  branche mono de `updateLoan`), le serveur reconstruit chaque entrée
-  nouvelle depuis la session — aucune attribution fabriquée ne persiste, et
-  la fusion par `entryId` protège des entrées concurrentes (merge client en
-  voie mono, fusion serveur en voie lot).
+  branche mono de `updateLoan`) — `entryId` et `action` à titre indicatif :
+  le serveur **dérive** l'action de la transition constatée (stocké vs
+  soumis, hors `modifications`) et reconstruit l'entrée depuis la session,
+  au plus une par requête, aucune sans changement métier, rejeu dédoublonné
+  par `entryId`. Garantie honnête : append-only **et atomique sous
+  concurrence** (lecture-fusion-écriture dans la transaction du hook) pour
+  les clients `users` via l'API — prouvé par la sonde versionnée
+  `scripts_dev/probe-materiel-loan-trace-race.ts`. Le save interne (la route
+  de réduction pose elle-même `event_reduced`) et le superuser restent hors
+  hook de requête : aucune trace forcée n'y est garantie.
 
 **Prêt vidé, modifiable conservé.** Vider la liste de matériels retire la
 projection `event_materiel` mais ne supprime ni ne clôture le prêt : il

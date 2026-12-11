@@ -9,12 +9,22 @@
  * sont sérialisés puis rejoués isolément).
  *
  * Garanties, quel que soit le client :
- *   - le journal final est le tableau STOCKÉ (relu frais sous `e.app` avant
- *     le save) plus les seules entrées nouvelles présentées, reconstruites :
+ *   - lecture-fusion-écriture ATOMIQUES : le corps du hook tourne dans la
+ *     transaction du framework (`e.app.runInTransaction`, app
+ *     transactionnelle assignée à `e.app` avant la relecture du stocké,
+ *     `e.next()` dedans) — deux PATCH concurrents ne peuvent plus lire le
+ *     même journal et s'écraser mutuellement ;
+ *   - le journal final est le tableau STOCKÉ (relu frais dans la
+ *     transaction) plus AU PLUS UNE entrée nouvelle présentée, reconstruite :
  *     `actorId`/`actorName` depuis la session (`e.auth` : nom du compte,
- *     jamais l'email stocké), `at` = maintenant serveur. Suppression,
- *     réordonnancement ou réécriture d'entrées existantes sont ignorés par
- *     la fusion — aucune attribution fabriquée ne passe ;
+ *     jamais l'email stocké), `at` = maintenant serveur, `action` DÉRIVÉE
+ *     de la transition stocké → soumis hors `modifications` (seul le
+ *     passage à `accepted` vaut `accepted`, tout autre changement métier
+ *     vaut `amended`, aucun changement → aucune entrée, même soumise).
+ *     L'`entryId` de la première entrée nouvelle valide est conservé
+ *     (clé d'idempotence du rejeu). Suppression, réordonnancement ou
+ *     réécriture d'entrées existantes sont ignorés par la fusion — aucune
+ *     attribution fabriquée ne passe ;
  *   - transition vers un statut terminal (`completed`/`canceled`/`refused`,
  *     plus les terminaux historiques `returned`/`archived` qu'aucun écrivain
  *     actuel ne pose) depuis un non-terminal : le tampon est posé par le
@@ -57,20 +67,6 @@ onRecordUpdateRequest(function (e) {
 
   var record = e.record;
 
-  // Record stocké frais : relu sous l'app transactionnelle de la requête,
-  // avant le save — jamais `record.original()` seul, qui ne voit pas un
-  // éventuel update concurrent déjà committé dans le même lot.
-  var stored = null;
-  try {
-    stored = e.app.findRecordById("materiel_loan", record.id);
-  } catch (err) {
-    stored = null;
-  }
-  if (!stored) {
-    e.next();
-    return;
-  }
-
   var nowIso = new Date().toISOString();
   var actor = {
     id: e.auth.id,
@@ -78,31 +74,72 @@ onRecordUpdateRequest(function (e) {
     name: e.auth.getString("name") || "",
   };
 
-  var merged = trace.mergeModifications(
-    jsonField.readJsonArrayField(stored, "modifications"),
-    jsonField.readJsonArrayField(record, "modifications"),
-    actor,
-    nowIso,
-  );
-  record.set("modifications", JSON.stringify(merged));
+  // Snapshot métier d'un record pour la dérivation d'action : `getString`
+  // partout, `materiels` déjà parsé (lib/json-field) — `modifications`
+  // n'en fait pas partie, par construction.
+  var snapshotLoan = function (loanRecord) {
+    var snapshot = {};
+    var fields = trace.BUSINESS_FIELDS;
+    for (var f = 0; f < fields.length; f++) {
+      var field = fields[f];
+      snapshot[field] =
+        field === "materiels"
+          ? jsonField.readJsonArrayField(loanRecord, field)
+          : loanRecord.getString(field);
+    }
+    return snapshot;
+  };
 
-  var decision = trace.decideLoanClosure({
-    storedStatus: stored.getString("status"),
-    requestedStatus: record.getString("status"),
+  // Lecture-fusion-écriture atomiques : le stocké est relu APRÈS
+  // l'ouverture de la transaction et `e.next()` (le save) reste dedans —
+  // un PATCH concurrent attend le commit avant de relire le journal, plus
+  // aucune entrée perdue par écrasement. Jamais `record.original()` seul,
+  // qui ne voit pas un éventuel update concurrent déjà committé.
+  e.app.runInTransaction(function (txApp) {
+    e.app = txApp;
+
+    var stored = null;
+    try {
+      stored = txApp.findRecordById("materiel_loan", record.id);
+    } catch (err) {
+      stored = null;
+    }
+    if (!stored) {
+      e.next();
+      return;
+    }
+
+    var derivedAction = trace.deriveModificationAction(
+      snapshotLoan(stored),
+      snapshotLoan(record),
+    );
+    var merged = trace.mergeModifications(
+      jsonField.readJsonArrayField(stored, "modifications"),
+      jsonField.readJsonArrayField(record, "modifications"),
+      actor,
+      nowIso,
+      derivedAction,
+    );
+    record.set("modifications", JSON.stringify(merged));
+
+    var decision = trace.decideLoanClosure({
+      storedStatus: stored.getString("status"),
+      requestedStatus: record.getString("status"),
+    });
+    if (decision === "stamp") {
+      record.set("completedAt", nowIso);
+      record.set("completedById", actor.id);
+      record.set("completedByName", actor.name);
+    } else if (decision === "keep") {
+      record.set("completedAt", stored.getString("completedAt"));
+      record.set("completedById", stored.getString("completedById"));
+      record.set("completedByName", stored.getString("completedByName"));
+    } else {
+      record.set("completedAt", "");
+      record.set("completedById", "");
+      record.set("completedByName", "");
+    }
+
+    e.next();
   });
-  if (decision === "stamp") {
-    record.set("completedAt", nowIso);
-    record.set("completedById", actor.id);
-    record.set("completedByName", actor.name);
-  } else if (decision === "keep") {
-    record.set("completedAt", stored.getString("completedAt"));
-    record.set("completedById", stored.getString("completedById"));
-    record.set("completedByName", stored.getString("completedByName"));
-  } else {
-    record.set("completedAt", "");
-    record.set("completedById", "");
-    record.set("completedByName", "");
-  }
-
-  e.next();
 }, "materiel_loan");

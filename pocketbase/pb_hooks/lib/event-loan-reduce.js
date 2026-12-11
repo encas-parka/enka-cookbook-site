@@ -8,20 +8,32 @@
  *     quantité cible entière ≥ 0, materiel présent dans le prêt, jamais de
  *     hausse (égalité = no-op accepté, rejeu idempotent) ;
  *   - `isEventParticipant` : réplique exacte du prédicat d'écriture de
- *     `event_materiel` (snapshot `1796832300`) — membre d'une team liée à
- *     l'événement (`event.teams.members`), `guestUsers`, ou créateur de
- *     l'événement ;
+ *     `event_materiel` — membre d'une team liée à l'événement
+ *     (`event.teams.members ?~` any-element, règle vivante depuis la
+ *     migration `1796897051` ; le `~` du snapshot était un match-all sur
+ *     la traversée multi), `guestUsers`, ou créateur de l'événement ;
+ *   - `resolveClientToday` : le jour LOCAL du client (`clientToday`
+ *     `YYYY-MM-DD` du payload) n'est accepté que dans la fenêtre ±1 jour
+ *     du jour UTC serveur (borne de confiance : un mensonge ne gagne qu'un
+ *     jour de bord) ; absent, invalide ou hors fenêtre → jour UTC serveur.
+ *     La phase éditable se calcule sur ce jour résolu ;
  *   - `isLoanEditableForReduction` : réplique minimale des conditions
  *     `canEditItems` de `loan-lifecycle.ts` pour les champs du record
- *     (`status`, `startDate`, `endDate`, `returnedAt`) — demandé ou accepté
- *     avant/après le jour de début selon la phase, jamais un terminal ;
+ *     (`status`, `startDate`, `endDate`, `returnedAt`) — demandé, statut
+ *     vide (phase `asked` côté client), ou accepté avant/après le jour de
+ *     début selon la phase, jamais un terminal ;
  *   - `applyReduction` : items mis à jour, retirés à 0, liste possiblement
  *     vide CONSERVÉE (statut inchangé — un prêt vidé reste modifiable) ;
  *   - `planProjectionUpdates` : plan des lignes `event_materiel` du prêt —
  *     allocation supprimée à 0 / quantité cible sinon, header auto-créé
- *     (loanId du prêt) supprimé s'il ne reste aucun apport, détaché
- *     (`loanId` vidé) s'il reste des apports, header manuel intouché
- *     (réplique des règles de `stageLoanRemoval` côté client).
+ *     (loanId du prêt) supprimé seulement s'il ne reste plus AUCUNE
+ *     allocation le référençant, conservé tel quel (loanId inchangé) sinon,
+ *     header manuel intouché (sémantique partielle de
+ *     `stageLoanProjection` côté client — pas le détachement de
+ *     `stageLoanRemoval`, qui vise le retrait complet du prêt) ;
+ *   - `collectPaged` : lecture paginée par batches avec offset des lignes
+ *     de l'événement (patron `account-deletion-facts`), pour ne jamais
+ *     tronquer au-delà d'une page de 999.
  *
  * Chargé par `require(__hooks + "/lib/event-loan-reduce.js")` DANS le
  * handler : les handlers JSVM sont sérialisés puis rejoués isolément.
@@ -35,7 +47,10 @@ var MESSAGES = {
   materielInconnu: "Ce matériel ne fait pas partie de ce prêt.",
   hausseInterdite: "Réduction seule : la quantité ne peut pas augmenter.",
   pretNonModifiable: "Ce prêt n'est plus modifiable depuis l'événement.",
+  pretIncoherent: "Ce prêt est incohérent : matériel en double.",
 };
+
+var PAGE_SIZE = 999;
 
 var TERMINAL_STATUSES = [
   "completed",
@@ -106,7 +121,22 @@ function validateReduction(items, loanItems) {
   var loanItem;
   for (i = 0; i < loanItems.length; i++) {
     loanItem = loanItems[i];
-    if (loanItem && typeof loanItem.materielId === "string") {
+    if (
+      loanItem &&
+      typeof loanItem.materielId === "string" &&
+      loanItem.materielId
+    ) {
+      // Doublon dans les `materiels` STOCKÉS : refus explicite plutôt que
+      // « le dernier gagne » en silence — le prêt est incohérent.
+      if (
+        Object.prototype.hasOwnProperty.call(currentById, loanItem.materielId)
+      ) {
+        return {
+          ok: false,
+          code: "materiel_doublon",
+          message: MESSAGES.pretIncoherent,
+        };
+      }
       currentById[loanItem.materielId] = loanItem.quantity;
     }
   }
@@ -186,8 +216,13 @@ function applyReduction(loanItems, targets) {
 
 /**
  * Prédicat participant — réplique exacte de la règle d'écriture
- * `event_materiel` du snapshot : `eventId.teams.members ~ auth ||
- * eventId.guestUsers ~ auth || eventId.createdBy = auth`.
+ * `event_materiel` VIVANTE : `eventId.teams.members ?~ auth ||
+ * eventId.guestUsers ~ auth || eventId.createdBy = auth`. Sur la traversée
+ * multi `eventId.teams.members`, `?~` (any-element, migration
+ * `1796897051`) dit « membre d'AU MOINS une team liée » — le `~` du
+ * snapshot y était un match-all qui masquait l'événement aux membres
+ * d'une seule équipe. Le `~` direct sur `guestUsers` reste un LIKE,
+ * inchangé par cette migration.
  *
  * @param {{userId: string, createdBy: string, guestUsers: string[],
  *   teamsMembers: string[][]}} facts `teamsMembers` = un tableau de membres
@@ -226,9 +261,98 @@ function dayOf(value) {
 }
 
 /**
+ * Jour `YYYY-MM-DD` calendairement valide (mois/jour réels, `2026-02-30`
+ * refusé) — jamais de `Date.parse` laxiste sur la confiance client.
+ *
+ * @param {*} value
+ * @returns {boolean}
+ */
+function isValidDay(value) {
+  if (typeof value !== "string") return false;
+  var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  var year = Number(match[1]);
+  var month = Number(match[2]);
+  var day = Number(match[3]);
+  var parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+}
+
+/**
+ * @param {string} day `YYYY-MM-DD` valide
+ * @returns {number} numéro de jour absolu (différences en jours entiers)
+ */
+function dayNumber(day) {
+  var parts = day.split("-");
+  return (
+    Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])) /
+    86400000
+  );
+}
+
+/**
+ * Jour de référence de la phase éditable. Le client envoie son jour LOCAL
+ * (`clientToday`) parce que les dates du prêt sont des jours calendaires
+ * locaux côté client (`todayInputDate`) alors que le serveur ne connaît
+ * que son jour UTC — sans cela, 1-2 h autour de minuit laissent réductible
+ * un prêt déjà figé côté UI. Borne de confiance : le jour client n'est
+ * accepté que dans la fenêtre ±1 jour du jour UTC serveur (un mensonge ne
+ * gagne qu'un jour de bord) ; absent, invalide ou hors fenêtre → jour UTC
+ * serveur (repli, pas un rejet de la requête).
+ *
+ * @param {*} clientToday jour local déclaré par le client (`YYYY-MM-DD`)
+ * @param {string} serverToday jour UTC serveur (`YYYY-MM-DD`)
+ * @returns {string} le jour résolu, toujours `serverToday` si la confiance échoue
+ */
+function resolveClientToday(clientToday, serverToday) {
+  if (!isValidDay(serverToday)) return serverToday || "";
+  if (!isValidDay(clientToday)) return serverToday;
+  var diff = dayNumber(clientToday) - dayNumber(serverToday);
+  if (diff < 0) diff = -diff;
+  return diff <= 1 ? clientToday : serverToday;
+}
+
+/**
+ * Lecture paginée complète par batches avec offset : appelle
+ * `fetchPage(offset, limit)` jusqu'à une page incomplète (ou vide) et
+ * concatène. Patron `lib/account-deletion-facts.js` — sans lui, au-delà
+ * de la première page la réduction écrirait une projection partielle en
+ * silence.
+ *
+ * @param {function(number, number): Array} fetchPage page à lire
+ * @param {number} [pageSize] taille de page (défaut `PAGE_SIZE`)
+ * @returns {Array}
+ */
+function collectPaged(fetchPage, pageSize) {
+  var size =
+    typeof pageSize === "number" &&
+    isFinite(pageSize) &&
+    Math.floor(pageSize) === pageSize &&
+    pageSize > 0
+      ? pageSize
+      : PAGE_SIZE;
+  var rows = [];
+  var offset = 0;
+  for (;;) {
+    var page = fetchPage(offset, size);
+    if (!page || !page.length) break;
+    for (var i = 0; i < page.length; i++) rows.push(page[i]);
+    if (page.length < size) break;
+    offset += size;
+  }
+  return rows;
+}
+
+/**
  * Phase éditable pour une réduction, réplique minimale de `canEditItems`
  * (`loan-lifecycle.ts`) sur les seuls champs du record :
- *   - `asked` : éditable (phase en attente) ;
+ *   - `asked` — et statut VIDE, que `getLoanPhase` classe aussi en phase
+ *     `asked` (seuls `accepted` et les terminaux sortent du flux `asked`) :
+ *     éditable ;
  *   - `accepted` sans début : éditable tant que la promesse n'est pas échue ;
  *   - `accepted` à venir (`startDate > today`) : éditable ;
  *   - `accepted` le jour de début (non échu) : éditable ;
@@ -249,7 +373,7 @@ function isLoanEditableForReduction(loan, today) {
   var start = dayOf(loan.startDate);
   var promiseEnd = dayOf(loan.endDate);
 
-  if (status === "asked") return true;
+  if (status === "" || status === "asked") return true;
   if (status !== "accepted") return false;
 
   if (!start) {
@@ -271,12 +395,15 @@ function isLoanEditableForReduction(loan, today) {
  * @param {string} loanId prêt réduit
  * @param {Array<{materielId: string, quantity: number}>} targets
  * @returns {{deleteIds: string[], updates: Array<{id: string,
- *   quantity: number}>, detachIds: string[]}}
+ *   quantity: number}>}}
  *   - allocation du prêt sur un materiel cible : supprimée à 0, quantité
  *     cible sinon ;
- *   - header auto-créé (`loanId` du prêt) d'une allocation touchée : supprimé
- *     s'il ne reste aucun apport le référençant, détaché (`loanId` vidé)
- *     sinon ; header manuel (`loanId` vide) jamais touché.
+ *   - header auto-créé (`loanId` du prêt) d'une allocation supprimée :
+ *     supprimé seulement s'il ne reste plus AUCUNE allocation le
+ *     référençant ; s'il en reste, le header est CONSERVÉ TEL QUEL,
+ *     `loanId` inchangé — sémantique partielle de `stageLoanProjection`
+ *     côté client (le détachement serait celle du retrait complet de
+ *     `stageLoanRemoval`) ; header manuel (`loanId` vide) jamais touché.
  */
 function planProjectionUpdates(rows, loanId, targets) {
   var targetById = {};
@@ -300,7 +427,7 @@ function planProjectionUpdates(rows, loanId, targets) {
     var target = targetById[row.sourceMaterielId];
     if (target === 0) {
       // Seules les suppressions d'allocations peuvent laisser un header
-      // auto-créé vide ou à détacher ; une baisse partielle n'y touche pas.
+      // auto-créé vide ; une baisse partielle n'y touche pas.
       if (row.groupId) affectedHeaderIds[row.groupId] = true;
       deleteIds.push(row.id);
       deleted[row.id] = true;
@@ -309,7 +436,6 @@ function planProjectionUpdates(rows, loanId, targets) {
     }
   }
 
-  var detachIds = [];
   for (i = 0; i < rows.length; i++) {
     var header = rows[i];
     if (header.groupId || header.loanId !== loanId) continue;
@@ -322,11 +448,12 @@ function planProjectionUpdates(rows, loanId, targets) {
         break;
       }
     }
-    if (referenced) detachIds.push(header.id);
-    else deleteIds.push(header.id);
+    // Encore référencé : conservé tel quel (loanId inchangé, aucun
+    // détachement) — seul un header sans aucun apport restant est supprimé.
+    if (!referenced) deleteIds.push(header.id);
   }
 
-  return { deleteIds: deleteIds, updates: updates, detachIds: detachIds };
+  return { deleteIds: deleteIds, updates: updates };
 }
 
 /**
@@ -352,11 +479,15 @@ function randomEntryId(random) {
 module.exports = {
   MESSAGES: MESSAGES,
   TERMINAL_STATUSES: TERMINAL_STATUSES,
+  PAGE_SIZE: PAGE_SIZE,
   parseLoanItems: parseLoanItems,
   isTargetQuantity: isTargetQuantity,
   validateReduction: validateReduction,
   applyReduction: applyReduction,
   isEventParticipant: isEventParticipant,
+  isValidDay: isValidDay,
+  resolveClientToday: resolveClientToday,
+  collectPaged: collectPaged,
   isLoanEditableForReduction: isLoanEditableForReduction,
   planProjectionUpdates: planProjectionUpdates,
   randomEntryId: randomEntryId,

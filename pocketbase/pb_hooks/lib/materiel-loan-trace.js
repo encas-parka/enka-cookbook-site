@@ -2,16 +2,31 @@
  * Traçabilité des acteurs sur `materiel_loan` — logique pure, sans `$app`.
  *
  * Le hook `materiel-loan-trace.pb.js` collecte les faits (record stocké
- * frais, valeur soumise, identité de session) et délègue ici :
+ * frais relu DANS la transaction du hook, valeur soumise, identité de
+ * session) et délègue ici :
+ *   - `deriveModificationAction` : l'action du journal dérivée côté serveur
+ *     de la transition constatée (snapshot stocké vs soumis, hors
+ *     `modifications` et les champs système `id`/`created`/`updated`) —
+ *     seul le passage du statut à `accepted` vaut `accepted`, tout autre
+ *     changement métier vaut `amended`, aucun changement vaut `null`
+ *     (aucune entrée). L'`action` soumise par le client ne fait jamais foi :
+ *     un `accepted` fantôme devient `amended` (ou rien), un `event_reduced`
+ *     client est reconstruit en l'action dérivée réelle — seul un écrivain
+ *     serveur interne (la route de réduction, qui écrit hors hook de
+ *     requête) pose `event_reduced`.
  *   - `mergeModifications` : journal append-only. Le tableau final est le
- *     tableau STOCKÉ, intact et dans son ordre, plus les entrées NOUVELLES
- *     (entryId absent du stocké) présentées par le client — reconstruites
- *     par le serveur : `actorId`/`actorName`/`at` forcés depuis la session
- *     et l'horloge serveur, `action` validée contre le vocabulaire connu
- *     (repli `amended`). Une entrée soumise avec l'entryId d'une entrée
- *     stockée est ignorée (le stocké fait foi) : suppression, réordonnancement
- *     ou réécriture d'entrées existantes sont sans effet. Une entrée sans
- *     entryId stable est écartée (pas de clé de fusion, pas de trace).
+ *     tableau STOCKÉ, intact et dans son ordre, plus AU PLUS UNE entrée
+ *     NOUVELLE (entryId absent du stocké) présentée par le client —
+ *     reconstruite par le serveur : `actorId`/`actorName`/`at` forcés
+ *     depuis la session et l'horloge serveur, `action` = action dérivée
+ *     serveur passée par l'appelant (`null` ou inconnue → aucune entrée).
+ *     L'`entryId` conservé est celui de la première entrée soumise
+ *     nouvelle valide (chaîne non vide, ≤ `ENTRY_ID_MAX_LENGTH`
+ *     caractères) — c'est lui qui rend un rejeu idempotent : une entrée
+ *     soumise avec l'entryId d'une entrée stockée est ignorée (le stocké
+ *     fait foi) : suppression, réordonnancement ou réécriture d'entrées
+ *     existantes sont sans effet. Une entrée sans entryId stable est
+ *     écartée (pas de clé de fusion, pas de trace).
  *   - `decideLoanClosure` : transition vers un statut terminal → tamponner
  *     (`completedAt`/`completedBy*` posés par le hook) ; déjà clos → conserver
  *     le tampon stocké tel quel (y compris vide sur l'historique) ; sortie de
@@ -45,7 +60,38 @@ var TERMINAL_STATUSES = [
   "archived",
 ];
 
-var KNOWN_ACTIONS = ["amended", "accepted", "event_reduced"];
+var SERVER_ACTIONS = ["amended", "accepted", "event_reduced"];
+
+// Borne de l'`entryId` accepté pour une entrée nouvelle : chaîne non vide
+// de 64 caractères maximum (les ids posés par le client font 15 caractères
+// `[a-z0-9]` ; 64 laisse de la marge sans admettre de clé arbitraire).
+var ENTRY_ID_MAX_LENGTH = 64;
+
+// Champs métier du prêt comparés pour dériver l'action (snapshot posé par
+// le hook : `getString` partout, `materiels` déjà parsé). `modifications`
+// et les champs système (`id`, `created`, `updated`) sont exclus :
+// `deriveModificationAction` ignore ces clés si elles sont présentes.
+var BUSINESS_FIELDS = [
+  "borrowerUser",
+  "completedAt",
+  "completedById",
+  "completedByName",
+  "createdBy",
+  "endDate",
+  "eventId",
+  "eventName",
+  "expectedReturnDate",
+  "materiels",
+  "notes",
+  "ownerId",
+  "ownerName",
+  "responsibleId",
+  "responsibleName",
+  "returnNotes",
+  "returnedAt",
+  "startDate",
+  "status",
+];
 
 /**
  * Normalise la valeur du champ JSON `modifications` : le handler la lit via
@@ -98,28 +144,136 @@ function referenceIdentity(loan) {
 }
 
 /**
- * @param {*} action
- * @returns {string} l'action si elle appartient au vocabulaire, sinon `amended`
+ * Sérialisation stable pour comparer deux snapshots : clés d'objet triées
+ * (l'ordre des clés JSON ne signifie rien — le stocké PB et le soumis
+ * client ne sérialisent pas pareil), ordre des tableaux significatif,
+ * `null`/`undefined` ramenés à la chaîne vide (forme `getString` des
+ * champs absents).
+ *
+ * @param {*} value
+ * @returns {string}
  */
-function knownAction(action) {
-  return KNOWN_ACTIONS.indexOf(action) !== -1 ? action : "amended";
+function stableStringify(value) {
+  if (value === null || value === undefined) return '""';
+  if (Array.isArray(value)) {
+    var parts = [];
+    for (var i = 0; i < value.length; i++) {
+      parts.push(stableStringify(value[i]));
+    }
+    return "[" + parts.join(",") + "]";
+  }
+  if (typeof value === "object") {
+    var keys = [];
+    for (var key in value) keys.push(key);
+    keys.sort();
+    var pairs = [];
+    for (var j = 0; j < keys.length; j++) {
+      pairs.push(
+        JSON.stringify(keys[j]) + ":" + stableStringify(value[keys[j]]),
+      );
+    }
+    return "{" + pairs.join(",") + "}";
+  }
+  return JSON.stringify(value);
 }
 
 /**
- * Fusion append-only du journal.
+ * Action de journal dérivée de la transition stocké → soumis, hors champ
+ * `modifications` (et hors `id`/`created`/`updated`, jamais des changements
+ * métier) :
+ *   - seul changement : le statut passe à `accepted` → `"accepted"` ;
+ *   - tout autre changement (dont acceptation accompagnée d'un autre
+ *     champ) → `"amended"` ;
+ *   - aucun changement métier → `null` : aucune entrée ne sera appendée,
+ *     même si le client en soumet une.
+ *
+ * @param {{status: string}} stored snapshot du record stocké frais
+ * @param {{status: string}} submitted snapshot du record soumis
+ * @returns {"accepted"|"amended"|null}
+ */
+function deriveModificationAction(stored, submitted) {
+  if (
+    !stored ||
+    !submitted ||
+    typeof stored !== "object" ||
+    typeof submitted !== "object"
+  ) {
+    return null;
+  }
+  var ignored = {
+    modifications: true,
+    id: true,
+    created: true,
+    updated: true,
+  };
+  var keys = {};
+  var key;
+  for (key in stored) {
+    if (!ignored[key]) keys[key] = true;
+  }
+  for (key in submitted) {
+    if (!ignored[key]) keys[key] = true;
+  }
+  var changed = [];
+  for (key in keys) {
+    if (stableStringify(stored[key]) !== stableStringify(submitted[key])) {
+      changed.push(key);
+    }
+  }
+  if (changed.length === 0) return null;
+  if (
+    changed.length === 1 &&
+    changed[0] === "status" &&
+    submitted.status === "accepted" &&
+    stored.status !== "accepted"
+  ) {
+    return "accepted";
+  }
+  return "amended";
+}
+
+/**
+ * @param {*} entryId
+ * @returns {boolean} chaîne non vide bornée à `ENTRY_ID_MAX_LENGTH`
+ */
+function isValidEntryId(entryId) {
+  return (
+    typeof entryId === "string" &&
+    entryId.length > 0 &&
+    entryId.length <= ENTRY_ID_MAX_LENGTH
+  );
+}
+
+/**
+ * Fusion append-only du journal : le stocké intact, plus au plus UNE
+ * entrée nouvelle reconstruite avec l'action DÉRIVÉE serveur
+ * (`derivedAction`, calculée par l'appelant — le hook via
+ * `deriveModificationAction`, la route de réduction en interne avec
+ * `event_reduced`). L'`action` des entrées soumises est toujours ignorée.
+ * `derivedAction` absente/`null`/hors vocabulaire → aucune entrée
+ * ajoutée (fermeture par défaut : rien ne trace sans transition constatée).
+ * L'`entryId` retenu est celui de la première entrée soumise nouvelle
+ * valide (non invalide, absent du stocké) — la clé d'idempotence du rejeu.
  *
  * @param {*} storedRaw valeur stockée (toutes formes JSVM acceptées)
  * @param {*} submittedRaw valeur présentée par le client
  * @param {{id: string, name: string}} actor identité de session (serveur)
  * @param {string} nowIso horodatage serveur (un seul instant pour tout le lot)
+ * @param {string|null} derivedAction action serveur dérivée
  * @returns {Array<{entryId: string, at: string, actorId: string,
  *   actorName: string, action: string}>}
  */
-function mergeModifications(storedRaw, submittedRaw, actor, nowIso) {
+function mergeModifications(
+  storedRaw,
+  submittedRaw,
+  actor,
+  nowIso,
+  derivedAction,
+) {
   var stored = parseModifications(storedRaw);
   var submitted = parseModifications(submittedRaw);
 
-  var seen = {};
+  var seen = Object.create(null);
   var out = [];
   var i;
   var entry;
@@ -132,18 +286,20 @@ function mergeModifications(storedRaw, submittedRaw, actor, nowIso) {
     }
   }
 
+  if (SERVER_ACTIONS.indexOf(derivedAction) === -1) return out;
+
   for (i = 0; i < submitted.length; i++) {
     entry = submitted[i];
-    entryId = entry && typeof entry.entryId === "string" ? entry.entryId : "";
-    if (!entryId || seen[entryId]) continue;
-    seen[entryId] = true;
+    entryId = entry ? entry.entryId : "";
+    if (!isValidEntryId(entryId) || seen[entryId]) continue;
     out.push({
       entryId: entryId,
       at: nowIso,
       actorId: actor && actor.id ? actor.id : "",
       actorName: actor && actor.name ? actor.name : "",
-      action: knownAction(entry.action),
+      action: derivedAction,
     });
+    break;
   }
   return out;
 }
@@ -171,11 +327,14 @@ function decideLoanClosure(input) {
 // CommonJS export
 module.exports = {
   TERMINAL_STATUSES: TERMINAL_STATUSES,
-  KNOWN_ACTIONS: KNOWN_ACTIONS,
+  SERVER_ACTIONS: SERVER_ACTIONS,
+  ENTRY_ID_MAX_LENGTH: ENTRY_ID_MAX_LENGTH,
+  BUSINESS_FIELDS: BUSINESS_FIELDS,
   parseModifications: parseModifications,
   isTerminalStatus: isTerminalStatus,
   referenceIdentity: referenceIdentity,
-  knownAction: knownAction,
+  deriveModificationAction: deriveModificationAction,
+  isValidEntryId: isValidEntryId,
   mergeModifications: mergeModifications,
   decideLoanClosure: decideLoanClosure,
 };

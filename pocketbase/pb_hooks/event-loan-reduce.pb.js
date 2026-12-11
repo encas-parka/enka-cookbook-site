@@ -9,21 +9,27 @@
  * matériel réservé. La règle `materiel_loan.update` (emprunteur ou équipe
  * propriétaire) ne peut pas porter ce geste : cette route est l'autorité.
  *
- * Body : { eventId, loanId, items: [{ materielId, quantity }] } — quantity
- * est la quantité CIBLE (≥ 0). Réponse : { ok, loanId, items } (items du
- * prêt après réduction). Erreurs : 403 non-participant, 400 tout le reste
- * (mauvais couple event/prêt, hausse, prêt non modifiable, item inconnu),
- * messages métier stables en français.
+ * Body : { eventId, loanId, items: [{ materielId, quantity }], clientToday }
+ * — quantity est la quantité CIBLE (≥ 0) ; `clientToday` (`YYYY-MM-DD`, jour
+ * LOCAL du client) borne la phase éditable (voir `resolveClientToday` dans
+ * la lib : accepté seulement à ±1 jour du jour UTC serveur, sinon repli).
+ * Réponse : { ok, loanId, items } (items du prêt après réduction). Erreurs :
+ * 403 non-participant, 400 tout le reste (mauvais couple event/prêt, hausse,
+ * prêt non modifiable, item inconnu, prêt incohérent), messages métier
+ * stables en français.
  *
  * Décision pure : `lib/event-loan-reduce.js` (validation décroissante,
- * prédicat participant = règle `event_materiel` du snapshot, phase éditable
- * minimale, plan de projections). Écritures dans UNE transaction
- * (`runInTransaction`) : prêt relu frais juste avant écriture, items mis à
- * jour (retirés à 0, **statut inchangé même si la liste est vidée** — prêt
- * vidé conservé et modifiable), entrée `modifications` `event_reduced`
+ * prédicat participant = règle `event_materiel` vivante `?~` any-element,
+ * phase éditable minimale sur le jour résolu, plan de projections, lecture
+ * paginée des lignes). Tout — résolution événement/participant, relecture
+ * du prêt, écritures — dans UNE transaction (`runInTransaction`) : items
+ * mis à jour (retirés à 0, **statut inchangé même si la liste est vidée** —
+ * prêt vidé conservé et modifiable), entrée `modifications` `event_reduced`
  * appendée via la fusion du hook de traçabilité (acteur reconstruit depuis
- * la session), projections alignées (`lib` plan). Un rejeu du même payload
- * est un no-op accepté : aucune écriture, aucune entrée en double.
+ * la session ; seul ce chemin interne pose `event_reduced`), projections
+ * alignées (`lib` plan : header auto-créé conservé tel quel s'il reste un
+ * apport, supprimé seulement vide). Un rejeu du même payload est un no-op
+ * accepté : aucune écriture, aucune entrée en double.
  *
  * Le save interne ne déclenche pas le hook de requête de traçabilité
  * (`materiel-loan-trace.pb.js` est en `onRecordUpdateRequest`) ; même s'il
@@ -55,79 +61,64 @@ routerAdd(
       throw new BadRequestError("Événement ou prêt manquant.");
     }
 
+    // `$app.logger()` est invisible sur 0.41.1 (mesuré dans le repo) :
+    // `console.log` comme les autres hooks qui consignent un refus.
     var refuse = function (message) {
-      $app
-        .logger()
-        .info(
-          "Event loan reduce refused",
-          "reason",
-          message,
-          "userId",
-          userId,
-          "eventId",
-          eventId,
-          "loanId",
-          loanId,
-        );
+      console.log(
+        "Event loan reduce refused",
+        "reason=" + message,
+        "userId=" + userId,
+        "eventId=" + eventId,
+        "loanId=" + loanId,
+      );
       throw new BadRequestError(message);
     };
 
-    // --- Événement frais + prédicat participant (règle event_materiel) ---
-    var event;
-    try {
-      event = $app.findRecordById("events", eventId);
-    } catch (err) {
-      throw new NotFoundError("Événement introuvable.");
-    }
-
-    var teamIds = event.get("teams") || [];
-    var teamsMembers = [];
-    for (var t = 0; t < teamIds.length; t++) {
-      try {
-        var team = $app.findRecordById("teams", teamIds[t]);
-        teamsMembers.push(team.get("members") || []);
-      } catch (err) {
-        teamsMembers.push([]);
-      }
-    }
-
-    var participant = reduce.isEventParticipant({
-      userId: userId,
-      createdBy: event.getString("createdBy"),
-      guestUsers: event.get("guestUsers") || [],
-      teamsMembers: teamsMembers,
-    });
-    if (!participant) {
-      $app
-        .logger()
-        .info(
-          "Event loan reduce refused: not a participant",
-          "userId",
-          userId,
-          "eventId",
-          eventId,
-          "loanId",
-          loanId,
-        );
-      throw new ForbiddenError("Vous ne participez pas à cet événement.");
-    }
-
-    // --- Prêt frais + lien à l'événement (recontrôlés dans la transaction) ---
-    var loan;
-    try {
-      loan = $app.findRecordById("materiel_loan", loanId);
-    } catch (err) {
-      throw new NotFoundError("Prêt introuvable.");
-    }
-    if (loan.getString("eventId") !== eventId) {
-      refuse("Ce prêt n'est pas lié à cet événement.");
-    }
-
     var nowIso = new Date().toISOString();
-    var today = nowIso.slice(0, 10);
+    var today = reduce.resolveClientToday(
+      body.clientToday,
+      nowIso.slice(0, 10),
+    );
     var outcome = null;
 
     $app.runInTransaction(function (txApp) {
+      // --- Événement + participant relus DANS la transaction ---
+      var event;
+      try {
+        event = txApp.findRecordById("events", eventId);
+      } catch (err) {
+        throw new NotFoundError("Événement introuvable.");
+      }
+
+      var teamIds = event.get("teams") || [];
+      var teamsMembers = [];
+      for (var t = 0; t < teamIds.length; t++) {
+        try {
+          var team = txApp.findRecordById("teams", teamIds[t]);
+          teamsMembers.push(team.get("members") || []);
+        } catch (err) {
+          teamsMembers.push([]);
+        }
+      }
+
+      var participant = reduce.isEventParticipant({
+        userId: userId,
+        createdBy: event.getString("createdBy"),
+        guestUsers: event.get("guestUsers") || [],
+        teamsMembers: teamsMembers,
+      });
+      if (!participant) {
+        console.log(
+          "Event loan reduce refused",
+          "reason=not-a-participant",
+          "userId=" + userId,
+          "eventId=" + eventId,
+          "loanId=" + loanId,
+        );
+        throw new ForbiddenError("Vous ne participez pas à cet événement.");
+      }
+
+      // --- Prêt frais + lien à l'événement ---
       var freshLoan;
       try {
         freshLoan = txApp.findRecordById("materiel_loan", loanId);
@@ -165,24 +156,29 @@ routerAdd(
         return;
       }
 
-      var rows = txApp.findRecordsByFilter(
-        "event_materiel",
-        "eventId = {:eventId}",
-        "",
-        999,
-        0,
-        { eventId: eventId },
-      );
-      var rowInputs = [];
-      for (var r = 0; r < rows.length; r++) {
-        rowInputs.push({
-          id: rows[r].id,
-          loanId: rows[r].getString("loanId"),
-          groupId: rows[r].getString("groupId"),
-          sourceMaterielId: rows[r].getString("sourceMaterielId"),
-          quantity: rows[r].getInt("quantity"),
-        });
-      }
+      // Toutes les lignes de l'événement, paginées par batches : au-delà
+      // d'une page, une lecture tronquée écrirait une projection partielle.
+      var rowInputs = reduce.collectPaged(function (offset, limit) {
+        var page = txApp.findRecordsByFilter(
+          "event_materiel",
+          "eventId = {:eventId}",
+          "",
+          limit,
+          offset,
+          { eventId: eventId },
+        );
+        var inputs = [];
+        for (var r = 0; r < page.length; r++) {
+          inputs.push({
+            id: page[r].id,
+            loanId: page[r].getString("loanId"),
+            groupId: page[r].getString("groupId"),
+            sourceMaterielId: page[r].getString("sourceMaterielId"),
+            quantity: page[r].getInt("quantity"),
+          });
+        }
+        return inputs;
+      }, reduce.PAGE_SIZE);
       var plan = reduce.planProjectionUpdates(
         rowInputs,
         loanId,
@@ -209,11 +205,15 @@ routerAdd(
         actorName: actor.name,
         action: "event_reduced",
       };
+      // Action serveur interne explicite : `event_reduced` ne se pose que
+      // par ce chemin (le hook de traçabilité dérive `accepted`/`amended`
+      // depuis la transition et ignore toute action soumise par un client).
       var merged = trace.mergeModifications(
         jsonField.readJsonArrayField(freshLoan, "modifications"),
         storedEntries.concat([candidate]),
         actor,
         nowIso,
+        "event_reduced",
       );
 
       freshLoan.set("materiels", JSON.stringify(newItems));
@@ -225,11 +225,6 @@ routerAdd(
       for (u = 0; u < plan.updates.length; u++) {
         record = txApp.findRecordById("event_materiel", plan.updates[u].id);
         record.set("quantity", plan.updates[u].quantity);
-        txApp.save(record);
-      }
-      for (u = 0; u < plan.detachIds.length; u++) {
-        record = txApp.findRecordById("event_materiel", plan.detachIds[u]);
-        record.set("loanId", "");
         txApp.save(record);
       }
       for (u = 0; u < plan.deleteIds.length; u++) {

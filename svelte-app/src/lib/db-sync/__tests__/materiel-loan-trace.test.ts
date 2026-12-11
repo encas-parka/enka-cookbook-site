@@ -22,14 +22,22 @@ interface TraceEntry {
 }
 
 interface TraceModule {
+  ENTRY_ID_MAX_LENGTH: number;
+  BUSINESS_FIELDS: string[];
   parseModifications: (raw: unknown) => TraceEntry[];
   isTerminalStatus: (status: unknown) => boolean;
   referenceIdentity: (loan: unknown) => string | null;
+  deriveModificationAction: (
+    stored: Record<string, unknown>,
+    submitted: Record<string, unknown>,
+  ) => "accepted" | "amended" | null;
+  isValidEntryId: (entryId: unknown) => boolean;
   mergeModifications: (
     stored: unknown,
     submitted: unknown,
     actor: { id: string; name: string },
     nowIso: string,
+    derivedAction?: string | null,
   ) => TraceEntry[];
   decideLoanClosure: (input: {
     storedStatus: string;
@@ -83,47 +91,110 @@ describe("mergeModifications — journal append-only, acteur forcé", () => {
       { ...first, actorId: "tiers", actorName: "Falsifié", at: "1999-01-01" },
     ];
     expect(
-      mod.mergeModifications([first, second], submitted, ACTOR, NOW),
+      mod.mergeModifications([first, second], submitted, ACTOR, NOW, "amended"),
     ).toEqual([first, second]);
   });
 
-  it("une entrée nouvelle est reconstruite : acteur de session, horodatage serveur, action validée", () => {
+  it("rejeu du même entryId déjà stocké : pas de doublon, même avec une action dérivée", () => {
+    const stored = [entry({ entryId: "replay00000001" })];
+    const submitted = [
+      entry({ entryId: "replay00000001", action: "accepted" }),
+    ];
+    expect(
+      mod.mergeModifications(stored, submitted, ACTOR, NOW, "amended"),
+    ).toEqual(stored);
+  });
+
+  it("une entrée nouvelle est reconstruite : acteur de session, horodatage serveur, action DÉRIVÉE (l'action soumise est ignorée)", () => {
     const submitted = [
       entry({
         entryId: "new00000000001",
         actorId: "tiers",
         actorName: "Usurpé",
         at: "1999-01-01T00:00:00.000Z",
+        // accepted fantôme : le serveur dérive amended, jamais la valeur client.
         action: "accepted",
       }),
     ];
-    expect(mod.mergeModifications([], submitted, ACTOR, NOW)).toEqual([
+    expect(
+      mod.mergeModifications([], submitted, ACTOR, NOW, "amended"),
+    ).toEqual([
       {
         entryId: "new00000000001",
         at: NOW,
         actorId: ACTOR.id,
         actorName: ACTOR.name,
-        action: "accepted",
+        action: "amended",
       },
     ]);
   });
 
-  it("action inconnue ou absente retombe sur amended ; event_reduced est conservé", () => {
+  it("event_reduced client jamais stocké tel quel : seule l'action dérivée serveur fait foi", () => {
+    const submitted = [
+      entry({ entryId: "a000000000001", action: "event_reduced" }),
+      entry({ entryId: "a000000000002", action: "nimporte-quoi" }),
+      { entryId: "a000000000003" },
+    ];
+    // Chemin API (hook) : dérivée = amended → l'entrée client event_reduced
+    // est reconstruite en amended, et une seule entrée est appendée.
+    expect(
+      mod
+        .mergeModifications([], submitted, ACTOR, NOW, "amended")
+        .map((e) => [e.entryId, e.action]),
+    ).toEqual([["a000000000001", "amended"]]);
+    // Chemin interne route de réduction : event_reduced posé explicitement.
+    expect(
+      mod.mergeModifications([], submitted, ACTOR, NOW, "event_reduced"),
+    ).toMatchObject([{ entryId: "a000000000001", action: "event_reduced" }]);
+  });
+
+  it("aucune action dérivée (null, absente ou inconnue) : zéro append, même avec des entrées soumises", () => {
+    const stored = [entry()];
+    const submitted = [entry({ entryId: "new000000000009" })];
+    for (const derived of [null, undefined, "nimporte-quoi"]) {
+      expect(
+        mod.mergeModifications(stored, submitted, ACTOR, NOW, derived),
+      ).toEqual(stored);
+    }
+  });
+
+  it("au plus UNE entrée par requête : la première entrée nouvelle valide, les suivantes ignorées", () => {
     const merged = mod.mergeModifications(
       [],
       [
-        entry({ entryId: "a000000000001", action: "nimporte-quoi" }),
-        entry({ entryId: "a000000000002", action: "event_reduced" }),
-        { entryId: "a000000000003" },
+        entry({ entryId: "" }),
+        entry({ entryId: "firstnew0000001", actorName: "Premier" }),
+        entry({ entryId: "secondnew000001", actorName: "Second" }),
       ],
       ACTOR,
       NOW,
+      "accepted",
     );
-    expect(merged.map((e) => e.action)).toEqual([
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({
+      entryId: "firstnew0000001",
+      action: "accepted",
+    });
+  });
+
+  it("entryId borné : non-vide, chaîne, ≤ ENTRY_ID_MAX_LENGTH (64) — au-delà ou non-chaîne, l'entrée est écartée", () => {
+    expect(mod.isValidEntryId("x".repeat(64))).toBe(true);
+    expect(mod.isValidEntryId("x".repeat(65))).toBe(false);
+    expect(mod.isValidEntryId("")).toBe(false);
+    expect(mod.isValidEntryId(42)).toBe(false);
+    expect(mod.isValidEntryId(null)).toBe(false);
+
+    const merged = mod.mergeModifications(
+      [],
+      [
+        entry({ entryId: "x".repeat(65) }),
+        entry({ entryId: "valid0000000001" }),
+      ],
+      ACTOR,
+      NOW,
       "amended",
-      "event_reduced",
-      "amended",
-    ]);
+    );
+    expect(merged.map((e) => e.entryId)).toEqual(["valid0000000001"]);
   });
 
   it("sans entryId stable : écartée ; doublon d'entryId nouvelle : une seule fois", () => {
@@ -137,6 +208,7 @@ describe("mergeModifications — journal append-only, acteur forcé", () => {
       ],
       ACTOR,
       NOW,
+      "amended",
     );
     expect(merged).toHaveLength(1);
     expect(merged[0].entryId).toBe("dup0000000001");
@@ -145,10 +217,12 @@ describe("mergeModifications — journal append-only, acteur forcé", () => {
 
   it("ancien client (modifications absent/null soumis) : le journal stocké est inchangé", () => {
     const stored = [entry()];
-    expect(mod.mergeModifications(stored, null, ACTOR, NOW)).toEqual(stored);
-    expect(mod.mergeModifications(stored, undefined, ACTOR, NOW)).toEqual(
+    expect(mod.mergeModifications(stored, null, ACTOR, NOW, "amended")).toEqual(
       stored,
     );
+    expect(
+      mod.mergeModifications(stored, undefined, ACTOR, NOW, "amended"),
+    ).toEqual(stored);
   });
 
   it("les entrées stockées livrées en texte JSON (getString) sont relues avant fusion", () => {
@@ -158,10 +232,108 @@ describe("mergeModifications — journal append-only, acteur forcé", () => {
       [entry({ entryId: "new000000000002" })],
       ACTOR,
       NOW,
+      "amended",
     );
     expect(merged).toHaveLength(2);
     expect(merged[0]).toEqual(stored[0]);
     expect(merged[1].entryId).toBe("new000000000002");
+  });
+});
+
+describe("deriveModificationAction — action dérivée de la transition, hors modifications", () => {
+  const base = {
+    status: "asked",
+    notes: "avant",
+    materiels: [{ materielId: "mat-a", quantity: 2 }],
+  };
+
+  it("aucun changement métier : null (entrée fictive soumise = zéro append)", () => {
+    expect(mod.deriveModificationAction(base, { ...base })).toBeNull();
+    // Seul `modifications` diffère (et les champs système) : toujours null.
+    expect(
+      mod.deriveModificationAction(base, {
+        ...base,
+        modifications: [{ entryId: "fake00000000001" }],
+        updated: "2026-12-11 12:00:00.000Z",
+      }),
+    ).toBeNull();
+  });
+
+  it("seul le passage à accepted : accepted (depuis asked comme depuis le statut vide)", () => {
+    expect(
+      mod.deriveModificationAction(base, { ...base, status: "accepted" }),
+    ).toBe("accepted");
+    expect(
+      mod.deriveModificationAction(
+        { ...base, status: "" },
+        { ...base, status: "accepted" },
+      ),
+    ).toBe("accepted");
+  });
+
+  it("accepted fantôme rejeté en amended : autre champ changé, ou statut déjà accepted", () => {
+    // Notes changées, statut inchangé : ce que le client appelle à tort accepted.
+    expect(
+      mod.deriveModificationAction(base, { ...base, notes: "après" }),
+    ).toBe("amended");
+    // Acceptation + autre champ dans le même patch : amended (miroir client).
+    expect(
+      mod.deriveModificationAction(base, {
+        ...base,
+        status: "accepted",
+        notes: "après",
+      }),
+    ).toBe("amended");
+    // Déjà accepted, statut inchangé.
+    expect(
+      mod.deriveModificationAction(
+        { ...base, status: "accepted" },
+        { ...base, status: "accepted", notes: "après" },
+      ),
+    ).toBe("amended");
+  });
+
+  it("materiels : quantité changée = amended ; ordre des clés JSON sans effet ; ordre des items significatif", () => {
+    expect(
+      mod.deriveModificationAction(base, {
+        ...base,
+        materiels: [{ materielId: "mat-a", quantity: 3 }],
+      }),
+    ).toBe("amended");
+    expect(
+      mod.deriveModificationAction(base, {
+        ...base,
+        materiels: [{ quantity: 2, materielId: "mat-a" }],
+      }),
+    ).toBeNull();
+    const two = {
+      ...base,
+      materiels: [
+        { materielId: "mat-a", quantity: 2 },
+        { materielId: "mat-b", quantity: 1 },
+      ],
+    };
+    expect(
+      mod.deriveModificationAction(two, {
+        ...two,
+        materiels: [...two.materiels].reverse(),
+      }),
+    ).toBe("amended");
+  });
+
+  it("transition terminale seule : amended (le client légitime ne soumet alors aucune entrée)", () => {
+    expect(
+      mod.deriveModificationAction(base, { ...base, status: "completed" }),
+    ).toBe("amended");
+  });
+
+  it("BUSINESS_FIELDS couvre les champs métier et exclut modifications/id/created/updated", () => {
+    expect(mod.BUSINESS_FIELDS).toContain("materiels");
+    expect(mod.BUSINESS_FIELDS).toContain("status");
+    for (const excluded of ["modifications", "id", "created", "updated"]) {
+      expect(mod.BUSINESS_FIELDS).not.toContain(excluded);
+    }
+    expect(mod.ENTRY_ID_MAX_LENGTH).toBe(64);
   });
 });
 

@@ -261,7 +261,7 @@ sur une collection déjà synchronisée — aucun changement de règle API.
 
 | Champ            | Type                | Rôle                                                                                                                                 |
 | ---------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `modifications`  | json, non requis    | Journal append-only `{entryId, at, actorId, actorName, action}` des modifications par un acteur tiers — **sans détail de diff**. Vocabulaire : `amended`, `accepted`, `event_reduced` (réservé au tour de réduction inter-teams, aucun écrivain client ne le produit encore). |
+| `modifications`  | json, non requis    | Journal append-only `{entryId, at, actorId, actorName, action}` des modifications par un acteur tiers — **sans détail de diff**. Vocabulaire : `amended`, `accepted`, `event_reduced` (posé uniquement par la route de réduction en interne — jamais par un client via l'API, voir ci-dessous). |
 | `completedById`  | relation `users`, simple, optionnelle | Qui a clos le prêt (patron `responsibleId`, `cascadeDelete: false`).   |
 | `completedByName` | texte              | Snapshot du nom de qui a clos (patron `responsibleName`).                 |
 
@@ -277,15 +277,28 @@ que `completedAt` quand le retour clôt le prêt).
 **Hook `materiel-loan-trace.pb.js`** (`onRecordUpdateRequest`, module pur
 `lib/materiel-loan-trace.js`) — l'autorité, quel que soit le client :
 
-- **Journal** : relecture du record stocké frais sous `e.app` avant le save ;
-  le tableau final = stocké intact (ordre compris) + entrées nouvelles
-  (`entryId` absent du stocké) présentées par le client, **reconstruites
-  serveur** : `actorId`/`actorName` forcés depuis la session (`e.auth`, nom
-  du compte — jamais d'email stocké), `at` = maintenant serveur, `action`
-  validée contre le vocabulaire (repli `amended`). Suppressions,
-  réordonnancements et réécritures d'entrées existantes sont ignorés par la
-  fusion ; une entrée sans `entryId` est écartée. Champ absent/`null` (ancien
-  client) = `[]` soumis, le stocké est réarmé — aucun update légitime cassé.
+- **Journal** : lecture-fusion-écriture **atomiques** — le hook enveloppe
+  relecture, fusion et `e.next()` dans `e.app.runInTransaction` (app
+  transactionnelle assignée à `e.app` avant la relecture du stocké frais) :
+  deux PATCH concurrents sont sérialisés par la transaction et ne perdent
+  plus leurs entrées par écrasement (prouvé par la sonde versionnée
+  `scripts_dev/probe-materiel-loan-trace-race.ts` : 8 PATCH concurrents
+  borrower/owner, 8 entrées conservées). Le tableau final = stocké intact
+  (ordre compris) + **au plus une** entrée nouvelle présentée par le client,
+  **reconstruite serveur** : `actorId`/`actorName` forcés depuis la session
+  (`e.auth`, nom du compte — jamais d'email stocké), `at` = maintenant
+  serveur, `action` **dérivée de la transition constatée** (stocké vs soumis,
+  hors `modifications`) : seul le passage du statut à `accepted` vaut
+  `accepted`, tout autre changement métier vaut `amended`, aucun changement
+  → aucune entrée ajoutée même soumise. L'`action` soumise ne fait jamais
+  foi (`accepted` fantôme → `amended` ou rien ; `event_reduced` client →
+  action dérivée réelle ; seul le save interne de la route pose
+  `event_reduced`). L'`entryId` conservé est celui de la première entrée
+  nouvelle valide (chaîne non vide ≤ 64 caractères) — clé d'idempotence du
+  rejeu. Suppressions, réordonnancements et réécritures d'entrées existantes
+  sont ignorés par la fusion ; une entrée sans `entryId` valide est écartée.
+  Champ absent/`null` (ancien client) = `[]` soumis, le stocké est réarmé —
+  aucun update légitime cassé.
 - **Clôture** : transition vers un statut terminal depuis un non-terminal
   pose le tampon serveur et écrase toute valeur client. Terminaux :
   `completed`/`canceled`/`refused` (les seuls produits par le client) plus
@@ -297,7 +310,10 @@ que `completedAt` quand le retour clôt le prêt).
   `users` ne peut pas porter la relation `completedById`, et la maintenance
   n'est pas de la trace applicative (même choix que `recipe-revisions`). Sans
   auth `users`, le hook passe l'update tel quel plutôt que d'imposer un
-  acteur invalide.
+  acteur invalide. La garantie append-only + atomique vaut donc pour les
+  clients `users` via l'API ; le save interne (celui de la route
+  `event-loan-reduce`, qui pose elle-même son entrée `event_reduced` hors
+  hook de requête) et le superuser restent hors hook, documentés comme tels.
 
 Côté client, `MaterielStore` est l'écrivain unique du payload : entrée de
 journal seulement si l'acteur diffère de l'identité de référence
@@ -537,34 +553,56 @@ aucune configuration des logs) — périmètre de mesure, pas une règle univers
 | `mailings.pb.js`                           | `mailings`, after update (modèle)               | Campagnes superuser : envoi par lots sur `sending` + `dispatched = false`, garde d'idempotence, trace et rejeu ; inactif sans `ENKA_MAILINGS_ENABLED=1`, transport fictif avec `ENKA_MAILINGS_DRY_RUN=1` |
 | `tombstones.pb.js`                         | collections syncées, after delete               | Écrit la tombstone `deletions`                                                                                                                                                                        |
 | `password-reset-marker.pb.js`              | users, onRecordConfirmPasswordResetRequest      | Repasse `passwordResetRequired` à faux avant la sauvegarde du nouveau mot de passe                                                                                                                     |
-| `materiel-loan-trace.pb.js`                | materiel_loan, onRecordUpdateRequest            | Journal `modifications` append-only (fusion par `entryId` sur le stocké frais, acteur forcé depuis la session) + tampon de clôture `completedAt`/`completedBy*` — voir § Collection `materiel_loan` — traçabilité des acteurs |
-| `event-loan-reduce.pb.js`                  | POST `/api/enka/event-loan-reduce`              | Baisse seule (jamais de hausse) des items d'un prêt d'une autre équipe par un participant de l'événement lié — voir § Route event-loan-reduce ci-dessous                                                |
+| `materiel-loan-trace.pb.js`                | materiel_loan, onRecordUpdateRequest            | Journal `modifications` append-only **atomique** (transaction du hook, fusion par `entryId` sur le stocké frais, acteur + action dérivés côté serveur) + tampon de clôture `completedAt`/`completedBy*` — voir § Collection `materiel_loan` — traçabilité des acteurs |
+| `event-loan-reduce.pb.js`                  | POST `/api/enka/event-loan-reduce`              | Baisse seule (jamais de hausse) des items d'un prêt d'une autre équipe par un participant de l'événement lié, jour client borné et header partiel conservé — voir § Route event-loan-reduce ci-dessous                                                |
 
 ### Route `event-loan-reduce` — baisse seule inter-teams
 
 `POST /api/enka/event-loan-reduce` (auth requise), body borné
-`{eventId, loanId, items: [{materielId, quantity}]}` où `quantity` est la
-quantité **cible** (≥ 0). Décision pure dans `lib/event-loan-reduce.js`
-(testée côté app comme les autres libs de hooks) ; le handler relit event et
-prêt frais, puis écrit dans **une transaction** (`runInTransaction` — le
-prêt est relu juste avant l'écriture, tout est commit ou rien). Garde-fous,
-dans l'ordre : participant de l'événement au sens exact de la règle
-d'écriture `event_materiel` (membre d'une team liée, `guestUsers`, créateur —
-403 sinon) ; `loan.eventId === eventId` (400 sinon) ; phase éditable côté
-serveur (réplique minimale de `canEditItems` : `asked`, ou `accepted` à
-venir / au jour de début non échu / sans début non échu — terminal ou
-démarré : refus) ; décroissance stricte (quantité entière ≥ 0, materiel
-présent dans le prêt, hausse refusée en 400 ; égalité = rejeu no-op accepté,
-aucune écriture).
+`{eventId, loanId, items: [{materielId, quantity}], clientToday}` où
+`quantity` est la quantité **cible** (≥ 0) et `clientToday`
+(`YYYY-MM-DD`, jour **local** du client) borne la phase éditable : le serveur
+ne l'accepte qu'à ±1 jour de son jour UTC — borne de confiance documentée
+dans `resolveClientToday` (un mensonge ne gagne qu'un jour de bord) ;
+absent, invalide ou hors fenêtre → jour UTC serveur (repli, pas un rejet).
+Décision pure dans `lib/event-loan-reduce.js` (testée côté app comme les
+autres libs de hooks) ; le handler résout événement, participant et prêt
+frais **dans** l'unique transaction (`runInTransaction` — tout est commit ou
+rien, aucune résolution hors transaction ne peut berner l'écriture).
+Garde-fous, dans l'ordre : participant de l'événement au sens exact de la
+règle d'écriture `event_materiel` **vivante** (membre d'une team liée au sens
+any-element `eventId.teams.members ?~` depuis la migration `1796897051` —
+le `~` du snapshot, match-all sur la traversée multi, masquait l'événement
+aux membres d'une seule équipe —, `guestUsers`, créateur — 403 sinon) ;
+`loan.eventId === eventId` (400 sinon) ; phase éditable côté serveur sur le
+jour résolu (réplique minimale de `canEditItems` : `asked` ou statut vide,
+que `getLoanPhase` classe aussi en phase `asked`, ou `accepted` à venir / au
+jour de début non échu / sans début non échu — terminal ou démarré : refus) ;
+décroissance stricte (quantité entière ≥ 0, materiel présent dans le prêt,
+doublon de `materielId` dans les `materiels` stockés refusé explicitement
+en 400 plutôt que « le dernier gagne », hausse refusée en 400 ; égalité =
+rejeu no-op accepté, aucune écriture). Les refus sont consignés en
+`console.log` (`$app.logger()` est invisible sur 0.41.1, mesuré dans le
+repo). Pas de rate-limit propre à la route : aucun patron par-route n'existe
+en JSVM dans le repo ni dans les types 0.41.1 (`$apis` n'expose que le
+rate-limiter global des réglages) — la route reste derrière l'auth requise
+et sa transaction.
 
 Effets atomiques : `materiels` du prêt mis à jour (item retiré à 0,
 **statut inchangé même si la liste est vidée**), entrée `modifications`
 `event_reduced` appendée via la fusion du hook de traçabilité (acteur
 reconstruit depuis la session — le save interne ne déclenche pas le hook de
 requête, et sa fusion par `entryId` dédoublonnerait de toute façon),
-projections `event_materiel` alignées (allocation supprimée à 0 ou quantité
-cible, header auto-créé supprimé s'il ne reste aucun apport, détaché sinon,
-header manuel conservé). Réponse `200 {ok, loanId, items}`.
+projections `event_materiel` alignées sur **toutes** les lignes de
+l'événement (lecture paginée par batches avec offset, patron
+`account-deletion-facts` — au-delà de 999 lignes une lecture tronquée
+écrirait une projection partielle en silence) : allocation supprimée à 0 ou
+quantité cible, header auto-créé **conservé tel quel avec son `loanId`
+inchangé** s'il reste un autre apport le référençant, supprimé seulement
+s'il ne reste plus aucune allocation (sémantique partielle de
+`stageLoanProjection` côté client — pas le détachement de `stageLoanRemoval`,
+qui vise le retrait complet du prêt), header manuel conservé. Réponse
+`200 {ok, loanId, items}`.
 
 ### Gate des topics SSE custom
 

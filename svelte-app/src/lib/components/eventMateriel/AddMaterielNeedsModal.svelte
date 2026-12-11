@@ -180,10 +180,37 @@
     }),
   );
 
+  /**
+   * Headers enrichis de leurs apports déjà enregistrés. Un apport de prêt est
+   * « à moi » seulement si son loanId est le prêt sélectionné pour une de mes
+   * teams — aucun prêt étranger n'a besoin d'être lu pour ce tri (règles
+   * `materiel_loan` : un non-membre ne lit pas le prêt, seulement l'allocation).
+   */
+  const headerInputs = $derived.by(() => {
+    const myLoanIds = new Set(
+      [...selectionParTeam.values()].filter((id) => id !== null),
+    );
+    return eventMaterielStore.headers.map((header) => ({
+      id: header.id,
+      name: header.name,
+      type: header.type,
+      quantity: header.quantity,
+      allocations: eventMaterielStore
+        .getAllocationsForHeader(header.id)
+        .map((item) => ({
+          quantity: item.quantity || 0,
+          status: eventMaterielStore.resolveStatus(item),
+          loanId: item.loanId || null,
+          fromTeamName: item.fromTeamName || null,
+          isMyTeamLoan: !!item.loanId && myLoanIds.has(item.loanId),
+        })),
+    }));
+  });
+
   const catalogLines = $derived(
     buildMaterielNeedLines({
       catalog: MATERIEL_CATALOG,
-      headers: eventMaterielStore.headers,
+      headers: headerInputs,
       teams: teamInputs,
     }),
   );
@@ -435,6 +462,9 @@
       headerId: null,
       catalogName: null,
       sources: [],
+      manualConfirmedQty: 0,
+      manualToCheckQty: 0,
+      foreignReservations: [],
     };
     customLines = [line, ...customLines];
     quantities = { ...quantities, [line.id]: 1 };
@@ -794,6 +824,32 @@
     void persist(plannedGroups());
   }
 
+  /**
+   * Garde du conteneur principal : tant que la confirmation est ouverte, son
+   * Échap (écouté sur `window` par les deux conteneurs) ne ferme qu'elle —
+   * la saisie de la modale survit. Le conteneur de la confirmation monte après
+   * celui-ci, donc son écouteur bubble s'enregistre après : à l'ordre
+   * d'enregistrement égal, le garde-manger ci-dessous absorbe toujours la
+   * première passe. L'intercepteur capture couvre le cas réel (cible dans la
+   * confirmation) en coupant la propagation avant les écouteurs bubble.
+   */
+  function handleContainerClose() {
+    if (confirmOpen) return;
+    handleClose();
+  }
+
+  $effect(() => {
+    if (!confirmOpen) return;
+    const onEscapeCapture = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      e.preventDefault();
+      confirmOpen = false;
+    };
+    window.addEventListener("keydown", onEscapeCapture, true);
+    return () => window.removeEventListener("keydown", onEscapeCapture, true);
+  });
+
   function handleClose() {
     searchQuery = "";
     quantities = {};
@@ -808,8 +864,8 @@
   }
 </script>
 
-<ModalContainer {isOpen} onClose={handleClose} maxWidth="lg">
-  <ModalHeader title="Ajouter du matériel" onClose={handleClose} />
+<ModalContainer {isOpen} onClose={handleContainerClose} maxWidth="lg">
+  <ModalHeader title="Ajouter du matériel" onClose={handleContainerClose} />
   <ModalContent>
     <!-- Barre collante : recherche, création explicite et filtres combinables -->
     <div
@@ -931,7 +987,7 @@
         {#if loading}
           Enregistrement…
         {:else}
-          Catalogue, besoins et réservations d'une seule vue
+          Déclarer vos besoins, réserver depuis le matériels de vos équipes...
         {/if}
       </span>
       <div class="flex gap-2">

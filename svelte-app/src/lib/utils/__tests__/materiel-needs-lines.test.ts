@@ -173,6 +173,9 @@ function needLine(overrides: Partial<MaterielNeedLine> = {}): MaterielNeedLine {
     headerId: null,
     catalogName: null,
     sources: [],
+    manualConfirmedQty: 0,
+    manualToCheckQty: 0,
+    foreignReservations: [],
     ...overrides,
   };
 }
@@ -286,5 +289,95 @@ describe("lignes de besoins — regroupement et filtres purs", () => {
     });
     expect(groups.map((group) => group.type)).toEqual(["cooking"]);
     expect(groups[0].lines.map((line) => line.id)).toEqual(["kept"]);
+  });
+});
+
+describe("buildMaterielNeedLines — buckets d'apports", () => {
+  it("sépare manuels confirmés/à vérifier, prêts étrangers et mes prêts", () => {
+    const lines = buildMaterielNeedLines({
+      catalog: [{ name: "Gastro 1/1", type: "cooking" }],
+      headers: [
+        {
+          id: "h-1",
+          name: "Gastro 1/1",
+          type: "cooking",
+          quantity: 20,
+          allocations: [
+            {
+              quantity: 2,
+              status: "confirmed",
+              loanId: null,
+              fromTeamName: null,
+              isMyTeamLoan: false,
+            },
+            {
+              quantity: 1,
+              status: "to_check",
+              loanId: null,
+              fromTeamName: null,
+              isMyTeamLoan: false,
+            },
+            {
+              quantity: 4,
+              status: "confirmed",
+              loanId: "my-loan",
+              fromTeamName: "Team A",
+              isMyTeamLoan: true,
+            },
+            {
+              quantity: 3,
+              status: "confirmed",
+              loanId: "foreign-1",
+              fromTeamName: "Team Étrangère",
+              isMyTeamLoan: false,
+            },
+            {
+              quantity: 2,
+              status: "confirmed",
+              loanId: "foreign-2",
+              fromTeamName: "Team Étrangère",
+              isMyTeamLoan: false,
+            },
+            {
+              quantity: 5,
+              status: "confirmed",
+              loanId: "foreign-3",
+              fromTeamName: null,
+              isMyTeamLoan: false,
+            },
+            {
+              quantity: 7,
+              status: "to_find",
+              loanId: null,
+              fromTeamName: null,
+              isMyTeamLoan: false,
+            },
+          ],
+        },
+      ],
+      teams: [],
+    });
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0].manualConfirmedQty).toBe(2);
+    expect(lines[0].manualToCheckQty).toBe(1);
+    // Mes prêts exclus des trois buckets ; étrangers regroupés par team.
+    expect(lines[0].foreignReservations).toEqual([
+      { teamName: "Team Étrangère", quantity: 5 },
+      { teamName: "Réservation externe", quantity: 5 },
+    ]);
+  });
+
+  it("sans apports fournis, les compteurs restent à zéro", () => {
+    const lines = buildMaterielNeedLines({
+      catalog: [{ name: "Gastro 1/1", type: "cooking" }],
+      headers: [
+        { id: "h-1", name: "Gastro 1/1", type: "cooking", quantity: 3 },
+      ],
+      teams: [],
+    });
+    expect(lines[0].manualConfirmedQty).toBe(0);
+    expect(lines[0].manualToCheckQty).toBe(0);
+    expect(lines[0].foreignReservations).toEqual([]);
   });
 });

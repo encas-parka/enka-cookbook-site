@@ -132,7 +132,22 @@
       {/each}
     </div>
 
-    <div class="flex flex-none items-center justify-end gap-1">
+    <div class="flex flex-none flex-wrap items-center justify-end gap-1">
+      {#if line.manualConfirmedQty > 0}
+        <span class="badge badge-soft badge-success badge-sm tabular-nums"
+          >Ok ×{line.manualConfirmedQty}</span
+        >
+      {/if}
+      {#if line.manualToCheckQty > 0}
+        <span class="badge badge-soft badge-sm badge-warning tabular-nums"
+          >À vérifier ×{line.manualToCheckQty}</span
+        >
+      {/if}
+      {#each line.foreignReservations as foreign (foreign.teamName)}
+        <span class="badge badge-soft badge-neutral badge-sm tabular-nums"
+          >Réservé par {foreign.teamName} ×{foreign.quantity}</span
+        >
+      {/each}
       <button
         class="btn btn-square btn-ghost btn-md scroll-mt-40"
         onclick={() => setNeed(0)}
@@ -174,7 +189,8 @@
 
   {#if minQuantity > 0}
     <p class="text-warning text-xs">
-      Quantité minimale {minQuantity} : des apports sont déjà enregistrés sur ce besoin.
+      Minimum {minQuantity} : retirez d'abord les apports depuis la liste pour supprimer
+      ce besoin.
     </p>
   {/if}
 
@@ -260,13 +276,15 @@
             </button>
           </div>
           {#if reservation.quantity < source.reservedBaseline}
-            <span class="text-warning w-full text-xs"
-              >sera réduit à l'enregistrement</span
-            >
+            <span class="text-warning w-full text-xs">
+              {reservation.quantity === 0
+                ? "Réservation retirée à l'enregistrement"
+                : `Réservation modifiée à l'enregistrement (${source.reservedBaseline} → ${reservation.quantity})`}
+            </span>
           {/if}
         {:else if source.loanEditable && !reservation.checked && source.reservedBaseline > 0}
           <span class="text-warning text-xs"
-            >sera réduit à l'enregistrement</span
+            >Réservation retirée à l'enregistrement</span
           >
         {:else if !source.loanEditable}
           <div class="ml-auto flex items-center gap-2">

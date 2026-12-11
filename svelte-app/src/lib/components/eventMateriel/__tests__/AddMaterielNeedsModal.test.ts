@@ -64,6 +64,7 @@ import {
   makeEventMaterielRecord,
   makeLoanRecord,
   makeMaterielRecord,
+  TEST_EM_ALLOC2_ID,
   TEST_EM_ALLOC_ID,
   TEST_EM_HEADER2_ID,
   TEST_EM_HEADER_ID,
@@ -87,6 +88,7 @@ import {
 import {
   modalDialog,
   expectModalClosed,
+  pressEscape,
 } from "$lib/test/__tests__/modal-harness";
 import { bindableProps } from "$lib/test/bindable-props.svelte";
 
@@ -801,5 +803,145 @@ describe("AddMaterielNeedsModal — prêts annulés, confirmation et responsable
     expect(rowFor(target, MATERIEL_NAME).textContent).not.toContain(
       "Team One: 2",
     );
+  });
+});
+
+describe("AddMaterielNeedsModal — apports, hints et Échap", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("badges Ok / À vérifier (manuels) et Réservé par (prêt étranger, lecture seule)", async () => {
+    const myLoan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      status: "accepted",
+      startDate: "2026-12-19",
+      endDate: "2026-12-20",
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({
+      loans: [myLoan],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 10,
+          type: "cooking",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_ALLOC_ID,
+          name: MATERIEL_NAME,
+          quantity: 2,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "confirmed",
+          who: "Jean",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_ALLOC2_ID,
+          name: MATERIEL_NAME,
+          quantity: 1,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "to_check",
+          who: "Marie",
+        }),
+        makeEventMaterielRecord({
+          id: "t12evem00000006",
+          name: MATERIEL_NAME,
+          quantity: 3,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "confirmed",
+          loanId: "foreignloan00001",
+          fromTeamName: "Team Étrangère",
+          who: "ghald",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+    const row = rowFor(target, MATERIEL_NAME);
+
+    expect(row.textContent).toContain("Ok ×2");
+    expect(row.textContent).toContain("À vérifier ×1");
+    expect(row.textContent).toContain("Réservé par Team Étrangère ×3");
+    expect(row.textContent).not.toContain("Réservé par Team One");
+    expect(
+      row.querySelector('input[aria-label="Réserver chez Team Étrangère"]'),
+    ).toBeNull();
+    // Plancher = somme de tous les apports (2 + 1 + 3 = 6), hint arbitré.
+    expect(row.textContent!.replace(/\s+/g, " ")).toContain(
+      "Minimum 6 : retirez d'abord les apports depuis la liste pour supprimer ce besoin.",
+    );
+  });
+
+  it("hints de réservation : modifiée avec avant→après, retirée à zéro", async () => {
+    const loan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      status: "accepted",
+      startDate: "2026-12-19",
+      endDate: "2026-12-20",
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 3,
+        },
+      ],
+    });
+    await seedAndInit({
+      quantity: 8,
+      loans: [loan],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 3,
+          type: "cooking",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    setInputValue(reserveInput(rowFor(target, MATERIEL_NAME)), "1");
+    expect(rowFor(target, MATERIEL_NAME).textContent).toContain(
+      "Réservation modifiée à l'enregistrement (3 → 1)",
+    );
+
+    setInputValue(reserveInput(rowFor(target, MATERIEL_NAME)), "0");
+    expect(rowFor(target, MATERIEL_NAME).textContent).toContain(
+      "Réservation retirée à l'enregistrement",
+    );
+  });
+
+  it("Échap sur la confirmation ouverte ne ferme qu'elle ; second Échap ferme la modale", async () => {
+    await seedAndInit({ quantity: 8 });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "5");
+    rowFor(target, MATERIEL_NAME)
+      .querySelector<HTMLInputElement>(
+        'input[aria-label="Réserver chez Team One"]',
+      )!
+      .click();
+    flushSync();
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+    expect(() => saveConfirmDialog(target)).not.toThrow();
+
+    pressEscape();
+    expect(modalDialog(target)?.textContent).toContain("Ajouter du matériel");
+    expect(() => saveConfirmDialog(target)).toThrow();
+    expect(needInput(target, MATERIEL_NAME).value).toBe("5");
+
+    pressEscape();
+    await expectModalClosed(target);
   });
 });

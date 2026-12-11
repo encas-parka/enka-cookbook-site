@@ -11,7 +11,10 @@ import type {
   ByDateEntry,
 } from "$lib/types/store.types";
 import type { ParsedNeed } from "../product-need-serializer";
-import type { EnrichedEvent } from "$lib/types/events";
+import type {
+  EnrichedEvent,
+  MealIngredientAdjustment,
+} from "$lib/types/events";
 import type {
   RecipeForDisplay,
   RecipeIngredient,
@@ -588,5 +591,250 @@ describe("createEnrichedProductsFromEvent — nom d'affichage de l'occurrence", 
     const occurrence = products[0].byDate[DATE].recipes[0];
     expect(occurrence.r).toBe("Tarte au citron");
     expect(occurrence.id).toBe("rec-base-001");
+  });
+});
+
+describe("createEnrichedProductsFromEvent — ajustements d'ingrédients du repas", () => {
+  // Même porte que le describe précédent : fixtures recettes sur globalThis,
+  // consommées par le mock de tête de fichier.
+  const MAIN_ID = "t12event00000001";
+  const DATE = "2026-12-19";
+
+  function line(
+    ref: string,
+    name: string,
+    quantity: number,
+    unit = "gr.",
+    extra: Partial<RecipeIngredient> = {},
+  ): RecipeIngredient {
+    return {
+      ref,
+      name,
+      originalQuantity: quantity,
+      originalUnit: unit,
+      normalizedQuantity: quantity,
+      normalizedUnit: unit,
+      comment: "",
+      allergens: [],
+      type: "autres",
+      ...extra,
+    };
+  }
+
+  function recipe(
+    uuid: string,
+    ingredients: RecipeIngredient[],
+    plate = 4,
+  ): RecipeForDisplay {
+    return {
+      id: uuid,
+      title: uuid,
+      versionLabel: null,
+      plate,
+      ingredients,
+      astuces: [],
+    } as unknown as RecipeForDisplay;
+  }
+
+  interface Occurrence {
+    recipeUuid: string;
+    plates: number;
+    adjustments?: MealIngredientAdjustment[];
+  }
+
+  async function enrich(
+    recipes: RecipeForDisplay[],
+    occurrences: Occurrence[],
+  ): Promise<EnrichedProduct[]> {
+    (globalThis as any).__productEnrichmentFixtures = {
+      recipesByUuid: new Map(recipes.map((r) => [r.id, r])),
+    };
+    const event = {
+      id: MAIN_ID,
+      meals: [
+        {
+          date: DATE,
+          guests: 8,
+          recipes: occurrences.map((o) => ({
+            recipeUuid: o.recipeUuid,
+            plates: o.plates,
+            typeR: "plat",
+            ...(o.adjustments ? { adjustments: o.adjustments } : {}),
+          })),
+        },
+      ],
+    } as unknown as EnrichedEvent;
+    return createEnrichedProductsFromEvent(event, MAIN_ID);
+  }
+
+  function byRef(
+    products: EnrichedProduct[],
+    ref: string,
+  ): EnrichedProduct | undefined {
+    return products.find((p) => p.ingredientRef === ref);
+  }
+
+  const margarine = (quantity: number) =>
+    line("margarine", "Margarine", quantity, "gr.", {
+      type: "matieres-grasses",
+      pF: true,
+    });
+
+  beforeEach(() => {
+    (globalThis as any).__productEnrichmentFixtures = {
+      recipesByUuid: new Map(),
+    };
+  });
+
+  afterEach(() => {
+    delete (globalThis as any).__productEnrichmentFixtures;
+  });
+
+  it("substituée : agrégée sous la ref du remplaçant, quantités scalées aux couverts", async () => {
+    const products = await enrich(
+      [
+        recipe("rec-001", [
+          line("beurre", "Beurre", 50),
+          line("farine", "Farine", 300),
+        ]),
+      ],
+      [
+        {
+          recipeUuid: "rec-001",
+          plates: 8,
+          adjustments: [
+            {
+              ref: "beurre",
+              mode: "substituted",
+              replacement: margarine(50),
+            },
+          ],
+        },
+      ],
+    );
+
+    expect(byRef(products, "beurre")).toBeUndefined();
+    const needing = byRef(products, "margarine");
+    expect(needing?.productName).toBe("Margarine");
+    expect(needing?.productType).toBe("matieres-grasses");
+    expect(needing?.pF).toBe(true);
+    // 50 gr. pour 4 couverts, mealRecipe à 8 couverts → facteur 2.
+    expect(needing?.totalNeededArray).toEqual([{ q: 100, u: "gr." }]);
+    expect(needing?.byDate[DATE]?.recipes[0]?.qEq).toBe(100);
+    expect(byRef(products, "farine")?.totalNeededArray).toEqual([
+      { q: 600, u: "gr." },
+    ]);
+  });
+
+  it("omise : absente des besoins", async () => {
+    const products = await enrich(
+      [
+        recipe("rec-001", [
+          line("beurre", "Beurre", 50),
+          line("farine", "Farine", 300),
+        ]),
+      ],
+      [
+        {
+          recipeUuid: "rec-001",
+          plates: 8,
+          adjustments: [{ ref: "beurre", mode: "omitted" }],
+        },
+      ],
+    );
+
+    expect(byRef(products, "beurre")).toBeUndefined();
+    expect(byRef(products, "farine")?.totalNeededArray).toEqual([
+      { q: 600, u: "gr." },
+    ]);
+  });
+
+  it("deux recettes substituées vers la même ref : une seule ligne fusionnée", async () => {
+    const products = await enrich(
+      [
+        recipe("rec-001", [line("beurre", "Beurre", 50)]),
+        recipe("rec-002", [line("huile", "Huile", 30)]),
+      ],
+      [
+        {
+          recipeUuid: "rec-001",
+          plates: 8,
+          adjustments: [
+            {
+              ref: "beurre",
+              mode: "substituted",
+              replacement: margarine(50),
+            },
+          ],
+        },
+        {
+          recipeUuid: "rec-002",
+          plates: 8,
+          adjustments: [
+            {
+              ref: "huile",
+              mode: "substituted",
+              replacement: margarine(30),
+            },
+          ],
+        },
+      ],
+    );
+
+    expect(products).toHaveLength(1);
+    expect(byRef(products, "margarine")?.totalNeededArray).toEqual([
+      { q: 160, u: "gr." },
+    ]);
+    expect(byRef(products, "margarine")?.byDate[DATE]?.recipes).toHaveLength(2);
+  });
+
+  it("orphelins : ignorés, les lignes sources restent les seules agrégées", async () => {
+    const products = await enrich(
+      [recipe("rec-001", [line("beurre", "Beurre", 50)])],
+      [
+        {
+          recipeUuid: "rec-001",
+          plates: 4,
+          adjustments: [
+            {
+              ref: "sucre",
+              mode: "substituted",
+              replacement: line("sucre", "Sucre", 100),
+            },
+            { ref: "sel", mode: "omitted" },
+          ],
+        },
+      ],
+    );
+
+    expect(products.map((p) => p.ingredientRef)).toEqual(["beurre"]);
+    expect(byRef(products, "beurre")?.totalNeededArray).toEqual([
+      { q: 50, u: "gr." },
+    ]);
+  });
+
+  it("remplaçant « au goût » : quantité non scalée, comportement existant conservé", async () => {
+    const products = await enrich(
+      [recipe("rec-001", [line("piment", "Piment doux", 1, "au goût")])],
+      [
+        {
+          recipeUuid: "rec-001",
+          plates: 8,
+          adjustments: [
+            {
+              ref: "piment",
+              mode: "substituted",
+              replacement: line("piment fort", "Piment fort", 1, "au goût"),
+            },
+          ],
+        },
+      ],
+    );
+
+    expect(byRef(products, "piment")).toBeUndefined();
+    // Facteur 2 (8/4) : un « au goût » ne scale jamais.
+    expect(byRef(products, "piment fort")?.totalNeededArray).toEqual([
+      { q: 1, u: "au goût" },
+    ]);
   });
 });

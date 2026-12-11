@@ -38,6 +38,7 @@ import { UnitConverter } from "./UnitConverter";
 import { calculateAllDateDisplayInfo } from "./dateRange";
 import { recipesStore } from "$lib/stores/RecipesStore.svelte";
 import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
+import { applyMealIngredientAdjustments } from "$lib/recipes/meal-adjustments";
 import type { ParsedNeed } from "./product-need-serializer";
 
 /**
@@ -409,7 +410,16 @@ async function processMeal(
 
     const scaleFactor = mealRecipe.plates / recipeDetails.plate;
 
-    for (const ingredient of recipeDetails.ingredients) {
+    // Lignes effectives de l'occurrence : les ajustements du repas
+    // (substitution/omission) entrent dans le calcul des besoins, les
+    // orphelins y sont inertes. Le remplaçant est une ligne complète,
+    // agrégée comme une ligne de recette ordinaire.
+    const effectiveIngredients = applyMealIngredientAdjustments(
+      recipeDetails.ingredients,
+      mealRecipe.adjustments ?? [],
+    ).effective;
+
+    for (const ingredient of effectiveIngredients) {
       // r : nom d'affichage composé à l'enrichissement (recipeDisplayName) ;
       // les rows persistées gardent l'ancien nom jusqu'au recalcul naturel.
       addIngredientToAggregation(

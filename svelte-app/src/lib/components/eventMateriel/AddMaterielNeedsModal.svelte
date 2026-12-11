@@ -662,21 +662,19 @@
   }
 
   interface NeedDeletion {
-    line: MaterielNeedLine;
-    before: number;
-    manualConfirmed: number;
-    manualToCheck: number;
-    myReservations: { teamName: string; loanEmptied: boolean }[];
-    foreignTeams: string[];
+    /**
+     * Équipes dont une réservation sera réduite ou retirée du fait de cette
+     * suppression (mes prêts via l'amendement, les autres via la route) —
+     * la confirmation nomme ces seules équipes, sans détail d'audit.
+     */
+    affectedTeams: string[];
   }
 
   /**
-   * Lignes ramenées à 0 avec un header existant : ce que la cascade du 0 va
-   * emporter (apports manuels avec le header, mes réservations à 0 — prêt
-   * vidé conservé quand il se vide —, réservations étrangères réduites à 0
-   * par la route serveur).
+   * Lignes ramenées à 0 avec un header existant : la cascade du 0 y retirera
+   * les réservations de prêt concernées ; on retient les équipes affectées.
    */
-  function deletionsOf(groups: Map<string, TeamGroup>): NeedDeletion[] {
+  function deletionsOf(): NeedDeletion[] {
     const myLoanIds = new Set(
       [...selectionParTeam.values()].filter((id) => id !== null),
     );
@@ -685,127 +683,106 @@
       if (!line.headerId || quantityOf(line) !== 0 || line.besoinInitial <= 0) {
         continue;
       }
-      let manualConfirmed = 0;
-      let manualToCheck = 0;
-      const foreignTeams: string[] = [];
+      const affectedTeams: string[] = [];
+      const addTeam = (teamName: string) => {
+        if (!affectedTeams.includes(teamName)) affectedTeams.push(teamName);
+      };
+      for (const source of line.sources) {
+        if (
+          source.existingLoanId &&
+          source.loanEditable &&
+          source.reservedBaseline > 0
+        ) {
+          addTeam(source.teamName);
+        }
+      }
       for (const allocation of eventMaterielStore.getAllocationsForHeader(
         line.headerId,
       )) {
-        const quantity = allocation.quantity || 0;
-        if (!allocation.loanId) {
-          const status = eventMaterielStore.resolveStatus(allocation);
-          if (status === "confirmed") manualConfirmed += quantity;
-          else if (status === "to_check") manualToCheck += quantity;
-          continue;
-        }
-        if (myLoanIds.has(allocation.loanId)) continue;
-        const teamName =
-          allocation.fromTeamName?.trim() || "Réservation externe";
-        if (!foreignTeams.includes(teamName)) foreignTeams.push(teamName);
+        if (!allocation.loanId || myLoanIds.has(allocation.loanId)) continue;
+        addTeam(allocation.fromTeamName?.trim() || "Réservation externe");
       }
-      const myReservations = line.sources
-        .filter(
-          (source) =>
-            source.existingLoanId &&
-            source.loanEditable &&
-            source.reservedBaseline > 0,
-        )
-        .map((source) => {
-          const group = groups.get(source.teamId);
-          return {
-            teamName: source.teamName,
-            loanEmptied: !!group?.loan && mergedLoanItems(group).length === 0,
-          };
-        });
-      deletions.push({
-        line,
-        before: line.besoinInitial,
-        manualConfirmed,
-        manualToCheck,
-        myReservations,
-        foreignTeams,
-      });
+      deletions.push({ affectedTeams });
     }
     return deletions;
   }
 
+  /** « A », « A et B », « A, B et C » — noms d'équipes joints sobrement. */
+  function joinTeamNames(teamNames: string[]): string {
+    if (teamNames.length <= 1) return teamNames[0] ?? "";
+    return `${teamNames.slice(0, -1).join(", ")} et ${teamNames[teamNames.length - 1]}`;
+  }
+
+  function uniqueTeamNames(teamNames: string[]): string[] {
+    return [...new Set(teamNames)];
+  }
+
+  /**
+   * Message de confirmation en conséquences, jamais en détail d'audit : une
+   * phrase par type de changement présent, avec les noms des équipes qui
+   * vivent la conséquence. Une équipe déjà nommée par la phrase des
+   * suppressions n'est pas répétée dans celle des réductions.
+   */
   function buildSaveConfirmMessage(
     changes: LoanChanges,
     deletions: NeedDeletion[],
   ): string {
     const sections: string[] = [];
 
+    const deletionTeams = uniqueTeamNames(
+      deletions.flatMap((deletion) => deletion.affectedTeams),
+    );
     if (deletions.length > 0) {
-      const lines: string[] = [];
-      for (const deletion of deletions) {
-        const parts = [`- ${deletion.line.name} : ×${deletion.before} → 0`];
-        const manualParts: string[] = [];
-        if (deletion.manualConfirmed > 0)
-          manualParts.push(`Ok ×${deletion.manualConfirmed}`);
-        if (deletion.manualToCheck > 0)
-          manualParts.push(`À vérifier ×${deletion.manualToCheck}`);
-        if (manualParts.length > 0) {
-          parts.push(
-            `  - apports manuels supprimés (${manualParts.join(" · ")})`,
-          );
-        }
-        for (const mine of deletion.myReservations) {
-          parts.push(
-            `  - vos réservations ramenées à 0 chez ${mine.teamName}${
-              mine.loanEmptied
-                ? " (prêt vidé : restera visible et modifiable dans son dossier)"
-                : ""
-            }`,
-          );
-        }
-        if (deletion.foreignTeams.length > 0) {
-          parts.push(
-            `  - réservations étrangères réduites à 0 par la route : ${deletion.foreignTeams.join(", ")}`,
-          );
-        }
-        lines.push(parts.join("\n"));
-      }
-      sections.push(`Besoins supprimés\n${lines.join("\n")}`);
+      const retired =
+        deletions.length === 1
+          ? "L'élément dont le besoin est passé à 0 sera retiré de la liste du matériel requis pour l'événement."
+          : `Les ${deletions.length} éléments dont le besoin est passé à 0 seront retirés de la liste du matériel requis pour l'événement.`;
+      const consequence =
+        deletionTeams.length === 0
+          ? ""
+          : deletionTeams.length === 1
+            ? ` La réservation de l'équipe ${deletionTeams[0]} sera modifiée en conséquence.`
+            : ` Les réservations des équipes ${joinTeamNames(deletionTeams)} seront modifiées en conséquence.`;
+      sections.push(`${retired}${consequence}`);
     }
+
+    const reductionTeams = uniqueTeamNames(
+      changes.reductions.map((reduction) => reduction.teamName),
+    ).filter((teamName) => !deletionTeams.includes(teamName));
+    if (reductionTeams.length > 0) {
+      sections.push(
+        reductionTeams.length === 1
+          ? `La réservation de l'équipe ${reductionTeams[0]} sera ajustée au nouveau besoin.`
+          : `Les réservations des équipes ${joinTeamNames(reductionTeams)} seront ajustées au nouveau besoin.`,
+      );
+    }
+
     if (changes.creations.length > 0) {
-      const details = changes.creations.map(({ group, items }) => {
-        const lines = items.map(
-          (item) => `  - ${item.materielName} : ×${item.quantity}`,
-        );
-        return `- ${group.teamName}\n${lines.join("\n")}`;
+      const creationTeams = uniqueTeamNames(
+        changes.creations.map(({ group }) => group.teamName),
+      );
+      sections.push(
+        changes.creations.length === 1
+          ? `Une nouvelle réservation sera créée chez ${creationTeams[0]}.`
+          : `De nouvelles réservations seront créées chez ${joinTeamNames(creationTeams)}.`,
+      );
+    }
+
+    // Seuls les amendements à la hausse sont nommés ici : une baisse nette
+    // est déjà couverte par la phrase des réductions.
+    const amendments = changes.amendments
+      .filter((amendment) => amendment.after > amendment.before)
+      .map((amendment) => {
+        const responsible = amendment.group.loan?.responsibleName
+          ? `(responsable de la réservation : ${amendment.group.loan.responsibleName})`
+          : "(responsable de la réservation inconnu)";
+        return `Les réservations existantes chez ${amendment.group.teamName} seront modifiées ${responsible}.`;
       });
-      sections.push(
-        `Nouvelles réservations — vous serez responsable\n${details.join("\n")}\nVous qui enregistrez serez responsable du suivi et du retour du matériel de ces équipes.`,
-      );
+    if (amendments.length > 0) {
+      sections.push(amendments.join(" "));
     }
 
-    const modifications: string[] = [];
-    for (const item of changes.reductions) {
-      const effect =
-        item.after === 0 ? "apport retiré du besoin" : "apport ajusté";
-      modifications.push(
-        `- ${item.teamName} / ${item.materielName} : ${item.before} → ${item.after} (${effect}), manque +${item.before - item.after}`,
-      );
-    }
-    for (const amendment of changes.amendments) {
-      const responsible =
-        amendment.group.loan?.responsibleName || "Responsable inconnu";
-      modifications.push(
-        `- ${amendment.group.teamName} : ${amendment.before} → ${amendment.after} (responsable inchangé : ${responsible})`,
-      );
-    }
-    if (changes.emptiedTeams.length > 0) {
-      modifications.push(
-        `- Prêt vidé chez ${changes.emptiedTeams.join(", ")} : restera visible et modifiable dans son dossier`,
-      );
-    }
-    if (modifications.length > 0) {
-      sections.push(
-        `Modifications de réservations existantes\n${modifications.join("\n")}\nUn prêt existant amendé garde son responsable d'origine.`,
-      );
-    }
-
-    return `${sections.join("\n\n")}\nAnnuler = aucune écriture.`;
+    return sections.join("\n\n");
   }
 
   async function persist(groups: Map<string, TeamGroup>) {
@@ -1028,7 +1005,7 @@
     if (!allowWrite() || loading || !hasChanges) return;
     const groups = plannedGroups();
     const changes = loanChangesOf(groups);
-    const deletions = deletionsOf(groups);
+    const deletions = deletionsOf();
     const needsConfirmation =
       deletions.length > 0 ||
       changes.creations.length > 0 ||
@@ -1252,6 +1229,7 @@
   isOpen={confirmOpen}
   title={confirmTitle}
   message={confirmMessage}
+  denseMessage
   confirmLabel="Confirmer"
   onConfirm={handleConfirm}
   onCancel={() => (confirmOpen = false)}

@@ -203,17 +203,46 @@ function typeSelect(row: HTMLElement): HTMLSelectElement {
 }
 
 function saveConfirmDialog(target: HTMLElement): HTMLElement {
-  const dialog = Array.from(
+  const dialogs = Array.from(
     target.querySelectorAll<HTMLElement>('[role="dialog"]'),
-  ).find(
-    (el) =>
-      el.textContent?.includes("Besoins supprimés") ||
-      el.textContent?.includes("Nouvelles réservations") ||
-      el.textContent?.includes("Modifications de réservations existantes"),
+  ).filter((el) =>
+    Array.from(el.querySelectorAll("button")).some(
+      (b) => b.textContent?.trim() === "Confirmer",
+    ),
   );
+  const dialog = dialogs[dialogs.length - 1];
   if (!dialog)
     throw new Error("La confirmation d'enregistrement ne s'est pas ouverte");
   return dialog;
+}
+
+/**
+ * Formulations supprimées du message de confirmation : la confirmation
+ * explique des conséquences en prose, elle ne vérifie plus le détail des
+ * gestes ni ne nomme des mécanismes internes.
+ */
+const REMOVED_CONFIRM_WORDING = [
+  "par la route",
+  "Annuler = aucune écriture",
+  "vous serez responsable",
+  "Vous qui enregistrez",
+  "prêt vidé",
+  "apport retiré",
+  "manque +",
+  "apports manuels supprimés",
+  "vos réservations ramenées à 0",
+  "responsable inchangé",
+  "Un prêt existant amendé garde son responsable d'origine",
+];
+
+function expectNoRemovedWording(dialog: HTMLElement) {
+  for (const wording of REMOVED_CONFIRM_WORDING) {
+    expect(dialog.textContent).not.toContain(wording);
+  }
+}
+
+function occurrences(text: string, needle: string): number {
+  return text.split(needle).length - 1;
 }
 
 function confirmDialog(target: HTMLElement): HTMLElement {
@@ -297,11 +326,12 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
 
     const dialog = saveConfirmDialog(target);
     expect(dialog.textContent).toContain(
-      "Nouvelles réservations — vous serez responsable",
+      "Une nouvelle réservation sera créée chez Team One.",
     );
-    expect(dialog.textContent).toContain(
-      "Vous qui enregistrez serez responsable",
+    expect(dialog.textContent).not.toContain(
+      "retiré de la liste du matériel requis",
     );
+    expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
@@ -373,7 +403,10 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
     flushSync();
 
     const dialog = confirmDialog(target);
-    expect(dialog.textContent).toContain("3 → 1");
+    expect(dialog.textContent).toContain(
+      "La réservation de l'équipe Team One sera ajustée au nouveau besoin.",
+    );
+    expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Annuler").click();
     flushSync();
 
@@ -422,8 +455,9 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
 
     const dialog = confirmDialog(target);
     expect(dialog.textContent).toContain(
-      "Prêt vidé chez Team One : restera visible et modifiable dans son dossier",
+      "La réservation de l'équipe Team One sera ajustée au nouveau besoin.",
     );
+    expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
@@ -473,8 +507,12 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
 
     const dialog = confirmDialog(target);
     expect(dialog.textContent).toContain("Supprimer des besoins ?");
-    expect(dialog.textContent).toContain(`${MATERIEL_NAME} : ×5 → 0`);
-    expect(dialog.textContent).toContain("apports manuels supprimés (Ok ×2)");
+    expect(dialog.textContent).toContain(
+      "L'élément dont le besoin est passé à 0 sera retiré de la liste du matériel requis pour l'événement.",
+    );
+    // Aucune réservation n'est emportée ici : aucune conséquence d'équipe.
+    expect(dialog.textContent).not.toContain("en conséquence");
+    expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
@@ -734,7 +772,13 @@ describe("AddMaterielNeedsModal — prêts annulés, confirmation et responsable
     flushSync();
 
     const dialog = saveConfirmDialog(target);
-    expect(dialog.textContent).toContain("responsable inchangé");
+    expect(dialog.textContent).toContain(
+      "Les réservations existantes chez Team One seront modifiées (responsable de la réservation : Ancien responsable).",
+    );
+    expect(dialog.textContent).not.toContain(
+      "retiré de la liste du matériel requis",
+    );
+    expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
@@ -1070,10 +1114,13 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
     flushSync();
 
     const dialog = confirmDialog(target);
-    expect(dialog.textContent).toContain(`${MATERIEL_NAME} : ×5 → 0`);
     expect(dialog.textContent).toContain(
-      "vos réservations ramenées à 0 chez Team One (prêt vidé : restera visible et modifiable dans son dossier)",
+      "L'élément dont le besoin est passé à 0 sera retiré de la liste du matériel requis pour l'événement.",
     );
+    expect(dialog.textContent).toContain(
+      "La réservation de l'équipe Team One sera modifiée en conséquence.",
+    );
+    expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
@@ -1196,8 +1243,9 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
     const dialog = confirmDialog(target);
     expect(dialog.textContent).toContain("Supprimer des besoins ?");
     expect(dialog.textContent).toContain(
-      "réservations étrangères réduites à 0 par la route : Team Étrangère",
+      "La réservation de l'équipe Team Étrangère sera modifiée en conséquence.",
     );
+    expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
@@ -1594,5 +1642,237 @@ describe("AddMaterielNeedsModal — deux équipes dans la même session", () => 
       (i) => i.name === MATERIEL_NAME && !i.groupId,
     );
     expect(need?.quantity).toBe(6);
+  });
+});
+
+describe("AddMaterielNeedsModal — wording de confirmation (conséquences)", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("deux suppressions : accord pluriel, équipes des deux lignes nommées une fois", async () => {
+    const loan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      eventName: "T12 Harness Event",
+      borrowerUser: USER_ID,
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({
+      loans: [loan],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 5,
+          type: "cooking",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_ALLOC_ID,
+          name: MATERIEL_NAME,
+          quantity: 2,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "confirmed",
+          loanId: TEST_LOAN_ID,
+          sourceMaterielId: TEST_MATERIEL_ID,
+          fromTeamName: "Team One",
+          who: "test-user",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_HEADER2_ID,
+          name: "Casserole spéciale",
+          quantity: 4,
+          type: "cooking",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_ALLOC2_ID,
+          name: "Casserole spéciale",
+          quantity: 3,
+          type: "cooking",
+          groupId: TEST_EM_HEADER2_ID,
+          status: "confirmed",
+          loanId: "foreignloan00001",
+          sourceMaterielId: TEST_MATERIEL_ID,
+          fromTeamName: "Team Étrangère",
+          who: "ghald",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    setInputValue(needInput(target, "Casserole spéciale"), "0");
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = confirmDialog(target);
+    expect(dialog.textContent).toContain(
+      "Les 2 éléments dont le besoin est passé à 0 seront retirés de la liste du matériel requis pour l'événement.",
+    );
+    expect(dialog.textContent).toMatch(
+      /Les réservations des équipes (Team One et Team Étrangère|Team Étrangère et Team One) seront modifiées en conséquence\./,
+    );
+    expect(occurrences(dialog.textContent!, "Team One")).toBe(1);
+    expect(occurrences(dialog.textContent!, "Team Étrangère")).toBe(1);
+    expectNoRemovedWording(dialog);
+    getByText(dialog, "button", "Annuler").click();
+  });
+
+  it("suppression + réduction de la même équipe : une seule mention de l'équipe", async () => {
+    const MATERIEL_B_ID = "t12mater0000009";
+    const MATERIEL_B_NAME = "Casserole spéciale";
+    const loan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      eventName: "T12 Harness Event",
+      borrowerUser: USER_ID,
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+        {
+          materielId: MATERIEL_B_ID,
+          materielName: MATERIEL_B_NAME,
+          quantity: 3,
+        },
+      ],
+    });
+    currentFakePb().seed("materiel", [
+      makeMaterielRecord({
+        name: MATERIEL_NAME,
+        type: "cooking",
+        quantity: 8,
+      }),
+      makeMaterielRecord({
+        id: MATERIEL_B_ID,
+        name: MATERIEL_B_NAME,
+        type: "cooking",
+        quantity: 8,
+      }),
+    ]);
+    currentFakePb().seed("materiel_loan", [loan]);
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        name: MATERIEL_NAME,
+        quantity: 5,
+        type: "cooking",
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC_ID,
+        name: MATERIEL_NAME,
+        quantity: 2,
+        type: "cooking",
+        groupId: TEST_EM_HEADER_ID,
+        status: "confirmed",
+        loanId: TEST_LOAN_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
+        fromTeamName: "Team One",
+        who: "test-user",
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER2_ID,
+        name: MATERIEL_B_NAME,
+        quantity: 4,
+        type: "cooking",
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC2_ID,
+        name: MATERIEL_B_NAME,
+        quantity: 3,
+        type: "cooking",
+        groupId: TEST_EM_HEADER2_ID,
+        status: "confirmed",
+        loanId: TEST_LOAN_ID,
+        sourceMaterielId: MATERIEL_B_ID,
+        fromTeamName: "Team One",
+        who: "test-user",
+      }),
+    ]);
+    await materielStore.initialize();
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+    await waitForTick(5);
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    setInputValue(reserveInput(rowFor(target, MATERIEL_B_NAME)), "1");
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = confirmDialog(target);
+    expect(dialog.textContent).toContain(
+      "L'élément dont le besoin est passé à 0 sera retiré de la liste du matériel requis pour l'événement.",
+    );
+    expect(dialog.textContent).toContain(
+      "La réservation de l'équipe Team One sera modifiée en conséquence.",
+    );
+    // L'équipe est déjà nommée par la phrase des suppressions : pas de
+    // seconde phrase de réduction la répétant.
+    expect(dialog.textContent).not.toContain("ajustée au nouveau besoin");
+    expect(occurrences(dialog.textContent!, "Team One")).toBe(1);
+    expectNoRemovedWording(dialog);
+    getByText(dialog, "button", "Annuler").click();
+  });
+});
+
+describe("AddMaterielNeedsModal — badges de source du Row", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("baseline > 0 : badge de disponibilité masqué, badge success en sm", async () => {
+    const loan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      status: "accepted",
+      startDate: "2026-12-19",
+      endDate: "2026-12-20",
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({
+      quantity: 8,
+      loans: [loan],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 10,
+          type: "cooking",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+    const row = rowFor(target, MATERIEL_NAME);
+
+    expect(row.textContent).toContain("Team One: 2");
+    // Le badge « Team One : dispo/total » du header est masqué dès que la
+    // baseline existe ; le « dispo x/y » de la sous-ligne reste, lui.
+    expect(row.textContent).not.toMatch(/Team One : \d+\/\d+/);
+    const successBadge = Array.from(row.querySelectorAll("span")).find((el) =>
+      el.textContent?.includes("Team One: 2"),
+    );
+    expect(successBadge).toBeTruthy();
+    expect(successBadge!.className).toContain("badge-sm");
+  });
+
+  it("baseline à 0 : badge de disponibilité présent dans le header", async () => {
+    await seedAndInit({ quantity: 8 });
+    const { target } = mountModal();
+    const row = rowFor(target, MATERIEL_NAME);
+
+    expect(row.textContent).toMatch(/Team One : \d+\/\d+/);
   });
 });

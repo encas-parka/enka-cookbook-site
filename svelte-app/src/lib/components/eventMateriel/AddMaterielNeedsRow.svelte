@@ -158,17 +158,19 @@
       {/if}
 
       {#each line.sources as source (materielNeedSourceKey(source.teamId, source.materielId))}
-        <span
-          class="badge badge-soft badge-sm flex-none tabular-nums {source.availableForPeriod >
-          0
-            ? 'badge-info'
-            : 'badge-neutral'}"
-          title={source.teamName}
-        >
-          {source.teamName.slice(0, 8)} : {source.availableForPeriod}/{source.totalQty}
-        </span>
+        {#if source.reservedBaseline <= 0}
+          <span
+            class="badge badge-soft badge-sm flex-none tabular-nums {source.availableForPeriod >
+            0
+              ? 'badge-info'
+              : 'badge-neutral'}"
+            title={source.teamName}
+          >
+            {source.teamName.slice(0, 8)} : {source.availableForPeriod}/{source.totalQty}
+          </span>
+        {/if}
         {#if source.reservedBaseline > 0}
-          <span class="badge badge-success badge-xs flex-none gap-0.5">
+          <span class="badge badge-success badge-sm flex-none gap-0.5">
             <Check class="size-2.5" />
             {source.teamName}: {source.reservedBaseline}
           </span>

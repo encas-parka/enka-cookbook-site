@@ -12,6 +12,11 @@
     variant?: "warning" | "info" | "danger";
     confirmLabel?: string;
     cancelLabel?: string;
+    /**
+     * Corps du message en plus petit (text-sm), pour les messages longs en
+     * prose. Défaut false : les appels existants conservent text-base.
+     */
+    denseMessage?: boolean;
     onConfirm: () => void;
     onCancel: () => void;
   }
@@ -23,6 +28,7 @@
     variant = "warning",
     confirmLabel = "Confirmer",
     cancelLabel = "Annuler",
+    denseMessage = false,
     onConfirm,
     onCancel,
   }: Props = $props();
@@ -62,10 +68,20 @@
   <ModalHeader {title} presentation="dialog" onClose={onCancel} />
 
   <ModalContent>
-    <!-- Contenu avec alerte -->
-    <div class="alert alert-soft {alertClass} max-md:alert-vertical text-base">
-      <IconComponent class="h-5 w-5" />
-      <span>{message}</span>
+    <!--
+      Alerte verticale selon la largeur de la boîte de la modale (@container),
+      pas du viewport : la boîte sm (28rem) reste verticale même sur grand
+      écran ; seuil 32rem, entre sm (28rem) et md (48rem) — une boîte large
+      garde l'alerte horizontale. Même patron que TeamFormFields.
+    -->
+    <div class="@container">
+      <div class="alert alert-soft {alertClass} @max-[32rem]:alert-vertical">
+        <IconComponent class="h-5 w-5" />
+        <span
+          class="whitespace-pre-line {denseMessage ? 'text-sm' : 'text-base'}"
+          >{message}</span
+        >
+      </div>
     </div>
   </ModalContent>
 

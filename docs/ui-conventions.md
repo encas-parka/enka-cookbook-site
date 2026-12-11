@@ -501,8 +501,8 @@ et à Échap, avec retour du focus au `<summary>`. Le header desktop garde son
 `dropdown-end` relatif et ouvre vers le bas. Les entrées du menu restent
 libellées. L'impression des pages utilitaires et de la fiche recette vit dans
 cet overflow ; le header desktop garde son bouton. Le menu peut aussi porter les
-actions secondaires de page : ajout d'item, catalogue et import d'équipe sur
-Matériel. Les pages d'édition font l'inverse : l'export est une icône seule dans
+actions secondaires de page : ajout d'item et import d'équipe sur
+Matériel — l'ajout de matériel a sa voie unique dans le bouton principal. Les pages d'édition font l'inverse : l'export est une icône seule dans
 la barre, le libellé reste dans le header.
 
 **Primaire collé à l'overflow.** Une page qui porte à la fois une action
@@ -513,6 +513,10 @@ l'espace libre **avant** lui (`margin-inline-start: auto`) et neutralise le
 l'overflow au bord droit au lieu de flotter au milieu du dock. Rangée de la
 fiche recette : `[Favori][Partager] … [Modifier][⋮]`. Sans primaire marqué,
 l'overflow reste seul poussé au bord droit.
+
+Sur la page Matériel, l'ajout d'item passe par le bouton « Ajouter du matériel »
+et l'overflow ne porte plus d'action « Catalogue » séparée : la modale unique
+couvre les deux.
 
 **Ancrage au déclencheur (`anchor="trigger"`).** `ActionMenu` sait poser son
 menu en top layer au déclencheur plutôt qu'au bord droit : `anchor="trigger"`
@@ -1129,9 +1133,8 @@ alias exact, puis partiel, puis suggestions de famille, exact-avant-alias
 toujours — puis groupe par famille. À l'intérieur d'une famille, le tri est
 **contextuel** :
 
-- **Création d'inventaire** (`QuickAddCatalogModal`,
-  `TeamMaterielNameSuggest`) : les variantes précèdent leur main — on déclare
-  du stock précis.
+- **Création d'inventaire** (`QuickAddCatalogModal` et ses lignes hors
+  catalogue) : les variantes précèdent leur main — on déclare du stock précis.
 - **Déclaration de besoin** (`MaterielNameSuggest`, `AddMaterielNeedsModal`) :
   le main précède ses variantes — mieux vaut une gamelle alu 50L que pas de
   gamelle du tout ; le besoin générique reste déclarable et servi par toute
@@ -1142,11 +1145,31 @@ toutes les variantes derrière les mains d'autres familles. Un alias de main
 (typer « marmite » pour « Gamelle ») est un pont de recherche seulement : il ne
 crée jamais de rapprochement besoin↔stock.
 
+**Voie d'ajout unique et rattachement.** La page Matériel n'offre qu'un bouton
+« Ajouter du matériel », qui ouvre la modale catalogue : l'ancien bouton
+« Catalogue » et la création par la fiche (`MaterielForm`) disparaissent. Dans
+la modale, un item déjà possédé ne montre que sa quantité ; lieu, description et
+type ne sont saisis que pour les créations. Une recherche sans nom catalogue ni
+nom d'inventaire exact propose « Créer « <nom> » » (alias exact inclus) : la
+ligne hors catalogue créée porte le type de l'entrée catalogue évoquée par son
+nom, sinon « other ». Le type reste modifiable par un select compact et n'est
+jamais écrasé par une ré-inférence.
+
+Le rattachement au catalogue est inféré à la création par séquence contiguë
+la plus longue, puis la plus à gauche, sur le nom complet ou un alias complet
+(ADR 0022). Il est visible dans un badge « Catalogue : <nom> », avec un × dont
+le retrait est confirmé en expliquant son rôle : l'item est proposé quand un
+événement déclare un besoin de cette famille ou de cette variante, et
+inversement. Aucune confirmation à la création, aucun réattachement depuis la
+fiche ; retoucher le nom recalcule l'inférence après avoir effacé un
+détachement manuel. Ce rattachement n'est qu'une écriture de `catalogRef` au
+geste : l'appariement runtime reste slug contre slug, sans recherche par alias.
+
 **Suggestions de famille.** Dès qu'un main figure dans les résultats — par
 nom ou par alias (typer « réfrigérateur » remonte « Frigo ») — ses variantes
 qui n'ont pas matché la requête sont injectées en fin de sa famille, marquées
-`family` (badge « famille » sur les autocomplétions `MaterielNameSuggest` et
-`TeamMaterielNameSuggest`), dans les deux contextes : une suggestion ne passe
+`family` (badge « famille » sur les autocomplétions `MaterielNameSuggest`),
+dans les deux contextes : une suggestion ne passe
 jamais devant un vrai match, et le tri incitatif ne joue que pour les matchs
 réels. C'est un affichage seul — la matrice de compatibilité besoin↔stock est
 inchangée (ADR 0022, amendement recherche du 11-12-2026). Un alias partagé par

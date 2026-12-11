@@ -88,6 +88,35 @@ et justifie les siens.
    partagé par plusieurs mains injecte toutes les familles concernées
    (borné par la profondeur 1).
 
+### Amendement 11-12-2026 — écriture de `catalogRef` à la création supervisée
+
+La voie de création de l'inventaire est unique : la modale catalogue. Un item
+déjà possédé n'y voit que sa quantité ; lieu, description et type sont saisis
+pour les seules créations, depuis la ligne catalogue ou depuis une ligne hors
+catalogue créée par son nom dans la recherche. La fiche d'un item sert ensuite
+à modifier ces champs, sans jamais réattacher.
+
+Un nom libre créé dans la modale peut porter un `catalogRef` inféré du catalogue
+effectif (override PocketBase ou repli TS) : on cherche dans le nom normalisé
+toute séquence contiguë de tokens égale au nom complet ou à un alias complet.
+Rang 1, la séquence la plus longue ; rang 2 (égalité entre familles distinctes),
+la position la plus à gauche. Un fragment de nom multi-tokens ne rattache pas ;
+aucune séquence complète signifie `catalogRef = ""`. Le slug écrit est celui de
+l'entrée matchée (main, variante ou standalone), jamais celui d'une famille
+voisine. Le rattachement est visible (badge « Catalogue : <nom> ») et son
+retrait est confirmé en nommant son rôle : l'item est proposé quand un
+événement déclare un besoin de cette famille ou de cette variante, et
+inversement ; ne retirer que si le matériel n'a rien à voir avec cette famille.
+Aucune confirmation n'est demandée à la création. Un détachement manuel persiste
+tant que le nom ne change pas ; une retouche du nom le réinitialise et recalcule.
+Le type pré-rempli vient de l'entrée matchée (ou de la référence inférée pour un
+hors-catalogue rattaché, sinon « other ») ; un type choisi à la main n'est jamais
+écrasé par une ré-inférence, et détacher conserve le type affiché.
+
+Ce rattachement est une **écriture au geste**, pas un appariement : le moteur de
+compatibilité continue de comparer slug contre slug, sans recherche par alias à
+l'exécution. Le backfill des inventaires existants reste hors périmètre.
+
 ## Alternatives rejetées
 
 **Grouper par le nom du main (`ref` texte = nom).** Rejetée : les noms servent

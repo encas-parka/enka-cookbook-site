@@ -39,16 +39,69 @@ export interface MaterielNeedAllocationInput {
   loanId: string | null;
   fromTeamName: string | null;
   /**
+   * Id de l'équipe propriétaire du prêt, joint par l'appelant seulement quand
+   * le prêt est lisible localement (`ownerId`) — un prêt étranger n'est pas
+   * lisible par un non-membre (règles `materiel_loan`), donc le plus souvent
+   * absent : le filtre retombe alors sur le nom snapshot, jamais sur un id
+   * inventé.
+   */
+  fromTeamId?: string | null;
+  /**
    * Le prêt de cet apport est le prêt sélectionné pour une de mes teams :
    * sa couverture est déjà portée par la sous-ligne de réservation.
    */
   isMyTeamLoan: boolean;
 }
 
-/** Apport de prêt d'une team étrangère, regroupé par nom de team d'origine. */
+/**
+ * Apport de prêt d'une team étrangère, regroupé par nom de team d'origine.
+ * `teamId` est l'id réel du propriétaire quand l'appelant a pu le joindre
+ * au prêt ; `null` sinon (prêt étranger non lisible) — l'identité de filtre
+ * est alors la clé par nom de `foreignTeamFilterKey`.
+ */
 export interface MaterielNeedForeignReservation {
+  teamId: string | null;
   teamName: string;
   quantity: number;
+}
+
+/**
+ * Valeur de filtre d'une équipe connue seulement par son nom snapshot
+ * (`event_materiel.fromTeamName`) : préfixe explicite `foreign:` + nom
+ * trimé. Ce n'est pas un id — le préfixe l'empêche de collisionner avec un
+ * vrai id d'équipe, et toute comparaison passe par cette fonction ou par
+ * `foreignReservationFilterKey`.
+ */
+export function foreignTeamFilterKey(teamName: string): string {
+  return `foreign:${teamName.trim()}`;
+}
+
+/** Identité de filtre d'une réservation étrangère : id réel si joint, sinon clé par nom. */
+export function foreignReservationFilterKey(
+  reservation: MaterielNeedForeignReservation,
+): string {
+  return reservation.teamId ?? foreignTeamFilterKey(reservation.teamName);
+}
+
+export interface LoanTeamIdentityInput {
+  /** Id réel de l'équipe propriétaire du prêt, quand le prêt est chargé. */
+  ownerId?: string | null;
+  /** Nom snapshot de l'équipe propriétaire, posé sur le prêt chargé. */
+  ownerName?: string | null;
+  /** Nom snapshot de l'équipe d'origine, posé sur les allocations du prêt. */
+  fromTeamName?: string | null;
+}
+
+/**
+ * Identité de filtre de l'équipe d'un prêt, pour préfiltrer la modale des
+ * besoins (« Voir la réservation ») : id réel du propriétaire d'abord, puis
+ * le snapshot des allocations du prêt, puis le nom du prêt chargé. `""`
+ * quand aucune source ne nomme l'équipe — jamais un id inventé.
+ */
+export function loanTeamFilterKey(input: LoanTeamIdentityInput): string {
+  if (input.ownerId) return input.ownerId;
+  const teamName = input.fromTeamName?.trim() || input.ownerName?.trim() || "";
+  return teamName ? foreignTeamFilterKey(teamName) : "";
 }
 
 /** Une source team déjà enrichie par l'appelant (aucun accès store ici). */
@@ -112,21 +165,29 @@ export interface MaterielNeedLine {
 function apportBuckets(allocations: readonly MaterielNeedAllocationInput[]) {
   let confirmedTotalQty = 0;
   let toCheckTotalQty = 0;
-  const foreign = new Map<string, number>();
+  const foreign = new Map<string, MaterielNeedForeignReservation>();
   for (const apport of allocations) {
     if (apport.status === "confirmed") confirmedTotalQty += apport.quantity;
     else if (apport.status === "to_check") toCheckTotalQty += apport.quantity;
     if (!apport.loanId || apport.isMyTeamLoan) continue;
     const teamName = apport.fromTeamName?.trim() || "Réservation externe";
-    foreign.set(teamName, (foreign.get(teamName) ?? 0) + apport.quantity);
+    const existing = foreign.get(teamName);
+    if (existing) {
+      existing.quantity += apport.quantity;
+      // Premier id réel joint pour ce nom fait foi pour tout le bucket.
+      existing.teamId ??= apport.fromTeamId ?? null;
+    } else {
+      foreign.set(teamName, {
+        teamId: apport.fromTeamId ?? null,
+        teamName,
+        quantity: apport.quantity,
+      });
+    }
   }
   return {
     confirmedTotalQty,
     toCheckTotalQty,
-    foreignReservations: Array.from(foreign, ([teamName, quantity]) => ({
-      teamName,
-      quantity,
-    })),
+    foreignReservations: Array.from(foreign.values()),
   };
 }
 
@@ -168,6 +229,51 @@ export interface MaterielNeedTypeGroup {
 }
 
 /** Équipes présentes dans les lignes, pour le filtre combinable. */
+/** Résolutions nom snapshot -> id réel, partagées par le select et le filtre. */
+function teamIdByName(lines: readonly MaterielNeedLine[]) {
+  const sourceIdByName = new Map<string, string>();
+  const foreignIdByName = new Map<string, string>();
+  for (const line of lines) {
+    for (const source of line.sources) {
+      if (!sourceIdByName.has(source.teamName)) {
+        sourceIdByName.set(source.teamName, source.teamId);
+      }
+    }
+    for (const reservation of line.foreignReservations) {
+      if (reservation.teamId && !foreignIdByName.has(reservation.teamName)) {
+        foreignIdByName.set(reservation.teamName, reservation.teamId);
+      }
+    }
+  }
+  return { sourceIdByName, foreignIdByName };
+}
+
+/**
+ * Identité de filtre résolue d'une réservation étrangère : id réel joint sur
+ * le bucket, sinon id réel connu pour ce nom (autre bucket, ou source de la
+ * même équipe), sinon clé par nom snapshot.
+ */
+function resolvedForeignFilterKey(
+  reservation: MaterielNeedForeignReservation,
+  maps: ReturnType<typeof teamIdByName>,
+): string {
+  return (
+    reservation.teamId ??
+    maps.foreignIdByName.get(reservation.teamName) ??
+    maps.sourceIdByName.get(reservation.teamName) ??
+    foreignTeamFilterKey(reservation.teamName)
+  );
+}
+
+/**
+ * Équipes présentes dans les lignes, pour le filtre combinable : mes équipes
+ * (sources) d'abord, dans leur ordre d'apparition, puis les équipes ayant
+ * une réservation étrangère active sur les lignes, dans leur ordre
+ * d'apparition. Déduplication par identité de filtre résolue : une équipe
+ * à la fois source et réservante étrangère ne fait qu'une entrée (sous son
+ * id de source), et un même nom étranger connu avec et sans id réel joint
+ * ne fait qu'une entrée (sous l'id réel).
+ */
 export function materielNeedTeams(
   lines: readonly MaterielNeedLine[],
 ): { teamId: string; teamName: string }[] {
@@ -177,26 +283,49 @@ export function materielNeedTeams(
       teams.set(source.teamId, source.teamName);
     }
   }
+  const maps = teamIdByName(lines);
+  for (const line of lines) {
+    for (const reservation of line.foreignReservations) {
+      if (reservation.quantity <= 0) continue;
+      const key = resolvedForeignFilterKey(reservation, maps);
+      if (!teams.has(key)) teams.set(key, reservation.teamName);
+    }
+  }
   return Array.from(teams, ([teamId, teamName]) => ({ teamId, teamName }));
 }
 
 /**
  * Filtre exclusif par segment puis équipe (ET logique). Le segment lit
  * `besoinInitial`, jamais la quantité éditée : une ligne ne disparaît pas
- * pendant la saisie. Une équipe ne retient que ses sources réellement
- * disponibles sur la période ou déjà réservées.
+ * pendant la saisie. La facette équipe retient les lignes où l'équipe a une
+ * source réellement disponible sur la période ou déjà réservée — ou une
+ * réservation étrangère active (même invariant que le badge de la ligne :
+ * étrangère, quantité > 0), indépendamment de ses sources. La facette peut
+ * être un id réel ou la clé par nom d'une équipe étrangère ; les deux
+ * formes sélectionnent la même équipe.
  */
 export function filterNeedsLines(
   lines: readonly MaterielNeedLine[],
   facets: MaterielNeedsFacets,
 ): MaterielNeedLine[] {
+  const maps = teamIdByName(lines);
   return lines.filter((line) => {
     if (facets.segment === "declared" && line.besoinInitial <= 0) return false;
     if (!facets.teamId) return true;
-    return line.sources.some(
-      (source) =>
-        source.teamId === facets.teamId &&
-        (source.dispoRelative > 0 || source.reservedBaseline > 0),
+    if (
+      line.sources.some(
+        (source) =>
+          source.teamId === facets.teamId &&
+          (source.dispoRelative > 0 || source.reservedBaseline > 0),
+      )
+    ) {
+      return true;
+    }
+    return line.foreignReservations.some(
+      (reservation) =>
+        reservation.quantity > 0 &&
+        (facets.teamId === resolvedForeignFilterKey(reservation, maps) ||
+          facets.teamId === foreignTeamFilterKey(reservation.teamName)),
     );
   });
 }

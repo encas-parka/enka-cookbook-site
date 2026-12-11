@@ -3,7 +3,9 @@ import {
   buildMaterielNeedLines,
   filterAndGroupNeedsLines,
   filterNeedsLines,
+  foreignTeamFilterKey,
   groupNeedsLinesByType,
+  loanTeamFilterKey,
   materielNeedSourceKey,
   materielNeedTeams,
   type MaterielNeedLine,
@@ -290,6 +292,178 @@ describe("lignes de besoins — regroupement et filtres purs", () => {
     expect(groups.map((group) => group.type)).toEqual(["cooking"]);
     expect(groups[0].lines.map((line) => line.id)).toEqual(["kept"]);
   });
+
+  it("materielNeedTeams inclut une équipe réservante étrangère absente des sources, après les miennes", () => {
+    const mine = needLine({
+      id: "mine",
+      sources: [source({ teamId: "team-a" })],
+    });
+    const foreign = needLine({
+      id: "foreign",
+      sources: [source({ teamId: "team-a", materielId: "mat-2" })],
+      foreignReservations: [
+        { teamId: null, teamName: "Team Étrangère", quantity: 3 },
+      ],
+    });
+    const dormant = needLine({
+      id: "dormant",
+      foreignReservations: [
+        { teamId: null, teamName: "Team Dormante", quantity: 0 },
+      ],
+    });
+
+    expect(materielNeedTeams([mine, foreign, dormant])).toEqual([
+      { teamId: "team-a", teamName: "Team A" },
+      { teamId: "foreign:Team Étrangère", teamName: "Team Étrangère" },
+    ]);
+  });
+
+  it("materielNeedTeams déduplique une équipe à la fois source et réservante étrangère", () => {
+    const sourceLine = needLine({
+      id: "source-line",
+      sources: [source({ teamId: "team-a" })],
+    });
+    const byName = needLine({
+      id: "by-name",
+      foreignReservations: [{ teamId: null, teamName: "Team A", quantity: 2 }],
+    });
+    const byId = needLine({
+      id: "by-id",
+      foreignReservations: [
+        { teamId: "team-a", teamName: "Team A", quantity: 1 },
+      ],
+    });
+
+    expect(materielNeedTeams([sourceLine, byName, byId])).toEqual([
+      { teamId: "team-a", teamName: "Team A" },
+    ]);
+  });
+
+  it("materielNeedTeams préfère l'id réel étranger connu sur un bucket à la clé par nom", () => {
+    const encoded = needLine({
+      id: "encoded",
+      foreignReservations: [
+        { teamId: null, teamName: "Team Étrangère", quantity: 2 },
+      ],
+    });
+    const withId = needLine({
+      id: "with-id",
+      foreignReservations: [
+        { teamId: "team-foreign", teamName: "Team Étrangère", quantity: 1 },
+      ],
+    });
+
+    expect(materielNeedTeams([encoded, withId])).toEqual([
+      { teamId: "team-foreign", teamName: "Team Étrangère" },
+    ]);
+  });
+
+  it("le filtre par équipe étrangère retient ses réservations actives, sources ou pas", () => {
+    const foreignKey = foreignTeamFilterKey("Team Étrangère");
+    const withForeign = needLine({
+      id: "with-foreign",
+      besoinInitial: 3,
+      sources: [source({ teamId: "team-a" })],
+      foreignReservations: [
+        { teamId: null, teamName: "Team Étrangère", quantity: 3 },
+      ],
+    });
+    const foreignOnly = needLine({
+      id: "foreign-only",
+      besoinInitial: 2,
+      foreignReservations: [
+        { teamId: null, teamName: "Team Étrangère", quantity: 1 },
+      ],
+    });
+    const otherForeign = needLine({
+      id: "other-foreign",
+      besoinInitial: 2,
+      foreignReservations: [
+        { teamId: null, teamName: "Autre Équipe", quantity: 1 },
+      ],
+    });
+    const noForeign = needLine({
+      id: "no-foreign",
+      besoinInitial: 2,
+      sources: [source({ teamId: "team-a", materielId: "mat-3" })],
+    });
+    const zeroForeign = needLine({
+      id: "zero-foreign",
+      besoinInitial: 2,
+      foreignReservations: [
+        { teamId: null, teamName: "Team Étrangère", quantity: 0 },
+      ],
+    });
+    const lines = [
+      withForeign,
+      foreignOnly,
+      otherForeign,
+      noForeign,
+      zeroForeign,
+    ];
+
+    expect(
+      filterNeedsLines(lines, { segment: "", teamId: foreignKey }).map(
+        (line) => line.id,
+      ),
+    ).toEqual(["with-foreign", "foreign-only"]);
+    // ET avec le segment déclaré : la ligne à besoin 0 sort malgré sa réservation.
+    expect(
+      filterNeedsLines(
+        [
+          { ...foreignOnly, id: "foreign-draft", besoinInitial: 0 },
+          foreignOnly,
+        ],
+        { segment: "declared", teamId: foreignKey },
+      ).map((line) => line.id),
+    ).toEqual(["foreign-only"]);
+  });
+
+  it("le filtre par l'id réel d'une équipe source retient aussi sa réservation étrangère sans id joint", () => {
+    const sourceLine = needLine({
+      id: "source-line",
+      sources: [source({ teamId: "team-a" })],
+    });
+    const foreignLine = needLine({
+      id: "foreign-line",
+      foreignReservations: [{ teamId: null, teamName: "Team A", quantity: 2 }],
+    });
+
+    expect(
+      filterNeedsLines([sourceLine, foreignLine], {
+        segment: "",
+        teamId: "team-a",
+      }).map((line) => line.id),
+    ).toEqual(["source-line", "foreign-line"]);
+  });
+});
+
+describe("loanTeamFilterKey — identité de filtre d'un prêt pour la modale unifiée", () => {
+  it("l'id réel du propriétaire prime sur les noms", () => {
+    expect(
+      loanTeamFilterKey({
+        ownerId: "team-owner",
+        ownerName: "Team Owner",
+        fromTeamName: "Team Étrangère",
+      }),
+    ).toBe("team-owner");
+  });
+
+  it("sans id : le snapshot d'allocation, puis le nom du prêt chargé", () => {
+    expect(
+      loanTeamFilterKey({ fromTeamName: " Team Étrangère ", ownerName: "X" }),
+    ).toBe("foreign:Team Étrangère");
+    expect(loanTeamFilterKey({ ownerName: "Team Owner" })).toBe(
+      "foreign:Team Owner",
+    );
+  });
+
+  it("aucune source : chaîne vide, jamais un id inventé", () => {
+    expect(loanTeamFilterKey({})).toBe("");
+    expect(
+      loanTeamFilterKey({ ownerId: null, ownerName: " ", fromTeamName: null }),
+    ).toBe("");
+  });
 });
 
 describe("buildMaterielNeedLines — buckets d'apports", () => {
@@ -364,9 +538,47 @@ describe("buildMaterielNeedLines — buckets d'apports", () => {
     expect(lines[0].confirmedTotalQty).toBe(16);
     expect(lines[0].toCheckTotalQty).toBe(1);
     // Détail étranger conservé à l'intérieur du total ; mes prêts hors détail.
+    // teamId null : aucun apport ne joint l'id réel du prêt étranger.
     expect(lines[0].foreignReservations).toEqual([
-      { teamName: "Team Étrangère", quantity: 5 },
-      { teamName: "Réservation externe", quantity: 5 },
+      { teamId: null, teamName: "Team Étrangère", quantity: 5 },
+      { teamId: null, teamName: "Réservation externe", quantity: 5 },
+    ]);
+  });
+
+  it("un apport dont le prêt est lisible joint son id propriétaire au bucket", () => {
+    const lines = buildMaterielNeedLines({
+      catalog: [{ name: "Gastro 1/1", type: "cooking" }],
+      headers: [
+        {
+          id: "h-1",
+          name: "Gastro 1/1",
+          type: "cooking",
+          quantity: 10,
+          allocations: [
+            {
+              quantity: 3,
+              status: "confirmed",
+              loanId: "foreign-1",
+              fromTeamName: "Team Étrangère",
+              fromTeamId: "team-foreign",
+              isMyTeamLoan: false,
+            },
+            {
+              quantity: 2,
+              status: "confirmed",
+              loanId: "foreign-2",
+              fromTeamName: "Team Étrangère",
+              fromTeamId: null,
+              isMyTeamLoan: false,
+            },
+          ],
+        },
+      ],
+      teams: [],
+    });
+
+    expect(lines[0].foreignReservations).toEqual([
+      { teamId: "team-foreign", teamName: "Team Étrangère", quantity: 5 },
     ]);
   });
 

@@ -200,8 +200,10 @@
   /**
    * Headers enrichis de leurs apports déjà enregistrés. Un apport de prêt est
    * « à moi » seulement si son loanId est le prêt sélectionné pour une de mes
-   * teams — aucun prêt étranger n'a besoin d'être lu pour ce tri (règles
-   * `materiel_loan` : un non-membre ne lit pas le prêt, seulement l'allocation).
+   * teams. L'id du propriétaire (`fromTeamId`) n'est joint que si le prêt est
+   * déjà chargé localement — un prêt étranger n'est pas lisible par un
+   * non-membre (règles `materiel_loan`) : le filtre retombe alors sur le nom
+   * snapshot de l'allocation.
    */
   const headerInputs = $derived.by(() => {
     const myLoanIds = new Set(
@@ -219,6 +221,9 @@
           status: eventMaterielStore.resolveStatus(item),
           loanId: item.loanId || null,
           fromTeamName: item.fromTeamName || null,
+          fromTeamId: item.loanId
+            ? (materielStore.getLoanById(item.loanId)?.ownerId ?? null)
+            : null,
           isMyTeamLoan: !!item.loanId && myLoanIds.has(item.loanId),
         })),
     }));

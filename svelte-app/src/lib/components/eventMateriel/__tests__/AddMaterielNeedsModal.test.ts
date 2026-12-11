@@ -102,6 +102,7 @@ import {
 } from "$lib/test/__tests__/modal-harness";
 import { bindableProps } from "$lib/test/bindable-props.svelte";
 import { todayInputDate } from "$lib/utils/date-helpers";
+import { foreignTeamFilterKey } from "$lib/utils/materiel-needs-lines";
 
 const MATERIEL_NAME = "Gastro 1/1 (10cm)";
 const USER_ID = "testuser12345678";
@@ -913,7 +914,7 @@ describe("AddMaterielNeedsModal — apports, hints et Échap", () => {
   beforeEach(resetState);
   afterEach(() => cleanupSvelte());
 
-  it("badges Ok / À vérifier = totaux tous apports ; Réservé par = détail étranger", async () => {
+  it("badges Ok / À vérifier = totaux tous apports ; Réservé à = détail étranger", async () => {
     const myLoan = makeLoanRecord({
       eventId: TEST_EVENT_ID,
       status: "accepted",
@@ -986,8 +987,8 @@ describe("AddMaterielNeedsModal — apports, hints et Échap", () => {
     // étranger 3 + mon prêt 2), À vérifier = tous les to_check.
     expect(row.textContent).toContain("Ok ×7");
     expect(row.textContent).toContain("À vérifier ×1");
-    expect(row.textContent).toContain("Réservé par Team Étrangère ×3");
-    expect(row.textContent).not.toContain("Réservé par Team One");
+    expect(row.textContent).toContain("Réservé à Team Étrangère ×3");
+    expect(row.textContent).not.toContain("Réservé à Team One");
     expect(
       row.querySelector('input[aria-label="Réserver chez Team Étrangère"]'),
     ).toBeNull();
@@ -2160,5 +2161,132 @@ describe("AddMaterielNeedsModal — preset d'ouverture (Voir la réservation)", 
       "true",
     );
     expect(teamFilterSelect(target).value).toBe("");
+  });
+});
+
+describe("AddMaterielNeedsModal — filtre équipe réservante étrangère", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  const FOREIGN_TEAM_NAME = "Team Étrangère";
+  const FOREIGN_LOAN_ID = "foreignloan00001";
+  const FOREIGN_TEAM_ID = "foreignteam000001";
+
+  function foreignAllocation() {
+    return makeEventMaterielRecord({
+      id: TEST_EM_ALLOC_ID,
+      name: MATERIEL_NAME,
+      quantity: 3,
+      type: "cooking",
+      groupId: TEST_EM_HEADER_ID,
+      status: "confirmed",
+      loanId: FOREIGN_LOAN_ID,
+      fromTeamName: FOREIGN_TEAM_NAME,
+      who: "ghald",
+    });
+  }
+
+  async function seedForeign(
+    options: {
+      withReadableLoan?: boolean;
+    } = {},
+  ) {
+    await seedAndInit({
+      quantity: 8,
+      loans: options.withReadableLoan
+        ? [
+            makeLoanRecord({
+              id: FOREIGN_LOAN_ID,
+              eventId: TEST_EVENT_ID,
+              status: "accepted",
+              startDate: "2026-12-19",
+              endDate: "2026-12-20",
+              ownerId: FOREIGN_TEAM_ID,
+              ownerName: FOREIGN_TEAM_NAME,
+              materiels: [
+                {
+                  materielId: TEST_MATERIEL_ID,
+                  materielName: MATERIEL_NAME,
+                  quantity: 3,
+                },
+              ],
+            }),
+          ]
+        : [],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 10,
+          type: "cooking",
+        }),
+        foreignAllocation(),
+        makeEventMaterielRecord({
+          id: "t12evem00000009",
+          name: "Besoin déclaré",
+          quantity: 5,
+          type: "other",
+        }),
+      ],
+    });
+  }
+
+  function teamOptionValues(target: HTMLElement): string[] {
+    return Array.from(teamFilterSelect(target).options).map((o) => o.value);
+  }
+
+  it("select : l'équipe étrangère sans prêt lisible est proposée par sa clé nom, et filtre les lignes à sa réservation", async () => {
+    await seedForeign();
+    const { target } = mountModal();
+
+    const foreignKey = foreignTeamFilterKey(FOREIGN_TEAM_NAME);
+    expect(teamOptionValues(target)).toContain(foreignKey);
+    expect(
+      Array.from(teamFilterSelect(target).options)
+        .find((o) => o.value === foreignKey)
+        ?.textContent?.trim(),
+    ).toBe(FOREIGN_TEAM_NAME);
+
+    setSelectValue(teamFilterSelect(target), foreignKey);
+    flushSync();
+
+    const rows = target.querySelectorAll("[data-line-id]");
+    expect(rows).toHaveLength(1);
+    expect(rowFor(target, MATERIEL_NAME).textContent).toContain(
+      `Réservé à ${FOREIGN_TEAM_NAME} ×3`,
+    );
+  });
+
+  it("preset étranger : modale ouverte filtrée sur l'équipe étrangère, segment Déclarés inclus", async () => {
+    await seedForeign();
+    const foreignKey = foreignTeamFilterKey(FOREIGN_TEAM_NAME);
+    const { target } = mountModal({
+      initialTeamId: foreignKey,
+      initialSegment: "declared",
+    });
+
+    expect(teamFilterSelect(target).value).toBe(foreignKey);
+    expect(
+      segmentButton(target, "Besoins Déclarés").getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(target.querySelectorAll("[data-line-id]")).toHaveLength(1);
+    expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
+  });
+
+  it("prêt étranger lisible : le filtre porte son id réel de propriétaire, pas la clé par nom", async () => {
+    await seedForeign({ withReadableLoan: true });
+    const { target } = mountModal();
+
+    expect(teamOptionValues(target)).toContain(FOREIGN_TEAM_ID);
+    expect(teamOptionValues(target)).not.toContain(
+      foreignTeamFilterKey(FOREIGN_TEAM_NAME),
+    );
+
+    setSelectValue(teamFilterSelect(target), FOREIGN_TEAM_ID);
+    flushSync();
+
+    expect(target.querySelectorAll("[data-line-id]")).toHaveLength(1);
+    expect(rowFor(target, MATERIEL_NAME).textContent).toContain(
+      `Réservé à ${FOREIGN_TEAM_NAME} ×3`,
+    );
   });
 });

@@ -21,7 +21,10 @@
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { getTeamEventReservationLoan } from "$lib/utils/loan-lifecycle";
-  import type { MaterielNeedsSegment } from "$lib/utils/materiel-needs-lines";
+  import {
+    loanTeamFilterKey,
+    type MaterielNeedsSegment,
+  } from "$lib/utils/materiel-needs-lines";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { route } from "$lib/router";
@@ -470,14 +473,25 @@
   }
 
   /**
-   * « Voir la réservation » (formulaire legacy) : la modale unifiée préfiltrée
-   * sur l'équipe du prêt, segment « Besoins Déclarés ». Prêt non résolu dans
-   * mes équipes (ex. prêt étranger non chargé) → ancien chemin legacy.
+   * « Voir la réservation » (formulaire legacy) : toujours la modale unifiée
+   * préfiltrée sur l'équipe du prêt, segment « Besoins Déclarés » — la
+   * sienne comme celle d'une équipe réservante étrangère (le select de la
+   * modale propose les deux). L'équipe se résout par l'id réel du prêt
+   * chargé, sinon par le snapshot de ses allocations. Le chemin legacy ne
+   * reste qu'en dernier recours, quand aucune source ne nomme l'équipe.
    */
   async function handleEditLoan(loanId: string) {
-    const ownerId = materielStore.getLoanById(loanId)?.ownerId ?? null;
-    if (ownerId && myTeams.some((t) => t.id === ownerId)) {
-      needsPresetTeamId = ownerId;
+    const loan = materielStore.getLoanById(loanId);
+    const allocation = eventMaterielStore.items.find(
+      (item) => item.loanId === loanId,
+    );
+    const presetTeamId = loanTeamFilterKey({
+      ownerId: loan?.ownerId ?? null,
+      ownerName: loan?.ownerName ?? null,
+      fromTeamName: allocation?.fromTeamName ?? null,
+    });
+    if (presetTeamId) {
+      needsPresetTeamId = presetTeamId;
       needsPresetSegment = "declared";
       needsModalOpen = true;
       return;

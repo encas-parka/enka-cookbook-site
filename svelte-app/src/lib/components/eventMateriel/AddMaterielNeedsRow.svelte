@@ -192,7 +192,7 @@
       {/if}
       {#each line.foreignReservations as foreign (foreign.teamName)}
         <span class="badge badge-soft badge-neutral badge-sm tabular-nums"
-          >Réservé par {foreign.teamName} ×{foreign.quantity}</span
+          >Réservé à {foreign.teamName} ×{foreign.quantity}</span
         >
       {/each}
       <button

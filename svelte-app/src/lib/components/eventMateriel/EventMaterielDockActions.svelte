@@ -18,8 +18,7 @@
    *
    * L'impression ouvre le modal de choix de la page (`printModalOpen`), jamais
    * `window.print()` directement. Les équipes importables et leur mention de
-   * réservation existante sont fournies par la page, qui les calcule déjà pour
-   * le menu d'ajout du contenu.
+   * réservation existante sont fournies par la page.
    *
    * Les portes de création (ajout, import d'équipe) sont gardées par
    * `canEdit` : un participant non autorisé ne voit que l'export et

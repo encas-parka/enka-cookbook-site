@@ -40,6 +40,8 @@ export interface EventMaterielFilters {
   statuses?: EventMaterielStatusOptions[];
   who?: string[];
   where?: string[];
+  /** Noms d'équipe d'origine des apports (fromTeamName). */
+  teams?: string[];
   search?: string;
 }
 

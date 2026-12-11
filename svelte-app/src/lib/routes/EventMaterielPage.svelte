@@ -3,7 +3,6 @@
     Plus,
     LoaderCircle,
     Package,
-    ListPlus,
     Download,
     ClipboardCopy,
     ChevronDown,
@@ -36,7 +35,6 @@
     type EventMaterielFiltersState,
   } from "$lib/components/eventMateriel/EventMaterielFilters.svelte";
   import EventMaterielModal from "$lib/components/eventMateriel/EventMaterielModal.svelte";
-  import QuickAddEventCatalogModal from "$lib/components/eventMateriel/QuickAddEventCatalogModal.svelte";
   import AddMaterielNeedsModal from "$lib/components/eventMateriel/AddMaterielNeedsModal.svelte";
   import EventMaterielDockActions from "$lib/components/eventMateriel/EventMaterielDockActions.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
@@ -103,7 +101,6 @@
   // UI State
   let materielModalOpen = $state(false);
   let materielModalId = $state<string | null>(null);
-  let catalogModalOpen = $state(false);
   let needsModalOpen = $state(false);
   /** Preset d'ouverture de la modale unifiée (lien « Voir la réservation »), jamais transmis aux ouvertures normales. */
   let needsPresetTeamId = $state("");
@@ -249,6 +246,7 @@
     statuses: [],
     who: [],
     where: [],
+    teams: [],
     search: "",
   });
 
@@ -276,6 +274,7 @@
 
   const availableWho = $derived(eventMaterielStore.getUniqueWhoValues());
   const availableWhere = $derived(eventMaterielStore.getUniqueWhereValues());
+  const availableTeams = $derived(eventMaterielStore.getUniqueTeamValues());
   const availableStatuses = $derived(
     eventMaterielStore.getUniqueStatusValues(),
   );
@@ -287,6 +286,7 @@
         statuses: filters.statuses as EventMaterielFilterOptions["statuses"],
         who: filters.who,
         where: filters.where,
+        teams: filters.teams,
         search: filters.search,
       },
       currentSort,
@@ -348,6 +348,16 @@
       });
     });
 
+    filters.teams.forEach((team) => {
+      chips.push({
+        id: `team:${team}`,
+        facet: "team",
+        value: team,
+        label: team,
+        color: "badge-success",
+      });
+    });
+
     return chips;
   });
 
@@ -372,6 +382,9 @@
         break;
       case "where":
         filters.where = filters.where.filter((w) => w !== chip.value);
+        break;
+      case "team":
+        filters.teams = filters.teams.filter((t) => t !== chip.value);
         break;
     }
   }
@@ -410,7 +423,14 @@
   });
 
   function resetFilters() {
-    filters = { types: [], statuses: [], who: [], where: [], search: "" };
+    filters = {
+      types: [],
+      statuses: [],
+      who: [],
+      where: [],
+      teams: [],
+      search: "",
+    };
   }
 
   // =========================================================================
@@ -670,54 +690,15 @@
 {/snippet}
 
 {#snippet addDropDown()}
-  <div class="dropdown dropdown-end ms-auto">
-    <div
-      tabindex="0"
-      role="button"
-      class="btn btn-primary"
-      data-action="add-materiel"
-    >
-      <Plus class="size-4" />
-      Ajouter
-      <ChevronDown size={14} class="opacity-50" />
-    </div>
-    <ul
-      class="menu dropdown-content border-base-200 bg-base-100 z-1 mt-3 w-52 rounded-xl border p-2 font-medium shadow-xl"
-    >
-      <li>
-        <button onclick={openNeedsModal}>
-          <Plus class="size-4" />
-          Ajouter
-        </button>
-      </li>
-      {#if myTeams.length === 1}
-        <li>
-          <button onclick={() => openImportModal()}>
-            <ClipboardCopy class="size-4" />
-            {myTeams[0].name}
-            {#if hasTeamLoan(myTeams[0].id)}
-              <span class="text-base-content/50 text-xs"
-                >(réservation existante)</span
-              >
-            {/if}
-          </button>
-        </li>
-      {:else if myTeams.length > 1}
-        <li class="menu-title">Importer depuis</li>
-        {#each myTeams as team (team.id)}
-          <li>
-            <button onclick={() => openImportModal(team.id)}>
-              <ClipboardCopy class="size-4" />
-              {team.name}
-              {#if hasTeamLoan(team.id)}
-                <span class="text-base-content/50 text-xs">(résa.)</span>
-              {/if}
-            </button>
-          </li>
-        {/each}
-      {/if}
-    </ul>
-  </div>
+  <button
+    type="button"
+    class="btn btn-primary ms-auto"
+    data-action="add-materiel"
+    onclick={openNeedsModal}
+  >
+    <Plus class="size-4" />
+    Ajouter
+  </button>
 {/snippet}
 
 {#snippet barAction(_compact: boolean)}
@@ -736,6 +717,7 @@
           {availableWho}
           {availableWhere}
           {availableStatuses}
+          {availableTeams}
           onReset={resetFilters}
           disabled={eventMaterielStore.loading}
         />
@@ -792,16 +774,15 @@
           <h3>Ajouter des besoins</h3>
           <ul>
             <li>
-              <strong>Ajouter un besoin</strong> via le menu
-              <HelpAction icon={Plus} label="Ajouter" /> au-dessus de la liste, ou
-              <strong>plusieurs items d'un coup</strong>
-              via
-              <HelpAction icon={ListPlus} label="Catalogue" /> dans le même menu.
+              <strong>Ajouter</strong> via le bouton
+              <HelpAction icon={Plus} label="Ajouter" /> au-dessus de la liste : la
+              modale unifiée permet d'ajouter un besoin, plusieurs items du catalogue
+              ou une réservation d'équipe.
             </li>
             <li>
               <strong>Importer le matériel d'une équipe</strong>
-              (réservation/prêt) via le menu
-              <HelpAction icon={Plus} label="Ajouter" /> → le nom de l'équipe.
+              (réservation/prêt) via le menu « Plus d'actions » de la barre mobile,
+              ou depuis l'état vide de la liste.
             </li>
           </ul>
 
@@ -828,7 +809,7 @@
           <h3>Retrouver et exporter</h3>
           <ul>
             <li>
-              <strong>Filtrer</strong> par type, statut, qui ou lieu
+              <strong>Filtrer</strong> par type, statut, qui, lieu ou équipe
               {#if globalState.isMobile}
                 — le bouton filtres
                 <HelpAction icon={Funnel} shape="circle" /> en bas à gauche
@@ -1130,13 +1111,6 @@
   initialTeamId={needsPresetTeamId}
   initialSegment={needsPresetSegment}
   initialSearch={needsPresetSearch}
-/>
-
-<!-- Modal catalogue rapide (conservée en fallback) -->
-<QuickAddEventCatalogModal
-  isOpen={catalogModalOpen}
-  onClose={() => (catalogModalOpen = false)}
-  {eventId}
 />
 
 <!-- Modal de réservation (édition ou import) -->

@@ -249,6 +249,16 @@ export class EventMaterielStore {
     return Array.from(values).sort((a, b) => a.localeCompare(b, "fr"));
   }
 
+  getUniqueTeamValues(): string[] {
+    const values = new Set<string>();
+    this.#itemsList.forEach((item) => {
+      if (item.fromTeamName && item.fromTeamName.trim()) {
+        values.add(item.fromTeamName.trim());
+      }
+    });
+    return Array.from(values).sort((a, b) => a.localeCompare(b, "fr"));
+  }
+
   // =============================================================================
   // INITIALISATION PAR EVENT
   // =============================================================================
@@ -654,6 +664,16 @@ export class EventMaterielStore {
       if (!matchesWhere) return false;
     }
 
+    // Filtre par équipe d'origine : seul un apport issu d'une réservation
+    // porte `fromTeamName`. Un besoin (header) ou un apport manuel sans
+    // équipe ne matche donc jamais cette facette : sous filtre équipe actif,
+    // un groupe n'est retenu que par un apport d'une équipe sélectionnée.
+    // Pas de valeur sentinelle « sans équipe », contrairement à who/where.
+    if (filters.teams?.length) {
+      const teamName = item.fromTeamName?.trim();
+      if (!teamName || !filters.teams.includes(teamName)) return false;
+    }
+
     // Recherche globale
     if (filters.search) {
       const search = filters.search.toLowerCase();
@@ -677,6 +697,7 @@ export class EventMaterielStore {
       (filters.statuses?.length ?? 0) > 0 ||
       (filters.who?.length ?? 0) > 0 ||
       (filters.where?.length ?? 0) > 0 ||
+      (filters.teams?.length ?? 0) > 0 ||
       !!filters.search
     );
   }

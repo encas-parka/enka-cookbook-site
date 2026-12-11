@@ -5,6 +5,7 @@
     Package,
     MapPin,
     User,
+    Users,
     CircleDot,
   } from "@lucide/svelte";
   import Fieldset from "$lib/components/ui/Fieldset.svelte";
@@ -19,6 +20,7 @@
     statuses: string[];
     who: string[];
     where: string[];
+    teams: string[];
     search: string;
   }
 
@@ -28,6 +30,7 @@
     availableWho: string[];
     availableWhere: string[];
     availableStatuses: string[];
+    availableTeams: string[];
     onReset: () => void;
     disabled?: boolean;
   }
@@ -38,6 +41,7 @@
     availableWho,
     availableWhere,
     availableStatuses,
+    availableTeams,
     onReset,
     disabled = false,
   }: Props = $props();
@@ -183,6 +187,30 @@
             label={where}
             value={where}
             onchange={() => toggleArrayItem(filters.where, where)}
+            {disabled}
+            color="secondary"
+            size="md"
+          />
+        {/each}
+      </div>
+    </Fieldset>
+  {/if}
+
+  <!-- Équipe (origine des apports) -->
+  {#if availableTeams.length > 0}
+    <Fieldset
+      bgClass="bg-base-100"
+      legend="Équipe"
+      section="team"
+      iconComponent={Users}
+    >
+      <div class="flex flex-wrap gap-3">
+        {#each availableTeams as team (team)}
+          <CheckboxBadge
+            checked={filters.teams.includes(team)}
+            label={team}
+            value={team}
+            onchange={() => toggleArrayItem(filters.teams, team)}
             {disabled}
             color="secondary"
             size="md"

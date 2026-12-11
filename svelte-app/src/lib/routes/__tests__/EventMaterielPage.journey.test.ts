@@ -637,6 +637,116 @@ describe("EventMaterielPage — parcours de page", () => {
     );
   });
 
+  it("la facette équipe ne retient que les groupes apportés par une équipe sélectionnée", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: HEADER_ID,
+        eventId: EVENT_ID,
+        name: "Verres",
+        type: "dish",
+        quantity: 6,
+      }),
+      makeEventMaterielRecord({
+        id: "t02evemalloc0001",
+        eventId: EVENT_ID,
+        name: "Verres",
+        type: "dish",
+        groupId: HEADER_ID,
+        quantity: 6,
+        status: "confirmed",
+        fromTeamName: "Équipe Alpha",
+      }),
+      makeEventMaterielRecord({
+        id: HEADER2_ID,
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        quantity: 3,
+      }),
+      makeEventMaterielRecord({
+        id: "t02evemalloc0002",
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        groupId: HEADER2_ID,
+        quantity: 3,
+        status: "confirmed",
+        fromTeamName: "Équipe Beta",
+      }),
+      makeEventMaterielRecord({
+        id: "t02evemhdr00003",
+        eventId: EVENT_ID,
+        name: "Casserole",
+        type: "cooking",
+        quantity: 2,
+      }),
+      makeEventMaterielRecord({
+        id: "t02evemalloc0003",
+        eventId: EVENT_ID,
+        name: "Casserole",
+        type: "cooking",
+        groupId: "t02evemhdr00003",
+        quantity: 2,
+        status: "confirmed",
+        fromTeamName: null,
+      }),
+    ]);
+    const target = await mountPage();
+    expect(headerNames(target)).toHaveLength(3);
+
+    const teamSection = filterSection(target, "team");
+    // Pas de valeur sentinelle : un apport manuel sans équipe ne retient pas
+    // son groupe quand la facette équipe est active.
+    expect(
+      teamSection.querySelector('input[data-value="__none__"]'),
+    ).toBeNull();
+    filterCheckbox(teamSection, "Équipe Alpha").click();
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).join("|") === "Verres",
+      "filtre équipe appliqué",
+      400,
+      flushSync,
+    );
+
+    const chip = target.querySelector<HTMLButtonElement>(
+      '[data-facet="team"][data-value="Équipe Alpha"]',
+    );
+    expect(chip?.textContent).toContain("Équipe Alpha");
+    chip!.click();
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).length === 3,
+      "chip équipe retirée",
+      400,
+      flushSync,
+    );
+
+    // Le bouton « Effacer » du panneau remet aussi la facette équipe à zéro.
+    filterCheckbox(filterSection(target, "team"), "Équipe Beta").click();
+    flushSync();
+    await waitForCondition(
+      () => headerNames(target).join("|") === "Ampoule",
+      "seconde équipe sélectionnée",
+      400,
+      flushSync,
+    );
+    const clear = target.querySelector<HTMLButtonElement>(
+      'button[data-action="clear-filters"]',
+    );
+    if (!clear) throw new Error("Effacer du panneau introuvable");
+    clear.click();
+    flushSync();
+    await waitForCondition(
+      () =>
+        headerNames(target).length === 3 &&
+        target.querySelector('[data-facet="team"]') === null,
+      "effacement de la facette équipe",
+      400,
+      flushSync,
+    );
+  });
+
   it("la barre expose l'export et l'impression, et le menu ferme au choix", async () => {
     currentFakePb().seed("event_materiel", [
       makeEventMaterielRecord({
@@ -747,7 +857,7 @@ describe("EventMaterielPage — parcours de page", () => {
     flushSync();
     expect(dock.querySelector(".page-action-dock__search")).toBeNull();
 
-    // Overflow : les cinq portes d'entrée hors import (aucune équipe ici).
+    // Overflow : quatre portes d'entrée, aucune équipe importable ici.
     const details = bar.querySelector<HTMLDetailsElement>("details.dropdown");
     if (!details) throw new Error("Menu d'overflow introuvable");
     expect(details.querySelector("summary")?.getAttribute("aria-label")).toBe(
@@ -769,7 +879,6 @@ describe("EventMaterielPage — parcours de page", () => {
       "Exporter en CSV (Excel)",
       "Imprimer",
       "Ajouter un item",
-      "Ajouts multiples (catalogue)",
     ]);
 
     // L'impression ouvre le modal de choix existant, jamais `window.print()`.
@@ -811,8 +920,8 @@ describe("EventMaterielPage — parcours de page", () => {
       const details = bar.querySelector<HTMLDetailsElement>("details.dropdown");
       if (!details) throw new Error("Menu d'overflow introuvable");
 
-      // Exports et impression ne créent rien ; ajout, catalogue et import
-      // d'équipe disparaissent avec la permission d'édition.
+      // Exports et impression ne créent rien ; ajout et import d'équipe
+      // du dock disparaissent avec la permission d'édition.
       const entries = [
         ...details.querySelectorAll<HTMLButtonElement>(
           ".dropdown-content button",

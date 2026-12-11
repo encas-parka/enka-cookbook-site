@@ -60,6 +60,7 @@ interface InitialValues {
   repairQuantity: number;
   location: string | null;
   shareableWith: string[] | null;
+  catalogRef: string | null;
 }
 
 function makeInitialValues(
@@ -74,6 +75,7 @@ function makeInitialValues(
     repairQuantity: 3,
     location: null,
     shareableWith: null,
+    catalogRef: null,
     ...overrides,
   };
 }
@@ -345,15 +347,48 @@ describe("MaterielForm — rebut et validation", () => {
     expect(submitted).toHaveLength(1);
     expect(submitted[0].quantity).toBe(0);
   });
+});
 
-  it("en création, le stock commence à 1 et les gestes n'existent pas", () => {
-    const target = mountSvelte(MaterielForm, {});
-    expect(quantityInput(target).min).toBe("1");
-    expect(quantityInput(target).value).toBe("1");
-    // L'aide au rebut n'a de sens qu'en édition
-    expect(target.textContent).not.toContain("0 = au rebut");
-    // Les gestes sont un contrat d'édition : absents en création
-    expect(queryByText(target, "button", "Réformer")).toBeNull();
-    expect(queryByText(target, "button", "Remettre en service")).toBeNull();
+describe("MaterielForm — rattachement au catalogue (édition)", () => {
+  beforeEach(resetMaterielState);
+
+  afterEach(() => cleanupSvelte());
+
+  it("le détachement confirmé écrit catalogRef vide et masque le badge", async () => {
+    await seedAndInitialize(0, 5);
+    const updateSpy = vi.spyOn(materielStore, "updateMateriel");
+    const target = mountSvelte(MaterielForm, {
+      initialValues: makeInitialValues({ catalogRef: "gastro-1-1" }),
+    });
+
+    expect(target.textContent).toContain("Catalogue : Gastro 1/1");
+    target
+      .querySelector<HTMLButtonElement>(
+        'button[aria-label="Retirer le rattachement"]',
+      )!
+      .click();
+    flushSync();
+
+    getByText(target, "button", "Retirer le rattachement").click();
+    await waitForCondition(
+      () => !target.textContent?.includes("Catalogue : Gastro 1/1"),
+      "le badge disparaît après le détachement confirmé",
+      100,
+      flushSync,
+    );
+    expect(updateSpy).toHaveBeenCalledWith(TEST_MATERIEL_ID, {
+      catalogRef: "",
+    });
+  });
+
+  it("sans rattachement, aucun badge n'est rendu", () => {
+    const target = mountSvelte(MaterielForm, {
+      initialValues: makeInitialValues({ catalogRef: null }),
+    });
+    expect(
+      target.querySelector('button[aria-label="Retirer le rattachement"]'),
+    ).toBeNull();
+    // L'aide au rebut reste visible : elle est le contrat d'édition.
+    expect(target.textContent).toContain("0 = au rebut");
   });
 });

@@ -9,13 +9,12 @@
     Wrench,
   } from "@lucide/svelte";
   import RadioBadgeGroup from "$lib/components/ui/RadioBadgeGroup.svelte";
-  import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import TeamMaterielNameSuggest from "./TeamMaterielNameSuggest.svelte";
   import Suggestions from "$lib/components/ui/Suggestions.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
 
   // Types littéraux pour éviter les erreurs TypeScript avec les enums
   type MaterielTypeLiteral =
@@ -38,13 +37,15 @@
     repairQuantity: number;
     location: string | null;
     shareableWith: string[] | null;
+    /** Slug catalogue du rattachement, vide si détaché (ADR 0022). */
+    catalogRef: string | null;
   }
 
   interface Props {
     buttonAction?: boolean;
     ownerId?: string;
     ownerName?: string;
-    initialValues?: MaterielInitialValues | null;
+    initialValues: MaterielInitialValues;
     teamId?: string;
     availableLocations?: string[];
     onSubmit?: (data: {
@@ -57,7 +58,6 @@
       teamId: string | null;
     }) => void | Promise<void>;
     onCancel?: () => void;
-    onExistingSelected?: (materielId: string) => void;
     onDelete?: (() => void) | null;
   }
 
@@ -70,45 +70,41 @@
     initialValues,
     teamId,
     availableLocations = [],
-    onExistingSelected,
     onDelete = null,
   }: Props = $props();
 
-  // Import des composants UI
-  import BtnGroupCheck from "../ui/BtnGroupCheck.svelte";
-  import BadgeList from "../ui/BadgeList.svelte";
-
-  // État du formulaire - initialisé avec initialValues si fournis
+  // État du formulaire — snapshot d'ouverture, resynchronisé après un geste.
   // svelte-ignore state_referenced_locally
-  let name = $state(initialValues?.name || "");
+  let name = $state(initialValues.name || "");
   // svelte-ignore state_referenced_locally
-  let description = $state(initialValues?.description || "");
+  let description = $state(initialValues.description || "");
   // svelte-ignore state_referenced_locally
-  let type = $state<MaterielTypeLiteral>(initialValues?.type || "");
+  let type = $state<MaterielTypeLiteral>(initialValues.type || "");
   // svelte-ignore state_referenced_locally
-  let quantity = $state(initialValues?.quantity ?? 1);
-  // Exemplaires en réparation (édition) — snapshot décrémenté après chaque
-  // geste réussi ; la vérité vit dans le store.
+  let quantity = $state(initialValues.quantity ?? 1);
+  // Exemplaires en réparation — snapshot décrémenté après chaque geste
+  // réussi ; la vérité vit dans le store.
   // svelte-ignore state_referenced_locally
-  let repairStock = $state(initialValues?.repairQuantity ?? 0);
+  let repairStock = $state(initialValues.repairQuantity ?? 0);
   let gestureQuantity = $state(1);
   let gestureBusy = $state(false);
   // svelte-ignore state_referenced_locally
-  let location = $state(initialValues?.location || "");
+  let location = $state(initialValues.location || "");
   // svelte-ignore state_referenced_locally
   let shareableWithTeamNames = $state<string[]>(
-    initialValues?.shareableWith || [],
+    initialValues.shareableWith || [],
   );
+  // svelte-ignore state_referenced_locally
+  let catalogRef = $state<string | null>(initialValues.catalogRef ?? null);
 
   let loading = $state(false);
   let showDeleteConfirm = $state(false);
+  let showDetachConfirm = $state(false);
+  let detachBusy = $state(false);
 
-  // L'owner est-il verrouillé (pré-rempli depuis les props) ?
   const isOwnerLocked = $derived(ownerId);
 
-  const isEdit = $derived(!!initialValues);
-
-  // Options pour les RadioBadgeGroups
+  // Options pour le groupe de types
   const typeOptions = $derived([
     { id: "electronic", label: "Électronique" },
     { id: "manual", label: "Ustensile" },
@@ -120,42 +116,24 @@
     { id: "other", label: "Autre" },
   ]);
 
-  // Options d'équipes pour owner
-  const teamOptions = $derived(
-    teamsStore.myTeams.map((t) => ({ id: t.id, name: t.name })),
+  /** Nom lisible du rattachement ; repli = slug si le catalogue a changé. */
+  const catalogEntryName = $derived(
+    catalogRef
+      ? (MATERIEL_CATALOG.find((item) => item.slug === catalogRef)?.name ??
+          catalogRef)
+      : "",
   );
 
-  // Options d'équipes pour shareableWith (BadgeItem format)
-  const shareableWithTeamOptions = $derived(
-    teamsStore.myTeams.map((t) => ({
-      id: t.id,
-      label: t.name,
-      selected: shareableWithTeamNames.includes(t.id),
-    })),
-  );
-
-  // Validation
-  // En création le stock commence à 1 ; en édition 0 est valide (rebut
-  // re-sauvable — l'item reste visible mais n'est plus empruntable).
+  // En édition, 0 est valide (rebut re-sauvable : l'item reste visible mais
+  // n'est plus empruntable).
   const isValid = $derived(
     name.trim().length > 0 &&
-      quantity >= (isEdit ? 0 : 1) &&
+      quantity >= 0 &&
       !loading &&
-      !gestureBusy,
+      !gestureBusy &&
+      !detachBusy,
   );
 
-  // Gestion du toggle d'équipe pour shareableWith
-  function handleShareableWithToggle(teamId: string) {
-    if (shareableWithTeamNames.includes(teamId)) {
-      shareableWithTeamNames = shareableWithTeamNames.filter(
-        (id) => id !== teamId,
-      );
-    } else {
-      shareableWithTeamNames = [...shareableWithTeamNames, teamId];
-    }
-  }
-
-  // Soumission
   /**
    * L'envoi peut être async (le parent écrit via le store) : `loading`
    * verrouille le formulaire, y compris la fenêtre avant le re-rendu
@@ -203,7 +181,7 @@
    */
   async function handleRepairGesture(scrap: boolean) {
     if (!allowWrite()) return;
-    if (!initialValues || !isGestureQuantityValid || gestureBusy) return;
+    if (!isGestureQuantityValid || gestureBusy) return;
     const n = gestureQuantity;
     gestureBusy = true;
     try {
@@ -242,26 +220,29 @@
     }
   }
 
-  function handleNameInput(val: string) {
-    name = val;
-  }
-
-  function handleNameSelect(suggestion: {
-    name: string;
-    type: string;
-    source?: string;
-    materielId?: string;
-  }) {
-    if (
-      suggestion.source === "existing" &&
-      suggestion.materielId &&
-      onExistingSelected
-    ) {
-      onExistingSelected(suggestion.materielId);
-      return;
+  /**
+   * Détachement depuis la fiche (ADR 0022) : "" explicite empêche toute
+   * ré-inférence côté store, y compris au renommage. Le badge suit le snapshot
+   * local après succès ; aucun réattachement n'est proposé ici.
+   */
+  async function handleDetachConfirm() {
+    showDetachConfirm = false;
+    if (!allowWrite() || detachBusy) return;
+    detachBusy = true;
+    try {
+      await toastService.track(
+        materielStore.updateMateriel(initialValues.id, { catalogRef: "" }),
+        {
+          loading: "Retrait du rattachement...",
+          success: "Rattachement au catalogue retiré",
+        },
+      );
+      catalogRef = null;
+    } catch {
+      // Erreur déjà toastée par track ; le badge reste pour réessayer.
+    } finally {
+      detachBusy = false;
     }
-    name = suggestion.name;
-    type = suggestion.type as MaterielTypeLiteral;
   }
 
   const locationSuggestionItems = $derived(
@@ -273,57 +254,49 @@
 
 <div class="space-y-6">
   <div class="text-lg font-medium">
-    Ajouter du matériel a l'inventaire de <span class="font-bold italic"
+    Modifier le matériel de l'inventaire de <span class="font-bold italic"
       >{ownerName}</span
     >
   </div>
   <!-- Section 1: Nom + Description -->
   <div class="space-y-3">
     <div class="flex flex-wrap gap-x-6 gap-y-4">
-      <!-- Nom -->
-      {#if isEdit}
-        <label class="input min-w-1/2">
-          <span class="required label"
-            ><Package class="h-4 w-4" />
-            Nom</span
-          >
-          <input
-            type="text"
-            class="grow"
-            bind:value={name}
-            placeholder="Ex: Mixeur professionnel"
-            maxlength="100"
-            disabled={loading}
-            required
-            aria-required="true"
-          />
-        </label>
-      {:else}
-        <div class="min-w-1/2">
-          <TeamMaterielNameSuggest
-            value={name}
-            onSelect={handleNameSelect}
-            onInput={handleNameInput}
-            teamId={teamId || ownerId || ""}
-          />
-        </div>
-      {/if}
-
-      <!-- owner -->
-      <!-- <label class="select min-w-[250px]">
-        <span class="l required">Propriétaire</span>
-        <select
-          class="w-full"
-          bind:value={selectedOwnerId}
+      <!-- Nom : la création passe par la modale catalogue, la fiche édite. -->
+      <label class="input min-w-1/2">
+        <span class="required label">
+          <Package class="h-4 w-4" />
+          Nom
+        </span>
+        <input
+          type="text"
+          class="grow"
+          bind:value={name}
+          placeholder="Ex: Mixeur professionnel"
+          maxlength="100"
           disabled={loading}
           required
-        >
-          {#each ownerOptions as ownerOpt (ownerOpt.id)}
-            <option value={ownerOpt.id}>{ownerOpt.name}</option>
-          {/each}
-        </select>
-      </label> -->
+          aria-required="true"
+        />
+      </label>
     </div>
+
+    {#if catalogRef}
+      <div class="flex items-center gap-1">
+        <span class="badge badge-ghost badge-sm gap-1">
+          Catalogue : {catalogEntryName}
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs"
+            aria-label="Retirer le rattachement"
+            title="Retirer le rattachement"
+            onclick={() => (showDetachConfirm = true)}
+          >
+            <X class="size-3" />
+          </button>
+        </span>
+      </div>
+    {/if}
+
     <!-- Description -->
     <fieldset class="fieldset bg-base-100">
       <legend class="fieldset-legend">Description</legend>
@@ -359,18 +332,16 @@
         <input
           type="number"
           class=""
-          min={isEdit ? 0 : 1}
+          min="0"
           bind:value={quantity}
           disabled={loading}
           required
           aria-required="true"
         />
       </label>
-      {#if isEdit}
-        <p class="text-base-content/60 mt-1 text-xs">
-          0 = au rebut : l'item reste visible mais n'est plus empruntable
-        </p>
-      {/if}
+      <p class="text-base-content/60 mt-1 text-xs">
+        0 = au rebut : l'item reste visible mais n'est plus empruntable
+      </p>
     </div>
 
     <!-- Localisation -->
@@ -395,8 +366,8 @@
     </div>
   </div>
 
-  <!-- Réparation (édition) : fermeture de cycle des exemplaires abîmés -->
-  {#if isEdit && repairStock > 0}
+  <!-- Réparation : fermeture de cycle des exemplaires abîmés -->
+  {#if repairStock > 0}
     <fieldset class="fieldset bg-base-100">
       <legend class="fieldset-legend">En réparation</legend>
       <p class="mb-2 text-sm opacity-70">
@@ -436,28 +407,12 @@
       </div>
     </fieldset>
   {/if}
-
-  <!-- Section 4: ShareableWith -->
-  <!-- <fieldset class="fieldset bg-base-100">
-    <legend class="fieldset-legend">Partageable avec</legend>
-    <div class="space-y-2">
-      <p class="text-sm opacity-70">
-        Les équipes sélectionnées pourront voir / emprunter ce matériel
-      </p>
-      <BtnGroupCheck
-        items={shareableWithTeamOptions}
-        onToggleItem={handleShareableWithToggle}
-        size="lg"
-        color="primary"
-      />
-    </div>
-  </fieldset> -->
 </div>
 <div>
   <!-- Boutons -->
   {#if buttonAction}
     <div class="mt-8 flex items-center gap-2">
-      {#if isEdit && onDelete}
+      {#if onDelete}
         <button
           class="btn btn-ghost text-error"
           onclick={() => (showDeleteConfirm = true)}
@@ -490,7 +445,7 @@
   {/if}
 </div>
 
-{#if isEdit && onDelete}
+{#if onDelete}
   <ConfirmModal
     isOpen={showDeleteConfirm}
     title="Supprimer le matériel"
@@ -502,5 +457,20 @@
       onDelete?.();
     }}
     onCancel={() => (showDeleteConfirm = false)}
+  />
+{/if}
+
+{#if showDetachConfirm}
+  <ConfirmModal
+    isOpen={showDetachConfirm}
+    title="Retirer le rattachement au catalogue ?"
+    message={"Ce rattachement fait proposer « " +
+      name +
+      " » quand un événement déclare un besoin de la famille « " +
+      catalogEntryName +
+      " » (et inversement). Ne le retirez que si ce matériel n'a rien à voir avec cette famille."}
+    confirmLabel="Retirer le rattachement"
+    onConfirm={handleDetachConfirm}
+    onCancel={() => (showDetachConfirm = false)}
   />
 {/if}

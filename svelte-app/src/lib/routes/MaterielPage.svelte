@@ -18,7 +18,7 @@
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { groupByTypeOrder } from "$lib/utils/materiel-list.utils";
   import type { MaterielDisplayState } from "$lib/types/materiel.types";
-  import { Funnel, ListPlus, Package, Plus } from "@lucide/svelte";
+  import { Funnel, Package, Plus } from "@lucide/svelte";
   import { fade } from "svelte/transition";
   import { navBarStore } from "../stores/NavBarStore.svelte";
 
@@ -34,11 +34,6 @@
     locations: [],
     statuses: [],
   });
-
-  function openCreateModal() {
-    materielModalEditId = null;
-    materielModalOpen = true;
-  }
 
   function openEditModal(materielId: string) {
     materielModalEditId = materielId;
@@ -230,13 +225,9 @@
       <PageContent>
         <div class="mb-6 flex justify-end gap-2">
           <button
-            class="btn btn-outline btn-primary btn-sm"
+            class="btn btn-primary"
             onclick={() => (catalogModalOpen = true)}
           >
-            <ListPlus class="h-4 w-4" />
-            Catalogue
-          </button>
-          <button class="btn btn-primary btn-sm" onclick={openCreateModal}>
             <Plus class="h-4 w-4" />
             Ajouter du matériel
           </button>
@@ -249,12 +240,20 @@
           <h3>Ajouter du matériel</h3>
           <ul>
             <li>
-              <strong>Ajouter un item</strong> avec
-              <HelpAction icon={Plus} label="Ajouter du matériel" />.
+              <strong>Une seule voie d'ajout</strong> avec
+              <HelpAction icon={Plus} label="Ajouter du matériel" /> : choisissez
+              les items du catalogue qui vous manquent. Lieu, description et type
+              se renseignent pour chaque création.
             </li>
             <li>
-              <strong>Ajouter plusieurs items d'un coup</strong> avec
-              <HelpAction icon={ListPlus} label="Catalogue" />.
+              <strong>Hors catalogue</strong> : saisissez le nom voulu (au moins deux
+              caractères) dans la recherche et créez la ligne proposée. Un rattachement
+              au catalogue est suggéré quand le nom évoque une famille connue ; vous
+              pouvez le retirer.
+            </li>
+            <li>
+              La <strong>fiche d'un item</strong> sert ensuite à modifier son nom,
+              son type, sa quantité, son lieu ou son rattachement.
             </li>
           </ul>
 

@@ -18,7 +18,6 @@
     exportExcel: (): void => {},
     print: (): void => {},
     addItem: (): void => {},
-    openCatalog: (): void => {},
     importTeam: (_teamId?: string): void => {},
     search: (_value: string): void => {},
   };
@@ -64,7 +63,6 @@
     onExportExcel={() => eventMaterielDockProbe.exportExcel()}
     onPrint={() => eventMaterielDockProbe.print()}
     onAddItem={() => eventMaterielDockProbe.addItem()}
-    onOpenCatalog={() => eventMaterielDockProbe.openCatalog()}
     onImportTeam={(teamId) => eventMaterielDockProbe.importTeam(teamId)}
   />
 {/snippet}

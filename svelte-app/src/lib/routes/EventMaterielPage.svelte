@@ -369,11 +369,6 @@
     },
   ];
 
-  function openAddForm() {
-    materielModalId = null;
-    materielModalOpen = true;
-  }
-
   function openNeedsModal() {
     needsModalOpen = true;
   }
@@ -531,8 +526,7 @@
     onExportText={handleExportMarkdown}
     onExportExcel={handleExportCsv}
     onPrint={() => (printModalOpen = true)}
-    onAddItem={openAddForm}
-    onOpenCatalog={() => (catalogModalOpen = true)}
+    onAddItem={openNeedsModal}
     onImportTeam={openImportModal}
   />
 {/snippet}

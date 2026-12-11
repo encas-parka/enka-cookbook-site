@@ -7,7 +7,7 @@
  *
  * Contrat : la barre pleine rend le magnifier puis le menu marqué ; le menu
  * porte, dans cet ordre, l'export Markdown, l'export CSV, l'impression, l'ajout
- * d'item, les ajouts multiples (catalogue) et l'import d'équipe (une ou
+ * d'item (modale unifiée de la page) et l'import d'équipe (une ou
  * plusieurs équipes, avec la mention de réservation existante). Chaque choix
  * exécute son handler puis referme le menu. Le slot de recherche est intégré
  * à la barre : le magnifier remplace le contenu par `[←][input]`, et Échap
@@ -85,7 +85,6 @@ beforeEach(() => {
   eventMaterielDockProbe.exportExcel = vi.fn();
   eventMaterielDockProbe.print = vi.fn();
   eventMaterielDockProbe.addItem = vi.fn();
-  eventMaterielDockProbe.openCatalog = vi.fn();
   eventMaterielDockProbe.importTeam = vi.fn();
   eventMaterielDockProbe.search = vi.fn();
 });
@@ -106,25 +105,24 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
     ).toBe(overflow(target));
   });
 
-  it("porte les six portes d'entrée dans l'ordre, équipes multiples", () => {
+  it("porte les portes d'entrée dans l'ordre, équipes multiples", () => {
     const target = mountSvelte(EventMaterielDockProbe);
     const details = overflow(target);
     const labels = entryLabels(details);
 
-    expect(labels.slice(0, 5)).toEqual([
+    expect(labels.slice(0, 4)).toEqual([
       "Exporter en Markdown",
       "Exporter en CSV (Excel)",
       "Imprimer",
       "Ajouter un item",
-      "Ajouts multiples (catalogue)",
     ]);
     expect(details.querySelector(".menu-title")?.textContent?.trim()).toBe(
       "Importer depuis",
     );
-    expect(labels.slice(5)).toHaveLength(2);
-    expect(labels[5]).toBe("Cuisine");
-    expect(labels[6]).toContain("Salle");
-    expect(labels[6]).toContain("(résa.)");
+    expect(labels.slice(4)).toHaveLength(2);
+    expect(labels[4]).toBe("Cuisine");
+    expect(labels[5]).toContain("Salle");
+    expect(labels[5]).toContain("(résa.)");
   });
 
   it("chaque entrée exécute son handler et referme le menu", () => {
@@ -142,9 +140,6 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
 
     choose(details, (label) => label === "Ajouter un item");
     expect(eventMaterielDockProbe.addItem).toHaveBeenCalledOnce();
-
-    choose(details, (label) => label === "Ajouts multiples (catalogue)");
-    expect(eventMaterielDockProbe.openCatalog).toHaveBeenCalledOnce();
 
     choose(details, (label) => label === "Cuisine");
     expect(eventMaterielDockProbe.importTeam).toHaveBeenCalledWith(
@@ -166,7 +161,7 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
     const target = mountSvelte(EventMaterielDockProbe);
     const details = overflow(target);
 
-    expect(entryLabels(details).slice(5)).toEqual(["Importer depuis Cuisine"]);
+    expect(entryLabels(details).slice(4)).toEqual(["Importer depuis Cuisine"]);
 
     choose(details, (label) => label === "Importer depuis Cuisine");
     expect(eventMaterielDockProbe.importTeam).toHaveBeenCalledWith(undefined);
@@ -177,7 +172,7 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
     const target = mountSvelte(EventMaterielDockProbe);
     const details = overflow(target);
 
-    expect(entryLabels(details)).toHaveLength(5);
+    expect(entryLabels(details)).toHaveLength(4);
     expect(details.querySelector(".menu-title")).toBeNull();
   });
 
@@ -197,7 +192,6 @@ describe("EventMaterielDockActions — overflow Plus d'actions", () => {
     choose(details, (label) => label === "Exporter en Markdown");
     expect(eventMaterielDockProbe.exportText).toHaveBeenCalledOnce();
     expect(eventMaterielDockProbe.addItem).not.toHaveBeenCalled();
-    expect(eventMaterielDockProbe.openCatalog).not.toHaveBeenCalled();
     expect(eventMaterielDockProbe.importTeam).not.toHaveBeenCalled();
   });
 });

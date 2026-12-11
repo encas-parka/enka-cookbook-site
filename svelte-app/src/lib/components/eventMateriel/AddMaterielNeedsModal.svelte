@@ -309,9 +309,19 @@
     return query.length >= 2 && !hasExactNeedName(query);
   });
 
+  /**
+   * Quantité courante d'une ligne. Une ligne apparue après l'ouverture (header
+   * créé par un collègue via realtime, ligne adoptée après un échec partiel)
+   * n'a pas d'entrée dans `quantities` : son besoin initial fait foi, jamais 0
+   * — sinon elle deviendrait une suppression fantôme à l'enregistrement.
+   */
+  function quantityOf(line: MaterielNeedLine): number {
+    return quantities[line.id] ?? line.besoinInitial;
+  }
+
   const hasChanges = $derived.by(() => {
     for (const line of allLines) {
-      if ((quantities[line.id] ?? 0) !== line.besoinInitial) return true;
+      if (quantityOf(line) !== line.besoinInitial) return true;
     }
     for (const line of allLines) {
       for (const source of line.sources) {
@@ -404,7 +414,7 @@
     if (!Number.isFinite(value)) return;
     const floor = blockedQuantities[line.id]?.quantity ?? 0;
     const next = Math.max(floor, Math.floor(value));
-    const previous = quantities[line.id] ?? line.besoinInitial;
+    const previous = quantityOf(line);
     quantities = { ...quantities, [line.id]: next };
     if (next >= previous) return;
     // Baisser le besoin clampe les réservations cochées, sans toucher à une
@@ -434,7 +444,7 @@
   function toggleReservation(sourceKey: string, checked: boolean) {
     const found = sourceIndex.get(sourceKey);
     if (!found || !found.source.loanEditable) return;
-    const need = quantities[found.line.id] ?? 0;
+    const need = quantityOf(found.line);
     reservations = {
       ...reservations,
       [sourceKey]: {
@@ -449,7 +459,7 @@
     if (!found || !found.source.loanEditable || !Number.isFinite(value)) return;
     // Plafonnée au besoin courant : après un passage du besoin à 0, aucune
     // réservation ne peut être rechargée au-delà de la ligne.
-    const need = quantities[found.line.id] ?? 0;
+    const need = quantityOf(found.line);
     reservations = {
       ...reservations,
       [sourceKey]: {
@@ -539,7 +549,7 @@
           checked: source.reservedBaseline > 0,
           quantity: source.reservedBaseline,
         };
-        const needQuantity = quantities[line.id] ?? line.besoinInitial;
+        const needQuantity = quantityOf(line);
         const quantity = state.checked
           ? Math.max(
               0,
@@ -672,11 +682,7 @@
     );
     const deletions: NeedDeletion[] = [];
     for (const line of allLines) {
-      if (
-        !line.headerId ||
-        (quantities[line.id] ?? 0) !== 0 ||
-        line.besoinInitial <= 0
-      ) {
+      if (!line.headerId || quantityOf(line) !== 0 || line.besoinInitial <= 0) {
         continue;
       }
       let manualConfirmed = 0;
@@ -804,9 +810,12 @@
 
   async function persist(groups: Map<string, TeamGroup>) {
     loading = true;
+    // Compteurs des étapes déjà commitées, lus par le bilan d'échec : une
+    // étape réussie avant l'échec est enregistrée même si la suite avorte.
     let created = 0;
     let updated = 0;
     let removed = 0;
+    let loansWritten = 0;
     const loanParts: string[] = [];
 
     try {
@@ -816,7 +825,7 @@
       // fraîche de leurs apports (4).
       const deferredDeletions: MaterielNeedLine[] = [];
       for (const line of allLines) {
-        const quantity = quantities[line.id] ?? 0;
+        const quantity = quantityOf(line);
         if (quantity === line.besoinInitial) continue;
         if (line.headerId) {
           if (quantity > 0) {
@@ -874,6 +883,7 @@
             },
             intent,
           );
+          loansWritten++;
           loanParts.push(`${group.teamName} : créée`);
           continue;
         }
@@ -883,10 +893,12 @@
           // inchangé, jamais d'annulation — le dossier reste modifiable.
           if (loan.materielItems.length > 0) {
             await materielStore.updateLoan(loan.id, { materiels: [] });
+            loansWritten++;
             loanParts.push(`${group.teamName} : prêt vidé conservé`);
           }
         } else if (!sameItems(items, loan.materielItems)) {
           await materielStore.updateLoan(loan.id, { materiels: items });
+          loansWritten++;
           loanParts.push(`${group.teamName} : modifiée`);
         }
       }
@@ -937,6 +949,7 @@
               quantity,
             })),
           });
+          loansWritten++;
           loanParts.push(
             `${entry.teamName} : réservations étrangères réduites à 0`,
           );
@@ -995,6 +1008,17 @@
         context: "AddMaterielNeedsModal",
         resolveDomainMessage: (e) => responseMessageOf(e),
       });
+      // Les étapes précédentes sont déjà commitées (rejeu sûr grâce aux
+      // intents, mais invisible sans bilan) : dire ce qui est enregistré.
+      const needsWritten = created + updated + removed;
+      const bilanParts: string[] = [];
+      if (needsWritten > 0)
+        bilanParts.push(`${needsWritten} besoin${needsWritten > 1 ? "s" : ""}`);
+      if (loansWritten > 0)
+        bilanParts.push(`${loansWritten} prêt${loansWritten > 1 ? "s" : ""}`);
+      if (bilanParts.length > 0) {
+        toastService.warning(`Déjà enregistré : ${bilanParts.join(", ")}.`);
+      }
     } finally {
       loading = false;
     }
@@ -1154,7 +1178,7 @@
           {line}
           name={line.name}
           type={line.type}
-          quantity={quantities[line.id] ?? 0}
+          quantity={quantityOf(line)}
           blockedQuantity={blockedQuantities[line.id]?.quantity ?? 0}
           blockedTeams={blockedQuantities[line.id]?.teams ?? []}
           editableName={line.id.startsWith("custom:")}

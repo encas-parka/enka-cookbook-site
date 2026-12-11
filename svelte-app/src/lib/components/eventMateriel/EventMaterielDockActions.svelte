@@ -3,7 +3,6 @@
     ClipboardCopy,
     FileSpreadsheet,
     FileText,
-    ListPlus,
     Plus,
     Printer,
   } from "@lucide/svelte";
@@ -14,7 +13,7 @@
    * Actions de la barre mobile de la page Matériel d'événement, composées par
    * la page dans `dockActions`. Le menu « Plus d'actions » est une seconde
    * porte d'entrée sur les handlers de la page : exports, impression, ajout
-   * d'item, ajouts multiples (catalogue) et import depuis une équipe. Il ne
+   * d'item (la modale unifiée de la page) et import depuis une équipe. Il ne
    * porte aucun état propre — l'état des modales reste celui de la page.
    *
    * L'impression ouvre le modal de choix de la page (`printModalOpen`), jamais
@@ -22,7 +21,7 @@
    * réservation existante sont fournies par la page, qui les calcule déjà pour
    * le menu d'ajout du contenu.
    *
-   * Les portes de création (ajout, catalogue, import d'équipe) sont gardées par
+   * Les portes de création (ajout, import d'équipe) sont gardées par
    * `canEdit` : un participant non autorisé ne voit que l'export et
    * l'impression, actions sans écriture (US29, « édition = récompense de la
    * confirmation »).
@@ -38,12 +37,11 @@
     onExportExcel: () => void;
     onPrint: () => void;
     onAddItem: () => void;
-    onOpenCatalog: () => void;
     onImportTeam: (teamId?: string) => void;
     teams?: DockTeam[];
     /**
      * Droit d'édition de l'événement : seules les portes de création (ajout,
-     * catalogue, import d'équipe) en dépendent. Les exports et l'impression
+     * import d'équipe) en dépendent. Les exports et l'impression
      * restent disponibles pour tous — ils ne créent rien.
      */
     canEdit: boolean;
@@ -54,7 +52,6 @@
     onExportExcel,
     onPrint,
     onAddItem,
-    onOpenCatalog,
     onImportTeam,
     teams = [],
     canEdit,
@@ -108,18 +105,6 @@
         >
           <Plus class="size-4 shrink-0" />
           Ajouter un item
-        </button>
-      </li>
-      <li>
-        <button
-          type="button"
-          onclick={() => {
-            close();
-            onOpenCatalog();
-          }}
-        >
-          <ListPlus class="size-4 shrink-0" />
-          Ajouts multiples (catalogue)
         </button>
       </li>
       {#if teams.length === 1}

@@ -42,9 +42,18 @@ vi.mock("$lib/stores/EventsStore.svelte", async () => {
   });
 });
 
+const teamsMock = vi.hoisted(() => ({
+  myTeams: [{ id: "t12team00000001", name: "Team One" }] as {
+    id: string;
+    name: string;
+  }[],
+}));
+
 vi.mock("$lib/stores/TeamsStore.svelte", () => ({
   teamsStore: {
-    myTeams: [{ id: "t12team00000001", name: "Team One" }],
+    get myTeams() {
+      return teamsMock.myTeams;
+    },
   },
 }));
 
@@ -165,11 +174,15 @@ function needInput(target: HTMLElement, name: string): HTMLInputElement {
   return input;
 }
 
-function reserveInput(row: HTMLElement): HTMLInputElement {
+function reserveInput(
+  row: HTMLElement,
+  teamName = "Team One",
+): HTMLInputElement {
   const input = row.querySelector<HTMLInputElement>(
-    'input[aria-label="Réservation chez Team One"]',
+    `input[aria-label="Réservation chez ${teamName}"]`,
   );
-  if (!input) throw new Error("Stepper de réservation introuvable");
+  if (!input)
+    throw new Error(`Stepper de réservation « ${teamName} » introuvable`);
   return input;
 }
 
@@ -1250,6 +1263,101 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
     );
   });
 
+  it("échec de la route après un prêt déjà vidé : bilan des écritures passées, rejeu sans doublon", async () => {
+    const myLoan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      eventName: "T12 Harness Event",
+      status: "accepted",
+      startDate: "2026-12-19",
+      endDate: "2026-12-20",
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({
+      loans: [myLoan],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 5,
+          type: "cooking",
+        }),
+        foreignAllocation(),
+      ],
+    });
+    const fake = currentFakePb();
+    let routeCalls = 0;
+    vi.spyOn(fake, "send").mockImplementation((async (
+      path: string,
+      options?: { body?: { loanId?: string } },
+    ) => {
+      routeCalls++;
+      if (routeCalls === 1) {
+        throw Object.assign(new Error("boom"), {
+          status: 400,
+          response: { message: "Réduction refusée par le serveur (sonde)" },
+        });
+      }
+      expect(path).toBe("/api/enka/event-loan-reduce");
+      // Effet serveur simulé, comme le test de succès de la route ci-dessus.
+      const records = fake.records("event_materiel");
+      const index = records.findIndex((r) => r.id === TEST_EM_ALLOC_ID);
+      if (index >= 0) {
+        const [removed] = records.splice(index, 1);
+        fake.emit("event_materiel", "delete", { ...removed });
+      }
+      return { ok: true, loanId: options?.body?.loanId, items: [] };
+    }) as never);
+
+    const { target } = mountModal();
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+    getByText(confirmDialog(target), "button", "Confirmer").click();
+
+    await waitForCondition(
+      () =>
+        toastStub.warning.mock.calls.some(
+          (call) => call[0] === "Déjà enregistré : 1 prêt.",
+        ),
+      "le bilan des écritures déjà commitées est affiché",
+      100,
+      flushSync,
+    );
+    // Le prêt vidé a été écrit AVANT l'échec de la route.
+    const afterFailure = (await pb
+      .collection("materiel_loan")
+      .getOne(myLoan.id)) as unknown as Record<string, unknown>;
+    expect(serverLoanItems(afterFailure)).toEqual([]);
+    expect(modalDialog(target)?.textContent).toContain("Ajouter du matériel");
+
+    // Rejeu : la route passe cette fois, sans réécrire le prêt ni le dupliquer.
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+    getByText(confirmDialog(target), "button", "Confirmer").click();
+    await expectModalClosed(target);
+    await waitForCondition(
+      () => eventMaterielStore.headers.length === 0,
+      "le rejeu supprime le header après la réduction réussie",
+      100,
+      flushSync,
+    );
+
+    const loans = await pb.collection("materiel_loan").getFullList();
+    expect(loans).toHaveLength(1);
+    expect(loans[0].status).toBe("accepted");
+    expect(
+      serverLoanItems(loans[0] as unknown as Record<string, unknown>),
+    ).toEqual([]);
+    expect(await pb.collection("event_materiel").getFullList()).toHaveLength(0);
+  });
+
   it("baisse partielle sous un apport étranger : aucun appel route", async () => {
     await seedAndInit({
       items: [
@@ -1315,5 +1423,176 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
     setInputValue(needInput(target, MATERIEL_NAME), "1");
     setInputValue(reserveInput(rowFor(target, MATERIEL_NAME)), "3");
     expect(reserveInput(rowFor(target, MATERIEL_NAME)).value).toBe("1");
+  });
+});
+
+describe("AddMaterielNeedsModal — ligne tardive pendant l'ouverture", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("un header créé pendant l'ouverture n'est ni un changement fantôme ni supprimé par un save sans rapport", async () => {
+    await seedAndInit({
+      items: [
+        makeEventMaterielRecord({
+          name: "Tables pliantes",
+          quantity: 2,
+          type: "other",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    // Un collègue crée le besoin Gastro pendant que la modale est ouverte :
+    // la ligne adopte le header (son id devient header:<id>, sans entrée
+    // dans les quantités éditées) — son besoin initial doit faire foi.
+    const late = await eventMaterielStore.addItem(
+      {
+        eventId: TEST_EVENT_ID,
+        name: MATERIEL_NAME,
+        quantity: 4,
+        type: "cooking",
+        status: "to_find",
+      },
+      USER_ID,
+    );
+    await waitForCondition(
+      () => needInput(target, MATERIEL_NAME).value === "4",
+      "la ligne tardive affiche son besoin initial",
+      100,
+      flushSync,
+    );
+    const save = getByText(
+      target,
+      "button",
+      "Enregistrer",
+    ) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    // Un save sans rapport (autre ligne) laisse le header tardif intact.
+    setInputValue(needInput(target, "Tables pliantes"), "3");
+    getByText(target, "button", "Enregistrer").click();
+    await expectModalClosed(target);
+
+    const serverItems = (await pb
+      .collection("event_materiel")
+      .getFullList()) as unknown as Array<Record<string, unknown>>;
+    expect(serverItems.find((i) => i.id === late.id)?.quantity).toBe(4);
+    expect(
+      serverItems.find((i) => i.name === "Tables pliantes")?.quantity,
+    ).toBe(3);
+  });
+});
+
+describe("AddMaterielNeedsModal — deux équipes dans la même session", () => {
+  const TEAM2_ID = "t12team00000002";
+  const TEAM2_MATERIEL_ID = "t12mater0000002";
+  const TEAM1_15CM_ID = "t12mater0000003";
+
+  beforeEach(async () => {
+    teamsMock.myTeams = [
+      { id: TEST_TEAM_ID, name: "Team One" },
+      { id: TEAM2_ID, name: "Team Two" },
+    ];
+    await resetState();
+  });
+  afterEach(() => {
+    teamsMock.myTeams = [{ id: TEST_TEAM_ID, name: "Team One" }];
+    cleanupSvelte();
+  });
+
+  it("réservations créées sur les deux teams dans la même session, filtre team exercé", async () => {
+    currentFakePb().seed("materiel", [
+      makeMaterielRecord({
+        name: MATERIEL_NAME,
+        type: "cooking",
+        quantity: 8,
+      }),
+      makeMaterielRecord({
+        id: TEAM2_MATERIEL_ID,
+        teamId: TEAM2_ID,
+        name: MATERIEL_NAME,
+        type: "cooking",
+        quantity: 8,
+      }),
+      makeMaterielRecord({
+        id: TEAM1_15CM_ID,
+        name: "Gastro 1/1 (15cm)",
+        type: "cooking",
+        quantity: 4,
+      }),
+    ]);
+    currentFakePb().seed("materiel_loan", []);
+    currentFakePb().seed("event_materiel", []);
+    await materielStore.initialize();
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+    await waitForTick(5);
+
+    const { target } = mountModal();
+    const reserveCheckbox = (teamName: string): HTMLInputElement => {
+      const checkbox = rowFor(
+        target,
+        MATERIEL_NAME,
+      ).querySelector<HTMLInputElement>(
+        `input[aria-label="Réserver chez ${teamName}"]`,
+      );
+      if (!checkbox) throw new Error(`Case « ${teamName} » introuvable`);
+      return checkbox;
+    };
+
+    setInputValue(needInput(target, MATERIEL_NAME), "6");
+    reserveCheckbox("Team One").click();
+    flushSync();
+    setInputValue(reserveInput(rowFor(target, MATERIEL_NAME), "Team One"), "2");
+    reserveCheckbox("Team Two").click();
+    flushSync();
+    setInputValue(reserveInput(rowFor(target, MATERIEL_NAME), "Team Two"), "3");
+
+    // Filtre team exercé : la ligne partagée reste, celle de Team One seule part.
+    expect(rowFor(target, "Gastro 1/1 (15cm)")).toBeTruthy();
+    const teamSelect = target.querySelector<HTMLSelectElement>(
+      'select[aria-label="Filtrer par équipe"]',
+    )!;
+    setSelectValue(teamSelect, TEAM2_ID);
+    expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
+    expect(queryByText(target, "span", "Gastro 1/1 (15cm)")).toBeNull();
+    setSelectValue(teamSelect, "");
+
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+    getByText(saveConfirmDialog(target), "button", "Confirmer").click();
+    await expectModalClosed(target);
+    await waitForCondition(
+      () => materielStore.loans.length === 2,
+      "les deux prêts sont écrits",
+      100,
+      flushSync,
+    );
+
+    const loans = await pb.collection("materiel_loan").getFullList();
+    expect(loans).toHaveLength(2);
+    const loanTeamOne = loans.find((loan) => loan.ownerId === TEST_TEAM_ID);
+    const loanTeamTwo = loans.find((loan) => loan.ownerId === TEAM2_ID);
+    expect(
+      serverLoanItems(loanTeamOne as unknown as Record<string, unknown>),
+    ).toEqual([
+      {
+        materielId: TEST_MATERIEL_ID,
+        materielName: MATERIEL_NAME,
+        quantity: 2,
+      },
+    ]);
+    expect(
+      serverLoanItems(loanTeamTwo as unknown as Record<string, unknown>),
+    ).toEqual([
+      {
+        materielId: TEAM2_MATERIEL_ID,
+        materielName: MATERIEL_NAME,
+        quantity: 3,
+      },
+    ]);
+    const need = eventMaterielStore.items.find(
+      (i) => i.name === MATERIEL_NAME && !i.groupId,
+    );
+    expect(need?.quantity).toBe(6);
   });
 });

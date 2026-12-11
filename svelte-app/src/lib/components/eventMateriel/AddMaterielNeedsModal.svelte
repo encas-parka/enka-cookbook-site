@@ -56,6 +56,12 @@
     initialTeamId?: string;
     /** Preset d'ouverture seulement : segment préactivé, même contrat que ci-dessus. */
     initialSegment?: MaterielNeedsSegment;
+    /**
+     * Preset d'ouverture seulement : recherche préremplie (nom du header en
+     * allocation manuelle), même contrat que ci-dessus — semée à l'ouverture,
+     * effacée à la fermeture et absente des ouvertures normales suivantes.
+     */
+    initialSearch?: string;
   }
 
   let {
@@ -64,6 +70,7 @@
     eventId,
     initialTeamId = "",
     initialSegment = "",
+    initialSearch = "",
   }: Props = $props();
 
   interface ReservationState {
@@ -400,7 +407,7 @@
     quantities = nextQuantities;
     reservations = nextReservations;
     customLines = [];
-    searchQuery = "";
+    searchQuery = initialSearch;
     needsSegment = initialSegment;
     teamFilter = initialTeamId;
     openType = null;

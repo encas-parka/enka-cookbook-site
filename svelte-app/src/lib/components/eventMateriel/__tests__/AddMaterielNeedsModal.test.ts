@@ -2162,6 +2162,34 @@ describe("AddMaterielNeedsModal — preset d'ouverture (Voir la réservation)", 
     );
     expect(teamFilterSelect(target).value).toBe("");
   });
+
+  it("preset search : recherche semée à l'ouverture, liste filtrée au nom, réouverture normale sans trace", async () => {
+    await seedPreset();
+    const { target, holder } = mountModal({
+      initialTeamId: TEST_TEAM_ID,
+      initialSegment: "declared",
+      initialSearch: MATERIEL_NAME,
+    });
+
+    expect(searchInput(target).value).toBe(MATERIEL_NAME);
+    expect(target.querySelectorAll("[data-line-id]")).toHaveLength(1);
+    expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
+    expect(teamFilterSelect(target).value).toBe(TEST_TEAM_ID);
+
+    getByText(target, "button", "Annuler").click();
+    flushSync();
+    holder.initialTeamId = "";
+    holder.initialSegment = "";
+    holder.initialSearch = "";
+    holder.isOpen = true;
+    flushSync();
+
+    expect(searchInput(target).value).toBe("");
+    expect(segmentButton(target, "Tout").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(teamFilterSelect(target).value).toBe("");
+  });
 });
 
 describe("AddMaterielNeedsModal — filtre équipe réservante étrangère", () => {

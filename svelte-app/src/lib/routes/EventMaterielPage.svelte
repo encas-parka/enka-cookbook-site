@@ -22,7 +22,9 @@
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { getTeamEventReservationLoan } from "$lib/utils/loan-lifecycle";
   import {
+    deriveHeaderTeamAvailabilities,
     loanTeamFilterKey,
+    type HeaderTeamAvailability,
     type MaterielNeedsSegment,
   } from "$lib/utils/materiel-needs-lines";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
@@ -74,7 +76,11 @@
     toSlug,
   } from "$lib/utils/share-utils";
   import { createScopedInit } from "$lib/utils/scoped-init.svelte";
-  import { formatDateRange } from "$lib/utils/date-helpers";
+  import {
+    addCalendarDays,
+    formatDateRange,
+    toInputDate,
+  } from "$lib/utils/date-helpers";
   import {
     getMaterielTypeConfig,
     getEventMaterielStatusConfig,
@@ -102,6 +108,7 @@
   /** Preset d'ouverture de la modale unifiée (lien « Voir la réservation »), jamais transmis aux ouvertures normales. */
   let needsPresetTeamId = $state("");
   let needsPresetSegment = $state<MaterielNeedsSegment>("");
+  let needsPresetSearch = $state("");
   let deleteTarget = $state<EventMateriel | null>(null);
   let editLoanId = $state<string | null>(null);
   let importLoanModalOpen = $state(false);
@@ -123,6 +130,80 @@
     | null = $state(null);
 
   const myTeams = $derived(teamsStore.myTeams);
+
+  /**
+   * Sources d'équipes du header en allocation manuelle, pour les badges du
+   * formulaire : disponibilité sur la période de l'événement (±1 jour, prêt
+   * d'événement de chaque équipe exclu) et baseline des apports de prêt déjà
+   * sur ce header. Même convention que la modale unifiée ; le formulaire ne
+   * recalcule rien.
+   */
+  const allocTeamAvailabilities = $derived.by((): HeaderTeamAvailability[] => {
+    if (!allocatingForHeaderId) return [];
+    const header = eventMaterielStore.items.find(
+      (i) => i.id === allocatingForHeaderId,
+    );
+    if (!header) return [];
+    const periodStart = currentEvent
+      ? addCalendarDays(toInputDate(currentEvent.dateStart), -1)
+      : "";
+    const periodEnd = currentEvent
+      ? addCalendarDays(toInputDate(currentEvent.dateEnd), 1)
+      : "";
+    const loanAllocations = eventMaterielStore
+      .getAllocationsForHeader(allocatingForHeaderId)
+      .filter((a) => a.loanId)
+      .map((a) => ({
+        teamId: a.loanId
+          ? (materielStore.getLoanById(a.loanId)?.ownerId ?? null)
+          : null,
+        materielId: a.sourceMaterielId || null,
+        quantity: a.quantity || 0,
+      }));
+    return deriveHeaderTeamAvailabilities({
+      headerName: header.name,
+      loanAllocations,
+      teams: myTeams.map((team) => {
+        const existingLoan = getTeamEventReservationLoan(
+          materielStore.loans,
+          team.id,
+          eventId,
+        );
+        const byId = new Map(
+          materielStore.getMaterielsByOwner(team.id).map((m) => [m.id, m]),
+        );
+        return {
+          teamId: team.id,
+          teamName: team.name,
+          availableMateriels:
+            periodStart && periodEnd
+              ? materielStore
+                  .getAvailableMaterielsForPeriod(
+                    team.id,
+                    periodStart,
+                    periodEnd,
+                    existingLoan?.id,
+                  )
+                  .map((available) => ({
+                    materielId: available.id,
+                    materielName: available.name,
+                    totalQty:
+                      byId.get(available.id)?.quantity ??
+                      available.quantity ??
+                      0,
+                    availableForPeriod: available.availableForPeriod,
+                  }))
+              : [],
+          loanItems: (existingLoan?.materielItems ?? []).map((item) => ({
+            materielId: item.materielId,
+            materielName: item.materielName,
+            quantity: item.quantity,
+            totalQty: byId.get(item.materielId)?.quantity ?? item.quantity,
+          })),
+        };
+      }),
+    });
+  });
 
   /** L'équipe a déjà une réservation active sur cet événement (annulés exclus). */
   function hasTeamLoan(teamId: string): boolean {
@@ -379,6 +460,7 @@
   function openNeedsModal() {
     needsPresetTeamId = "";
     needsPresetSegment = "";
+    needsPresetSearch = "";
     needsModalOpen = true;
   }
 
@@ -386,6 +468,7 @@
     needsModalOpen = false;
     needsPresetTeamId = "";
     needsPresetSegment = "";
+    needsPresetSearch = "";
   }
 
   function openEditForm(itemId: string) {
@@ -461,6 +544,23 @@
     allocationPresetStatus = undefined;
   }
 
+  /**
+   * « Réserver chez {team} » du formulaire d'allocation manuelle : la saisie
+   * manuelle en cours est abandonnée (comme une annulation) et la modale
+   * unifiée s'ouvre préfiltrée sur l'équipe, le segment déclaré et le nom du
+   * header — presets d'ouverture seulement, retirés à la fermeture.
+   */
+  function handleReserveTeam(teamId: string) {
+    const header = allocatingForHeaderId
+      ? eventMaterielStore.items.find((i) => i.id === allocatingForHeaderId)
+      : null;
+    closeAllocationModal();
+    needsPresetTeamId = teamId;
+    needsPresetSegment = "declared";
+    needsPresetSearch = header?.name?.trim() || "";
+    needsModalOpen = true;
+  }
+
   function handleAllocFormFooterSubmit() {
     if (allocFormRef) {
       const formEl = allocFormRef.querySelector(
@@ -493,6 +593,7 @@
     if (presetTeamId) {
       needsPresetTeamId = presetTeamId;
       needsPresetSegment = "declared";
+      needsPresetSearch = "";
       needsModalOpen = true;
       return;
     }
@@ -989,6 +1090,8 @@
             remainingQuantity={allocRemaining}
             confirmedQuantity={allocSummary.confirmedQty}
             toCheckQuantity={allocSummary.toCheckQty}
+            teamAvailabilities={allocTeamAvailabilities}
+            onReserveTeam={handleReserveTeam}
             whereSuggestions={availableWhere}
             presetStatus={allocationPresetStatus}
             defaultWho={globalState.userName}
@@ -1027,6 +1130,7 @@
   {eventId}
   initialTeamId={needsPresetTeamId}
   initialSegment={needsPresetSegment}
+  initialSearch={needsPresetSearch}
 />
 
 <!-- Modal catalogue rapide (conservée en fallback) -->

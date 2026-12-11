@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildMaterielNeedLines,
+  deriveHeaderTeamAvailabilities,
   filterAndGroupNeedsLines,
   filterNeedsLines,
   foreignReservingTeamNames,
@@ -625,5 +626,252 @@ describe("buildMaterielNeedLines — buckets d'apports", () => {
     expect(lines[0].confirmedTotalQty).toBe(0);
     expect(lines[0].toCheckTotalQty).toBe(0);
     expect(lines[0].foreignReservations).toEqual([]);
+  });
+});
+
+describe("deriveHeaderTeamAvailabilities — sources d'un header pour l'allocation manuelle", () => {
+  it("identité par nom normalisé exact : casse/accents/espaces matchent, le voisin fuzzy non", () => {
+    const result = deriveHeaderTeamAvailabilities({
+      headerName: "  GASTRO  1/1 (10cm) ",
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          availableMateriels: [
+            {
+              materielId: "mat-a",
+              materielName: "Gastro 1/1 (10cm)",
+              totalQty: 8,
+              availableForPeriod: 3,
+            },
+            {
+              materielId: "mat-near",
+              materielName: "Gastro 1/1 (15cm)",
+              totalQty: 5,
+              availableForPeriod: 5,
+            },
+          ],
+        },
+        {
+          teamId: "team-b",
+          teamName: "Team B",
+          availableMateriels: [
+            {
+              materielId: "mat-b-near",
+              materielName: "Gastro 1/1 (15cm)",
+              totalQty: 5,
+              availableForPeriod: 5,
+            },
+          ],
+        },
+      ],
+      loanAllocations: [],
+    });
+
+    expect(result).toEqual([
+      {
+        teamId: "team-a",
+        teamName: "Team A",
+        availableForPeriod: 3,
+        totalQty: 8,
+        dispoRelative: 3,
+        reservedBaseline: 0,
+      },
+    ]);
+  });
+
+  it("dispoRelative = dispo + baseline, baseline sommé des apports de prêt de l'équipe sur ce header", () => {
+    const result = deriveHeaderTeamAvailabilities({
+      headerName: "Chaises",
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          availableMateriels: [
+            {
+              materielId: "mat-a",
+              materielName: "Chaises",
+              totalQty: 10,
+              availableForPeriod: 3,
+            },
+          ],
+          loanItems: [
+            {
+              materielId: "mat-a",
+              materielName: "Chaises",
+              quantity: 6,
+              totalQty: 10,
+            },
+          ],
+        },
+      ],
+      loanAllocations: [
+        { teamId: "team-a", materielId: "mat-a", quantity: 2 },
+        { teamId: "team-a", materielId: "mat-a", quantity: 1 },
+        // Un apport d'une autre équipe ou sans propriétaire résolu ne compte pas dans la baseline de Team A.
+        { teamId: "team-b", materielId: "mat-a", quantity: 4 },
+        { teamId: null, materielId: "mat-a", quantity: 4 },
+        // Un apport d'un autre matériel source ne compte pas pour ce matériel.
+        { teamId: "team-a", materielId: "mat-other", quantity: 5 },
+      ],
+    });
+
+    expect(result).toEqual([
+      {
+        teamId: "team-a",
+        teamName: "Team A",
+        availableForPeriod: 3,
+        totalQty: 10,
+        dispoRelative: 6,
+        reservedBaseline: 3,
+      },
+    ]);
+  });
+
+  it("item de prêt non disponible sur la période : visible seulement via sa baseline sur le header", () => {
+    const teams = [
+      {
+        teamId: "team-a",
+        teamName: "Team A",
+        availableMateriels: [],
+        loanItems: [
+          {
+            materielId: "mat-a",
+            materielName: "Tables",
+            quantity: 4,
+            totalQty: 9,
+          },
+        ],
+      },
+    ];
+
+    expect(
+      deriveHeaderTeamAvailabilities({
+        headerName: "Tables",
+        teams,
+        loanAllocations: [
+          { teamId: "team-a", materielId: "mat-a", quantity: 4 },
+        ],
+      }),
+    ).toEqual([
+      {
+        teamId: "team-a",
+        teamName: "Team A",
+        availableForPeriod: 0,
+        totalQty: 9,
+        dispoRelative: 4,
+        reservedBaseline: 4,
+      },
+    ]);
+    // Sans apport sur ce header, la source n'a ni dispo ni baseline : exclue.
+    expect(
+      deriveHeaderTeamAvailabilities({
+        headerName: "Tables",
+        teams,
+        loanAllocations: [],
+      }),
+    ).toEqual([]);
+  });
+
+  it("source sans disponibilité ni baseline exclue ; deux matériels homonymes d'une équipe s'agrègent", () => {
+    const result = deriveHeaderTeamAvailabilities({
+      headerName: "Verres",
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          availableMateriels: [
+            {
+              materielId: "mat-a1",
+              materielName: "Verres",
+              totalQty: 6,
+              availableForPeriod: 0,
+            },
+            {
+              materielId: "mat-a2",
+              materielName: "verres",
+              totalQty: 4,
+              availableForPeriod: 2,
+            },
+          ],
+        },
+        {
+          teamId: "team-zero",
+          teamName: "Team Zéro",
+          availableMateriels: [
+            {
+              materielId: "mat-z",
+              materielName: "Verres",
+              totalQty: 7,
+              availableForPeriod: 0,
+            },
+          ],
+        },
+      ],
+      loanAllocations: [],
+    });
+
+    expect(result).toEqual([
+      {
+        teamId: "team-a",
+        teamName: "Team A",
+        availableForPeriod: 2,
+        totalQty: 10,
+        dispoRelative: 2,
+        reservedBaseline: 0,
+      },
+    ]);
+  });
+
+  it("header sans correspondance ou sans nom : aucune source", () => {
+    const teams = [
+      {
+        teamId: "team-a",
+        teamName: "Team A",
+        availableMateriels: [
+          {
+            materielId: "mat-a",
+            materielName: "Chaises",
+            totalQty: 6,
+            availableForPeriod: 6,
+          },
+        ],
+      },
+    ];
+
+    expect(
+      deriveHeaderTeamAvailabilities({
+        headerName: "Percolateur",
+        teams,
+        loanAllocations: [],
+      }),
+    ).toEqual([]);
+    expect(
+      deriveHeaderTeamAvailabilities({
+        headerName: null,
+        teams,
+        loanAllocations: [],
+      }),
+    ).toEqual([]);
+    expect(
+      deriveHeaderTeamAvailabilities({
+        headerName: "   ",
+        teams: [
+          {
+            teamId: "team-a",
+            teamName: "Team A",
+            availableMateriels: [
+              {
+                materielId: "mat-empty",
+                materielName: "",
+                totalQty: 3,
+                availableForPeriod: 3,
+              },
+            ],
+          },
+        ],
+        loanAllocations: [],
+      }),
+    ).toEqual([]);
   });
 });

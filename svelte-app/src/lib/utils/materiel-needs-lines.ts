@@ -461,3 +461,169 @@ export function buildMaterielNeedLines(
 
   return lines;
 }
+
+/** Une source d'équipe pour un header donné, consommée par les badges de disponibilité. */
+export interface HeaderTeamAvailability {
+  teamId: string;
+  teamName: string;
+  /** Disponibilité sur la période de l'événement, prêt courant de l'équipe exclu. */
+  availableForPeriod: number;
+  totalQty: number;
+  /** Disponibilité relative au header : période + baseline déjà réservée sur ce header. */
+  dispoRelative: number;
+  /** Apports des prêts de l'équipe déjà enregistrés sur ce header. */
+  reservedBaseline: number;
+}
+
+/** Matériel d'équipe disponible sur la période, préparé par l'appelant (aucun store ici). */
+export interface HeaderTeamAvailabilityMaterielInput {
+  materielId: string;
+  materielName: string;
+  totalQty: number;
+  availableForPeriod: number;
+}
+
+/** Item du prêt d'événement de l'équipe, préparé par l'appelant. */
+export interface HeaderTeamAvailabilityLoanItemInput {
+  materielId: string;
+  materielName: string;
+  quantity: number;
+  totalQty: number;
+}
+
+export interface HeaderTeamAvailabilityTeamInput {
+  teamId: string;
+  teamName: string;
+  /**
+   * Matériels de l'équipe avec leur disponibilité sur la période de
+   * l'événement (±1 jour, prêt courant de l'équipe déjà exclu — même
+   * convention que la dérivation des sources de la modale unifiée).
+   */
+  availableMateriels: readonly HeaderTeamAvailabilityMaterielInput[];
+  /**
+   * Items du prêt d'événement de l'équipe : un item absent des disponibles
+   * reste candidat, porté par sa baseline d'apports sur le header.
+   */
+  loanItems?: readonly HeaderTeamAvailabilityLoanItemInput[];
+}
+
+/** Apport de prêt déjà enregistré sur le header, préparé par l'appelant. */
+export interface HeaderTeamAvailabilityAllocationInput {
+  /** Propriétaire du prêt, résolu par l'appelant ; `null` (prêt non lisible) = apport ignoré. */
+  teamId: string | null;
+  /** Matériel source de l'apport ; `null` = non résolu, l'apport compte pour l'équipe du header. */
+  materielId: string | null;
+  quantity: number;
+}
+
+export interface DeriveHeaderTeamAvailabilitiesInput {
+  headerName: string | null | undefined;
+  teams: readonly HeaderTeamAvailabilityTeamInput[];
+  loanAllocations: readonly HeaderTeamAvailabilityAllocationInput[];
+}
+
+/**
+ * Sources des équipes de l'utilisateur pour un header (allocation manuelle) :
+ * identité par nom normalisé EXACT (jamais le flou de recherche UI), agrégées
+ * par équipe dans l'ordre d'entrée. La baseline est la somme des apports des
+ * prêts de l'équipe déjà enregistrés sur ce header (apport sans matériel
+ * source résolu imputé à l'équipe) ; `dispoRelative = availableForPeriod +
+ * reservedBaseline`, même invariant que les sources de la modale unifiée.
+ *
+ * Convention d'exclusion : une source sans disponibilité sur la période ni
+ * baseline sur ce header est exclue — même convention que la modale unifiée,
+ * où la disponibilité de période ne remonte que les quantités > 0 et un item
+ * de prêt non disponible n'apparaît que via sa baseline.
+ */
+export function deriveHeaderTeamAvailabilities(
+  input: DeriveHeaderTeamAvailabilitiesInput,
+): HeaderTeamAvailability[] {
+  const headerKey = normalizeMaterielName(input.headerName);
+  if (!headerKey) return [];
+
+  const baselineByTeam = new Map<string, number>();
+  const baselineByTeamMateriel = new Map<string, number>();
+  for (const allocation of input.loanAllocations) {
+    if (!allocation.teamId || !(allocation.quantity > 0)) continue;
+    if (allocation.materielId) {
+      const key = `${allocation.teamId}::${allocation.materielId}`;
+      baselineByTeamMateriel.set(
+        key,
+        (baselineByTeamMateriel.get(key) ?? 0) + allocation.quantity,
+      );
+    } else {
+      baselineByTeam.set(
+        allocation.teamId,
+        (baselineByTeam.get(allocation.teamId) ?? 0) + allocation.quantity,
+      );
+    }
+  }
+
+  const byTeam = new Map<string, HeaderTeamAvailability>();
+  for (const team of input.teams) {
+    // Candidats par matériel : les disponibles d'abord, les items de prêt
+    // non disponibles ensuite (disponibilité 0, même convention que la
+    // modale unifiée).
+    const candidates = new Map<
+      string,
+      { totalQty: number; availableForPeriod: number }
+    >();
+    for (const materiel of team.availableMateriels) {
+      if (normalizeMaterielName(materiel.materielName) !== headerKey) continue;
+      const existing = candidates.get(materiel.materielId);
+      if (existing) {
+        existing.totalQty += materiel.totalQty;
+        existing.availableForPeriod += materiel.availableForPeriod;
+      } else {
+        candidates.set(materiel.materielId, {
+          totalQty: materiel.totalQty,
+          availableForPeriod: materiel.availableForPeriod,
+        });
+      }
+    }
+    for (const item of team.loanItems ?? []) {
+      if (candidates.has(item.materielId)) continue;
+      if (normalizeMaterielName(item.materielName) !== headerKey) continue;
+      candidates.set(item.materielId, {
+        totalQty: item.totalQty,
+        availableForPeriod: 0,
+      });
+    }
+    if (candidates.size === 0) continue;
+
+    let availableForPeriod = 0;
+    let totalQty = 0;
+    let reservedBaseline = baselineByTeam.get(team.teamId) ?? 0;
+    for (const [materielId, candidate] of candidates) {
+      availableForPeriod += candidate.availableForPeriod;
+      totalQty += candidate.totalQty;
+      reservedBaseline +=
+        baselineByTeamMateriel.get(`${team.teamId}::${materielId}`) ?? 0;
+    }
+
+    const dispoRelative = availableForPeriod + reservedBaseline;
+    if (dispoRelative <= 0) continue;
+
+    const existing = byTeam.get(team.teamId);
+    if (existing) {
+      existing.availableForPeriod += availableForPeriod;
+      existing.totalQty += totalQty;
+      existing.reservedBaseline += reservedBaseline;
+      existing.dispoRelative =
+        existing.availableForPeriod + existing.reservedBaseline;
+    } else {
+      byTeam.set(team.teamId, {
+        teamId: team.teamId,
+        teamName: team.teamName,
+        availableForPeriod,
+        totalQty,
+        dispoRelative,
+        reservedBaseline,
+      });
+    }
+  }
+
+  return Array.from(byTeam.values()).filter(
+    (availability) => availability.dispoRelative > 0,
+  );
+}

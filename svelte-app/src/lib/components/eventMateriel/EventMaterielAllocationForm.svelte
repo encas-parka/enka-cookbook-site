@@ -1,13 +1,33 @@
 <script lang="ts">
   import type { EventMaterielStatus } from "$lib/types/event-materiel.types";
   import { getEventMaterielStatusConfig } from "$lib/utils/materiel.utils";
-  import { Hash, MapPin, User, CircleDot, CircleAlert } from "@lucide/svelte";
+  import {
+    Hash,
+    MapPin,
+    User,
+    CircleDot,
+    CircleAlert,
+    Check,
+    ExternalLink,
+  } from "@lucide/svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import type { HeaderTeamAvailability } from "$lib/utils/materiel-needs-lines";
 
   interface Props {
     remainingQuantity: number;
     confirmedQuantity: number;
     toCheckQuantity: number;
+    /**
+     * Sources d'équipes du header en allocation, dérivées par l'appelant :
+     * le formulaire les rend sans jamais recalculer de disponibilité.
+     * Absent ou vide = rangée de badges actuelle inchangée.
+     */
+    teamAvailabilities?: HeaderTeamAvailability[];
+    /**
+     * Redirection « Réserver chez {team} » : l'appelant ferme ce formulaire
+     * et ouvre la réservation. Absent = pas de bouton.
+     */
+    onReserveTeam?: (teamId: string) => void;
     whereSuggestions?: string[];
     presetStatus?: EventMaterielStatus;
     defaultWho?: string;
@@ -25,6 +45,8 @@
     remainingQuantity,
     confirmedQuantity,
     toCheckQuantity,
+    teamAvailabilities = [],
+    onReserveTeam,
     whereSuggestions = [],
     presetStatus,
     defaultWho,
@@ -115,6 +137,35 @@
         {#if confirmedQuantity > 0}
           <span class="badge badge-success">Ok: {confirmedQuantity}</span>
         {/if}
+        {#each teamAvailabilities as source (source.teamId)}
+          {#if source.reservedBaseline <= 0}
+            <span
+              class="badge badge-soft badge-sm flex-none tabular-nums {source.availableForPeriod >
+              0
+                ? 'badge-info'
+                : 'badge-neutral'}"
+              title={source.teamName}
+            >
+              {source.teamName.slice(0, 8)} : {source.dispoRelative}/{source.totalQty}
+            </span>
+          {/if}
+          {#if source.reservedBaseline > 0}
+            <span class="badge badge-success badge-sm flex-none gap-0.5">
+              <Check class="size-2.5" />
+              {source.teamName}: {source.reservedBaseline}
+            </span>
+          {/if}
+          {#if onReserveTeam}
+            <button
+              type="button"
+              class="btn btn-ghost text-secondary btn-xs gap-1"
+              onclick={() => onReserveTeam(source.teamId)}
+            >
+              <ExternalLink class="size-3" />
+              Réserver chez {source.teamName}
+            </button>
+          {/if}
+        {/each}
       </span>
     </div>
     <p>Indiquez la quantité disponible, empruntable ou à demander.</p>

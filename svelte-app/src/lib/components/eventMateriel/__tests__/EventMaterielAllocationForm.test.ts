@@ -220,3 +220,109 @@ describe("EventMaterielAllocationForm — validation et payload", () => {
     expect(onSubmit.mock.calls[0][0].who).toBe("Jean");
   });
 });
+
+describe("EventMaterielAllocationForm — badges de disponibilité des sources", () => {
+  afterEach(() => cleanupSvelte());
+
+  function availability(
+    overrides: Partial<Record<string, unknown>> = {},
+  ): Record<string, unknown> {
+    return {
+      teamId: "team-a",
+      teamName: "Alpha",
+      availableForPeriod: 3,
+      totalQty: 8,
+      dispoRelative: 3,
+      reservedBaseline: 0,
+      ...overrides,
+    };
+  }
+
+  function badgeSpan(target: HTMLElement, text: string): HTMLElement {
+    const span = [...target.querySelectorAll<HTMLElement>("span.badge")].find(
+      (el) => el.textContent?.includes(text),
+    );
+    if (!span) throw new Error(`Badge « ${text} » introuvable`);
+    return span;
+  }
+
+  it("badges rendus depuis la prop : info si dispo, neutral sinon, nom tronqué à 8", () => {
+    const { target } = mountAllocationForm({
+      teamAvailabilities: [
+        availability({ teamName: "Alphabet Team" }),
+        availability({
+          teamId: "team-b",
+          teamName: "Beta",
+          availableForPeriod: 0,
+          totalQty: 6,
+          dispoRelative: 0,
+        }),
+      ],
+    });
+
+    expect(badgeSpan(target, "Alphabet : 3/8").className).toContain(
+      "badge-info",
+    );
+    expect(badgeSpan(target, "Beta : 0/6").className).toContain(
+      "badge-neutral",
+    );
+    // Les badges de couverture actuels restent rendus à côté des sources.
+    expect(target.textContent).toContain("Manque: 5");
+    expect(target.textContent).toContain("Ok: 2");
+  });
+
+  it("baseline > 0 : badge success, le badge de disponibilité de la source est masqué", () => {
+    const { target } = mountAllocationForm({
+      teamAvailabilities: [
+        availability({
+          availableForPeriod: 0,
+          dispoRelative: 2,
+          reservedBaseline: 2,
+        }),
+      ],
+    });
+
+    expect(badgeSpan(target, "Alpha: 2").className).toContain("badge-success");
+    expect(target.textContent).not.toContain("Alpha : 2/8");
+  });
+
+  it("« Réserver chez {team} » émet le teamId sans soumettre l'allocation", () => {
+    const onReserveTeam = vi.fn();
+    const { target, onSubmit } = mountAllocationForm({
+      teamAvailabilities: [availability()],
+      onReserveTeam,
+    });
+
+    const button = [
+      ...target.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((el) => el.textContent?.includes("Réserver chez Alpha"));
+    expect(button).toBeTruthy();
+    button!.click();
+    flushSync();
+
+    expect(onReserveTeam).toHaveBeenCalledTimes(1);
+    expect(onReserveTeam).toHaveBeenCalledWith("team-a");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("sans callback : aucun bouton de réservation, badges de couverture seuls", () => {
+    const { target } = mountAllocationForm({
+      teamAvailabilities: [availability()],
+    });
+
+    expect(target.textContent).not.toContain("Réserver chez");
+    expect(target.textContent).toContain("Manque: 5");
+    expect(target.textContent).toContain("Alpha : 3/8");
+  });
+
+  it("sans prop teamAvailabilities : rendu actuel inchangé, aucun bouton de réservation", () => {
+    const onReserveTeam = vi.fn();
+    const { target } = mountAllocationForm({ onReserveTeam });
+
+    expect(target.textContent).not.toContain("Réserver chez");
+    expect(target.textContent).toContain("Manque: 5");
+    expect(target.textContent).toContain("vérifier: 1");
+    expect(target.textContent).toContain("Ok: 2");
+    expect(onReserveTeam).not.toHaveBeenCalled();
+  });
+});

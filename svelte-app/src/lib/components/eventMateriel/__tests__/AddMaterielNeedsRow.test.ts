@@ -130,4 +130,106 @@ describe("AddMaterielNeedsRow — plafond de la réservation", () => {
 
     expect(onReservationQuantityChange).not.toHaveBeenCalled();
   });
+
+  it("source compatible : réservable depuis la ligne du besoin générique", () => {
+    const variantSource = makeLine({
+      materielId: "mat-var",
+      materielName: "Gamelle Inox 50L",
+      availableForPeriod: 2,
+      dispoRelative: 2,
+    }).sources[0];
+    const line: MaterielNeedLine = {
+      ...makeLine(),
+      id: "catalog:gamelle",
+      name: "Gamelle",
+      sources: [],
+      compatibleSources: [variantSource],
+    };
+    const onReservationToggle = vi.fn();
+    const target = mountSvelte(AddMaterielNeedsRow, {
+      line,
+      name: line.name,
+      quantity: 2,
+      reservations: {
+        "team-a::mat-var": { checked: false, quantity: 0 },
+      },
+      onQuantityChange: vi.fn(),
+      onReservationToggle,
+      onReservationQuantityChange: vi.fn(),
+    });
+
+    const details = target.querySelector("details");
+    if (details) details.open = true;
+    const checkbox = target.querySelector<HTMLInputElement>(
+      'input[aria-label="Réserver chez Team One"]',
+    )!;
+    expect(checkbox).not.toBeNull();
+    expect(checkbox.disabled).toBe(false);
+    checkbox.click();
+    flushSync();
+
+    expect(onReservationToggle).toHaveBeenCalledWith("team-a::mat-var", true);
+  });
+
+  it("prêt figé avec réservation de l'équipe : message « modification impossible » avant l'input désactivé", () => {
+    const { target } = mountRow(
+      makeLine({
+        loanEditable: false,
+        existingLoanId: "loan-1",
+        reservedBaseline: 2,
+        dispoRelative: 2,
+      }),
+      5,
+      2,
+    );
+
+    const text = target.textContent ?? "";
+    expect(text).toContain(
+      "Modification de la réservation impossible pour un événement en cours",
+    );
+    expect(text).not.toContain("réservation existante, voir le prêt");
+    const messageEl = Array.from(target.querySelectorAll("span")).find((el) =>
+      el.textContent?.includes("Modification de la réservation impossible"),
+    )!;
+    const input = reserveInput(target);
+    expect(
+      messageEl.compareDocumentPosition(input) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(input.disabled).toBe(true);
+  });
+
+  it("prêt figé sans item réservé mais avec prêt d'équipe : même message de modification", () => {
+    const { target } = mountRow(
+      makeLine({
+        loanEditable: false,
+        existingLoanId: "loan-1",
+        reservedBaseline: 0,
+        availableForPeriod: 2,
+        dispoRelative: 2,
+      }),
+      2,
+      0,
+    );
+
+    expect(target.textContent ?? "").toContain(
+      "Modification de la réservation impossible pour un événement en cours",
+    );
+  });
+
+  it("source non éditable sans prêt d'équipe : « réservation impossible », sans modification", () => {
+    const { target } = mountRow(
+      makeLine({
+        loanEditable: false,
+        existingLoanId: null,
+        reservedBaseline: 0,
+      }),
+      2,
+      0,
+    );
+
+    const text = target.textContent ?? "";
+    expect(text).toContain("Réservation impossible pour un événement en cours");
+    expect(text).not.toContain("Modification de la réservation impossible");
+  });
 });

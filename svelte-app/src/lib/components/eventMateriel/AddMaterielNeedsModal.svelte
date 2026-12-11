@@ -299,6 +299,14 @@
         });
       }
     }
+    // Les sources compatibles sont réservables depuis la ligne du besoin
+    // (générique ou précis) : indexées aussi, sans écraser la ligne exacte.
+    for (const line of allLines) {
+      for (const source of line.compatibleSources ?? []) {
+        const key = materielNeedSourceKey(source.teamId, source.materielId);
+        if (!map.has(key)) map.set(key, { line, source });
+      }
+    }
     return map;
   });
 
@@ -392,6 +400,33 @@
     return quantities[line.id] ?? line.besoinInitial;
   }
 
+  /**
+   * Plafond d'une réservation partagée entre sa ligne exacte et les lignes
+   * du besoin où la source est compatible : le plus grand des besoins
+   * concernés. Une seule quantité persistée par source — jamais la somme,
+   * qui compterait deux fois la même réservation.
+   */
+  function needCapForSource(
+    sourceKey: string,
+    override?: { lineId: string; quantity: number },
+  ): number {
+    let cap = 0;
+    for (const line of allLines) {
+      const appears =
+        line.sources.some(
+          (s) => materielNeedSourceKey(s.teamId, s.materielId) === sourceKey,
+        ) ||
+        (line.compatibleSources ?? []).some(
+          (s) => materielNeedSourceKey(s.teamId, s.materielId) === sourceKey,
+        );
+      if (!appears) continue;
+      const need =
+        override?.lineId === line.id ? override.quantity : quantityOf(line);
+      if (need > cap) cap = need;
+    }
+    return cap;
+  }
+
   const hasChanges = $derived.by(() => {
     for (const line of allLines) {
       if (quantityOf(line) !== line.besoinInitial) return true;
@@ -404,7 +439,11 @@
           quantity: source.reservedBaseline,
         };
         const target = state.checked
-          ? Math.min(state.quantity, source.dispoRelative)
+          ? Math.min(
+              state.quantity,
+              source.dispoRelative,
+              needCapForSource(key),
+            )
           : 0;
         if (target !== source.reservedBaseline) return true;
       }
@@ -493,13 +532,14 @@
     // Baisser le besoin clampe les réservations cochées, sans toucher à une
     // quantité ajustée manuellement quand le besoin remonte ensuite.
     const patch: Record<string, ReservationState> = {};
-    for (const source of line.sources) {
+    for (const source of [...line.sources, ...(line.compatibleSources ?? [])]) {
       const key = materielNeedSourceKey(source.teamId, source.materielId);
       const state = reservations[key];
-      if (state?.checked && state.quantity > next) {
+      const cap = needCapForSource(key, { lineId: line.id, quantity: next });
+      if (state?.checked && state.quantity > cap) {
         patch[key] = {
           checked: true,
-          quantity: Math.min(next, source.dispoRelative),
+          quantity: Math.min(cap, source.dispoRelative),
         };
       }
     }
@@ -517,7 +557,7 @@
   function toggleReservation(sourceKey: string, checked: boolean) {
     const found = sourceIndex.get(sourceKey);
     if (!found || !found.source.loanEditable) return;
-    const need = quantityOf(found.line);
+    const need = needCapForSource(sourceKey);
     reservations = {
       ...reservations,
       [sourceKey]: {
@@ -530,9 +570,10 @@
   function setReservationQuantity(sourceKey: string, value: number) {
     const found = sourceIndex.get(sourceKey);
     if (!found || !found.source.loanEditable || !Number.isFinite(value)) return;
-    // Plafonnée au besoin courant : après un passage du besoin à 0, aucune
-    // réservation ne peut être rechargée au-delà de la ligne.
-    const need = quantityOf(found.line);
+    // Plafonnée aux besoins concernés (ligne exacte et lignes compatibles) :
+    // après un passage de tous ces besoins à 0, aucune réservation ne peut
+    // être rechargée au-delà.
+    const need = needCapForSource(sourceKey);
     reservations = {
       ...reservations,
       [sourceKey]: {
@@ -622,11 +663,14 @@
           checked: source.reservedBaseline > 0,
           quantity: source.reservedBaseline,
         };
-        const needQuantity = quantityOf(line);
         const quantity = state.checked
           ? Math.max(
               0,
-              Math.min(state.quantity, source.dispoRelative, needQuantity),
+              Math.min(
+                state.quantity,
+                source.dispoRelative,
+                needCapForSource(key),
+              ),
             )
           : 0;
         let group = groups.get(source.teamId);

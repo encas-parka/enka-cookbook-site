@@ -3,6 +3,7 @@
   import {
     materielNeedSourceKey,
     type MaterielNeedLine,
+    type MaterielNeedSourceInput,
   } from "$lib/utils/materiel-needs-lines";
   import {
     getMaterielTypeConfig,
@@ -102,7 +103,7 @@
   }
 
   function reservationOf(sourceKey: string): ReservationState {
-    const source = line.sources.find(
+    const source = [...line.sources, ...(line.compatibleSources ?? [])].find(
       (s) => materielNeedSourceKey(s.teamId, s.materielId) === sourceKey,
     );
     return (
@@ -115,6 +116,18 @@
 
   function takeAll(sourceKey: string, dispoRelative: number, need: number) {
     onReservationQuantityChange(sourceKey, Math.min(need, dispoRelative));
+  }
+
+  /**
+   * Message d'une source non éditable (prêt d'équipe figé). La mention
+   * « modification de la » ne s'affiche que si l'équipe a déjà une
+   * réservation pour cet événement (prêt existant porté par la source) :
+   * sans prêt, il n'y a rien à modifier, seulement une création impossible.
+   */
+  function frozenMessage(source: MaterielNeedSourceInput): string {
+    return source.existingLoanId
+      ? "Modification de la réservation impossible pour un événement en cours"
+      : "Réservation impossible pour un événement en cours";
   }
 </script>
 
@@ -246,114 +259,122 @@
     </p>
   {/if}
 
-  {#each line.sources as source (materielNeedSourceKey(source.teamId, source.materielId))}
+  {#snippet sourceBlock(
+    source: MaterielNeedSourceInput,
+    showName: boolean = false,
+  )}
     {@const sourceKey = materielNeedSourceKey(source.teamId, source.materielId)}
     {@const reservation = reservationOf(sourceKey)}
-    {#if quantity > 0 || source.reservedBaseline > 0}
-      <div
-        class="border-base-200 bg-base-200/40 flex flex-wrap items-center gap-2 rounded-md px-2 py-1.5"
-        data-source-key={sourceKey}
-      >
-        <label class="flex cursor-pointer items-center gap-1.5 text-sm">
+    <div
+      class="border-base-200 bg-base-200/40 flex flex-wrap items-center gap-2 rounded-md px-2 py-1.5"
+      data-source-key={sourceKey}
+    >
+      {#if showName}
+        <span class="text-sm font-medium">{source.materielName}</span>
+      {/if}
+      <label class="flex cursor-pointer items-center gap-1.5 text-sm">
+        <input
+          type="checkbox"
+          class="checkbox checkbox-sm"
+          checked={reservation.checked}
+          disabled={!source.loanEditable}
+          onchange={(e) =>
+            onReservationToggle(sourceKey, e.currentTarget.checked)}
+          aria-label="Réserver chez {source.teamName}"
+        />
+        Réserver chez {source.teamName}
+      </label>
+
+      <span class="badge badge-ghost badge-sm tabular-nums">
+        dispo {source.availableForPeriod}/{source.totalQty}
+      </span>
+
+      {#if source.responsibleName && (source.reservedBaseline > 0 || source.existingLoanId)}
+        <span class="text-base-content/70 text-xs"
+          >Responsable : {source.responsibleName}</span
+        >
+      {/if}
+
+      {#if source.loanEditable && reservation.checked}
+        <div class="ml-auto flex items-center gap-1">
+          <button
+            class="btn btn-square btn-ghost btn-sm scroll-mt-40"
+            onclick={() =>
+              onReservationQuantityChange(
+                sourceKey,
+                Math.max(0, reservation.quantity - 1),
+              )}
+            disabled={reservation.quantity <= 0}
+            aria-label="Diminuer la réservation"
+          >
+            <Minus class="size-3" />
+          </button>
           <input
-            type="checkbox"
-            class="checkbox checkbox-sm"
-            checked={reservation.checked}
-            disabled={!source.loanEditable}
-            onchange={(e) =>
-              onReservationToggle(sourceKey, e.currentTarget.checked)}
-            aria-label="Réserver chez {source.teamName}"
+            type="number"
+            min="0"
+            max={source.dispoRelative}
+            step="1"
+            value={reservation.quantity}
+            autocomplete="off"
+            oninput={(e) => syncReservationInput(source, sourceKey, e)}
+            class="qty-input input input-sm w-14 scroll-mt-40 [appearance:textfield] text-center font-semibold tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            aria-label="Réservation chez {source.teamName}"
           />
-          Réserver chez {source.teamName}
-        </label>
-
-        <span class="badge badge-ghost badge-sm tabular-nums">
-          dispo {source.availableForPeriod}/{source.totalQty}
-        </span>
-
-        {#if source.responsibleName && (source.reservedBaseline > 0 || source.existingLoanId)}
-          <span class="text-base-content/70 text-xs"
-            >Responsable : {source.responsibleName}</span
+          <button
+            class="btn btn-square btn-ghost btn-sm scroll-mt-40"
+            onclick={() =>
+              onReservationQuantityChange(
+                sourceKey,
+                Math.min(
+                  quantity,
+                  source.dispoRelative,
+                  reservation.quantity + 1,
+                ),
+              )}
+            disabled={reservation.quantity >=
+              Math.min(quantity, source.dispoRelative)}
+            aria-label="Augmenter la réservation"
           >
-        {/if}
-
-        {#if source.loanEditable && reservation.checked}
-          <div class="ml-auto flex items-center gap-1">
-            <button
-              class="btn btn-square btn-ghost btn-sm scroll-mt-40"
-              onclick={() =>
-                onReservationQuantityChange(
-                  sourceKey,
-                  Math.max(0, reservation.quantity - 1),
-                )}
-              disabled={reservation.quantity <= 0}
-              aria-label="Diminuer la réservation"
-            >
-              <Minus class="size-3" />
-            </button>
-            <input
-              type="number"
-              min="0"
-              max={source.dispoRelative}
-              step="1"
-              value={reservation.quantity}
-              autocomplete="off"
-              oninput={(e) => syncReservationInput(source, sourceKey, e)}
-              class="qty-input input input-sm w-14 scroll-mt-40 [appearance:textfield] text-center font-semibold tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-              aria-label="Réservation chez {source.teamName}"
-            />
-            <button
-              class="btn btn-square btn-ghost btn-sm scroll-mt-40"
-              onclick={() =>
-                onReservationQuantityChange(
-                  sourceKey,
-                  Math.min(
-                    quantity,
-                    source.dispoRelative,
-                    reservation.quantity + 1,
-                  ),
-                )}
-              disabled={reservation.quantity >=
-                Math.min(quantity, source.dispoRelative)}
-              aria-label="Augmenter la réservation"
-            >
-              <Plus class="size-3" />
-            </button>
-            <button
-              class="btn btn-ghost btn-sm"
-              onclick={() => takeAll(sourceKey, source.dispoRelative, quantity)}
-              disabled={reservation.quantity >=
-                Math.min(quantity, source.dispoRelative)}
-            >
-              Tout
-            </button>
-          </div>
-          {#if reservation.quantity < source.reservedBaseline}
-            <span class="text-warning w-full text-xs">
-              {reservation.quantity === 0
-                ? "Réservation retirée à l'enregistrement"
-                : `Réservation modifiée à l'enregistrement (${source.reservedBaseline} → ${reservation.quantity})`}
-            </span>
-          {/if}
-        {:else if source.loanEditable && !reservation.checked && source.reservedBaseline > 0}
-          <span class="text-warning text-xs"
-            >Réservation retirée à l'enregistrement</span
+            <Plus class="size-3" />
+          </button>
+          <button
+            class="btn btn-ghost btn-sm"
+            onclick={() => takeAll(sourceKey, source.dispoRelative, quantity)}
+            disabled={reservation.quantity >=
+              Math.min(quantity, source.dispoRelative)}
           >
-        {:else if !source.loanEditable}
-          <div class="ml-auto flex items-center gap-2">
-            <input
-              type="number"
-              value={source.reservedBaseline}
-              disabled={true}
-              class="qty-input input input-sm w-14 scroll-mt-40 [appearance:textfield] text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-              aria-label="Réservation chez {source.teamName}"
-            />
-            <span class="text-base-content/60 text-xs"
-              >réservation existante, voir le prêt</span
-            >
-          </div>
+            Tout
+          </button>
+        </div>
+        {#if reservation.quantity < source.reservedBaseline}
+          <span class="text-warning w-full text-xs">
+            {reservation.quantity === 0
+              ? "Réservation retirée à l'enregistrement"
+              : `Réservation modifiée à l'enregistrement (${source.reservedBaseline} → ${reservation.quantity})`}
+          </span>
         {/if}
-      </div>
+      {:else if source.loanEditable && !reservation.checked && source.reservedBaseline > 0}
+        <span class="text-warning text-xs"
+          >Réservation retirée à l'enregistrement</span
+        >
+      {:else if !source.loanEditable}
+        <div class="ml-auto flex items-center gap-2">
+          <span class="text-warning text-xs">{frozenMessage(source)}</span>
+          <input
+            type="number"
+            value={source.reservedBaseline}
+            disabled={true}
+            class="qty-input input input-sm w-14 scroll-mt-40 [appearance:textfield] text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            aria-label="Réservation chez {source.teamName}"
+          />
+        </div>
+      {/if}
+    </div>
+  {/snippet}
+
+  {#each line.sources as source (materielNeedSourceKey(source.teamId, source.materielId))}
+    {#if quantity > 0 || source.reservedBaseline > 0}
+      {@render sourceBlock(source)}
     {/if}
   {/each}
 
@@ -362,20 +383,15 @@
       <summary class="text-base-content/70 cursor-pointer text-xs">
         Compatibles (variante ou générique) : {line.compatibleSources!.length}
       </summary>
-      <ul class="mt-1 space-y-0.5">
-        {#each line.compatibleSources! as source (materielNeedSourceKey(source.teamId, source.materielId))}
-          <li class="flex flex-wrap items-center gap-1.5 text-xs">
-            <span class="font-medium">{source.materielName}</span>
-            <span class="badge badge-ghost badge-sm tabular-nums">
-              {source.teamName} — dispo {source.availableForPeriod}/{source.totalQty}
-            </span>
-            <span class="text-base-content/60">compatible</span>
-          </li>
-        {/each}
-      </ul>
       <p class="text-base-content/60 mt-1 text-xs">
-        Réservation sur la ligne exacte du matériel (variante ou générique).
+        Réservables ici : la quantité est partagée avec la ligne exacte du
+        matériel.
       </p>
+      <div class="mt-1 space-y-1.5">
+        {#each line.compatibleSources! as source (materielNeedSourceKey(source.teamId, source.materielId))}
+          {@render sourceBlock(source, true)}
+        {/each}
+      </div>
     </details>
   {/if}
 </div>

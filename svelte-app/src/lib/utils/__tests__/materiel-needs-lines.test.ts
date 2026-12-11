@@ -295,6 +295,49 @@ describe("lignes de besoins — regroupement et filtres purs", () => {
     expect(groups[0].lines.map((line) => line.id)).toEqual(["kept"]);
   });
 
+  it("le filtre team + segment déclaré retient un besoin servi par une source compatible réservée", () => {
+    // Besoin générique déclaré : la source réservée de l'équipe est la
+    // variante, portée par compatibleSources de la ligne générique — pas
+    // par ses sources exactes.
+    const genericDeclared = needLine({
+      id: "generic-declared",
+      besoinInitial: 2,
+      compatibleSources: [
+        source({
+          teamId: "team-a",
+          materielId: "mat-variant",
+          materielName: "Gamelle Inox 50L",
+          availableForPeriod: 0,
+          reservedBaseline: 2,
+          dispoRelative: 2,
+        }),
+      ],
+    });
+    const genericOtherTeam = needLine({
+      id: "generic-other-team",
+      besoinInitial: 2,
+      compatibleSources: [
+        source({
+          teamId: "team-b",
+          teamName: "Team B",
+          materielId: "mat-variant-b",
+          materielName: "Gamelle Inox 50L",
+        }),
+      ],
+    });
+    const lines = [genericDeclared, genericOtherTeam];
+
+    expect(
+      filterNeedsLines(lines, { segment: "declared", teamId: "team-a" }).map(
+        (line) => line.id,
+      ),
+    ).toEqual(["generic-declared"]);
+    expect(materielNeedTeams(lines)).toEqual([
+      { teamId: "team-a", teamName: "Team A" },
+      { teamId: "team-b", teamName: "Team B" },
+    ]);
+  });
+
   it("materielNeedTeams inclut une équipe réservante étrangère absente des sources, après les miennes", () => {
     const mine = needLine({
       id: "mine",

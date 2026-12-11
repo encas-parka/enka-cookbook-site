@@ -840,6 +840,64 @@ describe("AddMaterielNeedsModal — prêts annulés, confirmation et responsable
     expect(reserveInput(rowFor(target, MATERIEL_NAME)).value).toBe("2");
   });
 
+  it("source compatible réservée depuis le besoin générique : prêt créé au plafond du besoin générique", async () => {
+    currentFakePb().seed("materiel", [
+      makeMaterielRecord({
+        name: "Gamelle Inox 50L",
+        type: "cooking",
+        quantity: 4,
+      }),
+    ]);
+    currentFakePb().seed("materiel_loan", []);
+    currentFakePb().seed("event_materiel", []);
+    await materielStore.initialize();
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+    await waitForTick(5);
+    const { target } = mountModal();
+
+    setInputValue(searchInput(target), "gamelle");
+    flushSync();
+    const row = rowFor(target, "Gamelle");
+    setInputValue(needInput(target, "Gamelle"), "2");
+    const details = row.querySelector("details");
+    if (details) details.open = true;
+    const checkbox = row.querySelector<HTMLInputElement>(
+      'input[aria-label="Réserver chez Team One"]',
+    )!;
+    expect(checkbox).not.toBeNull();
+    checkbox.click();
+    flushSync();
+    expect(reserveInput(row).value).toBe("2");
+
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+    getByText(saveConfirmDialog(target), "button", "Confirmer").click();
+    await expectModalClosed(target);
+
+    const loans = await pb.collection("materiel_loan").getFullList();
+    expect(loans).toHaveLength(1);
+    expect(serverLoanItems(loans[0]!)).toEqual([
+      expect.objectContaining({
+        materielId: TEST_MATERIEL_ID,
+        materielName: "Gamelle Inox 50L",
+        quantity: 2,
+      }),
+    ]);
+    const items = await pb.collection("event_materiel").getFullList();
+    const header = items.find(
+      (item) => item.name === "Gamelle" && !item.groupId,
+    );
+    expect(header?.quantity).toBe(2);
+    expect(
+      items.some(
+        (item) =>
+          item.groupId === header?.id &&
+          item.sourceMaterielId === TEST_MATERIEL_ID &&
+          item.quantity === 2,
+      ),
+    ).toBe(true);
+  });
+
   it("annuler la confirmation de création ne produit aucune écriture", async () => {
     await seedAndInit({ quantity: 8 });
     const { target } = mountModal();

@@ -58,6 +58,15 @@ et justifie les siens.
    compatibles sont séparées des sources exactes (`compatibleSources`) pour ne
    jamais double-compter une réservation ; l'UI les montre en sous-ligne
    informative sous le besoin, la réservation se joue sur la ligne exacte.
+
+   **Amendement 11-12-2026** — la réservation directe depuis la ligne
+   compatible est livrée (condition de réouverture ci-dessous remplie) :
+   l'état de réservation reste unique par source et partagé entre la ligne
+   exacte et les lignes compatibles, avec un plafond égal au **plus grand**
+   des besoins concernés — jamais leur somme, qui compterait deux fois la
+   même réservation. L'écriture prêt reste unique par source dans
+   `plannedGroups`. Le filtre équipe des besoins déclarés suit les sources
+   compatibles au même titre que les exactes.
 4. **Type du main cross-type.** Un main accueillant une variante d'un autre
    type (ex. « Gamelle » `cooking` / « Marmite Bain-Marie » `gaz`) porte un
    type nominal neutre ; le type utile est celui de la variante choisie et
@@ -108,4 +117,5 @@ raisons qu'ADR 0020 : donnée de référence en lecture seule, écrite par seed.
 - **Profondeur > 1 exigée par un cas réel** (variante de variante) : le graphe
   et la matrice descendante devraient être redéfinis, pas étendus en silence.
 - **Réservation directe depuis un besoin générique** (sans passer par la ligne
-  variante exacte) : exigerait un arbitrage de double comptage nouveau.
+  variante exacte) : réglée par l'amendement du 11-12-2026 ci-dessus (état
+  partagé par source, plafond au plus grand des besoins).

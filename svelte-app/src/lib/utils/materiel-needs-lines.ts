@@ -177,8 +177,9 @@ export interface MaterielNeedLine {
    * Sources compatibles profondeur 1 (ADR 0022) qui ne sont PAS des sources
    * exactes de cette ligne : variante(s) sous un besoin générique, ou stock
    * générique sous un besoin précis. Séparées de `sources` pour ne jamais
-   * double-compter une réservation (la réservation se joue sur la ligne
-   * exacte de la source) ; l'UI les montre en sous-ligne informative.
+   * double-compter une réservation : l'état reste unique par source,
+   * partagé avec la ligne exacte, et la persistance ne l'écrit qu'une fois
+   * (plafond au plus grand des besoins concernés).
    */
   compatibleSources?: MaterielNeedSourceInput[];
 }
@@ -252,7 +253,7 @@ function teamIdByName(lines: readonly MaterielNeedLine[]) {
   const sourceIdByName = new Map<string, string>();
   const foreignIdByName = new Map<string, string>();
   for (const line of lines) {
-    for (const source of line.sources) {
+    for (const source of [...line.sources, ...(line.compatibleSources ?? [])]) {
       if (!sourceIdByName.has(source.teamName)) {
         sourceIdByName.set(source.teamName, source.teamId);
       }
@@ -297,7 +298,7 @@ export function materielNeedTeams(
 ): { teamId: string; teamName: string }[] {
   const teams = new Map<string, string>();
   for (const line of lines) {
-    for (const source of line.sources) {
+    for (const source of [...line.sources, ...(line.compatibleSources ?? [])]) {
       teams.set(source.teamId, source.teamName);
     }
   }
@@ -335,7 +336,8 @@ export function foreignReservingTeamNames(
  * Filtre exclusif par segment puis équipe (ET logique). Le segment lit
  * `besoinInitial`, jamais la quantité éditée : une ligne ne disparaît pas
  * pendant la saisie. La facette équipe retient les lignes où l'équipe a une
- * source réellement disponible sur la période ou déjà réservée — ou une
+ * source exacte **ou compatible** réellement disponible sur la période ou
+ * déjà réservée — ou une
  * réservation étrangère active (même invariant que le badge de la ligne :
  * étrangère, quantité > 0), indépendamment de ses sources. La facette peut
  * être un id réel ou la clé par nom d'une équipe étrangère ; les deux
@@ -350,7 +352,7 @@ export function filterNeedsLines(
     if (facets.segment === "declared" && line.besoinInitial <= 0) return false;
     if (!facets.teamId) return true;
     if (
-      line.sources.some(
+      [...line.sources, ...(line.compatibleSources ?? [])].some(
         (source) =>
           source.teamId === facets.teamId &&
           (source.dispoRelative > 0 || source.reservedBaseline > 0),

@@ -59,7 +59,7 @@
   fullscreenOnMobile={false}
   maxWidth="sm"
 >
-  <ModalHeader {title} onClose={onCancel} />
+  <ModalHeader {title} presentation="dialog" onClose={onCancel} />
 
   <ModalContent>
     <!-- Contenu avec alerte -->

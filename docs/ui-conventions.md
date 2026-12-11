@@ -793,7 +793,11 @@ utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
     [`ModalContainer`](../svelte-app/src/lib/components/ui/modal/ModalContainer.svelte),
     cas de [`ConfirmModal`](../svelte-app/src/lib/components/ui/ConfirmModal.svelte)).
     Seul le travail de page — formulaire long, liste dense — est plein écran
-    sur mobile, via le défaut de `ModalContainer`.
+    sur mobile, via le défaut de `ModalContainer`. En mode dialogue,
+    l'en-tête porte une croix à droite y compris sur mobile, pas de chevron
+    retour ([`ModalHeader`](../svelte-app/src/lib/components/ui/modal/ModalHeader.svelte)
+    avec `presentation="dialog"`, cas de
+    [`ConfirmModal`](../svelte-app/src/lib/components/ui/ConfirmModal.svelte)).
 
 ### Table de décision
 

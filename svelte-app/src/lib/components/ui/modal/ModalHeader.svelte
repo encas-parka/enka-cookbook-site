@@ -13,6 +13,15 @@
      * « Continuer sans compte ») au lieu de fermer l'écran.
      */
     dismissible?: boolean;
+    /**
+     * Présentation de l'en-tête, selon le mode de la modale :
+     * - `"page"` (défaut) : modale plein écran sur mobile — croix à droite
+     *   sur desktop, chevron retour à gauche sur mobile si `showBackButton`.
+     * - `"dialog"` : dialogue bref centré — croix à droite aussi sur mobile
+     *   (`aria-label="Fermer"`, fermeture et non retour), et jamais de
+     *   chevron retour, quel que soit `showBackButton`.
+     */
+    presentation?: "page" | "dialog";
     onClose: () => void;
     children?: Snippet;
   }
@@ -22,6 +31,7 @@
     subtitle,
     showBackButton = true,
     dismissible = true,
+    presentation = "page",
     onClose,
     children,
   }: Props = $props();
@@ -30,11 +40,11 @@
 <div class="border-base-300 min-w-0 flex-none border-b px-4 py-3">
   {#if dismissible}
     <div class="absolute top-2 right-2">
-      {#if !globalState.isMobile}
+      {#if presentation === "dialog" || !globalState.isMobile}
         <button
           class="btn btn-circle btn-ghost btn-sm flex-none"
           onclick={onClose}
-          aria-label="Retour"
+          aria-label={presentation === "dialog" ? "Fermer" : "Retour"}
         >
           <X class="h-5 w-5" />
         </button>
@@ -44,7 +54,7 @@
   <div class="flex flex-wrap items-center gap-2">
     <!-- Left side: back button + title (3/4 space minimum) -->
     <div class="flex min-w-0 flex-1 items-center gap-2">
-      {#if dismissible && showBackButton && globalState.isMobile}
+      {#if dismissible && presentation === "page" && showBackButton && globalState.isMobile}
         <button
           class="btn btn-circle btn-ghost btn-sm flex-none"
           onclick={onClose}

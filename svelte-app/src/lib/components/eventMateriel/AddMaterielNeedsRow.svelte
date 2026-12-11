@@ -133,14 +133,14 @@
     </div>
 
     <div class="flex flex-none flex-wrap items-center justify-end gap-1">
-      {#if line.manualConfirmedQty > 0}
+      {#if line.confirmedTotalQty > 0}
         <span class="badge badge-soft badge-success badge-sm tabular-nums"
-          >Ok ×{line.manualConfirmedQty}</span
+          >Ok ×{line.confirmedTotalQty}</span
         >
       {/if}
-      {#if line.manualToCheckQty > 0}
+      {#if line.toCheckTotalQty > 0}
         <span class="badge badge-soft badge-sm badge-warning tabular-nums"
-          >À vérifier ×{line.manualToCheckQty}</span
+          >À vérifier ×{line.toCheckTotalQty}</span
         >
       {/if}
       {#each line.foreignReservations as foreign (foreign.teamName)}

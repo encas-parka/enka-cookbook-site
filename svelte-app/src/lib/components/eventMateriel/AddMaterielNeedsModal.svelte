@@ -462,8 +462,8 @@
       headerId: null,
       catalogName: null,
       sources: [],
-      manualConfirmedQty: 0,
-      manualToCheckQty: 0,
+      confirmedTotalQty: 0,
+      toCheckTotalQty: 0,
       foreignReservations: [],
     };
     customLines = [line, ...customLines];

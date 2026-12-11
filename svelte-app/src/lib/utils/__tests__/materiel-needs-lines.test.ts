@@ -173,8 +173,8 @@ function needLine(overrides: Partial<MaterielNeedLine> = {}): MaterielNeedLine {
     headerId: null,
     catalogName: null,
     sources: [],
-    manualConfirmedQty: 0,
-    manualToCheckQty: 0,
+    confirmedTotalQty: 0,
+    toCheckTotalQty: 0,
     foreignReservations: [],
     ...overrides,
   };
@@ -293,7 +293,7 @@ describe("lignes de besoins — regroupement et filtres purs", () => {
 });
 
 describe("buildMaterielNeedLines — buckets d'apports", () => {
-  it("sépare manuels confirmés/à vérifier, prêts étrangers et mes prêts", () => {
+  it("totaux par statut sur tous les apports, détail étranger en plus", () => {
     const lines = buildMaterielNeedLines({
       catalog: [{ name: "Gastro 1/1", type: "cooking" }],
       headers: [
@@ -359,9 +359,11 @@ describe("buildMaterielNeedLines — buckets d'apports", () => {
     });
 
     expect(lines).toHaveLength(1);
-    expect(lines[0].manualConfirmedQty).toBe(2);
-    expect(lines[0].manualToCheckQty).toBe(1);
-    // Mes prêts exclus des trois buckets ; étrangers regroupés par team.
+    // Même invariant que la card : totaux par statut, prêts inclus
+    // (manuel 2 + prêt mien 4 + étrangers 3 + 2 + 5 = 16 confirmés).
+    expect(lines[0].confirmedTotalQty).toBe(16);
+    expect(lines[0].toCheckTotalQty).toBe(1);
+    // Détail étranger conservé à l'intérieur du total ; mes prêts hors détail.
     expect(lines[0].foreignReservations).toEqual([
       { teamName: "Team Étrangère", quantity: 5 },
       { teamName: "Réservation externe", quantity: 5 },
@@ -376,8 +378,8 @@ describe("buildMaterielNeedLines — buckets d'apports", () => {
       ],
       teams: [],
     });
-    expect(lines[0].manualConfirmedQty).toBe(0);
-    expect(lines[0].manualToCheckQty).toBe(0);
+    expect(lines[0].confirmedTotalQty).toBe(0);
+    expect(lines[0].toCheckTotalQty).toBe(0);
     expect(lines[0].foreignReservations).toEqual([]);
   });
 });

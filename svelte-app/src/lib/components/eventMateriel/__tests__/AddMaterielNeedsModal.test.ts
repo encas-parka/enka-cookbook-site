@@ -810,7 +810,7 @@ describe("AddMaterielNeedsModal — apports, hints et Échap", () => {
   beforeEach(resetState);
   afterEach(() => cleanupSvelte());
 
-  it("badges Ok / À vérifier (manuels) et Réservé par (prêt étranger, lecture seule)", async () => {
+  it("badges Ok / À vérifier = totaux tous apports ; Réservé par = détail étranger", async () => {
     const myLoan = makeLoanRecord({
       eventId: TEST_EVENT_ID,
       status: "accepted",
@@ -863,21 +863,34 @@ describe("AddMaterielNeedsModal — apports, hints et Échap", () => {
           fromTeamName: "Team Étrangère",
           who: "ghald",
         }),
+        makeEventMaterielRecord({
+          id: "t12evem00000007",
+          name: MATERIEL_NAME,
+          quantity: 2,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "confirmed",
+          loanId: TEST_LOAN_ID,
+          fromTeamName: "Team One",
+          who: "test-user",
+        }),
       ],
     });
     const { target } = mountModal();
     const row = rowFor(target, MATERIEL_NAME);
 
-    expect(row.textContent).toContain("Ok ×2");
+    // Même invariant que la card : Ok = tous les confirmés (manuel 2 +
+    // étranger 3 + mon prêt 2), À vérifier = tous les to_check.
+    expect(row.textContent).toContain("Ok ×7");
     expect(row.textContent).toContain("À vérifier ×1");
     expect(row.textContent).toContain("Réservé par Team Étrangère ×3");
     expect(row.textContent).not.toContain("Réservé par Team One");
     expect(
       row.querySelector('input[aria-label="Réserver chez Team Étrangère"]'),
     ).toBeNull();
-    // Plancher = somme de tous les apports (2 + 1 + 3 = 6), hint arbitré.
+    // Plancher = somme de tous les apports (2 + 1 + 3 + 2 = 8), hint arbitré.
     expect(row.textContent!.replace(/\s+/g, " ")).toContain(
-      "Minimum 6 : retirez d'abord les apports depuis la liste pour supprimer ce besoin.",
+      "Minimum 8 : retirez d'abord les apports depuis la liste pour supprimer ce besoin.",
     );
   });
 

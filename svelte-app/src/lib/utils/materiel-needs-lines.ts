@@ -91,38 +91,38 @@ export interface MaterielNeedLine {
   headerId: string | null;
   catalogName: string | null;
   sources: MaterielNeedSourceInput[];
-  /** Apports manuels confirmés (hors prêt) déjà enregistrés sur le header. */
-  manualConfirmedQty: number;
-  /** Apports manuels à vérifier (hors prêt) déjà enregistrés sur le header. */
-  manualToCheckQty: number;
+  /**
+   * Total des apports confirmés du header, prêts inclus — même invariant que
+   * le compteur `Ok:` de la card event (somme par statut résolu, sans filtre).
+   */
+  confirmedTotalQty: number;
+  /** Total des apports à vérifier du header, prêts inclus (même invariant). */
+  toCheckTotalQty: number;
   /** Réservations de prêts étrangers déjà enregistrées, par team d'origine. */
   foreignReservations: MaterielNeedForeignReservation[];
 }
 
 /**
- * Sépare les apports d'un header en trois buckets d'affichage : manuels
- * confirmés, manuels à vérifier, prêts étrangers. Les apports de mes propres
- * prêts sont exclus partout : leur couverture vit dans la sous-ligne de
- * réservation (baseline), pas dans ces compteurs.
+ * Totaux d'apports d'un header (même invariant que les compteurs de la card :
+ * somme par statut résolu sur toutes les allocations) et détail des prêts
+ * étrangers. Le détail est À L'INTÉRIEUR des totaux : un apport étranger
+ * confirmé compte dans `confirmedTotalQty` et apparaît dans le breakdown ;
+ * mes propres prêts restent portés par la sous-ligne de réservation.
  */
 function apportBuckets(allocations: readonly MaterielNeedAllocationInput[]) {
-  let manualConfirmedQty = 0;
-  let manualToCheckQty = 0;
+  let confirmedTotalQty = 0;
+  let toCheckTotalQty = 0;
   const foreign = new Map<string, number>();
   for (const apport of allocations) {
-    if (!apport.loanId) {
-      if (apport.status === "confirmed") manualConfirmedQty += apport.quantity;
-      else if (apport.status === "to_check")
-        manualToCheckQty += apport.quantity;
-      continue;
-    }
-    if (apport.isMyTeamLoan) continue;
+    if (apport.status === "confirmed") confirmedTotalQty += apport.quantity;
+    else if (apport.status === "to_check") toCheckTotalQty += apport.quantity;
+    if (!apport.loanId || apport.isMyTeamLoan) continue;
     const teamName = apport.fromTeamName?.trim() || "Réservation externe";
     foreign.set(teamName, (foreign.get(teamName) ?? 0) + apport.quantity);
   }
   return {
-    manualConfirmedQty,
-    manualToCheckQty,
+    confirmedTotalQty,
+    toCheckTotalQty,
     foreignReservations: Array.from(foreign, ([teamName, quantity]) => ({
       teamName,
       quantity,
@@ -239,8 +239,8 @@ export function buildMaterielNeedLines(
       headerId: null,
       catalogName: item.name,
       sources: [],
-      manualConfirmedQty: 0,
-      manualToCheckQty: 0,
+      confirmedTotalQty: 0,
+      toCheckTotalQty: 0,
       foreignReservations: [],
     };
     lines.push(line);
@@ -269,8 +269,8 @@ export function buildMaterielNeedLines(
       existing.besoinInitial = line.besoinInitial;
       existing.headerId = line.headerId;
       existing.sources = line.sources;
-      existing.manualConfirmedQty = line.manualConfirmedQty;
-      existing.manualToCheckQty = line.manualToCheckQty;
+      existing.confirmedTotalQty = line.confirmedTotalQty;
+      existing.toCheckTotalQty = line.toCheckTotalQty;
       existing.foreignReservations = line.foreignReservations;
       headerSeen.add(key);
     } else {
@@ -296,8 +296,8 @@ export function buildMaterielNeedLines(
           headerId: null,
           catalogName: null,
           sources: [],
-          manualConfirmedQty: 0,
-          manualToCheckQty: 0,
+          confirmedTotalQty: 0,
+          toCheckTotalQty: 0,
           foreignReservations: [],
         };
         lines.push(line);

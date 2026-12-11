@@ -29,6 +29,7 @@
   import {
     buildMaterielNeedLines,
     filterNeedsLines,
+    foreignReservingTeamNames,
     groupNeedsLinesByType,
     materielNeedSourceKey,
     materielNeedTeams,
@@ -318,6 +319,20 @@
     ),
   );
   const availableTeams = $derived(materielNeedTeams(allLines));
+
+  /**
+   * Hint des équipes réservantes non membres, dérivé de TOUTES les lignes
+   * (jamais des lignes filtrées) : il reste présent quel que soit le segment
+   * ou l'équipe sélectionnés, y compris l'équipe étrangère elle-même.
+   */
+  const foreignTeamNames = $derived(foreignReservingTeamNames(allLines));
+  const foreignReservingHint = $derived.by(() => {
+    if (foreignTeamNames.length === 0) return "";
+    if (foreignTeamNames.length === 1) {
+      return `L'équipe ${foreignTeamNames[0]} a des réservations sur cet événement ; seuls ses membres voient le matériel non encore réservé dont elle dispose et peuvent le réserver pour cet événement.`;
+    }
+    return `Les équipes ${joinTeamNames(foreignTeamNames)} ont des réservations sur cet événement ; seuls leurs membres voient le matériel non encore réservé dont elles disposent et peuvent le réserver pour cet événement.`;
+  });
 
   const forcedOpen = $derived(
     searchQuery.trim().length > 0 || needsSegment !== "" || teamFilter !== "",
@@ -1175,6 +1190,12 @@
           </select>
         </label>
       </div>
+
+      {#if foreignReservingHint}
+        <p class="text-base-content/60 text-xs" data-foreign-reserving-hint>
+          {foreignReservingHint}
+        </p>
+      {/if}
     </div>
 
     <div class="space-y-3" bind:this={listElement}>

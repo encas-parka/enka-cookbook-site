@@ -2290,3 +2290,132 @@ describe("AddMaterielNeedsModal — filtre équipe réservante étrangère", () 
     );
   });
 });
+
+describe("AddMaterielNeedsModal — hint équipes réservantes non membres", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  const FOREIGN_TEAM_NAME = "Team Étrangère";
+  const FOREIGN_LOAN_ID = "foreignloan00001";
+  const SINGULAR_HINT =
+    "L'équipe Team Étrangère a des réservations sur cet événement ; seuls ses membres voient le matériel non encore réservé dont elle dispose et peuvent le réserver pour cet événement.";
+
+  function foreignHint(target: HTMLElement): HTMLElement | null {
+    return target.querySelector<HTMLElement>("[data-foreign-reserving-hint]");
+  }
+
+  function foreignAllocation(
+    overrides: Partial<ReturnType<typeof makeEventMaterielRecord>> = {},
+  ) {
+    return makeEventMaterielRecord({
+      id: TEST_EM_ALLOC_ID,
+      name: "Besoin déclaré",
+      quantity: 3,
+      type: "other",
+      groupId: TEST_EM_HEADER2_ID,
+      status: "confirmed",
+      loanId: FOREIGN_LOAN_ID,
+      fromTeamName: FOREIGN_TEAM_NAME,
+      who: "ghald",
+      ...overrides,
+    });
+  }
+
+  it("hint présent en vue Tout et indépendant du filtre équipe (mon équipe, puis l'équipe étrangère)", async () => {
+    await seedAndInit({
+      quantity: 8,
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 10,
+          type: "cooking",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_HEADER2_ID,
+          name: "Besoin déclaré",
+          quantity: 5,
+          type: "other",
+        }),
+        foreignAllocation(),
+      ],
+    });
+    const { target } = mountModal();
+
+    // Vue Tout par défaut : la seule réservation étrangère est sur la ligne
+    // « Besoin déclaré », sans source de mon équipe.
+    expect(foreignHint(target)?.textContent?.trim()).toBe(SINGULAR_HINT);
+
+    // Filtre sur mon équipe : la ligne étrangère sort de la liste, le hint
+    // dérivé de toutes les lignes reste.
+    setSelectValue(teamFilterSelect(target), TEST_TEAM_ID);
+    flushSync();
+    expect(queryByText(target, "span", "Besoin déclaré")).toBeNull();
+    expect(foreignHint(target)?.textContent?.trim()).toBe(SINGULAR_HINT);
+
+    // Filtre sur l'équipe étrangère elle-même : le hint reste identique.
+    setSelectValue(
+      teamFilterSelect(target),
+      foreignTeamFilterKey(FOREIGN_TEAM_NAME),
+    );
+    flushSync();
+    expect(rowFor(target, "Besoin déclaré")).toBeTruthy();
+    expect(foreignHint(target)?.textContent?.trim()).toBe(SINGULAR_HINT);
+  });
+
+  it("plusieurs équipes réservantes : formulation plurielle jointe « A et B »", async () => {
+    await seedAndInit({
+      quantity: 8,
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 10,
+          type: "cooking",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_ALLOC_ID,
+          name: MATERIEL_NAME,
+          quantity: 3,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "confirmed",
+          loanId: FOREIGN_LOAN_ID,
+          fromTeamName: FOREIGN_TEAM_NAME,
+          who: "ghald",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_HEADER2_ID,
+          name: "Besoin déclaré",
+          quantity: 5,
+          type: "other",
+        }),
+        foreignAllocation({
+          id: TEST_EM_ALLOC2_ID,
+          quantity: 2,
+          loanId: "foreignloan00002",
+          fromTeamName: "Team Bêta",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    expect(foreignHint(target)?.textContent?.trim()).toBe(
+      "Les équipes Team Étrangère et Team Bêta ont des réservations sur cet événement ; seuls leurs membres voient le matériel non encore réservé dont elles disposent et peuvent le réserver pour cet événement.",
+    );
+  });
+
+  it("aucune réservation étrangère active : hint absent, aucun élément résiduel", async () => {
+    await seedAndInit({
+      quantity: 8,
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 10,
+          type: "cooking",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    expect(foreignHint(target)).toBeNull();
+  });
+});

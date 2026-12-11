@@ -295,6 +295,25 @@ export function materielNeedTeams(
 }
 
 /**
+ * Noms des équipes ayant une réservation étrangère active (quantité > 0) sur
+ * les lignes, dédupliqués dans leur ordre d'apparition. Les buckets
+ * `foreignReservations` ne contiennent par construction que des prêts
+ * étrangers (`apportBuckets` exclut les prêts des équipes de l'appelant) :
+ * aucun filtrage d'appartenance n'est à refaire ici.
+ */
+export function foreignReservingTeamNames(
+  lines: readonly MaterielNeedLine[],
+): string[] {
+  const names = new Set<string>();
+  for (const line of lines) {
+    for (const reservation of line.foreignReservations) {
+      if (reservation.quantity > 0) names.add(reservation.teamName);
+    }
+  }
+  return [...names];
+}
+
+/**
  * Filtre exclusif par segment puis équipe (ET logique). Le segment lit
  * `besoinInitial`, jamais la quantité éditée : une ligne ne disparaît pas
  * pendant la saisie. La facette équipe retient les lignes où l'équipe a une

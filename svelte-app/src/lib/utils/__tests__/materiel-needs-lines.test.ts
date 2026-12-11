@@ -3,6 +3,7 @@ import {
   buildMaterielNeedLines,
   filterAndGroupNeedsLines,
   filterNeedsLines,
+  foreignReservingTeamNames,
   foreignTeamFilterKey,
   groupNeedsLinesByType,
   loanTeamFilterKey,
@@ -356,6 +357,37 @@ describe("lignes de besoins — regroupement et filtres purs", () => {
     expect(materielNeedTeams([encoded, withId])).toEqual([
       { teamId: "team-foreign", teamName: "Team Étrangère" },
     ]);
+  });
+
+  it("foreignReservingTeamNames déduplique les réservations actives de toutes les lignes, quantité 0 exclue", () => {
+    const first = needLine({
+      id: "first",
+      foreignReservations: [
+        { teamId: null, teamName: "Team Étrangère", quantity: 3 },
+        { teamId: null, teamName: "Team Dormante", quantity: 0 },
+      ],
+    });
+    const second = needLine({
+      id: "second",
+      foreignReservations: [
+        { teamId: "team-beta", teamName: "Team Bêta", quantity: 2 },
+        { teamId: null, teamName: "Team Étrangère", quantity: 1 },
+      ],
+    });
+    const dormantOnly = needLine({
+      id: "dormant-only",
+      foreignReservations: [
+        { teamId: null, teamName: "Team Dormante", quantity: 0 },
+      ],
+    });
+
+    expect(foreignReservingTeamNames([first, second])).toEqual([
+      "Team Étrangère",
+      "Team Bêta",
+    ]);
+    expect(foreignReservingTeamNames([dormantOnly])).toEqual([]);
+    expect(foreignReservingTeamNames([needLine()])).toEqual([]);
+    expect(foreignReservingTeamNames([])).toEqual([]);
   });
 
   it("le filtre par équipe étrangère retient ses réservations actives, sources ou pas", () => {

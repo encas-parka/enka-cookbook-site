@@ -98,7 +98,11 @@ import {
   TEST_TEAM_ID,
 } from "$lib/stores/__tests__/harness/fixtures";
 import { navigate } from "$lib/router";
-import { addCalendarDays, todayInputDate } from "$lib/utils/date-helpers";
+import {
+  addCalendarDays,
+  formatDateDayMonthShort,
+  todayInputDate,
+} from "$lib/utils/date-helpers";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import type { MaterielLoan } from "$lib/types/pb";
 import LoanEditPage from "../LoanEditPage.svelte";
@@ -234,6 +238,49 @@ describe("LoanEditPage — vue par défaut et politique de phase", () => {
       1200,
       flushSync,
     );
+  });
+
+  it("annulée : alerte « clos par » depuis le tampon et ligne « Modifié aussi par »", async () => {
+    const closedAt = `${TWO_DAYS_AGO}T09:00:00.000Z`;
+    const target = await seedAndMount(
+      loanFor({
+        status: "canceled",
+        completedAt: closedAt,
+        completedById: "t12user00000002",
+        completedByName: "Chloé",
+        modifications: [
+          {
+            entryId: "entry-trace-001",
+            at: `${FIVE_DAYS_AGO}T08:00:00.000Z`,
+            actorId: "t12user00000003",
+            actorName: "Bob",
+            action: "amended",
+          },
+        ],
+      }),
+      "clos par Chloé",
+    );
+
+    expect(target.textContent).toContain(formatDateDayMonthShort(closedAt));
+    expect(target.textContent).toContain("Modifié aussi par Bob.");
+  });
+
+  it("retournée : alerte « clos par » sur la vue réservation explicite", async () => {
+    ROUTE.search = { tab: "reservation" };
+    const closedAt = `${YESTERDAY}T09:00:00.000Z`;
+    const target = await seedAndMount(
+      loanFor({
+        status: "completed",
+        returnedAt: closedAt,
+        completedAt: closedAt,
+        completedById: "t12user00000002",
+        completedByName: "Chloé",
+      }),
+      "clos par Chloé",
+    );
+
+    expect(target.textContent).toContain("Retourné");
+    expect(target.textContent).toContain(formatDateDayMonthShort(closedAt));
   });
 
   it("l'annulation jusqu'au jour J est confirmée et persiste canceled", async () => {

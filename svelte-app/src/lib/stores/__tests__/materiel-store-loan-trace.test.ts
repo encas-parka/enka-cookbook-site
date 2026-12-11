@@ -1,0 +1,370 @@
+/**
+ * @vitest-environment happy-dom
+ */
+
+/**
+ * MaterielStore — traçabilité des acteurs sur `materiel_loan`.
+ *
+ * Seam : vrai store + vrai pb-sync + transport PB factice (sans réseau),
+ * fake-indexeddb pour le vrai Dexie. Le fake n'exécute pas le hook serveur :
+ * il prouve ce que le CLIENT pose (miroir optimiste) ; le hook re-force les
+ * mêmes champs depuis la session (voir materiel-loan-trace.test.ts pour la
+ * fusion pure côté serveur).
+ *
+ * Contrat :
+ *  - un acteur différent de l'identité de référence laisse UNE entrée
+ *    `modifications` (`amended`, ou `accepted` si le patch ne porte que le
+ *    statut déclencheur), jamais le responsable lui-même, jamais deux fois
+ *    sur la même voie (lot via `#stageLoanWrite`/`stageLoanUpdate`, mono via
+ *    `updateLoan`, retrait event via `stageLoanUpdate` direct) ;
+ *  - les transitions terminales ne journalisent pas : elles tamponnent
+ *    `completedAt`/`completedBy*` (responsable inclus), avec le même instant
+ *    que `returnedAt` sur le retour ;
+ *  - `createLoan` naît sans entrée ni tampon ; identité de référence
+ *    introuvable : abstention.
+ */
+
+// Mocks MUST be declared before importing the store under test
+// (Vitest hoists `vi.mock` calls to the top of the file).
+vi.mock("$lib/stores/GlobalState.svelte", () => ({
+  globalState: {
+    userName: "test-user",
+    userId: "testuser12345678",
+    isAuthenticated: true,
+  },
+}));
+
+vi.mock("pocketbase", async () => {
+  const { FakePocketBase } = await import("./harness/stub-pb");
+  return { default: FakePocketBase };
+});
+
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { currentFakePb } from "./harness/stub-pb";
+import { clearDexie } from "./harness/seed-dexie";
+import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
+import {
+  makeLoanRecord,
+  makeMaterielRecord,
+  TEST_EVENT_ID,
+  TEST_LOAN_ID,
+  TEST_MATERIEL_ID,
+  TEST_TEAM_ID,
+} from "./harness/fixtures";
+import { materielStore } from "$lib/stores/MaterielStore.svelte";
+import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
+import { pb } from "$lib/db-sync/pb-sync";
+import type {
+  MaterielLoanItem,
+  MaterielLoanModification,
+} from "$lib/types/materiel.types";
+import type { MaterielLoan } from "$lib/types/pb";
+
+const USER_ID = "testuser12345678";
+const OTHER_ID = "otheruser123456";
+
+const SEED_ENTRY: MaterielLoanModification = {
+  entryId: "seedentry000001",
+  at: "2026-12-01T08:00:00.000Z",
+  actorId: "thirdparty12345",
+  actorName: "Tierce",
+  action: "amended",
+};
+
+const LOAN_ITEM: MaterielLoanItem = {
+  materielId: TEST_MATERIEL_ID,
+  materielName: "Gastro 1/1",
+  quantity: 2,
+};
+
+/** Prêt seedé dont l'identité de référence est un tiers (l'acteur courant diffère). */
+function seededLoan(overrides: Partial<MaterielLoan> = {}): MaterielLoan {
+  return makeLoanRecord({
+    borrowerUser: OTHER_ID,
+    createdBy: OTHER_ID,
+    responsibleId: OTHER_ID,
+    responsibleName: "other",
+    status: "accepted",
+    modifications: [SEED_ENTRY],
+    materiels: [LOAN_ITEM],
+    ...overrides,
+  });
+}
+
+async function seedAndInitialize(loan: MaterielLoan): Promise<void> {
+  currentFakePb().seed("materiel", [makeMaterielRecord()]);
+  currentFakePb().seed("materiel_loan", [loan]);
+  await materielStore.initialize();
+  await waitForCondition(
+    () => materielStore.getLoanById(TEST_LOAN_ID) !== undefined,
+    "le prêt seedé est propagé au store",
+  );
+  await waitForTick(2);
+}
+
+async function serverLoan(): Promise<Record<string, unknown>> {
+  return pb.collection("materiel_loan").getOne(TEST_LOAN_ID);
+}
+
+function modificationsOf(
+  record: Record<string, unknown>,
+): MaterielLoanModification[] {
+  return record.modifications as MaterielLoanModification[];
+}
+
+/** Harnais event : prêt créé par l'acteur courant pour un responsable tiers. */
+async function seedAndInitializeForEvent(): Promise<void> {
+  currentFakePb().seed("materiel", [makeMaterielRecord()]);
+  currentFakePb().seed("materiel_loan", []);
+  await materielStore.initialize();
+  await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+  await waitForTick(5);
+}
+
+async function createLoanForOtherResponsible() {
+  const loan = await materielStore.createLoan({
+    startDate: "2026-12-19",
+    endDate: "2026-12-21",
+    responsibleId: OTHER_ID,
+    responsibleName: "other",
+    ownerId: TEST_TEAM_ID,
+    ownerName: "Team One",
+    materiels: [LOAN_ITEM],
+    status: "accepted",
+    eventId: TEST_EVENT_ID,
+    eventName: "T12 Harness Event",
+  });
+  await waitForCondition(
+    () =>
+      materielStore.getLoanById(loan.id)?.eventId === TEST_EVENT_ID &&
+      eventMaterielStore.items.length === 2,
+    "le prêt et sa projection sont propagés",
+  );
+  return loan;
+}
+
+describe("MaterielStore — journal modifications (voie mono)", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    vi.restoreAllMocks();
+    await materielStore.destroy();
+    await eventMaterielStore.destroy();
+    await clearDexie();
+  });
+
+  it("acteur tiers : une entrée amended ajoutée, l'entrée seedée conservée", async () => {
+    await seedAndInitialize(seededLoan());
+
+    await materielStore.updateLoan(TEST_LOAN_ID, { notes: "Précision" });
+
+    const server = await serverLoan();
+    const entries = modificationsOf(server);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toEqual(SEED_ENTRY);
+    expect(entries[1].entryId).toMatch(/^[a-z0-9]{15}$/);
+    expect(entries[1].actorId).toBe(USER_ID);
+    expect(entries[1].actorName).toBe("test-user");
+    expect(entries[1].action).toBe("amended");
+    expect(Number.isNaN(Date.parse(entries[1].at))).toBe(false);
+  });
+
+  it("acteur = identité de référence : aucune entrée", async () => {
+    await seedAndInitialize(
+      seededLoan({ responsibleId: USER_ID, responsibleName: "test-user" }),
+    );
+
+    await materielStore.updateLoan(TEST_LOAN_ID, { notes: "Précision" });
+
+    expect(modificationsOf(await serverLoan())).toEqual([SEED_ENTRY]);
+  });
+
+  it("identité de référence introuvable (tout null) : abstention, pas d'entrée", async () => {
+    await seedAndInitialize(
+      seededLoan({
+        responsibleId: null,
+        borrowerUser: null,
+        createdBy: null,
+        modifications: [],
+      }),
+    );
+
+    await materielStore.updateLoan(TEST_LOAN_ID, { notes: "Précision" });
+
+    expect(modificationsOf(await serverLoan())).toEqual([]);
+  });
+
+  it("acceptation seule : action accepted ; acceptation + autre champ : amended", async () => {
+    await seedAndInitialize(seededLoan({ status: "asked", modifications: [] }));
+
+    await materielStore.acceptLoan(TEST_LOAN_ID);
+    let entries = modificationsOf(await serverLoan());
+    expect(entries).toHaveLength(1);
+    expect(entries[0].action).toBe("accepted");
+
+    await materielStore.updateLoan(TEST_LOAN_ID, {
+      status: "accepted",
+      notes: "Confirmé avec précision",
+    });
+    entries = modificationsOf(await serverLoan());
+    expect(entries).toHaveLength(2);
+    expect(entries[1].action).toBe("amended");
+  });
+});
+
+describe("MaterielStore — tampon de clôture (voies mono et retour)", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    vi.restoreAllMocks();
+    await materielStore.destroy();
+    await eventMaterielStore.destroy();
+    await clearDexie();
+  });
+
+  it("annulation sans event : tampon complet, aucune entrée de journal", async () => {
+    await seedAndInitialize(seededLoan());
+
+    await materielStore.cancelLoan(TEST_LOAN_ID);
+
+    const server = await serverLoan();
+    expect(server.status).toBe("canceled");
+    expect(typeof server.completedAt).toBe("string");
+    expect(server.completedById).toBe(USER_ID);
+    expect(server.completedByName).toBe("test-user");
+    expect(modificationsOf(server)).toEqual([SEED_ENTRY]);
+  });
+
+  it("completeLoan : completedAt et returnedAt sont le même instant", async () => {
+    await seedAndInitialize(seededLoan());
+
+    await materielStore.completeLoan(TEST_LOAN_ID);
+
+    const server = await serverLoan();
+    expect(server.status).toBe("completed");
+    expect(server.completedAt).toBe(server.returnedAt);
+    expect(server.completedById).toBe(USER_ID);
+    expect(server.completedByName).toBe("test-user");
+    expect(modificationsOf(server)).toEqual([SEED_ENTRY]);
+  });
+
+  it("completeLoanWithReturn : même instant pour returnedAt et completedAt, journal inchangé", async () => {
+    await seedAndInitialize(seededLoan());
+
+    await materielStore.completeLoanWithReturn(TEST_LOAN_ID, {
+      materiels: [LOAN_ITEM],
+      returnNotes: "Retour complet",
+    });
+
+    const server = await serverLoan();
+    expect(server.status).toBe("completed");
+    expect(server.completedAt).toBe(server.returnedAt);
+    expect(server.completedById).toBe(USER_ID);
+    expect(server.completedByName).toBe("test-user");
+    expect(modificationsOf(server)).toEqual([SEED_ENTRY]);
+  });
+
+  it("createLoan : modifications vide, tampon null, pas d'entrée de création", async () => {
+    currentFakePb().seed("materiel", [makeMaterielRecord()]);
+    currentFakePb().seed("materiel_loan", []);
+    await materielStore.initialize();
+    await waitForTick(2);
+
+    const loan = await materielStore.createLoan({
+      startDate: "2026-12-19",
+      endDate: "2026-12-21",
+      responsibleId: OTHER_ID,
+      responsibleName: "other",
+      ownerId: TEST_TEAM_ID,
+      ownerName: "Team One",
+      materiels: [LOAN_ITEM],
+      status: "accepted",
+    });
+
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    expect(server.modifications).toEqual([]);
+    expect(server.completedAt).toBeNull();
+    expect(server.completedById).toBeNull();
+    expect(server.completedByName).toBeNull();
+  });
+});
+
+describe("MaterielStore — journal en lot (projection event) et retrait de ligne", () => {
+  beforeEach(async () => {
+    currentFakePb().reset();
+    vi.restoreAllMocks();
+    await materielStore.destroy();
+    await eventMaterielStore.destroy();
+    await clearDexie();
+  });
+
+  it("updateLoan en lot : exactement une entrée (anti-double-append #stageLoanWrite/stageLoanUpdate)", async () => {
+    await seedAndInitializeForEvent();
+    const loan = await createLoanForOtherResponsible();
+
+    await materielStore.updateLoan(loan.id, {
+      materiels: [{ ...LOAN_ITEM, quantity: 3 }],
+    });
+
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    const entries = modificationsOf(server);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].actorId).toBe(USER_ID);
+    expect(entries[0].action).toBe("amended");
+  });
+
+  it("updateLoan en lot, réponse perdue committée : réconciliation par entryId, succès rendu", async () => {
+    await seedAndInitializeForEvent();
+    const loan = await createLoanForOtherResponsible();
+
+    // Le prochain lot committe côté serveur mais sa réponse est perdue : la
+    // réconciliation ne peut conclure que si le journal serveur porte
+    // l'entryId attendu du payload.
+    currentFakePb().loseNextBatchResponse();
+
+    await expect(
+      materielStore.updateLoan(loan.id, {
+        materiels: [{ ...LOAN_ITEM, quantity: 3 }],
+      }),
+    ).resolves.toBeUndefined();
+
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    expect(server.materiels).toEqual([{ ...LOAN_ITEM, quantity: 3 }]);
+    const entries = modificationsOf(server);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].actorId).toBe(USER_ID);
+  });
+
+  it("refus avec event : tampon de clôture posé dans le lot, projections retirées", async () => {
+    await seedAndInitializeForEvent();
+    const loan = await createLoanForOtherResponsible();
+
+    await materielStore.refuseLoan(loan.id);
+
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    expect(server.status).toBe("refused");
+    expect(typeof server.completedAt).toBe("string");
+    expect(server.completedById).toBe(USER_ID);
+    expect(server.completedByName).toBe("test-user");
+    expect(modificationsOf(server)).toEqual([]);
+    expect(await pb.collection("event_materiel").getFullList()).toHaveLength(0);
+  });
+
+  it("retrait d'une allocation event : le prêt perd la ligne et gagne exactement une entrée", async () => {
+    await seedAndInitializeForEvent();
+    const loan = await createLoanForOtherResponsible();
+
+    const allocation = eventMaterielStore.items.find((item) => item.groupId);
+    if (!allocation) throw new Error("Allocation introuvable");
+    await eventMaterielStore.deleteItemAndRemoveFromLoan(allocation.id);
+
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    expect(server.materiels).toEqual([]);
+    const entries = modificationsOf(server);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].actorId).toBe(USER_ID);
+    expect(entries[0].action).toBe("amended");
+
+    const remaining = await pb.collection("event_materiel").getFullList();
+    expect(remaining.find((item) => item.id === allocation.id)).toBeUndefined();
+  });
+});

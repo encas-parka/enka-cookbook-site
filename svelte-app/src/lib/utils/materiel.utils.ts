@@ -10,6 +10,7 @@ import type {
   MaterielDisplayState,
   MaterielLoanItem,
   MaterielLoanDetail,
+  MaterielLoanModification,
 } from "$lib/types/materiel.types";
 import type { Materiel } from "$lib/types/pb";
 import type { EventMaterielStatus } from "$lib/types/event-materiel.types";
@@ -513,6 +514,31 @@ export function parseMaterielLoanFieldFromDb(
 }
 
 /**
+ * Parse le journal `modifications` d'un prêt. Toute valeur non-tableau
+ * (cache antérieur à la migration, `null`, chaîne illisible) vaut `[]` :
+ * l'enrichissement ne doit jamais produire un journal indéfinissable.
+ */
+export function parseLoanModificationsFromDb(
+  modifications: unknown,
+): MaterielLoanModification[] {
+  let value: unknown = modifications;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (entry): entry is MaterielLoanModification =>
+      typeof entry === "object" &&
+      entry !== null &&
+      typeof (entry as { entryId?: unknown }).entryId === "string",
+  );
+}
+
+/**
  * Enrichit un emprunt avec les items de matériel parsés
  *
  * @param loan - Emprunt brut (MaterielLoan)
@@ -522,6 +548,7 @@ export function enrichLoanFromDb(loan: MaterielLoan): EnrichedMaterielLoan {
   return {
     ...loan,
     materielItems: parseMaterielLoanFieldFromDb(loan.materiels),
+    modifications: parseLoanModificationsFromDb(loan.modifications),
   };
 }
 

@@ -265,6 +265,40 @@ describe("LoanCard — actions par phase", () => {
     expect(onEdit).not.toHaveBeenCalled();
   });
 
+  it("annexes : « Modifié aussi par » — noms tiers uniques, responsable exclu", () => {
+    const target = mountCard(
+      makeLoan({
+        modifications: [
+          {
+            entryId: "entry-a",
+            at: "2026-01-02T10:00:00.000Z",
+            actorId: "user-2",
+            actorName: "Bob",
+            action: "amended",
+          },
+          {
+            entryId: "entry-b",
+            at: "2026-01-03T10:00:00.000Z",
+            actorId: "user-2",
+            actorName: "Bob",
+            action: "amended",
+          },
+          {
+            entryId: "entry-c",
+            at: "2026-01-04T10:00:00.000Z",
+            actorId: "user-1",
+            actorName: "Alice",
+            action: "amended",
+          },
+        ],
+      }),
+    );
+
+    expect(target.textContent).toContain("Modifié aussi par Bob.");
+    expect(target.textContent?.match(/Bob/g)).toHaveLength(1);
+    expect(target.textContent).not.toContain("Modifié aussi par Alice");
+  });
+
   it("exporte sous un nom de fichier ASCII : les accents du responsable sont dépliés", () => {
     vi.mocked(materielStore.exportLoanToMarkdown).mockReturnValueOnce(
       "# Fiche",

@@ -33,6 +33,7 @@
   import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
   import {
     getLoanEditPolicy,
+    getLoanOtherModifierNames,
     getLoanPhase,
     type LoanPhase,
   } from "$lib/utils/loan-lifecycle";
@@ -210,6 +211,7 @@
   });
 
   const showExport = $derived(phase !== "asked" && phase !== "canceled");
+  const otherModifierNames = $derived(getLoanOtherModifierNames(loan));
 
   function getBadgeClass(item: MaterielLoanItem): string {
     if (phase !== "returned") return "";
@@ -279,9 +281,14 @@
       </span>
     </div>
 
-    <!-- Annexes : notes libres et notes de retour -->
-    {#if loan.notes || loan.returnNotes}
+    <!-- Annexes : notes libres, notes de retour et traçabilité -->
+    {#if loan.notes || loan.returnNotes || otherModifierNames.length > 0}
       <div class="flex flex-col gap-2">
+        {#if otherModifierNames.length > 0}
+          <div class="text-base-content/60 text-sm">
+            Modifié aussi par {otherModifierNames.join(", ")}.
+          </div>
+        {/if}
         {#if loan.notes}
           <div class="text-base-content/60 text-sm italic">"{loan.notes}"</div>
         {/if}

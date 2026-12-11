@@ -15,7 +15,8 @@
  *    quantité, les exemplaires à réparer incrémentent repairQuantity, aucun
  *    statut n'est écrit, un item sans dommage déclaré ne reçoit aucune
  *    écriture (un état saisi à la main survit), la clôture du prêt est
- *    inchangée (completed + returnedAt + notes + lignes en bloc)
+ *    inchangée (completed + returnedAt + notes + lignes en bloc), plus le
+ *    tampon de traçabilité completedAt/completedBy* au même instant
  *  - sélecteurs : la disponibilité calculée décide seule — un item tout en
  *    réparation n'est pas proposé, un partiel l'est pour ses unités saines,
  *    la dispo sur période soustrait chevauchants + réparation
@@ -302,8 +303,11 @@ describe("MaterielStore — retour qui met le stock à la vérité", () => {
     expect(typeof serverLoan.returnedAt).toBe("string");
     expect(serverLoan.returnNotes).toBe("1 verre cassé");
     expect(serverLoan.materiels).toEqual([damagedItem, intactItem]);
-    // completedAt n'est pas écrit par le retour (reste null du create)
-    expect(serverLoan.completedAt).toBeNull();
+    // Traçabilité : le retour clôture — tampon posé au même instant que
+    // returnedAt, par l'acteur courant (le hook serveur le re-force).
+    expect(serverLoan.completedAt).toBe(serverLoan.returnedAt);
+    expect(serverLoan.completedById).toBe("testuser12345678");
+    expect(serverLoan.completedByName).toBe("test-user");
   });
 });
 

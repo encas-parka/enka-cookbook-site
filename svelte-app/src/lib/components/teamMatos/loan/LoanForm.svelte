@@ -43,7 +43,11 @@
     groupByTypeOrder,
     loanTypeLabel,
   } from "$lib/utils/materiel-list.utils";
-  import { getLoanEditPolicy } from "$lib/utils/loan-lifecycle";
+  import {
+    getLoanClosure,
+    getLoanEditPolicy,
+    getLoanOtherModifierNames,
+  } from "$lib/utils/loan-lifecycle";
   import LoanMaterielList from "../LoanMaterielList.svelte";
   import MaterielTypeGroup from "../MaterielTypeGroup.svelte";
   import LoanItemReadRow from "./LoanItemReadRow.svelte";
@@ -269,6 +273,15 @@
   const canEditNotes = $derived(mode === "create" || !!policy?.canEditNotes);
   const canEditEvent = $derived(mode === "create" || !!policy?.canEditEvent);
   const canCancelReservation = $derived(mode === "edit" && !!policy?.canCancel);
+  /** Traçabilité : acteurs tiers du journal, et tampon de clôture s'il existe. */
+  const otherModifierNames = $derived(
+    mode === "edit" && existingLoan
+      ? getLoanOtherModifierNames(existingLoan)
+      : [],
+  );
+  const loanClosure = $derived(
+    mode === "edit" && existingLoan ? getLoanClosure(existingLoan) : null,
+  );
   const formFrozen = $derived(
     mode === "edit" && !!policy && !policy.canEditAny,
   );
@@ -819,7 +832,14 @@
         <Info class="h-5 w-5" />
         <span>
           Retourné
-          {#if existingLoan?.returnedAt}
+          {#if loanClosure?.byName}
+            — clos par {loanClosure.byName}
+            {#if loanClosure.at}
+              le {formatDateDayMonthShort(loanClosure.at)}
+            {:else if existingLoan?.returnedAt}
+              le {formatDateDayMonthShort(existingLoan.returnedAt)}
+            {/if}
+          {:else if existingLoan?.returnedAt}
             le {formatDateDayMonthShort(existingLoan.returnedAt)}
           {/if}
           : la réservation est conservée en lecture seule.
@@ -828,7 +848,18 @@
     {:else if mode === "edit" && policy?.phase === "canceled"}
       <div class="alert alert-soft alert-info">
         <Info class="h-5 w-5" />
-        <span>Réservation annulée : lecture seule.</span>
+        <span>
+          Réservation annulée
+          {#if loanClosure?.byName}
+            — clos par {loanClosure.byName}
+            {#if loanClosure.at}
+              le {formatDateDayMonthShort(loanClosure.at)}
+            {/if}
+          {:else if loanClosure?.at}
+            le {formatDateDayMonthShort(loanClosure.at)}
+          {/if}
+          : lecture seule.
+        </span>
       </div>
     {:else if mode === "edit" && policy?.phase === "late"}
       <div class="alert alert-soft alert-warning">
@@ -846,6 +877,12 @@
           annoncée restent ajustables.
         </span>
       </div>
+    {/if}
+
+    {#if otherModifierNames.length > 0}
+      <p class="text-base-content/60 text-sm">
+        Modifié aussi par {otherModifierNames.join(", ")}.
+      </p>
     {/if}
 
     {#snippet periodFields()}

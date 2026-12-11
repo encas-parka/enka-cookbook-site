@@ -35,6 +35,23 @@ export type MaterielLoanFromAppwrite = MaterielLoan;
 // TYPES LOCAUX - Structures JSON dans les collections
 // =============================================================================
 
+/**
+ * Entrée du journal de traçabilité `materiel_loan.modifications` : qui a
+ * aussi modifié le prêt, sans détail de diff. Append-only côté serveur
+ * (hook `materiel-loan-trace`), reconstruite depuis la session à chaque
+ * fusion — le client ne fait que proposer `entryId` et `action`.
+ */
+export type MaterielLoanModificationAction =
+  "amended" | "accepted" | "event_reduced";
+
+export interface MaterielLoanModification {
+  entryId: string;
+  at: string;
+  actorId: string;
+  actorName: string;
+  action: MaterielLoanModificationAction;
+}
+
 /** Structure d'un item d'emprunt dans le JSON materiels de MaterielLoan */
 export interface MaterielLoanItem {
   materielId: string;

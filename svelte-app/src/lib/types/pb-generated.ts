@@ -422,9 +422,11 @@ export const MaterielLoanStatusOptions = {
 	"archived": "archived",
 } as const
 export type MaterielLoanStatusOptions = typeof MaterielLoanStatusOptions[keyof typeof MaterielLoanStatusOptions]
-export type MaterielLoanRecord<Tmateriels = unknown> = {
+export type MaterielLoanRecord<Tmateriels = unknown, Tmodifications = unknown> = {
 	borrowerUser?: RecordIdString
 	completedAt?: IsoDateString
+	completedById?: RecordIdString
+	completedByName?: string
 	created: IsoAutoDateString
 	createdBy?: RecordIdString
 	endDate?: IsoDateString
@@ -433,6 +435,7 @@ export type MaterielLoanRecord<Tmateriels = unknown> = {
 	expectedReturnDate?: IsoDateString
 	id: string
 	materiels?: null | Tmateriels
+	modifications?: null | Tmodifications
 	notes?: string
 	ownerId?: RecordIdString
 	ownerName?: string
@@ -670,7 +673,7 @@ export type IngredientsResponse<Tallergens = unknown, Tsaisons = unknown, Texpan
 export type LocksResponse<Texpand = unknown> = Required<LocksRecord> & BaseSystemFields<Texpand>
 export type MailingsResponse<TaudienceSnapshot = unknown, Tresults = unknown, Texpand = unknown> = Required<MailingsRecord<TaudienceSnapshot, Tresults>> & BaseSystemFields<Texpand>
 export type MaterielResponse<Texpand = unknown> = Required<MaterielRecord> & BaseSystemFields<Texpand>
-export type MaterielLoanResponse<Tmateriels = unknown, Texpand = unknown> = Required<MaterielLoanRecord<Tmateriels>> & BaseSystemFields<Texpand>
+export type MaterielLoanResponse<Tmateriels = unknown, Tmodifications = unknown, Texpand = unknown> = Required<MaterielLoanRecord<Tmateriels, Tmodifications>> & BaseSystemFields<Texpand>
 export type ProductsResponse<TmergedFrom = unknown, TpreviousNames = unknown, Tspecs = unknown, TstockReel = unknown, Tstore = unknown, TtotalNeededOverride = unknown, Twho = unknown, Texpand = unknown> = Required<ProductsRecord<TmergedFrom, TpreviousNames, Tspecs, TstockReel, Tstore, TtotalNeededOverride, Twho>> & BaseSystemFields<Texpand>
 export type PurchasesResponse<Tstore = unknown, Texpand = unknown> = Required<PurchasesRecord<Tstore>> & BaseSystemFields<Texpand>
 export type RecipeReviewsResponse<Texpand = unknown> = Required<RecipeReviewsRecord> & BaseSystemFields<Texpand>

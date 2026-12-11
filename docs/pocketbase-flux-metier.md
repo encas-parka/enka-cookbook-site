@@ -66,6 +66,48 @@ de disponibilité et à la liste des réservations impactées.
 Le champ est optionnel et rétrocompatible : les prêts existants restent
 `null`, l'import le copie tel quel, aucune résolution d'id.
 
+## Traçabilité des acteurs d'un prêt
+
+Deux traces cohabitent sur `materiel_loan` (migration `1796910800`, hook
+`materiel-loan-trace.pb.js` — détail schéma et forçages serveur dans
+[pocketbase_collections.md](pocketbase_collections.md) § Collection
+`materiel_loan` — traçabilité des acteurs) :
+
+- **`completedAt`/`completedById`/`completedByName`** : le tampon de clôture,
+  posé à toute transition vers un statut terminal (`completed` au retour,
+  `canceled`, `refused` — seuls terminaux que le client produit ;
+  `returned`/`archived` historiques tamponnés aussi côté serveur),
+  **systématiquement, responsable inclus** : vide = inconnu ou historique
+  (prêt clos avant la migration, jamais déduit), jamais « clos par le
+  responsable » inféré. Une réouverture manuelle l'efface. `returnedAt`
+  reste le fait du retour seul : quand le retour clôt le prêt, les deux
+  portent le même instant ; un prêt annulé/refusé a un `completedAt` sans
+  `returnedAt`.
+- **`modifications`** : journal append-only des modifications par un acteur
+  **différent de l'identité de référence** (`responsibleId`, sinon
+  `borrowerUser`, sinon `createdBy` ; abstention si tout est absent) —
+  entrées `{entryId, at, actorId, actorName, action}` sans détail de diff,
+  `accepted` quand l'écriture ne porte que l'acceptation, sinon `amended`.
+  Les transitions terminales n'y entrent pas : la clôture est portée par le
+  tampon. Le client propose (`MaterielStore` : `stageLoanUpdate` en lot,
+  branche mono de `updateLoan`), le serveur reconstruit chaque entrée
+  nouvelle depuis la session — aucune attribution fabriquée ne persiste, et
+  la fusion par `entryId` protège des entrées concurrentes (merge client en
+  voie mono, fusion serveur en voie lot).
+
+**Prêt vidé, modifiable conservé.** Vider la liste de matériels retire la
+projection `event_materiel` mais ne supprime ni ne clôture le prêt : il
+reste un dossier éditable selon sa phase (le retrait de ligne depuis
+l'événement passe par le même journal). Un prêt vide dont la date de retour
+est passée reste donc en sustentation indéfinie — son annulation automatique
+est un finding tracker ouvert, pas un comportement actuel.
+
+L'affichage reste volontairement mince : ligne « Modifié aussi par … » (noms
+tiers uniques du journal, référence exclue) dans le dossier et sur la carte,
+et « clos par {nom} le {date} » dans les alertes retour/annulation du
+dossier quand le tampon porte un nom — sinon la date seule, quand elle
+existe.
+
 ## Le flux `ingredients.ref` ↔ `recipes.ingredients` ↔ `products.ingredientRef`
 
 Le chaînage catalogue → recettes → produits ne passe par **aucune relation

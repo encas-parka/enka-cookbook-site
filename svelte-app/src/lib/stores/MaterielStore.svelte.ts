@@ -5,13 +5,19 @@ import type {
   EnrichedMateriel,
   EnrichedMaterielLoan,
   MaterielLoanItem,
+  MaterielLoanModification,
   MaterielLoanStatusUnion,
 } from "$lib/types/materiel.types";
 import {
   enrichMateriel,
   enrichLoanFromDb,
   calculateLoanedQuantityForPeriod,
+  parseLoanModificationsFromDb,
 } from "$lib/utils/materiel.utils";
+import {
+  getLoanReferenceIdentity,
+  isTerminalLoanStatus,
+} from "$lib/utils/loan-lifecycle";
 import { materielTypeLabels } from "$lib/utils/share-utils";
 import { globalState } from "./GlobalState.svelte";
 import { teamsStore } from "./TeamsStore.svelte";
@@ -20,6 +26,7 @@ import {
   createSyncBatch,
   createSyncCollection,
   db,
+  mergeByKey,
   mirrorGuarded,
   pb,
   passVerdict,
@@ -86,6 +93,9 @@ interface LoanUpdateInput {
   status?: MaterielLoanStatusUnion;
   notes?: string;
   returnedAt?: string;
+  completedAt?: string;
+  completedById?: string | null;
+  completedByName?: string | null;
   returnNotes?: string;
   eventId?: string | null;
   eventName?: string | null;
@@ -118,6 +128,7 @@ const LOAN_DATE_FIELDS = new Set([
   "endDate",
   "expectedReturnDate",
   "returnedAt",
+  "completedAt",
 ]);
 
 /** Égalité sémantique des lignes d'un prêt (les ids sont la clé). */
@@ -138,6 +149,22 @@ function loanItemsMatch(server: unknown, expected: unknown): boolean {
 }
 
 /**
+ * Le journal serveur porte-t-il les entrées attendues ? Comparaison
+ * sémantique par `entryId` : le hook serveur peut avoir reconstruit les
+ * entrées (acteur et horodatage forcés), seul l'identifiant stable généré à
+ * la construction du payload prouve que le lot a committé.
+ */
+function loanModificationsMatch(server: unknown, expected: unknown): boolean {
+  if (!Array.isArray(expected)) return false;
+  const entries = parseLoanModificationsFromDb(server);
+  const present = new Set(entries.map((entry) => entry.entryId));
+  return expected.every((entry) => {
+    const entryId = (entry as MaterielLoanModification)?.entryId;
+    return typeof entryId === "string" && present.has(entryId);
+  });
+}
+
+/**
  * Un champ serveur porte-t-il la valeur demandée ? Les champs texte vides et
  * `null` sont équivalents (PocketBase renvoie `""`), les dates sont comparées
  * en instants (le serveur normalise le format ISO).
@@ -148,6 +175,8 @@ function loanFieldMatches(
   expected: unknown,
 ): boolean {
   if (field === "materiels") return loanItemsMatch(server, expected);
+  if (field === "modifications")
+    return loanModificationsMatch(server, expected);
   if (expected == null) return server == null || server === "";
   if (LOAN_DATE_FIELDS.has(field)) {
     if (typeof server !== "string" || typeof expected !== "string") {
@@ -232,6 +261,12 @@ export class MaterielStore {
     {
       requiresIdentity: true,
       sessionCursor: true,
+      // Voie mono : le journal se rejoue par entrée — une passe concurrente
+      // ne perd jamais l'entrée d'un autre acteur (le hook serveur fait la
+      // même fusion append-only pour la voie en lot, sans merge client).
+      mergeStrategies: {
+        modifications: mergeByKey<MaterielLoanModification>("entryId"),
+      },
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     },
   );
@@ -799,6 +834,9 @@ export class MaterielStore {
         notes: data.notes || null,
         status: data.status || "asked",
         completedAt: null,
+        completedById: null,
+        completedByName: null,
+        modifications: [],
         returnedAt: null,
         returnNotes: null,
         eventId,
@@ -876,10 +914,87 @@ export class MaterielStore {
     batch: PbSyncBatch,
     loanId: string,
     data: Partial<MaterielLoan>,
-  ): void {
-    batch
-      .collection("materiel_loan")
-      .update(loanId, data as unknown as Record<string, unknown>);
+  ): Record<string, unknown> {
+    const enriched = this.#enrichLoanPatch(
+      loanId,
+      data as unknown as Record<string, unknown>,
+    );
+    batch.collection("materiel_loan").update(loanId, enriched);
+    return enriched;
+  }
+
+  /**
+   * Enrichissement de traçabilité d'un patch de prêt — invoqué aux deux
+   * funnels d'écriture (`stageLoanUpdate` pour toutes les voies en lot,
+   * branche mono-collection de `updateLoan`), jamais dans `#stageLoanWrite`
+   * : un seul append par payload construit, l'`entryId` généré ici est celui
+   * que la réconciliation sur réponse perdue vérifie.
+   *
+   * Entrée ajoutée seulement si l'acteur courant diffère de l'identité de
+   * référence du prêt (`responsibleId ?? borrowerUser ?? createdBy`) et que
+   * la transition n'est pas terminale — la clôture est portée par le tampon
+   * `completedAt`/`completedBy*`, pas par le journal. Abstention si le prêt
+   * local ou son identité de référence est inconnu. `accepted` quand le
+   * patch ne porte que le statut déclencheur, sinon `amended`.
+   */
+  #enrichLoanPatch(
+    loanId: string,
+    patch: Record<string, unknown>,
+  ): Record<string, unknown> {
+    if (
+      typeof patch.status === "string" &&
+      isTerminalLoanStatus(patch.status)
+    ) {
+      return patch;
+    }
+    const meaningful = Object.keys(patch).filter(
+      (field) => field !== "modifications",
+    );
+    if (meaningful.length === 0) return patch;
+
+    const current = this.getLoanById(loanId);
+    if (!current) return patch;
+    const reference = getLoanReferenceIdentity(current);
+    if (!reference) return patch;
+
+    const actorId = globalState.userId;
+    if (!actorId || actorId === reference) return patch;
+
+    const existing = parseLoanModificationsFromDb(current.modifications);
+    const knownIds = new Set(existing.map((entry) => entry.entryId));
+    let entryId = newPbId();
+    while (knownIds.has(entryId)) entryId = newPbId();
+
+    const entry: MaterielLoanModification = {
+      entryId,
+      at: new Date().toISOString(),
+      actorId,
+      actorName: globalState.userName || "",
+      action:
+        meaningful.length === 1 && patch.status === "accepted"
+          ? "accepted"
+          : "amended",
+    };
+    return { ...patch, modifications: [...existing, entry] };
+  }
+
+  /**
+   * Tampon de clôture pour le miroir optimiste — le hook serveur le re-force
+   * depuis la session, le client le pose pour que l'état local reflète la
+   * clôture avant la réponse. Rempli systématiquement, responsable inclus :
+   * `null`/vide signifie inconnu ou historique, jamais « clos par le
+   * responsable » déduit.
+   */
+  #closureStamp(atIso: string): {
+    completedAt: string;
+    completedById: string | null;
+    completedByName: string | null;
+  } {
+    return {
+      completedAt: atIso,
+      completedById: globalState.userId || null,
+      completedByName: globalState.userName || null,
+    };
   }
 
   /** Champs de prêt mis à jour — un seul constructeur pour les deux voies. */
@@ -894,6 +1009,12 @@ export class MaterielStore {
     if (data.status !== undefined) updateData.status = data.status as string;
     if (data.notes !== undefined) updateData.notes = data.notes;
     if (data.returnedAt !== undefined) updateData.returnedAt = data.returnedAt;
+    if (data.completedAt !== undefined)
+      updateData.completedAt = data.completedAt;
+    if (data.completedById !== undefined)
+      updateData.completedById = data.completedById;
+    if (data.completedByName !== undefined)
+      updateData.completedByName = data.completedByName;
     if (data.returnNotes !== undefined)
       updateData.returnNotes = data.returnNotes;
     if (data.eventId !== undefined) updateData.eventId = data.eventId;
@@ -912,18 +1033,23 @@ export class MaterielStore {
     batch: PbSyncBatch,
     loanId: string,
     data: LoanUpdateInput,
-  ): Promise<void> {
+  ): Promise<Record<string, unknown>> {
     const currentLoan = this.getLoanById(loanId);
     const oldEventId = currentLoan?.eventId || null;
     const newEventId = data.eventId !== undefined ? data.eventId : oldEventId;
 
-    this.stageLoanUpdate(
+    // L'enrichissement de traçabilité vit dans `stageLoanUpdate` seul ; le
+    // patch retourné est celui que la réconciliation sur réponse perdue
+    // compare au record serveur (même `entryId` que le payload envoyé).
+    const enriched = this.stageLoanUpdate(
       batch,
       loanId,
       this.#buildLoanUpdate(data) as Partial<MaterielLoan>,
     );
 
-    if (data.eventId === undefined && data.materiels === undefined) return;
+    if (data.eventId === undefined && data.materiels === undefined) {
+      return enriched;
+    }
 
     const materiels = data.materiels || currentLoan?.materielItems || [];
     if (oldEventId && oldEventId !== newEventId) {
@@ -944,6 +1070,7 @@ export class MaterielStore {
     } else if (oldEventId) {
       await eventMaterielStore.stageLoanRemoval(batch, loanId);
     }
+    return enriched;
   }
 
   /**
@@ -990,21 +1117,27 @@ export class MaterielStore {
 
       if (!projects) {
         // Modification du prêt seul : la voie unitaire garde les erreurs
-        // domaine typées et n'ouvre pas de transaction inutile.
+        // domaine typées et n'ouvre pas de transaction inutile. L'enrichissement
+        // de traçabilité est invoqué ici (second funnel) ; la voie en lot passe
+        // par `stageLoanUpdate` seul — jamais les deux sur le même payload.
+        const patch = this.#enrichLoanPatch(
+          loanId,
+          this.#buildLoanUpdate(data),
+        );
         await this.#loanCollection.update(
           loanId,
-          this.#buildLoanUpdate(data) as Partial<MaterielLoan>,
+          patch as Partial<MaterielLoan>,
         );
         return;
       }
 
       // Prêt et projection dans UN lot : plus de prêt « source de vérité »
-      // avec une projection divergente.
-      const updateData = this.#buildLoanUpdate(data);
+      // avec une projection divergente. Le patch enrichi retourné par
+      // `#stageLoanWrite` est l'attendu exact de la réconciliation.
       const batch = createSyncBatch(pb, {
         onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
       });
-      await this.#stageLoanWrite(batch, loanId, data);
+      const updateData = await this.#stageLoanWrite(batch, loanId, data);
       try {
         await batch.send();
       } catch (err) {
@@ -1046,8 +1179,12 @@ export class MaterielStore {
     status: "refused" | "canceled",
   ): Promise<void> {
     const loan = this.getLoanById(loanId);
+    // Tampon de clôture posé avant la bifurcation event/sans-event : les deux
+    // voies portent le même instant et le même acteur (miroir optimiste ;
+    // le hook serveur re-force depuis la session).
+    const stamp = this.#closureStamp(new Date().toISOString());
     if (!loan?.eventId) {
-      await this.updateLoan(loanId, { status });
+      await this.updateLoan(loanId, { status, ...stamp });
       return;
     }
 
@@ -1055,7 +1192,10 @@ export class MaterielStore {
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     });
     await eventMaterielStore.stageLoanRemoval(batch, loanId);
-    this.stageLoanUpdate(batch, loanId, { status } as Partial<MaterielLoan>);
+    this.stageLoanUpdate(batch, loanId, {
+      status,
+      ...stamp,
+    } as Partial<MaterielLoan>);
     try {
       await batch.send();
     } catch (err) {
@@ -1100,9 +1240,13 @@ export class MaterielStore {
       });
     }
 
+    // Même instant pour le fait du retour (`returnedAt`) et le tampon de
+    // clôture : les deux racontent le même geste, jamais deux horloges.
+    const nowIso = new Date().toISOString();
     await this.#stageLoanWrite(batch, loanId, {
       status: "completed",
-      returnedAt: new Date().toISOString(),
+      returnedAt: nowIso,
+      ...this.#closureStamp(nowIso),
       returnNotes: data.returnNotes,
       materiels: data.materiels,
     });
@@ -1115,9 +1259,11 @@ export class MaterielStore {
   }
 
   async completeLoan(loanId: string): Promise<void> {
+    const nowIso = new Date().toISOString();
     await this.updateLoan(loanId, {
       status: "completed",
-      returnedAt: new Date().toISOString(),
+      returnedAt: nowIso,
+      ...this.#closureStamp(nowIso),
     });
   }
 

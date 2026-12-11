@@ -254,6 +254,58 @@ supprimés du schéma (la down migration les recrée vides, sans données).
 mais aucune règle ne l'utilise — une équipe « publique » n'est visible que de
 ses membres.
 
+## Collection `materiel_loan` — traçabilité des acteurs
+
+Migration `1796910800` (postérieure au snapshot, jamais réécrit) : trois champs
+sur une collection déjà synchronisée — aucun changement de règle API.
+
+| Champ            | Type                | Rôle                                                                                                                                 |
+| ---------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `modifications`  | json, non requis    | Journal append-only `{entryId, at, actorId, actorName, action}` des modifications par un acteur tiers — **sans détail de diff**. Vocabulaire : `amended`, `accepted`, `event_reduced` (réservé au tour de réduction inter-teams, aucun écrivain client ne le produit encore). |
+| `completedById`  | relation `users`, simple, optionnelle | Qui a clos le prêt (patron `responsibleId`, `cascadeDelete: false`).   |
+| `completedByName` | texte              | Snapshot du nom de qui a clos (patron `responsibleName`).                 |
+
+`completedAt` existait déjà dans le snapshot (date optionnelle, jamais posée
+en runtime) : il est réhabilité, **sans backfill** — un prêt clos avant la
+migration garde le trio vide (abstention historique, jamais déduit des autres
+champs). Sémantique du tampon : rempli à toute clôture, **responsable inclus**
+(`null`/vide = inconnu ou historique, jamais « clos par le responsable »
+déduit) ; c'est l'affichage qui filtre le responsable si besoin, pas le
+stockage. `returnedAt` reste distinct : le fait du retour seul (même instant
+que `completedAt` quand le retour clôt le prêt).
+
+**Hook `materiel-loan-trace.pb.js`** (`onRecordUpdateRequest`, module pur
+`lib/materiel-loan-trace.js`) — l'autorité, quel que soit le client :
+
+- **Journal** : relecture du record stocké frais sous `e.app` avant le save ;
+  le tableau final = stocké intact (ordre compris) + entrées nouvelles
+  (`entryId` absent du stocké) présentées par le client, **reconstruites
+  serveur** : `actorId`/`actorName` forcés depuis la session (`e.auth`, nom
+  du compte — jamais d'email stocké), `at` = maintenant serveur, `action`
+  validée contre le vocabulaire (repli `amended`). Suppressions,
+  réordonnancements et réécritures d'entrées existantes sont ignorés par la
+  fusion ; une entrée sans `entryId` est écartée. Champ absent/`null` (ancien
+  client) = `[]` soumis, le stocké est réarmé — aucun update légitime cassé.
+- **Clôture** : transition vers un statut terminal depuis un non-terminal
+  pose le tampon serveur et écrase toute valeur client. Terminaux :
+  `completed`/`canceled`/`refused` (les seuls produits par le client) plus
+  `returned`/`archived` (terminaux historiques de la phase « Retourné »,
+  qu'aucun écrivain actuel ne pose). Déjà clos (terminal → terminal) : le
+  tampon stocké est réarmé tel quel. Sortie de terminal (réouverture
+  manuelle) ou prêt ouvert : tampon effacé — aucun reste périmé.
+- **Superuser** (Admin UI, imports) : aucun forçage — l'auth hors collection
+  `users` ne peut pas porter la relation `completedById`, et la maintenance
+  n'est pas de la trace applicative (même choix que `recipe-revisions`). Sans
+  auth `users`, le hook passe l'update tel quel plutôt que d'imposer un
+  acteur invalide.
+
+Côté client, `MaterielStore` est l'écrivain unique du payload : entrée de
+journal seulement si l'acteur diffère de l'identité de référence
+(`responsibleId ?? borrowerUser ?? createdBy`), jamais sur une transition
+terminale ; tampon optimiste posé aux trois sites de clôture (le serveur le
+re-force). Voir `docs/pocketbase-flux-metier.md` § Cycle de vie des emprunts
+pour la sémantique métier (`completedAt` vs `returnedAt`, prêt vidé conservé).
+
 ## Collection `ingredient_prices` — hors sync, lecture publique
 
 Une ligne par `ref` × `country` × `quality`, index unique

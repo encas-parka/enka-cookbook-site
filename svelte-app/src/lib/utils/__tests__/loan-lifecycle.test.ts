@@ -2,9 +2,13 @@ import { describe, it, expect } from "vitest";
 import {
   getImpactedLoans,
   getLoanBlockingWindow,
+  getLoanClosure,
   getLoanEditPolicy,
+  getLoanOtherModifierNames,
   getLoanPhase,
+  getLoanReferenceIdentity,
   getTeamEventReservationLoan,
+  isTerminalLoanStatus,
   loanBlocksPeriod,
   type LoanWithLifecycleItems,
 } from "../loan-lifecycle";
@@ -616,5 +620,129 @@ describe("getImpactedLoans — réservations touchées par le prolongement", () 
       "asked-early",
       "asked-late",
     ]);
+  });
+});
+
+describe("traçabilité — identité de référence, modificateurs tiers, clôture", () => {
+  const entry = (
+    entryId: string,
+    actorId: string,
+    actorName: string,
+  ): {
+    entryId: string;
+    at: string;
+    actorId: string;
+    actorName: string;
+    action: "amended";
+  } => ({
+    entryId,
+    at: "2026-11-12T10:00:00.000Z",
+    actorId,
+    actorName,
+    action: "amended",
+  });
+
+  it("référence : responsibleId prime, puis borrowerUser, puis createdBy, sinon null", () => {
+    expect(
+      getLoanReferenceIdentity({
+        responsibleId: "resp",
+        borrowerUser: "borr",
+        createdBy: "crea",
+      }),
+    ).toBe("resp");
+    expect(
+      getLoanReferenceIdentity({
+        responsibleId: null,
+        borrowerUser: "borr",
+        createdBy: "crea",
+      }),
+    ).toBe("borr");
+    expect(
+      getLoanReferenceIdentity({
+        responsibleId: "",
+        borrowerUser: null,
+        createdBy: "crea",
+      }),
+    ).toBe("crea");
+    expect(
+      getLoanReferenceIdentity({
+        responsibleId: null,
+        borrowerUser: null,
+        createdBy: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("les cinq statuts terminaux sont reconnus, les actifs non", () => {
+    for (const status of [
+      "completed",
+      "canceled",
+      "refused",
+      "returned",
+      "archived",
+    ]) {
+      expect(isTerminalLoanStatus(status)).toBe(true);
+    }
+    for (const status of ["asked", "accepted", "", null, undefined]) {
+      expect(isTerminalLoanStatus(status)).toBe(false);
+    }
+  });
+
+  it("modificateurs tiers : noms uniques ordonnés, référence et noms vides exclus", () => {
+    const names = getLoanOtherModifierNames({
+      responsibleId: "resp",
+      borrowerUser: "borr",
+      createdBy: "crea",
+      modifications: [
+        entry("e1", "resp", "Alice"),
+        entry("e2", "bob", "Bob"),
+        entry("e3", "bob", "Bob"),
+        entry("e4", "chloe", "Chloé"),
+        entry("e5", "dan", ""),
+        entry("e6", "borr", "Borrower"),
+      ],
+    });
+    expect(names).toEqual(["Bob", "Chloé", "Borrower"]);
+  });
+
+  it("sans identité de référence, aucune entrée n'est exclue par ce critère", () => {
+    expect(
+      getLoanOtherModifierNames({
+        responsibleId: null,
+        borrowerUser: null,
+        createdBy: null,
+        modifications: [entry("e1", "bob", "Bob")],
+      }),
+    ).toEqual(["Bob"]);
+    expect(getLoanOtherModifierNames({ modifications: null })).toEqual([]);
+    expect(getLoanOtherModifierNames({})).toEqual([]);
+  });
+
+  it("clôture : nom + date, date seule, nom seul, puis abstention historique", () => {
+    expect(
+      getLoanClosure({
+        completedByName: "Chloé",
+        completedAt: "2026-11-12T10:00:00.000Z",
+      }),
+    ).toEqual({ byName: "Chloé", at: "2026-11-12T10:00:00.000Z" });
+    expect(
+      getLoanClosure({
+        completedByName: null,
+        completedAt: "2026-11-12T10:00:00.000Z",
+      }),
+    ).toEqual({
+      byName: null,
+      at: "2026-11-12T10:00:00.000Z",
+    });
+    expect(
+      getLoanClosure({ completedByName: "Chloé", completedAt: null }),
+    ).toEqual({
+      byName: "Chloé",
+      at: null,
+    });
+    expect(
+      getLoanClosure({ completedByName: "", completedAt: null }),
+    ).toBeNull();
+    expect(getLoanClosure({})).toBeNull();
   });
 });

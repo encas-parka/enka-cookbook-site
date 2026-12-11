@@ -11,7 +11,10 @@
  * qui pilote la phase, la disponibilité et les réservations impactées — est la
  * plus tardive des deux premières.
  */
-import type { MaterielLoanItem } from "$lib/types/materiel.types";
+import type {
+  MaterielLoanItem,
+  MaterielLoanModification,
+} from "$lib/types/materiel.types";
 import { addCalendarDays, toInputDate, todayInputDate } from "./date-helpers";
 
 export type LoanPhase =
@@ -80,6 +83,87 @@ export interface ImpactedLoan {
 
 const RETURNED_STATUSES = new Set(["completed", "returned", "archived"]);
 const CANCELED_STATUSES = new Set(["canceled", "refused"]);
+
+/**
+ * Statuts terminaux — clôture tamponnée (`completedAt`/`completedBy*`) à toute
+ * transition entrante. Le client ne produit que `completed` (retour),
+ * `canceled` et `refused` ; `returned`/`archived` sont les terminaux
+ * historiques lus par la phase « Retourné » (aucun écrivain actuel), inclus
+ * pour que le hook serveur tamponne aussi leurs transitions.
+ */
+export const TERMINAL_LOAN_STATUSES = [
+  "completed",
+  "canceled",
+  "refused",
+  "returned",
+  "archived",
+] as const;
+
+export function isTerminalLoanStatus(
+  status: string | null | undefined,
+): boolean {
+  return (
+    !!status && (TERMINAL_LOAN_STATUSES as readonly string[]).includes(status)
+  );
+}
+
+/**
+ * Identité de référence du prêt : responsable, sinon emprunteur, sinon
+ * créateur. C'est elle que le journal `modifications` exclut — seul un acteur
+ * différent laisse une entrée. `null` si la donnée historique ne porte aucune
+ * identité (abstention, jamais d'attribution déduite).
+ */
+export function getLoanReferenceIdentity(loan: {
+  responsibleId?: string | null;
+  borrowerUser?: string | null;
+  createdBy?: string | null;
+}): string | null {
+  return loan.responsibleId || loan.borrowerUser || loan.createdBy || null;
+}
+
+/**
+ * Noms uniques, dans l'ordre du journal, des acteurs tiers ayant modifié le
+ * prêt — hors identité de référence. Les entrées sans nom affichable sont
+ * sautées (snapshot vide côté serveur quand le compte n'a pas de nom).
+ */
+export function getLoanOtherModifierNames(loan: {
+  modifications?: MaterielLoanModification[] | null;
+  responsibleId?: string | null;
+  borrowerUser?: string | null;
+  createdBy?: string | null;
+}): string[] {
+  const reference = getLoanReferenceIdentity(loan);
+  const names: string[] = [];
+  for (const entry of loan.modifications ?? []) {
+    if (reference && entry.actorId === reference) continue;
+    const name = entry.actorName?.trim() ?? "";
+    if (!name || names.includes(name)) continue;
+    names.push(name);
+  }
+  return names;
+}
+
+export interface LoanClosureInfo {
+  /** Snapshot du nom de qui a clos, ou `null` (inconnu/historique). */
+  byName: string | null;
+  /** Instant de clôture, ou `null` (inconnu/historique). */
+  at: string | null;
+}
+
+/**
+ * Tampon de clôture d'un prêt, ou `null` quand ni nom ni date ne sont
+ * consignés (prêt ouvert, ou clos avant la migration de traçabilité —
+ * abstention historique préservée).
+ */
+export function getLoanClosure(loan: {
+  completedByName?: string | null;
+  completedAt?: string | null;
+}): LoanClosureInfo | null {
+  const byName = loan.completedByName?.trim() ? loan.completedByName : null;
+  const at = loan.completedAt || null;
+  if (!byName && !at) return null;
+  return { byName, at };
+}
 
 function latestDay(a: string, b: string): string {
   return a >= b ? a : b;

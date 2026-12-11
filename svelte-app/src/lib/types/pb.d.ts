@@ -25,7 +25,10 @@ import type {
 import type { EventMeal, EventContributor, EventTodo } from "./events";
 import type { RecipeIngredient } from "./recipes.types";
 import type { Astuce } from "$lib/utils/recipeUtils";
-import type { MaterielLoanItem } from "./materiel.types";
+import type {
+  MaterielLoanItem,
+  MaterielLoanModification,
+} from "./materiel.types";
 
 // =============================================================================
 // RE-EXPORTS from pb-generated.ts
@@ -248,6 +251,16 @@ export type MaterielLoan = PbDoc & {
   materiels: MaterielLoanItem[] | null;
   notes: string | null;
   completedAt: string | null;
+  /**
+   * Tampon de clôture (« qui a clos ») — relation `users` simple + snapshot
+   * du nom, posés à toute transition vers un statut terminal, responsable
+   * inclus (null/"" = inconnu ou historique, jamais déduit). Optionnels pour
+   * tolérer les caches antérieurs à la migration de traçabilité.
+   */
+  completedById?: string | null;
+  completedByName?: string | null;
+  /** Journal append-only des modifications par un acteur tiers (hook serveur). */
+  modifications?: MaterielLoanModification[] | null;
   returnedAt: string | null;
   returnNotes: string | null;
   eventName: string | null;

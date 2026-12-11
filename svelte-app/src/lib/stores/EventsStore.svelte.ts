@@ -25,6 +25,7 @@ import type {
   EnrichedEvent,
   EventMeal,
   EventMealRecipe,
+  MealIngredientAdjustment,
   EventContributor,
   EventStatus,
 } from "$lib/types/events.d";
@@ -1437,6 +1438,54 @@ export class EventsStore {
 
     const updated = await this.updateEvent(eventId, { meals });
     return { event: updated, replaced };
+  }
+
+  /**
+   * Pose les ajustements d'ingrédients d'une recette d'un repas, ou les
+   * efface si la liste est vide/absente.
+   *
+   * RMW de `meals` sous le verrou d'édition de l'event, comme les autres
+   * gestes du menu : l'event est relu depuis Dexie (le reflet dérivé peut
+   * retarder d'un tick après une écriture précédente), l'occurrence est
+   * identifiée par `meal.id` + `recipeUuid` — la même clé que les gestes
+   * existants — et seule sa liste `adjustments` est posée ou retirée,
+   * aucune transformation intermédiaire. Écriture optimiste via pb-sync,
+   * comme les couverts d'une recette du repas.
+   *
+   * Occurrence introuvable → aucune écriture, l'event relu est retourné.
+   */
+  async setMealRecipeAdjustments(
+    eventId: string,
+    mealKey: string,
+    recipeUuid: string,
+    adjustments: MealIngredientAdjustment[] | undefined,
+  ): Promise<EnrichedEvent> {
+    const event = await this.getEventByIdFromDb(eventId);
+    if (!event) throw new Error("Événement introuvable");
+
+    await this.assertEventUnlocked(eventId);
+
+    let touched = false;
+    const meals = event.meals.map((meal) => {
+      if (meal.id !== mealKey) return meal;
+      let mealChanged = false;
+      const recipes = meal.recipes.map((reference) => {
+        if (reference.recipeUuid !== recipeUuid) return reference;
+        mealChanged = true;
+        touched = true;
+        if (adjustments?.length) {
+          return { ...reference, adjustments: [...adjustments] };
+        }
+        const cleared = { ...reference };
+        delete cleared.adjustments;
+        return cleared;
+      });
+      return mealChanged ? { ...meal, recipes } : meal;
+    });
+
+    if (!touched) return event;
+
+    return await this.updateEvent(eventId, { meals });
   }
 
   // =============================================================================

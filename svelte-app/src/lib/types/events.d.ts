@@ -14,6 +14,7 @@ import type {
   EventTodosStatusOptions,
   RecipesTypeROptions,
 } from "./pb-generated";
+import type { RecipeIngredient } from "./recipes.types";
 
 // Re-export select types from pb-generated (single source of truth)
 export type {
@@ -59,6 +60,28 @@ export interface EventMeal {
   recipes: EventMealRecipe[];
 }
 
+/**
+ * Ajustement d'ingrédient d'une recette pour une occurrence de repas :
+ * substituer une ligne par un snapshot du catalogue, ou l'écarter.
+ * La recette source n'est jamais modifiée.
+ */
+export type MealIngredientAdjustment =
+  | {
+      /** Référence d'origine : clé de la ligne ajustée, survit aux réordonnances. */
+      ref: string;
+      mode: "substituted";
+      /** Snapshot complet du remplaçant, même forme qu'une ligne de recette. */
+      replacement: RecipeIngredient;
+      /** Écrit par l'ajusteur, lu par les cuistots du repas. */
+      note?: string;
+    }
+  | {
+      ref: string;
+      mode: "omitted";
+      /** Écrit par l'ajusteur, lu par les cuistots du repas. */
+      note?: string;
+    };
+
 /** Recette dans un repas d'événement */
 export interface EventMealRecipe {
   recipeUuid: string;
@@ -66,6 +89,8 @@ export interface EventMealRecipe {
   typeR: RecipesTypeROptions;
   hasOwnPlatesNb?: boolean;
   locked?: boolean;
+  /** Ajustements des ingrédients pour ce repas — au plus un par ref de ligne. */
+  adjustments?: MealIngredientAdjustment[];
 }
 
 /** Todo d'un événement — type UI de la collection `event_todos`. */

@@ -233,6 +233,8 @@ const REMOVED_CONFIRM_WORDING = [
   "vos réservations ramenées à 0",
   "responsable inchangé",
   "Un prêt existant amendé garde son responsable d'origine",
+  "ajustée au nouveau besoin",
+  "ajustées au nouveau besoin",
 ];
 
 function expectNoRemovedWording(dialog: HTMLElement) {
@@ -404,7 +406,7 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
 
     const dialog = confirmDialog(target);
     expect(dialog.textContent).toContain(
-      "La réservation de l'équipe Team One sera ajustée au nouveau besoin.",
+      "La réservation de l'équipe Team One sera modifiée en conséquence.",
     );
     expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Annuler").click();
@@ -455,7 +457,7 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
 
     const dialog = confirmDialog(target);
     expect(dialog.textContent).toContain(
-      "La réservation de l'équipe Team One sera ajustée au nouveau besoin.",
+      "La réservation de l'équipe Team One sera modifiée en conséquence.",
     );
     expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Confirmer").click();
@@ -1472,6 +1474,90 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
     setInputValue(reserveInput(rowFor(target, MATERIEL_NAME)), "3");
     expect(reserveInput(rowFor(target, MATERIEL_NAME)).value).toBe("1");
   });
+
+  it("clamp dispo : une saisie tapée au-delà de la disponibilité est bornée à la dispo, à l'état comme au save", async () => {
+    await seedAndInit({ quantity: 2 });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "5");
+    rowFor(target, MATERIEL_NAME)
+      .querySelector<HTMLInputElement>(
+        'input[aria-label="Réserver chez Team One"]',
+      )!
+      .click();
+    flushSync();
+    const row = rowFor(target, MATERIEL_NAME);
+    expect(reserveInput(row).value).toBe("2");
+    // Le bouton + est déjà désactivé à la dispo relative.
+    const plus = row.querySelector<HTMLButtonElement>(
+      'button[aria-label="Augmenter la réservation"]',
+    )!;
+    expect(plus.disabled).toBe(true);
+
+    setInputValue(reserveInput(row), "5");
+    expect(reserveInput(rowFor(target, MATERIEL_NAME)).value).toBe("2");
+
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+    getByText(saveConfirmDialog(target), "button", "Confirmer").click();
+    await expectModalClosed(target);
+
+    await waitForCondition(
+      () => materielStore.loans.length === 1,
+      "le prêt est écrit",
+      100,
+      flushSync,
+    );
+    const loans = await pb.collection("materiel_loan").getFullList();
+    expect(serverLoanItems(loans[0])).toEqual([
+      {
+        materielId: TEST_MATERIEL_ID,
+        materielName: MATERIEL_NAME,
+        quantity: 2,
+      },
+    ]);
+    const need = eventMaterielStore.items.find(
+      (i) => i.name === MATERIEL_NAME && !i.groupId,
+    );
+    expect(need?.quantity).toBe(5);
+  });
+
+  it("clamp besoin : baisser le besoin sous une réservation existante la reclampe", async () => {
+    await seedAndInit({ quantity: 8 });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "5");
+    rowFor(target, MATERIEL_NAME)
+      .querySelector<HTMLInputElement>(
+        'input[aria-label="Réserver chez Team One"]',
+      )!
+      .click();
+    flushSync();
+    expect(reserveInput(rowFor(target, MATERIEL_NAME)).value).toBe("5");
+
+    setInputValue(needInput(target, MATERIEL_NAME), "2");
+    expect(reserveInput(rowFor(target, MATERIEL_NAME)).value).toBe("2");
+
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+    getByText(saveConfirmDialog(target), "button", "Confirmer").click();
+    await expectModalClosed(target);
+
+    await waitForCondition(
+      () => materielStore.loans.length === 1,
+      "le prêt est écrit",
+      100,
+      flushSync,
+    );
+    const loans = await pb.collection("materiel_loan").getFullList();
+    expect(serverLoanItems(loans[0])).toEqual([
+      {
+        materielId: TEST_MATERIEL_ID,
+        materielName: MATERIEL_NAME,
+        quantity: 2,
+      },
+    ]);
+  });
 });
 
 describe("AddMaterielNeedsModal — ligne tardive pendant l'ouverture", () => {
@@ -1647,7 +1733,10 @@ describe("AddMaterielNeedsModal — deux équipes dans la même session", () => 
 
 describe("AddMaterielNeedsModal — wording de confirmation (conséquences)", () => {
   beforeEach(resetState);
-  afterEach(() => cleanupSvelte());
+  afterEach(() => {
+    teamsMock.myTeams = [{ id: TEST_TEAM_ID, name: "Team One" }];
+    cleanupSvelte();
+  });
 
   it("deux suppressions : accord pluriel, équipes des deux lignes nommées une fois", async () => {
     const loan = makeLoanRecord({
@@ -1814,10 +1903,129 @@ describe("AddMaterielNeedsModal — wording de confirmation (conséquences)", ()
     expect(dialog.textContent).toContain(
       "La réservation de l'équipe Team One sera modifiée en conséquence.",
     );
-    // L'équipe est déjà nommée par la phrase des suppressions : pas de
-    // seconde phrase de réduction la répétant.
-    expect(dialog.textContent).not.toContain("ajustée au nouveau besoin");
+    // Suppression et réduction de la même équipe : une seule phrase de
+    // baisse fusionnée, l'équipe nommée une seule fois.
+    expect(occurrences(dialog.textContent!, "en conséquence")).toBe(1);
     expect(occurrences(dialog.textContent!, "Team One")).toBe(1);
+    expectNoRemovedWording(dialog);
+    getByText(dialog, "button", "Annuler").click();
+  });
+
+  it("suppression chez Team One + réduction chez Team Two : union des équipes dans la seule phrase de baisse", async () => {
+    const TEAM2_ID = "t12team00000002";
+    const MATERIEL_B_ID = "t12mater0000009";
+    const MATERIEL_B_NAME = "Casserole spéciale";
+    const TEAM2_LOAN_ID = "t12loan00000002";
+    teamsMock.myTeams = [
+      { id: TEST_TEAM_ID, name: "Team One" },
+      { id: TEAM2_ID, name: "Team Two" },
+    ];
+    const loanOne = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      eventName: "T12 Harness Event",
+      borrowerUser: USER_ID,
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    const loanTwo = makeLoanRecord({
+      id: TEAM2_LOAN_ID,
+      eventId: TEST_EVENT_ID,
+      eventName: "T12 Harness Event",
+      borrowerUser: USER_ID,
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      ownerId: TEAM2_ID,
+      ownerName: "Team Two",
+      materiels: [
+        {
+          materielId: MATERIEL_B_ID,
+          materielName: MATERIEL_B_NAME,
+          quantity: 3,
+        },
+      ],
+    });
+    currentFakePb().seed("materiel", [
+      makeMaterielRecord({
+        name: MATERIEL_NAME,
+        type: "cooking",
+        quantity: 8,
+      }),
+      makeMaterielRecord({
+        id: MATERIEL_B_ID,
+        teamId: TEAM2_ID,
+        name: MATERIEL_B_NAME,
+        type: "cooking",
+        quantity: 8,
+      }),
+    ]);
+    currentFakePb().seed("materiel_loan", [loanOne, loanTwo]);
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        name: MATERIEL_NAME,
+        quantity: 5,
+        type: "cooking",
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC_ID,
+        name: MATERIEL_NAME,
+        quantity: 2,
+        type: "cooking",
+        groupId: TEST_EM_HEADER_ID,
+        status: "confirmed",
+        loanId: TEST_LOAN_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
+        fromTeamName: "Team One",
+        who: "test-user",
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER2_ID,
+        name: MATERIEL_B_NAME,
+        quantity: 4,
+        type: "cooking",
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC2_ID,
+        name: MATERIEL_B_NAME,
+        quantity: 3,
+        type: "cooking",
+        groupId: TEST_EM_HEADER2_ID,
+        status: "confirmed",
+        loanId: TEAM2_LOAN_ID,
+        sourceMaterielId: MATERIEL_B_ID,
+        fromTeamName: "Team Two",
+        who: "test-user",
+      }),
+    ]);
+    await materielStore.initialize();
+    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
+    await waitForTick(5);
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    setInputValue(
+      reserveInput(rowFor(target, MATERIEL_B_NAME), "Team Two"),
+      "1",
+    );
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = confirmDialog(target);
+    expect(dialog.textContent).toContain(
+      "L'élément dont le besoin est passé à 0 sera retiré de la liste du matériel requis pour l'événement.",
+    );
+    expect(dialog.textContent).toMatch(
+      /Les réservations des équipes (Team One et Team Two|Team Two et Team One) seront modifiées en conséquence\./,
+    );
+    expect(occurrences(dialog.textContent!, "en conséquence")).toBe(1);
+    expect(occurrences(dialog.textContent!, "Team One")).toBe(1);
+    expect(occurrences(dialog.textContent!, "Team Two")).toBe(1);
     expectNoRemovedWording(dialog);
     getByText(dialog, "button", "Annuler").click();
   });

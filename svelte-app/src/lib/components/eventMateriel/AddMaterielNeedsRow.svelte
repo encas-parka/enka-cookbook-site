@@ -89,15 +89,16 @@
     e: Event & { currentTarget: HTMLInputElement },
   ) {
     const parsed = parseInt(e.currentTarget.value);
-    onReservationQuantityChange(sourceKey, parsed);
-    e.currentTarget.value = String(
-      Number.isFinite(parsed)
-        ? Math.max(
-            0,
-            Math.min(Math.floor(parsed), source.dispoRelative, quantity),
-          )
-        : reservationOf(sourceKey).quantity,
-    );
+    // La valeur remontée est déjà plafonnée au besoin courant et à la
+    // disponibilité relative : le plafond ne dépend pas du seul parent.
+    const bounded = Number.isFinite(parsed)
+      ? Math.max(
+          0,
+          Math.min(Math.floor(parsed), source.dispoRelative, quantity),
+        )
+      : reservationOf(sourceKey).quantity;
+    onReservationQuantityChange(sourceKey, bounded);
+    e.currentTarget.value = String(bounded);
   }
 
   function reservationOf(sourceKey: string): ReservationState {
@@ -306,9 +307,14 @@
               onclick={() =>
                 onReservationQuantityChange(
                   sourceKey,
-                  Math.min(source.dispoRelative, reservation.quantity + 1),
+                  Math.min(
+                    quantity,
+                    source.dispoRelative,
+                    reservation.quantity + 1,
+                  ),
                 )}
-              disabled={reservation.quantity >= source.dispoRelative}
+              disabled={reservation.quantity >=
+                Math.min(quantity, source.dispoRelative)}
               aria-label="Augmenter la réservation"
             >
               <Plus class="size-3" />

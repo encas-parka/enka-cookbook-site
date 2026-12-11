@@ -720,8 +720,9 @@
   /**
    * Message de confirmation en conséquences, jamais en détail d'audit : une
    * phrase par type de changement présent, avec les noms des équipes qui
-   * vivent la conséquence. Une équipe déjà nommée par la phrase des
-   * suppressions n'est pas répétée dans celle des réductions.
+   * vivent la conséquence. Les baisses — besoin passé à 0, décochage ou
+   * réduction d'une réservation — partagent une seule phrase de
+   * conséquence, les équipes en union sans doublon.
    */
   function buildSaveConfirmMessage(
     changes: LoanChanges,
@@ -732,29 +733,27 @@
     const deletionTeams = uniqueTeamNames(
       deletions.flatMap((deletion) => deletion.affectedTeams),
     );
+    const reductionTeams = uniqueTeamNames(
+      changes.reductions.map((reduction) => reduction.teamName),
+    );
+    const baisseTeams = uniqueTeamNames([...deletionTeams, ...reductionTeams]);
+    const baisseConsequence =
+      baisseTeams.length === 0
+        ? ""
+        : baisseTeams.length === 1
+          ? `La réservation de l'équipe ${baisseTeams[0]} sera modifiée en conséquence.`
+          : `Les réservations des équipes ${joinTeamNames(baisseTeams)} seront modifiées en conséquence.`;
+
     if (deletions.length > 0) {
       const retired =
         deletions.length === 1
           ? "L'élément dont le besoin est passé à 0 sera retiré de la liste du matériel requis pour l'événement."
           : `Les ${deletions.length} éléments dont le besoin est passé à 0 seront retirés de la liste du matériel requis pour l'événement.`;
-      const consequence =
-        deletionTeams.length === 0
-          ? ""
-          : deletionTeams.length === 1
-            ? ` La réservation de l'équipe ${deletionTeams[0]} sera modifiée en conséquence.`
-            : ` Les réservations des équipes ${joinTeamNames(deletionTeams)} seront modifiées en conséquence.`;
-      sections.push(`${retired}${consequence}`);
-    }
-
-    const reductionTeams = uniqueTeamNames(
-      changes.reductions.map((reduction) => reduction.teamName),
-    ).filter((teamName) => !deletionTeams.includes(teamName));
-    if (reductionTeams.length > 0) {
       sections.push(
-        reductionTeams.length === 1
-          ? `La réservation de l'équipe ${reductionTeams[0]} sera ajustée au nouveau besoin.`
-          : `Les réservations des équipes ${joinTeamNames(reductionTeams)} seront ajustées au nouveau besoin.`,
+        baisseConsequence ? `${retired} ${baisseConsequence}` : retired,
       );
+    } else if (baisseConsequence) {
+      sections.push(baisseConsequence);
     }
 
     if (changes.creations.length > 0) {
@@ -769,7 +768,7 @@
     }
 
     // Seuls les amendements à la hausse sont nommés ici : une baisse nette
-    // est déjà couverte par la phrase des réductions.
+    // est déjà couverte par la phrase de baisse fusionnée.
     const amendments = changes.amendments
       .filter((amendment) => amendment.after > amendment.before)
       .map((amendment) => {

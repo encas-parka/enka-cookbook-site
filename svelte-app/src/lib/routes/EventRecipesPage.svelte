@@ -1167,8 +1167,10 @@
                               {totalGuests}
                               eventId={eventId ?? undefined}
                               canEdit={canEditRecipe(recipe)}
+                              canAdjust={!!canEdit}
                               onForkRequest={openForkModal}
                               onVariantsRequest={openVariantsDrawer}
+                              onAdjustRequest={openMealAdjustDrawer}
                             />
                           {/if}
                         </div>
@@ -1243,8 +1245,10 @@
                               {totalGuests}
                               eventId={eventId ?? undefined}
                               canEdit={canEditRecipe(recipe)}
+                              canAdjust={!!canEdit}
                               onForkRequest={openForkModal}
                               onVariantsRequest={openVariantsDrawer}
+                              onAdjustRequest={openMealAdjustDrawer}
                             />
                           {/if}
                         </div>
@@ -1676,8 +1680,10 @@
                                 {totalGuests}
                                 eventId={eventId ?? undefined}
                                 canEdit={canEditRecipe(recipe)}
+                                canAdjust={!!canEdit}
                                 onForkRequest={openForkModal}
                                 onVariantsRequest={openVariantsDrawer}
+                                onAdjustRequest={openMealAdjustDrawer}
                               />
                             {/if}
                           </div>
@@ -1754,8 +1760,10 @@
                                 {totalGuests}
                                 eventId={eventId ?? undefined}
                                 canEdit={canEditRecipe(recipe)}
+                                canAdjust={!!canEdit}
                                 onForkRequest={openForkModal}
                                 onVariantsRequest={openVariantsDrawer}
+                                onAdjustRequest={openMealAdjustDrawer}
                               />
                             {/if}
                           </div>

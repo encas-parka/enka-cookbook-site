@@ -1,5 +1,8 @@
 <script lang="ts">
   import type { RecipeForDisplay } from "$lib/types/recipes.types";
+  import type { EventMeal, EventMealRecipe } from "$lib/types/events.d";
+  import { applyMealIngredientAdjustments } from "$lib/recipes/meal-adjustments";
+  import { ingredientIdentityKey } from "$lib/recipes/recipe-diff";
   import {
     extractDate,
     extractTime,
@@ -24,6 +27,8 @@
     GitBranch,
     GitFork,
     PencilLine,
+    SlidersHorizontal,
+    TriangleAlert,
     Users,
   } from "@lucide/svelte";
   import {
@@ -34,17 +39,28 @@
 
   interface Props {
     recipe: RecipeForDisplay;
-    meal?: any;
-    mealRecipe?: any;
+    meal?: EventMeal;
+    mealRecipe?: EventMealRecipe;
     totalGuests?: number;
     /** Événement d'origine : porte le contexte de retour des liens. */
     eventId?: string;
     /** Droit d'édition dérivé par l'appelant (`canEditRecipe`). */
     canEdit?: boolean;
+    /**
+     * Droit d'ajustement des ingrédients — droit d'éditeur d'event,
+     * dérivé par la page (`canEdit`), distinct du droit recette.
+     */
+    canAdjust?: boolean;
     /** Ouvre le flux de version d'event pour une recette non éditable. */
     onForkRequest?: (recipe: RecipeForDisplay) => void;
     /** Ouvre le drawer des variantes de la recette. */
     onVariantsRequest?: (recipe: RecipeForDisplay) => void;
+    /** Ouvre le drawer d'ajustement des ingrédients de l'occurrence. */
+    onAdjustRequest?: (
+      recipe: RecipeForDisplay,
+      meal: EventMeal,
+      mealRecipe: EventMealRecipe,
+    ) => void;
   }
 
   let {
@@ -54,8 +70,10 @@
     totalGuests = 0,
     eventId = undefined,
     canEdit = false,
+    canAdjust = false,
     onForkRequest = undefined,
     onVariantsRequest = undefined,
+    onAdjustRequest = undefined,
   }: Props = $props();
 
   const recipeHrefValue = $derived(recipeHref(recipe.id, eventId));
@@ -94,8 +112,41 @@
   });
 
   // Nombre de couverts pour cette recette dans l'événement
+  // (`recipe.plate` peut être null côté PocketBase : repli à 1 couvert).
   const recipePlates = $derived.by(() => {
-    return mealRecipe?.plates || recipe.plate;
+    return mealRecipe?.plates || recipe.plate || 1;
+  });
+
+  // Lignes effectives pour ce repas : la carte consomme la projection du
+  // domaine pur (remplaçantes en place, écartées absentes, orphelins
+  // inertes). Seuls les ajustements actifs — ceux dont la ligne source
+  // existe encore — comptent pour le badge et le bandeau.
+  const adjustments = $derived(mealRecipe?.adjustments ?? []);
+  const sourceRefs = $derived(
+    new Set(
+      recipe.ingredients.flatMap((line) => {
+        const key = line.ref?.trim();
+        return key ? [key] : [];
+      }),
+    ),
+  );
+  const activeAdjustmentCount = $derived(
+    adjustments.filter((a) => sourceRefs.has(a.ref?.trim())).length,
+  );
+  const effectiveIngredients = $derived(
+    applyMealIngredientAdjustments(recipe.ingredients, adjustments).effective,
+  );
+  const highlightedKeys = $derived.by(() => {
+    const keys = new Set<string>();
+    for (const adjustment of adjustments) {
+      if (
+        adjustment.mode === "substituted" &&
+        sourceRefs.has(adjustment.ref?.trim())
+      ) {
+        keys.add(ingredientIdentityKey(adjustment.replacement));
+      }
+    }
+    return keys;
   });
 
   // Formatteur pour les couverts
@@ -235,14 +286,29 @@
       {/if}
     </div>
 
+    {#if activeAdjustmentCount > 0}
+      <div
+        class="alert alert-soft mb-4 print:bg-transparent print:shadow-none print:outline-1 print:outline-current print:outline-solid"
+        role="note"
+        data-role="adjustments-banner"
+      >
+        <TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+        <span>
+          Ingrédients ajustés pour cet événement — certaines indications de la
+          préparation peuvent être à adapter.
+        </span>
+      </div>
+    {/if}
+
     <!-- Grille principale : Ingrédients + Préparation -->
     <div class=" gap-6 md:flex print:flex">
       <!-- Colonne gauche : Ingrédients -->
       <div class="w-full space-y-4 md:w-1/3 print:w-2/6">
         <RecipeIngredientsList
-          ingredients={recipe.ingredients}
+          ingredients={effectiveIngredients}
           servings={recipePlates}
           defaultServings={recipe.plate ?? 1}
+          {highlightedKeys}
         />
       </div>
 
@@ -298,6 +364,25 @@
     {/if}
 
     <div class="ms-auto flex flex-wrap items-center gap-1">
+      {#if canAdjust && onAdjustRequest && meal && mealRecipe}
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm gap-1"
+          data-role="adjust-button"
+          data-adjust-count={activeAdjustmentCount}
+          onclick={() => onAdjustRequest?.(recipe, meal, mealRecipe)}
+          aria-label="Ajuster les ingrédients"
+        >
+          <SlidersHorizontal class="size-4 shrink-0" aria-hidden="true" />
+          <span class="hidden sm:inline">Ajuster les ingrédients</span>
+          {#if activeAdjustmentCount > 0}
+            <span class="badge badge-primary badge-sm" data-count="adjustments">
+              {activeAdjustmentCount}
+            </span>
+          {/if}
+        </button>
+      {/if}
+
       <a
         class="btn btn-ghost btn-sm btn-square"
         href={recipeHrefValue}

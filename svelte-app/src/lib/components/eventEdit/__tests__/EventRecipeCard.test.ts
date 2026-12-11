@@ -46,7 +46,10 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import EventRecipeCard from "../EventRecipeCard.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
-import type { RecipeForDisplay } from "$lib/types/recipes.types";
+import type {
+  RecipeForDisplay,
+  RecipeIngredient,
+} from "$lib/types/recipes.types";
 import type { EventMeal } from "$lib/types/events";
 import { makeRecipeIndexEntry } from "$lib/stores/__tests__/harness/fixtures";
 import {
@@ -83,6 +86,22 @@ function makeMeal(overrides: Partial<EventMeal> = {}): EventMeal {
     ...overrides,
   };
 }
+
+function ingLine(ref: string, name: string): RecipeIngredient {
+  return {
+    ref,
+    name,
+    originalQuantity: 50,
+    originalUnit: "gr.",
+    normalizedQuantity: 50,
+    normalizedUnit: "gr.",
+    comment: "",
+    allergens: [],
+    type: "autres",
+  };
+}
+
+const MARGARINE = ingLine("margarine", "Margarine");
 
 function mountCard(props: Record<string, unknown> = {}) {
   return mountSvelte(EventRecipeCard, {
@@ -317,5 +336,155 @@ describe("EventRecipeCard", () => {
     const target = mountCard();
 
     expect(target.querySelector('[data-role="variants-button"]')).toBeNull();
+  });
+
+  it("lignes effectives : remplaçante surlignée en place, écartée absente, bandeau visible", () => {
+    const target = mountCard({
+      recipe: makeRecipe({
+        ingredients: [ingLine("beurre", "Beurre"), ingLine("farine", "Farine")],
+      }),
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+        adjustments: [
+          { ref: "beurre", mode: "substituted", replacement: MARGARINE },
+          { ref: "farine", mode: "omitted" },
+        ],
+      },
+    });
+
+    expect(target.textContent).toContain("Margarine");
+    expect(target.textContent).not.toContain("Farine");
+
+    const highlighted = target.querySelector('[data-highlighted="true"]');
+    expect(highlighted?.textContent).toContain("Margarine");
+
+    expect(
+      target.querySelector('[data-role="adjustments-banner"]'),
+    ).not.toBeNull();
+  });
+
+  it("sans ajustement : lignes sources telles quelles, aucun bandeau", () => {
+    const target = mountCard({
+      recipe: makeRecipe({ ingredients: [ingLine("beurre", "Beurre")] }),
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+      },
+    });
+
+    expect(target.textContent).toContain("Beurre");
+    expect(target.querySelector('[data-highlighted="true"]')).toBeNull();
+    expect(target.querySelector('[data-role="adjustments-banner"]')).toBeNull();
+  });
+
+  it("orphelin seul : ajustement inerte, aucun bandeau", () => {
+    const target = mountCard({
+      recipe: makeRecipe({ ingredients: [ingLine("beurre", "Beurre")] }),
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+        adjustments: [{ ref: "sucre", mode: "omitted" }],
+      },
+    });
+
+    expect(target.textContent).toContain("Beurre");
+    expect(target.querySelector('[data-role="adjustments-banner"]')).toBeNull();
+  });
+
+  it("bouton ajuster : badge des ajustements actifs exact, clic remonte l'occurrence", () => {
+    const onAdjustRequest = vi.fn();
+    const meal = makeMeal();
+    const mealRecipe = {
+      recipeUuid: "recipe0000000001",
+      plates: 80,
+      typeR: "plat",
+      adjustments: [
+        { ref: "beurre", mode: "substituted", replacement: MARGARINE },
+        { ref: "farine", mode: "omitted" },
+        { ref: "sucre", mode: "omitted" },
+      ],
+    };
+    const target = mountCard({
+      recipe: makeRecipe({
+        ingredients: [ingLine("beurre", "Beurre"), ingLine("farine", "Farine")],
+      }),
+      meal,
+      mealRecipe,
+      canAdjust: true,
+      onAdjustRequest,
+    });
+
+    const button = target.querySelector<HTMLButtonElement>(
+      '[data-role="adjust-button"]',
+    );
+    expect(button).not.toBeNull();
+    // 2 ajustements actifs (substitution + omission), l'orphelin exclu.
+    expect(button?.dataset.adjustCount).toBe("2");
+    expect(footer(target)?.contains(button as Node)).toBe(true);
+
+    button?.click();
+    flushSync();
+
+    expect(onAdjustRequest).toHaveBeenCalledTimes(1);
+    const [recipeArg, mealArg, mealRecipeArg] = onAdjustRequest.mock
+      .calls[0] as [unknown, unknown, unknown];
+    expect(recipeArg).toEqual(
+      expect.objectContaining({ id: "recipe0000000001" }),
+    );
+    expect(mealArg).toBe(meal);
+    expect(mealRecipeArg).toBe(mealRecipe);
+  });
+
+  it("éditeur d'event sans ajustement : bouton présent, aucun badge", () => {
+    const target = mountCard({
+      recipe: makeRecipe({ ingredients: [ingLine("beurre", "Beurre")] }),
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+      },
+      canAdjust: true,
+      onAdjustRequest: vi.fn(),
+    });
+
+    const button = target.querySelector('[data-role="adjust-button"]');
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute("data-adjust-count")).toBe("0");
+    expect(target.querySelector('[data-count="adjustments"]')).toBeNull();
+  });
+
+  it("sans droit d'ajustement : aucun bouton, lignes effectives et bandeau restent", () => {
+    const target = mountCard({
+      recipe: makeRecipe({
+        ingredients: [ingLine("beurre", "Beurre"), ingLine("farine", "Farine")],
+      }),
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+        adjustments: [
+          { ref: "beurre", mode: "substituted", replacement: MARGARINE },
+          { ref: "farine", mode: "omitted" },
+        ],
+      },
+      canAdjust: false,
+      onAdjustRequest: vi.fn(),
+    });
+
+    expect(target.querySelector('[data-role="adjust-button"]')).toBeNull();
+    expect(target.textContent).toContain("Margarine");
+    expect(target.textContent).not.toContain("Farine");
+    expect(
+      target.querySelector('[data-role="adjustments-banner"]'),
+    ).not.toBeNull();
   });
 });

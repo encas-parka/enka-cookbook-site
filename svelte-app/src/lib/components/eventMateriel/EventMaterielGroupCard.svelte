@@ -105,24 +105,6 @@
 
             <!-- Quantity -->
             <span class="badge badge-ghost">x{header.quantity || 0}</span>
-
-            <!-- {#if canEdit}
-              <button
-                class="btn-squarre btn btn-ghost btn-sm"
-                onclick={handleEditHeader}
-                title="Editer"
-              >
-                <Pencil class="size-3" />
-              </button>
-            {/if} -->
-            <!-- Type badge -->
-            <!-- <span
-              class="badge hidden sm:flex {getMaterielTypeBadgeClass(
-                header.type,
-              )} badge-soft badge-sm gap-1 py-0"
-            >
-              {getMaterielTypeConfig(header.type).label}
-            </span> -->
           </button>
           <!-- Allocations (always visible) -->
           {#if group.allocations.length > 0}

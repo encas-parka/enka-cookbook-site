@@ -129,7 +129,7 @@ describe("EventMaterielGroupCard — affichage du groupe", () => {
 describe("EventMaterielGroupCard — actions remontées", () => {
   afterEach(() => cleanupSvelte());
 
-  it("cliquer une allocation édite l'allocation, le crayon édite le besoin", () => {
+  it("cliquer une allocation édite l'allocation, cliquer le titre édite le besoin", () => {
     const group = makeGroup();
     const { target, onEditItem } = mountGroupCard(group);
 
@@ -144,9 +144,10 @@ describe("EventMaterielGroupCard — actions remontées", () => {
     expect(onEditItem).toHaveBeenCalledWith(group.header);
   });
 
-  it("canEdit=false : ni crayon de besoin ni crayon d'allocation", () => {
+  it("canEdit=false : pas de crayon d'allocation", () => {
     const { target } = mountGroupCard(makeGroup(), { canEdit: false });
-    expect(target.querySelector('button[title="Editer"]')).toBeNull();
+    // Le bouton-titre du besoin est toujours rendu (son clic est couvert
+    // par le test précédent) ; seul le crayon d'allocation est gardé.
     // Le crayon d'allocation est rendu seulement si canEdit && onEditItem —
     // les autres icônes d'info (MapPin…) restent
     expect(

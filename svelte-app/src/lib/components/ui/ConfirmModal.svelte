@@ -53,7 +53,12 @@
   );
 </script>
 
-<ModalContainer {isOpen} onClose={onCancel}>
+<ModalContainer
+  {isOpen}
+  onClose={onCancel}
+  fullscreenOnMobile={false}
+  maxWidth="sm"
+>
   <ModalHeader {title} onClose={onCancel} />
 
   <ModalContent>

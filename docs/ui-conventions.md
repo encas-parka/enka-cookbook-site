@@ -787,6 +787,13 @@ utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
     explicite `border-{tone}/20`, `whitespace-nowrap`, icône `me-2`, et `grow`
     dans une rangée `flex` — les badges d'une même rangée partagent la largeur
     (`EventStats`).
+13. **Dialogue bref jamais plein écran sur mobile** : une confirmation, une
+    alerte ou une décision binaire sans saisie reste un dialogue centré
+    (`fullscreenOnMobile={false}` et `maxWidth="sm"` sur
+    [`ModalContainer`](../svelte-app/src/lib/components/ui/modal/ModalContainer.svelte),
+    cas de [`ConfirmModal`](../svelte-app/src/lib/components/ui/ConfirmModal.svelte)).
+    Seul le travail de page — formulaire long, liste dense — est plein écran
+    sur mobile, via le défaut de `ModalContainer`.
 
 ### Table de décision
 

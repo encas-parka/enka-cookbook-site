@@ -537,6 +537,34 @@ aucune configuration des logs) — périmètre de mesure, pas une règle univers
 | `mailings.pb.js`                           | `mailings`, after update (modèle)               | Campagnes superuser : envoi par lots sur `sending` + `dispatched = false`, garde d'idempotence, trace et rejeu ; inactif sans `ENKA_MAILINGS_ENABLED=1`, transport fictif avec `ENKA_MAILINGS_DRY_RUN=1` |
 | `tombstones.pb.js`                         | collections syncées, after delete               | Écrit la tombstone `deletions`                                                                                                                                                                        |
 | `password-reset-marker.pb.js`              | users, onRecordConfirmPasswordResetRequest      | Repasse `passwordResetRequired` à faux avant la sauvegarde du nouveau mot de passe                                                                                                                     |
+| `materiel-loan-trace.pb.js`                | materiel_loan, onRecordUpdateRequest            | Journal `modifications` append-only (fusion par `entryId` sur le stocké frais, acteur forcé depuis la session) + tampon de clôture `completedAt`/`completedBy*` — voir § Collection `materiel_loan` — traçabilité des acteurs |
+| `event-loan-reduce.pb.js`                  | POST `/api/enka/event-loan-reduce`              | Baisse seule (jamais de hausse) des items d'un prêt d'une autre équipe par un participant de l'événement lié — voir § Route event-loan-reduce ci-dessous                                                |
+
+### Route `event-loan-reduce` — baisse seule inter-teams
+
+`POST /api/enka/event-loan-reduce` (auth requise), body borné
+`{eventId, loanId, items: [{materielId, quantity}]}` où `quantity` est la
+quantité **cible** (≥ 0). Décision pure dans `lib/event-loan-reduce.js`
+(testée côté app comme les autres libs de hooks) ; le handler relit event et
+prêt frais, puis écrit dans **une transaction** (`runInTransaction` — le
+prêt est relu juste avant l'écriture, tout est commit ou rien). Garde-fous,
+dans l'ordre : participant de l'événement au sens exact de la règle
+d'écriture `event_materiel` (membre d'une team liée, `guestUsers`, créateur —
+403 sinon) ; `loan.eventId === eventId` (400 sinon) ; phase éditable côté
+serveur (réplique minimale de `canEditItems` : `asked`, ou `accepted` à
+venir / au jour de début non échu / sans début non échu — terminal ou
+démarré : refus) ; décroissance stricte (quantité entière ≥ 0, materiel
+présent dans le prêt, hausse refusée en 400 ; égalité = rejeu no-op accepté,
+aucune écriture).
+
+Effets atomiques : `materiels` du prêt mis à jour (item retiré à 0,
+**statut inchangé même si la liste est vidée**), entrée `modifications`
+`event_reduced` appendée via la fusion du hook de traçabilité (acteur
+reconstruit depuis la session — le save interne ne déclenche pas le hook de
+requête, et sa fusion par `entryId` dédoublonnerait de toute façon),
+projections `event_materiel` alignées (allocation supprimée à 0 ou quantité
+cible, header auto-créé supprimé s'il ne reste aucun apport, détaché sinon,
+header manuel conservé). Réponse `200 {ok, loanId, items}`.
 
 ### Gate des topics SSE custom
 

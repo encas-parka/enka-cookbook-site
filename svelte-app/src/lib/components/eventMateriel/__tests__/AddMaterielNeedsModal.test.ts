@@ -8,8 +8,9 @@
  *
  * Seam : vraie modale + vrais EventMaterielStore/MaterielStore + stub-pb.
  * Les contrats épinglés sont les écritures : création to_find, prêt accepted
- * avec sa projection, confirmation avant toute réduction, annulation d'un prêt
- * vidé, et garde du header qui porte des allocations.
+ * avec sa projection, confirmation avant toute réduction, cascade du 0
+ * (suppression du besoin, prêt vidé conservé, réservations étrangères
+ * réduites par la route), et plancher des seuls prêts figés.
  */
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
@@ -192,6 +193,7 @@ function saveConfirmDialog(target: HTMLElement): HTMLElement {
     target.querySelectorAll<HTMLElement>('[role="dialog"]'),
   ).find(
     (el) =>
+      el.textContent?.includes("Besoins supprimés") ||
       el.textContent?.includes("Nouvelles réservations") ||
       el.textContent?.includes("Modifications de réservations existantes"),
   );
@@ -374,7 +376,8 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
     expect(toastStub.success).not.toHaveBeenCalled();
   });
 
-  it("un prêt vidé est annulé après confirmation", async () => {
+  it("un prêt vidé est conservé (pas d'annulation) après confirmation", async () => {
+    const cancelSpy = vi.spyOn(materielStore, "cancelLoan");
     const loan = makeLoanRecord({
       eventId: TEST_EVENT_ID,
       eventName: "T12 Harness Event",
@@ -404,20 +407,27 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
     flushSync();
 
     const dialog = confirmDialog(target);
-    expect(dialog.textContent).toContain("Prêt annulé chez Team One");
+    expect(dialog.textContent).toContain(
+      "Prêt vidé chez Team One : restera visible et modifiable dans son dossier",
+    );
     getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
     await waitForCondition(
-      () => materielStore.getLoanById(loan.id)?.status === "canceled",
-      "le prêt vidé est annulé",
+      () => materielStore.getLoanById(loan.id)?.materielItems.length === 0,
+      "le prêt vidé est amendé à liste vide",
       100,
       flushSync,
     );
+    const server = (await pb
+      .collection("materiel_loan")
+      .getOne(loan.id)) as unknown as Record<string, unknown>;
+    expect(serverLoanItems(server)).toEqual([]);
+    expect(server.status).toBe("accepted");
+    expect(cancelSpy).not.toHaveBeenCalled();
   });
 
-  it("un header qui porte des allocations n'est jamais supprimé à besoin 0", async () => {
-    const deleteSpy = vi.spyOn(eventMaterielStore, "deleteItem");
+  it("0 avec apports manuels seuls : hint, confirmation, suppression réelle", async () => {
     await seedAndInit({
       items: [
         makeEventMaterielRecord({
@@ -438,15 +448,29 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
     const { target } = mountModal();
 
     setInputValue(needInput(target, MATERIEL_NAME), "0");
+    // Les apports manuels ne planchent plus : le 0 est atteignable et hinté.
+    expect(
+      rowFor(target, MATERIEL_NAME).textContent!.replace(/\s+/g, " "),
+    ).toContain(
+      "0 supprime ce besoin et ses apports (Ok ×2) à l'enregistrement.",
+    );
     getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = confirmDialog(target);
+    expect(dialog.textContent).toContain("Supprimer des besoins ?");
+    expect(dialog.textContent).toContain(`${MATERIEL_NAME} : ×5 → 0`);
+    expect(dialog.textContent).toContain("apports manuels supprimés (Ok ×2)");
+    getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
-    await waitForTick(5);
-    expect(deleteSpy).not.toHaveBeenCalled();
-    expect(eventMaterielStore.headers).toHaveLength(1);
-    expect(eventMaterielStore.headers[0].id).toBe(TEST_EM_HEADER_ID);
-    // Le besoin est plancher aux apports déjà enregistrés (2), jamais vidé.
-    expect(eventMaterielStore.headers[0].quantity).toBe(2);
+    await waitForCondition(
+      () => eventMaterielStore.headers.length === 0,
+      "le header et son apport manuel sont supprimés",
+      100,
+      flushSync,
+    );
+    expect(await pb.collection("event_materiel").getFullList()).toHaveLength(0);
   });
 });
 
@@ -689,6 +713,8 @@ describe("AddMaterielNeedsModal — prêts annulés, confirmation et responsable
     expect(rowFor(target, MATERIEL_NAME).textContent).toContain(
       "Responsable : Ancien responsable",
     );
+    // La réservation est plafonnée au besoin courant : on l'ouvre d'abord.
+    setInputValue(needInput(target, MATERIEL_NAME), "5");
     setInputValue(reserveInput(rowFor(target, MATERIEL_NAME)), "3");
     getByText(target, "button", "Enregistrer").click();
     flushSync();
@@ -888,9 +914,14 @@ describe("AddMaterielNeedsModal — apports, hints et Échap", () => {
     expect(
       row.querySelector('input[aria-label="Réserver chez Team Étrangère"]'),
     ).toBeNull();
-    // Plancher = somme de tous les apports (2 + 1 + 3 + 2 = 8), hint arbitré.
-    expect(row.textContent!.replace(/\s+/g, " ")).toContain(
-      "Minimum 8 : retirez d'abord les apports depuis la liste pour supprimer ce besoin.",
+    // Mon prêt est éditable : aucun plancher ne subsiste (les apports
+    // manuels et étrangers ne planchent plus, la route tranche à l'envoi).
+    expect(row.textContent).not.toContain("Minimum");
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    expect(
+      rowFor(target, MATERIEL_NAME).textContent!.replace(/\s+/g, " "),
+    ).toContain(
+      "0 supprime ce besoin et ses apports (Ok ×7 · À vérifier ×1) à l'enregistrement.",
     );
   });
 
@@ -956,5 +987,330 @@ describe("AddMaterielNeedsModal — apports, hints et Échap", () => {
 
     pressEscape();
     await expectModalClosed(target);
+  });
+});
+
+describe("AddMaterielNeedsModal — cascade du 0", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  const FOREIGN_LOAN_ID = "foreignloan00001";
+
+  function foreignAllocation() {
+    return makeEventMaterielRecord({
+      id: TEST_EM_ALLOC_ID,
+      name: MATERIEL_NAME,
+      quantity: 3,
+      type: "cooking",
+      groupId: TEST_EM_HEADER_ID,
+      status: "confirmed",
+      loanId: FOREIGN_LOAN_ID,
+      sourceMaterielId: TEST_MATERIEL_ID,
+      fromTeamName: "Team Étrangère",
+      who: "ghald",
+    });
+  }
+
+  it("0 + mon prêt modifiable : prêt vidé conservé, header supprimé, jamais cancelLoan", async () => {
+    const cancelSpy = vi.spyOn(materielStore, "cancelLoan");
+    const loan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      eventName: "T12 Harness Event",
+      borrowerUser: USER_ID,
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({
+      loans: [loan],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 5,
+          type: "cooking",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_ALLOC_ID,
+          name: MATERIEL_NAME,
+          quantity: 2,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "confirmed",
+          loanId: TEST_LOAN_ID,
+          sourceMaterielId: TEST_MATERIEL_ID,
+          fromTeamName: "Team One",
+          who: "test-user",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = confirmDialog(target);
+    expect(dialog.textContent).toContain(`${MATERIEL_NAME} : ×5 → 0`);
+    expect(dialog.textContent).toContain(
+      "vos réservations ramenées à 0 chez Team One (prêt vidé : restera visible et modifiable dans son dossier)",
+    );
+    getByText(dialog, "button", "Confirmer").click();
+    await expectModalClosed(target);
+
+    await waitForCondition(
+      () => eventMaterielStore.headers.length === 0,
+      "le header est supprimé après vidage du prêt",
+      100,
+      flushSync,
+    );
+    const server = (await pb
+      .collection("materiel_loan")
+      .getOne(loan.id)) as unknown as Record<string, unknown>;
+    expect(serverLoanItems(server)).toEqual([]);
+    expect(server.status).toBe("accepted");
+    expect(cancelSpy).not.toHaveBeenCalled();
+  });
+
+  it("0 + mon prêt figé : plancher à la baseline, hint nommant la team", async () => {
+    const loan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      eventName: "T12 Harness Event",
+      status: "accepted",
+      startDate: "2026-12-01",
+      endDate: "2026-12-20",
+      borrowerUser: USER_ID,
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({
+      loans: [loan],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 5,
+          type: "cooking",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_ALLOC_ID,
+          name: MATERIEL_NAME,
+          quantity: 2,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "confirmed",
+          loanId: TEST_LOAN_ID,
+          sourceMaterielId: TEST_MATERIEL_ID,
+          fromTeamName: "Team One",
+          who: "test-user",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    expect(needInput(target, MATERIEL_NAME).value).toBe("2");
+    expect(
+      rowFor(target, MATERIEL_NAME).textContent!.replace(/\s+/g, " "),
+    ).toContain(
+      "Minimum 2 : réservation Team One déjà figée — modifiable depuis le prêt.",
+    );
+  });
+
+  it("0 + prêt étranger : route appelée (groupée) avant la suppression du header", async () => {
+    await seedAndInit({
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 5,
+          type: "cooking",
+        }),
+        foreignAllocation(),
+      ],
+    });
+    const order: string[] = [];
+    const fake = currentFakePb();
+    vi.spyOn(fake, "send").mockImplementation((async (
+      path: string,
+      options?: { body?: { loanId?: string } },
+    ) => {
+      order.push("route");
+      expect(path).toBe("/api/enka/event-loan-reduce");
+      expect(options?.body).toEqual({
+        eventId: TEST_EVENT_ID,
+        loanId: FOREIGN_LOAN_ID,
+        items: [{ materielId: TEST_MATERIEL_ID, quantity: 0 }],
+      });
+      // Effet serveur simulé : la route supprime l'allocation étrangère
+      // (delete + événement realtime, comme le vrai serveur après commit).
+      const records = fake.records("event_materiel");
+      const index = records.findIndex((r) => r.id === TEST_EM_ALLOC_ID);
+      if (index >= 0) {
+        const [removed] = records.splice(index, 1);
+        fake.emit("event_materiel", "delete", { ...removed });
+      }
+      return { ok: true, loanId: options?.body?.loanId, items: [] };
+    }) as never);
+    const originalDelete =
+      eventMaterielStore.deleteItemAndRemoveFromLoan.bind(eventMaterielStore);
+    vi.spyOn(
+      eventMaterielStore,
+      "deleteItemAndRemoveFromLoan",
+    ).mockImplementation((async (itemId: string) => {
+      order.push("delete");
+      return originalDelete(itemId);
+    }) as never);
+
+    const { target } = mountModal();
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = confirmDialog(target);
+    expect(dialog.textContent).toContain("Supprimer des besoins ?");
+    expect(dialog.textContent).toContain(
+      "réservations étrangères réduites à 0 par la route : Team Étrangère",
+    );
+    getByText(dialog, "button", "Confirmer").click();
+    await expectModalClosed(target);
+
+    await waitForCondition(
+      () => eventMaterielStore.headers.length === 0,
+      "le header est supprimé après la réduction étrangère",
+      100,
+      flushSync,
+    );
+    expect(order).toEqual(["route", "delete"]);
+    expect(await pb.collection("event_materiel").getFullList()).toHaveLength(0);
+  });
+
+  it("échec de la route : header et apports intacts, erreur serveur remontée, modale ouverte", async () => {
+    await seedAndInit({
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 5,
+          type: "cooking",
+        }),
+        foreignAllocation(),
+        makeEventMaterielRecord({
+          id: TEST_EM_ALLOC2_ID,
+          name: MATERIEL_NAME,
+          quantity: 1,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "confirmed",
+          who: "Jean",
+        }),
+      ],
+    });
+    vi.spyOn(currentFakePb(), "send").mockRejectedValue(
+      Object.assign(new Error("boom"), {
+        status: 400,
+        response: { message: "Réduction refusée par le serveur (sonde)" },
+      }),
+    );
+
+    const { target } = mountModal();
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+    getByText(confirmDialog(target), "button", "Confirmer").click();
+
+    await waitForCondition(
+      () =>
+        toastStub.error.mock.calls.some(
+          (call) => call[0] === "Réduction refusée par le serveur (sonde)",
+        ),
+      "le message serveur de la route est remonté",
+      100,
+      flushSync,
+    );
+    expect(modalDialog(target)?.textContent).toContain("Ajouter du matériel");
+    const serverItems = (await pb
+      .collection("event_materiel")
+      .getFullList()) as unknown as Array<Record<string, unknown>>;
+    expect(serverItems).toHaveLength(3);
+    expect(serverItems.find((i) => i.id === TEST_EM_HEADER_ID)?.quantity).toBe(
+      5,
+    );
+  });
+
+  it("baisse partielle sous un apport étranger : aucun appel route", async () => {
+    await seedAndInit({
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 10,
+          type: "cooking",
+        }),
+        foreignAllocation(),
+      ],
+    });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "2");
+    getByText(target, "button", "Enregistrer").click();
+    await expectModalClosed(target);
+
+    expect(
+      currentFakePb().sendCalls.filter(
+        (call) => call.path === "/api/enka/event-loan-reduce",
+      ),
+    ).toHaveLength(0);
+    const serverItems = (await pb
+      .collection("event_materiel")
+      .getFullList()) as unknown as Array<Record<string, unknown>>;
+    expect(serverItems.find((i) => i.id === TEST_EM_HEADER_ID)?.quantity).toBe(
+      2,
+    );
+    expect(serverItems.find((i) => i.id === TEST_EM_ALLOC_ID)?.quantity).toBe(
+      3,
+    );
+  });
+
+  it("clamp : la réservation ne dépasse jamais le besoin courant", async () => {
+    const loan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      status: "accepted",
+      startDate: "2026-12-19",
+      endDate: "2026-12-20",
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 3,
+        },
+      ],
+    });
+    await seedAndInit({
+      quantity: 8,
+      loans: [loan],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 3,
+          type: "cooking",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "1");
+    setInputValue(reserveInput(rowFor(target, MATERIEL_NAME)), "3");
+    expect(reserveInput(rowFor(target, MATERIEL_NAME)).value).toBe("1");
   });
 });

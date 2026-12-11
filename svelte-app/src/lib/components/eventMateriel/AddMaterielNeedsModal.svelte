@@ -16,7 +16,9 @@
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { reduceEventLoan } from "$lib/services/pb-event-loan";
   import { reportActionError } from "$lib/utils/report-action-error";
+  import { responseMessageOf } from "$lib/utils/sync-error-messages";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import {
@@ -216,15 +218,31 @@
   );
   const allLines = $derived([...customLines, ...catalogLines]);
 
-  /** Une ligne dont le header porte des allocations ne peut pas être vidée. */
-  const minQuantities = $derived.by(() => {
-    const map: Record<string, number> = {};
+  /**
+   * Plancher d'une ligne : seules les réservations de MES prêts non éditables
+   * (figés) bloquent encore le vidage. Les apports manuels partent avec la
+   * suppression du header, les réservations étrangères sont réduites par la
+   * route serveur au moment de l'enregistrement — aucun des deux ne planche
+   * plus le besoin.
+   */
+  const blockedQuantities = $derived.by(() => {
+    const map: Record<string, { quantity: number; teams: string[] }> = {};
     for (const line of allLines) {
       if (!line.headerId) continue;
-      const allocated = eventMaterielStore
-        .getAllocationsForHeader(line.headerId)
-        .reduce((sum, item) => sum + (item.quantity || 0), 0);
-      if (allocated > 0) map[line.id] = allocated;
+      let quantity = 0;
+      const teams: string[] = [];
+      for (const source of line.sources) {
+        if (
+          !source.existingLoanId ||
+          source.loanEditable ||
+          source.reservedBaseline <= 0
+        ) {
+          continue;
+        }
+        quantity += source.reservedBaseline;
+        if (!teams.includes(source.teamName)) teams.push(source.teamName);
+      }
+      if (quantity > 0) map[line.id] = { quantity, teams };
     }
     return map;
   });
@@ -323,7 +341,7 @@
     for (const line of catalogLines) {
       nextQuantities[line.id] = Math.max(
         line.besoinInitial,
-        minQuantities[line.id] ?? 0,
+        blockedQuantities[line.id]?.quantity ?? 0,
       );
       for (const source of line.sources) {
         nextReservations[
@@ -384,7 +402,7 @@
 
   function setNeed(line: MaterielNeedLine, value: number) {
     if (!Number.isFinite(value)) return;
-    const floor = minQuantities[line.id] ?? 0;
+    const floor = blockedQuantities[line.id]?.quantity ?? 0;
     const next = Math.max(floor, Math.floor(value));
     const previous = quantities[line.id] ?? line.besoinInitial;
     quantities = { ...quantities, [line.id]: next };
@@ -429,13 +447,16 @@
   function setReservationQuantity(sourceKey: string, value: number) {
     const found = sourceIndex.get(sourceKey);
     if (!found || !found.source.loanEditable || !Number.isFinite(value)) return;
+    // Plafonnée au besoin courant : après un passage du besoin à 0, aucune
+    // réservation ne peut être rechargée au-delà de la ligne.
+    const need = quantities[found.line.id] ?? 0;
     reservations = {
       ...reservations,
       [sourceKey]: {
         checked: true,
         quantity: Math.max(
           0,
-          Math.min(Math.floor(value), found.source.dispoRelative),
+          Math.min(Math.floor(value), found.source.dispoRelative, need),
         ),
       },
     };
@@ -518,8 +539,12 @@
           checked: source.reservedBaseline > 0,
           quantity: source.reservedBaseline,
         };
+        const needQuantity = quantities[line.id] ?? line.besoinInitial;
         const quantity = state.checked
-          ? Math.max(0, Math.min(state.quantity, source.dispoRelative))
+          ? Math.max(
+              0,
+              Math.min(state.quantity, source.dispoRelative, needQuantity),
+            )
           : 0;
         let group = groups.get(source.teamId);
         if (!group) {
@@ -592,7 +617,7 @@
   interface LoanChanges {
     creations: { group: TeamGroup; items: MaterielLoanItem[] }[];
     reductions: ReturnType<typeof reductionsOf>;
-    canceledTeams: string[];
+    emptiedTeams: string[];
     amendments: { group: TeamGroup; before: number; after: number }[];
   }
 
@@ -600,7 +625,7 @@
     const reductions = reductionsOf(groups);
     const creations: LoanChanges["creations"] = [];
     const amendments: LoanChanges["amendments"] = [];
-    const canceledTeams: string[] = [];
+    const emptiedTeams: string[] = [];
     for (const group of groups.values()) {
       if (!group.loan) {
         const items = mergedLoanItems(group);
@@ -610,7 +635,8 @@
       if (!getLoanEditPolicy(group.loan).canEditItems) continue;
       const items = mergedLoanItems(group);
       if (items.length === 0) {
-        canceledTeams.push(group.teamName);
+        // Prêt vidé mais conservé : statut inchangé, modifiable dans son dossier.
+        emptiedTeams.push(group.teamName);
       } else if (!sameItems(items, group.loan.materielItems)) {
         amendments.push({
           group,
@@ -622,11 +648,119 @@
         });
       }
     }
-    return { creations, reductions, canceledTeams, amendments };
+    return { creations, reductions, emptiedTeams, amendments };
   }
 
-  function buildSaveConfirmMessage(changes: LoanChanges): string {
+  interface NeedDeletion {
+    line: MaterielNeedLine;
+    before: number;
+    manualConfirmed: number;
+    manualToCheck: number;
+    myReservations: { teamName: string; loanEmptied: boolean }[];
+    foreignTeams: string[];
+  }
+
+  /**
+   * Lignes ramenées à 0 avec un header existant : ce que la cascade du 0 va
+   * emporter (apports manuels avec le header, mes réservations à 0 — prêt
+   * vidé conservé quand il se vide —, réservations étrangères réduites à 0
+   * par la route serveur).
+   */
+  function deletionsOf(groups: Map<string, TeamGroup>): NeedDeletion[] {
+    const myLoanIds = new Set(
+      [...selectionParTeam.values()].filter((id) => id !== null),
+    );
+    const deletions: NeedDeletion[] = [];
+    for (const line of allLines) {
+      if (
+        !line.headerId ||
+        (quantities[line.id] ?? 0) !== 0 ||
+        line.besoinInitial <= 0
+      ) {
+        continue;
+      }
+      let manualConfirmed = 0;
+      let manualToCheck = 0;
+      const foreignTeams: string[] = [];
+      for (const allocation of eventMaterielStore.getAllocationsForHeader(
+        line.headerId,
+      )) {
+        const quantity = allocation.quantity || 0;
+        if (!allocation.loanId) {
+          const status = eventMaterielStore.resolveStatus(allocation);
+          if (status === "confirmed") manualConfirmed += quantity;
+          else if (status === "to_check") manualToCheck += quantity;
+          continue;
+        }
+        if (myLoanIds.has(allocation.loanId)) continue;
+        const teamName =
+          allocation.fromTeamName?.trim() || "Réservation externe";
+        if (!foreignTeams.includes(teamName)) foreignTeams.push(teamName);
+      }
+      const myReservations = line.sources
+        .filter(
+          (source) =>
+            source.existingLoanId &&
+            source.loanEditable &&
+            source.reservedBaseline > 0,
+        )
+        .map((source) => {
+          const group = groups.get(source.teamId);
+          return {
+            teamName: source.teamName,
+            loanEmptied: !!group?.loan && mergedLoanItems(group).length === 0,
+          };
+        });
+      deletions.push({
+        line,
+        before: line.besoinInitial,
+        manualConfirmed,
+        manualToCheck,
+        myReservations,
+        foreignTeams,
+      });
+    }
+    return deletions;
+  }
+
+  function buildSaveConfirmMessage(
+    changes: LoanChanges,
+    deletions: NeedDeletion[],
+  ): string {
     const sections: string[] = [];
+
+    if (deletions.length > 0) {
+      const lines: string[] = [];
+      for (const deletion of deletions) {
+        const parts = [`- ${deletion.line.name} : ×${deletion.before} → 0`];
+        const manualParts: string[] = [];
+        if (deletion.manualConfirmed > 0)
+          manualParts.push(`Ok ×${deletion.manualConfirmed}`);
+        if (deletion.manualToCheck > 0)
+          manualParts.push(`À vérifier ×${deletion.manualToCheck}`);
+        if (manualParts.length > 0) {
+          parts.push(
+            `  - apports manuels supprimés (${manualParts.join(" · ")})`,
+          );
+        }
+        for (const mine of deletion.myReservations) {
+          parts.push(
+            `  - vos réservations ramenées à 0 chez ${mine.teamName}${
+              mine.loanEmptied
+                ? " (prêt vidé : restera visible et modifiable dans son dossier)"
+                : ""
+            }`,
+          );
+        }
+        if (deletion.foreignTeams.length > 0) {
+          parts.push(
+            `  - réservations étrangères réduites à 0 par la route : ${deletion.foreignTeams.join(", ")}`,
+          );
+        }
+        lines.push(parts.join("\n"));
+      }
+      sections.push(`Besoins supprimés\n${lines.join("\n")}`);
+    }
     if (changes.creations.length > 0) {
       const details = changes.creations.map(({ group, items }) => {
         const lines = items.map(
@@ -654,9 +788,9 @@
         `- ${amendment.group.teamName} : ${amendment.before} → ${amendment.after} (responsable inchangé : ${responsible})`,
       );
     }
-    if (changes.canceledTeams.length > 0) {
+    if (changes.emptiedTeams.length > 0) {
       modifications.push(
-        `- Prêt annulé chez ${changes.canceledTeams.join(", ")}`,
+        `- Prêt vidé chez ${changes.emptiedTeams.join(", ")} : restera visible et modifiable dans son dossier`,
       );
     }
     if (modifications.length > 0) {
@@ -668,24 +802,6 @@
     return `${sections.join("\n\n")}\nAnnuler = aucune écriture.`;
   }
 
-  function buildConfirmMessage(
-    reductions: ReturnType<typeof reductionsOf>,
-    groups: Map<string, TeamGroup>,
-  ): string {
-    const details = reductions.map(
-      (item) =>
-        `- ${item.teamName} / ${item.materielName} : ${item.before} → ${item.after} (${item.after === 0 ? "apport retiré du besoin" : "apport ajusté"}), manque +${item.before - item.after}`,
-    );
-    const canceled = [...groups.values()]
-      .filter((group) => group.loan && mergedLoanItems(group).length === 0)
-      .map((group) => group.teamName);
-    const effects = ["apports ajustés ou retirés du besoin, manques augmentés"];
-    if (canceled.length > 0) {
-      effects.push(`prêt annulé chez ${canceled.join(", ")}`);
-    }
-    return `${details.join("\n")}\nEffets : ${effects.join(" ; ")}. Annuler conserve l'état actuel.`;
-  }
-
   async function persist(groups: Map<string, TeamGroup>) {
     loading = true;
     let created = 0;
@@ -694,6 +810,11 @@
     const loanParts: string[] = [];
 
     try {
+      // (1) Différentiel des besoins hors suppressions : les lignes à 0 sont
+      // collectées en différées, jamais supprimées tout de suite — la cascade
+      // du 0 tourne après les amendements de prêts (2-3) et une relecture
+      // fraîche de leurs apports (4).
+      const deferredDeletions: MaterielNeedLine[] = [];
       for (const line of allLines) {
         const quantity = quantities[line.id] ?? 0;
         if (quantity === line.besoinInitial) continue;
@@ -701,11 +822,9 @@
           if (quantity > 0) {
             await eventMaterielStore.updateItem(line.headerId, { quantity });
             updated++;
-          } else if ((minQuantities[line.id] ?? 0) === 0) {
-            await eventMaterielStore.deleteItem(line.headerId);
-            removed++;
+          } else {
+            deferredDeletions.push(line);
           }
-          // Un header avec allocations reste en place : le vidage est bloqué.
           continue;
         }
         if (quantity === 0) continue;
@@ -760,11 +879,90 @@
         }
         if (!getLoanEditPolicy(loan).canEditItems) continue;
         if (items.length === 0) {
-          await materielStore.cancelLoan(loan.id);
-          loanParts.push(`${group.teamName} : annulée`);
+          // (2) Prêt vidé = conservé : amendement à liste vide, statut
+          // inchangé, jamais d'annulation — le dossier reste modifiable.
+          if (loan.materielItems.length > 0) {
+            await materielStore.updateLoan(loan.id, { materiels: [] });
+            loanParts.push(`${group.teamName} : prêt vidé conservé`);
+          }
         } else if (!sameItems(items, loan.materielItems)) {
           await materielStore.updateLoan(loan.id, { materiels: items });
           loanParts.push(`${group.teamName} : modifiée`);
+        }
+      }
+
+      // (3) Réservations étrangères des lignes supprimées : un appel route
+      // groupé par prêt (items multiples), séquentiel. Un échec avorte le
+      // nettoyage — les headers différés et leurs apports manuels restent
+      // intacts, la modale reste ouverte sur le message serveur.
+      const skippedDeletions: string[] = [];
+      if (deferredDeletions.length > 0) {
+        const myLoanIds = new Set(
+          [...selectionParTeam.values()].filter((id) => id !== null),
+        );
+        const foreignByLoan = new Map<
+          string,
+          { teamName: string; items: Map<string, number> }
+        >();
+        for (const line of deferredDeletions) {
+          if (!line.headerId) continue;
+          for (const allocation of eventMaterielStore.getAllocationsForHeader(
+            line.headerId,
+          )) {
+            if (
+              !allocation.loanId ||
+              myLoanIds.has(allocation.loanId) ||
+              !allocation.sourceMaterielId
+            ) {
+              continue;
+            }
+            let entry = foreignByLoan.get(allocation.loanId);
+            if (!entry) {
+              entry = {
+                teamName:
+                  allocation.fromTeamName?.trim() || "Réservation externe",
+                items: new Map<string, number>(),
+              };
+              foreignByLoan.set(allocation.loanId, entry);
+            }
+            entry.items.set(allocation.sourceMaterielId, 0);
+          }
+        }
+        for (const [loanId, entry] of foreignByLoan) {
+          await reduceEventLoan({
+            eventId,
+            loanId,
+            items: [...entry.items].map(([materielId, quantity]) => ({
+              materielId,
+              quantity,
+            })),
+          });
+          loanParts.push(
+            `${entry.teamName} : réservations étrangères réduites à 0`,
+          );
+        }
+
+        // (4) Relecture fraîche des apports de chaque header différé : il ne
+        // doit rester aucune allocation de prêt (les manuels partent dans le
+        // lot de suppression). Course ou route refusée → header conservé et
+        // signalé, jamais supprimé à l'aveugle.
+        let fresh = true;
+        try {
+          await eventMaterielStore.syncRevalidate();
+        } catch {
+          fresh = false;
+        }
+        for (const line of deferredDeletions) {
+          if (!line.headerId) continue;
+          const allocations = fresh
+            ? eventMaterielStore.getAllocationsForHeader(line.headerId)
+            : null;
+          if (!allocations || allocations.some((a) => !!a.loanId)) {
+            skippedDeletions.push(line.name);
+            continue;
+          }
+          await eventMaterielStore.deleteItemAndRemoveFromLoan(line.headerId);
+          removed++;
         }
       }
 
@@ -780,6 +978,11 @@
         parts.push(`Réservations — ${loanParts.join(", ")}`);
       }
       if (parts.length > 0) toastService.success(parts.join(" · "));
+      if (skippedDeletions.length > 0) {
+        toastService.warning(
+          `Besoins non supprimés (apports restants) : ${skippedDeletions.join(", ")}`,
+        );
+      }
 
       createIntent.clear();
       for (const intent of loanIntents.values()) intent.clear();
@@ -787,7 +990,11 @@
       handleClose();
     } catch (err) {
       // Le prêt n'est pas clearé : un rejeu réutilise la même clé persistée.
-      reportActionError(err, { context: "AddMaterielNeedsModal" });
+      // Le message métier du serveur (route de réduction) remonte tel quel.
+      reportActionError(err, {
+        context: "AddMaterielNeedsModal",
+        resolveDomainMessage: (e) => responseMessageOf(e),
+      });
     } finally {
       loading = false;
     }
@@ -797,10 +1004,12 @@
     if (!allowWrite() || loading || !hasChanges) return;
     const groups = plannedGroups();
     const changes = loanChangesOf(groups);
+    const deletions = deletionsOf(groups);
     const needsConfirmation =
+      deletions.length > 0 ||
       changes.creations.length > 0 ||
       changes.reductions.length > 0 ||
-      changes.canceledTeams.length > 0 ||
+      changes.emptiedTeams.length > 0 ||
       // Un amendement d'un prêt porté par un autre responsable est explicité ;
       // une simple hausse du prêt courant ne demande pas de confirmation.
       changes.amendments.some(
@@ -809,10 +1018,12 @@
       );
     if (needsConfirmation) {
       confirmTitle =
-        changes.creations.length > 0
-          ? "Créer des réservations ?"
-          : "Modifier des réservations existantes ?";
-      confirmMessage = buildSaveConfirmMessage(changes);
+        deletions.length > 0
+          ? "Supprimer des besoins ?"
+          : changes.creations.length > 0
+            ? "Créer des réservations ?"
+            : "Modifier des réservations existantes ?";
+      confirmMessage = buildSaveConfirmMessage(changes, deletions);
       confirmOpen = true;
       return;
     }
@@ -944,7 +1155,8 @@
           name={line.name}
           type={line.type}
           quantity={quantities[line.id] ?? 0}
-          minQuantity={minQuantities[line.id] ?? 0}
+          blockedQuantity={blockedQuantities[line.id]?.quantity ?? 0}
+          blockedTeams={blockedQuantities[line.id]?.teams ?? []}
           editableName={line.id.startsWith("custom:")}
           editableType={line.id.startsWith("custom:")}
           {reservations}

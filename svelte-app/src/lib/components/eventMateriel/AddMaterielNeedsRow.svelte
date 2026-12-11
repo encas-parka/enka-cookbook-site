@@ -20,8 +20,10 @@
     /** Type de la ligne — éditable seulement pour une ligne custom. */
     type?: string;
     quantity: number;
-    /** Plancher imposé par les apports déjà enregistrés sur le header. */
-    minQuantity?: number;
+    /** Plancher : mes réservations déjà figées (prêt non éditable) sur ce header. */
+    blockedQuantity?: number;
+    /** Teams des réservations figées du plancher, nommées dans le hint. */
+    blockedTeams?: string[];
     reservations: Record<string, ReservationState>;
     editableName?: boolean;
     editableType?: boolean;
@@ -37,7 +39,8 @@
     name,
     type = "other",
     quantity,
-    minQuantity = 0,
+    blockedQuantity = 0,
+    blockedTeams = [],
     reservations,
     editableName = false,
     editableType = false,
@@ -49,11 +52,52 @@
   }: Props = $props();
 
   const isActive = $derived(quantity > 0);
-  const canDecrement = $derived(quantity > minQuantity);
+  const canDecrement = $derived(quantity > blockedQuantity);
+
+  /** Apports de la ligne, pour le hint de suppression à quantité 0. */
+  const apportParts = $derived.by(() => {
+    const parts: string[] = [];
+    if (line.confirmedTotalQty > 0) parts.push(`Ok ×${line.confirmedTotalQty}`);
+    if (line.toCheckTotalQty > 0)
+      parts.push(`À vérifier ×${line.toCheckTotalQty}`);
+    return parts;
+  });
 
   function setNeed(value: number) {
     if (!Number.isFinite(value)) return;
-    onQuantityChange(Math.max(minQuantity, Math.floor(value)));
+    onQuantityChange(Math.max(blockedQuantity, Math.floor(value)));
+  }
+
+  /**
+   * Resynchronise le DOM après le handler : la valeur bornée peut égaler la
+   * valeur d'état précédente (prop inchangée côté Svelte), l'input garderait
+   * alors la saisie brute au-delà du plafond.
+   */
+  function syncNeedInput(e: Event & { currentTarget: HTMLInputElement }) {
+    const parsed = parseInt(e.currentTarget.value);
+    setNeed(parsed);
+    e.currentTarget.value = String(
+      Number.isFinite(parsed)
+        ? Math.max(blockedQuantity, Math.floor(parsed))
+        : quantity,
+    );
+  }
+
+  function syncReservationInput(
+    source: (typeof line.sources)[number],
+    sourceKey: string,
+    e: Event & { currentTarget: HTMLInputElement },
+  ) {
+    const parsed = parseInt(e.currentTarget.value);
+    onReservationQuantityChange(sourceKey, parsed);
+    e.currentTarget.value = String(
+      Number.isFinite(parsed)
+        ? Math.max(
+            0,
+            Math.min(Math.floor(parsed), source.dispoRelative, quantity),
+          )
+        : reservationOf(sourceKey).quantity,
+    );
   }
 
   function reservationOf(sourceKey: string): ReservationState {
@@ -151,7 +195,7 @@
       <button
         class="btn btn-square btn-ghost btn-md scroll-mt-40"
         onclick={() => setNeed(0)}
-        disabled={minQuantity > 0 || quantity <= 0}
+        disabled={blockedQuantity > 0 || quantity <= 0}
         aria-label="Tout retirer"
       >
         <X class="size-5" />
@@ -166,12 +210,12 @@
       </button>
       <input
         type="number"
-        min={minQuantity}
+        min={blockedQuantity}
         step="1"
         value={quantity}
         autocomplete="off"
         onfocus={(e) => e.currentTarget.select()}
-        oninput={(e) => setNeed(parseInt(e.currentTarget.value))}
+        oninput={syncNeedInput}
         class="qty-input input input-md w-16 scroll-mt-40 text-center font-semibold tabular-nums {isActive
           ? 'input-primary'
           : ''}"
@@ -187,10 +231,15 @@
     </div>
   </div>
 
-  {#if minQuantity > 0}
+  {#if blockedQuantity > 0}
     <p class="text-warning text-xs">
-      Minimum {minQuantity} : retirez d'abord les apports depuis la liste pour supprimer
-      ce besoin.
+      Minimum {blockedQuantity} : réservation {blockedTeams.join(", ")} déjà figée
+      — modifiable depuis le prêt.
+    </p>
+  {:else if quantity === 0 && apportParts.length > 0}
+    <p class="text-warning text-xs">
+      0 supprime ce besoin et ses apports ({apportParts.join(" · ")}) à
+      l'enregistrement.
     </p>
   {/if}
 
@@ -246,11 +295,7 @@
               step="1"
               value={reservation.quantity}
               autocomplete="off"
-              oninput={(e) =>
-                onReservationQuantityChange(
-                  sourceKey,
-                  parseInt(e.currentTarget.value),
-                )}
+              oninput={(e) => syncReservationInput(source, sourceKey, e)}
               class="qty-input input input-sm w-14 scroll-mt-40 [appearance:textfield] text-center font-semibold tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               aria-label="Réservation chez {source.teamName}"
             />

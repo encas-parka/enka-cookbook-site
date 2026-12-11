@@ -102,6 +102,22 @@ l'événement passe par le même journal). Un prêt vide dont la date de retour
 est passée reste donc en sustentation indéfinie — son annulation automatique
 est un finding tracker ouvert, pas un comportement actuel.
 
+**Cascade du 0 (modale des besoins).** Remettre un besoin à 0 supprime le
+besoin et ses apports à l'enregistrement, après confirmation détaillée —
+jamais en annulant les prêts : mes réservations ramenées à 0 vident leur
+prêt sans changer son statut (modifiable conservé, ci-dessus) ; les
+réservations étrangères sont réduites à 0 par la route
+`event-loan-reduce` (participant de l'événement, baisse seule — voir
+[pocketbase_collections.md](pocketbase_collections.md) § Route
+`event-loan-reduce`), groupée par prêt et séquentielle ; les apports
+manuels partent avec le header. L'ordre de `persist` est strict : besoins
+hors suppressions, amendements de mes prêts, appels route, puis — après
+relecture fraîche des apports restants — suppression du header (un apport
+de prêt survivant, course ou refus route, conserve le header et le
+signale). Baisser le besoin sans aller à 0 reste libre, y compris sous les
+apports étrangers : seul le plancher résiduel de **mes prêts figés**
+(non éditables) borne la saisie, nommé par team dans la ligne.
+
 L'affichage reste volontairement mince : ligne « Modifié aussi par … » (noms
 tiers uniques du journal, référence exclue) dans le dossier et sur la carte,
 et « clos par {nom} le {date} » dans les alertes retour/annulation du

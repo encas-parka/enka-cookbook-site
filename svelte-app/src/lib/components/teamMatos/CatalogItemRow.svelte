@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Check, Minus, Plus, X } from "@lucide/svelte";
+  import type { Snippet } from "svelte";
 
   interface Props {
     name: string;
@@ -22,6 +23,8 @@
     unavailableLabel?: string;
     /** Badge informatif à côté du nom (ex. "2/5" : dispo/possédé). */
     badge?: string;
+    /** Bloc rendu sous la ligne (détails de création) ; absent = ligne seule. */
+    details?: Snippet;
   }
 
   let {
@@ -38,6 +41,7 @@
     disabled = false,
     unavailableLabel,
     badge,
+    details,
   }: Props = $props();
 
   const isActive = $derived(quantity > 0);
@@ -69,102 +73,114 @@
 </script>
 
 <div
-  class="bg-base-100 border-base-300 flex flex-col gap-2 rounded-lg border px-3 py-2 transition-colors sm:flex-row sm:items-center sm:justify-between {disabled
+  class="bg-base-100 border-base-300 flex flex-col gap-2 rounded-lg border px-3 py-2 transition-colors {disabled
     ? 'border-base-300 bg-base-300/50 opacity-60 '
     : isActive
       ? 'text-primary ring-neutral/30 border-0 font-medium ring-2 ring-inset'
       : ''}"
 >
-  <div class="flex min-w-0 items-center gap-2">
-    <span class="text-base sm:truncate">{name}</span>
-    {#if showStatusBadge}
-      <span class="badge badge-sm badge-error flex-none"
-        >{unavailableLabel}</span
-      >
-    {:else if badge !== undefined}
-      <span class="badge badge-ghost flex-none tabular-nums"
-        >{badge} <span class="opacity-70">dispo.</span></span
-      >
-    {:else if hasExisting}
-      <span class="badge badge-ghost badge-sm flex-none"
-        >{existingLabel} {existingQuantity}</span
-      >
-    {/if}
-    {#if sourcedBatches.length > 0}
-      {#each sourcedBatches as batch (batch.label)}
-        <span class="badge badge-xs badge-success flex-none gap-0.5">
-          <Check class="size-2.5" />
-          {batch.label}: {batch.qty}
-        </span>
-      {/each}
-    {/if}
-  </div>
+  <div
+    class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+  >
+    <div class="flex min-w-0 items-center gap-2">
+      <span class="text-base sm:truncate">{name}</span>
+      {#if showStatusBadge}
+        <span class="badge badge-sm badge-error flex-none"
+          >{unavailableLabel}</span
+        >
+      {:else if badge !== undefined}
+        <span class="badge badge-ghost flex-none tabular-nums"
+          >{badge} <span class="opacity-70">dispo.</span></span
+        >
+      {:else if hasExisting}
+        <span class="badge badge-ghost badge-sm flex-none"
+          >{existingLabel} {existingQuantity}</span
+        >
+      {/if}
+      {#if sourcedBatches.length > 0}
+        {#each sourcedBatches as batch (batch.label)}
+          <span class="badge badge-xs badge-success flex-none gap-0.5">
+            <Check class="size-2.5" />
+            {batch.label}: {batch.qty}
+          </span>
+        {/each}
+      {/if}
+    </div>
 
-  <div class="flex flex-none items-center justify-end gap-1">
-    {#if showClear}
+    <div class="flex flex-none items-center justify-end gap-1">
+      {#if showClear}
+        <button
+          class="btn btn-square btn-ghost scroll-mt-40 {size === 'md'
+            ? 'btn-md'
+            : 'btn-xs'}"
+          onclick={clearAll}
+          disabled={disabled || quantity <= 0}
+          aria-label="Tout retirer"
+        >
+          <X class={size === "md" ? "size-5" : "size-3"} />
+        </button>
+      {/if}
+
       <button
         class="btn btn-square btn-ghost scroll-mt-40 {size === 'md'
           ? 'btn-md'
           : 'btn-xs'}"
-        onclick={clearAll}
+        onclick={decrement}
         disabled={disabled || quantity <= 0}
-        aria-label="Tout retirer"
+        aria-label="Diminuer"
       >
-        <X class={size === "md" ? "size-5" : "size-3"} />
+        <Minus class={size === "md" ? "size-5" : "size-3"} />
       </button>
-    {/if}
 
-    <button
-      class="btn btn-square btn-ghost scroll-mt-40 {size === 'md'
-        ? 'btn-md'
-        : 'btn-xs'}"
-      onclick={decrement}
-      disabled={disabled || quantity <= 0}
-      aria-label="Diminuer"
-    >
-      <Minus class={size === "md" ? "size-5" : "size-3"} />
-    </button>
+      <input
+        type="number"
+        min="0"
+        max={maxQuantity === undefined ? undefined : maxQuantity}
+        step="1"
+        value={quantity}
+        autocomplete="off"
+        onfocus={(e) => e.currentTarget.select()}
+        oninput={(e) => {
+          const v = parseInt(e.currentTarget.value);
+          if (!isNaN(v) && v >= 0) onchange(v);
+        }}
+        class="qty-input input scroll-mt-40 {size === 'md'
+          ? 'input-md w-16'
+          : 'input-xs w-14'} text-center font-semibold tabular-nums {isActive
+          ? 'input-primary'
+          : ''}"
+        aria-label="Quantité"
+        {disabled}
+      />
 
-    <input
-      type="number"
-      min="0"
-      max={maxQuantity === undefined ? undefined : maxQuantity}
-      step="1"
-      value={quantity}
-      autocomplete="off"
-      onfocus={(e) => e.currentTarget.select()}
-      oninput={(e) => {
-        const v = parseInt(e.currentTarget.value);
-        if (!isNaN(v) && v >= 0) onchange(v);
-      }}
-      class="qty-input input scroll-mt-40 {size === 'md'
-        ? 'input-md w-16'
-        : 'input-xs w-14'} text-center font-semibold tabular-nums {isActive
-        ? 'input-primary'
-        : ''}"
-      aria-label="Quantité"
-      {disabled}
-    />
-
-    <button
-      class="btn btn-square btn-ghost scroll-mt-40 {size === 'md'
-        ? 'btn-md'
-        : 'btn-xs'}"
-      onclick={increment}
-      disabled={!canIncrement}
-      aria-label="Augmenter"
-    >
-      <Plus class={size === "md" ? "size-5" : "size-3"} />
-    </button>
-
-    {#if showTakeAll && maxQuantity !== undefined}
       <button
-        class="btn btn-ghost scroll-mt-40 {size === 'md' ? 'btn-sm' : 'btn-xs'}"
-        onclick={takeAll}
-        disabled={disabled || quantity >= maxQuantity}
+        class="btn btn-square btn-ghost scroll-mt-40 {size === 'md'
+          ? 'btn-md'
+          : 'btn-xs'}"
+        onclick={increment}
+        disabled={!canIncrement}
+        aria-label="Augmenter"
       >
-        Tout
+        <Plus class={size === "md" ? "size-5" : "size-3"} />
       </button>
-    {/if}
+
+      {#if showTakeAll && maxQuantity !== undefined}
+        <button
+          class="btn btn-ghost scroll-mt-40 {size === 'md'
+            ? 'btn-sm'
+            : 'btn-xs'}"
+          onclick={takeAll}
+          disabled={disabled || quantity >= maxQuantity}
+        >
+          Tout
+        </button>
+      {/if}
+    </div>
   </div>
+
+  {#if details}
+    <div class="border-base-200 border-t pt-2">
+      {@render details()}
+    </div>
+  {/if}
 </div>

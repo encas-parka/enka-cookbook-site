@@ -701,6 +701,8 @@ export class MaterielStore {
       location?: string;
       shareableWith?: string[];
       owner?: string;
+      /** Slug catalogue, ou "" pour détacher (ADR 0022). */
+      catalogRef?: string;
     },
   ): Promise<void> {
     this.#loading = true;

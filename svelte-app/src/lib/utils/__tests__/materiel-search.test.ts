@@ -6,6 +6,7 @@ import {
   materielNamesCompatible,
   searchMaterielCatalog,
 } from "../materiel-search";
+import { inferCatalogRefForCustomName } from "../materiel-catalog-graph";
 
 const names = (query: string, context: "inventory" | "need") =>
   searchMaterielCatalog(query, MATERIEL_CATALOG, { context, limit: 0 }).map(
@@ -330,6 +331,79 @@ describe("materiel-search — graphe de compatibilité profondeur 1", () => {
     expect(deriveCatalogRef("  GAMELLE ", MATERIEL_CATALOG)).toBe("gamelle");
     expect(deriveCatalogRef("Percolateur maison", MATERIEL_CATALOG)).toBeNull();
     expect(deriveCatalogRef("Marmite", MATERIEL_CATALOG)).toBeNull();
+  });
+});
+
+describe("materiel-catalog-graph — inférence de rattachement à la création", () => {
+  it("séquence d'un alias ou d'un nom complet dans un nom libre", () => {
+    // Alias « réfrigérateur » du main Frigo, au milieu d'un nom libre.
+    expect(
+      inferCatalogRefForCustomName("Réfrigérateur Bleu", MATERIEL_CATALOG),
+    ).toMatchObject({
+      slug: "frigo",
+      entryName: "Frigo",
+      matchedText: "Réfrigérateur",
+    });
+    expect(
+      inferCatalogRefForCustomName("Gros Frigo blanc", MATERIEL_CATALOG)?.slug,
+    ).toBe("frigo");
+    expect(
+      inferCatalogRefForCustomName("Grand Gamelle", MATERIEL_CATALOG)?.slug,
+    ).toBe("gamelle");
+  });
+
+  it("la séquence la plus longue gagne, même si un alias plus court existe", () => {
+    // « Marmite » est alias de Gamelle, mais « couvercle marmite » est un
+    // alias complet à 2 tokens de Couvercle Gamelle : c'est lui qui gagne.
+    const found = inferCatalogRefForCustomName(
+      "Couvercle marmite",
+      MATERIEL_CATALOG,
+    );
+    expect(found?.slug).toBe("couvercle-gamelle");
+    expect(found?.matchedText).toBe("Couvercle marmite");
+  });
+
+  it("à longueur égale, la séquence la plus à gauche gagne", () => {
+    // « Gamelle » (nom, position 0) et « réfrigérateur » (alias, position 1)
+    // sont deux séquences d'un token de familles distinctes.
+    const found = inferCatalogRefForCustomName(
+      "Gamelle Réfrigérateur",
+      MATERIEL_CATALOG,
+    );
+    expect(found?.slug).toBe("gamelle");
+    expect(found?.matchedText).toBe("Gamelle");
+  });
+
+  it("un fragment de nom multi-tokens ne rattache pas", () => {
+    // « chambre froide » est un alias complet de Frigo ; « Froide » et
+    // « Chambre » seuls n'en sont que des fragments.
+    expect(inferCatalogRefForCustomName("Froide", MATERIEL_CATALOG)).toBeNull();
+    expect(
+      inferCatalogRefForCustomName("Chambre", MATERIEL_CATALOG),
+    ).toBeNull();
+    // Un nom sans rapport avec le catalogue ne rattache pas non plus.
+    expect(
+      inferCatalogRefForCustomName("Percolateur maison", MATERIEL_CATALOG),
+    ).toBeNull();
+    expect(inferCatalogRefForCustomName("", MATERIEL_CATALOG)).toBeNull();
+  });
+
+  it("opère sur le catalogue effectif, pas seulement le repli versionné", () => {
+    // Le même chantier lit l'override PocketBase de la modale : une entrée
+    // absente du catalogue effectif ne peut pas être inférée, une autre oui.
+    const catalog = [
+      {
+        slug: "bidon",
+        name: "Bidon",
+        type: "other",
+        ref: null,
+        aliases: ["seau plastique"],
+      },
+    ];
+    expect(
+      inferCatalogRefForCustomName("Seau plastique 10L", catalog)?.slug,
+    ).toBe("bidon");
+    expect(inferCatalogRefForCustomName("Gamelle", catalog)).toBeNull();
   });
 });
 

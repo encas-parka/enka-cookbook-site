@@ -1,15 +1,32 @@
 <script lang="ts">
-  import { Soup, Zap, Flame, Package, Search, X, Check } from "@lucide/svelte";
-  import { onMount } from "svelte";
+  import {
+    Soup,
+    Zap,
+    Flame,
+    Package,
+    Search,
+    X,
+    Check,
+    Minus,
+    Plus,
+    MapPin,
+  } from "@lucide/svelte";
+  import { onMount, tick } from "svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
+  import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import Suggestions from "$lib/components/ui/Suggestions.svelte";
   import CatalogItemRow from "$lib/components/teamMatos/CatalogItemRow.svelte";
   import {
     MATERIEL_CATALOG,
     CATALOG_TYPE_GROUPS,
   } from "$lib/constants/materiel-catalog";
+  import {
+    MATERIEL_TYPE_ORDER,
+    getMaterielTypeConfig,
+  } from "$lib/utils/materiel.utils";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
@@ -19,7 +36,11 @@
     CatalogItem,
     CatalogType,
   } from "$lib/constants/materiel-catalog";
-  import { searchMaterielCatalog } from "$lib/utils/materiel-search";
+  import {
+    searchMaterielCatalog,
+    normalizeMaterielName,
+  } from "$lib/utils/materiel-search";
+  import { inferCatalogRefForCustomName } from "$lib/utils/materiel-catalog-graph";
   import { fetchAndCacheMaterielCatalog } from "$lib/services/pb-materiel-catalog";
 
   interface Props {
@@ -31,17 +52,54 @@
 
   let { isOpen, onClose, teamId, teamName }: Props = $props();
 
+  /**
+   * Ligne hors catalogue créée dans la modale. Le rattachement est inféré du
+   * nom, modifiable par détachement confirmé ; un nom retouché le recalcule
+   * (ADR 0022). Le type vit dans `detailsByKey` avec celui des créations
+   * catalogue ; `typeTouched` empêche une ré-inférence de l'écraser.
+   */
+  interface CustomLine {
+    id: string;
+    name: string;
+    quantity: number;
+    ref: { slug: string; entryName: string } | null;
+    detached: boolean;
+    typeTouched: boolean;
+  }
+
+  interface LineDetails {
+    description: string;
+    location: string;
+    type: string;
+  }
+
   let searchQuery = $state("");
   let quantities = $state<Record<string, number>>({});
+  let customLines = $state<CustomLine[]>([]);
+  let detailsByKey = $state<Record<string, LineDetails>>({});
   let loading = $state(false);
   /** Miroir PocketBase rafraîchi au montage (handler, jamais en $effect) ; repli = source versionnée. */
   let catalogOverride = $state<CatalogItem[] | null>(null);
+  let detachConfirmId = $state<string | null>(null);
+  let listElement: HTMLElement | undefined;
+
   const catalog = $derived(catalogOverride ?? MATERIEL_CATALOG);
 
   onMount(() => {
     void fetchAndCacheMaterielCatalog()
       .then((fresh) => {
-        if (fresh.length > 0) catalogOverride = fresh;
+        if (fresh.length === 0) return;
+        catalogOverride = fresh;
+        const added: Record<string, LineDetails> = {};
+        for (const item of fresh) {
+          const key = `catalog:${item.slug}`;
+          if (!(key in detailsByKey)) {
+            added[key] = { description: "", location: "", type: item.type };
+          }
+        }
+        if (Object.keys(added).length > 0) {
+          detailsByKey = { ...detailsByKey, ...added };
+        }
       })
       .catch(() => {});
   });
@@ -55,6 +113,14 @@
       result[m.name] = { id: m.id, quantity: m.quantity ?? 0 };
     }
     return result;
+  });
+
+  const availableLocations = $derived.by(() => {
+    const locations = new Set<string>();
+    for (const m of materielStore.getMaterielsByOwner(teamId)) {
+      if (m.location) locations.add(m.location);
+    }
+    return Array.from(locations).sort();
   });
 
   // Création d'inventaire : moteur catalogue, contexte "inventory"
@@ -80,10 +146,16 @@
   const summary = $derived.by(() => {
     let itemCount = 0;
     let totalQty = 0;
-    for (const [name, qty] of Object.entries(quantities)) {
+    for (const [, qty] of Object.entries(quantities)) {
       if (qty > 0) {
         itemCount++;
         totalQty += qty;
+      }
+    }
+    for (const line of customLines) {
+      if (line.quantity > 0) {
+        itemCount++;
+        totalQty += line.quantity;
       }
     }
     return { itemCount, totalQty };
@@ -95,16 +167,170 @@
       const oldQty = existing?.quantity ?? 0;
       if (qty !== oldQty) return true;
     }
-    for (const name of Object.keys(existingByCatalogName)) {
-      if (!(name in quantities)) continue;
+    for (const line of customLines) {
+      if (line.quantity > 0 && line.name.trim().length >= 2) return true;
     }
     return false;
   });
 
   const hasSelection = $derived(summary.itemCount > 0);
 
+  const detachConfirmLine = $derived(
+    customLines.find((line) => line.id === detachConfirmId) ?? null,
+  );
+
   function setQuantity(itemName: string, qty: number) {
     quantities[itemName] = qty;
+  }
+
+  function setDetail(key: string, field: keyof LineDetails, value: string) {
+    const current = detailsByKey[key] ?? {
+      description: "",
+      location: "",
+      type: "other",
+    };
+    detailsByKey[key] = { ...current, [field]: value };
+  }
+
+  function locationSuggestions(current: string) {
+    const value = current.trim();
+    return availableLocations
+      .filter((location) => location !== value)
+      .map((location) => ({ id: location, label: location }));
+  }
+
+  /** Un alias exact n'est PAS un nom exact : il offre toujours la création. */
+  function hasExactName(rawName: string): boolean {
+    const key = normalizeMaterielName(rawName);
+    return (
+      catalog.some((item) => normalizeMaterielName(item.name) === key) ||
+      materielStore
+        .getMaterielsByOwner(teamId)
+        .some((m) => normalizeMaterielName(m.name) === key) ||
+      customLines.some((line) => normalizeMaterielName(line.name) === key)
+    );
+  }
+
+  const canCreateCustom = $derived.by(() => {
+    const query = searchQuery.trim();
+    return query.length >= 2 && !hasExactName(query);
+  });
+
+  function createCustomLine(rawName: string) {
+    const name = rawName.trim();
+    if (name.length < 2 || hasExactName(name)) return;
+    const id = `custom:${normalizeMaterielName(name)}`;
+    if (customLines.some((line) => line.id === id)) return;
+    const inferred = inferCatalogRefForCustomName(name, catalog);
+    const line: CustomLine = {
+      id,
+      name,
+      quantity: 1,
+      ref: inferred
+        ? { slug: inferred.slug, entryName: inferred.entryName }
+        : null,
+      detached: false,
+      typeTouched: false,
+    };
+    detailsByKey[id] = {
+      description: "",
+      location: "",
+      type: inferred?.entry.type ?? "other",
+    };
+    customLines = [line, ...customLines];
+    searchQuery = "";
+  }
+
+  function renameCustom(line: CustomLine, value: string) {
+    line.name = value;
+    const name = value.trim();
+    if (name.length < 2) return;
+    // Un changement de nom réinitialise le détachement et recalcule le slug ;
+    // un type choisi à la main n'est jamais écrasé par la ré-inférence.
+    const inferred = inferCatalogRefForCustomName(name, catalog);
+    line.detached = false;
+    line.ref = inferred
+      ? { slug: inferred.slug, entryName: inferred.entryName }
+      : null;
+    if (!line.typeTouched) {
+      detailsByKey[line.id] = {
+        ...(detailsByKey[line.id] ?? {
+          description: "",
+          location: "",
+          type: "other",
+        }),
+        type: inferred?.entry.type ?? "other",
+      };
+    }
+  }
+
+  function setCustomQuantity(line: CustomLine, qty: number) {
+    if (!Number.isFinite(qty)) return;
+    line.quantity = Math.max(0, Math.floor(qty));
+  }
+
+  /** Resynchronise le DOM : la valeur bornée peut égaler l'état précédent. */
+  function syncCustomInput(
+    line: CustomLine,
+    e: Event & { currentTarget: HTMLInputElement },
+  ) {
+    const parsed = parseInt(e.currentTarget.value);
+    setCustomQuantity(line, parsed);
+    e.currentTarget.value = String(
+      Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : line.quantity,
+    );
+  }
+
+  function setCustomType(line: CustomLine, type: string) {
+    line.typeTouched = true;
+    setDetail(line.id, "type", type);
+  }
+
+  function removeCustomLine(line: CustomLine) {
+    customLines = customLines.filter((item) => item.id !== line.id);
+    delete detailsByKey[line.id];
+    if (detachConfirmId === line.id) detachConfirmId = null;
+  }
+
+  function requestDetach(line: CustomLine) {
+    detachConfirmId = line.id;
+  }
+
+  function confirmDetach() {
+    const line = detachConfirmLine;
+    if (line) line.detached = true;
+    detachConfirmId = null;
+  }
+
+  /** Focus de la recherche à l'ouverture, sans attribut `autofocus` (a11y). */
+  function focusOnMount(node: HTMLInputElement) {
+    node.focus();
+  }
+
+  function focusNeedInput(lineId: string) {
+    const row = Array.from(
+      listElement?.querySelectorAll<HTMLElement>("[data-line-id]") ?? [],
+    ).find((el) => el.dataset.lineId === lineId);
+    const input = row?.querySelector<HTMLInputElement>(
+      'input[aria-label="Quantité"]',
+    );
+    input?.focus();
+    input?.select();
+  }
+
+  /** Une seule voie de création pour le clic et le raccourci Entrée. */
+  async function createCustomFromQuery() {
+    const name = searchQuery.trim();
+    if (!canCreateCustom) return;
+    createCustomLine(name);
+    await tick();
+    focusNeedInput(`custom:${normalizeMaterielName(name)}`);
+  }
+
+  function handleSearchKeydown(event: KeyboardEvent) {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    void createCustomFromQuery();
   }
 
   let wasOpen = false;
@@ -115,17 +341,43 @@
     }
     if (wasOpen) return;
     wasOpen = true;
-    {
-      const init: Record<string, number> = {};
-      for (const item of catalog) {
-        const existing = existingByCatalogName[item.name];
-        if (existing) {
-          init[item.name] = existing.quantity;
-        }
-      }
-      quantities = init;
-      searchQuery = "";
+    const init: Record<string, number> = {};
+    const details: Record<string, LineDetails> = {};
+    for (const item of catalog) {
+      const existing = existingByCatalogName[item.name];
+      if (existing) init[item.name] = existing.quantity;
+      details[`catalog:${item.slug}`] = {
+        description: "",
+        location: "",
+        type: item.type,
+      };
     }
+    quantities = init;
+    detailsByKey = details;
+    customLines = [];
+    searchQuery = "";
+    detachConfirmId = null;
+  });
+
+  /**
+   * Tant que la confirmation de détachement est ouverte, Échap ne ferme
+   * qu'elle : la saisie de la modale survit (patron des modales à confirmation).
+   */
+  function handleContainerClose() {
+    if (detachConfirmId) return;
+    handleClose();
+  }
+
+  $effect(() => {
+    if (!detachConfirmId) return;
+    const onEscapeCapture = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      e.preventDefault();
+      detachConfirmId = null;
+    };
+    window.addEventListener("keydown", onEscapeCapture, true);
+    return () => window.removeEventListener("keydown", onEscapeCapture, true);
   });
 
   async function handleSubmit() {
@@ -137,25 +389,31 @@
     try {
       let created = 0;
       let updated = 0;
+      let skipped = 0;
 
       for (const item of catalog) {
         const newQty = quantities[item.name] ?? 0;
         const existing = existingByCatalogName[item.name];
 
         if (!existing && newQty > 0) {
+          const details = detailsByKey[`catalog:${item.slug}`];
           await materielStore.createMateriel(
             {
               name: item.name,
-              type: item.type,
+              type: details?.type || item.type,
               quantity: newQty,
+              description: details?.description.trim() || undefined,
+              location: details?.location.trim() || undefined,
               catalogRef: item.slug,
               teamId,
             },
             createIntent,
-            `catalog:${item.name}`,
+            `catalog:${item.slug}`,
           );
           created++;
         } else if (existing && newQty !== existing.quantity) {
+          // Un item déjà possédé reste en quantité seule : aucun lieu, type ou
+          // description n'est écrasé depuis cette modale ; 0 ne supprime rien.
           if (newQty > 0) {
             await materielStore.updateMateriel(existing.id, {
               quantity: newQty,
@@ -165,9 +423,35 @@
         }
       }
 
+      for (const line of customLines) {
+        if (line.quantity <= 0) continue;
+        const name = line.name.trim();
+        if (name.length < 2) {
+          skipped++;
+          continue;
+        }
+        const details = detailsByKey[line.id];
+        await materielStore.createMateriel(
+          {
+            name,
+            type: details?.type || "other",
+            quantity: line.quantity,
+            description: details?.description.trim() || undefined,
+            location: details?.location.trim() || undefined,
+            // "" explicite : sans lui le store dériverait un slug du nom exact.
+            catalogRef: line.detached || !line.ref ? "" : line.ref.slug,
+            teamId,
+          },
+          createIntent,
+          `custom:${normalizeMaterielName(name)}`,
+        );
+        created++;
+      }
+
       const parts: string[] = [];
       if (created > 0) parts.push(`${created} ajouté${created > 1 ? "s" : ""}`);
       if (updated > 0) parts.push(`${updated} mis à jour`);
+      if (skipped > 0) parts.push(`${skipped} ignoré${skipped > 1 ? "s" : ""}`);
       if (parts.length > 0) {
         toastService.success(`Matériel : ${parts.join(", ")}`);
       }
@@ -183,12 +467,19 @@
   function handleClose() {
     searchQuery = "";
     quantities = {};
+    customLines = [];
+    detailsByKey = {};
+    detachConfirmId = null;
     onClose();
   }
 </script>
 
-<ModalContainer {isOpen} onClose={handleClose} maxWidth="lg">
-  <ModalHeader title="Gérer le matériel rapidement" onClose={handleClose} />
+<ModalContainer {isOpen} onClose={handleContainerClose} maxWidth="lg">
+  <ModalHeader
+    title="Ajouter du matériel"
+    subtitle="Catalogue et créations hors catalogue"
+    onClose={handleContainerClose}
+  />
 
   <ModalContent>
     <div class="mb-4">
@@ -197,19 +488,163 @@
         <input
           type="text"
           bind:value={searchQuery}
+          onkeydown={handleSearchKeydown}
           placeholder="Rechercher dans le catalogue..."
+          aria-label="Rechercher dans le catalogue"
+          use:focusOnMount
         />
       </label>
+      {#if canCreateCustom}
+        <button
+          type="button"
+          class="btn btn-primary btn-soft border-primary/60 mt-2 w-full"
+          data-action="create-custom"
+          onclick={() => void createCustomFromQuery()}
+        >
+          Créer « {searchQuery.trim()} »
+        </button>
+      {/if}
     </div>
 
-    <div class="space-y-2">
+    <div class="space-y-2" bind:this={listElement}>
+      {#each customLines as line (line.id)}
+        <div
+          class="flex flex-col gap-2 rounded-lg border px-3 py-2 {line.quantity >
+          0
+            ? 'border-neutral/30 bg-base-100 text-primary ring-neutral/30 font-medium ring-2 ring-inset'
+            : 'border-neutral/20 bg-base-100/80'}"
+          data-line-id={line.id}
+        >
+          <div
+            class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <input
+                type="text"
+                class="input input-ghost input-sm w-full min-w-40 font-medium sm:w-auto"
+                value={line.name}
+                aria-label="Nom du matériel"
+                oninput={(e) => renameCustom(line, e.currentTarget.value)}
+              />
+              <label class="flex items-center gap-1 text-xs">
+                <span>Type</span>
+                <select
+                  class="select select-sm"
+                  value={detailsByKey[line.id]?.type ?? "other"}
+                  aria-label="Type"
+                  onchange={(e) => setCustomType(line, e.currentTarget.value)}
+                >
+                  {#each MATERIEL_TYPE_ORDER as typeOption (typeOption)}
+                    <option value={typeOption}
+                      >{getMaterielTypeConfig(typeOption).label}</option
+                    >
+                  {/each}
+                </select>
+              </label>
+              {#if line.ref && !line.detached}
+                <span class="badge badge-ghost badge-sm gap-1">
+                  Catalogue : {line.ref.entryName}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    aria-label="Retirer le rattachement"
+                    title="Retirer le rattachement"
+                    onclick={() => requestDetach(line)}
+                  >
+                    <X class="size-3" />
+                  </button>
+                </span>
+              {/if}
+            </div>
+
+            <div
+              class="flex flex-none flex-wrap items-center justify-end gap-1"
+            >
+              <button
+                class="btn btn-square btn-ghost btn-md scroll-mt-40"
+                aria-label="Retirer la ligne"
+                onclick={() => removeCustomLine(line)}
+              >
+                <X class="size-5" />
+              </button>
+              <button
+                class="btn btn-square btn-ghost btn-md scroll-mt-40"
+                aria-label="Diminuer"
+                disabled={line.quantity <= 0}
+                onclick={() => setCustomQuantity(line, line.quantity - 1)}
+              >
+                <Minus class="size-5" />
+              </button>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={line.quantity}
+                autocomplete="off"
+                class="qty-input input input-md w-16 scroll-mt-40 text-center font-semibold tabular-nums"
+                aria-label="Quantité"
+                onfocus={(e) => e.currentTarget.select()}
+                oninput={(e) => syncCustomInput(line, e)}
+              />
+              <button
+                class="btn btn-square btn-ghost btn-md scroll-mt-40"
+                aria-label="Augmenter"
+                onclick={() => setCustomQuantity(line, line.quantity + 1)}
+              >
+                <Plus class="size-5" />
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-2 border-t pt-2 sm:flex-row sm:gap-4">
+            <label class="flex flex-1 flex-col gap-1">
+              <span class="label-text-alt text-base-content/70"
+                >Description</span
+              >
+              <textarea
+                class="textarea textarea-bordered w-full"
+                rows="1"
+                maxlength="500"
+                placeholder="Décrivez le matériel..."
+                value={detailsByKey[line.id]?.description ?? ""}
+                oninput={(e) =>
+                  setDetail(line.id, "description", e.currentTarget.value)}
+              ></textarea>
+            </label>
+            <div class="flex flex-1 flex-col gap-1">
+              <label class="input w-full">
+                <MapPin class="size-4 opacity-50" />
+                <input
+                  type="text"
+                  placeholder="Où c'est stocké"
+                  maxlength="50"
+                  value={detailsByKey[line.id]?.location ?? ""}
+                  oninput={(e) =>
+                    setDetail(line.id, "location", e.currentTarget.value)}
+                />
+              </label>
+              <Suggestions
+                suggestions={locationSuggestions(
+                  detailsByKey[line.id]?.location ?? "",
+                )}
+                onSuggestionClick={(s) =>
+                  setDetail(line.id, "location", s.label)}
+                buttonSize="btn-xs"
+              />
+            </div>
+          </div>
+        </div>
+      {/each}
+
       {#each CATALOG_TYPE_GROUPS as group (group.type)}
         {@const items = catalogByType.get(group.type) || []}
         {#if items.length > 0}
           <div class="collapse-arrow bg-base-200 collapse">
             <input
               type="checkbox"
-              checked={group.defaultOpen || searchQuery.trim().length > 0}
+              checked={group.defaultOpen ||
+                searchQuery.trim().length > 0 ||
+                customLines.length > 0}
             />
             <div
               class="collapse-title flex items-center gap-2 text-sm font-semibold"
@@ -229,14 +664,97 @@
             <div class="collapse-content">
               <div class="space-y-1 pt-1">
                 {#each items as item (item.name)}
-                  <CatalogItemRow
-                    name={item.name}
-                    quantity={quantities[item.name] || 0}
-                    existingQuantity={existingByCatalogName[item.name]
-                      ?.quantity || 0}
-                    existingLabel="déjà possédé"
-                    onchange={(qty) => setQuantity(item.name, qty)}
-                  />
+                  {@const isCreation =
+                    !existingByCatalogName[item.name] &&
+                    (quantities[item.name] ?? 0) > 0}
+                  {@const detailKey = `catalog:${item.slug}`}
+                  {#if isCreation}
+                    <CatalogItemRow
+                      name={item.name}
+                      quantity={quantities[item.name] || 0}
+                      existingQuantity={existingByCatalogName[item.name]
+                        ?.quantity || 0}
+                      existingLabel="déjà possédé"
+                      onchange={(qty) => setQuantity(item.name, qty)}
+                    >
+                      {#snippet details()}
+                        <div class="flex flex-col gap-2 sm:flex-row sm:gap-4">
+                          <label class="flex flex-1 flex-col gap-1">
+                            <span class="label-text-alt text-base-content/70"
+                              >Description</span
+                            >
+                            <textarea
+                              class="textarea textarea-bordered w-full"
+                              rows="1"
+                              maxlength="500"
+                              placeholder="Décrivez le matériel..."
+                              value={detailsByKey[detailKey]?.description ?? ""}
+                              oninput={(e) =>
+                                setDetail(
+                                  detailKey,
+                                  "description",
+                                  e.currentTarget.value,
+                                )}></textarea>
+                          </label>
+                          <div class="flex flex-1 flex-col gap-1">
+                            <label class="input w-full">
+                              <MapPin class="size-4 opacity-50" />
+                              <input
+                                type="text"
+                                placeholder="Où c'est stocké"
+                                maxlength="50"
+                                value={detailsByKey[detailKey]?.location ?? ""}
+                                oninput={(e) =>
+                                  setDetail(
+                                    detailKey,
+                                    "location",
+                                    e.currentTarget.value,
+                                  )}
+                              />
+                            </label>
+                            <Suggestions
+                              suggestions={locationSuggestions(
+                                detailsByKey[detailKey]?.location ?? "",
+                              )}
+                              onSuggestionClick={(s) =>
+                                setDetail(detailKey, "location", s.label)}
+                              buttonSize="btn-xs"
+                            />
+                          </div>
+                          <label class="flex items-center gap-1 text-xs">
+                            <span>Type</span>
+                            <select
+                              class="select select-sm"
+                              value={detailsByKey[detailKey]?.type ?? item.type}
+                              aria-label="Type"
+                              onchange={(e) =>
+                                setDetail(
+                                  detailKey,
+                                  "type",
+                                  e.currentTarget.value,
+                                )}
+                            >
+                              {#each MATERIEL_TYPE_ORDER as typeOption (typeOption)}
+                                <option value={typeOption}
+                                  >{getMaterielTypeConfig(typeOption)
+                                    .label}</option
+                                >
+                              {/each}
+                            </select>
+                          </label>
+                        </div>
+                      {/snippet}
+                    </CatalogItemRow>
+                  {:else}
+                    <CatalogItemRow
+                      name={item.name}
+                      quantity={quantities[item.name] || 0}
+                      existingQuantity={existingByCatalogName[item.name]
+                        ?.quantity || 0}
+                      existingLabel="déjà possédé"
+                      onchange={(qty) => setQuantity(item.name, qty)}
+                    />
+                  {/if}
                 {/each}
               </div>
             </div>
@@ -244,7 +762,7 @@
         {/if}
       {/each}
 
-      {#if catalogByType.size === 0}
+      {#if catalogByType.size === 0 && customLines.length === 0}
         <div class="text-base-content/60 py-8 text-center">
           Aucun résultat pour "{searchQuery}"
         </div>
@@ -264,7 +782,7 @@
       </span>
 
       <div class="flex gap-2">
-        <button class="btn btn-ghost btn-sm" onclick={handleClose}>
+        <button class="btn btn-ghost btn-sm" onclick={handleContainerClose}>
           <X class="size-4" />
           Annuler
         </button>
@@ -284,3 +802,16 @@
     </div>
   </ModalFooter>
 </ModalContainer>
+
+<ConfirmModal
+  isOpen={detachConfirmId !== null}
+  title="Retirer le rattachement au catalogue ?"
+  message={"Ce rattachement fait proposer « " +
+    (detachConfirmLine?.name ?? "") +
+    " » quand un événement déclare un besoin de la famille « " +
+    (detachConfirmLine?.ref?.entryName ?? "") +
+    " » (et inversement). Ne le retirez que si ce matériel n'a rien à voir avec cette famille."}
+  confirmLabel="Retirer le rattachement"
+  onConfirm={confirmDetach}
+  onCancel={() => (detachConfirmId = null)}
+/>

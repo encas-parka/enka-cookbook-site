@@ -91,6 +91,79 @@ export function deriveCatalogRef<T extends MaterielCatalogEntryLike>(
   return entry?.slug ?? null;
 }
 
+/** Résultat d'une inférence de rattachement depuis un nom libre (ADR 0022). */
+export interface CatalogRefInference<T extends MaterielCatalogEntryLike> {
+  entry: T;
+  /** Slug à écrire dans `catalogRef`. */
+  slug: string;
+  /** Nom d'affichage de l'entrée (badge « Catalogue : … »). */
+  entryName: string;
+  /** Séquence telle que tapée, accents et casse conservés. */
+  matchedText: string;
+}
+
+/**
+ * Rattachement d'un nom HORS catalogue à une entrée du catalogue effectif
+ * (override PocketBase ou repli TS), à la création supervisée seulement
+ * (ADR 0022). On cherche une séquence CONTIGUË de tokens égale au nom complet
+ * ou à un alias complet — jamais un fragment de nom multi-tokens. Rang 1 : la
+ * séquence la plus longue ; rang 2 (égalité entre familles distinctes) : la
+ * position la plus à gauche. Aucune séquence complète = aucun rattachement.
+ *
+ * C'est une écriture de `catalogRef` au geste, pas un appariement : le moteur
+ * de compatibilité continue de comparer slug contre slug, sans recherche par
+ * alias.
+ */
+export function inferCatalogRefForCustomName<
+  T extends MaterielCatalogEntryLike,
+>(
+  name: string | null | undefined,
+  catalog: readonly T[],
+): CatalogRefInference<T> | null {
+  const normalized = normalizeMaterielName(name);
+  if (!normalized) return null;
+  const tokens = normalized.split(" ").filter(Boolean);
+  if (tokens.length === 0) return null;
+  const rawTokens = (name ?? "").trim().split(/\s+/).filter(Boolean);
+
+  let best: { start: number; length: number; entry: T } | null = null;
+  for (const entry of catalog) {
+    if (!entry.slug) continue;
+    const phrases = [entry.name, ...(entry.aliases ?? [])];
+    for (const phrase of phrases) {
+      const pattern = normalizeMaterielName(phrase).split(" ").filter(Boolean);
+      if (pattern.length === 0 || pattern.length > tokens.length) continue;
+      for (let start = 0; start <= tokens.length - pattern.length; start++) {
+        let matches = true;
+        for (let j = 0; j < pattern.length; j++) {
+          if (tokens[start + j] !== pattern[j]) {
+            matches = false;
+            break;
+          }
+        }
+        if (!matches) continue;
+        if (
+          !best ||
+          pattern.length > best.length ||
+          (pattern.length === best.length && start < best.start)
+        ) {
+          best = { start, length: pattern.length, entry };
+        }
+      }
+    }
+  }
+
+  if (!best) return null;
+  return {
+    entry: best.entry,
+    slug: best.entry.slug as string,
+    entryName: best.entry.name,
+    matchedText: (rawTokens.length === tokens.length ? rawTokens : tokens)
+      .slice(best.start, best.start + best.length)
+      .join(" "),
+  };
+}
+
 /**
  * Compatibilité besoin ↔ stock, profondeur 1 : égalité normalisée, ou l'un
  * des deux est le main de l'autre. Deux variantes sœurs ne sont PAS

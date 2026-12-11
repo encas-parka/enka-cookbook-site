@@ -40,6 +40,7 @@ routerAdd(
   function (e) {
     var reduce = require(__hooks + "/lib/event-loan-reduce.js");
     var trace = require(__hooks + "/lib/materiel-loan-trace.js");
+    var jsonField = require(__hooks + "/lib/json-field.js");
 
     if (!e.auth || !e.auth.id) {
       throw new UnauthorizedError("Authentification requise");
@@ -137,7 +138,9 @@ routerAdd(
         refuse("Ce prêt n'est pas lié à cet événement.");
       }
 
-      var loanItems = reduce.parseLoanItems(freshLoan.getString("materiels"));
+      var loanItems = reduce.parseLoanItems(
+        jsonField.readJsonArrayField(freshLoan, "materiels"),
+      );
       var validation = reduce.validateReduction(body.items, loanItems);
       if (!validation.ok) {
         refuse(validation.message);
@@ -191,7 +194,7 @@ routerAdd(
       // Entrée event_reduced appendée via la fusion de traçabilité : acteur
       // et horodatage reconstruits depuis la session quand bien même.
       var storedEntries = trace.parseModifications(
-        freshLoan.get("modifications"),
+        jsonField.readJsonArrayField(freshLoan, "modifications"),
       );
       var knownIds = {};
       for (var s = 0; s < storedEntries.length; s++) {
@@ -207,7 +210,7 @@ routerAdd(
         action: "event_reduced",
       };
       var merged = trace.mergeModifications(
-        freshLoan.get("modifications"),
+        jsonField.readJsonArrayField(freshLoan, "modifications"),
         storedEntries.concat([candidate]),
         actor,
         nowIso,

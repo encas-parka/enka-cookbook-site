@@ -20,19 +20,20 @@
 var ACTIVE_STATUSES = ["asked", "accepted"];
 
 /**
- * Le champ JSON `materiels` arrive du JSVM sous trois formes selon le
- * runtime : tableau d'items, chaîne JSON héritée de l'import, ou tableau
- * d'octets (`types.JSONRaw` exposé en `[]uint8` par goja — mesuré). Une
- * valeur illisible est traitée comme vide : mieux vaut laisser passer une
- * suppression que de bloquer sur une donnée d'affichage.
+ * Normalise la valeur du champ JSON `materiels` : le handler la lit via
+ * `lib/json-field.js` (`getString` + `JSON.parse` — `record.get()` sur un
+ * champ JSON renverrait les octets bruts), cette fonction accepte le tableau
+ * déjà parsé comme la chaîne JSON héritée de l'import. Une valeur illisible
+ * est traitée comme vide : mieux vaut laisser passer une suppression que de
+ * bloquer sur une donnée d'affichage.
  *
  * @param {*} raw
  * @returns {Array}
  */
 function parseMateriels(raw) {
   var value = raw;
-  if (isByteArray(value)) value = decodeBytes(value);
   if (typeof value === "string") {
+    if (!value) return [];
     try {
       value = JSON.parse(value);
     } catch (err) {
@@ -40,36 +41,6 @@ function parseMateriels(raw) {
     }
   }
   return Array.isArray(value) ? value : [];
-}
-
-/**
- * `types.JSONRaw` traverse le JSVM comme un `[]uint8` : chaque octet est un
- * nombre de la chaîne JSON. Un tableau d'ids numériques n'existe pas dans
- * `materiels` (objets ou chaînes), donc la discrimination est sûre.
- *
- * @param {*} value
- * @returns {boolean}
- */
-function isByteArray(value) {
-  if (!Array.isArray(value) || value.length === 0) return false;
-  for (var i = 0; i < value.length; i++) {
-    if (typeof value[i] !== "number" || value[i] < 0 || value[i] > 255) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/**
- * @param {Array<number>} bytes
- * @returns {string}
- */
-function decodeBytes(bytes) {
-  var out = "";
-  for (var i = 0; i < bytes.length; i++) {
-    out += String.fromCharCode(bytes[i]);
-  }
-  return out;
 }
 
 /**

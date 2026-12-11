@@ -169,16 +169,13 @@ describe("applyReduction — transformation, prêt vidé conservé", () => {
     ).toEqual([]);
   });
 
-  it("items non ciblés intacts ; parse tolère chaîne JSON et octets", () => {
+  it("items non ciblés intacts ; parse tolère le tableau parsé (getString) et la chaîne JSON", () => {
     const items = mod.applyReduction(LOAN_ITEMS, [
       { materielId: "mat-a", quantity: 5 },
     ]);
     expect(items).toEqual(LOAN_ITEMS);
     expect(mod.parseLoanItems(JSON.stringify(LOAN_ITEMS))).toEqual(LOAN_ITEMS);
-    const bytes = Array.from(
-      new TextEncoder().encode(JSON.stringify(LOAN_ITEMS)),
-    );
-    expect(mod.parseLoanItems(bytes)).toEqual(LOAN_ITEMS);
+    expect(mod.parseLoanItems(LOAN_ITEMS)).toEqual(LOAN_ITEMS);
     expect(mod.parseLoanItems(null)).toEqual([]);
   });
 });

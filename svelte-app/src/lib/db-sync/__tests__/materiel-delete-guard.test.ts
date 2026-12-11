@@ -68,15 +68,13 @@ describe("decideMaterielDelete — prêt actif", () => {
     ).toEqual({ action: "refuse", loanId: "t19loan00000001" });
   });
 
-  it("refuse aussi quand le JSVM livre les octets de la chaîne JSON", () => {
-    // Mesuré sur PB 0.37.5 : `record.get("materiels")` expose
-    // `types.JSONRaw` comme un `[]uint8` (nombres), pas comme un objet.
-    const bytes = Array.from(
-      new TextEncoder().encode(
-        JSON.stringify([{ materielId: MATERIEL_ID, quantity: 1 }]),
-      ),
-    );
-    expect(decide([loan({ materiels: bytes })])).toEqual({
+  it("refuse aussi quand le handler livre le tableau parsé depuis getString (lib/json-field.js)", () => {
+    // Contrat réel : le wrapper lit `materiels` via getString + JSON.parse
+    // (lib/json-field.js, testé dans json-field.test.ts) et passe le tableau
+    // parsé à la décision pure.
+    expect(
+      decide([loan({ materiels: [{ materielId: MATERIEL_ID, quantity: 1 }] })]),
+    ).toEqual({
       action: "refuse",
       loanId: "t19loan00000001",
     });

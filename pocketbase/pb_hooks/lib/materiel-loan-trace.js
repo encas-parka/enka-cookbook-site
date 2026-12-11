@@ -48,10 +48,10 @@ var TERMINAL_STATUSES = [
 var KNOWN_ACTIONS = ["amended", "accepted", "event_reduced"];
 
 /**
- * Le champ JSON `modifications` arrive du JSVM sous trois formes selon le
- * runtime : tableau d'objets, chaîne JSON, ou tableau d'octets
- * (`types.JSONRaw` exposé en `[]uint8` par goja — même piège que
- * `materiels`, mesuré sur PB 0.37.x). `null`/absent → `[]` : les anciens
+ * Normalise la valeur du champ JSON `modifications` : le handler la lit via
+ * `lib/json-field.js` (`getString` + `JSON.parse` — `record.get()` sur un
+ * champ JSON renverrait les octets bruts), cette fonction accepte le tableau
+ * déjà parsé comme la chaîne JSON. `null`/absent → `[]` : les anciens
  * clients qui ne connaissent pas le champ ne perdent rien, le stocké est
  * réarmé par la fusion.
  *
@@ -60,7 +60,6 @@ var KNOWN_ACTIONS = ["amended", "accepted", "event_reduced"];
  */
 function parseModifications(raw) {
   var value = raw;
-  if (isByteArray(value)) value = decodeBytes(value);
   if (typeof value === "string") {
     if (!value) return [];
     try {
@@ -74,32 +73,6 @@ function parseModifications(raw) {
   for (var i = 0; i < value.length; i++) {
     var item = value[i];
     if (item && typeof item === "object") out.push(item);
-  }
-  return out;
-}
-
-/**
- * @param {*} value
- * @returns {boolean}
- */
-function isByteArray(value) {
-  if (!Array.isArray(value) || value.length === 0) return false;
-  for (var i = 0; i < value.length; i++) {
-    if (typeof value[i] !== "number" || value[i] < 0 || value[i] > 255) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/**
- * @param {Array<number>} bytes
- * @returns {string}
- */
-function decodeBytes(bytes) {
-  var out = "";
-  for (var i = 0; i < bytes.length; i++) {
-    out += String.fromCharCode(bytes[i]);
   }
   return out;
 }

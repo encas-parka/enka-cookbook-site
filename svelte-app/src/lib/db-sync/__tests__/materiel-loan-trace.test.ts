@@ -62,13 +62,9 @@ describe("parseModifications — formes JSVM et anciens clients", () => {
     expect(mod.parseModifications("{pas du json")).toEqual([]);
   });
 
-  it("accepte la chaîne JSON et le tableau d'octets, filtre les non-objets", () => {
+  it("accepte le tableau parsé (via getString côté handler) et la chaîne JSON, filtre les non-objets", () => {
     const stored = [entry(), "junk", 42, null];
     expect(mod.parseModifications(JSON.stringify(stored))).toEqual([entry()]);
-    const bytes = Array.from(
-      new TextEncoder().encode(JSON.stringify([entry()])),
-    );
-    expect(mod.parseModifications(bytes)).toEqual([entry()]);
     expect(mod.parseModifications(stored)).toEqual([entry()]);
   });
 });
@@ -155,11 +151,10 @@ describe("mergeModifications — journal append-only, acteur forcé", () => {
     );
   });
 
-  it("les entrées stockées livrées en octets JSVM sont relues avant fusion", () => {
+  it("les entrées stockées livrées en texte JSON (getString) sont relues avant fusion", () => {
     const stored = [entry()];
-    const bytes = Array.from(new TextEncoder().encode(JSON.stringify(stored)));
     const merged = mod.mergeModifications(
-      bytes,
+      JSON.stringify(stored),
       [entry({ entryId: "new000000000002" })],
       ACTOR,
       NOW,

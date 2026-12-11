@@ -30,6 +30,7 @@
 
 onRecordDeleteRequest(function (e) {
   var guard = require(__hooks + "/lib/materiel-delete-guard.js");
+  var jsonField = require(__hooks + "/lib/json-field.js");
   var materielId = e.record.id;
 
   // Pré-filtrage des statuts : seuls les actifs peuvent refuser le delete.
@@ -47,7 +48,7 @@ onRecordDeleteRequest(function (e) {
     loanInputs.push({
       id: loans[i].id,
       status: loans[i].getString("status"),
-      materiels: loans[i].get("materiels"),
+      materiels: jsonField.readJsonArrayField(loans[i], "materiels"),
     });
   }
 

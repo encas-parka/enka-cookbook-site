@@ -37,6 +37,7 @@
 
 onRecordUpdateRequest(function (e) {
   var trace = require(__hooks + "/lib/materiel-loan-trace.js");
+  var jsonField = require(__hooks + "/lib/json-field.js");
 
   if (e.hasSuperuserAuth() || !e.auth || !e.auth.id) {
     e.next();
@@ -78,8 +79,8 @@ onRecordUpdateRequest(function (e) {
   };
 
   var merged = trace.mergeModifications(
-    stored.get("modifications"),
-    record.get("modifications"),
+    jsonField.readJsonArrayField(stored, "modifications"),
+    jsonField.readJsonArrayField(record, "modifications"),
     actor,
     nowIso,
   );

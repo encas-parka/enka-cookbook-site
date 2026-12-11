@@ -46,15 +46,16 @@ var TERMINAL_STATUSES = [
 ];
 
 /**
- * Le champ JSON `materiels` arrive du JSVM comme pour `modifications`
- * (tableau, chaîne JSON, ou octets `[]uint8`). Non-tableau → `[]`.
+ * Normalise la valeur du champ JSON `materiels` : le handler la lit via
+ * `lib/json-field.js` (`getString` + `JSON.parse` — `record.get()` sur un
+ * champ JSON renverrait les octets bruts), cette fonction accepte le tableau
+ * déjà parsé comme la chaîne JSON. Non-tableau → `[]`.
  *
  * @param {*} raw
  * @returns {Array}
  */
 function parseLoanItems(raw) {
   var value = raw;
-  if (isByteArray(value)) value = decodeBytes(value);
   if (typeof value === "string") {
     if (!value) return [];
     try {
@@ -68,24 +69,6 @@ function parseLoanItems(raw) {
   for (var i = 0; i < value.length; i++) {
     var item = value[i];
     if (item && typeof item === "object") out.push(item);
-  }
-  return out;
-}
-
-function isByteArray(value) {
-  if (!Array.isArray(value) || value.length === 0) return false;
-  for (var i = 0; i < value.length; i++) {
-    if (typeof value[i] !== "number" || value[i] < 0 || value[i] > 255) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function decodeBytes(bytes) {
-  var out = "";
-  for (var i = 0; i < bytes.length; i++) {
-    out += String.fromCharCode(bytes[i]);
   }
   return out;
 }

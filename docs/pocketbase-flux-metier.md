@@ -478,9 +478,16 @@ La décision pure vit dans
 classé au mieux en `RecordReferencedError` et le message métier vit dans
 `MaterielStore`/`MaterielModal` — le hook reste la garantie autoritaire.
 
-**Piège JSVM mesuré** : un champ JSON lu par `record.get("materiels")` arrive
-comme un `[]uint8` (les octets de la chaîne JSON), pas comme un objet JS. La
-fonction de décision décode les deux formes ; le probe
+**Lecture des champs JSON (JSVM)** : `record.get("materiels")` sur un champ
+JSON renvoie les octets bruts de la chaîne JSON (export Goja du `[]byte`, un
+tableau d'entiers), alors que `record.getString("materiels")` renvoie le
+texte JSON que `JSON.parse` suffit à lire — précédent :
+`join-event.pb.js` (`jsonArray`). Les handlers lisent donc tout champ JSON
+via le helper partagé
+[`lib/json-field.js`](../pocketbase/pb_hooks/lib/json-field.js)
+(`readJsonArrayField` = `getString` + `JSON.parse`, repli `[]` explicite) et
+passent les tableaux parsés aux modules purs, qui normalisent les valeurs
+simples. Le probe
 [`probe-t19-materiel-delete.ts`](../scripts_dev/probe-t19-materiel-delete.ts)
 vérifie le branchement réel (refus, tombstone, détachement, projection
 conservée).

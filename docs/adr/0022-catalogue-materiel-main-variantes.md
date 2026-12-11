@@ -76,6 +76,18 @@ et justifie les siens.
    les variantes, à l'intérieur de chaque famille et après les niveaux de
    pertinence (nom exact > couverture complète/alias exact > partiel).
 
+   **Amendement 11-12-2026 (recherche)** — le pont traverse vers la famille :
+   dès qu'un main est dans les résultats de recherche, par nom OU par alias,
+   ses variantes qui n'ont pas matché la requête sont injectées comme
+   suggestions marquées `family` (niveau de pertinence 3), placées en fin de
+   famille après les matchs réels, dans les deux contextes (inventaire et
+   besoin) ; le tri incitatif ne joue que pour les matchs réels — une
+   suggestion ne passe jamais devant un vrai match. C'est un affichage seul :
+   la matrice de compatibilité descendante ci-dessus est inchangée, et
+   l'alias ne crée toujours aucun rapprochement besoin↔stock. Un alias
+   partagé par plusieurs mains injecte toutes les familles concernées
+   (borné par la profondeur 1).
+
 ## Alternatives rejetées
 
 **Grouper par le nom du main (`ref` texte = nom).** Rejetée : les noms servent

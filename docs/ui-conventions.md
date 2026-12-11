@@ -1125,8 +1125,9 @@ Le catalogue matériel est un graphe main + variantes (ADR 0022) : le main est
 déclarable (« Gamelle ») et chaque variante le précise (« Gamelle Inox 50L »).
 La recherche (`materiel-search`, normalisation par tokens type ingrédients)
 tranche les résultats par niveaux — nom exact, puis couverture complète ou
-alias exact, puis partiel, exact-avant-alias toujours — puis groupe par
-famille. À l'intérieur d'une famille, le tri est **contextuel** :
+alias exact, puis partiel, puis suggestions de famille, exact-avant-alias
+toujours — puis groupe par famille. À l'intérieur d'une famille, le tri est
+**contextuel** :
 
 - **Création d'inventaire** (`QuickAddCatalogModal`,
   `TeamMaterielNameSuggest`) : les variantes précèdent leur main — on déclare
@@ -1140,6 +1141,16 @@ Le contextuel ne départage qu'à l'intérieur d'une famille : il n'expulse jama
 toutes les variantes derrière les mains d'autres familles. Un alias de main
 (typer « marmite » pour « Gamelle ») est un pont de recherche seulement : il ne
 crée jamais de rapprochement besoin↔stock.
+
+**Suggestions de famille.** Dès qu'un main figure dans les résultats — par
+nom ou par alias (typer « réfrigérateur » remonte « Frigo ») — ses variantes
+qui n'ont pas matché la requête sont injectées en fin de sa famille, marquées
+`family` (badge « famille » sur les autocomplétions `MaterielNameSuggest` et
+`TeamMaterielNameSuggest`), dans les deux contextes : une suggestion ne passe
+jamais devant un vrai match, et le tri incitatif ne joue que pour les matchs
+réels. C'est un affichage seul — la matrice de compatibilité besoin↔stock est
+inchangée (ADR 0022, amendement recherche du 11-12-2026). Un alias partagé par
+plusieurs mains injecte toutes les familles concernées.
 
 **Sources compatibles sous un besoin générique.** Les sources compatibles
 (profondeur 1 : variantes du besoin générique, ou générique du besoin précis)

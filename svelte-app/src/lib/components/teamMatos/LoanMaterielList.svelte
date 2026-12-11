@@ -20,9 +20,8 @@
     Info,
     Package,
     Plus,
-    Search,
-    X,
   } from "@lucide/svelte";
+  import ListSearchInput from "$lib/components/ui/ListSearchInput.svelte";
   import CatalogItemRow from "./CatalogItemRow.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import type {
@@ -242,25 +241,12 @@
     <!-- Ancrage sticky défini par l'enveloppe (modal : compense le padding
          du scroll container ; page : se cale sous la navbar) -->
     <div class="bg-base-100 sticky z-10 space-y-2 py-2 {stickyClass}">
-      <label class="input input-md w-full">
-        <Search class="size-4 opacity-50" />
-        <input
-          type="text"
-          bind:value={search}
-          placeholder="Rechercher du matériel…"
-          autocomplete="off"
-          disabled={loading}
-        />
-        {#if searchActive}
-          <button
-            class="btn btn-circle btn-ghost btn-xs"
-            onclick={() => (search = "")}
-            aria-label="Effacer la recherche"
-          >
-            <X class="size-3" />
-          </button>
-        {/if}
-      </label>
+      <ListSearchInput
+        value={search}
+        onInput={(value) => (search = value)}
+        placeholder="Rechercher du matériel…"
+        disabled={loading}
+      />
 
       {#if showInlineSegment}
         <!-- Sélecteur compact : la sidebar n'est pas visible ici (mobile,

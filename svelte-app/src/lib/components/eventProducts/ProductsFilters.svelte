@@ -2,14 +2,13 @@
   import {
     FunnelIcon,
     FunnelX,
-    Search,
     ShoppingBasket,
     Snowflake,
     Store,
     Thermometer,
     User,
-    X,
   } from "@lucide/svelte";
+  import ListSearchInput from "../ui/ListSearchInput.svelte";
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
   import { getProductTypeInfo } from "$lib/utils/products-display";
   import TimelineRange from "../ui/TimelineRange.svelte";
@@ -64,26 +63,14 @@
     <label class="label" for="search-input">
       <span class="label-text">Recherche</span>
     </label>
-    <div class="input flex items-center gap-2">
-      <Search class="h-4 w-4" />
-      <input
-        id="search-input"
-        type="text"
-        placeholder={filters.searchInRecipes
-          ? "Nom du produit, recette..."
-          : "Nom du produit..."}
-        class="grow"
-        value={filters.searchQuery}
-        oninput={(e) => productsStore.setSearchQuery(e.currentTarget.value)}
-      />
-      <button
-        class="btn btn-circle btn-outline btn-error btn-xs opacity-60"
-        onclick={() => productsStore.setSearchQuery("")}
-        disabled={!filters.searchQuery}
-      >
-        <X class="h-4 w-4" />
-      </button>
-    </div>
+    <ListSearchInput
+      id="search-input"
+      value={filters.searchQuery}
+      onInput={(value) => productsStore.setSearchQuery(value)}
+      placeholder={filters.searchInRecipes
+        ? "Nom du produit, recette..."
+        : "Nom du produit..."}
+    />
     <label class="label w-fit gap-2 pt-1">
       <span class="label-text text-sm opacity-70"
         >Inclure les titres de recettes</span

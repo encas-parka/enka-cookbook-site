@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { Check, LoaderCircle, Search, X } from "@lucide/svelte";
+  import { Check, LoaderCircle, X } from "@lucide/svelte";
   import { tick } from "svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import ListSearchInput from "$lib/components/ui/ListSearchInput.svelte";
   import AddMaterielNeedsRow from "./AddMaterielNeedsRow.svelte";
   import MaterielTypeGroup from "$lib/components/teamMatos/MaterielTypeGroup.svelte";
   import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
@@ -623,8 +624,8 @@
   }
 
   /** Focus de la recherche à l'ouverture, sans attribut `autofocus` (a11y). */
-  function focusOnMount(node: HTMLInputElement) {
-    node.focus();
+  function focusSearchInput(node: HTMLElement) {
+    node.querySelector<HTMLInputElement>("input")?.focus();
   }
 
   function focusNeedInput(lineId: string) {
@@ -1210,30 +1211,15 @@
     <div
       class="bg-base-100 border-line sticky -top-4 z-10 mb-2 space-y-2 border-b py-2 sm:-top-2"
     >
-      <label class="input input-md flex w-full min-w-0 items-center gap-2">
-        <Search class="size-4 shrink-0 opacity-50" />
-        <input
-          type="text"
-          class="min-w-0 flex-1"
-          bind:value={searchQuery}
-          onkeydown={handleSearchKeydown}
+      <div {@attach focusSearchInput}>
+        <ListSearchInput
+          value={searchQuery}
+          onInput={(value) => (searchQuery = value)}
           placeholder="Rechercher du matériel..."
-          aria-label="Rechercher du matériel"
-          use:focusOnMount
+          ariaLabel="Rechercher du matériel"
+          onKeydown={handleSearchKeydown}
         />
-        {#if searchQuery}
-          <button
-            type="button"
-            class="btn btn-circle btn-ghost btn-sm -me-2 shrink-0"
-            onclick={() => (searchQuery = "")}
-            aria-label="Effacer la recherche"
-            title="Effacer la recherche"
-            data-action="clear-search"
-          >
-            <X class="size-4" />
-          </button>
-        {/if}
-      </label>
+      </div>
 
       {#if canCreateCustom}
         <button

@@ -4,7 +4,6 @@
     Zap,
     Flame,
     Package,
-    Search,
     X,
     Check,
     Minus,
@@ -18,6 +17,7 @@
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import Suggestions from "$lib/components/ui/Suggestions.svelte";
+  import ListSearchInput from "$lib/components/ui/ListSearchInput.svelte";
   import CatalogItemRow from "$lib/components/teamMatos/CatalogItemRow.svelte";
   import {
     MATERIEL_CATALOG,
@@ -303,8 +303,8 @@
   }
 
   /** Focus de la recherche à l'ouverture, sans attribut `autofocus` (a11y). */
-  function focusOnMount(node: HTMLInputElement) {
-    node.focus();
+  function focusSearchInput(node: HTMLElement) {
+    node.querySelector<HTMLInputElement>("input")?.focus();
   }
 
   function focusNeedInput(lineId: string) {
@@ -483,17 +483,15 @@
 
   <ModalContent>
     <div class="mb-4">
-      <label class="input input-sm w-full">
-        <Search class="size-4 opacity-50" />
-        <input
-          type="text"
-          bind:value={searchQuery}
-          onkeydown={handleSearchKeydown}
+      <div {@attach focusSearchInput}>
+        <ListSearchInput
+          value={searchQuery}
+          onInput={(value) => (searchQuery = value)}
           placeholder="Rechercher dans le catalogue..."
-          aria-label="Rechercher dans le catalogue"
-          use:focusOnMount
+          ariaLabel="Rechercher dans le catalogue"
+          onKeydown={handleSearchKeydown}
         />
-      </label>
+      </div>
       {#if canCreateCustom}
         <button
           type="button"

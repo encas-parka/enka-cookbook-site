@@ -8,7 +8,7 @@
   import { navigate } from "$lib/router";
   import { PlusIcon } from "@lucide/svelte";
   import DocCard from "$lib/components/documents/DocCard.svelte";
-  import DocumentSearchBar from "$lib/components/documents/DocumentSearchBar.svelte";
+  import ListSearchInput from "$lib/components/ui/ListSearchInput.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
@@ -154,10 +154,14 @@
     </PageHeader>
 
     <div class="mb-6">
-      <DocumentSearchBar
-        bind:searchQuery
-        onReset={() => (searchQuery = "")}
+      <ListSearchInput
+        value={searchQuery}
+        onInput={(value) => (searchQuery = value)}
         placeholder="Rechercher dans les documents..."
+        size="lg"
+        onKeydown={(event) => {
+          if (event.key === "Escape") searchQuery = "";
+        }}
       />
     </div>
 

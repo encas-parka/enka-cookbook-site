@@ -88,7 +88,7 @@
         aria-pressed={filters.segment === "selected"}
         onclick={() => setFilter({ segment: "selected" })}
       >
-        Sélectionnés
+        Réservés
       </button>
       <button
         class="btn btn-sm min-w-fit flex-1 {filters.segment === 'unselected' &&
@@ -97,7 +97,7 @@
         aria-pressed={filters.segment === "unselected"}
         onclick={() => setFilter({ segment: "unselected" })}
       >
-        Non sélectionnés
+        Non réservés
       </button>
     </div>
     <div class="mt-2">

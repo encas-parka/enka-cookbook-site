@@ -11,16 +11,10 @@
    * Regroupement : en desktop les groupes sont toujours ouverts et leur
    * en-tête n'est pas interactif ; en mobile ils sont repliés au départ et
    * se comportent en accordéon — sauf quand la recherche est active ou que
-   * le segment « Sélectionnés » est affiché : tous les groupes non vides
+   * le segment « Réservés » est affiché : tous les groupes non vides
    * s'ouvrent.
    */
-  import {
-    AlertTriangle,
-    ChevronDown,
-    Info,
-    Package,
-    Plus,
-  } from "@lucide/svelte";
+  import { AlertTriangle, Info, Package, Plus } from "@lucide/svelte";
   import ListSearchInput from "$lib/components/ui/ListSearchInput.svelte";
   import CatalogItemRow from "./CatalogItemRow.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -79,8 +73,6 @@
   let search = $state("");
   /** Groupe déplié en mobile (accordéon) ; ignoré en desktop / recherche. */
   let openType = $state<string | null>(null);
-  /** Bandeaux de sélection dépliés (voir tous) ou limités à deux lignes. */
-  let badgesOpen = $state(false);
 
   const searchActive = $derived(search.trim().length > 0);
   /** Contextes où l'accordéon cède : tous les groupes non vides sont ouverts. */
@@ -111,44 +103,17 @@
     materiels.length > 0 && countAvailable(materiels) === 0,
   );
 
-  /** Sélection courante, pour les badges récapitulatifs cliquables. */
-  const selectedItems = $derived.by(() => {
-    const nameById = new Map(materiels.map((m) => [m.id, m.name]));
-    return Object.entries(quantities)
-      .filter(([, qty]) => qty >= 1)
-      .map(([id, qty]) => ({ id, name: nameById.get(id) ?? "", qty }));
-  });
-
   const segmentInlineOptions: {
     value: LoanListFilters["segment"];
     label: string;
   }[] = [
     { value: "", label: "Tous" },
-    { value: "selected", label: "Sélectionnés" },
-    { value: "unselected", label: "Non sélectionnés" },
+    { value: "selected", label: "Réservés" },
+    { value: "unselected", label: "Non réservés" },
   ];
-
-  function isOpen(type: string): boolean {
-    return globalState.isDesktop || forcedOpen || openType === type;
-  }
 
   function setFilter(patch: Partial<LoanListFilters>) {
     filter = { ...filter, ...patch };
-  }
-
-  /**
-   * Ouvre le groupe du matériel puis fait défiler jusqu'à sa rangée —
-   * utile depuis un badge de sélection, surtout en mobile où les groupes
-   * sont repliés.
-   */
-  function scrollToMateriel(id: string) {
-    const group = groups.find((g) => g.items.some((m) => m.id === id));
-    if (group && !isOpen(group.type)) openType = group.type;
-    setTimeout(() => {
-      document
-        .getElementById(`loan-materiel-${id}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
   }
 
   function setQuantity(item: MaterielWithAvailability, qty: number) {
@@ -275,44 +240,6 @@
       Sélectionner le matériel que vous souhaitez emprunter en indiquant les quantités
       voulues
     </div>
-    {#if selectedItems.length > 0}
-      <!-- Récapitulatif de la sélection : plié à deux lignes, badges
-           cliquables (défile vers la rangée du matériel) -->
-      <div class="border-base-200 bg-base-200/60 rounded-2xl border p-2">
-        <div class=" text-base-content/70">Votre réservation :</div>
-        <div
-          class="flex flex-wrap gap-1 overflow-hidden py-2 {badgesOpen
-            ? 'max-h-none'
-            : 'max-h-18'}"
-        >
-          {#each selectedItems as sel (sel.id)}
-            <button
-              class="btn btn-soft btn-sm gap-1"
-              type="button"
-              title="Aller au matériel dans la liste"
-              onclick={() => scrollToMateriel(sel.id)}
-            >
-              {sel.name}
-              <span class="font-bold tabular-nums">×{sel.qty}</span>
-            </button>
-          {/each}
-        </div>
-        <button
-          class="text-base-content/60 flex w-full items-center justify-center gap-1 pb-1 text-xs italic"
-          type="button"
-          aria-expanded={badgesOpen}
-          onclick={() => (badgesOpen = !badgesOpen)}
-        >
-          {badgesOpen ? "masquer" : `tout voir (${selectedItems.length})`}
-          <ChevronDown
-            class="h-3.5 w-3.5 transition-transform {badgesOpen
-              ? 'rotate-180'
-              : ''}"
-          />
-        </button>
-      </div>
-    {/if}
-
     <div
       class="mx-auto mt-4 flex max-w-3xl items-center justify-end gap-3 px-1"
     >

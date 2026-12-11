@@ -670,9 +670,6 @@
                     Conforme
                   </span>
                 {:else}
-                  <span class="badge badge-warning"
-                    >{undeclared} à déclarer</span
-                  >
                   <button
                     class="btn btn-ghost text-success btn-sm ms-auto"
                     onclick={() =>

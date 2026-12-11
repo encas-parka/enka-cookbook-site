@@ -88,7 +88,7 @@
         <div class="item-center flex flex-wrap gap-x-4 gap-y-2">
           <button
             class="btn btn-ghost btn-sm"
-            onclick={handleEditHeader}
+            onclick={canEdit ? handleEditHeader : undefined}
             title="Editer"
           >
             <!-- Type icon -->

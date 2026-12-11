@@ -1224,7 +1224,7 @@
       {#if canCreateCustom}
         <button
           type="button"
-          class="btn btn-primary btn-soft btn-sm w-full"
+          class="btn btn-primary btn-soft border-primary/60 mb-2 w-full"
           data-action="create-custom"
           onclick={() => void createCustomFromQuery()}
         >

@@ -1255,7 +1255,7 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
     expect(cancelSpy).not.toHaveBeenCalled();
   });
 
-  it("0 + mon prêt figé : plancher à la baseline, hint nommant la team", async () => {
+  it("0 + mon prêt figé : plancher à la baseline", async () => {
     const loan = makeLoanRecord({
       eventId: TEST_EVENT_ID,
       eventName: "T12 Harness Event",
@@ -1299,11 +1299,6 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
 
     setInputValue(needInput(target, MATERIEL_NAME), "0");
     expect(needInput(target, MATERIEL_NAME).value).toBe("2");
-    expect(
-      rowFor(target, MATERIEL_NAME).textContent!.replace(/\s+/g, " "),
-    ).toContain(
-      "Minimum 2 : réservation Team One déjà figée — modifiable depuis le prêt.",
-    );
   });
 
   it("0 + prêt étranger : route appelée (groupée) avant la suppression du header", async () => {

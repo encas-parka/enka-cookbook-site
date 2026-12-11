@@ -248,10 +248,10 @@
   </div>
 
   {#if blockedQuantity > 0}
-    <p class="text-warning text-xs">
+    <!-- <p class="text-warning text-xs">
       Minimum {blockedQuantity} : réservation {blockedTeams.join(", ")} déjà figée
       — modifiable depuis le prêt.
-    </p>
+    </p> -->
   {:else if quantity === 0 && apportParts.length > 0}
     <p class="text-warning text-xs">
       0 supprime ce besoin et ses apports ({apportParts.join(" · ")}) à
@@ -316,6 +316,7 @@
             step="1"
             value={reservation.quantity}
             autocomplete="off"
+            onfocus={(e) => e.currentTarget.select()}
             oninput={(e) => syncReservationInput(source, sourceKey, e)}
             class="qty-input input input-sm w-14 scroll-mt-40 [appearance:textfield] text-center font-semibold tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             aria-label="Réservation chez {source.teamName}"

@@ -2,7 +2,7 @@
  * Recherche du catalogue matériel — moteur pur (précédent `ingredient-search`).
  *
  * Normalisation par tokens (ligatures, accents, ponctuation, pluriel naïf)
- * réutilisée d'`ingredient-search`. Deux règles propres au modèle
+ * réutilisée d'`ingredient-search`. Trois règles propres au modèle
  * main+variantes (ADR 0022) :
  *
  *  - exact-avant-alias : un match sur le NOM prime toujours sur un match
@@ -10,6 +10,13 @@
  *    (nom de variante ET alias de « Frigo ») remonte d'abord la variante
  *    exacte, le générique déclarable juste derrière. L'alias est un pont
  *    de recherche seulement : il ne crée jamais de rapprochement besoin↔stock.
+ *  - le pont traverse vers la famille : dès qu'un main est dans les
+ *    résultats (par nom ou par alias), ses variantes absentes sont
+ *    injectées comme suggestions `family` — niveau 3, donc en fin de
+ *    famille après les matchs réels, dans les deux contextes. Affichage
+ *    seul : elles ne créent toujours aucun rapprochement besoin↔stock.
+ *    Un alias partagé par plusieurs mains injecte toutes les familles
+ *    concernées (borné par la profondeur 1).
  *  - tri incitatif contextuel par niveaux de pertinence : dans un
  *    même palier, la création d'inventaire (`"inventory"`) fait précéder
  *    les variantes au main (« Gamelle Inox 50L » avant « Gamelle »), et la
@@ -24,7 +31,10 @@
  */
 
 import { tokenizeIngredientText } from "./ingredient-search";
-import type { MaterielCatalogEntryLike } from "./materiel-catalog-graph";
+import {
+  buildCatalogIndex,
+  type MaterielCatalogEntryLike,
+} from "./materiel-catalog-graph";
 
 export type { MaterielCatalogEntryLike } from "./materiel-catalog-graph";
 export {
@@ -49,7 +59,12 @@ export interface MaterielSearchOptions {
 export interface MaterielSearchResult<T extends MaterielCatalogEntryLike> {
   item: T;
   score: number;
-  matchKind: "name" | "alias";
+  /**
+   * `"family"` = suggestion de famille injectée parce que son main a
+   * matché (nom ou alias) : la variante n'a pas matché la requête
+   * elle-même, elle est proposée en fin de famille (affichage seul).
+   */
+  matchKind: "name" | "alias" | "family";
   /** Entrée main (cible d'au moins une variante). */
   isMain: boolean;
   /** Entrée variante (`ref` posé). */
@@ -175,10 +190,8 @@ export function searchMaterielCatalog<T extends MaterielCatalogEntryLike>(
   if (queryTokens.length === 0) return [];
 
   const context = options.context ?? "need";
-  const mainSlugs = new Set<string>();
-  for (const item of catalog) {
-    if (item.ref) mainSlugs.add(item.ref);
-  }
+  const catalogIndex = buildCatalogIndex(catalog);
+  const { mainSlugs } = catalogIndex;
 
   const scored: Array<
     MaterielSearchResult<T> & {
@@ -223,6 +236,33 @@ export function searchMaterielCatalog<T extends MaterielCatalogEntryLike>(
     });
   }
 
+  // Le pont traverse vers la famille (ADR 0022, amendement recherche) :
+  // pour chaque main présent dans les résultats — par nom ou par alias —
+  // ses variantes absentes sont injectées comme suggestions `family`
+  // (score 0, niveau 3). Elles rejoignent le groupement par familles
+  // ci-dessous et finissent donc en fin de famille, après les matchs
+  // réels, dans les deux contextes ; le slice de limite les borne
+  // ensuite sans jamais les préférer à un vrai match.
+  const scoredItems = new Set(scored.map((r) => r.item));
+  for (const hit of [...scored]) {
+    if (!hit.isMain || !hit.item.slug) continue;
+    for (const variant of catalogIndex.variantsOf.get(hit.item.slug) ?? []) {
+      if (scoredItems.has(variant)) continue;
+      scoredItems.add(variant);
+      scored.push({
+        item: variant,
+        score: 0,
+        matchKind: "family",
+        isMain: false,
+        isVariant: true,
+        familySlug: hit.item.slug,
+        concision: 0,
+        coverageFull: false,
+        exactText: false,
+      });
+    }
+  }
+
   const contextualRank = (r: MaterielSearchResult<T>): number => {
     // Inventaire → variantes d'abord ; besoin → main d'abord. Les
     // standalone (ni main ni variante) sont neutres (rang intermédiaire).
@@ -244,11 +284,13 @@ export function searchMaterielCatalog<T extends MaterielCatalogEntryLike>(
    *      inventaire (exact-avant-alias : un alias exact ne repasse jamais
    *      un nom exact, mais un alias exact de main repasse, en besoin, une
    *      variante dont le nom n'est que couvert) ;
-   *  2 — partiel.
+   *  2 — partiel ;
+   *  3 — suggestion de famille (`family`, injectée sans match propre).
    */
   const tierOf = (
     r: MaterielSearchResult<T> & { coverageFull: boolean; exactText: boolean },
   ): number => {
+    if (r.matchKind === "family") return 3;
     if (r.matchKind === "name" && r.exactText) {
       if (context === "inventory" && r.isMain) return 1;
       return 0;

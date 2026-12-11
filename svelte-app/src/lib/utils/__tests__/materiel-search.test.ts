@@ -54,19 +54,223 @@ describe("materiel-search — exemples mesurés sur le catalogue réel", () => {
     expect(names("ÉVIER", "need")[0]).toBe("Évier");
   });
 
-  it("un alias seul ne remonte que son main (« marmite » sans contexte ne crée pas d'entrée)", () => {
+  it("un alias seul remonte son main en tête, puis ses variantes en suggestions famille", () => {
     const results = searchMaterielCatalog("faitout", MATERIEL_CATALOG, {
       context: "need",
       limit: 0,
     });
     expect(results[0].item.name).toBe("Gamelle");
     expect(results[0].matchKind).toBe("alias");
+    // Le pont traverse vers la famille : les variantes de Gamelle qui
+    // n'ont pas matché « faitout » sont injectées en `family`.
+    for (const variantName of ["Marmite Bain-Marie", "Gamelle Inox 50L"]) {
+      const variant = results.find((r) => r.item.name === variantName);
+      expect(variant?.matchKind, variantName).toBe("family");
+      expect(variant?.score, variantName).toBe(0);
+      expect(variant?.familySlug, variantName).toBe("gamelle");
+    }
   });
 
   it("requête vide ou sans correspondance : aucun résultat", () => {
     expect(searchMaterielCatalog("", MATERIEL_CATALOG)).toEqual([]);
     expect(searchMaterielCatalog("   ", MATERIEL_CATALOG)).toEqual([]);
     expect(names("xylophone improbable", "need")).toEqual([]);
+  });
+});
+
+describe("materiel-search — le pont traverse vers la famille (ADR 0022, amendement recherche)", () => {
+  const FRIGO_VARIANT_NAMES = [
+    "Frigo Gastro 1 Porte",
+    "Frigo Gastro 2 Portes",
+    "Frigo Domestique Petit",
+    "Frigo Domestique Grand",
+    "Frigo Saladette 2 Portes",
+    "Frigo Saladette 3 Portes",
+    "Frigo avec Congélo",
+    "Chambre Froide",
+  ];
+
+  it("« réfrigérateur » : Frigo par alias en tête, ses 8 variantes en suggestions famille (deux contextes)", () => {
+    for (const context of ["need", "inventory"] as const) {
+      const results = searchMaterielCatalog("réfrigérateur", MATERIEL_CATALOG, {
+        context,
+        limit: 0,
+      });
+      expect(results, context).toHaveLength(9);
+      expect(results[0].item.name).toBe("Frigo");
+      expect(results[0].matchKind).toBe("alias");
+      expect(results[0].isMain).toBe(true);
+      const rest = results.slice(1);
+      expect(new Set(rest.map((r) => r.item.name))).toEqual(
+        new Set(FRIGO_VARIANT_NAMES),
+      );
+      for (const hit of rest) {
+        expect(hit.matchKind, hit.item.name).toBe("family");
+        expect(hit.score, hit.item.name).toBe(0);
+        expect(hit.isVariant, hit.item.name).toBe(true);
+        expect(hit.isMain, hit.item.name).toBe(false);
+        expect(hit.familySlug, hit.item.name).toBe("frigo");
+      }
+    }
+  });
+
+  it("« frigo » : les matchs par nom gardent leur rang, « Chambre Froide » ferme la famille en suggestion", () => {
+    for (const context of ["need", "inventory"] as const) {
+      const results = searchMaterielCatalog("frigo", MATERIEL_CATALOG, {
+        context,
+        limit: 0,
+      });
+      expect(results, context).toHaveLength(9);
+      const chambre = results.find((r) => r.item.name === "Chambre Froide");
+      expect(chambre?.matchKind).toBe("family");
+      expect(results.at(-1)?.item.name).toBe("Chambre Froide");
+      // Tous les autres résultats sont de vrais matchs par le nom.
+      for (const hit of results) {
+        if (hit.item.name === "Chambre Froide") continue;
+        expect(hit.matchKind, hit.item.name).toBe("name");
+      }
+      const frigoIndex = results.findIndex((r) => r.item.name === "Frigo");
+      if (context === "need") {
+        expect(frigoIndex).toBe(0);
+      } else {
+        // Inventaire : les variantes par nom précèdent le main, et la
+        // suggestion famille reste derrière le vrai match du main.
+        expect(frigoIndex).toBeGreaterThan(0);
+        expect(frigoIndex).toBeLessThan(results.indexOf(chambre!));
+      }
+    }
+  });
+
+  it("« chambre froide » : variante exacte, main par alias, puis les autres variantes en suggestions", () => {
+    for (const context of ["need", "inventory"] as const) {
+      const results = searchMaterielCatalog(
+        "chambre froide",
+        MATERIEL_CATALOG,
+        { context, limit: 0 },
+      );
+      expect(results, context).toHaveLength(9);
+      expect(results[0].item.name).toBe("Chambre Froide");
+      expect(results[0].matchKind).toBe("name");
+      expect(results[1].item.name).toBe("Frigo");
+      expect(results[1].matchKind).toBe("alias");
+      const rest = results.slice(2);
+      expect(new Set(rest.map((r) => r.item.name))).toEqual(
+        new Set(FRIGO_VARIANT_NAMES.filter((n) => n !== "Chambre Froide")),
+      );
+      for (const hit of rest) {
+        expect(hit.matchKind, hit.item.name).toBe("family");
+      }
+    }
+  });
+
+  it("« four professionnel » : les deux mains portant le même alias remontent", () => {
+    const results = searchMaterielCatalog(
+      "four professionnel",
+      MATERIEL_CATALOG,
+      { context: "need", limit: 0 },
+    );
+    const gastro = results.filter((r) => r.item.name.startsWith("Four Gastro"));
+    expect(new Set(gastro.map((r) => r.item.name))).toEqual(
+      new Set(["Four Gastro 220V", "Four Gastro Triphasé"]),
+    );
+    for (const hit of gastro) {
+      expect(hit.matchKind, hit.item.name).toBe("alias");
+    }
+    // Ces deux entrées du catalogue réel sont des mains sans variantes :
+    // aucun `family` ne peut être injecté pour elles.
+    expect(
+      results.filter(
+        (r) =>
+          r.familySlug?.startsWith("four-gastro") && r.matchKind === "family",
+      ),
+    ).toEqual([]);
+  });
+
+  it("alias partagé par deux mains porteurs de variantes : les deux familles sont injectées", () => {
+    const catalog = [
+      {
+        slug: "four-a",
+        name: "Four A",
+        type: "electronic",
+        ref: null,
+        aliases: ["profour"],
+      },
+      {
+        slug: "four-a-xl",
+        name: "Four A XL",
+        type: "electronic",
+        ref: "four-a",
+      },
+      {
+        slug: "four-b",
+        name: "Four B",
+        type: "electronic",
+        ref: null,
+        aliases: ["profour"],
+      },
+      {
+        slug: "four-b-xl",
+        name: "Four B XL",
+        type: "electronic",
+        ref: "four-b",
+      },
+    ];
+    const results = searchMaterielCatalog("profour", catalog, {
+      context: "need",
+      limit: 0,
+    });
+    expect(results).toHaveLength(4);
+    const byName = new Map(results.map((r) => [r.item.name, r]));
+    expect(byName.get("Four A")?.matchKind).toBe("alias");
+    expect(byName.get("Four B")?.matchKind).toBe("alias");
+    expect(byName.get("Four A XL")?.matchKind).toBe("family");
+    expect(byName.get("Four A XL")?.familySlug).toBe("four-a");
+    expect(byName.get("Four B XL")?.matchKind).toBe("family");
+    expect(byName.get("Four B XL")?.familySlug).toBe("four-b");
+  });
+
+  it("entrée standalone sans variantes : aucune injection", () => {
+    const catalog = [
+      {
+        slug: "solo",
+        name: "Solo",
+        type: "other",
+        ref: null,
+        aliases: ["unique"],
+      },
+    ];
+    const results = searchMaterielCatalog("unique", catalog, {
+      context: "need",
+      limit: 0,
+    });
+    expect(results).toHaveLength(1);
+    expect(results[0].item.name).toBe("Solo");
+    expect(results[0].matchKind).toBe("alias");
+    expect(results[0].isMain).toBe(false);
+  });
+
+  it("main absent des résultats : les variantes sœurs ne sont pas injectées", () => {
+    const catalog = [
+      { slug: "boite", name: "Boîte", type: "other", ref: null },
+      {
+        slug: "faitout-inox",
+        name: "Faitout Inox",
+        type: "other",
+        ref: "boite",
+      },
+      {
+        slug: "autre-variante",
+        name: "Autre Variante",
+        type: "other",
+        ref: "boite",
+      },
+    ];
+    const results = searchMaterielCatalog("faitout inox", catalog, {
+      context: "need",
+      limit: 0,
+    });
+    expect(results.map((r) => r.item.name)).toEqual(["Faitout Inox"]);
+    expect(results[0].matchKind).toBe("name");
   });
 });
 

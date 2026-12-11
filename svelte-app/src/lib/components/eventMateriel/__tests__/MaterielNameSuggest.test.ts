@@ -141,6 +141,23 @@ describe("MaterielNameSuggest — suggestions dérivées", () => {
     expect(button.textContent).toContain("Existant");
   });
 
+  it("« réfrigérateur » : le main par alias ouvre sa famille, les variantes injectées portent le badge « famille »", () => {
+    const { target, input } = mountSuggest();
+    setInputValue(input, "réfrigérateur");
+
+    const names = suggestionNames(target);
+    expect(names).toContain("Frigo");
+    expect(names).toContain("Chambre Froide");
+
+    const chambreButton = getByText(target, "span", "Chambre Froide").closest(
+      "button",
+    )!;
+    expect(chambreButton.textContent).toContain("famille");
+
+    const frigoButton = getByText(target, "span", "Frigo").closest("button")!;
+    expect(frigoButton.textContent).not.toContain("famille");
+  });
+
   it("aucune correspondance : pas de dropdown", () => {
     const { target, input } = mountSuggest();
     setInputValue(input, "zz aucun match");

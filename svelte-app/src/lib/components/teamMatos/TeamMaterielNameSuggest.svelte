@@ -15,6 +15,12 @@
     materielId?: string;
     /** Slug catalogue de l'item (ADR 0022), `null` hors catalogue. */
     catalogRef?: string | null;
+    /**
+     * Suggestion de famille injectée par le moteur parce que son main a
+     * matché (nom ou alias) — la variante n'a pas matché la requête
+     * elle-même ; badge « famille » discret dans le dropdown.
+     */
+    family?: boolean;
   }
 
   interface Props {
@@ -89,6 +95,7 @@
         type: hit.item.type,
         source: "catalog",
         catalogRef: hit.item.slug,
+        family: hit.matchKind === "family" || undefined,
       });
     }
 
@@ -179,6 +186,9 @@
               <Plus class="h-3 w-3 opacity-40" />
             {/if}
             <span class="flex-1 truncate">{suggestion.name}</span>
+            {#if suggestion.family}
+              <span class="badge badge-ghost badge-xs flex-none">famille</span>
+            {/if}
             {#if suggestion.source === "existing"}
               <span class="badge badge-xs badge-secondary">Inventaire</span>
             {/if}

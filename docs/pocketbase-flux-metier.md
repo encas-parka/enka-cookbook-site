@@ -484,16 +484,25 @@ La décision pure vit dans
 classé au mieux en `RecordReferencedError` et le message métier vit dans
 `MaterielStore`/`MaterielModal` — le hook reste la garantie autoritaire.
 
-**Lecture des champs JSON (JSVM)** : `record.get("materiels")` sur un champ
-JSON renvoie les octets bruts de la chaîne JSON (export Goja du `[]byte`, un
-tableau d'entiers), alors que `record.getString("materiels")` renvoie le
-texte JSON que `JSON.parse` suffit à lire — précédent :
+**Lecture des champs JSON et multi (JSVM)** : `record.get("materiels")` sur
+un champ JSON renvoie les octets bruts de la chaîne JSON (export Goja du
+`[]byte`, un tableau d'entiers), alors que `record.getString("materiels")`
+renvoie le texte JSON que `JSON.parse` suffit à lire — précédent :
 `join-event.pb.js` (`jsonArray`). Les handlers lisent donc tout champ JSON
 via le helper partagé
 [`lib/json-field.js`](../pocketbase/pb_hooks/lib/json-field.js)
 (`readJsonArrayField` = `getString` + `JSON.parse`, repli `[]` explicite) et
 passent les tableaux parsés aux modules purs, qui normalisent les valeurs
-simples. Le probe
+simples. Même famille, autre accessor : les relations/select **multi**
+(`teams`, `members`, `guestUsers`, `owners`) se lisent par l'accessor natif
+`record.getStringSlice(champ)` — jamais `record.get()` quand le type multi
+est connu au site (restent génériques : boucle de snapshot de
+`recipe-revisions.pb.js`, abstraction `lib/mailings.js` pour doubles de
+test ; canon complet dans
+[pocketbase_collections.md](pocketbase_collections.md) § Hooks et routes
+serveur). Le moteur goja accepte l'ES2020 courant : les contraintes réelles
+sont CommonJS, `require(__hooks + …)` dans le handler, pas d'handler async
+ni d'état mutable partagé. Le probe
 [`probe-t19-materiel-delete.ts`](../scripts_dev/probe-t19-materiel-delete.ts)
 vérifie le branchement réel (refus, tombstone, détachement, projection
 conservée).

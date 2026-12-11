@@ -6,7 +6,8 @@
  * réel, et se rejoue sous Vitest avec un faux app et un faux mailer.
  *
  * Appelé par `review-digest.pb.js` DANS le handler cron (les helpers JSVM sont
- * chargés par `require`) ; ES5 comme tout `pb_hooks` (var, pas d'arrow).
+ * chargés par `require`) ; style local conservé par cohérence (goja
+ * accepte l'ES2020 courant).
  *
  * Contrats (`docs/avis-et-notes.md` § Résumé quotidien, ADR 0013) :
  *   - `enabled` faux → aucune lecture ni écriture, retour immédiat ;

@@ -143,8 +143,9 @@ onRecordDelete(function (e) {
     );
 
   // --- 5. Retirer l'id de la team des relations events.teams ---
-  // events.teams est une relation multi (maxSelect 999) : record.get()
-  // renvoie un []any de strings sains (pas le piege goja des champs JSON).
+  // events.teams est une relation multi (maxSelect 999) : accessor natif
+  // des champs multi, `record.getStringSlice()` (pas le piege goja des
+  // champs JSON, autre canon : getString).
   // Le save bump `updated` -> les clients resynchronisent (delta sync).
   var eventsRecords = $app.findRecordsByFilter(
     "events",
@@ -157,7 +158,7 @@ onRecordDelete(function (e) {
   var eventsCount = eventsRecords.length;
   for (var n = 0; n < eventsCount; n++) {
     var ev = eventsRecords[n];
-    var evTeams = ev.get("teams");
+    var evTeams = ev.getStringSlice("teams");
     if (!Array.isArray(evTeams)) {
       continue;
     }

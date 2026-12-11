@@ -31,14 +31,19 @@
  *     header manuel intouché (sémantique partielle de
  *     `stageLoanProjection` côté client — pas le détachement de
  *     `stageLoanRemoval`, qui vise le retrait complet du prêt) ;
- *   - `collectPaged` : lecture paginée par batches avec offset des lignes
- *     de l'événement (patron `account-deletion-facts`), pour ne jamais
- *     tronquer au-delà d'une page de 999.
+ *   - (chargement des lignes : le handler lit toutes les lignes de
+ *     l'événement via le natif `findAllRecords` filtré `eventId` —
+ *     compromis assumé, échelle du domaine très en dessous de tout
+ *     volume problématique ; aucune pagination manuelle ici) ;
+ *   - `generateEntryId` : entryId de journal frais, hasard injecté par le
+ *     wrapper (natif `$security` en JSVM, faux sous Vitest), régénéré en
+ *     cas de collision avec un entryId déjà stocké.
  *
  * Chargé par `require(__hooks + "/lib/event-loan-reduce.js")` DANS le
  * handler : les handlers JSVM sont sérialisés puis rejoués isolément.
- *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Contraintes JSVM réelles (0.41.1, docs/pocketbase_collections.md) :
+ * CommonJS, `require` dans le handler, pas d'handler async, pas d'état
+ * mutable partagé. Style `var`/function conservé par cohérence locale.
  */
 
 var MESSAGES = {
@@ -50,7 +55,10 @@ var MESSAGES = {
   pretIncoherent: "Ce prêt est incohérent : matériel en double.",
 };
 
-var PAGE_SIZE = 999;
+// Format d'un entryId de journal (ids PB du client `newPbId`) : le wrapper
+// JSVM passe ces bornes à `$security.pseudorandomStringWithAlphabet`.
+var ENTRY_ID_LENGTH = 15;
+var ENTRY_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 var TERMINAL_STATUSES = [
   "completed",
@@ -317,37 +325,6 @@ function resolveClientToday(clientToday, serverToday) {
 }
 
 /**
- * Lecture paginée complète par batches avec offset : appelle
- * `fetchPage(offset, limit)` jusqu'à une page incomplète (ou vide) et
- * concatène. Patron `lib/account-deletion-facts.js` — sans lui, au-delà
- * de la première page la réduction écrirait une projection partielle en
- * silence.
- *
- * @param {function(number, number): Array} fetchPage page à lire
- * @param {number} [pageSize] taille de page (défaut `PAGE_SIZE`)
- * @returns {Array}
- */
-function collectPaged(fetchPage, pageSize) {
-  var size =
-    typeof pageSize === "number" &&
-    isFinite(pageSize) &&
-    Math.floor(pageSize) === pageSize &&
-    pageSize > 0
-      ? pageSize
-      : PAGE_SIZE;
-  var rows = [];
-  var offset = 0;
-  for (;;) {
-    var page = fetchPage(offset, size);
-    if (!page || !page.length) break;
-    for (var i = 0; i < page.length; i++) rows.push(page[i]);
-    if (page.length < size) break;
-    offset += size;
-  }
-  return rows;
-}
-
-/**
  * Phase éditable pour une réduction, réplique minimale de `canEditItems`
  * (`loan-lifecycle.ts`) sur les seuls champs du record :
  *   - `asked` — et statut VIDE, que `getLoanPhase` classe aussi en phase
@@ -458,28 +435,28 @@ function planProjectionUpdates(rows, loanId, targets) {
 
 /**
  * entryId de journal au format PB (15 caractères `[a-z0-9]`), comme les ids
- * posés par le client (`newPbId`). `random` injecté pour les tests.
+ * posés par le client (`newPbId`). Le hasard est INJECTÉ : en JSVM le
+ * wrapper passe `$security.pseudorandomStringWithAlphabet` natif (borné à
+ * `ENTRY_ID_LENGTH`/`ENTRY_ID_ALPHABET`), sous Vitest un faux déterministe.
+ * Collision avec un entryId déjà stocké → régénération (garde pure de
+ * retry sur collision, seul le hasard vient du natif).
  *
- * @param {function(): number} random source dans [0, 1)
- * @returns {string}
+ * @param {function(): string} generate une chaîne au format ci-dessus
+ * @param {Object<string, boolean>} knownIds entryIds déjà présents
+ * @returns {string} un entryId absent de `knownIds`
  */
-function randomEntryId(random) {
-  var alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-  var out = "";
-  for (var i = 0; i < 15; i++) {
-    var index = Math.floor(random() * alphabet.length);
-    if (index < 0) index = 0;
-    if (index >= alphabet.length) index = alphabet.length - 1;
-    out += alphabet.charAt(index);
-  }
-  return out;
+function generateEntryId(generate, knownIds) {
+  var entryId = generate();
+  while (knownIds && knownIds[entryId]) entryId = generate();
+  return entryId;
 }
 
 // CommonJS export
 module.exports = {
   MESSAGES: MESSAGES,
   TERMINAL_STATUSES: TERMINAL_STATUSES,
-  PAGE_SIZE: PAGE_SIZE,
+  ENTRY_ID_LENGTH: ENTRY_ID_LENGTH,
+  ENTRY_ID_ALPHABET: ENTRY_ID_ALPHABET,
   parseLoanItems: parseLoanItems,
   isTargetQuantity: isTargetQuantity,
   validateReduction: validateReduction,
@@ -487,8 +464,7 @@ module.exports = {
   isEventParticipant: isEventParticipant,
   isValidDay: isValidDay,
   resolveClientToday: resolveClientToday,
-  collectPaged: collectPaged,
   isLoanEditableForReduction: isLoanEditableForReduction,
   planProjectionUpdates: planProjectionUpdates,
-  randomEntryId: randomEntryId,
+  generateEntryId: generateEntryId,
 };

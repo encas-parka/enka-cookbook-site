@@ -25,7 +25,9 @@
  * existantes). Les deletes programmatiques d'une cascade de team ne passent
  * pas par ce hook de requête — comportement préexistant.
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 onRecordDeleteRequest(function (e) {

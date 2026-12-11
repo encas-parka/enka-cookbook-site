@@ -20,7 +20,8 @@
  * ré-entrant — la garde `dispatched` porte l'idempotence. Les helpers sont
  * chargés DANS le handler (les handlers JSVM sont sérialisés/rejoués seuls) ;
  * toute variable ou fonction déclarée hors handler est indisponible à
- * l'exécution (contrainte JSVM vérifiée sur 0.41.1). ES5 (var, pas d'arrow).
+ * l'exécution (mesuré sur 0.41.1). Style local conservé par cohérence
+ * (goja accepte l'ES2020 courant).
  */
 
 onRecordAfterUpdateSuccess(function (e) {

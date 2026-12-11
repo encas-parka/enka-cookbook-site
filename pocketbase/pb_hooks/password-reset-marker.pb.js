@@ -15,7 +15,9 @@
  * Portée `users` uniquement : `_superusers` n'a pas ce champ et suit un flux
  * d'administration distinct.
  *
- * ES5 (pas d'arrow) : contrainte JSVM. Aucun helper au top-level (les handlers
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant) ;
+ * contraintes réelles : CJS, require(__hooks + …) dans le handler, pas
+ * d'handler async ni d'état mutable partagé. Aucun helper au top-level (les handlers
  * sont sérialisés puis rejoués isolément).
  */
 

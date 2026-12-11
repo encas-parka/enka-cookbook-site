@@ -23,7 +23,9 @@
  * relatif y échoue sous Vitest (le projet est `type: module`, Node traite le
  * `.js` requis comme ESM). Garder les deux implémentations alignées.
  *
- * ES5 (var, pas d'arrow, pas de template literal) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 var COMMENT_EXCERPT_MAX = 200;

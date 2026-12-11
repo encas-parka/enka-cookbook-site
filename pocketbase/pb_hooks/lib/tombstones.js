@@ -7,7 +7,9 @@
  *
  * Sans état mutable : le registre CommonJS est partagé entre les runtimes.
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 // Horizon de purge aligné sur EVENTS_EPOCH_FLOOR_DAYS côté app (constante

@@ -14,10 +14,12 @@
  *   - batch : un PATCH en batch (`/api/batch`, voie lot du client) journalise
  *     aussi exactement une entrée dérivée ;
  *   - route `event-loan-reduce` : hausse → 400 inchangée, non-participant →
- *     403, baisse partielle → 200 + entrée `event_reduced`, baisse à 0 avec
- *     apport manuel restant → header auto CONSERVÉ avec son `loanId`
- *     inchangé, `clientToday` ±2 jours ramené au jour UTC (refus de la
- *     phase) puis ±1 jour accepté (baisse), statut vide réductible.
+ *     403, baisse partielle → 200 + entrée `event_reduced` (entryId natif
+ *     `$security`, format 15 × `[a-z0-9]`), baisse à 0 avec apport manuel
+ *     restant → header auto CONSERVÉ avec son `loanId` inchangé,
+ *     `clientToday` ±2 jours ramené au jour UTC (refus de la phase) puis
+ *     ±1 jour accepté (baisse), statut vide réductible, payload au-delà du
+ *     `bodyLimit` de la route (32 Ko) → 413 natif.
  *
  * SÉCURITÉ DES DONNÉES : la sonde crée et supprime des records. Elle REFUSE
  * de tourner sans URL explicite (`PB_PROBE_URL` ou `--url=`) et refuse les
@@ -421,6 +423,24 @@ async function main(): Promise<void> {
       return res.status === 200 ? parseItems(res.json?.materiels) : [];
     }
 
+    // --- Route : payload au-delà du bodyLimit (32 Ko) → 413 natif ---------
+    const oversize = await pbFetch(env.base, "/api/enka/event-loan-reduce", {
+      method: "POST",
+      token: actorA.token,
+      body: {
+        eventId: event.id,
+        loanId: loanRoute.id,
+        items: [{ materielId: materiel.id, quantity: 2 }],
+        pad: "x".repeat(40000),
+      },
+    });
+    check(
+      failures,
+      "route-bodylimit-413",
+      oversize.status === 413,
+      `POST oversize (>32 Ko) → ${oversize.status} (attendu 413)`,
+    );
+
     // --- Route : hausse refusée ------------------------------------------
     const hausse = await reduce(actorA.token, loanRoute.id, [
       { materielId: materiel.id, quantity: 6 },
@@ -469,8 +489,9 @@ async function main(): Promise<void> {
       "route-baisse-event-reduced",
       entriesAfterBaisse.length === 1 &&
         entriesAfterBaisse[0]?.action === "event_reduced" &&
-        entriesAfterBaisse[0]?.actorId === actorA.id,
-      `journal route : ${JSON.stringify(entriesAfterBaisse.map((e) => [e.action, e.actorId]))}`,
+        entriesAfterBaisse[0]?.actorId === actorA.id &&
+        /^[a-z0-9]{15}$/.test(entriesAfterBaisse[0]?.entryId ?? ""),
+      `journal route : ${JSON.stringify(entriesAfterBaisse.map((e) => [e.action, e.actorId, e.entryId]))} (entryId natif $security attendu au format 15 × [a-z0-9])`,
     );
 
     // --- Route : baisse à 0, header partiel conservé ----------------------

@@ -24,7 +24,9 @@
  * commité (contrairement aux cascades existantes qui sont fail-closed) — le
  * filet `reconcile()` côté client couvre les tombstones manquantes.
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 // --- events : users + teams (le record racine disparaît, `event` reste vide) ---
@@ -34,11 +36,11 @@ onRecordAfterDeleteSuccess(function (e) {
   var users = [];
   var createdBy = event.getString("createdBy");
   if (createdBy) users.push(createdBy);
-  var guestUsers = event.get("guestUsers");
+  var guestUsers = event.getStringSlice("guestUsers");
   if (Array.isArray(guestUsers)) {
     for (var i = 0; i < guestUsers.length; i++) users.push(guestUsers[i]);
   }
-  var teams = event.get("teams");
+  var teams = event.getStringSlice("teams");
   var teamsArray = Array.isArray(teams) ? teams : [];
   tombstones.createTombstone("events", event.id, {
     users: users,

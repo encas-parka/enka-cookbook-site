@@ -8,13 +8,18 @@
  * `getString` + `JSON.parse` — jamais par un décodage d'octets.
  *
  * Les wrappers `.pb.js` chargent ce module DANS le handler
- * (`require(__hooks + "/lib/json-field.js")`, jamais de require relatif —
- * les libs ne peuvent pas se charger entre elles sous JSVM/Vitest, cf.
- * `lib/account-deletion.js`) et passent les tableaux déjà parsés aux lib
- * pures, qui normalisent les valeurs simples (tableau, chaîne JSON,
- * null/absent) avec les mêmes replis.
+ * (`require(__hooks + "/lib/json-field.js")`) et passent les tableaux
+ * déjà parsés aux lib pures, qui normalisent les valeurs simples
+ * (tableau, chaîne JSON, null/absent) avec les mêmes replis. Ce découpage
+ * est un compromis double-runtime, pas une contrainte moteur : un
+ * `require` relatif inter-libs fonctionnerait en JSVM réel (résolu depuis
+ * le répertoire des hooks), mais un require top-level casserait l'import
+ * Vitest des libs (projet `type: module`, cf. `lib/account-deletion.js`) —
+ * d'où des lib autonomes, chargées dans le handler, faits injectés.
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 /**

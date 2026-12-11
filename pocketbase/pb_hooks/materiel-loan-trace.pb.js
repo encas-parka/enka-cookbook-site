@@ -42,7 +42,9 @@
  * invalide imposé. Le client pose ses propres valeurs dans le payload pour
  * le miroir optimiste ; le serveur les écrase toujours ici.
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 onRecordUpdateRequest(function (e) {

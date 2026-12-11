@@ -13,7 +13,9 @@
  * transactionnelle du save) et ne touche jamais `$app` : le save de la
  * projection doit participer à la transaction de l'avis.
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 /**

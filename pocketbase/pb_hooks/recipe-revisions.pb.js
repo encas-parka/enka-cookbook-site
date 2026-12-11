@@ -39,7 +39,10 @@
  * (pas de registre, pas de tombstone — ADR 0006), lecture à la demande
  * (précédent ADR 0013).
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM. Les aides vivent DANS le
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
+ * Les aides vivent DANS le
  * handler (sérialisation/rejeu isolé des handlers).
  */
 

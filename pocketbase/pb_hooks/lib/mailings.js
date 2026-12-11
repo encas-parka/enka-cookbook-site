@@ -4,7 +4,8 @@
  * Module pur : ni `$app`, ni `$os`, ni mailer réel. Il reçoit ses dépendances
  * (`users`, `mailer`, `campaign`) et se rejoue sous Vitest avec des fakes.
  * Appelé par `mailings.pb.js` DANS le handler (les helpers JSVM sont chargés
- * par `require()`). ES5 (var, pas d'arrow) : contrainte JSVM.
+ * par `require()`). Style local conservé par cohérence (goja accepte
+ * l'ES2020 courant).
  *
  * Contrats (`docs/pocketbase-flux-metier.md` § Campagnes d'emails) :
  *   - audience « all » ou union des `users.groupes` demandés, dédupliquée par

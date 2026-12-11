@@ -134,7 +134,7 @@ routerAdd(
     }
 
     // --- Ajouter l'utilisateur dans guestUsers[] si pas deja present ---
-    var currentGuestUsers = event.get("guestUsers") || [];
+    var currentGuestUsers = event.getStringSlice("guestUsers") || [];
     var guestUserArray = Array.isArray(currentGuestUsers)
       ? currentGuestUsers
       : [];

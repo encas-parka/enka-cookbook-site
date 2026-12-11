@@ -20,15 +20,17 @@
  *
  * Décision pure : `lib/event-loan-reduce.js` (validation décroissante,
  * prédicat participant = règle `event_materiel` vivante `?~` any-element,
- * phase éditable minimale sur le jour résolu, plan de projections, lecture
- * paginée des lignes). Tout — résolution événement/participant, relecture
- * du prêt, écritures — dans UNE transaction (`runInTransaction`) : items
- * mis à jour (retirés à 0, **statut inchangé même si la liste est vidée** —
- * prêt vidé conservé et modifiable), entrée `modifications` `event_reduced`
- * appendée via la fusion du hook de traçabilité (acteur reconstruit depuis
- * la session ; seul ce chemin interne pose `event_reduced`), projections
- * alignées (`lib` plan : header auto-créé conservé tel quel s'il reste un
- * apport, supprimé seulement vide). Un rejeu du même payload est un no-op
+ * phase éditable minimale sur le jour résolu, plan de projections,
+ * retry d'unicité d'entryId ; le chargement des lignes se fait par le
+ * handler via `findAllRecords` filtré eventId). Tout — résolution
+ * événement/participant, relecture du prêt, écritures — dans UNE
+ * transaction (`runInTransaction`) : items mis à jour (retirés à 0,
+ * **statut inchangé même si la liste est vidée** — prêt vidé conservé et
+ * modifiable), entrée `modifications` `event_reduced` appendée via la
+ * fusion du hook de traçabilité (acteur reconstruit depuis la session ;
+ * seul ce chemin interne pose `event_reduced`), projections alignées
+ * (`lib` plan : header auto-créé conservé tel quel s'il reste un apport,
+ * supprimé seulement vide). Un rejeu du même payload est un no-op
  * accepté : aucune écriture, aucune entrée en double.
  *
  * Le save interne ne déclenche pas le hook de requête de traçabilité
@@ -36,10 +38,21 @@
  * le déclenchait, sa fusion par entryId dédoublonnerait l'entrée et
  * forcerait le même acteur de session.
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM. Les aides sont chargées DANS le
- * handler (sérialisation/rejeu isolé).
+ * Natif JSVM (0.41.1) : relations multi lues par `record.getStringSlice()`
+ * (`teams`, `members`, `guestUsers`), hasard d'entryId par
+ * `$security.pseudorandomStringWithAlphabet` injecté dans la lib (retry
+ * pur sur collision avec le journal stocké), payload borné par le
+ * middleware `$apis.bodyLimit` (32 Ko). Les aides sont chargées DANS le
+ * handler (sérialisation/rejeu isolé) ; contraintes réelles : CommonJS,
+ * `require` dans le handler, pas d'handler async, pas d'état mutable
+ * partagé (voir docs/pocketbase_collections.md). Style `var`/function
+ * conservé par cohérence locale.
  */
 
+// Payload réel : ids + items `{materielId, quantity}` (quelques dizaines
+// d'octets par item ; un prêt en compte au plus quelques centaines).
+// 32 Ko ≈ 500 items — large pour le geste, minuscule face à la limite
+// globale (~32 Mo) : au-delà, rejet natif 413 avant le handler.
 routerAdd(
   "POST",
   "/api/enka/event-loan-reduce",
@@ -90,12 +103,12 @@ routerAdd(
         throw new NotFoundError("Événement introuvable.");
       }
 
-      var teamIds = event.get("teams") || [];
+      var teamIds = event.getStringSlice("teams") || [];
       var teamsMembers = [];
       for (var t = 0; t < teamIds.length; t++) {
         try {
           var team = txApp.findRecordById("teams", teamIds[t]);
-          teamsMembers.push(team.get("members") || []);
+          teamsMembers.push(team.getStringSlice("members") || []);
         } catch (err) {
           teamsMembers.push([]);
         }
@@ -104,7 +117,7 @@ routerAdd(
       var participant = reduce.isEventParticipant({
         userId: userId,
         createdBy: event.getString("createdBy"),
-        guestUsers: event.get("guestUsers") || [],
+        guestUsers: event.getStringSlice("guestUsers") || [],
         teamsMembers: teamsMembers,
       });
       if (!participant) {
@@ -156,29 +169,25 @@ routerAdd(
         return;
       }
 
-      // Toutes les lignes de l'événement, paginées par batches : au-delà
-      // d'une page, une lecture tronquée écrirait une projection partielle.
-      var rowInputs = reduce.collectPaged(function (offset, limit) {
-        var page = txApp.findRecordsByFilter(
-          "event_materiel",
-          "eventId = {:eventId}",
-          "",
-          limit,
-          offset,
-          { eventId: eventId },
-        );
-        var inputs = [];
-        for (var r = 0; r < page.length; r++) {
-          inputs.push({
-            id: page[r].id,
-            loanId: page[r].getString("loanId"),
-            groupId: page[r].getString("groupId"),
-            sourceMaterielId: page[r].getString("sourceMaterielId"),
-            quantity: page[r].getInt("quantity"),
-          });
-        }
-        return inputs;
-      }, reduce.PAGE_SIZE);
+      // Toutes les lignes de l'événement via l'API native findAllRecords
+      // filtrée par eventId — compromis assumé : lignes en mémoire,
+      // échelle réaliste du domaine (besoins d'un événement) très en
+      // dessous de tout volume problématique. Plus de pagination manuelle
+      // par offset sur ce chemin (helper de collecte supprimé).
+      var eventRows = txApp.findAllRecords(
+        "event_materiel",
+        $dbx.hashExp({ eventId: eventId }),
+      );
+      var rowInputs = [];
+      for (var r = 0; r < eventRows.length; r++) {
+        rowInputs.push({
+          id: eventRows[r].id,
+          loanId: eventRows[r].getString("loanId"),
+          groupId: eventRows[r].getString("groupId"),
+          sourceMaterielId: eventRows[r].getString("sourceMaterielId"),
+          quantity: eventRows[r].getInt("quantity"),
+        });
+      }
       var plan = reduce.planProjectionUpdates(
         rowInputs,
         loanId,
@@ -196,8 +205,14 @@ routerAdd(
       for (var s = 0; s < storedEntries.length; s++) {
         if (storedEntries[s].entryId) knownIds[storedEntries[s].entryId] = true;
       }
-      var entryId = reduce.randomEntryId(Math.random);
-      while (knownIds[entryId]) entryId = reduce.randomEntryId(Math.random);
+      // Hasard natif `$security` injecté dans la lib : elle régénère en
+      // cas de collision avec un entryId déjà stocké (retry pur).
+      var entryId = reduce.generateEntryId(function () {
+        return $security.pseudorandomStringWithAlphabet(
+          reduce.ENTRY_ID_LENGTH,
+          reduce.ENTRY_ID_ALPHABET,
+        );
+      }, knownIds);
       var candidate = {
         entryId: entryId,
         at: nowIso,
@@ -238,4 +253,5 @@ routerAdd(
     return e.json(200, { ok: true, loanId: loanId, items: outcome.items });
   },
   $apis.requireAuth(),
+  $apis.bodyLimit(32 * 1024),
 );

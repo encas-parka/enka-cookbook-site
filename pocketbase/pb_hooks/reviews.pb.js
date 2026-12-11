@@ -29,7 +29,9 @@
  * (la garde d'édition bloque les updates API hors superuser, et les seules
  * écritures internes sont des creates/deletes).
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 onRecordCreate(function (e) {

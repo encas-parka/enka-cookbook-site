@@ -18,7 +18,9 @@
  * aucun hook ; et une ecriture interne sans identite d'acteur reste possible
  * cote code (les routes de ce dossier verifient l'acteur avant de sauver).
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 onRecordCreate(function (e) {

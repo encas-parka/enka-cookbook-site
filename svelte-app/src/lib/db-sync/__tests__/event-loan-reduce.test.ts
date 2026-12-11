@@ -8,7 +8,10 @@
  * vivante `?~`), le jour client borné ±1, la phase éditable minimale
  * (miroir de `canEditItems`, statut vide inclus), la transformation des
  * items (retrait à 0, liste vidée conservée), le plan de projections
- * (header partiel conservé) et la collecte paginée.
+ * (header partiel conservé) et l'entryId de journal à hasard injecté
+ * (retry pur sur collision). Le chargement des lignes de l'événement
+ * (findAllRecords natif côté handler) ne se simule pas en unitaire :
+ * il est prouvé par la sonde réelle de la route.
  */
 
 import { describe, it, expect } from "vitest";
@@ -63,12 +66,12 @@ interface ReduceModule {
   };
   isValidDay: (value: unknown) => boolean;
   resolveClientToday: (clientToday: unknown, serverToday: string) => string;
-  collectPaged: (
-    fetchPage: (offset: number, limit: number) => unknown[],
-    pageSize?: number,
-  ) => unknown[];
-  PAGE_SIZE: number;
-  randomEntryId: (random: () => number) => string;
+  ENTRY_ID_LENGTH: number;
+  ENTRY_ID_ALPHABET: string;
+  generateEntryId: (
+    generate: () => string,
+    knownIds: Record<string, boolean> | null,
+  ) => string;
 }
 
 const mod = reduce as unknown as ReduceModule;
@@ -398,50 +401,6 @@ describe("resolveClientToday — jour local client borné à ±1 jour du jour UT
   });
 });
 
-describe("collectPaged — lecture complète par batches avec offset", () => {
-  it("multi-pages : concatène toutes les pages et s'arrête à la page incomplète", () => {
-    const all = ["a", "b", "c", "d", "e"];
-    const calls: Array<[number, number]> = [];
-    const rows = mod.collectPaged((offset, limit) => {
-      calls.push([offset, limit]);
-      return all.slice(offset, offset + limit);
-    }, 2);
-    expect(rows).toEqual(all);
-    expect(calls).toEqual([
-      [0, 2],
-      [2, 2],
-      [4, 2],
-    ]);
-  });
-
-  it("total multiple exact de la page : une dernière page vide termine", () => {
-    const all = [1, 2, 3, 4];
-    const calls: Array<[number, number]> = [];
-    const rows = mod.collectPaged((offset, limit) => {
-      calls.push([offset, limit]);
-      return all.slice(offset, offset + limit);
-    }, 2);
-    expect(rows).toEqual(all);
-    expect(calls).toEqual([
-      [0, 2],
-      [2, 2],
-      [4, 2],
-    ]);
-  });
-
-  it("aucune ligne : un seul appel, tableau vide ; PAGE_SIZE vaut 999 par défaut", () => {
-    const calls: number[] = [];
-    expect(
-      mod.collectPaged((offset) => {
-        calls.push(offset);
-        return [];
-      }),
-    ).toEqual([]);
-    expect(calls).toEqual([0]);
-    expect(mod.PAGE_SIZE).toBe(999);
-  });
-});
-
 describe("planProjectionUpdates — allocations et headers", () => {
   const rows = [
     // Header auto-créé par le prêt (loanId porté), allocation mat-a.
@@ -551,10 +510,46 @@ describe("planProjectionUpdates — allocations et headers", () => {
     ]);
     expect(plan).toEqual({ deleteIds: ["alloc-a"], updates: [] });
   });
+});
 
-  it("randomEntryId : 15 caractères [a-z0-9], déterministe sous random stubbé", () => {
-    expect(mod.randomEntryId(() => 0)).toBe("aaaaaaaaaaaaaaa");
-    expect(mod.randomEntryId(() => 0.999999)).toBe("999999999999999");
-    expect(mod.randomEntryId(Math.random)).toMatch(/^[a-z0-9]{15}$/);
+describe("generateEntryId — hasard injecté, retry pur sur collision", () => {
+  it("sans collision : le premier généré est retourné, un seul appel", () => {
+    let calls = 0;
+    const id = mod.generateEntryId(
+      () => {
+        calls++;
+        return "abc123abc123abc";
+      },
+      { autre: true },
+    );
+    expect(id).toBe("abc123abc123abc");
+    expect(calls).toBe(1);
+  });
+
+  it("collision avec le journal stocké : régénère jusqu'à un id libre", () => {
+    const sequence = ["deja-la", "deja-la", "frais-1"];
+    let calls = 0;
+    const id = mod.generateEntryId(() => sequence[calls++], {
+      "deja-la": true,
+    });
+    expect(id).toBe("frais-1");
+    expect(calls).toBe(3);
+  });
+
+  it("knownIds absent ou vide : aucun retry", () => {
+    expect(mod.generateEntryId(() => "x1", null)).toBe("x1");
+    expect(mod.generateEntryId(() => "x2", {})).toBe("x2");
+  });
+
+  it("format délégué au générateur natif : 15 caractères [a-z0-9] (bornes exportées)", () => {
+    // Le wrapper JSVM appelle $security.pseudorandomStringWithAlphabet(
+    // ENTRY_ID_LENGTH, ENTRY_ID_ALPHABET) : ces bornes portent le contrat
+    // de format attendu par le journal (ids PB du client, 15 × [a-z0-9]).
+    expect(mod.ENTRY_ID_LENGTH).toBe(15);
+    expect(mod.ENTRY_ID_ALPHABET).toMatch(/^[a-z0-9]+$/);
+    expect(new Set(mod.ENTRY_ID_ALPHABET).size).toBe(
+      mod.ENTRY_ID_ALPHABET.length,
+    );
+    expect(mod.ENTRY_ID_ALPHABET.length).toBe(36);
   });
 });

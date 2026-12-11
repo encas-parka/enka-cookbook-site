@@ -508,8 +508,21 @@ Flux complet, lots et rejeu : [`pocketbase-flux-metier.md`](pocketbase-flux-meti
 
 ## Hooks et routes serveur
 
-Runtime : **JSVM (ES5)** — tous les hooks vivent dans `pocketbase/pb_hooks/` en
-`.pb.js` (pas d'async/await, handlers isolés, `require()` CommonJS possible).
+Runtime : **JSVM (goja, PocketBase 0.41.1)** — tous les hooks vivent dans
+`pocketbase/pb_hooks/` en `.pb.js`. Le moteur accepte l'ES2020 courant
+(`const`/`let`, arrows, template literals, déstructuration, optional
+chaining, `Array.at`…) ; le style `var`/function des fichiers existants est
+une cohérence locale, pas une contrainte moteur. Les vraies contraintes,
+mesurées sur 0.41.1 : pas d'ESM (`require()` CommonJS uniquement) ;
+handlers non-async, sérialisés puis rejoués isolément — toute aide se
+charge **dans** le handler par `require(__hooks + "/lib/…")` (chemin absolu
+`__hooks` : les chemins relatifs se résolvent depuis le répertoire de
+travail du processus, pas depuis le fichier) ; pas d'état mutable partagé
+entre handlers. Un `require` relatif inter-libs fonctionnerait en JSVM
+réel, mais casserait l'import Vitest des libs (projet `type: module`) :
+le découpage actuel — libs autonomes chargées dans le handler, faits
+injectés — est un compromis double-runtime JSVM/Vitest, pas une
+impossibilité moteur (voir `lib/json-field.js`, `lib/account-deletion.js`).
 Le choix Go a été écarté : image custom requise, hors du périmètre de
 déploiement.
 
@@ -517,6 +530,21 @@ Tous les hooks chaînables appellent `e.next()`, y compris sur une sortie
 anticipée (un handler qui l'omet coupe silencieusement le reste de la chaîne).
 Les helpers partagés sont chargés par `require(__hooks + "/lib/…")` **dans**
 le handler : les handlers sont sérialisés puis rejoués isolément.
+
+Canons d'accès aux champs de record (0.41.1, `pb_data/types.d.ts`) :
+champ JSON → `record.getString(champ)` + `JSON.parse` (helper partagé
+`lib/json-field.js` — `record.get()` renverrait les octets bruts) ;
+relation/select **multi** → `record.getStringSlice(champ)` (l'accessor
+natif des slices de chaînes ; jamais `record.get()` sur un multi connu
+statiquement). Restent en `record.get(name)` générique, faute de type
+connu au site : la boucle de snapshot de `recipe-revisions.pb.js` et
+l'abstraction de `lib/mailings.js` (doubles de test sans record réel) ;
+`query.get(...)` (lookup-*) et le message realtime (`teams-resync-events`)
+ne sont pas des records. Aléatoire : `$security.pseudorandomStringWithAlphabet(n,
+alphabet)` / `randomStringWithAlphabet` natifs, injectés dans les libs
+pures (faux sous Vitest) plutôt que `Math.random` maison. Routes :
+`$apis.bodyLimit(octets)` borne le payload d'une route avant le handler
+(413 natif au-delà) — patron de la route `event-loan-reduce` (32 Ko).
 
 Deux comportements mesurés sur **PocketBase 0.41.1 en JSVM**, sur l'instance
 jetable utilisée pour la gate du topic `user_<id>` (hooks et migrations copiés,
@@ -583,10 +611,17 @@ doublon de `materielId` dans les `materiels` stockés refusé explicitement
 en 400 plutôt que « le dernier gagne », hausse refusée en 400 ; égalité =
 rejeu no-op accepté, aucune écriture). Les refus sont consignés en
 `console.log` (`$app.logger()` est invisible sur 0.41.1, mesuré dans le
-repo). Pas de rate-limit propre à la route : aucun patron par-route n'existe
-en JSVM dans le repo ni dans les types 0.41.1 (`$apis` n'expose que le
-rate-limiter global des réglages) — la route reste derrière l'auth requise
-et sa transaction.
+repo). Pas de rate-limit propre à la route (le rate-limiter reste le
+réglage global) ; le payload est borné par le middleware natif
+`$apis.bodyLimit(32 * 1024)` — 32 Ko, large pour des items
+`{materielId, quantity}` (≈ 500 entrées), minuscule face à la limite
+globale (~32 Mo), rejet 413 au-delà avant le handler. L'`entryId` du
+journal `event_reduced` est tiré par `$security.pseudorandomStringWithAlphabet`
+(15 × `[a-z0-9]`, bornes exportées par la lib) injecté dans la lib pure,
+qui régénère sur collision avec les entrées déjà stockées du prêt. Les
+relations multi de l'événement (`teams`, `guestUsers`) et des équipes
+(`members`) sont lues par `getStringSlice`. La route reste derrière
+l'auth requise et sa transaction.
 
 Effets atomiques : `materiels` du prêt mis à jour (item retiré à 0,
 **statut inchangé même si la liste est vidée**), entrée `modifications`
@@ -594,9 +629,11 @@ Effets atomiques : `materiels` du prêt mis à jour (item retiré à 0,
 reconstruit depuis la session — le save interne ne déclenche pas le hook de
 requête, et sa fusion par `entryId` dédoublonnerait de toute façon),
 projections `event_materiel` alignées sur **toutes** les lignes de
-l'événement (lecture paginée par batches avec offset, patron
-`account-deletion-facts` — au-delà de 999 lignes une lecture tronquée
-écrirait une projection partielle en silence) : allocation supprimée à 0 ou
+l'événement, chargées par l'API native `findAllRecords` filtrée `eventId`
+(compromis assumé : lignes en mémoire dans la transaction, échelle
+réaliste du domaine — les besoins d'un événement — très en dessous de
+tout volume problématique ; plus de pagination manuelle par offset sur
+ce chemin) : allocation supprimée à 0 ou
 quantité cible, header auto-créé **conservé tel quel avec son `loanId`
 inchangé** s'il reste un autre apport le référençant, supprimé seulement
 s'il ne reste plus aucune allocation (sémantique partielle de

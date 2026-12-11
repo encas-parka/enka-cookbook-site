@@ -11,7 +11,9 @@
  * adresse `throw@…` fait lever une exception pour tout le lot (le runner doit
  * continuer avec les lots suivants).
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 function sendBatch(emails, senderName) {

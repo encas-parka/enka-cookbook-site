@@ -27,7 +27,10 @@
  * par ce hook de requête : la suppression de compte n'est pas bloquée par
  * les menus, conformément à l'ADR 0014 (l'historique collectif survit).
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM. Les aides vivent DANS le
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
+ * Les aides vivent DANS le
  * handler : les handlers sont sérialisés puis rejoués isolément, un
  * top-level de ce fichier y serait indéfini.
  */

@@ -16,14 +16,17 @@
  *
  * `activeStatuses` est fourni par l'appelant, qui le lit dans
  * `lib/materiel-delete-guard.js` : source de vérité unique de « prêt actif ».
- * Ce module ne peut pas le `require()` lui-même — un require relatif échoue
- * sous Vitest (projet `type: module`, Node traite le `.js` requis comme ESM),
- * et il doit rester importable tel quel par le test unitaire.
+ * Ce module ne le `require()` pas lui-même : un require relatif top-level
+ * casserait son import sous Vitest (projet `type: module`, Node traite le
+ * `.js` requis comme ESM) — en JSVM réel il fonctionnerait. Il doit rester
+ * importable tel quel par le test unitaire ; l'appelant injecte le fait.
  *
  * Chargé par `require(__hooks + "/lib/account-deletion.js")` DANS le handler :
  * les handlers JSVM sont sérialisés puis rejoués isolément. Sans état mutable.
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 /**

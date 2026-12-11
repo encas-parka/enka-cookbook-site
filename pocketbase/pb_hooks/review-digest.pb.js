@@ -17,7 +17,9 @@
  * Les helpers sont chargés DANS le handler : les handlers JSVM sont sérialisés
  * puis rejoués isolément (`require(__hooks + "/lib/…")`).
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 cronAdd("review_digest", "0 7 * * *", function () {

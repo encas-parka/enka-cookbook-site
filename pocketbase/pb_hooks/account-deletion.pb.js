@@ -26,7 +26,9 @@
  * sur l'événement, le save via l'app parente risquerait le deadlock SQLite
  * (cf. `reviews.pb.js`). La route, hors transaction, utilise `$app`.
  *
- * ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Style local conservé par cohérence (goja accepte l'ES2020 courant).
+ * Réelles contraintes JSVM : CJS, require(__hooks + …) dans le handler,
+ * pas d'handler async ni d'état mutable partagé (docs/pocketbase_collections.md).
  */
 
 onRecordDelete(function (e) {

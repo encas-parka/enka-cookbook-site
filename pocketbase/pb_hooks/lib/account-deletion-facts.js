@@ -7,7 +7,8 @@
  *
  * Chargé par `require(__hooks + "/lib/account-deletion-facts.js")` DANS le
  * handler (les handlers JSVM sont sérialisés puis rejoués isolément).
- * Sans état mutable. ES5 (var, pas d'arrow) : contrainte JSVM.
+ * Sans état mutable. Style local conservé par cohérence (goja accepte
+ * l'ES2020 courant).
  *
  * Limite assumée : `findRecordsByFilter` plafonne à 999 par page ; les prêts
  * et équipes d'un compte tiennent largement dans une page, les événements sont

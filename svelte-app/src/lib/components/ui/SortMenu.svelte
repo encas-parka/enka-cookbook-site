@@ -116,12 +116,12 @@
       })}
   >
     <div
-      class="rounded-field border-base-content/20 focus-within:outline-base-content flex overflow-hidden border focus-within:outline focus-within:outline-2 focus-within:outline-offset-2"
+      class="rounded-field border-base-content/20 focus-within:outline-base-content flex overflow-hidden border focus-within:outline-2 focus-within:outline-offset-2"
     >
       <button
         {@attach captureTrigger}
         type="button"
-        class="bg-base-100 text-base-content flex h-8 min-w-0 cursor-pointer touch-manipulation items-center gap-2 px-3"
+        class="bg-base-100 text-base-content flex h-10 min-w-0 cursor-pointer touch-manipulation items-center gap-2 px-3"
         onclick={() => (open = !open)}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -132,7 +132,7 @@
         <span>{currentLabel}</span>
         <ChevronDown class="size-3 opacity-60" />
       </button>
-      {@render directionButton("h-8 w-8")}
+      {@render directionButton("h-10 w-10")}
     </div>
 
     {#if open}

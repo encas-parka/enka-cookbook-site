@@ -22,6 +22,8 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
     userName: "test-user",
     userId: "testuser12345678",
     isAuthenticated: true,
+    isDesktop: true,
+    isMobile: false,
   },
 }));
 
@@ -63,6 +65,7 @@ import {
   makeLoanRecord,
   makeMaterielRecord,
   TEST_EM_ALLOC_ID,
+  TEST_EM_HEADER2_ID,
   TEST_EM_HEADER_ID,
   TEST_EVENT_ID,
   TEST_LOAN_ID,
@@ -77,7 +80,9 @@ import {
   cleanupSvelte,
   getByText,
   mountSvelte,
+  queryByText,
   setInputValue,
+  setSelectValue,
 } from "$lib/test/mount-svelte";
 import {
   modalDialog,
@@ -162,6 +167,22 @@ function reserveInput(row: HTMLElement): HTMLInputElement {
   );
   if (!input) throw new Error("Stepper de réservation introuvable");
   return input;
+}
+
+function segmentButton(target: HTMLElement, label: string): HTMLButtonElement {
+  const button = Array.from(
+    target.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"),
+  ).find((el) => el.textContent?.trim() === label);
+  if (!button) throw new Error(`Segment « ${label} » introuvable`);
+  return button;
+}
+
+function typeSelect(row: HTMLElement): HTMLSelectElement {
+  const select = row.querySelector<HTMLSelectElement>(
+    'select[aria-label="Type"]',
+  );
+  if (!select) throw new Error("Select de type introuvable");
+  return select;
 }
 
 function confirmDialog(target: HTMLElement): HTMLElement {
@@ -408,5 +429,123 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
     expect(eventMaterielStore.headers[0].id).toBe(TEST_EM_HEADER_ID);
     // Le besoin est plancher aux apports déjà enregistrés (2), jamais vidé.
     expect(eventMaterielStore.headers[0].quantity).toBe(2);
+  });
+});
+
+describe("AddMaterielNeedsModal — création explicite et type", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("le bouton de création crée la ligne custom et y focus la quantité", async () => {
+    await seedAndInit();
+    const { target } = mountModal();
+
+    setInputValue(searchInput(target), "Percolateur");
+    getByText(target, "button", "Créer « Percolateur »").click();
+
+    await waitForCondition(
+      () =>
+        Array.from(target.querySelectorAll<HTMLElement>("[data-line-id]")).some(
+          (el) => el.dataset.lineId === "custom:percolateur",
+        ),
+      "la ligne custom est rendue",
+      100,
+      flushSync,
+    );
+    const input = needInput(target, "Percolateur");
+    expect(input.value).toBe("1");
+    await waitForCondition(
+      () => document.activeElement === input,
+      "le focus est porté sur la quantité de la nouvelle ligne",
+      100,
+      flushSync,
+    );
+  });
+
+  it("le type choisi sur la ligne custom est celui écrit au submit", async () => {
+    await seedAndInit();
+    const { target } = mountModal();
+
+    setInputValue(searchInput(target), "Passoire géante");
+    getByText(target, "button", "Créer « Passoire géante »").click();
+    flushSync();
+
+    const row = rowFor(target, "Passoire géante");
+    setSelectValue(typeSelect(row), "tools");
+    expect(typeSelect(row).value).toBe("tools");
+
+    getByText(target, "button", "Enregistrer").click();
+    await expectModalClosed(target);
+    await waitForCondition(
+      () => eventMaterielStore.items.some((i) => i.name === "Passoire géante"),
+      "le besoin typé est écrit",
+      100,
+      flushSync,
+    );
+    const item = eventMaterielStore.items.find(
+      (i) => i.name === "Passoire géante",
+    );
+    expect(item?.type).toBe("tools");
+    expect(item?.status).toBe("to_find");
+  });
+});
+
+describe("AddMaterielNeedsModal — groupes et filtres", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("les lignes sont regroupées par type avec des en-têtes", async () => {
+    await seedAndInit({
+      items: [
+        makeEventMaterielRecord({
+          name: "Tables pliantes",
+          quantity: 2,
+          type: "other",
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_HEADER2_ID,
+          name: "Casserole spéciale",
+          quantity: 1,
+          type: "cooking",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    expect(target.textContent).toContain("Cuisine");
+    expect(target.textContent).toContain("Autre");
+    expect(rowFor(target, "Tables pliantes")).toBeTruthy();
+    expect(rowFor(target, "Casserole spéciale")).toBeTruthy();
+  });
+
+  it("le segment Déclaré et le filtre team masquent les bonnes lignes", async () => {
+    await seedAndInit({
+      items: [
+        makeEventMaterielRecord({
+          name: "Besoin déclaré",
+          quantity: 2,
+          type: "other",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    // La ligne catalogue a une source team, mais aucun besoin déclaré.
+    expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
+    segmentButton(target, "Déclaré").click();
+    flushSync();
+
+    expect(rowFor(target, "Besoin déclaré")).toBeTruthy();
+    expect(queryByText(target, "span", MATERIEL_NAME)).toBeNull();
+
+    segmentButton(target, "Tout").click();
+    flushSync();
+    const teamSelect = target.querySelector<HTMLSelectElement>(
+      'select[aria-label="Filtrer par équipe"]',
+    )!;
+    setSelectValue(teamSelect, TEST_TEAM_ID);
+
+    expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
+    expect(queryByText(target, "span", "Besoin déclaré")).toBeNull();
   });
 });

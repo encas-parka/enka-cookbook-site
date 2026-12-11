@@ -4,6 +4,10 @@
     materielNeedSourceKey,
     type MaterielNeedLine,
   } from "$lib/utils/materiel-needs-lines";
+  import {
+    getMaterielTypeConfig,
+    MATERIEL_TYPE_ORDER,
+  } from "$lib/utils/materiel.utils";
 
   interface ReservationState {
     checked: boolean;
@@ -13,14 +17,17 @@
   interface Props {
     line: MaterielNeedLine;
     name: string;
+    /** Type de la ligne — éditable seulement pour une ligne custom. */
+    type?: string;
     quantity: number;
     /** Plancher imposé par les apports déjà enregistrés sur le header. */
     minQuantity?: number;
     reservations: Record<string, ReservationState>;
     editableName?: boolean;
-    highlighted?: boolean;
+    editableType?: boolean;
     onQuantityChange: (quantity: number) => void;
     onNameChange?: (name: string) => void;
+    onTypeChange?: (type: string) => void;
     onReservationToggle: (sourceKey: string, checked: boolean) => void;
     onReservationQuantityChange: (sourceKey: string, quantity: number) => void;
   }
@@ -28,13 +35,15 @@
   let {
     line,
     name,
+    type = "other",
     quantity,
     minQuantity = 0,
     reservations,
     editableName = false,
-    highlighted = false,
+    editableType = false,
     onQuantityChange,
     onNameChange,
+    onTypeChange,
     onReservationToggle,
     onReservationQuantityChange,
   }: Props = $props();
@@ -65,11 +74,9 @@
 </script>
 
 <div
-  class="bg-base-100 border-base-300 flex flex-col gap-2 rounded-lg border px-3 py-2 {highlighted
-    ? 'border-primary ring-primary/30 ring-2 ring-inset'
-    : isActive
-      ? 'border-primary/60'
-      : ''}"
+  class="flex flex-col gap-2 rounded-lg border px-3 py-2 {isActive
+    ? 'border-base-300 bg-base-300/50'
+    : 'border-neutral/30 bg-base-100'}"
   data-line-id={line.id}
 >
   <div
@@ -86,6 +93,24 @@
         />
       {:else}
         <span class="text-base font-medium">{name}</span>
+      {/if}
+
+      {#if editableType}
+        <label class="flex items-center gap-1 text-xs">
+          <span>Type</span>
+          <select
+            class="select select-sm"
+            value={type}
+            aria-label="Type"
+            onchange={(e) => onTypeChange?.(e.currentTarget.value)}
+          >
+            {#each MATERIEL_TYPE_ORDER as typeOption (typeOption)}
+              <option value={typeOption}
+                >{getMaterielTypeConfig(typeOption).label}</option
+              >
+            {/each}
+          </select>
+        </label>
       {/if}
 
       {#each line.sources as source (materielNeedSourceKey(source.teamId, source.materielId))}
@@ -181,7 +206,7 @@
         {#if source.loanEditable && reservation.checked}
           <div class="ml-auto flex items-center gap-1">
             <button
-              class="btn btn-square btn-ghost btn-xs scroll-mt-40"
+              class="btn btn-square btn-ghost btn-sm scroll-mt-40"
               onclick={() =>
                 onReservationQuantityChange(
                   sourceKey,
@@ -204,11 +229,11 @@
                   sourceKey,
                   parseInt(e.currentTarget.value),
                 )}
-              class="qty-input input input-xs w-14 scroll-mt-40 [appearance:textfield] text-center font-semibold tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              class="qty-input input input-sm w-14 scroll-mt-40 [appearance:textfield] text-center font-semibold tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               aria-label="Réservation chez {source.teamName}"
             />
             <button
-              class="btn btn-square btn-ghost btn-xs scroll-mt-40"
+              class="btn btn-square btn-ghost btn-sm scroll-mt-40"
               onclick={() =>
                 onReservationQuantityChange(
                   sourceKey,
@@ -220,7 +245,7 @@
               <Plus class="size-3" />
             </button>
             <button
-              class="btn btn-ghost btn-xs"
+              class="btn btn-ghost btn-sm"
               onclick={() => takeAll(sourceKey, source.dispoRelative, quantity)}
               disabled={reservation.quantity >=
                 Math.min(quantity, source.dispoRelative)}
@@ -243,7 +268,7 @@
               type="number"
               value={source.reservedBaseline}
               disabled={true}
-              class="qty-input input input-xs w-14 scroll-mt-40 [appearance:textfield] text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              class="qty-input input input-sm w-14 scroll-mt-40 [appearance:textfield] text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               aria-label="Réservation chez {source.teamName}"
             />
             <span class="text-base-content/60 text-xs"

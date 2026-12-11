@@ -1,12 +1,14 @@
 <script lang="ts">
   import { Check, LoaderCircle, Search, X } from "@lucide/svelte";
   import fuzzysort from "fuzzysort";
+  import { tick } from "svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import AddMaterielNeedsRow from "./AddMaterielNeedsRow.svelte";
+  import MaterielTypeGroup from "$lib/components/teamMatos/MaterielTypeGroup.svelte";
   import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
@@ -20,10 +22,14 @@
   import { getLoanEditPolicy } from "$lib/utils/loan-lifecycle";
   import {
     buildMaterielNeedLines,
+    filterNeedsLines,
+    groupNeedsLinesByType,
     materielNeedSourceKey,
+    materielNeedTeams,
     normalizeMaterielName,
     type MaterielNeedLine,
     type MaterielNeedSourceInput,
+    type MaterielNeedsSegment,
   } from "$lib/utils/materiel-needs-lines";
   import type { CreateEventMaterielData } from "$lib/types/event-materiel.types";
   import type {
@@ -56,10 +62,13 @@
   let quantities = $state<Record<string, number>>({});
   let customLines = $state<MaterielNeedLine[]>([]);
   let reservations = $state<Record<string, ReservationState>>({});
-  let highlighted = $state(-1);
   let loading = $state(false);
   let confirmOpen = $state(false);
   let confirmMessage = $state("");
+  let needsSegment = $state<MaterielNeedsSegment>("");
+  let teamFilter = $state("");
+  /** Accordéon mobile : un seul type ouvert à la fois. */
+  let openType = $state<string | null>(null);
   let listElement: HTMLElement | undefined;
 
   /** Init à l'ouverture seulement : les écritures ne réinitialisent pas la saisie. */
@@ -188,13 +197,17 @@
     return map;
   });
 
+  const facetLines = $derived(
+    filterNeedsLines(allLines, { segment: needsSegment, teamId: teamFilter }),
+  );
+
   const visibleLines = $derived.by(() => {
     const query = searchQuery.trim();
     const results =
       query.length === 0
-        ? allLines
+        ? facetLines
         : fuzzysort
-            .go(query, allLines, {
+            .go(query, facetLines, {
               key: (line) =>
                 `${line.name} ${line.catalogName ?? ""} ${line.sources
                   .map((s) => s.teamName)
@@ -208,6 +221,26 @@
       ...results.filter((line) => customIds.has(line.id)),
       ...results.filter((line) => !customIds.has(line.id)),
     ];
+  });
+
+  const visibleCustomLines = $derived(
+    visibleLines.filter((line) => line.id.startsWith("custom:")),
+  );
+  const visibleGroups = $derived(
+    groupNeedsLinesByType(
+      visibleLines.filter((line) => !line.id.startsWith("custom:")),
+    ),
+  );
+  const availableTeams = $derived(materielNeedTeams(allLines));
+
+  const forcedOpen = $derived(
+    searchQuery.trim().length > 0 || needsSegment !== "" || teamFilter !== "",
+  );
+
+  /** Création possible : requête ≥ 2 et aucun nom normalisé déjà présent. */
+  const canCreateCustom = $derived.by(() => {
+    const query = searchQuery.trim();
+    return query.length >= 2 && !hasExactNeedName(query);
   });
 
   const hasChanges = $derived.by(() => {
@@ -257,7 +290,9 @@
     reservations = nextReservations;
     customLines = [];
     searchQuery = "";
-    highlighted = -1;
+    needsSegment = "";
+    teamFilter = "";
+    openType = null;
     loading = false;
     confirmOpen = false;
   });
@@ -321,19 +356,19 @@
     };
   }
 
+  function hasExactNeedName(rawName: string): boolean {
+    const normalized = normalizeMaterielName(rawName);
+    return allLines.some(
+      (line) =>
+        normalizeMaterielName(line.name) === normalized ||
+        normalizeMaterielName(line.catalogName) === normalized,
+    );
+  }
+
   function createCustomLine(rawName: string) {
     const name = rawName.trim();
-    if (name.length < 2) return;
+    if (name.length < 2 || hasExactNeedName(name)) return;
     const normalized = normalizeMaterielName(name);
-    if (
-      allLines.some(
-        (line) =>
-          normalizeMaterielName(line.name) === normalized ||
-          normalizeMaterielName(line.catalogName) === normalized,
-      )
-    ) {
-      return;
-    }
     const line: MaterielNeedLine = {
       id: `custom:${normalized}`,
       name,
@@ -346,7 +381,12 @@
     customLines = [line, ...customLines];
     quantities = { ...quantities, [line.id]: 1 };
     searchQuery = "";
-    highlighted = -1;
+  }
+
+  function setCustomType(line: MaterielNeedLine, type: string) {
+    customLines = customLines.map((item) =>
+      item.id === line.id ? { ...item, type } : item,
+    );
   }
 
   /** Focus de la recherche à l'ouverture, sans attribut `autofocus` (a11y). */
@@ -355,10 +395,9 @@
   }
 
   function focusNeedInput(lineId: string) {
-    const rows = Array.from(
+    const row = Array.from(
       listElement?.querySelectorAll<HTMLElement>("[data-line-id]") ?? [],
-    );
-    const row = rows.find((el) => el.dataset.lineId === lineId);
+    ).find((el) => el.dataset.lineId === lineId);
     const input = row?.querySelector<HTMLInputElement>(
       'input[aria-label="Quantité"]',
     );
@@ -366,30 +405,19 @@
     input?.select();
   }
 
+  /** Une seule voie de création pour le clic et le raccourci Entrée. */
+  async function createCustomFromQuery() {
+    const name = searchQuery.trim();
+    if (!canCreateCustom) return;
+    createCustomLine(name);
+    await tick();
+    focusNeedInput(`custom:${normalizeMaterielName(name)}`);
+  }
+
   function handleSearchKeydown(event: KeyboardEvent) {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      if (visibleLines.length === 0) return;
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      highlighted =
-        (highlighted + step + visibleLines.length) % visibleLines.length;
-      return;
-    }
     if (event.key !== "Enter") return;
     event.preventDefault();
-    if (highlighted >= 0 && visibleLines[highlighted]) {
-      focusNeedInput(visibleLines[highlighted].id);
-      return;
-    }
-    const query = searchQuery.trim();
-    if (query.length < 2) return;
-    const exact = allLines.some(
-      (line) =>
-        normalizeMaterielName(line.name) === normalizeMaterielName(query) ||
-        normalizeMaterielName(line.catalogName) ===
-          normalizeMaterielName(query),
-    );
-    if (!exact) createCustomLine(query);
+    void createCustomFromQuery();
   }
 
   function plannedGroups(): Map<string, TeamGroup> {
@@ -619,7 +647,9 @@
     quantities = {};
     customLines = [];
     reservations = {};
-    highlighted = -1;
+    needsSegment = "";
+    teamFilter = "";
+    openType = null;
     confirmOpen = false;
     onClose();
   }
@@ -628,8 +658,9 @@
 <ModalContainer {isOpen} onClose={handleClose} maxWidth="lg">
   <ModalHeader title="Ajouter du matériel" onClose={handleClose} />
   <ModalContent>
-    <div class="mb-4">
-      <label class="input w-full">
+    <!-- Barre collante : recherche, création explicite et filtres combinables -->
+    <div class="bg-base-100 sticky -top-4 z-10 space-y-2 py-2 sm:-top-2">
+      <label class="input input-md w-full">
         <Search class="size-4 opacity-50" />
         <input
           type="text"
@@ -640,36 +671,103 @@
           use:focusOnMount
         />
       </label>
-      <p class="text-base-content/60 mt-1 text-xs">
-        Flèches pour surligner, Entrée pour régler le besoin, ou saisissez un
-        nom (2 caractères minimum) pour créer un besoin personnalisé.
+
+      {#if canCreateCustom}
+        <button
+          type="button"
+          class="btn btn-primary btn-soft btn-sm w-full"
+          data-action="create-custom"
+          onclick={() => void createCustomFromQuery()}
+        >
+          Créer « {searchQuery.trim()} »
+        </button>
+      {/if}
+
+      <p class="text-base-content/60 text-xs">
+        Entrée ou le bouton ci-dessus crée un besoin personnalisé (2 caractères
+        minimum) ; réglez les quantités directement dans la liste.
       </p>
+
+      <div
+        class="bg-base-200 flex flex-wrap gap-1 rounded-xl p-1 font-semibold"
+      >
+        <button
+          type="button"
+          class="btn btn-sm flex-1 {needsSegment === '' ? 'btn-secondary' : ''}"
+          aria-pressed={needsSegment === ""}
+          onclick={() => (needsSegment = "")}
+        >
+          Tout
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm flex-1 {needsSegment === 'declared'
+            ? 'btn-secondary'
+            : ''}"
+          aria-pressed={needsSegment === "declared"}
+          onclick={() => (needsSegment = "declared")}
+        >
+          Déclaré
+        </button>
+      </div>
+
+      <label class="flex items-center gap-2 text-sm">
+        <span>Équipe</span>
+        <select
+          class="select select-sm"
+          aria-label="Filtrer par équipe"
+          value={teamFilter}
+          onchange={(e) => (teamFilter = e.currentTarget.value)}
+        >
+          <option value="">Toutes</option>
+          {#each availableTeams as team (team.teamId)}
+            <option value={team.teamId}>{team.teamName}</option>
+          {/each}
+        </select>
+      </label>
     </div>
 
-    <div class="space-y-2" bind:this={listElement}>
-      {#each visibleLines as line, index (line.id)}
+    <div class="space-y-3" bind:this={listElement}>
+      {#snippet needRow(line: MaterielNeedLine)}
         <AddMaterielNeedsRow
           {line}
           name={line.name}
+          type={line.type}
           quantity={quantities[line.id] ?? 0}
           minQuantity={minQuantities[line.id] ?? 0}
           editableName={line.id.startsWith("custom:")}
-          highlighted={highlighted === index}
+          editableType={line.id.startsWith("custom:")}
           {reservations}
           onQuantityChange={(value) => setNeed(line, value)}
           onNameChange={(value) => renameCustom(line, value)}
+          onTypeChange={(value) => setCustomType(line, value)}
           onReservationToggle={toggleReservation}
           onReservationQuantityChange={setReservationQuantity}
         />
-      {:else}
+      {/snippet}
+
+      {#if visibleLines.length === 0}
         <div class="text-base-content/60 py-8 text-center">
-          {#if searchQuery.trim().length > 1}
-            Aucun résultat — Entrée crée « {searchQuery.trim()} »
-          {:else}
-            Aucun matériel à afficher
-          {/if}
+          Aucun résultat pour ces filtres
         </div>
-      {/each}
+      {:else}
+        {#each visibleCustomLines as line (line.id)}
+          {@render needRow(line)}
+        {/each}
+        {#each visibleGroups as group (group.type)}
+          <MaterielTypeGroup
+            type={group.type}
+            count={group.lines.length}
+            collapsible
+            {forcedOpen}
+            bind:openType
+          >
+            {#each group.lines as line (line.id)}
+              {@render needRow(line)}
+            {/each}
+          </MaterielTypeGroup>
+        {/each}
+      {/if}
     </div>
   </ModalContent>
 

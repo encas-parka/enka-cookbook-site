@@ -9,7 +9,13 @@
  * homonymes restent des lignes distinctes. Un matériel d'équipe sans équivalent
  * ouvre sa propre ligne ; plusieurs équipes sur le même nom se partagent une
  * ligne avec plusieurs sources.
+ *
+ * Le regroupement par type et les filtres (segment « déclaré », équipe) sont
+ * aussi purs : ils ne lisent ni les stores ni les quantités en cours d'édition
+ * (le segment porte sur `besoinInitial`, figé à l'ouverture).
  */
+
+import { groupByTypeOrder } from "./materiel-list.utils";
 
 export interface MaterielNeedCatalogInput {
   name: string;
@@ -79,6 +85,77 @@ export function materielNeedSourceKey(
   materielId: string,
 ): string {
   return `${teamId}::${materielId}`;
+}
+
+/** Segment exclusif de la liste : "" = tout, "declared" = besoins déclarés. */
+export type MaterielNeedsSegment = "" | "declared";
+
+export interface MaterielNeedsFacets {
+  segment: MaterielNeedsSegment;
+  /** "" = toutes les équipes. */
+  teamId: string;
+}
+
+export const EMPTY_NEEDS_FACETS: MaterielNeedsFacets = Object.freeze({
+  segment: "",
+  teamId: "",
+});
+
+export interface MaterielNeedTypeGroup {
+  type: string;
+  lines: MaterielNeedLine[];
+}
+
+/** Équipes présentes dans les lignes, pour le filtre combinable. */
+export function materielNeedTeams(
+  lines: readonly MaterielNeedLine[],
+): { teamId: string; teamName: string }[] {
+  const teams = new Map<string, string>();
+  for (const line of lines) {
+    for (const source of line.sources) {
+      teams.set(source.teamId, source.teamName);
+    }
+  }
+  return Array.from(teams, ([teamId, teamName]) => ({ teamId, teamName }));
+}
+
+/**
+ * Filtre exclusif par segment puis équipe (ET logique). Le segment lit
+ * `besoinInitial`, jamais la quantité éditée : une ligne ne disparaît pas
+ * pendant la saisie. Une équipe ne retient que ses sources réellement
+ * disponibles sur la période ou déjà réservées.
+ */
+export function filterNeedsLines(
+  lines: readonly MaterielNeedLine[],
+  facets: MaterielNeedsFacets,
+): MaterielNeedLine[] {
+  return lines.filter((line) => {
+    if (facets.segment === "declared" && line.besoinInitial <= 0) return false;
+    if (!facets.teamId) return true;
+    return line.sources.some(
+      (source) =>
+        source.teamId === facets.teamId &&
+        (source.dispoRelative > 0 || source.reservedBaseline > 0),
+    );
+  });
+}
+
+/** Groupes dans l'ordre canonique `MATERIEL_TYPE_ORDER`. */
+export function groupNeedsLinesByType(
+  lines: readonly MaterielNeedLine[],
+): MaterielNeedTypeGroup[] {
+  return groupByTypeOrder([...lines], (line) => line.type).map((group) => ({
+    type: group.type,
+    lines: group.items,
+  }));
+}
+
+/** Filtre puis regroupe — la seule forme consommée par la modale. */
+export function filterAndGroupNeedsLines(
+  lines: readonly MaterielNeedLine[],
+  facets: MaterielNeedsFacets,
+): MaterielNeedTypeGroup[] {
+  return groupNeedsLinesByType(filterNeedsLines(lines, facets));
 }
 
 export function buildMaterielNeedLines(

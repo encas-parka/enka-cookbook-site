@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
   buildMaterielNeedLines,
+  filterAndGroupNeedsLines,
+  filterNeedsLines,
+  groupNeedsLinesByType,
   materielNeedSourceKey,
+  materielNeedTeams,
+  type MaterielNeedLine,
   type MaterielNeedSourceInput,
 } from "../materiel-needs-lines";
 
@@ -155,5 +160,130 @@ describe("buildMaterielNeedLines — fusion par nom normalisé exact", () => {
         materielNeedSourceKey(s.teamId, s.materielId),
       ),
     ).toEqual(["team-a::mat-a", "team-b::mat-b"]);
+  });
+});
+
+function needLine(overrides: Partial<MaterielNeedLine> = {}): MaterielNeedLine {
+  return {
+    id: "line-a",
+    name: "Ligne A",
+    type: "other",
+    besoinInitial: 0,
+    headerId: null,
+    catalogName: null,
+    sources: [],
+    ...overrides,
+  };
+}
+
+describe("lignes de besoins — regroupement et filtres purs", () => {
+  it("regroupe par type dans l'ordre canonique, en conservant l'ordre des lignes", () => {
+    const groups = groupNeedsLinesByType([
+      needLine({ id: "other", type: "other" }),
+      needLine({ id: "cooking-1", type: "cooking" }),
+      needLine({ id: "dish", type: "dish" }),
+      needLine({ id: "cooking-2", type: "cooking" }),
+      needLine({ id: "unknown", type: "inconnu" }),
+    ]);
+
+    expect(groups.map((group) => group.type)).toEqual([
+      "cooking",
+      "dish",
+      "other",
+    ]);
+    expect(groups[0].lines.map((line) => line.id)).toEqual([
+      "cooking-1",
+      "cooking-2",
+    ]);
+    // Un type hors domaine rejoint « other », comme dans l'inventaire.
+    expect(groups[2].lines.map((line) => line.id)).toEqual([
+      "other",
+      "unknown",
+    ]);
+  });
+
+  it("le segment Déclaré lit besoinInitial, pas la quantité en cours d'édition", () => {
+    const declared = needLine({ id: "declared", besoinInitial: 4 });
+    const draft = needLine({ id: "draft", besoinInitial: 0 });
+
+    expect(
+      filterNeedsLines([declared, draft], {
+        segment: "declared",
+        teamId: "",
+      }).map((line) => line.id),
+    ).toEqual(["declared"]);
+  });
+
+  it("le filtre team retient les lignes à source disponible ou réservée", () => {
+    const available = needLine({
+      id: "available",
+      sources: [source({ teamId: "team-a" })],
+    });
+    const reserved = needLine({
+      id: "reserved",
+      sources: [
+        source({
+          teamId: "team-a",
+          materielId: "mat-reserved",
+          availableForPeriod: 0,
+          reservedBaseline: 2,
+          dispoRelative: 2,
+        }),
+      ],
+    });
+    const otherTeam = needLine({
+      id: "other-team",
+      sources: [
+        source({
+          teamId: "team-b",
+          teamName: "Team B",
+          materielId: "mat-b",
+        }),
+      ],
+    });
+
+    expect(
+      filterNeedsLines([available, reserved, otherTeam], {
+        segment: "",
+        teamId: "team-a",
+      }).map((line) => line.id),
+    ).toEqual(["available", "reserved"]);
+    expect(materielNeedTeams([available, reserved, otherTeam])).toEqual([
+      { teamId: "team-a", teamName: "Team A" },
+      { teamId: "team-b", teamName: "Team B" },
+    ]);
+  });
+
+  it("segment et team se combinent en ET puis se regroupent", () => {
+    const kept = needLine({
+      id: "kept",
+      type: "cooking",
+      besoinInitial: 2,
+      sources: [source({ teamId: "team-a" })],
+    });
+    const draft = needLine({
+      id: "draft",
+      type: "cooking",
+      sources: [source({ teamId: "team-a", materielId: "mat-2" })],
+    });
+    const otherTeam = needLine({
+      id: "other-team",
+      type: "dish",
+      besoinInitial: 3,
+      sources: [
+        source({
+          teamId: "team-b",
+          teamName: "Team B",
+          materielId: "mat-3",
+        }),
+      ],
+    });
+
+    const groups = filterAndGroupNeedsLines([kept, draft, otherTeam], {
+      segment: "declared",
+      teamId: "team-a",
+    });
+    expect(groups.map((group) => group.type)).toEqual(["cooking"]);
+    expect(groups[0].lines.map((line) => line.id)).toEqual(["kept"]);
   });
 });

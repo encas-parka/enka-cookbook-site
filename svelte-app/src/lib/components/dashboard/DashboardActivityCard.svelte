@@ -6,6 +6,7 @@
   import LatestRecipesCard from "./LatestRecipesCard.svelte";
   import DocQuickAccess from "$lib/components/documents/DocQuickAccess.svelte";
   import LatestFavoritesCard from "./LatestFavoritesCard.svelte";
+  import LatestLoansCard from "./LatestLoansCard.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
 
   interface Props {
@@ -18,9 +19,9 @@
 </script>
 
 <!-- Carte N1 du dashboard personnel : événements en pleine largeur, puis
-     documents et recettes en deux colonnes, plus les favoris en 3e colonne
-     pour une identité avec compte. Le titre porte la hiérarchie ; les
-     sections sont des h3. -->
+     documents, recettes et — pour une identité avec compte — réservations
+     et favoris en grille 2×2. Le titre porte la hiérarchie ; les sections
+     sont des h3. -->
 <div class="card border-line bg-base-100/80 border shadow-lg">
   <div class="card-body gap-4 max-sm:px-3 md:gap-6">
     <header class="flex flex-wrap items-center justify-between gap-2">
@@ -34,14 +35,11 @@
     <div class="flex flex-col gap-10 text-sm md:gap-6">
       <ExternalEventsCard {currentEvents} {userTeamIds} {loading} />
 
-      <div
-        class="grid grid-cols-1 gap-10 md:gap-6 {globalState.isAuthenticated
-          ? 'md:grid-cols-3'
-          : 'md:grid-cols-2'}"
-      >
+      <div class="grid grid-cols-1 gap-10 md:grid-cols-2 md:gap-6">
         <DocQuickAccess />
         <LatestRecipesCard />
         {#if globalState.isAuthenticated}
+          <LatestLoansCard {userTeamIds} />
           <LatestFavoritesCard />
         {/if}
       </div>

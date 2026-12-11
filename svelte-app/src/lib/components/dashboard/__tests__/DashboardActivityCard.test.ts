@@ -18,6 +18,13 @@ const globalStateMock = vi.hoisted(() => ({
   userId: "t12user00000001",
   userName: "Test",
   isMobile: false,
+  isAuthenticated: true,
+}));
+const materielStoreMock = vi.hoisted(() => ({
+  loans: [] as unknown[],
+  syncFailed: false as boolean | null,
+  loading: false,
+  retry: vi.fn(),
 }));
 const teamsStoreMock = vi.hoisted(() => ({
   teamNames: vi.fn(() => ["Les Marmitons"]),
@@ -64,6 +71,14 @@ vi.mock("$lib/stores/RecipesStore.svelte", () => ({
 vi.mock("$lib/stores/TeamdocsStore.svelte", () => ({
   teamdocsStore: teamdocsStoreMock,
 }));
+vi.mock("$lib/stores/MaterielStore.svelte", () => ({
+  materielStore: materielStoreMock,
+}));
+vi.mock("$lib/stores/FavoritesStore.svelte", async () => {
+  const { favoritesStore } =
+    await import("$lib/stores/__tests__/harness/favorites-store-stub.svelte");
+  return { favoritesStore };
+});
 
 import DashboardActivityCard from "../DashboardActivityCard.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
@@ -103,6 +118,9 @@ beforeEach(() => {
   teamdocsStoreMock.count = 0;
   teamdocsStoreMock.syncFailed = false;
   teamdocsStoreMock.documents = [];
+  materielStoreMock.loans = [];
+  materielStoreMock.syncFailed = false;
+  materielStoreMock.loading = false;
 });
 
 afterEach(() => cleanupSvelte());
@@ -120,13 +138,19 @@ describe("DashboardActivityCard", () => {
     expect(account).not.toBeNull();
   });
 
-  it("ordonne les sections : événements, documents, recettes", () => {
+  it("ordonne les sections : événements, documents, recettes, réservations, favoris", () => {
     const target = mountCard();
     const sections = Array.from(target.querySelectorAll("[data-section]")).map(
       (section) => section.getAttribute("data-section"),
     );
 
-    expect(sections).toEqual(["events", "documents", "recipes"]);
+    expect(sections).toEqual([
+      "events",
+      "documents",
+      "recipes",
+      "loans",
+      "favorites",
+    ]);
   });
 
   it("transmet les événements et le chargement à la section événements", () => {

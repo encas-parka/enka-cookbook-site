@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 
-/** Dashboard — 3e colonne « Vos favoris » et absence pour un visiteur. */
+/** Dashboard — sections « Vos réservations » et « Vos favoris », absentes pour un visiteur. */
 
 import { vi } from "vitest";
 
@@ -59,6 +59,14 @@ vi.mock("$lib/stores/EventsStore.svelte", () => ({
 vi.mock("$lib/stores/TeamsStore.svelte", () => ({
   teamsStore: { teamNames: vi.fn(() => []) },
 }));
+vi.mock("$lib/stores/MaterielStore.svelte", () => ({
+  materielStore: {
+    loans: [],
+    syncFailed: false,
+    loading: false,
+    retry: vi.fn(),
+  },
+}));
 async function stubSection() {
   const { default: Stub } =
     await import("$lib/stores/__tests__/harness/DashboardSectionStub.svelte");
@@ -95,17 +103,24 @@ describe("Dashboard — favoris", () => {
     expect(ensureFreshMock).toHaveBeenCalledTimes(1);
   });
 
-  it("masque la section et la 3e colonne pour un visiteur", () => {
+  it("masque les sections réservations et favoris pour un visiteur", () => {
     favState.authenticated = false;
-    const target = mountSvelte(DashboardActivityCard);
+    const target = mountSvelte(DashboardActivityCard, {
+      currentEvents: [],
+      userTeamIds: ["t1"],
+      loading: false,
+    });
     expect(target.querySelector('[data-section="favorites"]')).toBeNull();
-    expect(target.querySelector(".md\\:grid-cols-2")).not.toBeNull();
-    expect(target.querySelector(".md\\:grid-cols-3")).toBeNull();
+    expect(target.querySelector('[data-section="loans"]')).toBeNull();
   });
 
-  it("affiche la 3e colonne pour un compte", () => {
-    const target = mountSvelte(DashboardActivityCard);
+  it("affiche les sections réservations et favoris pour un compte", () => {
+    const target = mountSvelte(DashboardActivityCard, {
+      currentEvents: [],
+      userTeamIds: ["t1"],
+      loading: false,
+    });
     expect(target.querySelector('[data-section="favorites"]')).not.toBeNull();
-    expect(target.querySelector(".md\\:grid-cols-3")).not.toBeNull();
+    expect(target.querySelector('[data-section="loans"]')).not.toBeNull();
   });
 });

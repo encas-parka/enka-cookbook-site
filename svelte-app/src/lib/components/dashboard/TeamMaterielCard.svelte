@@ -12,16 +12,13 @@
   import { p } from "$lib/router";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import SectionCard from "$lib/components/ui/SectionCard.svelte";
+  import { todayInputDate } from "$lib/utils/date-helpers";
   import {
-    formatDateDayMonthShort,
-    todayInputDate,
-  } from "$lib/utils/date-helpers";
-  import {
+    formatLoanPeriod,
     getTeamLoanHighlights,
     summarizeLoanItems,
     type TeamLoanHighlight,
   } from "$lib/utils/loan-summary.utils";
-  import type { EnrichedMaterielLoan } from "$lib/types/materiel.types";
 
   interface Props {
     teamId: string;
@@ -59,15 +56,6 @@
     if (current && upcoming) return "En cours et à venir";
     return current ? "En cours" : "À venir";
   });
-
-  function formatPeriod(loan: EnrichedMaterielLoan): string {
-    const start = formatDateDayMonthShort(loan.startDate);
-    const end = formatDateDayMonthShort(loan.endDate);
-    if (!start && !end) return "Dates non renseignées";
-    if (!start) return end;
-    if (!end || start === end) return start;
-    return `${start} – ${end}`;
-  }
 
   function overflowLabel(
     hidden: number,
@@ -110,7 +98,7 @@
         {/if}
       </span>
       <span class="text-base-content/60 mt-0.5 block text-xs">
-        {formatPeriod(loan)}{loan.eventName ? ` · ${loan.eventName}` : ""}
+        {formatLoanPeriod(loan)}{loan.eventName ? ` · ${loan.eventName}` : ""}
       </span>
       <span class="text-base-content/70 mt-1 block text-xs">
         {summarizeLoanItems(loan.materielItems)}

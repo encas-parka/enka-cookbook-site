@@ -1079,11 +1079,14 @@ Le dashboard personnel est une N1 unique
 (`DashboardActivityCard`) avec un en-tête `h2` « Vos activités » et un lien
 « Mon compte » vers `/dashboard/user` ; ses sections passent par `SectionCard`,
 qui rend le `h3` :
-événements en pleine largeur, puis documents récents et recettes en deux
-colonnes, plus une troisième colonne « Vos favoris » pour une identité avec
-compte (`LatestFavoritesCard`, absente pour un visiteur). `ExternalEventsCard`,
-`LatestRecipesCard`, `LatestFavoritesCard` et `DocQuickAccess` sont des
-contenus de section, pas des cartes. `DocQuickAccess` sans `teamId` liste les
+événements en pleine largeur, puis une grille deux colonnes : documents
+récents, recettes et — pour une identité avec compte (`LatestFavoritesCard`
+et `LatestLoansCard`, absentes pour un visiteur) — les réservations de
+matériel des équipes de l'utilisateur (retards, en cours et à venir
+priorisés, sept maximum, `getUserLoanHighlights`) et les favoris.
+`ExternalEventsCard`, `LatestRecipesCard`, `LatestLoansCard`,
+`LatestFavoritesCard` et `DocQuickAccess` sont des contenus de section, pas
+des cartes. `DocQuickAccess` sans `teamId` liste les
 documents de toutes les équipes et affiche le contexte (événement / équipe) en
 badge. `EventCard` expose une variante `row` (N3), un mode `compact` pour les
 invitations déclinées et suit l'invariant 9 (bouton d'ouverture superposé,

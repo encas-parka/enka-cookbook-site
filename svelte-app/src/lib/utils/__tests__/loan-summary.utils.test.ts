@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   getTeamLoanHighlights,
+  getUserLoanHighlights,
   summarizeLoanItems,
 } from "../loan-summary.utils";
 import { enrichLoanFromDb } from "../materiel.utils";
@@ -172,6 +173,101 @@ describe("getTeamLoanHighlights", () => {
 
     expect(result.activeCount).toBe(0);
     expect(result.overdueCount).toBe(0);
+  });
+});
+
+describe("getUserLoanHighlights", () => {
+  it("priorise retard, en cours puis à venir à travers les équipes", () => {
+    const result = getUserLoanHighlights(
+      [
+        loan({
+          id: "upcoming-b",
+          ownerId: OTHER_TEAM,
+          startDate: "2026-11-20",
+          endDate: "2026-11-21",
+        }),
+        loan({
+          id: "current-a",
+          startDate: "2026-11-10",
+          endDate: "2026-11-12",
+        }),
+        loan({
+          id: "overdue-b",
+          ownerId: OTHER_TEAM,
+          startDate: "2026-11-01",
+          endDate: "2026-11-05",
+        }),
+      ],
+      [TEAM, OTHER_TEAM],
+      { today: TODAY },
+    );
+
+    expect(result.highlights.map((item) => item.loan.id)).toEqual([
+      "overdue-b",
+      "current-a",
+      "upcoming-b",
+    ]);
+    expect(result.highlights.map((item) => item.state)).toEqual([
+      "overdue",
+      "current",
+      "upcoming",
+    ]);
+    expect(result.totalCount).toBe(3);
+  });
+
+  it("ignore les équipes hors périmètre et les prêts clos ou échus non confirmés", () => {
+    const result = getUserLoanHighlights(
+      [
+        loan({ id: "other-team", ownerId: "teamC" }),
+        loan({ id: "completed", status: "completed" }),
+        loan({
+          id: "asked-overdue",
+          status: "asked",
+          startDate: "2026-11-01",
+          endDate: "2026-11-05",
+        }),
+        loan({
+          id: "asked-upcoming",
+          status: "asked",
+          startDate: "2026-11-15",
+          endDate: "2026-11-16",
+        }),
+      ],
+      [TEAM, OTHER_TEAM],
+      { today: TODAY },
+    );
+
+    expect(result.highlights.map((item) => item.loan.id)).toEqual([
+      "asked-upcoming",
+    ]);
+    expect(result.highlights[0]?.state).toBe("upcoming");
+    expect(result.totalCount).toBe(1);
+  });
+
+  it("plafonne la liste commune et expose le total avant coupe", () => {
+    const result = getUserLoanHighlights(
+      [
+        loan({ id: "a1", startDate: "2026-11-12", endDate: "2026-11-13" }),
+        loan({
+          id: "b1",
+          ownerId: OTHER_TEAM,
+          startDate: "2026-11-13",
+          endDate: "2026-11-14",
+        }),
+        loan({ id: "a2", startDate: "2026-11-14", endDate: "2026-11-15" }),
+        loan({
+          id: "o1",
+          ownerId: OTHER_TEAM,
+          startDate: "2026-10-01",
+          endDate: "2026-10-02",
+        }),
+      ],
+      [TEAM, OTHER_TEAM],
+      { today: TODAY, limit: 2 },
+    );
+
+    expect(result.highlights.map((item) => item.loan.id)).toEqual(["o1", "a1"]);
+    expect(result.totalCount).toBe(4);
   });
 });
 

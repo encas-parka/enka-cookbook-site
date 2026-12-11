@@ -44,6 +44,8 @@ export interface MaterielNeedSourceInput {
   dispoRelative: number;
   existingLoanId: string | null;
   loanEditable: boolean;
+  /** Responsable du prêt existant, affiché sans jamais être modifié ici. */
+  responsibleName: string | null;
 }
 
 export interface MaterielNeedTeamInput {

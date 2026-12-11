@@ -18,11 +18,15 @@ export type LoanPhase =
   "asked" | "upcoming" | "in_progress" | "late" | "returned" | "canceled";
 
 export interface LoanLifecycleInput {
+  id: string;
   status: string | null;
   startDate: string | null;
   endDate: string | null;
   expectedReturnDate?: string | null;
   returnedAt?: string | null;
+  /** Tri déterminé : compare uniquement, n'ordonne jamais par insertion. */
+  created?: string | null;
+  updated?: string | null;
 }
 
 export interface LoanWithLifecycleItems extends LoanLifecycleInput {
@@ -133,6 +137,79 @@ export function getLoanPhase(
  *   clôturent ;
  * - retourné / annulé / refusé : lecture seule.
  */
+/**
+ * Rang de préférence d'un prêt de réservation, du meilleur candidat au pire :
+ * éditable, préparation ou en cours non éditable, à venir non éditable, puis
+ * retourné figé. La phase `canceled` (annulé ou refusé) est exclue avant ce tri.
+ */
+function reservationRank(
+  loan: LoanLifecycleInput,
+  policy: LoanEditPolicy,
+): number {
+  if (policy.canEditItems) return 0;
+  if (
+    policy.phase === "asked" ||
+    policy.phase === "in_progress" ||
+    policy.phase === "late"
+  ) {
+    return 1;
+  }
+  if (policy.phase === "upcoming") return 2;
+  return 3;
+}
+
+function compareReservationCandidates(
+  left: LoanLifecycleInput,
+  right: LoanLifecycleInput,
+  now: Date,
+): number {
+  const leftPolicy = getLoanEditPolicy(left, now);
+  const rightPolicy = getLoanEditPolicy(right, now);
+  const byRank =
+    reservationRank(left, leftPolicy) - reservationRank(right, rightPolicy);
+  if (byRank !== 0) return byRank;
+
+  const leftDate = toInputDate(left.startDate) || "9999-12-31";
+  const rightDate = toInputDate(right.startDate) || "9999-12-31";
+  if (leftDate !== rightDate) return leftDate < rightDate ? -1 : 1;
+
+  const leftUpdated = left.updated ?? "";
+  const rightUpdated = right.updated ?? "";
+  if (leftUpdated !== rightUpdated) return leftUpdated > rightUpdated ? -1 : 1;
+
+  if (left.id !== right.id) return left.id < right.id ? -1 : 1;
+  return 0;
+}
+
+/**
+ * Sélectionne LE prêt de réservation d'une équipe pour un événement. Les prêts
+ * annulés/refusés (phase `canceled`) sont ignorés : une re-réservation en crée
+ * un nouveau et l'ancien reste dans les archives. Parmi les candidats restants,
+ * un prêt éditable/actif l'emporte sur un prêt retourné figé ; à rang égal,
+ * le plus proche (`startDate` croissant, puis `updated` décroissant, puis `id`)
+ * départage de façon indépendante de l'ordre d'entrée.
+ */
+export function getTeamEventReservationLoan<
+  T extends LoanLifecycleInput & {
+    ownerId: string | null;
+    eventId: string | null;
+  },
+>(
+  loans: readonly T[],
+  teamId: string,
+  eventId: string,
+  now: Date = new Date(),
+): T | null {
+  const candidates = loans.filter((loan) => {
+    if (loan.ownerId !== teamId || loan.eventId !== eventId) return false;
+    return getLoanPhase(loan, now) !== "canceled";
+  });
+  if (candidates.length === 0) return null;
+  return [...candidates].sort((left, right) =>
+    compareReservationCandidates(left, right, now),
+  )[0];
+}
+
 export function getLoanEditPolicy(
   loan: LoanLifecycleInput,
   now: Date = new Date(),

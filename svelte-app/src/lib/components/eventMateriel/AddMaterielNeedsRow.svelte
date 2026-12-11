@@ -75,8 +75,8 @@
 
 <div
   class="flex flex-col gap-2 rounded-lg border px-3 py-2 {isActive
-    ? 'border-base-300 bg-base-300/50'
-    : 'border-neutral/30 bg-base-100'}"
+    ? 'border-neutral/30 bg-base-100'
+    : 'border-neutral/20 bg-base-100/80 '}"
   data-line-id={line.id}
 >
   <div
@@ -117,7 +117,7 @@
         <span
           class="badge badge-soft badge-sm flex-none tabular-nums {source.availableForPeriod >
           0
-            ? 'badge-success'
+            ? 'badge-info'
             : 'badge-neutral'}"
           title={source.teamName}
         >
@@ -202,6 +202,12 @@
         <span class="badge badge-ghost badge-sm tabular-nums">
           dispo {source.availableForPeriod}/{source.totalQty}
         </span>
+
+        {#if source.responsibleName && (source.reservedBaseline > 0 || source.existingLoanId)}
+          <span class="text-base-content/70 text-xs"
+            >Responsable : {source.responsibleName}</span
+          >
+        {/if}
 
         {#if source.loanEditable && reservation.checked}
           <div class="ml-auto flex items-center gap-1">

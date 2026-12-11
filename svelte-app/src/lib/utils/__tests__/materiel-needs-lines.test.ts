@@ -26,6 +26,7 @@ function source(
     dispoRelative: 4,
     existingLoanId: null,
     loanEditable: true,
+    responsibleName: null,
     ...overrides,
   };
 }

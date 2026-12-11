@@ -20,6 +20,7 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
+  import { getTeamEventReservationLoan } from "$lib/utils/loan-lifecycle";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { route } from "$lib/router";
@@ -116,10 +117,10 @@
 
   const myTeams = $derived(teamsStore.myTeams);
 
-  /** L'équipe a déjà une réservation de matériel sur cet événement. */
+  /** L'équipe a déjà une réservation active sur cet événement (annulés exclus). */
   function hasTeamLoan(teamId: string): boolean {
-    return materielStore.loans.some(
-      (loan) => loan.ownerId === teamId && loan.eventId === eventId,
+    return (
+      getTeamEventReservationLoan(materielStore.loans, teamId, eventId) !== null
     );
   }
 
@@ -478,8 +479,10 @@
       if (!importTeamId) return;
       await loadCreateLoanModal();
 
-      const existingLoan = materielStore.loans.find(
-        (l) => l.ownerId === importTeamId && l.eventId === eventId,
+      const existingLoan = getTeamEventReservationLoan(
+        materielStore.loans,
+        importTeamId,
+        eventId,
       );
 
       if (existingLoan) {

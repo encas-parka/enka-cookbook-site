@@ -19,7 +19,10 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
-  import { getLoanEditPolicy } from "$lib/utils/loan-lifecycle";
+  import {
+    getLoanEditPolicy,
+    getTeamEventReservationLoan,
+  } from "$lib/utils/loan-lifecycle";
   import {
     buildMaterielNeedLines,
     filterNeedsLines,
@@ -53,7 +56,7 @@
   interface TeamGroup {
     teamId: string;
     teamName: string;
-    loan: EnrichedMaterielLoan | undefined;
+    loan: EnrichedMaterielLoan | null;
     entries: { source: MaterielNeedSourceInput; quantity: number }[];
     displayedIds: Set<string>;
   }
@@ -64,6 +67,7 @@
   let reservations = $state<Record<string, ReservationState>>({});
   let loading = $state(false);
   let confirmOpen = $state(false);
+  let confirmTitle = $state("Réduire des réservations existantes ?");
   let confirmMessage = $state("");
   let needsSegment = $state<MaterielNeedsSegment>("");
   let teamFilter = $state("");
@@ -93,15 +97,30 @@
   const periodStart = $derived(shiftDay(currentEvent?.dateStart, -1));
   const periodEnd = $derived(shiftDay(currentEvent?.dateEnd, 1));
 
+  const selectionParTeam = $derived.by(() => {
+    const map = new Map<string, string | null>();
+    for (const team of myTeams) {
+      map.set(
+        team.id,
+        getTeamEventReservationLoan(materielStore.loans, team.id, eventId)
+          ?.id ?? null,
+      );
+    }
+    return map;
+  });
+
   const teamInputs = $derived.by(() =>
     myTeams.map((team) => {
       const teamId = team.id;
-      const existingLoan = materielStore.loans.find(
-        (loan) => loan.ownerId === teamId && loan.eventId === eventId,
+      const existingLoan = getTeamEventReservationLoan(
+        materielStore.loans,
+        teamId,
+        eventId,
       );
       const loanEditable = existingLoan
         ? getLoanEditPolicy(existingLoan).canEditItems
         : true;
+      const responsibleName = existingLoan?.responsibleName ?? null;
       const allByMaterielId = new Map(
         materielStore.getMaterielsByOwner(teamId).map((m) => [m.id, m]),
       );
@@ -131,6 +150,7 @@
             dispoRelative: available.availableForPeriod + baseline,
             existingLoanId: existingLoan?.id ?? null,
             loanEditable,
+            responsibleName,
           };
         });
 
@@ -152,6 +172,7 @@
           dispoRelative: item.quantity,
           existingLoanId: existingLoan?.id ?? null,
           loanEditable,
+          responsibleName,
         });
       }
 
@@ -295,6 +316,43 @@
     openType = null;
     loading = false;
     confirmOpen = false;
+    confirmTitle = "Réduire des réservations existantes ?";
+    confirmMessage = "";
+  });
+
+  let lastLoanSelection: Map<string, string | null> | null = null;
+  $effect(() => {
+    const nextSelection = selectionParTeam;
+    if (!isOpen) {
+      lastLoanSelection = null;
+      return;
+    }
+    if (!lastLoanSelection) {
+      lastLoanSelection = nextSelection;
+      return;
+    }
+    const previousSelection = lastLoanSelection;
+    lastLoanSelection = nextSelection;
+    const changedTeamIds = [...nextSelection.entries()]
+      .filter(([teamId, loanId]) => previousSelection.get(teamId) !== loanId)
+      .map(([teamId]) => teamId);
+    if (changedTeamIds.length === 0) return;
+
+    const changed = new Set(changedTeamIds);
+    const patch: Record<string, ReservationState> = {};
+    for (const line of catalogLines) {
+      for (const source of line.sources) {
+        if (!changed.has(source.teamId)) continue;
+        const key = materielNeedSourceKey(source.teamId, source.materielId);
+        patch[key] = {
+          checked: source.reservedBaseline > 0,
+          quantity: source.reservedBaseline,
+        };
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      reservations = { ...reservations, ...patch };
+    }
   });
 
   function setNeed(line: MaterielNeedLine, value: number) {
@@ -435,9 +493,10 @@
           : 0;
         let group = groups.get(source.teamId);
         if (!group) {
-          const loan = materielStore.loans.find(
-            (item) =>
-              item.ownerId === source.teamId && item.eventId === eventId,
+          const loan = getTeamEventReservationLoan(
+            materielStore.loans,
+            source.teamId,
+            eventId,
           );
           group = {
             teamId: source.teamId,
@@ -498,6 +557,85 @@
       }
     }
     return reductions;
+  }
+
+  interface LoanChanges {
+    creations: { group: TeamGroup; items: MaterielLoanItem[] }[];
+    reductions: ReturnType<typeof reductionsOf>;
+    canceledTeams: string[];
+    amendments: { group: TeamGroup; before: number; after: number }[];
+  }
+
+  function loanChangesOf(groups: Map<string, TeamGroup>): LoanChanges {
+    const reductions = reductionsOf(groups);
+    const creations: LoanChanges["creations"] = [];
+    const amendments: LoanChanges["amendments"] = [];
+    const canceledTeams: string[] = [];
+    for (const group of groups.values()) {
+      if (!group.loan) {
+        const items = mergedLoanItems(group);
+        if (items.length > 0) creations.push({ group, items });
+        continue;
+      }
+      if (!getLoanEditPolicy(group.loan).canEditItems) continue;
+      const items = mergedLoanItems(group);
+      if (items.length === 0) {
+        canceledTeams.push(group.teamName);
+      } else if (!sameItems(items, group.loan.materielItems)) {
+        amendments.push({
+          group,
+          before: group.loan.materielItems.reduce(
+            (sum, item) => sum + item.quantity,
+            0,
+          ),
+          after: items.reduce((sum, item) => sum + item.quantity, 0),
+        });
+      }
+    }
+    return { creations, reductions, canceledTeams, amendments };
+  }
+
+  function buildSaveConfirmMessage(changes: LoanChanges): string {
+    const sections: string[] = [];
+    if (changes.creations.length > 0) {
+      const details = changes.creations.map(({ group, items }) => {
+        const lines = items.map(
+          (item) => `  - ${item.materielName} : ×${item.quantity}`,
+        );
+        return `- ${group.teamName}\n${lines.join("\n")}`;
+      });
+      sections.push(
+        `Nouvelles réservations — vous serez responsable\n${details.join("\n")}\nVous qui enregistrez serez responsable du suivi et du retour du matériel de ces équipes.`,
+      );
+    }
+
+    const modifications: string[] = [];
+    for (const item of changes.reductions) {
+      const effect =
+        item.after === 0 ? "apport retiré du besoin" : "apport ajusté";
+      modifications.push(
+        `- ${item.teamName} / ${item.materielName} : ${item.before} → ${item.after} (${effect}), manque +${item.before - item.after}`,
+      );
+    }
+    for (const amendment of changes.amendments) {
+      const responsible =
+        amendment.group.loan?.responsibleName || "Responsable inconnu";
+      modifications.push(
+        `- ${amendment.group.teamName} : ${amendment.before} → ${amendment.after} (responsable inchangé : ${responsible})`,
+      );
+    }
+    if (changes.canceledTeams.length > 0) {
+      modifications.push(
+        `- Prêt annulé chez ${changes.canceledTeams.join(", ")}`,
+      );
+    }
+    if (modifications.length > 0) {
+      sections.push(
+        `Modifications de réservations existantes\n${modifications.join("\n")}\nUn prêt existant amendé garde son responsable d'origine.`,
+      );
+    }
+
+    return `${sections.join("\n\n")}\nAnnuler = aucune écriture.`;
   }
 
   function buildConfirmMessage(
@@ -628,9 +766,23 @@
   function handleSubmit() {
     if (!allowWrite() || loading || !hasChanges) return;
     const groups = plannedGroups();
-    const reductions = reductionsOf(groups);
-    if (reductions.length > 0) {
-      confirmMessage = buildConfirmMessage(reductions, groups);
+    const changes = loanChangesOf(groups);
+    const needsConfirmation =
+      changes.creations.length > 0 ||
+      changes.reductions.length > 0 ||
+      changes.canceledTeams.length > 0 ||
+      // Un amendement d'un prêt porté par un autre responsable est explicité ;
+      // une simple hausse du prêt courant ne demande pas de confirmation.
+      changes.amendments.some(
+        (amendment) =>
+          amendment.group.loan?.responsibleId !== (globalState.userId || ""),
+      );
+    if (needsConfirmation) {
+      confirmTitle =
+        changes.creations.length > 0
+          ? "Créer des réservations ?"
+          : "Modifier des réservations existantes ?";
+      confirmMessage = buildSaveConfirmMessage(changes);
       confirmOpen = true;
       return;
     }
@@ -651,6 +803,7 @@
     teamFilter = "";
     openType = null;
     confirmOpen = false;
+    confirmMessage = "";
     onClose();
   }
 </script>
@@ -659,15 +812,17 @@
   <ModalHeader title="Ajouter du matériel" onClose={handleClose} />
   <ModalContent>
     <!-- Barre collante : recherche, création explicite et filtres combinables -->
-    <div class="bg-base-100 sticky -top-4 z-10 space-y-2 py-2 sm:-top-2">
+    <div
+      class="bg-base-100 border-line sticky -top-4 z-10 mb-2 space-y-2 border-b py-2 sm:-top-2"
+    >
       <label class="input input-md w-full">
         <Search class="size-4 opacity-50" />
         <input
           type="text"
           bind:value={searchQuery}
           onkeydown={handleSearchKeydown}
-          placeholder="Rechercher un besoin ou du matériel..."
-          aria-label="Rechercher un besoin ou du matériel"
+          placeholder="Rechercher du matériel..."
+          aria-label="Rechercher du matériel"
           use:focusOnMount
         />
       </label>
@@ -683,48 +838,47 @@
         </button>
       {/if}
 
-      <p class="text-base-content/60 text-xs">
-        Entrée ou le bouton ci-dessus crée un besoin personnalisé (2 caractères
-        minimum) ; réglez les quantités directement dans la liste.
-      </p>
+      <div class="flex flex-wrap gap-4">
+        <div
+          class="bg-base-200 flex flex-1 flex-wrap gap-1 rounded-xl p-1 font-semibold"
+        >
+          <button
+            type="button"
+            class="btn btn-sm flex-1 {needsSegment === ''
+              ? 'btn-secondary'
+              : ''}"
+            aria-pressed={needsSegment === ""}
+            onclick={() => (needsSegment = "")}
+          >
+            Tout
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm flex-1 {needsSegment === 'declared'
+              ? 'btn-secondary'
+              : ''}"
+            aria-pressed={needsSegment === "declared"}
+            onclick={() => (needsSegment = "declared")}
+          >
+            Besoins Déclarés
+          </button>
+        </div>
 
-      <div
-        class="bg-base-200 flex flex-wrap gap-1 rounded-xl p-1 font-semibold"
-      >
-        <button
-          type="button"
-          class="btn btn-sm flex-1 {needsSegment === '' ? 'btn-secondary' : ''}"
-          aria-pressed={needsSegment === ""}
-          onclick={() => (needsSegment = "")}
-        >
-          Tout
-        </button>
-        <button
-          type="button"
-          class="btn btn-sm flex-1 {needsSegment === 'declared'
-            ? 'btn-secondary'
-            : ''}"
-          aria-pressed={needsSegment === "declared"}
-          onclick={() => (needsSegment = "declared")}
-        >
-          Déclaré
-        </button>
+        <label class="select flex items-center gap-2 text-sm">
+          <span class="label">Équipe</span>
+          <select
+            class=" select-sm"
+            aria-label="Filtrer par équipe"
+            value={teamFilter}
+            onchange={(e) => (teamFilter = e.currentTarget.value)}
+          >
+            <option value="">Toutes</option>
+            {#each availableTeams as team (team.teamId)}
+              <option value={team.teamId}>{team.teamName}</option>
+            {/each}
+          </select>
+        </label>
       </div>
-
-      <label class="flex items-center gap-2 text-sm">
-        <span>Équipe</span>
-        <select
-          class="select select-sm"
-          aria-label="Filtrer par équipe"
-          value={teamFilter}
-          onchange={(e) => (teamFilter = e.currentTarget.value)}
-        >
-          <option value="">Toutes</option>
-          {#each availableTeams as team (team.teamId)}
-            <option value={team.teamId}>{team.teamName}</option>
-          {/each}
-        </select>
-      </label>
     </div>
 
     <div class="space-y-3" bind:this={listElement}>
@@ -804,9 +958,9 @@
 
 <ConfirmModal
   isOpen={confirmOpen}
-  title="Réduire des réservations existantes ?"
+  title={confirmTitle}
   message={confirmMessage}
-  confirmLabel="Confirmer les réductions"
+  confirmLabel="Confirmer"
   onConfirm={handleConfirm}
   onCancel={() => (confirmOpen = false)}
 />

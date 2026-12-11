@@ -134,7 +134,7 @@ function mountModal(): { target: HTMLElement } {
 
 function searchInput(target: HTMLElement): HTMLInputElement {
   const input = target.querySelector<HTMLInputElement>(
-    'input[aria-label="Rechercher un besoin ou du matériel"]',
+    'input[aria-label="Rechercher du matériel"]',
   );
   if (!input) throw new Error("Champ de recherche introuvable");
   return input;
@@ -185,15 +185,21 @@ function typeSelect(row: HTMLElement): HTMLSelectElement {
   return select;
 }
 
-function confirmDialog(target: HTMLElement): HTMLElement {
+function saveConfirmDialog(target: HTMLElement): HTMLElement {
   const dialog = Array.from(
     target.querySelectorAll<HTMLElement>('[role="dialog"]'),
-  ).find((el) =>
-    el.textContent?.includes("Réduire des réservations existantes ?"),
+  ).find(
+    (el) =>
+      el.textContent?.includes("Nouvelles réservations") ||
+      el.textContent?.includes("Modifications de réservations existantes"),
   );
   if (!dialog)
-    throw new Error("La confirmation de réduction ne s'est pas ouverte");
+    throw new Error("La confirmation d'enregistrement ne s'est pas ouverte");
   return dialog;
+}
+
+function confirmDialog(target: HTMLElement): HTMLElement {
+  return saveConfirmDialog(target);
 }
 
 function serverLoanItems(record: Record<string, unknown>): unknown[] {
@@ -269,6 +275,16 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
       .click();
     flushSync();
     getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = saveConfirmDialog(target);
+    expect(dialog.textContent).toContain(
+      "Nouvelles réservations — vous serez responsable",
+    );
+    expect(dialog.textContent).toContain(
+      "Vous qui enregistrez serez responsable",
+    );
+    getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
     await waitForCondition(
@@ -386,8 +402,8 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
     flushSync();
 
     const dialog = confirmDialog(target);
-    expect(dialog.textContent).toContain("prêt annulé chez Team One");
-    getByText(dialog, "button", "Confirmer les réductions").click();
+    expect(dialog.textContent).toContain("Prêt annulé chez Team One");
+    getByText(dialog, "button", "Confirmer").click();
     await expectModalClosed(target);
 
     await waitForCondition(
@@ -532,7 +548,7 @@ describe("AddMaterielNeedsModal — groupes et filtres", () => {
 
     // La ligne catalogue a une source team, mais aucun besoin déclaré.
     expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
-    segmentButton(target, "Déclaré").click();
+    segmentButton(target, "Besoins Déclarés").click();
     flushSync();
 
     expect(rowFor(target, "Besoin déclaré")).toBeTruthy();
@@ -547,5 +563,243 @@ describe("AddMaterielNeedsModal — groupes et filtres", () => {
 
     expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
     expect(queryByText(target, "span", "Besoin déclaré")).toBeNull();
+  });
+});
+
+describe("AddMaterielNeedsModal — prêts annulés, confirmation et responsable", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("un prêt canceled seul est ignoré : source libre, nouvelle réservation créée", async () => {
+    const canceled = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      status: "canceled",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 3,
+        },
+      ],
+    });
+    await seedAndInit({ quantity: 8, loans: [canceled] });
+    const { target } = mountModal();
+
+    const row = rowFor(target, MATERIEL_NAME);
+    expect(row.textContent).not.toContain("Team One: 3");
+    // La sous-ligne apparaît dès qu'un besoin est saisi (baseline à 0).
+    setInputValue(needInput(target, MATERIEL_NAME), "2");
+    const checkbox = rowFor(
+      target,
+      MATERIEL_NAME,
+    ).querySelector<HTMLInputElement>(
+      'input[aria-label="Réserver chez Team One"]',
+    )!;
+    expect(checkbox.disabled).toBe(false);
+    expect(checkbox.checked).toBe(false);
+
+    checkbox.click();
+    flushSync();
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+    getByText(saveConfirmDialog(target), "button", "Confirmer").click();
+    await expectModalClosed(target);
+
+    const loans = await pb.collection("materiel_loan").getFullList();
+    expect(loans).toHaveLength(2);
+    expect(loans.find((loan) => loan.id === canceled.id)?.status).toBe(
+      "canceled",
+    );
+    const created = loans.find((loan) => loan.id !== canceled.id);
+    expect(created?.status).toBe("accepted");
+    expect(created?.responsibleId).toBe(USER_ID);
+  });
+
+  it("un prêt refused seul est également ignoré", async () => {
+    const refused = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      status: "refused",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({ quantity: 8, loans: [refused] });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "2");
+    const checkbox = rowFor(
+      target,
+      MATERIEL_NAME,
+    ).querySelector<HTMLInputElement>(
+      'input[aria-label="Réserver chez Team One"]',
+    )!;
+    expect(checkbox.disabled).toBe(false);
+    expect(checkbox.checked).toBe(false);
+  });
+
+  it("canceled + actif : la baseline et l'éditabilité viennent de l'actif", async () => {
+    const canceled = makeLoanRecord({
+      id: "t12loan00000002",
+      eventId: TEST_EVENT_ID,
+      status: "canceled",
+      startDate: "2026-12-19",
+      endDate: "2026-12-20",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 5,
+        },
+      ],
+    });
+    const active = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      status: "accepted",
+      startDate: "2026-12-19",
+      endDate: "2026-12-20",
+      responsibleId: "otheruser12345678",
+      responsibleName: "Ancien responsable",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({
+      quantity: 8,
+      loans: [canceled, active],
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 2,
+          type: "cooking",
+        }),
+      ],
+    });
+    const { target } = mountModal();
+
+    expect(rowFor(target, MATERIEL_NAME).textContent).toContain(
+      "Responsable : Ancien responsable",
+    );
+    setInputValue(reserveInput(rowFor(target, MATERIEL_NAME)), "3");
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = saveConfirmDialog(target);
+    expect(dialog.textContent).toContain("responsable inchangé");
+    getByText(dialog, "button", "Confirmer").click();
+    await expectModalClosed(target);
+
+    const loans = await pb.collection("materiel_loan").getFullList();
+    const updated = loans.find((loan) => loan.id === active.id);
+    expect(updated?.responsibleId).toBe("otheruser12345678");
+    expect(updated?.responsibleName).toBe("Ancien responsable");
+    expect(serverLoanItems(updated!).length).toBe(1);
+    expect(loans.find((loan) => loan.id === canceled.id)?.status).toBe(
+      "canceled",
+    );
+  });
+
+  it("un prêt retourné figé reste verrouillé (non-régression)", async () => {
+    const returned = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      status: "completed",
+      returnedAt: "2026-12-18T09:00:00.000Z",
+      startDate: "2026-12-19",
+      endDate: "2026-12-20",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({ quantity: 8, loans: [returned] });
+    const { target } = mountModal();
+
+    const checkbox = rowFor(
+      target,
+      MATERIEL_NAME,
+    ).querySelector<HTMLInputElement>(
+      'input[aria-label="Réserver chez Team One"]',
+    )!;
+    expect(checkbox.disabled).toBe(true);
+    expect(reserveInput(rowFor(target, MATERIEL_NAME)).value).toBe("2");
+  });
+
+  it("annuler la confirmation de création ne produit aucune écriture", async () => {
+    await seedAndInit({ quantity: 8 });
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "2");
+    rowFor(target, MATERIEL_NAME)
+      .querySelector<HTMLInputElement>(
+        'input[aria-label="Réserver chez Team One"]',
+      )!
+      .click();
+    flushSync();
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = saveConfirmDialog(target);
+    getByText(dialog, "button", "Annuler").click();
+    flushSync();
+
+    expect(await pb.collection("materiel_loan").getFullList()).toHaveLength(0);
+    expect(await pb.collection("event_materiel").getFullList()).toHaveLength(0);
+    expect(toastStub.success).not.toHaveBeenCalled();
+  });
+
+  it("annulation du prêt pendant l'ouverture : la team repart à baseline 0 décochée", async () => {
+    const active = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      status: "accepted",
+      startDate: "2026-12-19",
+      endDate: "2026-12-20",
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    await seedAndInit({ quantity: 8, loans: [active] });
+    const { target } = mountModal();
+
+    // Besoin > 0 : la sous-ligne reste visible après l'annulation (baseline 0).
+    setInputValue(needInput(target, MATERIEL_NAME), "2");
+    setInputValue(reserveInput(rowFor(target, MATERIEL_NAME)), "1");
+    await materielStore.cancelLoan(active.id);
+    await waitForCondition(
+      () =>
+        materielStore.getLoanById(active.id)?.status === "canceled" &&
+        rowFor(target, MATERIEL_NAME).querySelector<HTMLInputElement>(
+          'input[aria-label="Réserver chez Team One"]',
+        )?.checked === false,
+      "la sélection est réinitialisée après annulation",
+      100,
+      flushSync,
+    );
+
+    const checkbox = rowFor(
+      target,
+      MATERIEL_NAME,
+    ).querySelector<HTMLInputElement>(
+      'input[aria-label="Réserver chez Team One"]',
+    )!;
+    expect(checkbox.disabled).toBe(false);
+    expect(rowFor(target, MATERIEL_NAME).textContent).not.toContain(
+      "Team One: 2",
+    );
   });
 });

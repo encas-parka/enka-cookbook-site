@@ -4,6 +4,7 @@ import {
   getLoanBlockingWindow,
   getLoanEditPolicy,
   getLoanPhase,
+  getTeamEventReservationLoan,
   loanBlocksPeriod,
   type LoanWithLifecycleItems,
 } from "../loan-lifecycle";
@@ -266,6 +267,74 @@ describe("getLoanEditPolicy — gel champ par champ", () => {
     expect(policy.canViewReturn).toBe(false);
     expect(policy.canDelete).toBe(true);
     expect(policy.defaultView).toBe("reservation");
+  });
+});
+
+describe("getTeamEventReservationLoan — prêt actif d'une team pour un event", () => {
+  const TEAM = "team-1";
+  const EVENT = "event-1";
+
+  function reservationLoan(
+    overrides: Partial<
+      LoanWithLifecycleItems & {
+        ownerId: string | null;
+        eventId: string | null;
+      }
+    > = {},
+  ): LoanWithLifecycleItems & {
+    ownerId: string | null;
+    eventId: string | null;
+  } {
+    return {
+      ...makeLoan({ startDate: "2026-11-14", endDate: "2026-11-16" }),
+      ownerId: TEAM,
+      eventId: EVENT,
+      ...overrides,
+    };
+  }
+
+  it("exclut canceled et refused, et retourne null sans candidat actif", () => {
+    expect(
+      getTeamEventReservationLoan(
+        [reservationLoan({ id: "canceled", status: "canceled" })],
+        TEAM,
+        EVENT,
+        NOW,
+      ),
+    ).toBeNull();
+    expect(
+      getTeamEventReservationLoan(
+        [reservationLoan({ id: "refused", status: "refused" })],
+        TEAM,
+        EVENT,
+        NOW,
+      ),
+    ).toBeNull();
+    expect(getTeamEventReservationLoan([], TEAM, EVENT, NOW)).toBeNull();
+  });
+
+  it("préfère un prêt éditable/actif à un prêt retourné, quel que soit l'ordre", () => {
+    const returned = reservationLoan({
+      id: "returned",
+      status: "completed",
+      returnedAt: "2026-11-11T09:00:00.000Z",
+      startDate: "2026-11-01",
+    });
+    const active = reservationLoan({ id: "active" });
+    expect(
+      getTeamEventReservationLoan([returned, active], TEAM, EVENT, NOW)?.id,
+    ).toBe("active");
+    expect(
+      getTeamEventReservationLoan([active, returned], TEAM, EVENT, NOW)?.id,
+    ).toBe("active");
+  });
+
+  it("ignore les prêts d'une autre team ou d'un autre event", () => {
+    const foreign = reservationLoan({ id: "foreign", ownerId: "team-2" });
+    const otherEvent = reservationLoan({ id: "other", eventId: "event-2" });
+    expect(
+      getTeamEventReservationLoan([foreign, otherEvent], TEAM, EVENT, NOW),
+    ).toBeNull();
   });
 });
 

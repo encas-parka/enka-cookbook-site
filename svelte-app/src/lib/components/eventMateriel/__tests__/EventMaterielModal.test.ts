@@ -31,6 +31,16 @@ vi.mock("$lib/services/toast.service.svelte", async () => {
   return mockToastService();
 });
 
+vi.mock("$lib/stores/EventsStore.svelte", async () => {
+  const { mockEventsStoreModule } =
+    await import("$lib/stores/__tests__/harness/mock-events-store");
+  const { makeEvent } = await import("$lib/stores/__tests__/harness/fixtures");
+  return mockEventsStoreModule({
+    getEventById: () =>
+      makeEvent({ dateStart: "2026-12-19", dateEnd: "2026-12-20" }),
+  });
+});
+
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
   globalState: {
     userName: "test-user",
@@ -54,15 +64,20 @@ import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import {
   makeEventMaterielRecord,
+  makeLoanRecord,
+  makeMaterielRecord,
   TEST_EVENT_ID,
+  TEST_EM_ALLOC2_ID,
   TEST_EM_ALLOC_ID,
   TEST_EM_HEADER_ID,
   TEST_EM_HEADER2_ID,
   TEST_EM_LOANITEM_ID,
   TEST_LOAN_ID,
+  TEST_MATERIEL_ID,
 } from "$lib/stores/__tests__/harness/fixtures";
 import type { EventMateriel } from "$lib/types/pb";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
+import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import EventMaterielModal from "../EventMaterielModal.svelte";
 import {
   mountSvelte,
@@ -411,5 +426,64 @@ describe("EventMaterielModal — garde de fermeture", () => {
     pressEscape();
     confirmModalClose(target);
     await expectModalClosed(target);
+  });
+});
+
+describe("EventMaterielModal — badges et plafond dérivés pour le form legacy", () => {
+  beforeEach(async () => {
+    await resetTestState({ stores: [materielStore, eventMaterielStore] });
+  });
+  afterEach(() => cleanupSvelte());
+
+  it("allocation de prêt team : compteurs du besoin et dispo de la source arrivent au form", async () => {
+    currentFakePb().seed("materiel", [
+      makeMaterielRecord({
+        name: "Gastro 1/1 (10cm)",
+        type: "cooking",
+        quantity: 8,
+      }),
+    ]);
+    currentFakePb().seed("materiel_loan", [
+      makeLoanRecord({
+        eventId: TEST_EVENT_ID,
+        eventName: "T12 Harness Event",
+      }),
+    ]);
+    await seedAndInit([
+      makeEventMaterielRecord({
+        name: "Gastro 1/1 (10cm)",
+        quantity: 5,
+        type: "cooking",
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC_ID,
+        name: "Gastro 1/1 (10cm)",
+        status: "confirmed",
+        groupId: TEST_EM_HEADER_ID,
+        quantity: 2,
+        loanId: TEST_LOAN_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
+        fromTeamName: "Team One",
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC2_ID,
+        name: "Gastro 1/1 (10cm)",
+        status: "to_check",
+        groupId: TEST_EM_HEADER_ID,
+        quantity: 1,
+        who: "Jean",
+      }),
+    ]);
+    await materielStore.initialize();
+    await waitForTick(5);
+
+    const { target } = mountModal({ itemId: TEST_EM_ALLOC_ID });
+
+    // Besoin 5, apports 2 confirmés + 1 à vérifier → manque 2.
+    expect(target.textContent).toContain("Manque ×2");
+    expect(target.textContent).toContain("Ok ×2");
+    expect(target.textContent).toContain("À vérifier ×1");
+    // Source team : prêt courant exclu du calcul, les 8 unités sont libres.
+    expect(target.textContent).toContain("Team One : 8/8");
   });
 });

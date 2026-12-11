@@ -13,8 +13,15 @@
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-  import EventMaterielForm from "$lib/components/eventMateriel/EventMaterielForm.svelte";
+  import EventMaterielForm, {
+    type EventMaterielAvailabilityBadge,
+    type EventMaterielCoverageBadges,
+  } from "$lib/components/eventMateriel/EventMaterielForm.svelte";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
+  import { eventsStore } from "$lib/stores/EventsStore.svelte";
+  import { materielStore } from "$lib/stores/MaterielStore.svelte";
+  import { getLoanEditPolicy } from "$lib/utils/loan-lifecycle";
+  import { addCalendarDays, toInputDate } from "$lib/utils/date-helpers";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { describeActionError } from "$lib/utils/sync-error-messages";
@@ -82,6 +89,123 @@
 
   const isAllocation = $derived(!!currentItem?.groupId);
   const formMode = $derived(isAllocation ? "allocation" : "header");
+
+  // ---- Badges et bornes du formulaire legacy, dérivés ici (caller) ----
+  // Le header du besoin édité : l'allocation pointe son groupId, l'édition du
+  // besoin lui-même porte son propre id.
+  const currentHeaderId = $derived(
+    currentItem ? (currentItem.groupId ?? currentItem.id) : null,
+  );
+  const currentHeader = $derived(
+    currentHeaderId
+      ? (eventMaterielStore.items.find((i) => i.id === currentHeaderId) ?? null)
+      : null,
+  );
+
+  const coverageBadges = $derived.by((): EventMaterielCoverageBadges | null => {
+    if (!isEdit || !currentHeaderId || !currentHeader) return null;
+    const summary = eventMaterielStore.getAllocationSummary(currentHeaderId);
+    return {
+      missingQty: eventMaterielStore.getRemainingQuantity(currentHeaderId),
+      toCheckQty: summary.toCheckQty,
+      confirmedQty: summary.confirmedQty,
+    };
+  });
+
+  /**
+   * Source team de l'allocation éditée, si elle se résout proprement dans les
+   * stores (prêt chargé, matériel connu, période de l'événement connue).
+   * Sinon null : pas de badge dispo, plafond dégradé au seul besoin.
+   */
+  const loanSource = $derived.by(() => {
+    const item = currentItem;
+    if (!item?.loanId || !item.sourceMaterielId) return null;
+    const loan = materielStore.getLoanById(item.loanId);
+    if (!loan?.ownerId) return null;
+    const materiel = materielStore.getMaterielById(item.sourceMaterielId);
+    if (!materiel) return null;
+    const baseline =
+      loan.materielItems.find((i) => i.materielId === item.sourceMaterielId)
+        ?.quantity ?? 0;
+    const event = eventsStore.getEventById(eventId);
+    const periodStart = event
+      ? addCalendarDays(toInputDate(event.dateStart), -1)
+      : "";
+    const periodEnd = event
+      ? addCalendarDays(toInputDate(event.dateEnd), 1)
+      : "";
+    if (!periodStart || !periodEnd) {
+      return { loan, materiel, baseline, availableForPeriod: null };
+    }
+    const available = materielStore
+      .getAvailableMaterielsForPeriod(
+        loan.ownerId,
+        periodStart,
+        periodEnd,
+        loan.id,
+      )
+      .find((m) => m.id === item.sourceMaterielId);
+    return {
+      loan,
+      materiel,
+      baseline,
+      availableForPeriod: available?.availableForPeriod ?? 0,
+    };
+  });
+
+  const availabilityBadge = $derived.by(
+    (): EventMaterielAvailabilityBadge | null => {
+      if (!loanSource || loanSource.availableForPeriod === null) return null;
+      const teamName =
+        loanSource.loan.ownerName || currentItem?.fromTeamName || "";
+      if (!teamName) return null;
+      return {
+        teamName,
+        availableQty: loanSource.availableForPeriod,
+        totalQty: loanSource.materiel.quantity ?? 0,
+      };
+    },
+  );
+
+  /**
+   * Plafond par mode : allocation de prêt team → min(besoin, dispoRelative de
+   * la source) comme la modale unifiée ; allocation manuelle → besoin ;
+   * édition du besoin → aucun plafond (le besoin peut dépasser la dispo).
+   */
+  const quantityMax = $derived.by((): number | null => {
+    if (!currentItem || !currentHeader || !isAllocation) return null;
+    const need = currentHeader.quantity || 0;
+    if (
+      currentItem.loanId &&
+      loanSource &&
+      loanSource.availableForPeriod !== null
+    ) {
+      return Math.min(
+        need,
+        loanSource.availableForPeriod + loanSource.baseline,
+      );
+    }
+    return need;
+  });
+
+  /**
+   * Plancher du mode header : les réservations déjà figées (prêts non
+   * éditables) des apports du besoin — même périmètre que le `blockedQuantity`
+   * de la ligne unifiée. Indisponible proprement → 1.
+   */
+  const quantityMin = $derived.by(() => {
+    if (!currentItem || isAllocation) return 1;
+    let blocked = 0;
+    for (const alloc of eventMaterielStore.getAllocationsForHeader(
+      currentItem.id,
+    )) {
+      if (!alloc.loanId) continue;
+      const loan = materielStore.getLoanById(alloc.loanId);
+      if (!loan || getLoanEditPolicy(loan).canEditItems) continue;
+      blocked += alloc.quantity || 0;
+    }
+    return Math.max(1, blocked);
+  });
 
   const availableHeaders = $derived(
     activeItemId
@@ -341,6 +465,10 @@
             bind:dirty={formDirty}
             onExistingSelected={handleExistingSelected}
             onEditLoan={handleOpenLoan}
+            {coverageBadges}
+            {availabilityBadge}
+            {quantityMax}
+            {quantityMin}
           />
         {/key}
       </div>

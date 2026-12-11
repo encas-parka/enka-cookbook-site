@@ -131,18 +131,30 @@ async function seedAndInit(
   await waitForTick(5);
 }
 
-function mountModal(): { target: HTMLElement } {
+function mountModal(extraProps: Record<string, unknown> = {}): {
+  target: HTMLElement;
+  holder: ReturnType<typeof bindableProps>;
+} {
   const holder = bindableProps({
     isOpen: true,
     onClose: () => {},
     eventId: TEST_EVENT_ID,
+    ...extraProps,
   });
   holder.onClose = () => {
     holder.isOpen = false;
   };
   const target = mountSvelte(AddMaterielNeedsModal, holder as never);
   if (!modalDialog(target)) throw new Error("La modale ne s'est pas rendue");
-  return { target };
+  return { target, holder };
+}
+
+function teamFilterSelect(target: HTMLElement): HTMLSelectElement {
+  const select = target.querySelector<HTMLSelectElement>(
+    'select[aria-label="Filtrer par équipe"]',
+  );
+  if (!select) throw new Error("Select équipe introuvable");
+  return select;
 }
 
 function searchInput(target: HTMLElement): HTMLInputElement {
@@ -327,8 +339,13 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
     flushSync();
 
     const dialog = saveConfirmDialog(target);
+    // Dates du prêt créé : période de l'événement mocké (19→20 déc.) élargie
+    // d'un jour de chaque côté, comme le startDate/endDate de createLoan.
     expect(dialog.textContent).toContain(
-      "Une nouvelle réservation sera créée chez Team One.",
+      "Une nouvelle réservation sera créée chez Team One du 18 déc. au 21 déc.",
+    );
+    expect(dialog.textContent).toContain(
+      "Vous pouvez la retrouver et la modifier depuis la page Matériel > Réservation de l'équipe.",
     );
     expect(dialog.textContent).not.toContain(
       "retiré de la liste du matériel requis",
@@ -2082,5 +2099,66 @@ describe("AddMaterielNeedsModal — badges de source du Row", () => {
     const row = rowFor(target, MATERIEL_NAME);
 
     expect(row.textContent).toMatch(/Team One : \d+\/\d+/);
+  });
+});
+
+describe("AddMaterielNeedsModal — preset d'ouverture (Voir la réservation)", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  async function seedPreset() {
+    await seedAndInit({
+      quantity: 8,
+      items: [
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 5,
+          type: "cooking",
+        }),
+      ],
+    });
+  }
+
+  it("preset team + segment declared : filtres appliqués à l'ouverture, liste réduite", async () => {
+    await seedPreset();
+    const { target } = mountModal({
+      initialTeamId: TEST_TEAM_ID,
+      initialSegment: "declared",
+    });
+
+    expect(
+      segmentButton(target, "Besoins Déclarés").getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(segmentButton(target, "Tout").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(teamFilterSelect(target).value).toBe(TEST_TEAM_ID);
+    // Seule la ligne déclarée avec une source Team One disponible survit aux filtres.
+    const rows = target.querySelectorAll("[data-line-id]");
+    expect(rows).toHaveLength(1);
+    expect(rowFor(target, MATERIEL_NAME)).toBeTruthy();
+  });
+
+  it("réouverture sans preset (props retirées) : défauts, aucune fuite", async () => {
+    await seedPreset();
+    const { target, holder } = mountModal({
+      initialTeamId: TEST_TEAM_ID,
+      initialSegment: "declared",
+    });
+    expect(
+      segmentButton(target, "Besoins Déclarés").getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    getByText(target, "button", "Annuler").click();
+    flushSync();
+    holder.initialTeamId = "";
+    holder.initialSegment = "";
+    holder.isOpen = true;
+    flushSync();
+
+    expect(segmentButton(target, "Tout").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(teamFilterSelect(target).value).toBe("");
   });
 });

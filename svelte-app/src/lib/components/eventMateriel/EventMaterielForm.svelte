@@ -24,6 +24,25 @@
 
   export type FormMode = "header" | "item" | "allocation";
 
+  /**
+   * Compteurs du besoin édité, dérivés par l'appelant (store) : le formulaire
+   * ne recalcule jamais les apports. Null = donnée indisponible, l'intro
+   * historique reste affichée.
+   */
+  export interface EventMaterielCoverageBadges {
+    /** Besoin non couvert (quantité du header − apports enregistrés). */
+    missingQty: number;
+    toCheckQty: number;
+    confirmedQty: number;
+  }
+
+  /** Disponibilité de la source team de l'allocation, dérivée par l'appelant. */
+  export interface EventMaterielAvailabilityBadge {
+    teamName: string;
+    availableQty: number;
+    totalQty: number;
+  }
+
   interface Props {
     eventId: string;
     initialData?: EventMateriel | null;
@@ -37,6 +56,14 @@
     dirty?: boolean;
     onExistingSelected?: ((itemId: string) => void) | null;
     onEditLoan?: ((loanId: string) => void) | null;
+    /** Badges de couverture du besoin, en tête en mode édition (null = intro historique). */
+    coverageBadges?: EventMaterielCoverageBadges | null;
+    /** Badge de disponibilité de la source team de l'allocation éditée. */
+    availabilityBadge?: EventMaterielAvailabilityBadge | null;
+    /** Plafond de quantité selon le mode (null = aucun plafond). */
+    quantityMax?: number | null;
+    /** Plancher de quantité (mode header : réservations déjà figées). */
+    quantityMin?: number;
   }
 
   let {
@@ -52,6 +79,10 @@
     dirty = $bindable(false),
     onExistingSelected = null,
     onEditLoan = null,
+    coverageBadges = null,
+    availabilityBadge = null,
+    quantityMax = null,
+    quantityMin = 1,
   }: Props = $props();
 
   // svelte-ignore state_referenced_locally
@@ -117,7 +148,11 @@
 
   const nameError = $derived(attempted && !name.trim());
   const typeError = $derived(attempted && !type);
-  const quantityError = $derived(attempted && quantity < 1);
+  const quantityError = $derived(
+    attempted &&
+      (quantity < quantityMin ||
+        (quantityMax !== null && quantity > quantityMax)),
+  );
 
   const statusClass = $derived(
     getEventMaterielStatusConfig(status).selectClass,
@@ -154,7 +189,16 @@
     const errs: string[] = [];
     if (!name.trim()) errs.push("Le nom est requis.");
     if (!type) errs.push("Le type est requis.");
-    if (quantity < 1) errs.push("La quantité doit être ≥ 1.");
+    if (quantity < quantityMin) {
+      errs.push(
+        quantityMin > 1
+          ? `Quantité minimale : ${quantityMin}.`
+          : "La quantité doit être ≥ 1.",
+      );
+    }
+    if (quantityMax !== null && quantity > quantityMax) {
+      errs.push(`Quantité maximale : ${quantityMax}.`);
+    }
     if (needsSource && !who.trim() && !where.trim()) {
       errs.push("Indiquez qui apporte le matériel ou d'où il vient.");
     }
@@ -229,7 +273,38 @@
 
 <form onsubmit={handleSubmit} class="space-y-4">
   <div class="text-base-content/70 py-2 text-sm">
-    {#if isEdit}
+    {#if isEdit && (coverageBadges || availabilityBadge)}
+      <!-- Même sémantique que la ligne de la modale unifiée : le nom est déjà
+           dans le header de la modale conteneuse, les compteurs portent le contexte. -->
+      <div class="flex flex-wrap items-center gap-1">
+        {#if coverageBadges && coverageBadges.missingQty > 0}
+          <span class="badge badge-soft badge-error badge-sm tabular-nums">
+            Manque ×{coverageBadges.missingQty}
+          </span>
+        {/if}
+        {#if coverageBadges && coverageBadges.toCheckQty > 0}
+          <span class="badge badge-soft badge-warning badge-sm tabular-nums">
+            À vérifier ×{coverageBadges.toCheckQty}
+          </span>
+        {/if}
+        {#if coverageBadges && coverageBadges.confirmedQty > 0}
+          <span class="badge badge-soft badge-success badge-sm tabular-nums">
+            Ok ×{coverageBadges.confirmedQty}
+          </span>
+        {/if}
+        {#if availabilityBadge}
+          <span
+            class="badge badge-soft badge-sm flex-none tabular-nums {availabilityBadge.availableQty >
+            0
+              ? 'badge-info'
+              : 'badge-neutral'}"
+            title={availabilityBadge.teamName}
+          >
+            {availabilityBadge.teamName.slice(0, 8)} : {availabilityBadge.availableQty}/{availabilityBadge.totalQty}
+          </span>
+        {/if}
+      </div>
+    {:else if isEdit}
       <div class="mb-2">
         <strong>{initialData?.name}</strong>
         {#if mode === "allocation"}
@@ -311,7 +386,8 @@
       <label class="input w-full {quantityError ? 'input-error' : ''}">
         <input
           type="number"
-          min="1"
+          min={quantityMin}
+          max={quantityMax ?? undefined}
           bind:value={quantity}
           placeholder="Quantité"
           class="grow"

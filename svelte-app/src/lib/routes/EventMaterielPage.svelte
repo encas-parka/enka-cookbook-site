@@ -21,6 +21,7 @@
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { getTeamEventReservationLoan } from "$lib/utils/loan-lifecycle";
+  import type { MaterielNeedsSegment } from "$lib/utils/materiel-needs-lines";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { route } from "$lib/router";
@@ -95,6 +96,9 @@
   let materielModalId = $state<string | null>(null);
   let catalogModalOpen = $state(false);
   let needsModalOpen = $state(false);
+  /** Preset d'ouverture de la modale unifiée (lien « Voir la réservation »), jamais transmis aux ouvertures normales. */
+  let needsPresetTeamId = $state("");
+  let needsPresetSegment = $state<MaterielNeedsSegment>("");
   let deleteTarget = $state<EventMateriel | null>(null);
   let editLoanId = $state<string | null>(null);
   let importLoanModalOpen = $state(false);
@@ -370,7 +374,15 @@
   ];
 
   function openNeedsModal() {
+    needsPresetTeamId = "";
+    needsPresetSegment = "";
     needsModalOpen = true;
+  }
+
+  function closeNeedsModal() {
+    needsModalOpen = false;
+    needsPresetTeamId = "";
+    needsPresetSegment = "";
   }
 
   function openEditForm(itemId: string) {
@@ -457,7 +469,19 @@
     }
   }
 
+  /**
+   * « Voir la réservation » (formulaire legacy) : la modale unifiée préfiltrée
+   * sur l'équipe du prêt, segment « Besoins Déclarés ». Prêt non résolu dans
+   * mes équipes (ex. prêt étranger non chargé) → ancien chemin legacy.
+   */
   async function handleEditLoan(loanId: string) {
+    const ownerId = materielStore.getLoanById(loanId)?.ownerId ?? null;
+    if (ownerId && myTeams.some((t) => t.id === ownerId)) {
+      needsPresetTeamId = ownerId;
+      needsPresetSegment = "declared";
+      needsModalOpen = true;
+      return;
+    }
     await loadCreateLoanModal();
     editLoanId = loanId;
   }
@@ -985,8 +1009,10 @@
 <!-- Modale unifiée : catalogue, besoins et réservations team -->
 <AddMaterielNeedsModal
   isOpen={needsModalOpen}
-  onClose={() => (needsModalOpen = false)}
+  onClose={closeNeedsModal}
   {eventId}
+  initialTeamId={needsPresetTeamId}
+  initialSegment={needsPresetSegment}
 />
 
 <!-- Modal catalogue rapide (conservée en fallback) -->

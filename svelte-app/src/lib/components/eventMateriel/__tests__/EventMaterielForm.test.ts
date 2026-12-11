@@ -328,3 +328,93 @@ describe("EventMaterielForm — suggestion d'un besoin existant", () => {
     );
   });
 });
+
+describe("EventMaterielForm — badges de couverture et bornes (caller)", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  /** Canal submit direct (même contrainte que le describe validation). */
+  function submitJs(target: HTMLElement): void {
+    target
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    flushSync();
+  }
+
+  it("allocation team : badges manque/à vérifier/ok + dispo de la source en tête", () => {
+    const { target } = mountForm({
+      mode: "allocation",
+      initialData: makeEventMaterielRecord({
+        id: "t12evem00000003",
+        groupId: "t12evem00000002",
+        name: "Gastro 1/1 (10cm)",
+        status: "confirmed",
+        quantity: 2,
+        loanId: TEST_LOAN_ID,
+        fromTeamName: "Team One",
+      }),
+      coverageBadges: { missingQty: 2, toCheckQty: 1, confirmedQty: 3 },
+      availabilityBadge: { teamName: "Team One", availableQty: 4, totalQty: 8 },
+      quantityMax: 4,
+    });
+
+    expect(target.textContent).toContain("Manque ×2");
+    expect(target.textContent).toContain("À vérifier ×1");
+    expect(target.textContent).toContain("Ok ×3");
+    expect(target.textContent).toContain("Team One : 4/8");
+    // L'intro historique (nom + badge de mode) est remplacée par la rangée.
+    expect(target.textContent).not.toContain("Modifier les détails");
+  });
+
+  it("allocation manuelle au-delà du plafond : submit refusé, erreur toastée, aucune écriture", () => {
+    const { target, onSubmit } = mountForm({
+      mode: "allocation",
+      initialData: makeEventMaterielRecord({
+        id: "t12evem00000003",
+        groupId: "t12evem00000002",
+        status: "to_check",
+        quantity: 2,
+        who: "Jean",
+      }),
+      quantityMax: 3,
+    });
+
+    setInputValue(quantityInput(target), "4");
+    submitJs(target);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(toastStub.error).toHaveBeenCalledWith("Quantité maximale : 3.");
+  });
+
+  it("mode header sous le plancher des réservations figées : submit refusé", () => {
+    const { target, onSubmit } = mountForm({
+      mode: "header",
+      initialData: makeEventMaterielRecord({ quantity: 5 }),
+      quantityMin: 3,
+    });
+
+    setInputValue(quantityInput(target), "2");
+    submitJs(target);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(toastStub.error).toHaveBeenCalledWith("Quantité minimale : 3.");
+  });
+
+  it("sans données badges : intro historique conservée, aucun crash", () => {
+    const { target } = mountForm({
+      mode: "allocation",
+      initialData: makeEventMaterielRecord({
+        id: "t12evem00000003",
+        groupId: "t12evem00000002",
+        status: "to_check",
+        quantity: 2,
+        who: "Jean",
+      }),
+    });
+
+    expect(target.textContent).toContain("Tables pliantes");
+    expect(target.textContent).toContain("allocation");
+    expect(target.textContent).toContain("de l'apport");
+    expect(target.textContent).not.toContain("Manque ×");
+  });
+});

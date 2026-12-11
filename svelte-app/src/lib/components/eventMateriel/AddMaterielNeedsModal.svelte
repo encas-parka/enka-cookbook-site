@@ -20,6 +20,7 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import { responseMessageOf } from "$lib/utils/sync-error-messages";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { formatInputDayMonth } from "$lib/utils/date-helpers";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import {
     getLoanEditPolicy,
@@ -46,9 +47,23 @@
     isOpen: boolean;
     onClose: () => void;
     eventId: string;
+    /**
+     * Preset d'ouverture seulement (lien « Voir la réservation » du formulaire
+     * legacy) : équipe préfiltrée. L'appelant le retire après la fermeture —
+     * un preset ne doit jamais fuiter vers une ouverture normale.
+     */
+    initialTeamId?: string;
+    /** Preset d'ouverture seulement : segment préactivé, même contrat que ci-dessus. */
+    initialSegment?: MaterielNeedsSegment;
   }
 
-  let { isOpen, onClose, eventId }: Props = $props();
+  let {
+    isOpen,
+    onClose,
+    eventId,
+    initialTeamId = "",
+    initialSegment = "",
+  }: Props = $props();
 
   interface ReservationState {
     checked: boolean;
@@ -366,8 +381,8 @@
     reservations = nextReservations;
     customLines = [];
     searchQuery = "";
-    needsSegment = "";
-    teamFilter = "";
+    needsSegment = initialSegment;
+    teamFilter = initialTeamId;
     openType = null;
     loading = false;
     confirmOpen = false;
@@ -760,11 +775,20 @@
       const creationTeams = uniqueTeamNames(
         changes.creations.map(({ group }) => group.teamName),
       );
-      sections.push(
-        changes.creations.length === 1
-          ? `Une nouvelle réservation sera créée chez ${creationTeams[0]}.`
-          : `De nouvelles réservations seront créées chez ${joinTeamNames(creationTeams)}.`,
-      );
+      // Les dates annoncées sont celles du prêt créé (période de l'événement,
+      // les mêmes que le startDate/endDate passé à createLoan).
+      const startLabel = formatInputDayMonth(periodStart);
+      const endLabel = formatInputDayMonth(periodEnd);
+      const period =
+        startLabel && endLabel ? ` du ${startLabel} au ${endLabel}` : "";
+      const single = changes.creations.length === 1;
+      const creationSentence = single
+        ? `Une nouvelle réservation sera créée chez ${creationTeams[0]}${period}.`
+        : `De nouvelles réservations seront créées chez ${joinTeamNames(creationTeams)}${period}.`;
+      const destination = single
+        ? "Vous pouvez la retrouver et la modifier depuis la page Matériel > Réservation de l'équipe."
+        : "Vous pouvez les retrouver et les modifier depuis la page Matériel > Réservation de l'équipe.";
+      sections.push(`${creationSentence} ${destination}`);
     }
 
     // Seuls les amendements à la hausse sont nommés ici : une baisse nette

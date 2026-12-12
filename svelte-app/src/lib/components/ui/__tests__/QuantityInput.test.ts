@@ -6,9 +6,9 @@
  * QuantityInput — saisie quantité + unité (ingrédients, matériels).
  *
  * Contrats de données (docs/svelte-app-testing.md) :
- *  - bornage natif de la saisie : type=number, min=0, step=1, required —
- *    une quantité négative ou fractionnaire est invalide au niveau du
- *    champ, pas au niveau du composant ;
+ *  - bornage natif de la saisie : type=number, min=0, step=0.1, required —
+ *    une quantité négative est invalide au niveau du champ, pas au niveau
+ *    du composant ; les dixièmes sont légitimes (0,5 kg, 1,5 c. à soupe) ;
  *  - `quantity` et `unit` remontent au parent ($bindable) ; champ vidé,
  *    la quantité vaut null (pas 0 — 0 est le rebut, glossaire matériel) ;
  *  - l'unité propose la source unique QUANTITY_UNITS.
@@ -66,12 +66,12 @@ function unitSelect(target: HTMLElement): HTMLSelectElement {
 describe("QuantityInput — bornage et liaison quantité/unité", () => {
   afterEach(() => cleanupSvelte());
 
-  it("borne la saisie au natif : nombre, min 0, pas entier, requis", () => {
+  it("borne la saisie au natif : nombre, min 0, pas au dixième, requis", () => {
     const { target } = mountQuantityInput({ quantity: 2 });
     const input = quantityInput(target);
     expect(input.type).toBe("number");
     expect(input.min).toBe("0");
-    expect(input.step).toBe("1");
+    expect(input.step).toBe("0.1");
     expect(input.required).toBe(true);
     expect(input.getAttribute("aria-required")).toBe("true");
   });
@@ -105,6 +105,22 @@ describe("QuantityInput — bornage et liaison quantité/unité", () => {
     const { target, holder } = mountQuantityInput({ unit: "" });
     await user.selectOptions(unitSelect(target), "kg");
     expect(holder.unit).toBe("kg");
+  });
+
+  it("une unité d'usage hors liste reste sélectionnée, pas effacée", () => {
+    // Une recette peut porter « c. à soupe », « pincées » ou « au goût » :
+    // sans option correspondante, le select n'afficherait rien et l'unité
+    // serait perdue au premier contact.
+    const { target, holder } = mountQuantityInput({
+      quantity: 2,
+      unit: "c. à soupe",
+    });
+    const select = unitSelect(target);
+    expect(select.value).toBe("c. à soupe");
+    expect(
+      Array.from(select.options).some((o) => o.value === "c. à soupe"),
+    ).toBe(true);
+    expect(holder.unit).toBe("c. à soupe");
   });
 
   it("disabled gèle les deux champs", () => {

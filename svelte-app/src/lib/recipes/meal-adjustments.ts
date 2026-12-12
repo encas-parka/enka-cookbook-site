@@ -25,6 +25,34 @@
 
 import type { MealIngredientAdjustment } from "$lib/types/events.d";
 import type { RecipeIngredient } from "$lib/types/recipes.types";
+import { applyStorageRounding } from "$lib/utils/QuantityFormatter";
+
+/**
+ * Quantité d'un remplacement telle que saisie pour un repas : la quantité de
+ * recette multipliée par le facteur de couverts, arrondie pour l'affichage.
+ *
+ * Les deux sens passent par `applyStorageRounding` (trois décimales) : la
+ * valeur stockée reste dans le référentiel de la recette, au même barème que
+ * les `originalQuantity` des lignes sources, donc scalable comme elles si les
+ * couverts du repas changent.
+ */
+export function toDisplayedQuantity(
+  baseQuantity: number,
+  scaleFactor: number,
+): number {
+  if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) return baseQuantity;
+  return applyStorageRounding(baseQuantity * scaleFactor);
+}
+
+/** Quantité de recette à stocker pour une quantité saisie au repas. */
+export function toBaseQuantity(
+  displayedQuantity: number,
+  scaleFactor: number,
+): number {
+  if (!Number.isFinite(scaleFactor) || scaleFactor <= 0)
+    return displayedQuantity;
+  return applyStorageRounding(displayedQuantity / scaleFactor);
+}
 
 /**
  * Projette les lignes effectives d'une recette pour un repas en appliquant

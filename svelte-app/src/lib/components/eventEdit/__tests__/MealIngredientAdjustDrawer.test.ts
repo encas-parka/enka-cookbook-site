@@ -240,10 +240,12 @@ describe("MealIngredientAdjustDrawer — brouillon et enregistrement", () => {
     // Brouillon seul : aucune écriture avant « Enregistrer ».
     expect(onSaveAdjustments).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+    // L'input parle le référentiel du repas : 50 gr. de recette × 2
+    // (12 couverts du repas pour 6 de la recette).
     const qtyInput = rowOf(target, "beurre").querySelector<HTMLInputElement>(
       'input[type="number"]',
     );
-    expect(qtyInput?.value).toBe("50");
+    expect(qtyInput?.value).toBe("100");
 
     await user.click(barButton(target, "save"));
     flushSync();
@@ -274,7 +276,7 @@ describe("MealIngredientAdjustDrawer — brouillon et enregistrement", () => {
     expect(document.activeElement).toBe(searchInput);
   });
 
-  it("quantité éditée dans le brouillon : normalisée puis émise à l'enregistrement", async () => {
+  it("quantité saisie pour le repas : convertie vers la recette avant l'enregistrement", async () => {
     const { target, onSaveAdjustments } = mountDrawer(
       makeMealRecipe([
         {
@@ -290,6 +292,7 @@ describe("MealIngredientAdjustDrawer — brouillon et enregistrement", () => {
       'input[type="number"]',
     );
     if (!qtyInput) throw new Error("Input quantité introuvable");
+    // 80 pour le repas = 40 de recette (facteur 2), pas 80 stockés.
     setInputValue(qtyInput, "80");
     focusOut(qtyInput);
     expect(onSaveAdjustments).not.toHaveBeenCalled();
@@ -303,11 +306,29 @@ describe("MealIngredientAdjustDrawer — brouillon et enregistrement", () => {
         mode: "substituted",
         replacement: {
           ...MARGARINE_SNAPSHOT,
-          originalQuantity: 80,
-          normalizedQuantity: 80,
+          originalQuantity: 40,
+          normalizedQuantity: 40,
         },
       },
     ]);
+  });
+
+  it("l'input de quantité annonce le référentiel du repas", () => {
+    const { target } = mountDrawer(
+      makeMealRecipe([
+        {
+          ref: "beurre",
+          mode: "substituted",
+          replacement: { ...MARGARINE_SNAPSHOT },
+        },
+      ]),
+    );
+
+    const text = (rowOf(target, "beurre").textContent ?? "").replace(
+      /\s+/g,
+      " ",
+    );
+    expect(text).toContain("Quantité pour 12 couverts");
   });
 
   it("écarter : brouillon seul, émis à l'enregistrement, ligne basculée rétablissable", async () => {
@@ -451,6 +472,47 @@ describe("MealIngredientAdjustDrawer — ouverture, orphelins et relecture", () 
     const { target } = mountDrawer(makeMealRecipe(), recipe);
 
     expect(target.querySelectorAll('[data-line-ref="sucre"]')).toHaveLength(2);
+  });
+
+  it("la ligne suit la convention de la carte : unité d'usage scalée puis mesure normalisée entre parenthèses", () => {
+    const creme = ing({
+      ref: "creme",
+      name: "Crème",
+      originalQuantity: 2,
+      originalUnit: "c. à soupe",
+      normalizedQuantity: 30,
+      normalizedUnit: "ml",
+    });
+    const { target } = mountDrawer(makeMealRecipe(), {
+      ...RECIPE,
+      ingredients: [creme],
+    });
+
+    const text = rowOf(target, "creme").textContent ?? "";
+    expect(text).toContain("4 c. à soupe"); // 2 × facteur 2
+    expect(text).toContain("(60 ml)");
+  });
+
+  it("« au goût » n'affiche aucun nombre et reste ajustable", () => {
+    const sel = ing({
+      ref: "sel",
+      name: "Sel",
+      originalQuantity: 1,
+      originalUnit: "au goût",
+      normalizedQuantity: 1,
+      normalizedUnit: "au goût",
+    });
+    const { target } = mountDrawer(makeMealRecipe(), {
+      ...RECIPE,
+      ingredients: [sel],
+    });
+
+    const text = rowOf(target, "sel").textContent ?? "";
+    expect(text).toContain("au goût");
+    expect(text).not.toContain("1 au goût");
+    expect(
+      rowOf(target, "sel").querySelector('[data-action="substitute"]'),
+    ).not.toBeNull();
   });
 
   it("orphelin affiché dans sa section et rétablissable dans le brouillon (enregistré en undefined)", async () => {

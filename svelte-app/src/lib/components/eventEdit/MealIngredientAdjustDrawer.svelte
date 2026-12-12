@@ -45,10 +45,14 @@
    */
   import { Pencil, Search, Trash2, X } from "@lucide/svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
-  import { applyMealIngredientAdjustments } from "$lib/recipes/meal-adjustments";
+  import {
+    applyMealIngredientAdjustments,
+    toBaseQuantity,
+    toDisplayedQuantity,
+  } from "$lib/recipes/meal-adjustments";
+  import { normalizeIngredientQuantity } from "$lib/recipes/ingredient-normalization";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { scaleAndFormatIngredient } from "$lib/utils/QuantityFormatter";
-  import { UnitConverter } from "$lib/utils/UnitConverter";
   import { getProductTypeInfo } from "$lib/utils/products-display";
   import QuantityInput from "$lib/components/ui/QuantityInput.svelte";
   import type {
@@ -110,6 +114,15 @@
   let substitutingRef = $state<string | null>(null);
   let searchQueries = $state<Record<string, string>>({});
 
+  /**
+   * Quantité affichée dans l'input, par ref : celle du repas (base ×
+   * facteur de couverts). Le brouillon garde la quantité de recette, comme
+   * les autres `originalQuantity` ; la saisie est convertie au commit. Le
+   * champ reste dans le référentiel du repas, donc renormalisé à l'affichage
+   * quand les couverts ou la quantité de base changent.
+   */
+  let quantityInputs = $state<Record<string, number | null>>({});
+
   const plates = $derived(mealRecipe.plates || recipe.plate || 1);
   const basePlate = $derived.by(() => {
     const plate = recipe.plate ?? 0;
@@ -123,6 +136,20 @@
 
   $effect(() => {
     onDirtyChange?.(dirty);
+  });
+
+  // Valeur affichée de chaque substitution : dérivée du brouillon, réécrite
+  // quand celui-ci change (substitution, rétablissement, commit de saisie).
+  // `quantityInputs` n'est pas lu ici : la frappe ne relance pas l'effect.
+  $effect(() => {
+    const next: Record<string, number | null> = {};
+    for (const adjustment of draft) {
+      if (!isSubstituted(adjustment)) continue;
+      const key = keyOf(adjustment.ref);
+      if (!key) continue;
+      next[key] = displayedQuantityOf(adjustment.replacement);
+    }
+    quantityInputs = next;
   });
 
   // Catalogue prêt à la recherche (même garde que l'éditeur de recette).
@@ -161,32 +188,11 @@
     return adjustment?.mode === "substituted";
   }
 
-  /** Même normalisation qu'à l'enregistrement d'une recette. */
-  function normalizeQuantity(line: RecipeIngredient): RecipeIngredient {
-    if (!line.originalQuantity || line.originalQuantity <= 0) {
-      return {
-        ...line,
-        normalizedQuantity: 0,
-        normalizedUnit: line.originalUnit || "gr.",
-      };
-    }
-    const conversion = UnitConverter.normalize(
-      line.originalQuantity,
-      line.originalUnit || "",
-      line.name,
-    );
-    return {
-      ...line,
-      normalizedQuantity: conversion.quantity,
-      normalizedUnit: conversion.unit,
-    };
-  }
-
   function buildReplacement(
     ingredient: Ingredient,
     line: RecipeIngredient,
   ): RecipeIngredient {
-    return normalizeQuantity({
+    return normalizeIngredientQuantity({
       ref: ingredient.ref,
       name: ingredient.name,
       originalQuantity: line.originalQuantity,
@@ -269,11 +275,47 @@
     upsert({ ref: line.ref, mode: "omitted" });
   }
 
-  /** Recalcule la normalisation de la quantité éditée (brouillon seul). */
-  function normalizeEditedQuantity(ref: string) {
+  /** « au goût » ne se chiffre ni ne se scale : saisie dans l'unité d'usage. */
+  function isTaste(replacement: RecipeIngredient): boolean {
+    return replacement.originalUnit === "au goût";
+  }
+
+  /** Quantité de repas affichée dans l'input d'un remplacement. */
+  function displayedQuantityOf(replacement: RecipeIngredient): number {
+    return isTaste(replacement)
+      ? replacement.originalQuantity
+      : toDisplayedQuantity(replacement.originalQuantity, scaleFactor);
+  }
+
+  /**
+   * Convertit la saisie (quantité du repas) vers le référentiel de la recette,
+   * puis renormalise la mesure : le brouillon ne stocke jamais la valeur du
+   * repas, sinon elle serait rescalée une seconde fois à l'affichage.
+   */
+  function commitQuantity(ref: string) {
     const adjustment = draft.find((a) => keyOf(a.ref) === keyOf(ref));
     if (!isSubstituted(adjustment)) return;
-    adjustment.replacement = normalizeQuantity(adjustment.replacement);
+
+    const replacement = adjustment.replacement;
+    const displayed = quantityInputs[ref];
+    if (
+      displayed === null ||
+      displayed === undefined ||
+      !Number.isFinite(displayed)
+    ) {
+      // Champ vidé : on rend la valeur courante plutôt que 0.
+      quantityInputs[ref] = displayedQuantityOf(replacement);
+      return;
+    }
+
+    const base = isTaste(replacement)
+      ? displayed
+      : toBaseQuantity(displayed, scaleFactor);
+    if (base === replacement.originalQuantity) return;
+
+    replacement.originalQuantity = base;
+    adjustment.replacement = normalizeIngredientQuantity(replacement);
+    quantityInputs[ref] = displayedQuantityOf(adjustment.replacement);
   }
 
   function resultsFor(line: RecipeIngredient) {
@@ -283,12 +325,38 @@
     );
   }
 
-  function formatScaled(line: RecipeIngredient): string {
-    return scaleAndFormatIngredient(
+  /**
+   * Quantités d'une ligne pour le repas, dans la convention de la carte de
+   * recette : l'unité d'usage d'abord, la mesure normalisée entre parenthèses
+   * seulement si elle diffère. « au goût » n'affiche aucun nombre.
+   */
+  function quantityDisplay(line: RecipeIngredient): {
+    main: string;
+    secondary: string | null;
+  } {
+    if (isTaste(line) || line.normalizedUnit === "au goût") {
+      return { main: "au goût", secondary: null };
+    }
+    if (!line.originalQuantity || line.originalQuantity <= 0) {
+      return { main: "", secondary: null };
+    }
+    const original = scaleAndFormatIngredient(
+      line.originalQuantity,
+      line.originalUnit,
+      scaleFactor,
+    );
+    const normalized = scaleAndFormatIngredient(
       line.normalizedQuantity,
       line.normalizedUnit,
       scaleFactor,
-    ).formatted;
+    );
+    const differs =
+      original.formattedNumber !== normalized.formattedNumber ||
+      original.unit !== normalized.unit;
+    return {
+      main: original.formatted,
+      secondary: differs ? normalized.formatted : null,
+    };
   }
 
   /** Focus le champ de recherche dès son apparition (clic « Substituer »). */
@@ -302,7 +370,7 @@
        collés aux bords du drawer (la page ne fournit qu'un conteneur
        pleine hauteur sans scroll ; la marge haute y dégage la HeaderNav). -->
   <header
-    class="border-base-200 flex shrink-0 items-start justify-between gap-3 border-b py-3"
+    class="border-base-200 flex shrink-0 items-start justify-between gap-3 border-b pb-3"
   >
     <div class="min-w-0">
       <h2 class="text-lg font-semibold">Ajuster les ingrédients</h2>
@@ -352,6 +420,9 @@
             ? adjustment.replacement.type
             : line.type}
           {@const TypeIcon = getProductTypeInfo(displayedType ?? "").icon}
+          {@const quantity = quantityDisplay(
+            isSubstituted(adjustment) ? adjustment.replacement : line,
+          )}
 
           <div
             data-line-ref={key || `ligne-${i}`}
@@ -384,9 +455,10 @@
                   ? 'line-through opacity-60'
                   : ''}"
               >
-                {isSubstituted(adjustment)
-                  ? formatScaled(adjustment.replacement)
-                  : formatScaled(line)}
+                {quantity.main}{#if quantity.secondary}
+                  <span class="text-base-content/50"
+                    >({quantity.secondary})</span
+                  >{/if}
               </span>
 
               <div class="ms-auto flex shrink-0 items-center gap-1">
@@ -430,16 +502,22 @@
             {#if key && adjustment}
               <div class="mt-2 flex flex-wrap items-end gap-2 ps-6">
                 {#if isSubstituted(adjustment)}
-                  <!-- min-w-0 sur le fieldset de QuantityInput (min-content
-                       par défaut) : sans lui, la ligne déborde du drawer. -->
-                  <div
-                    class="min-w-0 [&_fieldset]:min-w-0"
-                    onfocusout={() => normalizeEditedQuantity(key)}
-                  >
-                    <QuantityInput
-                      bind:quantity={adjustment.replacement.originalQuantity}
-                      bind:unit={adjustment.replacement.originalUnit}
-                    />
+                  <div class="min-w-0">
+                    <p class="text-base-content/60 mb-1 text-xs">
+                      Quantité pour {plates}
+                      {plates > 1 ? "couverts" : "couvert"}
+                    </p>
+                    <!-- min-w-0 sur le fieldset de QuantityInput (min-content
+                         par défaut) : sans lui, la ligne déborde du drawer. -->
+                    <div
+                      class="[&_fieldset]:min-w-0"
+                      onfocusout={() => commitQuantity(key)}
+                    >
+                      <QuantityInput
+                        bind:quantity={quantityInputs[key]}
+                        bind:unit={adjustment.replacement.originalUnit}
+                      />
+                    </div>
                   </div>
                 {/if}
 
@@ -532,8 +610,14 @@
                   <span class="text-base-content/60 min-w-0 truncate text-xs">
                     remplaçait une ligne retirée
                   </span>
+                  {@const orphanQuantity = quantityDisplay(
+                    adjustment.replacement,
+                  )}
                   <span class="text-base-content/70 shrink-0 text-sm">
-                    {formatScaled(adjustment.replacement)}
+                    {orphanQuantity.main}{#if orphanQuantity.secondary}
+                      <span class="text-base-content/50"
+                        >({orphanQuantity.secondary})</span
+                      >{/if}
                   </span>
                 {:else}
                   <span

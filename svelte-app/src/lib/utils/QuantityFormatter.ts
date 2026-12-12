@@ -47,6 +47,20 @@ export function applyStandardRounding(qty: number, unit: string): number {
 }
 
 /**
+ * Arrondi de stockage : trois décimales, indépendamment de l'unité.
+ *
+ * Distinct d'`applyStandardRounding`, calibré pour l'affichage (grammes et
+ * millilitres à l'entier, autres unités à une décimale). Appliquer l'arrondi
+ * d'affichage à une valeur persistée casserait l'aller-retour saisie →
+ * réaffichage : 5 ÷ 1,5 = 3,33 stocké, × 1,5 = 4,95 affiché au lieu de 5.
+ * Trois décimales coupent le bruit binaire d'un JSON persisté sans perte
+ * perceptible (3,333 × 1,5 = 4,9995, affiché 5).
+ */
+export function applyStorageRounding(qty: number): number {
+  return Math.round(qty * 1000) / 1000;
+}
+
+/**
  * Formate un tableau de NumericQuantity pour l'affichage
  */
 export function formatTotalQuantity(total: NumericQuantity[]): string {

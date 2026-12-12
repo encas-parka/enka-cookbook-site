@@ -1,6 +1,6 @@
 ---
 title: Wraps végés pois chiche légumes
-date: '2026-12-12T14:42:29.004Z'
+date: '2026-12-12T14:44:12.161Z'
 draft: false
 typeR: plat
 categories:
@@ -17,8 +17,7 @@ description: null
 region: null
 saison: []
 id: wraps-veges-pois-v3-sa_xvb_gz3nkvg5
-materiel:
-  - Plat Paela
+materiel: []
 ingredients:
   - uuid: tzv9yk
     name: Galettes wrap (grandes)
@@ -77,18 +76,18 @@ ingredients:
     type: sec
   - uuid: zc7zqe
     name: Huile neutre
-    originalQuantity: 200
+    originalQuantity: 150
     originalUnit: ml
-    normalizedQuantity: 200
+    normalizedQuantity: 150
     normalizedUnit: ml
     comment: pois chiche
     allergens: []
     type: lof
   - uuid: zc7zqe
     name: Huile neutre
-    originalQuantity: 100
+    originalQuantity: 150
     originalUnit: ml
-    normalizedQuantity: 100
+    normalizedQuantity: 150
     normalizedUnit: ml
     comment: oignons
     allergens: []
@@ -179,10 +178,10 @@ ingredients:
     type: autres
   - uuid: chfwwq
     name: Crème soja
-    originalQuantity: 0
-    originalUnit: gr.
-    normalizedQuantity: 0
-    normalizedUnit: gr.
+    originalQuantity: 2
+    originalUnit: l.
+    normalizedQuantity: 2000
+    normalizedUnit: ml
     comment: ''
     allergens:
       - Soja
@@ -203,7 +202,7 @@ preparation: |-
   - Écraser et assembler au yaourt de soja, crème de soja tahin et épices.
   - Rincer abondamment et égoutter les pois chiches, puis les éponger (plus ils sont secs, mieux ils prennent l'assaisonnement).
   - Mélanger l'huile prévue pour les pois chiches, les épices et le sel. Enrober les pois chiches.
-  - Les faire rapidement revenir dans une grand poêle a Paella. Les écraser grossièrement  (la moitié), et mélangé à la sauce de courge.
+  - Les faire rapidement revenir dans une grand poêle a Paella. Les écraser grossièrement (la moitié), et mélangé à la sauce de courge.
   - En écraser environ deux tiers et laisser un tiers entier pour la texture.
 
   ### 2. Les garnitures sèches
@@ -257,7 +256,7 @@ permissionWrite:
   - 68975cbc002469058f8b
 auteur: ghald
 createdAt: '2026-12-12T14:42:25.254+00:00'
-updatedAt: '2026-12-12T14:42:25.254+00:00'
+updatedAt: '2026-12-12T14:44:11.894+00:00'
 createdBy: 68975cbc002469058f8b
 teams: []
 status: public

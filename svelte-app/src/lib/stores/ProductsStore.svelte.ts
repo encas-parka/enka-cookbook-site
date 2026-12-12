@@ -1290,11 +1290,36 @@ class ProductsStore {
       }
 
       // Record meals+recipes hash to prevent redundant recalculation from
-      // meals sync effect (même formule que #buildMealsHash)
+      // meals sync effect (même formule que #buildMealsHash). Les besoins
+      // déjà en cache ne sont frais que si ce hash est celui de leur
+      // dernier calcul : persisté en Dexie à chaque calcul réussi, il
+      // survit à la session — un hash courant différent (meals modifiés
+      // hors session produits, ex. ajustements du drawer) laisse le
+      // premier run de l'effect recalculer. Sans trace persistée
+      // (caches antérieurs), l'horodatage départage : besoins plus vieux
+      // que la dernière écriture de l'event = recalcul, sinon confiance.
       const recipeTimestamps = this.#collectRecipeTimestamps(event);
-      this.#lastMealsHash =
+      const mealsHash =
         JSON.stringify(event.meals) + "|" + recipeTimestamps.join("|");
+      let hashToPersist: string | null = null;
+      if (existingNeedsCount === 0) {
+        this.#lastMealsHash = mealsHash;
+        hashToPersist = mealsHash;
+      } else {
+        const persistedHash = await this.#readPersistedMealsHash(event.id);
+        if (persistedHash !== null) {
+          this.#lastMealsHash = persistedHash;
+        } else if (await this.#needsPrecedeEvent(event)) {
+          this.#lastMealsHash = "";
+        } else {
+          this.#lastMealsHash = mealsHash;
+          hashToPersist = mealsHash;
+        }
+      }
       if (epoch !== this.#scopeEpoch) return "stale";
+      if (hashToPersist !== null) {
+        await this.#persistMealsHash(event.id, hashToPersist);
+      }
 
       // 3. Abonnements realtime (PocketBase SSE → Dexie → liveQuery →
       // reconciler) — même prédicat serveur que les fetch ci-dessus
@@ -1480,6 +1505,33 @@ class ProductsStore {
       );
   }
 
+  /** Hash meals+recettes du dernier calcul de besoins, persisté en Dexie. */
+  async #readPersistedMealsHash(eventId: string): Promise<string | null> {
+    const row = await db.recipeData.get(`meals-hash:${eventId}`);
+    return typeof row?.data === "string" ? row.data : null;
+  }
+
+  async #persistMealsHash(eventId: string, hash: string): Promise<void> {
+    await db.recipeData.put({ key: `meals-hash:${eventId}`, data: hash });
+  }
+
+  /**
+   * Repli sans hash persisté : les besoins en cache sont antérieurs à la
+   * dernière écriture de l'event (comparaison lexicale des dates PB).
+   */
+  async #needsPrecedeEvent(event: EnrichedEvent): Promise<boolean> {
+    const rows = await db.productNeeds
+      .where("mainId")
+      .equals(event.id)
+      .toArray();
+    if (!rows.length) return false;
+    const latest = rows.reduce(
+      (max, row) => (row.updated > max ? row.updated : max),
+      "",
+    );
+    return event.updated > latest;
+  }
+
   async #syncWithEventMeals(event: EnrichedEvent, recipeTimestamps: string[]) {
     if (!this.#isInitialized) return;
 
@@ -1523,6 +1575,10 @@ class ProductsStore {
       },
     );
     if (!applied) return;
+
+    // Le hash des meals recalculés devient la référence de fraîcheur des
+    // besoins en cache (relue à la prochaine initialisation).
+    await this.#persistMealsHash(event.id, mealsHash);
 
     console.log(
       `[ProductsStore] ${freshProducts.length} besoins calculés et persistés depuis ${event.meals.length} repas`,

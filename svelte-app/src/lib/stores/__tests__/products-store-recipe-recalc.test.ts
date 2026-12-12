@@ -64,6 +64,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
+import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEvent,
   TEST_DATE,
@@ -83,6 +84,7 @@ import type {
   RecipeForDisplay,
   RecipeIngredient,
 } from "$lib/types/recipes.types";
+import type { MealIngredientAdjustment } from "$lib/types/events";
 
 const RECIPE_UUID = "rec-ingr-0001";
 
@@ -113,7 +115,9 @@ function makeRecipeFixture(quantity: number): RecipeForDisplay {
   } as unknown as RecipeForDisplay;
 }
 
-function makeEventWithRecipe(): EnrichedEventLike {
+function makeEventWithRecipe(
+  adjustments?: MealIngredientAdjustment[],
+): EnrichedEventLike {
   const base = makeEvent();
   return {
     ...base,
@@ -121,7 +125,14 @@ function makeEventWithRecipe(): EnrichedEventLike {
       {
         date: TEST_DATE,
         guests: 4,
-        recipes: [{ recipeUuid: RECIPE_UUID, plates: 4, typeR: "plat" }],
+        recipes: [
+          {
+            recipeUuid: RECIPE_UUID,
+            plates: 4,
+            typeR: "plat",
+            ...(adjustments ? { adjustments } : {}),
+          },
+        ],
       },
     ],
   } as EnrichedEventLike;
@@ -131,9 +142,16 @@ type EnrichedEventLike = ReturnType<typeof makeEvent> & {
   meals: Array<{
     date: string;
     guests: number;
-    recipes: Array<{ recipeUuid: string; plates: number; typeR: string }>;
+    recipes: Array<{
+      recipeUuid: string;
+      plates: number;
+      typeR: string;
+      adjustments?: MealIngredientAdjustment[];
+    }>;
   }>;
 };
+
+let currentEvent: EnrichedEventLike;
 
 async function readNeed(): Promise<
   { id: string; totalNeededArray: string } | undefined
@@ -157,8 +175,9 @@ describe("ProductsStore — recalcul des besoins au changement d'ingrédient", (
     recipeUpdatedIndex.clear();
     recipeUpdatedIndex.set(RECIPE_UUID, pbDate(T0));
 
+    currentEvent = makeEventWithRecipe();
     vi.mocked(eventsStore.getEventById).mockImplementation((id: string) =>
-      id === TEST_EVENT_ID ? (makeEventWithRecipe() as any) : null,
+      id === TEST_EVENT_ID ? (currentEvent as any) : null,
     );
   });
 
@@ -211,6 +230,46 @@ describe("ProductsStore — recalcul des besoins au changement d'ingrédient", (
     ).mock.calls.length;
     expect(bulkCallsAfter).toBe(bulkCallsAtStart);
     expect(JSON.parse((await readNeed())!.totalNeededArray)).toEqual([
+      { q: 500, u: "gr." },
+    ]);
+  });
+
+  it("nouvelle session : meals modifiés hors session produits (ajustements) → recalcul à l'initialisation malgré des besoins en cache", async () => {
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForTick(5);
+    expect(JSON.parse((await readNeed())!.totalNeededArray)).toEqual([
+      { q: 500, u: "gr." },
+    ]);
+
+    // Session suivante : le store repart de zéro en mémoire, les besoins
+    // Dexie et leur hash persisté survivent. Entre-temps, un ajustement
+    // a substitué la ligne eau par du lait dans le meals de l'event.
+    productsStore.reset();
+    const lait: RecipeIngredient = {
+      ...makeIngredient(500),
+      ref: "lait-ref",
+      name: "Lait",
+      type: "cremerie",
+    };
+    currentEvent = makeEventWithRecipe([
+      { ref: "eau-ref", mode: "substituted", replacement: lait },
+    ]);
+
+    await productsStore.initialize(TEST_EVENT_ID);
+    await waitForCondition(async () => {
+      const rows = await db.productNeeds
+        .where("mainId")
+        .equals(TEST_EVENT_ID)
+        .toArray();
+      return rows.some((r) => r.ingredientRef === "lait-ref");
+    }, "les besoins reflètent l'ajustement dès l'initialisation");
+
+    const rows = await db.productNeeds
+      .where("mainId")
+      .equals(TEST_EVENT_ID)
+      .toArray();
+    expect(rows.map((r) => r.ingredientRef)).toEqual(["lait-ref"]);
+    expect(JSON.parse(rows[0]!.totalNeededArray)).toEqual([
       { q: 500, u: "gr." },
     ]);
   });

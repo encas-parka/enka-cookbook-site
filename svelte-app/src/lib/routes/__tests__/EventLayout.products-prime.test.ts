@@ -49,7 +49,11 @@ import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { makeEvent } from "$lib/stores/__tests__/harness/fixtures";
-import { mockEvents, mockRoute } from "./harness/mock-router.svelte";
+import {
+  mockEvents,
+  mockRoute,
+  routeState,
+} from "./harness/mock-router.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import EventLayout from "../EventLayout.svelte";
@@ -67,7 +71,7 @@ let getEventSpy: ReturnType<typeof vi.spyOn>;
 describe("EventLayout — prime du scope produits", () => {
   beforeEach(async () => {
     await resetTestState({ stores: [eventsStore, productsStore] });
-    mockRoute.params.id = EVENT_A;
+    routeState.id = EVENT_A;
     mockEvents[EVENT_A] = makeEvent({ id: EVENT_A, name: "Event A" });
     mockEvents[EVENT_B] = null;
     getEventSpy = vi
@@ -106,7 +110,7 @@ describe("EventLayout — prime du scope produits", () => {
     expect(primeSpy).toHaveBeenCalledWith(EVENT_A);
 
     mockEvents[EVENT_B] = makeEvent({ id: EVENT_B, name: "Event B" });
-    mockRoute.params.id = EVENT_B;
+    routeState.id = EVENT_B;
     flushSync();
 
     await waitForCondition(
@@ -119,7 +123,7 @@ describe("EventLayout — prime du scope produits", () => {
   });
 
   it("ne prime pas un event de route non matérialisé, puis prime à son arrivée", async () => {
-    mockRoute.params.id = EVENT_B;
+    routeState.id = EVENT_B;
     mountSvelte(EventLayout, { children: subPage });
     expect(primeSpy).not.toHaveBeenCalled();
 

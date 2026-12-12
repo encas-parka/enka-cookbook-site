@@ -386,6 +386,17 @@ le champ.
   `recipeData` (clé `meals-hash:<eventId>`) à chaque calcul réussi, et comparé
   à l'initialisation de `ProductsStore` — un ajustement écrit hors session
   produits déclenche donc le recalcul des besoins.
+- **Fusion de produits : couche lecture seule sur la carte.** La fusion de la
+  liste de courses (`mergedInto` sur le produit source) ne réécrit jamais les
+  recettes ni `meals` : les besoins sont déjà fusionnés au niveau produit, et
+  la carte recette signale seulement, sous les ingrédients, qu'une ligne est
+  « remplacée aux courses » par la cible (mention imprimée, ligne surlignée
+  en bleu info — distinct du surlignage warning des substitués manuels).
+  Cette mention est dérivée des records bruts `db.products` de l'event en
+  cache local : elle peut être absente tant que la page produits n'a jamais
+  synchronisé cet event dans le navigateur (cache froid). Une ligne déjà
+  ajustée à la main pour le repas ne reçoit pas la mention — l'ajustement
+  manuel prime.
 
 ## Le flux d'invitation RSVP : registre, visibilité, grant équipe
 

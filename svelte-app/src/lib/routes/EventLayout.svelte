@@ -32,12 +32,11 @@
   // Prime du cache produits dès que l'event est matérialisé (ADR 0023 —
   // propriété du scope produits) : les vues en lecture seule de db.products,
   // notamment la mention de fusion sur les cartes recette, sont alimentées
-  // même quand la page produits n'a jamais été ouverte. Clé primitive sur
-  // l'event courant : le layout réutilisé rejoue au changement d'event, sans
-  // rejouer aux mutations internes (repas, droits) du même event.
-  const primeEventId = $derived(currentEvent?.id);
+  // même quand la page produits n'a jamais été ouverte. Clé de l'effet :
+  // currentEvent?.id, pas route.params.id — le layout réutilisé rejoue au
+  // changement d'event, pas à l'arrivée d'un simple paramètre de route.
   $effect(() => {
-    const id = primeEventId;
+    const id = currentEvent?.id;
     if (!id) return;
     void productsStore.primeEventProducts(id);
   });

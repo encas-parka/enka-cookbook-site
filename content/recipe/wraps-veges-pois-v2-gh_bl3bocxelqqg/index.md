@@ -1,6 +1,6 @@
 ---
 title: Wraps végés pois chiche légumes
-date: '2026-12-12T14:14:30.185Z'
+date: '2026-12-12T14:14:32.251Z'
 draft: false
 typeR: plat
 categories:
@@ -17,7 +17,8 @@ description: null
 region: null
 saison: []
 id: wraps-veges-pois-v2-gh_bl3bocxelqqg
-materiel: []
+materiel:
+  - Plat Paela
 ingredients:
   - uuid: tzv9yk
     name: Galettes wrap (grandes)
@@ -252,7 +253,7 @@ permissionWrite:
   - 68975cbc002469058f8b
 auteur: ghald
 createdAt: '2026-10-26T16:29:14.103+00:00'
-updatedAt: '2026-12-12T14:13:49.710+00:00'
+updatedAt: '2026-12-12T14:14:22.365+00:00'
 createdBy: 68975cbc002469058f8b
 teams: []
 status: public

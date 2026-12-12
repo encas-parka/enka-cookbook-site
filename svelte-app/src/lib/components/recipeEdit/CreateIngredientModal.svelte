@@ -330,8 +330,9 @@
 
       <div class="alert alert-outline alert-warning">
         Faites attention à ne pas créer d'ingrédients qui existent déjà (avec
-        une orthographe différente par exemple) : cela fausse les agrégations
-        des listes de courses.
+        une orthographe différente, synonymes) : cela fausse les agrégations des
+        listes de courses, les estimations de prix et de nutrition... C'est
+        relou.
       </div>
 
       <fieldset disabled={loading} class="space-y-4">
@@ -364,12 +365,11 @@
           {#if similarIngredients.length > 0}
             {@const similar = similarIngredients}
             <div class="alert alert-soft alert-warning text-sm">
-              <TriangleAlert size={18} class="shrink-0" />
               <div class="flex flex-col gap-2">
                 <span class="font-medium"
                   >Cet ingrédient ressemble à des ingrédients existants :</span
                 >
-                <div class="flex flex-col gap-1">
+                <div class="flex flex-wrap gap-1">
                   {#each similar as result}
                     <button
                       type="button"

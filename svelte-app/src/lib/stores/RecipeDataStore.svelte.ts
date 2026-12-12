@@ -419,7 +419,7 @@ class RecipeDataStore {
    * Trouve les ingrédients similaires à un nom donné — utilisé comme
    * garde anti-doublon dans la modale de création.
    */
-  findSimilarIngredients(name: string, limit = 5): FuzzyIngredientResult[] {
+  findSimilarIngredients(name: string, limit = 15): FuzzyIngredientResult[] {
     if (!name.trim() || name.trim().length < 2) return [];
     return searchIngredientCatalog(name, this.#ingredientsList, { limit });
   }

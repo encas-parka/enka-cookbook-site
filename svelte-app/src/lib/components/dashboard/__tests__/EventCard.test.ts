@@ -156,15 +156,22 @@ describe("EventCard", () => {
       { action: "products", suffix: "products" },
       { action: "todos", suffix: "todos" },
       { action: "materiel", suffix: "materiel" },
+      { action: "posters", suffix: "posters" },
+      { action: "documents", suffix: "documents" },
     ];
 
     for (const { action, suffix } of cases) {
       navigateMock.mockClear();
       const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
 
-      target
-        .querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
-        ?.click();
+      // Hors `<details>` : l'action plate, pas l'entrée du burger mobile.
+      const flatButton = [
+        ...target.querySelectorAll<HTMLButtonElement>(
+          `[data-action="${action}"]`,
+        ),
+      ].find((el) => !el.closest("details"));
+
+      flatButton?.click();
 
       expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}/${suffix}`);
       cleanupSvelte();
@@ -175,10 +182,12 @@ describe("EventCard", () => {
     const target = mountSvelte(EventCard, { event: EVENT, variant: "row" });
     const details = openMenu(target);
 
-    expect(target.querySelector('[data-action="posters"]')).not.toBeNull();
-    expect(target.querySelector('[data-action="documents"]')).not.toBeNull();
+    expect(details.querySelector('[data-action="posters"]')).not.toBeNull();
+    expect(details.querySelector('[data-action="documents"]')).not.toBeNull();
 
-    target.querySelector<HTMLButtonElement>('[data-action="posters"]')?.click();
+    details
+      .querySelector<HTMLButtonElement>('[data-action="posters"]')
+      ?.click();
     flushSync();
 
     expect(navigateMock).toHaveBeenCalledWith(`/event/${EVENT.id}/posters`);

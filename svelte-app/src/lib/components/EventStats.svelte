@@ -20,7 +20,7 @@
 <div class="flex flex-wrap justify-start gap-2 font-medium">
   <!-- Repas -->
   <div
-    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto cursor-help border whitespace-nowrap"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto border whitespace-nowrap"
   >
     <CalendarDays class="me-2 inline size-4" />
     <span>{stats.mealsCount} Repas</span>
@@ -28,7 +28,7 @@
 
   <!-- Couverts -->
   <div
-    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto cursor-help whitespace-nowrap"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto whitespace-nowrap"
   >
     <Utensils class="me-2 inline size-4" />
     <span>{stats.totalGuests} Couverts</span>
@@ -36,7 +36,7 @@
 
   <!-- Recettes -->
   <div
-    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto cursor-help whitespace-nowrap"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto whitespace-nowrap"
   >
     <CookingPot class="me-2 inline size-4" />
     <span>{stats.totalRecipes} Recettes</span>
@@ -44,7 +44,7 @@
 
   <!-- Ingrédients -->
   <div
-    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto cursor-help whitespace-nowrap"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max grow basis-auto whitespace-nowrap"
   >
     <ShoppingCart class="me-2 inline size-4" />
     <span>{stats.totalIngredients} Ingrédients</span>
@@ -52,7 +52,7 @@
 
   <!-- Contributeurs -->
   <div
-    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max flex-1 grow basis-auto cursor-help whitespace-nowrap"
+    class="badge badge-soft badge-lg border-secondary/20 badge-secondary min-w-max flex-1 grow basis-auto whitespace-nowrap"
   >
     <Users class="me-2 inline size-4" />
     <span>{stats.contributorsStats.accepted} Participant·es</span>
@@ -61,7 +61,7 @@
   <!-- Recettes manquantes -->
   {#if stats.missingRecipes.size > 0}
     <div
-      class="badge badge-lg badge-error flex cursor-help items-center gap-2"
+      class="badge badge-lg badge-error flex items-center gap-2"
       title="Recettes non disponibles : {Array.from(stats.missingRecipes)
         .map((uuid) => uuid.split('_')[0])
         .join(', ')}"

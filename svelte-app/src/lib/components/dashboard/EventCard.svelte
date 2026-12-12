@@ -53,7 +53,7 @@
   // sur `base-200/60`, garde l'outline.
   const actionButtonClass = $derived(
     variant === "row"
-      ? "btn btn-soft btn-secondary btn-sm"
+      ? "btn btn-soft btn-secondary btn-sm border-secondary/40"
       : "btn btn-outline btn-secondary btn-sm",
   );
 
@@ -197,34 +197,57 @@
           Matériel
         </button>
 
-        <ActionMenu label="Plus d'actions" triggerClass={actionButtonClass}>
-          {#snippet items(close)}
-            <li>
-              <button
-                data-action="posters"
-                onclick={() => {
-                  close();
-                  navigate(`/event/${event.id}/posters`);
-                }}
-              >
-                <Image class="size-4 shrink-0" />
-                Affiches
-              </button>
-            </li>
-            <li>
-              <button
-                data-action="documents"
-                onclick={() => {
-                  close();
-                  navigate(`/event/${event.id}/documents`);
-                }}
-              >
-                <FileText class="size-4 shrink-0" />
-                Documents
-              </button>
-            </li>
-          {/snippet}
-        </ActionMenu>
+        <!-- Affiches et Documents en boutons plats dès que la carte est
+             assez large ; repli dans le burger ci-dessous en dessous de
+             `@md` (28rem), donc en mobile. -->
+        <button
+          class="pointer-events-auto @max-md:hidden {actionButtonClass}"
+          data-action="posters"
+          onclick={() => navigate(`/event/${event.id}/posters`)}
+        >
+          <Image class="size-4 shrink-0 @max-xs:size-3" />
+          Affiches
+        </button>
+
+        <button
+          class="pointer-events-auto @max-md:hidden {actionButtonClass}"
+          data-action="documents"
+          onclick={() => navigate(`/event/${event.id}/documents`)}
+        >
+          <FileText class="size-4 shrink-0 @max-xs:size-3" />
+          Documents
+        </button>
+
+        <div class="@md:hidden">
+          <ActionMenu label="Plus d'actions" triggerClass={actionButtonClass}>
+            {#snippet items(close)}
+              <li>
+                <button
+                  data-action="posters"
+                  onclick={() => {
+                    close();
+                    navigate(`/event/${event.id}/posters`);
+                  }}
+                >
+                  <Image class="size-4 shrink-0" />
+                  Affiches
+                </button>
+              </li>
+              <li>
+                <button
+                  data-action="documents"
+                  onclick={() => {
+                    close();
+                    navigate(`/event/${event.id}/documents`);
+                  }}
+                >
+                  <FileText class="size-4 shrink-0" />
+                  Documents
+                </button>
+              </li>
+            {/snippet}
+          </ActionMenu>
+        </div>
       </div>
     {/if}
   </div>

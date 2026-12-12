@@ -32,7 +32,7 @@
 
 <button
   type="button"
-  class="btn btn-ghost btn-circle btn-sm shrink-0 print:hidden {className}"
+  class="btn btn-ghost max-md:btn-circle btn-sm shrink-0 print:hidden {className}"
   class:text-primary={isFavorite}
   data-role="favorite-toggle"
   data-dock-icon={dockIcon ? "" : undefined}
@@ -49,4 +49,5 @@
     class={isFavorite ? "fill-current" : ""}
     aria-hidden="true"
   />
+  <span class="max-md:hidden">{label}</span>
 </button>

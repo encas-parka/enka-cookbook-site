@@ -43,12 +43,13 @@
    * à chaque ouverture (une ouverture = des ajustements relus depuis
    * l'occurrence), comme pour les modales de la page.
    */
-  import { Search, X } from "@lucide/svelte";
+  import { Pencil, Search, Trash2, X } from "@lucide/svelte";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { applyMealIngredientAdjustments } from "$lib/recipes/meal-adjustments";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { scaleAndFormatIngredient } from "$lib/utils/QuantityFormatter";
   import { UnitConverter } from "$lib/utils/UnitConverter";
+  import { getProductTypeInfo } from "$lib/utils/products-display";
   import QuantityInput from "$lib/components/ui/QuantityInput.svelte";
   import type {
     EventMeal,
@@ -289,10 +290,20 @@
       scaleFactor,
     ).formatted;
   }
+
+  /** Focus le champ de recherche dès son apparition (clic « Substituer »). */
+  function focusOnMount(node: HTMLInputElement) {
+    node.focus();
+  }
 </script>
 
-<div class="space-y-4">
-  <div class="flex items-start justify-between gap-3">
+<div class="flex h-full min-h-0 flex-col">
+  <!-- Header et barre d'actions hors zone scrollée : toujours visibles,
+       collés aux bords du drawer (la page ne fournit qu'un conteneur
+       pleine hauteur, sans scroll ni padding réservé). -->
+  <header
+    class="border-base-200 flex shrink-0 items-start justify-between gap-3 border-b py-3"
+  >
     <div>
       <h2 class="text-lg font-semibold">Ajuster les ingrédients</h2>
       <p class="text-base-content/70 text-sm">
@@ -310,60 +321,65 @@
     >
       <X class="h-5 w-5" />
     </button>
-  </div>
+  </header>
 
-  {#if recipeDataStore.loading}
-    <div class="flex items-center gap-3">
-      <span class="loading loading-spinner loading-sm"></span>
-      <span class="text-sm">Chargement des ingrédients…</span>
-    </div>
-  {:else if !recipeDataStore.isInitialized}
-    <div class="alert alert-error">
-      <span class="text-sm">Impossible de charger les ingrédients.</span>
-      <button
-        type="button"
-        class="btn btn-xs ms-auto"
-        onclick={() => void recipeDataStore.initialize().catch(() => {})}
-      >
-        Réessayer
-      </button>
-    </div>
-  {:else}
-    <div class="space-y-3">
-      <!-- Clé composite ref+index : une même ref peut porter plusieurs
+  <div class="min-h-0 flex-1 overflow-y-auto py-3">
+    {#if recipeDataStore.loading}
+      <div class="flex items-center gap-3">
+        <span class="loading loading-spinner loading-sm"></span>
+        <span class="text-sm">Chargement des ingrédients…</span>
+      </div>
+    {:else if !recipeDataStore.isInitialized}
+      <div class="alert alert-error">
+        <span class="text-sm">Impossible de charger les ingrédients.</span>
+        <button
+          type="button"
+          class="btn btn-xs ms-auto"
+          onclick={() => void recipeDataStore.initialize().catch(() => {})}
+        >
+          Réessayer
+        </button>
+      </div>
+    {:else}
+      <div>
+        <!-- Clé composite ref+index : une même ref peut porter plusieurs
            lignes (le domaine pur les ajuste toutes ensemble) — la ref
            seule violerait l'unicité des clés Svelte. -->
-      {#each recipe.ingredients as line, i (`${line.ref || "ligne"}#${i}`)}
-        {@const key = keyOf(line.ref)}
-        {@const adjustment = key ? adjustmentFor(line) : undefined}
+        {#each recipe.ingredients as line, i (`${line.ref || "ligne"}#${i}`)}
+          {@const key = keyOf(line.ref)}
+          {@const adjustment = key ? adjustmentFor(line) : undefined}
+          {@const displayedType = isSubstituted(adjustment)
+            ? adjustment.replacement.type
+            : line.type}
+          {@const TypeIcon = getProductTypeInfo(displayedType ?? "").icon}
 
-        <div
-          data-line-ref={key || `ligne-${i}`}
-          class="card border-base-200 bg-base-100 border shadow-sm"
-        >
-          <div class="card-body space-y-2 p-3">
-            <div class="flex flex-wrap items-center gap-2">
+          <div
+            data-line-ref={key || `ligne-${i}`}
+            class="border-base-200 border-b px-1 py-2"
+          >
+            <div class="flex items-center gap-2">
+              <TypeIcon
+                class="text-base-content/50 size-4 shrink-0"
+                aria-hidden="true"
+              />
               {#if adjustment?.mode === "omitted"}
-                <span class="font-medium line-through opacity-60"
+                <span
+                  class="min-w-0 truncate font-medium line-through opacity-60"
                   >{line.name}</span
                 >
-                <span class="badge badge-soft badge-warning badge-sm"
-                  >Écartée</span
-                >
               {:else if isSubstituted(adjustment)}
-                <span class="font-medium">{adjustment.replacement.name}</span>
-                <span class="text-base-content/60 text-xs">
+                <span class="min-w-0 truncate font-medium"
+                  >{adjustment.replacement.name}</span
+                >
+                <span class="text-base-content/60 min-w-0 truncate text-xs">
                   remplace {line.name}
                 </span>
-                <span class="badge badge-soft badge-info badge-sm"
-                  >Substituée</span
-                >
               {:else}
-                <span class="font-medium">{line.name}</span>
+                <span class="min-w-0 truncate font-medium">{line.name}</span>
               {/if}
 
               <span
-                class="text-base-content/70 ms-auto text-sm {adjustment?.mode ===
+                class="text-base-content/70 shrink-0 text-sm {adjustment?.mode ===
                 'omitted'
                   ? 'line-through opacity-60'
                   : ''}"
@@ -372,65 +388,71 @@
                   ? formatScaled(adjustment.replacement)
                   : formatScaled(line)}
               </span>
+
+              <div class="ms-auto flex shrink-0 items-center gap-1">
+                {#if key && adjustment}
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    data-action="restore"
+                    data-ref={key}
+                    onclick={() => restore(key)}
+                  >
+                    Rétablir
+                  </button>
+                {:else if key}
+                  <button
+                    type="button"
+                    class="btn btn-circle btn-ghost btn-sm"
+                    data-action="substitute"
+                    data-ref={key}
+                    title="Substituer"
+                    aria-label="Substituer {line.name}"
+                    onclick={() => (substitutingRef = key)}
+                  >
+                    <Pencil class="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-circle btn-ghost text-error btn-sm"
+                    data-action="omit"
+                    data-ref={key}
+                    title="Écarter"
+                    aria-label="Écarter {line.name}"
+                    onclick={() => omit(line)}
+                  >
+                    <Trash2 class="size-4" />
+                  </button>
+                {/if}
+              </div>
             </div>
 
             {#if key && adjustment}
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-sm"
-                  data-action="restore"
-                  data-ref={key}
-                  onclick={() => restore(key)}
-                >
-                  Rétablir
-                </button>
-              </div>
+              <div class="mt-2 flex flex-wrap items-end gap-2 ps-6">
+                {#if isSubstituted(adjustment)}
+                  <div onfocusout={() => normalizeEditedQuantity(key)}>
+                    <QuantityInput
+                      bind:quantity={adjustment.replacement.originalQuantity}
+                      bind:unit={adjustment.replacement.originalUnit}
+                    />
+                  </div>
+                {/if}
 
-              {#if isSubstituted(adjustment)}
-                <div onfocusout={() => normalizeEditedQuantity(key)}>
-                  <QuantityInput
-                    bind:quantity={adjustment.replacement.originalQuantity}
-                    bind:unit={adjustment.replacement.originalUnit}
+                <label class="input input-sm min-w-40 flex-1">
+                  <span class="label">Note</span>
+                  <input
+                    type="text"
+                    data-action="note"
+                    data-ref={key}
+                    bind:value={adjustment.note}
+                    placeholder="Pour les cuistots du repas…"
                   />
-                </div>
-              {/if}
-
-              <label class="input input-sm w-full">
-                <span class="label">Note</span>
-                <input
-                  type="text"
-                  data-action="note"
-                  data-ref={key}
-                  bind:value={adjustment.note}
-                  placeholder="Pour les cuistots du repas…"
-                />
-              </label>
-            {:else if key}
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-sm"
-                  data-action="substitute"
-                  data-ref={key}
-                  onclick={() => (substitutingRef = key)}
-                >
-                  Substituer
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-sm"
-                  data-action="omit"
-                  data-ref={key}
-                  onclick={() => omit(line)}
-                >
-                  Écarter
-                </button>
+                </label>
               </div>
-
+            {:else if key}
               {#if substitutingRef === key}
                 {@const results = resultsFor(line)}
-                <div class="space-y-2">
+                <div class="mt-2 space-y-2 ps-6">
                   <label class="input w-full">
                     <Search class="h-4 w-4 opacity-50" />
                     <input
@@ -440,6 +462,7 @@
                       bind:value={searchQueries[key]}
                       placeholder="Rechercher un ingrédient…"
                       autocomplete="off"
+                      use:focusOnMount
                     />
                   </label>
 
@@ -476,65 +499,72 @@
               {/if}
             {/if}
           </div>
-        </div>
-      {/each}
-    </div>
+        {/each}
+      </div>
 
-    {#if orphaned.length > 0}
-      <section class="space-y-2">
-        <h3 class="text-base-content/70 text-sm font-semibold">
-          La recette n'a plus cette ligne
-        </h3>
-        {#each orphaned as adjustment (adjustment.ref)}
-          <div
-            data-line-ref={`orphelin-${adjustment.ref}`}
-            class="card border-base-300 bg-base-200 border"
-          >
-            <div class="card-body flex-row flex-wrap items-center gap-2 p-3">
-              {#if isSubstituted(adjustment)}
-                <span class="font-medium">{adjustment.replacement.name}</span>
-                <span class="text-base-content/60 text-xs">
-                  remplaçait une ligne retirée
-                </span>
-                <span class="text-base-content/70 ms-auto text-sm">
-                  {formatScaled(adjustment.replacement)}
-                </span>
-              {:else}
-                <span class="font-medium line-through opacity-60"
-                  >{adjustment.ref}</span
+      {#if orphaned.length > 0}
+        <section class="mt-4">
+          <h3 class="text-base-content/70 px-1 text-sm font-semibold">
+            La recette n'a plus cette ligne
+          </h3>
+          {#each orphaned as adjustment (adjustment.ref)}
+            {@const OrphanTypeIcon = getProductTypeInfo(
+              isSubstituted(adjustment) ? adjustment.replacement.type : "",
+            ).icon}
+            <div
+              data-line-ref={`orphelin-${adjustment.ref}`}
+              class="border-base-200 border-b px-1 py-2"
+            >
+              <div class="flex items-center gap-2">
+                <OrphanTypeIcon
+                  class="text-base-content/50 size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                {#if isSubstituted(adjustment)}
+                  <span class="min-w-0 truncate font-medium"
+                    >{adjustment.replacement.name}</span
+                  >
+                  <span class="text-base-content/60 min-w-0 truncate text-xs">
+                    remplaçait une ligne retirée
+                  </span>
+                  <span class="text-base-content/70 shrink-0 text-sm">
+                    {formatScaled(adjustment.replacement)}
+                  </span>
+                {:else}
+                  <span
+                    class="min-w-0 truncate font-medium line-through opacity-60"
+                    >{adjustment.ref}</span
+                  >
+                {/if}
+
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm ms-auto shrink-0"
+                  data-action="restore-orphan"
+                  data-ref={adjustment.ref}
+                  onclick={() => restore(adjustment.ref)}
                 >
-                <span class="badge badge-soft badge-warning badge-sm"
-                  >Écartée</span
-                >
-              {/if}
+                  Rétablir
+                </button>
+              </div>
 
               {#if adjustment.note}
-                <p class="text-base-content/70 w-full text-sm italic">
+                <p class="text-base-content/70 ps-6 text-sm italic">
                   {adjustment.note}
                 </p>
               {/if}
-
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm ms-auto"
-                data-action="restore-orphan"
-                data-ref={adjustment.ref}
-                onclick={() => restore(adjustment.ref)}
-              >
-                Rétablir
-              </button>
             </div>
-          </div>
-        {/each}
-      </section>
+          {/each}
+        </section>
+      {/if}
     {/if}
-  {/if}
+  </div>
 
-  <!-- Barre d'actions toujours visible au bas du drawer : les deux
-       boutons ferment (annuler après confirmation si brouillon modifié,
-       gardée côté page). -->
+  <!-- Barre d'actions hors zone scrollée, collée au bas du drawer : les
+       deux boutons ferment (annuler après confirmation si brouillon
+       modifié, gardée côté page). -->
   <div
-    class="border-base-200 bg-base-100/95 sticky bottom-0 flex items-center justify-end gap-2 border-t py-3 backdrop-blur-sm"
+    class="border-base-200 flex shrink-0 items-center justify-end gap-2 border-t py-3"
   >
     <button
       type="button"

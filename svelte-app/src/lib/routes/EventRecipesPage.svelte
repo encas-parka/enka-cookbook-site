@@ -1896,7 +1896,7 @@
     <DrawerHandle class="mx-1 my-auto items-center bg-black/20 px-1" />
 
     <div
-      class="min-h-0 flex-1 overflow-y-auto px-2 pt-16 pb-24"
+      class="flex min-h-0 flex-1 flex-col px-2"
       style="touch-action: pan-y;"
       role="presentation"
       onpointerdown={(e) => e.stopPropagation()}

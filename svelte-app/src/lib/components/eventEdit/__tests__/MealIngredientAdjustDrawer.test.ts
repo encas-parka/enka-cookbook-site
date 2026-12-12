@@ -28,6 +28,7 @@
  *    fait la page après rechargement) retrouve l'état substitué, non
  *    modifié ; enregistrer sans changement ne réécrit pas
  *  - ouverture : deux lignes de même ref rendues sans erreur de clé
+ *  - substituer : le champ de recherche reçoit le focus à l'ouverture
  */
 
 const catalog = vi.hoisted(() => ({
@@ -256,6 +257,21 @@ describe("MealIngredientAdjustDrawer — brouillon et enregistrement", () => {
       },
     ]);
     expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it("substituer : le champ de recherche reçoit le focus à l'ouverture", async () => {
+    const { target } = mountDrawer();
+    const user = userEvent.setup();
+
+    await user.click(action(target, "substitute", "beurre"));
+    flushSync();
+
+    const searchInput = action(
+      target,
+      "search-input",
+      "beurre",
+    ) as HTMLInputElement;
+    expect(document.activeElement).toBe(searchInput);
   });
 
   it("quantité éditée dans le brouillon : normalisée puis émise à l'enregistrement", async () => {

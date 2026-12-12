@@ -1512,7 +1512,11 @@ class ProductsStore {
   }
 
   async #persistMealsHash(eventId: string, hash: string): Promise<void> {
-    await db.recipeData.put({ key: `meals-hash:${eventId}`, data: hash });
+    // Écriture locale sous mandat, portée par la lib : un store event-scoped
+    // ne dépose pas de `db.*.put` dans son source.
+    await reconcileLocalGuarded(db.recipeData, {
+      put: [{ key: `meals-hash:${eventId}`, data: hash }],
+    });
   }
 
   /**

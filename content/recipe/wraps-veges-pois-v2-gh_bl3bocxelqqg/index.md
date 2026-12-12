@@ -1,6 +1,6 @@
 ---
 title: Wraps végés pois chiche légumes
-date: '2026-12-12T14:14:32.251Z'
+date: '2026-12-12T15:20:44.235Z'
 draft: false
 typeR: plat
 categories:
@@ -22,9 +22,9 @@ materiel:
 ingredients:
   - uuid: tzv9yk
     name: Galettes wrap (grandes)
-    originalQuantity: 70
+    originalQuantity: 50
     originalUnit: unité
-    normalizedQuantity: 70
+    normalizedQuantity: 50
     normalizedUnit: unité
     comment: ''
     allergens:
@@ -253,7 +253,7 @@ permissionWrite:
   - 68975cbc002469058f8b
 auteur: ghald
 createdAt: '2026-10-26T16:29:14.103+00:00'
-updatedAt: '2026-12-12T14:14:22.365+00:00'
+updatedAt: '2026-12-12T15:20:43.705+00:00'
 createdBy: 68975cbc002469058f8b
 teams: []
 status: public

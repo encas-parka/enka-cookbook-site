@@ -278,6 +278,12 @@ class ProductsStore {
    * leur verdict. `abandoned`/`skipped` n'écrivent ni fraîcheur ni verdict.
    */
   #outcomeCollectors = new Set<{ outcomes: PassOutcome[] }>();
+  /**
+   * Primes en vol, par event — déduplique les appels concurrents sans mémoriser
+   * de succès : l'entrée disparaît en `finally`, une passe terminée ne dispense
+   * jamais un prime ultérieur (ADR 0023 — propriété du scope produits).
+   */
+  #primeInFlight = new Map<string, Promise<void>>();
 
   constructor() {
     // Déclaration SyncManager (ADR 0005) : 2 participants — le store pilote
@@ -1188,6 +1194,42 @@ class ProductsStore {
   // ===========================================================================
   // INITIALISATION
   // ===========================================================================
+
+  /**
+   * Prime en lecture seule du scope produits pour un event déjà matérialisé
+   * (ADR 0023 — propriété du scope produits). Remplit le cache Dexie pour que
+   * les vues dérivées de `db.products` (mention de fusion sur la carte recette)
+   * soient fraîches, sans déclarer le périmètre au store : ni état de page,
+   * ni plage de dates, ni besoins, ni abonnement realtime.
+   *
+   * Deux appels concurrents pour le même event partagent la même passe ; une
+   * passe terminée n'est pas mémorisée. Toute erreur reste dans le canal
+   * `console.warn` — `#error` porte les pages non rendables, pas un prime.
+   */
+  async primeEventProducts(eventId: string): Promise<void> {
+    if (this.#isInitialized && this.#currentEventId === eventId) return;
+
+    const inFlight = this.#primeInFlight.get(eventId);
+    if (inFlight) return inFlight;
+
+    const prime = this.#productsCollection
+      .initialFetch({
+        filter: ["eventId = {:eventId}", { eventId }],
+        scopeKey: eventId,
+      })
+      .catch((err) => {
+        console.warn(
+          `[ProductsStore] prime produits ${eventId} en échec:`,
+          err,
+        );
+      })
+      .finally(() => {
+        this.#primeInFlight.delete(eventId);
+      });
+
+    this.#primeInFlight.set(eventId, prime);
+    return prime;
+  }
 
   async initialize(eventId: string): Promise<InitVerdict> {
     if (!eventId?.trim()) {

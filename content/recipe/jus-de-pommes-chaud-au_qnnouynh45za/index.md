@@ -1,6 +1,6 @@
 ---
 title: Jus de pommes chaud aux épices
-date: '2026-12-12T15:02:46.473Z'
+date: '2026-12-12T15:17:09.085Z'
 draft: true
 typeR: autre
 categories:
@@ -19,8 +19,7 @@ region: null
 saison:
   - hiver
 id: jus-de-pommes-chaud-au_qnnouynh45za
-materiel:
-  - Marmitte
+materiel: []
 ingredients:
   - uuid: r6q0pt
     name: Jus de pomme
@@ -31,15 +30,6 @@ ingredients:
     comment: ''
     allergens: []
     type: sucres
-  - uuid: sk1gbb
-    name: Cannelle
-    originalQuantity: 5
-    originalUnit: gr.
-    normalizedQuantity: 5
-    normalizedUnit: gr.
-    comment: ''
-    allergens: []
-    type: epices
   - uuid: rk54ar
     name: Clou de girofle
     originalQuantity: 3
@@ -76,17 +66,26 @@ ingredients:
     comment: ''
     allergens: []
     type: autres
+  - uuid: b77daa7e0067
+    name: Bâtonnet de canelle
+    originalQuantity: 3
+    originalUnit: unité
+    normalizedQuantity: 3
+    normalizedUnit: unité
+    comment: ''
+    allergens: []
+    type: epices
 preparation: Faire tout chauffer à feu doux.
 prepAlt: []
 astuces: []
 preparation24h: null
 permissionWrite:
   - 68975cbc002469058f8b
-auteur: null
+auteur: ghald
 createdAt: '2026-12-12T15:02:46.125+00:00'
-updatedAt: '2026-12-12T15:02:46.125+00:00'
+updatedAt: '2026-12-12T15:17:07.934+00:00'
 createdBy: 68975cbc002469058f8b
-teams: null
+teams: []
 status: public
 rootRecipeId: null
 versionLabel: null

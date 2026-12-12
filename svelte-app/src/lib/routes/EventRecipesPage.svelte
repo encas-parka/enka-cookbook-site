@@ -32,7 +32,12 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import { reportReadError } from "$lib/utils/report-read-error";
   import { ResourceLockedError } from "$lib/services/pb-locks";
-  import { RecordWriteDeniedError } from "$lib/db-sync/pb-sync";
+  import {
+    RecordWriteDeniedError,
+    db,
+    useLiveQuery,
+  } from "$lib/db-sync/pb-sync";
+  import { buildMergedTargetsByRef } from "$lib/components/eventEdit/merged-product-targets";
   import { toastService } from "$lib/services/toast.service.svelte";
   import type { RecipeForDisplay } from "$lib/types/recipes.types";
   import type {
@@ -91,6 +96,19 @@
 
   const currentEvent = $derived(
     eventId ? eventsStore.getEventById(eventId) : null,
+  );
+
+  // Fusions de la liste de courses, lues en cache local (records bruts de
+  // l'event) : la carte recette les signale en lecture seule. Le cache
+  // n'est synchronisé qu'après le scope produits (page produits) ; sur un
+  // cache froid la map est vide et aucune mention ne s'affiche.
+  const productsQuery = useLiveQuery(
+    async () =>
+      eventId ? db.products.where("eventId").equals(eventId).toArray() : [],
+    () => [eventId],
+  );
+  const mergedTargetsByRef = $derived(
+    buildMergedTargetsByRef(productsQuery.current ?? []),
   );
 
   // Permission d'édition
@@ -1183,6 +1201,7 @@
                               eventId={eventId ?? undefined}
                               canEdit={canEditRecipe(recipe)}
                               canAdjust={!!canEdit}
+                              {mergedTargetsByRef}
                               onForkRequest={openForkModal}
                               onVariantsRequest={openVariantsDrawer}
                               onAdjustRequest={openMealAdjustDrawer}
@@ -1261,6 +1280,7 @@
                               eventId={eventId ?? undefined}
                               canEdit={canEditRecipe(recipe)}
                               canAdjust={!!canEdit}
+                              {mergedTargetsByRef}
                               onForkRequest={openForkModal}
                               onVariantsRequest={openVariantsDrawer}
                               onAdjustRequest={openMealAdjustDrawer}
@@ -1696,6 +1716,7 @@
                                 eventId={eventId ?? undefined}
                                 canEdit={canEditRecipe(recipe)}
                                 canAdjust={!!canEdit}
+                                {mergedTargetsByRef}
                                 onForkRequest={openForkModal}
                                 onVariantsRequest={openVariantsDrawer}
                                 onAdjustRequest={openMealAdjustDrawer}
@@ -1776,6 +1797,7 @@
                                 eventId={eventId ?? undefined}
                                 canEdit={canEditRecipe(recipe)}
                                 canAdjust={!!canEdit}
+                                {mergedTargetsByRef}
                                 onForkRequest={openForkModal}
                                 onVariantsRequest={openVariantsDrawer}
                                 onAdjustRequest={openMealAdjustDrawer}

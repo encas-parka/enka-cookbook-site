@@ -398,6 +398,99 @@ describe("EventRecipeCard", () => {
     expect(target.querySelector('[data-role="adjustments-banner"]')).toBeNull();
   });
 
+  it("fusion aux courses : mention lecture seule et ligne source signalée, sans toucher aux lignes", () => {
+    const target = mountCard({
+      recipe: makeRecipe({
+        ingredients: [
+          ingLine("beurre", "Beurre"),
+          ingLine("beurre", "Beurre"),
+          ingLine("farine", "Farine"),
+        ],
+      }),
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+      },
+      mergedTargetsByRef: new Map([["beurre", "Margarine"]]),
+    });
+
+    // La ligne source reste affichée telle quelle ; la substitution est
+    // seulement signalée, une fois par ref même si la ligne est doublée.
+    expect(target.textContent).toContain("Beurre");
+    const note = target.querySelector('[data-role="merged-ingredients-note"]');
+    expect(note?.textContent).toContain("Beurre");
+    expect(note?.textContent).toContain("Margarine");
+    expect(note?.querySelectorAll("li")).toHaveLength(1);
+
+    expect(target.querySelector('[data-merged="true"]')?.textContent).toContain(
+      "Remplacé aux courses.",
+    );
+    expect(target.querySelector('[data-highlighted="true"]')).toBeNull();
+    expect(target.querySelector('[data-role="adjustments-banner"]')).toBeNull();
+  });
+
+  it("fusion aux courses : un ajustement manuel sur la ligne prime, aucune mention merge", () => {
+    const target = mountCard({
+      recipe: makeRecipe({ ingredients: [ingLine("beurre", "Beurre")] }),
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+        adjustments: [
+          { ref: "beurre", mode: "substituted", replacement: MARGARINE },
+        ],
+      },
+      mergedTargetsByRef: new Map([["beurre", "Margarine"]]),
+    });
+
+    expect(
+      target.querySelector('[data-role="merged-ingredients-note"]'),
+    ).toBeNull();
+    expect(target.querySelector('[data-merged="true"]')).toBeNull();
+    expect(
+      target.querySelector('[data-highlighted="true"]')?.textContent,
+    ).toContain("Margarine");
+  });
+
+  it("fusion aux courses : ligne écartée à la main, aucune mention", () => {
+    const target = mountCard({
+      recipe: makeRecipe({ ingredients: [ingLine("beurre", "Beurre")] }),
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+        adjustments: [{ ref: "beurre", mode: "omitted" }],
+      },
+      mergedTargetsByRef: new Map([["beurre", "Margarine"]]),
+    });
+
+    expect(target.textContent).not.toContain("Beurre");
+    expect(
+      target.querySelector('[data-role="merged-ingredients-note"]'),
+    ).toBeNull();
+  });
+
+  it("sans fusion connue : aucune mention ni signal merge", () => {
+    const target = mountCard({
+      recipe: makeRecipe({ ingredients: [ingLine("beurre", "Beurre")] }),
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+      },
+    });
+
+    expect(
+      target.querySelector('[data-role="merged-ingredients-note"]'),
+    ).toBeNull();
+    expect(target.querySelector('[data-merged="true"]')).toBeNull();
+  });
+
   it("bouton ajuster : badge des ajustements actifs exact, clic remonte l'occurrence", () => {
     const onAdjustRequest = vi.fn();
     const meal = makeMeal();

@@ -18,6 +18,12 @@
      * jaune pâle et mention lue par les lecteurs d'écran.
      */
     highlightedKeys?: ReadonlySet<string>;
+    /**
+     * Identités remplacées aux courses (fusion de produits de la liste de
+     * courses) : rendu bleu pâle, distinct du jaune des lignes signalées
+     * ci-dessus, qui prime en cas de recouvrement.
+     */
+    mergedKeys?: ReadonlySet<string>;
   }
 
   let {
@@ -26,6 +32,7 @@
     defaultServings,
     shadow = false,
     highlightedKeys = undefined,
+    mergedKeys = undefined,
   }: Props = $props();
 
   // Calculer le facteur de scaling
@@ -92,14 +99,22 @@
           {@const scaled = getScaledIngredient(ingredient)}
           {@const highlighted =
             highlightedKeys?.has(ingredientIdentityKey(ingredient)) ?? false}
+          {@const merged =
+            !highlighted &&
+            (mergedKeys?.has(ingredientIdentityKey(ingredient)) ?? false)}
           <li
             class="mb-0.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-0 text-sm {highlighted
               ? 'bg-warning/15 rounded px-1'
-              : ''}"
+              : merged
+                ? 'bg-info/15 rounded px-1'
+                : ''}"
             data-highlighted={highlighted ? "true" : undefined}
+            data-merged={merged ? "true" : undefined}
           >
             {#if highlighted}
               <span class="sr-only">Différent de la version actuelle.</span>
+            {:else if merged}
+              <span class="sr-only">Remplacé aux courses.</span>
             {/if}
             <!-- Nom de l'ingrédient avec allergène -->
             <span

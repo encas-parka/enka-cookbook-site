@@ -21,6 +21,7 @@
     type VariantSummary,
   } from "$lib/recipes/recipe-variant-group";
   import {
+    ArrowRightLeft,
     BookOpen,
     Calendar,
     Clock,
@@ -61,6 +62,12 @@
       meal: EventMeal,
       mealRecipe: EventMealRecipe,
     ) => void;
+    /**
+     * Fusions de la liste de courses : `ingredientRef` source → nom du
+     * produit cible. Lecture seule : la carte signale le remplacement aux
+     * courses sans jamais réécrire les lignes ni les ajustements.
+     */
+    mergedTargetsByRef?: ReadonlyMap<string, string>;
   }
 
   let {
@@ -74,6 +81,7 @@
     onForkRequest = undefined,
     onVariantsRequest = undefined,
     onAdjustRequest = undefined,
+    mergedTargetsByRef = undefined,
   }: Props = $props();
 
   const recipeHrefValue = $derived(recipeHref(recipe.id, eventId));
@@ -144,6 +152,44 @@
         sourceRefs.has(adjustment.ref?.trim())
       ) {
         keys.add(ingredientIdentityKey(adjustment.replacement));
+      }
+    }
+    return keys;
+  });
+
+  // Remplacements aux courses (fusions de produits) : une mention par ref
+  // source encore vivante — aucune mention quand la ligne a déjà un
+  // ajustement manuel pour ce repas, qui reste la seule vérité de la carte.
+  const mergedNotes = $derived.by(() => {
+    const adjustedRefs = new Set(
+      adjustments.flatMap((a) => {
+        const key = a.ref?.trim();
+        return key ? [key] : [];
+      }),
+    );
+    const seen = new Set<string>();
+    const notes: { ref: string; sourceName: string; targetName: string }[] = [];
+    for (const line of recipe.ingredients) {
+      const key = line.ref?.trim() ?? "";
+      if (!key || seen.has(key) || adjustedRefs.has(key)) continue;
+      const targetName = mergedTargetsByRef?.get(key);
+      if (!targetName) continue;
+      seen.add(key);
+      notes.push({
+        ref: key,
+        sourceName: line.name?.trim() || key,
+        targetName,
+      });
+    }
+    return notes;
+  });
+  const mergedKeys = $derived.by(() => {
+    if (mergedNotes.length === 0) return new Set<string>();
+    const mergedRefs = new Set(mergedNotes.map((n) => n.ref));
+    const keys = new Set<string>();
+    for (const line of recipe.ingredients) {
+      if (mergedRefs.has(line.ref?.trim() ?? "")) {
+        keys.add(ingredientIdentityKey(line));
       }
     }
     return keys;
@@ -309,7 +355,26 @@
           servings={recipePlates}
           defaultServings={recipe.plate ?? 1}
           {highlightedKeys}
+          {mergedKeys}
         />
+        {#if mergedNotes.length > 0}
+          <div
+            data-role="merged-ingredients-note"
+            class="text-base-content/70 px-1 text-sm"
+          >
+            <p class="flex items-center gap-1.5 font-semibold">
+              <ArrowRightLeft class="size-4 shrink-0" aria-hidden="true" />
+              Aux courses
+            </p>
+            <ul class="mt-1 space-y-0.5">
+              {#each mergedNotes as note (note.ref)}
+                <li>
+                  {note.sourceName} : remplacé aux courses par {note.targetName}.
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
       </div>
 
       <!-- Colonne droite : Préparation -->

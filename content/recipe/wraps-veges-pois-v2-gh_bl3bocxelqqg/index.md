@@ -1,6 +1,6 @@
 ---
 title: Wraps végés pois chiche légumes
-date: '2026-11-20T13:32:59.497Z'
+date: '2026-12-12T14:14:30.185Z'
 draft: false
 typeR: plat
 categories:
@@ -8,7 +8,7 @@ categories:
 regime:
   - vegan
   - sans-lactose
-plate: 70
+plate: 50
 quantite_desc: 1 wrap par personnes
 check: true
 cuisson: true
@@ -31,9 +31,9 @@ ingredients:
     type: lof
   - uuid: eouu0v
     name: Carotte
-    originalQuantity: 3
+    originalQuantity: 2
     originalUnit: kg
-    normalizedQuantity: 3000
+    normalizedQuantity: 2000
     normalizedUnit: gr.
     comment: ''
     allergens: []
@@ -49,9 +49,9 @@ ingredients:
     type: sucres
   - uuid: p200bb
     name: Cornichons
-    originalQuantity: 1.3
-    originalUnit: kg
-    normalizedQuantity: 1300
+    originalQuantity: 400
+    originalUnit: gr.
+    normalizedQuantity: 400
     normalizedUnit: gr.
     comment: ''
     allergens: []
@@ -67,18 +67,18 @@ ingredients:
     type: legumes
   - uuid: qzrsoa
     name: Graines de courge
-    originalQuantity: 500
+    originalQuantity: 300
     originalUnit: gr.
-    normalizedQuantity: 500
+    normalizedQuantity: 300
     normalizedUnit: gr.
     comment: ''
     allergens: []
     type: sec
   - uuid: zc7zqe
     name: Huile neutre
-    originalQuantity: 200
+    originalQuantity: 150
     originalUnit: ml
-    normalizedQuantity: 200
+    normalizedQuantity: 150
     normalizedUnit: ml
     comment: pois chiche
     allergens: []
@@ -113,27 +113,27 @@ ingredients:
     type: epices
   - uuid: ujisot
     name: Salade Batavia
-    originalQuantity: 3
+    originalQuantity: 1.5
     originalUnit: kg
-    normalizedQuantity: 3000
+    normalizedQuantity: 1500
     normalizedUnit: gr.
     comment: ''
     allergens: []
     type: legumes
   - uuid: wwl5vn
     name: Pois chiche cuit
-    originalQuantity: 5.5
+    originalQuantity: 3
     originalUnit: kg
-    normalizedQuantity: 5500
+    normalizedQuantity: 3000
     normalizedUnit: gr.
     comment: ''
     allergens: []
     type: sec
   - uuid: nl2s2n
     name: Chou rouge
-    originalQuantity: 2
+    originalQuantity: 1
     originalUnit: kg
-    normalizedQuantity: 2000
+    normalizedQuantity: 1000
     normalizedUnit: gr.
     comment: ''
     allergens: []
@@ -167,9 +167,9 @@ ingredients:
     type: epices
   - uuid: eksusa
     name: pomme (Granny Smith)
-    originalQuantity: 1
-    originalUnit: kg
-    normalizedQuantity: 1000
+    originalQuantity: 750
+    originalUnit: gr.
+    normalizedQuantity: 750
     normalizedUnit: gr.
     comment: ''
     allergens: []
@@ -189,7 +189,8 @@ preparation: |-
   1. Rincer abondamment et égoutter les pois chiches, puis les éponger. Plus ils sont secs, mieux ils prennent l'assaisonnement.
   2. Mélanger l'huile prévue pour les pois chiches, la sauce soja, le paprika fumé, le cumin, l'ail en poudre et la moitié du sel. Enrober les pois chiches.
   3. Les rôtir au four à 200 °C sur plaques, en une seule couche, 15 à 20 minutes, en remuant à mi-cuisson (ou les poêler par petits lots). **Rôtissage modéré** : ils doivent être chauds et parfumés, pas secs, car ils ramollissent de toute façon une fois froids dans le wrap.
-  4. Goûter et rectifier le sel à la sortie du four : servis froids, ils doivent être assaisonnés plus franchement que d'habitude. Pas de citron à cette étape, l'acidité vient des pommes et des cornichons.
+  4. Goûter et rectifier le sel à la sortie du four : servis froids, ils doivent être assaisonnés plus franchement que d'habitude.
+  5. En écraser environ deux tiers et laisser un tiers entier pour la texture.
 
   ### 2. Les garnitures sèches
 
@@ -232,12 +233,12 @@ preparation: |-
   **Pour chaque wrap :**
 
   1. Étaler une tortilla à plat.
-  2. Étaler la sauce en fine couche, en laissant une marge sur les bords (15 ml).
-  3. Disposer un lit de salade émincée, qui sert de barrière anti-humidité et donne du volume (35 g).
-  4. Ajouter le mélange carottes-pommes-chou-persil bien égoutté (60 g).
-  5. Ajouter les lamelles de cornichons (17 g, soit 2 à 3 lamelles) et les pois chiches (74 g).
-  6. Parsemer de graines de courge concassées (7 g).
-  7. Ajouter les oignons grillés (10 g).
+  2. Étaler la sauce en fine couche, en laissant une marge sur les bords .
+  3. Disposer un lit de salade émincée, qui sert de barrière anti-humidité et donne du volume .
+  4. Ajouter le mélange carottes-pommes-chou-persil bien égoutté.
+  5. Ajouter les lamelles de cornichons (17 g, soit 2 à 3 lamelles) et les pois chiches.
+  6. Parsemer de graines de courge concassées .
+  7. Ajouter les oignons grillés .
   8. Rouler fermement en rabattant les côtés, puis couper en deux en biais si souhaité, ou envelopper dans du papier ou du film.
 
   ## 
@@ -251,7 +252,7 @@ permissionWrite:
   - 68975cbc002469058f8b
 auteur: ghald
 createdAt: '2026-10-26T16:29:14.103+00:00'
-updatedAt: '2026-11-20T13:32:17.959+00:00'
+updatedAt: '2026-12-12T14:13:49.710+00:00'
 createdBy: 68975cbc002469058f8b
 teams: []
 status: public

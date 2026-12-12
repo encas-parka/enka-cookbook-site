@@ -15,7 +15,7 @@ import {
   normalizeVersionKey,
 } from "$lib/recipes/recipe-version-label";
 import { SvelteSet } from "svelte/reactivity";
-import { UnitConverter } from "$lib/utils/UnitConverter";
+import { normalizeAllIngredients } from "$lib/recipes/ingredient-normalization";
 
 // ============================================================================
 // TYPES
@@ -261,44 +261,6 @@ export function buildRecipeUpdatePayload(
 // ============================================================================
 // INGREDIENTS & ALLERGENS
 // ============================================================================
-
-/**
- * Normalise la quantité d'un ingrédient en utilisant UnitConverter
- */
-export function normalizeIngredientQuantity(
-  ingredient: RecipeIngredient,
-): RecipeIngredient {
-  if (!ingredient.originalQuantity || ingredient.originalQuantity <= 0) {
-    return {
-      ...ingredient,
-      normalizedQuantity: 0,
-      normalizedUnit: ingredient.originalUnit || "gr.",
-    };
-  }
-
-  const conversion = UnitConverter.normalize(
-    ingredient.originalQuantity,
-    ingredient.originalUnit || "",
-    ingredient.name,
-  );
-
-  return {
-    ...ingredient,
-    normalizedQuantity: conversion.quantity,
-    normalizedUnit: conversion.unit,
-  };
-}
-
-/**
- * Normalise tous les ingrédients de la liste
- */
-export function normalizeAllIngredients(
-  ingredientsList: RecipeIngredient[],
-): RecipeIngredient[] {
-  return ingredientsList.map((ingredient) =>
-    normalizeIngredientQuantity(ingredient),
-  );
-}
 
 /**
  * Détermine les régimes alimentaires en fonction des allergènes

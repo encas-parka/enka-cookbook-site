@@ -28,8 +28,8 @@
     determineAllergensAndRegimes,
     validateRecipe,
     deleteRecipe,
-    normalizeAllIngredients,
   } from "./RecipeEditPage";
+  import { normalizeAllIngredients } from "$lib/recipes/ingredient-normalization";
   import RecipeVariants from "../components/recipes/RecipeVariants.svelte";
   import RecipeEstimatesSection from "$lib/components/recipes/RecipeEstimatesSection.svelte";
   import { RecipeEstimatesStore } from "$lib/recipes/recipe-estimates-store.svelte";

@@ -297,14 +297,14 @@
   }
 </script>
 
-<div class="flex h-full min-h-0 flex-col">
+<div class="flex h-full min-h-0 min-w-0 flex-col">
   <!-- Header et barre d'actions hors zone scrollée : toujours visibles,
        collés aux bords du drawer (la page ne fournit qu'un conteneur
-       pleine hauteur, sans scroll ni padding réservé). -->
+       pleine hauteur sans scroll ; la marge haute y dégage la HeaderNav). -->
   <header
     class="border-base-200 flex shrink-0 items-start justify-between gap-3 border-b py-3"
   >
-    <div>
+    <div class="min-w-0">
       <h2 class="text-lg font-semibold">Ajuster les ingrédients</h2>
       <p class="text-base-content/70 text-sm">
         {recipeDisplayName(recipe)} — {plates}
@@ -323,7 +323,7 @@
     </button>
   </header>
 
-  <div class="min-h-0 flex-1 overflow-y-auto py-3">
+  <div class="min-h-0 min-w-0 flex-1 overflow-y-auto py-3">
     {#if recipeDataStore.loading}
       <div class="flex items-center gap-3">
         <span class="loading loading-spinner loading-sm"></span>
@@ -430,7 +430,12 @@
             {#if key && adjustment}
               <div class="mt-2 flex flex-wrap items-end gap-2 ps-6">
                 {#if isSubstituted(adjustment)}
-                  <div onfocusout={() => normalizeEditedQuantity(key)}>
+                  <!-- min-w-0 sur le fieldset de QuantityInput (min-content
+                       par défaut) : sans lui, la ligne déborde du drawer. -->
+                  <div
+                    class="min-w-0 [&_fieldset]:min-w-0"
+                    onfocusout={() => normalizeEditedQuantity(key)}
+                  >
                     <QuantityInput
                       bind:quantity={adjustment.replacement.originalQuantity}
                       bind:unit={adjustment.replacement.originalUnit}

@@ -1891,12 +1891,14 @@
 >
   <DrawerOverlay class="fixed inset-0 z-1050 bg-black/40 backdrop-blur-sm" />
   <DrawerContent
-    class="bg-base-100 fixed top-0 right-0 bottom-0 z-1060 flex h-full w-[90vw] max-w-lg flex-row shadow-xl"
+    class="bg-base-100 fixed top-0 right-0 bottom-0 z-1060 flex h-full w-[90vw] max-w-lg flex-row overflow-hidden shadow-xl"
   >
     <DrawerHandle class="mx-1 my-auto items-center bg-black/20 px-1" />
 
+    <!-- min-w-0 : sans lui, l'item flex impose son min-content et déborde
+         horizontalement du drawer. pt-16 : dégage la HeaderNav du site. -->
     <div
-      class="flex min-h-0 flex-1 flex-col px-2"
+      class="flex min-h-0 min-w-0 flex-1 flex-col px-2 pt-16"
       style="touch-action: pan-y;"
       role="presentation"
       onpointerdown={(e) => e.stopPropagation()}

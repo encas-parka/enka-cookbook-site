@@ -6,23 +6,28 @@
  * MealIngredientAdjustDrawer — ajustement des ingrédients d'un repas
  * (docs/svelte-app-testing.md).
  *
- * Seam : vrai composant monté en happy-dom ; `onSaveAdjustments` est un
- * espion (le composant émet la liste complète à chaque geste, la page
- * écrit via le store) et seul le catalogue (`searchIngredientsFuzzy`)
- * est remplacé. Le drawer porte un contrat de données : ce que les
- * gestes émettent est exactement ce qui sera persisté par le store.
+ * Seam : vrai composant monté en happy-dom ; `onSaveAdjustments` et
+ * `onClose` sont des espions (le composant ne connaît que le brouillon :
+ * les gestes ne font qu'y toucher, seul « Enregistrer » émet la liste
+ * complète — la page écrit via le store et garde les fermetures). Seul
+ * le catalogue (`searchIngredientsFuzzy`) est remplacé.
  *
  * Contrats épinglés :
  *  - substitution : recherche catalogue → choix → snapshot du remplaçant
  *    (entrée catalogue, quantité pré-remplie depuis la ligne d'origine,
- *    normalisée) émis tel quel ; la quantité reste éditable et réécrite
- *  - écarter pose `omitted`, rétablir retire l'ajustement (liste vide →
- *    `undefined`)
- *  - note posée sur l'ajustement existant, sans toucher au reste
+ *    normalisée) dans le brouillon ; « Enregistrer » émet puis ferme
+ *    (`onClose(true)`) ; un échec d'écriture laisse le drawer ouvert
+ *  - écarter pose `omitted` dans le brouillon, rétablir le retire
+ *    (liste vide → `undefined` à l'enregistrement)
+ *  - note posée sur l'ajustement du brouillon, sans toucher au reste
  *  - orphelin (ref absente de la recette) affiché dans sa section et
- *    rétablissable
+ *    rétablissable dans le brouillon
+ *  - annuler : sans modification, ferme sans demander ; brouillon
+ *    modifié → confirmation native, refus = reste ouvert
  *  - relecture : un remontage nourri des ajustements persistés (ce que
- *    fait la page après rechargement) retrouve l'état substitué
+ *    fait la page après rechargement) retrouve l'état substitué, non
+ *    modifié ; enregistrer sans changement ne réécrit pas
+ *  - ouverture : deux lignes de même ref rendues sans erreur de clé
  */
 
 const catalog = vi.hoisted(() => ({
@@ -51,6 +56,7 @@ import {
   setInputValue,
 } from "$lib/test/mount-svelte";
 import { makeRecipeRecord } from "$lib/stores/__tests__/harness/fixtures";
+import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import type {
   EventMeal,
   EventMealRecipe,
@@ -147,16 +153,18 @@ function mountDrawer(
   mealRecipe: EventMealRecipe = makeMealRecipe(),
   recipe: RecipeForDisplay = RECIPE,
 ) {
-  const onSaveAdjustments = vi.fn();
+  const onSaveAdjustments = vi.fn(async () => true);
   const onClose = vi.fn();
+  const onDirtyChange = vi.fn();
   const target = mountSvelte(MealIngredientAdjustDrawer, {
     recipe,
     meal: MEAL,
     mealRecipe,
     onSaveAdjustments,
     onClose,
+    onDirtyChange,
   });
-  return { target, onSaveAdjustments, onClose };
+  return { target, onSaveAdjustments, onClose, onDirtyChange };
 }
 
 function action(target: HTMLElement, name: string, ref: string): HTMLElement {
@@ -164,6 +172,12 @@ function action(target: HTMLElement, name: string, ref: string): HTMLElement {
     `[data-action="${name}"][data-ref="${ref}"]`,
   );
   if (!el) throw new Error(`Action ${name} pour ${ref} introuvable`);
+  return el;
+}
+
+function barButton(target: HTMLElement, name: "save" | "cancel"): HTMLElement {
+  const el = target.querySelector<HTMLElement>(`[data-action="${name}"]`);
+  if (!el) throw new Error(`Bouton ${name} introuvable`);
   return el;
 }
 
@@ -195,11 +209,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanupSvelte();
+  vi.restoreAllMocks();
 });
 
-describe("MealIngredientAdjustDrawer — gestes", () => {
-  it("substitution : recherche catalogue, choix, snapshot à quantité pré-remplie émis", async () => {
-    const { target, onSaveAdjustments } = mountDrawer();
+describe("MealIngredientAdjustDrawer — brouillon et enregistrement", () => {
+  it("substitution : le choix ne touche que le brouillon, Enregistrer émet le snapshot pré-rempli puis ferme", async () => {
+    const { target, onSaveAdjustments, onClose } = mountDrawer();
     const user = userEvent.setup();
 
     await user.click(action(target, "substitute", "beurre"));
@@ -221,6 +236,17 @@ describe("MealIngredientAdjustDrawer — gestes", () => {
     await user.click(choice);
     flushSync();
 
+    // Brouillon seul : aucune écriture avant « Enregistrer ».
+    expect(onSaveAdjustments).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    const qtyInput = rowOf(target, "beurre").querySelector<HTMLInputElement>(
+      'input[type="number"]',
+    );
+    expect(qtyInput?.value).toBe("50");
+
+    await user.click(barButton(target, "save"));
+    flushSync();
+
     expect(onSaveAdjustments).toHaveBeenCalledTimes(1);
     expect(onSaveAdjustments).toHaveBeenCalledWith([
       {
@@ -229,15 +255,10 @@ describe("MealIngredientAdjustDrawer — gestes", () => {
         replacement: MARGARINE_SNAPSHOT,
       },
     ]);
-
-    // Quantité pré-remplie visible et éditable sur la ligne substituée.
-    const qtyInput = rowOf(target, "beurre").querySelector<HTMLInputElement>(
-      'input[type="number"]',
-    );
-    expect(qtyInput?.value).toBe("50");
+    expect(onClose).toHaveBeenCalledWith(true);
   });
 
-  it("quantité éditée après substitution : réécrite avec sa normalisation", () => {
+  it("quantité éditée dans le brouillon : normalisée puis émise à l'enregistrement", async () => {
     const { target, onSaveAdjustments } = mountDrawer(
       makeMealRecipe([
         {
@@ -247,6 +268,7 @@ describe("MealIngredientAdjustDrawer — gestes", () => {
         },
       ]),
     );
+    const user = userEvent.setup();
 
     const qtyInput = rowOf(target, "beurre").querySelector<HTMLInputElement>(
       'input[type="number"]',
@@ -254,6 +276,10 @@ describe("MealIngredientAdjustDrawer — gestes", () => {
     if (!qtyInput) throw new Error("Input quantité introuvable");
     setInputValue(qtyInput, "80");
     focusOut(qtyInput);
+    expect(onSaveAdjustments).not.toHaveBeenCalled();
+
+    await user.click(barButton(target, "save"));
+    flushSync();
 
     expect(onSaveAdjustments).toHaveBeenCalledWith([
       {
@@ -268,16 +294,14 @@ describe("MealIngredientAdjustDrawer — gestes", () => {
     ]);
   });
 
-  it("écarter : pose omitted et bascule la ligne en état rétablissable", async () => {
+  it("écarter : brouillon seul, émis à l'enregistrement, ligne basculée rétablissable", async () => {
     const { target, onSaveAdjustments } = mountDrawer();
     const user = userEvent.setup();
 
     await user.click(action(target, "omit", "beurre"));
     flushSync();
 
-    expect(onSaveAdjustments).toHaveBeenCalledWith([
-      { ref: "beurre", mode: "omitted" },
-    ]);
+    expect(onSaveAdjustments).not.toHaveBeenCalled();
     expect(
       rowOf(target, "beurre").querySelector(
         '[data-action="restore"][data-ref="beurre"]',
@@ -288,9 +312,15 @@ describe("MealIngredientAdjustDrawer — gestes", () => {
         '[data-action="substitute"][data-ref="beurre"]',
       ),
     ).toBeNull();
+
+    await user.click(barButton(target, "save"));
+    flushSync();
+    expect(onSaveAdjustments).toHaveBeenCalledWith([
+      { ref: "beurre", mode: "omitted" },
+    ]);
   });
 
-  it("rétablir : retire l'ajustement de la liste émise, les autres restent", async () => {
+  it("rétablir : retire l'ajustement du brouillon, les autres restent à l'enregistrement", async () => {
     const laitSubstitue: MealIngredientAdjustment = {
       ref: "lait",
       mode: "substituted",
@@ -303,11 +333,14 @@ describe("MealIngredientAdjustDrawer — gestes", () => {
 
     await user.click(action(target, "restore", "beurre"));
     flushSync();
+    expect(onSaveAdjustments).not.toHaveBeenCalled();
 
+    await user.click(barButton(target, "save"));
+    flushSync();
     expect(onSaveAdjustments).toHaveBeenCalledWith([laitSubstitue]);
   });
 
-  it("note : posée sur l'ajustement existant sans toucher au reste", async () => {
+  it("note : posée dans le brouillon, émise à l'enregistrement sans toucher au reste", async () => {
     const seed: MealIngredientAdjustment = {
       ref: "beurre",
       mode: "substituted",
@@ -318,15 +351,76 @@ describe("MealIngredientAdjustDrawer — gestes", () => {
 
     const noteInput = action(target, "note", "beurre") as HTMLInputElement;
     await user.type(noteInput, "sans lactose");
-    focusOut(noteInput);
+    flushSync();
+    expect(onSaveAdjustments).not.toHaveBeenCalled();
 
+    await user.click(barButton(target, "save"));
+    flushSync();
     expect(onSaveAdjustments).toHaveBeenCalledWith([
       { ...seed, note: "sans lactose" },
     ]);
   });
+
+  it("échec d'enregistrement : le drawer reste ouvert, brouillon conservé", async () => {
+    const { target, onSaveAdjustments, onClose } = mountDrawer();
+    onSaveAdjustments.mockResolvedValue(false);
+    const user = userEvent.setup();
+
+    await user.click(action(target, "omit", "beurre"));
+    flushSync();
+    await user.click(barButton(target, "save"));
+    flushSync();
+
+    expect(onSaveAdjustments).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      rowOf(target, "beurre").querySelector(
+        '[data-action="restore"][data-ref="beurre"]',
+      ),
+    ).not.toBeNull();
+  });
 });
 
-describe("MealIngredientAdjustDrawer — ouverture", () => {
+describe("MealIngredientAdjustDrawer — annuler et gardes", () => {
+  it("annuler sans modification : ferme sans confirmation ni écriture", async () => {
+    const { target, onSaveAdjustments, onClose } = mountDrawer();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = userEvent.setup();
+
+    await user.click(barButton(target, "cancel"));
+    flushSync();
+
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(onSaveAdjustments).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledWith(false);
+  });
+
+  it("annuler avec brouillon modifié : confirmation native, refus = reste ouvert, acceptation = ferme abandonné", async () => {
+    const { target, onSaveAdjustments, onClose, onDirtyChange } = mountDrawer();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = userEvent.setup();
+
+    await user.click(action(target, "omit", "beurre"));
+    flushSync();
+    await waitForCondition(
+      () => onDirtyChange.mock.calls.some(([d]) => d === true),
+      "le brouillon modifié est signalé à la page",
+    );
+
+    await user.click(barButton(target, "cancel"));
+    flushSync();
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    confirmSpy.mockReturnValue(true);
+    await user.click(barButton(target, "cancel"));
+    flushSync();
+    expect(onClose).toHaveBeenCalledWith(false);
+    expect(onSaveAdjustments).not.toHaveBeenCalled();
+  });
+});
+
+describe("MealIngredientAdjustDrawer — ouverture, orphelins et relecture", () => {
   it("deux lignes portant la même ref : ouverture sans erreur, les deux lignes rendues", () => {
     // Régression each_key_duplicate : la clé de liste était la ref seule,
     // alors qu'une recette peut porter deux lignes de même ref.
@@ -342,10 +436,8 @@ describe("MealIngredientAdjustDrawer — ouverture", () => {
 
     expect(target.querySelectorAll('[data-line-ref="sucre"]')).toHaveLength(2);
   });
-});
 
-describe("MealIngredientAdjustDrawer — orphelins et relecture", () => {
-  it("orphelin affiché dans sa section et rétablissable (dernier ajustement → undefined)", async () => {
+  it("orphelin affiché dans sa section et rétablissable dans le brouillon (enregistré en undefined)", async () => {
     const { target, onSaveAdjustments } = mountDrawer(
       makeMealRecipe([{ ref: "sucre", mode: "omitted", note: "déjà sucré" }]),
     );
@@ -356,11 +448,14 @@ describe("MealIngredientAdjustDrawer — orphelins et relecture", () => {
 
     await user.click(action(target, "restore-orphan", "sucre"));
     flushSync();
+    expect(onSaveAdjustments).not.toHaveBeenCalled();
 
+    await user.click(barButton(target, "save"));
+    flushSync();
     expect(onSaveAdjustments).toHaveBeenCalledWith(undefined);
   });
 
-  it("relecture après rechargement : un remontage nourri des ajustements persistés retrouve l'état", () => {
+  it("relecture après rechargement : un remontage nourri des ajustements persistés retrouve l'état, enregistrer sans changement ne réécrit pas", async () => {
     const persisted: MealIngredientAdjustment[] = [
       {
         ref: "beurre",
@@ -370,7 +465,9 @@ describe("MealIngredientAdjustDrawer — orphelins et relecture", () => {
       },
     ];
 
-    const { target } = mountDrawer(makeMealRecipe(persisted));
+    const { target, onSaveAdjustments, onClose } = mountDrawer(
+      makeMealRecipe(persisted),
+    );
 
     const row = rowOf(target, "beurre");
     expect(row.textContent).toContain("Margarine");
@@ -379,5 +476,11 @@ describe("MealIngredientAdjustDrawer — orphelins et relecture", () => {
     ).not.toBeNull();
     const noteInput = action(target, "note", "beurre") as HTMLInputElement;
     expect(noteInput.value).toBe("à doser");
+
+    const user = userEvent.setup();
+    await user.click(barButton(target, "save"));
+    flushSync();
+    expect(onSaveAdjustments).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledWith(true);
   });
 });

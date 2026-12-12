@@ -40,7 +40,10 @@
     EventMealRecipe,
     MealIngredientAdjustment,
   } from "$lib/types/events.d";
-  import MealIngredientAdjustDrawer from "$lib/components/eventEdit/MealIngredientAdjustDrawer.svelte";
+  import MealIngredientAdjustDrawer, {
+    confirmDiscardAdjustments,
+  } from "$lib/components/eventEdit/MealIngredientAdjustDrawer.svelte";
+  import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
@@ -127,6 +130,8 @@
     mealRecipe: EventMealRecipe;
   } | null>(null);
   let adjustCycle = $state(0);
+  // Brouillon du drawer modifié et non enregistré (gardes de fermeture).
+  let adjustDirty = $state(false);
 
   const forkExistingHref = $derived(
     forkExisting && eventId ? recipeHref(forkExisting.id, eventId) : "",
@@ -602,18 +607,26 @@
   ) {
     adjustTarget = { recipe, meal, mealRecipe };
     adjustCycle++;
+    adjustDirty = false;
     adjustDrawerOpen = true;
   }
 
+  /**
+   * Fermeture du drawer des ajustements, déjà arbitrée : les boutons du
+   * drawer confirment eux-mêmes l'abandon d'un brouillon modifié avant
+   * d'appeler ceci ; restent les fermetures de la lib (overlay/Échap),
+   * gardées dans `onOpenChange` ci-dessous.
+   */
   function closeMealAdjustDrawer() {
     adjustDrawerOpen = false;
+    adjustDirty = false;
   }
 
   async function handleSaveMealAdjustments(
     adjustments: MealIngredientAdjustment[] | undefined,
-  ) {
-    if (!adjustTarget || !eventId || !globalState.userId) return;
-    if (!allowWrite()) return;
+  ): Promise<boolean> {
+    if (!adjustTarget || !eventId || !globalState.userId) return false;
+    if (!allowWrite()) return false;
 
     const { meal, mealRecipe } = adjustTarget;
     try {
@@ -624,10 +637,11 @@
         adjustments,
       );
       toastService.success("Ajustements des ingrédients enregistrés");
+      return true;
     } catch (err) {
       if (err instanceof RecordWriteDeniedError) {
         // Perte d'accès en écriture : canal silencieux, aucune redirection.
-        return;
+        return false;
       }
       reportActionError(err, {
         resolveDomainMessage: (error) =>
@@ -636,6 +650,7 @@
             : undefined,
         context: "EventRecipesPage.ingredients-adjustments",
       });
+      return false;
     }
   }
 
@@ -1860,7 +1875,20 @@
 </Drawer>
 
 <!-- Ajustements des ingrédients d'une recette du repas -->
-<Drawer bind:open={adjustDrawerOpen} direction="right">
+<Drawer
+  bind:open={adjustDrawerOpen}
+  direction="right"
+  onOpenChange={(open) => {
+    if (open) return;
+    // Fermeture lib (overlay/Échap) : même garde que les boutons du
+    // drawer — refus = le drawer se rouvre.
+    if (!confirmDiscardAdjustments(adjustDirty)) {
+      adjustDrawerOpen = true;
+      return;
+    }
+    adjustDirty = false;
+  }}
+>
   <DrawerOverlay class="fixed inset-0 z-1050 bg-black/40 backdrop-blur-sm" />
   <DrawerContent
     class="bg-base-100 fixed top-0 right-0 bottom-0 z-1060 flex h-full w-[90vw] max-w-lg flex-row shadow-xl"
@@ -1882,9 +1910,18 @@
             mealRecipe={adjustTarget.mealRecipe}
             onSaveAdjustments={handleSaveMealAdjustments}
             onClose={closeMealAdjustDrawer}
+            onDirtyChange={(dirty) => (adjustDirty = dirty)}
           />
         {/key}
       {/if}
     </div>
   </DrawerContent>
 </Drawer>
+
+<!-- Garde de navigation : quitter la page avec un brouillon d'ajustements
+     modifié et non enregistré demande confirmation native. -->
+<UnsavedChangesGuard
+  routeKey={`event-recipes-${eventId ?? "sans-event"}`}
+  shouldProtect={() => adjustDrawerOpen && adjustDirty}
+  message="Vous avez des ajustements non enregistrés. Voulez-vous quitter sans enregistrer ?"
+/>

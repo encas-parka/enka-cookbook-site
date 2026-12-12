@@ -1,3 +1,17 @@
+<script module lang="ts">
+  export const DISCARD_ADJUSTMENTS_MESSAGE =
+    "Vous avez des ajustements non enregistrés. Voulez-vous fermer sans enregistrer ?";
+
+  /**
+   * Garde de fermeture sur brouillon modifié : confirmation native,
+   * `true` quand la fermeture peut procéder (propre ou confirmée).
+   * Partagée entre les boutons du drawer et la page (overlay/Échap).
+   */
+  export function confirmDiscardAdjustments(dirty: boolean): boolean {
+    return !dirty || confirm(DISCARD_ADJUSTMENTS_MESSAGE);
+  }
+</script>
+
 <script lang="ts">
   /**
    * Drawer d'ajustement des ingrédients d'une recette pour un repas.
@@ -10,10 +24,13 @@
    * touchée et la recette source non plus : l'ajustement vit sur
    * l'occurrence dans le repas de l'événement.
    *
-   * Chaque geste écrit immédiatement la liste complète des ajustements
-   * via `onSaveAdjustments` (fourni par la page : le write path du
-   * store ; le toast est émis par la page). La clé d'appariement est la
-   * `ref` de la ligne — une ligne sans ref n'est pas ajustable, un
+   * Les gestes ne font que modifier un brouillon local : rien n'est
+   * écrit avant « Enregistrer », qui émet la liste complète des
+   * ajustements via `onSaveAdjustments` (fourni par la page : le write
+   * path du store ; le toast est émis par la page). « Annuler » jette
+   * le brouillon. Toute fermeture avec un brouillon modifié est gardée
+   * côté page (confirmation native). La clé d'appariement est la `ref`
+   * de la ligne — une ligne sans ref n'est pas ajustable, un
    * ajustement sans ligne correspondante est orphelin : il est signalé
    * dans sa propre section et reste rétablissable.
    *
@@ -51,23 +68,43 @@
     meal: EventMeal;
     /** Occurrence de la recette dans le repas, ajustements actuels inclus. */
     mealRecipe: EventMealRecipe;
-    /** Écrit la liste complète des ajustements (vide/absente = effacement). */
+    /**
+     * Écrit la liste complète des ajustements (vide/absente = effacement).
+     * Résout `false` quand l'écriture a échoué (le drawer reste ouvert).
+     */
     onSaveAdjustments: (
       adjustments: MealIngredientAdjustment[] | undefined,
-    ) => void | Promise<void>;
-    /** Ferme le drawer (l'état d'ouverture vit côté page). */
-    onClose: () => void;
+    ) => void | Promise<void | boolean>;
+    /**
+     * Ferme le drawer (l'état d'ouverture vit côté page) : `true` après
+     * un enregistrement réussi, `false` pour un abandon — la page garde
+     * les fermetures sur brouillon modifié.
+     */
+    onClose: (saved: boolean) => void;
+    /** Signale le caractère modifié du brouillon (gardes de fermeture). */
+    onDirtyChange?: (dirty: boolean) => void;
   }
 
-  let { recipe, meal, mealRecipe, onSaveAdjustments, onClose }: Props =
-    $props();
+  let {
+    recipe,
+    meal,
+    mealRecipe,
+    onSaveAdjustments,
+    onClose,
+    onDirtyChange = undefined,
+  }: Props = $props();
 
   // svelte-ignore state_referenced_locally -- lu au montage, remonté à chaque ouverture par l'appelant
   const initialAdjustments = cloneAdjustments(mealRecipe.adjustments ?? []);
+  const initialSerialized = JSON.stringify(sortForPayload(initialAdjustments));
 
-  // Brouillon local : chaque geste le met à jour puis l'écrit aussitôt.
+  // Brouillon local : les gestes le modifient sans rien écrire.
   let draft = $state<MealIngredientAdjustment[]>(initialAdjustments);
-  let lastCommitted = $state(JSON.stringify(initialAdjustments));
+  let saving = $state(false);
+
+  const dirty = $derived(
+    JSON.stringify(sortForPayload(draft)) !== initialSerialized,
+  );
 
   let substitutingRef = $state<string | null>(null);
   let searchQueries = $state<Record<string, string>>({});
@@ -82,6 +119,10 @@
   const orphaned = $derived(
     applyMealIngredientAdjustments(recipe.ingredients, draft).orphaned,
   );
+
+  $effect(() => {
+    onDirtyChange?.(dirty);
+  });
 
   // Catalogue prêt à la recherche (même garde que l'éditeur de recette).
   $effect(() => {
@@ -172,34 +213,45 @@
     return [...list].sort((a, b) => indexOfRef(a.ref) - indexOfRef(b.ref));
   }
 
-  function commit(next: MealIngredientAdjustment[]) {
-    const sorted = sortForPayload(next);
-    const payload = cloneAdjustments(sorted);
-    const serialized = JSON.stringify(payload);
-    if (serialized === lastCommitted) return;
-    lastCommitted = serialized;
-    draft = sorted;
-    void onSaveAdjustments(payload.length ? payload : undefined);
-  }
-
-  function commitDraft() {
-    commit(draft);
-  }
-
   function upsert(adjustment: MealIngredientAdjustment) {
     const existing = draft.find((a) => keyOf(a.ref) === keyOf(adjustment.ref));
     const withNote =
       adjustment.note === undefined && existing?.note
         ? { ...adjustment, note: existing.note }
         : adjustment;
-    commit([
+    draft = [
       ...draft.filter((a) => keyOf(a.ref) !== keyOf(adjustment.ref)),
       withNote,
-    ]);
+    ];
   }
 
   function restore(ref: string) {
-    commit(draft.filter((a) => keyOf(a.ref) !== keyOf(ref)));
+    draft = draft.filter((a) => keyOf(a.ref) !== keyOf(ref));
+  }
+
+  /**
+   * Enregistre le brouillon puis ferme ; en cas d'échec d'écriture le
+   * drawer reste ouvert avec le brouillon intact. Sans modification,
+   * ferme sans écrire.
+   */
+  async function save() {
+    if (saving) return;
+    if (!dirty) {
+      onClose(true);
+      return;
+    }
+    saving = true;
+    try {
+      const payload = cloneAdjustments(sortForPayload(draft));
+      const result = await onSaveAdjustments(
+        payload.length ? payload : undefined,
+      );
+      if (result !== false) onClose(true);
+    } catch {
+      // L'appelant surface déjà l'erreur (toast) : on reste ouvert.
+    } finally {
+      saving = false;
+    }
   }
 
   function substitute(line: RecipeIngredient, ingredient: Ingredient) {
@@ -216,11 +268,11 @@
     upsert({ ref: line.ref, mode: "omitted" });
   }
 
-  function commitQuantity(ref: string) {
+  /** Recalcule la normalisation de la quantité éditée (brouillon seul). */
+  function normalizeEditedQuantity(ref: string) {
     const adjustment = draft.find((a) => keyOf(a.ref) === keyOf(ref));
     if (!isSubstituted(adjustment)) return;
     adjustment.replacement = normalizeQuantity(adjustment.replacement);
-    commit(draft);
   }
 
   function resultsFor(line: RecipeIngredient) {
@@ -251,7 +303,9 @@
     <button
       type="button"
       class="btn btn-circle btn-ghost btn-sm shrink-0"
-      onclick={onClose}
+      onclick={() => {
+        if (confirmDiscardAdjustments(dirty)) onClose(false);
+      }}
       aria-label="Fermer"
     >
       <X class="h-5 w-5" />
@@ -334,7 +388,7 @@
               </div>
 
               {#if isSubstituted(adjustment)}
-                <div onfocusout={() => commitQuantity(key)}>
+                <div onfocusout={() => normalizeEditedQuantity(key)}>
                   <QuantityInput
                     bind:quantity={adjustment.replacement.originalQuantity}
                     bind:unit={adjustment.replacement.originalUnit}
@@ -350,8 +404,6 @@
                   data-ref={key}
                   bind:value={adjustment.note}
                   placeholder="Pour les cuistots du repas…"
-                  onfocusout={commitDraft}
-                  onchange={commitDraft}
                 />
               </label>
             {:else if key}
@@ -477,4 +529,32 @@
       </section>
     {/if}
   {/if}
+
+  <!-- Barre d'actions toujours visible au bas du drawer : les deux
+       boutons ferment (annuler après confirmation si brouillon modifié,
+       gardée côté page). -->
+  <div
+    class="border-base-200 bg-base-100/95 sticky bottom-0 flex items-center justify-end gap-2 border-t py-3 backdrop-blur-sm"
+  >
+    <button
+      type="button"
+      class="btn btn-ghost"
+      data-action="cancel"
+      disabled={saving}
+      onclick={() => {
+        if (confirmDiscardAdjustments(dirty)) onClose(false);
+      }}
+    >
+      Annuler
+    </button>
+    <button
+      type="button"
+      class="btn btn-primary"
+      data-action="save"
+      disabled={saving}
+      onclick={save}
+    >
+      {saving ? "Enregistrement…" : "Enregistrer"}
+    </button>
+  </div>
 </div>

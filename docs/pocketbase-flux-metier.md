@@ -397,9 +397,17 @@ le champ.
   est matérialisé (`primeEventProducts`, ADR 0023 — propriété du scope produits)
   : la page produits reste seule propriétaire de l'initialisation (dates,
   besoins, verdict, SSE), et le prime n'attend aucun rendu. La mention peut
-  donc manquer le temps de la passe, mais plus durablement par cache froid.
-  Une ligne déjà ajustée à la main pour le repas ne reçoit pas la mention —
-  l'ajustement manuel prime.
+  donc manquer le temps de la passe, mais ne manque plus durablement par cache
+  froid. Une ligne déjà ajustée à la main pour le repas ne reçoit pas la
+  mention — l'ajustement manuel prime.
+
+  Règle opérante du prime : les appels concurrents pour un même event partagent
+  une `Map` de promesses en vol, dont l'entrée est supprimée en `finally` (aucun
+  succès mémorisé) ; un prime est no-op si le store est déjà initialisé pour
+  cet event ; toute erreur reste en `console.warn`, jamais dans `#error`. Le
+  premier fetch d'un scope est exhaustif : il pose le curseur et purge les
+  lignes locales du périmètre absentes de la réponse. L'`initialize` suivant est
+  un delta et ne purge pas.
 
 ## Le flux d'invitation RSVP : registre, visibilité, grant équipe
 

@@ -29,29 +29,25 @@ Trois décisions ont été arbitrées avant l'implémentation :
 
 ## Décision
 
-1. **Propriété du prime — `EventLayout`.** Un `$effect` keyé sur
+1. **Propriété du prime — `EventLayout` (D1).** Un `$effect` keyé sur
    `currentEvent?.id` (event matérialisé), pas sur le paramètre brut de la
    route, appelle `void productsStore.primeEventProducts(id)`. Aucun rendu
-   n'attend la promesse. La clé primitive rejoue au changement d'event, pas aux
-   mutations internes du même event. Le layout ne possède ni état de page ni
-   verdict.
-2. **Primitive du store — `primeEventProducts(eventId)`.** Une seule passe
-   `productsCollection.initialFetch({ filter: ["eventId = {:eventId}", { eventId }],
-   scopeKey: eventId })`. Une `Map` de promesses en vol par `eventId` déduplique
-   les appels concurrents ; l'entrée est supprimée en `finally`, donc aucun
-   succès n'est mémorisé. No-op si le store est déjà initialisé pour cet event.
-   La méthode n'écrit ni `#currentEventId` ni `#isInitialized` ni `dateStore`,
-   n'arme aucun abonnement, ne crée aucun effet, ne calcule aucun besoin et ne
-   pose jamais `#error` : toute erreur est tracée par `console.warn`.
+   n'attend la promesse. Le layout réutilisé rejoue au changement d'event ; il
+   ne possède ni état de page ni verdict.
+2. **Primitive du store — `primeEventProducts(eventId)` (D2).** Une seule passe
+   `productsCollection.initialFetch` sur `products`, sans achats : la primitive
+   ne possède aucun état de page (ni scope courant, ni dates, ni besoins) et
+   n'arme aucune souscription. Les détails opératifs — dédup, `finally`, no-op,
+   canal d'erreur et purge de la première passe — vivent dans
+   [`pocketbase-flux-metier.md`](../pocketbase-flux-metier.md), au flux
+   `ingredients.ref`.
 3. **Pas de SSE (D3).** Le prime est une passe de lecture ponctuelle. Le cycle
    de vie realtime reste possédé par `initialize` (ADR 0011 — superviseur
    unique) ; un prime n'enregistre aucune souscription et n'en désabonne aucune.
 4. **Qui fait quoi.** `EventLayout` prime ; la page produits initialise
    (`initialize`, verdict, dates, besoins, SSE) ; `reset`/`softReset` et la
    transition de scope désabonnent ; la réconciliation exhaustive de la lib
-   (ADR 0008 — périmètre de purge) purge. Le premier prime d'un scope pose le
-   curseur et purge les lignes fantômes du périmètre interrogé ; l'`initialize`
-   suivant est un delta et ne purge pas.
+   (ADR 0008 — périmètre de purge) purge.
 
 ## Alternatives écartées
 
@@ -81,10 +77,12 @@ Trois décisions ont été arbitrées avant l'implémentation :
   posé, est un delta et ne purge pas : les purges ultérieures restent celles de
   la lib et des transitions de scope.
 - **Verdict d'issue partagé.** `onPassOutcome` de la collection alimente les
-  collecteurs ouverts par un `initialize` concurrent : une issue de prime peut
-  être observée dans le lot de passes d'une autre opération. Le prime n'ouvre
-  pas son propre collecteur et ne pose pas de verdict ; l'impact reste borné à
-  la fraîcheur calculée par l'init.
+  collecteurs ouverts par un `initialize` concurrent : un prime concurrent peut
+  faire abandonner le lot et ainsi empêcher `lastSync` d'avancer ou rendre le
+  verdict d'initialisation `stale`. Ce n'est pas une panne réseau : `#error`
+  n'est aujourd'hui jamais posé à une valeur non nulle dans `ProductsStore`
+  (seules des remises à `null`). Le prime n'ouvre pas son propre collecteur et
+  ne pose pas de verdict.
 - Le cache froid n'est plus une cause d'absence permanente de la mention sur
   les pages d'event ; la lecture reste best-effort (aucun retry, aucun toast).
 

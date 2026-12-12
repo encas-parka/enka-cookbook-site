@@ -59,11 +59,7 @@ import {
 } from "./harness/fixtures";
 import { productsStore } from "$lib/stores/ProductsStore.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
-import {
-  armIdentityBarrier,
-  db,
-  resetIdentityBarrier,
-} from "$lib/db-sync/pb-sync";
+import { armIdentityBarrier, db } from "$lib/db-sync/pb-sync";
 
 const OTHER_EVENT_ID = "t12event00000002";
 const GHOST_ID = "t12ghost0000001";
@@ -106,11 +102,11 @@ describe("ProductsStore — prime du scope produits", () => {
 
   it("cache froid : remplit Dexie sans déclarer le périmètre au store", async () => {
     const fake = currentFakePb();
-    // Cache d'une session antérieure : les rows existent, le store ne les a
-    // jamais rendues (pas d'initialize, donc pas de liveQuery ni de dates).
-    await db.products.put(makeProductRecord());
+    // Cache froid : la ligne n'est encore que côté serveur ; le store n'a
+    // jamais déclaré le périmètre (pas d'initialize, ni liveQuery, ni dates).
     fake.seed("products", [makeProductRecord()]);
 
+    expect(await db.products.get(TEST_PRODUCT_ID)).toBeUndefined();
     expect(productsStore.hasDataFor(TEST_EVENT_ID)).toBe(false);
     expect(productsStore.dateStore.current).toEqual({ start: null, end: null });
     expect(productsStore.dateStore.dates).toEqual([]);

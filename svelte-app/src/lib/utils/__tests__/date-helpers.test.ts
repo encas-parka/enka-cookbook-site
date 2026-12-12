@@ -3,6 +3,7 @@ import {
   addCalendarDays,
   extractDate,
   formatDateRange,
+  formatDateRelativeShort,
   toInputDate,
   todayInputDate,
 } from "../date-helpers";
@@ -60,6 +61,39 @@ describe("addCalendarDays", () => {
 
   it("laisse une valeur non datée inchangée", () => {
     expect(addCalendarDays("pas-une-date", 1)).toBe("pas-une-date");
+  });
+});
+
+describe("formatDateRelativeShort", () => {
+  const NOW = new Date(2026, 11, 12, 12, 0);
+  const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+
+  it("gradue la durée de « à l'instant » à « 23 h »", () => {
+    expect(formatDateRelativeShort(ago(30 * 1000), NOW)).toBe("à l'instant");
+    expect(formatDateRelativeShort(ago(5 * 60 * 1000), NOW)).toBe("5 min");
+    expect(formatDateRelativeShort(ago(59 * 60 * 1000), NOW)).toBe("59 min");
+    expect(formatDateRelativeShort(ago(3 * 60 * 60 * 1000), NOW)).toBe("3 h");
+    expect(formatDateRelativeShort(ago(23 * 60 * 60 * 1000), NOW)).toBe("23 h");
+  });
+
+  it("bascule sur les jours calendaires après 24 h", () => {
+    expect(formatDateRelativeShort("2026-12-11T11:00:00", NOW)).toBe("hier");
+    expect(formatDateRelativeShort("2026-12-10T18:00:00", NOW)).toBe("2 j");
+    expect(formatDateRelativeShort("2026-12-06T08:00:00", NOW)).toBe("6 j");
+    expect(formatDateRelativeShort("2026-12-05T08:00:00", NOW)).toBe("05/12");
+  });
+
+  it("ajoute l'année seulement si elle diffère de l'année courante", () => {
+    expect(formatDateRelativeShort("2026-01-02T08:00:00", NOW)).toBe("02/01");
+    expect(formatDateRelativeShort("2025-12-05T08:00:00", NOW)).toBe(
+      "05/12/2025",
+    );
+  });
+
+  it("rend une chaîne vide sans date exploitable", () => {
+    expect(formatDateRelativeShort(null, NOW)).toBe("");
+    expect(formatDateRelativeShort(undefined, NOW)).toBe("");
+    expect(formatDateRelativeShort("pas-une-date", NOW)).toBe("");
   });
 });
 

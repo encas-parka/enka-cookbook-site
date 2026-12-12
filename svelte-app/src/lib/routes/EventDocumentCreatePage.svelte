@@ -19,6 +19,11 @@
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { route, searchParams } from "$lib/router";
+  import {
+    PAGE_TAGS,
+    PAGE_TAG_LABELS,
+    isPageTag,
+  } from "$lib/documents/page-tags";
 
   let eventId = $derived(route.params.id || "");
 
@@ -32,25 +37,13 @@
   let content = $state("");
   let isSaving = $state(false);
 
-  // Tags prédéfinis pour lier aux pages d'événement
-  const PREDEFINED_TAGS = ["produit", "recette", "tache", "materiel"] as const;
-  const TAG_LABELS: Record<string, string> = {
-    produit: "Produits",
-    recette: "Recettes",
-    tache: "Tâches",
-    materiel: "Matériel",
-  };
-
   // Tags sélectionnés
   let selectedTags = $state<string[]>([]);
 
   // Pré-cocher le tag depuis query param
   $effect(() => {
     const tagParam = searchParams.get("tag");
-    if (
-      typeof tagParam === "string" &&
-      PREDEFINED_TAGS.includes(tagParam as (typeof PREDEFINED_TAGS)[number])
-    ) {
+    if (isPageTag(tagParam)) {
       if (!selectedTags.includes(tagParam)) {
         selectedTags = [...selectedTags, tagParam];
       }
@@ -206,7 +199,7 @@
       <fieldset class="fieldset">
         <legend class="fieldset-legend">Lier aux pages</legend>
         <div class="flex flex-wrap gap-2">
-          {#each PREDEFINED_TAGS as tag (tag)}
+          {#each PAGE_TAGS as tag (tag)}
             <button
               type="button"
               class="btn btn-sm {selectedTags.includes(tag)
@@ -220,7 +213,7 @@
                 }
               }}
             >
-              {TAG_LABELS[tag]}
+              {PAGE_TAG_LABELS[tag]}
             </button>
           {/each}
         </div>

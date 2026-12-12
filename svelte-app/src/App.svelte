@@ -4,6 +4,7 @@
   import ErrorAlert from "./lib/components/ui/ErrorAlert.svelte";
   import HeaderNav from "./lib/components/HeaderNav.svelte";
   import PageActionDock from "./lib/components/ui/PageActionDock.svelte";
+  import DocumentsAccessShell from "./lib/components/documents/DocumentsAccessShell.svelte";
   import SyncFreshnessBanner from "./lib/components/ui/SyncFreshnessBanner.svelte";
   import Toast from "./lib/components/ui/Toast.svelte";
   import { globalState } from "./lib/stores/GlobalState.svelte";
@@ -197,6 +198,8 @@
 <!-- Hors du conteneur transformé du header : un descendant `fixed` y serait
      positionné relativement. La barre lit les stores directement. -->
 <PageActionDock />
+
+<DocumentsAccessShell />
 
 <Toast />
 

@@ -806,6 +806,19 @@ utilities` (sous-layer `daisyui.l1…`), qui prime sur `components` quelle que
     avec `presentation="dialog"`, cas de
     [`ConfirmModal`](../svelte-app/src/lib/components/ui/ConfirmModal.svelte)).
 
+### Modale plein écran (`ModalContainer`)
+
+En plein écran mobile, `ModalContainer` pose une grille à trois rangées
+`auto 1fr auto` et attend `ModalHeader` + `ModalContent` + `ModalFooter`. Un
+enfant unique tombe dans la première rangée (`auto`) : il ne s'étire pas, le
+pied ne se colle pas en bas et un grand vide reste sous le contenu. Fournir
+les trois enfants, ou un wrapper unique couvrant les trois rangées.
+
+Ne pas plafonner la largeur d'une modale plein écran : un `modalClass` portant
+un `max-w-*` limite le `w-dvw` et, avec `m-0`, ancre la boîte à gauche — effet
+« panneau gauche » au lieu de la modale standard. La largeur plein écran n'est
+pas un réglage : seul le contenu décide de son propre débordement.
+
 ### Table de décision
 
 | Situation                                                     | Défaut                                                                                                                          | Dévier quand                                                                       |

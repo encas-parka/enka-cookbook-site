@@ -96,7 +96,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb } from "../../stores/__tests__/harness/stub-pb";
 import { waitForTick } from "../../stores/__tests__/harness/wait-for-tick";
 import { makeEvent } from "../../stores/__tests__/harness/fixtures";
-import { authGuard, eventGuard, homeGuard } from "$lib/router/guards";
+import {
+  authGuard,
+  eventDocumentEditGuard,
+  eventDocumentReadGuard,
+  eventGuard,
+  homeGuard,
+  legacyDocumentGuard,
+} from "$lib/router/guards";
 import { routes } from "$lib/router/routes";
 import { globalState } from "$lib/stores/GlobalState.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
@@ -251,8 +258,9 @@ describe("Routes — chaque route auth-requise porte son guard", () => {
         "/recipe/:uuid/duplicate",
         "/eventList",
         "/createdocument/:teamId/new",
-        "/editdocument/:teamId/:docId",
         "/documents/:teamId",
+        "/documents/:teamId/:docId",
+        "/documents/:teamId/:docId/edit",
       ].sort(),
     );
     expect(eventPaths).toEqual(["/event/:id"]);
@@ -273,5 +281,84 @@ describe("Routes — chaque route auth-requise porte son guard", () => {
     };
     walk(routes, "");
     expect(dead).toEqual([]);
+  });
+});
+
+describe("Normalisation des URLs documents", () => {
+  beforeEach(async () => {
+    navigateMock.mockClear();
+    authMock.set(authMock.USER_A);
+    await globalState.initializeAuth();
+  });
+
+  it("ancienne URL équipe sans mode → lecture", async () => {
+    const context = hooksContext("/editdocument/team1/doc1", {
+      teamId: "team1",
+      docId: "doc1",
+    });
+    let thrown: unknown;
+    try {
+      await legacyDocumentGuard.beforeLoad!(context);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(NAV_SENTINEL);
+    expect(navigateMock).toHaveBeenCalledWith("/documents/team1/doc1", {
+      replace: true,
+    });
+  });
+
+  it("ancienne URL équipe ?mode=edit → édition", async () => {
+    const context = hooksContext("/editdocument/team1/doc1", {
+      teamId: "team1",
+      docId: "doc1",
+    });
+    context.search = { mode: "edit" };
+    let thrown: unknown;
+    try {
+      await legacyDocumentGuard.beforeLoad!(context);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(NAV_SENTINEL);
+    expect(navigateMock).toHaveBeenCalledWith("/documents/team1/doc1/edit", {
+      replace: true,
+    });
+  });
+
+  it("lecture event ?mode=edit → route /edit", async () => {
+    const context = hooksContext("/event/e1/document/d1", {
+      id: "e1",
+      docId: "d1",
+    });
+    context.search = { mode: "edit" };
+    let thrown: unknown;
+    try {
+      await eventDocumentReadGuard.beforeLoad!(context);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(NAV_SENTINEL);
+    expect(navigateMock).toHaveBeenCalledWith("/event/e1/document/d1/edit", {
+      replace: true,
+    });
+  });
+
+  it("édition event ?mode=preview → route lecture", async () => {
+    const context = hooksContext("/event/e1/document/d1/edit", {
+      id: "e1",
+      docId: "d1",
+    });
+    context.search = { mode: "preview" };
+    let thrown: unknown;
+    try {
+      await eventDocumentEditGuard.beforeLoad!(context);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(NAV_SENTINEL);
+    expect(navigateMock).toHaveBeenCalledWith("/event/e1/document/d1", {
+      replace: true,
+    });
   });
 });

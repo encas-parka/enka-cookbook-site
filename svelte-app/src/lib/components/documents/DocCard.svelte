@@ -36,7 +36,7 @@
     eventId
       ? p(`/event/${eventId}/document/${doc.id}`)
       : teamId
-        ? p(`/editdocument/${teamId}/${doc.id}`)
+        ? p(`/documents/${teamId}/${doc.id}`)
         : "#",
   );
 </script>
@@ -76,7 +76,7 @@
           <div class="flex flex-wrap gap-1">
             {#each doc.tags as tag}
               <span
-                class="badge badge-outline badge-sm"
+                class="badge badge-ghost badge-sm"
                 class:badge-primary={highlightedTags.includes(tag)}
               >
                 #{tag}

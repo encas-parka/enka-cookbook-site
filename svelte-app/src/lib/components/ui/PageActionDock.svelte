@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { ArrowLeft, Search, UserPlus } from "@lucide/svelte";
+  import { ArrowLeft, FileText, Search, UserPlus } from "@lucide/svelte";
   import { tooltip } from "$lib/attachments/tooltip.svelte";
+  import { documentsAccess } from "$lib/documents/documents-access.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
   import { eventShareStore } from "$lib/stores/EventShareStore.svelte";
@@ -30,9 +31,16 @@
   const trigger = $derived(panelTriggerStore.trigger);
   const search = $derived(navBarStore.dockSearch);
   const share = $derived(eventShareStore.active);
+  const documents = $derived(
+    documentsAccess.active && documentsAccess.docCount > 0,
+  );
   const searchActive = $derived(!!search && search.value() !== "");
-  const panelOnly = $derived(!!trigger && !actions && !search && !share);
-  const visible = $derived(!!trigger || !!actions || !!search || share);
+  const panelOnly = $derived(
+    !!trigger && !actions && !search && !share && !documents,
+  );
+  const visible = $derived(
+    !!trigger || !!actions || !!search || share || documents,
+  );
   const searchLabel = $derived(search?.ariaLabel ?? "Rechercher");
 
   let triggerButton = $state<HTMLButtonElement | null>(null);
@@ -134,6 +142,36 @@
           onclick={() => eventShareStore.openModal()}
         >
           <UserPlus class="size-5 shrink-0" />
+        </button>
+      {/if}
+
+      {#if documents}
+        <button
+          type="button"
+          class="btn btn-ghost indicator"
+          data-dock-icon
+          data-dock-documents
+          aria-label={`Documents ${documentsAccess.config?.tagLabel || ""}`}
+          {@attach tooltip({
+            text: `Documents ${documentsAccess.config?.tagLabel || ""}`,
+            placement: "top",
+          })}
+          onclick={() => documentsAccess.open()}
+        >
+          <FileText class="size-5 shrink-0" />
+          <span
+            class="indicator-item badge badge-xs badge-primary badge-soft"
+            style="--indicator-x: 0%; --indicator-y: 0%"
+          >
+            {documentsAccess.docCount}
+          </span>
+          {#if documentsAccess.hasUnread}
+            <span
+              class="indicator-item indicator-bottom indicator-start bg-accent size-1.5 rounded-full"
+              style="--indicator-x: 0%; --indicator-y: 0%"
+              aria-hidden="true"
+            ></span>
+          {/if}
         </button>
       {/if}
 
@@ -304,7 +342,8 @@
     padding-inline: 0;
   }
 
-  .page-action-dock :global([data-dock-icon] > span:not(.loading)) {
+  .page-action-dock
+    :global([data-dock-icon] > span:not(.loading):not(.indicator-item)) {
     position: absolute;
     width: 1px;
     height: 1px;

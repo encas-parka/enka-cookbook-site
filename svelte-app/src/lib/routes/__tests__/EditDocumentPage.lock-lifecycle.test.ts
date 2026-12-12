@@ -88,6 +88,7 @@ vi.mock("pocketbase", async () => {
 });
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { navigateTo } from "$lib/router";
 import { flushSync } from "svelte";
 import {
   mountSvelte,
@@ -152,6 +153,7 @@ describe("EditDocumentPage — cycle de vie du verrou (rouges d'acceptation T2)"
     locksControl.reset();
     routerState.mode = "edit";
     routerState.block = null;
+    vi.mocked(navigateTo).mockClear();
     currentFakePb().reset();
     await teamdocsStore.softReset();
     await clearDexie();
@@ -246,7 +248,7 @@ describe("EditDocumentPage — cycle de vie du verrou (rouges d'acceptation T2)"
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  it("Annuler jette le brouillon, rend le verrou et repasse en aperçu", async () => {
+  it("Annuler jette le brouillon, rend le verrou et navigue vers la lecture", async () => {
     locksControl.acquireLock.mockResolvedValue(mine());
     await seedDoc();
 
@@ -287,13 +289,15 @@ describe("EditDocumentPage — cycle de vie du verrou (rouges d'acceptation T2)"
     );
 
     expect(updateSpy).not.toHaveBeenCalled();
-    expect(routerState.mode).toBe("preview");
+    expect(vi.mocked(navigateTo)).toHaveBeenCalledWith(
+      `/documents/${TEAM_ID}/${DOC_ID}`,
+    );
     // Le mock de searchParams n'est pas réactif : le formulaire reste monté ici,
     // et porte la valeur persistée — le brouillon a bien été jeté.
     expect(titleInput(target)?.value).toBe("Doc test");
   });
 
-  it("Aperçu d'un brouillon sale sauvegarde puis rend le verrou", async () => {
+  it("Enregistrer un brouillon sale : sauvegarde, verrou rendu, retour à la lecture", async () => {
     locksControl.acquireLock.mockResolvedValue(mine());
     await seedDoc();
 
@@ -314,9 +318,10 @@ describe("EditDocumentPage — cycle de vie du verrou (rouges d'acceptation T2)"
     makeDirty(target);
     flushSync();
 
-    const preview = queryButton(target, "Aperçu");
-    if (!preview) throw new Error("Onglet Aperçu introuvable");
-    preview.click();
+    const actions = mountNavActionsProbe();
+    const save = queryButton(actions, "Enregistrer");
+    if (!save) throw new Error("Bouton Enregistrer introuvable");
+    save.click();
     flushSync();
 
     await waitForCondition(
@@ -327,10 +332,12 @@ describe("EditDocumentPage — cycle de vie du verrou (rouges d'acceptation T2)"
     );
 
     expect(updateSpy).toHaveBeenCalledTimes(1);
-    expect(routerState.mode).toBe("preview");
+    expect(vi.mocked(navigateTo)).toHaveBeenCalledWith(
+      `/documents/${TEAM_ID}/${DOC_ID}`,
+    );
   });
 
-  it("Aperçu en échec ouvre quand même l'aperçu, brouillon et verrou conservés", async () => {
+  it("Échec de sauvegarde : on reste en édition, brouillon et verrou conservés", async () => {
     locksControl.acquireLock.mockResolvedValue(mine());
     await seedDoc();
 
@@ -351,14 +358,15 @@ describe("EditDocumentPage — cycle de vie du verrou (rouges d'acceptation T2)"
     makeDirty(target);
     flushSync();
 
-    const preview = queryButton(target, "Aperçu");
-    if (!preview) throw new Error("Onglet Aperçu introuvable");
-    preview.click();
+    const actions = mountNavActionsProbe();
+    const save = queryButton(actions, "Enregistrer");
+    if (!save) throw new Error("Bouton Enregistrer introuvable");
+    save.click();
     flushSync();
 
     await waitForCondition(
-      () => routerState.mode === "preview",
-      "aperçu ouvert malgré l'échec",
+      () => updateSpy.mock.calls.length === 1,
+      "sauvegarde tentée malgré l'échec",
       300,
       flushSync,
     );
@@ -366,5 +374,6 @@ describe("EditDocumentPage — cycle de vie du verrou (rouges d'acceptation T2)"
     expect(updateSpy).toHaveBeenCalledTimes(1);
     expect(locksControl.releaseLock).not.toHaveBeenCalled();
     expect(titleInput(target)?.value).toBe("Doc modifié");
+    expect(vi.mocked(navigateTo)).not.toHaveBeenCalled();
   });
 });

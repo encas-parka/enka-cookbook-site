@@ -61,6 +61,48 @@ export const authGuard: Hooks = {
 };
 
 /**
+ * Ancienne URL document d'équipe `/editdocument/:teamId/:docId` : la lecture
+ * est la cible par défaut, l'édition reste joignable par l'ancien `?mode=edit`.
+ * Redirection replace, avant tout montage — aucune ancienne URL ne 404.
+ */
+export const legacyDocumentGuard: Hooks = {
+  beforeLoad({ pathname, params, search }) {
+    requireAuth(pathname);
+    const { teamId, docId } = params;
+    throw navigate(
+      search.mode === "edit"
+        ? `/documents/${teamId}/${docId}/edit`
+        : `/documents/${teamId}/${docId}`,
+      { replace: true },
+    );
+  },
+};
+
+/**
+ * Normalisation event : le chemin est la source de vérité. `?mode=edit` sur
+ * la lecture mène à l'édition ; `?mode=preview` sur l'édition mène à la lecture.
+ */
+export const eventDocumentReadGuard: Hooks = {
+  beforeLoad({ params, search }) {
+    if (search.mode === "edit") {
+      throw navigate(`/event/${params.id}/document/${params.docId}/edit`, {
+        replace: true,
+      });
+    }
+  },
+};
+
+export const eventDocumentEditGuard: Hooks = {
+  beforeLoad({ params, search }) {
+    if (search.mode !== undefined && search.mode !== "edit") {
+      throw navigate(`/event/${params.id}/document/${params.docId}`, {
+        replace: true,
+      });
+    }
+  },
+};
+
+/**
  * Guard pour les routes events
  *
  * Vérifie d'abord l'authentification (sinon loadCache rejetterait

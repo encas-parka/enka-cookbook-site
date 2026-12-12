@@ -169,7 +169,7 @@
       toastService.success("Document créé avec succès");
 
       // Rediriger vers la page d'édition
-      navigate(`/editdocument/${teamId}/${doc.id}`);
+      navigate(`/documents/${teamId}/${doc.id}/edit`);
     } catch (error) {
       reportActionError(error, { context: "CreateDocumentPage.create" });
     } finally {

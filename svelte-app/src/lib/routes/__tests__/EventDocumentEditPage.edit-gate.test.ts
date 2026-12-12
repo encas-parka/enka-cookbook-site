@@ -142,7 +142,7 @@ async function mountWithDoc(): Promise<HTMLElement> {
   // (invisible dans textContent) — on attend le bloc tabs / notice.
   await waitForCondition(
     () =>
-      target.querySelector(".tabs") !== null ||
+      target.querySelector('input[placeholder="Titre du document"]') !== null ||
       target.textContent?.includes("Lecture seule") === true,
     "page document rendue",
     200,
@@ -183,21 +183,21 @@ describe("EventDocumentEditPage — gate d'édition RSVP", () => {
     expect(vi.mocked(locksService.acquireLock)).not.toHaveBeenCalled();
   });
 
-  it("un invité en URL directe ?mode=edit ne prend jamais le verrou", async () => {
+  it("un invité en URL directe /edit ne prend jamais le verrou", async () => {
     searchState.mode = "edit";
     const target = await mountWithDoc();
 
     await waitForCondition(
-      () => searchState.sets.some(([k, v]) => k === "mode" && v === "preview"),
-      "mode preview forcé",
+      () => target.textContent?.includes("Lecture seule") === true,
+      "notice lecture seule",
       2000,
       flushSync,
     );
-    expect(target.textContent).toContain("Lecture seule");
+    expect(target.textContent).toContain("Retour à la lecture");
     expect(vi.mocked(locksService.acquireLock)).not.toHaveBeenCalled();
   });
 
-  it("un éditeur légitime garde l'onglet Édition et prend le verrou", async () => {
+  it("un éditeur légitime entre en édition et prend le verrou", async () => {
     setCanEditEvent(true);
     searchState.mode = "edit";
     await mountWithDoc();

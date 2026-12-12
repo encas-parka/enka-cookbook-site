@@ -19,6 +19,7 @@ import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
 import { navBarStore } from "$lib/stores/NavBarStore.svelte";
 import { panelTriggerStore } from "$lib/stores/PanelTriggerStore.svelte";
 import { eventShareStore } from "$lib/stores/EventShareStore.svelte";
+import { documentsAccess } from "$lib/documents/documents-access.svelte";
 import DockOverflowProbe, {
   dockOverflowProbe,
 } from "./DockOverflowProbe.svelte";
@@ -71,7 +72,10 @@ beforeEach(() => {
   eventShareStore.reset();
 });
 
-afterEach(() => cleanupSvelte());
+afterEach(() => {
+  vi.restoreAllMocks();
+  cleanupSvelte();
+});
 
 describe("PageActionDock — surfaces", () => {
   it("ne rend rien sans action ni panneau", () => {
@@ -438,5 +442,34 @@ describe("PageActionDock — Inviter (slot partagé)", () => {
 
     expect(target.querySelector(".page-action-dock__search")).not.toBeNull();
     expect(invite(target)).toBeNull();
+  });
+
+  it("bouton Documents : Rendu seulement avec des docs de page, puis ouverture", () => {
+    expect(
+      mountSvelte(PageActionDock, {}).querySelector("[data-dock-documents]"),
+    ).toBeNull();
+    cleanupSvelte();
+
+    const open = vi.spyOn(documentsAccess, "open").mockImplementation(() => {});
+    vi.spyOn(documentsAccess, "active", "get").mockReturnValue(true);
+    vi.spyOn(documentsAccess, "docCount", "get").mockReturnValue(2);
+    vi.spyOn(documentsAccess, "hasUnread", "get").mockReturnValue(true);
+    vi.spyOn(documentsAccess, "config", "get").mockReturnValue({
+      eventId: "e1",
+      tag: "produit",
+      tagLabel: "Produits",
+      canEdit: true,
+    });
+
+    const target = mountSvelte(PageActionDock, {});
+    const button = target.querySelector<HTMLButtonElement>(
+      "[data-dock-documents]",
+    );
+    expect(button?.getAttribute("aria-label")).toBe("Documents Produits");
+    expect(button?.textContent).toContain("2");
+
+    button!.click();
+    flushSync();
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });

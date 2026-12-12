@@ -120,6 +120,46 @@ export function formatDateRelative(dateStr: string): string {
 }
 
 /**
+ * Date relative très courte pour une rangée compacte : « à l'instant »,
+ * « 5 min », « 3 h », « hier », « 2 j », puis `JJ/MM` (avec l'année si elle
+ * diffère de celle de `now`). Le passage en jours calendaires compare des
+ * minuits UTC pour rester stable à cheval sur un changement d'heure.
+ */
+export function formatDateRelativeShort(
+  dateStr: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  if (!dateStr) return "";
+  const time = new Date(dateStr).getTime();
+  if (Number.isNaN(time)) return "";
+
+  const date = new Date(time);
+  const elapsed = now.getTime() - time;
+  if (elapsed < 60 * 1000) return "à l'instant";
+  if (elapsed < 60 * 60 * 1000) {
+    return `${Math.floor(elapsed / (60 * 1000))} min`;
+  }
+  if (elapsed < 24 * 60 * 60 * 1000) {
+    return `${Math.floor(elapsed / (60 * 60 * 1000))} h`;
+  }
+
+  const dayDiff = Math.round(
+    (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
+      Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) /
+      (24 * 60 * 60 * 1000),
+  );
+  if (dayDiff === 1) return "hier";
+  if (dayDiff < 7) return `${dayDiff} j`;
+
+  const dayMonth = `${String(date.getDate()).padStart(2, "0")}/${String(
+    date.getMonth() + 1,
+  ).padStart(2, "0")}`;
+  return date.getFullYear() === now.getFullYear()
+    ? dayMonth
+    : `${dayMonth}/${date.getFullYear()}`;
+}
+
+/**
  * Formate une date pour l'affichage (français) - jour et mois court
  */
 export function formatDateDayMonthShort(dateStr: string | null): string {

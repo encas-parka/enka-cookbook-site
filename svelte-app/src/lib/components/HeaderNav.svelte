@@ -119,8 +119,14 @@
       };
     }
 
-    // Routes documents: /editdocument/:teamId/:docId
-    if (pathname.includes("/editdocument/") && params.teamId && params.docId) {
+    // Routes documents : lecture/édition /documents/:teamId/:docId(/edit),
+    // plus l'ancienne URL /editdocument/ pendant sa redirection.
+    if (
+      (pathname.includes("/editdocument/") ||
+        pathname.includes("/documents/")) &&
+      params.teamId &&
+      params.docId
+    ) {
       return {
         type: "documentEdit",
         teamId: params.teamId as string,

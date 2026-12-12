@@ -17,7 +17,14 @@
  */
 
 import type { Routes } from "sv-router";
-import { authGuard, eventGuard, homeGuard } from "./guards";
+import {
+  authGuard,
+  eventDocumentEditGuard,
+  eventDocumentReadGuard,
+  eventGuard,
+  homeGuard,
+  legacyDocumentGuard,
+} from "./guards";
 
 /**
  * Toutes les routes de l'application
@@ -115,15 +122,27 @@ export const routes: Routes = {
     "/": () => import("$lib/routes/CreateDocumentPage.svelte"),
   },
 
+  // Ancienne URL conservée : hook de redirection replace vers lecture/édition.
   "/editdocument/:teamId/:docId": {
-    hooks: authGuard,
-    // Wrapper keyé sur (team, doc) : la page suppose un montage par document.
-    "/": () => import("$lib/routes/EditDocumentRoute.svelte"),
+    hooks: legacyDocumentGuard,
+    "/": () => import("$lib/routes/LegacyDocumentRedirect.svelte"),
   },
 
   "/documents/:teamId": {
     hooks: authGuard,
     "/": () => import("$lib/routes/DocumentListPage.svelte"),
+  },
+
+  // Lecture équipe : aucun bail acquis par cette page.
+  "/documents/:teamId/:docId": {
+    hooks: authGuard,
+    "/": () => import("$lib/routes/TeamDocumentRoute.svelte"),
+  },
+
+  // Édition équipe : la route est l'intention explicite d'ouvrir le bail.
+  "/documents/:teamId/:docId/edit": {
+    hooks: authGuard,
+    "/": () => import("$lib/routes/EditDocumentRoute.svelte"),
   },
 
   // ============================================
@@ -147,11 +166,17 @@ export const routes: Routes = {
     "/documents": () => import("$lib/routes/EventDocumentsPage.svelte"),
     "/document/create": () =>
       import("$lib/routes/EventDocumentCreatePage.svelte"),
-    // Wrapper keyé sur (event, doc) : la page suppose un montage par document.
-    "/document/:docId": () =>
-      import("$lib/routes/EventDocumentEditRoute.svelte"),
-    "/document/:docId/edit": () =>
-      import("$lib/routes/EventDocumentEditRoute.svelte"),
+    // Lecture : wrapper keyé sur (event, doc). Le hook normalise l'ancien
+    // `?mode=edit` vers l'édition ; la page elle-même n'acquiert jamais le bail.
+    "/document/:docId": {
+      hooks: eventDocumentReadGuard,
+      "/": () => import("$lib/routes/EventDocumentRoute.svelte"),
+    },
+    // Édition : wrapper keyé sur (event, doc), intention explicite du chemin.
+    "/document/:docId/edit": {
+      hooks: eventDocumentEditGuard,
+      "/": () => import("$lib/routes/EventDocumentEditRoute.svelte"),
+    },
   },
 
   // ============================================

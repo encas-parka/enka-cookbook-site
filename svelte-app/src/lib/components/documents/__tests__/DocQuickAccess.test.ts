@@ -100,7 +100,7 @@ describe("DocQuickAccess", () => {
     expect(target.textContent).not.toContain("Les Marmitons");
     expect(links).toContain(`/documents/${TEST_TEAM_ID}`);
     expect(links).toContain(`/createdocument/${TEST_TEAM_ID}/new`);
-    expect(links).toContain(`/editdocument/${TEST_TEAM_ID}/doc1`);
+    expect(links).toContain(`/documents/${TEST_TEAM_ID}/doc1`);
   });
 
   it("mode global : tous les documents, contexte équipe/événement, sans CTA", () => {
@@ -130,7 +130,7 @@ describe("DocQuickAccess", () => {
     expect(target.textContent).toContain("Doc événement");
     expect(target.textContent).toContain("Les Marmitons");
     expect(target.textContent).toContain("Cantine de printemps");
-    expect(links).toContain(`/editdocument/${TEST_TEAM_ID}/docTeam`);
+    expect(links).toContain(`/documents/${TEST_TEAM_ID}/docTeam`);
     expect(links).toContain(`/event/${TEST_EVENT_ID}/document/docEvent`);
     expect(links).not.toContain(`/documents/${TEST_TEAM_ID}`);
     expect(links).not.toContain(`/createdocument/${TEST_TEAM_ID}/new`);

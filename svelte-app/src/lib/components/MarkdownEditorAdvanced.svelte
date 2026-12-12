@@ -36,6 +36,11 @@
      * texte saisi n'est jamais tronqué (le serveur reste seul juge).
      */
     maxLength?: number;
+    /**
+     * Classes de la surface Tiptap. Par défaut la hauteur historique des pages ;
+     * le tiroir peut passer une surface compacte sans toucher aux pages.
+     */
+    contentClass?: string;
   }
 
   let {
@@ -45,6 +50,7 @@
     error,
     id,
     maxLength,
+    contentClass,
   }: Props = $props();
 
   let element = $state<HTMLElement | null>(null);
@@ -102,6 +108,7 @@
         editorProps: {
           attributes: {
             class:
+              contentClass ??
               "prose prose-sm max-w-none focus:outline-none h-[80dvh] p-4 prose-li:marker:text-base-content/50 overflow-auto",
           },
         },

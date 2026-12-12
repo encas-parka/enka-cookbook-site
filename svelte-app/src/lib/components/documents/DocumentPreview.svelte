@@ -1,0 +1,63 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import SvelteMarkdown from "@humanspeak/svelte-markdown";
+
+  /**
+   * Aperçu d'un document : rangée du titre puis carte markdown. Le libellé de
+   * contexte est fourni par la page (événement ou équipe) ; `meta` porte ce qui
+   * est propre à la page, rendu sous la rangée du titre (badges de tags côté
+   * équipe, rien côté événement).
+   *
+   * `compact` est réservé au tiroir : marges réduites et carte qui occupe la
+   * hauteur disponible. Les pages gardent le rendu historique par défaut.
+   */
+  interface Props {
+    title: string;
+    content: string;
+    contextLabel: string;
+    contextName?: string;
+    meta?: Snippet;
+    compact?: boolean;
+  }
+
+  let {
+    title,
+    content,
+    contextLabel,
+    contextName,
+    meta,
+    compact = false,
+  }: Props = $props();
+
+  const headerClass = $derived(
+    compact
+      ? "mb-2 flex items-center justify-between"
+      : "mb-6 flex items-center justify-between",
+  );
+  const cardClass = $derived(
+    compact
+      ? "prose bg-base-100 max-w-none min-h-0 flex-1 overflow-auto rounded-lg p-2 shadow-lg"
+      : "prose bg-base-100 max-w-none rounded-lg p-6 shadow-lg",
+  );
+</script>
+
+<div class={headerClass}>
+  <div class="flex-1" class:space-y-2={meta !== undefined}>
+    <div
+      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 pt-1"
+    >
+      <h1 class="text-base font-medium">{title}</h1>
+      <p class="text-sm opacity-70">
+        {contextLabel} : <span class="font-medium">{contextName ?? ""}</span>
+      </p>
+    </div>
+    {@render meta?.()}
+  </div>
+</div>
+<div class={cardClass}>
+  {#if content}
+    <SvelteMarkdown source={content} />
+  {:else}
+    <p class="text-sm opacity-70">Aucun contenu</p>
+  {/if}
+</div>

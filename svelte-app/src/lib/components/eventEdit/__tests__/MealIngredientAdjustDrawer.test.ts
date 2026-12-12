@@ -143,11 +143,14 @@ function makeMealRecipe(
   };
 }
 
-function mountDrawer(mealRecipe: EventMealRecipe = makeMealRecipe()) {
+function mountDrawer(
+  mealRecipe: EventMealRecipe = makeMealRecipe(),
+  recipe: RecipeForDisplay = RECIPE,
+) {
   const onSaveAdjustments = vi.fn();
   const onClose = vi.fn();
   const target = mountSvelte(MealIngredientAdjustDrawer, {
-    recipe: RECIPE,
+    recipe,
     meal: MEAL,
     mealRecipe,
     onSaveAdjustments,
@@ -320,6 +323,24 @@ describe("MealIngredientAdjustDrawer — gestes", () => {
     expect(onSaveAdjustments).toHaveBeenCalledWith([
       { ...seed, note: "sans lactose" },
     ]);
+  });
+});
+
+describe("MealIngredientAdjustDrawer — ouverture", () => {
+  it("deux lignes portant la même ref : ouverture sans erreur, les deux lignes rendues", () => {
+    // Régression each_key_duplicate : la clé de liste était la ref seule,
+    // alors qu'une recette peut porter deux lignes de même ref.
+    const recipe: RecipeForDisplay = {
+      ...RECIPE,
+      ingredients: [
+        ing({ ref: "sucre", name: "Sucre", normalizedQuantity: 100 }),
+        ing({ ref: "sucre", name: "Sucre", normalizedQuantity: 200 }),
+      ],
+    };
+
+    const { target } = mountDrawer(makeMealRecipe(), recipe);
+
+    expect(target.querySelectorAll('[data-line-ref="sucre"]')).toHaveLength(2);
   });
 });
 

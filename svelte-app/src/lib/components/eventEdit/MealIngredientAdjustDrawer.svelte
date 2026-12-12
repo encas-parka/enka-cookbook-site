@@ -276,7 +276,10 @@
     </div>
   {:else}
     <div class="space-y-3">
-      {#each recipe.ingredients as line, i (line.ref || `ligne-${i}`)}
+      <!-- Clé composite ref+index : une même ref peut porter plusieurs
+           lignes (le domaine pur les ajuste toutes ensemble) — la ref
+           seule violerait l'unicité des clés Svelte. -->
+      {#each recipe.ingredients as line, i (`${line.ref || "ligne"}#${i}`)}
         {@const key = keyOf(line.ref)}
         {@const adjustment = key ? adjustmentFor(line) : undefined}
 

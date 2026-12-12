@@ -1,7 +1,7 @@
 ---
 title: Wraps végés pois chiche légumes
-date: '2026-12-12T14:44:12.161Z'
-draft: false
+date: '2026-12-12T14:45:04.554Z'
+draft: true
 typeR: plat
 categories:
   - Snacking
@@ -10,7 +10,7 @@ regime:
   - sans-lactose
 plate: 100
 quantite_desc: 1 wrap par personnes
-check: true
+check: false
 cuisson: true
 serveHot: false
 description: null
@@ -256,7 +256,7 @@ permissionWrite:
   - 68975cbc002469058f8b
 auteur: ghald
 createdAt: '2026-12-12T14:42:25.254+00:00'
-updatedAt: '2026-12-12T14:44:11.894+00:00'
+updatedAt: '2026-12-12T14:45:03.756+00:00'
 createdBy: 68975cbc002469058f8b
 teams: []
 status: public

@@ -22,7 +22,7 @@
   } from "$lib/recipes/recipe-variant-group";
   import {
     ArrowRightLeft,
-    BookOpen,
+    ArrowUpRightSquare,
     Calendar,
     Clock,
     GitBranch,
@@ -364,12 +364,12 @@
           >
             <p class="flex items-center gap-1.5 font-semibold">
               <ArrowRightLeft class="size-4 shrink-0" aria-hidden="true" />
-              Aux courses
+              courses
             </p>
-            <ul class="mt-1 space-y-0.5">
+            <ul class="space-y-0.5">
               {#each mergedNotes as note (note.ref)}
                 <li>
-                  {note.sourceName} : remplacé aux courses par {note.targetName}.
+                  {note.sourceName} : remplacé par {note.targetName}.
                 </li>
               {/each}
             </ul>
@@ -395,10 +395,10 @@
   >
     {#if recipe.auteur}
       <span class="text-base-content/70" data-role="recipe-author">
-        de <span
+        <span
           class={recipe.auteur === globalState.userName
             ? "text-accent font-semibold"
-            : "text-base-content/80"}>{recipe.auteur}</span
+            : "text-base-content/80 font-light"}>{recipe.auteur}</span
         >
       </span>
     {/if}
@@ -429,32 +429,13 @@
     {/if}
 
     <div class="ms-auto flex flex-wrap items-center gap-1">
-      {#if canAdjust && onAdjustRequest && meal && mealRecipe}
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm gap-1"
-          data-role="adjust-button"
-          data-adjust-count={activeAdjustmentCount}
-          onclick={() => onAdjustRequest?.(recipe, meal, mealRecipe)}
-          aria-label="Ajuster les ingrédients"
-        >
-          <SlidersHorizontal class="size-4 shrink-0" aria-hidden="true" />
-          <span class="hidden sm:inline">Ajuster les ingrédients</span>
-          {#if activeAdjustmentCount > 0}
-            <span class="badge badge-primary badge-sm" data-count="adjustments">
-              {activeAdjustmentCount}
-            </span>
-          {/if}
-        </button>
-      {/if}
-
       <a
         class="btn btn-ghost btn-sm btn-square"
         href={recipeHrefValue}
         aria-label={`Ouvrir la fiche de ${displayName}`}
         title="Ouvrir la fiche"
       >
-        <BookOpen class="size-4" aria-hidden="true" />
+        <ArrowUpRightSquare class="size-4" aria-hidden="true" />
       </a>
 
       {#if canEdit}
@@ -474,6 +455,25 @@
         >
           <GitBranch class="size-4" aria-hidden="true" />
           <span class="hidden sm:inline">Créer une version</span>
+        </button>
+      {/if}
+
+      {#if canAdjust && onAdjustRequest && meal && mealRecipe}
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm gap-1"
+          data-role="adjust-button"
+          data-adjust-count={activeAdjustmentCount}
+          onclick={() => onAdjustRequest?.(recipe, meal, mealRecipe)}
+          aria-label="Ajuster les ingrédients"
+        >
+          <SlidersHorizontal class="size-4 shrink-0" aria-hidden="true" />
+          <span class="hidden sm:inline">Ajuster les ingrédients</span>
+          {#if activeAdjustmentCount > 0}
+            <span class="badge badge-primary badge-sm" data-count="adjustments">
+              {activeAdjustmentCount}
+            </span>
+          {/if}
         </button>
       {/if}
     </div>

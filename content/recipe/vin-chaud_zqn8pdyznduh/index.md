@@ -1,6 +1,6 @@
 ---
 title: Vin chaud
-date: '2026-12-12T15:13:21.955Z'
+date: '2026-12-12T15:55:09.187Z'
 draft: true
 typeR: autre
 categories:
@@ -19,8 +19,7 @@ region: null
 saison:
   - hiver
 id: vin-chaud_zqn8pdyznduh
-materiel:
-  - Marmitte
+materiel: []
 ingredients:
   - uuid: ruvnjp
     name: Vin Rouge
@@ -44,9 +43,9 @@ ingredients:
     type: sucres
   - uuid: b77daa7e0067
     name: Bâtonnet de canelle
-    originalQuantity: 2
+    originalQuantity: 1
     originalUnit: unité
-    normalizedQuantity: 2
+    normalizedQuantity: 1
     normalizedUnit: unité
     comment: ''
     allergens: []
@@ -111,11 +110,11 @@ astuces:
 preparation24h: null
 permissionWrite:
   - 68975cbc002469058f8b
-auteur: null
+auteur: ghald
 createdAt: '2026-12-12T15:13:21.611+00:00'
-updatedAt: '2026-12-12T15:13:21.611+00:00'
+updatedAt: '2026-12-12T15:55:04.568+00:00'
 createdBy: 68975cbc002469058f8b
-teams: null
+teams: []
 status: public
 rootRecipeId: null
 versionLabel: null

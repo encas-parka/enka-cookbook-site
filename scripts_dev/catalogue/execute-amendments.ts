@@ -1,7 +1,8 @@
 /**
  * catalogue/execute-amendments.ts — Exécuteur idempotent des opérations
  * catalogue de la procédure de maintenance (classe merge/fix/add/repoint/
- * rename/rule/recipe-line de scripts_dev/nutrition/catalogue-amendments.json).
+ * rename/rule/recipe-line/recipe-lines/delete de scripts_dev/nutrition/
+ * catalogue-amendments.json).
  *
  * Usage :
  *   bun run scripts_dev/catalogue/execute-amendments.ts                     # dry-run, ops accepted
@@ -169,8 +170,37 @@ interface OpRecipeLine extends BaseOp {
   match: RecipeLineMatch;
   set: RecipeLineSet;
 }
+/** Ligne créée par un split : la ref et les quantités portent le contrat,
+ *  name/type/pF/pS/allergens sont recopiés du catalogue au moment du plan. */
+interface ReplacementLine {
+  ref: string;
+  originalQuantity: number;
+  normalizedQuantity: number;
+  originalUnit: string;
+  normalizedUnit: string;
+  comment?: string;
+}
+interface OpRecipeLines extends BaseOp {
+  op: "recipe-lines";
+  recipe: string;
+  match: RecipeLineMatch;
+  replaceWith: ReplacementLine[];
+}
+/** Retrait sec : aucune canonique n'absorbe l'entrée (contrairement à merge). */
+interface OpDelete extends BaseOp {
+  op: "delete";
+  ref: string;
+}
 type Op =
-  OpFix | OpAdd | OpMerge | OpRepoint | OpRename | OpRule | OpRecipeLine;
+  | OpFix
+  | OpAdd
+  | OpMerge
+  | OpRepoint
+  | OpRename
+  | OpRule
+  | OpRecipeLine
+  | OpRecipeLines
+  | OpDelete;
 
 interface IngredientRec {
   id: string;
@@ -381,6 +411,23 @@ function stableStringify(value: unknown): string {
         `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`,
     )
     .join(",")}}`;
+}
+
+/** Prédicat partagé par `recipe-line` et `recipe-lines` : name/comment sont
+ *  comparés après trim, les autres champs par sérialisation stable. */
+function matchesRecipeLine(
+  line: Record<string, unknown>,
+  match: Record<string, unknown>,
+): boolean {
+  return Object.entries(match).every(([key, want]) => {
+    if (key === "name" || key === "comment") {
+      const lv =
+        typeof line[key] === "string" ? (line[key] as string).trim() : "";
+      const wv = typeof want === "string" ? want.trim() : want;
+      return lv === wv;
+    }
+    return stableStringify(line[key]) === stableStringify(want);
+  });
 }
 
 /** Types acceptés par le select `ingredients.type` (migration snapshot). */
@@ -1017,25 +1064,8 @@ async function main() {
         perOpReport.push({ op, summary: ["🛑 match/set vide"] });
         continue;
       }
-      const fieldEq = (
-        line: Record<string, unknown>,
-        key: string,
-        want: unknown,
-      ): boolean => {
-        if (key === "name" || key === "comment") {
-          const lv =
-            typeof line[key] === "string" ? (line[key] as string).trim() : "";
-          const wv = typeof want === "string" ? want.trim() : want;
-          return lv === wv;
-        }
-        return stableStringify(line[key]) === stableStringify(want);
-      };
-      const pred = (
-        line: Record<string, unknown>,
-        obj: Record<string, unknown>,
-      ) => Object.entries(obj).every(([k, v]) => fieldEq(line, k, v));
       const matches = rec.items.filter((l) =>
-        pred(l, op.match as Record<string, unknown>),
+        matchesRecipeLine(l, op.match as Record<string, unknown>),
       );
       if (matches.length === 0) {
         // Idempotence : la ligne porte-t-elle déjà l'état cible (match + set) ?
@@ -1043,7 +1073,9 @@ async function main() {
           ...(op.match as Record<string, unknown>),
           ...(op.set as Record<string, unknown>),
         };
-        const already = rec.items.filter((l) => pred(l, target));
+        const already = rec.items.filter((l) =>
+          matchesRecipeLine(l, target as Record<string, unknown>),
+        );
         if (already.length === 1) {
           summary.push("déjà appliqué — aucune écriture");
         } else {
@@ -1119,6 +1151,179 @@ async function main() {
       summary.push(
         `ligne modifiée (${touched} champ(s)) → ${JSON.stringify(op.set)}`,
       );
+      perOpReport.push({ op, summary });
+      continue;
+    }
+
+    if (op.op === "recipe-lines") {
+      const rec = recipes.find((r) => r.id === op.recipe);
+      if (!rec) {
+        warnings.push(
+          `op ${op.id} : recette ${op.recipe} introuvable — ignorée`,
+        );
+        perOpReport.push({ op, summary: ["⚠️ recette introuvable"] });
+        continue;
+      }
+      if (
+        !Object.keys(op.match ?? {}).length ||
+        !Array.isArray(op.replaceWith) ||
+        op.replaceWith.length === 0
+      ) {
+        fatals.push(
+          `op ${op.id} : recipe-lines exige match et replaceWith non vides`,
+        );
+        perOpReport.push({ op, summary: ["🛑 match/replaceWith vide"] });
+        continue;
+      }
+      const matches = rec.items.filter((l) =>
+        matchesRecipeLine(l, op.match as Record<string, unknown>),
+      );
+      const present = new Set(
+        rec.items.map((l) => (typeof l.ref === "string" ? l.ref : "")),
+      );
+      if (matches.length === 0) {
+        // Idempotence : toutes les refs cibles sont déjà dans la recette ?
+        const already = op.replaceWith.every((l) => present.has(l.ref));
+        if (already) summary.push("déjà appliqué — aucune écriture");
+        else
+          warnings.push(
+            `op ${op.id} : aucune ligne ne correspond dans ${rec.title} — ignorée`,
+          );
+        perOpReport.push({ op, summary });
+        continue;
+      }
+      if (matches.length > 1) {
+        fatals.push(
+          `op ${op.id} : ${matches.length} lignes correspondent dans ${rec.title} — prédicat non unique`,
+        );
+        perOpReport.push({
+          op,
+          summary: [`🛑 ${matches.length} lignes correspondent`],
+        });
+        continue;
+      }
+
+      const newLines: Record<string, unknown>[] = [];
+      let invalid = false;
+      for (const spec of op.replaceWith) {
+        const target = byRef.get(spec.ref);
+        if (!target) {
+          fatals.push(
+            `op ${op.id} : cible ${spec.ref} introuvable au catalogue`,
+          );
+          invalid = true;
+          continue;
+        }
+        if (present.has(spec.ref)) {
+          fatals.push(
+            `op ${op.id} : ${spec.ref} déjà présente dans ${rec.title} — doublon refusé`,
+          );
+          invalid = true;
+          continue;
+        }
+        newLines.push({
+          ref: target.ref,
+          name: target.name,
+          originalQuantity: spec.originalQuantity,
+          originalUnit: spec.originalUnit,
+          normalizedQuantity: spec.normalizedQuantity,
+          normalizedUnit: spec.normalizedUnit,
+          comment: spec.comment ?? "",
+          allergens: target.allergens ?? [],
+          type: target.type,
+          pF: target.pF,
+          pS: target.pS,
+        });
+      }
+      if (invalid) {
+        perOpReport.push({ op, summary });
+        continue;
+      }
+
+      const index = rec.items.indexOf(matches[0]);
+      const before = JSON.parse(
+        JSON.stringify(
+          Array.isArray(rec.raw)
+            ? rec.items
+            : { ...(rec.raw as object), items: rec.items },
+        ),
+      );
+      rec.items.splice(index, 1, ...newLines);
+      const value = Array.isArray(rec.raw)
+        ? rec.items
+        : { ...(rec.raw as object), items: rec.items };
+      plan.push({
+        kind: "recipe-update",
+        opId: op.id,
+        collection: "recipes",
+        id: rec.id,
+        label: rec.title,
+        patch: { ingredients: value },
+        detail: `${rec.title} : ligne ${String(op.match.ref ?? "")} → [${op.replaceWith
+          .map((l) => l.ref)
+          .join(", ")}]`,
+        before,
+      });
+      summary.push(
+        `ligne remplacée par ${newLines.length} ligne(s) → [${op.replaceWith
+          .map((l) => l.ref)
+          .join(", ")}]`,
+      );
+      perOpReport.push({ op, summary });
+      continue;
+    }
+
+    if (op.op === "delete") {
+      const target = byRef.get(op.ref);
+      if (!target) {
+        summary.push("déjà supprimé — aucune écriture");
+        perOpReport.push({ op, summary });
+        continue;
+      }
+      // Une suppression sèche ne doit pas casser un usage vivant :
+      // nutrition/prix et products d'events en cours resteraient orphelins.
+      // Convention identique à handleProducts : les events passés ne sont pas
+      // touchés, leur productName garde le sens de l'achat (décision mainteneur).
+      const linkedData =
+        nutrition.some((n) => n.ref === op.ref) ||
+        prices.some((p) => p.ref === op.ref) ||
+        products.some(
+          (p) =>
+            p.ingredientRef === op.ref &&
+            !p.deleted &&
+            ongoingEventIds.has(p.eventId),
+        );
+      if (linkedData) {
+        fatals.push(
+          `op ${op.id} : ${op.ref} porte nutrition/prix/product en event en cours — suppression sèche refusée (utiliser merge)`,
+        );
+        summary.push("🛑 données liées — suppression refusée");
+        perOpReport.push({ op, summary });
+        continue;
+      }
+      const pastLinked = products.filter(
+        (p) =>
+          p.ingredientRef === op.ref &&
+          !p.deleted &&
+          !ongoingEventIds.has(p.eventId),
+      ).length;
+      if (pastLinked > 0) {
+        warnings.push(
+          `op ${op.id} : ${pastLinked} product(s) ${op.ref} en event(s) passé(s) — non touchés, ingredientRef devient orphelin (productName conservé)`,
+        );
+        summary.push(`${pastLinked} product(s) passé(s) laissé(s) en place`);
+      }
+      plan.push({
+        kind: "ingredient-delete",
+        opId: op.id,
+        collection: "ingredients",
+        id: target.id,
+        ref: op.ref,
+        delete: true,
+        detail: `suppression sèche ${op.ref} « ${target.name} » → tombstone`,
+        before: { ...target },
+      });
+      summary.push(`suppression ${op.ref} « ${target.name} » → tombstone`);
       perOpReport.push({ op, summary });
       continue;
     }
@@ -1395,6 +1600,23 @@ async function main() {
           subtitle: `recette \`${op.recipe}\` — ${inlineJson(op.match)} → ${inlineJson(op.set)}`,
         };
       }
+      case "recipe-lines": {
+        const match = reportRef(op.match.ref);
+        return {
+          ...base,
+          sources: match ? [match] : [],
+          target: null,
+          subtitle: `recette \`${op.recipe}\` — ${inlineJson(op.match)} → [${op.replaceWith
+            .map((l) => l.ref)
+            .join(", ")}]`,
+        };
+      }
+      case "delete":
+        return {
+          ...base,
+          sources: [],
+          target: reportRef(op.ref),
+        };
       case "rule":
         return {
           ...base,

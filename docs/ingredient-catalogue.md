@@ -88,9 +88,14 @@ commerciale** du produit, pas la recette.
 | `(conserve, égoutté)` | false | false | conserve dont les quantités sont un **poids net égoutté** |
 | `(cuite)` | selon produit | false | produit **réellement cuit** vendu comme tel (forme, pas conservation) |
 | `(au sirop, égoutté)` | false | false | fruit au sirop, quantités exprimées en **poids net égoutté** |
+| `(sec)` / `(seche)` | false | false | produit séché, **accordé avec la base** — « Persil (sec) », « Menthe (seche) » |
+| `(poudre)` | false | false | produit réduit en poudre, distinct du frais et de la graine — « Gingembre (poudre) » |
 
 Règles de forme :
 
+- **Accord du qualificatif** : `(sec)` s'écrit au genre de la base —
+  « Persil (sec) », « Menthe (seche) ». `(poudre)` s'accorde aussi si la base
+  est féminine (« Coriandre (poudre) »).
 - **Invariante** : `(surgelé)` et `(conserve)` s'écrivent au **masculin
   singulier**, sans accord avec la base — « Épinards (surgelé) », pas
   « (surgelés) ». Ça normalise la recherche.
@@ -120,6 +125,36 @@ Règles de forme :
 - **Base nue** : hors ces cas, le socle reste nu ; les requalifications non
   tranchées sont suivies en `data-findings` (voir son `README.md`).
 
+### Socle nu et qualification
+
+Le socle nu est la forme par défaut, et il porte un sens : il dit que la
+distinction entre formes ne change pas l'achat. « Poivre » désigne le poivre
+courant, celui qu'on prend quand la recette ne précise rien ; ce n'est pas une
+forme de plus à côté de « Poivre noir moulu », c'est la forme par défaut nommée
+par sa base. Une recette qui écrit « poivre » exprime que le détail lui est
+indifférent, et la liste de courses n'impose alors rien de plus.
+
+On qualifie quand la distinction change ce qu'on achète, en quelle quantité, ou
+comment on le conserve :
+
+- l'état de conservation d'abord — `(frais)`, `(sec)`, `(conserve)`,
+  `(surgelé)` : l'indétermination y est coûteuse, on n'achète pas la même
+  chose, les quantités ne se convertissent pas et la conservation diffère ;
+- les préparations et formes déjà arbitrées — `(cuite)`, `(au sirop, égoutté)`,
+  et le lot 2 `(graine)`, `(moulue)`, `(entier)`, `(concassé)`, `(pelé)`.
+
+On ne qualifie pas une distinction qui ne change pas l'achat : couleur ou
+variété d'une épice, origine, détail commercial. Le socle reste nu ; une entrée
+spécifique peut exister pour les recettes qui l'exigent explicitement.
+
+Un doublon, c'est deux entrées qui désignent le même produit dans la même
+forme. Le socle nu n'ajoute pas une forme : il nomme la forme par défaut.
+
+Une entrée spécifique n'a pas besoin d'être utilisée aujourd'hui pour exister :
+le générique et les variantes sont légitimes ensemble, et l'absence d'usage
+actuel n'est pas un motif de suppression. Une variante sans recette sert les
+recettes qui viendront.
+
 ## Classer une ligne de recette (légumineuses)
 
 Pour décider si une ligne de recette d'une légumineuse vise le socle **sec**
@@ -137,6 +172,19 @@ conservée) après le repoint vers la variante. Les consignes de **préparation*
 restent (« trempes 24h », « poids sec », « cuite al dente », « 300 gr de riz
 cuit par personne », « Le poids triple avec la réhydratation »).
 
+## Preuves recevables
+
+L'identité des valeurs nutritionnelles et des prix ne prouve pas l'identité
+d'un produit. Ces données sont elles-mêmes le fruit d'arbitrages de curation —
+quelle ligne CIQUAL, quels relevés retenus — et s'en servir pour conclure
+revient à valider une décision antérieure par elle-même. Elles indiquent où
+regarder, elles ne tranchent pas.
+
+Les preuves recevables sont l'identité du produit commercial, la prose et la
+préparation des recettes, le jugement documenté du mainteneur et une contrainte
+d'allergène. La ressemblance des libellés sert à trouver des candidats, pas à
+les clore.
+
 ## Où vivent les corrections
 
 - **Correction factuelle** (nom, `t`, `pF`, `pS`, allergènes) → une opération
@@ -144,6 +192,14 @@ cuit par personne », « Le poids triple avec la réhydratation »).
   `scripts_dev/nutrition/catalogue-amendments.json`, avec sa `reason` et son
   `evidence`. Le `propagate: true` répercute les champs dérivés sur les lignes
   de recette.
+- **Ligne composite répartie** (1 ligne → plusieurs refs, quantités `au goût`)
+  → `recipe-lines` ; **retrait d'une entrée sans canonique** → `delete`. Même
+  fichier, mêmes `reason`/`evidence` que les corrections factuelles. La
+  suppression sèche est refusée si nutrition, prix ou product d'un event en
+  cours restent liés : une fusion transfère alors les données avant de retirer
+  l'entrée. Les products d'events passés sont laissés en place, comme pour
+  `handleProducts` : leur `ingredientRef` devient orphelin mais `productName`
+  garde le sens de l'achat.
 - **Décision différée** (faut-il requalifier le socle quand une variante
   existe ?) → une entrée dans `.scratch/tracker/data-findings/` (voir son
   `README.md`).

@@ -73,6 +73,8 @@ export const GROUP_ORDER = [
   "rule",
   "repoint",
   "recipe-line",
+  "recipe-lines",
+  "delete",
   "add",
 ] as const;
 
@@ -83,6 +85,8 @@ export const GROUP_TITLES: Record<string, string> = {
   rule: "Règles en masse",
   repoint: "Repoints de lignes de recette",
   "recipe-line": "Lignes de recette corrigées",
+  "recipe-lines": "Lignes de recette remplacées",
+  delete: "Suppressions sèches",
   add: "Créations",
 };
 

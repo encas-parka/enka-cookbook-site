@@ -1,7 +1,7 @@
 {
   "generatedAt": "2026-11-24",
   "basedOn": "static/data/ingredients.json, 845 refs",
-  "note": "Opérations catalogue de la procédure de maintenance (scripts_dev/catalogue/execute-amendments.ts). Classes : fix (pose n/t/pF/pS/a sur une ref ; 'propagate' optionnel pour répercuter le nom dans les lignes de recettes, défaut false), add (crée une entrée), merge (la canonique absorbe des refs ; set optionnel ; répercute ref+nom+dérivés dans les recettes, transfère nutrition/prix, repointe products des events en cours/à venir), repoint (réaffecte une ref orpheline utilisée), rule (règle bulk : normalize-spaces, refresh-derived). Seules les 'accepted' sont appliquées par l'exécuteur idempotent : dry-run d'abord, garde anti-collision de noms normalisés, journal d'annulation. 'proposed' attend une décision du mainteneur. Une opération 'add' sans ref reçoit sa ref à l'acceptation. Une op qui produirait un doublon de nom normalisé est refusée à l'application.",
+  "note": "Opérations catalogue de la procédure de maintenance (scripts_dev/catalogue/execute-amendments.ts). Classes : fix (pose n/t/pF/pS/a sur une ref ; 'propagate' optionnel pour répercuter le nom dans les lignes de recettes, défaut false), add (crée une entrée), merge (la canonique absorbe des refs ; set optionnel ; répercute ref+nom+dérivés dans les recettes, transfère nutrition/prix, repointe products des events en cours/à venir), repoint (réaffecte une ref orpheline utilisée), rule (règle bulk : normalize-spaces, refresh-derived), rename (renomme l'entrée en place ; propagate optionnel), recipe-line (modifie une ligne existante : match + set, sans champs de quantité), recipe-lines (remplace une ligne par plusieurs : match + replaceWith ; quantités portées par l'op, champs dérivés recopiés du catalogue), delete (suppression sèche sans canonique ; refusée si nutrition/prix/product liés). Seules les 'accepted' sont appliquées par l'exécuteur idempotent : dry-run d'abord, garde anti-collision de noms normalisés, journal d'annulation. 'proposed' attend une décision du mainteneur. Une opération 'add' sans ref reçoit sa ref à l'acceptation. Une op qui produirait un doublon de nom normalisé est refusée à l'application.",
   "operations": [
     {
       "id": "cat-0001",
@@ -36,7 +36,10 @@
       "status": "accepted",
       "op": "fix",
       "ref": "kndzid",
-      "set": { "t": "sec", "pF": false },
+      "set": {
+        "t": "sec",
+        "pF": false
+      },
       "reason": "Pruneau = fruit sec, pas légume frais.",
       "evidence": "CIQUAL 13042 (Pruneau) ; type catalogue erroné",
       "foundIn": "lot 2"
@@ -46,7 +49,10 @@
       "status": "accepted",
       "op": "fix",
       "ref": "qqc6u0",
-      "set": { "t": "sec", "pF": false },
+      "set": {
+        "t": "sec",
+        "pF": false
+      },
       "reason": "Pistaches vendues sèches ; l'autre entrée pistache q7adw3 est déjà 'sec'.",
       "evidence": "CIQUAL 15044 ; cohérence q7adw3",
       "foundIn": "lot 3"
@@ -56,18 +62,22 @@
       "status": "accepted",
       "op": "fix",
       "ref": "d73rvh",
-      "set": { "pF": false },
+      "set": {
+        "pF": false
+      },
       "reason": "Morue salée-séchée, dessalée 24-36 h ; produit non frais.",
       "evidence": "CIQUAL 26098 ; commentaire de la recette morue-a-la-gomes-de-sa",
       "foundIn": "lot 3"
     },
     {
       "id": "cat-0006",
-      "status": "accepted",
+      "status": "superseded",
       "op": "fix",
       "ref": "smh61n",
-      "set": { "n": "Piment oiseau frais" },
-      "reason": "Espace final dans le libellé.",
+      "set": {
+        "n": "Piment oiseau frais"
+      },
+      "reason": "Espace final dans le libellé. SUPERSEDED par cat-0234 (décision mainteneur 12-12-2026) : le libellé devient « Piment oiseau (frais) » selon la grammaire des libellés. Sans ce statut, le rejeu complet oscille entre les deux formes (cat-0006 réécrit le nom sans parenthèses, cat-0234 le réécrit avec) et ne converge jamais à 0 écriture ; le rejeu depuis l'état brut converge toujours puisque cat-0234 pose le nom final.",
       "evidence": "déduction",
       "foundIn": "lot 3"
     },
@@ -76,7 +86,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "0tlmi4",
-      "set": { "n": "Écorce d'orange séchée" },
+      "set": {
+        "n": "Écorce d'orange séchée"
+      },
       "reason": "Espace final dans le libellé.",
       "evidence": "déduction",
       "foundIn": "lot 2"
@@ -86,7 +98,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "cxldjv",
-      "set": { "a": ["Mollusque"] },
+      "set": {
+        "a": ["Mollusque"]
+      },
       "reason": "Le calmar est un mollusque, pas un crustacé ; cohérence avec les autres mollusques du catalogue.",
       "evidence": "CIQUAL 10001 ; refs 91je3t et ppk4ed",
       "foundIn": "lot 4"
@@ -96,7 +110,9 @@
       "status": "superseded",
       "op": "fix",
       "ref": "k6zm70",
-      "set": { "n": "Crème fleurette" },
+      "set": {
+        "n": "Crème fleurette"
+      },
       "reason": "« Florette » est une graphie erronée de « fleurette » (crème liquide). SUPERSEDED par cat-0107 : le renommage seul créait le doublon parfait avec 82f9hx « creme fleurette » — la fusion D18 prend le relais.",
       "evidence": "CIQUAL 19417 ; recettes flan-de-courgettes et nougas-glace",
       "foundIn": "lot 2"
@@ -106,7 +122,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "9yf54l",
-      "set": { "t": "sec" },
+      "set": {
+        "t": "sec"
+      },
       "reason": "Raisin sec = fruit sec ; le type 'legumes' est erroné.",
       "evidence": "CIQUAL 13046 ; type catalogue erroné",
       "foundIn": "lot 4 (vigilance)"
@@ -116,7 +134,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "ad1kwx",
-      "set": { "t": "sec" },
+      "set": {
+        "t": "sec"
+      },
       "reason": "Banane séchée = fruit sec ; le type 'legumes' est erroné.",
       "evidence": "déduction ; pF déjà false",
       "foundIn": "lot 4 (vigilance)"
@@ -127,7 +147,9 @@
       "op": "merge",
       "canonical": "vwdomu",
       "absorbed": ["owsv5m"],
-      "set": { "n": "Échalote" },
+      "set": {
+        "n": "Échalote"
+      },
       "reason": "Même nom normalisé, casse différente (D02) ; la canonique est la plus utilisée (16 vs 6) ; le nom est corrigé avec l'accent.",
       "evidence": "audit catalogue 25-11 (cluster D02) ; pilote D02 joué sur papier (pilote-D02-echalote.md) ; nutrition/prix identiques vérifiés en base dev",
       "foundIn": "audit auto"
@@ -158,7 +180,9 @@
       "op": "merge",
       "canonical": "tgj6gy",
       "absorbed": ["i62a51"],
-      "set": { "pF": true },
+      "set": {
+        "pF": true
+      },
       "reason": "Double espace et type erroné (epices) sur l'absorbée (D04) ; canonique legumes, cohérente avec « Ail » u2m28w ; pF true pour aligner sur Ail (produit frais, décision mainteneur).",
       "evidence": "audit 25-11 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
       "foundIn": "audit auto + handoff"
@@ -189,7 +213,9 @@
       "op": "merge",
       "canonical": "h1levi",
       "absorbed": ["h6bpv4"],
-      "set": { "n": "Pâte feuilletée" },
+      "set": {
+        "n": "Pâte feuilletée"
+      },
       "reason": "Accent manquant sur la canonique elle-même (D07) ; l'absorbée sans allergène disparaît, la canonique porte Gluten ; propagation uniformise l'affichage.",
       "evidence": "audit 25-11 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
       "foundIn": "audit auto + curation"
@@ -200,7 +226,11 @@
       "op": "merge",
       "canonical": "k6zm70",
       "absorbed": ["82f9hx"],
-      "set": { "n": "Crème fleurette", "t": "frais", "pF": true },
+      "set": {
+        "n": "Crème fleurette",
+        "t": "frais",
+        "pF": true
+      },
       "reason": "Coquille florette corrigée (D18) ; type frais et pF true : crème fraîche liquide du rayon frais (la distinction lof·pF0 reste pour les UHT en brique, convention actée) ; remplace cat-0009.",
       "evidence": "audit 25-11 ; CIQUAL 19417 ; lot 1 session des canoniques (arbitrage mainteneur 26-11)",
       "foundIn": "audit auto + curation prix"
@@ -231,7 +261,9 @@
       "op": "merge",
       "canonical": "rmgr7l",
       "absorbed": ["abl0tz"],
-      "set": { "t": "sec" },
+      "set": {
+        "t": "sec"
+      },
       "reason": "Flexion pluriel + type divergent (D10) ; canonique = la plus utilisée (12 vs 10) ; le type sucres est l'erreur — la poudre d'amande est un sec, comme l'Amande ; nom pluriel conservé ; allergène singulier.",
       "evidence": "audit 25-11 ; lot 2 session des canoniques (arbitrage mainteneur 26-11)",
       "foundIn": "audit auto + curation"
@@ -262,7 +294,10 @@
       "op": "merge",
       "canonical": "n3rggt",
       "absorbed": ["turz3b"],
-      "set": { "n": "Crème fouettée", "pF": true },
+      "set": {
+        "n": "Crème fouettée",
+        "pF": true
+      },
       "nutritionPolicy": "keep-canonical",
       "reason": "Accentuation + casse (D17) ; canonique = la plus utilisée ; pF true aligné sur « Crème Chantilly » lk4tk0 (rayon frais) ; nutrition divergente tranchée par le mainteneur : valeurs de la canonique conservées (CIQUAL 285 kcal), ligne de l'absorbée supprimée (0 usage).",
       "evidence": "audit 25-11 ; lot 2 session des canoniques (arbitrage mainteneur 26-11)",
@@ -295,7 +330,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "km927d",
-      "set": { "a": ["Lin"] },
+      "set": {
+        "a": ["Lin"]
+      },
       "propagate": true,
       "reason": "Le lin est un allergène documenté (ANSES, non obligatoire en France) ; chaîne spécifique « Lin » plutôt qu'un panier « Autres » — le vocabulaire est libre et l'affichage brut. Le faux « Fruit à coque » de la poudre (cat-0118) disparaît au même titre.",
       "evidence": "décision mainteneur 26-11 ; lot 2 session des canoniques",
@@ -306,7 +343,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "ypd41e",
-      "set": { "a": ["Lin"] },
+      "set": {
+        "a": ["Lin"]
+      },
       "propagate": true,
       "reason": "Huile de lin pressée à froid : allergène « Lin » posé par cohérence avec les graines (décision mainteneur ; les huiles raffinées du catalogue ne portent pas d'allergène).",
       "evidence": "décision mainteneur 26-11 ; lot 2 session des canoniques",
@@ -317,7 +356,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "sq90lv",
-      "set": { "a": ["Lin"] },
+      "set": {
+        "a": ["Lin"]
+      },
       "propagate": true,
       "reason": "Le lin n'est pas un fruit à coque : le faux allergène est remplacé par la chaîne spécifique « Lin » (décision mainteneur).",
       "evidence": "décision mainteneur 26-11 ; lot 2 session des canoniques",
@@ -335,11 +376,11 @@
     },
     {
       "id": "cat-0120",
-      "status": "accepted",
+      "status": "superseded",
       "op": "merge",
       "canonical": "u9z2he",
       "absorbed": ["6kg18g"],
-      "reason": "Flexion (D15) ; canonique = la majoritaire (74 vs 9) ; son type « sucres » est le bon (le « sec » de l'absorbée est aberrant pour du sucre en poudre).",
+      "reason": "Flexion (D15) ; canonique = la majoritaire (74 vs 9) ; son type « sucres » est le bon (le « sec » de l'absorbée est aberrant pour du sucre en poudre). SUPERSEDED par cat-0221 : décision mainteneur 12-12-2026 inverse — la canonique du sucre blanc est lny16c, u9z2he « Sucre en poudre » est absorbée. Sans ce statut, la garde anti-récidive de l'exécuteur protégerait u9z2he (canonique d'une op sélectionnée) et refuserait sa suppression par cat-0221 ; cat-0221 absorbe aussi 6kg18g pour que le rejeu complet depuis l'état brut converge.",
       "evidence": "audit 25-11 ; mesures PB 26-11 (nutrition identique, prix portés par la canonique)",
       "foundIn": "audit auto + curation"
     },
@@ -349,7 +390,9 @@
       "op": "merge",
       "canonical": "1akmaa",
       "absorbed": ["ljin96"],
-      "set": { "a": ["Vérifier emballage"] },
+      "set": {
+        "a": ["Vérifier emballage"]
+      },
       "reason": "Variante orthographique + double espace sur l'absorbée (D16) ; usages égaux (2 vs 2) ; l'allergène Moutarde de l'absorbée est remplacé par « Vérifier emballage » (arbitrage mainteneur : mélange d'épices, composition variable).",
       "evidence": "audit 25-11 ; décision mainteneur 26-11 ; mesures PB 26-11",
       "foundIn": "audit auto + curation"
@@ -370,7 +413,9 @@
       "op": "merge",
       "canonical": "9ip91h",
       "absorbed": ["up1ydm"],
-      "set": { "n": "Feuille à samoussa" },
+      "set": {
+        "n": "Feuille à samoussa"
+      },
       "reason": "Variante orthographique, double espace sur l'absorbée (D21) ; usages égaux (1 vs 1) ; nom final corrigé (accent + casse) — arbitrage mainteneur.",
       "evidence": "audit 25-11 ; décision mainteneur 26-11 ; mesures PB 26-11 (nutrition identique, aucun prix des deux côtés)",
       "foundIn": "audit auto + curation"
@@ -392,7 +437,9 @@
       "op": "merge",
       "canonical": "q936bv",
       "absorbed": ["abzedk"],
-      "set": { "n": "Levure boulangère (sèche)" },
+      "set": {
+        "n": "Levure boulangère (sèche)"
+      },
       "reason": "Flexion libellée (D19) ; canonique = la plus utilisée (3 vs 2) et porteuse des prix + nutrition ; nom qualifié (sèche) pour la distinguer de la fraîche (7qqcwc, 1z66lc) — convention §3bis (frais|sec).",
       "evidence": "audit 25-11 ; décision mainteneur 26-11 ; mesures PB 26-11 (nutrition identique après tri de clés, prix portés par la canonique)",
       "foundIn": "audit auto + curation"
@@ -422,7 +469,10 @@
       "op": "merge",
       "canonical": "8doafu",
       "absorbed": ["jyius1"],
-      "set": { "n": "Petit pois (frais)", "pF": true },
+      "set": {
+        "n": "Petit pois (frais)",
+        "pF": true
+      },
       "nutritionPolicy": "keep-canonical",
       "reason": "Doublon flexion inutilisé (jyius1 sans aucune recette) ; qualification (frais) pour distinguer les formes — convention §3bis ; « Petits pois surgelés » 8y3ngp et l'add futur « Petit pois (conserve) » complètent la famille. La migration éventuelle de certaines lignes vers la conserve se décidera à l'add (le champ comment porte des indices « en boite », « poids sec » ; prémisse corrigée 27-11). Prix : keep-canonical — 8doafu moins cher sur les deux quality (1,91/4,72 vs 3,53/5,60 €/kg), décision mainteneur 26-11.",
       "evidence": "décision mainteneur 26-11 ; mesure usages PB 26-11 (8doafu : 2 recettes ; jyius1 : 0) ; mesure prix PB 26-11",
@@ -635,8 +685,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "creme-de-haricots-blan_vkacroce4cgc",
-      "match": { "ref": "znpoor" },
-      "set": { "ref": "g6ngse", "comment": "" },
+      "match": {
+        "ref": "znpoor"
+      },
+      "set": {
+        "ref": "g6ngse",
+        "comment": ""
+      },
       "reason": "Ligne Haricots blancs devenue conserve : repoint vers g6ngse « Haricots blancs en conserve » et suppression du comment « cuits-en boite », désormais redondant avec la ref.",
       "evidence": "recette creme-de-haricots-blan_vkacroce4cgc (300 gr, comment « cuits-en boite »)",
       "foundIn": "chantier commentaires 27-11"
@@ -646,8 +701,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "legumes-en-sauce_8vbvym0_b1hi",
-      "match": { "ref": "6a8w8k" },
-      "set": { "ref": "wwl5vn", "comment": "" },
+      "match": {
+        "ref": "6a8w8k"
+      },
+      "set": {
+        "ref": "wwl5vn",
+        "comment": ""
+      },
       "reason": "Ligne Pois chiches en conserve (comment « boites ») : repoint vers wwl5vn « Pois chiche cuit » et suppression du comment redondant.",
       "evidence": "recette legumes-en-sauce_8vbvym0_b1hi (3 kg, comment « boites »)",
       "foundIn": "chantier commentaires 27-11"
@@ -657,8 +717,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "salade-composee_0ohtff8pzq7k",
-      "match": { "ref": "6a8w8k" },
-      "set": { "ref": "wwl5vn", "comment": "" },
+      "match": {
+        "ref": "6a8w8k"
+      },
+      "set": {
+        "ref": "wwl5vn",
+        "comment": ""
+      },
       "reason": "Ligne Pois chiches en conserve (comment « cuits ou en boite ») : repoint vers wwl5vn « Pois chiche cuit » et suppression du comment redondant.",
       "evidence": "recette salade-composee_0ohtff8pzq7k (200 gr, comment « cuits ou en boite »)",
       "foundIn": "chantier commentaires 27-11"
@@ -668,8 +733,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "salade-composee_0ohtff8pzq7k",
-      "match": { "ref": "khdlkd" },
-      "set": { "ref": "y10a6a", "comment": "" },
+      "match": {
+        "ref": "khdlkd"
+      },
+      "set": {
+        "ref": "y10a6a",
+        "comment": ""
+      },
       "reason": "Ligne Lentilles en conserve (comment « en boite ») : repoint vers y10a6a « lentilles cuites » et suppression du comment redondant.",
       "evidence": "recette salade-composee_0ohtff8pzq7k (100 gr, comment « en boite »)",
       "foundIn": "chantier commentaires 27-11"
@@ -679,8 +749,14 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "chili_wjtzrmvipx_g",
-      "match": { "ref": "dr1py6", "originalQuantity": 200 },
-      "set": { "ref": "iwdje3", "comment": "" },
+      "match": {
+        "ref": "dr1py6",
+        "originalQuantity": 200
+      },
+      "set": {
+        "ref": "iwdje3",
+        "comment": ""
+      },
       "reason": "La recette porte deux lignes Haricots rouges : celle de 200 gr (comment « en boite ») est une conserve, l'autre (500 gr, « trempes 24h ») reste du sec. Cible la seule ligne conserve, la repointe vers iwdje3 « Haricots rouges cuits » et supprime le comment redondant.",
       "evidence": "recette chili_wjtzrmvipx_g (l. 35 sec 500 gr ; l. 44 conserve 200 gr)",
       "foundIn": "chantier commentaires 27-11"
@@ -690,7 +766,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "c4z22l",
-      "set": { "n": "Épinard (surgelé)", "pF": false, "pS": true },
+      "set": {
+        "n": "Épinard (surgelé)",
+        "pF": false,
+        "pS": true
+      },
       "propagate": true,
       "reason": "Grammaire (surgelé) : base au singulier, qualificatif invariant. pF était vrai par erreur : un surgelé n'est pas un frais (pS=true, pF=false).",
       "evidence": "catalogue 887 refs : c4z22l t=legumes pF=true pS=false ; 4 lignes de recette (dont crumble-sale-epinards)",
@@ -701,7 +781,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "whpsd8",
-      "set": { "n": "Champignon de Paris (surgelé)", "pF": false, "pS": true },
+      "set": {
+        "n": "Champignon de Paris (surgelé)",
+        "pF": false,
+        "pS": true
+      },
       "propagate": true,
       "reason": "Libellé en minuscules et accordé (champignons de paris surgelés) ; pF vrai par erreur. Aligne la famille sur Champignon de Paris et Champignons (conserve).",
       "evidence": "catalogue : whpsd8 t=legumes pF=true pS=false ; aucune ligne de recette sur la ref",
@@ -712,7 +796,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "8y3ngp",
-      "set": { "n": "Petit pois (surgelé)", "pF": false, "pS": true },
+      "set": {
+        "n": "Petit pois (surgelé)",
+        "pF": false,
+        "pS": true
+      },
       "propagate": true,
       "reason": "Grammaire (surgelé) ; pS était absent alors que le produit est vendu surgelé. Famille harmonisée au singulier « Petit pois », comme le socle frais et la conserve.",
       "evidence": "catalogue : 8y3ngp Petits pois surgelés pS=false ; 3 lignes de recette",
@@ -723,7 +811,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "azhnnf",
-      "set": { "n": "Haricots verts (conserve)", "pF": false, "pS": false },
+      "set": {
+        "n": "Haricots verts (conserve)",
+        "pF": false,
+        "pS": false
+      },
       "propagate": true,
       "reason": "en boite n'est pas un qualificatif : grammaire (conserve).",
       "evidence": "catalogue : azhnnf Haricots verts en boite ; aucune ligne de recette sur la ref",
@@ -734,7 +826,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "9m3qo9",
-      "set": { "n": "Petit pois (conserve)", "pF": false, "pS": false },
+      "set": {
+        "n": "Petit pois (conserve)",
+        "pF": false,
+        "pS": false
+      },
       "propagate": true,
       "reason": "conserve sans parenthèses : grammaire (conserve). Complète la famille Petit pois (frais) / Petits pois (surgelé).",
       "evidence": "catalogue : 9m3qo9 Petit pois conserve ; 0 ligne avant cat-0166",
@@ -745,7 +841,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "g6ngse",
-      "set": { "n": "Haricots blancs (conserve)", "pF": false, "pS": false },
+      "set": {
+        "n": "Haricots blancs (conserve)",
+        "pF": false,
+        "pS": false
+      },
       "propagate": true,
       "reason": "en conserve n'est pas un qualificatif : grammaire (conserve). Le socle Haricots blancs (sec) reste nu.",
       "evidence": "catalogue : g6ngse Haricots blancs en conserve ; 3 lignes de recette",
@@ -756,7 +856,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "dx4nss",
-      "set": { "n": "Maïs (conserve, égoutté)", "pF": false, "pS": false },
+      "set": {
+        "n": "Maïs (conserve, égoutté)",
+        "pF": false,
+        "pS": false
+      },
       "propagate": true,
       "reason": "Grammaire (conserve, égoutté) : le qualificatif porte la forme commerciale et le fait que les quantités sont un poids net.",
       "evidence": "catalogue : dx4nss Maïs en conserve égoutté ; 2 lignes de recette",
@@ -767,7 +871,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "65cee288c5d4",
-      "set": { "n": "Framboise (surgelé)", "pF": false, "pS": true },
+      "set": {
+        "n": "Framboise (surgelé)",
+        "pF": false,
+        "pS": true
+      },
       "propagate": true,
       "reason": "Grammaire (surgelé) : base au singulier de la famille Framboise ; pS explicite.",
       "evidence": "catalogue : 65cee288c5d4 Framboises surgelées déjà pS=true ; 2 lignes de recette",
@@ -778,7 +886,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "iwdje3",
-      "set": { "n": "Haricots rouges (conserve)", "pF": false, "pS": false },
+      "set": {
+        "n": "Haricots rouges (conserve)",
+        "pF": false,
+        "pS": false
+      },
       "propagate": true,
       "reason": "cuits désigne la conserve (précision sur l'ingrédient acheté, décision T1) : grammaire (conserve).",
       "evidence": "catalogue : iwdje3 Haricots rouges cuits ; 4 lignes de recette (dont chili repointée par cat-0152)",
@@ -789,7 +901,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "wwl5vn",
-      "set": { "n": "Pois chiches (conserve)", "pF": false, "pS": false },
+      "set": {
+        "n": "Pois chiches (conserve)",
+        "pF": false,
+        "pS": false
+      },
       "propagate": true,
       "reason": "cuit désigne la conserve (décision T1) : grammaire (conserve), base au pluriel de la famille Pois chiches.",
       "evidence": "catalogue : wwl5vn Pois chiche cuit ; 15 lignes de recette (dont cat-0149/0150)",
@@ -800,7 +916,10 @@
       "status": "accepted",
       "op": "rename",
       "ref": "i7psri",
-      "set": { "n": "Betterave (cuite)", "pF": true },
+      "set": {
+        "n": "Betterave (cuite)",
+        "pF": true
+      },
       "propagate": true,
       "reason": "(cuite) = produit réellement cuit vendu comme tel, pas une conserve. Sous vide au rayon frais : pF=true.",
       "evidence": "catalogue : i7psri Betterave cuite t=legumes pF=false ; 9 lignes de recette ; décision mainteneur 27-11",
@@ -811,7 +930,11 @@
       "status": "accepted",
       "op": "rename",
       "ref": "dzwb3b",
-      "set": { "n": "Cerise (au sirop, égoutté)", "pF": false, "pS": false },
+      "set": {
+        "n": "Cerise (au sirop, égoutté)",
+        "pF": false,
+        "pS": false
+      },
       "propagate": true,
       "reason": "Fruit au sirop : qualificatif (au sirop, égoutté), jamais (conserve) seul ; l'égoutté lève l'ambiguïté poids brut / poids net.",
       "evidence": "catalogue : dzwb3b Cerise aux sirop ; aucune ligne de recette sur la ref",
@@ -822,8 +945,12 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "crumble-sale-epinards-_th3vfmbys0kd",
-      "match": { "ref": "4totf1" },
-      "set": { "ref": "c4z22l" },
+      "match": {
+        "ref": "4totf1"
+      },
+      "set": {
+        "ref": "c4z22l"
+      },
       "reason": "La préparation dit Ajouter les épinards surgelés : la ligne vise le surgelé, pas le socle frais Epinard.",
       "evidence": "content/recipe/crumble-sale-epinards-_th3vfmbys0kd/index.md l.106 (préparation) ; ligne 1 kg",
       "foundIn": "lot B orphelines 27-11"
@@ -833,8 +960,12 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "tartinade-petits-pois-_viqqkj3nf3q7",
-      "match": { "ref": "8doafu" },
-      "set": { "ref": "9m3qo9" },
+      "match": {
+        "ref": "8doafu"
+      },
+      "set": {
+        "ref": "9m3qo9"
+      },
       "reason": "14 kg de petits pois, préparation cuire puis égoutter et rincer : indices de conserve (règle doc : rincer/égoutter mène à conserve, à défaut conserve). Le socle frais reste Petit pois (frais).",
       "evidence": "content/recipe/tartinade-petits-pois-_viqqkj3nf3q7/index.md (preparation, quantité 14 kg)",
       "foundIn": "lot B orphelines 27-11"
@@ -844,8 +975,12 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "galette-de-legumes_h6bprdp2h-pa",
-      "match": { "ref": "khdlkd" },
-      "set": { "ref": "y10a6a" },
+      "match": {
+        "ref": "khdlkd"
+      },
+      "set": {
+        "ref": "y10a6a"
+      },
       "reason": "Versez les lentilles dans un saladier, sans trempage ni cuisson : lentilles prêtes à l'emploi (conserve). y10a6a a été renommée Lentilles (conserve) par cat-0133.",
       "evidence": "content/recipe/galette-de-legumes_h6bprdp2h-pa/index.md l.70 (preparation)",
       "foundIn": "lot B orphelines 27-11"
@@ -856,7 +991,9 @@
       "op": "merge",
       "canonical": "6a8w8k",
       "absorbed": ["7fwepk"],
-      "set": { "n": "Pois chiche (sec)" },
+      "set": {
+        "n": "Pois chiche (sec)"
+      },
       "reason": "7fwepk pois chiche secs est une flexion du même produit. La canonique reçoit (sec) pour lever l'ambiguïté avec Pois chiches (conserve). Les lignes absorbées (falafels, mafé) sont réécrites avec propagation ; leurs commentaires de préparation (a tremper) sont conservés.",
       "evidence": "catalogue : 6a8w8k 18 lignes, 7fwepk 2 lignes (falafels-georgette, maffe-vege) ; décision mainteneur 27-11",
       "foundIn": "lot C fusion 27-11"
@@ -866,8 +1003,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "chorba-a-lagneau-ou-mo_ox7o2xg5uni7",
-      "match": { "ref": "6a8w8k", "comment": "Secs" },
-      "set": { "comment": "" },
+      "match": {
+        "ref": "6a8w8k",
+        "comment": "Secs"
+      },
+      "set": {
+        "comment": ""
+      },
       "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
       "evidence": "content/recipe/chorba-a-lagneau-ou-mo_ox7o2xg5uni7/index.md (2 kg, comment Secs)",
       "foundIn": "lot A bis commentaires 27-11"
@@ -877,8 +1019,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "chorba-agneau-bo-v2_9opwp49wzltj",
-      "match": { "ref": "6a8w8k", "comment": "secs" },
-      "set": { "comment": "" },
+      "match": {
+        "ref": "6a8w8k",
+        "comment": "secs"
+      },
+      "set": {
+        "comment": ""
+      },
       "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
       "evidence": "content/recipe/chorba-agneau-bo-v2_9opwp49wzltj/index.md (250 gr, comment secs)",
       "foundIn": "lot A bis commentaires 27-11"
@@ -888,8 +1035,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "chorba-agneau-sa-v3_jsi7lc-_wcvo",
-      "match": { "ref": "6a8w8k", "comment": "secs" },
-      "set": { "comment": "" },
+      "match": {
+        "ref": "6a8w8k",
+        "comment": "secs"
+      },
+      "set": {
+        "comment": ""
+      },
       "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
       "evidence": "content/recipe/chorba-agneau-sa-v3_jsi7lc-_wcvo/index.md (300 gr, comment secs)",
       "foundIn": "lot A bis commentaires 27-11"
@@ -899,8 +1051,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "chorba-vege-boul-v4_fuibsrcs4dpl",
-      "match": { "ref": "6a8w8k", "comment": "secs" },
-      "set": { "comment": "" },
+      "match": {
+        "ref": "6a8w8k",
+        "comment": "secs"
+      },
+      "set": {
+        "comment": ""
+      },
       "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
       "evidence": "content/recipe/chorba-vege-boul-v4_fuibsrcs4dpl/index.md (300 gr, comment secs)",
       "foundIn": "lot A bis commentaires 27-11"
@@ -910,8 +1067,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "houmous-betterav-v2_jfvmo5di-qzm",
-      "match": { "ref": "6a8w8k", "comment": "cru" },
-      "set": { "comment": "" },
+      "match": {
+        "ref": "6a8w8k",
+        "comment": "cru"
+      },
+      "set": {
+        "comment": ""
+      },
       "reason": "cru ne fait que redire la forme sèche désormais portée par le nom Pois chiche (sec) (cat-0168).",
       "evidence": "content/recipe/houmous-betterav-v2_jfvmo5di-qzm/index.md (1.2 kg, comment cru)",
       "foundIn": "lot A bis commentaires 27-11"
@@ -921,8 +1083,13 @@
       "status": "accepted",
       "op": "recipe-line",
       "recipe": "salade-de-pois-chiche_1ky8us1j1pp7",
-      "match": { "ref": "6a8w8k", "comment": "Pois-chiche secs" },
-      "set": { "comment": "" },
+      "match": {
+        "ref": "6a8w8k",
+        "comment": "Pois-chiche secs"
+      },
+      "set": {
+        "comment": ""
+      },
       "reason": "Commentaire redondant avec le nouveau nom Pois chiche (sec) (cat-0168).",
       "evidence": "content/recipe/salade-de-pois-chiche_1ky8us1j1pp7/index.md (6 kg, comment Pois-chiche secs)",
       "foundIn": "lot A bis commentaires 27-11"
@@ -1012,7 +1179,9 @@
       "status": "accepted",
       "op": "rename",
       "ref": "khdlkd",
-      "set": { "n": "Lentilles (sec)" },
+      "set": {
+        "n": "Lentilles (sec)"
+      },
       "propagate": true,
       "reason": "Le socle sec porte explicitement (sec) face à « Lentilles (conserve) » y10a6a : les deux formes coexistent, le nom doit lever l'ambiguïté.",
       "evidence": "catalogue : khdlkd « Lentilles » t=sec ; famille y10a6a « Lentilles (conserve) » ; 4 lignes de recette",
@@ -1023,7 +1192,9 @@
       "status": "accepted",
       "op": "rename",
       "ref": "znpoor",
-      "set": { "n": "Haricots blancs (sec)" },
+      "set": {
+        "n": "Haricots blancs (sec)"
+      },
       "propagate": true,
       "reason": "Le socle sec porte explicitement (sec) face à « Haricots blancs (conserve) » g6ngse.",
       "evidence": "catalogue : znpoor « Haricots blancs » t=sec ; 6 lignes de recette (dont cat-0148)",
@@ -1034,7 +1205,9 @@
       "status": "accepted",
       "op": "rename",
       "ref": "dr1py6",
-      "set": { "n": "Haricots rouges (sec)" },
+      "set": {
+        "n": "Haricots rouges (sec)"
+      },
       "propagate": true,
       "reason": "Le socle sec porte explicitement (sec) face à « Haricots rouges (conserve) » iwdje3.",
       "evidence": "catalogue : dr1py6 « Haricots rouges » t=sec ; 5 lignes de recette (dont chili cat-0152)",
@@ -1045,7 +1218,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "pvyqkq",
-      "set": { "t": "non-alimentaire" },
+      "set": {
+        "t": "non-alimentaire"
+      },
       "propagate": true,
       "reason": "Papier aluminium : consommable de recette (quantité en unités, proportionnelle aux couverts), pas un aliment. Le type non-alimentaire le sort du fourre-tout « autres », l'exclut de la couverture nutritionnelle et lui donne son groupe dans les listes de courses.",
       "evidence": "catalogue : pvyqkq « papier aluminium » t=autres ; 1 ligne de recette (risotto citron confit, 4 unité). Pattern consommables assumé le 25-11.",
@@ -1056,7 +1231,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "wkp8a0",
-      "set": { "t": "non-alimentaire" },
+      "set": {
+        "t": "non-alimentaire"
+      },
       "propagate": true,
       "reason": "Papier cuisson : consommable de recette, pas un aliment. Décision mainteneur : l'entrée est conservée comme ingrédient consommable retypé non-alimentaire (le finding qui proposait le retrait vers le champ materiel est supprimé).",
       "evidence": "catalogue : wkp8a0 « papier cuisson » t=autres ; 2 lignes de recette (les deux cookies, 1 unité) ; source nutrition : matériaux sans données (docs/ingredient-nutrition.md).",
@@ -1067,7 +1244,9 @@
       "status": "accepted",
       "op": "fix",
       "ref": "dtvho0",
-      "set": { "t": "non-alimentaire" },
+      "set": {
+        "t": "non-alimentaire"
+      },
       "propagate": true,
       "reason": "Brochette en bois : consommable de recette (8 unités pour le plat, proportionnel aux couverts), pas un aliment. Même zone « autres » que papier aluminium et papier cuisson.",
       "evidence": "catalogue : dtvho0 « Brochette en bois » t=autres ; 1 ligne de recette (kefta libanais au four, 8 unité).",
@@ -1216,6 +1395,762 @@
       "reason": "Pailles de boissons événementielles, quantité par couvert. Libellé nu « Pailles » (pas de qualificatif de matière).",
       "evidence": "liste mainteneur du chantier consommables ; nom et ref absents du catalogue statique et de la base — ref libre vérifiée",
       "foundIn": "chantier consommables"
+    },
+    {
+      "id": "cat-0195",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "y16lzq",
+      "absorbed": ["2j9y2v"],
+      "reason": "Doublon probable §2.5 : « Menthe » et « Menthe fraîche » sont le même produit frais (pF=true des deux côtés, nutrition et prix identiques). Canonique = « Menthe fraîche », nom qui lève l'ambiguïté face à « Menthe (seche) ».",
+      "evidence": "handoff 26-12-12 §2.5 ; base dev 12-12 : 15 lignes sur la canonique, 27 sur l'absorbée ; nutrition et prix identiques",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0196",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "0d1fzw",
+      "absorbed": ["12dn4a"],
+      "reason": "Doublon probable §2.5 : « Gingembre » et « gingembre frais » sont le même produit ; la plupart des recettes visent le frais. L'absorbée n'a ni prix, ni nutrition, ni product. La poudre reste distincte (cat-0197).",
+      "evidence": "handoff 26-12-12 §2.5 ; base dev 12-12 : 22 lignes sur la canonique, 1 sur l'absorbée (au goût)",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0197",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "alwx6o",
+      "set": {
+        "n": "Gingembre (poudre)"
+      },
+      "propagate": true,
+      "reason": "Une entrée « Gingembre en poudre » existe déjà (alwx6o, 9 lignes) : on la renomme selon la grammaire des libellés, qualificatif « (poudre) » entre parenthèses. L'entrée reste distincte du Gingembre frais (cat-0196).",
+      "evidence": "décision mainteneur 12-12 : garder une entrée poudre distincte du frais ; docs/ingredient-catalogue.md § Grammaire des libellés ; base dev 12-12 : 9 lignes, prix ×2, nutrition ×1",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0198",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "j7as8d",
+      "absorbed": ["82dmku", "j2l8hj"],
+      "set": {
+        "n": "Cébette"
+      },
+      "nutritionPolicy": "keep-canonical",
+      "reason": "Doublon probable §2.5 : les trois entrées sont la même plante (Cébette / Ciboule / Cive / Oignon vert). Canonique = la plus utilisée (14 lignes), nom court retenu. Nutrition divergente de 82dmku (0 ligne de recette) : valeurs de la canonique conservées (CIQUAL B, identiques à j2l8hj).",
+      "evidence": "handoff 26-12-12 §2.5 ; base dev 12-12 : 14 / 0 / 1 lignes ; audit nutrition 82dmku divergent",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0199",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "crkg3d",
+      "absorbed": ["bvzdfn"],
+      "set": {
+        "n": "Graines de coriandre"
+      },
+      "reason": "Doublon probable §2.5 : « graine de coriandre » et « coriandre graine » sont le même produit sous deux ordres de mots. Nom canonique uniformisé ; nutrition identique.",
+      "evidence": "handoff 26-12-12 §2.5 ; base dev 12-12 : 5 / 1 lignes ; nutrition identical, prix sur la canonique",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0201",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "proteines-de-soja-mari_ggo9802gtbxq",
+      "match": {
+        "ref": "yat3fu",
+        "originalQuantity": 50
+      },
+      "set": {
+        "ref": "nf05n7"
+      },
+      "reason": "Ligne « Coriandre » 50 gr. : quantité en poids sec, vise la poudre (conservée).",
+      "evidence": "base dev 12-12 : Protéines de soja marinées, 50 gr.",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0202",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "ragout-de-pois-chiches_iqenc09_yvth",
+      "match": {
+        "ref": "yat3fu",
+        "originalQuantity": 40
+      },
+      "set": {
+        "ref": "nf05n7"
+      },
+      "reason": "Ligne « Coriandre » 40 gr. : quantité en poids sec, vise la poudre (conservée).",
+      "evidence": "base dev 12-12 : Ragoût de pois chiches aux fruits secs et à la cannelle, 40 gr.",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0203",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "poulet-marine-po-v2-vi_qoer9u3ckw8t",
+      "match": {
+        "ref": "yat3fu",
+        "originalQuantity": 50
+      },
+      "set": {
+        "ref": "nf05n7"
+      },
+      "reason": "Ligne « Coriandre » 50 gr. : quantité en poids sec, vise la poudre (conservée).",
+      "evidence": "base dev 12-12 : Poulet mariné pour wrap, 50 gr.",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0200",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "fetrpe",
+      "absorbed": ["yat3fu"],
+      "reason": "Coriandre fraîche (§2.5, cas frontière) : « Coriandre » (yat3fu) est majoritairement utilisée en bottes, donc fraîche. Fusion dans « Coriandre fraîche » qui porte déjà 44 lignes et pF=true. Les 3 lignes en grammes de l'absorbée visent la poudre et sont repointées séparément (cat-0201/0202/0203).",
+      "evidence": "base dev 12-12 : yat3fu 8 lignes dont 5 en bottes ; fetrpe 44 lignes dont 1 en gr. ; nutrition divergente (poudre vs fraîche) — décision mainteneur",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0204",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "2dirai",
+      "absorbed": ["9rz4sa"],
+      "set": {
+        "n": "Poivre noir en grains"
+      },
+      "reason": "Doublon probable §2.5 : « poivre en graine » et « poivre noir en grain » sont le même produit. Nom canonique accordé au pluriel ; nutrition identique. Le poivre moulu reste distinct (cat-0205 en attente d'arbitrage).",
+      "evidence": "handoff 26-12-12 §2.5 ; base dev 12-12 : 3 / 2 lignes ; nutrition identique",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0207",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "izd01q",
+      "absorbed": ["1e8unz"],
+      "reason": "Doublon probable §2.5 : « Crème épaisse » et « Crème fraîche épaisse entière » sont le même produit frais (pF=true des deux côtés, nutrition identique). Canonique = la plus utilisée (3 lignes).",
+      "evidence": "handoff 26-12-12 §2.5 ; base dev 12-12 : 3 / 1 lignes ; nutrition identique",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0208",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "fnnx13",
+      "absorbed": ["vf8140"],
+      "set": {
+        "n": "Bicarbonate alimentaire"
+      },
+      "reason": "Doublon probable §2.5 : « Bicarbonate alimentaire » et « Bicarbonate de soude » sont le même produit. Nom final « Bicarbonate alimentaire » retenu par le mainteneur ; l'absorbée est mal typée lof, la canonique est autres. Nutrition et prix identiques.",
+      "evidence": "handoff 26-12-12 §2.5 ; décision mainteneur 12-12 ; base dev 12-12 : 9 / 7 lignes",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0209",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "rmgr7l",
+      "absorbed": ["5dztep"],
+      "reason": "Doublon probable §2.5 : « Poudre d'amandes » et « Farine d'amande » sont le même produit (nutrition et prix identiques). L'absorbée n'a aucun usage, ni allergène : sa disparition ne retire aucune information (l'allergène « Fruit à coque » reste porté par la canonique).",
+      "evidence": "handoff 26-12-12 §2.5 ; base dev 12-12 : 23 / 0 lignes ; prix et nutrition identiques",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0210",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "6tnb6h",
+      "absorbed": ["nvzduo"],
+      "set": {
+        "n": "Crème fraîche liquide entière"
+      },
+      "reason": "Doublon probable §2.5 : « Crème liquide » et « Crème fraiche liquide entière » sont le même produit UHT (lof, pF=false, prix et nutrition identiques). Nom corrigé avec l'accent. La crème fleurette k6zm70 reste distincte (décision mainteneur 12-12 : convention pF actée par cat-0107).",
+      "evidence": "handoff 26-12-12 §2.5 ; décision mainteneur 12-12 ; base dev 12-12 : 8 / 3 lignes",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0211",
+      "status": "superseded",
+      "op": "add",
+      "ref": "mntsec",
+      "record": {
+        "n": "Menthe (seche)",
+        "t": "epices",
+        "pF": false,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Nom accordé selon la décision mainteneur 12-12 : « Menthe séchée » devient « Menthe (seche) » (qualificatif entre parenthèses, accordé). Nouvelle ref pour éviter une collision avec l'ancienne pendant le rejeu ; les 4 lignes sont repointées par cat-0213. SUPERSEDED par cat-0220 : la nouvelle ref mntsec a créé la régression du 12-12 (4 lignes repointées dessus, mais 0 nutrition et 0 prix, restés sur uid60d) — cat-0220 fusionne mntsec dans uid60d et supprime mntsec, ce que la garde anti-récidive refuserait tant que cet add sélectionne mntsec comme ref protégée.",
+      "evidence": "décision mainteneur 12-12 ; docs/ingredient-catalogue.md § Grammaire des libellés",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0212",
+      "status": "accepted",
+      "op": "add",
+      "ref": "psfris",
+      "record": {
+        "n": "Persil frisé",
+        "t": "epices",
+        "pF": true,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Variété absente du catalogue demandée par le mainteneur : « Persil frais » reste le générique, « Persil plat » et « Persil frisé » les variétés (pF=true).",
+      "evidence": "décision mainteneur 12-12 ; base dev 12-12 : ref psfris libre",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0213",
+      "status": "superseded",
+      "op": "repoint",
+      "from": "uid60d",
+      "to": "mntsec",
+      "reason": "Les 4 lignes « Menthe séchée » suivent le renommage en « Menthe (seche) » (nouvelle ref mntsec). SUPERSEDED par cat-0220 : ce repoint est la régression du 12-12 — les 4 lignes ont quitté uid60d (seule porteuse de la nutrition et du prix) pour mntsec (aucune des deux) ; cat-0220 ramène les lignes sur uid60d renommée.",
+      "evidence": "décision mainteneur 12-12 ; base dev 12-12 : 4 lignes sur uid60d",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0214",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "p1kujv",
+      "set": {
+        "n": "Persil (sec)",
+        "pF": false
+      },
+      "propagate": true,
+      "reason": "Grammaire des libellés : « Persil sec » devient « Persil (sec) » (qualificatif entre parenthèses, accordé comme « Menthe (seche) »). Entrée sans usage, avec prix et nutrition.",
+      "evidence": "décision mainteneur 12-12 ; base dev 12-12 : 0 ligne, prix ×2, nutrition ×1",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0215",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "ivjuqa",
+      "set": {
+        "t": "epices",
+        "pF": true
+      },
+      "propagate": true,
+      "reason": "« Persil plat » est une variété fraîche du même rayon que « Persil frais » (epices, pF=true) : les 3 lignes portent une quantité en grammes, pas un légume en bottes. Alignement sur la convention des variétés (décision mainteneur 12-12).",
+      "evidence": "base dev 12-12 : ivjuqa t=legumes pF=false ; 3 lignes en gr. ; décision mainteneur 12-12",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0216",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "vu6frz",
+      "set": {
+        "a": ["Moutarde"]
+      },
+      "propagate": true,
+      "reason": "Alignement des allergènes sans fusion : « Moutarde douce en flacon » est un produit distinct de « Moutarde », mais porte comme elle l'allergène Moutarde. Pas de merge (décision mainteneur 12-12).",
+      "evidence": "décision mainteneur 12-12 ; base dev 12-12 : vu6frz 1 ligne, allergène absent",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0217",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "15qnl9",
+      "set": {
+        "a": ["Moutarde"]
+      },
+      "propagate": true,
+      "reason": "Alignement des allergènes sans fusion : « Moutarde à l'ancienne » est un produit distinct, mais porte l'allergène Moutarde (décision mainteneur 12-12 : étendre aux moutardes).",
+      "evidence": "décision mainteneur 12-12 ; base dev 12-12 : 5 lignes, allergène absent",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0218",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "m5zboz",
+      "set": {
+        "a": ["Moutarde"]
+      },
+      "propagate": true,
+      "reason": "Alignement des allergènes sans fusion : « moutarde graine » est un produit distinct, mais porte l'allergène Moutarde (décision mainteneur 12-12 : étendre aux moutardes).",
+      "evidence": "décision mainteneur 12-12 ; base dev 12-12 : 4 lignes, allergène absent",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0219",
+      "status": "superseded",
+      "op": "merge",
+      "canonical": "htp5ma",
+      "absorbed": ["va2wu4"],
+      "set": {
+        "n": "Curcuma (moulu)"
+      },
+      "nutritionPolicy": "keep-canonical",
+      "reason": "Doublon probable §2.5 : « Curcuma » et « Curcuma moulu » ont nutrition et prix identiques. EN ATTENTE : une ligne de « Curcuma » porte le commentaire « quelques bouts de racine » (racine fraîche, pas poudre) — trancher cette ligne avant fusion. SUPERSEDED par cat-0222 à cat-0229 : décision mainteneur 12-12-2026 après examen des preparations — le frais n'est pas fusionné dans la poudre ; les lignes va2wu4 sont routées une à une (frais vers curfra, poudre vers htp5ma) avant absorption de l'entrée générique vide.",
+      "evidence": "handoff 26-12-12 §2.5 ; base dev 12-12 : 5 / 14 lignes ; nutrition et prix identiques",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0220",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "uid60d",
+      "absorbed": ["mntsec"],
+      "set": {
+        "n": "Menthe (seche)"
+      },
+      "reason": "Correction de la régression du lot déjà appliqué (décision mainteneur 12-12-2026) : cat-0211/cat-0213 ont créé mntsec « Menthe (seche) » et y ont repointé les 4 lignes, mais la nutrition (1 ligne) et le prix (1 ligne) sont restés sur l'ancienne uid60d « Menthe séchée ». Cette fusion fait de uid60d la canonique renommée « Menthe (seche) » et absorbe mntsec : lignes, nutrition et prix se retrouvent sur la même ref d'origine. cat-0211 et cat-0213 sont superseded pour ne pas déclencher la garde anti-récidive (mntsec protégée comme ref d'add et cible de repoint).",
+      "evidence": "base dev 12-12-2026 : mntsec 4 lignes (Keshke, Keshke vegan et sans gluten, Risotto à l'ail et à la menthe, Taboule armenien), 0 nutrition, 0 prix ; uid60d 0 ligne, 1 nutrition CIQUAL A, 1 prix FR conventional (429,31 €/kg) ; décision mainteneur 12-12 : « Menthe (seche) »",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0221",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "lny16c",
+      "absorbed": ["u9z2he", "6kg18g"],
+      "reason": "Fusion sucre inverse de cat-0120 (décision mainteneur 12-12-2026) : la canonique est lny16c « sucre blanc », l'absorbée principale est u9z2he « Sucre en poudre » (81 lignes), et non l'inverse. cat-0120 est superseded : sa canonique u9z2he serait protégée par la garde anti-récidive et bloquerait la suppression d'u9z2he ; cat-0142 (repoint vers lny16c) reste accepté et cohérent — lny16c est à la fois cible de repoint et canonique, jamais supprimée. 6kg18g, absorbée historique de cat-0120, est reprise ici pour que le rejeu complet depuis l'état brut absorbe les deux entrées. Nutrition identique des deux côtés (CIQUAL A, 399 kcal) et prix identique (FR conventional 1,75 €/kg) : l'exécuteur supprime les doublons de l'absorbée sans divergence.",
+      "evidence": "décision mainteneur 12-12-2026 ; base dev 12-12-2026 : u9z2he 81 lignes / 1 nutrition / 1 prix (1,75 €/kg FR conventional), lny16c 41 lignes / 1 nutrition identique / 1 prix identique ; 6kg18g déjà absente en base (absorbée par cat-0120 au lot précédent)",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0230",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "lny16c",
+      "set": {
+        "n": "Sucre blanc"
+      },
+      "propagate": true,
+      "reason": "Capitalisation du libellé de la canonique sucre (demande mainteneur 12-12-2026, suite de cat-0221) : « sucre blanc » en minuscules devient « Sucre blanc », selon la convention du catalogue qui capitalise les libellés (ex. cat-0100 « Échalote »). Placée après cat-0221 pour que le rejeu complet pose d'abord la fusion inverse, puis le nom final propagé aux 122 lignes.",
+      "evidence": "décision mainteneur 12-12-2026 ; base dev 12-12-2026 après cat-0221 : lny16c « sucre blanc » en minuscules, 122 lignes (41 + 81 absorbées) ; convention docs/ingredient-catalogue.md et précédent cat-0100",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0222",
+      "status": "accepted",
+      "op": "add",
+      "ref": "curfra",
+      "record": {
+        "n": "Curcuma (frais)",
+        "t": "legumes",
+        "pF": true,
+        "pS": false,
+        "a": []
+      },
+      "reason": "Entrée curcuma frais absente du catalogue (décision mainteneur 12-12-2026) : la racine fraîche est un légume frais (pF=true), distincte de la poudre htp5ma. Créée avant les recipe-line cat-0223/cat-0224 qui y repointent les lignes frais. Remplace le volet « fusion dans la poudre » de cat-0219 (superseded).",
+      "evidence": "recette curry-legumes_whq_aclwh-ft (preparation : « curcuma frais ») ; recette ragout-de-pois-chiches_iqenc09_yvth (comment « quelques bouts de racine ») ; ref curfra libre en base dev 12-12-2026",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0223",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "curry-legumes_whq_aclwh-ft",
+      "match": {
+        "ref": "va2wu4"
+      },
+      "set": {
+        "ref": "curfra"
+      },
+      "reason": "La ligne « Curcuma » 500 gr. vise le frais : la preparation dit explicitement « curcuma frais », en contraste avec « curry en poudre » dans la même phrase. Repoint vers la nouvelle entrée Curcuma (frais) (cat-0222) au lieu d'une fusion dans la poudre.",
+      "evidence": "recette curry-legumes_whq_aclwh-ft, ligne 9 (500 gr.) ; preparation : « + zestes conbawa + pate de curry jaune … + feuilles de citronnier + curcuma frais + curry en poudre »",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0224",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "ragout-de-pois-chiches_iqenc09_yvth",
+      "match": {
+        "ref": "va2wu4",
+        "comment": "quelques bouts de racine"
+      },
+      "set": {
+        "ref": "curfra"
+      },
+      "reason": "La ligne « Curcuma » au goût porte le commentaire « quelques bouts de racine » : racine fraîche, pas poudre (l'utilisateur ne retrouvait pas cette ligne car l'indice est dans le comment, la preparation ne nomme pas le curcuma). Repoint vers Curcuma (frais) ; le commentaire est conservé, il décrit la forme employée dans le plat.",
+      "evidence": "recette ragout-de-pois-chiches_iqenc09_yvth, ligne 12 (au goût, comment « quelques bouts de racine ») ; preparation sans le mot curcuma (« ajouter le reste des épices »)",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0225",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "poulet-marine-po-v2-vi_qoer9u3ckw8t",
+      "match": {
+        "ref": "va2wu4"
+      },
+      "set": {
+        "ref": "htp5ma"
+      },
+      "reason": "La ligne « Curcuma » 50 gr. vise la poudre : elle fait partie d'un bloc de quatre épices sèches à 50 gr. identiques (Paprika fumé, Coriandre en poudre — explicite —, Curcuma, Cumin), mélangées à froid dans la marinade (« tous les ingrédients sauf le poulet »), sans râpage ni mention de racine. Repoint vers l'entrée poudre htp5ma.",
+      "evidence": "recette poulet-marine-po-v2-vi_qoer9u3ckw8t, lignes 2-5 (Paprika fumé 50 gr., Coriandre en poudre 50 gr., Curcuma 50 gr., Cumin 50 gr.) ; preparation : « Mettre dans une grande marmite tous les ingrédients sauf le poulet. Bien mélanger. »",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0226",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "proteines-de-soja-mari_ggo9802gtbxq",
+      "match": {
+        "ref": "va2wu4"
+      },
+      "set": {
+        "ref": "htp5ma"
+      },
+      "reason": "Même marinade que cat-0225 (version protéines de soja) : ligne « Curcuma » 50 gr. dans le bloc Paprika fumé 50 gr. / Coriandre en poudre 50 gr. / Curcuma 50 gr. / Cumin 50 gr., mélangée à froid sans préparation de racine. Vise la poudre : repoint vers htp5ma.",
+      "evidence": "recette proteines-de-soja-mari_ggo9802gtbxq, lignes 4-7 (même bloc de quatre épices à 50 gr.) ; preparation : « Mettre dans une grande marmite tous les ingrédients sauf les protéines de soja. Bien mélanger. »",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0227",
+      "status": "accepted",
+      "op": "recipe-line",
+      "recipe": "tomates-farcies-aux-pr_shbs_uestqrf",
+      "match": {
+        "ref": "va2wu4"
+      },
+      "set": {
+        "ref": "htp5ma"
+      },
+      "reason": "La ligne « Curcuma » 200 gr. vise la poudre : la preparation dit « Ajouter les épices » (pluriel, bloc sec) et la ligne voisine est le Paprika fumé à la même quantité de 200 gr., dans une recette de grande échelle (250 tomates) ; aucun indice de racine, de râpage ou de frais. Repoint vers htp5ma.",
+      "evidence": "recette tomates-farcies-aux-pr_shbs_uestqrf, lignes 4-5 (Curcuma 200 gr., Paprika fumé 200 gr.) ; preparation : « Ajouter les épices, puis les protéines de soja, coulis, chair et jus des tomates, sauce soja. »",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0228",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "htp5ma",
+      "set": {
+        "n": "Curcuma (moulu)"
+      },
+      "propagate": true,
+      "reason": "Seule la poudre reste « moulu » : htp5ma « Curcuma moulu » est renommée selon la grammaire des libellés (qualificatif entre parenthèses, repris de l'ancien cat-0219). Les 14 lignes déjà sur htp5ma restent sur la poudre — aucune preparation examinée ne vise le frais (curcuma cité parmi les épices sèches, ou colorant en gr./c. à café, jamais racine ni frais) — et les 3 lignes va2wu4 repointées par cat-0225 à cat-0227 les rejoignent. Le frais (cat-0222) reste une entrée distincte, jamais fusionnée ici.",
+      "evidence": "base dev 12-12-2026 : htp5ma 14 lignes, toutes nommées « Curcuma moulu » par leurs auteurs ; preparations citées dans cat-0229 ; grammaire docs/ingredient-catalogue.md",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0229",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "htp5ma",
+      "absorbed": ["va2wu4"],
+      "reason": "Clôture du routage curcuma, après cat-0223 à cat-0227 : les 5 lignes de va2wu4 « Curcuma » ont été réparties (2 vers le frais curfra, 3 vers la poudre htp5ma), l'entrée générique va2wu4 n'a plus aucune ligne. Sa nutrition et ses prix sont strictement identiques à ceux de htp5ma (CIQUAL A 291 kcal ; FR conventional 39,33 €/kg et organic 56,86 €/kg) : l'exécuteur supprime les doublons de l'absorbée. Ce n'est pas une fusion du frais dans la poudre : les lignes frais portent déjà la ref curfra quand cette op joue dans l'ordre du fichier, et la canonique htp5ma est protégée par la garde anti-récidive comme cible des recipe-line.",
+      "evidence": "base dev 12-12-2026 : va2wu4 5 lignes / 1 nutrition / 2 prix, identiques à htp5ma ; preparations des 14 lignes htp5ma restées poudre : burger-vege-lentilles (×2) « faire revenir … le curcuma, le curry, le cumin », khadai-tofu « mettre les épices : le curcuma, le curry, le paprika, la poudre », kuku-sabzi (×2) et urulai-sukka (×2) « Ajouter le curcuma » parmi les épices sèches, creme-caramel/lemon-curd/tarte-au-citron (colorant, c. à café ou gr., aucun geste de racine), hachis-parmentier (×2, au goût dans les épices), beignets-petits-pois et pataniscas (gr., « ajouter les épices »)",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0231",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "37gzkn",
+      "absorbed": ["bnmw1o"],
+      "set": {
+        "n": "Crème de coco",
+        "t": "lof",
+        "pF": false,
+        "pS": false
+      },
+      "reason": "« creme de coco » (bnmw1o, sans accent) est la même crème que « crème coco » (37gzkn) : seule l'accentuation et la préposition diffèrent. La canonique est la plus utilisée (3 recettes) et porteuse des prix (FR conventional/bio) et de 1 produit ; nutrition identique des deux côtés. Le set corrige au passage l'ancien type « epices » de la canonique, pose le nom accentué complet et classe la crème en rayon « lof » non frais/non surgelé (brique UHT / appertisé, comme les autres analogues laitiers). Nom final sans qualificatif.",
+      "evidence": "analyse mainteneur 12-12-2026 : 37gzkn 3 recettes, prix FR conv/bio, 1 produit, nutrition identique à bnmw1o ; décision mainteneur 12-12-2026 (fusion et repoint des produits d'événements passés validés)",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0232",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "chfwwq",
+      "absorbed": ["fxv31x"],
+      "set": {
+        "n": "Crème de soja",
+        "t": "lof",
+        "pF": false,
+        "pS": false
+      },
+      "reason": "« creme de soja » (fxv31x, sans accent) est la même crème que « Crème soja » (chfwwq) : seule l'accentuation et la préposition diffèrent. Allergène Soja déjà présent des deux côtés, nutrition identique, prix portés par la canonique. Le set pose le nom accentué complet et classe la crème en rayon « lof » non frais/non surgelé (brique UHT / appertisé, comme les autres analogues laitiers). Nom final sans qualificatif.",
+      "evidence": "analyse mainteneur 12-12-2026 : allergène Soja des deux côtés, nutrition identique, prix sur chfwwq ; décision mainteneur 12-12-2026 (fusion et repoint des produits d'événements passés validés)",
+      "foundIn": "corrections mainteneur 12-12-2026"
+    },
+    {
+      "id": "cat-0233",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "9qrveq",
+      "set": {
+        "n": "Piment oiseau (sec)"
+      },
+      "propagate": true,
+      "reason": "Qualification de l'état de conservation selon la grammaire des libellés : le piment oiseau sec se distingue du frais, on n'achète pas la même chose et les quantités ne se convertissent pas. pF reste false (produit sec).",
+      "evidence": "décision mainteneur 12-12-2026 ; ligne Accras de patate douce sur 9qrveq",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0234",
+      "status": "accepted",
+      "op": "rename",
+      "ref": "smh61n",
+      "set": {
+        "n": "Piment oiseau (frais)"
+      },
+      "propagate": true,
+      "reason": "Qualification de l'état de conservation selon la grammaire des libellés : « Piment oiseau frais » (cat-0006, superseded) devient « Piment oiseau (frais) », en regard du sec (cat-0233). pF reste true.",
+      "evidence": "décision mainteneur 12-12-2026 ; cat-0006 ; ligne Tom kha sur smh61n",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0235",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "dr1bbg",
+      "set": {
+        "t": "legumes",
+        "pF": true
+      },
+      "propagate": true,
+      "reason": "Piment vert = produit frais, rayon légumes : le type et le froid sont corrigés ensemble.",
+      "evidence": "décision mainteneur 12-12-2026 ; identité du produit commercial (piment vert frais)",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0236",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "1uz8x5",
+      "absorbed": ["z9plfy"],
+      "set": {
+        "n": "Graines de sésame blanc",
+        "t": "sec"
+      },
+      "nutritionPolicy": "keep-canonical",
+      "reason": "Le mainteneur retient le prix conventionnel 15,16 €/kg porté par 1uz8x5 ; l'absorbée z9plfy porte 14,24 (divergent) et le même prix bio 14,16. Conséquence assumée : le grade A de nutrition de l'absorbée est perdu (valeurs identiques, grade B conservé sur la canonique).",
+      "evidence": "décision mainteneur 12-12-2026 ; prix 1uz8x5 conv 15,16 €/kg, z9plfy conv 14,24 €/kg divergent et bio 14,16 €/kg identique ; valeurs nutritionnelles identiques, nutrition z9plfy grade A, 1uz8x5 grade B",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0237",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "atlkei",
+      "absorbed": ["9bdo2l"],
+      "reason": "Même produit « Graines de sésame noir » des deux côtés : le nom est déjà celui de la canonique et t=sec, aucun set nécessaire. Nutrition identique, aucun prix des deux côtés.",
+      "evidence": "décision mainteneur 12-12-2026 ; nutrition identique atlkei/9bdo2l, aucun prix sur atlkei ni sur 9bdo2l",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0238",
+      "status": "accepted",
+      "op": "merge",
+      "canonical": "2pps90",
+      "absorbed": ["3bg9f8"],
+      "reason": "« Poivre » est conservé comme socle nu : il nomme la forme par défaut, celle qu'on prend quand la recette ne précise rien, et ne constitue pas une forme de plus à côté de « Poivre noir moulu ». Aucun set : le nom « Poivre » de la canonique est conservé. « Poivre noir moulu » (rgt7s4) reste une entrée distincte : le socle nu nomme la forme par défaut, l'entrée explicite sert les recettes qui précisent. Aucun prix sur l'absorbée.",
+      "evidence": "décision mainteneur 12-12-2026 ; socle nu « Poivre » 2pps90, entrée explicite rgt7s4 « Poivre noir moulu » conservée distincte ; aucun prix sur 3bg9f8",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0239",
+      "status": "accepted",
+      "op": "fix",
+      "ref": "h7putq",
+      "set": {
+        "pF": true
+      },
+      "propagate": true,
+      "reason": "Piment scotch bonnet frais : conservation au froid dès l'achat, donc pF=true. Le type est déjà « legumes » et n'est pas changé.",
+      "evidence": "décision mainteneur 12-12-2026 ; piment frais, rayon frais",
+      "foundIn": "dédup graphe substitutions"
+    },
+    {
+      "id": "cat-0240",
+      "status": "accepted",
+      "op": "recipe-lines",
+      "recipe": "creme-de-haricots-blan_vkacroce4cgc",
+      "match": {
+        "ref": "kjh2pu"
+      },
+      "replaceWith": [
+        {
+          "ref": "dc8855",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "fmc1dm",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "2juq3x",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        }
+      ],
+      "reason": "Finding de curation nutrition (26-11) : `kjh2pu` est un composite de quatre ingrédients sans proportions, valorisable ni en nutrition ni en prix. Décision mainteneur 12-12-2026 : retirer l'entrée et répartir les composants en lignes séparées quantité `au goût` (les 5 gr. d'origine n'étaient pas répartissables). La ligne Poivre de 2 gr. déjà présente dans cette recette est conservée : aucune quatrième ligne Poivre n'est ajoutée ici, conformément à l'arbitrage mainteneur.",
+      "evidence": "recette l. 54 (5 gr., comment « sel ») ; préparation « mixer … le sel, le poivre » ; catalogue : Cumin dc8855, Piment en poudre fmc1dm, Sel 2juq3x, Poivre 2pps90 (décision mainteneur : piment = poudre, poivre 2 gr conservé)",
+      "foundIn": "finding curation nutrition (pilote)"
+    },
+    {
+      "id": "cat-0241",
+      "status": "accepted",
+      "op": "recipe-lines",
+      "recipe": "taboule-vert-au-millet_fejhsf81-l-t",
+      "match": {
+        "ref": "kjh2pu"
+      },
+      "replaceWith": [
+        {
+          "ref": "dc8855",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "fmc1dm",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "2juq3x",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "2pps90",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        }
+      ],
+      "reason": "Même retrait du composite `kjh2pu` que cat-0240 (décision mainteneur 12-12-2026) : quatre lignes séparées en `au goût`. Le commentaire « assaisonner à la convenance » de la ligne d'origine devient redondant avec les quantités et disparaît.",
+      "evidence": "recette l. 79 (5 gr., comment « assaisonner à la convenance ») ; préparation « Ajouter le jus du citron, l'huile d'olive, le sel et le poivre » ; catalogue : Cumin dc8855, Piment en poudre fmc1dm, Sel 2juq3x, Poivre 2pps90",
+      "foundIn": "finding curation nutrition (pilote)"
+    },
+    {
+      "id": "cat-0242",
+      "status": "accepted",
+      "op": "recipe-lines",
+      "recipe": "tarte-aux-courgettes-g_a_8ylkao0qkw",
+      "match": {
+        "ref": "kjh2pu"
+      },
+      "replaceWith": [
+        {
+          "ref": "dc8855",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "fmc1dm",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "2juq3x",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "2pps90",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        }
+      ],
+      "reason": "Même retrait du composite `kjh2pu` que cat-0240 (décision mainteneur 12-12-2026) : quatre lignes séparées en `au goût`, la préparation « saler et poivrer » ne précisant pas de proportion.",
+      "evidence": "recette l. 109 (5 gr., sans commentaire) ; préparation « préparer le fond de tarte … saler et poivrer » ; catalogue : Cumin dc8855, Piment en poudre fmc1dm, Sel 2juq3x, Poivre 2pps90",
+      "foundIn": "finding curation nutrition (pilote)"
+    },
+    {
+      "id": "cat-0243",
+      "status": "accepted",
+      "op": "recipe-lines",
+      "recipe": "tarte-aux-courge-v2-na_df5t55pxmhxb",
+      "match": {
+        "ref": "kjh2pu"
+      },
+      "replaceWith": [
+        {
+          "ref": "dc8855",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "fmc1dm",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "2juq3x",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        },
+        {
+          "ref": "2pps90",
+          "originalQuantity": 1,
+          "normalizedQuantity": 1,
+          "originalUnit": "au goût",
+          "normalizedUnit": "au goût",
+          "comment": ""
+        }
+      ],
+      "reason": "Version v2 de la tarte aux courgettes : même retrait du composite `kjh2pu` que cat-0242 (décision mainteneur 12-12-2026), quatre lignes séparées en `au goût`.",
+      "evidence": "recette l. 98 (5 gr., sans commentaire) ; même préparation que cat-0242 ; catalogue : Cumin dc8855, Piment en poudre fmc1dm, Sel 2juq3x, Poivre 2pps90",
+      "foundIn": "finding curation nutrition (pilote)"
+    },
+    {
+      "id": "cat-0244",
+      "status": "accepted",
+      "op": "delete",
+      "ref": "kjh2pu",
+      "reason": "Retrait sec de l'entrée composite une fois les quatre recipe-lines (cat-0240 à cat-0243) jouées : aucune canonique ne l'absorbe. Placé en fin de fichier pour que le rejeu depuis l'état brut et le rejeu depuis l'état appliqué convergent. L'exécuteur refuse la suppression si nutrition, prix ou product d'un event en cours restent liés. Les 2 products d'events passés sont laissés en place (décision mainteneur 12-12-2026) : leur ingredientRef devient orphelin mais productName « cumin, piment, sel, poivre » garde le sens de l'achat.",
+      "evidence": "décision mainteneur 12-12-2026 ; curation nutrition : kjh2pu unmapped (proportions inconnues, sel ajouté) ; curation prix : kjh2pu unpriced (composite) ; base dev 12-12 : 0 nutrition, 0 prix, 2 products non supprimés dans 2 events confirmed terminés (juillet et août 2026)",
+      "foundIn": "finding curation nutrition (pilote)"
     }
   ]
 }

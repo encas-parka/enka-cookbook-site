@@ -321,4 +321,55 @@ describe("buildAmendmentReport", () => {
       "- Mode : `dry-run` — aucune écriture",
     );
   });
+
+  test("les splits de ligne et suppressions sèches ont leur propre groupe", () => {
+    const report = buildAmendmentReport(
+      input({
+        ops: [
+          {
+            op: op({
+              id: "cat-0239",
+              type: "recipe-lines",
+              sources: [{ ref: "kjh2pu", label: "cumin, piment, sel, poivre" }],
+              target: null,
+              subtitle:
+                'recette `taboule-vert-au-millet_fejhsf81-l-t` — {"ref":"kjh2pu"} → [dc8855, fmc1dm, 2juq3x, 2pps90]',
+            }),
+            actions: [
+              action({
+                kind: "recipe-update",
+                id: "taboule-vert-au-millet_fejhsf81-l-t",
+                ref: undefined,
+                patch: {},
+                before: {},
+              }),
+            ],
+          },
+          {
+            op: op({
+              id: "cat-0243",
+              type: "delete",
+              sources: [],
+              target: { ref: "kjh2pu", label: "cumin, piment, sel, poivre" },
+            }),
+            actions: [
+              action({
+                kind: "ingredient-delete",
+                ref: "kjh2pu",
+                patch: undefined,
+                before: { name: "cumin, piment, sel, poivre" },
+              }),
+            ],
+          },
+        ],
+      }),
+    );
+    expect(report).toContain(
+      "| Lignes de recette remplacées (`recipe-lines`) | 1 | 1 | 0 |",
+    );
+    expect(report).toContain("| Suppressions sèches (`delete`) | 1 | 1 | 0 |");
+    expect(report).toContain(
+      "## Lignes de recette remplacées (`recipe-lines`) — 1",
+    );
+  });
 });

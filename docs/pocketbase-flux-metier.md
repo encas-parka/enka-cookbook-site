@@ -393,10 +393,13 @@ le champ.
   « remplacée aux courses » par la cible (mention imprimée, ligne surlignée
   en bleu info — distinct du surlignage warning des substitués manuels).
   Cette mention est dérivée des records bruts `db.products` de l'event en
-  cache local : elle peut être absente tant que la page produits n'a jamais
-  synchronisé cet event dans le navigateur (cache froid). Une ligne déjà
-  ajustée à la main pour le repas ne reçoit pas la mention — l'ajustement
-  manuel prime.
+  cache local. `EventLayout` prime ce cache en lecture seule dès que l'event
+  est matérialisé (`primeEventProducts`, ADR 0023 — propriété du scope produits)
+  : la page produits reste seule propriétaire de l'initialisation (dates,
+  besoins, verdict, SSE), et le prime n'attend aucun rendu. La mention peut
+  donc manquer le temps de la passe, mais plus durablement par cache froid.
+  Une ligne déjà ajustée à la main pour le repas ne reçoit pas la mention —
+  l'ajustement manuel prime.
 
 ## Le flux d'invitation RSVP : registre, visibilité, grant équipe
 

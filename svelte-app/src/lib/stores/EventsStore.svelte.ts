@@ -45,6 +45,7 @@ import {
   parseEventContributors,
   getEventDates,
 } from "$lib/utils/events.utils";
+import { onceInFlight } from "$lib/utils/in-flight";
 import {
   createSyncCollection,
   bridgeToMap,
@@ -625,31 +626,28 @@ export class EventsStore {
     const cached = this.getEventById(eventId);
     if (cached) return cached;
 
-    const inFlight = this.#ensurePromises.get(eventId);
-    if (inFlight) return inFlight;
-
-    const fetchPromise = (async () => {
-      try {
-        // Miroir barré : la lecture est capturée avant le réseau et l'écriture
-        // locale revérifiée au dernier point par la lib. La source de vérité
-        // UI reste le bridge liveQuery, pas le retour de `view`.
-        const record = await mirrorGuarded(
-          { view: (id) => this.#collection.view(id), table: db.events },
-          eventId,
-        );
-        return record ? this.#enrichEvent(record) : null;
-      } catch (err) {
-        console.warn(
-          `[EventsStore] ensureEvent(${eventId}) indisponible:`,
-          err,
-        );
-        return null;
-      } finally {
-        this.#ensurePromises.delete(eventId);
-      }
-    })();
-
-    this.#ensurePromises.set(eventId, fetchPromise);
+    const fetchPromise = onceInFlight(
+      this.#ensurePromises,
+      eventId,
+      async () => {
+        try {
+          // Miroir barré : la lecture est capturée avant le réseau et l'écriture
+          // locale revérifiée au dernier point par la lib. La source de vérité
+          // UI reste le bridge liveQuery, pas le retour de `view`.
+          const record = await mirrorGuarded(
+            { view: (id) => this.#collection.view(id), table: db.events },
+            eventId,
+          );
+          return record ? this.#enrichEvent(record) : null;
+        } catch (err) {
+          console.warn(
+            `[EventsStore] ensureEvent(${eventId}) indisponible:`,
+            err,
+          );
+          return null;
+        }
+      },
+    );
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

@@ -29,6 +29,7 @@ import {
   type ParsedNeed,
 } from "../utils/product-need-serializer";
 import { getEventDates } from "../utils/events.utils";
+import { onceInFlight } from "../utils/in-flight";
 import {
   exportProductsToMarkdown,
   type MarkdownExportGroup,
@@ -280,8 +281,9 @@ class ProductsStore {
   #outcomeCollectors = new Set<{ outcomes: PassOutcome[] }>();
   /**
    * Primes en vol, par event — déduplique les appels concurrents sans mémoriser
-   * de succès : l'entrée disparaît en `finally`, une passe terminée ne dispense
-   * jamais un prime ultérieur (ADR 0023 — propriété du scope produits).
+   * de succès : l'entrée disparaît en `finally` via `onceInFlight`, une passe
+   * terminée ne dispense jamais un prime ultérieur (ADR 0023 — propriété du
+   * scope produits).
    */
   #primeInFlight = new Map<string, Promise<void>>();
 
@@ -1209,26 +1211,19 @@ class ProductsStore {
   async primeEventProducts(eventId: string): Promise<void> {
     if (this.#isInitialized && this.#currentEventId === eventId) return;
 
-    const inFlight = this.#primeInFlight.get(eventId);
-    if (inFlight) return inFlight;
-
-    const prime = this.#productsCollection
-      .initialFetch({
-        filter: ["eventId = {:eventId}", { eventId }],
-        scopeKey: eventId,
-      })
-      .catch((err) => {
-        console.warn(
-          `[ProductsStore] prime produits ${eventId} en échec:`,
-          err,
-        );
-      })
-      .finally(() => {
-        this.#primeInFlight.delete(eventId);
-      });
-
-    this.#primeInFlight.set(eventId, prime);
-    return prime;
+    return onceInFlight(this.#primeInFlight, eventId, () =>
+      this.#productsCollection
+        .initialFetch({
+          filter: ["eventId = {:eventId}", { eventId }],
+          scopeKey: eventId,
+        })
+        .catch((err) => {
+          console.warn(
+            `[ProductsStore] prime produits ${eventId} en échec:`,
+            err,
+          );
+        }),
+    );
   }
 
   async initialize(eventId: string): Promise<InitVerdict> {

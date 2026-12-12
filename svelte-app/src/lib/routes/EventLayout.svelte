@@ -7,6 +7,7 @@
   import { eventShareStore } from "$lib/stores/EventShareStore.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { productsStore } from "$lib/stores/ProductsStore.svelte";
 
   /**
    * Layout de la branche /event/:id — la barre d'onglets est un chrome de
@@ -20,10 +21,26 @@
   let { children }: { children: Snippet } = $props();
 
   const eventId = $derived(route.params.id);
+  const currentEvent = $derived(
+    eventId ? eventsStore.getEventById(eventId) : null,
+  );
   const shareUserId = $derived(globalState.userId || "");
   const canEditEvent = $derived(
     !!eventId && eventsStore.canUserEditEvent(eventId, shareUserId),
   );
+
+  // Prime du cache produits dès que l'event est matérialisé (ADR 0023 —
+  // propriété du scope produits) : les vues en lecture seule de db.products,
+  // notamment la mention de fusion sur les cartes recette, sont alimentées
+  // même quand la page produits n'a jamais été ouverte. Clé primitive sur
+  // l'event courant : le layout réutilisé rejoue au changement d'event, sans
+  // rejouer aux mutations internes (repas, droits) du même event.
+  const primeEventId = $derived(currentEvent?.id);
+  $effect(() => {
+    const id = primeEventId;
+    if (!id) return;
+    void productsStore.primeEventProducts(id);
+  });
 
   // Ré-enregistre à chaque changement d'événement ou de droit d'édition ; le
   // jeton du store garde un nettoyage tardif sans effet.

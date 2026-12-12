@@ -349,6 +349,44 @@ par la page —, accès icon-only à la fiche (`?event=` conservé) et action
 Modifier/Créer une version. Ce footer est `print:hidden` : l'impression ne
 garde que le contenu de la recette.
 
+## Ajustements d'ingrédients d'un repas : occurrence, pas recette
+
+Une recette du menu d'un repas peut être ajustée pour ce repas sans toucher à
+la recette source : les ajustements vivent dans le JSON libre `meals` de
+l'event, sur l'occurrence — `meals[<meal>].recipes[<recipe>].adjustments?` —,
+donc sans collection ni migration. L'écriture passe par
+`EventsStore.setMealRecipeAdjustments` (lecture fraîche Dexie, verrou d'édition,
+RMW immuable de `meals`, puis `updateEvent`) ; une liste vide ou absente efface
+le champ.
+
+- **Forme** : union discriminée sur `mode` — `substituted` porte
+  `replacement: RecipeIngredient` (snapshot complet), `omitted` n'en porte pas ;
+  `note` libre commune. Contrat : `svelte-app/src/lib/types/events.d.ts`.
+- **Appariement** : clé = `ref` de ligne trimée, jamais le nom. Une ref vide
+  n'est pas ajustable ; un ajustement sans ligne correspondante est **orphelin**
+  (signalé, inerte au calcul, rétablissable). Plusieurs lignes de même ref sont
+  ajustées ensemble ; dernier ajustement d'une ref gagne.
+- **Projection unique** : `applyMealIngredientAdjustments`
+  (`svelte-app/src/lib/recipes/meal-adjustments.ts`) rend les lignes
+  `effective` et les `orphaned` ; la carte de l'event, l'impression et le
+  calcul des besoins courses passent tous par là. Le bandeau et le badge
+  d'ajustements actifs ne comptent pas les orphelins.
+- **Quantités** : le snapshot garde le référentiel de la recette
+  (`originalQuantity`/`originalUnit` hérités de la ligne d'origine) et sa mesure
+  normalisée recalculée par `normalizeIngredientQuantity`
+  (`svelte-app/src/lib/recipes/ingredient-normalization.ts`). L'arrondi de
+  stockage est à trois décimales (`applyStorageRounding`,
+  `svelte-app/src/lib/utils/QuantityFormatter.ts`) — distinct de l'arrondi
+  d'affichage, qui casserait l'aller-retour saisie → réaffichage. Le drawer
+  (`MealIngredientAdjustDrawer`) saisit la **quantité du repas** (base ×
+  facteur de couverts) et convertit au commit (`toBaseQuantity` /
+  `toDisplayedQuantity`) : la valeur stockée reste scalable comme les autres
+  lignes si les couverts changent. `au goût` n'est ni chiffré ni scalé.
+- **Fraîcheur des besoins** : le hash `meals` du dernier calcul est persisté en
+  `recipeData` (clé `meals-hash:<eventId>`) à chaque calcul réussi, et comparé
+  à l'initialisation de `ProductsStore` — un ajustement écrit hors session
+  produits déclenche donc le recalcul des besoins.
+
 ## Le flux d'invitation RSVP : registre, visibilité, grant équipe
 
 Trois canaux cohabitent sur `events` pour la participation (décision :

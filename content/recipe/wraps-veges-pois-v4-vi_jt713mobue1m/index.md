@@ -1,6 +1,6 @@
 ---
 title: Wraps végés pois chiche légumes
-date: '2026-12-12T16:00:22.083Z'
+date: '2026-12-13T15:28:26.734Z'
 draft: true
 typeR: plat
 categories:
@@ -218,12 +218,12 @@ preparation: |-
 
   ### 3. Les légumes frais (au plus près du service)
 
-  - **Chou rouge** : émincer très finement. Faire mariner dans le jus de citron et huile d'olive. Ne pas saler. Réserver au frais (peut être préparé la veille).
+  - **Chou rouge** : émincer très finement. Ne pas saler. Réserver au frais (peut être préparé la veille)
   - **Salade** : laver, essorer soigneusement, puis émincer finement. Réserver au frais dans des bacs avec un linge propre pour absorber l'humidité.
   - **Carottes** : éplucher, puis râper finement.
   - **Pommes** : râper en dernier et mélanger immédiatement avec le jus de citron, puis ajouter aux carottes. Ne pas saler.
   - Placer le mélange carottes-pommes dans une passoire, puis le presser dans un torchon propre ou l'essorer à la main pour éliminer un maximum de liquide. C'est l'étape clé pour éviter des wraps détrempés.
-  - Juste avant le montage, incorporer le chou rouge émincé et le persil ciselé au mélange égoutté (le chou garde ainsi son croquant).
+  - Juste avant le montage, incorporer le chou rouge émincé au mélange égoutté (le chou garde ainsi son croquant).
 
   ### 4. Le montage
 
@@ -249,9 +249,8 @@ preparation: |-
   3. Disposer un lit de salade émincée, qui sert de barrière anti-humidité et donne du volume .
   4. Ajouter le mélange carottes-pommes-chou-persil bien égoutté.
   5. Ajouter les lamelles de cornichons (17 g, soit 2 à 3 lamelles) et les pois chiches.
-  6. Parsemer de graines de courge concassées .
-  7. Ajouter les oignons grillés .
-  8. Rouler fermement en rabattant les côtés, puis couper en deux en biais si souhaité, ou envelopper dans du papier ou du film.
+  6. Parsemer de graines de courge concassées.
+  7. Rouler fermement en rabattant les côtés, puis couper en deux en biais si souhaité, ou envelopper dans du papier ou du film.
 
   ## 
 prepAlt: []
@@ -261,7 +260,7 @@ permissionWrite:
   - 6b1d6b0aa870b7ea70e4
 auteur: Vilains
 createdAt: '2026-12-12T16:00:21.228+00:00'
-updatedAt: '2026-12-12T16:00:21.228+00:00'
+updatedAt: '2026-12-13T15:27:30.645+00:00'
 createdBy: 6b1d6b0aa870b7ea70e4
 teams: []
 status: public

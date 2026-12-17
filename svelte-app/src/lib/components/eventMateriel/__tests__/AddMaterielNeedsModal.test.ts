@@ -104,6 +104,13 @@ import { bindableProps } from "$lib/test/bindable-props.svelte";
 import { todayInputDate } from "$lib/utils/date-helpers";
 import { foreignTeamFilterKey } from "$lib/utils/materiel-needs-lines";
 
+// Budget propre au fichier : sous la suite complète, les premiers tests
+// s'exécutent pendant le pic import/transform des autres fichiers et passent
+// de ~1,5 s isolés à ~8 s (le montage de la modale coûte ~0,66 s à froid).
+// Le watchdog de 5 s coupait la chaîne d'attentes avant la postcondition
+// (mesuré 12-2026).
+vi.setConfig({ testTimeout: 12_000 });
+
 const MATERIEL_NAME = "Gastro 1/1 (10cm)";
 const USER_ID = "testuser12345678";
 

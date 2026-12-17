@@ -13,8 +13,9 @@
  *    d'ouvrir celui de B, sans souscription ni heartbeat survivant ;
  *  - acquisition en vol puis navigation : l'acquisition périmée rend son propre
  *    verrou, jamais attribué à la nouvelle page ;
- *  - autosave réussi : la session reste tenue (aucun `end`, aucun heartbeat
- *    manuel, `isEditing` vrai).
+ *  - le bail suit le brouillon : pris à la première frappe, rendu dès que le
+ *    brouillon redevient propre, y compris après un autosave réussi ;
+ *  - autosave : n'écrit que si le brouillon est sale, avec refresh au réveil.
  *
  * Seam : vraie page + vrai eventsStore + vrai pb-sync/transport factice. La
  * route, les stores de session/équipes/recettes/navbar/status bar, le service
@@ -123,6 +124,7 @@ import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { makeEvent } from "$lib/stores/__tests__/harness/fixtures";
+import { toastStub } from "$lib/test/toast-stub";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
@@ -188,8 +190,11 @@ function titleInput(target: HTMLElement): HTMLInputElement {
   return input;
 }
 
-/** Ouvre le champ titre et attend l'acquisition réseau du bail. */
-async function beginEditing(target: HTMLElement): Promise<void> {
+/** Ouvre le champ titre, saisit une valeur et attend l'acquisition du bail. */
+async function beginEditing(
+  target: HTMLElement,
+  newValue = "Fête du hameau",
+): Promise<void> {
   const title = titleButton(target);
   await waitForCondition(
     () => title.disabled === false,
@@ -199,8 +204,10 @@ async function beginEditing(target: HTMLElement): Promise<void> {
   );
   title.click();
   flushSync();
-  titleInput(target).focus();
+  const input = titleInput(target);
+  input.focus();
   flushSync();
+  setInputValue(input, newValue);
   await waitForCondition(
     () => locksControl.acquireLock.mock.calls.length > 0,
     "acquisition lancée",
@@ -366,8 +373,10 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     );
     title.click();
     flushSync();
-    titleInput(wrapper).focus();
+    const inputB = titleInput(wrapper);
+    inputB.focus();
     flushSync();
+    setInputValue(inputB, "Nouveau nom B");
     await waitForCondition(
       () => lockEvents.includes(`acquire:${resource(EVENT_B)}`),
       "bail de B ouvert",
@@ -399,8 +408,10 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     const titleA = titleButton(wrapper);
     titleA.click();
     flushSync();
-    titleInput(wrapper).focus();
+    const inputA = titleInput(wrapper);
+    inputA.focus();
     flushSync();
+    setInputValue(inputA, "Fête du hameau");
     await waitForCondition(
       () => locksControl.acquireLock.mock.calls.length === 1,
       "acquisition de A en vol",
@@ -426,8 +437,10 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     );
     titleB.click();
     flushSync();
-    titleInput(wrapper).focus();
+    const inputB2 = titleInput(wrapper);
+    inputB2.focus();
     flushSync();
+    setInputValue(inputB2, "Fête du village B");
     await waitForCondition(
       () => lockEvents.includes(`acquire:${resource(EVENT_B)}`),
       "bail de B ouvert",
@@ -442,12 +455,11 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     ).toHaveLength(1);
   });
 
-  it("autosave réussi : la session reste tenue (pas de end, pas de heartbeat)", async () => {
+  it("autosave réussi : écriture puis bail rendu (le brouillon redevient propre)", async () => {
     locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
     await seedEvent(EVENT_A, "Fête du village");
     const target = await mountPage();
     await beginEditing(target);
-    setInputValue(titleInput(target), "Fête du hameau");
 
     const updateSpy = vi.spyOn(eventsStore, "updateEvent");
     if (!autoSaveFirer) throw new Error("Autosave non armé");
@@ -459,9 +471,37 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
       400,
       flushSync,
     );
-    expect(locksControl.releaseLock).not.toHaveBeenCalled();
-    expect(locksControl.acquireLock).toHaveBeenCalledTimes(1);
-    expect(target.querySelector('[data-editing="true"]')).not.toBeNull();
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length === 1,
+      "bail rendu après autosave réussi",
+      400,
+      flushSync,
+    );
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  it("autosave sur brouillon propre : aucune écriture", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    await beginEditing(target);
+    // Revenir à la valeur persistée rend le brouillon propre et le bail ; le
+    // compteur déjà armé n'est pas désarmé par la sortie de la période sale.
+    setInputValue(titleInput(target), "Fête du village");
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length === 1,
+      "bail rendu",
+      400,
+      flushSync,
+    );
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    if (!autoSaveFirer) throw new Error("Autosave non armé");
+    autoSaveFirer();
+    await waitForTick(3);
+    flushSync();
+
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it("M3 — autosave après réveil (bail stale) : refresh avant l'écriture", async () => {
@@ -497,6 +537,95 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
       flushSync,
     );
     nowSpy.mockRestore();
-    expect(locksControl.releaseLock).not.toHaveBeenCalled();
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length === 1,
+      "bail rendu après autosave",
+      400,
+      flushSync,
+    );
+  });
+
+  it("takeover pendant un brouillon sale : brouillon rétabli, aucune écriture possible", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    await beginEditing(target);
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    locksControl.emitLock(makeLock(resource(EVENT_A), OTHER_USER, "Bob"));
+    flushSync();
+
+    await waitForCondition(
+      () => titleInput(target).value === "Fête du village",
+      "brouillon rétabli depuis currentEvent",
+      400,
+      flushSync,
+    );
+    expect(target.textContent).toContain("Bob");
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+    // Les contrôles restent désactivés (canEdit faux après takeover).
+    expect(titleInput(target).disabled).toBe(true);
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    if (!autoSaveFirer) throw new Error("Autosave non armé");
+    autoSaveFirer();
+    await waitForTick(3);
+    flushSync();
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it("refus d'acquisition après une frappe : toast, brouillon rétabli, reprise explicite", async () => {
+    locksControl.acquireLock.mockResolvedValue(
+      makeLock(resource(EVENT_A), OTHER_USER, "Bob"),
+    );
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+
+    const title = titleButton(target);
+    await waitForCondition(
+      () => title.disabled === false,
+      "titre actionnable",
+      400,
+      flushSync,
+    );
+    title.click();
+    flushSync();
+    setInputValue(titleInput(target), "Fête du hameau");
+
+    await waitForCondition(
+      () => target.textContent?.includes("Bob") === true,
+      "refus affiché",
+      400,
+      flushSync,
+    );
+    expect(toastStub.warning).toHaveBeenCalledWith(
+      "Cet événement est en cours de modification par Bob",
+    );
+    expect(titleInput(target).value).toBe("Fête du village");
+    // La saisie reste ouverte mais verrouillée : canEdit est faux (refus).
+    expect(titleInput(target).disabled).toBe(true);
+    expect(
+      target.querySelector<HTMLButtonElement>(
+        'button[data-action="retry-lock"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it("focus puis blur sans frappe : aucun réseau de verrou, aucun autosave armé", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+
+    titleButton(target).click();
+    flushSync();
+    const input = titleInput(target);
+    input.focus();
+    flushSync();
+    input.dispatchEvent(new FocusEvent("blur"));
+    flushSync();
+
+    expect(locksControl.acquireLock).not.toHaveBeenCalled();
+    expect(autoSaveFirer).toBeNull();
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
   });
 });

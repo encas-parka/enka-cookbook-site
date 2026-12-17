@@ -210,8 +210,14 @@ Un composant, posé au-dessus du titre de la page :
   Toute écriture capture `token()` avant et revérifie `holds(token)` après
   chaque `await` qui la précède : sans bail vivant, aucune écriture. Un échec
   d'acquisition ou de libération est fail-closed — lecture seule, reprise
-  explicite par `begin()`, jamais de reprise automatique. L'autosave persiste
-  le contenu et ne touche pas au bail. Le contrat opérant de la primitive est détaillé ci-dessous.
+  explicite par `begin()`, jamais de reprise automatique. **Le bail suit le
+  brouillon** : il est pris au premier changement effectif, jamais au focus ni
+  au dépliage d'une carte, et rendu dès que le brouillon redevient propre — y
+  compris après enregistrement ou autosave réussi. Un brouillon sale existe
+  toujours sous bail ; une perte de bail non volontaire (`other`/`error`) ou un
+  refus d'acquisition réinitialise le brouillon depuis la valeur persistée.
+  L'autosave n'écrit que pendant une période sale et rend le bail après un
+  succès. Le contrat opérant de la primitive est détaillé ci-dessous.
   **Contrat de la primitive.** `createEditLock` possède l'observation et le bail.
   C'est un module de runes sans `$effect` interne : ses horloges sont des
   `setInterval` qu'il possède et nettoie. Tout transport passe par `locksService`,

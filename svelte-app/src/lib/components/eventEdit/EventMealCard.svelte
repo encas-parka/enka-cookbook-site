@@ -36,7 +36,7 @@
     dateToDateTime,
   } from "$lib/utils/date-helpers";
   import { flip } from "svelte/animate";
-  import { untrack, type Component } from "svelte";
+  import { type Component } from "svelte";
 
   interface Props {
     meal: EventMeal;
@@ -143,19 +143,9 @@
     });
   }
 
-  // Effect pour maintenir les recettes triées par type dans meal.recipes
-  $effect(() => {
-    const sorted = sortRecipesByType(meal.recipes);
-    // Vérifier si le tri est nécessaire
-    const needsSort = meal.recipes.some(
-      (recipe, i) => recipe.recipeUuid !== sorted[i]?.recipeUuid,
-    );
-    if (needsSort) {
-      untrack(() => {
-        meal.recipes = sorted;
-      });
-    }
-  });
+  // Ordre d'affichage dérivé : trier ici ne réécrit jamais `meal.recipes`,
+  // sinon une donnée persistée non triée salirait le brouillon à l'ouverture.
+  const displayRecipes = $derived(sortRecipesByType(meal.recipes ?? []));
 
   // État pour suivre si les couverts d'une recette ont été modifiés manuellement
   // État pour savoir si les couverts d'une recette sont en mode édition
@@ -176,27 +166,24 @@
     });
   });
 
-  // Effect pour synchroniser recipe.plates avec meal.guests
-  // IMPORTANT : Utilise recipe.hasOwnPlatesNb (persisté) au lieu d'un state local
-  $effect(() => {
-    const targetGuests = meal.guests;
-
+  // La synchro des couverts suit le geste sur les couverts du repas, jamais le
+  // montage : une donnée persistée hétérogène reste fidèle au brouillon.
+  function syncPlatesToGuests(targetGuests: number): void {
     meal.recipes.forEach((recipe) => {
-      // Synchroniser uniquement si :
-      // - Pas marqué comme modifié manuellement (champ persisté)
-      // - Pas en mode édition
-      // - La valeur actuelle est différente de meal.guests
       if (
         !recipe.hasOwnPlatesNb &&
         !editablePlates[getRecipeKey(recipe.recipeUuid)] &&
         recipe.plates !== targetGuests
       ) {
-        untrack(() => {
-          recipe.plates = targetGuests;
-        });
+        recipe.plates = targetGuests;
       }
     });
-  });
+  }
+
+  function handleGuestsInput(e: Event): void {
+    const targetGuests = (e.currentTarget as HTMLInputElement).valueAsNumber;
+    syncPlatesToGuests(targetGuests);
+  }
 
   function handleAddRecipe(recipe: RecipeIndexEntry) {
     // Vérifier si la recette existe déjà pour éviter les doublons
@@ -413,6 +400,7 @@
                 type="number"
                 class="w-full"
                 bind:value={meal.guests}
+                oninput={handleGuestsInput}
                 min="1"
               />
             </label>
@@ -435,9 +423,10 @@
 
           {#if meal.recipes.length >= 1}
             <div class="mb-4 space-y-2">
-              {#each meal.recipes as recipe, i (recipe.recipeUuid)}
+              {#each displayRecipes as recipe, i (recipe.recipeUuid)}
                 {@const isMissing = isRecipeMissing(recipe.recipeUuid)}
                 <div
+                  data-recipe-uuid={recipe.recipeUuid}
                   animate:flip={{ duration: 200 }}
                   class="bg-base-200 flex flex-wrap items-center gap-3 rounded-lg p-3 {isMissing &&
                     'border-error border-2'}"
@@ -585,9 +574,10 @@
       <div class="space-y-2">
         {#if meal.recipes.length > 0}
           <div class="flex flex-wrap gap-2">
-            {#each meal.recipes as recipe (recipe.recipeUuid)}
+            {#each displayRecipes as recipe (recipe.recipeUuid)}
               {@const isMissing = isRecipeMissing(recipe.recipeUuid)}
               <div
+                data-recipe-uuid={recipe.recipeUuid}
                 class="badge badge-lg {getRecipeColor(
                   recipe.typeR,
                   isMissing,

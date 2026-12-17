@@ -45,7 +45,6 @@
     eventsStore: EventsStore;
     userId: string;
     eventId?: string;
-    onStartEdit: () => void;
   }
 
   type TeamMember = NonNullable<
@@ -61,7 +60,6 @@
     eventsStore,
     userId = "",
     eventId = "",
-    onStartEdit = () => {}, // TODO : il faudrait un releaseLock pour quand aucun modif n'a été effectivement effectué (qui desactiverait l'auto save tankaf)
   }: Props = $props();
 
   // État local - géré entièrement dans ce composant
@@ -133,8 +131,6 @@
       newContributors = [];
       checkedUserIds = [];
       showInviteConfirm = false;
-    } else {
-      // onStartEdit(); // TODO: relaseLock si pas de modif (close)
     }
   });
 
@@ -412,7 +408,6 @@
         <input
           type="number"
           bind:value={minContrib}
-          onfocus={onStartEdit}
           onblur={() => (editingMinContrib = false)}
           disabled={!canEdit}
           min="1"

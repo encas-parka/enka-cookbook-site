@@ -172,7 +172,8 @@
   /**
    * Ouvre une session d'édition : le bail possède l'acquisition, le heartbeat
    * et la libération. Un refus laisse la page consultable ; seul un nouveau
-   * geste (bouton « Réessayer » ou champ d'édition) relance `begin()`.
+   * geste (bouton « Réessayer » ou changement du brouillon) relance `begin()`.
+   * Les gestes discrets attendent cette promesse avant de muter le brouillon.
    */
   async function startEditing(): Promise<boolean> {
     if (lock.lease.held) return true;
@@ -183,16 +184,12 @@
     pendingBegin = begun;
     void begun
       .then((acquired) => {
-        if (unmounted) return;
-        if (acquired) {
-          scheduleAutoSave();
-        } else {
-          toastService.warning(
-            lock.observation.holderName
-              ? `Cet événement est en cours de modification par ${lock.observation.holderName}`
-              : "Impossible d'obtenir le verrou de l'événement",
-          );
-        }
+        if (unmounted || acquired) return;
+        toastService.warning(
+          lock.observation.holderName
+            ? `Cet événement est en cours de modification par ${lock.observation.holderName}`
+            : "Impossible d'obtenir le verrou de l'événement",
+        );
       })
       .finally(() => {
         if (pendingBegin === begun) pendingBegin = null;
@@ -216,9 +213,9 @@
   const contributors = $derived(getContributors(currentEvent));
 
   const isAcquiringLock = $derived(lock.lease.acquiring);
-  // Le mode édition inline est le reflet du bail : l'autosave ne le ferme pas,
-  // `end()` (save manuel, annulation, sortie) le ferme localement avant réseau.
-  const isEditing = $derived(lock.lease.held);
+  // L'écran est en édition dès que le brouillon est sale : focus, dépliage et
+  // ouverture de modale ne changent rien à cet état. Le bail suit le brouillon.
+  const isEditing = $derived(isDirty);
   const isLockedByMe = $derived(lock.lease.held);
   const isLockedByOthers = $derived(
     lock.observation.state === "other" || lock.lease.state === "other",
@@ -243,46 +240,60 @@
   // SYNCHRONISATION UNIDIRECTIONNELLE (SHADOW DRAFT)
   // ============================================================================
 
+  /** Rétablit explicitement le brouillon depuis la valeur persistée. */
+  function applyPersistedToDraft(): void {
+    const source = currentEvent;
+    meals = $state.snapshot(source?.meals || []);
+    eventName = source?.name || "";
+    description = source?.description || "";
+    status = source?.status || "proposition";
+    minContrib = source?.minContrib || 1;
+  }
+
   $effect(() => {
-    // Guard 1: currentEvent pas encore chargé
-    if (!currentEvent) {
-      console.log("[Sync] Guard 1 - Pas de currentEvent");
-      return;
-    }
+    if (!currentEvent || !isInitialised) return;
 
-    // Guard 2: composant pas initialisé
-    if (!isInitialised) {
-      console.log("[Sync] Guard 2 - Pas initialisé");
-      return;
-    }
+    // Le garde est lu hors suivi : une frappe ne doit pas relancer l'effet qui
+    // applique `currentEvent`. Seuls `currentEvent` et l'état du bail sont des
+    // dépendances. Une acquisition en vol (`acquiring`) répond à la frappe tout
+    // comme un bail tenu : ni l'un ni l'autre n'écrase le brouillon.
+    const leaseState = lock.lease.state;
+    const dirty = untrack(() => isDirty);
+    if (dirty && (leaseState === "held" || leaseState === "acquiring")) return;
 
-    // Guard 3: déjà en édition (ne pas écraser les modifications)
-    // ✅ IMPORTANT: Toujours permettre la PREMIÈRE sync (shadow draft vide)
-    if (isEditing && eventName !== "") {
-      console.log(
-        "[Sync] Guard 3 - Mode édition actif, pas de sync (shadow draft déjà peuplé)",
-      );
-      return; // Déjà édité avec des données, ne pas écraser
-    }
+    // Bail perdu (`other`/`error`) ou refus : le brouillon périmé est abandonné.
+    untrack(applyPersistedToDraft);
+  });
 
-    // Synchronisation automatique (preview OU première sync démo)
-    untrack(() => {
-      const oldEventName = eventName;
-      const oldMealsCount = meals.length;
+  // ============================================================================
+  // PILOTAGE DU BAIL PAR LE BROUILLON
+  // ============================================================================
 
-      meals = $state.snapshot(currentEvent.meals || []);
-      eventName = currentEvent.name || "";
-      description = currentEvent.description || "";
-      status = currentEvent.status || "proposition";
-      minContrib = currentEvent.minContrib || 1;
+  // Acquisition : le premier changement effectif du brouillon ouvre le bail,
+  // quelle que soit la source de la mutation (frappe, bind:, modale, repas).
+  // Un état `other`/`error` n'est jamais repris automatiquement (ADR 0015) :
+  // seul « Réessayer » ou un nouveau geste explicite retente `begin()`.
+  $effect(() => {
+    if (!isDirty || isBusy || !isInitialised || !canEdit || unmounted) return;
+    if (lock.lease.state !== "idle") return;
+    void startEditing();
+  });
 
-      // console.log("🔄 Shadow draft synchronisé depuis currentEvent", {
-      //   oldEventName,
-      //   newEventName: eventName,
-      //   oldMealsCount,
-      //   newMealsCount: meals.length,
-      // });
-    });
+  // Libération : propre et aucun save en vol ⇒ bail rendu. Tant que la page
+  // n'est pas initialisée, un brouillon vide ne compte pas comme « propre ».
+  $effect(() => {
+    if (!isInitialised || isDirty || isBusy || unmounted) return;
+    const leaseState = lock.lease.state;
+    if (leaseState !== "held" && leaseState !== "acquiring") return;
+    void lock.end();
+  });
+
+  // Autosave : armé une seule fois par période sale sous bail. Sortir de
+  // `isBusy` réarme le compte si le brouillon est encore sale ou l'écriture a
+  // échoué ; un brouillon devenu propre n'arme rien.
+  $effect(() => {
+    if (!isDirty || !lock.lease.held || isBusy || unmounted) return;
+    scheduleAutoSave();
   });
 
   // ============================================================================
@@ -378,23 +389,45 @@
     return { isValid: true };
   }
 
+  interface SaveOutcome {
+    ok: boolean;
+    /** Bail mort pendant l'await : l'écriture a eu lieu, elle reste un succès. */
+    leaseLost: boolean;
+  }
+
+  /** Empreinte du brouillon envoyé, pour ne pas écraser une frappe en vol. */
+  function draftSignature(): string {
+    return JSON.stringify({
+      eventName,
+      description,
+      status,
+      minContrib,
+      meals,
+    });
+  }
+
   /**
    * Écriture guarded par le jeton du bail : capturé avant l'await, revérifié
-   * après. Un takeover ou un `end()` pendant l'écriture la rend sans effet.
+   * après. Un bail mort pendant l'écriture n'est pas un échec de validation :
+   * le store a bien reçu l'écriture.
    */
-  async function saveEventData(): Promise<boolean> {
+  async function saveEventData(): Promise<SaveOutcome> {
     const token = lock.token();
-    if (!token || !lock.holds(token)) return false;
+    if (!token || !lock.holds(token)) return { ok: false, leaseLost: true };
 
     const validation = validateEventData();
     if (!validation.isValid) {
       toastService.error(validation.errorMessage || "Erreur de validation");
-      return false;
+      return { ok: false, leaseLost: false };
     }
 
     const allDatesSorted = Array.from(
       new Set(sortedMeals.filter((m) => m.date !== "").map((m) => m.date)),
     ).sort();
+
+    // Le payload réordonne les repas : le brouillon suit la même normalisation
+    // pour que `isDirty` ne reste pas vrai après une écriture réussie.
+    meals = $state.snapshot(sortedMeals);
 
     const eventData = {
       name: eventName,
@@ -411,24 +444,30 @@
       // par d'autres utilisateurs (gestion via PermissionsManager/invitations)
       meals: sortedMeals,
     };
+    const sentSignature = draftSignature();
+
     try {
       await eventsStore.updateEvent(eventId, eventData);
-      // Le realtime mettra à jour currentEvent ; le bail vit encore après
-      // l'autosave, seule la fin de session resynchronisera le draft complet.
-      if (!lock.holds(token)) return false;
-
-      return true;
+      const leaseLost = !lock.holds(token);
+      // Une frappe pendant l'await rend le brouillon plus récent que l'écriture
+      // : on ne l'écrase pas, il reste sale et l'autosave se réarmera.
+      if (!leaseLost && draftSignature() === sentSignature) {
+        applyPersistedToDraft();
+      }
+      return { ok: true, leaseLost };
     } catch (error) {
       reportActionError(error, { context: "EventEditPage.save" });
-      return false;
+      return { ok: false, leaseLost: !lock.holds(token) };
     }
   }
 
   /**
-   * Autosave : le bail continue (pas de end(), pas de heartbeat manuel).
+   * Autosave : n'écrit que pendant une période sale sous bail ; un succès
+   * resynchronise le brouillon puis rend le bail.
    */
   async function performAutoSave(): Promise<void> {
-    if (!eventId || isBusy || !lock.lease.held) return;
+    autoSaveTimeout = null;
+    if (!eventId || isBusy || !isDirty || !lock.lease.held) return;
 
     isBusy = true;
     const toastId = toastService.loading("Sauvegarde automatique...");
@@ -446,37 +485,47 @@
       return;
     }
 
-    const success = await saveEventData();
+    const outcome = await saveEventData();
 
     toastService.update(toastId, {
-      state: success ? "success" : "warning",
-      message: success
+      state: outcome.ok ? "success" : "warning",
+      message: outcome.ok
         ? "Modifications sauvegardées automatiquement"
         : "Impossible de sauvegarder : modifications invalides",
     });
 
+    if (outcome.ok && !outcome.leaseLost && !isDirty) await lock.end();
     isBusy = false;
     setTimeout(() => toastService.dismiss(toastId), 3000);
   }
 
   /**
-   * Sauvegarde manuelle : succès ⇒ fin de session (end()).
+   * Sauvegarde manuelle : succès ⇒ brouillon propre puis bail rendu. Le booléen
+   * rendu pilote aussi la sortie d'un épisode de carte repas.
    */
-  async function handleSave() {
-    if (!allowWrite()) return;
+  async function handleSave(): Promise<boolean> {
+    if (!allowWrite()) return false;
     isBusy = true;
+
+    // Assure le bail avant d'écrire : un save peut arriver pendant une
+    // acquisition encore en vol (clic rapide, fin d'épisode de carte).
+    if (!(await startEditing())) {
+      isBusy = false;
+      return false;
+    }
 
     // Revalide le bail avant l'écriture (onglet en veille) : un refresh qui
     // découvre autrui ferme la session et empêche l'écrasement.
     await lock.refresh();
-    const success = await saveEventData();
+    const outcome = await saveEventData();
 
-    if (success) {
-      await lock.end();
+    if (outcome.ok) {
+      if (!outcome.leaseLost && !isDirty) await lock.end();
       toastService.success("Événement mis à jour");
     }
 
     isBusy = false;
+    return outcome.ok;
   }
 
   let autoSaveTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -484,24 +533,16 @@
   function scheduleAutoSave() {
     if (autoSaveTimeout) clearTimeout(autoSaveTimeout);
 
-    autoSaveTimeout = setTimeout(
-      () => {
-        performAutoSave();
-      },
-      5 * 60 * 1000,
-    );
-
-    console.log("Auto-save programme dans 5 minutes");
+    autoSaveTimeout = setTimeout(() => void performAutoSave(), 5 * 60 * 1000);
   }
 
-  // Protection beforeunload - Avertir l'utilisateur s'il a des modifications non sauvegardées
+  // Protection beforeunload : seulement si le brouillon est sale — un simple
+  // focus ou dépliage n'a rien à perdre.
   $effect(() => {
-    // Capturer la valeur actuelle pour éviter les dépendances dynamiques dans le handler
-    const editing = isEditing;
     const dirty = isDirty;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (editing || dirty) {
+      if (dirty) {
         e.preventDefault();
         e.returnValue =
           "Vous avez des modifications non sauvegardées. Voulez-vous vraiment quitter ?";
@@ -532,10 +573,9 @@
   // HANDLERS DE MODIFICATION
   // ============================================================================
 
-  async function handleNameInput(e: Event) {
-    if (!(await startEditing())) return;
-
-    // Mutation directe du shadow draft
+  function handleNameInput(e: Event) {
+    // Saisie continue : le brouillon mute immédiatement, le bail suit via
+    // l'effet piloté par `isDirty`.
     eventName = (e.target as HTMLInputElement).value;
   }
 
@@ -600,12 +640,13 @@
   // ASSIGNATION DE DATE (recettes à planifier)
   // ============================================================================
 
-  async function openAssignDateModal(
+  function openAssignDateModal(
     mealId: string,
     recipeUuid: string,
     typeR: RecettesTypeR,
   ) {
-    if (!(await startEditing())) return;
+    // Ouvrir la modale ne prend pas le bail : `handleAssignDateRecipe`
+    // acquiert avant de muter le brouillon.
     assigningRecipe = { mealId, recipeUuid, typeR, sourceHasDate: false };
     showAssignDateModal = true;
   }
@@ -619,7 +660,9 @@
     showAssignDateModal = true;
   }
 
-  function handleAssignDateRecipe(targetMealId: string) {
+  async function handleAssignDateRecipe(targetMealId: string) {
+    // Geste discret : acquisition d'abord, aucune mutation en cas de refus.
+    if (!(await startEditing())) return;
     if (!assigningRecipe) return;
 
     const {
@@ -745,8 +788,8 @@
     editingTitle = false;
     editingDescription = false;
     editingMealIndex = null;
-    // Le $effect de sync resynchronise le shadow draft depuis currentEvent
-    // dès que le bail n'est plus tenu (end() ferme localement avant réseau).
+    // Rétablissement explicite : on ne s'appuie pas sur l'effet de sync.
+    applyPersistedToDraft();
   }
 
   /** Nom d'affichage de la recette, repli fourni quand l'index l'ignore. */
@@ -928,7 +971,6 @@
               bind:minContrib
               userId={globalState.userId || ""}
               {eventId}
-              onStartEdit={startEditing}
             />
           </div>
         </LeftPanel>
@@ -950,7 +992,6 @@
                     class="input input-lg w-full shadow-md"
                     value={eventName}
                     oninput={handleNameInput}
-                    onfocus={startEditing}
                     onblur={() => (editingTitle = false)}
                     disabled={!canEdit}
                     placeholder="Nom de l'événement"
@@ -1066,7 +1107,6 @@
                   class="textarea w-full"
                   placeholder="Décrivez l'événement..."
                   bind:value={description}
-                  onfocus={startEditing}
                   onblur={() => (editingDescription = false)}
                   disabled={!canEdit}
                   maxlength="3000"
@@ -1211,10 +1251,7 @@
                         meals[meals.findIndex((m) => m.id === meal.id)]
                       }
                       isEditing={editingMealIndex === meal.id}
-                      onEditToggle={async () => {
-                        if (!(await startEditing())) return;
-                        toggleEditMeal(meal.id || "");
-                      }}
+                      onEditToggle={() => toggleEditMeal(meal.id || "")}
                       onDelete={() => removeMeal(meal.id || "")}
                       allDates={meals.map((m) => m.date)}
                       disabled={!canEdit || isLockedByOthers}

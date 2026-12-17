@@ -80,6 +80,7 @@ import {
   mountSvelte,
   cleanupSvelte,
   setInputValue,
+  getByText,
 } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
@@ -105,13 +106,16 @@ const MEAL = {
  * `#enrichedMap` sans rejouer la phase réseau de session (même machinerie que
  * les tests store).
  */
-async function seedEvent(createdBy: string): Promise<void> {
+async function seedEvent(
+  createdBy: string,
+  meals: unknown[] = [MEAL],
+): Promise<void> {
   const record = makeEvent({
     id: EVENT_ID,
     name: "Fête du village",
     status: "confirmed",
     createdBy,
-    meals: [MEAL] as never,
+    meals: meals as never,
   } as never);
   currentFakePb().seed("events", [record]);
   await db.events.put(record);
@@ -237,9 +241,13 @@ describe("EventEditPage — parcours d'édition", () => {
     nameInput.focus();
     flushSync();
 
-    // Le focus arme l'édition (acquisition du verrou asynchrone) : attendre le
-    // mode édition avant de saisir, sinon le handler de saisie se retire
-    // pendant l'acquisition en vol.
+    // Le focus n'arme rien : c'est la première frappe qui rend le brouillon
+    // sale et déclenche l'acquisition.
+    expect(currentFakePb().records("locks")).toHaveLength(0);
+    expect(actions.textContent?.includes("Annuler")).toBe(false);
+
+    setInputValue(nameInput, "Fête du hameau");
+
     await waitForCondition(
       () => actions.textContent?.includes("Annuler") === true,
       "mode édition actif",
@@ -253,8 +261,6 @@ describe("EventEditPage — parcours d'édition", () => {
       flushSync,
     );
     expect(currentFakePb().records("locks")[0]?.userId).toBe(USER_ID);
-
-    setInputValue(nameInput, "Fête du hameau");
 
     const save = saveButton(actions);
     if (!save) throw new Error("Bouton Enregistrer introuvable");
@@ -332,6 +338,9 @@ describe("EventEditPage — parcours d'édition", () => {
     if (!nameInput) throw new Error("Champ nom introuvable");
     nameInput.focus();
     flushSync();
+    expect(currentFakePb().records("locks")).toHaveLength(0);
+
+    setInputValue(nameInput, "Fête du hameau");
 
     await waitForCondition(
       () => bar.textContent?.includes("Annuler") === true,
@@ -345,8 +354,6 @@ describe("EventEditPage — parcours d'édition", () => {
       400,
       flushSync,
     );
-
-    setInputValue(nameInput, "Fête du hameau");
 
     const save = bar.querySelector<HTMLButtonElement>(
       'button[data-action="save"]',
@@ -373,5 +380,169 @@ describe("EventEditPage — parcours d'édition", () => {
       600,
       flushSync,
     );
+  });
+
+  it("focus puis blur sans saisie : aucun bail, pas d'Annuler, pas d'avertissement de sortie", async () => {
+    await seedEvent(USER_ID);
+    const { target, actions } = await mountPage();
+
+    const title = titleButton(target);
+    await waitForCondition(
+      () => title.disabled === false,
+      "titre actionnable",
+      400,
+      flushSync,
+    );
+    title.click();
+    flushSync();
+    const input = titleInput(target);
+    if (!input) throw new Error("Champ titre introuvable");
+    input.focus();
+    flushSync();
+    input.dispatchEvent(new FocusEvent("blur"));
+    flushSync();
+
+    expect(currentFakePb().records("locks")).toHaveLength(0);
+    expect(actions.textContent?.includes("Annuler")).toBe(false);
+    expect(saveButton(actions)?.disabled).toBe(true);
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(false);
+  });
+
+  it("revenir à la valeur persistée rend le bail et désactive Enregistrer", async () => {
+    await seedEvent(USER_ID);
+    const { target, actions } = await mountPage();
+
+    const title = titleButton(target);
+    await waitForCondition(
+      () => title.disabled === false,
+      "titre actionnable",
+      400,
+      flushSync,
+    );
+    title.click();
+    flushSync();
+    const input = titleInput(target);
+    if (!input) throw new Error("Champ titre introuvable");
+
+    setInputValue(input, "Fête du hameau");
+    await waitForCondition(
+      () => currentFakePb().records("locks").length === 1,
+      "bail pris à la première frappe",
+      400,
+      flushSync,
+    );
+    expect(actions.textContent?.includes("Annuler")).toBe(true);
+
+    setInputValue(input, "Fête du village");
+    await waitForCondition(
+      () => currentFakePb().records("locks")[0]?.userId == null,
+      "bail rendu au retour à la valeur persistée",
+      400,
+      flushSync,
+    );
+    expect(saveButton(actions)?.disabled).toBe(true);
+    expect(actions.textContent?.includes("Annuler")).toBe(false);
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  it("modifier puis Annuler : confirmation, bail rendu et brouillon rétabli", async () => {
+    await seedEvent(USER_ID);
+    const { target, actions } = await mountPage();
+
+    const title = titleButton(target);
+    await waitForCondition(
+      () => title.disabled === false,
+      "titre actionnable",
+      400,
+      flushSync,
+    );
+    title.click();
+    flushSync();
+    const input = titleInput(target);
+    if (!input) throw new Error("Champ titre introuvable");
+    setInputValue(input, "Fête du hameau");
+    await waitForCondition(
+      () => currentFakePb().records("locks").length === 1,
+      "bail pris",
+      400,
+      flushSync,
+    );
+
+    const cancel = Array.from(actions.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Annuler",
+    );
+    if (!cancel) throw new Error("Bouton Annuler introuvable");
+    cancel.click();
+    flushSync();
+    getByText(target, "button", "Oui, annuler").click();
+    flushSync();
+
+    await waitForCondition(
+      () => currentFakePb().records("locks")[0]?.userId == null,
+      "bail rendu après annulation",
+      400,
+      flushSync,
+    );
+    expect(target.querySelector("h1")?.textContent?.trim()).toBe(
+      "Fête du village",
+    );
+    expect(saveButton(actions)?.disabled).toBe(true);
+  });
+
+  it("beforeunload n'avertit que si le brouillon est sale", async () => {
+    await seedEvent(USER_ID);
+    const { target } = await mountPage();
+
+    const title = titleButton(target);
+    await waitForCondition(
+      () => title.disabled === false,
+      "titre actionnable",
+      400,
+      flushSync,
+    );
+    title.click();
+    flushSync();
+    const input = titleInput(target);
+    if (!input) throw new Error("Champ titre introuvable");
+    setInputValue(input, "Fête du hameau");
+    flushSync();
+
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+  });
+
+  it("données persistées non triées et couverts hétérogènes : aucun bail, brouillon propre", async () => {
+    await seedEvent(USER_ID, [
+      {
+        id: "t02meal00000002",
+        date: "2026-12-19T12:00:00.000Z",
+        guests: 4,
+        recipes: [
+          {
+            recipeUuid: "r-dessert",
+            plates: 99,
+            typeR: "dessert",
+            hasOwnPlatesNb: false,
+          },
+          {
+            recipeUuid: "r-entree",
+            plates: 7,
+            typeR: "entree",
+            hasOwnPlatesNb: false,
+          },
+        ],
+      },
+    ]);
+    const { target, actions } = await mountPage();
+
+    expect(currentFakePb().records("locks")).toHaveLength(0);
+    expect(saveButton(actions)?.disabled).toBe(true);
+    expect(actions.textContent?.includes("Annuler")).toBe(false);
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
   });
 });

@@ -7,17 +7,17 @@
  *
  * Seam : vrai composant monté en happy-dom sur un `meal` fixture ; seul
  * `recipesStore.getRecipeIndexByUuid` est remplacé (Map pilotée par le
- * test) — le catalogue de recettes est hors contrat ici. Les deux effets
- * d'écriture du composant (tri par type, synchro des parts) mutent le
- * `$bindable meal` : les assertions passent par le proxy `holder`, jamais
- * par l'objet brut (fait mesuré lot 1).
+ * test) — le catalogue de recettes est hors contrat ici. Le composant ne
+ * réécrit jamais le brouillon au montage : l'ordre d'affichage est dérivé et
+ * la synchro des couverts suit le geste. Les assertions sur le brouillon
+ * passent par le proxy `holder`, jamais par l'objet brut (fait mesuré lot 1).
  *
  * Contrats épinglés :
  *  - un repas sans couverts prend `defaultGuests`
- *  - l'effet de tri maintient meal.recipes dans l'ordre entrée → plat →
- *    dessert → autre
- *  - l'effet de synchro aligne recipe.plates sur meal.guests, sauf parts
- *    propres (`hasOwnPlatesNb`) — parts individuelles persistées
+ *  - l'affichage ordonne les recettes entrée → plat → dessert → autre sans
+ *    muter `meal.recipes`
+ *  - au montage, les parts persistées sont laissées telles quelles ; changer
+ *    les couverts du repas aligne les parts non propres (`hasOwnPlatesNb`)
  *  - date déjà utilisée : avertissement en édition
  *  - recette absente de l'index : « (Recette introuvable) »
  *  - aperçu et édition nomment la recette « titre — libellé » ; sans
@@ -134,26 +134,31 @@ describe("EventMealCard — initialisation et état dérivé", () => {
     expect(target.textContent).toContain("100 pers.");
   });
 
-  it("l'effet de tri ordonne les recettes par type", () => {
-    registerRecipe("recipeD", "Tarte", "dessert");
-    registerRecipe("recipeE", "Soupe", "entree");
-    const { holder } = mountCard(
+  it("l'affichage trie les recettes par type sans muter le brouillon", () => {
+    const { target, holder } = mountCard(
       makeMeal({
         recipes: [
           makeMealRecipe({ recipeUuid: "recipeD", typeR: "dessert" }),
           makeMealRecipe({ recipeUuid: "recipeE", typeR: "entree" }),
         ],
       }),
+      { isEditing: true },
     );
 
+    expect(
+      Array.from(
+        target.querySelectorAll<HTMLElement>("[data-recipe-uuid]"),
+      ).map((el) => el.dataset.recipeUuid),
+    ).toEqual(["recipeE", "recipeD"]);
+    // Une donnée persistée non triée ne salit pas le brouillon à l'ouverture.
     expect(holder.meal.recipes.map((r) => r.recipeUuid)).toEqual([
-      "recipeE",
       "recipeD",
+      "recipeE",
     ]);
   });
 
-  it("l'effet de synchro aligne les parts sur les couverts, sauf parts propres", () => {
-    const { holder } = mountCard(
+  it("le geste sur les couverts aligne les parts non propres, pas le montage", () => {
+    const { target, holder } = mountCard(
       makeMeal({
         guests: 80,
         recipes: [
@@ -165,9 +170,21 @@ describe("EventMealCard — initialisation et état dérivé", () => {
           }),
         ],
       }),
+      { isEditing: true },
     );
 
-    expect(holder.meal.recipes[0].plates).toBe(80);
+    // Couverts hétérogènes persistés : aucun effet d'écriture au montage.
+    expect(holder.meal.recipes[0].plates).toBe(100);
+    expect(holder.meal.recipes[1].plates).toBe(90);
+
+    const guestsInput = target.querySelector<HTMLInputElement>(
+      'input[type="number"]',
+    );
+    if (!guestsInput) throw new Error("Saisie des couverts introuvable");
+    setInputValue(guestsInput, "60");
+
+    expect(holder.meal.guests).toBe(60);
+    expect(holder.meal.recipes[0].plates).toBe(60);
     expect(holder.meal.recipes[1].plates).toBe(90);
   });
 

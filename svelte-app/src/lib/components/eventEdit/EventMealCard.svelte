@@ -42,8 +42,12 @@
     meal: EventMeal;
     onDelete: () => void;
     defaultGuests?: number;
+    /** État possédé par la page hôte : la carte ne le mute jamais elle-même. */
     isEditing?: boolean;
+    /** Ouvre la carte ou prend la main sur l'épisode courant. */
     onEditToggle?: () => void;
+    /** Termine l'épisode (bouton « valider ») ; la page décide d'écrire. */
+    onEditDone?: () => void;
     allDates?: string[];
     onEmptySearchSubmit?: () => void;
     disabled?: boolean;
@@ -58,20 +62,14 @@
     meal = $bindable(),
     onDelete,
     defaultGuests = 100,
-    isEditing = $bindable(false),
+    isEditing = false,
     onEditToggle,
+    onEditDone,
     allDates = [],
     onEmptySearchSubmit,
     disabled = false,
     onOpenReassignMealDate,
   }: Props = $props();
-
-  // Forcer le mode preview si disabled
-  $effect(() => {
-    if (disabled && isEditing) {
-      isEditing = false;
-    }
-  });
 
   // État pour le focus automatique sur le champ de recherche
   let shouldFocusSearch = $state(false);
@@ -311,8 +309,9 @@
         {#if isEditing}
           <button
             class="btn btn-ghost text-primary"
-            onclick={() => {
-              isEditing = false;
+            onclick={(e) => {
+              e.stopPropagation();
+              onEditDone?.();
             }}
             title="Terminer l'édition"
             {disabled}
@@ -339,9 +338,9 @@
         {:else}
           <button
             class="btn btn-ghost"
-            onclick={() => {
-              isEditing = true;
-              if (onEditToggle) onEditToggle();
+            onclick={(e) => {
+              e.stopPropagation();
+              onEditToggle?.();
             }}
             title="Éditer"
             {disabled}
@@ -488,7 +487,7 @@
                             editablePlates[getRecipeKey(recipe.recipeUuid)] =
                               false;
                           }}
-                          title="Valider"
+                          title="Terminer la saisie"
                         >
                           <Check class="text-success h-4 w-4" />
                         </button>

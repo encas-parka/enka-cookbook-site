@@ -531,6 +531,7 @@
                       }
                       isEditing={editingMealIndex === meal.id}
                       onEditToggle={() => toggleEditMeal(meal.id || "")}
+                      onEditDone={() => (editingMealIndex = null)}
                       onDelete={() => removeMeal(meal.id || "")}
                       allDates={meals.map((m) => m.date)}
                       disabled={false}

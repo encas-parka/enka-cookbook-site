@@ -628,4 +628,42 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     expect(autoSaveFirer).toBeNull();
     expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
   });
+
+  it("carte devenue disabled : repli sans écriture", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    // Un bail ouvert par la frappe sur le titre arme l'observation SSE ; la
+    // carte peut ensuite être ouverte sans acquérir elle-même de bail.
+    await beginEditing(target);
+
+    const card = target.querySelector<HTMLElement>(
+      "#meal-card-t20meal000000001",
+    );
+    if (!card) throw new Error("Carte repas introuvable");
+    const pencil = card.querySelector<HTMLButtonElement>(
+      'button[title="Éditer"]',
+    );
+    if (!pencil) throw new Error("Crayon introuvable");
+    pencil.click();
+    flushSync();
+    expect(card.querySelector('input[type="date"]')).not.toBeNull();
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    // Takeover : la carte devient disabled (canEdit faux) et doit se replier
+    // sans tenter d'écrire.
+    locksControl.emitLock(makeLock(resource(EVENT_A), OTHER_USER, "Bob"));
+    flushSync();
+
+    await waitForCondition(
+      () =>
+        target.querySelector(
+          '#meal-card-t20meal000000001 input[type="date"]',
+        ) === null,
+      "carte repliée sur disable",
+      400,
+      flushSync,
+    );
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
 });

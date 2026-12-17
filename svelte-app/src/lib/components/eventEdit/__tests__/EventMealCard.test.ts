@@ -22,7 +22,8 @@
  *  - recette absente de l'index : « (Recette introuvable) »
  *  - aperçu et édition nomment la recette « titre — libellé » ; sans
  *    libellé, titre seul (repli UUID court conservé)
- *  - Éditer / valider basculent isEditing (Éditer remonte onEditToggle)
+ *  - Éditer remonte onEditToggle ; valider remonte onEditDone ; la carte ne
+ *    mute jamais `isEditing` (état possédé par la page hôte)
  *  - retrait d'une recette ; édition puis reset des couverts d'une recette
  *  - suppression : confirmation si le repas porte des recettes, directe sinon
  */
@@ -100,19 +101,22 @@ function mountCard(
     allDates?: string[];
     onDelete?: () => void;
     onEditToggle?: () => void;
+    onEditDone?: () => void;
   } = {},
 ) {
   const onDelete = extra.onDelete ?? vi.fn();
   const onEditToggle = extra.onEditToggle ?? vi.fn();
+  const onEditDone = extra.onEditDone ?? vi.fn();
   const holder = bindableProps({
     meal,
     isEditing: extra.isEditing ?? false,
     onDelete,
     onEditToggle,
+    onEditDone,
     allDates: extra.allDates ?? [],
   });
   const target = mountSvelte(EventMealCard, holder as never);
-  return { target, holder, onDelete, onEditToggle };
+  return { target, holder, onDelete, onEditToggle, onEditDone };
 }
 
 function buttonByTitle(target: HTMLElement, title: string): HTMLButtonElement {
@@ -275,23 +279,27 @@ describe("EventMealCard — édition", () => {
     expect(target.textContent).toContain("(Recette introuvable)");
   });
 
-  it("Éditer bascule isEditing et remonte onEditToggle", () => {
+  it("Éditer remonte onEditToggle sans muter isEditing", () => {
     const { target, holder, onEditToggle } = mountCard(makeMeal());
 
     buttonByTitle(target, "Éditer").click();
     flushSync();
 
-    expect(holder.isEditing).toBe(true);
-    expect(onEditToggle).toHaveBeenCalled();
+    expect(onEditToggle).toHaveBeenCalledTimes(1);
+    // L'état d'édition appartient à la page : la carte ne l'écrit pas.
+    expect(holder.isEditing).toBe(false);
   });
 
-  it("valider quitte l'édition", () => {
-    const { target, holder } = mountCard(makeMeal(), { isEditing: true });
+  it("valider remonte onEditDone sans muter isEditing", () => {
+    const { target, holder, onEditDone } = mountCard(makeMeal(), {
+      isEditing: true,
+    });
 
     buttonByTitle(target, "Terminer l'édition").click();
     flushSync();
 
-    expect(holder.isEditing).toBe(false);
+    expect(onEditDone).toHaveBeenCalledTimes(1);
+    expect(holder.isEditing).toBe(true);
   });
 
   it("retirer une recette la sort du repas", () => {

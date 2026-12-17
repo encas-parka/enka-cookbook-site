@@ -632,9 +632,32 @@
     meals = meals.filter((m) => m.id !== mealId);
   }
 
-  function toggleEditMeal(mealId: string) {
-    editingMealIndex = editingMealIndex === mealId ? null : mealId;
+  /**
+   * Termine l'épisode de carte ouvert : un brouillon sale est commis par le
+   * chemin unique de `handleSave`, puis la carte se replie. Un échec (validation,
+   * réseau, hors ligne) laisse la carte ouverte et ne bascule pas.
+   */
+  async function finishMealEpisode(): Promise<boolean> {
+    if (editingMealIndex === null) return true;
+    if (isDirty && !(await handleSave())) return false;
+    editingMealIndex = null;
+    return true;
   }
+
+  /** Ouvre une carte : l'épisode courant est d'abord commité, puis on bascule. */
+  async function handleEditToggle(mealId: string): Promise<void> {
+    if (editingMealIndex === mealId) return;
+    if (editingMealIndex !== null && !(await finishMealEpisode())) return;
+    editingMealIndex = mealId;
+  }
+
+  // Repli subi : droits perdus, takeover ou hors ligne — la carte se replie
+  // sans aucune écriture (le bail et le brouillon suivent leur propre garde).
+  $effect(() => {
+    if (editingMealIndex !== null && !canEdit) {
+      editingMealIndex = null;
+    }
+  });
 
   // ============================================================================
   // ASSIGNATION DE DATE (recettes à planifier)
@@ -1068,6 +1091,11 @@
                 <HelpAction icon={PencilLine} /> ; la corbeille
                 <HelpAction icon={Trash2} /> le supprime après confirmation.
               </li>
+              <li>
+                <strong>Valider un repas</strong> enregistre le brouillon, comme le
+                bouton Enregistrer ; ouvrir un autre repas enregistre aussi le repas
+                en cours.
+              </li>
             </ul>
 
             <h3>Enregistrer et exporter</h3>
@@ -1093,9 +1121,10 @@
             <h3>Bon à savoir</h3>
             <ul>
               <li>
-                <strong>Un seul éditeur à la fois</strong> : si un autre utilisateur
-                détient le verrou, les contrôles sont désactivés jusqu'à sa libération.
-                L'édition nécessite une connexion.
+                <strong>Un seul éditeur à la fois</strong> : le verrou est pris à
+                la première modification, pas à la lecture. Si un autre utilisateur
+                le détient, les contrôles sont désactivés jusqu'à sa libération. L'édition
+                nécessite une connexion.
               </li>
             </ul>
           </InfoCollapse>
@@ -1251,7 +1280,8 @@
                         meals[meals.findIndex((m) => m.id === meal.id)]
                       }
                       isEditing={editingMealIndex === meal.id}
-                      onEditToggle={() => toggleEditMeal(meal.id || "")}
+                      onEditToggle={() => void handleEditToggle(meal.id || "")}
+                      onEditDone={() => void finishMealEpisode()}
                       onDelete={() => removeMeal(meal.id || "")}
                       allDates={meals.map((m) => m.date)}
                       disabled={!canEdit || isLockedByOthers}

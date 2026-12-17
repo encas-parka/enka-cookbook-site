@@ -179,6 +179,26 @@ function titleInput(target: HTMLElement): HTMLInputElement | null {
   );
 }
 
+/** Le wrapper d'une carte repas, keyé par id dans la page. */
+function mealCard(target: HTMLElement, mealId: string): HTMLElement {
+  const card = target.querySelector<HTMLElement>(`#meal-card-${mealId}`);
+  if (!card) throw new Error(`Repas ${mealId} introuvable`);
+  return card;
+}
+
+function cardButton(card: HTMLElement, title: string): HTMLButtonElement {
+  const button = card.querySelector<HTMLButtonElement>(
+    `button[title="${title}"]`,
+  );
+  if (!button) throw new Error(`Bouton « ${title} » introuvable sur la carte`);
+  return button;
+}
+
+/** La carte est en édition dès que son champ date est rendu. */
+function cardIsEditing(card: HTMLElement): boolean {
+  return card.querySelector('input[type="date"]') !== null;
+}
+
 describe("EventEditPage — parcours d'édition", () => {
   beforeEach(async () => {
     await resetSessionRealtime("logout");
@@ -544,5 +564,143 @@ describe("EventEditPage — parcours d'édition", () => {
     expect(saveButton(actions)?.disabled).toBe(true);
     expect(actions.textContent?.includes("Annuler")).toBe(false);
     expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  const MEAL_B = {
+    id: "t02meal00000002",
+    date: "2026-12-20T12:00:00.000Z",
+    guests: 6,
+    recipes: [],
+  };
+
+  function openCard(target: HTMLElement, mealId: string): void {
+    cardButton(mealCard(target, mealId), "Éditer").click();
+    flushSync();
+  }
+
+  function dirtyCard(target: HTMLElement, mealId: string): void {
+    const guests = mealCard(target, mealId).querySelector<HTMLInputElement>(
+      'input[type="number"]',
+    );
+    if (!guests) throw new Error("Couverts de la carte introuvables");
+    setInputValue(guests, "80");
+  }
+
+  it("valider sur une carte sale : écriture, repli et bail rendu", async () => {
+    await seedEvent(USER_ID);
+    const { target } = await mountPage();
+    openCard(target, MEAL.id);
+    expect(cardIsEditing(mealCard(target, MEAL.id))).toBe(true);
+    // Ouvrir la carte ne prend aucun bail.
+    expect(currentFakePb().records("locks")).toHaveLength(0);
+
+    dirtyCard(target, MEAL.id);
+    await waitForCondition(
+      () => currentFakePb().records("locks").length === 1,
+      "bail pris par la frappe dans la carte",
+      400,
+      flushSync,
+    );
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    cardButton(mealCard(target, MEAL.id), "Terminer l'édition").click();
+    flushSync();
+
+    await waitForCondition(
+      () => updateSpy.mock.calls.length === 1,
+      "carte enregistrée",
+      600,
+      flushSync,
+    );
+    await waitForCondition(
+      () =>
+        currentFakePb().records("locks")[0]?.userId === null ||
+        currentFakePb().records("locks")[0]?.userId === undefined,
+      "bail rendu après valider",
+      400,
+      flushSync,
+    );
+    expect(cardIsEditing(mealCard(target, MEAL.id))).toBe(false);
+  });
+
+  it("valider sur une carte propre : repli sans aucune écriture ni bail", async () => {
+    await seedEvent(USER_ID);
+    const { target } = await mountPage();
+    openCard(target, MEAL.id);
+    expect(cardIsEditing(mealCard(target, MEAL.id))).toBe(true);
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    cardButton(mealCard(target, MEAL.id), "Terminer l'édition").click();
+    flushSync();
+
+    // `finishMealEpisode` est async : le repli d'un brouillon propre suit sans
+    // écriture, mais peut être différé d'un tick.
+    await waitForCondition(
+      () => !cardIsEditing(mealCard(target, MEAL.id)),
+      "carte propre repliée",
+      400,
+      flushSync,
+    );
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(currentFakePb().records("locks")).toHaveLength(0);
+  });
+
+  it("ouvrir la carte B pendant l'édition de A : A est enregistrée puis B s'ouvre", async () => {
+    await seedEvent(USER_ID, [MEAL, MEAL_B]);
+    const { target } = await mountPage();
+    openCard(target, MEAL.id);
+    dirtyCard(target, MEAL.id);
+    await waitForCondition(
+      () => currentFakePb().records("locks").length === 1,
+      "bail pris sur A",
+      400,
+      flushSync,
+    );
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    cardButton(mealCard(target, MEAL_B.id), "Éditer").click();
+    flushSync();
+
+    await waitForCondition(
+      () => updateSpy.mock.calls.length === 1,
+      "A enregistrée avant la bascule",
+      600,
+      flushSync,
+    );
+    await waitForCondition(
+      () => cardIsEditing(mealCard(target, MEAL_B.id)),
+      "B ouverte après réussite",
+      400,
+      flushSync,
+    );
+    expect(cardIsEditing(mealCard(target, MEAL.id))).toBe(false);
+    expect(
+      updateSpy.mock.calls[0]?.[1]?.meals.some(
+        (m: { guests: number }) => m.guests === 80,
+      ),
+    ).toBe(true);
+  });
+
+  it("échec de validation sur valider : la carte reste ouverte", async () => {
+    // Deux repas à la même date : la validation globale refusera l'écriture.
+    const duplicate = { ...MEAL_B, date: MEAL.date };
+    await seedEvent(USER_ID, [MEAL, duplicate]);
+    const { target } = await mountPage();
+    openCard(target, MEAL.id);
+    dirtyCard(target, MEAL.id);
+    await waitForCondition(
+      () => currentFakePb().records("locks").length === 1,
+      "bail pris",
+      400,
+      flushSync,
+    );
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    cardButton(mealCard(target, MEAL.id), "Terminer l'édition").click();
+    flushSync();
+
+    await waitForTick(5);
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(cardIsEditing(mealCard(target, MEAL.id))).toBe(true);
   });
 });

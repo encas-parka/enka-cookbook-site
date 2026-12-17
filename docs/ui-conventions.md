@@ -217,7 +217,16 @@ Un composant, posé au-dessus du titre de la page :
   toujours sous bail ; une perte de bail non volontaire (`other`/`error`) ou un
   refus d'acquisition réinitialise le brouillon depuis la valeur persistée.
   L'autosave n'écrit que pendant une période sale et rend le bail après un
-  succès. Le contrat opérant de la primitive est détaillé ci-dessous.
+  succès.
+- **Sortie d'un repas en édition inline** : un épisode de carte appartient à la
+  page, qui possède `editingMealIndex` ; la carte ne mute jamais son propre
+  état d'édition (prop en lecture, callbacks `onEditToggle`/`onEditDone`).
+  `valider` ou l'ouverture d'une autre carte commite le brouillon sale par le
+  même chemin que « Enregistrer » (`handleSave`) ; un refus (validation, réseau,
+  hors ligne) laisse la carte ouverte et n'effectue pas la bascule. Un repli
+  subi (droits perdus, takeover, hors ligne : carte devenue `disabled`) vide
+  l'état d'édition sans écriture. Le bail n'est jamais pris à l'entrée d'une
+  carte : il suit le brouillon. Le contrat opérant de la primitive est détaillé ci-dessous.
   **Contrat de la primitive.** `createEditLock` possède l'observation et le bail.
   C'est un module de runes sans `$effect` interne : ses horloges sont des
   `setInterval` qu'il possède et nettoie. Tout transport passe par `locksService`,

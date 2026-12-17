@@ -104,6 +104,9 @@
   let isBusy = $state(false); // Quand on sauvegarde (maître)
   let unmounted = false;
   let pendingBegin: Promise<boolean> | null = null;
+  // Gestes discrets en attente de bail : le brouillon est encore propre pendant
+  // l'acquisition, l'effet de libération ne doit pas l'annuler pour autant.
+  let gestureLeaseIntent = $state(0);
   let editingMealIndex = $state<string | null>(null);
   let editingTitle = $state(false);
 
@@ -171,8 +174,8 @@
 
   /**
    * Ouvre une session d'édition : le bail possède l'acquisition, le heartbeat
-   * et la libération. Un refus laisse la page consultable ; seul un nouveau
-   * geste (bouton « Réessayer » ou changement du brouillon) relance `begin()`.
+   * et la libération. Un refus laisse la page consultable ; seul « Réessayer »
+   * relance `begin()` après un refus (ADR 0015 — pas de reprise automatique).
    * Les gestes discrets attendent cette promesse avant de muter le brouillon.
    */
   async function startEditing(): Promise<boolean> {
@@ -185,6 +188,10 @@
     void begun
       .then((acquired) => {
         if (unmounted || acquired) return;
+        // Une libération volontaire (brouillon redevenu propre) annule une
+        // acquisition en vol : ce n'est pas un refus, aucun toast.
+        if (lock.lease.state !== "other" && lock.lease.state !== "error")
+          return;
         toastService.warning(
           lock.observation.holderName
             ? `Cet événement est en cours de modification par ${lock.observation.holderName}`
@@ -193,6 +200,11 @@
       })
       .finally(() => {
         if (pendingBegin === begun) pendingBegin = null;
+        // Promesse périmée réglée alors que le brouillon est redevenu sale et
+        // que le bail est libre : relancer l'acquisition (sans cela, le
+        // brouillon resterait sale sans bail).
+        if (unmounted || lock.lease.state !== "idle" || !isDirty) return;
+        void startEditing();
       });
     return begun;
   }
@@ -269,10 +281,39 @@
   // PILOTAGE DU BAIL PAR LE BROUILLON
   // ============================================================================
 
+  /**
+   * Décision unique « brouillon propre ⇒ bail rendu » : partagée par l'effet
+   * de libération et les sorties d'écriture réussie (autosave, Enregistrer).
+   * Sans bail vivant, no-op.
+   */
+  async function releaseLeaseIfClean(
+    leaseState = lock.lease.state,
+  ): Promise<void> {
+    if (isDirty) return;
+    if (leaseState !== "held" && leaseState !== "acquiring") return;
+    await lock.end();
+  }
+
+  /**
+   * Geste discret : acquiert le bail avant de muter, sans que l'effet de
+   * libération n'annule l'acquisition pendant que le brouillon est encore
+   * propre. La mutation s'exécute une fois le bail tenu ; un refus ne mute rien.
+   */
+  async function withLeaseForGesture(mutate: () => void): Promise<boolean> {
+    gestureLeaseIntent += 1;
+    try {
+      if (!(await startEditing())) return false;
+      mutate();
+      return true;
+    } finally {
+      gestureLeaseIntent -= 1;
+    }
+  }
+
   // Acquisition : le premier changement effectif du brouillon ouvre le bail,
   // quelle que soit la source de la mutation (frappe, bind:, modale, repas).
   // Un état `other`/`error` n'est jamais repris automatiquement (ADR 0015) :
-  // seul « Réessayer » ou un nouveau geste explicite retente `begin()`.
+  // seul « Réessayer » relance `begin()` après un refus.
   $effect(() => {
     if (!isDirty || isBusy || !isInitialised || !canEdit || unmounted) return;
     if (lock.lease.state !== "idle") return;
@@ -280,12 +321,13 @@
   });
 
   // Libération : propre et aucun save en vol ⇒ bail rendu. Tant que la page
-  // n'est pas initialisée, un brouillon vide ne compte pas comme « propre ».
+  // n'est pas initialisée, un brouillon vide ne compte pas comme « propre » ;
+  // une acquisition demandée par un geste discret n'est pas annulée.
   $effect(() => {
     if (!isInitialised || isDirty || isBusy || unmounted) return;
     const leaseState = lock.lease.state;
-    if (leaseState !== "held" && leaseState !== "acquiring") return;
-    void lock.end();
+    if (gestureLeaseIntent > 0) return;
+    void releaseLeaseIfClean(leaseState);
   });
 
   // Autosave : armé une seule fois par période sale sous bail. Sortir de
@@ -425,10 +467,9 @@
       new Set(sortedMeals.filter((m) => m.date !== "").map((m) => m.date)),
     ).sort();
 
-    // Le payload réordonne les repas : le brouillon suit la même normalisation
-    // pour que `isDirty` ne reste pas vrai après une écriture réussie.
-    meals = $state.snapshot(sortedMeals);
-
+    // Le payload réordonne les repas ; le brouillon ne suit cette
+    // normalisation qu'après un succès, pour qu'une écriture en échec le
+    // laisse dans son ordre.
     const eventData = {
       name: eventName,
       description,
@@ -452,6 +493,7 @@
       // Une frappe pendant l'await rend le brouillon plus récent que l'écriture
       // : on ne l'écrase pas, il reste sale et l'autosave se réarmera.
       if (!leaseLost && draftSignature() === sentSignature) {
+        meals = $state.snapshot(sortedMeals);
         applyPersistedToDraft();
       }
       return { ok: true, leaseLost };
@@ -494,16 +536,18 @@
         : "Impossible de sauvegarder : modifications invalides",
     });
 
-    if (outcome.ok && !outcome.leaseLost && !isDirty) await lock.end();
+    if (outcome.ok) await releaseLeaseIfClean();
     isBusy = false;
     setTimeout(() => toastService.dismiss(toastId), 3000);
   }
 
   /**
    * Sauvegarde manuelle : succès ⇒ brouillon propre puis bail rendu. Le booléen
-   * rendu pilote aussi la sortie d'un épisode de carte repas.
+   * rendu pilote aussi la sortie d'un épisode de carte repas. Un seul save en
+   * vol à la fois : un appel pendant un save en cours est refusé.
    */
   async function handleSave(): Promise<boolean> {
+    if (isBusy) return false;
     if (!allowWrite()) return false;
     isBusy = true;
 
@@ -520,7 +564,7 @@
     const outcome = await saveEventData();
 
     if (outcome.ok) {
-      if (!outcome.leaseLost && !isDirty) await lock.end();
+      await releaseLeaseIfClean();
       toastService.success("Événement mis à jour");
     }
 
@@ -580,50 +624,50 @@
   }
 
   async function addMeal() {
-    if (!(await startEditing())) return;
+    await withLeaseForGesture(() => {
+      const mealId = nanoid(6);
 
-    const mealId = nanoid(6);
+      // Déterminer la date par défaut
+      let defaultDateTime: string;
 
-    // Déterminer la date par défaut
-    let defaultDateTime: string;
-
-    if (sortedDatedMeals.length === 0) {
-      const today = new Date();
-      today.setDate(today.getDate() + 7);
-      today.setHours(20, 0, 0, 0);
-      defaultDateTime = today.toISOString();
-    } else {
-      const lastMeal = sortedDatedMeals[sortedDatedMeals.length - 1];
-      const lastDate = new Date(lastMeal.date);
-      const lastHour = lastDate.getHours();
-
-      if (lastHour < 14) {
-        lastDate.setHours(20, 0, 0, 0);
+      if (sortedDatedMeals.length === 0) {
+        const today = new Date();
+        today.setDate(today.getDate() + 7);
+        today.setHours(20, 0, 0, 0);
+        defaultDateTime = today.toISOString();
       } else {
-        lastDate.setDate(lastDate.getDate() + 1);
-        lastDate.setHours(12, 0, 0, 0);
+        const lastMeal = sortedDatedMeals[sortedDatedMeals.length - 1];
+        const lastDate = new Date(lastMeal.date);
+        const lastHour = lastDate.getHours();
+
+        if (lastHour < 14) {
+          lastDate.setHours(20, 0, 0, 0);
+        } else {
+          lastDate.setDate(lastDate.getDate() + 1);
+          lastDate.setHours(12, 0, 0, 0);
+        }
+
+        defaultDateTime = lastDate.toISOString();
       }
 
-      defaultDateTime = lastDate.toISOString();
-    }
+      const newMeal: EventMeal = {
+        id: mealId,
+        date: defaultDateTime,
+        guests: 100,
+        recipes: [],
+      };
 
-    const newMeal: EventMeal = {
-      id: mealId,
-      date: defaultDateTime,
-      guests: 100,
-      recipes: [],
-    };
+      // Mutation directe du shadow draft
+      meals = [...meals, newMeal];
+      editingMealIndex = mealId;
 
-    // Mutation directe du shadow draft
-    meals = [...meals, newMeal];
-    editingMealIndex = mealId;
-
-    // Scroll vers le nouveau meal après le rendu Svelte
-    requestAnimationFrame(() => {
+      // Scroll vers le nouveau meal après le rendu Svelte
       requestAnimationFrame(() => {
-        document
-          .getElementById(`meal-card-${mealId}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        requestAnimationFrame(() => {
+          document
+            .getElementById(`meal-card-${mealId}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
       });
     });
   }
@@ -638,6 +682,7 @@
    * réseau, hors ligne) laisse la carte ouverte et ne bascule pas.
    */
   async function finishMealEpisode(): Promise<boolean> {
+    if (isBusy) return false;
     if (editingMealIndex === null) return true;
     if (isDirty && !(await handleSave())) return false;
     editingMealIndex = null;
@@ -646,6 +691,7 @@
 
   /** Ouvre une carte : l'épisode courant est d'abord commité, puis on bascule. */
   async function handleEditToggle(mealId: string): Promise<void> {
+    if (isBusy) return;
     if (editingMealIndex === mealId) return;
     if (editingMealIndex !== null && !(await finishMealEpisode())) return;
     editingMealIndex = mealId;
@@ -685,104 +731,105 @@
 
   async function handleAssignDateRecipe(targetMealId: string) {
     // Geste discret : acquisition d'abord, aucune mutation en cas de refus.
-    if (!(await startEditing())) return;
-    if (!assigningRecipe) return;
+    await withLeaseForGesture(() => {
+      if (!assigningRecipe) return;
 
-    const {
-      mealId: sourceMealId,
-      recipeUuid,
-      typeR,
-      sourceHasDate,
-    } = assigningRecipe;
-
-    // Trouver le meal source
-    const sourceIdx = meals.findIndex((m) => m.id === sourceMealId);
-    if (sourceIdx === -1) return;
-
-    const sourceMeal = meals[sourceIdx];
-
-    // 1. Retirer la recette du meal source
-    const updatedSourceRecipes = sourceMeal.recipes.filter(
-      (r) => r.recipeUuid !== recipeUuid,
-    );
-
-    let newMeals = [...meals];
-
-    if (targetMealId === "__undated__") {
-      // Mettre de côté : rejoindre ou créer un meal undated
-      let undatedIdx = newMeals.findIndex((m) => m.date === "");
-
-      const newRecipe: EventMealRecipe = {
+      const {
+        mealId: sourceMealId,
         recipeUuid,
-        plates: 0,
         typeR,
-        hasOwnPlatesNb: false,
-      };
+        sourceHasDate,
+      } = assigningRecipe;
 
-      if (undatedIdx !== -1) {
-        // Meal undated existant → ajouter la recette
-        const existingUndated = newMeals[undatedIdx];
-        newMeals[undatedIdx] = {
-          ...existingUndated,
-          recipes: [...existingUndated.recipes, newRecipe],
-        };
-      } else {
-        // Créer un nouveau meal undated
-        const newUndatedMeal: EventMeal = {
-          id: nanoid(6),
-          date: "",
-          guests: 0,
-          recipes: [newRecipe],
-        };
-        newMeals = [...newMeals, newUndatedMeal];
-      }
-    } else {
-      // Cible datée
-      const targetIdx = newMeals.findIndex((m) => m.id === targetMealId);
-      if (targetIdx === -1) return;
+      // Trouver le meal source
+      const sourceIdx = meals.findIndex((m) => m.id === sourceMealId);
+      if (sourceIdx === -1) return;
 
-      const targetMeal = newMeals[targetIdx];
+      const sourceMeal = meals[sourceIdx];
 
-      const updatedTargetRecipes = [
-        ...targetMeal.recipes,
-        {
+      // 1. Retirer la recette du meal source
+      const updatedSourceRecipes = sourceMeal.recipes.filter(
+        (r) => r.recipeUuid !== recipeUuid,
+      );
+
+      let newMeals = [...meals];
+
+      if (targetMealId === "__undated__") {
+        // Mettre de côté : rejoindre ou créer un meal undated
+        let undatedIdx = newMeals.findIndex((m) => m.date === "");
+
+        const newRecipe: EventMealRecipe = {
           recipeUuid,
-          plates: targetMeal.guests,
+          plates: 0,
           typeR,
           hasOwnPlatesNb: false,
-        } satisfies EventMealRecipe,
-      ];
+        };
 
-      newMeals[targetIdx] = {
-        ...targetMeal,
-        recipes: updatedTargetRecipes,
-      };
-    }
-
-    // Gérer le meal source vide après retrait
-    const updatedSourceIdx = newMeals.findIndex((m) => m.id === sourceMealId);
-    if (updatedSourceIdx !== -1) {
-      const updatedSource = newMeals[updatedSourceIdx];
-      if (updatedSource.recipes.length === 0) {
-        if (sourceHasDate) {
-          // dated → autre : garder le meal vide
-          // Ne rien faire, le meal reste
+        if (undatedIdx !== -1) {
+          // Meal undated existant → ajouter la recette
+          const existingUndated = newMeals[undatedIdx];
+          newMeals[undatedIdx] = {
+            ...existingUndated,
+            recipes: [...existingUndated.recipes, newRecipe],
+          };
         } else {
-          // undated → dated : supprimer le meal source vide
-          newMeals.splice(updatedSourceIdx, 1);
+          // Créer un nouveau meal undated
+          const newUndatedMeal: EventMeal = {
+            id: nanoid(6),
+            date: "",
+            guests: 0,
+            recipes: [newRecipe],
+          };
+          newMeals = [...newMeals, newUndatedMeal];
         }
       } else {
-        // Meal source a encore des recettes → mettre à jour
-        newMeals[updatedSourceIdx] = {
-          ...updatedSource,
-          recipes: updatedSourceRecipes,
+        // Cible datée
+        const targetIdx = newMeals.findIndex((m) => m.id === targetMealId);
+        if (targetIdx === -1) return;
+
+        const targetMeal = newMeals[targetIdx];
+
+        const updatedTargetRecipes = [
+          ...targetMeal.recipes,
+          {
+            recipeUuid,
+            plates: targetMeal.guests,
+            typeR,
+            hasOwnPlatesNb: false,
+          } satisfies EventMealRecipe,
+        ];
+
+        newMeals[targetIdx] = {
+          ...targetMeal,
+          recipes: updatedTargetRecipes,
         };
       }
-    }
 
-    meals = newMeals;
-    showAssignDateModal = false;
-    assigningRecipe = null;
+      // Gérer le meal source vide après retrait
+      const updatedSourceIdx = newMeals.findIndex((m) => m.id === sourceMealId);
+      if (updatedSourceIdx !== -1) {
+        const updatedSource = newMeals[updatedSourceIdx];
+        if (updatedSource.recipes.length === 0) {
+          if (sourceHasDate) {
+            // dated → autre : garder le meal vide
+            // Ne rien faire, le meal reste
+          } else {
+            // undated → dated : supprimer le meal source vide
+            newMeals.splice(updatedSourceIdx, 1);
+          }
+        } else {
+          // Meal source a encore des recettes → mettre à jour
+          newMeals[updatedSourceIdx] = {
+            ...updatedSource,
+            recipes: updatedSourceRecipes,
+          };
+        }
+      }
+
+      meals = newMeals;
+      showAssignDateModal = false;
+      assigningRecipe = null;
+    });
   }
 
   // ============================================================================
@@ -794,15 +841,17 @@
   // ============================================================================
 
   async function handleConfirmStatus() {
-    if (!(await startEditing())) return;
-    status = "confirmed";
-    showConfirmStatusModal = false;
+    await withLeaseForGesture(() => {
+      status = "confirmed";
+      showConfirmStatusModal = false;
+    });
   }
 
   async function handleCancelStatus() {
-    if (!(await startEditing())) return;
-    status = "canceled";
-    showCancelStatusModal = false;
+    await withLeaseForGesture(() => {
+      status = "canceled";
+      showCancelStatusModal = false;
+    });
   }
 
   async function handleCancelEdit() {
@@ -897,6 +946,7 @@
       class="btn btn-ghost btn-sm"
       onclick={() => (showCancelEditModal = true)}
       disabled={isBusy}
+      data-action="cancel"
     >
       <XCircle size={18} class="mr-1" />
       <span>Annuler</span>
@@ -974,10 +1024,10 @@
                 {:else}
                   <button
                     class="btn btn-link btn-sm"
-                    onclick={async () => {
-                      if (await startEditing()) {
+                    onclick={() => {
+                      void withLeaseForGesture(() => {
                         status = "proposition";
-                      }
+                      });
                     }}
                     disabled={!canEdit}
                   >
@@ -1146,6 +1196,7 @@
                   class="btn bg-base-100 btn-ghost h-auto justify-start py-4 text-left font-normal"
                   onclick={() => (editingDescription = true)}
                   disabled={!canEdit}
+                  data-action="edit-description"
                 >
                   <div class="flex w-full items-start justify-between gap-4">
                     <div class="flex-1">
@@ -1182,7 +1233,7 @@
                   </div>
                   <button
                     class="btn btn-ghost btn-sm mt-2"
-                    onclick={() => void startEditing()}
+                    onclick={() => void withLeaseForGesture(() => {})}
                     disabled={isBusy || isAcquiringLock}
                     data-action="retry-lock"
                   >
@@ -1223,6 +1274,7 @@
                         recipe.recipeUuid,
                       )}
                       <div
+                        data-recipe-uuid={recipe.recipeUuid}
                         class="badge badge-lg {getRecipeTypeColor(
                           recipe.typeR,
                         )} h-auto gap-3 border py-1 font-medium"

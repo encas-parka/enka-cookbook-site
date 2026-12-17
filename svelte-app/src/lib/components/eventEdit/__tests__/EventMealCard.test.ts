@@ -8,9 +8,12 @@
  * Seam : vrai composant monté en happy-dom sur un `meal` fixture ; seul
  * `recipesStore.getRecipeIndexByUuid` est remplacé (Map pilotée par le
  * test) — le catalogue de recettes est hors contrat ici. Le composant ne
- * réécrit jamais le brouillon au montage : l'ordre d'affichage est dérivé et
- * la synchro des couverts suit le geste. Les assertions sur le brouillon
- * passent par le proxy `holder`, jamais par l'objet brut (fait mesuré lot 1).
+ * réécrit pas les données persistées au montage : l'ordre d'affichage est
+ * dérivé et la synchro des couverts suit le geste ; seule mutation d'init
+ * documentée, un repas sans couverts ou sans tableau `recipes` reçoit les
+ * valeurs par défaut (`defaultGuests`, `[]`). Les assertions sur le brouillon
+ * passent par le proxy `holder`, jamais par l'objet brut (remontée
+ * `$bindable`, cf. `docs/svelte-app-testing.md`).
  *
  * Contrats épinglés :
  *  - un repas sans couverts prend `defaultGuests`
@@ -102,6 +105,7 @@ function mountCard(
     onDelete?: () => void;
     onEditToggle?: () => void;
     onEditDone?: () => void;
+    disabled?: boolean;
   } = {},
 ) {
   const onDelete = extra.onDelete ?? vi.fn();
@@ -114,6 +118,7 @@ function mountCard(
     onEditToggle,
     onEditDone,
     allDates: extra.allDates ?? [],
+    disabled: extra.disabled ?? false,
   });
   const target = mountSvelte(EventMealCard, holder as never);
   return { target, holder, onDelete, onEditToggle, onEditDone };
@@ -182,7 +187,7 @@ describe("EventMealCard — initialisation et état dérivé", () => {
     expect(holder.meal.recipes[1].plates).toBe(90);
 
     const guestsInput = target.querySelector<HTMLInputElement>(
-      'input[type="number"]',
+      '[data-field="meal-guests"]',
     );
     if (!guestsInput) throw new Error("Saisie des couverts introuvable");
     setInputValue(guestsInput, "60");
@@ -190,6 +195,25 @@ describe("EventMealCard — initialisation et état dérivé", () => {
     expect(holder.meal.guests).toBe(60);
     expect(holder.meal.recipes[0].plates).toBe(60);
     expect(holder.meal.recipes[1].plates).toBe(90);
+  });
+
+  it("champ couverts vidé : les parts des recettes ne reçoivent pas NaN", () => {
+    const { target, holder } = mountCard(
+      makeMeal({
+        guests: 80,
+        recipes: [makeMealRecipe({ recipeUuid: "recipeA", plates: 80 })],
+      }),
+      { isEditing: true },
+    );
+
+    const guestsInput = target.querySelector<HTMLInputElement>(
+      '[data-field="meal-guests"]',
+    );
+    if (!guestsInput) throw new Error("Saisie des couverts introuvable");
+    setInputValue(guestsInput, "");
+
+    expect(Number.isFinite(holder.meal.recipes[0].plates)).toBe(true);
+    expect(holder.meal.recipes[0].plates).toBe(80);
   });
 
   it("preview : chaque recette rend un badge avec son titre et ses parts", () => {
@@ -282,7 +306,11 @@ describe("EventMealCard — édition", () => {
   it("Éditer remonte onEditToggle sans muter isEditing", () => {
     const { target, holder, onEditToggle } = mountCard(makeMeal());
 
-    buttonByTitle(target, "Éditer").click();
+    const edit = target.querySelector<HTMLButtonElement>(
+      'button[data-action="edit-meal"]',
+    );
+    if (!edit) throw new Error("Bouton d'édition introuvable");
+    edit.click();
     flushSync();
 
     expect(onEditToggle).toHaveBeenCalledTimes(1);
@@ -295,11 +323,26 @@ describe("EventMealCard — édition", () => {
       isEditing: true,
     });
 
-    buttonByTitle(target, "Terminer l'édition").click();
+    const finish = target.querySelector<HTMLButtonElement>(
+      'button[data-action="finish-meal"]',
+    );
+    if (!finish) throw new Error("Bouton valider introuvable");
+    finish.click();
     flushSync();
 
     expect(onEditDone).toHaveBeenCalledTimes(1);
     expect(holder.isEditing).toBe(true);
+  });
+
+  it("carte disabled : ne replie pas elle-même l'édition (état possédé par la page)", () => {
+    const { target, holder } = mountCard(makeMeal(), {
+      isEditing: true,
+      disabled: true,
+    });
+
+    // Le repli subi appartient à la page : la carte ne mute pas sa prop.
+    expect(holder.isEditing).toBe(true);
+    expect(target.querySelector('[data-meal-editing="true"]')).not.toBeNull();
   });
 
   it("retirer une recette la sort du repas", () => {

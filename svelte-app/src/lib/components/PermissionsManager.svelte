@@ -427,6 +427,7 @@
           }, 50);
         }}
         disabled={!canEdit}
+        data-action="edit-min-contrib"
       >
         <div class="flex items-center gap-4">
           <span class="label">minimum</span>

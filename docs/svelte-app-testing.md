@@ -307,9 +307,10 @@ pas pour la présentation pure.
   `Drawer` et seulement quand celui-ci est ouvert (le contenu reste dans la
   cible montée, sans portail) — monter la session en desktop pour que la
   sidebar soit dans le DOM sans ouvrir le drawer (sinon les requêtes DOM sur
-  les filtres échouent) ; `EventEditPage` arme son édition via `startEditing()` — attendre
-  le mode édition (bouton Enregistrer rendu) puis l'état dirty (bouton actif)
-  avant de saisir, une saisie précoce est perdue.
+  les filtres échouent) ; `EventEditPage` arme son édition à la première frappe
+  sale — le focus n'arme rien, le bail suit le brouillon ; après la saisie,
+  attendre le bail (`locks` / acquisition) ou `data-editing="true"` avant
+  d'asserter le mode édition.
 - **Remontée `$bindable`** : `mount()` n'écrit pas en retour les réassignations
   `$bindable` sur l'objet props brut. Passer un proxy `$state` — helper
   `bindableProps` (`$lib/test/bindable-props.svelte.ts`) — et y mettre TOUTES les

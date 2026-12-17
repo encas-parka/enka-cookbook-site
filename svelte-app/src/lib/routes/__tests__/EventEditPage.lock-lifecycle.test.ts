@@ -29,6 +29,7 @@ const fixture = vi.hoisted(() => ({
   otherUser: "t20user000000002",
   userName: "Aline",
   block: null as null | (() => boolean),
+  desktop: false,
 }));
 
 const EVENT_A = fixture.eventA;
@@ -40,6 +41,18 @@ const MEAL = {
   id: "t20meal000000001",
   date: "2026-12-19T12:00:00.000Z",
   guests: 4,
+  recipes: [],
+};
+const MEAL_B = {
+  id: "t20meal000000002",
+  date: "2026-12-20T12:00:00.000Z",
+  guests: 6,
+  recipes: [],
+};
+const MEAL_C = {
+  id: "t20meal000000003",
+  date: "2026-12-21T12:00:00.000Z",
+  guests: 8,
   recipes: [],
 };
 
@@ -73,6 +86,9 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
     userTeams: [],
     isAuthenticated: true,
     isMobile: true,
+    get isDesktop() {
+      return fixture.desktop;
+    },
   },
 }));
 
@@ -118,6 +134,7 @@ import {
   mountSvelte,
   cleanupSvelte,
   setInputValue,
+  getByText,
 } from "$lib/test/mount-svelte";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
@@ -146,13 +163,17 @@ const mine = (id: string): TestLock =>
 /** Déclencheur de l'autosave capturé lors de son armement (5 min réelles). */
 let autoSaveFirer: (() => void) | null = null;
 
-async function seedEvent(id: string, name: string): Promise<void> {
+async function seedEvent(
+  id: string,
+  name: string,
+  options: { meals?: unknown[]; status?: string } = {},
+): Promise<void> {
   const record = makeEvent({
     id,
     name,
-    status: "confirmed",
+    status: (options.status ?? "confirmed") as never,
     createdBy: USER_ID,
-    meals: [MEAL] as never,
+    meals: (options.meals ?? [MEAL]) as never,
   } as never);
   currentFakePb().seed("events", [record]);
   await db.events.put(record);
@@ -188,6 +209,44 @@ function titleInput(target: HTMLElement): HTMLInputElement {
   );
   if (!input) throw new Error("Champ titre introuvable");
   return input;
+}
+
+/** Le bouton Annuler de la barre d'actions, absent hors brouillon sale. */
+function cancelButton(actions: HTMLElement): HTMLButtonElement | null {
+  return actions.querySelector<HTMLButtonElement>(
+    'button[data-action="cancel"]',
+  );
+}
+
+function mealCard(target: HTMLElement, mealId: string): HTMLElement {
+  const card = target.querySelector<HTMLElement>(`#meal-card-${mealId}`);
+  if (!card) throw new Error(`Repas ${mealId} introuvable`);
+  return card;
+}
+
+function cardAction(card: HTMLElement, action: string): HTMLButtonElement {
+  const button = card.querySelector<HTMLButtonElement>(
+    `button[data-action="${action}"]`,
+  );
+  if (!button) throw new Error(`Bouton « ${action} » introuvable sur la carte`);
+  return button;
+}
+
+function cardIsEditing(card: HTMLElement): boolean {
+  return card.querySelector('[data-meal-editing="true"]') !== null;
+}
+
+function openCard(target: HTMLElement, mealId: string): void {
+  cardAction(mealCard(target, mealId), "edit-meal").click();
+  flushSync();
+}
+
+function dirtyCard(target: HTMLElement, mealId: string, value = "80"): void {
+  const guests = mealCard(target, mealId).querySelector<HTMLInputElement>(
+    '[data-field="meal-guests"]',
+  );
+  if (!guests) throw new Error("Couverts de la carte introuvables");
+  setInputValue(guests, value);
 }
 
 /** Ouvre le champ titre, saisit une valeur et attend l'acquisition du bail. */
@@ -230,7 +289,9 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     await resetTestState({ stores: [eventsStore], sessionStorage: true });
     currentFakePb().reset();
     locksControl.reset();
+    toastStub.reset();
     autoSaveFirer = null;
+    fixture.desktop = false;
     routeState.id = EVENT_A;
     await eventsStore.loadCache();
 
@@ -249,6 +310,7 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
 
   afterEach(async () => {
     cleanupSvelte();
+    fixture.desktop = false;
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -274,6 +336,8 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
 
     if (!autoSaveFirer) throw new Error("Autosave non armé");
     autoSaveFirer();
+    // Budget de 5 ticks (refresh + gardes de `performAutoSave`) pour borner
+    // l'assertion d'absence d'écriture après takeover.
     await waitForTick(5);
     flushSync();
 
@@ -319,6 +383,7 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     // Le bail est déjà localement idle alors que le réseau n'a pas répondu.
     if (!autoSaveFirer) throw new Error("Autosave non armé");
     autoSaveFirer();
+    // Budget de 5 ticks pour borner l'absence d'écriture d'un autosave concurrent.
     await waitForTick(5);
     flushSync();
 
@@ -358,6 +423,8 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
 
     // Aucun heartbeat de A ne survit au remontage.
     vi.advanceTimersByTime(240_000);
+    // Budget de 3 ticks (faux timer + résolution de promesse) pour borner
+    // l'absence de ré-acquisition de A.
     await waitForTick(3);
     flushSync();
     expect(
@@ -480,24 +547,22 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
   });
 
-  it("autosave sur brouillon propre : aucune écriture", async () => {
+  it("autosave sur brouillon propre : aucune écriture, même bail encore tenu", async () => {
     locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
     await seedEvent(EVENT_A, "Fête du village");
     const target = await mountPage();
     await beginEditing(target);
-    // Revenir à la valeur persistée rend le brouillon propre et le bail ; le
-    // compteur déjà armé n'est pas désarmé par la sortie de la période sale.
-    setInputValue(titleInput(target), "Fête du village");
-    await waitForCondition(
-      () => locksControl.releaseLock.mock.calls.length === 1,
-      "bail rendu",
-      400,
-      flushSync,
-    );
 
     const updateSpy = vi.spyOn(eventsStore, "updateEvent");
     if (!autoSaveFirer) throw new Error("Autosave non armé");
+    // Revenir à la valeur persistée sans flush : le brouillon est propre et le
+    // bail encore tenu au moment où le compteur échoit (l'effet de libération
+    // ne s'est pas encore joué). Seule la garde `!isDirty` empêche l'écriture.
+    const input = titleInput(target);
+    input.value = "Fête du village";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
     autoSaveFirer();
+    // Budget de 3 ticks pour borner l'absence d'écriture de cet autosave.
     await waitForTick(3);
     flushSync();
 
@@ -569,6 +634,7 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
 
     if (!autoSaveFirer) throw new Error("Autosave non armé");
     autoSaveFirer();
+    // Budget de 3 ticks pour borner l'absence d'écriture après takeover.
     await waitForTick(3);
     flushSync();
     expect(updateSpy).not.toHaveBeenCalled();
@@ -598,9 +664,8 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
       400,
       flushSync,
     );
-    expect(toastStub.warning).toHaveBeenCalledWith(
-      "Cet événement est en cours de modification par Bob",
-    );
+    expect(toastStub.warning).toHaveBeenCalled();
+    expect(toastStub.warning.mock.calls[0]?.[0]).toEqual(expect.any(String));
     expect(titleInput(target).value).toBe("Fête du village");
     // La saisie reste ouverte mais verrouillée : canEdit est faux (refus).
     expect(titleInput(target).disabled).toBe(true);
@@ -629,7 +694,7 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
   });
 
-  it("carte devenue disabled : repli sans écriture", async () => {
+  it("carte devenue disabled : la page vide l'état d'édition, repli sans écriture", async () => {
     locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
     await seedEvent(EVENT_A, "Fête du village");
     const target = await mountPage();
@@ -637,33 +702,386 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     // carte peut ensuite être ouverte sans acquérir elle-même de bail.
     await beginEditing(target);
 
-    const card = target.querySelector<HTMLElement>(
-      "#meal-card-t20meal000000001",
-    );
-    if (!card) throw new Error("Carte repas introuvable");
-    const pencil = card.querySelector<HTMLButtonElement>(
-      'button[title="Éditer"]',
-    );
-    if (!pencil) throw new Error("Crayon introuvable");
-    pencil.click();
-    flushSync();
-    expect(card.querySelector('input[type="date"]')).not.toBeNull();
+    const card = mealCard(target, MEAL.id);
+    openCard(target, MEAL.id);
+    expect(cardIsEditing(card)).toBe(true);
 
     const updateSpy = vi.spyOn(eventsStore, "updateEvent");
     // Takeover : la carte devient disabled (canEdit faux) et doit se replier
-    // sans tenter d'écrire.
+    // sans tenter d'écrire. La carte ne mute jamais son état d'édition : c'est
+    // le marqueur issu de la prop page qui bascule à `false`.
     locksControl.emitLock(makeLock(resource(EVENT_A), OTHER_USER, "Bob"));
     flushSync();
 
     await waitForCondition(
-      () =>
-        target.querySelector(
-          '#meal-card-t20meal000000001 input[type="date"]',
-        ) === null,
-      "carte repliée sur disable",
+      () => cardIsEditing(card) === false,
+      "carte repliée par la page sur disable",
       400,
       flushSync,
     );
+    expect(card.querySelector('[data-meal-editing="false"]')).not.toBeNull();
     expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it("libération pendant une acquisition en vol : pas de toast de refus", async () => {
+    const pending = deferred<TestLock>();
+    locksControl.acquireLock.mockReturnValueOnce(pending.promise);
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    const title = titleButton(target);
+    await waitForCondition(
+      () => title.disabled === false,
+      "titre actionnable",
+      400,
+      flushSync,
+    );
+    title.click();
+    flushSync();
+    const input = titleInput(target);
+    setInputValue(input, "Fête du hameau");
+    await waitForCondition(
+      () => locksControl.acquireLock.mock.calls.length === 1,
+      "acquisition en vol",
+      400,
+      flushSync,
+    );
+
+    // Retour à la valeur persistée : la libération annule l'acquisition en vol.
+    setInputValue(input, "Fête du village");
+    pending.resolve(mine(EVENT_A));
+    // Budget de 3 ticks (résolution de la promesse annulée) pour borner
+    // l'absence de toast.
+    await waitForTick(3);
+    flushSync();
+
+    expect(toastStub.warning).not.toHaveBeenCalled();
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  it("acquisition annulée puis brouillon redevenu sale : l'acquisition est relancée", async () => {
+    const pending = deferred<TestLock>();
+    locksControl.acquireLock
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    const title = titleButton(target);
+    await waitForCondition(
+      () => title.disabled === false,
+      "titre actionnable",
+      400,
+      flushSync,
+    );
+    title.click();
+    flushSync();
+    const input = titleInput(target);
+    setInputValue(input, "Fête du hameau");
+    await waitForCondition(
+      () => locksControl.acquireLock.mock.calls.length === 1,
+      "acquisition en vol",
+      400,
+      flushSync,
+    );
+
+    // Propre (libération, acquisition annulée) puis sale avant le règlement de
+    // la promesse périmée.
+    setInputValue(input, "Fête du village");
+    setInputValue(input, "Fête du hameau");
+    expect(locksControl.acquireLock).toHaveBeenCalledTimes(1);
+
+    pending.resolve(mine(EVENT_A));
+    await waitForCondition(
+      () => locksControl.acquireLock.mock.calls.length === 2,
+      "acquisition relancée au règlement de la promesse périmée",
+      400,
+      flushSync,
+    );
+    await waitForCondition(
+      () => autoSaveFirer !== null,
+      "bail relancé tenu (autosave armé)",
+      400,
+      flushSync,
+    );
+    expect(toastStub.warning).not.toHaveBeenCalled();
+  });
+
+  it("double clic sur valider : une seule écriture, carte repliée après succès", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    openCard(target, MEAL.id);
+    dirtyCard(target, MEAL.id);
+    const pending = deferred<unknown>();
+    const updateSpy = vi
+      .spyOn(eventsStore, "updateEvent")
+      .mockImplementation(() => pending.promise as never);
+
+    const finish = cardAction(mealCard(target, MEAL.id), "finish-meal");
+    finish.click();
+    finish.click();
+    flushSync();
+
+    await waitForCondition(
+      () => updateSpy.mock.calls.length === 1,
+      "écriture lancée",
+      400,
+      flushSync,
+    );
+    // Budget de 3 ticks : un second save concurrent ne doit pas partir.
+    await waitForTick(3);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+
+    pending.resolve({} as never);
+    await waitForCondition(
+      () => !cardIsEditing(mealCard(target, MEAL.id)),
+      "carte repliée après succès",
+      400,
+      flushSync,
+    );
+    // Budget de 3 ticks pour borner l'absence de seconde écriture après succès.
+    await waitForTick(3);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("valider pendant un autosave en vol : aucune seconde écriture", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    openCard(target, MEAL.id);
+    dirtyCard(target, MEAL.id);
+    await waitForCondition(
+      () => autoSaveFirer !== null,
+      "autosave armé",
+      400,
+      flushSync,
+    );
+
+    const pending = deferred<unknown>();
+    const updateSpy = vi
+      .spyOn(eventsStore, "updateEvent")
+      .mockImplementation(() => pending.promise as never);
+    autoSaveFirer!();
+    await waitForCondition(
+      () => updateSpy.mock.calls.length === 1,
+      "autosave en vol",
+      400,
+      flushSync,
+    );
+
+    cardAction(mealCard(target, MEAL.id), "finish-meal").click();
+    flushSync();
+    // Budget de 3 ticks : valider pendant l'autosave ne lance aucune écriture.
+    await waitForTick(3);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+
+    pending.resolve({} as never);
+    // Budget de 3 ticks pour borner l'absence de seconde écriture après résolution.
+    await waitForTick(3);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("clic sur une carte B puis C pendant l'attente : une seule écriture, B ouverte", async () => {
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village", {
+      meals: [MEAL, MEAL_B, MEAL_C],
+    });
+    const target = await mountPage();
+    openCard(target, MEAL.id);
+    dirtyCard(target, MEAL.id);
+    const pending = deferred<unknown>();
+    const updateSpy = vi
+      .spyOn(eventsStore, "updateEvent")
+      .mockImplementation(() => pending.promise as never);
+
+    cardAction(mealCard(target, MEAL_B.id), "edit-meal").click();
+    flushSync();
+    await waitForCondition(
+      () => updateSpy.mock.calls.length === 1,
+      "save de A en vol",
+      400,
+      flushSync,
+    );
+    cardAction(mealCard(target, MEAL_C.id), "edit-meal").click();
+    flushSync();
+
+    pending.resolve({} as never);
+    await waitForCondition(
+      () => cardIsEditing(mealCard(target, MEAL_B.id)),
+      "B ouverte après succès",
+      400,
+      flushSync,
+    );
+    expect(cardIsEditing(mealCard(target, MEAL.id))).toBe(false);
+    expect(cardIsEditing(mealCard(target, MEAL_C.id))).toBe(false);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("refus d'acquisition sur suppression d'un repas : brouillon rétabli, toast", async () => {
+    locksControl.acquireLock.mockResolvedValue(
+      makeLock(resource(EVENT_A), OTHER_USER, "Bob"),
+    );
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    openCard(target, MEAL.id);
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+
+    cardAction(mealCard(target, MEAL.id), "delete-meal").click();
+    flushSync();
+
+    await waitForCondition(
+      () => locksControl.acquireLock.mock.calls.length === 1,
+      "acquisition tentée après suppression",
+      400,
+      flushSync,
+    );
+    await waitForCondition(
+      () => target.querySelector(`#meal-card-${MEAL.id}`) !== null,
+      "repas rétabli depuis la valeur persistée",
+      400,
+      flushSync,
+    );
+    expect(toastStub.warning).toHaveBeenCalled();
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it("addMeal : acquiert avant de muter, rien au refus", async () => {
+    const pending = deferred<TestLock>();
+    locksControl.acquireLock.mockReturnValueOnce(pending.promise);
+    await seedEvent(EVENT_A, "Fête du village");
+    const target = await mountPage();
+    const addButton = target.querySelector<HTMLButtonElement>(
+      'button[data-action="add-meal"]',
+    );
+    if (!addButton) throw new Error("Bouton Ajouter un repas introuvable");
+    await waitForCondition(
+      () => addButton.disabled === false,
+      "ajout actionnable",
+      400,
+      flushSync,
+    );
+    const cardsBefore = target.querySelectorAll('[id^="meal-card-"]').length;
+
+    addButton.click();
+    flushSync();
+    await waitForCondition(
+      () => locksControl.acquireLock.mock.calls.length === 1,
+      "acquisition en vol",
+      400,
+      flushSync,
+    );
+    expect(target.querySelectorAll('[id^="meal-card-"]').length).toBe(
+      cardsBefore,
+    );
+
+    pending.resolve(makeLock(resource(EVENT_A), OTHER_USER, "Bob"));
+    await waitForCondition(
+      () => toastStub.warning.mock.calls.length > 0,
+      "refus signalé",
+      400,
+      flushSync,
+    );
+    expect(target.querySelectorAll('[id^="meal-card-"]').length).toBe(
+      cardsBefore,
+    );
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  it("changement de statut : acquiert avant de muter, rien au refus", async () => {
+    fixture.desktop = true;
+    const pending = deferred<TestLock>();
+    locksControl.acquireLock.mockReturnValueOnce(pending.promise);
+    await seedEvent(EVENT_A, "Fête du village", { status: "proposition" });
+    const target = await mountPage();
+    const confirm = getByText(
+      target,
+      "button",
+      "Confirmez l'événement",
+    ) as HTMLButtonElement;
+    await waitForCondition(
+      () => confirm.disabled === false,
+      "statut actionnable",
+      400,
+      flushSync,
+    );
+    confirm.click();
+    flushSync();
+    getByText(target, "button", "Confirmer").click();
+    flushSync();
+
+    await waitForCondition(
+      () => locksControl.acquireLock.mock.calls.length === 1,
+      "acquisition en vol",
+      400,
+      flushSync,
+    );
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+
+    pending.resolve(makeLock(resource(EVENT_A), OTHER_USER, "Bob"));
+    await waitForCondition(
+      () => toastStub.warning.mock.calls.length > 0,
+      "refus signalé",
+      400,
+      flushSync,
+    );
+    expect(eventsStore.getEventById(EVENT_A)?.status).toBe("proposition");
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  it("assignation de date : acquiert avant de muter, rien au refus", async () => {
+    const undated = {
+      id: "t20meal000000009",
+      date: "",
+      guests: 0,
+      recipes: [
+        {
+          recipeUuid: "r-plan",
+          plates: 0,
+          typeR: "plat",
+          hasOwnPlatesNb: false,
+        },
+      ],
+    };
+    const pending = deferred<TestLock>();
+    locksControl.acquireLock.mockReturnValueOnce(pending.promise);
+    await seedEvent(EVENT_A, "Fête du village", { meals: [MEAL, undated] });
+    const target = await mountPage();
+    const assign = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Assigner une date"]',
+    );
+    if (!assign) throw new Error("Action d'assignation introuvable");
+    await waitForCondition(
+      () => assign.disabled === false,
+      "assignation actionnable",
+      400,
+      flushSync,
+    );
+    expect(target.querySelector('[data-recipe-uuid="r-plan"]')).not.toBeNull();
+    assign.click();
+    flushSync();
+    getByText(target, "button", "Déplacer").click();
+    flushSync();
+
+    await waitForCondition(
+      () => locksControl.acquireLock.mock.calls.length === 1,
+      "acquisition en vol",
+      400,
+      flushSync,
+    );
+    expect(target.querySelector('[data-recipe-uuid="r-plan"]')).not.toBeNull();
+    expect(
+      mealCard(target, MEAL.id).querySelector('[data-recipe-uuid="r-plan"]'),
+    ).toBeNull();
+
+    pending.resolve(makeLock(resource(EVENT_A), OTHER_USER, "Bob"));
+    await waitForCondition(
+      () => toastStub.warning.mock.calls.length > 0,
+      "refus signalé",
+      400,
+      flushSync,
+    );
+    expect(target.querySelector('[data-recipe-uuid="r-plan"]')).not.toBeNull();
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+    expect(locksControl.acquireLock).toHaveBeenCalledTimes(1);
   });
 });

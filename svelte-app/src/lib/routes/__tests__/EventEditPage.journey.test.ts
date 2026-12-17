@@ -23,6 +23,8 @@ const EVENT_ID = "t02evedit0000001";
 const USER_ID = "t02user000000001";
 const OTHER_USER = "t02user000000002";
 
+const globalUi = vi.hoisted(() => ({ desktop: false }));
+
 vi.mock("$lib/router", () => ({
   route: { params: { id: "t02evedit0000001" } },
   navigate: vi.fn(),
@@ -39,6 +41,9 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
     userTeams: [],
     isAuthenticated: true,
     isMobile: true,
+    get isDesktop() {
+      return globalUi.desktop;
+    },
   },
 }));
 
@@ -85,6 +90,7 @@ import {
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
+import { toastStub } from "$lib/test/toast-stub";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { makeEvent } from "$lib/stores/__tests__/harness/fixtures";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
@@ -186,17 +192,24 @@ function mealCard(target: HTMLElement, mealId: string): HTMLElement {
   return card;
 }
 
-function cardButton(card: HTMLElement, title: string): HTMLButtonElement {
+function cardButton(card: HTMLElement, action: string): HTMLButtonElement {
   const button = card.querySelector<HTMLButtonElement>(
-    `button[title="${title}"]`,
+    `button[data-action="${action}"]`,
   );
-  if (!button) throw new Error(`Bouton « ${title} » introuvable sur la carte`);
+  if (!button) throw new Error(`Bouton « ${action} » introuvable sur la carte`);
   return button;
 }
 
-/** La carte est en édition dès que son champ date est rendu. */
+/** La carte est en édition quand la page le lui dit (marqueur de la carte). */
 function cardIsEditing(card: HTMLElement): boolean {
-  return card.querySelector('input[type="date"]') !== null;
+  return card.querySelector('[data-meal-editing="true"]') !== null;
+}
+
+/** Le bouton Annuler de la barre d'actions, absent hors brouillon sale. */
+function cancelButton(actions: HTMLElement): HTMLButtonElement | null {
+  return actions.querySelector<HTMLButtonElement>(
+    'button[data-action="cancel"]',
+  );
 }
 
 describe("EventEditPage — parcours d'édition", () => {
@@ -206,11 +219,14 @@ describe("EventEditPage — parcours d'édition", () => {
       stores: [eventsStore],
       sessionStorage: true,
     });
+    toastStub.reset();
+    globalUi.desktop = false;
     await eventsStore.loadCache();
   });
 
   afterEach(() => {
     cleanupSvelte();
+    globalUi.desktop = false;
   });
 
   it("un invité non confirmé ouvre en lecture : aucun geste d'écriture, aucun verrou", async () => {
@@ -264,12 +280,12 @@ describe("EventEditPage — parcours d'édition", () => {
     // Le focus n'arme rien : c'est la première frappe qui rend le brouillon
     // sale et déclenche l'acquisition.
     expect(currentFakePb().records("locks")).toHaveLength(0);
-    expect(actions.textContent?.includes("Annuler")).toBe(false);
+    expect(cancelButton(actions)).toBeNull();
 
     setInputValue(nameInput, "Fête du hameau");
 
     await waitForCondition(
-      () => actions.textContent?.includes("Annuler") === true,
+      () => cancelButton(actions) !== null,
       "mode édition actif",
       400,
       flushSync,
@@ -338,6 +354,14 @@ describe("EventEditPage — parcours d'édition", () => {
       400,
       flushSync,
     );
+    await waitForCondition(
+      () => target.querySelector('[data-editing="false"]') !== null,
+      "retour en lecture après enregistrement",
+      400,
+      flushSync,
+    );
+    expect(toastStub.success).toHaveBeenCalled();
+    expect(saveButton(actions)?.disabled).toBe(true);
   });
 
   it("sauvegarde depuis la barre d'actions réelle : le dock porte l'action et son clic persiste", async () => {
@@ -363,7 +387,7 @@ describe("EventEditPage — parcours d'édition", () => {
     setInputValue(nameInput, "Fête du hameau");
 
     await waitForCondition(
-      () => bar.textContent?.includes("Annuler") === true,
+      () => cancelButton(bar) !== null,
       "mode édition actif",
       400,
       flushSync,
@@ -423,7 +447,7 @@ describe("EventEditPage — parcours d'édition", () => {
     flushSync();
 
     expect(currentFakePb().records("locks")).toHaveLength(0);
-    expect(actions.textContent?.includes("Annuler")).toBe(false);
+    expect(cancelButton(actions)).toBeNull();
     expect(saveButton(actions)?.disabled).toBe(true);
     expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
 
@@ -455,7 +479,7 @@ describe("EventEditPage — parcours d'édition", () => {
       400,
       flushSync,
     );
-    expect(actions.textContent?.includes("Annuler")).toBe(true);
+    expect(cancelButton(actions)).not.toBeNull();
 
     setInputValue(input, "Fête du village");
     await waitForCondition(
@@ -465,7 +489,7 @@ describe("EventEditPage — parcours d'édition", () => {
       flushSync,
     );
     expect(saveButton(actions)?.disabled).toBe(true);
-    expect(actions.textContent?.includes("Annuler")).toBe(false);
+    expect(cancelButton(actions)).toBeNull();
     expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
   });
 
@@ -492,9 +516,7 @@ describe("EventEditPage — parcours d'édition", () => {
       flushSync,
     );
 
-    const cancel = Array.from(actions.querySelectorAll("button")).find(
-      (button) => button.textContent?.trim() === "Annuler",
-    );
+    const cancel = cancelButton(actions);
     if (!cancel) throw new Error("Bouton Annuler introuvable");
     cancel.click();
     flushSync();
@@ -562,7 +584,7 @@ describe("EventEditPage — parcours d'édition", () => {
 
     expect(currentFakePb().records("locks")).toHaveLength(0);
     expect(saveButton(actions)?.disabled).toBe(true);
-    expect(actions.textContent?.includes("Annuler")).toBe(false);
+    expect(cancelButton(actions)).toBeNull();
     expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
   });
 
@@ -574,13 +596,13 @@ describe("EventEditPage — parcours d'édition", () => {
   };
 
   function openCard(target: HTMLElement, mealId: string): void {
-    cardButton(mealCard(target, mealId), "Éditer").click();
+    cardButton(mealCard(target, mealId), "edit-meal").click();
     flushSync();
   }
 
   function dirtyCard(target: HTMLElement, mealId: string): void {
     const guests = mealCard(target, mealId).querySelector<HTMLInputElement>(
-      'input[type="number"]',
+      '[data-field="meal-guests"]',
     );
     if (!guests) throw new Error("Couverts de la carte introuvables");
     setInputValue(guests, "80");
@@ -603,7 +625,7 @@ describe("EventEditPage — parcours d'édition", () => {
     );
 
     const updateSpy = vi.spyOn(eventsStore, "updateEvent");
-    cardButton(mealCard(target, MEAL.id), "Terminer l'édition").click();
+    cardButton(mealCard(target, MEAL.id), "finish-meal").click();
     flushSync();
 
     await waitForCondition(
@@ -630,7 +652,7 @@ describe("EventEditPage — parcours d'édition", () => {
     expect(cardIsEditing(mealCard(target, MEAL.id))).toBe(true);
 
     const updateSpy = vi.spyOn(eventsStore, "updateEvent");
-    cardButton(mealCard(target, MEAL.id), "Terminer l'édition").click();
+    cardButton(mealCard(target, MEAL.id), "finish-meal").click();
     flushSync();
 
     // `finishMealEpisode` est async : le repli d'un brouillon propre suit sans
@@ -658,7 +680,7 @@ describe("EventEditPage — parcours d'édition", () => {
     );
 
     const updateSpy = vi.spyOn(eventsStore, "updateEvent");
-    cardButton(mealCard(target, MEAL_B.id), "Éditer").click();
+    cardButton(mealCard(target, MEAL_B.id), "edit-meal").click();
     flushSync();
 
     await waitForCondition(
@@ -696,11 +718,142 @@ describe("EventEditPage — parcours d'édition", () => {
     );
 
     const updateSpy = vi.spyOn(eventsStore, "updateEvent");
-    cardButton(mealCard(target, MEAL.id), "Terminer l'édition").click();
+    cardButton(mealCard(target, MEAL.id), "finish-meal").click();
     flushSync();
 
+    // Budget de 5 ticks (validation + toast + fin de la chaîne `handleSave`,
+    // aucune écriture ne doit partir) pour borner l'assertion d'absence.
     await waitForTick(5);
     expect(updateSpy).not.toHaveBeenCalled();
     expect(cardIsEditing(mealCard(target, MEAL.id))).toBe(true);
+  });
+
+  it("échec de validation sur changement de carte : la carte A reste ouverte, B reste fermée", async () => {
+    // Deux repas à la même date : la validation globale refusera l'écriture.
+    const duplicate = { ...MEAL_B, date: MEAL.date };
+    await seedEvent(USER_ID, [MEAL, duplicate]);
+    const { target } = await mountPage();
+    openCard(target, MEAL.id);
+    dirtyCard(target, MEAL.id);
+    await waitForCondition(
+      () => currentFakePb().records("locks").length === 1,
+      "bail pris",
+      400,
+      flushSync,
+    );
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    cardButton(mealCard(target, duplicate.id), "edit-meal").click();
+    flushSync();
+
+    // Budget de 5 ticks pour borner l'absence d'écriture de la bascule refusée.
+    await waitForTick(5);
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(cardIsEditing(mealCard(target, MEAL.id))).toBe(true);
+    expect(cardIsEditing(mealCard(target, duplicate.id))).toBe(false);
+  });
+
+  it("focus puis blur sans saisie sur description et minimum : aucun bail, pas d'Annuler", async () => {
+    // Le panneau de réglages (description, minimum) n'est monté qu'en desktop.
+    globalUi.desktop = true;
+    await seedEvent(USER_ID);
+    const { target, actions } = await mountPage();
+    const title = titleButton(target);
+    await waitForCondition(
+      () => title.disabled === false,
+      "titre actionnable",
+      400,
+      flushSync,
+    );
+
+    const description = target.querySelector<HTMLButtonElement>(
+      'button[data-action="edit-description"]',
+    );
+    if (!description)
+      throw new Error("Entrée d'édition description introuvable");
+    description.click();
+    flushSync();
+    const textarea = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!textarea) throw new Error("Champ description introuvable");
+    textarea.focus();
+    flushSync();
+    textarea.dispatchEvent(new FocusEvent("blur"));
+    flushSync();
+    expect(currentFakePb().records("locks")).toHaveLength(0);
+    expect(cancelButton(actions)).toBeNull();
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+
+    const minContrib = target.querySelector<HTMLButtonElement>(
+      'button[data-action="edit-min-contrib"]',
+    );
+    if (!minContrib) throw new Error("Entrée d'édition minimum introuvable");
+    minContrib.click();
+    flushSync();
+    const minInput =
+      target.querySelector<HTMLInputElement>("#min-contrib-input");
+    if (!minInput) throw new Error("Champ minimum introuvable");
+    minInput.focus();
+    flushSync();
+    minInput.dispatchEvent(new FocusEvent("blur"));
+    flushSync();
+    expect(currentFakePb().records("locks")).toHaveLength(0);
+    expect(cancelButton(actions)).toBeNull();
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  it("ouvrir la modale d'assignation de date ne prend aucun bail", async () => {
+    const undated = {
+      id: "t02meal00000003",
+      date: "",
+      guests: 0,
+      recipes: [
+        {
+          recipeUuid: "r-planning-recipe",
+          plates: 0,
+          typeR: "plat",
+          hasOwnPlatesNb: false,
+        },
+      ],
+    };
+    await seedEvent(USER_ID, [MEAL, undated]);
+    const { target, actions } = await mountPage();
+
+    const assign = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Assigner une date"]',
+    );
+    if (!assign) throw new Error("Action d'assignation de date introuvable");
+    await waitForCondition(
+      () => assign.disabled === false,
+      "action d'assignation actionnable",
+      400,
+      flushSync,
+    );
+    assign.click();
+    flushSync();
+
+    expect(target.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(currentFakePb().records("locks")).toHaveLength(0);
+    expect(cancelButton(actions)).toBeNull();
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  it("supprimer un repas mute le brouillon puis prend le bail", async () => {
+    await seedEvent(USER_ID);
+    const { target } = await mountPage();
+    openCard(target, MEAL.id);
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+
+    cardButton(mealCard(target, MEAL.id), "delete-meal").click();
+    flushSync();
+
+    await waitForCondition(
+      () => currentFakePb().records("locks").length === 1,
+      "bail pris après suppression",
+      400,
+      flushSync,
+    );
+    expect(currentFakePb().records("locks")[0]?.userId).toBe(USER_ID);
+    expect(target.querySelector(`#meal-card-${MEAL.id}`)).toBeNull();
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 });

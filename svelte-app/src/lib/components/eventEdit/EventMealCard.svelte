@@ -74,7 +74,10 @@
   // État pour le focus automatique sur le champ de recherche
   let shouldFocusSearch = $state(false);
 
-  // Initialisation des valeurs par défaut si vide
+  // Valeurs par défaut d'init : un repas sans couverts ou sans tableau de
+  // recettes est complété ici. Les données persistées présentes ne sont jamais
+  // réécrites au montage (l'ordre d'affichage est dérivé, la synchro des
+  // couverts suit le geste).
   // svelte-ignore state_referenced_locally
   if (!meal.guests) meal.guests = defaultGuests;
   if (!meal.recipes) meal.recipes = [];
@@ -180,6 +183,9 @@
 
   function handleGuestsInput(e: Event): void {
     const targetGuests = (e.currentTarget as HTMLInputElement).valueAsNumber;
+    // Champ vidé : `valueAsNumber` vaut NaN ; ne pas propager NaN dans les
+    // parts des recettes.
+    if (!Number.isFinite(targetGuests)) return;
     syncPlatesToGuests(targetGuests);
   }
 
@@ -277,6 +283,7 @@
     : ''}"
   role="button"
   tabindex={isEditing || disabled ? -1 : 0}
+  data-meal-editing={isEditing ? "true" : "false"}
   onclick={handleCardClick}
   onkeydown={(e) => {
     if ((e.key === "Enter" || e.key === " ") && !isEditing) handleCardClick();
@@ -314,6 +321,7 @@
               onEditDone?.();
             }}
             title="Terminer l'édition"
+            data-action="finish-meal"
             {disabled}
           >
             valider
@@ -331,6 +339,7 @@
             class="btn btn-square btn-ghost text-error"
             onclick={handleDeleteClick}
             title="Supprimer"
+            data-action="delete-meal"
             {disabled}
           >
             <Trash2 class="h-4 w-4" />
@@ -343,6 +352,7 @@
               onEditToggle?.();
             }}
             title="Éditer"
+            data-action="edit-meal"
             {disabled}
           >
             <PencilLine class="h-4 w-4" />
@@ -401,6 +411,7 @@
                 bind:value={meal.guests}
                 oninput={handleGuestsInput}
                 min="1"
+                data-field="meal-guests"
               />
             </label>
             <p class="text-base-content/60 pl-2 text-xs">
@@ -550,6 +561,7 @@
                       class="btn btn-square btn-ghost text-error btn-sm"
                       onclick={() => removeRecipe(recipe.recipeUuid)}
                       title="Retirer la recette"
+                      data-action="remove-recipe"
                       {disabled}
                     >
                       <X class="h-4 w-4" />

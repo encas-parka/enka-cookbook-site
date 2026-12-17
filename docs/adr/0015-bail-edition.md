@@ -106,3 +106,23 @@ smart lock, `ReleaseOutcome`, ordre de `end()` — est intégralement dans
   fiable : le TTL reste le filet.
 - Ni file d'écriture hors ligne ni suppression de compte.
 - `recipes.lockedBy` et `events.status="locked"` ne font pas partie du contrat.
+
+## Amendement 17-12-2026 — le bail suit le brouillon sur une page d'édition
+
+Sur `EventEditPage`, le bail n'est plus porté par le montage ni par le focus :
+il suit le brouillon. Il est pris au premier changement effectif (transition du
+brouillon propre vers sale) et rendu dès que le brouillon redevient propre — y
+compris après un autosave ou un enregistrement réussi, qui rendent le brouillon
+propre. Une perte de bail non volontaire ou un refus d'acquisition abandonne le
+brouillon local depuis la valeur persistée, sans reprise automatique.
+
+La primitive `begin()`/`end()`, sa génération, sa file et le contrat de
+libération ne changent pas ; seule la politique de page qui décide quand ouvrir
+et fermer la session change.
+
+**Reprise partielle de l'alternative rejetée « Heartbeat couplé à l'autosave »** :
+le heartbeat reste indépendant du contenu — l'autosave ne pilote pas le
+heartbeat — mais un autosave réussi rend le brouillon propre, et c'est cette
+propreté qui rend le bail. L'affirmation « l'autosave ne termine jamais la
+session » ne vaut donc plus pour `EventEditPage`. La règle opérante vit dans
+`docs/ui-conventions.md` § Formulaires d'édition (bail d'édition).

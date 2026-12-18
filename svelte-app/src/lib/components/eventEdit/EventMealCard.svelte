@@ -550,6 +550,7 @@
                             recipe.typeR,
                           )}
                         title="Changer de repas ou mettre de côté"
+                        data-action="reassign-meal"
                       >
                         <CalendarCog class="h-4 w-4" />
                       </button>

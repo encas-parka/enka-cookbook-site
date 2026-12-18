@@ -1084,4 +1084,322 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
     expect(locksControl.acquireLock).toHaveBeenCalledTimes(1);
   });
+
+  it("assignation de date : succès déplace la recette, brouillon sale et bail tenu, Enregistrer persiste", async () => {
+    const undated = {
+      id: "t20meal000000009",
+      date: "",
+      guests: 0,
+      recipes: [
+        {
+          recipeUuid: "r-plan",
+          plates: 0,
+          typeR: "plat",
+          hasOwnPlatesNb: false,
+        },
+      ],
+    };
+    const pending = deferred<TestLock>();
+    locksControl.acquireLock.mockReturnValueOnce(pending.promise);
+    await seedEvent(EVENT_A, "Fête du village", { meals: [MEAL, undated] });
+    const target = await mountPage();
+    const assign = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Assigner une date"]',
+    );
+    if (!assign) throw new Error("Action d'assignation introuvable");
+    await waitForCondition(
+      () => assign.disabled === false,
+      "assignation actionnable",
+      400,
+      flushSync,
+    );
+
+    assign.click();
+    flushSync();
+    getByText(target, "button", "Déplacer").click();
+    flushSync();
+
+    // Fermeture immédiate de la modale pendant l'acquisition du bail ; la
+    // recette n'est pas encore mutée.
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
+    expect(target.querySelector('[data-recipe-uuid="r-plan"]')).not.toBeNull();
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+    await waitForCondition(
+      () => locksControl.acquireLock.mock.calls.length === 1,
+      "acquisition en vol",
+      400,
+      flushSync,
+    );
+
+    pending.resolve(mine(EVENT_A));
+    await waitForCondition(
+      () =>
+        mealCard(target, MEAL.id).querySelector(
+          '[data-recipe-uuid="r-plan"]',
+        ) !== null,
+      "recette déplacée vers le repas cible",
+      400,
+      flushSync,
+    );
+    expect(target.querySelectorAll('[data-recipe-uuid="r-plan"]')).toHaveLength(
+      1,
+    );
+    expect(
+      target
+        .querySelector('[data-recipe-uuid="r-plan"]')
+        ?.closest('[id^="meal-card-"]'),
+    ).not.toBeNull();
+    await waitForCondition(
+      () => target.querySelector('[data-editing="true"]') !== null,
+      "brouillon sale",
+      400,
+      flushSync,
+    );
+    await waitForCondition(
+      () => autoSaveFirer !== null,
+      "bail tenu (autosave armé)",
+      400,
+      flushSync,
+    );
+    expect(locksControl.releaseLock).not.toHaveBeenCalled();
+
+    const updateSpy = vi.spyOn(eventsStore, "updateEvent");
+    const save = navActions.querySelector<HTMLButtonElement>(
+      'button[data-action="save"]',
+    );
+    if (!save) throw new Error("Bouton Enregistrer introuvable");
+    await waitForCondition(
+      () => save.disabled === false,
+      "enregistrement actionnable",
+      400,
+      flushSync,
+    );
+    save.click();
+    flushSync();
+    await waitForCondition(
+      () => updateSpy.mock.calls.length === 1,
+      "écriture déclenchée",
+      400,
+      flushSync,
+    );
+
+    const [, payload] = updateSpy.mock.calls[0] as [
+      string,
+      {
+        meals: Array<{
+          id: string;
+          date: string;
+          recipes: Array<{ recipeUuid: string; plates: number }>;
+        }>;
+      },
+    ];
+    const targetMeal = payload.meals.find((m) => m.id === MEAL.id);
+    const moved = targetMeal?.recipes.find((r) => r.recipeUuid === "r-plan");
+    expect(moved).toBeDefined();
+    expect(moved?.plates).toBe(MEAL.guests);
+    expect(payload.meals.some((m) => m.date === "")).toBe(false);
+
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length >= 1,
+      "bail rendu après enregistrement",
+      400,
+      flushSync,
+    );
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  it("assignation de date : Annuler dans la modale ne prend aucun bail", async () => {
+    const undated = {
+      id: "t20meal000000009",
+      date: "",
+      guests: 0,
+      recipes: [
+        {
+          recipeUuid: "r-plan",
+          plates: 0,
+          typeR: "plat",
+          hasOwnPlatesNb: false,
+        },
+      ],
+    };
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village", { meals: [MEAL, undated] });
+    const target = await mountPage();
+    const assign = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Assigner une date"]',
+    );
+    if (!assign) throw new Error("Action d'assignation introuvable");
+    await waitForCondition(
+      () => assign.disabled === false,
+      "assignation actionnable",
+      400,
+      flushSync,
+    );
+
+    assign.click();
+    flushSync();
+    expect(target.querySelector('[role="dialog"]')).not.toBeNull();
+    getByText(target, "button", "Annuler").click();
+    flushSync();
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
+
+    // Budget de 3 ticks pour borner l'absence d'acquisition après annulation.
+    await waitForTick(3);
+    expect(locksControl.acquireLock).not.toHaveBeenCalled();
+    expect(locksControl.releaseLock).not.toHaveBeenCalled();
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+    expect(target.querySelector('[data-recipe-uuid="r-plan"]')).not.toBeNull();
+  });
+
+  it("réassignation : succès déplace vers un autre repas, Annuler rétablit", async () => {
+    const mealWithRecipe = {
+      id: "t20meal000000010",
+      date: "2026-12-19T12:00:00.000Z",
+      guests: 4,
+      recipes: [
+        {
+          recipeUuid: "r-dated",
+          plates: 4,
+          typeR: "plat",
+          hasOwnPlatesNb: false,
+        },
+      ],
+    };
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village", {
+      meals: [mealWithRecipe, MEAL_B],
+    });
+    const target = await mountPage();
+    openCard(target, mealWithRecipe.id);
+    const reassign = mealCard(
+      target,
+      mealWithRecipe.id,
+    ).querySelector<HTMLButtonElement>('button[data-action="reassign-meal"]');
+    if (!reassign) throw new Error("Action de réassignation introuvable");
+
+    reassign.click();
+    flushSync();
+    expect(
+      target.querySelector('input[type="radio"][value="__undated__"]'),
+    ).not.toBeNull();
+    getByText(target, "button", "Déplacer").click();
+    flushSync();
+
+    await waitForCondition(
+      () =>
+        mealCard(target, MEAL_B.id).querySelector(
+          '[data-recipe-uuid="r-dated"]',
+        ) !== null,
+      "recette déplacée vers le repas cible",
+      400,
+      flushSync,
+    );
+    expect(
+      mealCard(target, mealWithRecipe.id).querySelector(
+        '[data-recipe-uuid="r-dated"]',
+      ),
+    ).toBeNull();
+    await waitForCondition(
+      () => target.querySelector('[data-editing="true"]') !== null,
+      "brouillon sale",
+      400,
+      flushSync,
+    );
+    await waitForCondition(
+      () => autoSaveFirer !== null,
+      "bail tenu (autosave armé)",
+      400,
+      flushSync,
+    );
+
+    const cancel = cancelButton(navActions);
+    if (!cancel) throw new Error("Bouton Annuler introuvable");
+    cancel.click();
+    flushSync();
+    getByText(target, "button", "Oui, annuler").click();
+    flushSync();
+
+    await waitForCondition(
+      () =>
+        mealCard(target, mealWithRecipe.id).querySelector(
+          '[data-recipe-uuid="r-dated"]',
+        ) !== null,
+      "brouillon rétabli",
+      400,
+      flushSync,
+    );
+    expect(
+      mealCard(target, MEAL_B.id).querySelector('[data-recipe-uuid="r-dated"]'),
+    ).toBeNull();
+    await waitForCondition(
+      () => locksControl.releaseLock.mock.calls.length >= 1,
+      "bail rendu après annulation",
+      400,
+      flushSync,
+    );
+    expect(target.querySelector('[data-editing="false"]')).not.toBeNull();
+  });
+
+  it("réassignation : « Mettre de côté » déplace la recette vers les recettes à planifier", async () => {
+    const mealWithRecipe = {
+      id: "t20meal000000010",
+      date: "2026-12-19T12:00:00.000Z",
+      guests: 4,
+      recipes: [
+        {
+          recipeUuid: "r-dated",
+          plates: 4,
+          typeR: "plat",
+          hasOwnPlatesNb: false,
+        },
+      ],
+    };
+    locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
+    await seedEvent(EVENT_A, "Fête du village", { meals: [mealWithRecipe] });
+    const target = await mountPage();
+    openCard(target, mealWithRecipe.id);
+    const reassign = mealCard(
+      target,
+      mealWithRecipe.id,
+    ).querySelector<HTMLButtonElement>('button[data-action="reassign-meal"]');
+    if (!reassign) throw new Error("Action de réassignation introuvable");
+
+    reassign.click();
+    flushSync();
+    const setAside = target.querySelector<HTMLInputElement>(
+      'input[type="radio"][value="__undated__"]',
+    );
+    if (!setAside) throw new Error("Option « mettre de côté » introuvable");
+    setAside.click();
+    flushSync();
+    getByText(target, "button", "Déplacer").click();
+    flushSync();
+
+    await waitForCondition(
+      () => {
+        const chip = target.querySelector('[data-recipe-uuid="r-dated"]');
+        return chip !== null && chip.closest('[id^="meal-card-"]') === null;
+      },
+      "recette mise de côté hors des repas datés",
+      400,
+      flushSync,
+    );
+    expect(
+      mealCard(target, mealWithRecipe.id).querySelector(
+        '[data-recipe-uuid="r-dated"]',
+      ),
+    ).toBeNull();
+    await waitForCondition(
+      () => target.querySelector('[data-editing="true"]') !== null,
+      "brouillon sale",
+      400,
+      flushSync,
+    );
+    await waitForCondition(
+      () => autoSaveFirer !== null,
+      "bail tenu (autosave armé)",
+      400,
+      flushSync,
+    );
+  });
 });

@@ -730,17 +730,19 @@
   }
 
   async function handleAssignDateRecipe(targetMealId: string) {
+    // Cible capturée avant l'await : la confirmation ferme la modale et vide
+    // `assigningRecipe` immédiatement, l'assignation en vol garde sa cible.
+    const assigning = assigningRecipe;
+    if (!assigning) return;
+    const {
+      mealId: sourceMealId,
+      recipeUuid,
+      typeR,
+      sourceHasDate,
+    } = assigning;
+
     // Geste discret : acquisition d'abord, aucune mutation en cas de refus.
     await withLeaseForGesture(() => {
-      if (!assigningRecipe) return;
-
-      const {
-        mealId: sourceMealId,
-        recipeUuid,
-        typeR,
-        sourceHasDate,
-      } = assigningRecipe;
-
       // Trouver le meal source
       const sourceIdx = meals.findIndex((m) => m.id === sourceMealId);
       if (sourceIdx === -1) return;
@@ -809,16 +811,11 @@
       const updatedSourceIdx = newMeals.findIndex((m) => m.id === sourceMealId);
       if (updatedSourceIdx !== -1) {
         const updatedSource = newMeals[updatedSourceIdx];
-        if (updatedSource.recipes.length === 0) {
-          if (sourceHasDate) {
-            // dated → autre : garder le meal vide
-            // Ne rien faire, le meal reste
-          } else {
-            // undated → dated : supprimer le meal source vide
-            newMeals.splice(updatedSourceIdx, 1);
-          }
+        if (updatedSourceRecipes.length === 0 && !sourceHasDate) {
+          // undated → dated : supprimer le meal source vide
+          newMeals.splice(updatedSourceIdx, 1);
         } else {
-          // Meal source a encore des recettes → mettre à jour
+          // Meal source conservé (encore des recettes, ou daté devenu vide)
           newMeals[updatedSourceIdx] = {
             ...updatedSource,
             recipes: updatedSourceRecipes,
@@ -827,8 +824,8 @@
       }
 
       meals = newMeals;
-      showAssignDateModal = false;
-      assigningRecipe = null;
+      // La fermeture de la modale appartient à `onClose` : une autre modale
+      // ouverte pendant l'acquisition ne doit pas être refermée ici.
     });
   }
 

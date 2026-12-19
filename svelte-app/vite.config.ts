@@ -1,6 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { svelteDevtools } from "@sveltejs/vite-devtools-svelte";
 import { VitePWA, type VitePWAOptions } from "vite-plugin-pwa";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -93,9 +94,16 @@ const pwaConfig: Partial<VitePWAOptions> = {
 export default defineConfig(({ mode }) => ({
   base: "/",
 
+  // DevTools Vite + Svelte (dev only, rien au build) : panneaux Svelte et
+  // inspecteur de composants (alt-x) — remplace `vitePlugin.inspector` retiré
+  // de vite-plugin-svelte. `clientAuth: false` : pas de code à usage unique à
+  // chaque démarrage du serveur dev (il écoute en localhost).
+  devtools: { apply: "serve", clientAuth: false },
+
   plugins: [
+    svelteDevtools({ inspector: { toggleKeyCombo: "alt-x" } }),
     tailwindcss(),
-    svelte(), // v7 : inspector intégré automatiquement
+    svelte(),
     VitePWA(pwaConfig),
     // visualizer({
     //   open: true,

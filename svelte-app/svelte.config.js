@@ -5,11 +5,7 @@ export default {
   // Consult https://svelte.dev/docs#compile-time-svelte-preprocess
   // for more information about preprocessors
   preprocess: vitePreprocess(),
-  vitePlugin: {
-    inspector: {
-      toggleKeyCombo: "alt-x",
-      showToggleButton: "always",
-      toggleButtonPos: "bottom-right",
-    },
-  },
+  // Inspecteur de composants : @sveltejs/vite-devtools-svelte, câblé dans
+  // vite.config.ts (l'option `vitePlugin.inspector` est dépréciée et retirée
+  // du plugin au prochain majeur).
 };

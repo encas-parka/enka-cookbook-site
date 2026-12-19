@@ -82,7 +82,7 @@
 >
   {#snippet items(close)}
     {#each entries as entry (entry.id)}
-      {@const Icon = entry.icon}
+      {const Icon = $derived(entry.icon)}
       <li>
         <button
           type="button"

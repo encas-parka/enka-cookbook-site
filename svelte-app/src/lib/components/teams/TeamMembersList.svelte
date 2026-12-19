@@ -115,9 +115,9 @@
     </div>
     <div class="space-y-2">
       {#each team.members as member (member.id)}
-        {@const role = member.roles[0]}
-        {@const RoleIcon = getRoleIcon(role)}
-        {@const isCurrentUser = member.userId === currentUserId}
+        {const role = $derived(member.roles[0])}
+        {const RoleIcon = $derived(getRoleIcon(role))}
+        {const isCurrentUser = $derived(member.userId === currentUserId)}
 
         <div class="border-line bg-base-100 rounded-lg border p-4">
           <div class="flex items-center justify-between gap-4">

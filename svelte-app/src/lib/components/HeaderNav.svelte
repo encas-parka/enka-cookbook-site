@@ -340,7 +340,7 @@
         {/snippet}
         {#snippet items(close)}
           {#each eventOtherTabs as tab (tab.relativePath)}
-            {@const TabIcon = tab.icon}
+            {const TabIcon = $derived(tab.icon)}
             <li>
               <a
                 href={getEventTabPath(

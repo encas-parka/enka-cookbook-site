@@ -50,7 +50,7 @@
 </script>
 
 {#snippet recipeCard(recipe: RecipeIndexEntry, withBorder: boolean)}
-  {@const iconInfo = getRecipeIcon(recipe)}
+  {const iconInfo = $derived(getRecipeIcon(recipe))}
   <div
     class="{withBorder
       ? 'border-l-accent/60 border-l-2'

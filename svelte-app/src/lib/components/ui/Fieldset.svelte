@@ -44,7 +44,7 @@
     class="fieldset-legend {legendFont} {bgClass} rounded-box border-line text-base-content/80 border-t px-4 py-1 print:text-sm {legendSize}"
   >
     {#if iconComponent}
-      {@const IconComp = iconComponent}
+      {const IconComp = $derived(iconComponent)}
       <IconComp size={iconSize} class="mr-1"></IconComp>
     {/if}
     {legend}

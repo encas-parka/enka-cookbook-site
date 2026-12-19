@@ -50,7 +50,7 @@
 </script>
 
 {#snippet loanRow(item: TeamLoanHighlight)}
-  {@const loan = item.loan}
+  {const loan = $derived(item.loan)}
   <a
     class="border-line bg-base-100 group hover:border-accent/60 flex items-start gap-3 rounded-lg border p-3 transition-colors max-md:shadow-sm"
     href={p(`/dashboard/loans/${loan.ownerId}/loan/${loan.id}`)}

@@ -216,7 +216,7 @@
         {/if}
       </div>
       {#each selectedMateriels as materiel (materiel.materielId)}
-        {@const TypeIcon =
+        {const TypeIcon = $derived(
           materiel.type === "electronic"
             ? Zap
             : materiel.type === "manual"
@@ -229,15 +229,14 @@
                     ? Flame
                     : materiel.type === "hygiene"
                       ? SoapDispenserDroplet
-                      : Box}
-        {@const conflict = getItemConflictInfo(
-          materiel.materielId,
-          materiel.quantity,
+                      : Box,
         )}
-        {@const hasConflict = conflict.unavailableCount > 0}
-        {@const effectiveMax = getEffectiveMax(
-          materiel.materielId,
-          materiel.maxQuantity,
+        {const conflict = $derived(
+          getItemConflictInfo(materiel.materielId, materiel.quantity),
+        )}
+        {const hasConflict = $derived(conflict.unavailableCount > 0)}
+        {const effectiveMax = $derived(
+          getEffectiveMax(materiel.materielId, materiel.maxQuantity),
         )}
 
         <div

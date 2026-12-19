@@ -123,9 +123,9 @@
           {/if}
 
           {#if event.contributors && event.contributors.length > 0}
-            {@const acceptedCount = event.contributors.filter(
-              (c) => c.status === "accepted",
-            ).length}
+            {const acceptedCount = $derived(
+              event.contributors.filter((c) => c.status === "accepted").length,
+            )}
             <div class="text-base-content/90 flex items-center gap-1">
               <UserCheck class="h-3 w-3 shrink-0" />
               <span

@@ -242,7 +242,7 @@
       >
         {#if filteredOptions.length > 0}
           {#each filteredOptions as option, index}
-            {@const selected = isSelected(option)}
+            {const selected = $derived(isSelected(option))}
             <button
               type="button"
               id="option-{index}"

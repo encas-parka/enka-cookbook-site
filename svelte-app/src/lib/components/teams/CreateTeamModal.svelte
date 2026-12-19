@@ -186,7 +186,7 @@
     </ModalFooter>
   {:else if step === "invite" && createdTeamId}
     <!-- Étape 2: Invitation de membres -->
-    {@const team = teamsStore.getTeamById(createdTeamId)}
+    {const team = $derived(teamsStore.getTeamById(createdTeamId))}
     {#if team}
       <ModalHeader title="Inviter des membres" onClose={handleClose} />
 

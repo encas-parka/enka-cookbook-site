@@ -24,7 +24,7 @@
        ne remplace jamais des données déjà disponibles. -->
   <div class="space-y-2 max-md:space-y-3">
     {#each events as event (event.id)}
-      {@const rsvp = contributorStatus(event.id)}
+      {const rsvp = $derived(contributorStatus(event.id))}
       <EventCard
         {event}
         {cardClass}

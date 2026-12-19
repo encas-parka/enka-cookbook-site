@@ -595,7 +595,7 @@
         </p>
         <div class="space-y-2">
           {#each impactedLoans as impacted (impacted.loan.id)}
-            {@const impactedPhase = getLoanPhaseConfig(impacted.loan)}
+            {const impactedPhase = $derived(getLoanPhaseConfig(impacted.loan))}
             <div class="border-base-200 rounded-box border p-3">
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span class="flex items-center gap-1 font-medium">
@@ -661,9 +661,9 @@
           <MaterielTypeGroup type={group.type} count={group.items.length}>
             {#snippet headerRight()}
               {#if !isReadOnly}
-                {@const undeclared = group.items.filter(
-                  (item) => !isRowDeclared(item),
-                ).length}
+                {const undeclared = $derived(
+                  group.items.filter((item) => !isRowDeclared(item)).length,
+                )}
                 {#if undeclared === 0}
                   <span class="badge badge-success gap-1">
                     <Check size={12} />

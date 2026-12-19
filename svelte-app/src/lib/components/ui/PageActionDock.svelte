@@ -116,7 +116,7 @@
       </div>
     {:else}
       {#if trigger}
-        {@const Icon = trigger.icon}
+        {const Icon = $derived(trigger.icon)}
         <div class="page-action-dock__panel">
           <button
             bind:this={triggerButton}

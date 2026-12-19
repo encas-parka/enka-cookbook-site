@@ -449,7 +449,7 @@
     <div class="space-y-4">
       <!-- Teams déjà invitées -->
       {#if eventId}
-        {@const event = eventsStore.getEventById(eventId)}
+        {const event = $derived(eventsStore.getEventById(eventId))}
         {#if event && event.teams && event.teams.length > 0}
           <fieldset class="fieldset">
             <legend class="legend">Équipes invitées</legend>
@@ -619,7 +619,7 @@
         </legend>
 
         {#if eventId}
-          {@const event = eventsStore.getEventById(eventId)}
+          {const event = $derived(eventsStore.getEventById(eventId))}
           {#if event && event.teams && event.teams.length > 0}
             <!-- Équipes déjà invitées (grant équipe en place) -->
             <div class="mb-4">

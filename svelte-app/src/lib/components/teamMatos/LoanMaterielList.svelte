@@ -295,9 +295,9 @@
     {/if}
 
     {#each filteredGroups as group (group.type)}
-      {@const selectedCount = group.items.filter(
-        (m) => (quantities[m.id] ?? 0) >= 1,
-      ).length}
+      {const selectedCount = $derived(
+        group.items.filter((m) => (quantities[m.id] ?? 0) >= 1).length,
+      )}
       <div class="mx-auto max-w-3xl">
         <MaterielTypeGroup
           type={group.type}
@@ -309,7 +309,7 @@
           bind:openType
         >
           {#each group.items as item (item.id)}
-            {@const max = item.availableForPeriod ?? 0}
+            {const max = $derived(item.availableForPeriod ?? 0)}
             <div class="materiel-row scroll-mt-24" id="loan-materiel-{item.id}">
               <CatalogItemRow
                 name={item.name}

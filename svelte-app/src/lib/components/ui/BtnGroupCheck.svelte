@@ -67,8 +67,8 @@
 
 <div class="flex flex-wrap gap-2">
   {#each items as item (item.id)}
-    {@const isActive = itemStates[item.id]}
-    {@const isDisabled = item.disabled}
+    {const isActive = $derived(itemStates[item.id])}
+    {const isDisabled = $derived(item.disabled)}
     <CheckboxBadge
       checked={isActive}
       label={item.label}

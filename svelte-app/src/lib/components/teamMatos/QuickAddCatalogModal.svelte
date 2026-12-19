@@ -684,7 +684,7 @@
       {/each}
 
       {#each CATALOG_TYPE_GROUPS as group (group.type)}
-        {@const items = catalogByType.get(group.type) || []}
+        {const items = $derived(catalogByType.get(group.type) || [])}
         {#if items.length > 0}
           <MaterielTypeGroup
             type={group.type}
@@ -696,10 +696,11 @@
             bind:openType
           >
             {#each items as item (item.name)}
-              {@const isCreation =
+              {const isCreation = $derived(
                 !existingByCatalogName[item.name] &&
-                (quantities[item.name] ?? 0) > 0}
-              {@const detailKey = `catalog:${item.slug}`}
+                  (quantities[item.name] ?? 0) > 0,
+              )}
+              {const detailKey = $derived(`catalog:${item.slug}`)}
               {#if isCreation}
                 <CatalogItemRow
                   name={item.name}

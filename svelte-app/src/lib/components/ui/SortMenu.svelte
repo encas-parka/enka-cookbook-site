@@ -140,7 +140,9 @@
         class="menu bg-base-100 border-line rounded-box absolute top-full left-0 z-30 mt-2 w-56 border p-2 shadow-lg"
       >
         {#each options as option (option.id)}
-          {@const Icon = option.icon ?? ICON_BY_FIELD[option.id] ?? ArrowDownAZ}
+          {const Icon = $derived(
+            option.icon ?? ICON_BY_FIELD[option.id] ?? ArrowDownAZ,
+          )}
           <li>
             <button
               type="button"

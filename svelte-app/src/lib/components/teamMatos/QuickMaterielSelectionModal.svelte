@@ -173,7 +173,7 @@
       {/if}
 
       {#each Object.entries(materielsByType) as [type, materiels] (type)}
-        {@const TypeIcon = TypeIcons[type]}
+        {const TypeIcon = $derived(TypeIcons[type])}
         <div class="mb-6">
           <h4 class="mb-3 flex items-center gap-2 text-base font-semibold">
             <div class="bg-primary/10 rounded-lg p-1.5">

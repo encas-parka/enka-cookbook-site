@@ -97,9 +97,8 @@
   {:else}
     <div class="space-y-2 max-md:space-y-3">
       {#each latestFavorites as recipe (recipe.id)}
-        {@const iconInfo = getTypeDisplay(
-          recipe.typeR,
-          recipe.categories ?? undefined,
+        {const iconInfo = $derived(
+          getTypeDisplay(recipe.typeR, recipe.categories ?? undefined),
         )}
         <div
           class="border-line bg-base-100 group hover:border-accent/60 flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors max-md:shadow-sm"

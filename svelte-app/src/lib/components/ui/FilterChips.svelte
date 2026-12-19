@@ -72,7 +72,7 @@
   {/if}
 
   {#each items as item (item.id)}
-    {@const included = selected.includes(item.id)}
+    {const included = $derived(selected.includes(item.id))}
     <button
       type="button"
       class="btn btn-sm {chipClass(included)}"
@@ -82,7 +82,7 @@
       title={item.title}
     >
       {#if item.icon}
-        {@const Icon = item.icon}
+        {const Icon = $derived(item.icon)}
         <Icon size={16} />
       {/if}
       <span>{item.label}</span>

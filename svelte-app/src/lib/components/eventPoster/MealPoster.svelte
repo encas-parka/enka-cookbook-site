@@ -194,23 +194,29 @@
         </div>
 
         <div
-          class="poster-content text-black"
-          class:centered-content={config.centerVertical}
+          class={[
+            "poster-content text-black",
+            { "centered-content": config.centerVertical },
+          ]}
         >
           <!-- Message Top (First page OR every page if dateByPageBreak) -->
           {#if config.messageTop && (page.isFirst || config.dateByPageBreak)}
             <div
-              class="mb-8 text-center"
-              class:montserrat-font={config.fontTop === "montserrat-font"}
-              class:playfair-display={config.fontTop === "playfair-display"}
-              class:oswald-font={config.fontTop === "oswald-font"}
-              class:quicksand-font={config.fontTop === "quicksand-font"}
-              class:dancing-script={config.fontTop === "dancing-script"}
-              class:pacifico-regular={config.fontTop === "pacifico-regular"}
-              class:caveat-font={config.fontTop === "caveat-font"}
-              class:gluten-font={config.fontTop === "gluten-font"}
-              class:font-bold={config.boldTop}
-              class:italic={config.italicTop}
+              class={[
+                "mb-8 text-center",
+                {
+                  "montserrat-font": config.fontTop === "montserrat-font",
+                  "playfair-display": config.fontTop === "playfair-display",
+                  "oswald-font": config.fontTop === "oswald-font",
+                  "quicksand-font": config.fontTop === "quicksand-font",
+                  "dancing-script": config.fontTop === "dancing-script",
+                  "pacifico-regular": config.fontTop === "pacifico-regular",
+                  "caveat-font": config.fontTop === "caveat-font",
+                  "gluten-font": config.fontTop === "gluten-font",
+                  "font-bold": config.boldTop,
+                  italic: config.italicTop,
+                },
+              ]}
               style={getLargeFontSize(config.fontSizeTop)}
             >
               {config.messageTop}
@@ -222,13 +228,17 @@
             <div class="mb-8 text-center">
               {#if config.showDate}
                 <p
-                  class="m-0 text-center text-3xl"
-                  class:montserrat-font={config.fontDate === "montserrat-font"}
-                  class:gluten-font={config.fontDate === "gluten-font"}
-                  class:pacifico-regular={config.fontDate ===
-                    "pacifico-regular"}
-                  class:font-bold={config.boldDate}
-                  class:italic={config.italicDate}
+                  class={[
+                    "m-0 text-center text-3xl",
+                    {
+                      "montserrat-font": config.fontDate === "montserrat-font",
+                      "gluten-font": config.fontDate === "gluten-font",
+                      "pacifico-regular":
+                        config.fontDate === "pacifico-regular",
+                      "font-bold": config.boldDate,
+                      italic: config.italicDate,
+                    },
+                  ]}
                   style={getBigFontSize(config.fontSizeDate)}
                 >
                   {formattedDate}
@@ -237,20 +247,24 @@
 
               {#if config.showHoraire}
                 <p
-                  class="m-0 text-center text-3xl"
-                  class:montserrat-font={config.fontHoraire ===
-                    "montserrat-font"}
-                  class:playfair-display={config.fontHoraire ===
-                    "playfair-display"}
-                  class:oswald-font={config.fontHoraire === "oswald-font"}
-                  class:quicksand-font={config.fontHoraire === "quicksand-font"}
-                  class:dancing-script={config.fontHoraire === "dancing-script"}
-                  class:pacifico-regular={config.fontHoraire ===
-                    "pacifico-regular"}
-                  class:caveat-font={config.fontHoraire === "caveat-font"}
-                  class:gluten-font={config.fontHoraire === "gluten-font"}
-                  class:font-bold={config.boldHoraire}
-                  class:italic={config.italicHoraire}
+                  class={[
+                    "m-0 text-center text-3xl",
+                    {
+                      "montserrat-font":
+                        config.fontHoraire === "montserrat-font",
+                      "playfair-display":
+                        config.fontHoraire === "playfair-display",
+                      "oswald-font": config.fontHoraire === "oswald-font",
+                      "quicksand-font": config.fontHoraire === "quicksand-font",
+                      "dancing-script": config.fontHoraire === "dancing-script",
+                      "pacifico-regular":
+                        config.fontHoraire === "pacifico-regular",
+                      "caveat-font": config.fontHoraire === "caveat-font",
+                      "gluten-font": config.fontHoraire === "gluten-font",
+                      "font-bold": config.boldHoraire,
+                      italic: config.italicHoraire,
+                    },
+                  ]}
                   style={getBigFontSize(config.fontSizeHoraire)}
                 >
                   {horaire}
@@ -271,17 +285,21 @@
               <!-- Category Header -->
               {#if config.showCategories}
                 <h3
-                  class="mb-6 text-center text-xl tracking-widest uppercase opacity-60"
-                  class:montserrat-font={config.fontCat === "montserrat-font"}
-                  class:playfair-display={config.fontCat === "playfair-display"}
-                  class:oswald-font={config.fontCat === "oswald-font"}
-                  class:quicksand-font={config.fontCat === "quicksand-font"}
-                  class:dancing-script={config.fontCat === "dancing-script"}
-                  class:pacifico-regular={config.fontCat === "pacifico-regular"}
-                  class:caveat-font={config.fontCat === "caveat-font"}
-                  class:gluten-font={config.fontCat === "gluten-font"}
-                  class:font-bold={config.boldCat}
-                  class:italic={config.italicCat}
+                  class={[
+                    "mb-6 text-center text-xl tracking-widest uppercase opacity-60",
+                    {
+                      "montserrat-font": config.fontCat === "montserrat-font",
+                      "playfair-display": config.fontCat === "playfair-display",
+                      "oswald-font": config.fontCat === "oswald-font",
+                      "quicksand-font": config.fontCat === "quicksand-font",
+                      "dancing-script": config.fontCat === "dancing-script",
+                      "pacifico-regular": config.fontCat === "pacifico-regular",
+                      "caveat-font": config.fontCat === "caveat-font",
+                      "gluten-font": config.fontCat === "gluten-font",
+                      "font-bold": config.boldCat,
+                      italic: config.italicCat,
+                    },
+                  ]}
                   style={getBigFontSize(config.fontSizeCat)}
                 >
                   {getCategoryLabel(category)}
@@ -341,22 +359,26 @@
           {/each}
 
           <!-- Message Bottom (On Every Page) -->
-          <div class="pt-8" class:mt-auto={!config.centerVertical}>
+          <div class={["pt-8", { "mt-auto": !config.centerVertical }]}>
             {#if config.messageBottom}
               <div
-                class="text-center opacity-60"
-                class:montserrat-font={config.fontBottom === "montserrat-font"}
-                class:playfair-display={config.fontBottom ===
-                  "playfair-display"}
-                class:oswald-font={config.fontBottom === "oswald-font"}
-                class:quicksand-font={config.fontBottom === "quicksand-font"}
-                class:dancing-script={config.fontBottom === "dancing-script"}
-                class:pacifico-regular={config.fontBottom ===
-                  "pacifico-regular"}
-                class:caveat-font={config.fontBottom === "caveat-font"}
-                class:gluten-font={config.fontBottom === "gluten-font"}
-                class:font-bold={config.boldBottom}
-                class:italic={config.italicBottom}
+                class={[
+                  "text-center opacity-60",
+                  {
+                    "montserrat-font": config.fontBottom === "montserrat-font",
+                    "playfair-display":
+                      config.fontBottom === "playfair-display",
+                    "oswald-font": config.fontBottom === "oswald-font",
+                    "quicksand-font": config.fontBottom === "quicksand-font",
+                    "dancing-script": config.fontBottom === "dancing-script",
+                    "pacifico-regular":
+                      config.fontBottom === "pacifico-regular",
+                    "caveat-font": config.fontBottom === "caveat-font",
+                    "gluten-font": config.fontBottom === "gluten-font",
+                    "font-bold": config.boldBottom,
+                    italic: config.italicBottom,
+                  },
+                ]}
                 style={getLargeFontSize(config.fontSizeBottom)}
               >
                 {config.messageBottom}

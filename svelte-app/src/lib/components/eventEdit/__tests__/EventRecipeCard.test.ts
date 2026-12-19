@@ -123,6 +123,42 @@ function footer(target: HTMLElement): HTMLElement | null {
   return target.querySelector<HTMLElement>('[data-role="event-recipe-footer"]');
 }
 
+/** Le menu burger du footer (surface mobile). */
+function footerMenu(target: HTMLElement): HTMLDetailsElement | null {
+  return footer(target)?.querySelector<HTMLDetailsElement>("details") ?? null;
+}
+
+/** Action de la barre plate du footer, hors menu burger. */
+function flatAction<T extends Element>(
+  target: HTMLElement,
+  selector: string,
+): T | null {
+  const root = footer(target);
+  if (!root) return null;
+  return (
+    [...root.querySelectorAll<T>(selector)].find(
+      (el) => !el.closest("details"),
+    ) ?? null
+  );
+}
+
+/** Entrée du menu burger du footer. */
+function menuAction<T extends Element>(
+  target: HTMLElement,
+  selector: string,
+): T | null {
+  return footerMenu(target)?.querySelector<T>(selector) ?? null;
+}
+
+function openFooterMenu(target: HTMLElement): HTMLDetailsElement {
+  const details = footerMenu(target);
+  if (!details) throw new Error("Menu du footer introuvable");
+  details.open = true;
+  details.dispatchEvent(new Event("toggle"));
+  flushSync();
+  return details;
+}
+
 afterEach(() => {
   recipesStoreMock.recipesIndex = [];
   cleanupSvelte();
@@ -200,12 +236,20 @@ describe("EventRecipeCard", () => {
       "/recipe/recipe0000000001?event=event0000000001",
     );
 
-    const editLink = target.querySelector<HTMLAnchorElement>(
-      'a[aria-label="Modifier la recette"]',
-    );
-    expect(editLink?.getAttribute("href")).toBe(
-      "/recipe/recipe0000000001/edit?event=event0000000001",
-    );
+    for (const editLink of [
+      flatAction<HTMLAnchorElement>(
+        target,
+        'a[aria-label="Modifier la recette"]',
+      ),
+      menuAction<HTMLAnchorElement>(
+        target,
+        'a[aria-label="Modifier la recette"]',
+      ),
+    ]) {
+      expect(editLink?.getAttribute("href")).toBe(
+        "/recipe/recipe0000000001/edit?event=event0000000001",
+      );
+    }
   });
 
   it("le libellé de version complète le titre du lien et son nom accessible", () => {
@@ -242,13 +286,22 @@ describe("EventRecipeCard", () => {
       target.querySelector('a[aria-label="Modifier la recette"]'),
     ).toBeNull();
 
-    const forkButton = target.querySelector<HTMLButtonElement>(
-      'button[aria-label="Créer une version pour cet événement"]',
-    );
-    if (!forkButton) throw new Error("Action de version introuvable");
-    forkButton.click();
-    flushSync();
+    for (const forkButton of [
+      flatAction<HTMLButtonElement>(
+        target,
+        'button[aria-label="Créer une version pour cet événement"]',
+      ),
+      menuAction<HTMLButtonElement>(
+        target,
+        'button[aria-label="Créer une version pour cet événement"]',
+      ),
+    ]) {
+      if (!forkButton) throw new Error("Action de version introuvable");
+      forkButton.click();
+      flushSync();
+    }
 
+    expect(onForkRequest).toHaveBeenCalledTimes(2);
     expect(onForkRequest).toHaveBeenCalledWith(
       expect.objectContaining({ id: "recipe0000000001" }),
     );
@@ -279,29 +332,46 @@ describe("EventRecipeCard", () => {
     ).toBeNull();
     expect(footer(target)?.querySelector("time")).toBeNull();
     expect(
-      footer(target)?.querySelector('a[aria-label="Modifier la recette"]'),
+      flatAction(target, 'a[aria-label="Modifier la recette"]'),
+    ).not.toBeNull();
+    expect(
+      menuAction(target, 'a[aria-label="Modifier la recette"]'),
     ).not.toBeNull();
   });
 
   it("l'action d'édition vit dans le footer", () => {
     const target = mountCard({ canEdit: true });
 
-    const editLink = target.querySelector(
+    expect(
+      flatAction(target, 'a[aria-label="Modifier la recette"]'),
+    ).not.toBeNull();
+    expect(
+      menuAction(target, 'a[aria-label="Modifier la recette"]'),
+    ).not.toBeNull();
+    for (const editLink of target.querySelectorAll(
       'a[aria-label="Modifier la recette"]',
-    );
-    expect(editLink).not.toBeNull();
-    expect(footer(target)?.contains(editLink as Node)).toBe(true);
+    )) {
+      expect(footer(target)?.contains(editLink)).toBe(true);
+    }
   });
 
   it("le bouton fiche ouvre la recette en gardant le contexte de l'événement", () => {
     const target = mountCard({ eventId: "event0000000001" });
 
-    const link = target.querySelector<HTMLAnchorElement>(
-      'a[aria-label="Ouvrir la fiche de Blanquette de veau"]',
-    );
-    expect(link?.getAttribute("href")).toBe(
-      "/recipe/recipe0000000001?event=event0000000001",
-    );
+    for (const link of [
+      flatAction<HTMLAnchorElement>(
+        target,
+        'a[aria-label="Ouvrir la fiche de Blanquette de veau"]',
+      ),
+      menuAction<HTMLAnchorElement>(
+        target,
+        'a[aria-label="Ouvrir la fiche de Blanquette de veau"]',
+      ),
+    ]) {
+      expect(link?.getAttribute("href")).toBe(
+        "/recipe/recipe0000000001?event=event0000000001",
+      );
+    }
   });
 
   it("le décompte de variantes remonte au clic", () => {
@@ -319,7 +389,8 @@ describe("EventRecipeCard", () => {
     const onVariantsRequest = vi.fn();
     const target = mountCard({ onVariantsRequest });
 
-    const button = target.querySelector<HTMLButtonElement>(
+    const button = flatAction<HTMLButtonElement>(
+      target,
       '[data-role="variants-button"]',
     );
     expect(button?.dataset.variantCount).toBe("1");
@@ -514,7 +585,8 @@ describe("EventRecipeCard", () => {
       onAdjustRequest,
     });
 
-    const button = target.querySelector<HTMLButtonElement>(
+    const button = flatAction<HTMLButtonElement>(
+      target,
       '[data-role="adjust-button"]',
     );
     expect(button).not.toBeNull();
@@ -548,7 +620,7 @@ describe("EventRecipeCard", () => {
       onAdjustRequest: vi.fn(),
     });
 
-    const button = target.querySelector('[data-role="adjust-button"]');
+    const button = flatAction(target, '[data-role="adjust-button"]');
     expect(button).not.toBeNull();
     expect(button?.getAttribute("data-adjust-count")).toBe("0");
     expect(target.querySelector('[data-count="adjustments"]')).toBeNull();
@@ -579,5 +651,104 @@ describe("EventRecipeCard", () => {
     expect(
       target.querySelector('[data-role="adjustments-banner"]'),
     ).not.toBeNull();
+  });
+
+  it("le burger du footer porte chaque action avec un libellé explicite", () => {
+    recipesStoreMock.recipesIndex = [
+      makeRecipeIndexEntry({
+        id: "recipe0000000001",
+        title: "Blanquette de veau",
+      }),
+      makeRecipeIndexEntry({
+        id: "recipe0000000002",
+        title: "Blanquette — v2",
+        rootRecipeId: "recipe0000000001",
+      }),
+    ];
+    const target = mountCard({
+      canEdit: true,
+      canAdjust: true,
+      meal: makeMeal(),
+      mealRecipe: {
+        recipeUuid: "recipe0000000001",
+        plates: 80,
+        typeR: "plat",
+      },
+      onAdjustRequest: vi.fn(),
+    });
+
+    const details = footerMenu(target);
+    expect(details?.querySelector("summary")?.getAttribute("aria-label")).toBe(
+      "Plus d'actions",
+    );
+
+    const labels = [
+      ...(details?.querySelectorAll<HTMLElement>("li > a, li > button") ?? []),
+    ].map((entry) => entry.textContent?.replace(/\s+/g, " ").trim());
+
+    expect(labels).toHaveLength(4);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        "Voir les variantes (1)",
+        "Ouvrir la fiche",
+        "Modifier la recette",
+        "Ajuster les ingrédients",
+      ]),
+    );
+  });
+
+  it("un choix du burger exécute son action puis referme le menu", () => {
+    recipesStoreMock.recipesIndex = [
+      makeRecipeIndexEntry({
+        id: "recipe0000000001",
+        title: "Blanquette de veau",
+      }),
+      makeRecipeIndexEntry({
+        id: "recipe0000000002",
+        title: "Blanquette — v2",
+        rootRecipeId: "recipe0000000001",
+      }),
+    ];
+    const onVariantsRequest = vi.fn();
+    const onAdjustRequest = vi.fn();
+    const meal = makeMeal();
+    const mealRecipe = {
+      recipeUuid: "recipe0000000001",
+      plates: 80,
+      typeR: "plat",
+    };
+    const target = mountCard({
+      meal,
+      mealRecipe,
+      canAdjust: true,
+      onVariantsRequest,
+      onAdjustRequest,
+    });
+
+    const details = openFooterMenu(target);
+    menuAction<HTMLButtonElement>(
+      target,
+      '[data-role="variants-button"]',
+    )?.click();
+    flushSync();
+
+    expect(onVariantsRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "recipe0000000001" }),
+    );
+    expect(details.open).toBe(false);
+
+    openFooterMenu(target);
+    menuAction<HTMLButtonElement>(
+      target,
+      '[data-role="adjust-button"]',
+    )?.click();
+    flushSync();
+
+    expect(onAdjustRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "recipe0000000001" }),
+      meal,
+      mealRecipe,
+    );
+    expect(details.open).toBe(false);
   });
 });

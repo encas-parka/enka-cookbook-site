@@ -12,6 +12,7 @@
   import RecipeIngredientsList from "$lib/components/recipes/RecipeIngredientsList.svelte";
   import RecipePreparation from "$lib/components/recipes/RecipePreparation.svelte";
   import RecipeRegimeBadges from "$lib/components/recipes/RecipeRegimeBadges.svelte";
+  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import { recipeEditHref, recipeHref } from "$lib/recipes/recipe-links";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -413,10 +414,12 @@
       </time>
     {/if}
 
+    <!-- Barre plate à partir de sm : chaque action porte son libellé.
+         Sous sm, le burger du menu prend le relais avec les mêmes actions. -->
     {#if variantSummary.count > 0}
       <button
         type="button"
-        class="btn btn-ghost btn-sm gap-1 font-normal"
+        class="btn btn-ghost btn-sm hidden gap-1 font-normal sm:inline-flex"
         data-role="variants-button"
         data-variant-count={variantSummary.count}
         title={`Voir les variantes de ${displayName}`}
@@ -428,7 +431,7 @@
       </button>
     {/if}
 
-    <div class="ms-auto flex flex-wrap items-center gap-1">
+    <div class="ms-auto hidden flex-wrap items-center gap-1 sm:flex">
       <a
         class="btn btn-ghost btn-sm btn-square"
         href={recipeHrefValue}
@@ -445,7 +448,7 @@
           aria-label="Modifier la recette"
         >
           <PencilLine class="size-4" aria-hidden="true" />
-          <span class="hidden sm:inline">Modifier</span>
+          <span>Modifier</span>
         </a>
       {:else if onForkRequest}
         <button
@@ -454,7 +457,7 @@
           aria-label="Créer une version pour cet événement"
         >
           <GitBranch class="size-4" aria-hidden="true" />
-          <span class="hidden sm:inline">Créer une version</span>
+          <span>Créer une version</span>
         </button>
       {/if}
 
@@ -468,7 +471,7 @@
           aria-label="Ajuster les ingrédients"
         >
           <SlidersHorizontal class="size-4 shrink-0" aria-hidden="true" />
-          <span class="hidden sm:inline">Ajuster les ingrédients</span>
+          <span>Ajuster les ingrédients</span>
           {#if activeAdjustmentCount > 0}
             <span class="badge badge-primary badge-sm" data-count="adjustments">
               {activeAdjustmentCount}
@@ -476,6 +479,96 @@
           {/if}
         </button>
       {/if}
+    </div>
+
+    <div class="ms-auto sm:hidden">
+      <ActionMenu
+        label="Plus d'actions"
+        triggerClass="btn btn-ghost btn-sm btn-square"
+        menuClass="w-56"
+        anchor="trigger"
+        align="end"
+      >
+        {#snippet items(close)}
+          {#if variantSummary.count > 0}
+            <li>
+              <button
+                type="button"
+                data-role="variants-button"
+                data-variant-count={variantSummary.count}
+                onclick={() => {
+                  close();
+                  onVariantsRequest?.(recipe);
+                }}
+              >
+                <GitFork class="size-4 shrink-0" aria-hidden="true" />
+                Voir les variantes ({variantSummary.count})
+              </button>
+            </li>
+          {/if}
+          <li>
+            <a
+              href={recipeHrefValue}
+              aria-label={`Ouvrir la fiche de ${displayName}`}
+              onclick={close}
+            >
+              <ArrowUpRightSquare class="size-4 shrink-0" aria-hidden="true" />
+              Ouvrir la fiche
+            </a>
+          </li>
+          {#if canEdit}
+            <li>
+              <a
+                href={editHref}
+                aria-label="Modifier la recette"
+                onclick={close}
+              >
+                <PencilLine class="size-4 shrink-0" aria-hidden="true" />
+                Modifier la recette
+              </a>
+            </li>
+          {:else if onForkRequest}
+            <li>
+              <button
+                type="button"
+                aria-label="Créer une version pour cet événement"
+                onclick={() => {
+                  close();
+                  onForkRequest?.(recipe);
+                }}
+              >
+                <GitBranch class="size-4 shrink-0" aria-hidden="true" />
+                Créer une version
+              </button>
+            </li>
+          {/if}
+          {#if canAdjust && onAdjustRequest && meal && mealRecipe}
+            <li>
+              <button
+                type="button"
+                data-role="adjust-button"
+                data-adjust-count={activeAdjustmentCount}
+                aria-label="Ajuster les ingrédients"
+                onclick={() => {
+                  close();
+                  onAdjustRequest?.(recipe, meal, mealRecipe);
+                }}
+              >
+                <SlidersHorizontal class="size-4 shrink-0" aria-hidden="true" />
+                Ajuster les ingrédients
+                {#if activeAdjustmentCount > 0}
+                  <span
+                    class="badge badge-primary badge-sm"
+                    data-count="adjustments"
+                  >
+                    {activeAdjustmentCount}
+                  </span>
+                {/if}
+              </button>
+            </li>
+          {/if}
+        {/snippet}
+      </ActionMenu>
     </div>
   </div>
 </div>

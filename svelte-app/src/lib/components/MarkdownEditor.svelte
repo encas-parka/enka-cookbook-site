@@ -110,12 +110,14 @@
   {/if}
 
   <div
-    class="bg-base-100 overflow-hidden rounded-lg border-2 transition-all {disabled
-      ? 'pointer-events-none opacity-60'
-      : ''}"
-    class:border-primary={isFocused && !disabled}
-    class:border-error={error}
-    class:border-base-300={!isFocused && !error}
+    class={[
+      `bg-base-100 overflow-hidden rounded-lg border-2 transition-all ${disabled ? "pointer-events-none opacity-60" : ""}`,
+      {
+        "border-primary": isFocused && !disabled,
+        "border-error": error,
+        "border-base-300": !isFocused && !error,
+      },
+    ]}
   >
     <!-- Toolbar -->
     {#if editor}
@@ -124,8 +126,12 @@
       >
         <button
           type="button"
-          class="btn btn-square btn-ghost btn-sm"
-          class:btn-active={updateTrigger >= 0 && editor.isActive("bold")}
+          class={[
+            "btn btn-square btn-ghost btn-sm",
+            {
+              "btn-active": updateTrigger >= 0 && editor.isActive("bold"),
+            },
+          ]}
           onclick={() => editor!.chain().focus().toggleBold().run()}
           title="Gras"
         >
@@ -133,8 +139,12 @@
         </button>
         <button
           type="button"
-          class="btn btn-square btn-ghost btn-sm"
-          class:btn-active={updateTrigger >= 0 && editor.isActive("italic")}
+          class={[
+            "btn btn-square btn-ghost btn-sm",
+            {
+              "btn-active": updateTrigger >= 0 && editor.isActive("italic"),
+            },
+          ]}
           onclick={() => editor!.chain().focus().toggleItalic().run()}
           title="Italique"
         >
@@ -143,8 +153,12 @@
         <div class="divider divider-horizontal mx-0 h-6"></div>
         <button
           type="button"
-          class="btn btn-square btn-ghost btn-sm"
-          class:btn-active={updateTrigger >= 0 && editor.isActive("bulletList")}
+          class={[
+            "btn btn-square btn-ghost btn-sm",
+            {
+              "btn-active": updateTrigger >= 0 && editor.isActive("bulletList"),
+            },
+          ]}
           onclick={() => editor!.chain().focus().toggleBulletList().run()}
           title="Liste à puces"
         >
@@ -152,9 +166,13 @@
         </button>
         <button
           type="button"
-          class="btn btn-square btn-ghost btn-sm"
-          class:btn-active={updateTrigger >= 0 &&
-            editor.isActive("orderedList")}
+          class={[
+            "btn btn-square btn-ghost btn-sm",
+            {
+              "btn-active":
+                updateTrigger >= 0 && editor.isActive("orderedList"),
+            },
+          ]}
           onclick={() => editor!.chain().focus().toggleOrderedList().run()}
           title="Liste ordonnée"
         >

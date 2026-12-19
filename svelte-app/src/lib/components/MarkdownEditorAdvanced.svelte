@@ -162,8 +162,10 @@
   {/if}
 
   <div
-    class="border-base-300 bg-base-100 overflow-hidden rounded-lg border shadow-lg transition-all"
-    class:border-error={error}
+    class={[
+      "border-base-300 bg-base-100 overflow-hidden rounded-lg border shadow-lg transition-all",
+      { "border-error": error },
+    ]}
   >
     <!-- Toolbar -->
     {#if editor}
@@ -171,7 +173,7 @@
         class="border-base-200 bg-base-100 flex flex-wrap items-center gap-1 border-b p-1"
       >
         <!-- Heading Dropdown -->
-        <div class="dropdown" class:dropdown-open={showHeadingDropdown}>
+        <div class={["dropdown", { "dropdown-open": showHeadingDropdown }]}>
           <button
             type="button"
             tabindex="0"
@@ -222,8 +224,12 @@
         <!-- Text Formatting -->
         <button
           type="button"
-          class="btn btn-square btn-ghost btn-sm"
-          class:btn-active={updateTrigger >= 0 && editor.isActive("bold")}
+          class={[
+            "btn btn-square btn-ghost btn-sm",
+            {
+              "btn-active": updateTrigger >= 0 && editor.isActive("bold"),
+            },
+          ]}
           onclick={() => editor!.chain().focus().toggleBold().run()}
           title="Gras"
         >
@@ -231,8 +237,12 @@
         </button>
         <button
           type="button"
-          class="btn btn-square btn-ghost btn-sm"
-          class:btn-active={updateTrigger >= 0 && editor.isActive("italic")}
+          class={[
+            "btn btn-square btn-ghost btn-sm",
+            {
+              "btn-active": updateTrigger >= 0 && editor.isActive("italic"),
+            },
+          ]}
           onclick={() => editor!.chain().focus().toggleItalic().run()}
           title="Italique"
         >
@@ -240,8 +250,12 @@
         </button>
         <button
           type="button"
-          class="btn btn-square btn-ghost btn-sm"
-          class:btn-active={updateTrigger >= 0 && editor.isActive("strike")}
+          class={[
+            "btn btn-square btn-ghost btn-sm",
+            {
+              "btn-active": updateTrigger >= 0 && editor.isActive("strike"),
+            },
+          ]}
           onclick={() => editor!.chain().focus().toggleStrike().run()}
           title="Barré"
         >
@@ -267,8 +281,12 @@
         <!-- Lists -->
         <button
           type="button"
-          class="btn btn-square btn-ghost btn-sm"
-          class:btn-active={updateTrigger >= 0 && editor.isActive("bulletList")}
+          class={[
+            "btn btn-square btn-ghost btn-sm",
+            {
+              "btn-active": updateTrigger >= 0 && editor.isActive("bulletList"),
+            },
+          ]}
           onclick={() => editor!.chain().focus().toggleBulletList().run()}
           title="Liste à puces"
         >
@@ -276,9 +294,13 @@
         </button>
         <button
           type="button"
-          class="btn btn-square btn-ghost btn-sm"
-          class:btn-active={updateTrigger >= 0 &&
-            editor.isActive("orderedList")}
+          class={[
+            "btn btn-square btn-ghost btn-sm",
+            {
+              "btn-active":
+                updateTrigger >= 0 && editor.isActive("orderedList"),
+            },
+          ]}
           onclick={() => editor!.chain().focus().toggleOrderedList().run()}
           title="Liste ordonnée"
         >

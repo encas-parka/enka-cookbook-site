@@ -923,13 +923,13 @@
 
     shareOrDownload(
       lines.join("\n"),
-      `${toSlug(eventName || "evenement")}-recettes.md`,
+      `${toSlug(eventName || "evenement") || "evenement"}-liste-recettes.md`,
     );
   }
 
   const exportEntry: ExportEntry = {
     id: "event-recipes-markdown",
-    label: "Exporter",
+    label: "Exporter la liste des recettes",
     icon: Download,
     onSelect: handleExportRecipes,
   };
@@ -941,7 +941,7 @@
     variant="outline"
     iconOnly={surface === "header"}
     dockIcon={surface === "dock"}
-    ariaLabel="Exporter les recettes en Markdown"
+    ariaLabel="Exporter la liste des recettes"
   />
   {#if isEditing}
     <button
@@ -1153,9 +1153,9 @@
             <h3>Enregistrer et exporter</h3>
             <ul>
               <li>
-                <strong>Exporter les recettes</strong> en Markdown avec le
-                bouton export <HelpAction icon={Download} shape="circle" /> de la
-                barre de navigation.
+                <strong>Exporter la liste des recettes</strong> en Markdown avec
+                le bouton export <HelpAction icon={Download} shape="circle" /> de
+                la barre de navigation.
               </li>
               <li>
                 <strong>Annuler l'édition</strong> avec

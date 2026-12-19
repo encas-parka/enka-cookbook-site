@@ -42,6 +42,12 @@ vi.mock("$lib/stores/RecipesStore.svelte", () => ({
   recipesStore: recipesStoreMock,
 }));
 
+vi.mock("$lib/utils/share-utils", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("$lib/utils/share-utils")>();
+  return { ...actual, shareOrDownload: vi.fn() };
+});
+
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import EventRecipeCard from "../EventRecipeCard.svelte";
@@ -52,6 +58,7 @@ import type {
 } from "$lib/types/recipes.types";
 import type { EventMeal } from "$lib/types/events";
 import { makeRecipeIndexEntry } from "$lib/stores/__tests__/harness/fixtures";
+import { shareOrDownload } from "$lib/utils/share-utils";
 import {
   extractDate,
   formatDateWdDayMonthShort,
@@ -161,6 +168,7 @@ function openFooterMenu(target: HTMLElement): HTMLDetailsElement {
 
 afterEach(() => {
   recipesStoreMock.recipesIndex = [];
+  vi.mocked(shareOrDownload).mockClear();
   cleanupSvelte();
 });
 
@@ -686,15 +694,68 @@ describe("EventRecipeCard", () => {
       ...(details?.querySelectorAll<HTMLElement>("li > a, li > button") ?? []),
     ].map((entry) => entry.textContent?.replace(/\s+/g, " ").trim());
 
-    expect(labels).toHaveLength(4);
+    expect(labels).toHaveLength(5);
     expect(labels).toEqual(
       expect.arrayContaining([
         "Voir les variantes (1)",
         "Ouvrir la fiche",
+        "Exporter en Markdown",
         "Modifier la recette",
         "Ajuster les ingrédients",
       ]),
     );
+  });
+
+  it("exporter depuis le footer sérialise l'occurrence ajustée et la partage", () => {
+    const meal = makeMeal();
+    const mealRecipe = {
+      recipeUuid: "recipe0000000001",
+      plates: 80,
+      typeR: "plat",
+      adjustments: [
+        { ref: "beurre", mode: "substituted", replacement: MARGARINE },
+        { ref: "farine", mode: "omitted" },
+      ],
+    };
+    const target = mountCard({
+      recipe: makeRecipe({
+        versionLabel: "v2 - Camille",
+        ingredients: [ingLine("beurre", "Beurre"), ingLine("farine", "Farine")],
+      }),
+      meal,
+      mealRecipe,
+    });
+
+    const flatButton = flatAction<HTMLButtonElement>(
+      target,
+      '[data-role="export-button"]',
+    );
+    if (!flatButton) throw new Error("Action d'export introuvable");
+    flatButton.click();
+    flushSync();
+
+    expect(shareOrDownload).toHaveBeenCalledTimes(1);
+    const [markdown, filename] = vi.mocked(shareOrDownload).mock.calls[0] as [
+      string,
+      string,
+    ];
+    expect(filename).toBe("blanquette-de-veau-v2-camille.md");
+    expect(markdown).toContain("# Blanquette de veau — v2 - Camille");
+    expect(markdown).toContain("- **Couverts** : 80");
+    expect(markdown).toContain("- Margarine : 40 gr.");
+    expect(markdown).not.toContain("Beurre");
+    expect(markdown).not.toContain("Farine");
+
+    const details = openFooterMenu(target);
+    menuAction<HTMLButtonElement>(
+      target,
+      '[data-role="export-button"]',
+    )?.click();
+    flushSync();
+
+    expect(shareOrDownload).toHaveBeenCalledTimes(2);
+    expect(shareOrDownload).toHaveBeenLastCalledWith(markdown, filename);
+    expect(details.open).toBe(false);
   });
 
   it("un choix du burger exécute son action puis referme le menu", () => {

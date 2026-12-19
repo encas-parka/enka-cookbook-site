@@ -345,13 +345,17 @@ repliable** de même peau (`bg-base-300/90`, filet `border-line`, coins bas) :
 auteur (« de … », accent quand la recette est celle de l'utilisateur),
 dernière modification relative (`<time datetime>`), décompte des variantes lu
 dans le même index — le clic ouvre `RecipeVariants` dans un drawer right monté
-par la page —, accès à la fiche (`?event=` conservé) et action
+par la page —, accès à la fiche (`?event=` conservé), export Markdown de
+l'occurrence (couverts du repas et ingrédients ajustés) et action
 Modifier/Créer une version. À partir de `sm`, ces actions tiennent en barre
 plate (libellés visibles, accès fiche icon-only) ; sous `sm`, elles se replient
 dans un `ActionMenu` « Plus d'actions » où chaque entrée porte son libellé
-(variantes, Ouvrir la fiche, Modifier/Créer une version, Ajuster les
-ingrédients) et referme le menu avant d'agir. Ce footer est `print:hidden` :
-l'impression ne garde que le contenu de la recette.
+(variantes, Ouvrir la fiche, Exporter en Markdown, Modifier/Créer une version,
+Ajuster les ingrédients) et referme le menu avant d'agir. Ce footer est
+`print:hidden` : l'impression ne garde que le contenu de la recette. Le même
+sérialiseur d'occurrence alimente l'export Markdown global de l'onglet
+Recettes (`EventRecipesPage`), groupé par repas, sur le même périmètre filtré
+que l'impression.
 
 ## Ajustements d'ingrédients d'un repas : occurrence, pas recette
 

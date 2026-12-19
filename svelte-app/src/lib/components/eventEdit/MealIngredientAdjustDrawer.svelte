@@ -51,6 +51,10 @@
     toDisplayedQuantity,
   } from "$lib/recipes/meal-adjustments";
   import { normalizeIngredientQuantity } from "$lib/recipes/ingredient-normalization";
+  import {
+    recipeBasePlate,
+    recipeOccurrencePlates,
+  } from "$lib/recipes/recipe-occurrence";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { scaleAndFormatIngredient } from "$lib/utils/QuantityFormatter";
   import { getProductTypeInfo } from "$lib/utils/products-display";
@@ -123,11 +127,8 @@
    */
   let quantityInputs = $state<Record<string, number | null>>({});
 
-  const plates = $derived(mealRecipe.plates || recipe.plate || 1);
-  const basePlate = $derived.by(() => {
-    const plate = recipe.plate ?? 0;
-    return plate > 0 ? plate : 1;
-  });
+  const plates = $derived(recipeOccurrencePlates(recipe, mealRecipe));
+  const basePlate = $derived(recipeBasePlate(recipe));
   const scaleFactor = $derived(plates / basePlate);
 
   const orphaned = $derived(

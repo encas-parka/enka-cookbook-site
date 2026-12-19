@@ -417,9 +417,11 @@ Un composant, posé au-dessus du titre de la page :
   de l'archétype de la page, pas du domaine :
   - **liste ou fiche de lecture** — export texte, plus CSV pour les tableaux,
     et impression quand la page est construite pour le papier
-    (`EventProductsPage`, `EventMaterielPage`, fiche recette) ; les recettes
-    d'événement (`EventRecipesPage`) impriment sans export, et le catalogue
-    recettes ne porte ni l'un ni l'autre (décisions produit) ;
+    (`EventProductsPage`, `EventMaterielPage`, fiche recette) ; l'onglet
+    Recettes d'un événement (`EventRecipesPage`) expose l'export Markdown (et
+    chaque carte, celui de son occurrence) en plus de l'impression, sur le même
+    périmètre filtré ; le catalogue recettes ne porte ni l'un ni l'autre
+    (décisions produit) ;
   - **livrable visuel** — impression seule, un export texte n'aurait pas
     d'usage (`EventPosterPage`, « Imprimer tout ») ;
   - **formulaire ou éditeur** — export de secours seul (Markdown), l'objet

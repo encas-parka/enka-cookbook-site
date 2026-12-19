@@ -4,6 +4,12 @@
   import { applyMealIngredientAdjustments } from "$lib/recipes/meal-adjustments";
   import { ingredientIdentityKey } from "$lib/recipes/recipe-diff";
   import {
+    recipeBasePlate,
+    recipeOccurrencePlates,
+  } from "$lib/recipes/recipe-occurrence";
+  import { exportRecipeOccurrenceToMarkdown } from "$lib/utils/recipe-markdown-export";
+  import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
+  import {
     extractDate,
     extractTime,
     formatDateRelative,
@@ -26,6 +32,7 @@
     ArrowUpRightSquare,
     Calendar,
     Clock,
+    Download,
     GitBranch,
     GitFork,
     PencilLine,
@@ -120,11 +127,8 @@
     return mealRecipe.typeR;
   });
 
-  // Nombre de couverts pour cette recette dans l'événement
-  // (`recipe.plate` peut être null côté PocketBase : repli à 1 couvert).
-  const recipePlates = $derived.by(() => {
-    return mealRecipe?.plates || recipe.plate || 1;
-  });
+  // Nombre de couverts pour cette recette dans l'événement.
+  const recipePlates = $derived(recipeOccurrencePlates(recipe, mealRecipe));
 
   // Lignes effectives pour ce repas : la carte consomme la projection du
   // domaine pur (remplaçantes en place, écartées absentes, orphelins
@@ -200,6 +204,13 @@
   function formatPlates(plates: number): string {
     if (plates === 1) return "1 couvert";
     return `${plates} couverts`;
+  }
+
+  /** Export Markdown de l'occurrence affichée (couverts et ingrédients effectifs). */
+  function handleExportRecipe(): void {
+    const markdown = exportRecipeOccurrenceToMarkdown(recipe, mealRecipe);
+    const filename = `${toSlug(displayName) || "recette"}.md`;
+    void shareOrDownload(markdown, filename);
   }
 
   // Date formatée pour l'affichage
@@ -354,7 +365,7 @@
         <RecipeIngredientsList
           ingredients={effectiveIngredients}
           servings={recipePlates}
-          defaultServings={recipe.plate ?? 1}
+          defaultServings={recipeBasePlate(recipe)}
           {highlightedKeys}
           {mergedKeys}
         />
@@ -441,6 +452,17 @@
         <ArrowUpRightSquare class="size-4" aria-hidden="true" />
       </a>
 
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm gap-1"
+        data-role="export-button"
+        onclick={handleExportRecipe}
+        aria-label="Exporter en Markdown"
+      >
+        <Download class="size-4 shrink-0" aria-hidden="true" />
+        <span>Exporter</span>
+      </button>
+
       {#if canEdit}
         <a
           class="btn btn-ghost btn-sm gap-1"
@@ -515,6 +537,20 @@
               <ArrowUpRightSquare class="size-4 shrink-0" aria-hidden="true" />
               Ouvrir la fiche
             </a>
+          </li>
+          <li>
+            <button
+              type="button"
+              data-role="export-button"
+              aria-label="Exporter en Markdown"
+              onclick={() => {
+                close();
+                handleExportRecipe();
+              }}
+            >
+              <Download class="size-4 shrink-0" aria-hidden="true" />
+              Exporter en Markdown
+            </button>
           </li>
           {#if canEdit}
             <li>

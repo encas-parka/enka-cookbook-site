@@ -8,7 +8,10 @@
  */
 
 import { describe, expect, it } from "vitest";
+import type { RecipeForDisplay } from "$lib/types/recipes.types";
+import type { EventMealRecipe } from "$lib/types/events.d";
 import {
+  exportRecipeOccurrenceToMarkdown,
   exportRecipeToMarkdown,
   type RecipeMarkdownInput,
 } from "../recipe-markdown-export";
@@ -104,5 +107,83 @@ describe("exportRecipeToMarkdown", () => {
 
     expect(md).toContain("- Poivre");
     expect(md).not.toContain("- Poivre :");
+  });
+
+  it("décale les titres au niveau demandé sans frontmatter", () => {
+    const md = exportRecipeToMarkdown(makeRecipe(), { headingLevel: 3 });
+
+    expect(md.startsWith("### Tarte aux pommes")).toBe(true);
+    expect(md).not.toContain("---");
+    expect(md).toContain("#### Ingrédients");
+    expect(md).toContain("#### Préparation");
+  });
+});
+
+function ingLine(ref: string, name: string) {
+  return {
+    ref,
+    name,
+    originalQuantity: 50,
+    originalUnit: "gr.",
+    normalizedQuantity: 50,
+    normalizedUnit: "gr.",
+    comment: "",
+    allergens: [],
+    type: "autres",
+  };
+}
+
+function makeDisplayRecipe(
+  overrides: Record<string, unknown> = {},
+): RecipeForDisplay {
+  return {
+    id: "recipe0000000001",
+    title: "Blanquette de veau",
+    description: "Un classique.",
+    plate: 100,
+    quantite_desc: null,
+    regime: null,
+    categories: null,
+    ingredients: [ingLine("beurre", "Beurre"), ingLine("farine", "Farine")],
+    preparation: "Étape unique.",
+    preparation24h: null,
+    ...overrides,
+  } as unknown as RecipeForDisplay;
+}
+
+describe("exportRecipeOccurrenceToMarkdown", () => {
+  it("sérialise l'occurrence affichée : couverts du repas et ingrédients ajustés", () => {
+    const mealRecipe: EventMealRecipe = {
+      recipeUuid: "recipe0000000001",
+      plates: 80,
+      typeR: "plat",
+      adjustments: [
+        {
+          ref: "beurre",
+          mode: "substituted",
+          replacement: ingLine("margarine", "Margarine"),
+        },
+        { ref: "farine", mode: "omitted" },
+      ],
+    };
+    const md = exportRecipeOccurrenceToMarkdown(
+      makeDisplayRecipe({ versionLabel: "v2 - Camille" }),
+      mealRecipe,
+    );
+
+    expect(md).toContain("# Blanquette de veau — v2 - Camille");
+    expect(md).toContain("_Un classique._");
+    expect(md).toContain("- **Couverts** : 80");
+    expect(md).toContain("- Margarine : 40 gr.");
+    expect(md).not.toContain("Beurre");
+    expect(md).not.toContain("Farine");
+  });
+
+  it("sans occurrence de repas, retombe sur les parts et les lignes de la recette", () => {
+    const md = exportRecipeOccurrenceToMarkdown(makeDisplayRecipe(), null);
+
+    expect(md).toContain("- **Couverts** : 100");
+    expect(md).toContain("- Beurre : 50 gr.");
+    expect(md).toContain("- Farine : 50 gr.");
   });
 });

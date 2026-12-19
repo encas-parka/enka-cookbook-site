@@ -31,6 +31,11 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { reportReadError } from "$lib/utils/report-read-error";
+  import {
+    exportEventRecipesToMarkdown,
+    selectEventRecipeExportMeals,
+  } from "$lib/utils/event-recipes-markdown";
+  import { shareOrDownload, toSlug } from "$lib/utils/share-utils";
   import { ResourceLockedError } from "$lib/services/pb-locks";
   import {
     RecordWriteDeniedError,
@@ -55,7 +60,9 @@
   import ActionList from "$lib/components/ui/ActionList.svelte";
   import ActionRow from "$lib/components/ui/ActionRow.svelte";
   import PrintButton from "$lib/components/ui/PrintButton.svelte";
-  import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
+  import ExportButton from "$lib/components/ui/ExportButton.svelte";
+  import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
+  import type { ExportEntry } from "$lib/components/ui/export-entry";
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import AutocompleteInput from "$lib/components/ui/AutocompleteInput.svelte";
   import { formatDateShort } from "$lib/utils/products-display";
@@ -69,6 +76,7 @@
     X,
     Funnel,
     Printer,
+    FileText,
     CalendarMinus,
   } from "@lucide/svelte";
   import {
@@ -273,6 +281,11 @@
   // Meals paginés pour le lazy loading
   const paginatedMeals = $derived(
     mealsToPaginate.slice(0, currentPage * pageSize),
+  );
+
+  // Occurrences exportées : même périmètre filtré que l'affichage et l'impression.
+  const exportMeals = $derived(
+    selectEventRecipeExportMeals(eventMeals, recipesDetails, urlFilter),
   );
 
   // Organisation des repas pour le sommaire (par date et moment, exclut les meals sans date)
@@ -559,11 +572,25 @@
     window.print();
   }
 
+  /** Export Markdown des recettes visibles : même périmètre que l'impression. */
+  function exportRecipes() {
+    const markdown = exportEventRecipesToMarkdown(eventName, exportMeals);
+    const slug = toSlug(eventName || "evenement") || "evenement";
+    void shareOrDownload(markdown, `${slug}-recettes.md`);
+  }
+
+  const exportEntry: ExportEntry = {
+    id: "event-recipes-markdown",
+    label: "Exporter en Markdown",
+    icon: FileText,
+    onSelect: exportRecipes,
+  };
+
   $effect(() => {
     navBarStore.setConfig({
       actions: navActions,
-      // Barre mobile : l'impression recule dans l'overflow, accessible d'un
-      // tap, sans disparaître ; le header desktop garde son bouton libellé.
+      // Barre mobile : export et impression reculent dans l'overflow, accessibles
+      // d'un tap ; le header desktop garde ses boutons cerclés.
       dockActions,
     });
   });
@@ -782,19 +809,25 @@
 </script>
 
 {#snippet navActions()}
-  <div class="flex gap-2">
+  <div class="flex items-center gap-2">
+    <ExportButton
+      entry={exportEntry}
+      iconOnly
+      ariaLabel="Exporter les recettes en Markdown"
+    />
     <PrintButton label="Imprimer les recettes" onclick={printRecipes} />
   </div>
 {/snippet}
 
 {#snippet dockActions()}
-  <ActionMenu
+  <ExportMenu
     label="Plus d'actions"
     tooltipPlacement="top"
     triggerAttrs={{ "data-dock-icon": "", "data-dock-overflow": "" }}
     menuClass="w-56"
+    entries={[exportEntry]}
   >
-    {#snippet items(close)}
+    {#snippet extra(close)}
       <li>
         <button
           type="button"
@@ -808,7 +841,7 @@
         </button>
       </li>
     {/snippet}
-  </ActionMenu>
+  </ExportMenu>
 {/snippet}
 
 {#snippet eventHeader()}

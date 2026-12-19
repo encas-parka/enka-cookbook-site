@@ -17,7 +17,7 @@
         "daisyui": "^5.8.3",
         "dexie": "^4.4.7",
         "fuzzysort": "^4.1.0",
-        "pocketbase": "^0.28.2",
+        "pocketbase": "^0.29.0",
         "runed": "^0.38.0",
         "sv-router": "^0.19.0",
         "tailwindcss": "^4.3.5",
@@ -994,7 +994,7 @@
 
     "picomatch": ["picomatch@4.0.7", "", {}, "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA=="],
 
-    "pocketbase": ["pocketbase@0.28.2", "", {}, "sha512-5lS4g7iDZi90LxLai8kyUK4r5u1GkEAoZ3yuzTEFX97FyDQAoEmXWbTqf+pYA1hz5e/icBQu1MCUjM/9V8mitg=="],
+    "pocketbase": ["pocketbase@0.29.0", "", {}, "sha512-GIEcwI9zTeK++TMV97nIjMbcLvzTzvbQQF32af5WikWQpELHQosI5Rb6+y1ikVL2ezl0X+Itd9ds1USpYvGYug=="],
 
     "pocketbase-typegen": ["pocketbase-typegen@1.6.0", "", { "dependencies": { "better-sqlite3": "^12.6.0", "commander": "^9.4.1", "dotenv-flow": "^4.1.0" }, "bin": { "pocketbase-typegen": "dist/cli.js" } }, "sha512-7stlcl5YXtDUcUHy6fe+9mCdh9Cw3Ph70HtSv0/QbW37twBq7egaypZukhg189bkX52U/eLU2biwoyT/fk3DTw=="],
 

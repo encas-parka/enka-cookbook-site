@@ -223,6 +223,10 @@ l'adaptateur : `up` à chaque `PB_CONNECT` (la première comprise), `down`
 après le debounce de 3 s, `null` à la fermeture de session. Une réponse HTTP
 reçue par le client (`pb.afterSend`) est une observation : `2xx` prouve le
 serveur joignable, `401` expire la session, tout le reste ne change rien.
+Le SDK PocketBase (≥ 0.29) viderait `authStore` lui-même sur toute réponse
+`401` (`autoClearAuthStore`) : désactivé dans `db-sync/pb.ts` — un `401` est
+un canal de l'orchestrateur (statut `expired` + réauthentification, ADR 0007),
+jamais un logout implicite du SDK.
 
 La vivacité d'une **collection** ne se lit plus dans une map SDK locale :
 `isLive()` interroge `diagnostics()` du superviseur de session

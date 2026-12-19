@@ -48,7 +48,7 @@
     "daisyui": "^5.8.3",
     "dexie": "^4.4.7",
     "fuzzysort": "^4.1.0",
-    "pocketbase": "^0.28.2",
+    "pocketbase": "^0.29.0",
     "runed": "^0.38.0",
     "sv-router": "^0.19.0",
     "tailwindcss": "^4.3.5",

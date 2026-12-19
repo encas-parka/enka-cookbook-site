@@ -762,6 +762,12 @@ type BatchOp =
 
 export class FakePocketBase {
   baseUrl: string;
+  /**
+   * Miroir du réglage SDK `autoClearAuthStore` (défaut vrai côté SDK 0.29) :
+   * `db-sync/pb` le désactive à la création du client. Les tests qui veulent
+   * simuler le clear sur 401 lisent ce champ.
+   */
+  enableAutoClearAuthStore = true;
   #store = new Map<string, PbRecord[]>();
   #subs = new Map<string, Set<Subscription>>();
   #topicSubs = new Map<string, Set<(e: unknown) => void>>();
@@ -982,6 +988,12 @@ export class FakePocketBase {
   /** Mirrors the real SDK filter interpolation. */
   filter(raw: string, vars?: Record<string, unknown>): string {
     return pbFilter(raw, vars);
+  }
+
+  /** Miroir de l'API SDK (0.29+) : opt-out du clear d'authStore sur 401. */
+  autoClearAuthStore(enabled: boolean): this {
+    this.enableAutoClearAuthStore = Boolean(enabled);
+    return this;
   }
 
   collection(name: string) {

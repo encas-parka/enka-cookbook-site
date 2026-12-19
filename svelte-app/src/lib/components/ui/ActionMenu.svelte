@@ -113,8 +113,10 @@
   <ul
     bind:this={menuEl}
     popover={topLayer ? "manual" : undefined}
-    class="menu dropdown-content bg-base-100 rounded-box z-10 {menuClass} p-2 shadow-sm"
-    class:is-open={topLayer && open}
+    class={[
+      `menu dropdown-content bg-base-100 rounded-box z-10 ${menuClass} p-2 shadow-sm`,
+      { "is-open": topLayer && open },
+    ]}
     data-dock-anchor={anchor === "trigger" ? "trigger" : undefined}
     {@attach open && anchor === "trigger" && popoverAnchor({ align })}
   >

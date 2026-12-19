@@ -100,9 +100,10 @@
 </script>
 
 <div
-  class="rounded-box border shadow-sm transition-colors {stateClasses}"
-  class:pointer-events-none={disabled}
-  class:opacity-50={disabled}
+  class={[
+    `rounded-box border shadow-sm transition-colors ${stateClasses}`,
+    { "pointer-events-none": disabled, "opacity-50": disabled },
+  ]}
   data-role="choice-card"
   data-checked={checked}
   data-tone={tone}

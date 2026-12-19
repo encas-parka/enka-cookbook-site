@@ -89,8 +89,10 @@
 
 {#if visible}
   <div
-    class="page-action-dock border-base-300 bg-base-100 fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t px-2 pt-2 lg:hidden print:hidden"
-    class:page-action-dock--panel={panelOnly}
+    class={[
+      "page-action-dock border-base-300 bg-base-100 fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-2 border-t px-2 pt-2 lg:hidden print:hidden",
+      { "page-action-dock--panel": panelOnly },
+    ]}
     role="toolbar"
     aria-label="Actions de la page"
   >
@@ -179,11 +181,10 @@
         <button
           bind:this={searchButton}
           type="button"
-          class="btn btn-ghost"
+          class={["btn btn-ghost", { "btn-active": searchActive }]}
           data-dock-icon
           aria-label={searchLabel}
           aria-pressed={searchActive}
-          class:btn-active={searchActive}
           {@attach tooltip({ text: searchLabel, placement: "top" })}
           onclick={enterSearch}
         >

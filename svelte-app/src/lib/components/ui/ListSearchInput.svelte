@@ -55,8 +55,10 @@
 </script>
 
 <label
-  class="input {sizeClass.input} flex w-full min-w-0 items-center gap-2 {className}"
-  class:input-disabled={disabled}
+  class={[
+    `input ${sizeClass.input} flex w-full min-w-0 items-center gap-2 ${className}`,
+    { "input-disabled": disabled },
+  ]}
 >
   <Search class="{sizeClass.icon} shrink-0 opacity-50" />
   <input

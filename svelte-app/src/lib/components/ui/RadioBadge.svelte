@@ -50,11 +50,10 @@
 </script>
 
 <button
-  class="btn {sizeClass} flex items-center gap-2 transition-all {`btn-${color}`} duration-200 {isSelected
-    ? ''
-    : 'btn-dash'}"
-  class:opacity-50={disabled}
-  class:cursor-not-allowed={disabled}
+  class={[
+    `btn ${sizeClass} flex items-center gap-2 transition-all ${`btn-${color}`} duration-200 ${isSelected ? "" : "btn-dash"}`,
+    { "opacity-50": disabled, "cursor-not-allowed": disabled },
+  ]}
   onclick={handleClick}
   {disabled}
   type="button"

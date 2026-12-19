@@ -68,9 +68,13 @@
             <img
               src={feature.screenshot}
               alt={feature.title}
-              class="absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ease-in-out"
-              class:opacity-0={activeIndex !== i}
-              class:opacity-100={activeIndex === i}
+              class={[
+                "absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ease-in-out",
+                {
+                  "opacity-0": activeIndex !== i,
+                  "opacity-100": activeIndex === i,
+                },
+              ]}
             />
           {/each}
         </div>
@@ -81,30 +85,42 @@
         {#each features as feature, i}
           <div
             bind:this={sectionRefs[i]}
-            class="flex min-h-[60vh] items-center transition-all duration-700 ease-out"
-            class:opacity-100={activeIndex === i}
-            class:translate-y-0={activeIndex === i}
-            class:opacity-30={activeIndex !== i}
-            class:translate-y-8={activeIndex > i}
-            class:-translate-y-8={activeIndex < i}
+            class={[
+              "flex min-h-[60vh] items-center transition-all duration-700 ease-out",
+              {
+                "opacity-100": activeIndex === i,
+                "translate-y-0": activeIndex === i,
+                "opacity-30": activeIndex !== i,
+                "translate-y-8": activeIndex > i,
+                "-translate-y-8": activeIndex < i,
+              },
+            ]}
           >
             <div class="w-full space-y-6">
               <!-- Titre -->
               <h3
-                class="text-base-content text-3xl font-bold transition-all delay-100 duration-700 md:text-4xl"
-                class:translate-x-0={activeIndex === i}
-                class:opacity-100={activeIndex === i}
-                class:-translate-x-8={activeIndex !== i}
+                class={[
+                  "text-base-content text-3xl font-bold transition-all delay-100 duration-700 md:text-4xl",
+                  {
+                    "translate-x-0": activeIndex === i,
+                    "opacity-100": activeIndex === i,
+                    "-translate-x-8": activeIndex !== i,
+                  },
+                ]}
               >
                 {feature.title}
               </h3>
 
               <!-- Description -->
               <p
-                class="text-base-content/70 text-lg leading-relaxed transition-all delay-200 duration-700"
-                class:translate-x-0={activeIndex === i}
-                class:opacity-100={activeIndex === i}
-                class:-translate-x-8={activeIndex !== i}
+                class={[
+                  "text-base-content/70 text-lg leading-relaxed transition-all delay-200 duration-700",
+                  {
+                    "translate-x-0": activeIndex === i,
+                    "opacity-100": activeIndex === i,
+                    "-translate-x-8": activeIndex !== i,
+                  },
+                ]}
               >
                 {feature.description}
               </p>
@@ -114,12 +130,16 @@
                 <ul class="mt-8 space-y-3">
                   {#each feature.items as item, j}
                     <li
-                      class="text-base-content flex items-start gap-3 transition-all duration-700"
+                      class={[
+                        "text-base-content flex items-start gap-3 transition-all duration-700",
+                        {
+                          "translate-x-0": activeIndex === i,
+                          "opacity-100": activeIndex === i,
+                          "-translate-x-8": activeIndex !== i,
+                          "opacity-0": activeIndex !== i,
+                        },
+                      ]}
                       style="transition-delay: {300 + j * 100}ms"
-                      class:translate-x-0={activeIndex === i}
-                      class:opacity-100={activeIndex === i}
-                      class:-translate-x-8={activeIndex !== i}
-                      class:opacity-0={activeIndex !== i}
                     >
                       <svg
                         class="text-primary mt-0.5 h-6 w-6 flex-shrink-0"
@@ -143,11 +163,15 @@
               <!-- Bouton optionnel -->
               {#if feature.buttonText && feature.buttonAction}
                 <div
-                  class="mt-8 transition-all delay-300 duration-700"
-                  class:translate-x-0={activeIndex === i}
-                  class:opacity-100={activeIndex === i}
-                  class:-translate-x-8={activeIndex !== i}
-                  class:opacity-0={activeIndex !== i}
+                  class={[
+                    "mt-8 transition-all delay-300 duration-700",
+                    {
+                      "translate-x-0": activeIndex === i,
+                      "opacity-100": activeIndex === i,
+                      "-translate-x-8": activeIndex !== i,
+                      "opacity-0": activeIndex !== i,
+                    },
+                  ]}
                 >
                   <button
                     class="btn btn-lg {themeBtnClasses(feature.theme)}"
@@ -162,11 +186,15 @@
               <div class="mt-8 flex gap-2">
                 {#each features as _, idx}
                   <div
-                    class="h-1 rounded-full transition-all duration-500"
-                    class:w-12={activeIndex === idx}
-                    class:w-8={activeIndex !== idx}
-                    class:bg-primary={activeIndex === idx}
-                    class:bg-base-300={activeIndex !== idx}
+                    class={[
+                      "h-1 rounded-full transition-all duration-500",
+                      {
+                        "w-12": activeIndex === idx,
+                        "w-8": activeIndex !== idx,
+                        "bg-primary": activeIndex === idx,
+                        "bg-base-300": activeIndex !== idx,
+                      },
+                    ]}
                   ></div>
                 {/each}
               </div>

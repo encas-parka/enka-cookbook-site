@@ -180,10 +180,10 @@
 
       {#if hasData}
         <div
-          class="mt-4 grid gap-6 {hasNutrition && hasPrice
-            ? 'md:grid-cols-2'
-            : ''}"
-          class:opacity-60={stale}
+          class={[
+            `mt-4 grid gap-6 ${hasNutrition && hasPrice ? "md:grid-cols-2" : ""}`,
+            { "opacity-60": stale },
+          ]}
           data-stale={stale ? "true" : "false"}
           data-role="estimates-halves"
         >

@@ -42,7 +42,7 @@
 </script>
 
 <div class={headerClass}>
-  <div class="flex-1" class:space-y-2={meta !== undefined}>
+  <div class={["flex-1", { "space-y-2": meta !== undefined }]}>
     <div
       class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 pt-1"
     >

@@ -105,11 +105,10 @@
   {/if}
 
   <div
-    class="space-y-4 {isSearchActive ? 'pointer-events-none opacity-50' : ''}"
-    class:transition-opacity={true}
+    class={`space-y-4 ${isSearchActive ? "pointer-events-none opacity-50" : ""} transition-opacity`}
   >
     <!-- Filtre de statut de complétion -->
-    <div class="flex flex-col" class:disabled-look={isSearchActive}>
+    <div class={["flex flex-col", { "disabled-look": isSearchActive }]}>
       <label class="label flex" for="completion-status">
         <span class="label-text">Statut :</span>
       </label>

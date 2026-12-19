@@ -68,8 +68,10 @@
           {#each docs as doc (doc.id)}
             <button
               type="button"
-              class="btn btn-ghost justify-start gap-2"
-              class:btn-active={selected?.id === doc.id}
+              class={[
+                "btn btn-ghost justify-start gap-2",
+                { "btn-active": selected?.id === doc.id },
+              ]}
               data-doc-id={doc.id}
               aria-pressed={selected?.id === doc.id}
               onclick={() => void documentsAccess.requestSelect(doc.id)}

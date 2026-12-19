@@ -926,7 +926,9 @@
     <!-- Toggle calendrier -->
     {#if !showCalendar}
       <div class="flex justify-end px-6">
-        <label class="btn swap btn-ghost" class:swap-active={calendarVisible}>
+        <label
+          class={["btn swap btn-ghost", { "swap-active": calendarVisible }]}
+        >
           <input type="checkbox" bind:checked={calendarVisible} />
           <CalendarMinus class="swap-on size-6" />
           <CalendarDays class="swap-off size-6 opacity-40" />

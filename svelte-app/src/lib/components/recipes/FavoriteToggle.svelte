@@ -32,8 +32,10 @@
 
 <button
   type="button"
-  class="btn btn-ghost max-md:btn-circle btn-sm shrink-0 print:hidden {className}"
-  class:text-primary={isFavorite}
+  class={[
+    `btn btn-ghost max-md:btn-circle btn-sm shrink-0 print:hidden ${className}`,
+    { "text-primary": isFavorite },
+  ]}
   data-role="favorite-toggle"
   data-dock-icon={dockIcon ? "" : undefined}
   aria-label={label}

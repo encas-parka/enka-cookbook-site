@@ -76,8 +76,10 @@
           <div class="flex flex-wrap gap-1">
             {#each doc.tags as tag}
               <span
-                class="badge badge-ghost badge-sm"
-                class:badge-primary={highlightedTags.includes(tag)}
+                class={[
+                  "badge badge-ghost badge-sm",
+                  { "badge-primary": highlightedTags.includes(tag) },
+                ]}
               >
                 #{tag}
               </span>

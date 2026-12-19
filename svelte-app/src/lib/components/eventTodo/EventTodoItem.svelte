@@ -173,10 +173,10 @@
 </script>
 
 <div
-  class="border-base-200 rounded-box relative border border-l-4 {edgeClass} p-4 shadow-sm {isDone
-    ? 'bg-base-200/40'
-    : 'bg-base-100'}"
-  class:opacity-50={isUpdating}
+  class={[
+    `border-base-200 rounded-box relative border border-l-4 ${edgeClass} p-4 shadow-sm ${isDone ? "bg-base-200/40" : "bg-base-100"}`,
+    { "opacity-50": isUpdating },
+  ]}
   aria-busy={isUpdating}
 >
   <div class="flex flex-col gap-3">

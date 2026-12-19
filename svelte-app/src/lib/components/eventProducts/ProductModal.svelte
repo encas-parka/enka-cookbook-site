@@ -8,7 +8,9 @@
     Store,
     History,
     Check,
+    type LucideProps,
   } from "@lucide/svelte";
+  import { type Component } from "svelte";
 
   // Stores and Global States
   import { ProductModalState } from "$lib/stores/ProductModalState.svelte";
@@ -67,12 +69,84 @@
   // Indicateur de modifications non sauvegardées
   let hasUnsavedChanges = $derived(modalState?.hasAnyChanges ?? false);
 
+  type ProductTab = {
+    key: string;
+    label: string;
+    icon: Component<LucideProps>;
+    changed: boolean;
+    count: number;
+  };
+
+  const tabs = $derived.by<ProductTab[]>(() => [
+    {
+      key: "recettes",
+      label: "Recettes",
+      icon: CookingPot,
+      changed: false,
+      count: modalState?.product?.nbRecipes ?? 0,
+    },
+    {
+      key: "magasins",
+      label: "Magasin",
+      icon: Store,
+      changed: !!modalState?.hasChanges?.store,
+      count: 0,
+    },
+    {
+      key: "volontaires",
+      label: "Volontaires",
+      icon: Users,
+      changed: !!modalState?.hasChanges?.who,
+      count: modalState?.product?.who?.length ?? 0,
+    },
+    {
+      key: "stock",
+      label: "Stock",
+      icon: Archive,
+      changed: !!modalState?.hasChanges?.stock,
+      count: modalState?.stockParsed ? 1 : 0,
+    },
+    {
+      key: "achats",
+      label: "Achats",
+      icon: ShoppingCart,
+      changed: false,
+      count: modalState?.purchasesList?.length ?? 0,
+    },
+  ]);
+
   // Type info pour les badges
   const productTypeInfo = $derived(() => {
     if (!modalState?.product) return null;
     return getProductTypeInfo(modalState.product.productType);
   });
 </script>
+
+{#snippet tabButton(tab: ProductTab)}
+  {@const Icon = tab.icon}
+  <button
+    role="tab"
+    class="tab {modalState?.currentTab === tab.key ? 'tab-active' : ''}"
+    onclick={() => handleTabClick(tab.key)}
+  >
+    <span class="indicator items-center gap-1">
+      {#if tab.changed}
+        <span
+          class="indicator-item bg-warning size-2 rounded-full sm:static sm:order-last sm:translate-none"
+          aria-hidden="true"
+        ></span>
+      {:else if tab.count > 0}
+        <span
+          class="indicator-item badge badge-xs badge-soft badge-secondary sm:badge-sm font-semibold sm:static sm:order-last sm:translate-none sm:font-normal"
+        >
+          {tab.count}
+        </span>
+      {/if}
+      <Icon class="size-6 shrink-0" />
+      <span class="hidden sm:inline">{tab.label}</span>
+    </span>
+  </button>
+{/snippet}
 
 <ModalContainer
   isOpen={!!productId}
@@ -104,7 +178,7 @@
         <div
           class="alert border-warning/20 alert-warning m-4 border-b px-4 py-2 text-xs"
         >
-          <History class="h-4 w-4" />
+          <History class="size-4" />
           <span class="font-medium">Mode consultation</span>
           <span class="opacity-75">Événement terminé</span>
         </div>
@@ -112,7 +186,7 @@
 
       {#if modalState?.error}
         <div class="alert alert-error max-md:alert-vertical mb-4">
-          <X class="h-4 w-4" />
+          <X class="size-4" />
           <span>Erreur : {modalState.error}</span>
         </div>
       {/if}
@@ -120,94 +194,12 @@
       <!-- Onglets -->
       <div class="flex-none">
         <div
-          class="tabs tabs-border border-base-300 mb-4 flex-1 border-b px-4"
+          class="tabs tabs-border border-base-300 mb-4 flex-1 border-b md:px-4"
           role="tablist"
         >
-          <button
-            role="tab"
-            class="tab {modalState?.currentTab === 'recettes'
-              ? 'tab-active'
-              : ''}"
-            onclick={() => handleTabClick("recettes")}
-          >
-            <CookingPot class="mr-1 h-4 w-4" />
-            <span class="hidden sm:inline">Recettes</span>
-            {#if modalState?.product?.nbRecipes && modalState.product.nbRecipes > 0}
-              <span class="badge badge-sm badge-secondary ml-1">
-                {modalState.product.nbRecipes}
-              </span>
-            {:else}
-              <span class="badge badge-ghost badge-sm ml-1">0</span>
-            {/if}
-          </button>
-
-          <button
-            role="tab"
-            class="tab {modalState?.currentTab === 'magasins'
-              ? 'tab-active'
-              : ''}"
-            onclick={() => handleTabClick("magasins")}
-          >
-            <Store class="mr-1 h-4 w-4" />
-            <span class="hidden sm:inline">Magasin</span>
-            {#if modalState?.hasChanges?.store}
-              <div class="bg-warning ml-1 h-2 w-2 rounded-full"></div>
-            {/if}
-          </button>
-
-          <button
-            role="tab"
-            class="tab {modalState?.currentTab === 'volontaires'
-              ? 'tab-active'
-              : ''}"
-            onclick={() => handleTabClick("volontaires")}
-          >
-            <Users class="mr-1 h-4 w-4" />
-            <span class="hidden sm:inline">Volontaires</span>
-            {#if modalState?.hasChanges?.who}
-              <div class="bg-warning ml-1 h-2 w-2 rounded-full"></div>
-            {:else if modalState?.product?.who && modalState.product.who.length > 0}
-              <span class="badge badge-sm badge-secondary ml-1">
-                {modalState.product.who.length}
-              </span>
-            {:else}
-              <span class="badge badge-ghost badge-sm ml-1">0</span>
-            {/if}
-          </button>
-
-          <button
-            role="tab"
-            class="tab {modalState?.currentTab === 'stock' ? 'tab-active' : ''}"
-            onclick={() => handleTabClick("stock")}
-          >
-            <Archive class="mr-1 h-4 w-4" />
-            <span class="hidden sm:inline">Stock</span>
-            {#if modalState?.hasChanges?.stock}
-              <div class="bg-warning ml-1 h-2 w-2 rounded-full"></div>
-            {:else if modalState?.stockParsed}
-              <span class="badge badge-sm badge-secondary ml-1">1</span>
-            {:else}
-              <span class="badge badge-ghost badge-sm ml-1">0</span>
-            {/if}
-          </button>
-
-          <button
-            role="tab"
-            class="tab {modalState?.currentTab === 'achats'
-              ? 'tab-active'
-              : ''}"
-            onclick={() => handleTabClick("achats")}
-          >
-            <ShoppingCart class="mr-1 h-4 w-4" />
-            <span class="hidden sm:inline">Achats</span>
-            {#if modalState?.purchasesList && modalState.purchasesList.length > 0}
-              <span class="badge badge-sm badge-secondary ml-1">
-                {modalState.purchasesList.length}
-              </span>
-            {:else}
-              <span class="badge badge-ghost badge-sm ml-1">0</span>
-            {/if}
-          </button>
+          {#each tabs as tab (tab.key)}
+            {@render tabButton(tab)}
+          {/each}
         </div>
       </div>
 
@@ -246,7 +238,7 @@
           {#if modalState.loading}
             <span class="loading loading-sm loading-spinner"></span>
           {:else}
-            <Check class="h-4 w-4" />
+            <Check class="size-4" />
             Tout enregistrer
           {/if}
         </button>

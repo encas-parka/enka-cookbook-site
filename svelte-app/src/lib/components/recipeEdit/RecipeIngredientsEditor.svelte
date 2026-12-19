@@ -365,7 +365,7 @@
 
             <!-- Dropdown options -->
             {#if isOpen}
-              {@const results = fuzzyResults}
+              {const results = $derived(fuzzyResults)}
 
               <div
                 id="ingredients-list"
@@ -456,8 +456,8 @@
   <!-- Liste des ingrédients groupés par type -->
   {#if ingredients.length > 0}
     {#each Object.entries(groupedIngredients) as [type, typeIngredients] (type)}
-      {@const typeInfo = getProductTypeInfo(type)}
-      {@const TypeIcon = typeInfo.icon}
+      {const typeInfo = $derived(getProductTypeInfo(type))}
+      {const TypeIcon = $derived(typeInfo.icon)}
 
       <!-- Card pour le type -->
       <div class="card border-base-300 bg-base-300 border shadow-sm">
@@ -475,7 +475,7 @@
           <!-- Liste des ingrédients de ce type -->
           <div class="space-y-3">
             {#each typeIngredients as ingredient, index (index)}
-              {@const preview = getNormalizedPreview(ingredient)}
+              {const preview = $derived(getNormalizedPreview(ingredient))}
 
               <div
                 class="card border-base-200 bg-base-100 border shadow-sm"

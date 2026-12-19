@@ -230,7 +230,7 @@
         <!-- Purchase values (grid col 2) -->
 
         {#each purchasesBadges as purchase, i (i)}
-          {@const IconComponent = statusIcons[purchase.icon]}
+          {const IconComponent = $derived(statusIcons[purchase.icon])}
           <span
             class="flex items-center gap-0.5 text-sm font-semibold whitespace-nowrap"
           >

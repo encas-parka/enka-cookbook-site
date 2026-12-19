@@ -143,7 +143,7 @@
       >
       <div class="flex flex-col gap-2">
         {#each events as event (event.id)}
-          {@const isSelected = selectedEventId === event.id}
+          {const isSelected = $derived(selectedEventId === event.id)}
           <label
             class="cursor-pointer rounded-lg px-3 py-2 transition-colors {isSelected
               ? 'bg-primary/20 ring-primary ring-1'

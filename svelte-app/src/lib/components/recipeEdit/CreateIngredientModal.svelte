@@ -363,7 +363,7 @@
 
           <!-- Guard anti-doublon : ingrédients similaires -->
           {#if similarIngredients.length > 0}
-            {@const similar = similarIngredients}
+            {const similar = $derived(similarIngredients)}
             <div class="alert alert-soft alert-warning text-sm">
               <div class="flex flex-col gap-2">
                 <span class="font-medium"

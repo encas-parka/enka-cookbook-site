@@ -103,9 +103,8 @@
           </div>
         </div>
       {:else if recipe}
-        {@const typeDisplay = getTypeDisplay(
-          recipe.typeR,
-          recipe.categories || undefined,
+        {const typeDisplay = $derived(
+          getTypeDisplay(recipe.typeR, recipe.categories || undefined),
         )}
         <div class="p-6">
           <!-- Header -->

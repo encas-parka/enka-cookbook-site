@@ -65,8 +65,8 @@
   {:else}
     <div class="mt-4 space-y-3">
       {#each recipes as recipe, index (index)}
-        {@const q_u = getRecipeQty(recipe.q, recipe.u)}
-        {@const q_uEq = getRecipeQty(recipe.qEq, recipe.uEq)}
+        {const q_u = $derived(getRecipeQty(recipe.q, recipe.u))}
+        {const q_uEq = $derived(getRecipeQty(recipe.qEq, recipe.uEq))}
         <div class="card bg-base-100 shadow-sm">
           <div class="card-body p-3">
             <div
@@ -75,8 +75,10 @@
               <!-- Nom de la recette + icône date -->
               <div class="flex items-start gap-4">
                 {#if recipe.id}
-                  {@const recipeId = recipe.id}
-                  {@const mealDate = recipe.dateTimeService || "undated"}
+                  {const recipeId = $derived(recipe.id)}
+                  {const mealDate = $derived(
+                    recipe.dateTimeService || "undated",
+                  )}
                   <button
                     class="link text-primary link-hover text-base text-wrap"
                     onclick={async () => {

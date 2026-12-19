@@ -40,8 +40,8 @@
     </div>
     <div class="divide-neutral/20 my-2 divide-y">
       {#each orphanedPurchases as orphan (orphan.productId)}
-        {@const typeInfo = getProductTypeInfo(orphan.productType)}
-        {@const badges = formatPurchasesWithBadges(orphan.purchases)}
+        {const typeInfo = $derived(getProductTypeInfo(orphan.productType))}
+        {const badges = $derived(formatPurchasesWithBadges(orphan.purchases))}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-1.5">
           <div class="flex min-w-0 flex-wrap items-center gap-3">
             <div

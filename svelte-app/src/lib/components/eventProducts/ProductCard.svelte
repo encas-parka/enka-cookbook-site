@@ -177,11 +177,13 @@
             {#if showRecipeDetails}
               <div class="flex flex-wrap items-center gap-1">
                 {#each productInDateRange.concernedDates as date (date)}
-                  {@const recipes =
-                    productInDateRange.recipesByDate.get(date) || []}
-                  {@const dateDisplayInfo =
+                  {const recipes = $derived(
+                    productInDateRange.recipesByDate.get(date) || [],
+                  )}
+                  {const dateDisplayInfo = $derived(
                     productModel.data.dateDisplayInfo[date] ||
-                    calculateDateDisplayInfo(date)}
+                      calculateDateDisplayInfo(date),
+                  )}
                   <DateBadge {dateDisplayInfo} {recipes} />
                 {/each}
               </div>
@@ -199,11 +201,13 @@
                   : "Voir le détail des recettes"}
               >
                 {#each productInDateRange.concernedDates as date (date)}
-                  {@const recipes =
-                    productInDateRange.recipesByDate.get(date) || []}
-                  {@const dateDisplayInfo =
+                  {const recipes = $derived(
+                    productInDateRange.recipesByDate.get(date) || [],
+                  )}
+                  {const dateDisplayInfo = $derived(
                     productModel.data.dateDisplayInfo[date] ||
-                    calculateDateDisplayInfo(date)}
+                      calculateDateDisplayInfo(date),
+                  )}
                   <DateBadge {dateDisplayInfo} {recipes} />
                 {/each}
                 {#if localShowDetails}
@@ -315,11 +319,13 @@
         {#if showRecipeDetails}
           <div class="flex flex-wrap gap-1">
             {#each productInDateRange.concernedDates as date (date)}
-              {@const recipes =
-                productInDateRange.recipesByDate.get(date) || []}
-              {@const dateDisplayInfo =
+              {const recipes = $derived(
+                productInDateRange.recipesByDate.get(date) || [],
+              )}
+              {const dateDisplayInfo = $derived(
                 productModel.data.dateDisplayInfo[date] ||
-                calculateDateDisplayInfo(date)}
+                  calculateDateDisplayInfo(date),
+              )}
               <DateBadge {dateDisplayInfo} {recipes} />
             {/each}
           </div>
@@ -334,11 +340,13 @@
               : "Voir le détail des recettes"}
           >
             {#each productInDateRange.concernedDates as date (date)}
-              {@const recipes =
-                productInDateRange.recipesByDate.get(date) || []}
-              {@const dateDisplayInfo =
+              {const recipes = $derived(
+                productInDateRange.recipesByDate.get(date) || [],
+              )}
+              {const dateDisplayInfo = $derived(
                 productModel.data.dateDisplayInfo[date] ||
-                calculateDateDisplayInfo(date)}
+                  calculateDateDisplayInfo(date),
+              )}
               <DateBadge {dateDisplayInfo} {recipes} />
             {/each}
             {#if localShowDetails}
@@ -501,7 +509,7 @@
             {/if}
 
             {#each purchasesBadges as purchase, index (index)}
-              {@const IconComponent = statusIcons[purchase.icon]}
+              {const IconComponent = $derived(statusIcons[purchase.icon])}
               <div
                 class="badge badge-outline badge-lg flex h-auto flex-col items-center gap-1 {purchase.badgeClass}"
               >

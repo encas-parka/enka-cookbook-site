@@ -85,7 +85,7 @@
 
 <div class="print-xs mb-10 space-y-6 print:space-y-2">
   {#each [...groupedIngredients] as [type, items] (type)}
-    {@const typeInfo = getProductTypeInfo(type)}
+    {const typeInfo = $derived(getProductTypeInfo(type))}
     <Fieldset
       bgClass="bg-base-100"
       legend={typeInfo.displayName}
@@ -96,12 +96,14 @@
     >
       <ul class="print-xs space-y-2 print:space-y-1">
         {#each items as ingredient, index (index)}
-          {@const scaled = getScaledIngredient(ingredient)}
-          {@const highlighted =
-            highlightedKeys?.has(ingredientIdentityKey(ingredient)) ?? false}
-          {@const merged =
+          {const scaled = $derived(getScaledIngredient(ingredient))}
+          {const highlighted = $derived(
+            highlightedKeys?.has(ingredientIdentityKey(ingredient)) ?? false,
+          )}
+          {const merged = $derived(
             !highlighted &&
-            (mergedKeys?.has(ingredientIdentityKey(ingredient)) ?? false)}
+              (mergedKeys?.has(ingredientIdentityKey(ingredient)) ?? false),
+          )}
           <li
             class="mb-0.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-0 text-sm {highlighted
               ? 'bg-warning/15 rounded px-1'

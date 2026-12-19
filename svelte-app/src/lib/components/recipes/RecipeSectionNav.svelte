@@ -153,9 +153,9 @@
   data-role="section-nav"
 >
   {#each entries as entry (entry.anchor)}
-    {@const Icon = entry.icon}
-    {@const active = activeAnchor === entry.anchor}
-    {@const badge = badgeFor(entry.anchor)}
+    {const Icon = $derived(entry.icon)}
+    {const active = $derived(activeAnchor === entry.anchor)}
+    {const badge = $derived(badgeFor(entry.anchor))}
     <div class="indicator">
       {#if badge !== null}
         <span

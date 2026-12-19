@@ -234,13 +234,13 @@
   </div>
 
   {#each paginatedGroupEntries as [groupKey, gProducts], groupIndex (groupKey)}
-    {@const groupProducts = gProducts}
+    {const groupProducts = $derived(gProducts)}
     <!-- Conteneur du groupe observable pour IntersectionObserver -->
     <div bind:this={groupElements[groupIndex]}>
       {#if groupKey !== ""}
         <!-- Header de groupe sticky -->
-        {@const groupTypeInfo = getProductTypeInfo(groupKey)}
-        {@const isVisible = headerVisibility.get(groupKey) ?? true}
+        {const groupTypeInfo = $derived(getProductTypeInfo(groupKey))}
+        {const isVisible = $derived(headerVisibility.get(groupKey) ?? true)}
         <div
           class="{groupHeadClass} @container sticky {globalState.isMobile
             ? globalState.headerVisible
@@ -462,10 +462,10 @@
           </thead>
           <tbody>
             {#each groupProducts as productModel (productModel.data.id)}
-              {@const product = productModel.data}
-              {@const productInDateRange = productModel.stats}
-              {@const consolidatedPurchases = formatPurchasesWithBadges(
-                product.purchases || [],
+              {const product = $derived(productModel.data)}
+              {const productInDateRange = $derived(productModel.stats)}
+              {const consolidatedPurchases = $derived(
+                formatPurchasesWithBadges(product.purchases || []),
               )}
 
               <tr class="break-inside-avoid border-b border-gray-300">

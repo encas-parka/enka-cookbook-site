@@ -104,12 +104,12 @@
        vit donc dans sa carte, en pied — les chiffres passent devant. -->
   <div class="mt-2 grid gap-3 sm:grid-cols-2">
     {#each QUALITIES as quality (quality)}
-      {@const qualityEstimate = estimate.byQuality[quality]}
-      {@const qualityTotals = totals?.[quality]}
-      {@const confidence = confidenceLabel(qualityEstimate.confidence)}
-      {@const totalRange = totalRangeText(rangeOf(qualityTotals))}
-      {@const perCoverRange = perCoverRangeText(
-        perCoverRangeOf(qualityEstimate),
+      {const qualityEstimate = $derived(estimate.byQuality[quality])}
+      {const qualityTotals = $derived(totals?.[quality])}
+      {const confidence = $derived(confidenceLabel(qualityEstimate.confidence))}
+      {const totalRange = $derived(totalRangeText(rangeOf(qualityTotals)))}
+      {const perCoverRange = $derived(
+        perCoverRangeText(perCoverRangeOf(qualityEstimate)),
       )}
       <section
         class="bg-base-200 rounded-box flex flex-col p-3"
@@ -251,8 +251,8 @@
                 </span>
               </th>
               {#each QUALITIES as quality (quality)}
-                {@const value = line.byQuality[quality]}
-                {@const reason = line.missingReason[quality]}
+                {const value = $derived(line.byQuality[quality])}
+                {const reason = $derived(line.missingReason[quality])}
                 <td
                   class="text-right"
                   data-quality={quality}
@@ -298,7 +298,7 @@
     {/if}
 
     {#each QUALITIES as quality (quality)}
-      {@const qualityEstimate = estimate.byQuality[quality]}
+      {const qualityEstimate = $derived(estimate.byQuality[quality])}
       {#if qualityEstimate.missing.length > 0}
         <p
           class="text-base-content/70 mt-1 text-sm"

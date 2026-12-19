@@ -252,10 +252,10 @@
 {#snippet variantList()}
   <div class="flex flex-col gap-1">
     {#each displayVariants as variant (variant.id)}
-      {@const originEventName = resolveOriginEventName(variant)}
-      {@const orientationBadges = deriveOrientationBadges(variant)}
-      {@const diff = diffFor(variant)}
-      {@const isOpen = expandedIds.has(variant.id)}
+      {const originEventName = $derived(resolveOriginEventName(variant))}
+      {const orientationBadges = $derived(deriveOrientationBadges(variant))}
+      {const diff = $derived(diffFor(variant))}
+      {const isOpen = $derived(expandedIds.has(variant.id))}
       <div
         class="rounded-box bg-base-100 px-1 py-0.5"
         data-variant-id={variant.id}
@@ -309,8 +309,8 @@
                   {identicalChipLabel(diff.identicalCount)}
                 </span>
               {:else}
-                {@const upCount = changedUpCount(diff)}
-                {@const downCount = changedDownCount(diff)}
+                {const upCount = $derived(changedUpCount(diff))}
+                {const downCount = $derived(changedDownCount(diff))}
                 {#if diff.added.length > 0}
                   <span
                     class="badge badge-soft badge-success badge-sm"

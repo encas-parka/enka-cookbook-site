@@ -55,6 +55,32 @@ const MEAL_C = {
   guests: 8,
   recipes: [],
 };
+const UNDATED_MEAL = {
+  id: "t20meal000000009",
+  date: "",
+  guests: 0,
+  recipes: [
+    {
+      recipeUuid: "r-plan",
+      plates: 0,
+      typeR: "plat",
+      hasOwnPlatesNb: false,
+    },
+  ],
+};
+const DATED_MEAL_WITH_RECIPE = {
+  id: "t20meal000000010",
+  date: "2026-12-19T12:00:00.000Z",
+  guests: 4,
+  recipes: [
+    {
+      recipeUuid: "r-dated",
+      plates: 4,
+      typeR: "plat",
+      hasOwnPlatesNb: false,
+    },
+  ],
+};
 
 const AUTOSAVE_DELAY_MS = 5 * 60 * 1000;
 
@@ -155,12 +181,18 @@ import {
 } from "./harness/locks-control";
 import EventEditPage from "../EventEditPage.svelte";
 import EventEditRoute from "../EventEditRoute.svelte";
+import { UNDATED_TARGET } from "$lib/components/eventEdit/assign-target";
 
 const resource = (id: string) => `event_${id}`;
 const mine = (id: string): TestLock =>
   makeLock(resource(id), USER_ID, USER_NAME);
 
-/** Déclencheur de l'autosave capturé lors de son armement (5 min réelles). */
+/**
+ * Harnais de test de l'autosave : déclencheur du `setTimeout` armé pour
+ * l'autosave (5 min réelles), capturé à son armement. Le bail n'expose aucun
+ * observable « autosave armé » : ce motif observe le câblage du timer lui-même
+ * pour déclencher l'autosave ou prouver son armement.
+ */
 let autoSaveFirer: (() => void) | null = null;
 
 async function seedEvent(
@@ -249,6 +281,48 @@ function dirtyCard(target: HTMLElement, mealId: string, value = "80"): void {
   setInputValue(guests, value);
 }
 
+/** Bouton « Assigner une date » d'une recette à planifier, une fois actionnable. */
+async function assignDateButton(
+  target: HTMLElement,
+): Promise<HTMLButtonElement> {
+  const assign = target.querySelector<HTMLButtonElement>(
+    'button[aria-label="Assigner une date"]',
+  );
+  if (!assign) throw new Error("Action d'assignation introuvable");
+  await waitForCondition(
+    () => assign.disabled === false,
+    "assignation actionnable",
+    400,
+    flushSync,
+  );
+  return assign;
+}
+
+/** Ouvre la modale depuis la recette à planifier puis confirme « Déplacer ». */
+async function assignDateToFirstDatedMeal(target: HTMLElement): Promise<void> {
+  const assign = await assignDateButton(target);
+  assign.click();
+  flushSync();
+  getByText(target, "button", "Déplacer").click();
+  flushSync();
+}
+
+/** Brouillon sale porté par la page : le bail reste tenu (autosave armé). */
+async function expectBailHeld(target: HTMLElement): Promise<void> {
+  await waitForCondition(
+    () => target.querySelector('[data-editing="true"]') !== null,
+    "brouillon sale",
+    400,
+    flushSync,
+  );
+  await waitForCondition(
+    () => autoSaveFirer !== null,
+    "bail tenu (autosave armé)",
+    400,
+    flushSync,
+  );
+}
+
 /** Ouvre le champ titre, saisit une valeur et attend l'acquisition du bail. */
 async function beginEditing(
   target: HTMLElement,
@@ -295,8 +369,8 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     routeState.id = EVENT_A;
     await eventsStore.loadCache();
 
-    // L'armement de l'autosave est capturé sans attendre 5 minutes : les autres
-    // setTimeout (toasts, ticks) restent réels.
+    // Harnais : capture l'armement de l'autosave sans attendre 5 minutes ; les
+    // autres setTimeout (toasts, ticks) restent réels.
     vi.spyOn(window, "setTimeout").mockImplementation(
       (fn: TimerHandler, ms?: number, ...args: unknown[]) => {
         if (ms === AUTOSAVE_DELAY_MS) {
@@ -1029,38 +1103,14 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
   });
 
   it("assignation de date : acquiert avant de muter, rien au refus", async () => {
-    const undated = {
-      id: "t20meal000000009",
-      date: "",
-      guests: 0,
-      recipes: [
-        {
-          recipeUuid: "r-plan",
-          plates: 0,
-          typeR: "plat",
-          hasOwnPlatesNb: false,
-        },
-      ],
-    };
     const pending = deferred<TestLock>();
     locksControl.acquireLock.mockReturnValueOnce(pending.promise);
-    await seedEvent(EVENT_A, "Fête du village", { meals: [MEAL, undated] });
+    await seedEvent(EVENT_A, "Fête du village", {
+      meals: [MEAL, UNDATED_MEAL],
+    });
     const target = await mountPage();
-    const assign = target.querySelector<HTMLButtonElement>(
-      'button[aria-label="Assigner une date"]',
-    );
-    if (!assign) throw new Error("Action d'assignation introuvable");
-    await waitForCondition(
-      () => assign.disabled === false,
-      "assignation actionnable",
-      400,
-      flushSync,
-    );
+    await assignDateToFirstDatedMeal(target);
     expect(target.querySelector('[data-recipe-uuid="r-plan"]')).not.toBeNull();
-    assign.click();
-    flushSync();
-    getByText(target, "button", "Déplacer").click();
-    flushSync();
 
     await waitForCondition(
       () => locksControl.acquireLock.mock.calls.length === 1,
@@ -1086,38 +1136,13 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
   });
 
   it("assignation de date : succès déplace la recette, brouillon sale et bail tenu, Enregistrer persiste", async () => {
-    const undated = {
-      id: "t20meal000000009",
-      date: "",
-      guests: 0,
-      recipes: [
-        {
-          recipeUuid: "r-plan",
-          plates: 0,
-          typeR: "plat",
-          hasOwnPlatesNb: false,
-        },
-      ],
-    };
     const pending = deferred<TestLock>();
     locksControl.acquireLock.mockReturnValueOnce(pending.promise);
-    await seedEvent(EVENT_A, "Fête du village", { meals: [MEAL, undated] });
+    await seedEvent(EVENT_A, "Fête du village", {
+      meals: [MEAL, UNDATED_MEAL],
+    });
     const target = await mountPage();
-    const assign = target.querySelector<HTMLButtonElement>(
-      'button[aria-label="Assigner une date"]',
-    );
-    if (!assign) throw new Error("Action d'assignation introuvable");
-    await waitForCondition(
-      () => assign.disabled === false,
-      "assignation actionnable",
-      400,
-      flushSync,
-    );
-
-    assign.click();
-    flushSync();
-    getByText(target, "button", "Déplacer").click();
-    flushSync();
+    await assignDateToFirstDatedMeal(target);
 
     // Fermeture immédiate de la modale pendant l'acquisition du bail ; la
     // recette n'est pas encore mutée.
@@ -1144,23 +1169,7 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     expect(target.querySelectorAll('[data-recipe-uuid="r-plan"]')).toHaveLength(
       1,
     );
-    expect(
-      target
-        .querySelector('[data-recipe-uuid="r-plan"]')
-        ?.closest('[id^="meal-card-"]'),
-    ).not.toBeNull();
-    await waitForCondition(
-      () => target.querySelector('[data-editing="true"]') !== null,
-      "brouillon sale",
-      400,
-      flushSync,
-    );
-    await waitForCondition(
-      () => autoSaveFirer !== null,
-      "bail tenu (autosave armé)",
-      400,
-      flushSync,
-    );
+    await expectBailHeld(target);
     expect(locksControl.releaseLock).not.toHaveBeenCalled();
 
     const updateSpy = vi.spyOn(eventsStore, "updateEvent");
@@ -1209,32 +1218,12 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
   });
 
   it("assignation de date : Annuler dans la modale ne prend aucun bail", async () => {
-    const undated = {
-      id: "t20meal000000009",
-      date: "",
-      guests: 0,
-      recipes: [
-        {
-          recipeUuid: "r-plan",
-          plates: 0,
-          typeR: "plat",
-          hasOwnPlatesNb: false,
-        },
-      ],
-    };
     locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
-    await seedEvent(EVENT_A, "Fête du village", { meals: [MEAL, undated] });
+    await seedEvent(EVENT_A, "Fête du village", {
+      meals: [MEAL, UNDATED_MEAL],
+    });
     const target = await mountPage();
-    const assign = target.querySelector<HTMLButtonElement>(
-      'button[aria-label="Assigner une date"]',
-    );
-    if (!assign) throw new Error("Action d'assignation introuvable");
-    await waitForCondition(
-      () => assign.disabled === false,
-      "assignation actionnable",
-      400,
-      flushSync,
-    );
+    const assign = await assignDateButton(target);
 
     assign.click();
     flushSync();
@@ -1252,35 +1241,22 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
   });
 
   it("réassignation : succès déplace vers un autre repas, Annuler rétablit", async () => {
-    const mealWithRecipe = {
-      id: "t20meal000000010",
-      date: "2026-12-19T12:00:00.000Z",
-      guests: 4,
-      recipes: [
-        {
-          recipeUuid: "r-dated",
-          plates: 4,
-          typeR: "plat",
-          hasOwnPlatesNb: false,
-        },
-      ],
-    };
     locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
     await seedEvent(EVENT_A, "Fête du village", {
-      meals: [mealWithRecipe, MEAL_B],
+      meals: [DATED_MEAL_WITH_RECIPE, MEAL_B],
     });
     const target = await mountPage();
-    openCard(target, mealWithRecipe.id);
+    openCard(target, DATED_MEAL_WITH_RECIPE.id);
     const reassign = mealCard(
       target,
-      mealWithRecipe.id,
+      DATED_MEAL_WITH_RECIPE.id,
     ).querySelector<HTMLButtonElement>('button[data-action="reassign-meal"]');
     if (!reassign) throw new Error("Action de réassignation introuvable");
 
     reassign.click();
     flushSync();
     expect(
-      target.querySelector('input[type="radio"][value="__undated__"]'),
+      target.querySelector(`input[type="radio"][value="${UNDATED_TARGET}"]`),
     ).not.toBeNull();
     getByText(target, "button", "Déplacer").click();
     flushSync();
@@ -1295,22 +1271,11 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
       flushSync,
     );
     expect(
-      mealCard(target, mealWithRecipe.id).querySelector(
+      mealCard(target, DATED_MEAL_WITH_RECIPE.id).querySelector(
         '[data-recipe-uuid="r-dated"]',
       ),
     ).toBeNull();
-    await waitForCondition(
-      () => target.querySelector('[data-editing="true"]') !== null,
-      "brouillon sale",
-      400,
-      flushSync,
-    );
-    await waitForCondition(
-      () => autoSaveFirer !== null,
-      "bail tenu (autosave armé)",
-      400,
-      flushSync,
-    );
+    await expectBailHeld(target);
 
     const cancel = cancelButton(navActions);
     if (!cancel) throw new Error("Bouton Annuler introuvable");
@@ -1321,7 +1286,7 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
 
     await waitForCondition(
       () =>
-        mealCard(target, mealWithRecipe.id).querySelector(
+        mealCard(target, DATED_MEAL_WITH_RECIPE.id).querySelector(
           '[data-recipe-uuid="r-dated"]',
         ) !== null,
       "brouillon rétabli",
@@ -1341,33 +1306,22 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
   });
 
   it("réassignation : « Mettre de côté » déplace la recette vers les recettes à planifier", async () => {
-    const mealWithRecipe = {
-      id: "t20meal000000010",
-      date: "2026-12-19T12:00:00.000Z",
-      guests: 4,
-      recipes: [
-        {
-          recipeUuid: "r-dated",
-          plates: 4,
-          typeR: "plat",
-          hasOwnPlatesNb: false,
-        },
-      ],
-    };
     locksControl.acquireLock.mockResolvedValue(mine(EVENT_A));
-    await seedEvent(EVENT_A, "Fête du village", { meals: [mealWithRecipe] });
+    await seedEvent(EVENT_A, "Fête du village", {
+      meals: [DATED_MEAL_WITH_RECIPE],
+    });
     const target = await mountPage();
-    openCard(target, mealWithRecipe.id);
+    openCard(target, DATED_MEAL_WITH_RECIPE.id);
     const reassign = mealCard(
       target,
-      mealWithRecipe.id,
+      DATED_MEAL_WITH_RECIPE.id,
     ).querySelector<HTMLButtonElement>('button[data-action="reassign-meal"]');
     if (!reassign) throw new Error("Action de réassignation introuvable");
 
     reassign.click();
     flushSync();
     const setAside = target.querySelector<HTMLInputElement>(
-      'input[type="radio"][value="__undated__"]',
+      `input[type="radio"][value="${UNDATED_TARGET}"]`,
     );
     if (!setAside) throw new Error("Option « mettre de côté » introuvable");
     setAside.click();
@@ -1378,28 +1332,20 @@ describe("EventEditPage — cycle de vie du verrou (T3)", () => {
     await waitForCondition(
       () => {
         const chip = target.querySelector('[data-recipe-uuid="r-dated"]');
-        return chip !== null && chip.closest('[id^="meal-card-"]') === null;
+        return (
+          chip !== null &&
+          chip.closest('[data-section="undated-meals"]') !== null
+        );
       },
       "recette mise de côté hors des repas datés",
       400,
       flushSync,
     );
     expect(
-      mealCard(target, mealWithRecipe.id).querySelector(
+      mealCard(target, DATED_MEAL_WITH_RECIPE.id).querySelector(
         '[data-recipe-uuid="r-dated"]',
       ),
     ).toBeNull();
-    await waitForCondition(
-      () => target.querySelector('[data-editing="true"]') !== null,
-      "brouillon sale",
-      400,
-      flushSync,
-    );
-    await waitForCondition(
-      () => autoSaveFirer !== null,
-      "bail tenu (autosave armé)",
-      400,
-      flushSync,
-    );
+    await expectBailHeld(target);
   });
 });

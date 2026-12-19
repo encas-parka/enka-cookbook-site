@@ -6,6 +6,7 @@
   import { CalendarPlus } from "@lucide/svelte";
   import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
   import type { EventMeal } from "$lib/types/events";
+  import { UNDATED_TARGET } from "./assign-target";
 
   interface Props {
     isOpen: boolean;
@@ -65,7 +66,7 @@
         {#if allowSetAside}
           <label
             class="bg-base-100/50 ring-warning/30 cursor-pointer rounded-lg px-3 py-2 ring-1 transition-colors {selectedMealId ===
-            '__undated__'
+            UNDATED_TARGET
               ? 'bg-warning/20 ring-warning ring-2'
               : 'hover:bg-base-200'}"
           >
@@ -75,7 +76,7 @@
                 name="meal-select"
                 class="radio radio-sm radio-warning"
                 bind:group={selectedMealId}
-                value="__undated__"
+                value={UNDATED_TARGET}
               />
               <div class="flex-1">
                 <div class="font-medium">Mettre de côté</div>

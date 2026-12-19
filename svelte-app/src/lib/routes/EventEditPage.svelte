@@ -53,6 +53,7 @@
   import ActionList from "$lib/components/ui/ActionList.svelte";
   import ActionRow from "$lib/components/ui/ActionRow.svelte";
   import AssignDateModal from "$lib/components/eventEdit/AssignDateModal.svelte";
+  import { UNDATED_TARGET } from "$lib/components/eventEdit/assign-target";
   import { recipeCreateHref } from "$lib/recipes/recipe-links";
   import { recipesStore } from "../stores/RecipesStore.svelte";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
@@ -760,7 +761,7 @@
 
       let newMeals = [...meals];
 
-      if (targetMealId === "__undated__") {
+      if (targetMealId === UNDATED_TARGET) {
         // Mettre de côté : rejoindre ou créer un meal undated
         let undatedIdx = newMeals.findIndex((m) => m.date === "");
 
@@ -1275,6 +1276,7 @@
             <!-- Recettes à planifier (meals sans date) -->
             {#if undatedMeals.length > 0}
               <fieldset
+                data-section="undated-meals"
                 class="fieldset rounded-box border-base-300 bg-base-100/50 mb-4 border p-4 shadow"
               >
                 <legend

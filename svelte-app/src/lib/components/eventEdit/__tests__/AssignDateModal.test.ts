@@ -30,6 +30,7 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import AssignDateModal from "../AssignDateModal.svelte";
+import { UNDATED_TARGET } from "../assign-target";
 import { mountSvelte, cleanupSvelte, getByText } from "$lib/test/mount-svelte";
 import type { EventMeal } from "$lib/types/events";
 
@@ -108,7 +109,7 @@ describe("AssignDateModal", () => {
     });
 
     const setAside = target.querySelector<HTMLInputElement>(
-      'input[type="radio"][value="__undated__"]',
+      `input[type="radio"][value="${UNDATED_TARGET}"]`,
     );
     if (!setAside) throw new Error("Option « mettre de côté » introuvable");
     setAside.click();
@@ -117,7 +118,7 @@ describe("AssignDateModal", () => {
     getByText(target, "button", "Déplacer").click();
     flushSync();
 
-    expect(onAssign).toHaveBeenCalledWith("__undated__");
+    expect(onAssign).toHaveBeenCalledWith(UNDATED_TARGET);
   });
 
   it("sans repas daté ni mise de côté : Déplacer désactivé", () => {

@@ -31,6 +31,7 @@
     Download,
     Settings2,
     Trash2,
+    CookingPot,
   } from "@lucide/svelte";
   import { nanoid } from "nanoid";
   import { flip } from "svelte/animate";
@@ -49,7 +50,10 @@
   import HelpAction from "../components/ui/HelpAction.svelte";
   import InfoCollapse from "../components/ui/InfoCollapse.svelte";
   import BadgeEventStatus from "../components/ui/BadgeEventStatus.svelte";
-  import AssignDateModal from "../components/eventEdit/AssignDateModal.svelte";
+  import ActionList from "$lib/components/ui/ActionList.svelte";
+  import ActionRow from "$lib/components/ui/ActionRow.svelte";
+  import AssignDateModal from "$lib/components/eventEdit/AssignDateModal.svelte";
+  import { recipeCreateHref } from "$lib/recipes/recipe-links";
   import { recipesStore } from "../stores/RecipesStore.svelte";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
   import { online } from "svelte/reactivity/window";
@@ -1210,6 +1214,19 @@
                 </button>
               {/if}
             </Fieldset>
+
+            {#if globalState.userId && eventId}
+              <div class="md:ms-auto md:max-w-3/5">
+                <ActionList>
+                  <ActionRow
+                    icon={CookingPot}
+                    title="Nouvelle recette"
+                    description="Créer une recette pour cet événement que tous les participants pourront modifier, puis assignez-la à un repas."
+                    href={recipeCreateHref(eventId)}
+                  />
+                </ActionList>
+              </div>
+            {/if}
           {/if}
 
           <div class="space-y-6">

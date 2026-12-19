@@ -275,8 +275,8 @@
           class="bg-base-300 relative col-span-3 hidden aspect-video overflow-hidden rounded-4xl shadow-2xl lg:block"
         >
           {#each features as feature, i}
-            {@const state = getSnapState(i)}
-            {@const scrollY = (continuousProgress - i) * 50}
+            {const state = $derived(getSnapState(i))}
+            {const scrollY = $derived((continuousProgress - i) * 50)}
             <div
               class="absolute inset-0 bg-cover bg-center transition-opacity duration-700 ease-out"
               style="opacity: {state.opacity}; z-index: {state.zIndex}; background-image: url('{feature.screenshot}'); background-position-y: calc({scrollY *
@@ -298,8 +298,8 @@
 
           <!-- Contenu texte (avec snap + plateau) -->
           {#each features as feature, i}
-            {@const state = getSnapState(i)}
-            {@const isActive = i === activeIndex}
+            {const state = $derived(getSnapState(i))}
+            {const isActive = $derived(i === activeIndex)}
             <div
               class="absolute inset-0"
               style="

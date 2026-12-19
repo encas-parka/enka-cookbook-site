@@ -961,11 +961,15 @@
           </thead>
           <tbody>
             {#each typeGroups as group (group.header.id)}
-              {@const confirmedAllocs = group.allocations.filter(
-                (a) => eventMaterielStore.resolveStatus(a) === "confirmed",
+              {const confirmedAllocs = $derived(
+                group.allocations.filter(
+                  (a) => eventMaterielStore.resolveStatus(a) === "confirmed",
+                ),
               )}
-              {@const toCheckAllocs = group.allocations.filter(
-                (a) => eventMaterielStore.resolveStatus(a) === "to_check",
+              {const toCheckAllocs = $derived(
+                group.allocations.filter(
+                  (a) => eventMaterielStore.resolveStatus(a) === "to_check",
+                ),
               )}
               <tr class="break-inside-avoid border-b border-gray-300">
                 <td class="border px-2 py-1 text-center">
@@ -1047,14 +1051,14 @@
 
 <!-- Formulaire d'allocation -->
 {#if allocatingForHeaderId}
-  {@const allocHeader = eventMaterielStore.items.find(
-    (i) => i.id === allocatingForHeaderId,
+  {const allocHeader = $derived(
+    eventMaterielStore.items.find((i) => i.id === allocatingForHeaderId),
   )}
-  {@const allocRemaining = eventMaterielStore.getRemainingQuantity(
-    allocatingForHeaderId,
+  {const allocRemaining = $derived(
+    eventMaterielStore.getRemainingQuantity(allocatingForHeaderId),
   )}
-  {@const allocSummary = eventMaterielStore.getAllocationSummary(
-    allocatingForHeaderId,
+  {const allocSummary = $derived(
+    eventMaterielStore.getAllocationSummary(allocatingForHeaderId),
   )}
   {#if allocHeader}
     <ModalContainer isOpen={true} maxWidth="sm" onClose={closeAllocationModal}>
@@ -1114,7 +1118,7 @@
 <!-- Modal de réservation (édition ou import) -->
 {#if CreateLoanModal}
   {#if editLoanId}
-    {@const loan = materielStore.getLoanById(editLoanId)}
+    {const loan = $derived(materielStore.getLoanById(editLoanId))}
     <CreateLoanModal
       isOpen={true}
       onClose={handleCloseLoanModal}

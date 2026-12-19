@@ -1286,8 +1286,8 @@
                 <div class="flex flex-wrap gap-2 p-2">
                   {#each undatedMeals as undatedMeal (undatedMeal.id)}
                     {#each undatedMeal.recipes as recipe (recipe.recipeUuid)}
-                      {@const recipeName = recipeDisplayNameByUuid(
-                        recipe.recipeUuid,
+                      {const recipeName = $derived(
+                        recipeDisplayNameByUuid(recipe.recipeUuid),
                       )}
                       <div
                         data-recipe-uuid={recipe.recipeUuid}

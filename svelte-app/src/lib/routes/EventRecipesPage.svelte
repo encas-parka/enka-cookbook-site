@@ -992,10 +992,11 @@
             <!-- Sommaire réactif des recettes avec filtrage -->
             <ul class="menu rounded-box bg-base-100 w-full drop-shadow-lg">
               {#each Array.from(mealsByDate.entries()) as [date, times] (date)}
-                {@const dateISO =
+                {const dateISO = $derived(
                   Array.from(
                     (times as Map<string, any[]>).values(),
-                  )[0]?.[0]?.date?.split("T")[0] ?? ""}
+                  )[0]?.[0]?.date?.split("T")[0] ?? "",
+                )}
                 <li>
                   <button
                     class="btn btn-sm justify-start {urlFilter.mealDate ===
@@ -1019,7 +1020,7 @@
 
                 <ul>
                   {#each Array.from((times as Map<string, any[]>).entries()) as [time, meals] (time)}
-                    {@const mealISO = meals[0].date}
+                    {const mealISO = $derived(meals[0].date)}
                     <li>
                       <button
                         class="btn btn-sm mb-1 h-auto justify-start pl-4 {urlFilter.mealDate ===
@@ -1051,8 +1052,10 @@
                     </li>
                     <ul>
                       {#each meals[0].recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {@const recipe = recipesDetails.find(
-                          (r) => r.id === mealRecipe.recipeUuid,
+                        {const recipe = $derived(
+                          recipesDetails.find(
+                            (r) => r.id === mealRecipe.recipeUuid,
+                          ),
                         )}
                         {#if recipe}
                           <li>
@@ -1122,8 +1125,10 @@
                   <ul>
                     {#each undatedMeals as undatedMeal (undatedMeal.id)}
                       {#each undatedMeal.recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {@const recipe = recipesDetails.find(
-                          (r) => r.id === mealRecipe.recipeUuid,
+                        {const recipe = $derived(
+                          recipesDetails.find(
+                            (r) => r.id === mealRecipe.recipeUuid,
+                          ),
                         )}
                         {#if recipe}
                           <li>
@@ -1191,9 +1196,10 @@
               {:else}
                 <div class="space-y-8 print:space-y-0">
                   {#each paginatedMeals as meal, mealIndex (meal.id || mealIndex)}
-                    {@const recipesMatchingSearch = meal.recipes.filter(
-                      (mr: any) =>
+                    {const recipesMatchingSearch = $derived(
+                      meal.recipes.filter((mr: any) =>
                         filteredRecipes.some((fr) => fr.id === mr.recipeUuid),
+                      ),
                     )}
                     {#if recipesMatchingSearch.length > 0}
                       <div
@@ -1224,8 +1230,10 @@
                       </div>
 
                       {#each recipesMatchingSearch as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {@const recipe = recipesDetails.find(
-                          (r) => r.id === mealRecipe.recipeUuid,
+                        {const recipe = $derived(
+                          recipesDetails.find(
+                            (r) => r.id === mealRecipe.recipeUuid,
+                          ),
                         )}
                         <div class="page-break-after mb-8">
                           {#if recipe}
@@ -1268,11 +1276,13 @@
               {:else}
                 <div class="space-y-10 print:space-y-0">
                   {#each paginatedMeals as meal, mealIndex (meal.id || mealIndex)}
-                    {@const mealRecipesToDisplay = urlFilter.recipeUuid
-                      ? meal.recipes.filter(
-                          (mr: any) => mr.recipeUuid === urlFilter.recipeUuid,
-                        )
-                      : meal.recipes}
+                    {const mealRecipesToDisplay = $derived(
+                      urlFilter.recipeUuid
+                        ? meal.recipes.filter(
+                            (mr: any) => mr.recipeUuid === urlFilter.recipeUuid,
+                          )
+                        : meal.recipes,
+                    )}
 
                     {#if mealRecipesToDisplay.length > 0}
                       <div
@@ -1303,8 +1313,10 @@
                       </div>
 
                       {#each mealRecipesToDisplay as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {@const recipe = recipesDetails.find(
-                          (r) => r.id === mealRecipe.recipeUuid,
+                        {const recipe = $derived(
+                          recipesDetails.find(
+                            (r) => r.id === mealRecipe.recipeUuid,
+                          ),
                         )}
                         <div class="page-break-after">
                           {#if recipe}
@@ -1404,10 +1416,11 @@
             <!-- Sommaire réactif des recettes avec filtrage -->
             <ul class="menu rounded-box bg-base-100 w-full drop-shadow-lg">
               {#each Array.from(mealsByDate.entries()) as [date, times] (date)}
-                {@const dateISO =
+                {const dateISO = $derived(
                   Array.from(
                     (times as Map<string, any[]>).values(),
-                  )[0]?.[0]?.date?.split("T")[0] ?? ""}
+                  )[0]?.[0]?.date?.split("T")[0] ?? "",
+                )}
                 <li>
                   <button
                     class="btn btn-sm justify-start {urlFilter.mealDate ===
@@ -1431,7 +1444,7 @@
 
                 <ul>
                   {#each Array.from((times as Map<string, any[]>).entries()) as [time, meals] (time)}
-                    {@const mealISO = meals[0].date}
+                    {const mealISO = $derived(meals[0].date)}
                     <li>
                       <button
                         class="btn btn-sm mb-1 h-auto justify-start pl-4 {urlFilter.mealDate ===
@@ -1463,8 +1476,10 @@
                     </li>
                     <ul>
                       {#each meals[0].recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {@const recipe = recipesDetails.find(
-                          (r) => r.id === mealRecipe.recipeUuid,
+                        {const recipe = $derived(
+                          recipesDetails.find(
+                            (r) => r.id === mealRecipe.recipeUuid,
+                          ),
                         )}
                         {#if recipe}
                           <li>
@@ -1531,8 +1546,10 @@
                   <ul>
                     {#each undatedMeals as undatedMeal (undatedMeal.id)}
                       {#each undatedMeal.recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {@const recipe = recipesDetails.find(
-                          (r) => r.id === mealRecipe.recipeUuid,
+                        {const recipe = $derived(
+                          recipesDetails.find(
+                            (r) => r.id === mealRecipe.recipeUuid,
+                          ),
                         )}
                         {#if recipe}
                           <li>
@@ -1704,9 +1721,10 @@
                 {:else}
                   <div class="space-y-8 print:space-y-0">
                     {#each paginatedMeals as meal, mealIndex (meal.id || mealIndex)}
-                      {@const recipesMatchingSearch = meal.recipes.filter(
-                        (mr: any) =>
+                      {const recipesMatchingSearch = $derived(
+                        meal.recipes.filter((mr: any) =>
                           filteredRecipes.some((fr) => fr.id === mr.recipeUuid),
+                        ),
                       )}
                       {#if recipesMatchingSearch.length > 0}
                         <!-- Date break / Mise de côté header -->
@@ -1739,8 +1757,10 @@
 
                         <!-- Recettes qui correspondent à la recherche -->
                         {#each recipesMatchingSearch as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
-                          {@const recipe = recipesDetails.find(
-                            (r) => r.id === mealRecipe.recipeUuid,
+                          {const recipe = $derived(
+                            recipesDetails.find(
+                              (r) => r.id === mealRecipe.recipeUuid,
+                            ),
                           )}
                           <div class="page-break-after mb-8">
                             {#if recipe}
@@ -1783,11 +1803,14 @@
                 {:else}
                   <div class="space-y-10 print:space-y-0">
                     {#each paginatedMeals as meal, mealIndex (meal.id || mealIndex)}
-                      {@const mealRecipesToDisplay = urlFilter.recipeUuid
-                        ? meal.recipes.filter(
-                            (mr: any) => mr.recipeUuid === urlFilter.recipeUuid,
-                          )
-                        : meal.recipes}
+                      {const mealRecipesToDisplay = $derived(
+                        urlFilter.recipeUuid
+                          ? meal.recipes.filter(
+                              (mr: any) =>
+                                mr.recipeUuid === urlFilter.recipeUuid,
+                            )
+                          : meal.recipes,
+                      )}
 
                       {#if mealRecipesToDisplay.length > 0}
                         <!-- Date break / Mise de côté header -->
@@ -1820,8 +1843,10 @@
 
                         <!-- Recettes -->
                         {#each mealRecipesToDisplay as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
-                          {@const recipe = recipesDetails.find(
-                            (r) => r.id === mealRecipe.recipeUuid,
+                          {const recipe = $derived(
+                            recipesDetails.find(
+                              (r) => r.id === mealRecipe.recipeUuid,
+                            ),
                           )}
                           <div class="page-break-after">
                             {#if recipe}

@@ -101,7 +101,7 @@
           <div class="mx-auto">
             <div class="grid grid-cols-1 gap-16">
               {#each globalState.userTeams as teamId (teamId)}
-                {@const team = teamsStore.getTeamById(teamId)}
+                {const team = $derived(teamsStore.getTeamById(teamId))}
                 {#if team}
                   <TeamDashboardCard
                     {team}

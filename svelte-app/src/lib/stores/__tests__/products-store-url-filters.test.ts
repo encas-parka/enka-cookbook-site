@@ -51,6 +51,7 @@ import { currentFakePb } from "./harness/stub-pb";
 import { clearDexie, seedProductNeeds } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
+import { useFixtureClock } from "./harness/fixture-clock";
 import {
   makeEvent,
   makeNeedRow,
@@ -115,6 +116,10 @@ async function initFresh(
   await productsStore.initialize(TEST_EVENT_ID);
   await waitForTick(5);
 }
+
+beforeEach(() => {
+  useFixtureClock();
+});
 
 beforeEach(async () => {
   await initFresh();

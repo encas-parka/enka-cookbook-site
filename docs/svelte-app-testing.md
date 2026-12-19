@@ -122,6 +122,32 @@ toujours requis : la suite ne type pas les `.svelte`.
   méthode de contrat, la passer à la fabrique ou la réassigner sélectivement :
   `Object.assign` l'écraserait.
 
+## Horloge murale et fixtures datées
+
+Un test dont le contrat confronte une date de fixture à « maintenant » (plage
+par défaut `DateRangeStore`, manquants d'une plage passée, prêt actif vs à
+venir, disponibilité sur période, retour du jour) n'est déterministe que si
+l'horloge est fixée. **Cause mesurée** : des fixtures calées sur une date fixe
+qui devient la date d'exécution (ou sa voisine sous un décalage de fuseau) —
+`DateRangeStore` pose alors une borne horodatée, les manquants disparaissent
+et un prêt « futur » devient actif ; le rouge apparaît un jour donné puis
+disparaît ou se déplace.
+
+- **Règle** : figer le temps ou choisir des dates de fixture hors de la fenêtre
+  du jour. Helper partagé :
+  `src/lib/stores/__tests__/harness/fixture-clock.ts` (`useFixtureClock` dans
+  `beforeEach`, `vi.useRealTimers()` dans `afterEach`). Il n'appelle que
+  `vi.useFakeTimers({ toFake: ["Date"] })` + `vi.setSystemTime(FIXTURE_NOW)` :
+  timers réels, `requestAnimationFrame` et IndexedDB continuent de fonctionner
+  (les attentes par condition ne gèlent pas). Son instant par défaut est
+  postérieur aux mutations des fixtures (`T0`/`T1`) et aux prêts déjà commencés,
+  avec plusieurs jours de marge avant les dates de service/emprunt : un prêt
+  daté `2026-12-19` reste « à venir » dans tous les fuseaux.
+- **Vérification** : rejouer les fichiers concernés sous trois fuseaux qui
+  décalent la date locale — `TZ=UTC`, `TZ=Pacific/Kiritimati` (locale +1) et
+  `TZ=Pacific/Pago_Pago` (locale −1). Un test encore accroché à l'horloge
+  murale rougit sous l'un d'eux.
+
 ## Tests d'architecture et de conformité
 
 - **Périmètre temps réel** — `db-sync/__tests__/architecture.test.ts`

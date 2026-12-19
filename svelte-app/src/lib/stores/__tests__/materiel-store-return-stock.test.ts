@@ -40,11 +40,12 @@ vi.mock("pocketbase", async () => {
   return { default: FakePocketBase };
 });
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb, type FakePocketBase } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
+import { useFixtureClock } from "./harness/fixture-clock";
 import {
   makeLoanRecord,
   makeMaterielRecord,
@@ -129,6 +130,14 @@ async function seedAndInitialize(
   // Amorçage : laisse le miroir du seed se propager avant l'action testée.
   await waitForTick(5);
 }
+
+beforeEach(() => {
+  useFixtureClock();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("MaterielStore — retour qui met le stock à la vérité", () => {
   beforeEach(async () => {

@@ -70,6 +70,7 @@ import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import { useFixtureClock } from "$lib/stores/__tests__/harness/fixture-clock";
 import {
   makeEventMaterielRecord,
   makeLoanRecord,
@@ -113,6 +114,14 @@ vi.setConfig({ testTimeout: 12_000 });
 
 const MATERIEL_NAME = "Gastro 1/1 (10cm)";
 const USER_ID = "testuser12345678";
+
+beforeEach(() => {
+  useFixtureClock();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function resetState() {
   await resetTestState({ stores: [materielStore, eventMaterielStore] });

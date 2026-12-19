@@ -42,11 +42,12 @@ vi.mock("pocketbase", async () => {
   return { default: FakePocketBase };
 });
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb } from "./harness/stub-pb";
 import type { FakePocketBase } from "./harness/stub-pb";
 import { clearDexie, seedProductNeeds } from "./harness/seed-dexie";
 import { waitForCondition } from "./harness/wait-for-condition";
+import { useFixtureClock } from "./harness/fixture-clock";
 import {
   makeEvent,
   makeNeedRow,
@@ -91,12 +92,17 @@ function rejectProductFetches(fakePb: FakePocketBase): { restore(): void } {
 
 describe("ProductsStore — verdict d'initialisation (ADR 0009 — init d'une page event)", () => {
   beforeEach(async () => {
+    useFixtureClock();
     currentFakePb().reset();
     await productsStore.softReset();
     await clearDexie();
     vi.mocked(eventsStore.getEventById).mockImplementation((id: string) =>
       id === TEST_EVENT_ID ? makeEvent({ date: [TEST_DATE] }) : null,
     );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("ready : le fetch réussi marque le périmètre", async () => {

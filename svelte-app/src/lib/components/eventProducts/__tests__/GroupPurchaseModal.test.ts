@@ -66,6 +66,7 @@ import { seedProductNeeds } from "$lib/stores/__tests__/harness/seed-dexie";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import { useFixtureClock } from "$lib/stores/__tests__/harness/fixture-clock";
 import {
   makeEvent,
   makeNeedRow,
@@ -169,6 +170,14 @@ function hasProductBadge(target: HTMLElement, name: string): boolean {
     l.textContent?.includes(name),
   );
 }
+
+beforeEach(() => {
+  useFixtureClock();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("GroupPurchaseModal — présentation du lot", () => {
   beforeEach(resetState);

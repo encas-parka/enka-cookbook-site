@@ -78,10 +78,14 @@
   {#if filterRow}
     {@render filterRow()}
   {:else if activeFilters && onRemoveFilter && onResetFilters}
-    <ActiveFilterChips
-      active={activeFilters}
-      onRemove={onRemoveFilter}
-      onReset={onResetFilters}
-    />
+    <!-- Sous lg, l'indicateur flottant mobile porte l'état ; la rangée reste au
+desktop. -->
+    <div class="max-lg:hidden">
+      <ActiveFilterChips
+        active={activeFilters}
+        onRemove={onRemoveFilter}
+        onReset={onResetFilters}
+      />
+    </div>
   {/if}
 </div>

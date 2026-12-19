@@ -220,6 +220,41 @@ describe("MaterielPage — facettes d'inventaire", () => {
     expect(stateCheckbox(target, "depleted").checked).toBe(false);
   });
 
+  it("le chip flottant décrit les filtres actifs et les réinitialise", async () => {
+    const target = await seedAndMount();
+    const indicator = () =>
+      target.querySelector<HTMLElement>(
+        '[data-role="active-filters-indicator"]',
+      );
+
+    const typeCheckbox = target.querySelector<HTMLInputElement>(
+      'fieldset[data-section="type"] input[data-value="electronic"]',
+    );
+    if (!typeCheckbox)
+      throw new Error("Checkbox du type « electronic » introuvable");
+    typeCheckbox.click();
+    flushSync();
+    stateCheckbox(target, "repair").click();
+    flushSync();
+
+    expect(cardNames(target)).toEqual(["Mixeur"]);
+    expect(indicator()?.textContent).toContain("Électronique");
+    expect(indicator()?.textContent).toContain("En réparation");
+
+    indicator()!
+      .querySelector<HTMLButtonElement>(
+        'button[aria-label="Effacer tous les filtres"]',
+      )!
+      .click();
+    await waitForTick(2);
+    flushSync();
+
+    expect(indicator()).toBeNull();
+    expect(typeCheckbox.checked).toBe(false);
+    expect(stateCheckbox(target, "repair").checked).toBe(false);
+    expect(cardNames(target)).toEqual(["Gastro", "Mixeur", "Table"]);
+  });
+
   it("la rangée d'ajout ouvre la modale catalogue de l'équipe active", async () => {
     const target = await seedAndMount();
 

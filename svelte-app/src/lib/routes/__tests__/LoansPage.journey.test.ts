@@ -265,6 +265,39 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
     expect(target.textContent).not.toContain("Benoit");
   });
 
+  it("le chip flottant décrit les filtres actifs et les réinitialise", async () => {
+    const active = upcomingLoan({ responsibleName: "Alice" });
+    const target = await seedAndMount([active]);
+    await waitForCondition(
+      () => target.textContent?.includes("Alice") === true,
+      "carte rendue",
+      800,
+      flushSync,
+    );
+    const indicator = () =>
+      target.querySelector<HTMLElement>(
+        '[data-role="active-filters-indicator"]',
+      );
+
+    await toggleCheckbox(target, "Mes réservations");
+    await toggleCheckbox(target, "Avec pertes/casses");
+
+    expect(indicator()?.textContent).toContain("Mes réservations");
+    expect(indicator()?.textContent).toContain("Avec pertes/casses");
+
+    indicator()!
+      .querySelector<HTMLButtonElement>(
+        'button[aria-label="Effacer tous les filtres"]',
+      )!
+      .click();
+    await settle();
+
+    expect(indicator()).toBeNull();
+    expect(checkboxFor(target, "Mes réservations").checked).toBe(false);
+    expect(checkboxFor(target, "Avec pertes/casses").checked).toBe(false);
+    expect(target.textContent).toContain("Alice");
+  });
+
   it("l'annulation passe par une confirmation puis persiste canceled", async () => {
     const loan = upcomingLoan({ responsibleName: "Alice" });
     const target = await seedAndMount([loan]);

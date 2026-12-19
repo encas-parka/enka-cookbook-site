@@ -15,6 +15,7 @@
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
+  import ActiveFiltersIndicator from "$lib/components/ui/ActiveFiltersIndicator.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import HelpAction from "$lib/components/ui/HelpAction.svelte";
   import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
@@ -32,6 +33,7 @@
     type LoanFilters as LoanFiltersState,
   } from "$lib/utils/loan-list.utils";
   import { getLoanEditPolicy, getLoanPhase } from "$lib/utils/loan-lifecycle";
+  import { getLoanPhaseLabel } from "$lib/utils/materiel.utils";
 
   let activeTeamId = $state<string | null>(null);
   let isRedirecting = $state(false);
@@ -158,6 +160,14 @@
     teamLoans.length > 0 && visibleLoans.length === 0,
   );
 
+  // Libellés des filtres actifs, dans l'ordre du panneau : phases, responsable,
+  // retours.
+  const activeFilterLabels = $derived([
+    ...filters.phases.map((phase) => getLoanPhaseLabel(phase)),
+    ...(filters.mineOnly ? ["Mes réservations"] : []),
+    ...(filters.withIssuesOnly ? ["Avec pertes/casses"] : []),
+  ]);
+
   const pendingAcceptLoan = $derived(
     pendingAcceptId ? materielStore.getLoanById(pendingAcceptId) : undefined,
   );
@@ -218,6 +228,8 @@
 {#if activeTeamId}
   <MaterielTabs teamId={activeTeamId} />
 {/if}
+
+<ActiveFiltersIndicator filters={activeFilterLabels} onReset={resetFilters} />
 
 <div class="overflow-x-clip" transition:fade>
   <div class="flex">

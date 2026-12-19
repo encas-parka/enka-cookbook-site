@@ -600,13 +600,17 @@ avec la recherche du contenu (Produits, Matériel, Recettes, Documents) ; sur
 Produits, l'ancien input inline mobile a disparu au profit de ce mode, une
 seule source.
 
-**Chip de filtres actifs** (page Produits). Sous `lg`, le chip flottant
-s'ancre en bas à gauche, juste au-dessus du déclencheur Filtres qu'il commente
-(`bottom: calc(var(--dock-h) + 0.5rem)`) ; la ligne de recherche flottante
-ayant disparu, il n'a plus de voisin et se pose près de la barre. Au-dessus du
-seuil, son placement d'origine (`right-[15%] md:right-24`) est inchangé. Son
-reset efface d'abord la recherche active, sinon les filtres. Pas de badge de
-comptage sur le déclencheur : le chip est l'indicateur.
+**Chip de filtres actifs** (`ActiveFiltersIndicator`, générique). Sous `lg`
+uniquement (`lg:hidden`), le chip flottant s'ancre en bas à gauche, juste
+au-dessus du déclencheur Filtres qu'il commente (`bottom: calc(var(--dock-h) +
+0.5rem)`) ; il liste les libellés des filtres actifs (deux premiers puis
+« ... ») et porte le reset. À partir de `lg`, le panneau latéral visible (ou la
+rangée de chips du contenu) tient lieu d'indicateur : une page qui garde une
+rangée de chips la masque sous `lg` (`max-lg:hidden`) pour ne pas doubler le
+chip. Sur Produits, une recherche active remplace les filtres dans le chip et
+son reset efface d'abord la recherche, sinon les filtres ; les autres pages
+masquent leurs chips pendant la recherche et leur reset vide les filtres. Pas
+de badge de comptage sur le déclencheur : le chip est l'indicateur.
 
 **Bascule de vue** (page Produits). L'état `viewMode` (`"card"` | `"compact"`)
 vit dans la page et le composant de liste le reçoit en liaison ; la barre et le
@@ -1070,7 +1074,8 @@ Une liste qui propose recherche, tri et actions contextuelles les réunit dans
 une rangée nue, sans carte ni header dédié (`ListActionBar`, marge `my-4`).
 Ordre : recherche, tri, puis slot contextuel à droite ; une dernière ligne porte
 les filtres actifs supprimables (`ActiveFilterChips`, avec « Tout effacer »
-à partir de deux filtres). Le compteur de résultats reste **hors** de la barre ;
+à partir de deux filtres). Un libellé long est tronqué dans la chip
+(`truncate`, libellé complet en `title`). Le compteur de résultats reste **hors** de la barre ;
 les facettes et le `leftPanel` ne changent pas de place. Décision produit
 post-prototype : dès 2 caractères de recherche, la ligne de chips est masquée
 sans modifier les filtres ; elle réapparaît avec le même état sous le seuil.
@@ -1081,6 +1086,12 @@ barre) : toutes les options y restent visibles et activables en `ToggleBadge`
 (`badge-secondary` quand coché, en pointillés sinon) — grisées pendant
 la recherche plutôt que masquées, « Tout effacer » à partir de deux options
 cochées (`DocumentListPage` pour les tags de documents).
+
+Une page sans `ListActionBar` peut rendre les mêmes chips dans son en-tête :
+`EventRecipesPage` les dérive de l'URL (`meal`, `recipe`, `ingredient`) ; le
+retrait d'une chip n'efface que sa facette et la chip d'une recette porte son
+nom d'affichage. Cette rangée est masquée sous `lg` (`max-lg:hidden`), où le
+chip flottant prend le relais.
 
 Le tri a deux rendus selon `globalState.isMobile` (768 px) et aucune classe
 `sm:` interne : popover custom avec coche sur l'option active en desktop,

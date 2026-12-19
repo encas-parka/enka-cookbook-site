@@ -9,6 +9,7 @@
   import DocCard from "$lib/components/documents/DocCard.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
+  import ActiveFiltersIndicator from "$lib/components/ui/ActiveFiltersIndicator.svelte";
   import FilterToggles from "$lib/components/ui/FilterToggles.svelte";
   import type {
     SortDirection,
@@ -134,6 +135,9 @@
 
   // Désactiver les filtres si recherche active
   const filtersDisabled = $derived(searchQuery.length >= 2);
+  // Filtres actifs : les tags cochés, masqués pendant une recherche (la
+  // recherche documentaire ignore les tags).
+  const activeFilterLabels = $derived(filtersDisabled ? [] : filters.tags);
 
   function toggleTag(tag: string) {
     if (filters.tags.includes(tag)) {
@@ -252,6 +256,8 @@
     disabled={filtersDisabled}
   />
 {/snippet}
+
+<ActiveFiltersIndicator filters={activeFilterLabels} onReset={resetFilters} />
 
 <!-- Contenu principal -->
 <div class="p-4" transition:fade>

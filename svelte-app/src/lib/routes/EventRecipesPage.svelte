@@ -65,6 +65,10 @@
   import type { ExportEntry } from "$lib/components/ui/export-entry";
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import AutocompleteInput from "$lib/components/ui/AutocompleteInput.svelte";
+  import ActiveFilterChips, {
+    type ActiveFilter,
+  } from "$lib/components/ui/ActiveFilterChips.svelte";
+  import ActiveFiltersIndicator from "$lib/components/ui/ActiveFiltersIndicator.svelte";
   import { formatDateShort } from "$lib/utils/products-display";
   import EventCalendar from "$lib/components/EventCalendar.svelte";
   import {
@@ -74,7 +78,6 @@
     Utensils,
     Eye,
     X,
-    Funnel,
     Printer,
     FileText,
     CalendarMinus,
@@ -218,6 +221,64 @@
   const hasActiveFilter = $derived(
     !!urlFilter.recipeUuid || !!urlFilter.mealDate || !!urlFilter.ingredient,
   );
+
+  // Filtres actifs de la page : une chip par critère porté par l'URL, retirable
+  // par son identifiant `<facet>:<valeur>`. Le retrait d'une chip ne touche que
+  // sa facette.
+  const activeFilters = $derived.by<ActiveFilter[]>(() => {
+    const chips: ActiveFilter[] = [];
+    if (urlFilter.mealDate === "undated") {
+      chips.push({
+        id: "meal:undated",
+        facet: "meal",
+        value: "undated",
+        label: "📌 Mise de côté",
+      });
+    } else if (urlFilter.mealDate) {
+      chips.push({
+        id: `meal:${urlFilter.mealDate}`,
+        facet: "meal",
+        value: urlFilter.mealDate,
+        label: urlFilter.mealDate.includes("T")
+          ? formatDateWdDayMonth(urlFilter.mealDate)
+          : urlFilter.mealDate,
+      });
+    }
+    if (urlFilter.recipeUuid) {
+      const recipe = recipesDetails.find((r) => r.id === urlFilter.recipeUuid);
+      chips.push({
+        id: `recipe:${urlFilter.recipeUuid}`,
+        facet: "recipe",
+        value: urlFilter.recipeUuid,
+        label: recipe ? recipeDisplayName(recipe) : "recette",
+      });
+    }
+    if (urlFilter.ingredient) {
+      chips.push({
+        id: `ingredient:${urlFilter.ingredient}`,
+        facet: "ingredient",
+        value: urlFilter.ingredient,
+        label: urlFilter.ingredient,
+      });
+    }
+    return chips;
+  });
+
+  function removeFilter(id: string) {
+    const separator = id.indexOf(":");
+    switch (id.slice(0, separator)) {
+      case "meal":
+        searchParams.delete("meal");
+        break;
+      case "recipe":
+        searchParams.delete("recipe");
+        break;
+      case "ingredient":
+        searchParams.delete("ingredient");
+        ingredientSearch = "";
+        break;
+    }
+  }
 
   // Ingrédients disponibles pour l'autocomplétion (exclut celui déjà sélectionné)
   const availableIngredientsForAutocomplete = $derived(
@@ -877,38 +938,13 @@
       </div>
     {/if}
 
-    {#if hasActiveFilter}
-      <div class="flex flex-wrap items-center justify-center gap-2">
-        <div class="badge badge-xl badge-primary">
-          <Funnel class="mr-1 h-4 w-4" />
-          filtre :
-          {#if urlFilter.mealDate === "undated"}
-            <span class="mr-1">📌 Mise de côté</span>
-          {/if}
-          {#if urlFilter.mealDate && urlFilter.mealDate !== "undated"}
-            <span class="mr-1"
-              >{urlFilter.mealDate.includes("T")
-                ? formatDateWdDayMonth(urlFilter.mealDate)
-                : urlFilter.mealDate}</span
-            >
-          {/if}
-          {#if urlFilter.recipeUuid}
-            <span class="mr-1"> recette</span>
-          {/if}
-          {#if urlFilter.ingredient}
-            <span>{urlFilter.ingredient}</span>
-          {/if}
-        </div>
-        <button
-          class="btn btn-dash btn-sm"
-          onclick={clearAllFilters}
-          aria-label="Afficher toutes les recettes"
-        >
-          <Eye class="h-4 w-4" />
-          Afficher toutes les recettes
-        </button>
-      </div>
-    {/if}
+    <div class="max-lg:hidden">
+      <ActiveFilterChips
+        active={activeFilters}
+        onRemove={removeFilter}
+        onReset={clearAllFilters}
+      />
+    </div>
 
     {#if eventId}
       <EventDocumentsBloc
@@ -920,6 +956,11 @@
     {/if}
   </div>
 {/snippet}
+
+<ActiveFiltersIndicator
+  filters={activeFilters.map((filter) => filter.label)}
+  onReset={clearAllFilters}
+/>
 
 <div class="overflow-x-clip" in:fade>
   {#if !loading && eventName}

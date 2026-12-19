@@ -54,6 +54,7 @@
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
+  import ActiveFiltersIndicator from "$lib/components/ui/ActiveFiltersIndicator.svelte";
   import ActionList from "$lib/components/ui/ActionList.svelte";
   import ActionRow from "$lib/components/ui/ActionRow.svelte";
   import type { ActiveFilter } from "$lib/components/ui/ActiveFilterChips.svelte";
@@ -692,6 +693,11 @@
 {/snippet}
 
 {#snippet emptyAction(_compact: boolean)}{/snippet}
+
+<ActiveFiltersIndicator
+  filters={visibleFilters.map((filter) => filter.label)}
+  onReset={resetFilters}
+/>
 
 <div class="overflow-x-clip print:hidden">
   <div class="flex">

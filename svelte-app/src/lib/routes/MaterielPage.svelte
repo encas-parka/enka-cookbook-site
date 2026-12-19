@@ -7,6 +7,7 @@
   import MaterielModal from "$lib/components/teamMatos/MaterielModal.svelte";
   import QuickAddCatalogModal from "$lib/components/teamMatos/QuickAddCatalogModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
+  import ActiveFiltersIndicator from "$lib/components/ui/ActiveFiltersIndicator.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import ActionList from "$lib/components/ui/ActionList.svelte";
   import ActionRow from "$lib/components/ui/ActionRow.svelte";
@@ -19,6 +20,10 @@
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { groupByTypeOrder } from "$lib/utils/materiel-list.utils";
+  import {
+    getMaterielDisplayStateShortLabel,
+    getMaterielTypeLabel,
+  } from "$lib/utils/materiel.utils";
   import type { MaterielDisplayState } from "$lib/types/materiel.types";
   import { Funnel, Package, Plus } from "@lucide/svelte";
   import { fade } from "svelte/transition";
@@ -109,6 +114,15 @@
       filters.locations.length > 0 ||
       filters.statuses.length > 0,
   );
+
+  // Libellés des filtres actifs, dans l'ordre du panneau : types, lieux, états.
+  const activeFilterLabels = $derived([
+    ...filters.types.map((type) => getMaterielTypeLabel(type)),
+    ...filters.locations,
+    ...filters.statuses.map((status) =>
+      getMaterielDisplayStateShortLabel(status),
+    ),
+  ]);
 
   const filteredMateriels = $derived.by(() => {
     const materiels = teamMateriels;
@@ -219,6 +233,8 @@
 {#if activeTeamId}
   <MaterielTabs teamId={activeTeamId} />
 {/if}
+
+<ActiveFiltersIndicator filters={activeFilterLabels} onReset={resetFilters} />
 
 <div class="overflow-x-clip">
   <div class="flex">

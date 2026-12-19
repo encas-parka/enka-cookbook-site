@@ -40,7 +40,9 @@
         data-facet={filter.facet}
         data-value={filter.value}
       >
-        {filter.label}
+        <span class="max-w-56 truncate" title={filter.label}
+          >{filter.label}</span
+        >
         <X class="size-3" />
       </button>
     {/each}

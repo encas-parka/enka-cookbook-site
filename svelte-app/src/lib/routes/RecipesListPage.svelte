@@ -7,6 +7,7 @@
   import ActiveFiltersDisplay from "$lib/components/recipes/ActiveFiltersDisplay.svelte";
   import RecipeCard from "$lib/components/recipes/RecipeCard.svelte";
   import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
+  import ActiveFiltersIndicator from "$lib/components/ui/ActiveFiltersIndicator.svelte";
   import type { ActiveFilter } from "$lib/components/ui/ActiveFilterChips.svelte";
   import type {
     SortDirection,
@@ -568,6 +569,11 @@
     </div>
   {/if}
 {/snippet}
+
+<ActiveFiltersIndicator
+  filters={visibleFilters.map((filter) => filter.label)}
+  onReset={resetFilters}
+/>
 
 <!-- Filtres - Sidebar Desktop / Drawer Mobile -->
 <div class="flex">

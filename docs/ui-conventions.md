@@ -287,6 +287,11 @@ Un composant, posé au-dessus du titre de la page :
   `remoteUpdated` consommé avant l'appel réseau ; le `ReleaseOutcome` est rendu à
   l'appelant. Un release lent ou en échec ne laisse jamais la page en état
   « tenue » et ne déclenche aucune reprise.
+- **Cible d'un geste discret.** La cible d'un geste discret (ex. assignation de
+  date d'une recette) est capturée avant l'`await` de l'acquisition du bail :
+  la fermeture de la modale vide l'état d'ouverture immédiatement et l'écriture
+  en vol garde sa cible. La fermeture d'une modale appartient à `onClose` : une
+  autre modale ouverte pendant l'acquisition n'est pas refermée par le handler.
 
 - **Écriture hors formulaire sur une entité verrouillable** (ex. putaside d'une
   recette vers un event) : lire le verrou d'édition

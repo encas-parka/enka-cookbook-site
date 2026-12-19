@@ -831,15 +831,17 @@
     </PageHeader>
 
     {#if globalState.userId && eventId}
-      <ActionList variant="primary">
-        <ActionRow
-          icon={CookingPot}
-          title="Nouvelle recette"
-          description="Ajoutez une recette à cet événement, puis assignez-la à un repas."
-          href={recipeCreateHref(eventId)}
-          variant="primary"
-        />
-      </ActionList>
+      <div class="md:ms-auto md:max-w-3/5">
+        <ActionList variant="primary">
+          <ActionRow
+            icon={CookingPot}
+            title="Nouvelle recette"
+            description="Créer une recette pour cet événement que tous les participants pourront modifier, puis assignez-la à un repas."
+            href={recipeCreateHref(eventId)}
+            variant="primary"
+          />
+        </ActionList>
+      </div>
     {/if}
 
     {#if hasActiveFilter}

@@ -745,14 +745,6 @@
           </div>
         {/if}
 
-        <!-- Bloc Documents attachés -->
-        <EventDocumentsBloc
-          {eventId}
-          tag="materiel"
-          tagLabel="Matériel"
-          canEdit={!!canEdit}
-        />
-
         <InfoCollapse
           summary="Lister le matériel requis pour l'événement et suivre ce qui est trouvé, emprunté ou confirmé. Chaque ligne requise peut recevoir plusieurs apports."
           class="my-8"
@@ -824,6 +816,14 @@
             <li>Tous les participants invités peuvent modifier le matériel.</li>
           </ul>
         </InfoCollapse>
+
+        <!-- Bloc Documents attachés -->
+        <EventDocumentsBloc
+          {eventId}
+          tag="materiel"
+          tagLabel="Matériel"
+          canEdit={!!canEdit}
+        />
 
         <!-- Barre d'actions : recherche, tri, filtres actifs -->
         <ListActionBar

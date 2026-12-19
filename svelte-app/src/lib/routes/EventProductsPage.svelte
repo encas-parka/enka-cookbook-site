@@ -506,68 +506,6 @@
           {/snippet}
         </PageHeader>
 
-        <!-- Synthèse interactive : carte N1, SummaryBar en N2. -->
-        <div
-          class="rounded-box border-line bg-base-100 border p-4 shadow-sm print:hidden"
-        >
-          <div class="space-y-4">
-            {#if hasUndatedRecipes}
-              <div class="alert alert-soft alert-warning max-sm:alert-vertical">
-                <CircleAlert class="size-5 shrink-0" />
-                <div>
-                  <span class="font-bold">Recettes non planifiées</span>
-                  <p class="text-sm">
-                    Cet événement contient des recettes « mise de côté » sans
-                    date attribuée. Leurs ingrédients ne sont pas comptabilisés
-                    dans les besoins affichés ci-dessous.
-                  </p>
-                </div>
-              </div>
-            {/if}
-
-            {#if eventIsPassed}
-              <div
-                class="alert alert-soft alert-warning max-sm:alert-vertical"
-                id="info-past-event"
-              >
-                <CircleAlert class="size-5 shrink-0" />
-                Toutes les dates de cet événement sont passées. Il n'est plus possible
-                de modifier les produits.
-              </div>
-            {/if}
-
-            <!-- Barre résumé produits/dépenses (segment produits masqué si event passé) -->
-            <div
-              class="flex w-full flex-wrap justify-center gap-10 md:justify-end"
-            >
-              <SummaryBar
-                completed={productsStore.completionStats.completed}
-                missing={productsStore.completionStats.missing}
-                total={productsStore.completionStats.total}
-                totalGlobal={productsStore.financialStats.totalGlobal}
-                canEdit={!!canEdit}
-                showProducts={!eventIsPassed}
-                onAddProduct={handleOpenAddProductModal}
-                onOpenPurchases={() => (GlobalPurchasesModalisOpen = true)}
-              />
-            </div>
-
-            <!-- Achats groupés -->
-            <GroupedInvoicesBar
-              canEdit={!!canEdit}
-              onInvoiceClick={(id) => (openInvoiceId = id)}
-            />
-          </div>
-        </div>
-
-        <!-- Bloc Documents attachés -->
-        <EventDocumentsBloc
-          eventId={eventId ?? ""}
-          tag="produit"
-          tagLabel="Produits"
-          canEdit={!!canEdit}
-        />
-
         <InfoCollapse
           variant="page"
           summary="Gérer les produits nécessaires à l'événement, les achats et les dépenses. La liste se met à jour dès que les menus changent."
@@ -633,6 +571,68 @@
             </li>
           </ul>
         </InfoCollapse>
+
+        <!-- Synthèse interactive : carte N1, SummaryBar en N2. -->
+        <div
+          class="rounded-box border-line bg-base-100 border p-4 shadow-sm print:hidden"
+        >
+          <div class="space-y-4">
+            {#if hasUndatedRecipes}
+              <div class="alert alert-soft alert-warning max-sm:alert-vertical">
+                <CircleAlert class="size-5 shrink-0" />
+                <div>
+                  <span class="font-bold">Recettes non planifiées</span>
+                  <p class="text-sm">
+                    Cet événement contient des recettes « mise de côté » sans
+                    date attribuée. Leurs ingrédients ne sont pas comptabilisés
+                    dans les besoins affichés ci-dessous.
+                  </p>
+                </div>
+              </div>
+            {/if}
+
+            {#if eventIsPassed}
+              <div
+                class="alert alert-soft alert-warning max-sm:alert-vertical"
+                id="info-past-event"
+              >
+                <CircleAlert class="size-5 shrink-0" />
+                Toutes les dates de cet événement sont passées. Il n'est plus possible
+                de modifier les produits.
+              </div>
+            {/if}
+
+            <!-- Barre résumé produits/dépenses (segment produits masqué si event passé) -->
+            <div
+              class="flex w-full flex-wrap justify-center gap-10 md:justify-end"
+            >
+              <SummaryBar
+                completed={productsStore.completionStats.completed}
+                missing={productsStore.completionStats.missing}
+                total={productsStore.completionStats.total}
+                totalGlobal={productsStore.financialStats.totalGlobal}
+                canEdit={!!canEdit}
+                showProducts={!eventIsPassed}
+                onAddProduct={handleOpenAddProductModal}
+                onOpenPurchases={() => (GlobalPurchasesModalisOpen = true)}
+              />
+            </div>
+
+            <!-- Achats groupés -->
+            <GroupedInvoicesBar
+              canEdit={!!canEdit}
+              onInvoiceClick={(id) => (openInvoiceId = id)}
+            />
+          </div>
+        </div>
+
+        <!-- Bloc Documents attachés -->
+        <EventDocumentsBloc
+          eventId={eventId ?? ""}
+          tag="produit"
+          tagLabel="Produits"
+          canEdit={!!canEdit}
+        />
 
         <!-- header print -->
         <div class="print-only">

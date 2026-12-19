@@ -40,6 +40,27 @@ vi.mock("../lib/components/ui/Toast.svelte", async () => {
   return { default: Stub };
 });
 
+// Le panneau d'accès aux documents est monté par App mais hors du périmètre
+// de ce test : le doubler évite d'instancier TeamdocsStore (collection pb-sync
+// non mockée ici).
+vi.mock("../lib/components/documents/DocumentsAccessShell.svelte", async () => {
+  const { default: Stub } = await import("$lib/test/Stub.svelte");
+  return { default: Stub };
+});
+
+vi.mock("$lib/documents/documents-access.svelte", () => ({
+  documentsAccess: {
+    active: false,
+    docCount: 0,
+    config: null,
+    selectedDocId: null,
+    hasUnread: false,
+    open: vi.fn(),
+    close: vi.fn(),
+    select: vi.fn(),
+  },
+}));
+
 vi.mock("$lib/services/toast.service.svelte", async () => {
   const { mockToastService } = await import("$lib/test/toast-stub");
   return mockToastService();

@@ -175,6 +175,12 @@ Un composant, posé au-dessus du titre de la page :
 
 ## Formulaires d'édition
 
+- **Saisies numériques** : tout `input[type="number"]` focusable porte
+  `{@attach selectOnFocus}`
+  ([selectOnFocus.svelte.ts](../svelte-app/src/lib/attachments/selectOnFocus.svelte.ts)) :
+  le contenu est sélectionné au focus, pour taper par-dessus la valeur
+  existante. Les champs désactivés (non focusables) en sont dispensés. Le
+  retrait des steppers natifs (`.qty-input`) est orthogonal.
 - **`dirty` en `$derived`** : signature JSON de l'état vs `baseline`
   d'ouverture — canon
   [LoanReturnForm.svelte](../svelte-app/src/lib/components/teamMatos/loan/LoanReturnForm.svelte).

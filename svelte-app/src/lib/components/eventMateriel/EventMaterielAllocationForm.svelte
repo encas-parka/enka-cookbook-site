@@ -11,6 +11,7 @@
     ExternalLink,
   } from "@lucide/svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import type { HeaderTeamAvailability } from "$lib/utils/materiel-needs-lines";
 
   interface Props {
@@ -181,6 +182,7 @@
       <label class="input w-full {quantityError ? 'input-error' : ''}">
         <input
           type="number"
+          {@attach selectOnFocus}
           min="1"
           bind:value={quantity}
           placeholder="Quantité"

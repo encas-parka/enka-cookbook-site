@@ -9,6 +9,7 @@
     getMaterielTypeConfig,
     MATERIEL_TYPE_ORDER,
   } from "$lib/utils/materiel.utils";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
 
   interface ReservationState {
     checked: boolean;
@@ -234,7 +235,7 @@
         step="1"
         value={quantity}
         autocomplete="off"
-        onfocus={(e) => e.currentTarget.select()}
+        {@attach selectOnFocus}
         oninput={syncNeedInput}
         class="qty-input input input-md w-16 scroll-mt-40 text-center font-semibold tabular-nums {isActive
           ? 'input-primary'
@@ -322,7 +323,7 @@
             step="1"
             value={reservation.quantity}
             autocomplete="off"
-            onfocus={(e) => e.currentTarget.select()}
+            {@attach selectOnFocus}
             oninput={(e) => syncReservationInput(source, sourceKey, e)}
             class="qty-input input input-sm w-14 scroll-mt-40 [appearance:textfield] text-center font-semibold tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             aria-label="Réservation chez {source.teamName}"

@@ -27,6 +27,7 @@
     getStatusBadge,
   } from "$lib/utils/products-display.js";
   import { toInputDate } from "$lib/utils/date-helpers.js";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import {
     formatSingleQuantity,
     convertAndFormatQuantity,
@@ -500,6 +501,7 @@
                 <Euro class="opacity-50" />
                 <input
                   type="number"
+                  {@attach selectOnFocus}
                   step="0.01"
                   min="0"
                   class="grow"

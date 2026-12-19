@@ -34,6 +34,7 @@
   import type { RecipeRevisionView } from "$lib/stores/RecipeRevisionsStore.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import { tooltip } from "$lib/attachments/tooltip.svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
   import ExportButton from "$lib/components/ui/ExportButton.svelte";
@@ -644,6 +645,7 @@
                   <input
                     id="servings-input"
                     type="number"
+                    {@attach selectOnFocus}
                     min="1"
                     value={currentServings}
                     oninput={handleServingsInput}

@@ -25,6 +25,7 @@
   import { navigate, route, searchParams } from "$lib/router";
   import { newPbId } from "$lib/utils/pb-id";
   import { teamMemberUserIds } from "$lib/utils/team-invitation-selection";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
 
   import { navBarStore } from "../stores/NavBarStore.svelte";
 
@@ -336,6 +337,7 @@
                   <label class="input">
                     <input
                       type="number"
+                      {@attach selectOnFocus}
                       min="1"
                       max="100"
                       bind:value={minContrib}

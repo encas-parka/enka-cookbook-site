@@ -27,6 +27,7 @@
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import { recipesStore } from "$lib/stores/RecipesStore.svelte";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import { formatDateShort } from "$lib/utils/products-display";
   import { getRecipeTypeColor } from "$lib/utils/recipeUtils";
   import { fade } from "svelte/transition";
@@ -407,6 +408,7 @@
               </span>
               <input
                 type="number"
+                {@attach selectOnFocus}
                 class="w-full"
                 bind:value={meal.guests}
                 oninput={handleGuestsInput}
@@ -486,6 +488,7 @@
                           <Utensils class="h-4 w-4 opacity-50" />
                           <input
                             type="number"
+                            {@attach selectOnFocus}
                             class="w-full text-center"
                             bind:value={recipe.plates}
                             min="1"

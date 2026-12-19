@@ -13,6 +13,7 @@
     Flame,
     MapPin,
   } from "@lucide/svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
 
   interface Props {
     recipe: any;
@@ -180,6 +181,7 @@
               <input
                 id="recipe-plate"
                 type="number"
+                {@attach selectOnFocus}
                 bind:value={recipe.plate}
                 min="1"
                 max="80000"

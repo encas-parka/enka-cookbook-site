@@ -14,6 +14,7 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import Suggestions from "$lib/components/ui/Suggestions.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
 
   // Types littéraux pour éviter les erreurs TypeScript avec les enums
@@ -334,6 +335,7 @@
         <span class="required label"> <Hash class="size-4" />Quantité</span>
         <input
           type="number"
+          {@attach selectOnFocus}
           class=""
           min="0"
           bind:value={quantity}
@@ -384,6 +386,7 @@
           <span class="label"><Hash class="size-4" />Quantité</span>
           <input
             type="number"
+            {@attach selectOnFocus}
             min="1"
             max={repairStock}
             bind:value={gestureQuantity}

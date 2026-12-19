@@ -15,6 +15,7 @@
   import CreateIngredientModal from "./CreateIngredientModal.svelte";
   import { toastService } from "@/lib/services/toast.service.svelte";
   import { slide } from "svelte/transition";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
 
   // ============================================================================
   // PROPS
@@ -503,6 +504,7 @@
                                 <div class="flex items-center gap-1">
                                   <input
                                     type="number"
+                                    {@attach selectOnFocus}
                                     class="w-16"
                                     bind:value={ingredient.originalQuantity}
                                     min="0"

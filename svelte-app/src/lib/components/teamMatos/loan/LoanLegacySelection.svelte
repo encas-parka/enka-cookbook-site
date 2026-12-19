@@ -9,6 +9,7 @@
   import type { MaterielWithAvailability } from "$lib/utils/materiel-list.utils";
   import AutocompleteInput from "../../ui/AutocompleteInput.svelte";
   import QuickMaterielSelectionModal from "../QuickMaterielSelectionModal.svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import type { SelectedMateriel } from "./loan.types";
   import {
     Box,
@@ -299,6 +300,7 @@
               </button>
               <input
                 type="number"
+                {@attach selectOnFocus}
                 class="input input-sm w-16 [appearance:textfield] text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                 min={0}
                 max={effectiveMax}

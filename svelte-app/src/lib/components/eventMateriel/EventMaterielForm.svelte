@@ -16,6 +16,7 @@
   } from "@lucide/svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import MaterielNameSuggest from "$lib/components/eventMateriel/MaterielNameSuggest.svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
 
   import {
     getEventMaterielStatusConfig,
@@ -386,6 +387,7 @@
       <label class="input w-full {quantityError ? 'input-error' : ''}">
         <input
           type="number"
+          {@attach selectOnFocus}
           min={quantityMin}
           max={quantityMax ?? undefined}
           bind:value={quantity}

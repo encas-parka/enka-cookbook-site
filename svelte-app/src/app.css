@@ -612,7 +612,8 @@
 /* ==========================================================================
    QTY INPUT
    Saisie de quantité : steppers natifs masqués (peu cliquables, surtout
-   en mobile) — la sélection au focus est portée par le composant.
+   en mobile) — la sélection au focus est portée par l'attachment
+   `selectOnFocus`.
    ========================================================================== */
 
 .qty-input::-webkit-inner-spin-button,

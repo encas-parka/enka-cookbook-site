@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X, Check, Minus, Plus, MapPin, ChevronDown } from "@lucide/svelte";
   import { onMount, tick } from "svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
@@ -631,7 +632,7 @@
                 autocomplete="off"
                 class="qty-input input input-md w-16 scroll-mt-40 text-center font-semibold tabular-nums"
                 aria-label="Quantité"
-                onfocus={(e) => e.currentTarget.select()}
+                {@attach selectOnFocus}
                 oninput={(e) => syncCustomInput(line, e)}
               />
               <button

@@ -18,6 +18,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import {
     getOrEnsureShareLinks,
     regenerateShareLink,
@@ -407,6 +408,7 @@
         <span class="label">Minimum</span>
         <input
           type="number"
+          {@attach selectOnFocus}
           bind:value={minContrib}
           onblur={() => (editingMinContrib = false)}
           disabled={!canEdit}

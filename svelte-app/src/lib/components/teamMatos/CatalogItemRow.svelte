@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Check, Minus, Plus, X } from "@lucide/svelte";
   import type { Snippet } from "svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
 
   interface Props {
     name: string;
@@ -143,7 +144,7 @@
         step="1"
         value={quantity}
         autocomplete="off"
-        onfocus={(e) => e.currentTarget.select()}
+        {@attach selectOnFocus}
         oninput={(e) => {
           const v = parseInt(e.currentTarget.value);
           if (!isNaN(v) && v >= 0) onchange(v);

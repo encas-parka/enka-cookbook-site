@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Package } from "@lucide/svelte";
   import { QUANTITY_UNITS } from "$lib/constants/units";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
 
   interface Props {
     quantity: number | null;
@@ -24,6 +25,7 @@
       <input
         class="w-full text-center"
         type="number"
+        {@attach selectOnFocus}
         step="0.1"
         min="0"
         placeholder="Quantité"

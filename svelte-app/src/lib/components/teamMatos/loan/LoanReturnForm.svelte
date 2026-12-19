@@ -29,6 +29,7 @@
    *   déclaré).
    */
   import { untrack } from "svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
@@ -803,7 +804,7 @@
                               max={item.quantity}
                               value={item.lostQuantity}
                               aria-label="Quantité manquante"
-                              onfocus={(e) => e.currentTarget.select()}
+                              {@attach selectOnFocus}
                               oninput={(e) =>
                                 onQty(
                                   item,
@@ -825,7 +826,7 @@
                               max={item.quantity}
                               value={item.brokenQuantity}
                               aria-label="Quantité à réparer"
-                              onfocus={(e) => e.currentTarget.select()}
+                              {@attach selectOnFocus}
                               oninput={(e) =>
                                 onQty(
                                   item,

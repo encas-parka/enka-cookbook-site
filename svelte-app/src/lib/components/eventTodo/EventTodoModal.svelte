@@ -21,6 +21,7 @@
   import { nanoid } from "nanoid";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import {
     dueDateWindow,
     isDueDateCoherent,
@@ -516,6 +517,7 @@
             <label class="input w-full">
               <input
                 type="number"
+                {@attach selectOnFocus}
                 min="1"
                 class="grow"
                 bind:value={requiredPeopleNb}
@@ -596,6 +598,7 @@
                         <Users class="size-4 opacity-50" />
                         <input
                           type="number"
+                          {@attach selectOnFocus}
                           class="input w-20"
                           min="1"
                           bind:value={task.requiredPeopleNb}

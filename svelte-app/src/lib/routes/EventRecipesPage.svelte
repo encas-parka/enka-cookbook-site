@@ -831,12 +831,13 @@
     </PageHeader>
 
     {#if globalState.userId && eventId}
-      <ActionList>
+      <ActionList variant="primary">
         <ActionRow
           icon={CookingPot}
           title="Nouvelle recette"
           description="Ajoutez une recette à cet événement, puis assignez-la à un repas."
           href={recipeCreateHref(eventId)}
+          variant="primary"
         />
       </ActionList>
     {/if}

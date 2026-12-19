@@ -11,15 +11,23 @@
    *   `aria-describedby` (surface d'ouverture de l'invariant 9).
    *
    * La surface (N1, séparateurs) appartient à `ActionList`.
+   *
+   * `variant="primary"` marque la rangée comme action principale de la page :
+   * chip d'icône inversé en primaire et flèche primaire persistante. La
+   * bordure accordée vit sur `ActionList variant="primary"`.
    */
   import { ArrowRight, type LucideProps } from "@lucide/svelte";
   import type { Component } from "svelte";
+
+  type Variant = "default" | "primary";
 
   type SharedProps = {
     icon: Component<LucideProps>;
     title: string;
     /** Raison de l'action, rendue sous le titre (deux lignes max). */
     description?: string;
+    /** `primary` : action principale de la page. Défaut : rangée neutre. */
+    variant?: Variant;
     /** Classes de la rangée (largeur, marges) ; la surface reste celle de `ActionList`. */
     class?: string;
   };
@@ -36,6 +44,7 @@
     description,
     href,
     onActivate,
+    variant = "default",
     class: className = "",
   }: Props = $props();
 
@@ -43,13 +52,30 @@
   const titleId = `${uid}-title`;
   const descriptionId = `${uid}-description`;
 
+  // Classes écrites en clair : Tailwind scanne le source.
+  const SURFACE_CLASSES: Record<Variant, string> = {
+    default: "hover:bg-base-200/60",
+    primary: "hover:bg-primary/5",
+  };
+  const CHIP_CLASSES: Record<Variant, string> = {
+    default: "bg-base-200 text-primary",
+    primary: "bg-primary text-primary-content",
+  };
+  const ARROW_CLASSES: Record<Variant, string> = {
+    default:
+      "text-base-content/50 group-hover:text-accent [@media(hover:none)]:text-accent",
+    primary: "text-primary",
+  };
+
   const linkClass =
-    "group focus-visible:ring-accent/60 flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-base-200/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none";
+    "group focus-visible:ring-accent/60 flex w-full items-center gap-4 p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none";
 </script>
 
 {#snippet content()}
   <span
-    class="bg-base-200 text-primary rounded-field inline-flex size-10 shrink-0 items-center justify-center"
+    class="{CHIP_CLASSES[
+      variant
+    ]} rounded-field inline-flex size-10 shrink-0 items-center justify-center"
   >
     <Icon class="size-5" aria-hidden="true" />
   </span>
@@ -65,18 +91,22 @@
     {/if}
   </span>
   <ArrowRight
-    class="text-base-content/50 group-hover:text-accent [@media(hover:none)]:text-accent size-5 shrink-0 transition-transform group-hover:translate-x-0.5"
+    class="{ARROW_CLASSES[
+      variant
+    ]} size-5 shrink-0 transition-transform group-hover:translate-x-0.5"
     aria-hidden="true"
   />
 {/snippet}
 
 {#if href}
-  <a {href} class="{linkClass} {className}">
+  <a {href} class="{linkClass} {SURFACE_CLASSES[variant]} {className}">
     {@render content()}
   </a>
 {:else}
   <div
-    class="group hover:bg-base-200/60 relative flex w-full items-center text-left transition-colors {className}"
+    class="group {SURFACE_CLASSES[
+      variant
+    ]} relative flex w-full items-center text-left transition-colors {className}"
   >
     <button
       type="button"

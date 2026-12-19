@@ -843,12 +843,13 @@
         />
 
         {#if canEdit}
-          <ActionList class="ms-auto w-full lg:max-w-2/3">
+          <ActionList variant="primary" class="ms-auto w-full lg:max-w-2/3">
             <ActionRow
               icon={Plus}
               title="Ajouter du matériel"
               description="Complétez ou modifiez la liste de matériel requis pour cet événement, ou réservez-en depuis vos équipes."
               onActivate={openNeedsModal}
+              variant="primary"
             />
           </ActionList>
         {/if}

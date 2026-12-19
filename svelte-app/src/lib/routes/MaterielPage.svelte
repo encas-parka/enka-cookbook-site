@@ -312,12 +312,13 @@
             <li>L'édition est désactivée hors ligne.</li>
           </ul>
         </InfoCollapse>
-        <ActionList class="ms-auto mb-6 w-full lg:max-w-2/3">
+        <ActionList variant="primary" class="ms-auto mb-6 w-full lg:max-w-2/3">
           <ActionRow
             icon={Plus}
             title="Ajouter du matériel"
             description="Completez ou modifiez la liste de matériel de votre équipes."
             onActivate={() => (catalogModalOpen = true)}
+            variant="primary"
           />
         </ActionList>
         <!-- Contenu -->

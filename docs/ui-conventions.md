@@ -948,6 +948,14 @@ Une action qui a besoin de plus qu'un libellé de bouton — dire ce qu'elle fai
 `ActionRow` porte une intention : icône, titre, description optionnelle
 (`line-clamp-2`), flèche `→` persistante en fin de rangée.
 
+- **Variante primaire (`variant="primary"`).** Une rangée qui est l'action
+  principale de la page (nouvelle recette, ajout de matériel) se signale au
+  repos : bordure `border-primary/40` sur `ActionList`, chip d'icône inversé
+  `bg-primary text-primary-content` et flèche `text-primary` persistante sur
+  `ActionRow`. Rayon, ombre et séparateurs restent inchangés ; pas de `ring`
+  (invariant 8 : réservé aux blocs sans bordure). Une seule rangée primaire
+  par page ; des actions de même rang (dashboard) ou une bascule de vue
+  restent en `default`.
 - **Un geste, une rangée.** Aucune action imbriquée : la surface entière est la
   cible.
 - **Sémantique choisie à l'appel.** `href` rend un `<a href>` réel (navigation

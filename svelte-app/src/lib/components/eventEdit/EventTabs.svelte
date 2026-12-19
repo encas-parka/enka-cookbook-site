@@ -20,7 +20,7 @@
 <div class="rounded-box bg-accent/10 px-2 py-1">
   <div class="tabs flex-wrap justify-center">
     {#each allEventTabs as tab, i (tab.relativePath)}
-      {@const Icon = tab.icon}
+      {const Icon = $derived(tab.icon)}
       <a
         class="tab rounded-box font-medium {i === activeIndex
           ? 'bg-accent/30 text-base-content/80 font-bold'

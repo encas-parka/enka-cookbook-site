@@ -241,7 +241,7 @@
 
         <div class="flex flex-col gap-3">
           {#each REASON_OPTIONS as option (option.value)}
-            {@const panelActive = reason === option.value}
+            {const panelActive = $derived(reason === option.value)}
             <div
               class="rounded-box border shadow-sm {cardClass(panelActive)}"
               data-reason={option.value}

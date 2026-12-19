@@ -71,7 +71,9 @@
     class="mx-auto max-w-5xl print:mx-auto print:my-0 print:w-full print:max-w-none"
   >
     {#each flatMeals as mealGroup (mealGroup.dateKey + mealGroup.horaire)}
-      {@const sectionId = `affiche${mealGroup.dateKey}${mealGroup.horaire}`}
+      {const sectionId = $derived(
+        `affiche${mealGroup.dateKey}${mealGroup.horaire}`,
+      )}
       <MealPoster
         {sectionId}
         dateKey={mealGroup.dateKey}

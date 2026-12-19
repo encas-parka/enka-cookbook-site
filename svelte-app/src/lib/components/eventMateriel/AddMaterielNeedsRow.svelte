@@ -267,8 +267,10 @@
     source: MaterielNeedSourceInput,
     showName: boolean = false,
   )}
-    {@const sourceKey = materielNeedSourceKey(source.teamId, source.materielId)}
-    {@const reservation = reservationOf(sourceKey)}
+    {const sourceKey = $derived(
+      materielNeedSourceKey(source.teamId, source.materielId),
+    )}
+    {const reservation = $derived(reservationOf(sourceKey))}
     <div
       class="border-base-200 bg-base-200/40 flex flex-wrap items-center gap-2 rounded-md px-2 py-1.5"
       data-source-key={sourceKey}

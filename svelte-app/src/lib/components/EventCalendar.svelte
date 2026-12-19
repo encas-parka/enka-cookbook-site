@@ -130,12 +130,12 @@
       {#each activeMoments as moment, mIdx (moment.key)}
         <!-- Cellules recettes par date -->
         {#each columns as col (col.dateISO)}
-          {@const recipes = col.mealsByMoment.get(moment.key) ?? []}
+          {const recipes = $derived(col.mealsByMoment.get(moment.key) ?? [])}
           <div
             class="border-base-300 border-r border-b px-1 py-1.5 align-top sm:px-2"
           >
             {#each recipes as recipe (recipe.recipeUuid)}
-              {@const bgColor = getRecipeTypeColor(recipe.typeR)}
+              {const bgColor = $derived(getRecipeTypeColor(recipe.typeR))}
               <div class="indicator w-full">
                 {#if recipe.preparation24h}
                   <span
@@ -162,7 +162,7 @@
 
         <!-- Cellule undated (rowspan dynamique) -->
         {#if hasUndated}
-          {@const isRow0 = mIdx === 0}
+          {const isRow0 = $derived(mIdx === 0)}
           <div
             class="border-base-300 border-b px-1 py-1.5 align-top sm:px-2 {isRow0
               ? 'border-r'
@@ -171,7 +171,7 @@
           >
             {#if isRow0}
               {#each undatedRecipes as recipe (recipe.recipeUuid)}
-                {@const bgColor = getRecipeTypeColor(recipe.typeR)}
+                {const bgColor = $derived(getRecipeTypeColor(recipe.typeR))}
                 <div class="indicator w-full">
                   {#if recipe.preparation24h}
                     <span

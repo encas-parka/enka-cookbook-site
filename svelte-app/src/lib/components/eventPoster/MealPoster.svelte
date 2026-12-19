@@ -168,8 +168,9 @@
   <div class="flex flex-col items-end gap-8">
     {#each pages as page, pageIdx}
       <!-- L'affiche A4 -->
-      {@const currentPageId =
-        pageIdx === 0 ? sectionId : `${sectionId}-page-${pageIdx}`}
+      {const currentPageId = $derived(
+        pageIdx === 0 ? sectionId : `${sectionId}-page-${pageIdx}`,
+      )}
 
       <div
         id={currentPageId}
@@ -290,18 +291,25 @@
               <!-- Recipes in this category -->
               <div class="recipes-grid avoid-break-inside">
                 {#each recipesByCategory.get(category) ?? [] as recipe (recipe.recipeUuid)}
-                  {@const recipeKey = `${dateKey}${horaire}_${recipe.recipeUuid}`}
-                  {@const visible = recipeVisibility[recipeKey] ?? true}
-                  {@const name =
+                  {const recipeKey = $derived(
+                    `${dateKey}${horaire}_${recipe.recipeUuid}`,
+                  )}
+                  {const visible = $derived(
+                    recipeVisibility[recipeKey] ?? true,
+                  )}
+                  {const name = $derived(
                     recipeNames[recipeKey] ||
-                    recipesStore.getRecipeIndexByUuid(recipe.recipeUuid)
-                      ?.title ||
-                    recipe.recipeUuid}
-                  {@const recipeData =
+                      recipesStore.getRecipeIndexByUuid(recipe.recipeUuid)
+                        ?.title ||
+                      recipe.recipeUuid,
+                  )}
+                  {const recipeData = $derived(
                     recipesDetails.find((r) => r.id === recipe.recipeUuid) ||
-                    null}
-                  {@const descriptionVisible =
-                    descriptionVisibilities[recipeKey] ?? true}
+                      null,
+                  )}
+                  {const descriptionVisible = $derived(
+                    descriptionVisibilities[recipeKey] ?? true,
+                  )}
 
                   {#if visible}
                     <RecipeCard
@@ -364,13 +372,19 @@
   <div class="m-auto flex flex-col gap-4 print:hidden">
     {#each sortedCategories as category}
       {#each recipesByCategory.get(category) ?? [] as recipe}
-        {@const recipeKey = `${dateKey}${horaire}_${recipe.recipeUuid}`}
-        {@const isVisible = recipeVisibility[recipeKey] ?? true}
-        {@const isDescVisible = descriptionVisibilities[recipeKey] ?? true}
-        {@const recipeName = getRecipeName(
-          recipeKey,
-          recipesStore.getRecipeIndexByUuid(recipe.recipeUuid)?.title ||
-            "Recette",
+        {const recipeKey = $derived(
+          `${dateKey}${horaire}_${recipe.recipeUuid}`,
+        )}
+        {const isVisible = $derived(recipeVisibility[recipeKey] ?? true)}
+        {const isDescVisible = $derived(
+          descriptionVisibilities[recipeKey] ?? true,
+        )}
+        {const recipeName = $derived(
+          getRecipeName(
+            recipeKey,
+            recipesStore.getRecipeIndexByUuid(recipe.recipeUuid)?.title ||
+              "Recette",
+          ),
         )}
 
         <!-- Recette masquée -->

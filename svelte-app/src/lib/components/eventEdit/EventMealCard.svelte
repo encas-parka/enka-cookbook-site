@@ -434,7 +434,7 @@
           {#if meal.recipes.length >= 1}
             <div class="mb-4 space-y-2">
               {#each displayRecipes as recipe, i (recipe.recipeUuid)}
-                {@const isMissing = isRecipeMissing(recipe.recipeUuid)}
+                {const isMissing = $derived(isRecipeMissing(recipe.recipeUuid))}
                 <div
                   data-recipe-uuid={recipe.recipeUuid}
                   animate:flip={{ duration: 200 }}
@@ -540,7 +540,7 @@
 
                     <!-- Changer de repas / Mettre de côté -->
                     {#if onOpenReassignMealDate && meal.id}
-                      {@const mealId = meal.id}
+                      {const mealId = $derived(meal.id)}
                       <button
                         class="btn btn-square btn-ghost btn-sm"
                         onclick={() =>
@@ -587,7 +587,7 @@
         {#if meal.recipes.length > 0}
           <div class="flex flex-wrap gap-2">
             {#each displayRecipes as recipe (recipe.recipeUuid)}
-              {@const isMissing = isRecipeMissing(recipe.recipeUuid)}
+              {const isMissing = $derived(isRecipeMissing(recipe.recipeUuid))}
               <div
                 data-recipe-uuid={recipe.recipeUuid}
                 class="badge badge-lg {getRecipeColor(

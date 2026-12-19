@@ -550,15 +550,18 @@
     {:else}
       <div class="space-y-6">
         {#each ["", "beforeEvent", "onEvent", "afterEvent"] as moment}
-          {@const momentLabel =
+          {const momentLabel = $derived(
             moment === ""
               ? "Non précisé"
               : moment === "beforeEvent"
                 ? "Avant l'événement"
                 : moment === "onEvent"
                   ? "Pendant l'événement"
-                  : "Après l'événement"}
-          {@const momentTasks = bulkTasks.filter((t) => t.taskOn === moment)}
+                  : "Après l'événement",
+          )}
+          {const momentTasks = $derived(
+            bulkTasks.filter((t) => t.taskOn === moment),
+          )}
 
           {#if momentTasks.length > 0}
             <div class="collapse-arrow bg-base-200 collapse">
@@ -573,7 +576,7 @@
               <div class="collapse-content">
                 <div class="mt-4 space-y-3">
                   {#each momentTasks as task, index}
-                    {@const globalIndex = bulkTasks.indexOf(task)}
+                    {const globalIndex = $derived(bulkTasks.indexOf(task))}
                     <div
                       class="bg-base-100 flex items-center gap-4 rounded-lg p-3"
                     >

@@ -415,14 +415,18 @@
            lignes (le domaine pur les ajuste toutes ensemble) — la ref
            seule violerait l'unicité des clés Svelte. -->
         {#each recipe.ingredients as line, i (`${line.ref || "ligne"}#${i}`)}
-          {@const key = keyOf(line.ref)}
-          {@const adjustment = key ? adjustmentFor(line) : undefined}
-          {@const displayedType = isSubstituted(adjustment)
-            ? adjustment.replacement.type
-            : line.type}
-          {@const TypeIcon = getProductTypeInfo(displayedType ?? "").icon}
-          {@const quantity = quantityDisplay(
-            isSubstituted(adjustment) ? adjustment.replacement : line,
+          {const key = $derived(keyOf(line.ref))}
+          {const adjustment = $derived(key ? adjustmentFor(line) : undefined)}
+          {const displayedType = $derived(
+            isSubstituted(adjustment) ? adjustment.replacement.type : line.type,
+          )}
+          {const TypeIcon = $derived(
+            getProductTypeInfo(displayedType ?? "").icon,
+          )}
+          {const quantity = $derived(
+            quantityDisplay(
+              isSubstituted(adjustment) ? adjustment.replacement : line,
+            ),
           )}
 
           <div
@@ -535,7 +539,7 @@
               </div>
             {:else if key}
               {#if substitutingRef === key}
-                {@const results = resultsFor(line)}
+                {const results = $derived(resultsFor(line))}
                 <div class="mt-2 space-y-2 ps-6">
                   <label class="input w-full">
                     <Search class="h-4 w-4 opacity-50" />
@@ -592,9 +596,11 @@
             La recette n'a plus cette ligne
           </h3>
           {#each orphaned as adjustment (adjustment.ref)}
-            {@const OrphanTypeIcon = getProductTypeInfo(
-              isSubstituted(adjustment) ? adjustment.replacement.type : "",
-            ).icon}
+            {const OrphanTypeIcon = $derived(
+              getProductTypeInfo(
+                isSubstituted(adjustment) ? adjustment.replacement.type : "",
+              ).icon,
+            )}
             <div
               data-line-ref={`orphelin-${adjustment.ref}`}
               class="border-base-200 border-b px-1 py-2"
@@ -611,8 +617,8 @@
                   <span class="text-base-content/60 min-w-0 truncate text-xs">
                     remplaçait une ligne retirée
                   </span>
-                  {@const orphanQuantity = quantityDisplay(
-                    adjustment.replacement,
+                  {const orphanQuantity = $derived(
+                    quantityDisplay(adjustment.replacement),
                   )}
                   <span class="text-base-content/70 shrink-0 text-sm">
                     {orphanQuantity.main}{#if orphanQuantity.secondary}

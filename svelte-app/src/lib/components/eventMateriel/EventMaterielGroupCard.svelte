@@ -110,14 +110,19 @@
           {#if group.allocations.length > 0}
             <div class="flex flex-wrap items-center gap-x-2">
               {#each group.allocations as alloc (alloc.id)}
-                {@const allocStatus = eventMaterielStore.resolveStatus(alloc)}
-                {@const allocConfig = getEventMaterielStatusConfig(allocStatus)}
-                {@const AllocIcon =
+                {const allocStatus = $derived(
+                  eventMaterielStore.resolveStatus(alloc),
+                )}
+                {const allocConfig = $derived(
+                  getEventMaterielStatusConfig(allocStatus),
+                )}
+                {const AllocIcon = $derived(
                   allocStatus === "confirmed"
                     ? Check
                     : allocStatus === "to_check"
                       ? CircleDot
-                      : CircleAlert}
+                      : CircleAlert,
+                )}
                 <button
                   class="flex flex-wrap items-center gap-2 rounded-md px-2 py-1 {allocConfig.bgClass} group hover:cursor-pointer hover:shadow-sm"
                   onclick={(e) => {

@@ -88,7 +88,7 @@
           </label>
         {/if}
         {#each datedMeals as meal (meal.id)}
-          {@const isSelected = selectedMealId === meal.id}
+          {const isSelected = $derived(selectedMealId === meal.id)}
           <label
             class="cursor-pointer rounded-lg px-3 py-2 transition-colors {isSelected
               ? 'bg-primary/20 ring-primary ring-1'

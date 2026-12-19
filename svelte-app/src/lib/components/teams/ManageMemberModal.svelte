@@ -116,12 +116,7 @@
   }
 </script>
 
-<ModalContainer
-  {isOpen}
-  onClose={handleClose}
-  modalClass="!z-[1100]"
-  maxWidth="sm"
->
+<ModalContainer {isOpen} onClose={handleClose} maxWidth="sm">
   <ModalHeader title="Gérer le membre" subtitle={member.name} {onClose} />
 
   <ModalContent>

@@ -13,7 +13,12 @@
     confirmCloseMessage?: string;
     maxWidth?: ModalSize;
     maxHeight?: ModalSize;
-    modalClass?: string;
+    /**
+     * Hauteur fixe de la boîte hors plein écran mobile (ex. `"h-10/12"`) : la
+     * boîte ne change plus de hauteur avec son contenu ou l'onglet actif.
+     * Ignorée en plein écran mobile, où la primitive impose `h-dvh`.
+     */
+    heightClass?: string;
     children: Snippet;
   }
 
@@ -26,7 +31,7 @@
     confirmCloseMessage = "Vous avez des modifications non sauvegardées. Voulez-vous vraiment fermer ?",
     maxWidth = "lg",
     maxHeight = "xl",
-    modalClass = "",
+    heightClass = "",
     children,
   }: Props = $props();
 
@@ -56,6 +61,21 @@
 
     return sizeMap[size][dimension];
   }
+
+  const isFullscreenMobile = $derived(
+    fullscreenOnMobile && globalState.isMobile,
+  );
+
+  const modalBoxClass = $derived(
+    isFullscreenMobile
+      ? "fixed inset-0 m-0 grid h-dvh w-dvw grid-rows-[auto_1fr_auto] rounded-none"
+      : [
+          "fixed top-10 m-auto flex flex-col",
+          getSizeClass(maxWidth, "max-w"),
+          "max-h-[85dvh]",
+          heightClass,
+        ].join(" "),
+  );
 
   let showConfirmDialog = $state(false);
 
@@ -95,16 +115,7 @@
   <!-- Modal box -->
   {#if isOpen}
     <div
-      class="modal-box min-w-0 p-0 {modalClass} {fullscreenOnMobile &&
-      globalState.isMobile
-        ? 'fixed inset-0 m-0 grid h-dvh w-dvw grid-rows-[auto_1fr_auto] rounded-none'
-        : 'fixed top-10 m-auto flex flex-col'} {!(
-        fullscreenOnMobile && globalState.isMobile
-      ) && getSizeClass(maxWidth, 'max-w')} {!(
-        fullscreenOnMobile && globalState.isMobile
-      ) &&
-        !modalClass &&
-        'max-h-[85dvh]'}"
+      class="modal-box min-w-0 p-0 {modalBoxClass}"
       role="dialog"
       aria-modal="true"
     >

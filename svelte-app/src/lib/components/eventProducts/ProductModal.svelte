@@ -154,7 +154,7 @@
   {hasUnsavedChanges}
   fullscreenOnMobile={true}
   maxWidth="lg"
-  modalClass="h-10/12"
+  heightClass="h-10/12"
 >
   {#if isLoading}
     <!-- Header de chargement -->

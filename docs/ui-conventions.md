@@ -848,10 +848,13 @@ enfant unique tombe dans la première rangée (`auto`) : il ne s'étire pas, le
 pied ne se colle pas en bas et un grand vide reste sous le contenu. Fournir
 les trois enfants, ou un wrapper unique couvrant les trois rangées.
 
-Ne pas plafonner la largeur d'une modale plein écran : un `modalClass` portant
-un `max-w-*` limite le `w-dvw` et, avec `m-0`, ancre la boîte à gauche — effet
-« panneau gauche » au lieu de la modale standard. La largeur plein écran n'est
-pas un réglage : seul le contenu décide de son propre débordement.
+La géométrie plein écran n'est pas surchargeable : `ModalContainer` n'expose
+pas de classe fourre-tout pour la boîte. Une hauteur fixe hors plein écran
+mobile — la boîte ne varie pas avec son contenu ni avec l'onglet actif, cas de
+[`ProductModal`](../svelte-app/src/lib/components/eventProducts/ProductModal.svelte)
+avec `h-10/12` — se demande par `heightClass` ; elle est ignorée en plein écran
+mobile, où la primitive impose `h-dvh`, et le plafond `85dvh` reste appliqué
+par-dessus. En plein écran, seul le contenu décide de son propre débordement.
 
 ### Table de décision
 

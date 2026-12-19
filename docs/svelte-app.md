@@ -205,8 +205,9 @@ de store) ; tests d'architecture, de registre et de conformité SDK ; attente pa
 condition ; gate de valeur d'un test composant ; sélecteurs ; pièges de montage
 et `$bindable`.
 
-- `bun run check` = `svelte-check-native` (1.17+) `--incremental` + `tsc`
-  node : a11y, runes, compile, CSS et erreurs de type des `.svelte`
+- `bun run check` = `svelte-check-native` 2.0.0 (mode TypeScript 7.1,
+  content mappers) `--incremental` + `tsc` node : a11y, runes, compile, CSS
+  et erreurs de type des `.svelte`
   (`--incremental` obligatoire tant que `tsconfig.app.json` est
   `composite: true` — voir [svelte-app-testing.md](svelte-app-testing.md)
   § Quel check voit quoi).

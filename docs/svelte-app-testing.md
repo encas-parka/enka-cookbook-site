@@ -7,22 +7,38 @@ Maintenance: mettre à jour quand un harnais, un gate ou un piège mesuré chang
 
 ## Quel check voit quoi
 
-- `bun run check` (depuis `svelte-app/`) = `svelte-check-native` (1.17+)
+- `bun run check` (depuis `svelte-app/`) = `svelte-check-native` 2.0.0
   `--incremental` puis `tsc -p tsconfig.node.json` : a11y, runes, compile,
   CSS et **erreurs de type des `.svelte`** — vérifié par sonde (erreur de
   type dans le `<script>` et dans le template vues aux mêmes positions que
-  l'ancien `svelte-check`). `--incremental` est obligatoire tant que
-  `tsconfig.app.json` déclare `composite: true` : sans lui, l'overlay
-  échoue sur « Composite projects may not disable incremental
-  compilation » et masque tous les diagnostics.
+  l'ancien `svelte-check`). Avec `typescript` 7.1.2, le natif tourne en
+  **mode TypeScript 7.1 (content mappers)** : il substitue son propre mapper
+  à l'entrée `contentMappers` de `tsconfig.app.json`
+  (`@sveltejs/ts-content-mapper`, `include: ["src/**/*"]`). Mode Svelte 5
+  seulement ; `--experimental-ts7` est retiré, le mode se choisit sur la
+  version de `typescript` ; `@typescript/native-preview` (7.0 dev) n'est
+  plus utilisé. `--incremental` est obligatoire tant que `tsconfig.app.json`
+  déclare `composite: true` : sans lui, l'overlay échoue sur « Composite
+  projects may not disable incremental compilation » et masque tous les
+  diagnostics.
+- **`bun run check` racine** = `bun check -b --runExternalCode
+  svelte-app/tsconfig.json` (checker natif de Bun sur `typescript` 7.1.2) :
+  il lit désormais aussi les `.svelte` par le content mapper, en plus des
+  `.ts` (vérifié par sonde : une erreur de type dans un `.svelte` rougit).
+  Deux exigences liées à `contentMappers` : `--runExternalCode` (sans lui,
+  TS18068) et `@sveltejs/ts-content-mapper` installé (sinon TS18075) —
+  c'est le seul outil qui charge ce paquet, `svelte-check-native` utilise le
+  sien. L'entrée porte `include: ["src/**/*"]` : sans ce filtre, Bun/`tsc`
+  mappe aussi les `.svelte` de `node_modules` et remonte un TS2345 dans
+  `@lucide/svelte/dist/Icon.svelte`.
 - Plus de `check-legacy` : `svelte-check` a été retiré des devDependencies,
   le natif est le seul audit de type des `.svelte`.
 - **Warnings du compilateur Svelte** : `check` ne les voit pas tous — le
-  compilateur embarqué de `svelte-check-native` suit une version antérieure
-  de Svelte (1.18.3 ≈ 5.60.2). Les dépréciations émises par le `svelte`
-  installé (`class:`/`{@const}`/`use:` en 5.62) n'apparaissent qu'au build
-  et au serveur dev (`vite-plugin-svelte`). Oracle d'une migration de
-  dépréciation : compter les warnings de `bun run build`
+  compilateur embarqué de `svelte-check-native` 2.0.0 (aligné svelte-check
+  4.8.1) reste en retrait du `svelte` 5.62 installé. Les dépréciations
+  émises par `svelte` (`class:`/`{@const}`/`use:` en 5.62) n'apparaissent
+  qu'au build et au serveur dev (`vite-plugin-svelte`). Oracle d'une
+  migration de dépréciation : compter les warnings de `bun run build`
   (`https://svelte.dev/e/<code>` dans la sortie), cible 0.
 - `bun run test` = vitest. `bun run check:cycles` (racine) pour les cycles
   d'import.

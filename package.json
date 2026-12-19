@@ -12,7 +12,7 @@
     "prices:import": "bun run scripts_dev/prices/import.ts",
     "nutrition:import": "bun run scripts_dev/nutrition/import.ts",
     "build": "cd svelte-app && bun run build",
-    "check": "bun check -b svelte-app/tsconfig.json",
+    "check": "bun check -b --runExternalCode svelte-app/tsconfig.json",
     "check:app": "cd svelte-app && bun run check",
     "check:cycles": "cd svelte-app && bun run check:cycles",
     "test:cycles": "cd svelte-app && bun run test:cycles",

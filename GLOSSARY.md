@@ -238,6 +238,15 @@ Le serveur répond mais refuse l'identité présentée ; le seul remède est de 
 reconnecter.
 _Avoid_: déconnecté, hors ligne
 
+**État de session**:
+Une seule notion de session, possédée par le coordinateur de session :
+`anonyme` (aucune identité affichée — l'utilisateur est alors un *visiteur*),
+`active` (identité affichée et non refusée par le serveur ; ne dit rien de la
+validité locale du jeton) ou `expirée` (identité refusée par le serveur, cache
+et identité conservés derrière la modale — voir **Session expirée**). Écrivain
+unique : le coordinateur de session (`sessionState`).
+_Avoid_: statut utilisateur, état de connexion, déconnecté
+
 **État serein**:
 Absence de badge. C'est l'état normal : la connectivité ne s'annonce que
 lorsqu'elle est dégradée.

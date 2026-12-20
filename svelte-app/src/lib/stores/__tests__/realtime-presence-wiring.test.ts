@@ -24,6 +24,7 @@ import {
   getSessionRealtime,
   openSessionRealtime,
 } from "$lib/db-sync/session-realtime";
+import { sessionState } from "$lib/stores/globalstate/session-state.svelte";
 import { wireRealtimePresence } from "$lib/stores/realtime-presence";
 import type { FakeRealtime } from "../../db-sync/__tests__/harness/fake-sdk-realtime";
 
@@ -43,6 +44,7 @@ describe("présence ← signaux du superviseur (câblage réel)", () => {
   beforeEach(() => {
     closeSessionRealtime();
     presence.reset();
+    sessionState.markAnonymous();
     sdk.wipe();
     sdk.sends.length = 0;
     sdk.isConnected = false;
@@ -55,6 +57,7 @@ describe("présence ← signaux du superviseur (câblage réel)", () => {
     off = null;
     closeSessionRealtime();
     presence.reset();
+    sessionState.markAnonymous();
     sdk.wipe();
     sdk.sends.length = 0;
     vi.useRealTimers();
@@ -91,15 +94,17 @@ describe("présence ← signaux du superviseur (câblage réel)", () => {
     expect(presence.status).toBeNull();
   });
 
-  it("la fermeture de session remet la présence à l'état neutre", async () => {
+  it("la fermeture de session remet la présence à l'état neutre sans toucher l'état de session", async () => {
     await openSessionRealtime();
     await connect();
     expect(presence.state.realtime).toBe("up");
+    sessionState.markActive();
 
     closeSessionRealtime();
 
     expect(presence.state.realtime).toBe("unknown");
     expect(presence.state.server).toBe("unknown");
     expect(presence.state.observedAt).toBeNull();
+    expect(sessionState.status).toBe("active");
   });
 });

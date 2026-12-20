@@ -16,6 +16,7 @@ vi.mock("$lib/services/toast.service.svelte", async () => {
 
 import { toastStub } from "$lib/test/toast-stub";
 import { presence } from "$lib/db-sync/presence";
+import { sessionState } from "$lib/stores/globalstate/session-state.svelte";
 import {
   OFFLINE_WRITE_MESSAGE,
   allowWrite,
@@ -25,6 +26,7 @@ import {
 describe("write-guard — écritures désactivées hors ligne", () => {
   beforeEach(() => {
     presence.reset();
+    sessionState.markAnonymous();
     toastStub.reset();
   });
 
@@ -53,14 +55,18 @@ describe("write-guard — écritures désactivées hors ligne", () => {
     expect(toastStub.warning).not.toHaveBeenCalled();
   });
 
-  it("session expirée et réseau coupé : la coupure prime sur le statut affiché", () => {
+  it("session expirée et réseau coupé : la garde ne lit que le réseau", () => {
+    sessionState.markActive();
+    sessionState.markExpired();
     presence.recordNetwork(false);
-    presence.recordAuthExpired();
 
-    // Le statut affichable priorise `expired` — la garde ne le lit pas.
-    expect(presence.status).toBe("expired");
     expect(isOnline()).toBe(false);
     expect(allowWrite()).toBe(false);
+
+    presence.recordNetwork(true);
+
+    expect(isOnline()).toBe(true);
+    expect(sessionState.status).toBe("expired");
   });
 
   it("retour du réseau : le geste repasse sans message", () => {

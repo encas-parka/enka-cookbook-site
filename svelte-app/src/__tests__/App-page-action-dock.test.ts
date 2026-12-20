@@ -82,13 +82,13 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
     get isAuthenticated() {
       return authMock.isAuthenticated;
     },
+    sessionStatus: "active",
     userId: "apptestuser00001",
     user: { name: "Test" },
     userTeams: [],
     hydration: Promise.resolve("complete"),
     authModal: {
       isOpen: false,
-      expired: false,
       showLogin: true,
       prefillEmail: null,
       pendingPath: null,

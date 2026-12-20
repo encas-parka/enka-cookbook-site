@@ -5,14 +5,18 @@
  *  - `PB_CONNECT` réfute `unreachable` ET `realtime-down` d'un seul coup ;
  *  - une réponse 2xx réfute `unreachable` seul (le transport SSE garde son
  *    observation) ;
- *  - `403`/`404`/`5xx`/requêtes annulées ne changent rien ; un `401` expire ;
+ *  - `403`/`404`/`5xx`/requêtes annulées ne changent rien ; un `401` prouve le
+ *    serveur joignable sans toucher au transport ;
  *  - un échec de transport de lecture dégrade `unreachable`, réfuté par une
  *    réponse 2xx ou un `PB_CONNECT` ;
  *  - `offline → online` invalide l'évidence d'avant-coupure : l'ancien statut
  *    n'est pas réaffiché, l'état est silencieux jusqu'à la première
  *    observation ;
- *  - priorité d'affichage `expired > offline > unreachable > realtime-down`,
+ *  - priorité d'affichage réseau `offline > unreachable > realtime-down`,
  *    « connecté » silencieux ;
+ *  - la fin de session (`session-ended`) remet serveur et transport à inconnu,
+ *    réseau local intact, sans toucher au statut de session (hors de ce
+ *    réducteur) ;
  *  - une observation neutre retourne le MÊME objet d'état (pas d'abonné
  *    réveillé, pas de sonde relancée).
  */
@@ -187,16 +191,16 @@ describe("presence — pas de dégradation sans observation", () => {
     },
   );
 
-  it("un 401 expire la session et prouve le serveur joignable", () => {
+  it("un 401 prouve le serveur joignable", () => {
     const after = reducePresence(
       INITIAL_PRESENCE,
       { type: "http-response", status: 401 },
       AT,
     );
 
-    expect(after.auth).toBe("expired");
     expect(after.server).toBe("reachable");
-    expect(presenceStatus(after)).toBe("expired");
+    expect(after.observedAt).toBe(AT);
+    expect(presenceStatus(after)).toBeNull();
   });
 
   it("un verdict `forbidden` ne change rien (ni panne ni expiration)", () => {
@@ -232,7 +236,7 @@ describe("presence — pas de dégradation sans observation", () => {
   });
 });
 
-describe("presence — verdicts et auth", () => {
+describe("presence — verdicts de passe", () => {
   it("passe complète → serveur joignable, silence", () => {
     const after = reducePresence(
       INITIAL_PRESENCE,
@@ -252,14 +256,14 @@ describe("presence — verdicts et auth", () => {
     expect(presenceStatus(after)).toBe("unreachable");
   });
 
-  it("passe refusée → expiration, sans passer par « serveur indisponible »", () => {
+  it("passe refusée → serveur joignable, silence", () => {
     const after = reducePresence(
       INITIAL_PRESENCE,
       { type: "pass", outcome: "refused" },
       AT,
     );
-    expect(after.auth).toBe("expired");
-    expect(presenceStatus(after)).toBe("expired");
+    expect(after.server).toBe("reachable");
+    expect(presenceStatus(after)).toBeNull();
   });
 
   it("verdict de direct : live faux → « temps réel indisponible », vrai → silence", () => {
@@ -272,31 +276,6 @@ describe("presence — verdicts et auth", () => {
 
     const up = reducePresence(down, { type: "realtime", live: true }, AT);
     expect(presenceStatus(up)).toBeNull();
-  });
-
-  it("recordAuthOk n'efface que l'expiration (l'évidence serveur reste)", () => {
-    const expired = apply(INITIAL_PRESENCE, {
-      type: "http-response",
-      status: 401,
-    });
-    expect(expired.server).toBe("reachable");
-
-    const expiredViaSse = apply(
-      INITIAL_PRESENCE,
-      { type: "auth-expired" },
-      { type: "sse-up" },
-    );
-    const restored = reducePresence(expiredViaSse, { type: "auth-ok" }, AT);
-
-    expect(restored.auth).toBe("ok");
-    expect(restored.realtime).toBe("up");
-    expect(presenceStatus(restored)).toBeNull();
-  });
-
-  it("auth-ok sans expiration est neutre (même objet)", () => {
-    expect(reducePresence(INITIAL_PRESENCE, { type: "auth-ok" }, AT)).toBe(
-      INITIAL_PRESENCE,
-    );
   });
 });
 
@@ -312,15 +291,6 @@ describe("presence — réseau local et fin de session", () => {
     expect(presenceStatus(state)).toBe("offline");
     expect(state.server).toBe("unknown");
     expect(state.realtime).toBe("unknown");
-  });
-
-  it("expired reste prioritaire sur offline", () => {
-    const state = apply(
-      INITIAL_PRESENCE,
-      { type: "auth-expired" },
-      { type: "network", online: false },
-    );
-    expect(presenceStatus(state)).toBe("expired");
   });
 
   it("offline → online n'affiche pas l'ancien statut (grâce silencieuse)", () => {
@@ -375,17 +345,32 @@ describe("presence — réseau local et fin de session", () => {
   it("fin de session : plus d'évidence serveur/transport, le réseau local reste", () => {
     const state = apply(
       INITIAL_PRESENCE,
-      { type: "auth-expired" },
+      { type: "pass", outcome: "incomplete" },
       { type: "sse-down" },
       { type: "network", online: false },
       { type: "session-ended" },
     );
 
-    expect(state.auth).toBe("ok");
     expect(state.server).toBe("unknown");
     expect(state.realtime).toBe("unknown");
     expect(state.network).toBe("offline");
+    expect(state.observedAt).toBeNull();
     expect(presenceStatus(state)).toBe("offline");
+  });
+
+  it("fin de session réseau online : silence, réseau local intact", () => {
+    const state = apply(
+      INITIAL_PRESENCE,
+      { type: "pass", outcome: "incomplete" },
+      { type: "sse-down" },
+      { type: "session-ended" },
+    );
+
+    expect(state.server).toBe("unknown");
+    expect(state.realtime).toBe("unknown");
+    expect(state.network).toBe("online");
+    expect(state.observedAt).toBeNull();
+    expect(presenceStatus(state)).toBeNull();
   });
 });
 

@@ -113,6 +113,7 @@ import {
   globalState,
   sessionOrchestrator,
 } from "$lib/stores/GlobalState.svelte";
+import { sessionState } from "$lib/stores/globalstate/session-state.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { teamsStore } from "$lib/stores/TeamsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
@@ -148,6 +149,7 @@ describe("GlobalState — vue d'identité et armement", () => {
 
   afterEach(async () => {
     await globalState.logout().catch(() => {});
+    sessionState.markAnonymous();
   });
 
   it("boot avec session : le record est publié, la vue est lue seule", async () => {
@@ -158,6 +160,7 @@ describe("GlobalState — vue d'identité et armement", () => {
 
     expect(globalState.user?.id).toBe(authMock.USER_A.id);
     expect(globalState.isAuthenticated).toBe(true);
+    expect(sessionState.status).toBe("active");
     // Boot avec identité : la barrière a été armée avant publication.
     expect(isMandateCurrent(mandate)).toBe(false);
   });
@@ -271,6 +274,7 @@ describe("GlobalState — sortie robuste", () => {
 
   afterEach(async () => {
     await globalState.logout().catch(() => {});
+    sessionState.markAnonymous();
   });
 
   it("purge en échec : le token est effacé, le marqueur de cache conservé", async () => {
@@ -293,6 +297,7 @@ describe("GlobalState — sortie robuste", () => {
     // reste pour que la prochaine transition retente la purge.
     expect(authMock.logout).toHaveBeenCalled();
     expect(globalState.user).toBeNull();
+    expect(sessionState.status).toBe("anonymous");
     expect(localStorage.getItem(CACHE_OWNER_KEY)).toBe(authMock.USER_A.id);
   });
 

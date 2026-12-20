@@ -43,6 +43,7 @@ const appStateMock = vi.hoisted(() => ({
   user: null as { name: string } | null,
   userTeams: [] as string[],
   hydration: Promise.resolve("complete"),
+  sessionStatus: "anonymous" as "anonymous" | "active" | "expired",
   authModal: {
     isOpen: false,
     showLogin: true,
@@ -50,7 +51,6 @@ const appStateMock = vi.hoisted(() => ({
     pendingPath: null as string | null,
     prefillEmail: null as string | null,
     cutover: false,
-    expired: false,
   },
   initializeAuth: vi.fn(async () => {}),
   startBootSession: vi.fn(async () => "complete"),
@@ -137,7 +137,6 @@ function resetAuthModal(): void {
     pendingPath: null,
     prefillEmail: null,
     cutover: false,
-    expired: false,
   });
 }
 
@@ -157,11 +156,11 @@ describe("App — câblage AuthModal / cutover", () => {
     appStateMock.isAuthenticated = false;
     appStateMock.userId = null;
     appStateMock.user = null;
+    appStateMock.sessionStatus = "anonymous";
     vi.clearAllMocks();
     appStateMock.closeAuthModal.mockImplementation(() => {
       Object.assign(appStateMock.authModal, {
         isOpen: false,
-        expired: false,
         cutover: false,
         initialView: null,
       });
@@ -222,7 +221,7 @@ describe("App — câblage AuthModal / cutover", () => {
     expect(probe.dataset.defaultEmail).toBe("reset@example.org");
   });
 
-  it("la modale cutover reste fermable, le mode expired reste bloquant", async () => {
+  it("la modale cutover reste fermable, le mode expiré reste bloquant", async () => {
     appStateMock.authModal.cutover = true;
     const cutoverProbe = await mountAndReadProbe();
     expect(cutoverProbe.dataset.dismissible).toBe("true");
@@ -230,7 +229,7 @@ describe("App — câblage AuthModal / cutover", () => {
 
     resetAuthModal();
     appStateMock.authModal.cutover = false;
-    appStateMock.authModal.expired = true;
+    appStateMock.sessionStatus = "expired";
     appStateMock.authModal.isOpen = true;
     const expiredProbe = await mountAndReadProbe();
     expect(expiredProbe.dataset.dismissible).toBe("false");

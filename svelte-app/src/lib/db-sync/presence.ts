@@ -2,11 +2,14 @@
  * db-sync — présence dérivée : le statut de connectivité est une projection
  * d'observations datées, pas un verdict posé par la dernière passe de resync.
  *
+ * Réducteur réseau pur : il ne connaît ni l'identité ni l'état de session —
+ * l'expiration est portée côté app par l'état de session.
+ *
  * Trois propriétés portent la décision :
  *  - **un propriétaire** : ce module possède l'évidence (réponses HTTP, SSE
  *    haut/bas, verdicts de passe, échecs de transport des lectures, sondes de
- *    santé, réseau local) et en dérive l'état affiché. `StatusBarStore` ne fait
- *    que le projeter ;
+ *    santé, réseau local) et en dérive l'état réseau affiché. `StatusBarStore`
+ *    compose cet état avec l'état de session pour l'affichage ;
  *  - **deux réfutations** : `PB_CONNECT` prouve le serveur joignable **et** le
  *    transport haut (le serveur vient d'émettre sur le flux) ; une réponse 2xx
  *    prouve le serveur joignable. Une preuve positive lève la dégradation
@@ -24,9 +27,8 @@
  * @module db-sync/presence
  */
 
-/** État affichable dérivé. `null` = rien à dire (« connecté » est silencieux). */
-export type PresenceStatus =
-  "expired" | "offline" | "unreachable" | "realtime-down";
+/** État réseau affichable dérivé. `null` = rien à dire (« connecté » est silencieux). */
+export type PresenceStatus = "offline" | "unreachable" | "realtime-down";
 
 /** Verdict d'une passe réseau de l'orchestrateur (ADR 0008). */
 export type PresencePassOutcome =
@@ -44,8 +46,6 @@ export type PresenceEvent =
   | { type: "transport-failure" }
   | { type: "realtime"; live: boolean }
   | { type: "probe"; ok: boolean }
-  | { type: "auth-expired" }
-  | { type: "auth-ok" }
   | { type: "network"; online: boolean }
   | { type: "session-ended" };
 
@@ -55,7 +55,6 @@ export type PresenceEvent =
  * de santé.
  */
 export interface PresenceState {
-  readonly auth: "ok" | "expired";
   readonly network: "online" | "offline";
   readonly server: "unknown" | "reachable" | "unreachable";
   readonly realtime: "unknown" | "up" | "down";
@@ -64,7 +63,6 @@ export interface PresenceState {
 }
 
 export const INITIAL_PRESENCE: PresenceState = {
-  auth: "ok",
   network: "online",
   server: "unknown",
   realtime: "unknown",
@@ -73,12 +71,11 @@ export const INITIAL_PRESENCE: PresenceState = {
 
 /** Patch d'observation — seuls les champs renseignés bougent. */
 type PresencePatch = Partial<
-  Pick<PresenceState, "auth" | "network" | "server" | "realtime">
+  Pick<PresenceState, "network" | "server" | "realtime">
 >;
 
 function samePresence(a: PresenceState, b: PresenceState): boolean {
   return (
-    a.auth === b.auth &&
     a.network === b.network &&
     a.server === b.server &&
     a.realtime === b.realtime &&
@@ -102,8 +99,9 @@ function observe(
 
 /**
  * Verdict de passe réseau : `complete` prouve le serveur joignable,
- * `incomplete` le dégrade, `refused` est un refus d'auth, `forbidden` (règle)
- * n'appuie ni la panne ni l'expiration.
+ * `incomplete` le dégrade, `refused` le prouve aussi (le serveur a répondu ;
+ * le refus d'identité est porté côté app par l'état de session), `forbidden`
+ * (règle) n'appuie ni la panne ni le refus.
  */
 function reducePass(
   state: PresenceState,
@@ -114,8 +112,7 @@ function reducePass(
     return observe(state, { server: "reachable" }, at);
   if (outcome === "incomplete")
     return observe(state, { server: "unreachable" }, at);
-  if (outcome === "refused")
-    return observe(state, { auth: "expired", server: "reachable" }, at);
+  if (outcome === "refused") return observe(state, { server: "reachable" }, at);
   return state;
 }
 
@@ -136,10 +133,11 @@ export function reducePresence(
       if (event.status >= 200 && event.status < 300) {
         return observe(state, { server: "reachable" }, at);
       }
-      // Le serveur a répondu : un 401 prouve qu'il est joignable, mais refuse
-      // la session (ADR 0007 — taxonomie d'erreur par opération).
+      // Le serveur a répondu : un 401 prouve qu'il est joignable ; le refus
+      // d'identité est porté côté app par l'état de session (ADR 0007 —
+      // taxonomie d'erreur par opération).
       if (event.status === 401) {
-        return observe(state, { auth: "expired", server: "reachable" }, at);
+        return observe(state, { server: "reachable" }, at);
       }
       return state;
     case "sse-up":
@@ -161,10 +159,6 @@ export function reducePresence(
       // Une sonde en échec conserve la dégradation : on ne sait rien de plus
       // qu'avant, et « ok » est déjà couvert par la réponse 2xx.
       return event.ok ? observe(state, { server: "reachable" }, at) : state;
-    case "auth-expired":
-      return observe(state, { auth: "expired" }, at);
-    case "auth-ok":
-      return state.auth === "ok" ? state : observe(state, { auth: "ok" }, at);
     case "network":
       // Transition du réseau local : l'évidence HTTP/SSE d'avant-coupure est
       // invalidée dans les deux sens. Au retour `online`, l'état est donc
@@ -179,22 +173,18 @@ export function reducePresence(
         null,
       );
     case "session-ended":
-      // Fin de session : plus d'identité ni de transport à décrire. Le réseau
-      // local reste une observation vraie, indépendante de la session.
-      return observe(
-        state,
-        { auth: "ok", server: "unknown", realtime: "unknown" },
-        null,
-      );
+      // Fin de session / du transport : plus d'évidence serveur ni de temps
+      // réel à décrire. Le réseau local reste une observation vraie,
+      // indépendante de la session ; l'état de session n'est jamais touché ici.
+      return observe(state, { server: "unknown", realtime: "unknown" }, null);
   }
 }
 
 /**
- * Priorité d'affichage : `expired > offline > unreachable > realtime-down`.
+ * Priorité d'affichage réseau : `offline > unreachable > realtime-down`.
  * « Connecté » est silencieux — c'est pourquoi `null` n'est pas un statut.
  */
 export function presenceStatus(state: PresenceState): PresenceStatus | null {
-  if (state.auth === "expired") return "expired";
   if (state.network === "offline") return "offline";
   if (state.server === "unreachable") return "unreachable";
   if (state.realtime === "down") return "realtime-down";
@@ -203,9 +193,8 @@ export function presenceStatus(state: PresenceState): PresenceStatus | null {
 
 /**
  * Vrai quand la sonde de santé a un sens : une dégradation serveur observée,
- * hors ligne et hors session expirée. C'est exactement l'état dérivé
- * `unreachable`, donc la sonde ne tourne jamais pour `realtime-down` (la
- * reconnexion SSE appartient au SDK).
+ * hors ligne. C'est exactement l'état dérivé `unreachable`, donc la sonde ne
+ * tourne jamais pour `realtime-down` (la reconnexion SSE appartient au SDK).
  */
 export function needsServerProbe(state: PresenceState): boolean {
   return presenceStatus(state) === "unreachable";
@@ -291,22 +280,16 @@ export class PresenceTracker {
     this.apply({ type: "probe", ok });
   }
 
-  /** Refus d'authentification (`401`, `400` d'`authRefresh`). */
-  recordAuthExpired(): void {
-    this.apply({ type: "auth-expired" });
-  }
-
-  /** Session de nouveau valide : l'état d'expiration seul est effacé. */
-  recordAuthOk(): void {
-    this.apply({ type: "auth-ok" });
-  }
-
   /** Transition du réseau local (événements `online`/`offline`). */
   recordNetwork(online: boolean): void {
     this.apply({ type: "network", online });
   }
 
-  /** Teardown de session (`onStatus(null)` des signaux SSE). */
+  /**
+   * Teardown de session (`onStatus(null)` des signaux SSE) : serveur et temps
+   * réel reviennent à inconnu, réseau local intact — ne touche jamais à l'état
+   * de session.
+   */
   recordSessionEnded(): void {
     this.apply({ type: "session-ended" });
   }

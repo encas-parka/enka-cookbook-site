@@ -95,6 +95,7 @@ import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { makeEvent, T1 } from "./harness/fixtures";
 import { globalState } from "$lib/stores/GlobalState.svelte";
+import { sessionState } from "$lib/stores/globalstate/session-state.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 import {
@@ -156,6 +157,7 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     currentFakePb().reset();
     authMock.reset();
     localStorage.clear();
+    sessionState.markAnonymous();
     await Promise.all(db.tables.map((t) => t.clear()));
     notice = vi.spyOn(toastService, "info").mockImplementation(() => "notice");
     await waitForTick(1);
@@ -164,6 +166,7 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
   afterEach(async () => {
     notice.mockRestore();
     await globalState.logout().catch(() => {});
+    sessionState.markAnonymous();
   });
 
   it("même identité : aucun armement, aucune purge, aucun avis", async () => {
@@ -191,6 +194,8 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     const mandate = captureIdentityMandate();
     // L'autre onglet a changé de compte et repeuplé la base partagée.
     seedServerEvent(EV_B, authMock.USER_B.id);
+    // Session expirée avant l'adoption : l'ouverture de session la repasse active.
+    sessionState.markExpired();
 
     await externalChange(authMock.USER_B, externalSession(authMock.USER_B));
     await waitForCondition(
@@ -207,6 +212,7 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
     expect(isMandateCurrent(mandate)).toBe(false);
     expect(globalState.user?.id).toBe(authMock.USER_B.id);
     expect(await db.events.get(EV_A)).toBeUndefined();
+    expect(sessionState.status).toBe("active");
     // Adoption automatique : un avis non bloquant suffit.
     expect(notice).toHaveBeenCalledWith(
       expect.stringContaining("Compte changé dans un autre onglet"),
@@ -231,11 +237,15 @@ describe("GlobalState — transition d'identité venue d'un autre onglet", () =>
 
     await externalChange(null, null);
     await waitForCondition(
-      async () => globalState.user === null && (await db.events.count()) === 0,
-      "le logout local se termine et purge le cache",
+      async () =>
+        globalState.user === null &&
+        sessionState.status === "anonymous" &&
+        (await db.events.count()) === 0,
+      "le logout local se termine, purge le cache et passe le statut anonyme",
     );
 
     expect(globalState.user).toBeNull();
+    expect(sessionState.status).toBe("anonymous");
     // Le cache privé de l'identité sortante est purgé, comme un logout local.
     expect(await db.events.count()).toBe(0);
     expect(notice).not.toHaveBeenCalled();

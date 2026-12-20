@@ -161,7 +161,7 @@ reste générique : « Si un compte existe, un email vient de partir. »
 La page `/reset-password` confirme le nouveau mot de passe, puis se connecte
 immédiatement avec l'email porté par le jeton et le nouveau mot de passe, et
 emprunte la même fin de connexion que la modale
-(`completeLoginAfterAuth` : cache local prêt, présence, toast) avant de
+(`completeLoginAfterAuth` : cache local prêt, statut de session, toast) avant de
 naviguer vers le tableau de bord (ou la cible mémorisée). Un reset réussi
 invalide les sessions précédentes (comportement PocketBase) ; l'auto-login
 évite une seconde connexion.

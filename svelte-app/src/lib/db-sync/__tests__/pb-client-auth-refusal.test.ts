@@ -7,8 +7,9 @@
  *
  * Câblage réel : vrai `PocketBase` (singleton `$lib/db-sync/pb`, sans mock du
  * SDK) + `fetch` mocké. Seul le jeton encore courant portant une identité
- * signale le refus (présence `expired` + canal `auth-refusal`) ; un 401 tardif
- * d'un ancien jeton, sans record, ou une réponse 2xx ne notifie jamais.
+ * signale le refus (canal `auth-refusal` ; la présence retient le serveur
+ * joignable) ; un 401 tardif d'un ancien jeton, sans record, ou une réponse
+ * 2xx ne notifie jamais.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -58,7 +59,7 @@ afterEach(() => {
 });
 
 describe("pb.afterSend — 401 corrélé au jeton courant", () => {
-  it("401 avec le jeton courant et un record : présence expired + listener", async () => {
+  it("401 avec le jeton courant et un record : listener + serveur joignable", async () => {
     pb.authStore.save("token-courant", RECORD);
     const fetchMock = fetchReturning(
       jsonResponse(401, { status: 401, message: "Unauthorized" }),
@@ -67,9 +68,8 @@ describe("pb.afterSend — 401 corrélé au jeton courant", () => {
     await expect(send(fetchMock)).rejects.toMatchObject({ status: 401 });
 
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(presence.state.auth).toBe("expired");
     expect(presence.state.server).toBe("reachable");
-    expect(presence.status).toBe("expired");
+    expect(presence.status).toBeNull();
   });
 
   it("401 d'un autre jeton que le courant : rien", async () => {
@@ -83,7 +83,7 @@ describe("pb.afterSend — 401 corrélé au jeton courant", () => {
     ).rejects.toMatchObject({ status: 401 });
 
     expect(listener).not.toHaveBeenCalled();
-    expect(presence.state.auth).toBe("ok");
+    expect(presence.state.server).toBe("unknown");
     expect(presence.status).toBeNull();
   });
 
@@ -96,7 +96,7 @@ describe("pb.afterSend — 401 corrélé au jeton courant", () => {
     await expect(send(fetchMock)).rejects.toMatchObject({ status: 401 });
 
     expect(listener).not.toHaveBeenCalled();
-    expect(presence.state.auth).toBe("ok");
+    expect(presence.state.server).toBe("unknown");
     expect(presence.status).toBeNull();
   });
 
@@ -110,7 +110,7 @@ describe("pb.afterSend — 401 corrélé au jeton courant", () => {
     await expect(send(fetchMock)).rejects.toMatchObject({ status: 401 });
 
     expect(listener).not.toHaveBeenCalled();
-    expect(presence.state.auth).toBe("ok");
+    expect(presence.state.server).toBe("unknown");
     expect(presence.status).toBeNull();
   });
 
@@ -122,7 +122,6 @@ describe("pb.afterSend — 401 corrélé au jeton courant", () => {
 
     expect(listener).not.toHaveBeenCalled();
     expect(presence.state.server).toBe("reachable");
-    expect(presence.state.auth).toBe("ok");
     expect(presence.status).toBeNull();
   });
 });

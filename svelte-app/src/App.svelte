@@ -51,7 +51,7 @@
             // Session expirée : le callback onAuthError a déjà ouvert la
             // modale bloquante — le toast « Mode hors ligne » serait un
             // mensonge (le serveur est joignable, il refuse la session).
-            if (globalState.authModal.expired) {
+            if (globalState.sessionStatus === "expired") {
               toastService.update(syncToastId, {
                 state: "warning",
                 message: "Session expirée",
@@ -149,8 +149,9 @@
     // de vue d'ouverture imposée au prochain « Se connecter ».
     globalState.closeAuthModal();
 
-    // Toute la mécanique de session (cache local prêt, présence, sûreté de
-    // ré-authentification, toast d'hydratation, cible) vit dans le store.
+    // Toute la mécanique de session (cache local prêt, statut de session,
+    // sûreté de ré-authentification, toast d'hydratation, cible) vit dans le
+    // store.
     const outcome = await globalState.completeLoginAfterAuth();
     if (!outcome.authenticated) return;
     // Ré-auth du même compte : l'utilisateur est déjà sur sa page, le resync
@@ -220,8 +221,8 @@
       ? (globalState.authModal.prefillEmail ?? readLegacyAppwriteEmail() ?? "")
       : (globalState.authModal.prefillEmail ?? "")}
     cutover={globalState.authModal.cutover}
-    expired={globalState.authModal.expired}
-    dismissible={!globalState.authModal.expired}
+    expired={globalState.sessionStatus === "expired"}
+    dismissible={globalState.sessionStatus !== "expired"}
     onAuth_success={handleLoginSuccess}
     onContinueWithoutAccount={handleContinueWithoutAccount}
   />

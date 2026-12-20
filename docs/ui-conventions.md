@@ -345,11 +345,12 @@ Un composant, posé au-dessus du titre de la page :
   requise pour enregistrer » et rien n'est écrit. Un bouton `disabled` sans
   explication se confond avec un défaut de droits — et n'est pas focusable
   (plancher WCAG 2.2).
-- **Miroir réactif de la connectivité** : le module projette `state.network` —
-  jamais `presence.status`, dont la priorité d'affichage (`expired` d'abord)
-  masquerait une coupure réseau — dans un `$state` pour rester réactif là où la
-  garde est lue dans un `$derived`. `presence` reste l'unique propriétaire ; seul
-  `offline` refuse, `unreachable` est tenté.
+- **Miroir réactif de la connectivité** : le module projette `state.network`
+  dans un `$state` pour rester réactif là où la garde est lue dans un
+  `$derived`. `presence.status` est une projection réseau pure ; le statut
+  affichable qui priorise `expired` est composé dans `StatusBarStore` — la
+  garde lit `state.network`, jamais ce statut. Seul `offline` refuse,
+  `unreachable` est tenté.
 - **Exception : les modes d'édition.** Une carte ou une page qui _entre_ en
   édition grise son entrée quand `isOnline()` est faux, parce que le submit
   serait un échec garanti (`canEdit` / `canUserEdit` des cartes matériel, page

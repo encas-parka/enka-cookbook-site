@@ -3,10 +3,11 @@
  */
 
 /**
- * StatusBar — projection de la présence.
+ * StatusBar — projection de la présence et de l'état de session.
  *
- * Le composant ne possède plus d'état : il affiche l'état dérivé de
- * `presence` (via `StatusBarStore`) et le lock d'édition. Contrats épinglés :
+ * Le composant ne possède plus d'état : il affiche le statut composé de
+ * `StatusBarStore` (`expired` porté par l'état de session, le reste par
+ * `presence`) et le lock d'édition. Contrats épinglés :
  *  - priorité et libellés inchangés : expired > offline > unreachable >
  *    realtime-down > lock by other > lock by me ; « connecté » silencieux ;
  *  - une preuve positive (PB_CONNECT, 2xx) fait disparaître la dégradation
@@ -20,6 +21,7 @@ import { flushSync } from "svelte";
 import { cleanupSvelte, mountSvelte } from "$lib/test/mount-svelte";
 import { presence } from "$lib/db-sync/presence";
 import { startPresenceRuntime } from "$lib/db-sync/presence-runtime";
+import { sessionState } from "$lib/stores/globalstate/session-state.svelte";
 import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
 import StatusBar from "../ui/StatusBar.svelte";
 
@@ -39,6 +41,7 @@ let stopRuntime: (() => void) | null = null;
 
 beforeEach(() => {
   presence.reset();
+  sessionState.markAnonymous();
   statusBarStore.clearLockStatus();
 });
 
@@ -48,6 +51,7 @@ afterEach(() => {
   cleanupSvelte();
   statusBarStore.clearLockStatus();
   presence.reset();
+  sessionState.markAnonymous();
 });
 
 describe("StatusBar — priorité et libellés", () => {
@@ -105,11 +109,12 @@ describe("StatusBar — priorité et libellés", () => {
     flushSync();
     expect(badgeText(target)).toBe("Hors ligne");
 
-    presence.recordAuthExpired();
+    sessionState.markActive();
+    sessionState.markExpired();
     flushSync();
     expect(badgeText(target)).toBe("Session expirée");
 
-    presence.recordAuthOk();
+    sessionState.markActive();
     flushSync();
     expect(badgeText(target)).toBe("Hors ligne");
   });

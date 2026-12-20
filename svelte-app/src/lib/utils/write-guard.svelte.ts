@@ -10,9 +10,9 @@
  * réseau dans un `$state` pour rester réactif là où la garde est lue dans un
  * `$derived` (cartes, pages d'édition).
  *
- * On lit `state.network`, jamais `status` : le statut affichable est une
- * projection à priorité (`expired > offline > unreachable > realtime-down`), si
- * bien qu'une session expirée masquerait une coupure réseau. La garde répond à
+ * On lit `state.network`, jamais un statut affichable composé : celui-ci
+ * priorise l'état de session expiré (`StatusBarStore`) et masquerait une
+ * coupure réseau. `presence` est une projection réseau pure ; la garde répond à
  * « le réseau local existe-t-il ? », pas à « que faut-il afficher ? ».
  *
  * Seul `offline` refuse : sans réseau, aucune écriture ne peut aboutir. Un

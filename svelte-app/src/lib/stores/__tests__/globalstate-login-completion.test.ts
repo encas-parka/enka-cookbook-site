@@ -7,7 +7,7 @@
  *
  * Cause racine : la modale et l'auto-login après reset reconstruisaient chacun
  * l'orchestration post-authentification, avec des périmètres différents (le
- * reset n'émettait ni `recordAuthOk`, ni `notifyAuthSafety`, ni le toast
+ * reset n'armait ni la sûreté de ré-authentification, ni le toast
  * d'hydratation). Un seul point d'entrée possède désormais cette mécanique ; il
  * rend une issue typée (authentifié ou non, cible, drapeau de
  * ré-authentification) aux composants qui ne gardent que leurs effets
@@ -17,15 +17,17 @@
  * + vrais stores + vrai pb-sync + transport PB factice (FakePocketBase) +
  * fake-indexeddb. `pb-auth` pilote l'identité,
  * `openSessionRealtime` est doublé (aucun transport réel), `toastService` est
- * remplacé par le stub partagé, et `presence` / `notifyAuthSafety` sont
- * espionnés pour prouver les effets de session.
+ * remplacé par le stub partagé, et le statut de session (`sessionState`) /
+ * `notifyAuthSafety` sont observés pour prouver les transitions et effets de
+ * session.
  *
  * Contrats épinglés :
  *  - la méthode attend `refreshAuthAfterLogin` (cache local prêt) puis rend la
  *    cible par défaut ou l'intention mémorisée, qu'elle consomme ;
  *  - `refreshAuthAfterLogin` résout toujours au cache local et rend `true`
  *    quand une hydratation neuve est lancée, `false` sinon ;
- *  - sans session, elle rend `authenticated: false` sans effet de présence ;
+ *  - sans session, elle rend `authenticated: false` et laisse le statut
+ *    anonyme ;
  *  - une session expirée rouverte sur le même compte : une hydratation neuve
  *    porte le resync (aucun `notifyAuthSafety` en double) ; si une hydratation
  *    était déjà en vol, `notifyAuthSafety` la couvre seul ;
@@ -119,7 +121,7 @@ import {
   globalState,
   sessionOrchestrator,
 } from "$lib/stores/GlobalState.svelte";
-import { presence } from "$lib/db-sync/presence";
+import { sessionState } from "$lib/stores/globalstate/session-state.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 
 function resetAuthModal(): void {
@@ -129,17 +131,16 @@ function resetAuthModal(): void {
   globalState.authModal.pendingPath = null;
   globalState.authModal.prefillEmail = null;
   globalState.authModal.cutover = false;
-  globalState.authModal.expired = false;
 }
 
 describe("GlobalState — fin de connexion commune", () => {
-  let authOkSpy: MockInstance;
   let safetySpy: MockInstance;
 
   beforeEach(async () => {
     currentFakePb().reset();
     authMock.reset();
     localStorage.clear();
+    sessionState.markAnonymous();
     // Surface de fermeture du transport absente du fake : stub local, pour
     // que le teardown de session l'appelle.
     Object.assign(currentFakePb().realtime, {
@@ -148,7 +149,6 @@ describe("GlobalState — fin de connexion commune", () => {
     await Promise.all(db.tables.map((t) => t.clear()));
     resetAuthModal();
     toastStub.reset();
-    authOkSpy = vi.spyOn(presence, "recordAuthOk");
     // La sûreté programme un resync débouncé : on n'observe que l'appel.
     safetySpy = vi
       .spyOn(sessionOrchestrator, "notifyAuthSafety")
@@ -160,9 +160,10 @@ describe("GlobalState — fin de connexion commune", () => {
     vi.restoreAllMocks();
     await globalState.logout().catch(() => {});
     await globalState.hydration.catch(() => {});
+    sessionState.markAnonymous();
   });
 
-  it("ouvre la session, signale la présence et rend la cible par défaut", async () => {
+  it("ouvre la session, passe le statut actif et rend la cible par défaut", async () => {
     authMock.set(authMock.USER_A);
 
     const outcome = await globalState.completeLoginAfterAuth();
@@ -173,8 +174,7 @@ describe("GlobalState — fin de connexion commune", () => {
       reauthenticated: false,
     });
     expect(globalState.isAuthenticated).toBe(true);
-    expect(globalState.authModal.expired).toBe(false);
-    expect(authOkSpy).toHaveBeenCalledTimes(1);
+    expect(globalState.sessionStatus).toBe("active");
     expect(safetySpy).not.toHaveBeenCalled();
   });
 
@@ -192,13 +192,13 @@ describe("GlobalState — fin de connexion commune", () => {
     expect(globalState.authModal.pendingPath).toBeNull();
   });
 
-  it("sans session ouverte, rend une issue non authentifiée sans effet de présence", async () => {
+  it("sans session ouverte, rend une issue non authentifiée et laisse le statut anonyme", async () => {
     authMock.reset();
 
     const outcome = await globalState.completeLoginAfterAuth();
 
     expect(outcome).toEqual({ authenticated: false });
-    expect(authOkSpy).not.toHaveBeenCalled();
+    expect(globalState.sessionStatus).toBe("anonymous");
     expect(safetySpy).not.toHaveBeenCalled();
   });
 
@@ -208,7 +208,7 @@ describe("GlobalState — fin de connexion commune", () => {
     // ré-authentification en relance une neuve, qui porte le resync.
     await globalState.refreshAuthAfterLogin();
     await globalState.hydration;
-    globalState.authModal.expired = true;
+    sessionState.markExpired();
 
     const outcome = await globalState.completeLoginAfterAuth();
     await globalState.hydration;
@@ -218,6 +218,7 @@ describe("GlobalState — fin de connexion commune", () => {
       target: "/dashboard",
       reauthenticated: true,
     });
+    expect(globalState.sessionStatus).toBe("active");
     expect(safetySpy).not.toHaveBeenCalled();
     expect(toastStub.success).not.toHaveBeenCalled();
   });
@@ -237,7 +238,7 @@ describe("GlobalState — fin de connexion commune", () => {
 
     // Hydratation commencée et laissée en vol (phase réseau gatée).
     await globalState.refreshAuthAfterLogin();
-    globalState.authModal.expired = true;
+    sessionState.markExpired();
 
     const outcome = await globalState.completeLoginAfterAuth();
 
@@ -246,6 +247,7 @@ describe("GlobalState — fin de connexion commune", () => {
       target: "/dashboard",
       reauthenticated: true,
     });
+    expect(globalState.sessionStatus).toBe("active");
     expect(safetySpy).toHaveBeenCalledTimes(1);
     expect(toastStub.success).not.toHaveBeenCalled();
 
@@ -289,7 +291,7 @@ describe("GlobalState — fin de connexion commune", () => {
   it("session expirée puis un autre compte : chemin normal, sans sûreté", async () => {
     authMock.set(authMock.USER_A);
     await globalState.refreshAuthAfterLogin();
-    globalState.authModal.expired = true;
+    sessionState.markExpired();
     authMock.set(authMock.USER_B);
 
     const outcome = await globalState.completeLoginAfterAuth();
@@ -299,6 +301,7 @@ describe("GlobalState — fin de connexion commune", () => {
       target: "/dashboard",
       reauthenticated: false,
     });
+    expect(globalState.sessionStatus).toBe("active");
     expect(globalState.userId).toBe(authMock.USER_B.id);
     expect(safetySpy).not.toHaveBeenCalled();
   });

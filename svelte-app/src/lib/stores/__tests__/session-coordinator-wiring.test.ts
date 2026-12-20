@@ -48,7 +48,7 @@ import {
   afterEach,
   afterAll,
 } from "vitest";
-import { presence } from "$lib/db-sync/pb-sync";
+import { pb, presence } from "$lib/db-sync/pb-sync";
 import {
   notifyAuthRefusal,
   setAuthRefusalListener,
@@ -58,6 +58,7 @@ import {
   verifySessionProof,
 } from "$lib/db-sync/session-proof";
 import { authUI } from "$lib/stores/globalstate/auth-ui.svelte";
+import { sessionState } from "$lib/stores/globalstate/session-state.svelte";
 import { sessionOrchestrator } from "$lib/stores/globalstate/session-coordinator.svelte";
 
 function resetAuthUi(): void {
@@ -70,6 +71,9 @@ function resetAuthUi(): void {
 describe("SessionCoordinator — convergence des refus et preuve de session", () => {
   beforeEach(() => {
     presence.reset();
+    sessionState.markAnonymous();
+    pb.authStore.clear();
+    localStorage.clear();
     resetAuthUi();
     favoritesRefresh.mockClear();
   });
@@ -77,6 +81,9 @@ describe("SessionCoordinator — convergence des refus et preuve de session", ()
   afterEach(() => {
     vi.restoreAllMocks();
     presence.reset();
+    sessionState.markAnonymous();
+    pb.authStore.clear();
+    localStorage.clear();
     resetAuthUi();
   });
 
@@ -90,30 +97,34 @@ describe("SessionCoordinator — convergence des refus et preuve de session", ()
       onAuthError: (err: unknown) => void;
     };
     expect(handlers).not.toBeNull();
-    const expired = vi.spyOn(presence, "recordAuthExpired");
+    const openModal = vi.spyOn(authUI, "openAuthModal");
+    sessionState.markActive();
 
     expect(() => handlers.onAuthError(new Error("401"))).not.toThrow();
 
-    expect(expired).toHaveBeenCalledTimes(1);
-    expect(authUI.authModal.expired).toBe(true);
+    expect(sessionState.status).toBe("expired");
+    expect(openModal).toHaveBeenCalledTimes(1);
+    expect(openModal).toHaveBeenCalledWith({ cutover: false });
+    expect(authUI.authModal.isOpen).toBe(true);
     expect(authUI.authModal.cutover).toBe(false);
     expect(sessionOrchestrator).toBeDefined();
   });
 
-  it("le listener auth-refusal déclenche présence + modale expired", () => {
-    const expired = vi.spyOn(presence, "recordAuthExpired");
+  it("le listener auth-refusal déclenche l'état expiré et la modale", () => {
     const openModal = vi.spyOn(authUI, "openAuthModal");
+    sessionState.markActive();
 
     notifyAuthRefusal(new Error("401"));
 
-    expect(expired).toHaveBeenCalledTimes(1);
+    expect(sessionState.status).toBe("expired");
     expect(openModal).toHaveBeenCalledTimes(1);
+    expect(openModal).toHaveBeenCalledWith({ cutover: false });
     expect(authUI.authModal.isOpen).toBe(true);
-    expect(authUI.authModal.expired).toBe(true);
     expect(authUI.authModal.cutover).toBe(false);
   });
 
-  it("modale déjà ouverte expired : le second refus ne la ré-ouvre pas", () => {
+  it("modale déjà ouverte expirée : le second refus ne la ré-ouvre pas", () => {
+    sessionState.markActive();
     notifyAuthRefusal(new Error("401 premier"));
     const openModal = vi.spyOn(authUI, "openAuthModal");
     authUI.authModal.prefillEmail = "alice@example.test";
@@ -125,7 +136,30 @@ describe("SessionCoordinator — convergence des refus et preuve de session", ()
     expect(authUI.authModal.prefillEmail).toBe("alice@example.test");
     expect(authUI.authModal.showLogin).toBe(false);
     expect(authUI.authModal.isOpen).toBe(true);
-    expect(authUI.authModal.expired).toBe(true);
+    expect(sessionState.status).toBe("expired");
+  });
+
+  it("refus sans identité : reste anonyme, la modale ne s'ouvre pas", () => {
+    const openModal = vi.spyOn(authUI, "openAuthModal");
+
+    notifyAuthRefusal(new Error("401"));
+
+    expect(sessionState.status).toBe("anonymous");
+    expect(openModal).not.toHaveBeenCalled();
+    expect(authUI.authModal.isOpen).toBe(false);
+  });
+
+  it("trace legacy au refus : la modale s'ouvre avec cutover forcé à faux", () => {
+    localStorage.setItem("appwrite-user-id", "user-legacy-000001");
+    localStorage.setItem("appwrite-user-email", "legacy@example.org");
+    const openModal = vi.spyOn(authUI, "openAuthModal");
+    sessionState.markActive();
+
+    notifyAuthRefusal(new Error("401"));
+
+    expect(openModal).toHaveBeenCalledWith({ cutover: false });
+    expect(authUI.authModal.isOpen).toBe(true);
+    expect(authUI.authModal.cutover).toBe(false);
   });
 
   it("la preuve de session enregistrée rejoue le drain des favoris (même callback que refreshAuthToken)", async () => {

@@ -37,6 +37,7 @@ import {
 import { safeStorage } from "$lib/utils/safe-storage";
 import { authIdentity, type AuthIdentity } from "./auth-identity.svelte";
 import { authUI, markCutoverResolved, type AuthUI } from "./auth-ui.svelte";
+import { sessionState } from "./session-state.svelte";
 
 /**
  * Marqueur localStorage de l'identité qui a produit le cache Dexie courant.
@@ -80,17 +81,19 @@ export class SessionCoordinator {
   /**
    * Point de convergence unique de tous les refus d'authentification (401
    * `afterSend`, 400/401 d'`authRefresh`, refus de la preuve de session) :
-   * marque la session expirée et ouvre la modale bloquante. Idempotent tant
-   * que la modale expire déjà ouverte — ne pas ré-ouvrir, pour conserver la
-   * saisie, le préfill et la vue d'ouverture en cours.
+   * marque l'état de session expiré et ouvre la modale bloquante. Sans
+   * identité, `markExpired()` est un no-op : rien à expirer, aucune modale.
+   * Idempotent — modale déjà ouverte → saisie, préfill et vue conservés, pas
+   * de ré-ouverture, `cutover` forcé à faux.
    */
   #handleAuthExpired = (): void => {
-    presence.recordAuthExpired();
-    if (this.ui.authModal.isOpen && this.ui.authModal.expired) return;
-    // Une session PocketBase existe mais le serveur la refuse : le contexte
-    // cutover (navigateur sans identité PB) ne s'applique pas. `expired` force
-    // `cutover = false` et conserve son échappatoire.
-    this.ui.openAuthModal({ expired: true, cutover: false });
+    sessionState.markExpired();
+    // Refus sans identité : rien à expirer, ne pas bloquer un visiteur.
+    if (sessionState.status !== "expired") return;
+    // Une session PocketBase refusée n'est pas un navigateur sans identité PB :
+    // le bandeau cutover ne s'applique pas.
+    this.ui.authModal.cutover = false;
+    if (!this.ui.authModal.isOpen) this.ui.openAuthModal({ cutover: false });
   };
 
   constructor(
@@ -134,7 +137,7 @@ export class SessionCoordinator {
         void syncFreshnessStore.recordPassWithCache(outcome, lastSyncAt);
       },
       isAuthenticated: () => this.identity.isAuthenticated,
-      isAuthExpired: () => presence.state.auth === "expired",
+      isAuthExpired: () => sessionState.status === "expired",
       // Les ops favoris en file sont rejouées avant tout refresh serveur,
       // sinon le record reçu écraserait l'état optimiste local.
       refreshAuthToken,
@@ -144,12 +147,12 @@ export class SessionCoordinator {
       ensureRealtimeSignals: () => openSessionRealtime(),
       /**
        * Refus d'authentification (401 partout ; 400 sur le seul `authRefresh`) :
-       * la session est morte côté serveur. L'app écrit « expired » (priorité
-       * d'affichage StatusBar) et ouvre la modale bloquante de réauthentification.
-       * Un échec réseau (status 0) ou un refus de permission (403/404) ne passe
-       * jamais ici — l'orchestrateur les tranche respectivement en « unreachable »
-       * et `forbidden` sans modale. Même point de convergence que le canal
-       * `auth-refusal` (afterSend / refreshAuthToken).
+       * la session est morte côté serveur. L'app marque l'état de session
+       * expiré (priorité d'affichage StatusBar) et ouvre la modale bloquante de
+       * réauthentification. Un échec réseau (status 0) ou un refus de permission
+       * (403/404) ne passe jamais ici — l'orchestrateur les tranche
+       * respectivement en « unreachable » et `forbidden` sans modale. Même point
+       * de convergence que le canal `auth-refusal` (afterSend / refreshAuthToken).
        */
       onAuthError: () => this.#handleAuthExpired(),
     });
@@ -214,8 +217,10 @@ export class SessionCoordinator {
       } else {
         console.log("[SessionCoordinator] Utilisateur non connecté");
       }
+      user ? sessionState.markActive() : sessionState.markAnonymous();
     } catch (error) {
       console.log("[SessionCoordinator] Utilisateur non connecté", error);
+      sessionState.markAnonymous();
     } finally {
       this.identity.markInitialized();
       // Boot : purge des résidus d'une session précédente (visiteur ou autre
@@ -249,6 +254,7 @@ export class SessionCoordinator {
     // Synchrone : `authGuard` lit `isAuthenticated` dès la navigation qui
     // suit, la vue doit être publiée avant le premier `await`.
     this.identity.publish(user, false);
+    sessionState.markActive();
 
     // Première authentification réussie (login mot de passe, reset auto-login,
     // OTP) : le contexte cutover est résolu pour ce navigateur.
@@ -274,6 +280,7 @@ export class SessionCoordinator {
     try {
       await this.#ensureCacheForIdentity(user.id);
       this.startHydration(user);
+      sessionState.markActive();
       toastService.info(
         "Compte changé dans un autre onglet — données mises à jour",
       );
@@ -557,6 +564,7 @@ export class SessionCoordinator {
       clearPersistedIntentKeys();
       if (!purgeFailed) safeStorage.remove(CACHE_OWNER_KEY);
       this.identity.publish(null, false);
+      sessionState.markAnonymous();
       this.identity.resetInitialized();
       syncFreshnessStore.reset();
       this.#endingSession = false;

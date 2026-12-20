@@ -1,9 +1,11 @@
 /**
- * StatusBarStore — projection de la connectivité pour le composant StatusBar.
+ * StatusBarStore — composition de l'état de session et de la connectivité
+ * réseau pour le composant StatusBar.
  *
- * Le statut serveur n'est plus **écrit** ici : il est projeté depuis
- * `presence` (`$lib/db-sync/presence`), seul propriétaire de l'évidence
- * (réponses HTTP 2xx, `PB_CONNECT`, verdicts de passe, sonde de santé, réseau
+ * Le statut affichable compose deux sources : l'état de session
+ * (`sessionState.status === "expired"` prioritaire) et la projection réseau de
+ * `presence` (`$lib/db-sync/presence`), seul propriétaire de l'évidence réseau
+ * (réponses HTTP, `PB_CONNECT`, verdicts de passe, sonde de santé, réseau
  * local). Ce store ne garde en propre que le lock d'édition, qui est un état
  * de page.
  *
@@ -11,31 +13,43 @@
  * realtime-down > lock by others > lock by me ; « connecté » est silencieux.
  */
 
-import { presence, type PresenceStatus } from "$lib/db-sync/presence";
+import {
+  presence,
+  presenceStatus,
+  type PresenceState,
+  type PresenceStatus,
+} from "$lib/db-sync/presence";
+import { sessionState } from "./globalstate/session-state.svelte";
 
 export type LockStatus =
   | { type: "locked-by-me" }
   | { type: "locked-by-other"; userName: string }
   | null;
 
+/** Statut affichable local au store : session expirée ou projection réseau. */
+export type StatusBarStatus = "expired" | PresenceStatus;
+
 class StatusBarStore {
   #lockStatus = $state<LockStatus>(null);
   /** Miroir réactif de la présence — jamais écrit par un tiers. */
-  #status = $state<PresenceStatus | null>(presence.status);
+  #presenceState = $state<PresenceState>(presence.state);
 
   constructor() {
-    presence.subscribe(() => {
-      this.#status = presence.status;
+    presence.subscribe((state) => {
+      this.#presenceState = state;
     });
   }
 
   /**
-   * État de connectivité affichable (`null` = rien à signaler). Dérivé de
-   * `presence` : une preuve positive levée par `PB_CONNECT` ou une réponse
-   * 2xx disparaît sans attendre le prochain resync.
+   * État affichable (`null` = rien à signaler) : session expirée prioritaire,
+   * sinon projection réseau de `presence` (une preuve positive levée par
+   * `PB_CONNECT` ou une réponse 2xx disparaît sans attendre le prochain
+   * resync). Réactif aux deux sources : `sessionState.status` est `$state`.
    */
-  get status(): PresenceStatus | null {
-    return this.#status;
+  get status(): StatusBarStatus | null {
+    return sessionState.status === "expired"
+      ? "expired"
+      : presenceStatus(this.#presenceState);
   }
 
   get lockStatus(): LockStatus {

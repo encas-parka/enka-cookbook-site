@@ -22,7 +22,6 @@
  *  - une auth réussie (boot avec session, login) pose `enka-cutover-resolved` ;
  *  - après logout, le bandeau ne revient pas et les clés legacy restent intactes ;
  *  - fermer le bandeau ne fait ni logout ni purge ;
- *  - `expired` force `cutover = false` ;
  *  - `initialView` / `prefillEmail` sont conservés pour le repli de la
  *    récupération.
  */
@@ -119,7 +118,6 @@ function resetAuthModal(): void {
   globalState.authModal.pendingPath = null;
   globalState.authModal.prefillEmail = null;
   globalState.authModal.cutover = false;
-  globalState.authModal.expired = false;
 }
 
 describe("GlobalState — contexte cutover dans la modale d'auth", () => {
@@ -208,15 +206,6 @@ describe("GlobalState — contexte cutover dans la modale d'auth", () => {
       expect(globalState.authModal.initialView).toBeNull();
       expect(globalState.authModal.pendingPath).toBe("/dashboard/teams");
       expect(globalState.authModal.prefillEmail).toBeNull();
-    });
-
-    it("expired force cutover = false, même avec une trace legacy", () => {
-      seedLegacyIdentity();
-
-      globalState.openAuthModal({ expired: true });
-
-      expect(globalState.authModal.expired).toBe(true);
-      expect(globalState.authModal.cutover).toBe(false);
     });
   });
 

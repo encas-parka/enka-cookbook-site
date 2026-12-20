@@ -1,7 +1,8 @@
 /**
  * Interface de connexion : état de la modale, contexte de cutover, viewport et
- * smart header. Ni session, ni cache, ni écriture d'identité — la façade
- * `GlobalState` possède la transition d'identité.
+ * smart header. Ni session — le statut de session est possédé par
+ * `session-state` —, ni cache, ni écriture d'identité : la façade `GlobalState`
+ * possède la transition d'identité.
  *
  * L'objet `authModal` est exposé par référence : les `bind:` de App.svelte
  * écrivent ses champs, il n'est jamais remplacé.
@@ -48,7 +49,6 @@ function computeCutover(): boolean {
 export type AuthModalOptions = {
   showLogin?: boolean;
   prefillEmail?: string;
-  expired?: boolean;
   /** Surcharge explicite du contexte cutover ; sinon calculé à l'ouverture. */
   cutover?: boolean;
   /** Vue d'ouverture explicite (repli « mot de passe oublié »). */
@@ -157,45 +157,19 @@ export class AuthUI {
      * Contexte cutover Appwrite → PocketBase : bandeau explicatif et actions
      * de récupération dans la modale. Calculé à l'ouverture (trace legacy sans
      * session PB ni marqueur résolu) — jamais au boot. Fermer le bandeau ne fait
-     * ni logout ni purge. `expired` le force à faux.
+     * ni logout ni purge.
      */
     cutover: false,
-    /**
-     * Mode « session expirée » : bandeau dédié, croix/backdrop/Escape
-     * désactivés (modale bloquante) et échappatoire « Continuer sans
-     * compte » (logout propre → purge → home visiteur). Écrit uniquement
-     * par le callback `onAuthError` de l'orchestrateur (refus serveur
-     * 401/400) — jamais sur un échec réseau.
-     */
-    expired: false,
   });
-
-  // L'évidence d'expiration survit à la fermeture : elle porte la
-  // ré-authentification du même compte, arbitrée par `completeLoginAfterAuth`.
-  #pendingExpired = false;
 
   /**
    * Ferme la modale sans logout ni purge. Le marqueur cutover et la vue
-   * d'ouverture sont oubliés ; le signal d'expiration est conservé pour la fin
-   * de connexion.
+   * d'ouverture sont oubliés.
    */
   closeAuthModal(): void {
-    if (this.authModal.expired) this.#pendingExpired = true;
     this.authModal.isOpen = false;
-    this.authModal.expired = false;
     this.authModal.cutover = false;
     this.authModal.initialView = null;
-  }
-
-  /**
-   * Lit et efface l'évidence d'expiration : un login qui suit une modale fermée
-   * reste reconnu comme ré-authentification du même compte.
-   */
-  consumeExpired(): boolean {
-    const wasExpired = this.authModal.expired || this.#pendingExpired;
-    this.authModal.expired = false;
-    this.#pendingExpired = false;
-    return wasExpired;
   }
 
   /**
@@ -204,20 +178,11 @@ export class AuthUI {
    * pas ressurgir au login suivant.
    */
   openAuthModal(opts?: AuthModalOptions): void {
-    const expired = opts?.expired ?? false;
-    // Une ouverture neuve repart sans évidence d'expiration : celle-ci ne
-    // survit qu'à la fermeture de la modale qui l'a portée.
-    this.#pendingExpired = false;
     this.authModal.pendingPath = null;
     this.authModal.prefillEmail = opts?.prefillEmail ?? null;
     this.authModal.showLogin = opts?.showLogin ?? true;
     this.authModal.initialView = opts?.initialView ?? null;
-    this.authModal.expired = expired;
-    // `expired` (session PB refusée) et `cutover` (aucune identité PB) sont
-    // exclusifs : le mode bloquant ne porte jamais le bandeau cutover.
-    this.authModal.cutover = expired
-      ? false
-      : (opts?.cutover ?? computeCutover());
+    this.authModal.cutover = opts?.cutover ?? computeCutover();
     this.authModal.isOpen = true;
   }
 
@@ -226,9 +191,6 @@ export class AuthUI {
    * reprendra là après login, au lieu de laisser l'utilisateur sur l'accueil.
    */
   requestAuth(pathname: string): void {
-    // Un guard refusé ouvre un nouveau flux : aucune évidence d'expiration
-    // n'est héritée d'une modale précédente.
-    this.#pendingExpired = false;
     this.authModal.pendingPath = pathname;
     this.authModal.prefillEmail = null;
     this.authModal.showLogin = true;

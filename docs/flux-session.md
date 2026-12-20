@@ -59,7 +59,7 @@ sequenceDiagram
     Orc->>Orc: #proactiveAuthRefresh()
     alt token dans la marge de 7 j
         Orc->>App: refreshAuthToken()
-        Note over Orc,App: refus 401/400 → onAuthError (statut expired +<br>modale bloquante), session avortée sans lancer de phase
+        Note over Orc,App: refus 401/400 → onAuthError (état de session expiré +<br>modale bloquante), session avortée sans lancer de phase
     end
     Orc->>Reg: withCapability("syncInitial") hors event-scoped
     Reg-->>St: syncInitial() en Promise.allSettled
@@ -110,7 +110,7 @@ suivant, dont l'identité diffère du marqueur.
 Le login ne repasse pas par `initializeApp` : il reprend à la phase locale,
 via `completeLoginAfterAuth`, et la navigation part dès que le cache local est
 prêt — le réseau continue derrière. La méthode possède toute la mécanique de
-session (rafraîchissement, présence, sûreté de ré-authentification, toast) et
+session (rafraîchissement, statut de session, sûreté de ré-authentification, toast) et
 rend la cible ; le composant appelant ne garde que `preload` et la navigation.
 
 ```mermaid
@@ -123,11 +123,12 @@ sequenceDiagram
 
     App->>GS: handleLoginSuccess()
     App->>GS: completeLoginAfterAuth()
+    GS->>GS: wasExpired = sessionState.status === "expired"
+    GS->>GS: refreshAuthAfterLogin() — publish(user) puis statut active
     Note over GS: #user posé SANS await (le guard lit isAuthenticated<br>dès la navigation qui suit)
     GS->>GS: ensureCacheForIdentity(userId)
     GS->>GS: loadLocalCache()
     GS->>GS: target = consumePendingPath() ?? "/dashboard"
-    GS->>GS: presence.recordAuthOk()
     Note over App,GS: la promesse résout ici — c'est le point de coupe,<br>la navigation part, le réseau continue
     App->>PB: preload(target)
     App->>App: navigation (garde d'origine)
@@ -215,33 +216,38 @@ L'état affiché reste honnête entre-temps : « Temps réel indisponible »
 
 La connectivité affichée n'est plus un verdict écrit par la dernière passe :
 c'est une **projection d'observations datées**, possédée par
-`db-sync/presence.ts` (ADR 0007 — statut honnête SSE/HTTP). `StatusBarStore`
-projette ; `expired` reste un événement d'auth (`recordAuthExpired` /
-`recordAuthOk`), jamais une écriture directe de l'affichage.
+`db-sync/presence.ts` (ADR 0007 — statut honnête SSE/HTTP). C'est un
+**réducteur réseau pur**, sans notion d'identité ni de session ; le statut
+affichable est composé dans `StatusBarStore` : `expired` (porté par l'état de
+session, `sessionState.status`) d'abord, puis la projection réseau de
+`presence`.
 
 `SessionOrchestrator` rapporte trois verdicts (`OrchestratorStatus`) :
 `connected`, `unreachable`, `realtime-unavailable`. Le foyer de session
 (`session-realtime.ts`) rapporte l'état du transport, possédé par
 l'adaptateur : `up` à chaque `PB_CONNECT` (la première comprise), `down`
 après le debounce de 3 s, `null` à la fermeture de session. Une réponse HTTP
-reçue par le client (`pb.afterSend`) est une observation : `2xx` prouve le
-serveur joignable, `401` expire la session, tout le reste ne change rien.
-Le SDK PocketBase (≥ 0.29) viderait `authStore` lui-même sur toute réponse
-`401` (`autoClearAuthStore`) : désactivé dans `db-sync/pb.ts` — un `401` est
-un canal de l'orchestrateur (statut `expired` + réauthentification, ADR 0007),
-jamais un logout implicite du SDK.
+reçue par le client (`pb.afterSend`) est une observation : `2xx` et `401`
+prouvent le serveur joignable (le serveur a répondu), tout le reste ne change
+rien ; le refus d'un `401` est porté par le canal `auth-refusal` et l'état de
+session, pas par la présence. Le SDK PocketBase (≥ 0.29) viderait `authStore`
+lui-même sur toute réponse `401` (`autoClearAuthStore`) : désactivé dans
+`db-sync/pb.ts` — le `401` marque l'état de session expiré et ouvre la
+réauthentification (ADR 0007), jamais un logout implicite du SDK.
 
 Tous les refus d'authentification convergent vers un seul point app-side,
-`SessionCoordinator.#handleAuthExpired` : il pose `recordAuthExpired` et ouvre la
-modale bloquante `expired` (`cutover: false`). Il est idempotent — si la modale
-expire déjà ouverte, il ne la ré-ouvre pas et conserve la saisie, le préfill et
-la vue d'ouverture. Trois sources l'alimentent :
+`SessionCoordinator.#handleAuthExpired` : il marque l'état de session expiré
+(`sessionState.markExpired()`, no-op sans identité — un visiteur n'a rien à
+expirer) et ouvre la modale bloquante (`cutover: false`). Il est idempotent —
+si la modale est déjà ouverte, il ne la ré-ouvre pas, force `cutover` à faux
+et conserve la saisie, le préfill et la vue d'ouverture. Trois sources
+l'alimentent :
 
 - **`401` observé par `pb.afterSend`** — seulement si le jeton porté par la requête
-  (`options.headers.Authorization`) est le jeton encor courant de `pb.authStore`
+  (`options.headers.Authorization`) est le jeton encore courant de `pb.authStore`
   **et** qu'un record d'identité est présent ; un `401` tardif d'un ancien jeton
-  (re-login, logout, refresh concurrent) ne pose ni `expired` ni modale. Le
-  statut est résolu par le canal `auth-refusal` (`notifyAuthRefusal`).
+  (re-login, logout, refresh concurrent) ne marque ni l'état expiré ni la
+  modale. Le refus est résolu par le canal `auth-refusal` (`notifyAuthRefusal`).
 - **`400` d'`authRefresh`** — non classé refus par `afterSend` : `refreshAuthToken`
   capture le jeton avant l'appel et, si `isAuthRefusal(err, "authRefresh")` et que
   le jeton n'a pas été remplacé entre-temps, notifie `auth-refusal` avant de
@@ -271,11 +277,12 @@ les upserts et la purge.
 La garantie est bornée : un delta vide n'est jamais une preuve ; la détection
 d'un jeton révoqué est bornée par le prochain full de session (TTL 24 h), le
 boot, ou le premier `401`/`authRefresh`. Une fois l'expiration **connue**
-(`presence.state.auth === "expired"`), le gate `isAuthExpired` de
+(`sessionState.status === "expired"`), le gate `isAuthExpired` de
 l'orchestrateur ignore `performResync` et `#recoverAuthMismatch` (aucune passe
 réseau ni récupération `403` tant que la session est expirée) ; `startSession`
-n'est **jamais** gaté (la ré-authentification démarre l'hydratation avant
-`recordAuthOk` : un gate serait un deadlock). Race connue et acceptée
+n'est **jamais** gaté : c'est le chemin de (ré)ouverture de la session (la
+ré-authentification y entre après que `refreshAuthAfterLogin` a repassé le
+statut `active`). Race connue et acceptée
 (préexiste) : une fetch de phase lente peut rejeter `401` après une
 ré-authentification réussie et rouvrir la modale « expirée » — la corrélation
 au jeton courant n'existe que côté `afterSend` ; fenêtre réseau-contre-humain
@@ -331,9 +338,12 @@ Un échec de **transport** d'une lecture de page (`runFetch`, seam
 rejoué vers la présence — `afterSend` a déjà vu la réponse ; il alimente la
 fraîcheur (voir plus bas).
 
+Tableau du statut affiché : `expired` vient de l'état de session
+(`sessionState`), les autres lignes de la projection réseau (`presence`).
+
 | Statut affiché         | Observations qui le posent                                                                                                   | Observations qui le lèvent                                                         |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `expired`              | `401` (afterSend corrélé au jeton courant, ou phase), canal `auth-refusal` (`400` sur `authRefresh`, refus de preuve de session), câblage `onAuthError` | `recordAuthOk` (login réussi)                                                      |
+| `expired`              | état de session expiré : refus d'auth convergé (canal `auth-refusal`, `onAuthError`)                                          | `refreshAuthAfterLogin` (login réussi → statut `active`)                           |
 | `offline`              | `offline` du navigateur                                                                                                      | `online` — l'évidence HTTP/SSE d'avant-coupure est invalidée, rien n'est réaffiché |
 | `unreachable`          | phase réseau incomplète (transport, `5xx`, `408`, `429`, `400` de validation), échec de transport d'une lecture (`runFetch`) | `PB_CONNECT`, réponse 2xx, sonde `health.check` réussie                            |
 | `realtime-unavailable` | perte SSE stable (debounce 3 s), verdict de direct faux (`sessionRealtimeLive()` : socket basse ou déclaration refusée)      | `PB_CONNECT` (transport haut **et** serveur joignable)                             |
@@ -348,11 +358,12 @@ session ; `realtime-unavailable` n'est pas sondé (la reconnexion SSE appartient
 au SDK). Une preuve positive réfute sans attendre la passe suivante : un
 transport qui se rétablit n'attend pas le resync pour effacer le badge.
 
-Priorité d'affichage : `expired > offline > unreachable > realtime-unavailable >
-lock` (`connected` est silencieux). Le libellé utilisateur de
-`realtime-unavailable` est « Temps réel indisponible » ; il ne se confond ni
-avec « Hors ligne » (réseau local) ni avec « Serveur indisponible » (HTTP en
-échec).
+Priorité d'affichage composée par `StatusBarStore` : `expired > offline >
+unreachable > realtime-unavailable > lock` (`connected` est silencieux) —
+`expired` vient de l'état de session, le reste de `presence`. Le libellé
+utilisateur de `realtime-unavailable` est « Temps réel indisponible » ; il ne
+se confond ni avec « Hors ligne » (réseau local) ni avec « Serveur
+indisponible » (HTTP en échec).
 
 **Fraîcheur — canal distinct de la connectivité.** L'orchestrateur expose
 `lastSyncAt` (horodatage de la dernière passe **complète**) et `lastOutcome`

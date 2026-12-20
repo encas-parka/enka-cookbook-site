@@ -12,6 +12,10 @@
  * va bien. Elle ne sert jamais à `realtime-down` — la reconnexion SSE
  * appartient au SDK.
  *
+ * Le retour en session active ne ré-abonne rien : la sonde est ré-évaluée à
+ * chaque notification de `presence`, et toute (ré)ouverture de session produit
+ * des fetchs d'hydratation (`2xx` ou échec de transport) qui en notifient.
+ *
  * Aucun timer n'est créé à l'import : `startPresenceRuntime()` doit être
  * appelé explicitement (entrée de l'app).
  *
@@ -29,7 +33,7 @@ import { presence } from "./presence";
 export const PRESENCE_PROBE_INTERVAL_MS = 15_000;
 
 export interface PresenceRuntimeOptions {
-  /** Session vivante : sans elle, aucune sonde ne part. */
+  /** Session *active* : ni visiteur, ni session expirée — sans elle, aucune sonde ne part. */
   isSessionActive: () => boolean;
   /** Vérification serveur (défaut : `pb.health.check()`). */
   checkHealth?: () => Promise<unknown>;

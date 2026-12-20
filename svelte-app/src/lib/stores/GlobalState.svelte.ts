@@ -1,15 +1,15 @@
 /**
- * Façade publique : identité, session et interface sont possédées par trois
- * modules dédiés. Aucun appelant ne change — seules les lectures/écritures sont
+ * Façade publique : identité, session et interface sont possédées par des
+ * modules dédiés (`auth-identity`, `session-coordinator` + `session-state`,
+ * `auth-ui`). Aucun appelant ne change — seules les lectures/écritures sont
  * déléguées, et `authModal` reste le même objet `$state` (binds de App.svelte).
  *
  * `completeLoginAfterAuth` reste ici : c'est la composition de l'intention UI,
- * de la session, de la présence, de la sûreté de ré-auth et de la cible de
- * navigation — aucun module ne porte cette décision à lui seul.
+ * de l'état de session, de la sûreté de ré-auth et de la cible de navigation —
+ * aucun module ne porte cette décision à lui seul.
  */
 
 import { toastService } from "../services/toast.service.svelte";
-import { presence } from "$lib/db-sync/pb-sync";
 import type { SessionStartOutcome } from "$lib/db-sync/session-orchestrator";
 import { eventsStore } from "./EventsStore.svelte";
 import { teamsStore } from "./TeamsStore.svelte";
@@ -19,6 +19,10 @@ import {
   sessionOrchestrator,
 } from "./globalstate/session-coordinator.svelte";
 import { authUI, type AuthModalOptions } from "./globalstate/auth-ui.svelte";
+import {
+  sessionState,
+  type SessionStatus,
+} from "./globalstate/session-state.svelte";
 
 export { sessionOrchestrator };
 
@@ -72,6 +76,11 @@ class GlobalState {
     return authIdentity.isAuthenticated;
   }
 
+  /** État de session (reflet de `sessionState`, écrivain unique le coordinateur). */
+  get sessionStatus(): SessionStatus {
+    return sessionState.status;
+  }
+
   get userTeams() {
     return sessionCoordinator.userTeams;
   }
@@ -99,17 +108,17 @@ class GlobalState {
   /**
    * Fin de connexion commune à tous les chemins d'authentification (mot de
    * passe, code OTP, auto-login après reset) : ouvre la session au point
-   * « cache local prêt », signale la présence, arme la sûreté en cas de
-   * ré-authentification du même compte et le toast d'hydratation, puis rend la
-   * cible de navigation. Les composants ne gardent que leurs effets
-   * d'interface (fermeture de modale, `preload`, navigation avec garde
-   * d'origine).
+   * « cache local prêt », arme la sûreté en cas de ré-authentification du même
+   * compte et le toast d'hydratation, puis rend la cible de navigation. Les
+   * composants ne gardent que leurs effets d'interface (fermeture de modale,
+   * `preload`, navigation avec garde d'origine).
    *
-   * `expired` est lu puis effacé via AuthUI : il porte le signal de
-   * ré-authentification et n'a plus de sens une fois la session rouverte.
+   * `wasExpired` est capturé avant `refreshAuthAfterLogin` : c'est lui qui
+   * repasse le statut de session à `active` et porte la ré-authentification
+   * du même compte.
    */
   async completeLoginAfterAuth(): Promise<LoginCompletion> {
-    const wasExpired = authUI.consumeExpired();
+    const wasExpired = sessionState.status === "expired";
     const previousUserId = this.userId;
 
     // Point de coupe : purge d'identité + cache Dexie. La synchronisation
@@ -117,11 +126,6 @@ class GlobalState {
     // rien ne l'interrompt). Le booléen dit si une hydratation neuve est partie.
     const hydrationStarted = await this.refreshAuthAfterLogin();
     if (!this.isAuthenticated) return { authenticated: false };
-
-    // La session est de nouveau valide : seule l'évidence d'expiration est
-    // effacée. Le statut de connectivité repart de zéro et ce sont les
-    // observations suivantes (resync, SSE) qui tranchent.
-    presence.recordAuthOk();
 
     const target = this.consumePendingPath() ?? "/dashboard";
 
@@ -210,7 +214,7 @@ class GlobalState {
     authUI.openAuthModal(opts);
   }
 
-  /** Ferme la modale sans logout ni purge ; le signal d'expiration est gardé. */
+  /** Ferme la modale sans logout ni purge ; le marqueur cutover et la vue d'ouverture sont oubliés. */
   closeAuthModal(): void {
     authUI.closeAuthModal();
   }

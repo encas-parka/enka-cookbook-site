@@ -67,9 +67,9 @@
  * par le handler `refreshAuthToken` de l'app. Un refus serveur remonte par
  * `onAuthError` et aborde la passe : chaque fetch suivant serait un 401
  * inutile, et « unreachable » serait un mensonge (le serveur est joignable,
- * il refuse la session). L'écriture du statut « expired » et la modale
- * appartiennent à l'app ; un échec réseau (status 0) n'est jamais un refus —
- * les phases tranchent vers « unreachable ».
+ * il refuse la session). L'app marque l'état de session expiré et ouvre la
+ * modale ; un échec réseau (status 0) n'est jamais un refus — les phases
+ * tranchent vers « unreachable ».
  *
  * Échec de transport d'un lot realtime : les déclarations restent en vol au
  * superviseur (`submitted`), la socket retombe, et le SDK re-soumet sa map à
@@ -161,11 +161,9 @@ export interface SessionOrchestratorHandlers {
   /** Mode de session au moment du resync — la lib ne connaît pas l'identité. */
   isAuthenticated: () => boolean;
   /**
-   * Session refusée par le serveur (expiration connue :
-   * `presence.state.auth === "expired"`). Gate `performResync` et
-   * `#recoverAuthMismatch` tant qu'elle est expirée — jamais `startSession`
-   * (la ré-authentification démarre l'hydratation avant `recordAuthOk` : un
-   * gate serait un deadlock).
+   * Session refusée par le serveur (expiration connue : état de session
+   * expiré). Gate `performResync` et `#recoverAuthMismatch` ; jamais
+   * `startSession` : c'est le chemin de (ré)ouverture de session.
    */
   isAuthExpired: () => boolean;
   /**
@@ -177,10 +175,9 @@ export interface SessionOrchestratorHandlers {
   /**
    * Refus d'authentification (401 partout ; 400 sur `authRefresh` ou
    * `response.code === 401`) : la session est morte côté serveur. L'app
-   * écrit « expired » et ouvre la modale de réauth — un échec réseau
-   * (status 0) ou un refus de permission (403/404) ne passe JAMAIS ici
-   * (respectivement « unreachable » et `forbidden`, pas une session
-   * expirée).
+   * marque l'état de session expiré et ouvre la modale de réauth — un échec
+   * réseau (status 0) ou un refus de permission (403/404) ne passe JAMAIS ici
+   * (respectivement « unreachable » et `forbidden`, pas une session expirée).
    */
   onAuthError: (err: unknown) => void;
   /**
@@ -307,9 +304,9 @@ export class SessionOrchestrator {
    * connaître l'identité : la suite est alors abandonnée sans souscrire ni
    * afficher.
    *
-   * N'est **jamais** gaté sur `isAuthExpired` : la ré-authentification
-   * démarre l'hydratation avant `presence.recordAuthOk()`, un gate bloquerait
-   * la session (deadlock).
+   * N'est **jamais** gaté sur `isAuthExpired` : c'est le chemin de
+   * (ré)ouverture de la session (la ré-authentification y entre après que
+   * `refreshAuthAfterLogin` a repassé le statut `active`).
    */
   async startSession(
     identity: { userId: string | null },
@@ -327,9 +324,9 @@ export class SessionOrchestrator {
     );
 
     // Préambule : rotation silencieuse si le token entre dans la marge. Un
-    // refus serveur aborde la session — l'app a écrit « expired » et ouvert
-    // la modale via onAuthError ; armer le realtime d'un token mort ne
-    // servirait à rien.
+    // refus serveur aborde la session — l'app a marqué l'état de session
+    // expiré et ouvert la modale via onAuthError ; armer le realtime d'un
+    // token mort ne servirait à rien.
     if ((await this.#proactiveAuthRefresh(authenticated)) === "refused") {
       // Le refus tient lieu de passe pour cette session : sans
       // `#recordPass`, `lastOutcome` resterait celui d'une session
@@ -631,8 +628,8 @@ export class SessionOrchestrator {
 
     // Préambule : rotation silencieuse du token dans la marge. Refus
     // serveur → la passe s'arrête : « unreachable » serait un mensonge
-    // (l'app écrit « expired » via onAuthError), et chaque fetch de la
-    // passe serait un 401 inutile.
+    // (l'app marque l'état de session expiré via onAuthError), et chaque
+    // fetch de la passe serait un 401 inutile.
     if ((await this.#proactiveAuthRefresh(authenticated)) === "refused") {
       return;
     }
@@ -711,8 +708,8 @@ export class SessionOrchestrator {
    * d'expiration (`isTokenExpired` du SDK, claims locaux, zéro réseau avant
    * l'appel). Succès : la rotation a déclenché `onAuthChange` même identité
    * côté app (re-scope du cache no-op). Refus serveur (401/400) :
-   * `onAuthError` — l'app écrit « expired » et ouvre la modale. Échec
-   * réseau (status 0 ou autre) : pas de modale, les phases suivantes
+   * `onAuthError` — l'app marque l'état de session expiré et ouvre la modale.
+   * Échec réseau (status 0 ou autre) : pas de modale, les phases suivantes
    * trancheront vers « unreachable » si le réseau est vraiment coupé.
    */
   async #proactiveAuthRefresh(
@@ -755,8 +752,9 @@ export class SessionOrchestrator {
   /**
    * Verdict d'une phase réseau à partir de ses résultats `allSettled` :
    * `complete` sans rejet ; `refused` si un 401 (ou 400 de refresh) trahit
-   * une session morte côté serveur (effet `onAuthError` — l'app écrit
-   * « expired » et ouvre la modale) ; `forbidden` si **toutes** les erreurs
+   * une session morte côté serveur (effet `onAuthError` — l'app marque l'état
+   * de session expiré et ouvre la modale) ; `forbidden` si **toutes** les
+   * erreurs
    * sont des `403`/`404` (permission/introuvable : log seul, ni expiration
    * ni panne) ; `incomplete` sinon (`onStatus("unreachable")`, y compris un
    * `400` de validation et les erreurs de transport). Les libellés de log

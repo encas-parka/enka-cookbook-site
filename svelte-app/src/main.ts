@@ -71,9 +71,11 @@ onSessionRealtimeReconnect(() => sessionOrchestrator.notifySseReconnect());
 window.addEventListener("online", () => sessionOrchestrator.notifyOnline());
 
 // Présence : écoute `online`/`offline` du navigateur et sonde de santé tant que
-// le serveur reste injoignable (jamais hors ligne, jamais sans session).
+// le serveur reste injoignable (jamais hors ligne, jamais sans session active).
 // Distinct du déclencheur de resync ci-dessus : l'un observe, l'autre rattrape.
-startPresenceRuntime({ isSessionActive: () => globalState.isAuthenticated });
+startPresenceRuntime({
+  isSessionActive: () => globalState.sessionStatus === "active",
+});
 
 // Lectures : un échec de transport constaté par le moteur de fetch est une
 // observation datée de présence. Le succès n'est pas rejoué vers la présence —

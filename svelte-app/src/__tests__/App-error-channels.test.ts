@@ -85,12 +85,12 @@ vi.mock("$lib/stores/ProductsStore.svelte", () => ({
 vi.mock("$lib/stores/GlobalState.svelte", () => {
   const globalState = {
     isAuthenticated: true,
+    sessionStatus: "active",
     userId: "apptestuser00001",
     user: { name: "Test" },
     hydration: Promise.resolve("complete"),
     authModal: {
       isOpen: false,
-      expired: false,
       showLogin: true,
       prefillEmail: null,
       pendingPath: null,

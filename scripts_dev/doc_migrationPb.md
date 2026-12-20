@@ -613,6 +613,7 @@ utiles pour le débogage — le chemin canonique d'un run complet, c'est celui-c
 bun run scripts_dev/migrate.ts --help
 
 # Run complet en mode managé (cible spawnée par l'orchestrateur) :
+PB_URL_OVERRIDE=http://127.0.0.1:8091 \
 bun run scripts_dev/migrate.ts \
   --pb-bin=pocketbase/pocketbase \
   --pb-dir=/chemin/vers/pb_data_vierge \
@@ -636,7 +637,11 @@ Enchaînement : preflight (env + superuser + cible adressable) → cleanup
 * **Mode managé** (`--pb-bin` + `--pb-dir`, les deux requis) : l'orchestrateur
   spawn lui-même la cible (`serve`), la stoppe **par PID** autour de
   `4-fix-timestamps` (le fix sqlite exige la cible arrêtée), la relance pour
-  validate, et ne tue jamais un process qu'il n'a pas spawné. Le `pb_data`
+  validate, et ne tue jamais un process qu'il n'a pas spawné. La cible doit
+  être **libre** avant le spawn : si un PocketBase répond déjà sur l'URL cible
+  (typiquement l'instance de dev sur 8090), l'orchestrateur s'arrête avant
+  `cleanup` — le sélecteur de cible est `PB_URL_OVERRIDE` (`PB_URL` du
+  `.env.local` n'est qu'un défaut). Le `pb_data`
   doit être pré-provisionné : migrations appliquées
   (`pocketbase migrate up`), vide (contrat du run = reset complet), avec un
   superuser correspondant à `.env.local` (`pocketbase superuser upsert`).

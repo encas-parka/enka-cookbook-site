@@ -192,6 +192,21 @@ async function startManagedPb(
   target: string,
 ): Promise<StepOutcome> {
   const t0 = Date.now();
+  // The target port must be free before spawning: a foreign instance already
+  // answering would make the health probe succeed on its own and the pipeline
+  // would reset and import into that instance while the spawned child dies on
+  // the busy port (measured 20-12: dev PB wiped by a replay aimed at an
+  // isolated pb_data). Same guard as phase-e.ts.
+  if (await isUp(target)) {
+    return stepOutcome(
+      "pb-start (managed)",
+      `${basename(pbBin)} serve`,
+      t0,
+      1,
+      undefined,
+      `a PocketBase instance already answers on ${target} — stop it or target another URL (PB_URL_OVERRIDE)`,
+    );
+  }
   // Restart: release the previous instance's log fd and temp dir first.
   if (pbLogFd !== null) closeSync(pbLogFd);
   if (pbTmpDir) rmSync(pbTmpDir, { recursive: true, force: true });
@@ -860,9 +875,12 @@ async function main(): Promise<number> {
   try {
     // Preflight — target reachable (managed: spawn it), superuser matches.
     if (managed) {
-      outcomes.push(await startManagedPb(args.pbBin!, args.pbDir!, TARGET));
-      if (!outcomes[outcomes.length - 1].ok)
+      const started = await startManagedPb(args.pbBin!, args.pbDir!, TARGET);
+      outcomes.push(started);
+      if (!started.ok) {
+        if (started.error) console.error(`❌ ${started.error}`);
         throw new Error("managed PocketBase failed to start");
+      }
     } else {
       const t0 = Date.now();
       if (!(await isUp(TARGET))) {

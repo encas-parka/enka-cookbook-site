@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { MailCheck, XCircle, Loader2 } from "@lucide/svelte";
@@ -25,8 +24,6 @@
 
     try {
       await confirmVerification(token);
-
-      await globalState.refreshAuthAfterLogin();
 
       status = "success";
       message =

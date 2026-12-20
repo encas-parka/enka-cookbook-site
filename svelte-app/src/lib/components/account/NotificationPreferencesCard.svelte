@@ -1,6 +1,5 @@
 <script lang="ts">
   import { Bell } from "@lucide/svelte";
-  import { globalState } from "$lib/stores/GlobalState.svelte";
   import {
     updateMailingOptOut,
     updateReviewNotifications,
@@ -30,15 +29,6 @@
   let optOut = $state(mailingOptOut);
   let savingReviews = $state(false);
   let savingOptOut = $state(false);
-
-  function refreshSession(): void {
-    globalState.refreshAuthAfterLogin().catch((error) => {
-      console.error(
-        "[NotificationPreferencesCard] Rafraîchissement de la session échoué:",
-        error,
-      );
-    });
-  }
 
   async function handleReviewsChange(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -76,10 +66,9 @@
       savingReviews = false;
     }
 
-    // Le SDK a réécrit `authStore.record` ; l'état global (snapshot `user`)
-    // doit suivre. Un échec de rafraîchissement ne remet pas la préférence
-    // en cause : l'écriture serveur a abouti.
-    refreshSession();
+    // L'écriture `users.update` du record courant réécrit `authStore.record`
+    // côté SDK et notifie `onChange` : le snapshot de session suit de
+    // lui-même, sans rafraîchissement explicite.
   }
 
   async function handleOptOutChange(event: Event) {
@@ -113,8 +102,6 @@
     } finally {
       savingOptOut = false;
     }
-
-    refreshSession();
   }
 </script>
 

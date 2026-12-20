@@ -6,9 +6,9 @@
  * `pb-auth` — identité et validité du token sont deux notions.
  *
  * Boot avec un token localement expiré : le record reste l'autorité
- * (`getCurrentUser`), tandis que `isAuthenticated` reflète la validité du
- * token (`authStore.isValid`). C'est le refresh proactif de l'orchestrateur qui
- * tranche, jamais une lecture d'identité.
+ * (`getCurrentUser`), tandis que la validité se lit sur `pb.authStore.isValid`.
+ * C'est le refresh proactif de l'orchestrateur qui tranche, jamais une lecture
+ * d'identité.
  */
 
 import { vi } from "vitest";
@@ -21,7 +21,7 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach } from "vitest";
 import { pb } from "$lib/db-sync/pb-sync";
-import { getCurrentUser, isAuthenticated } from "$lib/services/pb-auth";
+import { getCurrentUser } from "$lib/services/pb-auth";
 
 const RECORD = {
   id: "userexpired0001",
@@ -42,18 +42,18 @@ describe("identité vs validité du token", () => {
     pb.authStore.isValid = false;
 
     expect(getCurrentUser()?.id).toBe(RECORD.id);
-    expect(isAuthenticated()).toBe(false);
+    expect(pb.authStore.isValid).toBe(false);
   });
 
   it("un token valide expose la même identité et la validité", () => {
     pb.authStore.save("token-valide", RECORD);
 
     expect(getCurrentUser()?.id).toBe(RECORD.id);
-    expect(isAuthenticated()).toBe(true);
+    expect(pb.authStore.isValid).toBe(true);
   });
 
   it("sans record, ni identité ni validité", () => {
     expect(getCurrentUser()).toBeNull();
-    expect(isAuthenticated()).toBe(false);
+    expect(pb.authStore.isValid).toBe(false);
   });
 });

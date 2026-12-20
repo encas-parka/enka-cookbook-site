@@ -41,7 +41,6 @@ vi.mock("$lib/stores/GlobalState.svelte", async () => {
       get userName() {
         return userPageSession.user?.name ?? "";
       },
-      refreshAuthAfterLogin: vi.fn(async () => {}),
     },
   };
 });

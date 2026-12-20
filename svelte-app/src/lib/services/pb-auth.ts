@@ -100,13 +100,6 @@ export function getCurrentUser(): PBAuthUser | null {
 }
 
 /**
- * Vérifie si un utilisateur est authentifié.
- */
-export function isAuthenticated(): boolean {
-  return pb.authStore.isValid;
-}
-
-/**
  * Refresh proactif du token : rotation serveur, le SDK sauve la nouvelle
  * session dans l'authStore (onAuthChange même identité → re-scope no-op).
  * Rejette avec une ClientResponseError 401/400 si le serveur refuse le

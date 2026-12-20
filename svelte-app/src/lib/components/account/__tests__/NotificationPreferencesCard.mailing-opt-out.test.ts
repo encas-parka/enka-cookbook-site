@@ -4,20 +4,12 @@
 
 /**
  * Opt-out des campagnes dans « Mon compte » — le composant réel, le service
- * `pb-auth` sur le transport PocketBase factice, seuls `globalState` et les
- * toasts sont doublés (même seam que le test de la préférence d'avis).
+ * `pb-auth` sur le transport PocketBase factice, seul le service de toasts est
+ * doublé (même seam que le test de la préférence d'avis).
  *
  * Contrats : valeur initiale, écriture immédiate de `users.mailingOptOut`,
  * rollback visuel en échec, refus hors ligne sans écriture.
  */
-
-const { refreshAuthAfterLogin } = vi.hoisted(() => ({
-  refreshAuthAfterLogin: vi.fn(),
-}));
-
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: { refreshAuthAfterLogin },
-}));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
   const { mockToastService } = await import("$lib/test/toast-stub");
@@ -85,8 +77,6 @@ beforeEach(() => {
   currentFakePb().reset();
   presence.reset();
   toastStub.reset();
-  refreshAuthAfterLogin.mockReset();
-  refreshAuthAfterLogin.mockImplementation(async () => {});
 });
 
 afterEach(() => {
@@ -101,7 +91,7 @@ describe("NotificationPreferencesCard — opt-out campagnes", () => {
     expect(toggle(mountCard(false)).checked).toBe(false);
   });
 
-  it("sauvegarde immédiatement l'opt-out et rafraîchit la session", async () => {
+  it("sauvegarde immédiatement l'opt-out", async () => {
     seedUser(false);
     signIn();
     const target = mountCard(false);
@@ -120,12 +110,6 @@ describe("NotificationPreferencesCard — opt-out campagnes", () => {
 
     expect(toggle(target).checked).toBe(true);
     expect(toastStub.track).toHaveBeenCalledTimes(1);
-    await waitForCondition(
-      () => refreshAuthAfterLogin.mock.calls.length > 0,
-      "l'état global est rafraîchi",
-      100,
-      flushSync,
-    );
   });
 
   it("un échec d'écriture revient à la valeur précédente", async () => {
@@ -156,7 +140,6 @@ describe("NotificationPreferencesCard — opt-out campagnes", () => {
     );
 
     expect(userRecord().mailingOptOut).toBe(false);
-    expect(refreshAuthAfterLogin).not.toHaveBeenCalled();
   });
 
   it("hors ligne : le geste est refusé, aucune écriture", () => {

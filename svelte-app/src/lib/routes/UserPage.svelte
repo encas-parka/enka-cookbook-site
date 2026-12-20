@@ -102,9 +102,6 @@
         loading: "Mise à jour du nom d'utilisateur...",
         success: "Nom d'utilisateur mis à jour avec succès",
       });
-
-      // Mettre à jour globalState
-      await globalState.refreshAuthAfterLogin();
     } catch (error) {
       console.error("[UserPage] Erreur lors de la mise à jour du nom:", error);
     } finally {

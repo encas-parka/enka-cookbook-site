@@ -5,23 +5,14 @@
 /**
  * NotificationPreferencesCard — préférence de résumé quotidien (docs/svelte-app-testing.md).
  *
- * Seam : vrai service `pb-auth` sur le transport PocketBase factice ; seuls
- * `globalState` (rafraîchissement de session) et le service de toasts sont
- * doublés. Le composant ne lit la préférence qu'à l'initialisation : les
- * changements passent tous par la sauvegarde immédiate.
+ * Seam : vrai service `pb-auth` sur le transport PocketBase factice ; seul le
+ * service de toasts est doublé. Le composant ne lit la préférence qu'à
+ * l'initialisation : les changements passent tous par la sauvegarde immédiate.
  *
  * Contrats : valeur initiale affichée, sauvegarde immédiate (préférence +
  * curseur remis à maintenant), rollback visuel en échec, contrôle désactivé
  * pendant l'écriture, refus hors ligne sans écriture.
  */
-
-const { refreshAuthAfterLogin } = vi.hoisted(() => ({
-  refreshAuthAfterLogin: vi.fn(),
-}));
-
-vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: { refreshAuthAfterLogin },
-}));
 
 vi.mock("$lib/services/toast.service.svelte", async () => {
   const { mockToastService } = await import("$lib/test/toast-stub");
@@ -90,8 +81,6 @@ beforeEach(() => {
   fake.reset();
   presence.reset();
   toastStub.reset();
-  refreshAuthAfterLogin.mockReset();
-  refreshAuthAfterLogin.mockImplementation(async () => {});
 });
 
 afterEach(() => {
@@ -148,13 +137,6 @@ describe("NotificationPreferencesCard — sauvegarde", () => {
         success: "Résumé quotidien activé",
       }),
     );
-
-    await waitForCondition(
-      () => refreshAuthAfterLogin.mock.calls.length > 0,
-      "l'état global est rafraîchi",
-      100,
-      flushSync,
-    );
   });
 
   it("un échec d'écriture revient à la valeur précédente et n'écrit rien", async () => {
@@ -188,7 +170,6 @@ describe("NotificationPreferencesCard — sauvegarde", () => {
 
     expect(userRecord().notifyRecipeReviews).toBe(false);
     expect(toastStub.track).toHaveBeenCalledTimes(1);
-    expect(refreshAuthAfterLogin).not.toHaveBeenCalled();
   });
 
   it("désactive le contrôle pendant l'écriture", async () => {

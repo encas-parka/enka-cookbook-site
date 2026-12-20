@@ -1209,12 +1209,29 @@ toujours — puis groupe par famille. À l'intérieur d'une famille, le tri est
 - **Déclaration de besoin** (`MaterielNameSuggest`, `AddMaterielNeedsModal`) :
   le main précède ses variantes — mieux vaut une gamelle alu 50L que pas de
   gamelle du tout ; le besoin générique reste déclarable et servi par toute
-  variante compatible.
+  variante compatible. Les besoins génériques (`four`, `friteuse`) y sont
+  proposés au même titre.
 
 Le contextuel ne départage qu'à l'intérieur d'une famille : il n'expulse jamais
-toutes les variantes derrière les mains d'autres familles. Un alias de main
-(typer « marmite » pour « Gamelle ») est un pont de recherche seulement : il ne
-crée jamais de rapprochement besoin↔stock.
+toutes les variantes derrière les mains d'autres familles. Un alias — de main
+ou de variante (typer « marmite » pour « Gamelle », « fouet électrique » pour
+« Batteur ») — est un pont de recherche seulement : il ne crée jamais de
+rapprochement besoin↔stock (ADR 0022).
+
+**Besoins génériques.** « Four » et « Friteuse » (`MATERIEL_GENERIC_NEEDS`,
+source TS hors collection, `couvre` listant les familles couvertes, ADR 0024)
+sont sélectionnables dans les contextes **besoin** : matériel de recette et
+déclaration de besoin événement. Dans `AddMaterielNeedsModal`, ils ouvrent une
+section « Besoins génériques » dédiée au-dessus des groupes par type ; en
+données ils portent `type: "other"`. Ils ne sont jamais proposés en création
+d'inventaire d'équipe (`QuickAddCatalogModal`, `MaterielForm`).
+
+**Sélecteur de matériel de recette (`RecipeMaterielSelect`).** Multi-chips
+branché sur la recherche en contexte besoin (alias, familles, génériques),
+avec saisie libre « Ajouter “X” » inline : rattachement exact par nom normalisé
+ou alias (`{ ref, name }`), sinon `ref: ""`. L'affichage résout le nom courant
+de la source ; il n'existe plus de liste locale persistée. Format et arbitrage :
+[`pocketbase-flux-metier.md`](pocketbase-flux-metier.md) et ADR 0025.
 
 **Voie d'ajout unique et rattachement.** La page Matériel n'offre qu'une voie
 d'ajout — la rangée « Ajouter du matériel », doublée sur mobile par l'action

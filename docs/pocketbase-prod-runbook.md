@@ -98,8 +98,11 @@ bun run scripts_dev/materiel-catalog/import.ts --url http://127.0.0.1:8091
 kill %1  # arrêt propre avant l'empreinte
 ```
 
-Critère : 206 lignes en lecture publique, second jeu sans écriture
-(idempotent, upsert par slug).
+Critère : 224 lignes en lecture publique, second jeu sans écriture
+(idempotent, upsert par slug). Une base déjà seedée sous le catalogue
+précédent se met à jour en rejouant le même import avant déploiement (upsert
+par slug et prune des lignes mortes) — le re-seed `materiel_catalog` à
+224 entrées reste à jouer via `scripts_dev/materiel-catalog/import.ts`.
 
 Empreinte de l'artefact :
 
@@ -143,7 +146,7 @@ one-off bâti sur l'image PB.
 | Réglage                     | Où                  | Valeur / vérification                                                                 |
 | --------------------------- | ------------------- | ------------------------------------------------------------------------------------- |
 | Superuser prod              | `_superusers`       | compte dédié, mot de passe fort, IP allowlist si possible (`superuser ips`)            |
-| Catalogue matériel          | `materiel_catalog`  | seedé au build (§ 3) ; à défaut re-seeder ici : `bun run scripts_dev/materiel-catalog/import.ts --url https://<prod> --allow-remote` (superuser prod en env, jamais le `.env.local` de dev) — critère : 206 lignes en lecture publique, re-jeu sans écriture |
+| Catalogue matériel          | `materiel_catalog`  | seedé au build (§ 3) ; à défaut re-seeder ici : `bun run scripts_dev/materiel-catalog/import.ts --url https://<prod> --allow-remote` (superuser prod en env, jamais le `.env.local` de dev) — critère : 224 lignes en lecture publique, re-jeu sans écriture |
 | `appURL`                    | `_params`           | URL publique de la SPA — base des `{APP_URL}` des templates                            |
 | `ENKA_BASE_URL`             | env du service      | URL publique de la SPA (liens des hooks)                                               |
 | SMTP                        | `_params`           | hôte, port, auth et expéditeur configurés ; sinon `getSenderAddress()` lève            |
@@ -234,7 +237,7 @@ Critère : 0 check en échec, 0 écart non-verdicté, échantillon de timestamps
 conforme. Puis :
 
 - smoke test API : `/api/health` 200, auth superuser 200, un count `recipes`,
-  un count `teams` et le count `materiel_catalog` (206) conformes au build
+  un count `teams` et le count `materiel_catalog` (224) conformes au build
   local ;
 - smoke test SPA : gate click-through post-déploiement (les write paths réels) ;
 - vérifier que le build servi pointe bien `VITE_POCKETBASE_URL` prod ;

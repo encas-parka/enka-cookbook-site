@@ -4,7 +4,8 @@
 > sync `teams` mise à jour le 07-11-2026 ; avis et notes de recettes le
 > 14-11-2026 ; prix des ingrédients le 25-11-2026 ; catalogue matériel le
 > 11-12-2026 ; règles de traversée
-> multi-racine corrigées le 10-12-2026 (migration `1796897051`).
+> multi-racine corrigées le 10-12-2026 (migration `1796897051`) ; besoins
+> génériques matériel et matériel de recette le 20-12-2026.
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
@@ -386,7 +387,8 @@ Contrat de données, sémantique des grades et limites :
 
 Catalogue matériel curé (ADR 0022) : une ligne par entrée, `slug` stable
 (index unique `idx_materiel_catalog_slug`), `name` riche humain, `type`
-nominal (select des 8 types), `aliases` JSON (mains seulement), `ref`
+nominal (select des 8 types), `aliases` JSON (mains et variantes — pont de
+recherche seul, jamais appariement ; ADR 0022), `ref`
 relation simple optionnelle auto-référente vers le main (index
 `idx_materiel_catalog_ref`, profondeur 1 : `ref` vide = main ou standalone).
 Source de vérité versionnée : `svelte-app/src/lib/constants/materiel-catalog.ts`,
@@ -410,9 +412,18 @@ lignes mortes, idempotent ; rejet des cibles non locales sans `--allow-remote`).
   stores, vide hors catalogue. **Aucun backfill des inventaires existants** :
   la requalification des lignes préexistantes (renommages et item absorbé de
   la curation) est consignée pour un chantier séparé, jamais exécutée ici.
+- **Besoins génériques hors collection** : « Four » et « Friteuse » vivent
+  dans la source TS compagnon
+  `svelte-app/src/lib/constants/materiel-generic-needs.ts`
+  (`MATERIEL_GENERIC_NEEDS`), jamais en lignes `materiel_catalog`, ni seed,
+  ni cache Dexie. `type: "other"` en données, champ `couvre` séparé de `ref`
+  (familles de mains couvertes, variantes incluses, profondeur 1 inchangée).
+  Ce sont des **besoins** : sélectionnables en recette et en déclaration de
+  besoin événement, jamais proposés à l'inventaire d'équipe (ADR 0024).
 
 Arbitrage complet (règle des trois questions, matrice descendante) :
-[ADR 0022](adr/0022-catalogue-materiel-main-variantes.md).
+[ADR 0022](adr/0022-catalogue-materiel-main-variantes.md) ; besoins génériques :
+[ADR 0024](adr/0024-besoins-generiques-materiel.md).
 
 ## Collection `mailings` — campagnes superuser, hors sync
 

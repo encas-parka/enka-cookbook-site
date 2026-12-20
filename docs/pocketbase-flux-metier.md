@@ -2,8 +2,9 @@
 
 Scope: les flux qui traversent plusieurs collections et les règles qui ne se
 lisent pas dans le schéma seul — modèle de stock `materiel`, cycle de vie des
-emprunts, flux `ingredients`, version de recette et dérivation du label,
-invitation RSVP, relations vs références faibles, suppressions (compte,
+emprunts, flux `ingredients`, matériel de recette, version de recette et
+dérivation du label, invitation RSVP, relations vs références faibles,
+suppressions (compte,
 matériel, tombstones `deletions`). Lire avant de toucher un de ces parcours.
 Maintenance: mettre à jour quand un de ces flux change. Le schéma et les règles
 restent dans [pocketbase_collections.md](pocketbase_collections.md), les avis et
@@ -205,6 +206,36 @@ déduplication du catalogue, qui est une autre opération (cf. ci-dessus).
   § [Hooks et routes serveur](#hooks-et-routes-serveur) — elle évolue et n'est pas dupliquée ici. Les cascades delete de `share_links`
   (`cascade-delete-event`, `cascade-delete-teams`) sont la raison du composite
   `(target_id, link_type)`.
+
+## Matériel de recette — `recipes.materiel` en `{ ref, name }[]`
+
+`recipes.materiel` est un champ JSON (aucun changement de schéma) portant un
+tableau de `{ ref, name }` (type `RecipeMaterielRef`,
+`svelte-app/src/lib/types/recipe-materiel.types.ts`). `ref` est un slug du
+catalogue (`MATERIEL_CATALOG`), un slug de besoin générique
+(`MATERIEL_GENERIC_NEEDS`) ou `""` pour une saisie libre hors catalogue ;
+`name` est l'instantané de repli.
+
+- **Affichage** : le nom affiché résout le **nom courant** de la source quand
+  `ref` correspond (un renommage du catalogue se propage), sinon `name`.
+  Toutes les surfaces de lecture passent par
+  `svelte-app/src/lib/utils/recipe-materiel.ts` (`parseRecipeMateriel`,
+  `recipeMaterielDisplayName`, `recipeMaterielDisplayItems`) — fiche, carte,
+  détail d'événement, versions, fork, normalisation à la sauvegarde. La clé
+  de liste est `ref:<slug>` si rattaché, sinon le nom normalisé.
+- **Rattachement d'une saisie libre** : exact par nom normalisé ou alias
+  (`resolveMaterielByNameExact`, catalogue puis génériques), sinon `ref: ""` ;
+  aucune inférence floue.
+- **Sélecteur** : `RecipeMaterielSelect` (multi-chips) sur
+  `searchMaterielCatalog(..., { context: "need", genericNeeds })` ; l'action
+  libre « Ajouter “X” » ajoute directement `{ ref, name }`, sans liste locale
+  persistée (`custom-materiel` et `CreateMaterielModal` retirés).
+- **Pas de compatibilité legacy `string[]`** : la conversion est portée par
+  l'étape de migration `2g` (`scripts_dev/normalize-recipe-materiel.ts`, table
+  de mapping déclarative), rejouée en clôture du run ; les snapshots
+  `recipe_revisions` ne sont pas convertis.
+
+Arbitrage : [ADR 0025](adr/0025-materiel-recette-format-ref-name.md).
 
 ## Version de recette — dérivation du `versionLabel`
 

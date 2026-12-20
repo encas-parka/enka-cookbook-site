@@ -11,6 +11,7 @@
   import AddMaterielNeedsRow from "./AddMaterielNeedsRow.svelte";
   import MaterielTypeGroup from "$lib/components/teamMatos/MaterielTypeGroup.svelte";
   import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
+  import { MATERIEL_GENERIC_NEEDS } from "$lib/constants/materiel-generic-needs";
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -31,11 +32,12 @@
     deriveCatalogRef,
     searchMaterielCatalog,
   } from "$lib/utils/materiel-search";
+  import { resolveMaterielByNameExact } from "$lib/utils/materiel-catalog-graph";
   import {
     buildMaterielNeedLines,
     filterNeedsLines,
     foreignReservingTeamNames,
-    groupNeedsLinesByType,
+    groupNeedsLines,
     materielNeedSourceKey,
     materielNeedTeams,
     normalizeMaterielName,
@@ -252,7 +254,7 @@
 
   const catalogLines = $derived(
     buildMaterielNeedLines({
-      catalog: MATERIEL_CATALOG,
+      catalog: [...MATERIEL_CATALOG, ...MATERIEL_GENERIC_NEEDS],
       headers: headerInputs,
       teams: teamInputs,
     }),
@@ -361,11 +363,13 @@
   const visibleCustomLines = $derived(
     visibleLines.filter((line) => line.id.startsWith("custom:")),
   );
-  const visibleGroups = $derived(
-    groupNeedsLinesByType(
+  const visibleSections = $derived(
+    groupNeedsLines(
       visibleLines.filter((line) => !line.id.startsWith("custom:")),
     ),
   );
+  const visibleGenericLines = $derived(visibleSections.generic);
+  const visibleGroups = $derived(visibleSections.byType);
   const availableTeams = $derived(materielNeedTeams(allLines));
 
   /**
@@ -944,14 +948,30 @@
         const identity = line.catalogName
           ? `catalog:${normalizeMaterielName(line.catalogName)}`
           : `custom:${normalizeMaterielName(line.name)}`;
+        const match = resolveMaterielByNameExact(
+          line.name,
+          MATERIEL_CATALOG,
+          MATERIEL_GENERIC_NEEDS,
+        );
+        const genericSlug =
+          line.entryKind === "generic"
+            ? (line.catalogSlug ?? match?.slug ?? null)
+            : match?.entryKind === "generic"
+              ? match.slug
+              : null;
         const data: CreateEventMaterielData = {
           eventId,
           name: line.name,
           quantity,
-          type: line.type as CreateEventMaterielData["type"],
+          type: (genericSlug
+            ? "other"
+            : line.type) as CreateEventMaterielData["type"],
           status: "to_find",
           catalogRef:
-            line.catalogSlug ?? deriveCatalogRef(line.name, MATERIEL_CATALOG),
+            genericSlug ??
+            line.catalogSlug ??
+            match?.slug ??
+            deriveCatalogRef(line.name, MATERIEL_CATALOG),
         };
         await eventMaterielStore.addItem(
           data,
@@ -1298,6 +1318,20 @@
         {#each visibleCustomLines as line (line.id)}
           {@render needRow(line)}
         {/each}
+        {#if visibleGenericLines.length > 0}
+          <section
+            class="border-line bg-base-200 rounded-box border p-3"
+            data-generic-needs-section
+            aria-label="Besoins génériques"
+          >
+            <h3 class="mb-2 text-base font-semibold">Besoins génériques</h3>
+            <div class="space-y-2">
+              {#each visibleGenericLines as line (line.id)}
+                {@render needRow(line)}
+              {/each}
+            </div>
+          </section>
+        {/if}
         {#each visibleGroups as group (group.type)}
           <MaterielTypeGroup
             type={group.type}

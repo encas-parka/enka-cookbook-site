@@ -327,6 +327,26 @@ describe("EventMaterielForm — suggestion d'un besoin existant", () => {
       eventMaterielStore.headers[0].id,
     );
   });
+
+  it("choisir un besoin générique transmet catalogRef et retient type other", async () => {
+    const { target, onSubmit } = mountForm({ mode: "item" });
+
+    setInputValue(nameInput(target), "four");
+    expect(target.querySelector('ul[role="listbox"]')).toBeTruthy();
+    getByText(target, "span", "Four").closest("button")!.click();
+    flushSync();
+
+    target.querySelector("form")!.requestSubmit();
+    flushSync();
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Four",
+        type: "other",
+        catalogRef: "four",
+      }),
+    );
+  });
 });
 
 describe("EventMaterielForm — badges de couverture et bornes (caller)", () => {

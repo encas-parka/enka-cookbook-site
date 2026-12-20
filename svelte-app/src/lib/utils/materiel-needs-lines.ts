@@ -18,10 +18,15 @@
 import { groupByTypeOrder } from "./materiel-list.utils";
 import {
   buildCatalogIndex,
+  buildGenericNeedIndex,
   catalogSlugsCompatible,
+  genericNeedCoversCatalogSlug,
   materielNamesCompatible,
   normalizeMaterielName,
+  type CatalogIndex,
+  type GenericNeedIndex,
   type MaterielCatalogEntryLike,
+  type MaterielGenericNeedLike,
 } from "./materiel-catalog-graph";
 
 export { normalizeMaterielName } from "./materiel-catalog-graph";
@@ -30,6 +35,13 @@ export type { MaterielCatalogEntryLike } from "./materiel-catalog-graph";
 export interface MaterielNeedCatalogInput extends MaterielCatalogEntryLike {
   name: string;
   type: string;
+  /**
+   * Slugs des familles couvertes — présent sur un besoin générique
+   * (`MATERIEL_GENERIC_NEEDS`), absent d'une entrée catalogue. Sa présence
+   * entre dans la même source catalogue et étend la compatibilité à la
+   * couverture générique bidirectionnelle.
+   */
+  couvre?: readonly string[];
 }
 
 export interface MaterielNeedHeaderInput {
@@ -174,6 +186,13 @@ export interface MaterielNeedLine {
   /** Vrai si la ligne est un besoin générique (main porteur de variantes). */
   isGeneric?: boolean;
   /**
+   * Nature de l'entrée résolue : `"generic"` = besoin générique hors
+   * collection (`MATERIEL_GENERIC_NEEDS`), `"catalog"` = entrée catalogue,
+   * absent hors catalogue. Le regroupement d'affichage place les génériques
+   * dans leur propre section au-dessus des groupes par type.
+   */
+  entryKind?: "catalog" | "generic";
+  /**
    * Sources compatibles profondeur 1 (ADR 0022) qui ne sont PAS des sources
    * exactes de cette ligne : variante(s) sous un besoin générique, ou stock
    * générique sous un besoin précis. Séparées de `sources` pour ne jamais
@@ -245,6 +264,13 @@ export const EMPTY_NEEDS_FACETS: MaterielNeedsFacets = Object.freeze({
 export interface MaterielNeedTypeGroup {
   type: string;
   lines: MaterielNeedLine[];
+}
+
+export interface MaterielNeedDisplayGroups {
+  /** Besoins génériques (`four`, `friteuse`), rendus au-dessus des groupes. */
+  generic: MaterielNeedLine[];
+  /** Groupes par type dans l'ordre canonique, génériques exclus. */
+  byType: MaterielNeedTypeGroup[];
 }
 
 /** Équipes présentes dans les lignes, pour le filtre combinable. */
@@ -387,11 +413,74 @@ export function filterAndGroupNeedsLines(
   return groupNeedsLinesByType(filterNeedsLines(lines, facets));
 }
 
+/**
+ * Regroupement d'affichage d'un contexte besoin : section « Besoins
+ * génériques » dédiée d'abord, puis groupes par type. Un besoin générique
+ * porte `type: "other"` en données mais ne rejoint jamais le groupe « Autre ».
+ */
+export function groupNeedsLines(
+  lines: readonly MaterielNeedLine[],
+): MaterielNeedDisplayGroups {
+  const generic: MaterielNeedLine[] = [];
+  const regular: MaterielNeedLine[] = [];
+  for (const line of lines) {
+    if (line.entryKind === "generic") generic.push(line);
+    else regular.push(line);
+  }
+  return { generic, byType: groupNeedsLinesByType(regular) };
+}
+
+/**
+ * Compatibilité par slugs : égalité, main↔variante (profondeur 1) et
+ * couverture générique dans les deux sens (générique ↔ famille couverte,
+ * main ou variante).
+ */
+function slugsCompatible(
+  needSlug: string | null | undefined,
+  stockSlug: string | null | undefined,
+  catalogIndex: CatalogIndex<MaterielNeedCatalogInput>,
+  genericIndex: GenericNeedIndex<MaterielGenericNeedLike> | null,
+): boolean {
+  if (!needSlug || !stockSlug) return false;
+  if (needSlug === stockSlug) return true;
+  if (catalogSlugsCompatible(needSlug, stockSlug, catalogIndex)) return true;
+  if (!genericIndex) return false;
+  return (
+    genericNeedCoversCatalogSlug(needSlug, stockSlug, genericIndex) ||
+    genericNeedCoversCatalogSlug(stockSlug, needSlug, genericIndex)
+  );
+}
+
 export function buildMaterielNeedLines(
   input: BuildMaterielNeedLinesInput,
 ): MaterielNeedLine[] {
   const lines: MaterielNeedLine[] = [];
   const catalogIndex = buildCatalogIndex(input.catalog);
+  // Besoins génériques portés par la source catalogue (`couvre` présent) :
+  // index de couverture pour la compatibilité bidirectionnelle.
+  const genericNeeds: MaterielGenericNeedLike[] = [];
+  for (const item of input.catalog) {
+    if (!item.slug || item.couvre === undefined) continue;
+    genericNeeds.push({
+      slug: item.slug,
+      name: item.name,
+      type: item.type,
+      ref: item.ref ?? null,
+      aliases: item.aliases,
+      couvre: item.couvre,
+    });
+  }
+  const genericIndex =
+    genericNeeds.length > 0
+      ? buildGenericNeedIndex(genericNeeds, catalogIndex)
+      : null;
+  const entryKindOf = (
+    slug: string | null | undefined,
+  ): "catalog" | "generic" | undefined => {
+    if (!slug) return undefined;
+    if (genericIndex?.bySlug.has(slug)) return "generic";
+    return catalogIndex.bySlug.has(slug) ? "catalog" : undefined;
+  };
   /** Ligne principale par nom normalisé : c'est elle qui reçoit les sources. */
   const byName = new Map<string, MaterielNeedLine>();
   /** Un header homonyme déjà reçu interdit de fusionner les suivants. */
@@ -414,6 +503,7 @@ export function buildMaterielNeedLines(
       catalogSlug: item.slug ?? null,
       familySlug: item.ref ?? item.slug ?? null,
       isGeneric: Boolean(item.slug && catalogIndex.mainSlugs.has(item.slug)),
+      entryKind: entryKindOf(item.slug),
       compatibleSources: [],
     };
     lines.push(line);
@@ -437,6 +527,7 @@ export function buildMaterielNeedLines(
         null,
       familySlug: null,
       isGeneric: false,
+      entryKind: undefined,
       compatibleSources: [],
     };
     {
@@ -448,6 +539,7 @@ export function buildMaterielNeedLines(
       line.isGeneric = Boolean(
         entry?.slug && catalogIndex.mainSlugs.has(entry.slug),
       );
+      line.entryKind = entryKindOf(entry?.slug);
     }
 
     if (key && !headerSeen.has(key) && byName.has(key)) {
@@ -465,6 +557,10 @@ export function buildMaterielNeedLines(
       existing.catalogSlug = line.catalogSlug ?? existing.catalogSlug;
       existing.familySlug = line.familySlug ?? existing.familySlug;
       existing.isGeneric = line.isGeneric ?? existing.isGeneric;
+      existing.entryKind = line.entryKind ?? existing.entryKind;
+      // Un besoin générique se déclare toujours en `other`, quel que soit le
+      // type porté par un header historique.
+      existing.type = existing.entryKind === "generic" ? "other" : line.type;
       headerSeen.add(key);
     } else {
       // Doublon de nom normalisé : ligne propre, sans écraser la première.
@@ -495,6 +591,7 @@ export function buildMaterielNeedLines(
           catalogSlug: null,
           familySlug: null,
           isGeneric: false,
+          entryKind: undefined,
           compatibleSources: [],
         };
         {
@@ -504,6 +601,7 @@ export function buildMaterielNeedLines(
           line.isGeneric = Boolean(
             entry?.slug && catalogIndex.mainSlugs.has(entry.slug),
           );
+          line.entryKind = entryKindOf(entry?.slug);
         }
         lines.push(line);
         if (key) byName.set(key, line);
@@ -518,7 +616,8 @@ export function buildMaterielNeedLines(
 
   // Graphe de compatibilité profondeur 1 (ADR 0022) : une source exacte
   // d'une autre ligne peut servir cette ligne (variante sous générique,
-  // générique sous précis). Résolution par nom normalisé exact ou par slug
+  // générique sous précis, famille couverte sous besoin générique et
+  // réciproquement). Résolution par nom normalisé exact ou par slug
   // `catalogRef` — jamais par alias. Les sources exactes restent dans
   // `sources` ; les compatibles vont dans `compatibleSources`, sans doublon.
   if (input.catalog.length > 0) {
@@ -532,18 +631,23 @@ export function buildMaterielNeedLines(
       for (const source of allSources) {
         const key = materielNeedSourceKey(source.teamId, source.materielId);
         if (exactKeys.has(key) || seen.has(key)) continue;
+        const sourceSlug =
+          source.catalogRef ||
+          catalogIndex.byNormalizedName.get(
+            normalizeMaterielName(source.materielName),
+          )?.slug ||
+          null;
         const byNameCompat = materielNamesCompatible(
           line.name,
           source.materielName,
           catalogIndex,
         );
-        const bySlugCompat =
-          Boolean(line.catalogSlug) &&
-          catalogSlugsCompatible(
-            line.catalogSlug,
-            source.catalogRef ?? null,
-            catalogIndex,
-          );
+        const bySlugCompat = slugsCompatible(
+          line.catalogSlug,
+          sourceSlug,
+          catalogIndex,
+          genericIndex,
+        );
         if (!byNameCompat && !bySlugCompat) continue;
         seen.add(key);
         (line.compatibleSources ??= []).push(source);

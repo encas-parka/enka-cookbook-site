@@ -163,6 +163,17 @@ describe("MaterielNameSuggest — suggestions dérivées", () => {
     setInputValue(input, "zz aucun match");
     expect(dropdown(target)).toBeNull();
   });
+
+  it("« four » : le besoin générique précède ses spécifiques", () => {
+    const { target, input } = mountSuggest();
+    setInputValue(input, "four");
+
+    const names = suggestionNames(target);
+    expect(names[0]).toBe("Four");
+    expect(names).toContain("Four Domestique");
+    const fourButton = getByText(target, "span", "Four").closest("button")!;
+    expect(fourButton.textContent).not.toContain("famille");
+  });
 });
 
 describe("MaterielNameSuggest — sélection remontée", () => {
@@ -199,6 +210,23 @@ describe("MaterielNameSuggest — sélection remontée", () => {
       expect.objectContaining({
         name: CATALOG_ITEM,
         source: "catalog",
+      }),
+    );
+  });
+
+  it("choisir le besoin générique Four remonte catalogRef four et type other", () => {
+    const { target, onSelect, input } = mountSuggest();
+    setInputValue(input, "four");
+
+    getByText(target, "span", "Four").closest("button")!.click();
+    flushSync();
+
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Four",
+        source: "catalog",
+        catalogRef: "four",
+        type: "other",
       }),
     );
   });

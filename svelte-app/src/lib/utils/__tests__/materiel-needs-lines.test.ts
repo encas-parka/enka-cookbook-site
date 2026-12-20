@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
+import { MATERIEL_GENERIC_NEEDS } from "$lib/constants/materiel-generic-needs";
 import {
   buildMaterielNeedLines,
   deriveHeaderTeamAvailabilities,
@@ -6,6 +8,7 @@ import {
   filterNeedsLines,
   foreignReservingTeamNames,
   foreignTeamFilterKey,
+  groupNeedsLines,
   groupNeedsLinesByType,
   loanTeamFilterKey,
   materielNeedSourceKey,
@@ -1096,5 +1099,152 @@ describe("graphe de compatibilité profondeur 1 (ADR 0022) — besoin↔stock", 
       loanAllocations: [],
     });
     expect(precise[0].availableForPeriod).toBe(2);
+  });
+});
+
+describe("besoins génériques — couverture bidirectionnelle et section dédiée", () => {
+  const catalog = [
+    { slug: "four-a", name: "Four A", type: "electronic", ref: null },
+    {
+      slug: "four-a-xl",
+      name: "Four A XL",
+      type: "electronic",
+      ref: "four-a",
+    },
+    { slug: "friteuse-gaz", name: "Friteuse Gaz", type: "gaz", ref: null },
+    {
+      slug: "friteuse-double",
+      name: "Friteuse Double",
+      type: "gaz",
+      ref: "friteuse-gaz",
+    },
+  ];
+  const genericNeeds = [
+    { slug: "four", name: "Four", type: "other", couvre: ["four-a"] },
+    {
+      slug: "friteuse",
+      name: "Friteuse",
+      type: "other",
+      couvre: ["friteuse-gaz"],
+    },
+  ];
+  const combined = [...catalog, ...genericNeeds];
+
+  it("générique ↔ famille couverte (main ou variante) dans les deux sens", () => {
+    const lines = buildMaterielNeedLines({
+      catalog: combined,
+      headers: [
+        { id: "h-four", name: "Four", type: "other", quantity: 1 },
+        { id: "h-xl", name: "Four A XL", type: "electronic", quantity: 1 },
+      ],
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          sources: [
+            source({ materielId: "mat-a", materielName: "Four A" }),
+            source({ materielId: "mat-a-xl", materielName: "Four A XL" }),
+            source({ materielId: "mat-gen", materielName: "Four" }),
+          ],
+        },
+      ],
+    });
+
+    const generic = lines.find((line) => line.catalogSlug === "four")!;
+    expect(generic.entryKind).toBe("generic");
+    expect(generic.type).toBe("other");
+    expect(generic.sources.map((s) => s.materielId)).toEqual(["mat-gen"]);
+    expect(generic.compatibleSources?.map((s) => s.materielId)).toEqual([
+      "mat-a",
+      "mat-a-xl",
+    ]);
+
+    // Réciproque : la famille couverte reçoit le stock générique, et reste
+    // compatible avec le main de sa famille.
+    const precise = lines.find((line) => line.catalogSlug === "four-a-xl")!;
+    expect(precise.sources.map((s) => s.materielId)).toEqual(["mat-a-xl"]);
+    expect(precise.compatibleSources?.map((s) => s.materielId)).toEqual([
+      "mat-a",
+      "mat-gen",
+    ]);
+  });
+
+  it("friteuse couvre sa variante de famille", () => {
+    const lines = buildMaterielNeedLines({
+      catalog: combined,
+      headers: [{ id: "h-f", name: "Friteuse", type: "other", quantity: 2 }],
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          sources: [
+            source({
+              materielId: "mat-variant",
+              materielName: "Friteuse Double",
+            }),
+          ],
+        },
+      ],
+    });
+    const generic = lines.find((line) => line.catalogSlug === "friteuse")!;
+    expect(generic.entryKind).toBe("generic");
+    expect(generic.compatibleSources?.map((s) => s.materielId)).toEqual([
+      "mat-variant",
+    ]);
+  });
+
+  it("catalogue réel : Four et Friteuse couvrent leurs familles", () => {
+    const lines = buildMaterielNeedLines({
+      catalog: [...MATERIEL_CATALOG, ...MATERIEL_GENERIC_NEEDS],
+      headers: [{ id: "h-four", name: "Four", type: "other", quantity: 1 }],
+      teams: [
+        {
+          teamId: "team-a",
+          teamName: "Team A",
+          sources: [
+            source({
+              materielId: "mat-four",
+              materielName: "Four Gastro 220V",
+            }),
+            source({
+              materielId: "mat-friteuse",
+              materielName: "Friteuse Double Bac à Gaz",
+            }),
+          ],
+        },
+      ],
+    });
+    const four = lines.find((line) => line.catalogSlug === "four")!;
+    expect(four.entryKind).toBe("generic");
+    expect(four.compatibleSources?.map((s) => s.materielId)).toEqual([
+      "mat-four",
+    ]);
+    const friteuse = lines.find((line) => line.catalogSlug === "friteuse")!;
+    expect(friteuse.compatibleSources?.map((s) => s.materielId)).toEqual([
+      "mat-friteuse",
+    ]);
+  });
+
+  it("groupNeedsLines sépare les besoins génériques des groupes par type", () => {
+    const lines = buildMaterielNeedLines({
+      catalog: combined,
+      headers: [],
+      teams: [],
+    });
+    const sections = groupNeedsLines(lines);
+
+    expect(sections.generic.map((line) => line.catalogSlug)).toEqual([
+      "four",
+      "friteuse",
+    ]);
+    expect(sections.byType.map((group) => group.type)).toEqual([
+      "gaz",
+      "electronic",
+    ]);
+    expect(
+      sections.byType
+        .flatMap((group) => group.lines)
+        .some((line) => line.entryKind === "generic"),
+    ).toBe(false);
   });
 });

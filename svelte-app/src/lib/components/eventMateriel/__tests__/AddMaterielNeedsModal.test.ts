@@ -726,6 +726,56 @@ describe("AddMaterielNeedsModal — groupes et filtres", () => {
   });
 });
 
+describe("AddMaterielNeedsModal — besoins génériques", () => {
+  beforeEach(resetState);
+  afterEach(() => cleanupSvelte());
+
+  it("section Besoins génériques au-dessus des groupes ; générique persisté catalogRef four, type other", async () => {
+    await seedAndInit();
+    const { target } = mountModal();
+
+    const genericRow = rowFor(target, "Four");
+    const section = genericRow.closest("section");
+    expect(section?.textContent).toContain("Besoins génériques");
+
+    const cuisineLabel = Array.from(target.querySelectorAll("span")).find(
+      (span) => span.textContent?.trim() === "Cuisine",
+    );
+    expect(cuisineLabel).toBeTruthy();
+    expect(
+      section!.compareDocumentPosition(cuisineLabel!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    setInputValue(needInput(target, "Four"), "2");
+    flushSync();
+    getByText(target, "button", "Enregistrer").click();
+    await expectModalClosed(target);
+
+    await waitForCondition(
+      () => eventMaterielStore.items.some((i) => i.name === "Four"),
+      "le besoin générique est écrit",
+      100,
+      flushSync,
+    );
+    const item = eventMaterielStore.items.find((i) => i.name === "Four");
+    expect(item?.catalogRef).toBe("four");
+    expect(item?.type).toBe("other");
+    expect(item?.quantity).toBe(2);
+  });
+
+  it("la recherche propose le générique Four sans offrir de création libre", async () => {
+    await seedAndInit();
+    const { target } = mountModal();
+
+    setInputValue(searchInput(target), "four");
+    flushSync();
+
+    expect(rowFor(target, "Four")).toBeTruthy();
+    expect(target.querySelector('[data-action="create-custom"]')).toBeNull();
+  });
+});
+
 describe("AddMaterielNeedsModal — prêts annulés, confirmation et responsable", () => {
   beforeEach(resetState);
   afterEach(() => cleanupSvelte());

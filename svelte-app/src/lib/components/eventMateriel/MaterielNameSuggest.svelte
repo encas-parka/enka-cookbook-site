@@ -1,6 +1,7 @@
 <script lang="ts">
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
+  import { MATERIEL_GENERIC_NEEDS } from "$lib/constants/materiel-generic-needs";
   import type { EventMaterielType } from "$lib/types/event-materiel.types";
   import { Plus, Search } from "@lucide/svelte";
   import { searchMaterielCatalog } from "$lib/utils/materiel-search";
@@ -47,8 +48,9 @@
   const MIN_CHARS = 2;
 
   // Déclaration de besoin : moteur catalogue, contexte "need" (le main
-  // générique précède ses variantes — ADR 0022). Les besoins existants
-  // restent proposés en premier, dédupliqués par nom normalisé.
+  // générique précède ses variantes, un besoin générique précède ses
+  // familles couvertes — ADR 0022). Les besoins existants restent proposés
+  // en premier, dédupliqués par nom normalisé.
   const suggestions = $derived.by((): Suggestion[] => {
     const q = value.trim();
     if (q.length < MIN_CHARS) return [];
@@ -88,6 +90,7 @@
     for (const hit of searchMaterielCatalog(q, MATERIEL_CATALOG, {
       context: "need",
       limit: 10,
+      genericNeeds: MATERIEL_GENERIC_NEEDS,
     })) {
       const key = normalizeMaterielName(hit.item.name);
       if (seenNames.has(key)) continue;

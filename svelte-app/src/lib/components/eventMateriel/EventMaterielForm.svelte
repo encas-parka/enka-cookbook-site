@@ -15,6 +15,7 @@
     ExternalLink,
   } from "@lucide/svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import { MATERIEL_GENERIC_NEEDS } from "$lib/constants/materiel-generic-needs";
   import MaterielNameSuggest from "$lib/components/eventMateriel/MaterielNameSuggest.svelte";
   import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
 
@@ -104,6 +105,8 @@
   let where = $state(initialData?.where || "");
   // svelte-ignore state_referenced_locally
   let notes = $state(initialData?.notes || "");
+  // svelte-ignore state_referenced_locally
+  let catalogRef = $state<string | null>(initialData?.catalogRef || null);
 
   let attempted = $state(false);
 
@@ -124,6 +127,8 @@
   const origWhere = initialData?.where || "";
   // svelte-ignore state_referenced_locally
   const origNotes = initialData?.notes || "";
+  // svelte-ignore state_referenced_locally
+  const origCatalogRef = initialData?.catalogRef || null;
 
   $effect(() => {
     dirty =
@@ -133,7 +138,8 @@
       status !== origStatus ||
       who !== origWho ||
       where !== origWhere ||
-      notes !== origNotes;
+      notes !== origNotes ||
+      catalogRef !== origCatalogRef;
   });
 
   const showStatus = $derived(mode !== "header");
@@ -210,13 +216,21 @@
 
   function handleNameInput(val: string) {
     name = val;
+    catalogRef = null;
   }
+
+  /** Un besoin générique est toujours porté en type `other` en données. */
+  const isGenericCatalogRef = $derived(
+    catalogRef !== null &&
+      MATERIEL_GENERIC_NEEDS.some((need) => need.slug === catalogRef),
+  );
 
   function handleNameSelect(suggestion: {
     name: string;
     type: EventMaterielType;
     source?: string;
     itemId?: string;
+    catalogRef?: string | null;
   }) {
     // Si c'est un header existant et qu'on a un callback → basculer en édition
     if (
@@ -229,6 +243,7 @@
     }
     name = suggestion.name;
     type = suggestion.type;
+    catalogRef = suggestion.catalogRef ?? null;
   }
 
   async function handleSubmit(e: Event) {
@@ -245,11 +260,12 @@
       eventId,
       name: name.trim(),
       quantity,
-      type,
+      type: isGenericCatalogRef ? "other" : type,
       status,
       who: who.trim() || null,
       where: where.trim() || null,
       notes: notes.trim() || null,
+      ...(catalogRef ? { catalogRef } : {}),
     });
   }
 
@@ -259,11 +275,12 @@
       eventId,
       name: name.trim(),
       quantity,
-      type,
+      type: isGenericCatalogRef ? "other" : type,
       status,
       who: who.trim() || null,
       where: where.trim() || null,
       notes: notes.trim() || null,
+      ...(catalogRef ? { catalogRef } : {}),
     };
   }
 

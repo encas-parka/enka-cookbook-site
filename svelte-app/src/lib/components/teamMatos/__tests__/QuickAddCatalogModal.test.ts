@@ -239,6 +239,18 @@ describe("QuickAddCatalogModal — créations", () => {
     expect(created?.catalogRef).toBe("");
   });
 
+  it("recherche « four » : les fours catalogue seulement, jamais le besoin générique Four", () => {
+    const target = mountModal();
+    setInputValue(searchInput(target), "four");
+    flushSync();
+
+    expect(findRow(target, "Four Domestique")).toBeTruthy();
+    const names = Array.from(target.querySelectorAll("span")).map((span) =>
+      span.textContent?.trim(),
+    );
+    expect(names).not.toContain("Four");
+  });
+
   it("bouton Créer : absent sur nom exact catalogue ou inventaire, présent sur alias exact", () => {
     const target = mountModal();
     const createButton = () =>

@@ -188,7 +188,7 @@ Checklist « ajouter un store » :
 ## Typage
 
 - `src/lib/types/pb-generated.ts` = vérité du schéma PB (pocketbase-typegen, **ne pas modifier à la main**, régénérer via `bun run generate-types`). Les valeurs d'enum (select) n'existent qu'ici, en `as const`.
-- Les shapes JSON métier (`events.meals`, `recipes.ingredients/astuces`, `products.store`, `recipe_revisions.snapshot` typé `RecipeRevisionSnapshot`) sont typées dans `pb.d.ts` — le typegen les produit en `unknown`. Toute nouvelle collection JSON doit y être typée, sinon résurrection du cluster `{}`/`unknown` au `check`. Les parse fns acceptent le natif PB + le legacy `string[]`. Les todos ne sont plus un JSON d'event : la collection `event_todos` est typée dans `pb-generated.ts` et `pb.d.ts`.
+- Les shapes JSON métier (`events.meals`, `recipes.ingredients/astuces`, `recipes.materiel` typé `RecipeMaterielRef[]`, `products.store`, `recipe_revisions.snapshot` typé `RecipeRevisionSnapshot`) sont typées dans `pb.d.ts` — le typegen les produit en `unknown`. Toute nouvelle collection JSON doit y être typée, sinon résurrection du cluster `{}`/`unknown` au `check`. Les parse fns acceptent le natif PB + le legacy `string[]` — exception : `recipes.materiel` a un format unique `{ ref, name }[]` sans lecture legacy `string[]` (ADR 0025). Les todos ne sont plus un JSON d'event : la collection `event_todos` est typée dans `pb-generated.ts` et `pb.d.ts`.
 - Les record types applicatifs (`Materiel`, `MaterielLoan`, …) dans `pb.d.ts` sont alignés **à la main** sur `pb-generated.ts` : `generate-types` ne les touche pas. Tout champ ajouté au schéma doit y être répercuté à la main, sinon il reste invisible côté app malgré une regen verte.
 
 ## Build & dev

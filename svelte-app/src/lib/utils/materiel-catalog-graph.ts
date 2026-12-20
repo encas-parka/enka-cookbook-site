@@ -16,7 +16,7 @@
  * slug `catalogRef` quand le record le porte) ; le matériel hors catalogue
  * n'est compatible qu'à égalité exacte.
  *
- * Les besoins génériques (source TS hors collection, ADR 0022) portent un
+ * Les besoins génériques (source TS hors collection, ADR 0024) portent un
  * `couvre` séparé de `ref` : il couvre des familles entières (main et ses
  * variantes), résolues dans les deux sens (générique ↔ famille couverte).
  */

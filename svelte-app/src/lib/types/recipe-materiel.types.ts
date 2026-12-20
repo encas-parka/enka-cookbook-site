@@ -6,7 +6,7 @@
  *
  * `ref` = slug catalogue ou slug de besoin générique, `""` pour une saisie
  * libre hors catalogue. `name` = instantané de repli ; l'affichage résout le
- * nom courant du catalogue quand `ref` correspond (ADR 0022).
+ * nom courant du catalogue quand `ref` correspond (ADR 0025).
  */
 export interface RecipeMaterielRef {
   ref: string;

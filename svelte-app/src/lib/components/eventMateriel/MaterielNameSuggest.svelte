@@ -49,7 +49,7 @@
 
   // Déclaration de besoin : moteur catalogue, contexte "need" (le main
   // générique précède ses variantes, un besoin générique précède ses
-  // familles couvertes — ADR 0022). Les besoins existants restent proposés
+  // familles couvertes — ADR 0024). Les besoins existants restent proposés
   // en premier, dédupliqués par nom normalisé.
   const suggestions = $derived.by((): Suggestion[] => {
     const q = value.trim();

@@ -12,7 +12,7 @@
  * │  API publique (Ingredient[], string[])                  │
  * └─────────────────────────────────────────────────────────┘
  *
- * Matériel et régimes : constantes TS + ajouts utilisateur dans db.catalog.
+ * Régimes : constantes TS + ajouts utilisateur dans db.catalog.
  * Voir src/lib/data/recipe-reference.ts.
  *
  * @usage

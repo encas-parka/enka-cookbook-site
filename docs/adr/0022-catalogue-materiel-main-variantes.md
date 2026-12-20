@@ -90,14 +90,9 @@ et justifie les siens.
    partagé par plusieurs mains injecte toutes les familles concernées
    (borné par la profondeur 1).
 
-   **Amendement 20-12-2026 (curation recettes)** — les alias de variantes
-   sont admis comme ponts de recherche vers la variante nommée par le mot
-   tapé, sans jamais créer de rapprochement : la résolution d'identité et la
-   matrice de compatibilité restent par nom normalisé exact ou slug
-   `catalogRef`. La curation des besoins génériques de recettes porte le
-   catalogue à 224 entrées ; les besoins génériques « Four » et « Friteuse »
-   restent hors collection, avec un champ `couvre` séparé de `ref` (familles
-   de mains couvertes, variantes incluses, profondeur 1 inchangée).
+   **Amendement 20-12-2026 (curation recettes)** — les besoins génériques
+   de recettes (« Four », « Friteuse », champ `couvre` séparé de `ref`) sont
+   arbitrés par l'ADR 0024 ; le catalogue passe à 224 entrées.
 
 ### Amendement 11-12-2026 — écriture de `catalogRef` à la création supervisée
 

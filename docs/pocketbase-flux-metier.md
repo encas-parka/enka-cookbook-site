@@ -232,8 +232,8 @@ catalogue (`MATERIEL_CATALOG`), un slug de besoin générique
   persistée (`custom-materiel` et `CreateMaterielModal` retirés).
 - **Pas de compatibilité legacy `string[]`** : la conversion est portée par
   l'étape de migration `2g` (`scripts_dev/normalize-recipe-materiel.ts`, table
-  de mapping déclarative), rejouée en clôture du run ; les snapshots
-  `recipe_revisions` ne sont pas convertis.
+  de mapping déclarative), rejouée avant la mise en service (déploiement) ;
+  les snapshots `recipe_revisions` ne sont pas convertis.
 
 Arbitrage : [ADR 0025](adr/0025-materiel-recette-format-ref-name.md).
 

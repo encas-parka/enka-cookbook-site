@@ -38,7 +38,8 @@ reste un JSON PocketBase, sans relation serveur.
    `ref: ""`. Aucune inférence floue.
 4. **Pas de compatibilité legacy `string[]`.** La conversion est portée par
    l'étape de migration `2g` (`scripts_dev/normalize-recipe-materiel.ts`, table
-   de mapping déclarative testée), rejouée en clôture du run ; aucun script de
+   de mapping déclarative testée), rejouée avant la mise en service
+   (déploiement) ; aucun script de
    maintenance séparé, aucune conversion des snapshots `recipe_revisions`. La
    liste locale `custom-materiel`, `DEFAULT_MATERIEL` et `CreateMaterielModal`
    sont retirés.

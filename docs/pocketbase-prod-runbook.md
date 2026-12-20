@@ -100,9 +100,8 @@ kill %1  # arrêt propre avant l'empreinte
 
 Critère : 224 lignes en lecture publique, second jeu sans écriture
 (idempotent, upsert par slug). Une base déjà seedée sous le catalogue
-précédent se met à jour en rejouant le même import avant déploiement (upsert
-par slug et prune des lignes mortes) — le re-seed `materiel_catalog` à
-224 entrées reste à jouer via `scripts_dev/materiel-catalog/import.ts`.
+précédent se met à jour en rejouant `scripts_dev/materiel-catalog/import.ts`
+avant déploiement (upsert par slug et prune des lignes mortes).
 
 Empreinte de l'artefact :
 

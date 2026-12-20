@@ -405,12 +405,12 @@ export function groupNeedsLinesByType(
   }));
 }
 
-/** Filtre puis regroupe — la seule forme consommée par la modale. */
+/** Filtre puis regroupe avec la même séparation génériques / types que l'affichage. */
 export function filterAndGroupNeedsLines(
   lines: readonly MaterielNeedLine[],
   facets: MaterielNeedsFacets,
-): MaterielNeedTypeGroup[] {
-  return groupNeedsLinesByType(filterNeedsLines(lines, facets));
+): MaterielNeedDisplayGroups {
+  return groupNeedsLines(filterNeedsLines(lines, facets));
 }
 
 /**

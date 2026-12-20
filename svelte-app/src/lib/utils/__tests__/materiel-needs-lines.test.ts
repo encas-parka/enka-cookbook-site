@@ -290,12 +290,46 @@ describe("lignes de besoins — regroupement et filtres purs", () => {
       ],
     });
 
-    const groups = filterAndGroupNeedsLines([kept, draft, otherTeam], {
+    const sections = filterAndGroupNeedsLines([kept, draft, otherTeam], {
       segment: "declared",
       teamId: "team-a",
     });
-    expect(groups.map((group) => group.type)).toEqual(["cooking"]);
-    expect(groups[0].lines.map((line) => line.id)).toEqual(["kept"]);
+    expect(sections.byType.map((group) => group.type)).toEqual(["cooking"]);
+    expect(sections.byType[0].lines.map((line) => line.id)).toEqual(["kept"]);
+    expect(sections.generic).toEqual([]);
+  });
+
+  it("un besoin générique filtré arrive dans la section générique, jamais dans Autre", () => {
+    const generic = needLine({
+      id: "generic-four",
+      name: "Four",
+      type: "other",
+      entryKind: "generic",
+      besoinInitial: 2,
+    });
+    const regular = needLine({
+      id: "regular",
+      type: "other",
+      besoinInitial: 1,
+    });
+    const draftGeneric = needLine({
+      id: "generic-draft",
+      name: "Friteuse",
+      type: "other",
+      entryKind: "generic",
+      besoinInitial: 0,
+    });
+
+    const sections = filterAndGroupNeedsLines(
+      [generic, regular, draftGeneric],
+      { segment: "declared", teamId: "" },
+    );
+    expect(sections.generic.map((line) => line.id)).toEqual(["generic-four"]);
+    expect(
+      sections.byType
+        .find((group) => group.type === "other")
+        ?.lines.map((line) => line.id),
+    ).toEqual(["regular"]);
   });
 
   it("le filtre team + segment déclaré retient un besoin servi par une source compatible réservée", () => {

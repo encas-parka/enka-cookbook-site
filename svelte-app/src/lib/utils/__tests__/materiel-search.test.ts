@@ -1,12 +1,20 @@
 import { describe, it, expect } from "vitest";
 import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
+import { MATERIEL_GENERIC_NEEDS } from "$lib/constants/materiel-generic-needs";
 import {
   buildCatalogIndex,
   deriveCatalogRef,
   materielNamesCompatible,
   searchMaterielCatalog,
 } from "../materiel-search";
-import { inferCatalogRefForCustomName } from "../materiel-catalog-graph";
+import {
+  buildGenericNeedIndex,
+  genericNeedCoversCatalogSlug,
+  genericNeedsCoveringCatalogSlug,
+  inferCatalogRefForCustomName,
+  resolveGenericNeedByName,
+  resolveGenericNeedBySlug,
+} from "../materiel-catalog-graph";
 
 const names = (query: string, context: "inventory" | "need") =>
   searchMaterielCatalog(query, MATERIEL_CATALOG, { context, limit: 0 }).map(
@@ -408,7 +416,7 @@ describe("materiel-catalog-graph — inférence de rattachement à la création"
 });
 
 describe("materiel-catalog — intégrité du modèle main+variantes", () => {
-  it("slugs et noms uniques, ref valides en profondeur 1, alias sur les mains seulement", () => {
+  it("slugs et noms uniques, ref valides en profondeur 1, alias admis sur mains et variantes", () => {
     const slugs = MATERIEL_CATALOG.map((item) => item.slug);
     const namesList = MATERIEL_CATALOG.map((item) => item.name);
     expect(new Set(slugs).size).toBe(slugs.length);
@@ -421,8 +429,15 @@ describe("materiel-catalog — intégrité du modèle main+variantes", () => {
       expect(main, `${item.name} → ${item.ref}`).toBeDefined();
       // Profondeur 1 : la cible d'un ref est toujours un main.
       expect(main!.ref).toBeNull();
-      // Les variantes n'ont pas d'alias propre.
-      expect(item.aliases ?? []).toEqual([]);
+    }
+    // Un alias est un pont de recherche non vide, admis sur une variante
+    // comme sur un main (jamais utilisé pour un appariement).
+    for (const item of MATERIEL_CATALOG) {
+      for (const alias of item.aliases ?? []) {
+        expect(alias.trim().length, `${item.name} → ${alias}`).toBeGreaterThan(
+          0,
+        );
+      }
     }
   });
 
@@ -431,6 +446,192 @@ describe("materiel-catalog — intégrité du modèle main+variantes", () => {
       expect(item.slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
       expect(item.slug.length).toBeGreaterThan(0);
     }
-    expect(MATERIEL_CATALOG.length).toBe(206);
+    expect(MATERIEL_CATALOG.length).toBe(224);
+  });
+});
+
+describe("materiel-generic-needs — besoins génériques hors catalogue", () => {
+  it("four et friteuse, type other, couvre des familles du catalogue", () => {
+    expect(MATERIEL_GENERIC_NEEDS.map((need) => need.slug)).toEqual([
+      "four",
+      "friteuse",
+    ]);
+    const bySlug = new Map(MATERIEL_CATALOG.map((item) => [item.slug, item]));
+    for (const need of MATERIEL_GENERIC_NEEDS) {
+      expect(need.type, need.slug).toBe("other");
+      expect(need.couvre.length, need.slug).toBeGreaterThan(0);
+      // Hors collection : aucun slug générique n'entre dans MATERIEL_CATALOG.
+      expect(bySlug.has(need.slug), need.slug).toBe(false);
+      for (const slug of need.couvre) {
+        const entry = bySlug.get(slug);
+        expect(entry, `${need.slug} → ${slug}`).toBeDefined();
+        expect(entry!.ref, `${need.slug} → ${slug}`).toBeNull();
+      }
+    }
+    expect(
+      MATERIEL_GENERIC_NEEDS.find((need) => need.slug === "four")?.couvre,
+    ).toEqual([
+      "four-domestique",
+      "four-domestique-gaz",
+      "four-gastro-220v",
+      "four-gastro-triphase",
+    ]);
+    expect(
+      MATERIEL_GENERIC_NEEDS.find((need) => need.slug === "friteuse")?.couvre,
+    ).toEqual(["friteuse-gaz", "friteuse-220v", "friteuse-triphase"]);
+  });
+});
+
+describe("materiel-catalog-graph — couverture des besoins génériques", () => {
+  const catalogIndex = buildCatalogIndex(MATERIEL_CATALOG);
+  const genericIndex = buildGenericNeedIndex(
+    MATERIEL_GENERIC_NEEDS,
+    catalogIndex,
+  );
+
+  it("résolution par slug et par nom normalisé exact", () => {
+    expect(resolveGenericNeedBySlug("four", genericIndex)?.name).toBe("Four");
+    expect(resolveGenericNeedByName("  FRITEUSE ", genericIndex)?.slug).toBe(
+      "friteuse",
+    );
+    expect(resolveGenericNeedBySlug("inconnu", genericIndex)).toBeNull();
+    expect(resolveGenericNeedByName("Friture", genericIndex)).toBeNull();
+  });
+
+  it("couverture descendante générique → main/variante et ascendante famille → générique", () => {
+    // Descendant : le main couvert et sa variante sont couverts.
+    expect(
+      genericNeedCoversCatalogSlug("four", "four-domestique-gaz", genericIndex),
+    ).toBe(true);
+    expect(
+      genericNeedCoversCatalogSlug("friteuse", "friteuse-gaz", genericIndex),
+    ).toBe(true);
+    expect(
+      genericNeedCoversCatalogSlug(
+        "friteuse",
+        "friteuse-double-bac-a-gaz",
+        genericIndex,
+      ),
+    ).toBe(true);
+    // Hors couverture.
+    expect(
+      genericNeedCoversCatalogSlug("four", "friteuse-gaz", genericIndex),
+    ).toBe(false);
+    expect(
+      genericNeedCoversCatalogSlug("four", "four-inconnu", genericIndex),
+    ).toBe(false);
+    // Ascendant : main et variante remontent le même générique.
+    expect(
+      genericNeedsCoveringCatalogSlug("four-gastro-220v", genericIndex).map(
+        (need) => need.slug,
+      ),
+    ).toEqual(["four"]);
+    expect(
+      genericNeedsCoveringCatalogSlug(
+        "friteuse-double-bac-a-gaz",
+        genericIndex,
+      ).map((need) => need.slug),
+    ).toEqual(["friteuse"]);
+    expect(genericNeedsCoveringCatalogSlug("gamelle", genericIndex)).toEqual(
+      [],
+    );
+  });
+});
+
+describe("materiel-search — besoins génériques (contexte need seulement)", () => {
+  const searchNeeds = (query: string, context: "inventory" | "need" = "need") =>
+    searchMaterielCatalog(query, MATERIEL_CATALOG, {
+      context,
+      limit: 0,
+      genericNeeds: MATERIEL_GENERIC_NEEDS,
+    });
+
+  it("« four » : le générique passe avant ses spécifiques", () => {
+    const results = searchNeeds("four");
+    expect(results[0].item.name).toBe("Four");
+    expect(results[0].matchKind).toBe("name");
+    expect(results[0].entryKind).toBe("generic");
+    for (const slug of [
+      "four-domestique",
+      "four-domestique-gaz",
+      "four-gastro-220v",
+      "four-gastro-triphase",
+    ]) {
+      const index = results.findIndex((r) => r.item.slug === slug);
+      expect(index, slug).toBeGreaterThan(0);
+      expect(results[index].entryKind, slug).toBe("catalog");
+    }
+    expect(
+      results.filter((r) => r.entryKind === "generic").map((r) => r.item.slug),
+    ).toEqual(["four"]);
+  });
+
+  it("« friteuse » : le générique précède aussi la variante de sa famille couverte", () => {
+    const results = searchNeeds("friteuse");
+    expect(results[0].item.name).toBe("Friteuse");
+    expect(results[0].entryKind).toBe("generic");
+    for (const slug of [
+      "friteuse-gaz",
+      "friteuse-220v",
+      "friteuse-triphase",
+      "friteuse-double-bac-a-gaz",
+    ]) {
+      const index = results.findIndex((r) => r.item.slug === slug);
+      expect(index, slug).toBeGreaterThan(0);
+    }
+  });
+
+  it("inventaire : aucun besoin générique proposé, même si fourni", () => {
+    for (const query of ["four", "friteuse"]) {
+      const results = searchNeeds(query, "inventory");
+      expect(results.length, query).toBeGreaterThan(0);
+      expect(
+        results.filter((r) => r.entryKind === "generic"),
+        query,
+      ).toEqual([]);
+    }
+  });
+
+  it("un générique qui matche sans ses familles injecte les familles couvertes en suggestions family", () => {
+    const catalog = [
+      { slug: "four-a", name: "Four A", type: "electronic", ref: null },
+      {
+        slug: "four-a-xl",
+        name: "Four A XL",
+        type: "electronic",
+        ref: "four-a",
+      },
+    ];
+    const genericNeeds = [
+      { slug: "cuisson", name: "Cuisson", type: "other", couvre: ["four-a"] },
+    ];
+    const results = searchMaterielCatalog("cuisson", catalog, {
+      context: "need",
+      limit: 0,
+      genericNeeds,
+    });
+    expect(results.map((r) => [r.item.name, r.matchKind])).toEqual([
+      ["Cuisson", "name"],
+      ["Four A", "family"],
+      ["Four A XL", "family"],
+    ]);
+    expect(results[0].entryKind).toBe("generic");
+    expect(results[1].isMain).toBe(true);
+    expect(results[2].isVariant).toBe(true);
+    expect(results[2].familySlug).toBe("four-a");
+  });
+
+  it("un alias de variante est trouvable en recherche seule, sans créer de compatibilité", () => {
+    const results = searchNeeds("fouet électrique");
+    expect(results[0].item.name).toBe("Batteur");
+    expect(results[0].matchKind).toBe("alias");
+    expect(results[0].isVariant).toBe(true);
+    expect(results[0].familySlug).toBe("fouet");
+    expect(results[0].entryKind).toBe("catalog");
+    const index = buildCatalogIndex(MATERIEL_CATALOG);
+    expect(materielNamesCompatible("Fouet électrique", "Batteur", index)).toBe(
+      false,
+    );
+    expect(deriveCatalogRef("Fouet électrique", MATERIEL_CATALOG)).toBeNull();
   });
 });

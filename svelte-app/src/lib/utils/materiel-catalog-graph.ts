@@ -15,6 +15,10 @@
  * de compatibilité (résolution par nom normalisé exact seulement, ou par
  * slug `catalogRef` quand le record le porte) ; le matériel hors catalogue
  * n'est compatible qu'à égalité exacte.
+ *
+ * Les besoins génériques (source TS hors collection, ADR 0022) portent un
+ * `couvre` séparé de `ref` : il couvre des familles entières (main et ses
+ * variantes), résolues dans les deux sens (générique ↔ famille couverte).
  */
 
 export interface MaterielCatalogEntryLike {
@@ -206,4 +210,118 @@ export function catalogSlugsCompatible<T extends MaterielCatalogEntryLike>(
   if (need.ref && need.ref === stockSlug) return true;
   if (stock.ref && stock.ref === needSlug) return true;
   return false;
+}
+
+/** Forme minimale d'un besoin générique (source TS compagnon du catalogue). */
+export interface MaterielGenericNeedLike extends MaterielCatalogEntryLike {
+  slug: string;
+  /**
+   * Slugs des familles couvertes : chaque slug (main, ou variante résolue
+   * vers son main) couvre sa famille entière — le main et ses variantes.
+   */
+  couvre: readonly string[];
+}
+
+export interface GenericNeedIndex<T extends MaterielGenericNeedLike> {
+  bySlug: Map<string, T>;
+  /** Nom normalisé exact → besoin générique (jamais par alias). */
+  byNormalizedName: Map<string, T>;
+  /** Slug générique → slugs catalogue couverts (mains ET variantes). */
+  coveredCatalogSlugs: Map<string, Set<string>>;
+  /** Slug catalogue (main ou variante) → besoins génériques qui le couvrent. */
+  coveringGenericNeeds: Map<string, T[]>;
+}
+
+/**
+ * Index de couverture des besoins génériques : `couvre` désigne des familles
+ * (main ou variante résolue vers son main, profondeur 1 inchangée) et couvre
+ * le main avec toutes ses variantes. La relation est indexée dans les deux
+ * sens : générique → slugs couverts, et slug catalogue → génériques couvrants.
+ */
+export function buildGenericNeedIndex<
+  T extends MaterielGenericNeedLike,
+  C extends MaterielCatalogEntryLike,
+>(
+  genericNeeds: readonly T[],
+  catalogIndex: CatalogIndex<C>,
+): GenericNeedIndex<T> {
+  const bySlug = new Map<string, T>();
+  const byNormalizedName = new Map<string, T>();
+  const coveredCatalogSlugs = new Map<string, Set<string>>();
+  const coveringGenericNeeds = new Map<string, T[]>();
+
+  for (const need of genericNeeds) {
+    if (!bySlug.has(need.slug)) bySlug.set(need.slug, need);
+    const nameKey = normalizeMaterielName(need.name);
+    if (nameKey && !byNormalizedName.has(nameKey)) {
+      byNormalizedName.set(nameKey, need);
+    }
+
+    const covered = coveredCatalogSlugs.get(need.slug) ?? new Set<string>();
+    for (const target of need.couvre) {
+      if (!target) continue;
+      const targetEntry = catalogIndex.bySlug.get(target);
+      const familySlug = targetEntry?.ref ?? target;
+      covered.add(familySlug);
+      for (const variant of catalogIndex.variantsOf.get(familySlug) ?? []) {
+        if (variant.slug) covered.add(variant.slug);
+      }
+    }
+    coveredCatalogSlugs.set(need.slug, covered);
+
+    for (const catalogSlug of covered) {
+      const list = coveringGenericNeeds.get(catalogSlug) ?? [];
+      if (!list.includes(need)) list.push(need);
+      coveringGenericNeeds.set(catalogSlug, list);
+    }
+  }
+
+  return {
+    bySlug,
+    byNormalizedName,
+    coveredCatalogSlugs,
+    coveringGenericNeeds,
+  };
+}
+
+export function resolveGenericNeedBySlug<T extends MaterielGenericNeedLike>(
+  slug: string | null | undefined,
+  index: GenericNeedIndex<T>,
+): T | null {
+  if (!slug) return null;
+  return index.bySlug.get(slug) ?? null;
+}
+
+/** Résolution par nom normalisé exact (aucun alias, aucun flou). */
+export function resolveGenericNeedByName<T extends MaterielGenericNeedLike>(
+  name: string | null | undefined,
+  index: GenericNeedIndex<T>,
+): T | null {
+  const key = normalizeMaterielName(name);
+  if (!key) return null;
+  return index.byNormalizedName.get(key) ?? null;
+}
+
+/**
+ * Couverture descendante : le besoin générique `genericSlug` couvre-t-il ce
+ * slug catalogue (main ou variante d'une famille couverte) ?
+ */
+export function genericNeedCoversCatalogSlug<T extends MaterielGenericNeedLike>(
+  genericSlug: string | null | undefined,
+  catalogSlug: string | null | undefined,
+  index: GenericNeedIndex<T>,
+): boolean {
+  if (!genericSlug || !catalogSlug) return false;
+  return index.coveredCatalogSlugs.get(genericSlug)?.has(catalogSlug) ?? false;
+}
+
+/**
+ * Couverture ascendante : besoins génériques qui couvrent ce slug catalogue
+ * (main ou variante).
+ */
+export function genericNeedsCoveringCatalogSlug<
+  T extends MaterielGenericNeedLike,
+>(catalogSlug: string | null | undefined, index: GenericNeedIndex<T>): T[] {
+  if (!catalogSlug) return [];
+  return index.coveringGenericNeeds.get(catalogSlug) ?? [];
 }

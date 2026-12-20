@@ -6,10 +6,12 @@
  * main+variantes (ADR 0022) :
  *
  *  - exact-avant-alias : un match sur le NOM prime toujours sur un match
- *    sur un ALIAS du main (pénalité fixe), de sorte que « chambre froide »
+ *    sur un ALIAS (pénalité fixe), de sorte que « chambre froide »
  *    (nom de variante ET alias de « Frigo ») remonte d'abord la variante
- *    exacte, le générique déclarable juste derrière. L'alias est un pont
- *    de recherche seulement : il ne crée jamais de rapprochement besoin↔stock.
+ *    exacte, le générique déclarable juste derrière. Un alias peut vivre
+ *    sur un main, un standalone ou une variante (ex. « fouet électrique »
+ *    sur la variante « Batteur ») ; c'est un pont de recherche seulement :
+ *    il ne crée jamais de rapprochement besoin↔stock.
  *  - le pont traverse vers la famille : dès qu'un main est dans les
  *    résultats (par nom ou par alias), ses variantes absentes sont
  *    injectées comme suggestions `family` — niveau 3, donc en fin de
@@ -22,6 +24,11 @@
  *    les variantes au main (« Gamelle Inox 50L » avant « Gamelle »), et la
  *    déclaration de besoin (`"need"`) fait précéder le main à ses variantes
  *    (« mieux vaut une gamelle alu 50L que pas de gamelle du tout »).
+ *  - besoins génériques (`genericNeeds`, contexte `"need"` seulement) :
+ *    un besoin générique présent dans les résultats précède ses spécifiques
+ *    et injecte ses familles couvertes (`couvre`, main et variantes) comme
+ *    suggestions `family` quand elles n'ont pas matché la requête. En
+ *    contexte `"inventory"`, aucun besoin générique n'est proposé.
  *
  * Le graphe de compatibilité profondeur 1 vit ici aussi (`buildCatalogIndex`,
  * `materielNamesCompatible`) : deux noms catalogués sont compatibles s'ils
@@ -33,38 +40,59 @@
 import { tokenizeIngredientText } from "./ingredient-search";
 import {
   buildCatalogIndex,
+  buildGenericNeedIndex,
   type MaterielCatalogEntryLike,
+  type MaterielGenericNeedLike,
 } from "./materiel-catalog-graph";
 
-export type { MaterielCatalogEntryLike } from "./materiel-catalog-graph";
+export type {
+  MaterielCatalogEntryLike,
+  MaterielGenericNeedLike,
+} from "./materiel-catalog-graph";
 export {
   buildCatalogIndex,
+  buildGenericNeedIndex,
   catalogSlugsCompatible,
   deriveCatalogRef,
+  genericNeedCoversCatalogSlug,
+  genericNeedsCoveringCatalogSlug,
   materielNamesCompatible,
   normalizeMaterielName,
   resolveCatalogEntryByName,
+  resolveGenericNeedByName,
+  resolveGenericNeedBySlug,
 } from "./materiel-catalog-graph";
-export type { CatalogIndex } from "./materiel-catalog-graph";
+export type { CatalogIndex, GenericNeedIndex } from "./materiel-catalog-graph";
 
 export type MaterielSearchContext = "inventory" | "need";
 
-export interface MaterielSearchOptions {
+export interface MaterielSearchOptions<
+  G extends MaterielGenericNeedLike = MaterielGenericNeedLike,
+> {
   /** `"need"` par défaut (le main précède ses variantes). */
   context?: MaterielSearchContext;
   /** Nombre maximum de résultats (0 = illimité). Défaut : 50. */
   limit?: number;
+  /**
+   * Besoins génériques (source TS hors collection) intégrés aux résultats.
+   * Ignorés en contexte `"inventory"` : un besoin générique n'est jamais
+   * proposé pour la création d'inventaire d'équipe.
+   */
+  genericNeeds?: readonly G[];
 }
 
 export interface MaterielSearchResult<T extends MaterielCatalogEntryLike> {
   item: T;
   score: number;
   /**
-   * `"family"` = suggestion de famille injectée parce que son main a
-   * matché (nom ou alias) : la variante n'a pas matché la requête
-   * elle-même, elle est proposée en fin de famille (affichage seul).
+   * `"family"` = suggestion de famille injectée parce que son main — ou un
+   * besoin générique qui la couvre — a matché (nom ou alias) : l'entrée n'a
+   * pas matché la requête elle-même, elle est proposée en fin de famille
+   * (affichage seul).
    */
   matchKind: "name" | "alias" | "family";
+  /** Discriminant catalogue / besoin générique (source TS hors PB). */
+  entryKind: "catalog" | "generic";
   /** Entrée main (cible d'au moins une variante). */
   isMain: boolean;
   /** Entrée variante (`ref` posé). */
@@ -181,31 +209,37 @@ function scoreText(
 /** Pénalité fixe d'un match par alias dans le score affiché. */
 const ALIAS_PENALTY = 0.15;
 
-export function searchMaterielCatalog<T extends MaterielCatalogEntryLike>(
+export function searchMaterielCatalog<
+  T extends MaterielCatalogEntryLike,
+  G extends MaterielGenericNeedLike = never,
+>(
   query: string,
   catalog: readonly T[],
-  options: MaterielSearchOptions = {},
-): MaterielSearchResult<T>[] {
+  options: MaterielSearchOptions<G> = {},
+): MaterielSearchResult<T | G>[] {
   const queryTokens = tokenizeIngredientText(query);
   if (queryTokens.length === 0) return [];
 
   const context = options.context ?? "need";
   const catalogIndex = buildCatalogIndex(catalog);
   const { mainSlugs } = catalogIndex;
+  // Un besoin générique n'est jamais proposé en création d'inventaire.
+  const genericNeeds: readonly G[] =
+    context === "need" ? (options.genericNeeds ?? []) : [];
+  const genericIndex = genericNeeds.length
+    ? buildGenericNeedIndex(genericNeeds, catalogIndex)
+    : null;
 
-  const scored: Array<
-    MaterielSearchResult<T> & {
-      concision: number;
-      coverageFull: boolean;
-      exactText: boolean;
-    }
-  > = [];
-  for (const item of catalog) {
-    const isVariant = Boolean(item.ref);
-    const isMain =
-      !isVariant && item.slug !== undefined && mainSlugs.has(item.slug);
-    const familySlug = item.ref ?? item.slug ?? null;
+  type Scored = MaterielSearchResult<T | G> & {
+    concision: number;
+    coverageFull: boolean;
+    exactText: boolean;
+  };
+  const scored: Scored[] = [];
 
+  const bestMatch = (
+    item: MaterielCatalogEntryLike,
+  ): (NameScore & { kind: "name" | "alias" }) | null => {
     const byName = scoreText(queryTokens, item.name);
     let best: (NameScore & { kind: "name" | "alias" }) | null = byName
       ? { ...byName, kind: "name" }
@@ -221,12 +255,22 @@ export function searchMaterielCatalog<T extends MaterielCatalogEntryLike>(
       };
       if (!best || candidate.score > best.score) best = candidate;
     }
+    return best;
+  };
 
+  for (const item of catalog) {
+    const isVariant = Boolean(item.ref);
+    const isMain =
+      !isVariant && item.slug !== undefined && mainSlugs.has(item.slug);
+    const familySlug = item.ref ?? item.slug ?? null;
+
+    const best = bestMatch(item);
     if (!best) continue;
     scored.push({
       item,
       score: best.score,
       matchKind: best.kind,
+      entryKind: "catalog",
       isMain,
       isVariant,
       familySlug,
@@ -236,6 +280,44 @@ export function searchMaterielCatalog<T extends MaterielCatalogEntryLike>(
     });
   }
 
+  for (const generic of genericNeeds) {
+    const best = bestMatch(generic);
+    if (!best) continue;
+    scored.push({
+      item: generic,
+      score: best.score,
+      matchKind: best.kind,
+      entryKind: "generic",
+      isMain: false,
+      isVariant: false,
+      familySlug: generic.slug,
+      concision: best.concision,
+      coverageFull: best.coverageFull,
+      exactText: best.exactText,
+    });
+  }
+
+  const scoredItems = new Set<MaterielCatalogEntryLike>(
+    scored.map((r) => r.item),
+  );
+  const addFamilySuggestion = (item: T, familySlug: string | null) => {
+    if (scoredItems.has(item)) return;
+    scoredItems.add(item);
+    const isVariant = Boolean(item.ref);
+    scored.push({
+      item,
+      score: 0,
+      matchKind: "family",
+      entryKind: "catalog",
+      isMain: !isVariant && item.slug !== undefined && mainSlugs.has(item.slug),
+      isVariant,
+      familySlug,
+      concision: 0,
+      coverageFull: false,
+      exactText: false,
+    });
+  };
+
   // Le pont traverse vers la famille (ADR 0022, amendement recherche) :
   // pour chaque main présent dans les résultats — par nom ou par alias —
   // ses variantes absentes sont injectées comme suggestions `family`
@@ -243,37 +325,50 @@ export function searchMaterielCatalog<T extends MaterielCatalogEntryLike>(
   // ci-dessous et finissent donc en fin de famille, après les matchs
   // réels, dans les deux contextes ; le slice de limite les borne
   // ensuite sans jamais les préférer à un vrai match.
-  const scoredItems = new Set(scored.map((r) => r.item));
   for (const hit of [...scored]) {
-    if (!hit.isMain || !hit.item.slug) continue;
+    if (hit.entryKind !== "catalog" || !hit.isMain || !hit.item.slug) continue;
     for (const variant of catalogIndex.variantsOf.get(hit.item.slug) ?? []) {
-      if (scoredItems.has(variant)) continue;
-      scoredItems.add(variant);
-      scored.push({
-        item: variant,
-        score: 0,
-        matchKind: "family",
-        isMain: false,
-        isVariant: true,
-        familySlug: hit.item.slug,
-        concision: 0,
-        coverageFull: false,
-        exactText: false,
-      });
+      addFamilySuggestion(variant, hit.item.slug);
     }
   }
 
-  const contextualRank = (r: MaterielSearchResult<T>): number => {
-    // Inventaire → variantes d'abord ; besoin → main d'abord. Les
-    // standalone (ni main ni variante) sont neutres (rang intermédiaire).
+  // Un besoin générique présent dans les résultats injecte ses familles
+  // couvertes (main et variantes) en suggestions `family` quand elles n'ont
+  // pas matché la requête elles-mêmes.
+  if (genericIndex) {
+    for (const hit of [...scored]) {
+      if (hit.entryKind !== "generic") continue;
+      const generic = hit.item as G;
+      for (const target of generic.couvre) {
+        if (!target) continue;
+        const targetEntry = catalogIndex.bySlug.get(target);
+        const familySlug = targetEntry?.ref ?? target;
+        const mainEntry = catalogIndex.bySlug.get(familySlug);
+        if (mainEntry) {
+          addFamilySuggestion(
+            mainEntry,
+            mainEntry.ref ?? mainEntry.slug ?? null,
+          );
+        }
+        for (const variant of catalogIndex.variantsOf.get(familySlug) ?? []) {
+          addFamilySuggestion(variant, familySlug);
+        }
+      }
+    }
+  }
+
+  const contextualRank = (r: MaterielSearchResult<T | G>): number => {
+    // Inventaire → variantes d'abord ; besoin → besoin générique, puis main
+    // de famille, standalone, variantes. Les standalone restent neutres.
     if (context === "inventory") {
       if (r.isVariant) return 0;
       if (r.isMain) return 2;
       return 1;
     }
-    if (r.isMain) return 0;
-    if (r.isVariant) return 2;
-    return 1;
+    if (r.entryKind === "generic") return 0;
+    if (r.isMain) return 1;
+    if (r.isVariant) return 3;
+    return 2;
   };
 
   /**
@@ -287,9 +382,7 @@ export function searchMaterielCatalog<T extends MaterielCatalogEntryLike>(
    *  2 — partiel ;
    *  3 — suggestion de famille (`family`, injectée sans match propre).
    */
-  const tierOf = (
-    r: MaterielSearchResult<T> & { coverageFull: boolean; exactText: boolean },
-  ): number => {
+  const tierOf = (r: Scored): number => {
     if (r.matchKind === "family") return 3;
     if (r.matchKind === "name" && r.exactText) {
       if (context === "inventory" && r.isMain) return 1;
@@ -301,27 +394,52 @@ export function searchMaterielCatalog<T extends MaterielCatalogEntryLike>(
     return 2;
   };
 
-  type Scored = (typeof scored)[number];
-
   /**
    * Tri par familles : les familles sont ordonnées par leur meilleur
    * élément (niveau, puis score), et le départage contextuel main/variante
    * ne joue qu'à l'intérieur d'une famille — jamais au point d'expulser
    * toutes les variantes derrière tous les mains d'autres familles.
+   * Les familles couvertes par un besoin générique présent dans les
+   * résultats rejoignent son groupe : le générique ouvre son bloc et passe
+   * avant ses spécifiques à pertinence égale.
    */
-  const familyKey = (r: Scored): string =>
-    r.familySlug ?? `name:${r.item.name}`;
+  const genericGroupBySlug = new Map<string, string>();
+  if (genericIndex) {
+    for (const hit of scored) {
+      if (hit.entryKind !== "generic") continue;
+      const generic = hit.item as G;
+      const key = `generic:${generic.slug}`;
+      for (const slug of genericIndex.coveredCatalogSlugs.get(generic.slug) ??
+        []) {
+        if (!genericGroupBySlug.has(slug)) genericGroupBySlug.set(slug, key);
+      }
+    }
+  }
+
+  const familyKey = (r: Scored): string => {
+    if (r.entryKind === "generic") {
+      return `generic:${(r.item as G).slug}`;
+    }
+    if (r.item.slug) {
+      const genericKey = genericGroupBySlug.get(r.item.slug);
+      if (genericKey) return genericKey;
+    }
+    return r.familySlug ?? `name:${r.item.name}`;
+  };
   const families = new Map<string, Scored[]>();
   for (const r of scored) {
-    const list = families.get(familyKey(r)) ?? [];
+    const key = familyKey(r);
+    const list = families.get(key) ?? [];
     list.push(r);
-    families.set(familyKey(r), list);
+    families.set(key, list);
   }
   const familyGroups = Array.from(families.values()).map((members) => {
     const bestTier = Math.min(...members.map(tierOf));
     const bestScore = Math.max(...members.map((m) => m.score));
     const label =
-      members.find((m) => m.isMain)?.item.name ?? members[0].item.name;
+      members.find((m) => m.entryKind === "generic")?.item.name ??
+      members.find((m) => m.isMain)?.item.name ??
+      members[0].item.name;
     members.sort((a, b) => {
       const tier = tierOf(a) - tierOf(b);
       if (tier !== 0) return tier;

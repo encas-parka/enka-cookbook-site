@@ -40,7 +40,9 @@ et justifie les siens.
      nomme pas — recherche seule, jamais rapprochement ; tri exact-avant-alias ;
      la double inscription (nom de variante et alias du main, ex.
      « chambre froide ») est légitime pour faire remonter le générique
-     déclarable. Les alias ne vivent que sur les mains/standalone.
+     déclarable. **Amendement 20-12-2026** : les alias vivent aussi sur les
+     variantes (ex. variante « Batteur » → alias « fouet électrique »),
+     toujours en recherche seule, jamais appariement ni compatibilité.
 2. **Collection PocketBase `materiel_catalog`** auto-référente (`ref` relation
    simple optionnelle), lecture publique, écriture superuser/seed uniquement,
    hors moteur db-sync avec cache Dexie public — patron `ingredient_prices`
@@ -87,6 +89,15 @@ et justifie les siens.
    l'alias ne crée toujours aucun rapprochement besoin↔stock. Un alias
    partagé par plusieurs mains injecte toutes les familles concernées
    (borné par la profondeur 1).
+
+   **Amendement 20-12-2026 (curation recettes)** — les alias de variantes
+   sont admis comme ponts de recherche vers la variante nommée par le mot
+   tapé, sans jamais créer de rapprochement : la résolution d'identité et la
+   matrice de compatibilité restent par nom normalisé exact ou slug
+   `catalogRef`. La curation des besoins génériques de recettes porte le
+   catalogue à 224 entrées ; les besoins génériques « Four » et « Friteuse »
+   restent hors collection, avec un champ `couvre` séparé de `ref` (familles
+   de mains couvertes, variantes incluses, profondeur 1 inchangée).
 
 ### Amendement 11-12-2026 — écriture de `catalogRef` à la création supervisée
 
@@ -138,10 +149,12 @@ raisons qu'ADR 0020 : donnée de référence en lecture seule, écrite par seed.
 
 ## Conséquences
 
-- La curation résultante compte 206 entrées (150 placées — dont 27 renommées
-  justifiées — et 56 ajouts ; 1 absorbé, « Clé Plate Grande » résorbée dans les
-  tailles 17/19). Chaque renommage reste une migration de données à mener sur
-  les inventaires existants, hors périmètre de ce chantier.
+- La curation résultante compte 224 entrées depuis la curation des besoins
+  de recettes (206 entrées au modèle main+variantes : 150 placées — dont 27
+  renommées justifiées — et 56 ajouts ; 1 absorbé, « Clé Plate Grande »
+  résorbée dans les tailles 17/19 ; + 18 entrants). Chaque renommage reste
+  une migration de données à mener sur les inventaires existants, hors
+  périmètre de ce chantier.
 - Le premier chargement du cache Dexie nécessite un accès réseau ; la source
   TS versionnée sert de repli hors ligne, identique par construction du seed.
 - `catalogRef` ne couvre que les créations postérieures au schéma ; le

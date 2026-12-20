@@ -9,8 +9,8 @@
  * d'identifiant métier : `ref` vise le slug du main, jamais son nom — un
  * renommage ne casse donc aucun lien. `ref: null` = main ou standalone,
  * `ref` posé = variante (profondeur 1, jamais transitif). Les `aliases`
- * ne vivent que sur les mains/standalone : ponts de recherche vers un main
- * que le mot tapé ne nomme pas, jamais utilisés pour un rapprochement.
+ * sont des ponts de recherche (mains, standalone et variantes) vers des
+ * mots que le nom ne porte pas, jamais utilisés pour un rapprochement.
  *
  * Le main cross-type (ex. « Gamelle » accueillant « Marmite Bain-Marie »
  * variante `gaz`) porte un type nominal neutre ; le type utile est celui
@@ -34,7 +34,7 @@ export interface CatalogItem {
   type: CatalogType;
   /** Slug du main (`null` = main ou standalone ; posé = variante). */
   ref: string | null;
-  /** Ponts de recherche du main seulement ; absent = aucun alias. */
+  /** Ponts de recherche (mains, standalone et variantes) ; absent = aucun alias. */
   aliases?: string[];
 }
 
@@ -61,6 +61,12 @@ export const MATERIEL_CATALOG: CatalogItem[] = [
   {
     slug: "gastro-1-1-2cm",
     name: "Gastro 1/1 (2cm)",
+    type: "cooking",
+    ref: "gastro-1-1",
+  },
+  {
+    slug: "gastro-1-1-5cm",
+    name: "Gastro 1/1 (5cm)",
     type: "cooking",
     ref: "gastro-1-1",
   },
@@ -366,6 +372,21 @@ export const MATERIEL_CATALOG: CatalogItem[] = [
     type: "cooking",
     ref: "couvercle-gamelle",
   },
+  {
+    slug: "plat-paella",
+    name: "Plat Paella",
+    type: "cooking",
+    ref: null,
+    aliases: ["plat paela"],
+  },
+  {
+    slug: "anneaux-en-inox",
+    name: "Anneaux en Inox",
+    type: "cooking",
+    ref: null,
+  },
+  { slug: "poele", name: "Poêle", type: "cooking", ref: null },
+  { slug: "sauteuse", name: "Sauteuse", type: "cooking", ref: null },
   { slug: "coupe-frites", name: "Coupe Frites", type: "manual", ref: null },
   {
     slug: "coupe-frites-petit",
@@ -459,12 +480,44 @@ export const MATERIEL_CATALOG: CatalogItem[] = [
     type: "manual",
     ref: "planche-a-decouper",
   },
+  { slug: "grand-saladier", name: "Grand Saladier", type: "manual", ref: null },
+  { slug: "moule", name: "Moule", type: "manual", ref: null },
+  {
+    slug: "moule-a-cake",
+    name: "Moule à Cake",
+    type: "manual",
+    ref: "moule",
+  },
+  {
+    slug: "moule-a-tarte",
+    name: "Moule à Tarte",
+    type: "manual",
+    ref: "moule",
+  },
+  {
+    slug: "moule-a-muffin",
+    name: "Moule à Muffin",
+    type: "manual",
+    ref: "moule",
+  },
+  { slug: "fouet", name: "Fouet", type: "manual", ref: null },
+  {
+    slug: "pique-a-brochette",
+    name: "Pique à Brochette",
+    type: "manual",
+    ref: null,
+  },
+  {
+    slug: "poche-a-douille",
+    name: "Poche à Douille",
+    type: "manual",
+    ref: null,
+  },
   {
     slug: "caisse-a-outils",
     name: "Caisse à Outils",
     type: "tools",
     ref: null,
-    aliases: ["boîte à outils"],
   },
   {
     slug: "feutres-et-stylos",
@@ -630,6 +683,19 @@ export const MATERIEL_CATALOG: CatalogItem[] = [
     aliases: ["lames de robot-coupe"],
   },
   {
+    slug: "robot-mixeur",
+    name: "Robot Mixeur",
+    type: "electronic",
+    ref: null,
+  },
+  {
+    slug: "batteur",
+    name: "Batteur",
+    type: "electronic",
+    ref: "fouet",
+    aliases: ["fouet électrique"],
+  },
+  {
     slug: "four-gastro-220v",
     name: "Four Gastro 220V",
     type: "electronic",
@@ -780,7 +846,7 @@ export const MATERIEL_CATALOG: CatalogItem[] = [
     name: "Trépied Gaz",
     type: "gaz",
     ref: null,
-    aliases: ["gazinière"],
+    aliases: ["gazinière", "brûleur"],
   },
   {
     slug: "trepied-gaz-30cm",
@@ -880,7 +946,7 @@ export const MATERIEL_CATALOG: CatalogItem[] = [
     slug: "sauteuse-basculante-pro",
     name: "Sauteuse Basculante Pro",
     type: "gaz",
-    ref: null,
+    ref: "sauteuse",
   },
   { slug: "assiette", name: "Assiette", type: "dish", ref: null },
   {
@@ -1017,6 +1083,14 @@ export const MATERIEL_CATALOG: CatalogItem[] = [
     type: "other",
     ref: "bassine",
   },
+  {
+    slug: "bassine-de-boulangerie",
+    name: "Bassine de Boulangerie",
+    type: "other",
+    ref: "bassine",
+  },
+  { slug: "film-etirable", name: "Film Étirable", type: "other", ref: null },
+  { slug: "ficelle", name: "Ficelle", type: "other", ref: null },
   {
     slug: "sceau-alim",
     name: "Sceau Alim",

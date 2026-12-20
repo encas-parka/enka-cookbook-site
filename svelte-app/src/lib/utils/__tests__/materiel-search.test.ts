@@ -439,6 +439,8 @@ describe("materiel-catalog — intégrité du modèle main+variantes", () => {
         );
       }
     }
+    // Alias curé non dérivable du nom : pont de recherche exact conservé.
+    expect(bySlug.get("caisse-a-outils")?.aliases).toContain("boîte à outils");
   });
 
   it("chaque slug est le slug stable de son nom (renommage futur sans casse de lien)", () => {

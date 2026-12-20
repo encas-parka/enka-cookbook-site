@@ -518,6 +518,7 @@ export const MATERIEL_CATALOG: CatalogItem[] = [
     name: "Caisse à Outils",
     type: "tools",
     ref: null,
+    aliases: ["boîte à outils"],
   },
   {
     slug: "feutres-et-stylos",

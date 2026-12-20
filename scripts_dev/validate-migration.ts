@@ -461,9 +461,9 @@ function computeSourceCounts(): Record<string, number> {
       d.isDirectory(),
     ).length,
     ingredients: JSON.parse(readFileSync(INGREDIENTS_FILE, "utf-8")).length,
-    // regimes are intentionally not migrated (catalog transform)
-    categories:
-      (recipeInfo.materiel?.length || 0) + (recipeInfo.categories?.length || 0),
+    // regimes are intentionally not migrated (catalog transform);
+    // categories only — equipment tags are no longer emitted (2d).
+    categories: recipeInfo.categories?.length || 0,
   };
 }
 

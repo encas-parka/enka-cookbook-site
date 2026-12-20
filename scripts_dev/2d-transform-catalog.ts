@@ -1,6 +1,10 @@
 /**
  * 2d-transform-catalog.ts — static/data/recipe-info.json → pb-import/categories.json
  *
+ * N'émet que les catégories : les équipements (`materiel`) ne sont plus des
+ * entrées `categories` — le matériel des recettes est rattaché au catalogue
+ * `materiel_catalog` par l'étape `2g`.
+ *
  * Usage:
  *   bun run scripts_dev/2d-transform-catalog.ts [--dry-run]
  *
@@ -16,7 +20,6 @@ const IMPORT_DIR = join(import.meta.dir, "pb-import");
 const DRY_RUN = process.argv.includes("--dry-run");
 
 interface RecipeInfo {
-  materiel: string[];
   categories: string[];
   regimes: string[];
 }
@@ -25,30 +28,18 @@ function main(): void {
   console.log("🔄 2d-transform-catalog → pb-import/categories.json\n");
 
   const info: RecipeInfo = JSON.parse(readFileSync(SOURCE_FILE, "utf-8"));
-  console.log(`📊 Materiel tags: ${info.materiel.length}`);
   console.log(`📊 Categories: ${info.categories.length}`);
   console.log(`📊 Regimes: ${info.regimes.length} (static, not migrated)\n`);
 
   const records: Record<string, any>[] = [];
 
-  // _refId → id PB déterministe à l'import (hash15, cf. 3-import-pb.ts) ;
-  // clé = type + name (les deux types partagent le même espace de noms).
-  // Equipment tags first
-  for (const name of info.materiel) {
-    records.push({
-      _refId: `cat_equipment_tag_${name}`,
-      name,
-      type: "equipment_tag",
-    });
-  }
-
-  // Then categories
+  // _refId → id PB déterministe à l'import (hash15, cf. 3-import-pb.ts).
   for (const name of info.categories) {
     records.push({ _refId: `cat_category_${name}`, name, type: "category" });
   }
 
   console.log(
-    `📊 Total: ${info.materiel.length} equipment_tags + ${info.categories.length} categories = ${records.length}`,
+    `📊 Total: ${info.categories.length} categories = ${records.length}`,
   );
 
   if (DRY_RUN) {

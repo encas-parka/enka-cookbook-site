@@ -34,7 +34,7 @@ effet : le changement est libre.
 | ----- | ---------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | A     | Schéma PB (migrations automatiques)                  | —                                                                                   |
 | B     | Export Appwrite → Transform → Import PB              | `1-export-appwrite.ts`, `2-transform-data.ts`, `3-import-pb.ts`                     |
-| C     | Données Hugo (recettes, ingrédients, catalog) → JSON | `2b-transform-recipes.ts`, `2c-transform-ingredients.ts`, `2d-transform-catalog.ts` |
+| C     | Données Hugo (recettes, ingrédients, catalog) → JSON | `2b-transform-recipes.ts`, `patch-recipes.ts`, `normalize-legacy-recipe-lines.ts`, `normalize-recipe-materiel.ts`, `2c-transform-ingredients.ts`, `2d-transform-catalog.ts` |
 | D     | Post-import (timestamps) → Validation                | `4-fix-timestamps.ts`, `validate-migration.ts`                                      |
 | E     | Maintenance post-import (seeds + amendements)        | `catalogue/normalize-recipe-keys.ts`, `prices/import.ts`, `nutrition/import.ts`, `catalogue/execute-amendments.ts` |
 
@@ -45,11 +45,13 @@ Appwrite REST API                    Hugo static files
        │                                    │
        ▼                                    ▼
  1-export-appwrite.ts              2b-transform-recipes.ts
+        │                          patch-recipes.ts (2e)
+        ▼                          normalize-legacy-recipe-lines.ts (2f)
+appwrite-export/*.json             normalize-recipe-materiel.ts (2g)
         │                          2c-transform-ingredients.ts
-        ▼                          2d-transform-catalog.ts
-appwrite-export/*.json                     │
-       │                                    │
-       ▼                                    │
+        │                          2d-transform-catalog.ts
+        │                                  │
+        ▼                                  │
 2-transform-data.ts ───────────────────────►│
        │                                    │
        ▼                                    ▼
@@ -95,7 +97,8 @@ APPWRITE_ENDPOINT=https://aw.oupla.net/v1
 
 - `content/recipe/*/index.md` — recettes Hugo markdown (pour `2b-transform-recipes.ts`)
 - `static/data/ingredients.json` — ingrédients statiques (pour `2c-transform-ingredients.ts`)
-- `static/data/recipe-info.json` — catalogue (pour `2d-transform-catalog.ts`)
+- `static/data/recipe-info.json` — catégories seules (pour `2d-transform-catalog.ts`)
+- `svelte-app/src/lib/constants/materiel-catalog.ts` + `materiel-generic-needs.ts` — catalogue matériel et besoins génériques (pour `normalize-recipe-materiel.ts`, importés directement)
 
 ---
 
@@ -327,6 +330,26 @@ bun run scripts_dev/normalize-legacy-recipe-lines.ts
 bun run scripts_dev/normalize-legacy-recipe-lines.ts --dry-run
 ```
 
+### `normalize-recipe-materiel.ts` (étape `2g`)
+
+Porte `recipes.materiel` de `string[]` au format **`{ ref, name }[]`**.
+Tourne après `2f`, avant l'import `3` ; l'orchestrateur l'insère sous le nom
+`2g-normalize-recipe-materiel`.
+
+- **Input** : `pb-import/recipes.json` + `MATERIEL_CATALOG` et
+  `MATERIEL_GENERIC_NEEDS` (importés depuis `svelte-app/src/lib/constants/`)
+- **Résolution** : nom normalisé exact, alias exact, table de mapping
+  déclarative de la curation, sinon `{ ref: "", name: <chaîne d'origine> }` +
+  warning ; `name` = nom canonique de l'entrée résolue
+- **Idempotent** : un item déjà objet (`typeof item !== "string"`) est laissé
+  tel quel, un second passage ne change rien
+- **Options** : `--dry-run`
+
+```bash
+bun run scripts_dev/normalize-recipe-materiel.ts
+bun run scripts_dev/normalize-recipe-materiel.ts --dry-run
+```
+
 ### `2c-transform-ingredients.ts`
 
 Transforme les ingrédients statiques en JSON PB-ready.
@@ -349,7 +372,8 @@ Transforme le catalogue en JSON PB-ready.
 
 - **Input** : `static/data/recipe-info.json`
 - **Output** : `pb-import/categories.json`
-- **Contenu** : equipment tags (`materiel[]`) + categories
+- **Contenu** : categories seules (les equipment tags ne sont plus émis ; le
+  matériel des recettes est rattaché au catalogue par `2g`)
 - **Aucune dépendance PB**
 - **Options** : `--dry-run`
 
@@ -397,6 +421,9 @@ Vérifie l'intégrité des données importées. Cible retargetable par env
   8. teamdocs over-limit : absence expliquée par la limite du champ texte et verdictée
   9. Timestamps sample : 2 records/collection fixée par 4-fix relus via l'API, `created`/`updated` comparés aux dates sources — toute divergence = bloquant (un 4-fix no-op ou partiel ne peut pas donner un rapport vert)
 - **Collections validées** : users, teams, materiel, events, products, purchases, materiel_loan, event_materiel, teamdocs, event_todos, share_links, recipes, ingredients, categories
+- **Compteur `categories`** : `recipe-info.json` `categories` seulement (les
+  équipements ne sont plus des entrées `categories` ; `recipes.materiel` est
+  normalisé en `{ ref, name }[]` par `2g`, hors comptage)
 
 #### Verdicts attendus (`pb-import/expected-verdicts.json`)
 
@@ -593,7 +620,7 @@ bun run scripts_dev/migrate.ts \
 ```
 
 Enchaînement : preflight (env + superuser + cible adressable) → cleanup
-`--target=all` → transforms (2, 2b, **2e**, **2f**, 2c, 2d) → import (3) → **stop cible** →
+`--target=all` → transforms (2, 2b, **2e**, **2f**, **2g**, 2c, 2d) → import (3) → **stop cible** →
 `4-fix-timestamps` → **restart cible** → validate → rapport. Fail-fast : toute
 étape en échec stoppe le run, **le rapport est écrit quand même** (état atteint
 

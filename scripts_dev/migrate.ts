@@ -915,6 +915,7 @@ async function main(): Promise<number> {
       ["2b-transform-recipes", "2b-transform-recipes.ts"],
       ["2e-patch-recipes", "patch-recipes.ts"],
       ["2f-normalize-legacy-lines", "normalize-legacy-recipe-lines.ts"],
+      ["2g-normalize-recipe-materiel", "normalize-recipe-materiel.ts"],
       ["2c-transform-ingredients", "2c-transform-ingredients.ts"],
       ["2d-transform-catalog", "2d-transform-catalog.ts"],
     ];

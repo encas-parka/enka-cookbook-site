@@ -175,6 +175,7 @@ function makeOrchestrator(registry: SyncRegistry, statuses: string[]) {
     {
       onStatus: (status) => statuses.push(status),
       isAuthenticated: () => true,
+      isAuthExpired: () => false,
       refreshAuthToken: async () => {},
       onAuthError: () => {},
       ensureRealtimeSignals: () => openSessionRealtime(),

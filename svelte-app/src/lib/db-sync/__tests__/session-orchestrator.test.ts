@@ -180,7 +180,10 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
-function makeHarness(isAuthenticated = true) {
+function makeHarness(
+  isAuthenticated = true,
+  isAuthExpired: () => boolean = () => false,
+) {
   const registry = new SyncRegistry();
   const statuses: Array<"connected" | "unreachable" | "realtime-unavailable"> =
     [];
@@ -196,6 +199,7 @@ function makeHarness(isAuthenticated = true) {
       onStatus: (status) => statuses.push(status),
       onSyncPass: (outcome, lastSyncAt) => passes.push({ outcome, lastSyncAt }),
       isAuthenticated: () => isAuthenticated,
+      isAuthExpired,
       refreshAuthToken,
       onAuthError,
       ensureRealtimeSignals,
@@ -1635,5 +1639,75 @@ describe("startSession — union discriminée à la frontière", () => {
     expect(outcome).toBe("refused");
     expect(orchestrator.lastOutcome).toBe("refused");
     expect(passes.at(-1)?.outcome).toBe("refused");
+  });
+});
+
+describe("gate d'expiration — aucune passe réseau ni récupération tant que expired", () => {
+  it("performResync ignoré en expired : ni revalidation, ni refresh, ni statut, ni fraîcheur ; rejouable après retour à ok", async () => {
+    let expired = true;
+    const isAuthExpired = () => expired;
+    const { registry, statuses, passes, refreshAuthToken, orchestrator } =
+      makeHarness(true, isAuthExpired);
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(revalidate).not.toHaveBeenCalled();
+    expect(refreshAuthToken).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+    expect(passes).toEqual([]);
+
+    expired = false;
+    await orchestrator.performResync(false, "visibility");
+
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(statuses).toEqual(["connected"]);
+    expect(passes).toHaveLength(1);
+  });
+
+  it("#recoverAuthMismatch ignoré en expired : un 403 tardif ne brûle pas la seule récupération", async () => {
+    let expired = true;
+    const isAuthExpired = () => expired;
+    const { registry, orchestrator } = makeHarness(true, isAuthExpired);
+    const revalidate = vi.fn(async () => {});
+    registry.register(
+      stubParticipant("a", { caps: { syncRevalidate: revalidate } }),
+    );
+    sessionState.live = false;
+
+    sessionState.mismatchListener?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sessionState.resets).toEqual([]);
+    expect(revalidate).not.toHaveBeenCalled();
+
+    // Retour à ok : la récupération est toujours disponible (budget non
+    // consommé pendant l'expiration) et programme son resync de constatation.
+    expired = false;
+    sessionState.mismatchListener?.();
+    await vi.waitFor(() => {
+      expect(sessionState.resets).toEqual(["auth-mismatch"]);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+
+    expect(revalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("startSession n'est jamais gaté quand expiré (invariant anti-deadlock)", async () => {
+    const isAuthExpired = () => true;
+    const { registry, orchestrator } = makeHarness(true, isAuthExpired);
+    const syncInitial = vi.fn(async () => {});
+    registry.register(stubParticipant("a", { caps: { syncInitial } }));
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(syncInitial).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe("complete");
   });
 });

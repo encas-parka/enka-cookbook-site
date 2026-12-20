@@ -134,6 +134,7 @@ export class SessionCoordinator {
         void syncFreshnessStore.recordPassWithCache(outcome, lastSyncAt);
       },
       isAuthenticated: () => this.identity.isAuthenticated,
+      isAuthExpired: () => presence.state.auth === "expired",
       // Les ops favoris en file sont rejouées avant tout refresh serveur,
       // sinon le record reçu écraserait l'état optimiste local.
       refreshAuthToken,
@@ -238,11 +239,12 @@ export class SessionCoordinator {
    * exposée par `hydration`.
    *
    * Idempotent : deux appels concurrents pour la même identité partagent la
-   * même hydratation ; un autre compte repart d'une hydratation neuve.
+   * même hydratation ; un autre compte repart d'une hydratation neuve. Rend
+   * `true` si une hydratation neuve a été lancée, `false` sinon.
    */
-  async refreshAuthAfterLogin(): Promise<void> {
+  async refreshAuthAfterLogin(): Promise<boolean> {
     const user = getCurrentUser();
-    if (!user) return;
+    if (!user) return false;
 
     // Synchrone : `authGuard` lit `isAuthenticated` dès la navigation qui
     // suit, la vue doit être publiée avant le premier `await`.
@@ -252,10 +254,11 @@ export class SessionCoordinator {
     // OTP) : le contexte cutover est résolu pour ce navigateur.
     markCutoverResolved();
 
-    if (!this.#localReady || this.#localReadyFor !== user.id) {
-      this.startHydration(user);
-    }
-    return this.#localReady!;
+    const hydrationStarted =
+      !this.#localReady || this.#localReadyFor !== user.id;
+    if (hydrationStarted) this.startHydration(user);
+    await this.#localReady!; // point de coupe « cache local prêt »
+    return hydrationStarted;
   }
 
   /**

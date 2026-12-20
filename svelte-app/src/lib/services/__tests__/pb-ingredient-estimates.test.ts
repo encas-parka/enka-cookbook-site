@@ -453,6 +453,7 @@ describe("survie à la purge d'identité", () => {
         onStatus: () => {},
         ensureRealtimeSignals: async () => {},
         isAuthenticated: () => true,
+        isAuthExpired: () => false,
         refreshAuthToken: async () => {},
         onAuthError: () => {},
       },

@@ -139,16 +139,19 @@ sequenceDiagram
 ```
 
 Cas particulier : **ré-authentification du même compte après expiration**. On
-ne redirige pas (l'utilisateur est déjà sur sa page) et on déclenche
-`notifyAuthSafety()` — un resync delta, dont le préambule remet le token à
-jour — au lieu d'une nouvelle hydratation. Le déclencheur de sûreté couvre le
-cas où une passe était déjà en vol pour la même identité.
+ne redirige pas (l'utilisateur est déjà sur sa page). Une hydratation neuve
+(lancée par `refreshAuthAfterLogin`) porte le resync : aucun `notifyAuthSafety()`
+en double. Si une hydratation était déjà en vol pour la même identité, le
+déclencheur de sûreté la couvre seul — un resync delta, dont le préambule remet
+le token à jour.
 
 `completeLoginAfterAuth` s'appuie sur `refreshAuthAfterLogin`, qui est
 idempotent par identité : deux appels concurrents
 pour le même compte (modale, OTP, reset auto-login, inscription) partagent la
-même hydratation. Un **autre** compte repart d'une hydratation neuve — réutiliser
-celle du précédent laisserait son cache en place, sans purge ni fetch.
+même hydratation. La promesse résout toujours au point de coupe « cache local
+prêt » et rend `true` quand une hydratation neuve a été lancée, `false` sinon.
+Un **autre** compte repart d'une hydratation neuve — réutiliser celle du
+précédent laisserait son cache en place, sans purge ni fetch.
 
 Les entrées **code OTP** (saisi dans la modale) et **reset** (auto-login après
 confirmation) empruntent ce même chemin. Leur contrat de récupération —
@@ -264,6 +267,19 @@ le même callback que `refreshAuthToken` de l'orchestrateur (invariant : le drai
 des favoris précède `authRefresh`). La preuve tourne **hors transaction Dexie**
 ; sur succès, le mandat d'identité est revérifié puis la transaction applique
 les upserts et la purge.
+
+La garantie est bornée : un delta vide n'est jamais une preuve ; la détection
+d'un jeton révoqué est bornée par le prochain full de session (TTL 24 h), le
+boot, ou le premier `401`/`authRefresh`. Une fois l'expiration **connue**
+(`presence.state.auth === "expired"`), le gate `isAuthExpired` de
+l'orchestrateur ignore `performResync` et `#recoverAuthMismatch` (aucune passe
+réseau ni récupération `403` tant que la session est expirée) ; `startSession`
+n'est **jamais** gaté (la ré-authentification démarre l'hydratation avant
+`recordAuthOk` : un gate serait un deadlock). Race connue et acceptée
+(préexiste) : une fetch de phase lente peut rejeter `401` après une
+ré-authentification réussie et rouvrir la modale « expirée » — la corrélation
+au jeton courant n'existe que côté `afterSend` ; fenêtre réseau-contre-humain
+bornée, sans correctif.
 
 Garde-fous de cette réconciliation :
 
@@ -385,8 +401,8 @@ concurrent. Boot, login et logout font converger le record lu au même endroit
 (ADR 0011 — superviseur unique, amendement 09-12).
 
 Identité et validité du token sont deux notions : `getCurrentUser()` rend le
-record d'un token **localement expiré**, tandis que `isAuthenticated()`
-teste `authStore.isValid`. Au boot, l'identité est donc conservée et c'est le
+record d'un token **localement expiré**, tandis que la validité se lit sur
+`pb.authStore.isValid`. Au boot, l'identité est donc conservée et c'est le
 refresh proactif de l'orchestrateur qui tranche (refus serveur → réauth,
 panne réseau → « Serveur indisponible »).
 

@@ -167,6 +167,7 @@ describe("pb-materiel-catalog — cache public", () => {
         onStatus: () => {},
         ensureRealtimeSignals: async () => {},
         isAuthenticated: () => true,
+        isAuthExpired: () => false,
         refreshAuthToken: async () => {},
         onAuthError: () => {},
       },

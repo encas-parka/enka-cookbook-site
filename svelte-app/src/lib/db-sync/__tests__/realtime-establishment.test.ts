@@ -98,6 +98,7 @@ function makeOrchestrator(
     {
       onStatus: (status) => statuses.push(status),
       isAuthenticated: () => true,
+      isAuthExpired: () => false,
       refreshAuthToken: async () => {},
       onAuthError: () => {},
       ensureRealtimeSignals: async () => {},

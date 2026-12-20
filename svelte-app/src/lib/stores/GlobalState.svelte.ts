@@ -92,7 +92,7 @@ class GlobalState {
     return sessionCoordinator.startBootSession(onLocalReady);
   }
 
-  async refreshAuthAfterLogin(): Promise<void> {
+  async refreshAuthAfterLogin(): Promise<boolean> {
     return sessionCoordinator.refreshAuthAfterLogin();
   }
 
@@ -114,8 +114,8 @@ class GlobalState {
 
     // Point de coupe : purge d'identité + cache Dexie. La synchronisation
     // réseau continue derrière la navigation (les stores sont des singletons,
-    // rien ne l'interrompt).
-    await this.refreshAuthAfterLogin();
+    // rien ne l'interrompt). Le booléen dit si une hydratation neuve est partie.
+    const hydrationStarted = await this.refreshAuthAfterLogin();
     if (!this.isAuthenticated) return { authenticated: false };
 
     // La session est de nouveau valide : seule l'évidence d'expiration est
@@ -126,16 +126,15 @@ class GlobalState {
     const target = this.consumePendingPath() ?? "/dashboard";
 
     // Ré-auth même compte : rester sur sa page (pas de redirection côté
-    // composant), resync delta en fond, SSE rétabli. `refreshAuthAfterLogin`
-    // relance une hydratation quand aucune n'est en vol ; le déclencheur de
-    // sûreté couvre le cas où une passe était déjà en cours pour la même
-    // identité.
+    // composant), resync delta en fond, SSE rétabli. Une hydratation neuve
+    // (lancée par `refreshAuthAfterLogin`) porte le resync ; le déclencheur de
+    // sûreté ne couvre que le cas où une hydratation était déjà en vol.
     if (
       wasExpired &&
       previousUserId !== null &&
       previousUserId === this.userId
     ) {
-      sessionOrchestrator.notifyAuthSafety();
+      if (!hydrationStarted) sessionOrchestrator.notifyAuthSafety();
       return { authenticated: true, target, reauthenticated: true };
     }
 

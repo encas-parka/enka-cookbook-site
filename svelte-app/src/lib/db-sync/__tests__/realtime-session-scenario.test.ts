@@ -132,6 +132,7 @@ describe("sortie de marche 1 — wipe SDK, réconciliation, une livraison", () =
       {
         onStatus: (status) => statuses.push(status),
         isAuthenticated: () => true,
+        isAuthExpired: () => false,
         refreshAuthToken: async () => {},
         onAuthError: () => {},
         ensureRealtimeSignals: async () => {},

@@ -161,6 +161,14 @@ export interface SessionOrchestratorHandlers {
   /** Mode de session au moment du resync — la lib ne connaît pas l'identité. */
   isAuthenticated: () => boolean;
   /**
+   * Session refusée par le serveur (expiration connue :
+   * `presence.state.auth === "expired"`). Gate `performResync` et
+   * `#recoverAuthMismatch` tant qu'elle est expirée — jamais `startSession`
+   * (la ré-authentification démarre l'hydratation avant `recordAuthOk` : un
+   * gate serait un deadlock).
+   */
+  isAuthExpired: () => boolean;
+  /**
    * Refresh proactif du token (préambule de session/resync quand le token
    * entre dans la marge d'expiration). Fourni par la couche auth de l'app :
    * la lib ne connaît ni la collection d'auth ni la modale de réauth.
@@ -298,6 +306,10 @@ export class SessionOrchestrator {
    * d'authentification. `isStale` discard une session remplacée en vol sans
    * connaître l'identité : la suite est alors abandonnée sans souscrire ni
    * afficher.
+   *
+   * N'est **jamais** gaté sur `isAuthExpired` : la ré-authentification
+   * démarre l'hydratation avant `presence.recordAuthOk()`, un gate bloquerait
+   * la session (deadlock).
    */
   async startSession(
     identity: { userId: string | null },
@@ -601,6 +613,10 @@ export class SessionOrchestrator {
       console.warn("[sync] Resync ignoré — session fermée");
       return;
     }
+    if (this.#handlers.isAuthExpired()) {
+      console.warn("[sync] Resync ignoré — session expirée");
+      return;
+    }
     const sessionGeneration = this.#sessionGeneration;
     const staleSession = () =>
       this.#sessionClosed || sessionGeneration !== this.#sessionGeneration;
@@ -812,6 +828,7 @@ export class SessionOrchestrator {
   async #recoverAuthMismatch(): Promise<void> {
     if (this.#sessionClosed) return;
     if (!this.#handlers.isAuthenticated()) return;
+    if (this.#handlers.isAuthExpired()) return;
     if (this.#realtimeAuthRecovered) {
       console.warn(
         "[sync] 403 d'auth realtime répété — aucune nouvelle récupération",

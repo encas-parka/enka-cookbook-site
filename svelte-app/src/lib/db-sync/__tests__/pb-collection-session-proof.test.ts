@@ -276,6 +276,30 @@ describe("pb-collection — preuve de session avant réconciliation privée", ()
     }
   });
 
+  it("revalidate forceFull (session full) avec jeton révoqué : preuve → AuthRefusalError", async () => {
+    await db.products.put(ghost());
+    const refusal = Object.assign(new Error("Unauthorized"), { status: 401 });
+    const proof = vi.fn(async () => {
+      throw refusal;
+    });
+    setSessionProof(proof);
+    const { col, outcomes } = productsCollection();
+    const reads = observeReads();
+
+    const thrown = await captureRejection(col.revalidate(undefined, true));
+
+    expect(proof).toHaveBeenCalledTimes(1);
+    expect(thrown).toBeInstanceOf(AuthRefusalError);
+    expect(isAuthRefusal(thrown, "fetch")).toBe(true);
+    expect(isAuthRefusal(thrown, "authRefresh")).toBe(true);
+    expect((thrown as AuthRefusalError).cause).toBe(refusal);
+    expect((thrown as { status?: unknown }).status).toBeUndefined();
+    expect(await db.products.get(GHOST_ID)).toBeDefined();
+    expect(await db.syncMeta.get("products")).toBeUndefined();
+    expect(outcomes).toEqual(["failed"]);
+    expect(reads).toEqual([]);
+  });
+
   it("preuve non enregistrée : ghost conservé, aucune purge, passe complete", async () => {
     await db.products.put(ghost());
     const { col, outcomes } = productsCollection();

@@ -42,18 +42,13 @@ import {
   newPbId,
   type IntentKey,
 } from "$lib/db-sync/intent-key";
-import {
-  DEFAULT_MATERIEL,
-  DEFAULT_REGIMES,
-  mergeWithCustom,
-} from "$lib/data/recipe-reference";
+import { DEFAULT_REGIMES, mergeWithCustom } from "$lib/data/recipe-reference";
 import { nanoid } from "nanoid";
 
 // =============================================================================
 // CATALOG KEYS (db.catalog — persistance des ajouts utilisateur)
 // =============================================================================
 
-const KEY_CUSTOM_MATERIEL = "custom-materiel";
 const KEY_CUSTOM_REGIMES = "custom-regimes";
 
 /**
@@ -122,9 +117,6 @@ class RecipeDataStore {
    * sans souscrire pour un utilisateur qui n'a jamais ouvert la page.
    */
   #realtimeWanted = false;
-
-  /** Ajouts utilisateur (matériel), persistés dans db.catalog */
-  #customMateriel = $state<string[]>([]);
 
   /** Ajouts utilisateur (régimes), persistés dans db.catalog */
   #customRegimes = $state<string[]>([]);
@@ -199,13 +191,6 @@ class RecipeDataStore {
   });
 
   /**
-   * Matériel de référence (constantes + ajouts utilisateur).
-   */
-  #materielList = $derived.by<string[]>(() =>
-    mergeWithCustom(DEFAULT_MATERIEL, this.#customMateriel),
-  );
-
-  /**
    * Régimes (constantes + ajouts utilisateur).
    */
   #regimesList = $derived.by<string[]>(() =>
@@ -247,11 +232,6 @@ class RecipeDataStore {
   /** Catégories de recettes (triées) */
   get categories(): string[] {
     return this.#categoriesList;
-  }
-
-  /** Équipements de cuisine (constantes + ajouts) */
-  get materiel(): string[] {
-    return this.#materielList;
   }
 
   /** Régimes alimentaires (constantes + ajouts) */
@@ -312,20 +292,14 @@ class RecipeDataStore {
    */
   async #loadCustomAdditions(): Promise<void> {
     try {
-      const [materielRow, regimesRow] = await db.catalog.bulkGet([
-        KEY_CUSTOM_MATERIEL,
-        KEY_CUSTOM_REGIMES,
-      ]);
+      const regimesRow = await db.catalog.get(KEY_CUSTOM_REGIMES);
 
-      if (materielRow?.data) {
-        this.#customMateriel = materielRow.data as string[];
-      }
       if (regimesRow?.data) {
         this.#customRegimes = regimesRow.data as string[];
       }
 
       console.log(
-        `[RecipeDataStore] Cache local: ${this.#customMateriel.length} matériels, ${this.#customRegimes.length} régimes`,
+        `[RecipeDataStore] Cache local: ${this.#customRegimes.length} régimes`,
       );
     } catch (err) {
       console.warn("[RecipeDataStore] Erreur chargement cache local:", err);
@@ -550,7 +524,7 @@ class RecipeDataStore {
   }
 
   // ===========================================================================
-  // API PUBLIQUE — MATÉRIEL
+  // API PUBLIQUE — RÉGIMES
   // ===========================================================================
 
   /**
@@ -560,32 +534,6 @@ class RecipeDataStore {
   async #putCatalogList(key: string, list: string[]): Promise<void> {
     await db.catalog.put({ key, data: $state.snapshot(list) });
   }
-
-  /**
-   * Ajoute un matériel localement (db.catalog).
-   * Les matériels sont des constantes TS + ajouts utilisateur persistés.
-   */
-  async addMateriel(name: string): Promise<void> {
-    if (this.#materielList.includes(name)) {
-      console.warn(`[RecipeDataStore] Matériel déjà existant: ${name}`);
-      return;
-    }
-
-    try {
-      this.#customMateriel = [...this.#customMateriel, name].sort((a, b) =>
-        a.localeCompare(b, "fr"),
-      );
-      await this.#putCatalogList(KEY_CUSTOM_MATERIEL, this.#customMateriel);
-      console.log(`[RecipeDataStore] ✓ Matériel ajouté: ${name}`);
-    } catch (err) {
-      console.error("[RecipeDataStore] Erreur ajout matériel:", err);
-      throw err;
-    }
-  }
-
-  // ===========================================================================
-  // API PUBLIQUE — RÉGIMES
-  // ===========================================================================
 
   /**
    * Ajoute un régime localement (db.catalog).
@@ -620,7 +568,6 @@ class RecipeDataStore {
     await this.#ingredientsCollection.clearLocal();
     await this.#categoriesCollection.clearLocal();
     await db.catalog.where("key").startsWith("custom-").delete();
-    this.#customMateriel = [];
     this.#customRegimes = [];
     this.#lastSync = null;
     this.#isInitialized = false;

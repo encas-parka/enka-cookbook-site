@@ -18,6 +18,7 @@
   import RecipeIngredientsList from "$lib/components/recipes/RecipeIngredientsList.svelte";
   import RecipePreparation from "$lib/components/recipes/RecipePreparation.svelte";
   import RecipeRegimeBadges from "$lib/components/recipes/RecipeRegimeBadges.svelte";
+  import { recipeMaterielDisplayItems } from "$lib/utils/recipe-materiel";
   import ActionMenu from "$lib/components/ui/ActionMenu.svelte";
   import { recipeEditHref, recipeHref } from "$lib/recipes/recipe-links";
   import { recipeDisplayName } from "$lib/recipes/recipe-version-label";
@@ -95,6 +96,7 @@
   const recipeHrefValue = $derived(recipeHref(recipe.id, eventId));
   const editHref = $derived(recipeEditHref(recipe.id, eventId));
   const displayName = $derived(recipeDisplayName(recipe));
+  const materielItems = $derived(recipeMaterielDisplayItems(recipe.materiel));
 
   // Informations sur le repas
   const mealDate = $derived.by(() => {
@@ -325,10 +327,10 @@
           {/if}
         </div>
 
-        {#if recipe.materiel && recipe.materiel.length > 0}
+        {#if materielItems.length > 0}
           <div class="flex flex-wrap gap-1">
-            {#each recipe.materiel as item (item)}
-              <span class="badge badge-ghost badge-sm">{item}</span>
+            {#each materielItems as item (item.key)}
+              <span class="badge badge-ghost badge-sm">{item.name}</span>
             {/each}
           </div>
         {/if}

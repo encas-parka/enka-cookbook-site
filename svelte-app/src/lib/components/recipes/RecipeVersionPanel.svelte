@@ -21,6 +21,7 @@
     getTypeDisplay,
     getTypeLabel,
   } from "$lib/utils/recipeUtils";
+  import { recipeMaterielDisplayItems } from "$lib/utils/recipe-materiel";
   import { formatDateWdDayMonthShort } from "$lib/utils/date-helpers";
   import {
     compareRecipeVersion,
@@ -60,6 +61,9 @@
   }: Props = $props();
 
   const version = $derived(toVersionDisplay(revision.snapshot));
+  const versionMateriel = $derived(
+    recipeMaterielDisplayItems(version.materiel),
+  );
   const comparison = $derived(compareRecipeVersion(currentRecipe, version));
   const typeDisplay = $derived(
     getTypeDisplay(version.typeR, version.categories ?? undefined),
@@ -203,10 +207,10 @@
         <p class="text-base-content/70 mt-3 text-sm">{version.description}</p>
       {/if}
 
-      {#if version.materiel && version.materiel.length > 0}
+      {#if versionMateriel.length > 0}
         <div class="mt-3 flex flex-wrap gap-1">
-          {#each version.materiel as item (item)}
-            <span class="badge badge-ghost badge-sm">{item}</span>
+          {#each versionMateriel as item (item.key)}
+            <span class="badge badge-ghost badge-sm">{item.name}</span>
           {/each}
         </div>
       {/if}

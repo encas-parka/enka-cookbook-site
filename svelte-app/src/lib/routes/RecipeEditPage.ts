@@ -16,6 +16,7 @@ import {
 } from "$lib/recipes/recipe-version-label";
 import { SvelteSet } from "svelte/reactivity";
 import { normalizeAllIngredients } from "$lib/recipes/ingredient-normalization";
+import { parseRecipeMateriel } from "$lib/utils/recipe-materiel";
 
 // ============================================================================
 // TYPES
@@ -176,7 +177,7 @@ export function transformStoreDataToForm(
     ingredients: data.ingredients ?? [],
     astuces: data.astuces ?? [],
     prepAlt: data.prepAlt || [],
-    materiel: data.materiel || [],
+    materiel: parseRecipeMateriel(data.materiel),
     regime: data.regime || [],
     check: data.check ?? null,
   } as RecipeFormState;
@@ -212,7 +213,7 @@ export function normalizeRecipeForSave(
     categories: recipe.categories || [],
     regime: recipe.regime || [],
     saison: recipe.saison || [],
-    materiel: recipe.materiel || [],
+    materiel: parseRecipeMateriel(recipe.materiel),
     quantite_desc: recipe.quantite_desc || null,
     description: recipe.description || null,
     region: recipe.region || null,

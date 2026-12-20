@@ -58,6 +58,7 @@
   import FavoriteToggle from "$lib/components/recipes/FavoriteToggle.svelte";
   import EstimateBanner from "$lib/components/recipes/EstimateBanner.svelte";
   import RecipeEstimatesSection from "$lib/components/recipes/RecipeEstimatesSection.svelte";
+  import { recipeMaterielDisplayItems } from "$lib/utils/recipe-materiel";
   import { RecipeEstimatesStore } from "$lib/recipes/recipe-estimates-store.svelte";
 
   // ✅ sv-router : les params sont accessibles via route.params
@@ -76,6 +77,9 @@
   let loading = $state(true);
   let error = $state<string | null>(null);
   let recipeDetails = $state<RecipeForDisplay | null>(null);
+  const materielItems = $derived(
+    recipeMaterielDisplayItems(recipeDetails?.materiel),
+  );
   let currentServings = $state(4); // Valeur par défaut
   /** Variantes affichées, remontées par RecipeVariants : entrée du rail. */
   let variantCount = $state(0);
@@ -620,10 +624,10 @@
                     </div>
                   {/if}
                   <!-- Badges matériel -->
-                  {#if recipeDetails?.materiel && recipeDetails.materiel.length > 0}
+                  {#if materielItems.length > 0}
                     <div class="flex flex-wrap gap-2">
-                      {#each recipeDetails.materiel as item}
-                        <span class="badge">{item}</span>
+                      {#each materielItems as item (item.key)}
+                        <span class="badge">{item.name}</span>
                       {/each}
                     </div>
                   {/if}

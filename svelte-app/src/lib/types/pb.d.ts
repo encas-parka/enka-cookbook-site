@@ -23,7 +23,7 @@ import type {
   RecipesStatusOptions,
 } from "./pb-generated";
 import type { EventMeal, EventContributor, EventTodo } from "./events";
-import type { RecipeIngredient } from "./recipes.types";
+import type { RecipeIngredient, RecipeMaterielRef } from "./recipes.types";
 import type { Astuce } from "$lib/utils/recipeUtils";
 import type {
   MaterielLoanItem,
@@ -161,7 +161,7 @@ export type Recettes = PbDoc & {
   publishedAt: string | null;
   createdBy: string | null;
   teams: string[] | null;
-  materiel: string[] | null;
+  materiel: RecipeMaterielRef[] | null;
   prepAlt: string[] | null;
   ingredients: RecipeIngredient[] | string[] | null;
   description: string | null;

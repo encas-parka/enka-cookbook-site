@@ -8,6 +8,7 @@ import type {
   RecipeIndexEntry,
 } from "../types/recipes.types";
 import { parseIngredients } from "./ingredientUtils";
+import { parseRecipeMateriel } from "./recipe-materiel";
 
 // =============================================================================
 // TYPE DE RECETTE - Labels et Icônes (Sprite SVG)
@@ -287,7 +288,7 @@ export function parseRecipeIndexEntry(rawData: any): RecipeIndexEntry {
     categories: Array.isArray(rawData.categories) ? rawData.categories : [],
     regime: rawData.regime || null,
     draft: rawData.draft ?? false,
-    materiel: Array.isArray(rawData.materiel) ? rawData.materiel : [],
+    materiel: parseRecipeMateriel(rawData.materiel),
     region: rawData.region || "",
     serveHot: rawData.serveHot ?? false,
     cuisson: rawData.cuisson ?? false,
@@ -331,7 +332,7 @@ export function parseRecipeToIndexEntry(recipe: any): RecipeIndexEntry {
 
     // Champs de filtrage rapide
     ingredients: ingredientNames,
-    materiel: recipe.materiel,
+    materiel: parseRecipeMateriel(recipe.materiel),
     region: recipe.region || null,
     serveHot: recipe.serveHot,
     cuisson: recipe.cuisson,

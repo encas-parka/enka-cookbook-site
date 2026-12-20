@@ -234,6 +234,17 @@ describe("EventRecipeCard", () => {
     expect(target.textContent).not.toContain("Servir Chaud");
   });
 
+  it("le matériel affiche le nom courant du catalogue, pas l'instantané", () => {
+    const target = mountCard({
+      recipe: makeRecipe({
+        materiel: [{ ref: "gamelle", name: "Marmite" }],
+      }),
+    });
+
+    expect(target.textContent).toContain("Gamelle");
+    expect(target.textContent).not.toContain("Marmite");
+  });
+
   it("le titre ouvre la fiche et l'édition garde le contexte de l'événement", () => {
     const target = mountCard({ eventId: "event0000000001", canEdit: true });
 

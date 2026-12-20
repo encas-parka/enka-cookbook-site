@@ -159,6 +159,22 @@ describe("RecipeCard — badge de note", () => {
   });
 });
 
+describe("RecipeCard — matériel", () => {
+  afterEach(() => cleanupSvelte());
+
+  it("affiche le nom courant du catalogue pour un ref résolu", () => {
+    const target = mountSvelte(RecipeCard, {
+      recipe: makeRecipeIndexEntry({
+        id: TEST_RECIPE_ID,
+        materiel: [{ ref: "gamelle", name: "Marmite" }],
+      }),
+    });
+
+    expect(target.textContent).toContain("Gamelle");
+    expect(target.textContent).not.toContain("Marmite");
+  });
+});
+
 describe("RecipeCard — footer variantes", () => {
   const OTHER_ID = "recipe00000002";
   const DRAFT_ID = "recipe00000003";

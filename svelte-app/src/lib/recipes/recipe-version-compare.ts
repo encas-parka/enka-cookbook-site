@@ -17,7 +17,9 @@ import { ingredientIdentityKey } from "$lib/recipes/recipe-diff";
 import type {
   RecipeForDisplay,
   RecipeIngredient,
+  RecipeMaterielRef,
 } from "$lib/types/recipes.types";
+import { parseRecipeMateriel } from "$lib/utils/recipe-materiel";
 import type { Recettes, RecipeRevisionSnapshot } from "$lib/types/pb";
 
 /** Sous-ensemble d'une version historique rendu par le panneau de comparaison. */
@@ -31,7 +33,7 @@ export interface RecipeVersionDisplay {
   regime: string[] | null;
   serveHot: boolean;
   cuisson: boolean;
-  materiel: string[] | null;
+  materiel: RecipeMaterielRef[] | null;
   quantite_desc: string | null;
   description: string | null;
   ingredients: RecipeIngredient[];
@@ -69,7 +71,7 @@ export function toVersionDisplay(
     regime: value.regime ?? null,
     serveHot: value.serveHot ?? false,
     cuisson: value.cuisson ?? false,
-    materiel: value.materiel ?? null,
+    materiel: value.materiel ? parseRecipeMateriel(value.materiel) : null,
     quantite_desc: value.quantite_desc ?? null,
     description: value.description ?? null,
     ingredients: parseIngredients(value.ingredients ?? null),

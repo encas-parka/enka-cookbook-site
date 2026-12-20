@@ -28,6 +28,7 @@ import type {
   RecettesForkReason,
   RecettesTypeR,
 } from "$lib/types/recipes.types";
+import { parseRecipeMateriel } from "$lib/utils/recipe-materiel";
 
 /** Sous-ensemble d'une recette suffisant pour dériver le droit d'édition. */
 export interface RecipeEditRights {
@@ -268,7 +269,7 @@ export async function forkRecipeForEvent(
     regime: source.regime,
     saison: source.saison,
     publishedAt: source.publishedAt,
-    materiel: source.materiel,
+    materiel: source.materiel ? parseRecipeMateriel(source.materiel) : null,
     prepAlt: source.prepAlt,
     ingredients: source.ingredients,
     description: source.description,

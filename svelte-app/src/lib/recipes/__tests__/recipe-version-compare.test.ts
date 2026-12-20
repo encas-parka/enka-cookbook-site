@@ -174,4 +174,13 @@ describe("toVersionDisplay", () => {
     expect(display.astuces).toHaveLength(1);
     expect(display.astuces[0]?.astuce).toBe("Beurrer le moule");
   });
+
+  it("normalise le matériel du snapshot en {ref,name}[] sans convertir le legacy string[]", () => {
+    const display = toVersionDisplay({
+      title: "Tarte",
+      materiel: [{ ref: "gamelle", name: "Marmite" }, "Four"],
+    } as never);
+
+    expect(display.materiel).toEqual([{ ref: "gamelle", name: "Marmite" }]);
+  });
 });

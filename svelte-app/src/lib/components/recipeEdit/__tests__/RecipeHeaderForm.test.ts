@@ -70,7 +70,7 @@ function makeRecipe(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const recipeInfo = { categories: ["Desserts"], materiel: ["Four"] };
+const recipeInfo = { categories: ["Desserts"] };
 
 /** La case à cocher du bloc Brouillon (label contenant le texte « Brouillon »). */
 function draftCheckbox(target: HTMLElement): HTMLInputElement {

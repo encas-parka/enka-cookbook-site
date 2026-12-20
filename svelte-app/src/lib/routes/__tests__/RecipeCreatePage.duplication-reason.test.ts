@@ -50,7 +50,6 @@ vi.mock("$lib/stores/RecipesStore.svelte", () => ({
 
 vi.mock("$lib/stores/RecipeDataStore.svelte", () => ({
   recipeDataStore: {
-    materiel: [],
     categories: [],
     regimes: [],
     ingredients: [],

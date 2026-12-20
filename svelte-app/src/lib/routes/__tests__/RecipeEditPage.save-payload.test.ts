@@ -87,6 +87,21 @@ describe("buildRecipeUpdatePayload — identité et partage préservés", () => 
   });
 });
 
+describe("RecipeEditPage — matériel", () => {
+  it("le matériel sauvegardé reste {ref,name}[] et entre dans le dirty", () => {
+    const before = createDefaultRecipe();
+    const after = {
+      ...before,
+      materiel: [{ ref: "gamelle", name: "Marmite" }],
+    };
+
+    expect(buildRecipeUpdatePayload(after, []).materiel).toEqual([
+      { ref: "gamelle", name: "Marmite" },
+    ]);
+    expect(createRecipeSnapshot(after)).not.toBe(createRecipeSnapshot(before));
+  });
+});
+
 describe("createRecipeSnapshot — le partage entre dans le dirty", () => {
   it("une modification d'event seule rend le formulaire dirty", () => {
     const before = createDefaultRecipe();

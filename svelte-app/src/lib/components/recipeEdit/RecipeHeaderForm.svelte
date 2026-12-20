@@ -1,7 +1,7 @@
 <script lang="ts">
   import { RecettesTypeR } from "$lib/types/recipes.types";
   import MultiSelect from "$lib/components/ui/MultiSelect.svelte";
-  import CreateMaterielModal from "$lib/components/recipeEdit/CreateMaterielModal.svelte";
+  import RecipeMaterielSelect from "$lib/components/recipeEdit/RecipeMaterielSelect.svelte";
   import CreateCategoryModal from "$lib/components/recipeEdit/CreateCategoryModal.svelte";
   import { isRecipeVersion } from "$lib/recipes/recipe-version-label";
   import {
@@ -30,7 +30,6 @@
   }: Props = $props();
 
   // État des modals de création
-  let showCreateMaterielModal = $state(false);
   let showCreateCategoryModal = $state(false);
 
   // La visibilité du champ version ne se déduit pas de sa valeur courante :
@@ -38,19 +37,6 @@
   // Les pages ne montent le formulaire qu'une fois la recette chargée,
   // l'identité de version est donc stable pour la vie du composant.
   let versionFieldVisible = $state(isRecipeVersion(recipe));
-
-  // Handlers pour créer du matériel
-  function handleCreateMateriel() {
-    showCreateMaterielModal = true;
-  }
-
-  function handleMaterielCreated(newMateriel: string) {
-    // Ajouter automatiquement à la sélection
-    if (!recipe.materiel) {
-      recipe.materiel = [];
-    }
-    recipe.materiel = [...recipe.materiel, newMateriel];
-  }
 
   // Handlers pour créer une catégorie
   function handleCreateCategory() {
@@ -372,20 +358,12 @@
         </fieldset>
 
         <!-- Matériel nécessaire -->
-        {#if recipeInfo && recipeInfo.materiel}
-          <div class="lg:col-span-1">
-            <MultiSelect
-              options={recipeInfo.materiel}
-              bind:selected={recipe.materiel}
-              label="Matériel nécessaire"
-              placeholder="Rechercher du matériel..."
-              disabled={!canEdit}
-              closeOnSelect={true}
-              onCreateNew={handleCreateMateriel}
-              createLabel="Créer ..."
-            />
-          </div>
-        {/if}
+        <div class="lg:col-span-1">
+          <RecipeMaterielSelect
+            bind:selected={recipe.materiel}
+            disabled={!canEdit}
+          />
+        </div>
       </div>
       <div
         id="recipe-check-fieldset"
@@ -455,11 +433,6 @@
 </div>
 
 <!-- Modals de création -->
-<CreateMaterielModal
-  bind:open={showCreateMaterielModal}
-  onMaterielCreated={handleMaterielCreated}
-/>
-
 <CreateCategoryModal
   bind:open={showCreateCategoryModal}
   onCategoryCreated={handleCategoryCreated}

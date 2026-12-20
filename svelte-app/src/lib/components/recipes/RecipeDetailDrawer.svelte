@@ -11,6 +11,7 @@
   import RecipeIngredientsList from "./RecipeIngredientsList.svelte";
   import RecipePreparation from "./RecipePreparation.svelte";
   import RecipeRegimeBadges from "./RecipeRegimeBadges.svelte";
+  import { recipeMaterielDisplayItems } from "$lib/utils/recipe-materiel";
   import { Users, X } from "@lucide/svelte";
   import {
     Drawer,
@@ -22,6 +23,7 @@
   let recipe = $state<RecipeForDisplay | null>(null);
   let isLoading = $state(false);
   let error = $state<string | null>(null);
+  const materielItems = $derived(recipeMaterielDisplayItems(recipe?.materiel));
 
   // Suivre le dernier recipeId fetché pour éviter un re-fetch inutile
   let lastFetchedId: string | null = null;
@@ -162,10 +164,10 @@
                 >
               {/if}
             </div>
-            {#if recipe.materiel && recipe.materiel.length > 0}
+            {#if materielItems.length > 0}
               <div class="flex flex-wrap gap-1">
-                {#each recipe.materiel as item (item)}
-                  <span class="badge badge-ghost badge-sm">{item}</span>
+                {#each materielItems as item (item.key)}
+                  <span class="badge badge-ghost badge-sm">{item.name}</span>
                 {/each}
               </div>
             {/if}

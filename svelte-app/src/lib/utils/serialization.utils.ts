@@ -12,7 +12,6 @@ import type { RecipeInfo } from "../types/recipes.types";
  */
 export function serializeRecipeInfo(recipeInfo: RecipeInfo): RecipeInfo {
   return {
-    materiel: [...recipeInfo.materiel],
     categories: [...recipeInfo.categories],
     regimes: [...recipeInfo.regimes],
   };

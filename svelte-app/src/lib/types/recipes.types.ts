@@ -59,6 +59,8 @@ export interface FuzzyIngredientResult {
 // RECETTES - Types basés sur PocketBase
 // =============================================================================
 
+export type { RecipeMaterielRef } from "./recipe-materiel.types";
+
 /**
  * @deprecated Use Recettes directly (alias for backward compatibility)
  */
@@ -150,7 +152,6 @@ export interface ScaledIngredient extends RecipeIngredient {
 // =============================================================================
 
 export interface RecipeInfo {
-  materiel: string[];
   categories: string[];
   regimes: string[];
 }

@@ -86,6 +86,94 @@ export function resolveCatalogEntryByName<T extends MaterielCatalogEntryLike>(
   return index.byNormalizedName.get(key) ?? null;
 }
 
+/**
+ * Résultat d'une résolution exacte par nom ou alias : catalogue puis besoins
+ * génériques, dans l'ordre du catalogue (premier gagnant stable).
+ */
+export interface ExactMaterielMatch<
+  T extends MaterielCatalogEntryLike = MaterielCatalogEntryLike,
+  G extends MaterielGenericNeedLike = MaterielGenericNeedLike,
+> {
+  entry: T | G;
+  entryKind: "catalog" | "generic";
+  slug: string;
+  name: string;
+  matchedBy: "name" | "alias";
+}
+
+/**
+ * Résolution EXACTE d'un nom saisi vers une entrée du catalogue ou un besoin
+ * générique : nom canonique normalisé prioritaire, puis alias normalisé, puis
+ * génériques (nom canonique puis alias). Dans chaque passe, la première entrée
+ * dans l'ordre de la source l'emporte — jamais de flou. Les entrées sans slug
+ * sont ignorées (aucun `ref` possible).
+ */
+export function resolveMaterielByNameExact<
+  T extends MaterielCatalogEntryLike,
+  G extends MaterielGenericNeedLike = MaterielGenericNeedLike,
+>(
+  name: string | null | undefined,
+  catalog: readonly T[],
+  genericNeeds: readonly G[] = [],
+): ExactMaterielMatch<T, G> | null {
+  const key = normalizeMaterielName(name);
+  if (!key) return null;
+
+  for (const entry of catalog) {
+    if (!entry.slug) continue;
+    if (normalizeMaterielName(entry.name) === key) {
+      return {
+        entry,
+        entryKind: "catalog",
+        slug: entry.slug,
+        name: entry.name,
+        matchedBy: "name",
+      };
+    }
+  }
+  for (const entry of catalog) {
+    if (!entry.slug) continue;
+    if (
+      (entry.aliases ?? []).some(
+        (alias) => normalizeMaterielName(alias) === key,
+      )
+    ) {
+      return {
+        entry,
+        entryKind: "catalog",
+        slug: entry.slug,
+        name: entry.name,
+        matchedBy: "alias",
+      };
+    }
+  }
+  for (const need of genericNeeds) {
+    if (normalizeMaterielName(need.name) === key) {
+      return {
+        entry: need,
+        entryKind: "generic",
+        slug: need.slug,
+        name: need.name,
+        matchedBy: "name",
+      };
+    }
+  }
+  for (const need of genericNeeds) {
+    if (
+      (need.aliases ?? []).some((alias) => normalizeMaterielName(alias) === key)
+    ) {
+      return {
+        entry: need,
+        entryKind: "generic",
+        slug: need.slug,
+        name: need.name,
+        matchedBy: "alias",
+      };
+    }
+  }
+  return null;
+}
+
 /** Slug catalogue d'un nom exact, ou `null` hors catalogue (`catalogRef` futur). */
 export function deriveCatalogRef<T extends MaterielCatalogEntryLike>(
   name: string | null | undefined,

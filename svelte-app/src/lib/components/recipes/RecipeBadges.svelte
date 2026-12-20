@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { RecipeIngredient } from "$lib/types/recipes.types";
+  import type { RecipeMaterielRef } from "$lib/types/recipes.types";
+  import { recipeMaterielDisplayItems } from "$lib/utils/recipe-materiel";
   import { ThermometerSnowflake, Flame } from "@lucide/svelte";
   import RecipeRegimeBadges from "./RecipeRegimeBadges.svelte";
 
@@ -7,7 +8,7 @@
     temperature?: string;
     cuisson?: string | boolean;
     regimes?: string[];
-    materiel?: string[];
+    materiel?: RecipeMaterielRef[];
     allergens?: string[];
   }
 
@@ -18,6 +19,8 @@
     materiel = [],
     allergens = [],
   }: Props = $props();
+
+  const materielItems = $derived(recipeMaterielDisplayItems(materiel));
 
   // Normaliser cuisson (peut être "Oui"/"Non" ou boolean)
   const hasCuisson = $derived(
@@ -47,8 +50,8 @@
   <!-- Badges Régimes -->
   <RecipeRegimeBadges {regimes} />
   <!-- Badges Matériel -->
-  {#each materiel as item}
-    <span class="badge badge-soft badge-neutral">{item}</span>
+  {#each materielItems as item (item.key)}
+    <span class="badge badge-soft badge-neutral">{item.name}</span>
   {/each}
 
   <!-- Badges Allergènes -->

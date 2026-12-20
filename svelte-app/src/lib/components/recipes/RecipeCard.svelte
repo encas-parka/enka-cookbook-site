@@ -14,6 +14,7 @@
     type VariantSummary,
   } from "$lib/recipes/recipe-variant-group";
   import { deriveOrientationBadges } from "$lib/recipes/recipe-version-derive";
+  import { recipeMaterielDisplayItems } from "$lib/utils/recipe-materiel";
 
   interface Props {
     recipe: RecipeIndexEntry;
@@ -21,6 +22,8 @@
   }
 
   let { recipe, highlightedIngredients = [] }: Props = $props();
+
+  const materielItems = $derived(recipeMaterielDisplayItems(recipe.materiel));
 
   // Récupérer l'affichage avec la priorité : catégorie > type
   const typeDisplay = $derived(
@@ -245,12 +248,12 @@
   {/if}
 
   <!-- Matériel -->
-  {#if recipe.materiel && recipe.materiel.length > 0}
+  {#if materielItems.length > 0}
     <div class="flex flex-wrap text-sm">
       <span class="me-2 font-semibold">Matériel : </span>
-      {#each recipe.materiel as item, index (index)}
+      {#each materielItems as item, index (item.key)}
         <span class="break-word me-1">
-          {item}{#if index < recipe.materiel.length - 1},{/if}
+          {item.name}{#if index < materielItems.length - 1},{/if}
         </span>
       {/each}
     </div>

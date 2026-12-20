@@ -174,6 +174,22 @@ describe("RecipeVersionPanel — identité et comparaison", () => {
     ).not.toBeNull();
   });
 
+  it("le matériel de la version affiche le nom courant du catalogue", () => {
+    const snapshot = revision();
+    const { target } = mountPanel({
+      revision: {
+        ...snapshot,
+        snapshot: {
+          ...snapshot.snapshot,
+          materiel: [{ ref: "gamelle", name: "Marmite" }],
+        },
+      },
+    });
+
+    expect(text(target)).toContain("Gamelle");
+    expect(text(target)).not.toContain("Marmite");
+  });
+
   it("compte les ingrédients ajoutés depuis cette version", () => {
     const { target } = mountPanel({
       currentRecipe: currentRecipe({

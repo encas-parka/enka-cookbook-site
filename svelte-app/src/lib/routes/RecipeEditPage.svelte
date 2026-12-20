@@ -227,7 +227,6 @@
 
   // Données de référence depuis RecipeDataStore
   const recipeInfo = $derived.by(() => ({
-    materiel: recipeDataStore.materiel,
     categories: recipeDataStore.categories,
     regimes: recipeDataStore.regimes,
   }));

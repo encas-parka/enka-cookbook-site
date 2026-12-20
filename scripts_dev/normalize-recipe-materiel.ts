@@ -26,14 +26,13 @@ import { existsSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { MATERIEL_CATALOG } from "../svelte-app/src/lib/constants/materiel-catalog.ts";
 import { MATERIEL_GENERIC_NEEDS } from "../svelte-app/src/lib/constants/materiel-generic-needs.ts";
-import { normalizeMaterielName } from "../svelte-app/src/lib/utils/materiel-catalog-graph.ts";
+import type { RecipeMaterielRef } from "../svelte-app/src/lib/types/recipe-materiel.types.ts";
+import {
+  normalizeMaterielName,
+  resolveMaterielByNameExact,
+} from "../svelte-app/src/lib/utils/materiel-catalog-graph.ts";
 
 const RECIPES_FILE = join(import.meta.dir, "pb-import", "recipes.json");
-
-export interface RecipeMaterielRef {
-  ref: string;
-  name: string;
-}
 
 export interface RecipeRecord {
   id: string;
@@ -91,61 +90,24 @@ export const RECIPE_MATERIEL_NAME_MAPPING: Readonly<Record<string, string>> = {
   "bassine de boulangerie": "bassine-de-boulangerie",
 };
 
-interface ResolvedEntry {
-  slug: string;
-  name: string;
-}
-
-const catalogByName = new Map<string, ResolvedEntry>();
-const catalogByAlias = new Map<string, ResolvedEntry>();
-const catalogBySlug = new Map<string, ResolvedEntry>();
-const genericByName = new Map<string, ResolvedEntry>();
-const genericByAlias = new Map<string, ResolvedEntry>();
-const genericBySlug = new Map<string, ResolvedEntry>();
-
-function addIndex(
-  map: Map<string, ResolvedEntry>,
-  key: string,
-  entry: ResolvedEntry,
-): void {
-  if (key && !map.has(key)) map.set(key, entry);
-}
-
-for (const item of MATERIEL_CATALOG) {
-  const entry: ResolvedEntry = { slug: item.slug, name: item.name };
-  addIndex(catalogBySlug, item.slug, entry);
-  addIndex(catalogByName, normalizeMaterielName(item.name), entry);
-  for (const alias of item.aliases ?? []) {
-    addIndex(catalogByAlias, normalizeMaterielName(alias), entry);
-  }
-}
-
-for (const need of MATERIEL_GENERIC_NEEDS) {
-  const entry: ResolvedEntry = { slug: need.slug, name: need.name };
-  addIndex(genericBySlug, need.slug, entry);
-  addIndex(genericByName, normalizeMaterielName(need.name), entry);
-  for (const alias of need.aliases ?? []) {
-    addIndex(genericByAlias, normalizeMaterielName(alias), entry);
-  }
-}
-
 /** Résout un nom recette vers `{ ref, name }`, ou `null` si non résolu. */
 export function resolveRecipeMaterielName(
   rawName: string,
 ): RecipeMaterielRef | null {
+  const exact = resolveMaterielByNameExact(
+    rawName,
+    MATERIEL_CATALOG,
+    MATERIEL_GENERIC_NEEDS,
+  );
+  if (exact) return { ref: exact.slug, name: exact.name };
+
   const key = normalizeMaterielName(rawName);
   if (!key) return null;
-
-  const direct =
-    catalogByName.get(key) ??
-    catalogByAlias.get(key) ??
-    genericByName.get(key) ??
-    genericByAlias.get(key);
-  if (direct) return { ref: direct.slug, name: direct.name };
-
   const mappedSlug = RECIPE_MATERIEL_NAME_MAPPING[key];
   if (!mappedSlug) return null;
-  const mapped = catalogBySlug.get(mappedSlug) ?? genericBySlug.get(mappedSlug);
+  const mapped = [...MATERIEL_CATALOG, ...MATERIEL_GENERIC_NEEDS].find(
+    (entry) => entry.slug === mappedSlug,
+  );
   if (!mapped) return null;
   return { ref: mapped.slug, name: mapped.name };
 }

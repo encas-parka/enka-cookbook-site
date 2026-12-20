@@ -228,6 +228,73 @@ Le SDK PocketBase (≥ 0.29) viderait `authStore` lui-même sur toute réponse
 un canal de l'orchestrateur (statut `expired` + réauthentification, ADR 0007),
 jamais un logout implicite du SDK.
 
+Tous les refus d'authentification convergent vers un seul point app-side,
+`SessionCoordinator.#handleAuthExpired` : il pose `recordAuthExpired` et ouvre la
+modale bloquante `expired` (`cutover: false`). Il est idempotent — si la modale
+expire déjà ouverte, il ne la ré-ouvre pas et conserve la saisie, le préfill et
+la vue d'ouverture. Trois sources l'alimentent :
+
+- **`401` observé par `pb.afterSend`** — seulement si le jeton porté par la requête
+  (`options.headers.Authorization`) est le jeton encor courant de `pb.authStore`
+  **et** qu'un record d'identité est présent ; un `401` tardif d'un ancien jeton
+  (re-login, logout, refresh concurrent) ne pose ni `expired` ni modale. Le
+  statut est résolu par le canal `auth-refusal` (`notifyAuthRefusal`).
+- **`400` d'`authRefresh`** — non classé refus par `afterSend` : `refreshAuthToken`
+  capture le jeton avant l'appel et, si `isAuthRefusal(err, "authRefresh")` et que
+  le jeton n'a pas été remplacé entre-temps, notifie `auth-refusal` avant de
+  relancer l'erreur. Transport, `500` et erreur locale ne notifient pas.
+- **Refus d'auth de la phase réseau** — l'orchestrateur appelle `onAuthError`
+  (`401` partout, `400` sur `authRefresh` ou `response.code === 401`), qui vise le
+  même `#handleAuthExpired`.
+
+Limite documentée : un refus SSE ne passe pas par `afterSend` ; le canal `403`
+`auth-mismatch` du superviseur temps réel reste inchangé (récupération sans
+statut, jamais de modale).
+
+**Preuve de session avant réconciliation privée.** PocketBase répond `200` + 0
+item à un `GET` sur une collection privée avec un jeton invalide (la `listRule`
+est évaluée en invité). Une réponse vide sur une collection `requiresIdentity`
+n'est donc pas une preuve d'absence : quand un fetch exhaustif ramène zéro
+record alors que des lignes locales sont éligibles à la purge (même prédicat que
+la réconciliation : `scopeField`/`scopeKey`, `reconcileExclude`,
+`reconcileFilter`), le moteur demande une **preuve de session**
+(`db-sync/session-proof.ts`) avant toute purge. L'app enregistre la preuve dans
+le constructeur de `SessionCoordinator` : `favoritesStore.refreshAfterDrain()`,
+le même callback que `refreshAuthToken` de l'orchestrateur (invariant : le drain
+des favoris précède `authRefresh`). La preuve tourne **hors transaction Dexie**
+; sur succès, le mandat d'identité est revérifié puis la transaction applique
+les upserts et la purge.
+
+Garde-fous de cette réconciliation :
+
+- **P0 credential** — le jeton est capturé avant le réseau. S'il change entre le
+  fetch et la preuve (ré-authentification du même compte pendant le fetch), la
+  réponse vide décrit un autre credential : la passe est abandonnée sans purge
+  ni classement en refus d'auth.
+- **P1 TOCTOU** — les candidats à la purge sont collectés avant la preuve et la
+  transaction ne purge qu'eux : une ligne apparue entre-temps n'est jamais
+  purgée sans preuve.
+- **P0 mandat** — si `isMandateCurrent` est faux après l'await (succès ou échec
+de la preuve), la passe finit `abandoned` : ni purge, ni curseur, ni `failed`,
+  ni `ok`.
+- **`reconcile: false`** (canal `deletions`) et les collections publiques
+  n'appellent jamais la preuve ; une réponse non vide non plus.
+
+Classification des échecs de preuve :
+
+| Issue | Purge / curseur | Verdict et observation | Suite |
+| --- | --- | --- | --- |
+| Preuve OK | purge des candidats | passe `complete`, une observation `ok` | — |
+| Preuve non enregistrée (`unavailable`) | aucune purge | passe `complete` possible, warn | pas de destruction |
+| Refus d'auth (`401`, `400` d'`authRefresh`) | aucun | `failed`, aucune observation `ok` | throw `AuthRefusalError` (marqueur reconnu par `isAuthRefusal` avant les statuts, cause conservée) → orchestrateur `refused` + modale |
+| Échec transport (`status 0`/`TypeError`) | aucun | `failed`, une seule observation `transport-failure` | rethrow tel quel → `incomplete`/« unreachable », jamais de modale |
+| Autre (`403`/`404`/`5xx`/`Error` locale) | aucun | `failed`, aucune observation `ok` | throw `SessionProofFailureError` sans statut → `incomplete`/« unreachable », ni `complete` ni `forbidden` silencieux |
+
+Une passe refusée via la preuve émet donc `failed` : le verdict `syncFailed = true`
+est posé et les surfaces quittent leur spinner. Un refus avant toute phase
+réseau (ex. `authRefresh` proactif au boot) laisse `syncFailed === null`
+derrière la modale bloquante, ce qui est assumé.
+
 La vivacité d'une **collection** ne se lit plus dans une map SDK locale :
 `isLive()` interroge `diagnostics()` du superviseur de session
 (`session-realtime.ts`), filtré sur ses déclarations, plus la socket de
@@ -250,7 +317,7 @@ fraîcheur (voir plus bas).
 
 | Statut affiché         | Observations qui le posent                                                                                                   | Observations qui le lèvent                                                         |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `expired`              | `401` (aprèsSend ou phase), refus d'auth de l'orchestrateur (`400` sur `authRefresh`), câblage `onAuthError`                 | `recordAuthOk` (login réussi)                                                      |
+| `expired`              | `401` (afterSend corrélé au jeton courant, ou phase), canal `auth-refusal` (`400` sur `authRefresh`, refus de preuve de session), câblage `onAuthError` | `recordAuthOk` (login réussi)                                                      |
 | `offline`              | `offline` du navigateur                                                                                                      | `online` — l'évidence HTTP/SSE d'avant-coupure est invalidée, rien n'est réaffiché |
 | `unreachable`          | phase réseau incomplète (transport, `5xx`, `408`, `429`, `400` de validation), échec de transport d'une lecture (`runFetch`) | `PB_CONNECT`, réponse 2xx, sonde `health.check` réussie                            |
 | `realtime-unavailable` | perte SSE stable (debounce 3 s), verdict de direct faux (`sessionRealtimeLive()` : socket basse ou déclaration refusée)      | `PB_CONNECT` (transport haut **et** serveur joignable)                             |

@@ -182,6 +182,32 @@ Chaque écriture dans un miroir passe par les mêmes règles, dans la transactio
 
 ---
 
+## Preuve de session avant réconciliation privée
+
+PocketBase répond `200` + 0 item à un `GET` sur une collection privée avec un jeton invalide (la `listRule` est évaluée en invité). Une réponse vide sur une collection `requiresIdentity` est donc ambiguë : **pas de purge sans preuve**. Quand un fetch exhaustif (`reconcileEnabled && exhaustive`) ramène zéro record alors que des lignes locales sont éligibles à la purge dans le périmètre du fetch (même prédicat que `reconcileLocalRows` : `scopeField`/`scopeKey`, `reconcileExclude`, `reconcileFilter`), `runFetch` appelle `verifySessionProof` (`session-proof.ts`) **hors transaction Dexie**, puis revérifie le mandat et ouvre la transaction (upserts + purge des seuls candidats pré-collectés + curseur).
+
+- Le seam est pur : `setSessionProof(fn | null)` et `verifySessionProof(credential)` dédupliquent les appels concurrents par credential/snapshot (promesse en vol partagée, nettoyée en `finally`) et rendent `"verified" | "unavailable"` sans throw quand aucune preuve n'est enregistrée. L'app enregistre la preuve dans le constructeur de `SessionCoordinator` : `favoritesStore.refreshAfterDrain()` — le même callback que `refreshAuthToken` de l'orchestrateur (le drain des favoris précède `authRefresh`).
+- **P0 credential** : le jeton (`pb.authStore.token`) est capturé avant le réseau ; s'il a changé avant la preuve (ré-auth du même compte pendant le fetch), la réponse vide décrit un autre credential → abandon, pas de purge, pas de classement en refus.
+- **P1 TOCTOU** : la purge ne porte que sur les lignes candidates collectées avant la preuve — une ligne apparue entre-temps n'est jamais purgée sans preuve.
+- **P0 mandat** : `isMandateCurrent` revérifié après l'await (succès ou échec) ; un mandat périmé termine la passe en `abandoned` (ni purge, ni curseur, ni `failed`, ni `ok`).
+- **Classification des échecs** : refus d'auth (`isAuthRefusal(err, "authRefresh")`) → `failed` + throw d'une `AuthRefusalError` (marqueur structurel, cause conservée, pas de faux `status: 401`) ; échec transport (`isTransportFailure`) → `failed`, une seule observation `transport-failure`, rethrow tel quel ; toute autre erreur (`403`/`404`/`5xx`/`Error` locale) → `failed` + `SessionProofFailureError` sans statut (jamais classée `complete` ni `forbidden` silencieuse). Une seule issue `onPassOutcome` par passe, au plus une observation de lecture.
+- Preuve non enregistrée (`unavailable`) : pas de purge, warn, la passe peut rester `complete` ; pas de destruction.
+- `reconcile: false` (canal `deletions`), collections publiques et réponses non vides n'appellent jamais la preuve.
+
+---
+
+## Canal `auth-refusal`
+
+`auth-refusal.ts` (module pur, aucun import) centralise la taxonomie et le canal :
+
+- `isAuthRefusal(err, operation)` : `401` partout, `400` seulement sur `operation === "authRefresh"` (ou `response.code === 401`), `403`/`404`/`0`/`Error` nue → `false` ; l'erreur marqueur `AuthRefusalError` est reconnue **avant** les tests de statut, sans exiger de `status`.
+- `setAuthRefusalListener(fn | null)` / `notifyAuthRefusal(err)` : récepteur unique, exceptions isolées, no-op sans listener. Le listener est enregistré dans le constructeur de `SessionCoordinator` et appelle `#handleAuthExpired` — même point de convergence que `onAuthError` : `presence.recordAuthExpired()` + modale `expired` bloquante, idempotent tant qu'elle est déjà ouverte `expired`.
+- Producteurs : `pb.afterSend` (un `401` seulement si le jeton envoyé `options.headers.Authorization` === `pb.authStore.token` courant **et** qu'un record est présent ; sinon rien, ni présence ni listener) et `refreshAuthToken` (`pb-auth.ts` : `401`/`400` d'`authRefresh` avec jeton inchangé → notifie puis rethrow ; transport/`500` ne notifient pas).
+- Imports **directs** depuis `$lib/db-sync/auth-refusal` dans `pb.ts`, `pb-auth.ts`, l'orchestrateur et le coordinateur : plusieurs tests mockent partiellement le barrel `$lib/db-sync/pb-sync`.
+- Limite documentée : un refus SSE ne passe pas par `afterSend` ; le canal `403 auth-mismatch` du superviseur realtime reste inchangé.
+
+---
+
 ## Invariant d'identité du cache
 
 Le cache local (tables privées + curseurs `syncMeta`) appartient à **une seule identité**. Le propriétaire est consigné dans `localStorage` (`enka-cache-owner`, écrit par `SessionCoordinator.#purgePrivateCaches` uniquement après une purge réussie).
@@ -529,6 +555,7 @@ Groupés par la responsabilité dont ils répondent (voir § Architecture) : un 
 | -------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `pb.ts`                    | singleton client PocketBase (`new PocketBase(PB_URL)`), seam de réponse HTTP pour la présence           |
 | `pb-collection.ts`         | `createSyncCollection()` — CRUD, batch, upsert, fetch delta, curseurs, application realtime             |
+| `session-proof.ts`         | seam pur de preuve de session (`setSessionProof`/`verifySessionProof`) avant purge de réconciliation privée |
 | `intent-key.ts`            | id généré par le client et réutilisé entre les tentatives d'une même soumission (idempotence de create) |
 | `aw-db.ts`                 | schéma Dexie (`EnkaPB`) + la table de curseurs `syncMeta`                                               |
 | `aw-bridge.ts`             | `bridgeToMap()` / `bridgeToMapFiltered()` — liveQuery Dexie → SvelteMap                                 |
@@ -543,6 +570,7 @@ Groupés par la responsabilité dont ils répondent (voir § Architecture) : un 
 | ------------------------- | -------------------------------------------------------------------------------------------------- |
 | `registry.ts`             | registre de session (ADR 0005) — participants, scopes, capacités de **données**                    |
 | `session-orchestrator.ts` | cycle de vie de session (ADR 0005/0007) — `startSession` / `endSession` / resync / `purgeIdentity` |
+| `auth-refusal.ts`         | taxonomie `isAuthRefusal` + marqueurs + canal `setAuthRefusalListener`/`notifyAuthRefusal` (pur)      |
 | `deletions-channel.ts`    | canal de tombstones (ADR 0006) — miroite une suppression puis purge sa cible                       |
 
 **Realtime**

@@ -48,7 +48,16 @@
   });
 
   onMount(() => {
-    if (globalState.isAuthenticated) void favoritesStore.ensureFresh();
+    if (globalState.isAuthenticated) {
+      // Le refus d'auth est déjà porté par la modale ; ce rejet est absorbé
+      // pour ne pas produire une promesse non gérée au montage.
+      favoritesStore.ensureFresh().catch((err) => {
+        console.error(
+          "[LatestFavoritesCard] Rafraîchissement des favoris échoué:",
+          err,
+        );
+      });
+    }
   });
 
   function viewRecipe(uuid: string) {

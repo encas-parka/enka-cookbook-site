@@ -10,6 +10,7 @@
  * démarrage de session ; l'app ne garde que l'affichage de l'issue.
  */
 
+import { setAuthRefusalListener } from "$lib/db-sync/auth-refusal";
 import {
   db,
   clearGuarded,
@@ -18,6 +19,7 @@ import {
   SessionOrchestrator,
 } from "$lib/db-sync/pb-sync";
 import type { SessionStartOutcome } from "$lib/db-sync/session-orchestrator";
+import { setSessionProof } from "$lib/db-sync/session-proof";
 import { clearPersistedIntentKeys } from "$lib/db-sync/intent-key";
 import {
   getSessionRealtime,
@@ -75,6 +77,22 @@ export class SessionCoordinator {
   // fois pour rendre le câblage manquant visible sans noyer la console.
   #missingTeamUpdateHandlerWarned = false;
 
+  /**
+   * Point de convergence unique de tous les refus d'authentification (401
+   * `afterSend`, 400/401 d'`authRefresh`, refus de la preuve de session) :
+   * marque la session expirée et ouvre la modale bloquante. Idempotent tant
+   * que la modale expire déjà ouverte — ne pas ré-ouvrir, pour conserver la
+   * saisie, le préfill et la vue d'ouverture en cours.
+   */
+  #handleAuthExpired = (): void => {
+    presence.recordAuthExpired();
+    if (this.ui.authModal.isOpen && this.ui.authModal.expired) return;
+    // Une session PocketBase existe mais le serveur la refuse : le contexte
+    // cutover (navigateur sans identité PB) ne s'applique pas. `expired` force
+    // `cutover = false` et conserve son échappatoire.
+    this.ui.openAuthModal({ expired: true, cutover: false });
+  };
+
   constructor(
     private readonly identity: AuthIdentity,
     private readonly ui: AuthUI,
@@ -85,6 +103,13 @@ export class SessionCoordinator {
     this.identity.setExternalAdoption((user) =>
       this.adoptExternalIdentity(user),
     );
+
+    // Un seul callback de refresh pour l'orchestrateur ET la preuve de session
+    // (invariant : le drain des favoris précède `authRefresh`).
+    const refreshAuthToken = () => favoritesStore.refreshAfterDrain();
+    setSessionProof(refreshAuthToken);
+    // Tous les refus d'auth convergent vers le même point app-side.
+    setAuthRefusalListener(() => this.#handleAuthExpired());
 
     // Câblage app des signaux SSE : la lib observe l'état du transport, l'app
     // en fait une observation de présence. Enregistré au chargement — aucun
@@ -111,7 +136,7 @@ export class SessionCoordinator {
       isAuthenticated: () => this.identity.isAuthenticated,
       // Les ops favoris en file sont rejouées avant tout refresh serveur,
       // sinon le record reçu écraserait l'état optimiste local.
-      refreshAuthToken: () => favoritesStore.refreshAfterDrain(),
+      refreshAuthToken,
       // Signaux SSE possédés par le cycle de vie de session (ADR 0011) :
       // `startSession` les ouvre, `endSession` les ferme. Idempotent — un boot
       // qui précède un login ne re-souscrit pas PB_CONNECT.
@@ -122,15 +147,10 @@ export class SessionCoordinator {
        * d'affichage StatusBar) et ouvre la modale bloquante de réauthentification.
        * Un échec réseau (status 0) ou un refus de permission (403/404) ne passe
        * jamais ici — l'orchestrateur les tranche respectivement en « unreachable »
-       * et `forbidden` sans modale.
+       * et `forbidden` sans modale. Même point de convergence que le canal
+       * `auth-refusal` (afterSend / refreshAuthToken).
        */
-      onAuthError: () => {
-        presence.recordAuthExpired();
-        // Une session PocketBase existe mais le serveur la refuse : le contexte
-        // cutover (navigateur sans identité PB) ne s'applique pas. `expired` force
-        // `cutover = false` et conserve son échappatoire.
-        this.ui.openAuthModal({ expired: true, cutover: false });
-      },
+      onAuthError: () => this.#handleAuthExpired(),
     });
 
     // Participants non-collection (ADR 0005) : déclarés une fois — la purge

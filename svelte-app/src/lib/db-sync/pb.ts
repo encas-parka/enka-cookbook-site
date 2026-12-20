@@ -8,6 +8,7 @@
 
 import PocketBase from "pocketbase";
 
+import { notifyAuthRefusal } from "./auth-refusal";
 import { presence } from "./presence";
 
 // =============================================================================
@@ -53,8 +54,37 @@ pb.autoClearAuthStore(false);
  * Seul "2xx / 401" intéresse la présence : `403`/`404` et les réponses
  * annulées ne changent rien, et une panne de transport se constate aux
  * classements de phase (`pb-collection`, orchestrateur), jamais ici.
+ *
+ * Un `401` n'est retenu que si la requête portait le jeton **encore courant**
+ * et qu'une identité est présente : un refus tardif d'un ancien jeton (après
+ * re-login ou logout) ne doit ni poser « expired » ni ouvrir la modale. Le
+ * refus est convergé vers l'app par le canal `auth-refusal`.
+ *
+ * Limite documentée : un refus SSE ne passe pas par `afterSend` ; le canal
+ * `403 auth-mismatch` du superviseur temps réel reste inchangé.
  */
-pb.afterSend = (response: Response, data: unknown): unknown => {
+pb.afterSend = (
+  response: Response,
+  data: unknown,
+  options?: { headers?: Record<string, string> },
+): unknown => {
+  if (response.status >= 200 && response.status < 300) {
+    presence.recordHttpResponse(response.status);
+    return data;
+  }
+  if (response.status === 401) {
+    const sentToken = options?.headers?.Authorization;
+    const currentToken = pb.authStore.token;
+    if (sentToken === currentToken && pb.authStore.record) {
+      presence.recordHttpResponse(401);
+      notifyAuthRefusal(
+        Object.assign(new Error("401 Unauthorized"), { status: 401 }),
+      );
+    }
+    return data;
+  }
+  // Autres statuts : inchangé (le réducteur de présence ignore tout sauf
+  // 2xx/401).
   presence.recordHttpResponse(response.status);
   return data;
 };

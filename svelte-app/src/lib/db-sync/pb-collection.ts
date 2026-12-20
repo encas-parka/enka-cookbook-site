@@ -62,6 +62,7 @@ import type PocketBase from "pocketbase";
 import type { RecordModel, SubBatchService } from "pocketbase";
 import { SESSION_FULL_SYNC_TTL_MS } from "../constants/sync";
 import { db, type SyncMetaRow } from "./aw-db";
+import { AuthRefusalError, isAuthRefusal } from "./auth-refusal";
 import {
   armIdentityBarrier,
   captureIdentityMandate,
@@ -71,6 +72,7 @@ import {
 } from "./identity-barrier";
 import type { PassOutcomeObserver } from "./pass-outcomes";
 import { emitReadObservation, isTransportFailure } from "./read-observations";
+import { SessionProofFailureError, verifySessionProof } from "./session-proof";
 import {
   isForbiddenRealtimeError,
   RealtimeAuthMismatchError,
@@ -1182,6 +1184,50 @@ export function createSyncCollection<T extends PbDoc>(
   }
 
   /**
+   * Prédicat unique d'éligibilité à la purge par diff (ADR 0006, ADR 0008 —
+   * périmètre de purge) : une row locale hors réponse, du périmètre de scope,
+   * non exclue et autorisée par `reconcileFilter`. Partagé par le pré-contrôle
+   * de la preuve de session et la purge transactionnelle pour ne jamais
+   * diverger.
+   */
+  function isReconcileCandidate(
+    row: T,
+    freshIds: ReadonlySet<string>,
+    reconcileFilter?: (row: T) => boolean,
+  ): boolean {
+    if (freshIds.has(row.id)) return false;
+    if (reconcileExclude?.(row)) return false;
+    if (reconcileFilter && !reconcileFilter(row)) return false;
+    return true;
+  }
+
+  /**
+   * Collecte les rows locales du périmètre éligibles à la purge. Lecture Dexie
+   * hors transaction : le pré-contrôle de la preuve de session s'en sert avant
+   * le réseau de preuve, et la transaction d'écriture purge ensuite EXACTEMENT
+   * ces candidates (une row apparue entre-temps n'est jamais purgée sans preuve).
+   */
+  async function selectReconcileCandidates(
+    freshIds: ReadonlySet<string>,
+    scopeKey?: string,
+    reconcileFilter?: (row: T) => boolean,
+  ): Promise<T[]> {
+    const field = scopeField;
+    const localRows =
+      field && scopeKey
+        ? await table
+            .filter(
+              (row) =>
+                (row as unknown as Record<string, unknown>)[field] === scopeKey,
+            )
+            .toArray()
+        : await table.toArray();
+    return localRows.filter((row) =>
+      isReconcileCandidate(row, freshIds, reconcileFilter),
+    );
+  }
+
+  /**
    * Filet de purge par diff (ADR 0006) — exécuté DANS la transaction des
    * upserts, sur un fetch exhaustif seulement. Une row locale du périmètre
    * absente de la réponse n'existe plus côté serveur (delete hors SSE, grant
@@ -1196,29 +1242,25 @@ export function createSyncCollection<T extends PbDoc>(
    * Exclusions : `reconcileExclude` (produits virtuels matérialisés
    * localement — ids sémantiques pas encore servis) ; les collections qui
    * gèrent leurs propres purges déclarent `reconcile: false`.
+   *
+   * `precomputedCandidates` : liste collectée AVANT la preuve de session (hors
+   * transaction). Quand elle est fournie, la purge ne porte que sur ces ids —
+   * aucune row apparue entre le pré-contrôle et la transaction n'est purgée.
    */
   async function reconcileLocalRows(
     records: T[],
     scopeKey?: string,
     reconcileFilter?: (row: T) => boolean,
+    precomputedCandidates?: T[],
   ): Promise<void> {
     const freshIds = new Set(records.map((r) => r.id));
-    const field = scopeField;
-    const localRows =
-      field && scopeKey
-        ? await table
-            .filter(
-              (row) =>
-                (row as unknown as Record<string, unknown>)[field] === scopeKey,
-            )
-            .toArray()
-        : await table.toArray();
+    const candidates =
+      precomputedCandidates ??
+      (await selectReconcileCandidates(freshIds, scopeKey, reconcileFilter));
 
     let purged = 0;
-    for (const row of localRows) {
-      if (freshIds.has(row.id)) continue;
-      if (reconcileExclude?.(row)) continue;
-      if (reconcileFilter && !reconcileFilter(row)) continue;
+    for (const row of candidates) {
+      if (!isReconcileCandidate(row, freshIds, reconcileFilter)) continue;
       await table.delete(row.id);
       purged++;
     }
@@ -1308,6 +1350,10 @@ export function createSyncCollection<T extends PbDoc>(
       ...(fetchOptions?.query ? { query: fetchOptions.query } : {}),
     };
 
+    // Snapshot de credential avant le réseau : la preuve de session compare le
+    // jeton courant à celui qui a produit la réponse.
+    const credentialSnapshot = pb.authStore?.token ?? "";
+
     // Les deux appels réseau partagent un seul signal d'échec de transport :
     // le retry « delta 0 / local vide » ne doit pas doubler l'observation.
     // La transaction Dexie reste hors du bloc — une erreur d'écriture ne
@@ -1344,15 +1390,16 @@ export function createSyncCollection<T extends PbDoc>(
       throw error;
     }
 
-    // 4. Upserts + purge de réconciliation + curseur dans UNE transaction —
-    //    si une écriture échoue (y compris la purge), Dexie annule tout :
-    //    ni « rows écrites / curseur avancé » ni « upserts committés / purge
-    //    non exécutée ». La purge ne court que sur un fetch exhaustif.
+    // 4. Pré-contrôle de réconciliation. Une collection privée qui exige une
+    //    identité peut recevoir `200` + 0 item avec un jeton invalide (la
+    //    `listRule` est évaluée en invité) : sans preuve de session, une
+    //    réponse vide n'autorise AUCUNE purge (docs/flux-session.md §5).
     //
     //    Mandat d'identité : la purge d'identité peut être survenue pendant
-    //    le réseau. Elle est revérifiée DANS la transaction — point où Dexie a
-    //    sérialisé les deux opérations : le fetch renonce, ou sa transaction
-    //    précède la purge qui effacera ses écritures.
+    //    le réseau. Elle est revérifiée avant le pré-contrôle, après la preuve
+    //    et DANS la transaction — point où Dexie a sérialisé les deux
+    //    opérations : le fetch renonce, ou sa transaction précède la purge qui
+    //    effacera ses écritures.
     if (!isMandateCurrent(mandate)) {
       console.warn(
         `[pb-sync] ${collectionName}: fetch abandonné — identité purgée pendant la passe`,
@@ -1362,6 +1409,82 @@ export function createSyncCollection<T extends PbDoc>(
     }
     const records = freshRecords as unknown as T[];
     const shouldReconcile = reconcileEnabled && exhaustive;
+    let reconcileCandidates: T[] | undefined;
+
+    if (shouldReconcile && options?.requiresIdentity && records.length === 0) {
+      const candidates = await selectReconcileCandidates(
+        new Set<string>(),
+        fetchOptions?.scopeKey,
+        fetchOptions?.reconcileFilter,
+      );
+      // P1 — liste vide comprise : toute row apparue après ce pré-contrôle
+      // reste hors de `reconcileCandidates` et ne sera jamais purgée sans preuve.
+      reconcileCandidates = candidates;
+      if (!isMandateCurrent(mandate)) {
+        console.warn(
+          `[pb-sync] ${collectionName}: fetch abandonné — identité purgée pendant le pré-contrôle de réconciliation`,
+        );
+        onPassOutcome?.("abandoned");
+        return;
+      }
+      if (candidates.length > 0) {
+        // P0 credential : un refresh concurrent (même compte) a remplacé le
+        // jeton entre le fetch et la preuve — la réponse vide décrit un autre
+        // credential, ne pas purger et ne pas classer en refus d'auth.
+        if ((pb.authStore?.token ?? "") !== credentialSnapshot) {
+          console.warn(
+            `[pb-sync] ${collectionName}: réconciliation abandonnée — credential changé pendant le fetch`,
+          );
+          onPassOutcome?.("abandoned");
+          return;
+        }
+        try {
+          const proof = await verifySessionProof(credentialSnapshot);
+          if (!isMandateCurrent(mandate)) {
+            console.warn(
+              `[pb-sync] ${collectionName}: fetch abandonné — identité purgée pendant la preuve de session`,
+            );
+            onPassOutcome?.("abandoned");
+            return;
+          }
+          if (proof === "unavailable") {
+            console.warn(
+              `[pb-sync] ${collectionName}: preuve de session indisponible — purge de réconciliation ignorée`,
+            );
+            reconcileCandidates = [];
+          }
+        } catch (error) {
+          // P0 mandat : succès comme échec de la preuve, un mandat périmé
+          // termine la passe en `abandoned` — ni `failed` ni observation.
+          if (!isMandateCurrent(mandate)) {
+            console.warn(
+              `[pb-sync] ${collectionName}: fetch abandonné — identité purgée pendant la preuve de session`,
+            );
+            onPassOutcome?.("abandoned");
+            return;
+          }
+          if (isAuthRefusal(error, "authRefresh")) {
+            onPassOutcome?.("failed");
+            throw new AuthRefusalError(error);
+          }
+          if (isTransportFailure(error)) {
+            emitReadObservation({ outcome: "transport-failure" });
+            onPassOutcome?.("failed");
+            throw error;
+          }
+          // Autre échec (403/404/5xx/Error locale) : marqueur sans statut pour
+          // que l'orchestrateur ne le classe ni `complete` ni silencieusement
+          // `forbidden` — il tranche en passe incomplète (« unreachable »).
+          onPassOutcome?.("failed");
+          throw new SessionProofFailureError(error);
+        }
+      }
+    }
+
+    // 5. Upserts + purge de réconciliation + curseur dans UNE transaction —
+    //    si une écriture échoue (y compris la purge), Dexie annule tout :
+    //    ni « rows écrites / curseur avancé » ni « upserts committés / purge
+    //    non exécutée ». La purge ne court que sur un fetch exhaustif.
     let abandonedInTransaction = false;
 
     if (records.length > 0 || shouldReconcile) {
@@ -1387,6 +1510,7 @@ export function createSyncCollection<T extends PbDoc>(
                 records,
                 fetchOptions?.scopeKey,
                 fetchOptions?.reconcileFilter,
+                reconcileCandidates,
               );
             }
 

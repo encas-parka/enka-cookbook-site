@@ -484,30 +484,21 @@ export class MaterielStore {
     // d'identité de l'orchestrateur et avant tout réseau. Le contenu Dexie
     // s'affiche même si la passe réseau échoue.
     this.#observeCache();
+    // `isInitialized` = observation liveQuery armée (comme EventsStore et
+    // TeamdocsStore), posé synchrone dans les branches avec et sans `userId`.
+    this.#isInitialized = true;
     // Déclaration de session depuis le chemin de données (boot/login).
     await this.setupRealtime().catch((err) =>
       console.error("[MaterielStore] Déclaration realtime échouée:", err),
     );
-    if (this.#isInitialized) return;
-
-    this.#loading = true;
     this.#error = null;
 
-    try {
-      if (!globalState.userId) {
-        this.#isInitialized = true;
-        return;
-      }
-
-      console.log("[MaterielStore] Cache chargé (Dexie)");
-    } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de chargement du cache";
-      console.error("[MaterielStore] LoadCache error:", err);
-      throw err;
-    } finally {
-      this.#loading = false;
+    if (!globalState.userId) {
+      console.log("[MaterielStore] Pas de userId, cache vide");
+      return;
     }
+
+    console.log("[MaterielStore] Cache chargé (Dexie)");
   }
 
   /**

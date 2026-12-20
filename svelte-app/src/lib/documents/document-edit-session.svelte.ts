@@ -277,6 +277,9 @@ export function createDocumentEditSession(
 
   /** Charge le store et hydrate le brouillon ; l'hôte gèle la navigation d'erreur. */
   async function load(): Promise<LoadResult> {
+    // `isInitialized` = pont Dexie armé : si le boot a déjà armé le store, on
+    // ne relance pas un fetch concurrent ; le poll ci-dessous attend la passe
+    // réseau tant qu'elle n'a pas de verdict (`syncFailed`).
     if (!teamdocsStore.isInitialized) await teamdocsStore.initialize();
     loading = true;
     try {

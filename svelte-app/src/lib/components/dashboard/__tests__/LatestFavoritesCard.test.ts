@@ -61,6 +61,7 @@ import {
   ensureFreshMock,
 } from "$lib/stores/__tests__/harness/favorites-store-stub.svelte";
 import { makeRecipeIndexEntry } from "$lib/stores/__tests__/harness/fixtures";
+import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 
 function recipe(id: string, title: string): RecipeIndexEntry {
   return makeRecipeIndexEntry({
@@ -170,5 +171,24 @@ describe("LatestFavoritesCard", () => {
     expect(target.textContent).toContain("Favori résolu");
     expect(assertsEmpty(target)).toBe(false);
     expect(target.querySelectorAll(".skeleton")).toHaveLength(0);
+  });
+
+  it("rejet d'ensureFresh absorbé avec log, sans rejet non géré", async () => {
+    const failure = new Error("session expirée");
+    ensureFreshMock.mockRejectedValueOnce(failure);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      mountSvelte(LatestFavoritesCard);
+      await waitForTick(2);
+
+      expect(consoleError).toHaveBeenCalledWith(
+        "[LatestFavoritesCard] Rafraîchissement des favoris échoué:",
+        failure,
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

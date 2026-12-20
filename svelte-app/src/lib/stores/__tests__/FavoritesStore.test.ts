@@ -23,6 +23,7 @@ const favHarness = vi.hoisted(() => {
   const listeners: Listener[] = [];
   const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
   let failNextUpdate: Error | null = null;
+  let failNextRefresh: Error | null = null;
   let refreshCalls = 0;
   let refreshOrder: string[] = [];
 
@@ -87,9 +88,17 @@ const favHarness = vi.hoisted(() => {
     failUpdateOnce(err: Error) {
       failNextUpdate = err;
     },
+    failRefreshOnce(err: Error) {
+      failNextRefresh = err;
+    },
     async refresh() {
       refreshCalls++;
       refreshOrder.push("refresh");
+      if (failNextRefresh) {
+        const err = failNextRefresh;
+        failNextRefresh = null;
+        throw err;
+      }
       // Le refresh serveur remplace le record local par sa valeur distante.
       pbMock.authStore.save("token", {
         id: currentRecord?.id ?? "user1",
@@ -103,6 +112,7 @@ const favHarness = vi.hoisted(() => {
       emit(null);
       currentRecord = { id: "user1", favorites: [] };
       failNextUpdate = null;
+      failNextRefresh = null;
       refreshCalls = 0;
       refreshOrder.length = 0;
       updates.length = 0;
@@ -195,6 +205,24 @@ describe("FavoritesStore — écriture, file, drain, identité", () => {
     expect(favHarness.refreshCalls).toBe(1);
     await favoritesStore.ensureFresh();
     expect(favHarness.refreshCalls).toBe(1);
+  });
+
+  it("refreshAfterDrain rejette quand le refresh serveur échoue (contrat orchestrateur)", async () => {
+    const err = new Error("refresh refusé");
+    favHarness.failRefreshOnce(err);
+
+    await expect(favoritesStore.refreshAfterDrain()).rejects.toBe(err);
+  });
+
+  it("ensureFresh rejette au refus puis retente au prochain appel", async () => {
+    const err = new Error("refresh refusé");
+    favHarness.failRefreshOnce(err);
+
+    await expect(favoritesStore.ensureFresh()).rejects.toBe(err);
+    expect(favHarness.refreshCalls).toBe(1);
+
+    await favoritesStore.ensureFresh();
+    expect(favHarness.refreshCalls).toBe(2);
   });
 
   it("change d'identité : purge la file et ré-hydrate depuis le nouveau record", async () => {

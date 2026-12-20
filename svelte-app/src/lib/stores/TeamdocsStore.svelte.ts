@@ -131,31 +131,25 @@ export class TeamdocsStore {
   // =============================================================================
 
   async loadCache(): Promise<void> {
+    // Le pont Dexie est armé ici, après la purge d'identité du boot et avant
+    // tout réseau : `isInitialized` signifie « pont armé » (comme
+    // EventsStore/TeamsStore), pas « chargement réseau terminé ». Posé
+    // SYNCHRONE pour qu'un montage concurrent (DocQuickAccess, pages
+    // documents) ne relance pas `initialize()` pendant que le boot charge le
+    // cache.
     this.#observeCache();
+    this.#isInitialized = true;
+    this.#error = null;
     // Déclaration de session depuis le chemin de données (boot/login).
     await this.setupRealtime().catch((err) =>
       console.error("[TeamdocsStore] Déclaration realtime échouée:", err),
     );
-    if (this.#isInitialized) return;
-
-    this.#loading = true;
-    this.#error = null;
-
-    try {
-      if (!globalState.userId) {
-        console.log("[TeamdocsStore] Pas de userId, cache vide");
-        return;
-      }
-
-      console.log("[TeamdocsStore] Cache chargé (Dexie)");
-    } catch (err) {
-      this.#error =
-        err instanceof Error ? err.message : "Erreur de chargement du cache";
-      console.error("[TeamdocsStore] LoadCache error:", err);
-      throw err;
-    } finally {
-      this.#loading = false;
+    if (!globalState.userId) {
+      console.log("[TeamdocsStore] Pas de userId, cache vide");
+      return;
     }
+
+    console.log("[TeamdocsStore] Cache chargé (Dexie)");
   }
 
   /**
@@ -265,14 +259,16 @@ export class TeamdocsStore {
   }
 
   async initialize(): Promise<void> {
-    if (this.#isInitialized) {
-      console.log("[TeamdocsStore] Déjà initialisé");
-      return;
-    }
-
+    // L'init en vol prime sur le drapeau (posé dès `loadCache`) : un appel
+    // concurrent attend la promesse en cours au lieu de sortir immédiatement.
     if (this.#initPromise) {
       console.log("[TeamdocsStore] Initialisation déjà en cours, attente...");
       return this.#initPromise;
+    }
+
+    if (this.#isInitialized) {
+      console.log("[TeamdocsStore] Déjà initialisé");
+      return;
     }
 
     console.log("[TeamdocsStore] Initialisation complète...");

@@ -17,6 +17,8 @@ const ctx = vi.hoisted(() => ({
   documents: [] as Teamdocs[],
   dirty: false,
   loading: false,
+  syncFailed: false as boolean | null,
+  retry: vi.fn(async () => {}),
 }));
 
 const sessionMock = vi.hoisted(() => ({
@@ -46,7 +48,11 @@ vi.mock("$lib/stores/GlobalState.svelte", () => ({
 vi.mock("$lib/stores/TeamdocsStore.svelte", () => ({
   teamdocsStore: {
     isInitialized: true,
-    syncFailed: null,
+    get syncFailed() {
+      return ctx.syncFailed;
+    },
+    loading: false,
+    retry: ctx.retry,
     getEventDocumentsByTag: (eventId: string, tag: string) =>
       ctx.documents.filter(
         (doc) => doc.eventId === eventId && doc.tags?.includes(tag),
@@ -153,6 +159,8 @@ describe("DocumentsPanel", () => {
     ctx.userId = "u1";
     ctx.dirty = false;
     ctx.loading = false;
+    ctx.syncFailed = false;
+    ctx.retry.mockClear();
     sessionMock.tags = [];
     for (const fn of [
       sessionMock.load,
@@ -325,6 +333,27 @@ describe("DocumentsPanel", () => {
     expect(
       target.querySelector('[data-state="empty"]')?.textContent?.trim(),
     ).toBe("Aucun document lié");
+  });
+
+  it("sans verdict de passe et sans document : spinner, pas de faux vide", () => {
+    ctx.documents = [];
+    ctx.syncFailed = null;
+    const target = mountPanel();
+    expect(target.querySelector('[role="status"]')).not.toBeNull();
+    expect(target.querySelector('[data-state="empty"]')).toBeNull();
+  });
+
+  it("passe en échec sans document : RetryNotice au lieu d'un faux vide", async () => {
+    ctx.documents = [];
+    ctx.syncFailed = true;
+    const target = mountPanel();
+    expect(target.querySelector('[data-state="empty"]')).toBeNull();
+    const retryButton = Array.from(
+      target.querySelectorAll<HTMLButtonElement>("button"),
+    ).find((button) => button.textContent?.includes("Réessayer"));
+    if (!retryButton) throw new Error("Bouton Réessayer introuvable");
+    await clickAndSettle(retryButton);
+    expect(ctx.retry).toHaveBeenCalledTimes(1);
   });
 
   it("formulaire monté seulement après le chargement (Tiptap reçoit le contenu)", async () => {

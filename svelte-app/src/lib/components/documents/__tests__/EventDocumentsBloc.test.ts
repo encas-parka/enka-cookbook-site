@@ -16,6 +16,8 @@ const teamdocsStoreMock = vi.hoisted(() => {
     documents: [] as Teamdocs[],
     isInitialized: true,
     syncFailed: null as boolean | null,
+    loading: false,
+    retry: vi.fn(async () => {}),
     getEventDocumentsByTag: vi.fn(),
     getEventDocuments: vi.fn(),
   };
@@ -72,6 +74,8 @@ beforeEach(() => {
   teamdocsStoreMock.documents = [];
   teamdocsStoreMock.isInitialized = true;
   teamdocsStoreMock.syncFailed = null;
+  teamdocsStoreMock.loading = false;
+  teamdocsStoreMock.retry.mockClear();
 });
 
 afterEach(() => cleanupSvelte());
@@ -290,6 +294,7 @@ describe("EventDocumentsBloc", () => {
   });
 
   it("état vide marqué quand le chargement est terminé", () => {
+    teamdocsStoreMock.syncFailed = false;
     const target = mountSvelte(EventDocumentsBloc, PROPS);
 
     expect(
@@ -305,6 +310,20 @@ describe("EventDocumentsBloc", () => {
 
     expect(target.querySelector('[role="status"]')).not.toBeNull();
     expect(target.querySelector('[data-state="empty"]')).toBeNull();
+  });
+
+  it("passe en échec sans document : RetryNotice propose de réessayer", () => {
+    teamdocsStoreMock.syncFailed = true;
+    const target = mountSvelte(EventDocumentsBloc, PROPS);
+
+    expect(target.querySelector('[data-state="empty"]')).toBeNull();
+    const retryButton = Array.from(
+      target.querySelectorAll<HTMLButtonElement>("button"),
+    ).find((button) => button.textContent?.includes("Réessayer"));
+    if (!retryButton) throw new Error("Bouton Réessayer introuvable");
+    retryButton.click();
+    flushSync();
+    expect(teamdocsStoreMock.retry).toHaveBeenCalledTimes(1);
   });
 
   it("non-éditeur sans document de page ni d'event : rien n'est rendu", () => {

@@ -8,6 +8,7 @@
   import { teamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
   import { documentsSeen } from "$lib/documents/seen.svelte";
   import { documentsAccess } from "$lib/documents/documents-access.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
 
   interface Props {
     eventId: string;
@@ -32,8 +33,10 @@
   const eventDocCount = $derived(
     teamdocsStore.getEventDocuments(eventId).length,
   );
+  // Convention des cartes dashboard : spinner seulement sans document en
+  // cache et sans verdict de passe ; l'état vide attend une passe tranchée.
   const isLoading = $derived(
-    !teamdocsStore.isInitialized && teamdocsStore.syncFailed === null,
+    sortedDocs.length === 0 && teamdocsStore.syncFailed === null,
   );
   // Un lecteur sans document de page ni document d'event n'a rien à voir ici.
   const isSilent = $derived(
@@ -182,6 +185,12 @@
         >
           <span class="loading loading-spinner loading-sm"></span>
         </div>
+      {:else if teamdocsStore.syncFailed === true}
+        <RetryNotice
+          message="Impossible de charger les documents."
+          retrying={teamdocsStore.loading}
+          onRetry={() => teamdocsStore.retry()}
+        />
       {:else}
         <div
           class="text-base-content/60 flex items-center text-sm"

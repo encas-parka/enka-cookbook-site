@@ -32,6 +32,7 @@ import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
 import { makeTeamdocsRecord, T1 } from "./harness/fixtures";
 import { TeamdocsStore } from "$lib/stores/TeamdocsStore.svelte";
+import { globalState } from "$lib/stores/GlobalState.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 
 const LEAKED_DOC_ID = "docboot00000001";
@@ -107,6 +108,90 @@ describe("TeamdocsStore — observation au boot", () => {
       () => store.documents.length === 1,
       "une nouvelle observation est armée après destroy",
     );
+
+    await store.destroy();
+  });
+
+  it("loadCache pose isInitialized et arme le pont sans réseau", async () => {
+    await db.teamdocs.put(bootDoc(LEAKED_DOC_ID));
+    const store = new TeamdocsStore();
+    expect(store.isInitialized).toBe(false);
+
+    await store.loadCache();
+
+    expect(store.isInitialized).toBe(true);
+    await waitForCondition(
+      () => store.documents.length === 1,
+      "le pont armé lit le cache Dexie",
+    );
+    expect(currentFakePb().fetchCalls("teamdocs")).toHaveLength(0);
+
+    await store.destroy();
+  });
+
+  it("loadCache sans userId : isInitialized true, pont armé, aucun fetch", async () => {
+    const state = globalState as unknown as {
+      userId: string | null;
+      isAuthenticated: boolean;
+    };
+    const previousUserId = state.userId;
+    const previousAuth = state.isAuthenticated;
+    state.userId = null;
+    state.isAuthenticated = false;
+    try {
+      await db.teamdocs.put(bootDoc(LEAKED_DOC_ID));
+      const store = new TeamdocsStore();
+
+      await store.loadCache();
+
+      expect(store.isInitialized).toBe(true);
+      await waitForCondition(
+        () => store.documents.length === 1,
+        "le pont reste armé sans userId",
+      );
+      expect(currentFakePb().fetchCalls("teamdocs")).toHaveLength(0);
+
+      await store.destroy();
+    } finally {
+      state.userId = previousUserId;
+      state.isAuthenticated = previousAuth;
+    }
+  });
+
+  it("purgeLocal et destroy remettent isInitialized à false", async () => {
+    const store = new TeamdocsStore();
+    await store.loadCache();
+    expect(store.isInitialized).toBe(true);
+
+    await store.purgeLocal();
+    expect(store.isInitialized).toBe(false);
+
+    await store.loadCache();
+    expect(store.isInitialized).toBe(true);
+
+    await store.destroy();
+    expect(store.isInitialized).toBe(false);
+  });
+
+  it("initialize concurrent : le second appel attend la promesse en vol", async () => {
+    currentFakePb().seed("teamdocs", [bootDoc("docinit00000001")]);
+    const store = new TeamdocsStore();
+    const gate = currentFakePb().deferFetch("teamdocs");
+
+    const first = store.initialize();
+    const second = store.initialize();
+    await waitForCondition(
+      () => currentFakePb().fetchCalls("teamdocs").length === 1,
+      "la passe initiale est partie",
+    );
+    await waitForTick(2);
+    expect(currentFakePb().fetchCalls("teamdocs")).toHaveLength(1);
+
+    gate.release();
+    await Promise.all([first, second]);
+
+    expect(currentFakePb().fetchCalls("teamdocs")).toHaveLength(1);
+    expect(store.isInitialized).toBe(true);
 
     await store.destroy();
   });

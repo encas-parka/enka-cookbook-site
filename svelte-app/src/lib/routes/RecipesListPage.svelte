@@ -508,7 +508,16 @@
     // Note: recipesStore est déjà initialisé via App.svelte (loadCache + syncInitial)
 
     // Favoris : convergence par osmose (boot/login/TTL), sans temps réel.
-    if (globalState.isAuthenticated) void favoritesStore.ensureFresh();
+    // Le refus d'auth est porté par la modale ; le rejet du refresh est
+    // absorbé ici pour ne pas produire une promesse non gérée au montage.
+    if (globalState.isAuthenticated) {
+      favoritesStore.ensureFresh().catch((err) => {
+        console.error(
+          "[RecipesListPage] Rafraîchissement des favoris échoué:",
+          err,
+        );
+      });
+    }
 
     // Les badges de note des cartes : une passe pour toute la page, partagée
     // avec la fiche et les navigations suivantes (TTL du store).

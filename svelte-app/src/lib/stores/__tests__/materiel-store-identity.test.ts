@@ -33,6 +33,7 @@ import { waitForTick } from "./harness/wait-for-tick";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { makeMaterielRecord } from "./harness/fixtures";
 import { MaterielStore } from "$lib/stores/MaterielStore.svelte";
+import { globalState } from "$lib/stores/GlobalState.svelte";
 import { db } from "$lib/db-sync/pb-sync";
 
 const LEAKED_MATERIEL_ID = "materboot0000001";
@@ -103,5 +104,68 @@ describe("MaterielStore — observation au boot", () => {
     );
 
     await store.destroy();
+  });
+
+  it("loadCache pose isInitialized et arme l'observation sans réseau", async () => {
+    await db.materiels.put(makeMaterielRecord({ id: LEAKED_MATERIEL_ID }));
+    const store = new MaterielStore();
+    expect(store.isInitialized).toBe(false);
+
+    await store.loadCache();
+
+    expect(store.isInitialized).toBe(true);
+    await waitForCondition(
+      () => store.materiels.length === 1,
+      "l'observation armée lit le cache Dexie",
+    );
+    expect(currentFakePb().fetchCalls("materiel")).toHaveLength(0);
+    expect(currentFakePb().fetchCalls("materiel_loan")).toHaveLength(0);
+
+    await store.destroy();
+  });
+
+  it("loadCache sans userId : isInitialized true, observation armée, aucun fetch", async () => {
+    const state = globalState as unknown as {
+      userId: string | null;
+      isAuthenticated: boolean;
+    };
+    const previousUserId = state.userId;
+    const previousAuth = state.isAuthenticated;
+    state.userId = null;
+    state.isAuthenticated = false;
+    try {
+      await db.materiels.put(makeMaterielRecord({ id: LEAKED_MATERIEL_ID }));
+      const store = new MaterielStore();
+
+      await store.loadCache();
+
+      expect(store.isInitialized).toBe(true);
+      await waitForCondition(
+        () => store.materiels.length === 1,
+        "l'observation reste armée sans userId",
+      );
+      expect(currentFakePb().fetchCalls("materiel")).toHaveLength(0);
+      expect(currentFakePb().fetchCalls("materiel_loan")).toHaveLength(0);
+
+      await store.destroy();
+    } finally {
+      state.userId = previousUserId;
+      state.isAuthenticated = previousAuth;
+    }
+  });
+
+  it("purgeLocal et destroy remettent isInitialized à false", async () => {
+    const store = new MaterielStore();
+    await store.loadCache();
+    expect(store.isInitialized).toBe(true);
+
+    await store.purgeLocal();
+    expect(store.isInitialized).toBe(false);
+
+    await store.loadCache();
+    expect(store.isInitialized).toBe(true);
+
+    await store.destroy();
+    expect(store.isInitialized).toBe(false);
   });
 });

@@ -216,6 +216,26 @@ describe("RecipesListPage — filtre favoris", () => {
     expect(ensureFreshMock).toHaveBeenCalledTimes(1);
   });
 
+  it("rejet d'ensureFresh absorbé avec log, sans rejet non géré", async () => {
+    const failure = new Error("session expirée");
+    ensureFreshMock.mockRejectedValueOnce(failure);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      mountSvelte(RecipesListPage);
+      flushSync();
+      await waitForTick(2);
+
+      expect(consoleError).toHaveBeenCalledWith(
+        "[RecipesListPage] Rafraîchissement des favoris échoué:",
+        failure,
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("affiche le tab Favoris pour un compte, pas pour un visiteur", () => {
     const withAccount = mountSvelte(RecipesListPage);
     flushSync();

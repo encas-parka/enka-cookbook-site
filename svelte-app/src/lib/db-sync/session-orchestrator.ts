@@ -90,6 +90,7 @@
  */
 
 import { isTokenExpired } from "pocketbase";
+import { isAuthRefusal } from "./auth-refusal";
 import { pb } from "./pb";
 import { syncRegistry, type SyncRegistry } from "./registry";
 import {
@@ -146,9 +147,6 @@ export interface PurgeResult {
  * ligne.
  */
 export type SessionStartOutcome = NetworkPhaseOutcome | "superseded";
-
-/** Opération qui a produit l'erreur — la classification du `400` en dépend. */
-type AuthOperation = "authRefresh" | "fetch";
 
 export interface SessionOrchestratorHandlers {
   /** Écrivain du statut serveur — l'app câble l'affichage (StatusBar). */
@@ -714,7 +712,7 @@ export class SessionOrchestrator {
       console.log("[sync] Token rafraîchi proactivement (marge 7 j atteinte)");
       return "refreshed";
     } catch (err) {
-      if (this.#isAuthRefusal(err, "authRefresh")) {
+      if (isAuthRefusal(err, "authRefresh")) {
         console.error(
           "[sync] Refresh refusé par le serveur (401/400) — réauth demandée",
           err,
@@ -728,32 +726,6 @@ export class SessionOrchestrator {
       );
       return "offline";
     }
-  }
-
-  /**
-   * Refus d'authentification, classé par opération
-   * (ADR 0007 — taxonomie d'erreur par opération).
-   * - `401` : refus d'auth partout.
-   * - `400` : refus d'auth **seulement** sur `authRefresh` (PocketBase
-   *   répond 400 à un refresh de token mort) ou quand le corps porte
-   *   `response.code === 401`. Un `400` de validation sur un fetch est une
-   *   passe incomplète — l'afficher « Session expirée » ouvrirait une fausse
-   *   modale bloquante.
-   * - `403`/`404` ne sont jamais des refus d'auth (voir `#isForbidden`).
-   *
-   * Vérification structurelle (`status`, `response.code`) plutôt
-   * qu'`instanceof` : les erreurs du transport de test et des proxys sont des
-   * objets simples, et une seconde copie du SDK ferait échouer l'identité de
-   * classe.
-   */
-  #isAuthRefusal(err: unknown, operation: AuthOperation): boolean {
-    const status = (err as { status?: unknown } | null | undefined)?.status;
-    if (status === 401) return true;
-    if (status !== 400) return false;
-    if (operation === "authRefresh") return true;
-    const code = (err as { response?: { code?: unknown } } | null | undefined)
-      ?.response?.code;
-    return code === 401;
   }
 
   /**
@@ -786,9 +758,7 @@ export class SessionOrchestrator {
 
     // Un 401 dans les fetchs de phase = session refusée, pas un serveur
     // injoignable : on délègue à l'app sans écrire d'état mensonger.
-    const refusal = failures.find((r) =>
-      this.#isAuthRefusal(r.reason, "fetch"),
-    );
+    const refusal = failures.find((r) => isAuthRefusal(r.reason, "fetch"));
     if (refusal) {
       console.error(labels.refusal, refusal.reason);
       this.#handlers.onAuthError(refusal.reason);
@@ -798,7 +768,9 @@ export class SessionOrchestrator {
     // Permission refusée / record introuvable : le serveur est joignable et
     // la session est valide. « Serveur indisponible » serait un mensonge et
     // « Session expirée » une fausse modale ; aucun statut n'est écrit. Un
-    // échec de transport mélangé reste, lui, une passe incomplète.
+    // échec de transport mélangé reste, lui, une passe incomplète — comme une
+    // erreur de preuve de session sans statut (`SessionProofFailureError`),
+    // qui n'est jamais classée `forbidden`.
     const transportFailures = failures.filter(
       (r) => !this.#isForbidden(r.reason),
     );

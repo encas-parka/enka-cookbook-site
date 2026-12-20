@@ -80,6 +80,8 @@ vi.mock("$lib/db-sync/session-realtime", () => ({
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ClientResponseError } from "pocketbase";
+import { AuthRefusalError } from "$lib/db-sync/auth-refusal";
+import { SessionProofFailureError } from "$lib/db-sync/session-proof";
 import { SessionOrchestrator } from "$lib/db-sync/session-orchestrator";
 import type { NetworkPhaseOutcome } from "$lib/db-sync/session-orchestrator";
 import { closeSessionRealtime } from "$lib/db-sync/session-realtime";
@@ -1062,6 +1064,51 @@ describe("401 remontés par les fetchs de phase", () => {
     expect(outcome).toBe("refused");
     expect(onAuthError).toHaveBeenCalledTimes(1);
     expect(statuses).toEqual([]);
+  });
+});
+
+describe("erreurs marqueurs de la preuve de session", () => {
+  it("AuthRefusalError (400 d'authRefresh) → refused + onAuthError, sans faux status", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    const refusal = new AuthRefusalError(authRefusal(400));
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncInitial: vi.fn(async () => {
+            throw refusal;
+          }),
+        },
+      }),
+    );
+
+    const outcome = await orchestrator.startSession(
+      { userId: "user123456789" },
+      () => false,
+    );
+
+    expect(outcome).toBe("refused");
+    expect(onAuthError).toHaveBeenCalledWith(refusal);
+    expect(statuses).toEqual([]);
+  });
+
+  it("SessionProofFailureError sans statut → incomplete/unreachable, jamais forbidden ni modale", async () => {
+    const { registry, statuses, onAuthError, orchestrator } = makeHarness();
+    registry.register(
+      stubParticipant("a", {
+        caps: {
+          syncRevalidate: vi.fn(async () => {
+            // Même une cause 403 reste cachée par le marqueur : la preuve a
+            // échoué sans statut classable, la passe est incomplète.
+            throw new SessionProofFailureError(forbiddenFailure(403));
+          }),
+        },
+      }),
+    );
+
+    await orchestrator.performResync(false, "visibility");
+
+    expect(onAuthError).not.toHaveBeenCalled();
+    expect(statuses).toEqual(["unreachable"]);
   });
 });
 

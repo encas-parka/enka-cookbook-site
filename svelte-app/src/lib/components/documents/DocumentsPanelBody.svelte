@@ -13,6 +13,7 @@
   import { formatDateRelativeShort } from "$lib/utils/date-helpers";
   import DocumentPreview from "./DocumentPreview.svelte";
   import DocumentPanelEditor from "./DocumentPanelEditor.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
 
   interface Props {
     /** La modale fournit déjà son padding ; le drawer garde le sien. */
@@ -31,8 +32,11 @@
   const docs = $derived(documentsAccess.docs);
   const selected = $derived(documentsAccess.selectedDoc);
   const editingDocId = $derived(documentsAccess.editingDocId);
+  // Convention des cartes dashboard : le bridge Dexie porte le cache, le
+  // spinner ne masque jamais des documents présents et l'état vide n'est
+  // affirmé qu'après une passe tranchée.
   const isLoading = $derived(
-    !teamdocsStore.isInitialized && teamdocsStore.syncFailed === null,
+    docs.length === 0 && teamdocsStore.syncFailed === null,
   );
   const eventName = $derived(
     config ? eventsStore.getEventById(config.eventId)?.name || "" : "",
@@ -59,7 +63,13 @@
           <ArrowRight class="size-4 shrink-0" />
         </a>
       </legend>
-      {#if docs.length === 0}
+      {#if docs.length === 0 && teamdocsStore.syncFailed === true}
+        <RetryNotice
+          message="Impossible de charger les documents."
+          retrying={teamdocsStore.loading}
+          onRetry={() => teamdocsStore.retry()}
+        />
+      {:else if docs.length === 0}
         <p class="text-base-content/60 text-sm" data-state="empty">
           Aucun document lié
         </p>

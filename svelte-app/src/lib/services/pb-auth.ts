@@ -5,6 +5,7 @@
  * automatiquement via `pb.authStore`.
  */
 
+import { isAuthRefusal, notifyAuthRefusal } from "$lib/db-sync/auth-refusal";
 import { pb } from "$lib/db-sync/pb-sync";
 import { lookupUserByEmail } from "./pb-users";
 
@@ -112,7 +113,19 @@ export function isAuthenticated(): boolean {
  * token (expiré/invalidé), status 0 si le réseau est coupé.
  */
 export async function refreshAuthToken(): Promise<void> {
-  await pb.collection("users").authRefresh();
+  const captured = pb.authStore?.token;
+  try {
+    await pb.collection("users").authRefresh();
+  } catch (err) {
+    // Un 401 passe déjà par `pb.afterSend` ; le 400 d'`authRefresh` (token
+    // mort) n'est pas classé refus par `afterSend` et n'est couvert qu'ici.
+    // Un jeton déjà remplacé (re-login ou refresh concurrent) rend le refus
+    // caduc : ne pas annoncer « expired » pour l'ancienne session.
+    if (isAuthRefusal(err, "authRefresh") && pb.authStore?.token === captured) {
+      notifyAuthRefusal(err);
+    }
+    throw err;
+  }
 }
 
 /**

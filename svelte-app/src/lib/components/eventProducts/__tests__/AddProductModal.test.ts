@@ -83,8 +83,14 @@ import {
 import { modalDialog } from "$lib/test/__tests__/modal-harness";
 import { bindableProps } from "$lib/test/bindable-props.svelte";
 
-/** Date de service future — l'event ne doit PAS basculer en mode consultation. */
-const EVENT_DATE = "2026-12-19T18:00:00.000Z";
+/**
+ * Date de service future, calculée relativement à maintenant — l'event ne
+ * doit PAS basculer en mode consultation (`isEventPassed` compare la dernière
+ * date à l'horloge réelle : une date figée finit par expirer).
+ */
+const EVENT_DATE = new Date(
+  Date.now() + 30 * 24 * 60 * 60 * 1000,
+).toISOString();
 
 async function resetState() {
   const fakePb = await resetTestState({

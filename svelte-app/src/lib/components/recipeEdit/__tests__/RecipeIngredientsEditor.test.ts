@@ -17,6 +17,9 @@
  *    (ref, nom, type, allergènes depuis le catalogue) et referme le menu
  *  - la sélection au clavier (↓ puis Entrée) passe par le même chemin
  *  - les lignes sont groupées par type et retirables
+ *  - toute quantité non strictement positive signale le champ (input-warning)
+ *  - la note est repliée derrière un bouton, visible quand elle existe, éditable
+ *  - une note au plafond (54) ou au-delà signale qu'il faut passer par la préparation
  *  - « aucun résultat » propose de créer un ingrédient (prérempli du mot saisi)
  *  - disabled verrouille la recherche
  */
@@ -355,6 +358,32 @@ describe("RecipeIngredientsEditor — lignes et retrait", () => {
   });
 });
 
+describe("RecipeIngredientsEditor — alerte quantité", () => {
+  it("input-warning sur toute quantité non strictement positive, pas sur une quantité valide", () => {
+    const { target } = mountEditor({
+      ingredients: [
+        { ...makeRow("Eau de source", EAU_REF, "sec"), originalQuantity: 2 },
+        { ...makeRow("Farine T55", FARINE_REF, "sec"), originalQuantity: 0 },
+        { ...makeRow("Sel", "sel0000000001", "sec"), originalQuantity: -1 },
+        {
+          ...makeRow("Poivre", "poivre000001", "sec"),
+          originalQuantity: undefined as unknown as number,
+        },
+      ],
+    });
+
+    const quantityLabels = Array.from(
+      target.querySelectorAll<HTMLLabelElement>("label.input"),
+    ).filter((label) => label.querySelector('input[type="number"]') !== null);
+
+    expect(quantityLabels).toHaveLength(4);
+    expect(quantityLabels[0].classList.contains("input-warning")).toBe(false);
+    expect(quantityLabels[1].classList.contains("input-warning")).toBe(true);
+    expect(quantityLabels[2].classList.contains("input-warning")).toBe(true);
+    expect(quantityLabels[3].classList.contains("input-warning")).toBe(true);
+  });
+});
+
 describe("RecipeIngredientsEditor — création depuis la recherche", () => {
   it("aucun résultat → proposer de créer, la modale s'ouvre préremplie du mot saisi", async () => {
     const { target } = mountEditor();
@@ -410,6 +439,117 @@ describe("RecipeIngredientsEditor — lecture seule", () => {
     expect(optionsList(target)).toHaveLength(0);
   });
 });
+
+describe("RecipeIngredientsEditor — note repliée", () => {
+  it("le bouton Note ouvre l'éditeur, la saisie écrit le commentaire, Échap referme", () => {
+    const { target, holder } = mountEditor({
+      ingredients: [makeRow("Farine T55", FARINE_REF, "sec")],
+    });
+
+    expect(noteInputs(target)).toHaveLength(0);
+    const trigger = noteTriggers(target)[0];
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.textContent).toContain("Note");
+
+    trigger.click();
+    flushSync();
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const input = noteInputs(target)[0];
+    expect(input).toBeDefined();
+    expect(document.activeElement).toBe(input);
+
+    setInputValue(input, "hors du feu");
+    flushSync();
+    expect(holder.ingredients[0].comment).toBe("hors du feu");
+    expect(trigger.textContent).toContain("hors du feu");
+
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    flushSync();
+    expect(noteInputs(target)).toHaveLength(0);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("une note existante reste visible et s'édite préremplie", () => {
+    const { target, holder } = mountEditor({
+      ingredients: [
+        {
+          ...makeRow("Eau de source", EAU_REF, "sec"),
+          comment: "pour la sauce",
+        },
+      ],
+    });
+
+    expect(target.textContent).toContain("pour la sauce");
+    expect(noteInputs(target)).toHaveLength(0);
+
+    noteTriggers(target)[0].click();
+    flushSync();
+
+    const input = noteInputs(target)[0];
+    expect(input.value).toBe("pour la sauce");
+    setInputValue(input, "pour la béchamel");
+    flushSync();
+    expect(holder.ingredients[0].comment).toBe("pour la béchamel");
+  });
+
+  it("disabled montre la note en texte, sans déclencheur ni éditeur", () => {
+    const { target } = mountEditor({
+      ingredients: [
+        { ...makeRow("Eau de source", EAU_REF, "sec"), comment: "à part" },
+      ],
+      disabled: true,
+    });
+
+    expect(target.textContent).toContain("à part");
+    expect(noteTriggers(target)).toHaveLength(0);
+    expect(noteInputs(target)).toHaveLength(0);
+  });
+
+  it("signale une note au plafond ou au-delà (legacy)", () => {
+    const { target } = mountEditor({
+      ingredients: [makeRow("Farine T55", FARINE_REF, "sec")],
+    });
+    noteTriggers(target)[0].click();
+    flushSync();
+
+    const input = noteInputs(target)[0];
+    const hint = () => target.querySelector('[role="status"]');
+
+    setInputValue(input, "a".repeat(53));
+    flushSync();
+    expect(hint()).toBeNull();
+    expect(input.getAttribute("aria-describedby")).toBeNull();
+
+    setInputValue(input, "a".repeat(54));
+    flushSync();
+    expect(hint()?.textContent?.trim()).toBe(
+      "C'est trop long, indique-le en prépa.",
+    );
+    expect(input.getAttribute("aria-describedby")).toBe(hint()?.id);
+
+    setInputValue(input, "a".repeat(60));
+    flushSync();
+    expect(hint()).not.toBeNull();
+  });
+});
+
+function noteTriggers(root: HTMLElement): HTMLButtonElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"),
+  );
+}
+
+function noteInputs(root: HTMLElement): HTMLInputElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLInputElement>(
+      'input[placeholder="Ex: pour la sauce..."]',
+    ),
+  );
+}
 
 /** Premier élément du sélecteur portant l'attribut/valeur donnés. */
 function getByTextAttribute(

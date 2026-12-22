@@ -10,6 +10,7 @@
     TriangleAlert,
     Search,
     ChevronDown,
+    MessageSquare,
   } from "@lucide/svelte";
   import { nanoid } from "nanoid";
   import CreateIngredientModal from "./CreateIngredientModal.svelte";
@@ -42,6 +43,29 @@
   // Modal de création
   let showCreateModal = $state(false);
   let searchQueryForModal = $state("");
+
+  /** Longueur maximale d'une note d'ingrédient — le détail va dans la préparation. */
+  const NOTE_MAX_LENGTH = 54;
+
+  // Éditeurs de note ouverts, par ref d'ingrédient
+  let openNoteRefs = $state<Record<string, boolean>>({});
+  const noteTriggerRefs: Record<string, HTMLButtonElement | undefined> = {};
+
+  function isNoteOpen(ref: string): boolean {
+    return openNoteRefs[ref] === true;
+  }
+
+  function toggleNote(ref: string) {
+    openNoteRefs[ref] = !openNoteRefs[ref];
+  }
+
+  function closeNote(ref: string) {
+    openNoteRefs[ref] = false;
+  }
+
+  function focusInput(node: HTMLInputElement) {
+    node.focus();
+  }
 
   // Recherche fuzzy des ingrédients depuis le store
   let fuzzyResults = $derived.by<FuzzyIngredientResult[]>(() => {
@@ -235,10 +259,20 @@
   }
 
   /**
+   * Vrai si la quantité est un nombre fini strictement positif.
+   * Source unique pour l'alerte du champ et l'aperçu de normalisation.
+   */
+  function isPositiveQuantity(quantity: number | null | undefined): boolean {
+    return (
+      typeof quantity === "number" && Number.isFinite(quantity) && quantity > 0
+    );
+  }
+
+  /**
    * Fonction utilitaire pour obtenir un aperçu de la normalisation
    */
   function getNormalizedPreview(ingredient: RecipeIngredient): string {
-    if (!ingredient.originalQuantity || ingredient.originalQuantity <= 0) {
+    if (!isPositiveQuantity(ingredient.originalQuantity)) {
       return "";
     }
 
@@ -477,9 +511,22 @@
           <div class="space-y-3">
             {#each typeIngredients as ingredient, index (index)}
               {const preview = $derived(getNormalizedPreview(ingredient))}
+              {const quantityWarning = $derived(
+                !isPositiveQuantity(ingredient.originalQuantity),
+              )}
+              {const noteOpen = $derived(isNoteOpen(ingredient.ref))}
+              {const hasNote = $derived(
+                (ingredient.comment ?? "").trim().length > 0,
+              )}
+              {const noteTooLong = $derived(
+                (ingredient.comment ?? "").length >= NOTE_MAX_LENGTH,
+              )}
 
               <div
-                class="card border-base-200 bg-base-100 border shadow-sm"
+                class={[
+                  "card border-base-200 bg-base-100 border shadow-sm",
+                  { "ring-warning ring-2": quantityWarning },
+                ]}
                 transition:slide
               >
                 <div class="card-body p-3">
@@ -488,16 +535,23 @@
                     <div class="flex-1 space-y-2">
                       <!-- Nom + quantité & unit -->
                       <div class="flex flex-wrap gap-2">
-                        <div class="item-start flex flex-1 justify-between">
+                        <div
+                          class="flex flex-1 flex-wrap items-center justify-between gap-2"
+                        >
                           <div
-                            class="flex flex-wrap items-center gap-x-4 gap-y-2"
+                            class="flex flex-1 flex-wrap items-center gap-x-4 gap-y-2"
                           >
                             <div class="text-sm font-medium">
                               {ingredient.name}
                             </div>
 
                             <div class="flex flex-wrap items-center gap-2">
-                              <label class="input input-sm w-fit">
+                              <label
+                                class={[
+                                  "input input-sm w-fit",
+                                  { "input-warning": quantityWarning },
+                                ]}
+                              >
                                 <span class="label text-base-content/80"
                                   >Quantité</span
                                 >
@@ -547,15 +601,50 @@
                               </label>
                             </div>
                           </div>
-                          <!-- Bouton supprimer -->
-                          <button
-                            class="btn btn-square btn-ghost text-error btn-sm"
-                            onclick={() => removeIngredient(ingredient.ref)}
-                            title="Supprimer cet ingrédient"
-                            {disabled}
-                          >
-                            <Trash2 class="h-4 w-4" />
-                          </button>
+                          <!-- Actions de la ligne : note + supprimer -->
+                          <div class="flex shrink-0 items-center gap-1">
+                            {#if !disabled}
+                              <button
+                                type="button"
+                                class="btn btn-ghost btn-sm text-base-content/70 hover:text-base-content h-8 min-w-0 px-2 font-normal"
+                                aria-expanded={noteOpen}
+                                bind:this={noteTriggerRefs[ingredient.ref]}
+                                onclick={() => toggleNote(ingredient.ref)}
+                              >
+                                <MessageSquare class="h-4 w-4 shrink-0" />
+                                {#if hasNote}
+                                  <span class="sr-only"
+                                    >Note de {ingredient.name} :
+                                  </span>
+                                  <span class="max-w-24 truncate sm:max-w-40"
+                                    >{ingredient.comment.trim()}</span
+                                  >
+                                {:else}
+                                  <span>Note</span>
+                                  <span class="sr-only"
+                                    > pour {ingredient.name}</span
+                                  >
+                                {/if}
+                              </button>
+                            {:else if hasNote}
+                              <span
+                                class="text-base-content/70 flex min-w-0 items-center gap-1 px-2 text-sm"
+                              >
+                                <MessageSquare class="h-4 w-4 shrink-0" />
+                                <span class="max-w-24 truncate sm:max-w-40"
+                                  >{ingredient.comment.trim()}</span
+                                >
+                              </span>
+                            {/if}
+                            <button
+                              class="btn btn-square btn-ghost text-error btn-sm"
+                              onclick={() => removeIngredient(ingredient.ref)}
+                              title="Supprimer cet ingrédient"
+                              {disabled}
+                            >
+                              <Trash2 class="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
 
                         <!-- Aperçu de la normalisation -->
@@ -567,16 +656,44 @@
                       </div>
 
                       <!-- Commentaire -->
-                      <label class="input input-sm w-full">
-                        <span class="label">Note</span>
-                        <input
-                          type="text"
-                          bind:value={ingredient.comment}
-                          placeholder="Ex: pour la sauce..."
-                          maxlength="100"
-                          {disabled}
-                        />
-                      </label>
+                      {#if !disabled && noteOpen}
+                        <div class="space-y-1">
+                          <label
+                            class={[
+                              "input input-sm w-full",
+                              { "input-warning": noteTooLong },
+                            ]}
+                          >
+                            <span class="label">Note</span>
+                            <input
+                              type="text"
+                              {@attach focusInput}
+                              bind:value={ingredient.comment}
+                              placeholder="Ex: pour la sauce..."
+                              maxlength={NOTE_MAX_LENGTH}
+                              aria-label={`Note pour ${ingredient.name}`}
+                              aria-describedby={noteTooLong
+                                ? `note-hint-${ingredient.ref}`
+                                : undefined}
+                              onkeydown={(e) => {
+                                if (e.key !== "Escape") return;
+                                e.stopPropagation();
+                                closeNote(ingredient.ref);
+                                noteTriggerRefs[ingredient.ref]?.focus();
+                              }}
+                            />
+                          </label>
+                          {#if noteTooLong}
+                            <p
+                              id={`note-hint-${ingredient.ref}`}
+                              class="text-warning text-xs"
+                              role="status"
+                            >
+                              C'est trop long, indique-le en prépa.
+                            </p>
+                          {/if}
+                        </div>
+                      {/if}
                     </div>
                   </div>
                 </div>

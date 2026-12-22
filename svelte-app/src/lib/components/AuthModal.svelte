@@ -534,7 +534,7 @@
         <div role="alert" class="alert alert-warning max-md:alert-vertical">
           <CircleAlert class="shrink-0 stroke-current" size={24} />
           <span>
-            Vous avez été déconnecté. Reconnectez-vous pour continuer.
+            Votre session a expiré. Reconnectez-vous pour continuer.
           </span>
         </div>
       {/if}

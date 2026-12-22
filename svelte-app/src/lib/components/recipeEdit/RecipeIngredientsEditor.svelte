@@ -3,7 +3,6 @@
   import type { FuzzyIngredientResult } from "$lib/types/recipes.types";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
   import { getProductTypeInfo } from "$lib/utils/products-display";
-  import { UnitConverter } from "$lib/utils/UnitConverter";
   import {
     Plus,
     Trash2,
@@ -14,9 +13,15 @@
   } from "@lucide/svelte";
   import { nanoid } from "nanoid";
   import CreateIngredientModal from "./CreateIngredientModal.svelte";
+  import IngredientQuantityFields from "./IngredientQuantityFields.svelte";
+  import IngredientNoteField from "./IngredientNoteField.svelte";
+  import IngredientQuantityModal from "./IngredientQuantityModal.svelte";
+  import {
+    getNormalizedPreview,
+    isPositiveQuantity,
+  } from "./ingredient-fields";
   import { toastService } from "@/lib/services/toast.service.svelte";
   import { slide } from "svelte/transition";
-  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
 
   // ============================================================================
   // PROPS
@@ -44,8 +49,8 @@
   let showCreateModal = $state(false);
   let searchQueryForModal = $state("");
 
-  /** Longueur maximale d'une note d'ingrédient — le détail va dans la préparation. */
-  const NOTE_MAX_LENGTH = 54;
+  // Brouillon en attente de confirmation dans la modale d'ajout (null = fermée)
+  let pendingIngredient = $state<RecipeIngredient | null>(null);
 
   // Éditeurs de note ouverts, par ref d'ingrédient
   let openNoteRefs = $state<Record<string, boolean>>({});
@@ -61,10 +66,6 @@
 
   function closeNote(ref: string) {
     openNoteRefs[ref] = false;
-  }
-
-  function focusInput(node: HTMLInputElement) {
-    node.focus();
   }
 
   // Recherche fuzzy des ingrédients depuis le store
@@ -157,7 +158,8 @@
     const ingredientData = recipeDataStore.getIngredientByRef(ingredientRef);
     if (!ingredientData) return;
 
-    const newIngredient: RecipeIngredient = {
+    // Le brouillon reste hors de la recette tant que la modale n'est pas validée
+    pendingIngredient = {
       ref: ingredientRef,
       name: ingredientData.name,
       originalQuantity: 0,
@@ -169,17 +171,35 @@
       type: ingredientData.type || "",
     };
 
-    ingredients = [...ingredients, newIngredient];
-    searchQuery = "";
-    showAllIngredients = false;
+    dismissDropdown();
+  }
+
+  function dismissDropdown() {
     isOpen = false;
     selectedIndex = -1;
+    showAllIngredients = false;
+  }
+
+  function confirmPendingIngredient(ingredient: RecipeIngredient) {
+    ingredients = [...ingredients, ingredient];
+    pendingIngredient = null;
+    searchQuery = "";
+    dismissDropdown();
 
     // Redonner le focus à l'input pour permettre la recherche continue
     inputRef?.focus();
 
-    const typeName = getProductTypeInfo(newIngredient.type).displayName;
+    const typeName = getProductTypeInfo(ingredient.type).displayName;
     toastService.success(`Ingredient ajouté dans ${typeName}`);
+  }
+
+  function cancelPendingIngredient() {
+    pendingIngredient = null;
+    // Annuler garde la saisie pour corriger le choix : le menu filtré revient
+    inputRef?.focus();
+    if (searchQuery.trim().length > 0) {
+      openDropdown(false);
+    }
   }
 
   function openDropdown(showAll = false) {
@@ -256,45 +276,6 @@
         }
         break;
     }
-  }
-
-  /**
-   * Vrai si la quantité est un nombre fini strictement positif.
-   * Source unique pour l'alerte du champ et l'aperçu de normalisation.
-   */
-  function isPositiveQuantity(quantity: number | null | undefined): boolean {
-    return (
-      typeof quantity === "number" && Number.isFinite(quantity) && quantity > 0
-    );
-  }
-
-  /**
-   * Fonction utilitaire pour obtenir un aperçu de la normalisation
-   */
-  function getNormalizedPreview(ingredient: RecipeIngredient): string {
-    if (!isPositiveQuantity(ingredient.originalQuantity)) {
-      return "";
-    }
-
-    const conversion = UnitConverter.normalize(
-      ingredient.originalQuantity,
-      ingredient.originalUnit || "",
-      ingredient.name,
-    );
-
-    if (!conversion.hasConversion) {
-      return "";
-    }
-
-    return `≈ ${conversion.quantity} ${conversion.unit}`;
-  }
-
-  /**
-   * Gère l'événement onBlur pour afficher un aperçu de la normalisation
-   */
-  function handleQuantityBlur(ingredient: RecipeIngredient) {
-    // La normalisation se fera à la sauvegarde, mais on peut afficher un aperçu ici si besoin
-    // Cette fonction peut être utilisée pour déclencher des effets visuels si nécessaire
   }
 
   /**
@@ -518,9 +499,6 @@
               {const hasNote = $derived(
                 (ingredient.comment ?? "").trim().length > 0,
               )}
-              {const noteTooLong = $derived(
-                (ingredient.comment ?? "").length >= NOTE_MAX_LENGTH,
-              )}
 
               <div
                 class={[
@@ -545,61 +523,11 @@
                               {ingredient.name}
                             </div>
 
-                            <div class="flex flex-wrap items-center gap-2">
-                              <label
-                                class={[
-                                  "input input-sm w-fit",
-                                  { "input-warning": quantityWarning },
-                                ]}
-                              >
-                                <span class="label text-base-content/80"
-                                  >Quantité</span
-                                >
-                                <div class="flex items-center gap-1">
-                                  <input
-                                    type="number"
-                                    {@attach selectOnFocus}
-                                    class="w-16"
-                                    bind:value={ingredient.originalQuantity}
-                                    min="0"
-                                    step="0.1"
-                                    placeholder="0"
-                                    onblur={() =>
-                                      handleQuantityBlur(ingredient)}
-                                    disabled={ingredient.originalUnit ===
-                                      "au goût"}
-                                  />
-                                </div>
-                              </label>
-                              <label class="select select-sm w-fit">
-                                <span class="label text-base-content/80"
-                                  >unité</span
-                                >
-                                <select
-                                  bind:value={ingredient.originalUnit}
-                                  class="text-center"
-                                  {disabled}
-                                  onblur={() => handleQuantityBlur(ingredient)}
-                                  onchange={() => {
-                                    if (ingredient.originalUnit === "au goût")
-                                      ingredient.originalQuantity = 1;
-                                  }}
-                                >
-                                  <option value="kg">Kg</option>
-                                  <option value="gr.">gr.</option>
-                                  <option value="unité">unité</option>
-                                  <option value="l.">l.</option>
-                                  <option value="ml">ml</option>
-                                  <option value="c. à soupe">c. à soupe</option>
-                                  <option value="c. à café">c. à café</option>
-                                  <option value="pincées">pincées</option>
-                                  <option value="tête·s">tête·s</option>
-                                  <option value="gousse·s">gousse·s</option>
-                                  <option value="bottes">bottes</option>
-                                  <option value="au goût">au goût</option>
-                                </select>
-                              </label>
-                            </div>
+                            <IngredientQuantityFields
+                              bind:quantity={ingredient.originalQuantity}
+                              bind:unit={ingredient.originalUnit}
+                              {disabled}
+                            />
                           </div>
                           <!-- Actions de la ligne : note + supprimer -->
                           <div class="flex shrink-0 items-center gap-1">
@@ -657,42 +585,15 @@
 
                       <!-- Commentaire -->
                       {#if !disabled && noteOpen}
-                        <div class="space-y-1">
-                          <label
-                            class={[
-                              "input input-sm w-full",
-                              { "input-warning": noteTooLong },
-                            ]}
-                          >
-                            <span class="label">Note</span>
-                            <input
-                              type="text"
-                              {@attach focusInput}
-                              bind:value={ingredient.comment}
-                              placeholder="Ex: pour la sauce..."
-                              maxlength={NOTE_MAX_LENGTH}
-                              aria-label={`Note pour ${ingredient.name}`}
-                              aria-describedby={noteTooLong
-                                ? `note-hint-${ingredient.ref}`
-                                : undefined}
-                              onkeydown={(e) => {
-                                if (e.key !== "Escape") return;
-                                e.stopPropagation();
-                                closeNote(ingredient.ref);
-                                noteTriggerRefs[ingredient.ref]?.focus();
-                              }}
-                            />
-                          </label>
-                          {#if noteTooLong}
-                            <p
-                              id={`note-hint-${ingredient.ref}`}
-                              class="text-warning text-xs"
-                              role="status"
-                            >
-                              C'est trop long, indique-le en prépa.
-                            </p>
-                          {/if}
-                        </div>
+                        <IngredientNoteField
+                          bind:comment={ingredient.comment}
+                          name={ingredient.name}
+                          autofocus={true}
+                          onEscape={() => {
+                            closeNote(ingredient.ref);
+                            noteTriggerRefs[ingredient.ref]?.focus();
+                          }}
+                        />
                       {/if}
                     </div>
                   </div>
@@ -713,3 +614,12 @@
   onIngredientCreated={handleIngredientCreated}
   onUseExisting={handleIngredientCreated}
 />
+
+<!-- Modale de quantité à l'ajout (montée à chaque ouverture) -->
+{#if pendingIngredient}
+  <IngredientQuantityModal
+    ingredient={pendingIngredient}
+    onValidate={confirmPendingIngredient}
+    onCancel={cancelPendingIngredient}
+  />
+{/if}

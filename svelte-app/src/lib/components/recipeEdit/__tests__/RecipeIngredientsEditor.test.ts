@@ -13,9 +13,14 @@
  *
  * Contrats épinglés :
  *  - le montage initialise le catalogue (chargement → recherche disponible)
- *  - la recherche fuzzy filtre, la sélection ajoute une ligne RecipeIngredient
- *    (ref, nom, type, allergènes depuis le catalogue) et referme le menu
- *  - la sélection au clavier (↓ puis Entrée) passe par le même chemin
+ *  - la recherche fuzzy filtre, la sélection ouvre la modale d'ajout (quantité,
+ *    unité, note) ; la validation insère la ligne RecipeIngredient (ref, nom,
+ *    type, allergènes depuis le catalogue), referme le menu et rend le focus
+ *    à la recherche vidée
+ *  - la sélection au clavier (↓ puis Entrée) ouvre la même modale ; l'Entrée
+ *    d'ouverture ne valide pas, Entrée dans la quantité valide même à 0
+ *  - Échap / Annuler n'insèrent rien, gardent la saisie et rendent le focus
+ *  - « unité » et « au goût » affichent un micro-conseil dans la modale
  *  - les lignes sont groupées par type et retirables
  *  - toute quantité non strictement positive signale le champ (input-warning)
  *  - la note est repliée derrière un bouton, visible quand elle existe, éditable
@@ -58,12 +63,14 @@ import {
 import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
 import type { RecipeIngredient } from "$lib/types/recipes.types";
 import RecipeIngredientsEditor from "../RecipeIngredientsEditor.svelte";
-import { modalDialog } from "$lib/test/__tests__/modal-harness";
+import { modalDialog, pressEscape } from "$lib/test/__tests__/modal-harness";
 import { bindableProps } from "$lib/test/bindable-props.svelte";
 import {
   mountSvelte,
   cleanupSvelte,
   setInputValue,
+  setSelectValue,
+  getByText,
 } from "$lib/test/mount-svelte";
 
 const EAU_REF = TEST_INGREDIENT_REF;
@@ -128,6 +135,49 @@ function searchInput(target: HTMLElement): HTMLInputElement {
 
 function optionsList(target: HTMLElement): HTMLElement[] {
   return Array.from(target.querySelectorAll('[role="option"]'));
+}
+
+function dialogOf(target: HTMLElement, description: string): HTMLElement {
+  const dialog = modalDialog(target);
+  if (!dialog) throw new Error(`Modale d'ajout attendue : ${description}`);
+  return dialog;
+}
+
+function dialogQuantityInput(dialog: HTMLElement): HTMLInputElement {
+  const input = dialog.querySelector<HTMLInputElement>('input[type="number"]');
+  if (!input) throw new Error("Champ quantité de la modale introuvable");
+  return input;
+}
+
+function dialogUnitSelect(dialog: HTMLElement): HTMLSelectElement {
+  const select = dialog.querySelector<HTMLSelectElement>("select");
+  if (!select) throw new Error("Sélecteur d'unité de la modale introuvable");
+  return select;
+}
+
+function dialogNoteInput(dialog: HTMLElement): HTMLInputElement {
+  const input = dialog.querySelector<HTMLInputElement>(
+    'input[placeholder="Ex: pour la sauce..."]',
+  );
+  if (!input) throw new Error("Champ note de la modale introuvable");
+  return input;
+}
+
+/** Saisit une recherche, sélectionne le résultat unique et rend la modale. */
+async function openQuantityModalFor(
+  target: HTMLElement,
+  query: string,
+): Promise<HTMLElement> {
+  setInputValue(searchInput(target), query);
+  await waitForCondition(
+    () => optionsList(target).length === 1,
+    `la recherche filtre sur « ${query} »`,
+    100,
+    flushSync,
+  );
+  optionsList(target)[0].click();
+  flushSync();
+  return dialogOf(target, `sélection de ${query}`);
 }
 
 beforeEach(async () => {
@@ -209,17 +259,33 @@ describe("RecipeIngredientsEditor — ajout par recherche", () => {
     optionsList(target)[0].click();
     flushSync();
 
+    // La sélection n'insère plus directement : elle ouvre la modale d'ajout
+    expect(holder.ingredients).toHaveLength(0);
+    const dialog = dialogOf(target, "sélection d'Eau de source");
+    expect(dialog.textContent).toContain("Eau de source");
+    const quantity = dialogQuantityInput(dialog);
+    expect(document.activeElement).toBe(quantity);
+
+    setInputValue(quantity, "250");
+    setInputValue(dialogNoteInput(dialog), "pour la sauce");
+    getByText(dialog, "button", "Ajouter").click();
+    flushSync();
+
     expect(holder.ingredients).toHaveLength(1);
     expect(holder.ingredients[0].ref).toBe(EAU_REF);
     expect(holder.ingredients[0].name).toBe("Eau de source");
+    expect(holder.ingredients[0].originalQuantity).toBe(250);
     expect(holder.ingredients[0].originalUnit).toBe("gr.");
+    expect(holder.ingredients[0].comment).toBe("pour la sauce");
     expect(toastStub.success).toHaveBeenCalled();
-    // Le menu se referme et le champ est vidé pour la saisie suivante
+    // La modale se referme, le menu aussi, et la recherche est vidée
+    expect(modalDialog(target)).toBeNull();
     expect(optionsList(target)).toHaveLength(0);
     expect(searchInput(target).value).toBe("");
+    expect(document.activeElement).toBe(searchInput(target));
   });
 
-  it("la sélection au clavier (↓ puis Entrée) passe par le même ajout", async () => {
+  it("la sélection au clavier (↓ puis Entrée) ouvre la modale ; l'Entrée suivante valide à quantité 0", async () => {
     await db.ingredients.bulkPut([
       makeIngredientRecord({
         ref: EAU_REF,
@@ -245,8 +311,234 @@ describe("RecipeIngredientsEditor — ajout par recherche", () => {
     );
     flushSync();
 
+    // L'Entrée qui a ouvert la modale ne l'a pas validée
+    expect(holder.ingredients).toHaveLength(0);
+    const dialog = dialogOf(target, "sélection clavier");
+    const quantity = dialogQuantityInput(dialog);
+    expect(document.activeElement).toBe(quantity);
+
+    quantity.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    flushSync();
+
     expect(holder.ingredients).toHaveLength(1);
     expect(holder.ingredients[0].ref).toBe(EAU_REF);
+    expect(holder.ingredients[0].originalQuantity).toBe(0);
+    expect(modalDialog(target)).toBeNull();
+    expect(document.activeElement).toBe(searchInput(target));
+  });
+
+  it("au deuxième ajout, la quantité 0 est focalisée et sélectionnée", async () => {
+    await db.ingredients.bulkPut([
+      makeIngredientRecord({
+        ref: EAU_REF,
+        name: "Eau de source",
+        type: "autres",
+      }),
+      makeIngredientRecord({
+        id: "t12ingred002",
+        ref: FARINE_REF,
+        name: "Farine T55",
+        type: "sec",
+      }),
+    ]);
+    const { target, holder } = mountEditor();
+    await waitForCondition(
+      () => recipeDataStore.count >= 2,
+      "le catalogue est répliqué dans le store",
+      100,
+      flushSync,
+    );
+
+    const firstDialog = await openQuantityModalFor(target, "Eau");
+    dialogQuantityInput(firstDialog).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    flushSync();
+    expect(holder.ingredients).toHaveLength(1);
+
+    // Le DOM simulé n'expose pas de sélection sur input[type=number] : on
+    // vérifie que select() est bien appelé sur le champ du deuxième ajout.
+    const selectSpy = vi.spyOn(HTMLInputElement.prototype, "select");
+    const secondDialog = await openQuantityModalFor(target, "Farine");
+    const quantity = dialogQuantityInput(secondDialog);
+    expect(quantity.value).toBe("0");
+    expect(document.activeElement).toBe(quantity);
+    expect(selectSpy.mock.contexts).toContain(quantity);
+  });
+
+  it("la quantité refuse les lettres à la frappe et nettoie le collage", async () => {
+    await db.ingredients.bulkPut([
+      makeIngredientRecord({
+        ref: EAU_REF,
+        name: "Eau de source",
+        type: "autres",
+      }),
+    ]);
+    const { target } = mountEditor();
+    await waitForCondition(
+      () => recipeDataStore.count >= 1,
+      "le catalogue est répliqué dans le store",
+      100,
+      flushSync,
+    );
+
+    const dialog = await openQuantityModalFor(target, "Eau");
+    const quantity = dialogQuantityInput(dialog);
+
+    const letter = new KeyboardEvent("keydown", {
+      key: "a",
+      bubbles: true,
+      cancelable: true,
+    });
+    expect(quantity.dispatchEvent(letter)).toBe(false);
+
+    const exponent = new KeyboardEvent("keydown", {
+      key: "e",
+      bubbles: true,
+      cancelable: true,
+    });
+    expect(quantity.dispatchEvent(exponent)).toBe(false);
+
+    const digit = new KeyboardEvent("keydown", {
+      key: "5",
+      bubbles: true,
+      cancelable: true,
+    });
+    expect(quantity.dispatchEvent(digit)).toBe(true);
+
+    const paste = new Event("paste", {
+      bubbles: true,
+      cancelable: true,
+    }) as ClipboardEvent;
+    Object.defineProperty(paste, "clipboardData", {
+      value: { getData: () => "1,5 kg" },
+    });
+    quantity.dispatchEvent(paste);
+    flushSync();
+    expect(quantity.value).toBe("1.5");
+  });
+
+  it("Échap annule sans insérer, garde la saisie et rouvre le menu filtré", async () => {
+    await db.ingredients.bulkPut([
+      makeIngredientRecord({
+        ref: EAU_REF,
+        name: "Eau de source",
+        type: "autres",
+      }),
+    ]);
+    const { target, holder } = mountEditor();
+    await waitForCondition(
+      () => recipeDataStore.count >= 1,
+      "le catalogue est répliqué dans le store",
+      100,
+      flushSync,
+    );
+
+    setInputValue(searchInput(target), "Eau");
+    await waitForCondition(
+      () => optionsList(target).length === 1,
+      "la recherche filtre sur « Eau »",
+      100,
+      flushSync,
+    );
+    optionsList(target)[0].click();
+    flushSync();
+    const dialog = dialogOf(target, "sélection d'Eau de source");
+    setInputValue(dialogQuantityInput(dialog), "200");
+
+    pressEscape();
+
+    expect(holder.ingredients).toHaveLength(0);
+    expect(modalDialog(target)).toBeNull();
+    expect(searchInput(target).value).toBe("Eau");
+    expect(document.activeElement).toBe(searchInput(target));
+    expect(optionsList(target)).toHaveLength(1);
+  });
+
+  it("le bouton Annuler referme sans insérer et rend le focus à la recherche", async () => {
+    await db.ingredients.bulkPut([
+      makeIngredientRecord({
+        ref: EAU_REF,
+        name: "Eau de source",
+        type: "autres",
+      }),
+    ]);
+    const { target, holder } = mountEditor();
+    await waitForCondition(
+      () => recipeDataStore.count >= 1,
+      "le catalogue est répliqué dans le store",
+      100,
+      flushSync,
+    );
+
+    setInputValue(searchInput(target), "Eau");
+    await waitForCondition(
+      () => optionsList(target).length === 1,
+      "la recherche filtre sur « Eau »",
+      100,
+      flushSync,
+    );
+    optionsList(target)[0].click();
+    flushSync();
+    const dialog = dialogOf(target, "sélection d'Eau de source");
+    expect(dialogQuantityInput(dialog).value).toBe("0");
+
+    getByText(dialog, "button", "Annuler").click();
+    flushSync();
+
+    expect(holder.ingredients).toHaveLength(0);
+    expect(modalDialog(target)).toBeNull();
+    expect(searchInput(target).value).toBe("Eau");
+    expect(document.activeElement).toBe(searchInput(target));
+  });
+
+  it("unité imprécise : micro-conseil à la sélection, « au goût » force la quantité à 1", async () => {
+    await db.ingredients.bulkPut([
+      makeIngredientRecord({
+        ref: EAU_REF,
+        name: "Eau de source",
+        type: "autres",
+      }),
+    ]);
+    const { target } = mountEditor();
+    await waitForCondition(
+      () => recipeDataStore.count >= 1,
+      "le catalogue est répliqué dans le store",
+      100,
+      flushSync,
+    );
+
+    setInputValue(searchInput(target), "Eau");
+    await waitForCondition(
+      () => optionsList(target).length === 1,
+      "la recherche filtre sur « Eau »",
+      100,
+      flushSync,
+    );
+    optionsList(target)[0].click();
+    flushSync();
+    const dialog = dialogOf(target, "sélection d'Eau de source");
+    const select = dialogUnitSelect(dialog);
+
+    // Aucun conseil pour une unité chiffrable
+    expect(dialog.textContent).not.toContain("Unité imprécise");
+
+    setSelectValue(select, "unité");
+    expect(dialog.textContent).toContain("Unité imprécise");
+
+    setSelectValue(select, "au goût");
+    expect(dialog.textContent).toContain("Au goût : ligne non chiffrée");
+    const quantity = dialogQuantityInput(dialog);
+    expect(quantity.value).toBe("1");
+    expect(quantity.disabled).toBe(true);
+
+    setSelectValue(select, "c. à soupe");
+    expect(dialog.textContent).not.toContain("Unité imprécise");
+    expect(dialog.textContent).not.toContain("ligne non chiffrée");
+    setInputValue(quantity, "2");
+    expect(dialog.textContent).toContain("≈ 30 ml");
   });
 });
 
@@ -278,6 +570,11 @@ describe("RecipeIngredientsEditor — prévention des doublons", () => {
     expect(optionsList(target)[0].textContent).toContain("Chou-fleur");
 
     optionsList(target)[0].click();
+    flushSync();
+    const dialog = dialogOf(target, "sélection de Chou-fleur");
+    expect(holder.ingredients).toHaveLength(0);
+
+    getByText(dialog, "button", "Ajouter").click();
     flushSync();
 
     expect(holder.ingredients).toHaveLength(1);

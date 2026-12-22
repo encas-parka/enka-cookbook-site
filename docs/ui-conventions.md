@@ -181,6 +181,22 @@ Un composant, posé au-dessus du titre de la page :
   le contenu est sélectionné au focus, pour taper par-dessus la valeur
   existante. Les champs désactivés (non focusables) en sont dispensés. Le
   retrait des steppers natifs (`.qty-input`) est orthogonal.
+- **Ajout d'ingrédient (éditeur de recette)** : la sélection dans la recherche
+  n'insère pas la ligne directement — elle ouvre la modale de quantité
+  ([`IngredientQuantityModal.svelte`](../svelte-app/src/lib/components/recipeEdit/IngredientQuantityModal.svelte)),
+  qui porte quantité, unité et note (toutes facultatives). Dialogue centré
+  aussi sur mobile (`fullscreenOnMobile={false}` : saisie brève, pas du travail
+  de page). Entrée valide (même
+  à quantité 0), Échap / croix / Annuler n'insèrent rien, gardent la saisie dans
+  la recherche et rendent le focus au champ ; la validation vide la recherche
+  et rend aussi le focus. Les unités imprécises (« unité », « au goût »)
+  affichent un micro-conseil à la sélection. Le champ quantité filtre la frappe
+  et le collage aux chiffres et au séparateur décimal (un `[type=number]` seul
+  laisse passer des lettres selon le navigateur). La carte et la modale
+  partagent les mêmes champs (`IngredientQuantityFields`,
+  `IngredientNoteField`) et les mêmes helpers (`ingredient-fields.ts`).
+  Contrat :
+  [`RecipeIngredientsEditor.test.ts`](../svelte-app/src/lib/components/recipeEdit/__tests__/RecipeIngredientsEditor.test.ts).
 - **`dirty` en `$derived`** : signature JSON de l'état vs `baseline`
   d'ouverture — canon
   [LoanReturnForm.svelte](../svelte-app/src/lib/components/teamMatos/loan/LoanReturnForm.svelte).

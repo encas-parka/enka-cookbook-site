@@ -63,6 +63,7 @@ import {
 } from "$lib/db-sync/pb-sync";
 import { createWithIntent, newPbId } from "$lib/db-sync/intent-key";
 import { EVENTS_EPOCH_FLOOR_DAYS } from "$lib/constants/sync";
+import { statusOf } from "$lib/utils/sync-error-messages";
 
 // =============================================================================
 // STORE CLASS
@@ -82,6 +83,20 @@ type IdentitySnapshot = {
   userName: string;
   getUserTeams: () => readonly string[];
 };
+
+/**
+ * Issue de la matérialisation ciblée d'un événement (`ensureEvent`).
+ *
+ * - `ready` : l'événement est disponible dans le store (cache ou lecture) ;
+ * - `denied` : le serveur a tranché (403/404 — accès perdu ou record absent,
+ *   indistinguables par la leak-protection de PocketBase) ;
+ * - `unavailable` : attente non concluante (transport, 5xx, timeout, mandat
+ *   d'identité changé) — la sync de session peut encore rattraper.
+ */
+export type EnsureEventOutcome =
+  | { status: "ready"; event: EnrichedEvent }
+  | { status: "denied" }
+  | { status: "unavailable" };
 
 export class EventsStore {
   // pb-sync collection for events (PocketBase 'events' table)
@@ -125,7 +140,13 @@ export class EventsStore {
 
   // Dedup des matérialisations ciblées : un guard et une page qui demandent
   // le même event en même temps partagent un seul fetch.
-  #ensurePromises = new Map<string, Promise<EnrichedEvent | null>>();
+  #ensurePromises = new Map<string, Promise<EnsureEventOutcome>>();
+
+  /**
+   * Dernière issue de la matérialisation ciblée par id — lue par les vues
+   * pour distinguer une donnée en cours de propagation d'un échec constaté.
+   */
+  #ensureOutcomes = new SvelteMap<string, EnsureEventOutcome>();
 
   /**
    * Clés de soumission dont le lot de notifications est parti — une même clé
@@ -169,6 +190,8 @@ export class EventsStore {
       return;
     }
     this.#identity = snapshot;
+    // Les issues d'attente appartiennent à l'identité précédente.
+    this.#ensureOutcomes.clear();
   }
 
   /**
@@ -583,6 +606,16 @@ export class EventsStore {
   }
 
   /**
+   * Dernière issue de la matérialisation ciblée d'un événement, si elle a
+   * été demandée. Les vues la lisent pour distinguer une donnée en cours de
+   * propagation (`ready` ou pas encore d'issue) d'un échec constaté
+   * (`unavailable` → `RetryNotice`, `denied` → retour).
+   */
+  getEnsureOutcome(eventId: string): EnsureEventOutcome | undefined {
+    return this.#ensureOutcomes.get(eventId);
+  }
+
+  /**
    * Événement relu depuis Dexie, hors du reflet dérivé `#enrichedMap`.
    *
    * Une écriture attendue a déjà atterri dans Dexie, alors que la projection
@@ -613,23 +646,30 @@ export class EventsStore {
    * page : no-op si le cache local le porte, sinon `view` ciblé puis écriture
    * Dexie (le bridge liveQuery propage vers `#rawEvents`).
    *
-   * `null` couvre trois cas que le store ne distingue pas — 404, droits
-   * refusés, réseau indisponible — sans jeter : un guard ne doit jamais
-   * bloquer la navigation sur une absence. L'attente est bornée par
-   * `timeoutMs` ; au-delà la navigation continue et la phase réseau (ou la
-   * réactivité de la page) rattrape.
+   * Ne jette jamais : l'issue est discriminée pour que le guard distingue un
+   * refus définitif (`denied` — 403/404, le serveur a tranché) d'une attente
+   * non concluante (`unavailable` — transport, 5xx, timeout, mandat d'identité
+   * changé). L'attente est bornée par `timeoutMs` ; au-delà la navigation
+   * continue et la phase réseau (ou la réactivité de la page) rattrape.
    */
   async ensureEvent(
     eventId: string,
     timeoutMs = 2500,
-  ): Promise<EnrichedEvent | null> {
+  ): Promise<EnsureEventOutcome> {
     const cached = this.getEventById(eventId);
-    if (cached) return cached;
+    if (cached) {
+      return this.#recordEnsureOutcome(eventId, {
+        status: "ready",
+        event: cached,
+      });
+    }
 
     const fetchPromise = onceInFlight(
       this.#ensurePromises,
       eventId,
-      async () => {
+      async (): Promise<EnsureEventOutcome> => {
+        let readFailed = false;
+        let readError: unknown;
         try {
           // Miroir barré : la lecture est capturée avant le réseau et l'écriture
           // locale revérifiée au dernier point par la lib. La source de vérité
@@ -637,29 +677,57 @@ export class EventsStore {
           const record = await mirrorGuarded(
             { view: (id) => this.#collection.view(id), table: db.events },
             eventId,
+            {
+              onReadError: (error) => {
+                readFailed = true;
+                readError = error;
+              },
+            },
           );
-          return record ? this.#enrichEvent(record) : null;
+          if (record) {
+            return { status: "ready", event: this.#enrichEvent(record) };
+          }
         } catch (err) {
           console.warn(
             `[EventsStore] ensureEvent(${eventId}) indisponible:`,
             err,
           );
-          return null;
+          return { status: "unavailable" };
         }
+        if (!readFailed) return { status: "unavailable" };
+        console.warn(
+          `[EventsStore] ensureEvent(${eventId}) indisponible:`,
+          readError,
+        );
+        const status = statusOf(readError);
+        if (status === 403 || status === 404) return { status: "denied" };
+        return { status: "unavailable" };
       },
     );
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([
+      const outcome = await Promise.race([
         fetchPromise,
-        new Promise<null>((resolve) => {
-          timer = setTimeout(() => resolve(null), timeoutMs);
+        new Promise<EnsureEventOutcome>((resolve) => {
+          timer = setTimeout(
+            () => resolve({ status: "unavailable" }),
+            timeoutMs,
+          );
         }),
       ]);
+      return this.#recordEnsureOutcome(eventId, outcome);
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  #recordEnsureOutcome(
+    eventId: string,
+    outcome: EnsureEventOutcome,
+  ): EnsureEventOutcome {
+    this.#ensureOutcomes.set(eventId, outcome);
+    return outcome;
   }
 
   /**
@@ -1654,6 +1722,7 @@ export class EventsStore {
     this.#isInitialized = false;
     this.#syncFailed = null;
     this.#notifiedSubmissions.clear();
+    this.#ensureOutcomes.clear();
     console.log("[EventsStore] Ressources nettoyées");
   }
 
@@ -1669,6 +1738,7 @@ export class EventsStore {
     this.#isInitialized = false;
     this.#syncFailed = null;
     this.#notifiedSubmissions.clear();
+    this.#ensureOutcomes.clear();
   }
 }
 

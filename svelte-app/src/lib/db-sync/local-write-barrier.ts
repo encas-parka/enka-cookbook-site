@@ -46,6 +46,11 @@ export interface GuardedWriteOptions {
 export interface GuardedMirrorOptions<T> extends GuardedWriteOptions {
   /** Refuse un record après lecture, avant toute écriture locale. */
   accept?: (value: T) => boolean;
+  /**
+   * Observe une lecture en échec — permet à l'appelant de classer la cause
+   * (refus serveur vs transport) sans changer le contrat `null` du miroir.
+   */
+  onReadError?: (error: unknown) => void;
 }
 
 /** Options d'une suppression : opération réseau préalable éventuelle. */
@@ -59,7 +64,8 @@ export interface GuardedDeleteOptions extends GuardedWriteOptions {
  * lecture. Rend le record écrit, ou `null` si la lecture a échoué, si `accept`
  * l'a refusé ou si le mandat a changé entre la lecture et l'écriture. Dans ce
  * dernier cas l'abandon est observé, sans écriture ni données rendues à
- * l'identité courante.
+ * l'identité courante. Un échec de lecture est notifié à `onReadError` (s'il
+ * est fourni) pour que l'appelant classe la cause, sans écriture locale.
  */
 export async function mirrorGuarded<T extends { id: string }>(
   target: GuardedMirrorTarget<T>,
@@ -70,8 +76,9 @@ export async function mirrorGuarded<T extends { id: string }>(
   let record: T;
   try {
     record = await target.view(id);
-  } catch {
+  } catch (error) {
     // Lecture indisponible : l'appelant décide, aucune écriture locale.
+    options.onReadError?.(error);
     return null;
   }
   if (options.accept && !options.accept(record)) return null;

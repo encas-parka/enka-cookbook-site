@@ -16,9 +16,9 @@
   import { formatDateRange, toInputDate } from "$lib/utils/date-helpers";
   import { online } from "svelte/reactivity/window";
 
-  // Event data — le guard matérialise l'event (ensureEvent) ; la lecture
-  // reste réactive : currentEvent repeuple la page quand la donnée arrive,
-  // le rendu conditionnel plus bas n'a pas besoin d'init propre.
+  // Event data — le guard matérialise l'event (ensureEvent) et la porte
+  // d'accès de la branche ne monte la page qu'une fois la donnée prête ;
+  // currentEvent reste réactif (changement d'event sans remontage).
   let eventId = $derived(route.params.id);
   const currentEvent = $derived(
     eventId ? eventsStore.getEventById(eventId) : null,
@@ -109,10 +109,6 @@
         {eventEndDay}
         disabled={!canEdit}
       />
-    {:else}
-      <div class="flex items-center justify-center py-20">
-        <span class="loading loading-lg loading-spinner text-primary"></span>
-      </div>
     {/if}
   </PageContent>
 </div>

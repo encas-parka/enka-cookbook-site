@@ -27,6 +27,10 @@
  *  - visiteur sur route auth-requise : toast + `throw navigate("/", { replace: true })`,
  *    et le cache n'est pas touché (aucun fetch avant résolution du guard) ;
  *  - authentifié : le guard passe et initialise le cache normalement ;
+ *  - event refusé par le serveur (403/404) : toast + redirection `/dashboard` —
+ *    la navigation est annulée, la page ne monte jamais sur un chargement ;
+ *  - échec transport : la navigation continue (pas de redirection), l'attente
+ *    est portée par la porte d'accès de la branche ;
  *  - l'arbre des routes porte le guard attendu sur chaque route auth-requise —
  *    et aucune route n'utilise le pattern « hooks attaché à la fonction »
  *    (silencieusement mort).
@@ -230,6 +234,57 @@ describe("Guards — visiteur redirigé vers la connexion, cache intact", () => 
     expect(await db.events.get("cold000000000001")).toBeTruthy();
     await waitForTick(1);
     expect(eventsStore.getEventById("cold000000000001")).not.toBeNull();
+  });
+
+  it("eventGuard, authentifié : événement refusé (404) → toast + redirection /dashboard", async () => {
+    authMock.set(authMock.USER_A);
+    await globalState.initializeAuth();
+    const toastSpy = vi.spyOn(toastService, "error");
+
+    await expect(
+      eventGuard.beforeLoad!(
+        hooksContext("/event/denied0000000001/todos", {
+          id: "denied0000000001",
+        }),
+      ),
+    ).rejects.toBe(NAV_SENTINEL);
+
+    expect(navigateMock).toHaveBeenCalledWith("/dashboard", { replace: true });
+    expect(toastSpy).toHaveBeenCalledWith(
+      "Événement introuvable ou accès refusé",
+    );
+    expect(await db.events.get("denied0000000001")).toBeUndefined();
+  });
+
+  it("eventGuard, authentifié : échec transport → navigation continue sans toast", async () => {
+    authMock.set(authMock.USER_A);
+    await globalState.initializeAuth();
+    const toastSpy = vi.spyOn(toastService, "error");
+    const fake = currentFakePb();
+    const originalCollection = fake.collection;
+    fake.collection = function (name: string) {
+      const collection = originalCollection.call(fake, name);
+      if (name === "events") {
+        collection.getOne = () =>
+          Promise.reject(new TypeError("réseau indisponible"));
+      }
+      return collection;
+    } as typeof fake.collection;
+
+    try {
+      await expect(
+        eventGuard.beforeLoad!(
+          hooksContext("/event/netfail00000001/todos", {
+            id: "netfail00000001",
+          }),
+        ),
+      ).resolves.toBeUndefined();
+    } finally {
+      fake.collection = originalCollection;
+    }
+
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(toastSpy).not.toHaveBeenCalled();
   });
 });
 

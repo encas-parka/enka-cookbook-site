@@ -109,6 +109,28 @@ describe("aide barrée — miroir d'une lecture", () => {
     expect(put).not.toHaveBeenCalled();
     expect(rows.size).toBe(0);
   });
+
+  it("une lecture en échec notifie onReadError, sans écrire", async () => {
+    const { rows, put, table } = fakeTable();
+    const error = Object.assign(new Error("not found"), { status: 404 });
+    const seen: unknown[] = [];
+
+    const result = await mirrorGuarded(
+      {
+        view: async () => {
+          throw error;
+        },
+        table,
+      },
+      "r1",
+      { onReadError: (err) => seen.push(err) },
+    );
+
+    expect(result).toBeNull();
+    expect(seen).toEqual([error]);
+    expect(put).not.toHaveBeenCalled();
+    expect(rows.size).toBe(0);
+  });
 });
 
 describe("aide barrée — suppression locale", () => {

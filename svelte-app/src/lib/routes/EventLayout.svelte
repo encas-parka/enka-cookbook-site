@@ -4,6 +4,7 @@
   import EventInvitationBanner from "$lib/components/EventInvitationBanner.svelte";
   import EventShareModal from "$lib/components/EventShareModal.svelte";
   import EventTabs from "$lib/components/eventEdit/EventTabs.svelte";
+  import EventAccessGate from "$lib/components/eventEdit/EventAccessGate.svelte";
   import { eventShareStore } from "$lib/stores/EventShareStore.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -15,7 +16,9 @@
    *
    * Il enregistre aussi le slot transverse « Inviter » (bouton de barre +
    * modale), une fois pour toute la branche : les pages d'événement n'ont rien
-   * à monter.
+   * à monter. Les pages ne sont rendues qu'une fois l'événement matérialisé
+   * (`EventAccessGate`) : l'attente et son échec temporaire ont un seul porte,
+   * pas un spinner ou un squelette par page.
    */
 
   let { children }: { children: Snippet } = $props();
@@ -54,13 +57,21 @@
 </script>
 
 {#if eventId}
-  <!-- Barre d'onglets : pleine largeur, au-dessus des sidebars de page.
-       Masquée sous md — le dropdown central de la navbar fait sélecteur. -->
-  <div class="px-4 py-2 max-md:hidden print:hidden">
-    <EventTabs {eventId} />
-  </div>
+  {#if currentEvent}
+    <!-- Barre d'onglets : pleine largeur, au-dessus des sidebars de page.
+         Masquée sous md — le dropdown central de la navbar fait sélecteur. -->
+    <div class="px-4 py-2 max-md:hidden print:hidden">
+      <EventTabs {eventId} />
+    </div>
+  {/if}
 {/if}
 
 <EventInvitationBanner />
 <EventShareModal />
-{@render children()}
+{#if eventId}
+  <EventAccessGate {eventId}>
+    {@render children()}
+  </EventAccessGate>
+{:else}
+  {@render children()}
+{/if}

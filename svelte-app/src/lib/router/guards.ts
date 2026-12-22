@@ -20,6 +20,7 @@ import type { Hooks } from "sv-router";
 import { navigate } from "$lib/router";
 import { globalState } from "$lib/stores/GlobalState.svelte";
 import { eventsStore } from "$lib/stores/EventsStore.svelte";
+import { EVENT_DENIED_TARGET, notifyEventDenied } from "./event-access";
 
 /**
  * Résout l'exigence d'authentification : si visiteur, ouvre la modale de
@@ -112,9 +113,13 @@ export const eventDocumentEditGuard: Hooks = {
  * Initialise ensuite le cache IndexedDB (~10ms), puis **matérialise l'event
  * ciblé** (`ensureEvent`) : le cache Dexie peut être vide (login après purge,
  * deep link), et une page qui monte sur `null` ne se rattrape pas toute seule
- * — `getEventById` confond « pas encore chargé » et « absent ». Cette attente
- * est bornée : au-delà, la navigation continue et la réactivité de la page
- * prend le relais.
+ * — `getEventById` confond « pas encore chargé » et « absent ».
+ *
+ * L'issue est discriminée : un `denied` (403/404, le serveur a tranché) redirige
+ * vers l'accueil avec un toast ; un `unavailable` (transport, 5xx, timeout,
+ * mandat d'identité changé) laisse la navigation continuer — la porte d'accès
+ * de la branche affiche l'attente puis un « Réessayer », et la sync de session
+ * peut encore rattraper.
  *
  * La synchronisation complète (syncInitial + setupRealtime) reste gérée en
  * arrière-plan par App.svelte / GlobalState.
@@ -131,7 +136,13 @@ export const eventGuard: Hooks = {
     }
 
     const eventId = params?.id;
-    if (eventId) await eventsStore.ensureEvent(eventId);
+    if (eventId) {
+      const outcome = await eventsStore.ensureEvent(eventId);
+      if (outcome.status === "denied") {
+        notifyEventDenied(eventId, "EventGuard");
+        throw navigate(EVENT_DENIED_TARGET, { replace: true });
+      }
+    }
 
     console.log("[EventGuard] ✅ Event prêt");
   },

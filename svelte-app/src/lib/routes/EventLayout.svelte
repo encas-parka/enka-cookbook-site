@@ -17,8 +17,8 @@
    * Il enregistre aussi le slot transverse « Inviter » (bouton de barre +
    * modale), une fois pour toute la branche : les pages d'événement n'ont rien
    * à monter. Les pages ne sont rendues qu'une fois l'événement matérialisé
-   * (`EventAccessGate`) : l'attente et son échec temporaire ont un seul porte,
-   * pas un spinner ou un squelette par page.
+   * (`EventAccessGate`) : l'attente et son échec temporaire n'ont qu'une seule
+   * porte, pas un spinner ou un squelette par page.
    */
 
   let { children }: { children: Snippet } = $props();

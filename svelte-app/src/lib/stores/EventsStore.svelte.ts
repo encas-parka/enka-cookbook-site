@@ -668,8 +668,7 @@ export class EventsStore {
       this.#ensurePromises,
       eventId,
       async (): Promise<EnsureEventOutcome> => {
-        let readFailed = false;
-        let readError: unknown;
+        const read = { failed: false, error: undefined as unknown };
         try {
           // Miroir barré : la lecture est capturée avant le réseau et l'écriture
           // locale revérifiée au dernier point par la lib. La source de vérité
@@ -679,44 +678,56 @@ export class EventsStore {
             eventId,
             {
               onReadError: (error) => {
-                readFailed = true;
-                readError = error;
+                read.failed = true;
+                read.error = error;
               },
             },
           );
           if (record) {
-            return { status: "ready", event: this.#enrichEvent(record) };
+            return this.#recordEnsureOutcome(eventId, {
+              status: "ready",
+              event: this.#enrichEvent(record),
+            });
           }
         } catch (err) {
           console.warn(
             `[EventsStore] ensureEvent(${eventId}) indisponible:`,
             err,
           );
-          return { status: "unavailable" };
+          return this.#recordEnsureOutcome(eventId, { status: "unavailable" });
         }
-        if (!readFailed) return { status: "unavailable" };
+        if (!read.failed) {
+          return this.#recordEnsureOutcome(eventId, { status: "unavailable" });
+        }
         console.warn(
           `[EventsStore] ensureEvent(${eventId}) indisponible:`,
-          readError,
+          read.error,
         );
-        const status = statusOf(readError);
-        if (status === 403 || status === 404) return { status: "denied" };
-        return { status: "unavailable" };
+        const status = statusOf(read.error);
+        return this.#recordEnsureOutcome(
+          eventId,
+          status === 403 || status === 404
+            ? { status: "denied" }
+            : { status: "unavailable" },
+        );
       },
     );
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const outcome = await Promise.race([
+      return await Promise.race([
         fetchPromise,
         new Promise<EnsureEventOutcome>((resolve) => {
-          timer = setTimeout(
-            () => resolve({ status: "unavailable" }),
-            timeoutMs,
-          );
+          timer = setTimeout(() => {
+            // L'attente est bornée pour la navigation, pas l'issue : si la
+            // lecture aboutit plus tard (404 compris), la promesse en vol la
+            // publie pour la porte d'accès.
+            resolve(
+              this.#recordEnsureOutcome(eventId, { status: "unavailable" }),
+            );
+          }, timeoutMs);
         }),
       ]);
-      return this.#recordEnsureOutcome(eventId, outcome);
     } finally {
       if (timer) clearTimeout(timer);
     }

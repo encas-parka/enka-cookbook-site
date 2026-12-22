@@ -208,4 +208,30 @@ describe("EventsStore — ensureEvent", () => {
       "unavailable",
     );
   });
+
+  it("lecture qui aboutit après le timeout : l'issue réelle est publiée", async () => {
+    const fake = currentFakePb();
+    fake.seed("events", [
+      makeEvent({ id: "late000000000001", createdBy: "testuser12345678" }),
+    ]);
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation(((name: string) => {
+      const collection = original(name);
+      const getOne = collection.getOne.bind(collection);
+      collection.getOne = (async (id: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return getOne(id);
+      }) as typeof collection.getOne;
+      return collection;
+    }) as typeof fake.collection);
+
+    const outcome = await eventsStore.ensureEvent("late000000000001", 10);
+    expect(outcome).toEqual({ status: "unavailable" });
+
+    await waitForCondition(
+      () =>
+        eventsStore.getEnsureOutcome("late000000000001")?.status === "ready",
+      "issue réelle publiée après le timeout",
+    );
+  });
 });

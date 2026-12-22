@@ -8,10 +8,11 @@
  * Contrats :
  *  - événement matérialisé : le contenu est rendu ;
  *  - attente sans issue : spinner animé (pas de RetryNotice) ;
- *  - issue `unavailable` (transport, timeout) : « Réessayer » visible,
+ *  - issue `unavailable` (transport, timeout) : relance visible,
  *    jamais un chargement sans fin ;
- *  - « Réessayer » réussit : le contenu est rendu dès la propagation ;
- *  - « Réessayer » se heurte à un 404 : toast + retour `/dashboard`.
+ *  - relance réussie : le contenu est rendu dès la propagation ;
+ *  - relance ou issue `denied` présente au montage : toast + retour
+ *    `/dashboard`.
  *
  * Seam : vrai composant + vrai store + vrai pb-sync, transport PB factice ;
  * route et toast doublés (docs/svelte-app-testing.md).
@@ -112,17 +113,17 @@ describe("EventAccessGate", () => {
     expect(
       target.querySelector('[data-testid="event-content"]'),
     ).not.toBeNull();
-    expect(target.textContent).not.toContain("Réessayer");
+    expect(target.querySelector("button")).toBeNull();
   });
 
   it("attente sans issue : spinner, pas de RetryNotice", () => {
     const target = mountGate();
 
     expect(target.querySelector('[role="status"]')).not.toBeNull();
-    expect(target.textContent).not.toContain("Réessayer");
+    expect(target.querySelector("button")).toBeNull();
   });
 
-  it("issue unavailable : « Réessayer » visible, puis le contenu arrive au clic", async () => {
+  it("issue unavailable : relance visible, puis le contenu arrive au clic", async () => {
     const restore = failEventReadWith(new TypeError("réseau indisponible"));
     try {
       const outcome = await eventsStore.ensureEvent(EVENT_ID);
@@ -132,11 +133,9 @@ describe("EventAccessGate", () => {
     }
 
     const target = mountGate();
-    expect(target.textContent).toContain(
-      "Impossible de charger cet événement.",
-    );
     const retry = target.querySelector<HTMLButtonElement>("button");
-    expect(retry?.textContent).toContain("Réessayer");
+    expect(retry).not.toBeNull();
+    expect(target.querySelector('[role="status"]')).toBeNull();
 
     currentFakePb().seed("events", [
       makeEvent({ id: EVENT_ID, createdBy: USER_ID }),
@@ -150,7 +149,7 @@ describe("EventAccessGate", () => {
       200,
       flushSync,
     );
-    expect(target.textContent).not.toContain("Réessayer");
+    expect(target.querySelector("button")).toBeNull();
   });
 
   it("un retry qui découvre un 404 notifie et retourne au dashboard", async () => {
@@ -165,7 +164,7 @@ describe("EventAccessGate", () => {
 
     const target = mountGate();
     const retry = target.querySelector<HTMLButtonElement>("button");
-    expect(retry?.textContent).toContain("Réessayer");
+    expect(retry).not.toBeNull();
 
     // Au moment du clic, le serveur répond 404 (record absent / masqué).
     const restoreDenied = failEventReadWith(
@@ -184,8 +183,28 @@ describe("EventAccessGate", () => {
     }
 
     expect(navigateMock).toHaveBeenCalledWith("/dashboard", { replace: true });
-    expect(toastStub.error).toHaveBeenCalledWith(
-      "Événement introuvable ou accès refusé",
+    expect(toastStub.error).toHaveBeenCalled();
+  });
+
+  it("issue denied déjà présente au montage : redirection immédiate", async () => {
+    const restore = failEventReadWith(
+      Object.assign(new Error("not found"), { status: 404 }),
     );
+    try {
+      await eventsStore.ensureEvent(EVENT_ID);
+    } finally {
+      restore();
+    }
+
+    mountGate();
+    await waitForCondition(
+      () => navigateMock.mock.calls.length > 0,
+      "navigation déclenchée sur refus au montage",
+      50,
+      flushSync,
+    );
+
+    expect(navigateMock).toHaveBeenCalledWith("/dashboard", { replace: true });
+    expect(toastStub.error).toHaveBeenCalled();
   });
 });

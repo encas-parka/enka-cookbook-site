@@ -17,23 +17,34 @@
    */
   let { eventId, children }: { eventId: string; children: Snippet } = $props();
 
+  let retrying = $state(false);
+  let deniedHandled = false;
+
   const currentEvent = $derived(eventsStore.getEventById(eventId));
   const ensureOutcome = $derived(eventsStore.getEnsureOutcome(eventId));
   const unavailable = $derived(
     !currentEvent && ensureOutcome?.status === "unavailable",
   );
 
-  let retrying = $state(false);
+  // Un refus peut devenir connu après le montage (lecture tardive, retry) : la
+  // porte redirige elle-même, sans dépendre d'un rendu de page.
+  $effect(() => {
+    if (!currentEvent && ensureOutcome?.status === "denied") redirectDenied();
+  });
+
+  function redirectDenied() {
+    if (deniedHandled) return;
+    deniedHandled = true;
+    notifyEventDenied(eventId, "EventAccessGate");
+    navigate(EVENT_DENIED_TARGET, { replace: true });
+  }
 
   async function retryEvent() {
     if (retrying) return;
     retrying = true;
     try {
       const outcome = await eventsStore.ensureEvent(eventId);
-      if (outcome.status === "denied") {
-        notifyEventDenied(eventId, "EventAccessGate");
-        navigate(EVENT_DENIED_TARGET, { replace: true });
-      }
+      if (outcome.status === "denied") redirectDenied();
     } finally {
       retrying = false;
     }

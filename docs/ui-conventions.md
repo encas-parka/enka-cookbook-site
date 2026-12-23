@@ -1244,11 +1244,12 @@ données ils portent `type: "other"`. Ils ne sont jamais proposés en création
 d'inventaire d'équipe (`QuickAddCatalogModal`, `MaterielForm`).
 
 **Sélecteur de matériel de recette (`RecipeMaterielSelect`).** Multi-chips
-branché sur la recherche en contexte besoin (alias, familles, génériques),
-avec saisie libre « Ajouter “X” » inline : rattachement exact par nom normalisé
-ou alias (`{ ref, name }`), sinon `ref: ""`. L'affichage résout le nom courant
-de la source ; il n'existe plus de liste locale persistée. Format et arbitrage :
-[`pocketbase-flux-metier.md`](pocketbase-flux-metier.md) et ADR 0025.
+branché sur la recherche en contexte besoin (alias, familles, génériques) ;
+la saisie libre « Ajouter “X” » n'est proposée que hors correspondance exacte
+(nom normalisé ou alias), qui se choisit dans les suggestions (Entrée l'ajoute) :
+une saisie hors catalogue ajoute `{ ref: "", name }`. L'affichage résout le nom
+courant de la source ; il n'existe plus de liste locale persistée. Format et
+arbitrage : [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md) et ADR 0025.
 
 **Voie d'ajout unique et rattachement.** La page Matériel n'offre qu'une voie
 d'ajout — la rangée « Ajouter du matériel », doublée sur mobile par l'action

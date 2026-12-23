@@ -8,7 +8,8 @@
  * Seam : vrai composant monté en happy-dom, `selected` liée par un proxy
  * `$state` (bindableProps), sans store ni transport. Contrat épinglé : la
  * saisie ajoute à la sélection liée en rattachant exactement (nom normalisé ou
- * alias) une entrée catalogue ou un besoin générique, sinon `ref: ""` ; le rendu
+ * alias) une entrée catalogue ou un besoin générique, sinon `ref: ""` ;
+ * l'action libre n'apparaît que hors correspondance exacte ; le rendu
  * affiche le nom courant de la source pour un `ref` résolu.
  */
 
@@ -60,21 +61,25 @@ describe("RecipeMaterielSelect — ajout depuis la sélection liée", () => {
     expect(holder.selected).toEqual([{ ref: "", name: "Machine à raclette" }]);
   });
 
-  it("rattache exactement un alias catalogue à sa référence", () => {
+  it("un alias catalogue exact se choisit en suggestion, sans action libre", () => {
     const { target, holder, input } = mountSelect();
 
     setInputValue(input, "Marmitte");
-    addFreeButton(target)?.click();
+    expect(addFreeButton(target)).toBeNull();
+    getByText(target, "button", "Gamelle").click();
     flushSync();
 
     expect(holder.selected).toEqual([{ ref: "gamelle", name: "Gamelle" }]);
   });
 
-  it("rattache exactement un besoin générique", () => {
+  it("Entrée ajoute la correspondance exacte sans action libre", () => {
     const { target, holder, input } = mountSelect();
 
     setInputValue(input, "Four");
-    addFreeButton(target)?.click();
+    expect(addFreeButton(target)).toBeNull();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
     flushSync();
 
     expect(holder.selected).toEqual([{ ref: "four", name: "Four" }]);

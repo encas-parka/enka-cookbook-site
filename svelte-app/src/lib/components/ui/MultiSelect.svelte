@@ -291,11 +291,13 @@
   {#if selected.length > 0}
     <div class="mt-2 flex flex-wrap gap-2">
       {#each selected as selectedItem}
-        <div class="badge badge-lg badge-primary gap-2">
+        <div
+          class="badge badge-lg badge-primary badge-soft border-primary/30 gap-2"
+        >
           <span>{selectedItem}</span>
           <button
             type="button"
-            class=" btn btn-error btn-soft btn-sm h-4 min-h-0 w-4 p-0"
+            class=" btn btn-error btn-outline btn-sm -me-1 size-4 min-h-0 p-0"
             onclick={() => removeOption(selectedItem)}
             {disabled}
             aria-label="Supprimer {selectedItem}"

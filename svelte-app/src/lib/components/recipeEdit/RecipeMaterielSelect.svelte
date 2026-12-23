@@ -2,9 +2,10 @@
   /**
    * Sélecteur « Matériel nécessaire » d'une recette — multi-chips branché sur
    * le moteur catalogue en contexte besoin (alias, familles, besoins
-   * génériques). La saisie libre « Ajouter “X” » rattache automatiquement la
-   * valeur à une entrée catalogue/générique quand le nom (normalisé) ou un
-   * alias correspond exactement, sinon elle reste hors catalogue (`ref: ""`).
+   * génériques). La saisie libre « Ajouter “X” » n'est proposée que hors
+   * correspondance exacte (nom normalisé ou alias) : quand une entrée
+   * catalogue/générique existe, elle se choisit dans les suggestions. Une
+   * saisie libre ajoute alors un item hors catalogue (`ref: ""`).
    */
   import { Plus, Search, X } from "@lucide/svelte";
   import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
@@ -57,11 +58,22 @@
     });
   });
 
+  const resolvedInput = $derived(recipeMaterielFromInput(trimmedQuery));
+
+  // Correspondance exacte (nom normalisé ou alias) pas encore sélectionnée :
+  // c'est elle qui répond à Entrée, la ligne libre étant masquée.
+  const exactMatch = $derived(
+    trimmedQuery.length >= MIN_FREE_CHARS &&
+      resolvedInput?.ref &&
+      !selectedKeys.has(recipeMaterielIdentityKey(resolvedInput))
+      ? resolvedInput
+      : null,
+  );
+
   const canAddFree = $derived.by(() => {
     if (trimmedQuery.length < MIN_FREE_CHARS) return false;
-    const candidate = recipeMaterielFromInput(trimmedQuery);
-    if (!candidate) return false;
-    return !selectedKeys.has(recipeMaterielIdentityKey(candidate));
+    if (!resolvedInput || resolvedInput.ref) return false;
+    return !selectedKeys.has(recipeMaterielIdentityKey(resolvedInput));
   });
 
   function addItem(item: RecipeMaterielRef) {
@@ -79,10 +91,8 @@
   }
 
   function addFreeQuery() {
-    if (!canAddFree) return;
-    const item = recipeMaterielFromInput(trimmedQuery);
-    if (!item) return;
-    addItem(item);
+    if (!canAddFree || !resolvedInput) return;
+    addItem(resolvedInput);
     inputRef?.focus();
   }
 
@@ -128,6 +138,9 @@
           addEntry(suggestions[highlightedIndex].item);
         } else if (canAddFree) {
           addFreeQuery();
+        } else if (exactMatch) {
+          addItem(exactMatch);
+          inputRef?.focus();
         }
         break;
       case "Escape":
@@ -233,11 +246,13 @@
   {#if selectedItems.length > 0}
     <div class="mt-2 flex flex-wrap gap-2">
       {#each selectedItems as item, index (item.key)}
-        <div class="badge badge-lg badge-primary gap-2">
+        <div
+          class="badge badge-lg badge-primary badge-soft border-primary/30 gap-2"
+        >
           <span>{item.name}</span>
           <button
             type="button"
-            class="btn btn-error btn-soft btn-sm h-4 min-h-0 w-4 p-0"
+            class="btn btn-error btn-outline btn-circle -me-1 size-4 p-0"
             onclick={() => removeItem(index)}
             {disabled}
             aria-label={`Retirer ${item.name}`}

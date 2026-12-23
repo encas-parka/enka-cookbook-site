@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
+  mergeRecipeMaterielSelection,
   parseRecipeMateriel,
+  recipeMaterielCoversTarget,
   recipeMaterielDisplayItems,
   recipeMaterielDisplayName,
   recipeMaterielFromInput,
@@ -118,5 +120,100 @@ describe("recipeMaterielFromInput — rattachement exact", () => {
 
   it("retourne null pour une saisie vide", () => {
     expect(recipeMaterielFromInput("   ")).toBeNull();
+  });
+});
+
+describe("recipeMaterielCoversTarget — couverture par le graphe", () => {
+  it("un slug égal couvre la cible", () => {
+    expect(
+      recipeMaterielCoversTarget([{ ref: "four", name: "Four" }], "four"),
+    ).toBe(true);
+  });
+
+  it("main et variante se couvrent dans les deux sens", () => {
+    expect(
+      recipeMaterielCoversTarget(
+        [{ ref: "batteur", name: "Batteur" }],
+        "fouet",
+      ),
+    ).toBe(true);
+    expect(
+      recipeMaterielCoversTarget([{ ref: "fouet", name: "Fouet" }], "batteur"),
+    ).toBe(true);
+  });
+
+  it("générique et famille couverte se couvrent dans les deux sens", () => {
+    expect(
+      recipeMaterielCoversTarget(
+        [{ ref: "four", name: "Four" }],
+        "four-domestique",
+      ),
+    ).toBe(true);
+    expect(
+      recipeMaterielCoversTarget(
+        [{ ref: "four-domestique", name: "Four Domestique" }],
+        "four",
+      ),
+    ).toBe(true);
+  });
+
+  it("résout une saisie libre par nom exact ou alias avant couverture", () => {
+    expect(
+      recipeMaterielCoversTarget([{ ref: "", name: "Moule à cake" }], "moule"),
+    ).toBe(true);
+    expect(
+      recipeMaterielCoversTarget([{ ref: "", name: "réfrigérateur" }], "frigo"),
+    ).toBe(true);
+    expect(
+      recipeMaterielCoversTarget(
+        [{ ref: "", name: "Machine à raclette" }],
+        "frigo",
+      ),
+    ).toBe(false);
+  });
+
+  it("deux mains sœurs non compatibles ne se couvrent pas", () => {
+    expect(
+      recipeMaterielCoversTarget(
+        [{ ref: "gastro-1-6", name: "Gastro 1/6" }],
+        "gastro-1-1",
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("mergeRecipeMaterielSelection — fusion sans doublon", () => {
+  it("ajoute les nouveaux items sans écraser l'existant", () => {
+    expect(
+      mergeRecipeMaterielSelection(
+        [{ ref: "gamelle", name: "Marmite" }],
+        [{ ref: "four", name: "Four" }],
+      ),
+    ).toEqual([
+      { ref: "gamelle", name: "Marmite" },
+      { ref: "four", name: "Four" },
+    ]);
+  });
+
+  it("dédoublonne par identité ref ou nom normalisé", () => {
+    const current = [
+      { ref: "four", name: "Four" },
+      { ref: "", name: "Machine à raclette" },
+    ];
+    expect(
+      mergeRecipeMaterielSelection(current, [
+        { ref: "four", name: "Four" },
+        { ref: "", name: "Machine à raclette" },
+      ]),
+    ).toEqual(current);
+  });
+
+  it("normalise les valeurs et ignore les ajouts vides", () => {
+    expect(
+      mergeRecipeMaterielSelection(null, [
+        { ref: " four ", name: " Four " },
+        { ref: "", name: "  " },
+      ]),
+    ).toEqual([{ ref: "four", name: "Four" }]);
   });
 });

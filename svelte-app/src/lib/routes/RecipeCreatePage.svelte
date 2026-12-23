@@ -21,6 +21,10 @@
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import RecipeHeaderForm from "$lib/components/recipeEdit/RecipeHeaderForm.svelte";
   import RecipePrepaForm from "$lib/components/recipeEdit/RecipePrepaForm.svelte";
+  import RecipeMaterielHintsModal from "$lib/components/recipeEdit/RecipeMaterielHintsModal.svelte";
+  import { detectMissingMaterielHints } from "$lib/recipes/recipe-materiel-hints";
+  import { mergeRecipeMaterielSelection } from "$lib/utils/recipe-materiel";
+  import type { RecipeMaterielRef } from "$lib/types/recipe-materiel.types";
   import RecipeSharingForm from "$lib/components/recipeEdit/RecipeSharingForm.svelte";
   import EventRecipeShareBanner from "$lib/components/eventEdit/EventRecipeShareBanner.svelte";
   import ForkReasonModal from "$lib/components/eventEdit/ForkReasonModal.svelte";
@@ -39,6 +43,7 @@
     createRecipeSnapshot,
     validateRecipe,
   } from "./RecipeEditPage";
+  import { onDestroy } from "svelte";
   import { fade } from "svelte/transition";
 
   // ============================================================================
@@ -89,6 +94,20 @@
   // État de validation
   let validationErrors = $state<{ value: ValidationError }>({
     value: {},
+  });
+
+  // Suggestions de matériel détectées dans la préparation, en attente de
+  // décision : la modale résout la promesse (tableau = valider, null =
+  // abandonner l'enregistrement).
+  let pendingMaterielHints = $state<RecipeMaterielRef[] | null>(null);
+  let materielHintsResolver:
+    ((selection: RecipeMaterielRef[] | null) => void) | null = null;
+  let saveInFlight = false;
+  let unmounted = false;
+
+  onDestroy(() => {
+    unmounted = true;
+    resolveMaterielHints(null);
   });
 
   // Calcul de isDirty par comparaison avec le snapshot initial
@@ -238,16 +257,81 @@
   // SAVE
   // ============================================================================
 
+  function promptMaterielHints(
+    suggestions: RecipeMaterielRef[],
+  ): Promise<RecipeMaterielRef[] | null> {
+    return new Promise((resolve) => {
+      pendingMaterielHints = suggestions;
+      materielHintsResolver = resolve;
+    });
+  }
+
+  function resolveMaterielHints(selection: RecipeMaterielRef[] | null): void {
+    const resolve = materielHintsResolver;
+    materielHintsResolver = null;
+    pendingMaterielHints = null;
+    resolve?.(selection);
+  }
+
+  async function resolveMaterielHintsBeforeSave(): Promise<boolean> {
+    if (!recipe) return false;
+    const suggestions = detectMissingMaterielHints({
+      preparation: recipe.preparation,
+      preparation24h: recipe.preparation24h,
+      materiel: recipe.materiel,
+      categories: recipe.categories,
+      cuisson: recipe.cuisson,
+    });
+    if (suggestions.length === 0) return true;
+
+    const selection = await promptMaterielHints(suggestions);
+    if (selection === null) return false;
+    if (selection.length > 0 && recipe) {
+      recipe.materiel = mergeRecipeMaterielSelection(
+        recipe.materiel,
+        selection,
+      );
+    }
+    return true;
+  }
+
   async function save(): Promise<void> {
+    if (saveInFlight) return;
     if (!allowWrite()) return;
     if (!recipe || isSaving || !globalState.userId) return;
     // Le flux de duplication attend la raison avant toute écriture.
     if (!duplicationReady) return;
 
-    const isValid = validateRecipe(recipe, validationErrors);
-    if (!isValid) {
-      return;
+    saveInFlight = true;
+    try {
+      const isValid = validateRecipe(recipe, validationErrors);
+      if (!isValid) {
+        return;
+      }
+
+      const continueSave = await resolveMaterielHintsBeforeSave();
+      if (!continueSave) return;
+      // L'attente de la modale a pu démonter la page ou fermer la session.
+      if (
+        unmounted ||
+        isSaving ||
+        !allowWrite() ||
+        !recipe ||
+        !duplicationReady
+      ) {
+        return;
+      }
+
+      await performSave();
+    } finally {
+      saveInFlight = false;
     }
+  }
+
+  async function performSave(): Promise<void> {
+    const currentRecipe = recipe;
+    const userId = globalState.userId;
+    if (!currentRecipe || !userId) return;
 
     isSaving = true;
     const toastId = toastService.loading("Sauvegarde en cours...");
@@ -260,14 +344,14 @@
       // active ; le lien complète ensuite le menu (idempotent).
       const payload =
         shouldLinkToEvent && targetEvent
-          ? { ...recipe, eventIds: [targetEvent.id] }
-          : recipe;
+          ? { ...currentRecipe, eventIds: [targetEvent.id] }
+          : currentRecipe;
 
       // La clé d'intention devient l'id client ; une resoumission après une
       // réponse perdue relit la recette existante au lieu de la dupliquer.
       const created = await recipesStore.createRecipe(
         payload as any,
-        globalState.userId,
+        userId,
         createIntent,
       );
       createIntent.clear();
@@ -469,3 +553,11 @@
   shouldProtect={() => isDirty && !saveSuccessful}
   message="Vous avez des modifications non sauvegardées. Voulez-vous vraiment quitter ?"
 />
+
+<!-- Suggestions de matériel détecté : la modale résout le save en attente -->
+{#if pendingMaterielHints}
+  <RecipeMaterielHintsModal
+    suggestions={pendingMaterielHints}
+    onResolve={resolveMaterielHints}
+  />
+{/if}

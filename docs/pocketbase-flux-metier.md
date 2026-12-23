@@ -228,8 +228,25 @@ catalogue (`MATERIEL_CATALOG`), un slug de besoin générique
   aucune inférence floue.
 - **Sélecteur** : `RecipeMaterielSelect` (multi-chips) sur
   `searchMaterielCatalog(..., { context: "need", genericNeeds })` ; l'action
-  libre « Ajouter “X” » ajoute directement `{ ref, name }`, sans liste locale
+  libre « Ajouter “X” » n'apparaît que hors correspondance exacte (nom
+  normalisé ou alias) et ajoute alors `{ ref: "", name }` — une correspondance
+  exacte se choisit dans les suggestions (Entrée l'ajoute), sans liste locale
   persistée (`custom-materiel` et `CreateMaterielModal` retirés).
+- **Aide à la saisie au save (heuristique non bloquante)** :
+  `svelte-app/src/lib/recipes/recipe-materiel-hints.ts` scanne
+  `preparation`/`preparation24h` (foldées phrase par phrase) et les
+  `categories` quand `cuisson === true` avec le dictionnaire TS curaté
+  `svelte-app/src/lib/constants/materiel-text-hints.ts` (séparé des `aliases`
+  du catalogue, cibles = mains ou besoins génériques). Les groupes dont au
+  moins une cible est déjà couverte par `materiel`
+  (`recipeMaterielCoversTarget` : main ↔ variante, générique ↔ famille, saisie
+  libre résolue par nom/alias exact) sont omis. Au save (édition et création),
+  la modale `RecipeMaterielHintsModal` propose les cibles restantes, cases
+  **décochées** par défaut ; « Valider » sans case sauvegarde sans ajout,
+  « Retour au formulaire »/croix/Échap abandonne l'enregistrement. Limites
+  assumées : pas de négations, libellés de catégorie créés hors dictionnaire
+  non couverts, aucune mémoire des ignorés (la modale revient à chaque édition
+  tant que le texte déclenche).
 - **Pas de compatibilité legacy `string[]`** : la conversion est portée par
   l'étape de migration `2g` (`scripts_dev/normalize-recipe-materiel.ts`, table
   de mapping déclarative), rejouée avant la mise en service (déploiement) ;

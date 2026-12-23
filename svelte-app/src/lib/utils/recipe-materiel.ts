@@ -7,7 +7,9 @@
  *
  * À l'affichage, un `ref` qui résout affiche le NOM COURANT de la source (un
  * renommage du catalogue se propage), sinon l'instantané `name`. Toutes les
- * surfaces de lecture passent par ce module.
+ * surfaces de lecture passent par ce module, ainsi que la couverture d'un
+ * besoin (`recipeMaterielCoversTarget`) et la fusion d'une sélection
+ * (`mergeRecipeMaterielSelection`).
  *
  * Le rattachement d'une saisie libre est EXACT (nom normalisé ou alias, aucun
  * flou) et vit dans `materiel-catalog-graph.resolveMaterielByNameExact`.
@@ -15,6 +17,10 @@
 import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
 import { MATERIEL_GENERIC_NEEDS } from "$lib/constants/materiel-generic-needs";
 import {
+  buildCatalogIndex,
+  buildGenericNeedIndex,
+  catalogSlugsCompatible,
+  genericNeedCoversCatalogSlug,
   normalizeMaterielName,
   resolveMaterielByNameExact,
 } from "$lib/utils/materiel-catalog-graph";
@@ -27,6 +33,12 @@ const CATALOG_BY_SLUG = new Map(
 );
 const GENERIC_BY_SLUG = new Map(
   MATERIEL_GENERIC_NEEDS.map((item) => [item.slug, item]),
+);
+
+const CATALOG_INDEX = buildCatalogIndex(MATERIEL_CATALOG);
+const GENERIC_INDEX = buildGenericNeedIndex(
+  MATERIEL_GENERIC_NEEDS,
+  CATALOG_INDEX,
 );
 
 /**
@@ -120,4 +132,68 @@ export function recipeMaterielFromEntry(entry: {
   name: string;
 }): RecipeMaterielRef {
   return { ref: entry.slug, name: entry.name };
+}
+
+/**
+ * Slug catalogue/générique d'un item sélectionné : `ref` s'il est posé, sinon
+ * résolution EXACTE de la saisie libre par nom normalisé ou alias (même règle
+ * que `recipeMaterielFromInput`). `null` pour une saisie libre hors catalogue.
+ */
+function selectedMaterielSlug(item: RecipeMaterielRef): string | null {
+  const ref = item.ref.trim();
+  if (ref) return ref;
+  const match = resolveMaterielByNameExact(
+    item.name,
+    MATERIEL_CATALOG,
+    MATERIEL_GENERIC_NEEDS,
+  );
+  return match?.slug ?? null;
+}
+
+/**
+ * Le matériel sélectionné couvre-t-il le besoin `targetSlug` (slug d'un main
+ * ou d'un besoin générique) ? Couverture par le graphe : slug égal, main ↔
+ * variante (`catalogSlugsCompatible`), générique ↔ famille couverte dans les
+ * deux sens ; une saisie libre est d'abord résolue par nom ou alias exact.
+ */
+export function recipeMaterielCoversTarget(
+  selected: unknown,
+  targetSlug: string,
+): boolean {
+  const target = targetSlug.trim();
+  if (!target) return false;
+  for (const item of parseRecipeMateriel(selected)) {
+    const slug = selectedMaterielSlug(item);
+    if (!slug) continue;
+    if (slug === target) return true;
+    if (catalogSlugsCompatible(target, slug, CATALOG_INDEX)) return true;
+    if (genericNeedCoversCatalogSlug(target, slug, GENERIC_INDEX)) return true;
+    if (genericNeedCoversCatalogSlug(slug, target, GENERIC_INDEX)) return true;
+  }
+  return false;
+}
+
+/**
+ * Fusionne une sélection dans le matériel stocké, sans doublon ni écrasement
+ * de l'existant (identité `ref:<slug>` ou `name:<normalisé>`).
+ */
+export function mergeRecipeMaterielSelection(
+  current: unknown,
+  additions: readonly RecipeMaterielRef[],
+): RecipeMaterielRef[] {
+  const existing = parseRecipeMateriel(current);
+  const keys = new Set(existing.map(recipeMaterielIdentityKey));
+  const merged = [...existing];
+  for (const addition of additions) {
+    const item: RecipeMaterielRef = {
+      ref: addition.ref.trim(),
+      name: addition.name.trim(),
+    };
+    if (!item.ref && !item.name) continue;
+    const key = recipeMaterielIdentityKey(item);
+    if (keys.has(key)) continue;
+    keys.add(key);
+    merged.push(item);
+  }
+  return merged;
 }

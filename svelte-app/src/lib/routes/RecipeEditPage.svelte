@@ -13,6 +13,10 @@
   import { statusBarStore } from "../stores/StatusBarStore.svelte";
   import RecipeHeaderForm from "$lib/components/recipeEdit/RecipeHeaderForm.svelte";
   import RecipePrepaForm from "$lib/components/recipeEdit/RecipePrepaForm.svelte";
+  import RecipeMaterielHintsModal from "$lib/components/recipeEdit/RecipeMaterielHintsModal.svelte";
+  import { detectMissingMaterielHints } from "$lib/recipes/recipe-materiel-hints";
+  import { mergeRecipeMaterielSelection } from "$lib/utils/recipe-materiel";
+  import type { RecipeMaterielRef } from "$lib/types/recipe-materiel.types";
   import RecipeSharingForm from "$lib/components/recipeEdit/RecipeSharingForm.svelte";
   import RecipeEventContextBand from "$lib/components/recipeEdit/RecipeEventContextBand.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
@@ -142,6 +146,15 @@
   let validationErrors = $state<{ value: ValidationError }>({
     value: {},
   });
+
+  // Suggestions de matériel détectées dans la préparation, en attente de
+  // décision : la modale résout la promesse (tableau = valider, null =
+  // abandonner l'enregistrement).
+  let pendingMaterielHints = $state<RecipeMaterielRef[] | null>(null);
+  let materielHintsResolver:
+    ((selection: RecipeMaterielRef[] | null) => void) | null = null;
+  // Garde d'invocation pendant l'attente de la modale (double-clic, re-entrée).
+  let saveInFlight = false;
 
   // Calcul de isDirty par comparaison avec le snapshot initial
   const isDirty = $derived.by(() => {
@@ -426,6 +439,7 @@
 
   onDestroy(() => {
     unmounted = true;
+    resolveMaterielHints(null);
     if (pendingBegin) {
       void pendingBegin.then(closeAfterUnmount, closeAfterUnmount);
     } else {
@@ -550,7 +564,70 @@
   // SAVE
   // ============================================================================
 
+  function promptMaterielHints(
+    suggestions: RecipeMaterielRef[],
+  ): Promise<RecipeMaterielRef[] | null> {
+    return new Promise((resolve) => {
+      pendingMaterielHints = suggestions;
+      materielHintsResolver = resolve;
+    });
+  }
+
+  function resolveMaterielHints(selection: RecipeMaterielRef[] | null): void {
+    const resolve = materielHintsResolver;
+    materielHintsResolver = null;
+    pendingMaterielHints = null;
+    resolve?.(selection);
+  }
+
+  async function resolveMaterielHintsBeforeSave(): Promise<boolean> {
+    if (!recipe) return false;
+    const suggestions = detectMissingMaterielHints({
+      preparation: recipe.preparation,
+      preparation24h: recipe.preparation24h,
+      materiel: recipe.materiel,
+      categories: recipe.categories,
+      cuisson: recipe.cuisson,
+    });
+    if (suggestions.length === 0) return true;
+
+    const selection = await promptMaterielHints(suggestions);
+    if (selection === null) return false;
+    if (selection.length > 0 && recipe) {
+      recipe.materiel = mergeRecipeMaterielSelection(
+        recipe.materiel,
+        selection,
+      );
+    }
+    return true;
+  }
+
   async function save(): Promise<void> {
+    if (saveInFlight) return;
+    if (!recipe || isSaving || !globalState.userId) return;
+    if (!allowWrite()) return;
+
+    saveInFlight = true;
+    try {
+      const isValid = validateRecipe(recipe, validationErrors);
+      if (!isValid) {
+        return;
+      }
+
+      const continueSave = await resolveMaterielHintsBeforeSave();
+      if (!continueSave) return;
+      // L'attente de la modale a pu démonter la page ou fermer la session.
+      if (unmounted || isSaving || !allowWrite() || !recipe) return;
+
+      await performSave();
+    } finally {
+      saveInFlight = false;
+    }
+  }
+
+  async function performSave(): Promise<void> {
+    const currentRecipe = recipe;
+    if (!currentRecipe) return;
     // Revalide un bail potentiellement expiré (onglet en veille) avant de
     // capturer le jeton : un refresh qui découvre autrui ferme la session.
     await lock.refresh();
@@ -558,39 +635,34 @@
     // n'interdit plus d'écrire, même si un chemin appelle save() hors UI.
     const token = lock.token();
     if (!token || !lock.holds(token)) return;
-    if (!allowWrite()) return;
-    if (!recipe || isSaving || !globalState.userId) return;
-
-    const isValid = validateRecipe(recipe, validationErrors);
-    if (!isValid) {
-      return;
-    }
 
     isSaving = true;
     const toastId = toastService.loading("Sauvegarde en cours...");
 
     try {
       // Déterminer les régimes automatiquement
-      const { regimes } = determineAllergensAndRegimes(recipe.ingredients);
+      const { regimes } = determineAllergensAndRegimes(
+        currentRecipe.ingredients,
+      );
 
       // Le payload porte le contenu et le partage du brouillon : l'auteur y
       // persiste ses changements de `permissionWrite`/`eventIds` ; un
       // non-auteur les renvoie inchangés (gardes serveur `:changed`).
-      const recipeData = buildRecipeUpdatePayload(recipe, regimes);
+      const recipeData = buildRecipeUpdatePayload(currentRecipe, regimes);
 
       // Menu d'abord : chaque event nouvellement lié doit référencer la
       // recette avant l'update. Un event verrouillé annule le save avant
       // toute écriture de droits ; le formulaire reste intact.
       const persistedEventIds = new Set(persistedRights?.eventIds ?? []);
-      const newEventIds = (recipe.eventIds ?? []).filter(
+      const newEventIds = (currentRecipe.eventIds ?? []).filter(
         (eventId) => !persistedEventIds.has(eventId),
       );
       try {
         for (const eventId of newEventIds) {
           await ensureRecipeInEventMenu(
             eventId,
-            recipe.id ?? recipeId,
-            (recipe.typeR || "autre") as RecettesTypeR,
+            currentRecipe.id ?? recipeId,
+            (currentRecipe.typeR || "autre") as RecettesTypeR,
           );
         }
       } catch (error) {
@@ -619,7 +691,7 @@
       await lock.end();
 
       // Réinitialiser isDirty après sauvegarde réussie en recapturant le snapshot
-      initialRecipeSnapshot = createRecipeSnapshot(recipe);
+      initialRecipeSnapshot = createRecipeSnapshot(currentRecipe);
 
       // Le hook serveur vient d'ajouter une révision de contenu : le cache
       // d'historique de la fiche ne doit pas la manquer.
@@ -955,3 +1027,11 @@
     deleteError = null;
   }}
 />
+
+<!-- Suggestions de matériel détecté : la modale résout le save en attente -->
+{#if pendingMaterielHints}
+  <RecipeMaterielHintsModal
+    suggestions={pendingMaterielHints}
+    onResolve={resolveMaterielHints}
+  />
+{/if}
